@@ -329,6 +329,18 @@ viewport-no-gpu = No GPU device: the viewport is off
 viewport-picked-face = Face { $id }
 viewport-picked-toolpath = Toolpath { $name }
 viewport-fit = Zoom to fit
+view-cube-label = View cube
+view-cube-tip = Click a face, an edge or a corner to look from it. Drag to orbit.
+view-cube-top = Top
+view-cube-bottom = Bottom
+view-cube-front = Front
+view-cube-back = Back
+view-cube-left = Left
+view-cube-right = Right
+view-cube-edge = { $a } and { $b }
+view-cube-corner = { $a }, { $b } and { $c }
+view-cube-home = Home view
+view-cube-home-tip = Home view: look from the front, right and top, and zoom to fit
 
 # Jobs
 job-opening = Opening { $file }

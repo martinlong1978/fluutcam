@@ -21,6 +21,7 @@ mod simulation;
 mod tool_import;
 mod tool_libs;
 mod updates;
+mod view_cube;
 mod viewport;
 
 use crate::bench::Bench;
