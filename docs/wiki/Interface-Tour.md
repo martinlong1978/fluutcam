@@ -80,8 +80,29 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Mouse wheel | Zoom |
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
+| View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view (see below) |
 
 The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport.
+
+**View cube.** The cube in the top-right corner of the viewport shows the direction you look from. It turns when the view turns. Its faces are **Top**, **Bottom**, **Front**, **Back**, **Left** and **Right**. They are the sides of the work frame of the Setup that the viewport shows:
+
+- **Top** is the +Z side. **Bottom** is the -Z side.
+- **Front** is the -Y side: from the front you look toward +Y. **Back** is the +Y side.
+- **Right** is the +X side. **Left** is the -X side.
+
+The work zero arrows agree with the cube: from the front, the red X arrow points right and the blue Z arrow points up.
+
+| Action on the cube | Result |
+|---|---|
+| Click the middle of a face | Look straight at that face |
+| Click an edge (the band along the border of a face) | Look from between the two faces, at 45 degrees to each |
+| Click a corner (the small square at the corner of a face) | Look from between the three faces (an isometric view) |
+| Drag | Orbit, the same as a drag in the viewport |
+| Click the house button at the left of the cube | **Home view**: look from the front, right and top, and zoom to fit. This is the same as a double-click in the viewport |
+
+The face, edge or corner under the pointer is orange, and its name shows in a tooltip. The view turns to the new direction in a short movement. The target point and the zoom stay the same; only Home changes them. From **Top**, the Front side is at the bottom of the screen. From **Bottom**, it is at the top. When you look straight at a face, you cannot see the faces beside it, but you can still click the bands along its border to look from an edge or a corner.
+
+A click on the cube does not pick or select anything in the model, also in pick mode.
 
 **Pick mode.** When you click **Pick** in a toolpath's Geometry tab, a banner at the top of the viewport says what you are picking ("Picking Drive faces: click to add or remove, Esc or Done to finish"). The face or curve under the pointer lights up, and the picked ones are tinted. Esc or **Done** leaves. See [Add a toolpath](Add-a-Toolpath).
 

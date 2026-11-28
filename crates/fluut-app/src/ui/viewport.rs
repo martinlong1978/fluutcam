@@ -51,6 +51,8 @@ pub struct ViewportState {
     pub(super) handle_drag: Option<super::handles::HandleDrag>,
     /// Where each handle was drawn last frame, in screen points.
     pub(crate) handle_marks: Vec<(crate::vm::handles::HandleKind, Pos2)>,
+    /// The view cube in the corner.
+    pub(super) cube: super::view_cube::CubeState,
 }
 
 /// The highlight changes only with the document or these.
@@ -79,6 +81,7 @@ impl ViewportState {
             hover_at: None,
             handle_drag: None,
             handle_marks: Vec::new(),
+            cube: Default::default(),
         }
     }
 }
@@ -196,6 +199,10 @@ pub fn show(
                 egui::FontId::proportional(13.0),
                 c(p.weak_text),
             );
+        }
+        if jobs.snapshot.is_some() {
+            let home = Camera::fit(None);
+            super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
         }
         return;
     };
@@ -470,4 +477,6 @@ pub fn show(
         egui::FontId::proportional(12.0),
         c(p.weak_text),
     );
+    let home = Camera::fit(scene.and_then(|s| s.bounds.as_ref()));
+    super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
 }

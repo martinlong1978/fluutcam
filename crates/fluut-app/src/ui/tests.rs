@@ -19,6 +19,7 @@ mod post_import;
 mod setup_edit;
 mod tool_import;
 mod tool_libs;
+mod view_cube;
 
 /// The app is built on the first frame, from the harness's context.
 type State = Option<FluutApp>;
