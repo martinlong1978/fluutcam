@@ -116,3 +116,7 @@ Until SolidCraft ships `bridge.export`, a local script can make a `.craftx` from
 2. Should FluutCAM also send something back, such as the stock body or as-machined body? RFC 0001 leaves this open; FluutCAM sends nothing in this plan.
 3. Exact B-rep through `bodies/<n>.record` (SolidCore's record format, RFC Phase 4): worth reading only if it carries geometry STEP loses. Not planned until the format is published and stable.
 4. Live updates over SolidCraft's control channel (RFC transport B): not planned; polling the file is enough for one user on one machine.
+
+## Decisions
+
+- **Linked files are referenced in place** (owner, 2026-11-28). A `.craftx` import is never copied into the project folder, so later saves from SolidCraft are seen; Save As rewrites the path (S 02 §2.6.4, D06 §5.1).
