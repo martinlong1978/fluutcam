@@ -8,9 +8,10 @@ Tests of the Windows installer. Part of the [user acceptance tests](UAT). You ne
 
 - **Steps:**
   1. Double-click the `.msi`. If SmartScreen warns about an unsigned build, choose **More info** and **Run anyway**, and write that on the record sheet.
-  2. Wait for the progress bar to close.
-  3. Open the Start menu and search for FluutCAM.
-- **Expected:** No administrator prompt. The installer shows a progress bar and closes by itself; it has no other pages. FluutCAM is in the Start menu with its icon. The folder `%LOCALAPPDATA%\Programs\FluutCAM` holds `fluutcam.exe`, `fluut.exe` and the two licence files.
+  2. On the welcome page, click **Install**.
+  3. Wait for the finish page. Leave the box **Start FluutCAM** ticked and click **Finish**.
+  4. Close FluutCAM. Open the Start menu and search for FluutCAM.
+- **Expected:** No administrator prompt. The installer shows a welcome page with **Install** and **Cancel**, and no licence page and no folder page. A progress bar shows while it installs. The finish page says the setup is complete and has the box **Start FluutCAM**, ticked. **Finish** closes the installer and the FluutCAM window opens. FluutCAM is in the Start menu with its icon. The folder `%LOCALAPPDATA%\Programs\FluutCAM` holds `fluutcam.exe`, `fluut.exe` and the two licence files.
 - [ ] Pass
 
 ### UAT-WIN-02 Start it from the Start menu

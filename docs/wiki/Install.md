@@ -9,12 +9,13 @@ You get two programs:
 
 ## Windows
 
-**Installer (recommended).** Run `fluutcam-<version>-windows-x86_64.msi`. It shows a progress bar and closes by itself when it is done; FluutCAM is then in the Start menu.
+**Installer (recommended).** Run `fluutcam-<version>-windows-x86_64.msi`. The first page says where FluutCAM goes; click **Install**. A progress bar shows while it installs. The last page has the box **Start FluutCAM**, which is ticked: click **Finish** to close the installer and start FluutCAM, or clear the box first to close it only. FluutCAM is then in the Start menu. There is no licence page: FluutCAM is free software under the MIT or Apache-2.0 licence, and the installer puts both licence files next to the program.
 
 - It installs for your user only. You do not need administrator rights.
 - It installs to `%LOCALAPPDATA%\Programs\FluutCAM` and adds FluutCAM to the Start menu.
 - To use `fluut` from a terminal, install from a command prompt with `msiexec /i fluutcam-<version>-windows-x86_64.msi ADDTOPATH=1`. That adds the folder to your user `PATH`.
 - Installing a newer version replaces the older one.
+- For an install without pages, use `msiexec /i fluutcam-<version>-windows-x86_64.msi /qn`. It does not start FluutCAM.
 
 **Portable zip.** Unzip `fluutcam-<version>-windows-x86_64.zip` to any folder. Run `fluutcam.exe` (the window) or `fluut.exe` (the command line).
 
