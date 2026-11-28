@@ -61,7 +61,7 @@ CI verifies every signed artefact; a release with a failed signature check is no
 | Item | Decision |
 |---|---|
 | Crash reports | Opt-in, off by default. After a crash, the user is asked and can view the full report before sending. Reports contain no geometry or project data unless the user attaches it. |
-| Telemetry / usage analytics | **None in v1, pending the maintainer's decision** ([D17](../design/D17-telemetry-and-channels.md) §2). If any is added it MUST be opt-in, documented, and viewable, and it needs a design change first (D17 §2.4). Crash reports stay local in v1. |
+| Telemetry / usage analytics | **None in v1** (maintainer's decision, 2026-11-28; [D17](../design/D17-telemetry-and-channels.md) §2). If any is added it MUST be opt-in, documented, and viewable, and it needs a design change first (D17 §2.4). Crash reports stay local in v1; a later version may offer an opt-in upload as a GitHub issue the user submits (D17 §2.5). |
 | Update check | Opt-in (asked on first start, "No" if the question is dismissed; stored in the user settings); sends nothing beyond the two requests for the signed release list and its signature (fixed User-Agent, no cookies). Opt-in so that the code-signing privacy statement holds: the program transfers nothing unless the user asks (`docs/CODE_SIGNING.md`). |
 | Network use | No other network access, except actions the user starts (e.g. opening online help). |
 

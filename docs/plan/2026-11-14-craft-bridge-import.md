@@ -120,3 +120,6 @@ Until SolidCraft ships `bridge.export`, a local script can make a `.craftx` from
 ## Decisions
 
 - **Linked files are referenced in place** (owner, 2026-11-28). A `.craftx` import is never copied into the project folder, so later saves from SolidCraft are seen; Save As rewrites the path (S 02 §2.6.4, D06 §5.1).
+- **The ribbon's Re-import shows the same outcome report as Update** (owner, 2026-11-28).
+- **The running-window hand-off waits** (owner, 2026-11-28). Opening a `.craftx` while FluutCAM runs still starts a second window; Task 6 step 2 comes after the beta, once SolidCraft's exporter exists.
+- **Task 7 is approved** (owner, 2026-11-28): SolidCraft may be installed on the development PC to make real `.craftx` test files. Those files are local test inputs and are committed only if their terms allow it.

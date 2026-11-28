@@ -41,10 +41,13 @@ CI checks every commit of a pull request for the line (the `dco` job in
 
 ## What not to contribute
 
-- Code, data or documentation copied or derived from other CAM products, their file formats'
+- Code, data or documentation copied or derived from closed CAM products, their file formats'
   private specifications, or their decompiled binaries. FluutCAM is a clean implementation. An
   importer may read another product's files from published or independently observed format
   information only.
+- Code copied verbatim from open-source CAM projects (CamCraft, for example) without the
+  maintainer's approval for that file. Reimplement from their designs instead. An approved copy
+  keeps its licence (Apache-2.0 for CamCraft) and its copyright and notice lines.
 - Files whose licence is not compatible with MIT OR Apache-2.0. Dependencies must pass
   `cargo deny check` ([`deny.toml`](deny.toml), spec 06 §6.1).
 - Test files from third parties, unless their terms allow redistribution. Large test corpora

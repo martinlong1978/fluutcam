@@ -1,9 +1,9 @@
 # D17 — Telemetry policy and release channels
 
-**Status:** Part 2 (release channels) is designed and built. Part 1 (telemetry) is a
-**recommendation that is pending the maintainer's decision**. The maintainer owns the
-telemetry policy; until they confirm it, nothing in this document changes what the program sends,
-and the program sends nothing beyond the opt-in update check.
+**Status:** Decided by the maintainer on 2026-11-28. Part 1 (telemetry): option B, none in v1;
+crash reports stay local, and a later version may offer an opt-in upload through GitHub (§2.5).
+Part 2 (release channels) is built and confirmed: `stable` and `beta`, the cadence in §3.7, and
+stable only on Flathub. The program sends nothing beyond the opt-in update check.
 
 **Satisfies:** spec 06 §6.4 (telemetry) and §6.5 (release channels, update cadence).
 **Touches:** `fluut-core::update`, `fluut-core::settings`, `fluut-app` (Settings window),
@@ -15,14 +15,14 @@ Plan: [2026-11-11-release-channels](../plan/2026-11-11-release-channels.md).
 
 | # | Question | Recommendation | Who decides |
 |---|---|---|---|
-| T1 | Telemetry / usage analytics | **None in v1.** No analytics, no usage statistics, no crash upload. Any future telemetry needs a design change that meets the gate in §2.4 | **Maintainer (pending)** |
-| T2 | Crash reports | Stay local in v1 (as [PRIVACY.md](../../PRIVACY.md) already says). Sending them is telemetry by this document and goes through the same gate | **Maintainer (pending)** |
-| C1 | Channels | Two: `stable` (default) and `beta`. No nightly | Built; maintainer may veto |
+| T1 | Telemetry / usage analytics | **None in v1.** No analytics, no usage statistics, no crash upload. Any future telemetry needs a design change that meets the gate in §2.4 | Maintainer: **decided, option B** (2026-11-28) |
+| T2 | Crash reports | Stay local in v1 (as [PRIVACY.md](../../PRIVACY.md) already says). Sending them is telemetry by this document and goes through the same gate | Maintainer: **decided**: local in v1; a later opt-in upload goes through GitHub (§2.5) |
+| C1 | Channels | Two: `stable` (default) and `beta`. No nightly | Built; confirmed by the maintainer |
 | C2 | Manifest layout | One signed manifest **per channel**, same format `fluut.releases/1` | Built |
 | C3 | Where the beta list lives | Rolling pre-release `update-channels`, refreshed after a person publishes a release | Built |
 | C4 | Channel choice in the app | Setting `update.channel` (`stable` or `beta`), default `stable`; `fluut update-check --channel` | Built |
-| C5 | Cadence | Suggestions only, §3.7 | **Maintainer** (a release-process choice) |
-| C6 | Flathub | Stable on the `stable` branch; a `beta` branch of the Flathub repository for pre-releases, when Flathub is done | Follow-up |
+| C5 | Cadence | §3.7 | Confirmed by the maintainer (2026-11-28) |
+| C6 | Flathub | Stable only, on the `stable` branch. Betas stay on GitHub as `.flatpak` files | Decided by the maintainer (2026-11-28) |
 
 ## 2. Telemetry (pending the maintainer's decision)
 
@@ -94,7 +94,10 @@ A release must not ship telemetry code that is compiled in but dormant behind a 
 - Whether crash reports may ever be uploaded (spec 06 §6.4 allows an opt-in upload; this document
   treats it as telemetry and holds it behind the gate). If yes, a later plan names the endpoint.
 
-When the maintainer has decided, change the **Status** line above and the "pending" mark in spec 06 §6.4.
+**Decided 2026-11-28:** option B. Crash reports may be uploaded in a later version, opt-in and
+through GitHub, as SolidCraft does: the program opens a new GitHub issue with the report filled in,
+and the user reads it and submits it from their own account. FluutCAM runs no server of its own.
+That upload is a design change of its own and still meets the gate in §2.4.
 
 ## 3. Release channels
 
@@ -235,6 +238,9 @@ says so in the update-check row. The first-start question and its text are uncha
 - Confirm two channels, named `stable` and `beta`.
 - The cadence in §3.7 (the table is a suggestion).
 - Whether to start the Flathub `beta` branch when Flathub is done.
+
+**Decided 2026-11-28:** two channels, `stable` and `beta`; the cadence in §3.7; Flathub carries
+stable releases only.
 - Publish the first `update-channels` release by publishing the first beta; there is nothing to create by hand
   (the workflow creates it). Until a first beta exists, the beta channel gets a 404, reported as a failed check.
   Also: until the first stable release exists, the stable address 404s as before.
