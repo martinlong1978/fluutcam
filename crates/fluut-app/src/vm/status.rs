@@ -95,12 +95,19 @@ impl StatusVm {
                 Outcome::ToolpathAdded { name, .. } => {
                     (tr_args("job-toolpath-added", &[("name", name)]), false)
                 }
-                Outcome::Reimported { sources, unmatched } => (
+                Outcome::Reimported { reports } => (
                     tr_args(
                         "job-reimported",
                         &[
-                            ("count", &sources.to_string()),
-                            ("unmatched", &unmatched.to_string()),
+                            ("count", &reports.len().to_string()),
+                            (
+                                "unmatched",
+                                &reports
+                                    .iter()
+                                    .map(|r| r.unmatched.len())
+                                    .sum::<usize>()
+                                    .to_string(),
+                            ),
                         ],
                     ),
                     false,

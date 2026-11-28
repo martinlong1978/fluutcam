@@ -219,10 +219,10 @@ pub enum Outcome {
         file: String,
         bodies: usize,
     },
+    /// Every geometry source re-imported, one report each (as for an
+    /// update).
     Reimported {
-        sources: usize,
-        /// Selections that no entity of the new file matches.
-        unmatched: usize,
+        reports: Vec<fluut_core::reimport::ReimportReport>,
     },
     /// Linked models updated, one report each.
     Updated {
@@ -303,7 +303,7 @@ pub struct Jobs {
     /// What the last finished add operation made, until the UI takes it to
     /// select it.
     pub created: Option<Created>,
-    /// The reports of the last update, until the UI takes them to show.
+    /// The reports of the last update or re-import, until the UI takes them to show.
     pub updated: Option<Vec<fluut_core::reimport::ReimportReport>>,
     /// The last `.craftx` file read, until the UI takes it.
     pub link_read: Option<LinkRead>,
@@ -638,7 +638,9 @@ impl Jobs {
                     Outcome::ToolpathAdded { id, .. } => {
                         self.created = Some(Created::Toolpath(id.clone()));
                     }
-                    Outcome::Updated { reports } => self.updated = Some(reports.clone()),
+                    Outcome::Updated { reports } | Outcome::Reimported { reports } => {
+                        self.updated = Some(reports.clone());
+                    }
                     Outcome::LinkRead(l) => self.link_read = Some(l.clone()),
                     _ => {}
                 }

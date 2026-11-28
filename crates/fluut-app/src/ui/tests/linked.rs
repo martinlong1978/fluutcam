@@ -146,6 +146,44 @@ fn a_changed_file_raises_a_notice_and_update_shows_every_outcome() {
 }
 
 #[test]
+fn reimport_from_the_ribbon_shows_the_same_report_as_update() {
+    let d = workspace("ribbon");
+    let mut h = harness();
+    h.step();
+    open(&mut h, d.join("cam/p.fluut"));
+    std::fs::write(d.join("design/block.craftx"), floor_gone().bytes()).unwrap();
+    // No notice is needed: the ribbon re-reads every source.
+    h.get_by_label("Re-import").click();
+    settle(&mut h);
+    h.get_by_label("Model updated");
+    h.get_by_label("block.craftx: revision 1 → 7");
+    h.get_by_label("Missing");
+    h.get_by_label(
+        "The face F2:floor is not in the model any more. The toolpath is broken until you pick it again.",
+    );
+    h.get_by_label("1 picks; 1 toolpaths broken");
+    let snap = app(&mut h).jobs.snapshot.clone().unwrap();
+    assert_eq!(snap.status("t1"), crate::session::ToolpathStatus::Broken);
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(app(&mut h).ui.update_report.is_none());
+}
+
+#[test]
+fn reimport_from_the_ribbon_with_no_change_says_so() {
+    let d = workspace("ribbonsame");
+    let mut h = harness();
+    h.step();
+    open(&mut h, d.join("cam/p.fluut"));
+    h.get_by_label("Re-import").click();
+    settle(&mut h);
+    h.get_by_label("Model updated");
+    let vm = app(&mut h).ui.update_report.clone().unwrap();
+    assert_eq!(vm.sources.len(), 1);
+    assert!(!vm.broken);
+}
+
+#[test]
 fn calculate_refuses_a_broken_toolpath_with_the_missing_pick() {
     let d = workspace("refuse");
     let mut h = harness();
