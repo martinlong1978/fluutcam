@@ -19,6 +19,7 @@ pub mod gpu;
 pub mod icons;
 pub mod jobs;
 pub mod launch;
+pub mod logging;
 pub mod posts;
 pub mod scene;
 pub mod session;
