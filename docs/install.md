@@ -8,7 +8,8 @@ can ([Code signing policy](CODE_SIGNING.md#checking-a-download)).
 
 **Installer (recommended).** Run `fluutcam-<version>-windows-x86_64.msi`. It installs for
 your user only (no administrator rights needed) to `%LOCALAPPDATA%\Programs\FluutCAM` and adds
-a FluutCAM entry to the Start menu. To use `fluut` from a terminal, install from a command
+a FluutCAM entry to the Start menu. It shows a welcome page with **Install** and a finish page
+with a **Start FluutCAM** box; `/qn` installs without pages. To use `fluut` from a terminal, install from a command
 prompt with `msiexec /i fluutcam-<version>-windows-x86_64.msi ADDTOPATH=1`, which adds the
 folder to your user `PATH`. Installing a newer version replaces the older one.
 
