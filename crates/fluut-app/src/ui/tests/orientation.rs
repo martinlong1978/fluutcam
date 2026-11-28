@@ -4,7 +4,7 @@
 //! the viewport: section headings (#16), Pick beside its combo (#17), a
 //! click on an axis of the triad picks it (#18) and the axis labels (#19).
 
-use super::editing::newer;
+use super::editing::{gpu_harness, newer};
 use super::*;
 use crate::vm::pick::SetupPick;
 use egui::accesskit::Role;
@@ -113,4 +113,21 @@ fn the_bodies_pick_sits_beside_all_bodies() {
     setup_of(&mut h, "plate", &[]);
     let all = h.get_by_role_and_label(Role::CheckBox, "All bodies").rect();
     pick_beside(&h, all);
+}
+
+#[test]
+fn the_viewport_axes_are_labelled() {
+    let Some(mut h) = gpu_harness() else {
+        eprintln!("no wgpu adapter: the axis labels are skipped");
+        return;
+    };
+    h.step();
+    setup_of(&mut h, "block", &[]);
+    let view = h.get_by_label("3-D viewport").rect();
+    let t = app(&mut h).view.triad.clone();
+    let names: Vec<&str> = t.arms.iter().map(|a| a.label.as_str()).collect();
+    assert_eq!(names, ["X", "Y", "Z"]);
+    for a in &t.arms {
+        assert!(view.contains(a.label_at), "{a:?} in {view:?}");
+    }
 }

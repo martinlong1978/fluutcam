@@ -20,6 +20,7 @@ mod ribbon;
 mod simulation;
 mod tool_import;
 mod tool_libs;
+mod triad;
 mod updates;
 mod viewport;
 

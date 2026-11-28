@@ -51,6 +51,8 @@ pub struct ViewportState {
     pub(super) handle_drag: Option<super::handles::HandleDrag>,
     /// Where each handle was drawn last frame, in screen points.
     pub(crate) handle_marks: Vec<(crate::vm::handles::HandleKind, Pos2)>,
+    /// The axis triad as last drawn.
+    pub(crate) triad: super::triad::Triad,
 }
 
 /// The highlight changes only with the document or these.
@@ -79,6 +81,7 @@ impl ViewportState {
             hover_at: None,
             handle_drag: None,
             handle_marks: Vec::new(),
+            triad: Default::default(),
         }
     }
 }
@@ -373,27 +376,18 @@ pub fn show(
             egui::Color32::WHITE,
         );
     }
-    // Overlay: the work-zero triad at the origin of W.
+    // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {
         vs.camera
             .project(v, glam::Vec2::new(size.x, size.y))
             .map(|q| rect.min + Vec2::new(q.x, q.y))
     };
-    let len = scene.and_then(|s| s.bounds).map_or(10.0, |b| {
-        ((b.max[0] - b.min[0]).max(b.max[1] - b.min[1]) * 0.12).max(1.0)
-    });
-    if let Some(o) = px(glam::Vec3::ZERO) {
-        for (axis, col) in [
-            (glam::Vec3::X, brand::RED),
-            (glam::Vec3::Y, brand::GREEN),
-            (glam::Vec3::Z, brand::BLUE),
-        ] {
-            if let Some(e) = px(axis * len) {
-                painter.line_segment([o, e], Stroke::new(2.5, c(col)));
-            }
-        }
-        painter.circle(o, 4.0, c(brand::PAPER), Stroke::new(1.5, c(brand::INK)));
-    }
+    vs.triad = super::triad::Triad::new(
+        &vs.camera,
+        rect,
+        super::triad::arm_length(scene.map(|s| &**s)),
+    );
+    vs.triad.draw(&painter, p);
     // The tool at the playhead and the finding looked at.
     let tool = sim_frame
         .as_ref()
