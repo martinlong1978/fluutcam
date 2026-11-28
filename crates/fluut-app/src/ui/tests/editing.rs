@@ -719,16 +719,11 @@ fn reimport_keeps_a_picked_selection() {
     click_entity(&mut h, &Sel::Face("f-588.14".into()));
     app(&mut h).jobs.reimport();
     settle(&mut h);
-    assert_eq!(
-        app(&mut h).jobs.last,
-        Some((
-            JobKind::Reimport,
-            Outcome::Reimported {
-                sources: 1,
-                unmatched: 0
-            }
-        ))
-    );
+    assert!(matches!(
+        &app(&mut h).jobs.last,
+        Some((JobKind::Reimport, Outcome::Reimported { reports }))
+            if reports.len() == 1 && reports[0].unmatched.is_empty()
+    ));
     assert_eq!(drive_faces(&mut h, &id), [Sel::Face("f-588.14".into())]);
 }
 
