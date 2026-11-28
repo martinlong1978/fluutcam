@@ -52,7 +52,7 @@ Select the Setup in the Browser. The inspector lists its values in boxes and lis
 
 ![The Setup inspector](images/setup-inspector.png)
 
-The **Bodies** and **Orientation** groups sit between the Setup values and the stock:
+Each group of values starts with a heading and a line across the panel. The **Bodies** and **Orientation** groups sit between the Setup values and the stock. Each **Pick** button is on the same line as its list or check box:
 
 ![The Bodies and Orientation groups](images/setup-bodies-orientation.png)
 
@@ -115,7 +115,11 @@ The **Orientation** group says how the model sits on the machine.
 - A **3-axis** Setup has **Tool axis (up)** and **X axis**. The tool axis is the direction the tool points down from. To cut the underside of a part, choose the opposite direction.
 - A **Rotary or Indexed** Setup has **Rotary axis** and **A = 0 toward**. The rotary axis is the line the part turns about. "A = 0 toward" is the model direction that points up when the axis is at A = 0.
 
-Each one is a list of the six model directions (such as "+Z of the model"). Click **Pick** next to it to take a direction from the model instead: click a flat face, a round face (its axis) or an edge. Esc or **Done** leaves.
+Each one is a list of the six model directions (such as "+Z of the model"). Click **Pick** to the right of the list to take a direction from the model instead: click a flat face, a round face (its axis) or an edge. Esc or **Done** leaves.
+
+While you pick, the arrows at the work zero show the axes of the model: solid for +X, +Y and +Z, dashed for -X, -Y and -Z. Click an arrow, or its name, to choose that direction, as in the list. The arrow under the pointer becomes thicker and shows its full name. This is the easy way to say "this way up" for a direction you can see on the model.
+
+![Picking a direction on the arrows](images/pick-direction.png)
 
 The viewport follows your choice. If the choice makes no sense, for example both axes are the same line, or an edge is curved, the Setup shows the reason as a finding. Each change is one undo step.
 

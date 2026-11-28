@@ -81,11 +81,15 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
 
-The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport.
+The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. The end of each arrow has its name, X, Y or Z, in the arrow's colour. The names stay the same size when you zoom. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport.
 
 **Pick mode.** When you click **Pick** in a toolpath's Geometry tab, a banner at the top of the viewport says what you are picking ("Picking Drive faces: click to add or remove, Esc or Done to finish"). The face or curve under the pointer lights up, and the picked ones are tinted. Esc or **Done** leaves. See [Add a toolpath](Add-a-Toolpath).
 
 **Body pick mode.** The **Pick** buttons in a Setup's inspector (Bodies, body stock, and the orientation) work the same way. For **Bodies** and body stock the viewport shows every body of the model, and a click on any face or curve toggles its whole body. The chosen bodies are tinted. The pointer lights up only the face or curve under it, not the whole body. For an orientation, a click on a flat face, a round face or an edge fills the value and ends the pick.
+
+**Pick a direction on the arrows.** While you pick an orientation direction, the arrows at the work zero show the axes of the model, in both directions: a solid arrow for +X, +Y and +Z, and a dashed arrow for -X, -Y and -Z. Each has its name at its end. Click an arrow, or its name, to choose that direction. This is the same as choosing it in the list. The arrow under the pointer becomes thicker and shows the full name, for example "+Y of the model".
+
+![Picking a direction on the arrows](images/pick-direction.png)
 
 **Handles.** When a Setup is selected, the viewport draws drag handles on it: a ring for the work zero, orange squares for the margins or size of block stock and the radius and length of cylinder stock, and for an indexed Setup a ring round the rotary axis with a pointer for the index angle. Drag one and let go to change the Setup in one undo step. Handles hide in pick mode. See [Add a Setup](Add-a-Setup).
 
@@ -93,7 +97,7 @@ If the computer has no usable graphics device, the viewport says so and stays of
 
 ## Inspector
 
-Select a **Setup** and the inspector lists its name, kind, material, machine, work offset, stock, work zero and clearance, then its toolpath count. You can edit all of these. The **Bodies** and **Orientation** groups have **Pick** buttons for choosing on the model. A value taken from the parent Setup shows "Inherited from" and can be reset. See [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero).
+Select a **Setup** and the inspector lists its name, kind, material, machine, work offset, stock, work zero and clearance, then its toolpath count. You can edit all of these. Each group starts with a heading and a line across the panel. The **Bodies** and **Orientation** groups have **Pick** buttons for choosing on the model. A **Pick** button is on the same line as its list, to the right. A list that is too long for its box ends in "…"; hold the pointer on it to see all of it. A value taken from the parent Setup shows "Inherited from" and can be reset. See [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero).
 
 ![The inspector for a toolpath](images/calculated.png)
 
