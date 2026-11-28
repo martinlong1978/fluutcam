@@ -26,6 +26,10 @@ and a link to the release page, and you download the file yourself.
 
 - **Crash reports** are written to files in your settings folder. They are never sent.
   You can attach one to an issue yourself if you want to.
+- **The log file** of the window is written to `logs` in your settings folder. It holds
+  the version, the operating system, the graphics adapter and the warnings and errors of
+  the last two starts; it does not hold the contents of your files. It is never sent.
+  You can attach it to an issue yourself if you want to.
 - **Settings and recent files** are kept in your settings folder
   (`%LOCALAPPDATA%\FluutCAM` on Windows, `~/Library/Application Support/FluutCAM` on
   macOS, `~/.local/share/fluutcam` on Linux, `~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam`

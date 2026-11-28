@@ -20,7 +20,7 @@ You get two programs:
 
 The installer and the programs are signed. Windows shows SignPath Foundation as the publisher.
 
-**Uninstall.** For the installer, open Settings, Apps, Installed apps, FluutCAM, Uninstall. This removes the program, the Start menu entry and the `PATH` entry. It keeps your settings and crash reports, which are in a different folder (`%LOCALAPPDATA%\FluutCAM`); delete that folder yourself to remove them. For the zip, delete the folder.
+**Uninstall.** For the installer, open Settings, Apps, Installed apps, FluutCAM, Uninstall. This removes the program, the Start menu entry and the `PATH` entry. It keeps your settings, crash reports and logs, which are in a different folder (`%LOCALAPPDATA%\FluutCAM`); delete that folder yourself to remove them. For the zip, delete the folder.
 
 ## macOS
 

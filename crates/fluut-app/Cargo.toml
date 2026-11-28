@@ -28,6 +28,10 @@ eframe = { version = "0.36", default-features = false, features = ["accesskit", 
 egui_dock = "0.21"
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 pollster = "0.4"
+# The window's log file (`logging`): env_logger's `RUST_LOG` filter without
+# its regex or terminal colours.
+log = "0.4"
+env_filter = { version = "2.1", default-features = false, features = ["std"] }
 # Native file dialogs: Win32 and Cocoa dialogs, the xdg portal on Linux (no GTK).
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 

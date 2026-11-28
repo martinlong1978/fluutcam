@@ -11,6 +11,8 @@
 //! Release builds on Windows are GUI programs, so starting the window opens
 //! no console. Their stdout and stderr reach a terminal only when
 //! redirected, so bench runs there pipe the output (`| cat`, `> file`).
+//! The log also goes to `logs/fluutcam.log` in the user data folder; see
+//! `fluut_app::logging` (`RUST_LOG` sets the detail).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -21,6 +23,13 @@ use std::time::Instant;
 
 fn main() -> eframe::Result {
     let t0 = Instant::now();
+    fluut_app::logging::init();
+    log::info!(
+        "FluutCAM {} on {} {}",
+        fluut_core::build_info::version_string(),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     crash_reports();
     let launch = fluut_app::launch::parse(std::env::args_os().skip(1));
     let mut options = eframe::NativeOptions {
@@ -41,6 +50,13 @@ fn main() -> eframe::Result {
         "fluutcam",
         options,
         Box::new(move |cc| {
+            match &cc.wgpu_render_state {
+                Some(rs) => log::info!(
+                    "{}",
+                    fluut_app::logging::adapter_line(&rs.adapter.get_info())
+                ),
+                None => log::warn!("no graphics adapter: the viewport is off"),
+            }
             let wake = cc.egui_ctx.clone();
             let updates = Updates::load(move || wake.request_repaint());
             let mut app = FluutApp::new(
@@ -55,6 +71,7 @@ fn main() -> eframe::Result {
             Ok(Box::new(app.with_updates(updates)))
         }),
     )
+    .inspect_err(|e| log::error!("the window stopped: {e}"))
 }
 
 /// Installs the crash-report hook and notes reports from an earlier crash

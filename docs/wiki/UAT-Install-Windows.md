@@ -43,3 +43,14 @@ Tests of the Windows installer. Part of the [user acceptance tests](UAT). You ne
   3. Look for the folder `%LOCALAPPDATA%\FluutCAM`.
 - **Expected:** The uninstall ends without an error. FluutCAM is gone from the Start menu and its folder from `%LOCALAPPDATA%\Programs`. The folder in step 3, with your settings and crash reports, is still there if FluutCAM made it.
 - [ ] Pass
+
+### UAT-WIN-05 The log file
+
+- **Preconditions:** UAT-WIN-02.
+- **Steps:**
+  1. Start FluutCAM from the Start menu, wait until the window is open, and close it.
+  2. Open the folder `%LOCALAPPDATA%\FluutCAM\logs` in File Explorer.
+  3. Open `fluutcam.log` in Notepad.
+  4. Start and close FluutCAM again, and look in the folder again.
+- **Expected:** After step 1 the folder holds `fluutcam.log`. Its first line names FluutCAM, the version you installed (as in **About FluutCAM**) and `windows`. A later line names the graphics adapter, its backend (`Dx12` or `Gl`) and its driver; write them on the record sheet. After step 4 the folder holds `fluutcam.log` and `fluutcam.1.log`, and no other log files.
+- [ ] Pass

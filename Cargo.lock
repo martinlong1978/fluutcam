@@ -1335,6 +1335,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "env_filter"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "288efae2d67fb0418d01f837feb55c7a9cdc4c5db38d3dee91324a1c7ec6fd31"
+dependencies = [
+ "log",
+ "regex",
+]
+
+[[package]]
 name = "epaint"
 version = "0.36.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1503,6 +1513,7 @@ dependencies = [
  "eframe",
  "egui_dock",
  "egui_kittest",
+ "env_filter",
  "flate2",
  "fluut-cam",
  "fluut-core",
@@ -1516,6 +1527,7 @@ dependencies = [
  "glam",
  "image",
  "libm",
+ "log",
  "pollster 0.4.0",
  "resvg",
  "rfd",
