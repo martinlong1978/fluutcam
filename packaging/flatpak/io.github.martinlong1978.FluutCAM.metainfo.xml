@@ -46,6 +46,11 @@
   <url type="vcs-browser">https://github.com/martinlong1978/fluutcam</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0-beta.1" date="2026-11-28" type="development">
+      <description>
+        <p>First beta release, for testing the beta update channel.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-11">
       <description>
         <p>First release.</p>

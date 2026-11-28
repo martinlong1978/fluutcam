@@ -40,7 +40,14 @@ mod tests {
 
     #[test]
     fn version_is_the_workspace_version() {
-        assert_eq!(VERSION, "0.1.0");
+        // The version of `[workspace.package]` in the workspace manifest.
+        let manifest = include_str!("../../../Cargo.toml");
+        let section = manifest.split("[workspace.package]").nth(1).unwrap();
+        let line = section
+            .lines()
+            .find(|l| l.trim_start().starts_with("version"))
+            .unwrap();
+        assert_eq!(line.split('"').nth(1), Some(VERSION));
         assert!(version_string().starts_with(VERSION));
     }
 

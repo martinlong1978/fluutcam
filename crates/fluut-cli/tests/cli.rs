@@ -764,7 +764,6 @@ fn version_names_the_workspace_version() {
         String::from_utf8_lossy(&o.stdout).trim(),
         format!("fluut {}", fluut_core::build_info::version_string())
     );
-    assert!(String::from_utf8_lossy(&o.stdout).starts_with("fluut 0.1.0"));
 }
 
 /// A reference project: its directory and STEP stem, the writer of its

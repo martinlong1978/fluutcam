@@ -1,4 +1,4 @@
-(FluutCAM 0.1.0)
+(FluutCAM 0.2.0-beta.1)
 (Project: Reference suite)
 (Post: test/wrap-y)
 (Layers: test/wrap-y@1.0)

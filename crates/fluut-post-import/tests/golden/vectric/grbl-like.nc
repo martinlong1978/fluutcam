@@ -1,4 +1,4 @@
-(FluutCAM 0.1.0)
+(FluutCAM 0.2.0-beta.1)
 (Project: Reference suite)
 (Post: test/grbl-like)
 (Layers: test/grbl-like@1.0)

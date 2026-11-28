@@ -8,7 +8,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 
 - **Steps:**
   1. Run `fluut --version`.
-- **Expected:** One line, `fluut 0.1.0 (` followed by a build id and `)`. Exit status 0. Write the line on the record sheet.
+- **Expected:** One line, `fluut `, the version under test (for example `0.2.0-beta.1`), then a build id in brackets. Exit status 0. Write the line on the record sheet.
 - [ ] Pass
 
 ### UAT-CLI-02 Help
@@ -47,7 +47,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 - **Preconditions:** A copy of `block`.
 - **Steps:**
   1. Run `fluut post block.fluut --post fluut/linuxcnc -o block.ngc`.
-- **Expected:** The calculation lines, then `wrote block.ngc`. Exit status 0. The file starts with `(FluutCAM 0.1.0)`.
+- **Expected:** The calculation lines, then `wrote block.ngc`. Exit status 0. The file starts with `(FluutCAM <version>)`, the version under test.
 - [ ] Pass
 
 ### UAT-CLI-07 Each built-in post

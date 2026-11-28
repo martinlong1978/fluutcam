@@ -1496,7 +1496,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-app"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "bytemuck",
  "crc32fast",
@@ -1527,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-cam"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "cavalier_contours",
  "fluut-geom",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-cli"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1561,7 +1561,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-core"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64",
  "blake2",
@@ -1596,7 +1596,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-geom"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "approx",
  "criterion",
@@ -1609,7 +1609,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-i18n"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluent-bundle",
  "thiserror 2.0.21",
@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-2d"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-craftx"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-mesh"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -1652,7 +1652,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-step"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -1664,7 +1664,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-model"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "crc32fast",
  "libm",
@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-path"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "libm",
@@ -1689,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-post"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "fluut-model",
@@ -1705,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-post-import"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "fluut-model",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-script"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-sim"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "fluut-path",
@@ -1745,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-topo"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fluut-geom",
  "libm",
