@@ -656,16 +656,11 @@ fn reimport_runs_from_the_ribbon() {
     settle(&mut h);
     h.get_by_label("Re-import").click();
     settle(&mut h);
-    assert_eq!(
-        app(&mut h).jobs.last,
-        Some((
-            JobKind::Reimport,
-            Outcome::Reimported {
-                sources: 1,
-                unmatched: 0
-            }
-        ))
-    );
+    assert!(matches!(
+        &app(&mut h).jobs.last,
+        Some((JobKind::Reimport, Outcome::Reimported { reports }))
+            if reports.len() == 1 && reports[0].unmatched.is_empty()
+    ));
 }
 
 #[test]

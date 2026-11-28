@@ -147,7 +147,7 @@ Tests of importing model files, the copy rules, units, bad files and linked mode
 - **Preconditions:** `block` open (a copy of the project, with `block.step` in its folder).
 - **Steps:**
   1. Click **Re-import** in the Model stage.
-- **Expected:** The status bar says "Re-imported 1 models, 0 selections not found" (or the matching counts). The model looks the same. With no model in the project, **Re-import** is greyed out.
+- **Expected:** The window shows the **Model updated** report with one section for the model, and says that the file did not change. The status bar says "Re-imported 1 models, 0 selections not found" (or the matching counts). The model looks the same. With no model in the project, **Re-import** is greyed out.
 - [ ] Pass
 
 ### UAT-IMP-17 One body per shell
@@ -317,4 +317,14 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   2. Click **Update from this file**.
   3. Close FluutCAM and run `fluutcam my-part.fluut sent.craftx`.
 - **Expected:** Step 1 does not import a second model; a window says "This project already links the design in sent.craftx. Update it from this file instead?" with **Update from this file** and **Cancel**. Step 2 shows the report (revision 1 → 2); the Model panel now names `sent.craftx`. Step 3 opens the project and asks the same, now also with **Open in a new project**.
+- [ ] Pass
+
+### UAT-IMP-34 Re-import shows the report
+
+- **Preconditions:** UAT-IMP-24 done and saved as `my-part.fluut`, with one toolpath that has a picked face; `2-hole.craftx` copied over the linked file so that the picked face is no longer in the model.
+- **Steps:**
+  1. Click **Re-import** in the Model stage.
+  2. In the report, click **Show** on the line of the toolpath.
+  3. Click **Close**.
+- **Expected:** Step 1 shows the **Model updated** report (the same window as **Update**) with one section for the linked model. The line of the picked face says **Missing**, and the last line counts the broken toolpaths. Step 2 selects the toolpath, and the inspector says **This toolpath is broken**. Step 3 closes the report. With two models in the project, the report has one section for each.
 - [ ] Pass
