@@ -423,7 +423,9 @@ jobs:
 
   release:
     needs: [check, package-portable, package-macos, package-msi, package-appimage, package-flatpak]
-    runs-on: ubuntu-22.04
+    # 24.04: Ubuntu 22.04 has no minisign package. This job builds nothing
+    # that users run, so it need not match the Linux build's older glibc.
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       # Build provenance attestations (Sigstore keyless).
