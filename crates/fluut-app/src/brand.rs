@@ -3,7 +3,7 @@
 //! Brand colours (`assets/README.md`), the dark and light themes, the bundled
 //! UI font, and the rasters `build.rs` makes from the SVG logos (D13 §6.1).
 
-use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
+use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Stroke, Theme, Visuals};
 use std::sync::Arc;
 
 /// An sRGB colour.
@@ -158,10 +158,20 @@ impl Palette {
 }
 
 /// Applies the theme to every style of `ctx`.
+///
+/// The theme is set explicitly, so egui stops following the system theme,
+/// and both of egui's styles (dark and light) get the same visuals. Setting
+/// only the active style left the other one at egui's default: when the
+/// first frame reported a system theme different from egui's starting one,
+/// egui switched to that default style, and the panels drew in one theme
+/// while the viewport drew in the other.
 pub fn apply_theme(ctx: &egui::Context, dark: bool) {
     let p = Palette::get(dark);
-    ctx.set_visuals(p.visuals());
-    ctx.global_style_mut(|s| {
+    ctx.set_theme(if dark { Theme::Dark } else { Theme::Light });
+    for theme in [Theme::Dark, Theme::Light] {
+        ctx.set_visuals_of(theme, p.visuals());
+    }
+    ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = egui::Vec2::new(8.0, 6.0);
     });
 }
@@ -258,6 +268,36 @@ mod tests {
         assert_eq!(px(30, 30), [INK[0], INK[1], INK[2], 255]);
         assert_eq!(px(0, 0)[3], 0);
         assert_eq!(px(128, 20)[..3], CUTTER_ORANGE);
+    }
+
+    /// One frame with the system theme `system`, after `apply_theme(dark)`;
+    /// returns the panel colour and item spacing egui then draws with.
+    fn frame_after(dark: bool, system: Theme) -> (Color32, egui::Vec2) {
+        let ctx = egui::Context::default();
+        apply_theme(&ctx, dark);
+        let input = egui::RawInput {
+            system_theme: Some(system),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |_| {});
+        out.textures_delta.clear();
+        let style = ctx.global_style();
+        (style.visuals.panel_fill, style.spacing.item_spacing)
+    }
+
+    #[test]
+    fn the_system_theme_does_not_override_the_chosen_one() {
+        for dark in [true, false] {
+            for system in [Theme::Dark, Theme::Light] {
+                let (panel, spacing) = frame_after(dark, system);
+                assert_eq!(
+                    panel,
+                    c(Palette::get(dark).panel),
+                    "dark={dark} system={system:?}"
+                );
+                assert_eq!(spacing, egui::Vec2::new(8.0, 6.0));
+            }
+        }
     }
 
     #[test]

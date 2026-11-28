@@ -7,6 +7,12 @@
 //! `FLUUT_BENCH=<frames>` and `FLUUT_STARTUP=1` measure frame time and
 //! startup (see `fluut_app::bench`); `FLUUT_BENCH_SIM=1` simulates the first
 //! Setup and `FLUUT_NO_VSYNC=1` presents without vsync for those runs.
+//!
+//! Release builds on Windows are GUI programs, so starting the window opens
+//! no console. Their stdout and stderr reach a terminal only when
+//! redirected, so bench runs there pipe the output (`| cat`, `> file`).
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use eframe::egui;
 use fluut_app::updates::Updates;
@@ -25,6 +31,9 @@ fn main() -> eframe::Result {
             .with_icon(brand::icon_data()),
         ..Default::default()
     };
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = fluut_app::gpu::backends();
+    }
     if fluut_app::bench::no_vsync() {
         options.wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
     }
