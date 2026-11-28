@@ -253,6 +253,7 @@ pick-start = Pick
 pick-done = Done
 pick-start-for = Pick { $field } on the model
 pick-banner-one = Picking { $field }: click to choose · Esc or Done to finish
+pick-banner-direction = Picking { $field }: click a face, an edge or an axis of the triad (dashed is minus) · Esc or Done to finish
 pick-clear = Clear
 pick-remove = Remove
 pick-add-loop = Add closed loop ({ $count } edges)

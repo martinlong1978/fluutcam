@@ -6,8 +6,9 @@
 
 use super::editing::{gpu_harness, newer};
 use super::*;
-use crate::vm::pick::SetupPick;
+use crate::vm::pick::{PickMode, SetupPick};
 use egui::accesskit::Role;
+use fluut_model::project::{AxisDir, AxisPick, Orientation};
 
 /// `project` opened on the Setup stage, with Setup `s1` selected after
 /// the edits `(key, text)`.
@@ -130,4 +131,67 @@ fn the_viewport_axes_are_labelled() {
     for a in &t.arms {
         assert!(view.contains(a.label_at), "{a:?} in {view:?}");
     }
+}
+
+/// Clicks the middle of the arm of the triad that picks `dir`.
+fn click_arm(h: &mut Harness<'static, State>, dir: AxisDir) {
+    let arm = app(h)
+        .view
+        .triad
+        .arms
+        .iter()
+        .find(|a| a.pick == Some(dir))
+        .cloned()
+        .unwrap_or_else(|| panic!("no arm for {dir:?}"));
+    let at = arm.from + (arm.to - arm.from) * 0.7;
+    h.hover_at(at);
+    h.run_steps(2);
+    assert_eq!(app(h).view.triad.hover, Some(dir), "the arm is hovered");
+    assert_eq!(
+        app(h).ui.pick.as_ref().unwrap().hover,
+        None,
+        "the model under the arm is not"
+    );
+    h.drag_at(at);
+    h.run_steps(1);
+    h.drop_at(at);
+    h.run_steps(2);
+}
+
+#[test]
+fn a_click_on_an_axis_of_the_triad_picks_that_direction() {
+    let Some(mut h) = gpu_harness() else {
+        eprintln!("no wgpu adapter: the triad pick is skipped");
+        return;
+    };
+    h.step();
+    setup_of(&mut h, "block", &[]);
+    // Without a pick: X, Y and Z of W, labelled, and none picks.
+    let labels: Vec<String> = app(&mut h)
+        .view
+        .triad
+        .arms
+        .iter()
+        .map(|a| a.label.clone())
+        .collect();
+    assert_eq!(labels, ["X", "Y", "Z"]);
+    assert!(app(&mut h).view.triad.arms.iter().all(|a| a.pick.is_none()));
+    // Pick the X axis: the arms are the model's, both ways.
+    app(&mut h).ui.pick = Some(PickMode::for_setup("s1", SetupPick::XAxis));
+    h.run_steps(3);
+    assert_eq!(app(&mut h).view.triad.arms.len(), 6);
+    let r = snapshot(&mut h).revision;
+    click_arm(&mut h, AxisDir::NegY);
+    newer(&mut h, r);
+    assert_eq!(
+        snapshot(&mut h).project.setup("s1").unwrap().orientation,
+        Some(Orientation::ThreeAxis {
+            tool_axis: AxisPick::Axis(AxisDir::PosZ),
+            x_axis: AxisPick::Axis(AxisDir::NegY),
+        })
+    );
+    h.run_steps(2);
+    assert!(app(&mut h).ui.pick.is_none(), "one value, one pick");
+    let shown = h.get_by_role_and_label(Role::ComboBox, "X axis").value();
+    assert_eq!(shown.as_deref(), Some("-Y of the model"));
 }

@@ -10,8 +10,8 @@ use crate::scene::{FaceKind, SetupScene};
 use crate::session::Snapshot;
 use crate::vm::Selection;
 use crate::vm::inspector::value_edit;
-use crate::vm::setup::setup_pick_edit;
-use fluut_model::project::{AxisPick, Orientation, StockSpec};
+use crate::vm::setup::{setup_axis_edit, setup_pick_edit};
+use fluut_model::project::{AxisDir, AxisPick, Orientation, StockSpec};
 use fluut_model::setup::resolve_setup;
 use fluut_model::{PValue, Params, Sel, ToolpathTypeId};
 
@@ -249,6 +249,21 @@ impl PickMode {
             _ => Vec::new(),
         };
         Some(with_items(&self.toolpath, &self.path, items))
+    }
+
+    /// Whether this picks a Setup's direction, which an axis of the model
+    /// can also give.
+    pub fn picks_direction(&self) -> bool {
+        self.setup.is_some() && self.filter == PickFilter::Directions
+    }
+
+    /// A click on axis `dir` of the model (the viewport triad): the edit that
+    /// sets the direction to it, as the dropdown does. It ends the pick.
+    pub fn hit_axis(&mut self, s: &Snapshot, dir: AxisDir) -> Option<Edit> {
+        let (setup, role) = self.setup.as_ref().filter(|_| self.picks_direction())?;
+        let e = setup_axis_edit(s, setup, *role, dir).ok()?;
+        self.done = true;
+        Some(Edit::Model(e))
     }
 
     /// Takes up the offer: the edit that adds the rest of the loop.

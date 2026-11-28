@@ -8,6 +8,7 @@
 //! frame, with that Setup's toolpaths.
 
 use super::UiState;
+use super::triad::{MODEL_FRAME, Triad, arm_length};
 use crate::brand::{self, Palette, c};
 use crate::jobs::Jobs;
 use crate::scene::SetupScene;
@@ -52,7 +53,7 @@ pub struct ViewportState {
     /// Where each handle was drawn last frame, in screen points.
     pub(crate) handle_marks: Vec<(crate::vm::handles::HandleKind, Pos2)>,
     /// The axis triad as last drawn.
-    pub(crate) triad: super::triad::Triad,
+    pub(crate) triad: Triad,
 }
 
 /// The highlight changes only with the document or these.
@@ -112,6 +113,23 @@ fn scene_of<'a>(s: &'a Snapshot, id: &str) -> Option<&'a Arc<SetupScene>> {
             .as_ref()
             .filter(|_| id == crate::session::MODEL_SCENE)
     })
+}
+
+/// The axis triad: W's axes, or while a direction is picked the model's,
+/// with the one under `pointer` (#18, #19).
+fn triad(
+    camera: &Camera,
+    rect: Rect,
+    scene: Option<&SetupScene>,
+    pick: Option<&PickMode>,
+    pointer: Option<Pos2>,
+) -> Triad {
+    let model = pick
+        .filter(|m| m.picks_direction())
+        .map(|_| scene.and_then(|s| s.model_axes).unwrap_or(MODEL_FRAME));
+    let mut t = Triad::new(camera, rect, arm_length(scene), model);
+    t.hover = pointer.and_then(|q| t.hit(q));
+    t
 }
 
 /// The Setup the viewport shows for a selection.
@@ -294,10 +312,21 @@ pub fn show(
     }
     // What is under the pointer, while picking; only when it moved.
     let pointer = resp.hover_pos();
+    let triad = triad(
+        &vs.camera,
+        rect,
+        scene.map(|s| &**s),
+        state.pick.as_ref(),
+        pointer,
+    );
+    if triad.hover.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     if let Some(mode) = state.pick.as_mut() {
         if pointer != vs.hover_at {
             vs.hover_at = pointer;
-            mode.hover = pointer.and_then(|pos| {
+            // An axis of the triad under the pointer hides the model.
+            mode.hover = pointer.filter(|_| triad.hover.is_none()).and_then(|pos| {
                 let local = (pos - rect.min) * ppp;
                 let (x, y) = (local.x as u32, local.y as u32);
                 let hit = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, pick_mask(mode));
@@ -336,7 +365,14 @@ pub fn show(
         && let Some(pos) = resp.interact_pointer_pos()
     {
         let local = (pos - rect.min) * ppp;
-        if let Some(mode) = state.pick.as_mut() {
+        // Only a direction pick has arms to click.
+        if let Some(dir) = triad.hit(pos)
+            && let Some(mode) = state.pick.as_mut()
+        {
+            if let Some(e) = mode.hit_axis(&snap, dir) {
+                jobs.edit(e);
+            }
+        } else if let Some(mode) = state.pick.as_mut() {
             let (x, y) = (local.x as u32, local.y as u32);
             let hit = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, pick_mask(mode));
             if let Some(e) = entity(scene.map(|s| &**s), hit).and_then(|s| mode.hit(&snap, &s)) {
@@ -382,12 +418,8 @@ pub fn show(
             .project(v, glam::Vec2::new(size.x, size.y))
             .map(|q| rect.min + Vec2::new(q.x, q.y))
     };
-    vs.triad = super::triad::Triad::new(
-        &vs.camera,
-        rect,
-        super::triad::arm_length(scene.map(|s| &**s)),
-    );
-    vs.triad.draw(&painter, p);
+    triad.draw(&painter, p);
+    vs.triad = triad;
     // The tool at the playhead and the finding looked at.
     let tool = sim_frame
         .as_ref()
@@ -417,10 +449,10 @@ pub fn show(
         let (field, banner) = match &mode.setup {
             Some((_, role)) => (
                 tr(role.label_id()),
-                if matches!(role, SetupPick::Bodies) {
-                    "pick-banner"
-                } else {
-                    "pick-banner-one"
+                match role {
+                    SetupPick::Bodies => "pick-banner",
+                    SetupPick::StockBody => "pick-banner-one",
+                    _ => "pick-banner-direction",
                 },
             ),
             None => (

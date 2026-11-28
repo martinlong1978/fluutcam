@@ -33,6 +33,7 @@ use fluut_app::dialogs::{DialogKind, Dialogs};
 use fluut_app::jobs::CalcTargets;
 use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
+use fluut_app::vm::pick::{PickMode, SetupPick};
 use fluut_model::ToolpathTypeId;
 use fluut_model::project::DisplayUnit;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -146,6 +147,15 @@ const SHOTS: &[Shot] = &[
         shows: "The Bodies and Orientation groups of the Setup inspector: a check box for each body, and a list and Pick for each direction",
         crop: Some((950, 190, 322, 650)),
         run: |r| r.h.run_steps(2),
+    },
+    Shot {
+        name: "pick-direction",
+        shows: "Picking the X axis of a Setup: the triad shows the axes of the model both ways (dashed is minus)",
+        crop: Some((265, 220, 675, 440)),
+        run: |r| {
+            r.app().ui.pick = Some(PickMode::for_setup("s1", SetupPick::XAxis));
+            r.h.run_steps(3);
+        },
     },
     Shot {
         name: "ribbon-toolpaths",

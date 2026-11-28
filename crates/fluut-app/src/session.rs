@@ -125,6 +125,12 @@ pub struct Snapshot {
     pub broken: BTreeMap<String, Vec<fluut_core::BrokenPick>>,
 }
 
+/// The directions in W of the model's +X, +Y and +Z.
+fn model_axes_of(fr: &SetupFrame) -> [[f32; 3]; 3] {
+    let m = fr.to_work.matrix();
+    [m.x_axis, m.y_axis, m.z_axis].map(|v| v.normalize_or_zero().as_vec3().to_array())
+}
+
 /// The model points of a Setup's frame the work zero snaps to, with their
 /// place in W and in the model frame M.
 fn snap_points_of(fr: &SetupFrame) -> Vec<SnapPoint> {
@@ -979,6 +985,7 @@ impl State {
                         self.frame_errors.remove(&s.id);
                         let mut scene = SetupScene::new(&fr.geometry, Some(&fr.stock));
                         scene.snap = snap_points_of(&fr);
+                        scene.model_axes = Some(model_axes_of(&fr));
                         if let Some((list, deg)) = &fixtures {
                             let x = (fr.stock.min.x(), fr.stock.max.x());
                             scene.add_fixtures(list, x, *deg);
