@@ -175,7 +175,13 @@ pub struct UiH {
 }
 
 /// Compares dotted versions (`"1.2"` < `"1.10"`); missing parts are 0.
+/// A pre-release or build suffix of the running version (`0.2.0-beta.1`,
+/// `1.0.0+abc`) is ignored, so a beta meets the release it leads up to and
+/// a script written for that release can be tried on it. A required version
+/// must be plain numbers.
 pub fn version_at_least(have: &str, need: &str) -> Result<bool, String> {
+    let have = have.trim();
+    let have = have.split(['-', '+']).next().unwrap_or(have);
     let parse = |s: &str| -> Result<Vec<u64>, String> {
         s.trim()
             .split('.')
@@ -498,4 +504,28 @@ pub fn register(e: &mut Engine, rt: &Rt) {
     toolpath::register(e);
     model::register(e);
     library::register(e);
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::version_at_least;
+
+    #[test]
+    fn dotted_versions_compare_by_number() {
+        assert_eq!(version_at_least("1.10", "1.2"), Ok(true));
+        assert_eq!(version_at_least("1.2", "1.10"), Ok(false));
+        assert_eq!(version_at_least("1.0.0", "1"), Ok(true));
+    }
+
+    #[test]
+    fn a_pre_release_meets_its_own_release() {
+        assert_eq!(version_at_least("0.2.0-beta.1", "0.2"), Ok(true));
+        assert_eq!(version_at_least("0.2.0-beta.1", "1.0"), Ok(false));
+        assert_eq!(version_at_least("1.0.0+abc", "1.0"), Ok(true));
+    }
+
+    #[test]
+    fn a_required_version_must_be_numbers() {
+        assert!(version_at_least("1.0.0", "1.0-beta").is_err());
+    }
 }

@@ -37,7 +37,7 @@ fluut.log(`Added drilling for ${holes.len} holes`);
 #[test]
 fn spec_example() {
     let (s, _, perm) = open("holes", "spec_example");
-    // This build is 0.1: the header refuses it with a clear message.
+    // This build is older than 1.0: the header refuses it with a clear message.
     let c = Arc::new(Console::new());
     let o = run(
         SPEC_EXAMPLE,
