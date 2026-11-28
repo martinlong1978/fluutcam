@@ -140,7 +140,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 
 - **Steps:**
   1. Run `fluut update-check`.
-- **Expected:** In a build with no update key (every build for now): `fluut: no update key in this build` and exit status 3. In a build with the key, it states whether a newer version exists and exits 0, or exits 1 if the check failed. The program does not download or install anything.
+- **Expected:** In a build with no update key (built from a commit before 2026-11-28): `fluut: no update key in this build` and exit status 3. In a build with the key, it states whether a newer version exists and exits 0, or exits 1 if the check failed. The program does not download or install anything.
 - [ ] Pass
 
 ### UAT-CLI-19 Run from another folder

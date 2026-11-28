@@ -36,7 +36,7 @@ The status bar says "Version 0.2.0 is available". Open **Settings** and choose *
 
 ### When the check cannot run
 
-- "This build has no update key, so it cannot check for updates." A build made without the project's signing key cannot verify the list, so it does not ask for it. At the time of writing the key has not been generated yet, so every build says this and the check is switched off.
+- "This build has no update key, so it cannot check for updates." A build made without the project's signing key cannot verify the list, so it does not ask for it. Builds from 2026-11-28 on carry the key; a build of an older commit says this and the check is switched off.
 - "The update check failed: ...". Usually there is no network. FluutCAM does not retry until the next day.
 
 ### On the command line
