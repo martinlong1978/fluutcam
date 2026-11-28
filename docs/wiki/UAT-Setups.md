@@ -503,7 +503,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Step 1: **Index angle** shows 90 and the pointer is at the 90 mark (the angle after adding the parent's 0). After step 2 the pointer is at 270, and the saved line is `index_angle = { mode = "relative", value = -90 }` (270 relative to the parent's 0, written in the range -180 to 180). In step 4 the 3-axis and the rotary Setups draw no ring and no pointer.
 - [ ] Pass
 
-### UAT-SET-52 Group headings and Pick beside its list
+### UAT-SET-57 Group headings and Pick beside its list
 
 - **Preconditions:** A project with `block.step` and a 3-axis Setup, selected. Use the dark theme, then the light theme.
 - **Steps:**
@@ -514,7 +514,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Each group (Setup, Bodies, Orientation, Stock, Work zero, Clearance and so on) starts with a heading in larger text and a line across the panel. A heading is not in the column of the row names. The lists and boxes of all groups start at the same left edge, and all lists have the same width. The **Pick** button is on the same line as its list, to the right, for **Tool axis (up)**, **X axis**, **Rotary axis** and **A = 0 toward**, and to the right of **All bodies**. The **Pick** buttons line up. After **Pick**, **Done** takes its place on the same line. A long value ends in "…" and its tooltip shows all of it.
 - [ ] Pass
 
-### UAT-SET-53 The axis names in the viewport
+### UAT-SET-58 The axis names in the viewport
 
 - **Preconditions:** A project with `block.step` and a 3-axis Setup, selected.
 - **Steps:**
@@ -527,7 +527,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - [ ] Pass
 
-### UAT-SET-54 Pick a direction on the axis arrows
+### UAT-SET-59 Pick a direction on the axis arrows
 
 - **Preconditions:** A project with `block.step` and a 3-axis Setup, selected.
 - **Steps:**
