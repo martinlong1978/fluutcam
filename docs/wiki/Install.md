@@ -9,7 +9,7 @@ You get two programs:
 
 ## Windows
 
-**Installer (recommended).** Run `fluutcam-<version>-windows-x86_64.msi`.
+**Installer (recommended).** Run `fluutcam-<version>-windows-x86_64.msi`. It shows a progress bar and closes by itself when it is done; FluutCAM is then in the Start menu.
 
 - It installs for your user only. You do not need administrator rights.
 - It installs to `%LOCALAPPDATA%\Programs\FluutCAM` and adds FluutCAM to the Start menu.

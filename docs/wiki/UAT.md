@@ -46,6 +46,7 @@ The tests use the ribbon: click the stage tab (Model, Setup, Toolpaths, Simulate
 | [Import posts](UAT-Posts-Import) | UAT-PPI | `fluut posts import` of a Vectric post (UAT-PPI-01 to 10): result, posting with it, refusals, base posts, overwrite, ids, wrapped rotary output, a real Vectric post; **Import post…** in the window (UAT-PPI-11 to 16): result, using the post in a project, a post outside `posts`, cancel and overwrite, refusals, base posts |
 | [Import tools](UAT-Tools) | UAT-TLS | Import of a Fusion tool library, in the window (UAT-TLS-09 to 16, including using a library in a project) and with `fluut tools import` (UAT-TLS-01 to 08), and a project's library references on the command line (UAT-TLS-17): result, overwrite, ids, bad files, bad arguments |
 | [Install (Flatpak)](UAT-Install) | UAT-INS | Installing, running, file dialogs and uninstalling the Linux Flatpak |
+| [Install (Windows)](UAT-Install-Windows) | UAT-WIN | Installing the MSI, starting from the Start menu, the theme with either Windows mode, uninstalling |
 
 ## Record sheet
 
