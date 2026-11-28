@@ -6,6 +6,10 @@ FluutCAM reports a problem as a diagnostic: a message with a code. An **error** 
 
 The message in your window may fill in numbers and names where this page shows `…`. A code with `<type>` appears once for each toolpath type, with the type id in its place. See [Troubleshooting](Troubleshooting) for the problems you are most likely to meet first.
 
+## The log file
+
+The messages on this page have a code. The window also writes a log file with technical messages that have no code, for example the graphics adapter it uses and the errors of the graphics driver. The log is `logs/fluutcam.log` in FluutCAM's data folder (`%LOCALAPPDATA%\FluutCAM\logs\fluutcam.log` on Windows). `fluutcam.1.log` beside it is the log of the start before. To get more detail, set the environment variable `RUST_LOG` to `debug` before you start FluutCAM. Attach the log when you report a problem. [Troubleshooting](Troubleshooting#the-log-file) tells you where the log is on each system and how to use `RUST_LOG`.
+
 ## Settings (`param`)
 
 | Code | Kind | Message | What it means and what to do |

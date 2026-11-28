@@ -628,8 +628,9 @@ impl Worker {
         }
     }
 
-    /// Re-imports every geometry source, in project order. The first
-    /// failure stops it; the sources done stay re-imported.
+    /// Re-imports every geometry source, in project order, with one report
+    /// each (as an update). The first failure stops it; the sources done
+    /// stay re-imported.
     fn reimport(&mut self) -> Outcome {
         let Some(st) = self.state.as_mut() else {
             return Outcome::Failed(vec![no_project()]);
@@ -641,15 +642,15 @@ impl Worker {
             .iter()
             .map(|g| g.id.clone())
             .collect();
-        let (mut sources, mut unmatched) = (0, 0);
+        let mut reports = Vec::new();
         for id in ids {
             match st.session.reimport(&id) {
                 Ok(r) => {
-                    sources += 1;
-                    unmatched += r.unmatched.len();
-                    for d in r.diagnostics {
+                    // The report shows the picks; the rest goes to Messages.
+                    for d in r.other_diagnostics() {
                         push_unique(&mut st.session.warnings, d);
                     }
+                    reports.push(r);
                 }
                 Err(d) => {
                     self.snapshot();
@@ -659,7 +660,7 @@ impl Worker {
         }
         st.edit_error = None;
         self.snapshot();
-        Outcome::Reimported { sources, unmatched }
+        Outcome::Reimported { reports }
     }
 
     /// Updates linked models (spec 03 §3.5 item 4): re-reads each file and

@@ -8,9 +8,10 @@ Tests of the Windows installer. Part of the [user acceptance tests](UAT). You ne
 
 - **Steps:**
   1. Double-click the `.msi`. If SmartScreen warns about an unsigned build, choose **More info** and **Run anyway**, and write that on the record sheet.
-  2. Wait for the progress bar to close.
-  3. Open the Start menu and search for FluutCAM.
-- **Expected:** No administrator prompt. The installer shows a progress bar and closes by itself; it has no other pages. FluutCAM is in the Start menu with its icon. The folder `%LOCALAPPDATA%\Programs\FluutCAM` holds `fluutcam.exe`, `fluut.exe` and the two licence files.
+  2. On the welcome page, click **Install**.
+  3. Wait for the finish page. Leave the box **Start FluutCAM** ticked and click **Finish**.
+  4. Close FluutCAM. Open the Start menu and search for FluutCAM.
+- **Expected:** No administrator prompt. The installer shows a welcome page with **Install** and **Cancel**, and no licence page and no folder page. A progress bar shows while it installs. The finish page says the setup is complete and has the box **Start FluutCAM**, ticked. **Finish** closes the installer and the FluutCAM window opens. FluutCAM is in the Start menu with its icon. The folder `%LOCALAPPDATA%\Programs\FluutCAM` holds `fluutcam.exe`, `fluut.exe` and the two licence files.
 - [ ] Pass
 
 ### UAT-WIN-02 Start it from the Start menu
@@ -42,4 +43,15 @@ Tests of the Windows installer. Part of the [user acceptance tests](UAT). You ne
   2. Look in the Start menu and in `%LOCALAPPDATA%\Programs`.
   3. Look for the folder `%LOCALAPPDATA%\FluutCAM`.
 - **Expected:** The uninstall ends without an error. FluutCAM is gone from the Start menu and its folder from `%LOCALAPPDATA%\Programs`. The folder in step 3, with your settings and crash reports, is still there if FluutCAM made it.
+- [ ] Pass
+
+### UAT-WIN-05 The log file
+
+- **Preconditions:** UAT-WIN-02.
+- **Steps:**
+  1. Start FluutCAM from the Start menu, wait until the window is open, and close it.
+  2. Open the folder `%LOCALAPPDATA%\FluutCAM\logs` in File Explorer.
+  3. Open `fluutcam.log` in Notepad.
+  4. Start and close FluutCAM again, and look in the folder again.
+- **Expected:** After step 1 the folder holds `fluutcam.log`. Its first line names FluutCAM, the version you installed (as in **About FluutCAM**) and `windows`. A later line names the graphics adapter, its backend (`Dx12` or `Gl`) and its driver; write them on the record sheet. After step 4 the folder holds `fluutcam.log` and `fluutcam.1.log`, and no other log files.
 - [ ] Pass

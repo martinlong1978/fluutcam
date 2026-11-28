@@ -187,16 +187,11 @@ fn reimport_keeps_body_stock_and_orientation_picks() {
     edit(&mut h, "orientation.x_axis", "face:f-588.14");
     app(&mut h).jobs.reimport();
     settle(&mut h);
-    assert_eq!(
-        app(&mut h).jobs.last,
-        Some((
-            JobKind::Reimport,
-            Outcome::Reimported {
-                sources: 1,
-                unmatched: 0
-            }
-        ))
-    );
+    assert!(matches!(
+        &app(&mut h).jobs.last,
+        Some((JobKind::Reimport, Outcome::Reimported { reports }))
+            if reports.len() == 1 && reports[0].unmatched.is_empty()
+    ));
     assert_eq!(bodies(&mut h), Some(vec!["b-588".to_owned()]));
     let o = snapshot(&mut h)
         .project

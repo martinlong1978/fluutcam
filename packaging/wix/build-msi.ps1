@@ -4,7 +4,9 @@
 #
 # Writes <Out>\fluutcam-<Version>-windows-x86_64.msi. Used by release.yml and
 # packaging.yml. WiX is pinned here; it is installed as a .NET tool when `wix`
-# is not on the PATH or has a different version.
+# is not on the PATH or has a different version. The installer pages need the
+# WiX UI extension of the same version, added to the global WiX extension cache
+# when it is not there yet.
 param(
   [Parameter(Mandatory)] [string] $Version,
   [Parameter(Mandatory)] [string] $BinDir,
@@ -30,6 +32,12 @@ if (-not $wix -or -not ((& wix --version) -like "$WixVersion*")) {
   $env:PATH = "$env:USERPROFILE\.dotnet\tools$([IO.Path]::PathSeparator)$env:PATH"
 }
 
+$uiExt = "WixToolset.UI.wixext/$WixVersion"
+if (-not ((wix extension list -g | Out-String) -match [regex]::Escape("WixToolset.UI.wixext $WixVersion"))) {
+  wix extension add -g $uiExt
+  if ($LASTEXITCODE -ne 0) { throw "wix extension add $uiExt failed" }
+}
+
 foreach ($f in "$BinDir\fluutcam.exe", "$BinDir\fluut.exe", $IconFile,
                "$RootDir\LICENSE-APACHE", "$RootDir\LICENSE-MIT") {
   if (-not (Test-Path $f)) { throw "missing input $f" }
@@ -37,7 +45,7 @@ foreach ($f in "$BinDir\fluutcam.exe", "$BinDir\fluut.exe", $IconFile,
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $msi = Join-Path $Out "fluutcam-$Version-windows-x86_64.msi"
-wix build -arch x64 -o $msi `
+wix build -arch x64 -ext $uiExt -o $msi `
   -d "Version=$msiVersion" -d "BinDir=$BinDir" -d "IconFile=$IconFile" -d "RootDir=$RootDir" `
   (Join-Path $PSScriptRoot 'fluutcam.wxs')
 if ($LASTEXITCODE -ne 0) { throw 'wix build failed' }

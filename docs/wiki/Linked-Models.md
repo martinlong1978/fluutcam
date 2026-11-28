@@ -36,6 +36,8 @@ FluutCAM checks the linked files when its window gains focus and every 2 seconds
 - **Update** reads the file again and finds every pick by its name. It is one undo step: **Undo** brings the old revision back, picks and all.
 - **Later** hides the notice until the file changes again. The Update button in the Model panel still works.
 
+The **Re-import** button in the Model stage of the ribbon also shows this report. It reads the files of every model in the project, so the report has one section for each model. For a linked model it says the same as Update. A model that is not linked (a STEP or STL file) has no names to find, so its section can only list the picks that FluutCAM could not find again. If nothing changed, the sections say so.
+
 After an update, the toolpaths whose model changed are marked stale (amber dot). Calculate them again.
 
 ## The update report

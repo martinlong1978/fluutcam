@@ -6,7 +6,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **The viewport is off and says "No GPU device: the viewport is off".** FluutCAM could not start the 3-D drawing, usually because the graphics driver is missing or too old. Everything else works, including calculating and posting. Update the graphics driver, or try another computer for the 3-D view.
 
-**The window does not open, or closes at once** (Windows). The graphics driver crashed FluutCAM while it was starting. FluutCAM uses DX12 on Windows, with OpenGL as the fallback; it does not use Vulkan, because some Intel Vulkan drivers crash at this point. Update the graphics driver. To try another backend, start FluutCAM from PowerShell with `$env:WGPU_BACKEND="gl"; & "$env:LOCALAPPDATA\Programs\FluutCAMluutcam.exe"` (or `dx12`, or `vulkan`), and say in your issue which one works.
+**The window does not open, or closes at once** (Windows). The graphics driver crashed FluutCAM while it was starting. FluutCAM uses DX12 on Windows, with OpenGL as the fallback; it does not use Vulkan, because some Intel Vulkan drivers crash at this point. Update the graphics driver. To try another backend, start FluutCAM from PowerShell with `$env:WGPU_BACKEND="gl"; & "$env:LOCALAPPDATA\Programs\FluutCAM\fluutcam.exe"` (or `dx12`, or `vulkan`), and say in your issue which one works. Attach the [log file](#the-log-file) of the start that failed: it names the graphics adapter and its driver.
 
 **No file dialog opens** (Linux). The dialogs use the desktop portal, `xdg-desktop-portal`, with a backend for your desktop. Install it and start FluutCAM again. Meanwhile you can start the window with the project as the first argument: `fluutcam my-part.fluut`.
 
@@ -87,6 +87,25 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **The AppImage will not start.** It needs FUSE 2 (`libfuse2`) and glibc 2.35 or later. Without FUSE, run it with `--appimage-extract-and-run` as the first argument.
 
+## The log file
+
+The window writes a log file each time it starts. It is in the folder `logs` in FluutCAM's data folder:
+
+- Windows: `%LOCALAPPDATA%\FluutCAM\logs\fluutcam.log`
+- macOS: `~/Library/Application Support/FluutCAM/logs/fluutcam.log`
+- Linux: `~/.local/share/fluutcam/logs/fluutcam.log` (or `$XDG_DATA_HOME/fluutcam/logs`); in the Flatpak, `~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam/logs`
+
+`fluutcam.log` is the log of the last start. `fluutcam.1.log` is the log of the start before it. Each start moves `fluutcam.log` to `fluutcam.1.log` and deletes the older `fluutcam.1.log`. So if FluutCAM crashed and you started it again, the log of the crash is in `fluutcam.1.log`.
+
+The log holds the version, the operating system, the graphics adapter and its driver, and the warnings and errors. Each line is written at once, so a crash keeps the lines before it. The log stays on your computer, and it does not hold the contents of your files. The command-line program `fluut` does not write a log file; it prints its messages.
+
+**More detail.** Set the environment variable `RUST_LOG` before you start FluutCAM:
+
+- Windows, in PowerShell: `$env:RUST_LOG="debug"; & "$env:LOCALAPPDATA\Programs\FluutCAM\fluutcam.exe"`
+- macOS and Linux: `RUST_LOG=debug fluutcam`
+
+`info` adds a little, `debug` adds more and `trace` adds the most. `RUST_LOG=warn,wgpu_core=info` adds detail from one part only (here the graphics library). Without `RUST_LOG`, the log holds the warnings and errors, and short notes from FluutCAM itself. A log with more detail can hold the names of your files and folders, so read it before you attach it to an issue.
+
 ## Reporting a problem
 
 Open an issue at <https://github.com/martinlong1978/fluutcam/issues>. Please include:
@@ -95,6 +114,7 @@ Open an issue at <https://github.com/martinlong1978/fluutcam/issues>. Please inc
 - your system (Windows, macOS or Linux, and its version);
 - what you did, what you expected and what happened;
 - the messages, copied from the Messages tab or from the command line;
+- the [log file](#the-log-file), `fluutcam.log` (or `fluutcam.1.log` if FluutCAM crashed and you started it again);
 - the project, if you can share it, or a small model that shows the problem.
 
 If FluutCAM crashed, there is a report in its data folder (see [Settings and updates](Settings-and-Updates)). It stays on your computer unless you send it, and holds the error, the version and your operating system, not your project.
