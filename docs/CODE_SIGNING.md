@@ -60,6 +60,10 @@ scripts and workflows are source code: changes to them are reviewed like any oth
   minisign -Vm SHA256SUMS -P <public key from the release notes>
   ```
 
+  The key is `RWQ+FwDjCVnJWp3epqClZdGvvD/bWsGqH1Ea60hV5EIHvtYxHl8+q3pn` (key id
+  `5AC95909E300173E`), also in [`packaging/minisign.pub`](../packaging/minisign.pub), so
+  `minisign -Vm SHA256SUMS -p packaging/minisign.pub` works from a checkout.
+
 - **Windows signature:** file Properties → Digital Signatures, or
   `Get-AuthenticodeSignature fluutcam.exe` in PowerShell.
 

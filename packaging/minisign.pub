@@ -1,8 +1,2 @@
-# FluutCAM update key (minisign public key), made 2026-11-28.
-#
-# The app checks the signed release lists (releases.json, releases-beta.json)
-# and SHA256SUMS against this key before it offers an update. It must be the
-# same key as the MINISIGN_PUBLIC_KEY secret of the release workflow. Never put
-# a secret key here.
-untrusted comment: minisign public key 5AC95909E300173E
+untrusted comment: FluutCAM update key 5AC95909E300173E
 RWQ+FwDjCVnJWp3epqClZdGvvD/bWsGqH1Ea60hV5EIHvtYxHl8+q3pn
