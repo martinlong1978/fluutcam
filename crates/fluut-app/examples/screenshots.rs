@@ -135,7 +135,7 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "setup-handles",
         shows: "The handles of a selected Setup on the model: the work zero (a ring) and the block margins (orange squares)",
-        crop: Some((265, 220, 720, 440)),
+        crop: Some((265, 220, 675, 440)),
         run: |r| {
             r.app().ui.selection = Selection::Setup("s1".into());
             r.h.run_steps(4);
@@ -144,7 +144,7 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "setup-bodies-orientation",
         shows: "The Bodies and Orientation groups of the Setup inspector: a check box for each body, and a list and Pick for each direction",
-        crop: Some((988, 190, 284, 650)),
+        crop: Some((950, 190, 322, 650)),
         run: |r| r.h.run_steps(2),
     },
     Shot {

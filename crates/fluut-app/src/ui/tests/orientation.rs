@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The Orientation section of the Setup inspector and the axis triad of
+//! the viewport: section headings (#16), Pick beside its combo (#17), a
+//! click on an axis of the triad picks it (#18) and the axis labels (#19).
+
+use super::editing::newer;
+use super::*;
+use crate::vm::pick::SetupPick;
+use egui::accesskit::Role;
+
+/// `project` opened on the Setup stage, with Setup `s1` selected after
+/// the edits `(key, text)`.
+fn setup_of(h: &mut Harness<'static, State>, project_name: &str, edits: &[(&str, &str)]) {
+    open(h, project(project_name));
+    stage(h, "SETUP");
+    for (key, text) in edits {
+        let s = snapshot(h);
+        let e = crate::vm::setup::setup_edit(&s, "s1", key, text).unwrap();
+        let r = s.revision;
+        app(h).jobs.edit(crate::jobs::Edit::Model(e));
+        newer(h, r);
+    }
+    app(h).ui.selection = Selection::Setup("s1".into());
+    h.run_steps(3);
+}
+
+fn combo(h: &Harness<'static, State>, label: &str) -> egui::Rect {
+    h.get_by_role_and_label(Role::ComboBox, label).rect()
+}
+
+/// The Pick or Done button on the row of `r`.
+fn pick_beside(h: &Harness<'static, State>, r: egui::Rect) -> egui::Rect {
+    h.get_all_by_role(Role::Button)
+        .map(|n| n.rect())
+        .filter(|b| (b.center().y - r.center().y).abs() < 2.0 && b.left() >= r.right())
+        .min_by(|a, b| a.left().total_cmp(&b.left()))
+        .unwrap_or_else(|| panic!("no button on the row of {r:?}"))
+}
+
+#[test]
+fn group_headings_are_headings_with_their_rows_under_them() {
+    let mut h = harness();
+    h.step();
+    setup_of(&mut h, "block", &[]);
+    let general = h.get_by_role_and_label(Role::Heading, "Setup").rect();
+    for name in ["Setup", "Bodies", "Orientation", "Stock", "Work zero"] {
+        h.get_by_role_and_label(Role::Heading, name);
+    }
+    let head = h.get_by_role_and_label(Role::Heading, "Orientation").rect();
+    // A heading spans the panel; it is not in the label column.
+    assert!(
+        head.width() > 200.0,
+        "the heading spans the width: {head:?}"
+    );
+    assert!((head.width() - general.width()).abs() < 1.0);
+    // Its rows come under it, and the value column lines up with the
+    // other groups'.
+    let tool = combo(&h, "Tool axis (up)");
+    let x = combo(&h, "X axis");
+    assert!(tool.top() > head.bottom() && x.top() > tool.bottom());
+    let kind = combo(&h, "Kind");
+    let stock = combo(&h, "Type");
+    for r in [tool, x, stock] {
+        assert!((r.left() - kind.left()).abs() < 1.0, "{r:?} vs {kind:?}");
+    }
+}
+
+#[test]
+fn pick_sits_beside_each_direction_combo() {
+    let mut h = harness();
+    h.step();
+    setup_of(&mut h, "block", &[]);
+    let rows = ["Tool axis (up)", "X axis"];
+    let combos: Vec<egui::Rect> = rows.iter().map(|l| combo(&h, l)).collect();
+    let picks: Vec<egui::Rect> = combos.iter().map(|c| pick_beside(&h, *c)).collect();
+    assert!((combos[0].width() - combos[1].width()).abs() < 1.0);
+    assert!((picks[0].left() - picks[1].left()).abs() < 1.0);
+    // The rotary kind: the rotary axis and A = 0.
+    let mut h = harness();
+    h.step();
+    setup_of(
+        &mut h,
+        "plate",
+        &[("machine", "shop/router-4x@1"), ("kind", "rotary")],
+    );
+    h.get_by_role_and_label(Role::Heading, "Orientation");
+    let rotary = combo(&h, "Rotary axis");
+    let zero = combo(&h, "A = 0 toward");
+    let (p, q) = (pick_beside(&h, rotary), pick_beside(&h, zero));
+    assert!((rotary.width() - zero.width()).abs() < 1.0);
+    assert!((p.left() - q.left()).abs() < 1.0);
+    // Clicking it starts the pick of that row.
+    let b = h
+        .get_all_by_label("Pick")
+        .find(|n| (n.rect().center().y - zero.center().y).abs() < 2.0)
+        .unwrap();
+    b.click();
+    h.run_steps(2);
+    assert_eq!(
+        app(&mut h).ui.pick.as_ref().and_then(|p| p.setup.clone()),
+        Some(("s1".to_owned(), SetupPick::AZero))
+    );
+    // Done takes the place of Pick, on the same row.
+    let done = h.get_by_label("Done").rect();
+    assert!((done.center().y - zero.center().y).abs() < 2.0);
+}
+
+#[test]
+fn the_bodies_pick_sits_beside_all_bodies() {
+    let mut h = harness();
+    h.step();
+    setup_of(&mut h, "plate", &[]);
+    let all = h.get_by_role_and_label(Role::CheckBox, "All bodies").rect();
+    pick_beside(&h, all);
+}

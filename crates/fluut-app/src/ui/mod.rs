@@ -194,7 +194,7 @@ fn default_dock() -> DockState<Tab> {
     let mut dock = DockState::new(vec![Tab::Viewport]);
     let tree = dock.main_surface_mut();
     let [rest, _] = tree.split_left(NodeIndex::root(), 0.2, vec![Tab::Browser]);
-    let [rest, _] = tree.split_right(rest, 0.72, vec![Tab::Inspector]);
+    let [rest, _] = tree.split_right(rest, 0.68, vec![Tab::Inspector]);
     tree.split_below(rest, 0.8, vec![Tab::Messages, Tab::Simulation]);
     dock
 }
