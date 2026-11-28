@@ -29,6 +29,8 @@ On macOS, use **Cmd** where this page says **Ctrl**.
 | Click | Pick the face or toolpath under the pointer. In pick mode: add or remove the face or curve |
 | Double-click | Zoom to fit |
 
+The view cube in the top-right corner of the viewport turns the view to the standard directions with a click. See [Interface tour](Interface-Tour). The standard views have no keyboard shortcuts yet.
+
 ## Browser and pick mode
 
 | Key | Result |
