@@ -601,3 +601,14 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. Drag down until the model is upright again. Click a face of the cube while the model is upside down.
 - **Expected:** Step 1: the view does not stop at straight above or straight below. It goes over the top and on round, as sideways dragging does, and the cube turns with it. Step 2: you see the back of the model, upside down. Step 3: the near side of the model moves with the pointer, the same way as when the model is upright. Step 4: the model comes upright again. Clicking a cube face turns the view in one short movement and ends upright, looking at that face.
 - [ ] Pass
+
+### UAT-SET-61 Hidden edges stay hidden when zoomed out
+
+- **Preconditions:** A project with a detailed model open, for example a model with many holes, fillets and ribs, and a Setup shown in the viewport.
+- **Steps:**
+  1. Double-click in the viewport to fit the whole model. Look at the model from above and at an angle.
+  2. Scroll the wheel to zoom out until the model is a small part of the viewport. Then zoom out further.
+  3. Zoom in a long way, until a single hole or fillet fills the viewport. Orbit over the top to see the back.
+  4. At each zoom, look at the edges of curved faces (holes, fillets, cylinders) on the near side. Calculate and simulate a toolpath, and look at the stock box and the toolpaths.
+- **Expected:** At every zoom only the edges you can see are drawn. The edges on the far side of the model do not show through its faces, however far you zoom out. The edges of curved faces on the near side are drawn whole, with no gaps, at every zoom. The stock box, the toolpaths and the fixtures draw as before.
+- [ ] Pass
