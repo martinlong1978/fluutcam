@@ -328,3 +328,13 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   3. Click **Close**.
 - **Expected:** Step 1 shows the **Model updated** report (the same window as **Update**) with one section for the linked model. The line of the picked face says **Missing**, and the last line counts the broken toolpaths. Step 2 selects the toolpath, and the inspector says **This toolpath is broken**. Step 3 closes the report. With two models in the project, the report has one section for each.
 - [ ] Pass
+
+### UAT-IMP-35 Faces meet at their edges, and curved faces look round
+
+- **Preconditions:** A new, empty project. `dome.step` and `holes.step` from `crates/fluut-cli/tests/projects/`, and any STEP model of your own with fillets and narrow faces (a chess piece is a good test).
+- **Steps:**
+  1. Import `dome.step`. Orbit round it and zoom in close where the dome meets the flat faces.
+  2. Import `holes.step`. Zoom in on the rim of each hole.
+  3. Import your own model. Zoom in on fillets, on narrow faces, and on the sharp corners where two edges meet at a small angle.
+- **Expected:** No background shows through anywhere: each face reaches its edges, including at narrow corners. The drawn edge lines sit on the borders of the shaded faces. Curved faces look round at normal zoom, with no visible flat facets on fillets and holes; facets may show only when zoomed in very close.
+- [ ] Pass

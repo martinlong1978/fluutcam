@@ -6,10 +6,10 @@
 //! Built on the worker thread, so the UI thread only uploads buffers. Display
 //! values never reach an output, so `f32` and coarse sampling are fine here.
 //!
-//! Faces are sampled on a (u, v) grid refined near the trim loops and kept
-//! where the loops' polylines contain the sample (`fluut_topo::trim`). Their
-//! borders are therefore stepped at the finest grid level; the exact edges
-//! are drawn on top. A trimmed tessellation (D03 §7) replaces this later.
+//! Faces are triangulated in (u, v): a constrained Delaunay triangulation of
+//! the trim loops' polylines (`fluut_topo::trim`) and of a grid of points
+//! inside them, keeping the triangles inside the loops. The mesh therefore
+//! meets each edge's polyline exactly; the exact edges are drawn on top.
 
 use fluut_cam::drive::is_horizontal_plane;
 use fluut_cam::geometry::{BodyGeom, SetupGeometry, edge_id, face_id};
@@ -18,6 +18,7 @@ use fluut_model::project::Fixture;
 use fluut_path::{Motion, Segment, ToolpathResult, linearize};
 use fluut_topo::BrepBody;
 use fluut_topo::trim::{loop_polyline, winding};
+use spade::{ConstrainedDelaunayTriangulation, Triangulation};
 use std::collections::BTreeMap;
 
 /// A face mesh: triangles with a pick index per vertex.
@@ -208,10 +209,23 @@ pub struct ToolpathLines {
 
 /// Chord for edge polylines and linearised arcs, mm.
 const CHORD: f64 = 0.02;
-/// Cells along the longer side of a face in 3-D, before refinement.
+/// Cells along the longer side of a face in 3-D.
 const GRID: usize = 24;
-/// Refinement levels near the trim loops (each halves the cell).
-const REFINE: u32 = 3;
+/// Grid points closer than this many cells to a loop are left out, so the
+/// triangles along the border are not slivers.
+const NEAR_LOOP: f64 = 0.3;
+/// The display chord tolerance as a fraction of a body's size: the most a
+/// triangle may stand off its surface.
+const CHORD_FRACTION: f64 = 1e-3;
+/// The finest display chord tolerance, mm.
+const MIN_CHORD: f64 = 1e-3;
+/// The cosine of the most the surface may turn across one triangle (20
+/// degrees: a quarter turn gets at least five triangles), however small its
+/// radius.
+const FACET_COS: f64 = 0.939_692_620_785_908_4;
+/// Rounds of refinement of a face, and the most points it may add.
+const REFINE_ROUNDS: usize = 8;
+const REFINE_POINTS: usize = 20_000;
 
 fn f(p: Point3) -> [f32; 3] {
     [p.x() as f32, p.y() as f32, p.z() as f32]
@@ -264,13 +278,14 @@ impl SetupScene {
                         fluut_topo::pcurve::compute(&mut owned);
                         &owned
                     };
+                    let chord = display_chord(b);
                     for i in 0..b.faces.len() as u32 {
                         let pick = s.faces.len() as u32;
                         s.faces.push(face_id(&body.id, i));
                         let surface = &b.surfaces[b.faces[i as usize].surface as usize];
                         s.face_kinds.push(FaceKind::of(surface));
                         let start = s.mesh.positions.len() as u32;
-                        face_mesh(b, i, pick, &mut s.mesh);
+                        face_mesh(b, i, pick, chord, &mut s.mesh);
                         s.mesh.ranges.push([start, s.mesh.positions.len() as u32]);
                     }
                     let base = s.edge_ids.len() as u32;
@@ -570,7 +585,7 @@ impl Region {
 
 /// Adds the triangles of face `fi` to `mesh`. Faces whose loops have no
 /// p-curves are skipped (their edges still show).
-fn face_mesh(b: &BrepBody, fi: u32, pick: u32, mesh: &mut Mesh) {
+fn face_mesh(b: &BrepBody, fi: u32, pick: u32, chord: f64, mesh: &mut Mesh) {
     let face = &b.faces[fi as usize];
     let Some(loops) = face
         .loops
@@ -608,46 +623,25 @@ fn face_mesh(b: &BrepBody, fi: u32, pick: u32, mesh: &mut Mesh) {
         return;
     }
     let surface = &b.surfaces[face.surface as usize];
-    let [nu, nv] = cell_counts(surface, lo, span);
-    let cell = [span[0] / nu as f64, span[1] / nv as f64];
     let flip = !face.same_sense;
-    let mut emit = |u0: f64, v0: f64, du: f64, dv: f64| {
-        let corners = [(u0, v0), (u0 + du, v0), (u0 + du, v0 + dv), (u0, v0 + dv)];
-        for tri in [[0, 1, 2], [0, 2, 3]] {
-            let (cu, cv) = tri.iter().fold((0.0, 0.0), |(a, c), &k| {
-                (a + corners[k].0 / 3.0, c + corners[k].1 / 3.0)
+    for tri in trim_triangles(surface, &region, lo, span, chord) {
+        for (u, v) in tri {
+            let n = surface.normal(u, v).map_or([0.0, 0.0, 1.0], |n| {
+                let n = n.get();
+                let s = if flip { -1.0 } else { 1.0 };
+                [(s * n.x()) as f32, (s * n.y()) as f32, (s * n.z()) as f32]
             });
-            if !region.contains(Point2::new(cu, cv)) {
-                continue;
-            }
-            for &k in &tri {
-                let (u, v) = corners[k];
-                let n = surface.normal(u, v).map_or([0.0, 0.0, 1.0], |n| {
-                    let n = n.get();
-                    let s = if flip { -1.0 } else { 1.0 };
-                    [(s * n.x()) as f32, (s * n.y()) as f32, (s * n.z()) as f32]
-                });
-                mesh.indices.push(mesh.positions.len() as u32);
-                mesh.positions.push(f(surface.eval(u, v)));
-                mesh.normals.push(n);
-                mesh.face.push(pick);
-            }
-        }
-    };
-    for i in 0..nu {
-        for j in 0..nv {
-            let (u0, v0) = (lo[0] + i as f64 * cell[0], lo[1] + j as f64 * cell[1]);
-            refine(&region, u0, v0, cell, REFINE, &mut emit);
+            mesh.indices.push(mesh.positions.len() as u32);
+            mesh.positions.push(f(surface.eval(u, v)));
+            mesh.normals.push(n);
+            mesh.face.push(pick);
         }
     }
 }
 
-/// Cells along u and v over the face's `(u, v)` box, from the 3-D lengths
-/// of the surface across the box: up to [`GRID`] along the longer
-/// direction and proportionally fewer (at least one) along the shorter.
-/// The parameter ranges alone mislead: SolidWorks writes B-spline faces
-/// whose u range is a thousandth of their v range for a square patch.
-fn cell_counts(s: &Surface, lo: [f64; 2], span: [f64; 2]) -> [usize; 2] {
+/// The 3-D lengths of the surface along u and along v across the box
+/// `lo + [0, span]`: the longest of five lines in each direction.
+fn lengths(s: &Surface, lo: [f64; 2], span: [f64; 2]) -> [f64; 2] {
     const N: usize = 4;
     let at = |i: usize, j: usize| {
         s.eval(
@@ -665,6 +659,16 @@ fn cell_counts(s: &Surface, lo: [f64; 2], span: [f64; 2]) -> [usize; 2] {
         len_u = len_u.max(along_u);
         len_v = len_v.max(along_v);
     }
+    [len_u, len_v]
+}
+
+/// Cells along u and v over the face's `(u, v)` box, from the 3-D lengths
+/// of the surface across the box: up to [`GRID`] along the longer
+/// direction and proportionally fewer (at least one) along the shorter.
+/// The parameter ranges alone mislead: SolidWorks writes B-spline faces
+/// whose u range is a thousandth of their v range for a square patch.
+fn cell_counts(s: &Surface, lo: [f64; 2], span: [f64; 2]) -> [usize; 2] {
+    let [len_u, len_v] = lengths(s, lo, span);
     let longest = len_u.max(len_v);
     if !(longest > 0.0 && longest.is_finite()) {
         return [GRID; 2];
@@ -673,60 +677,191 @@ fn cell_counts(s: &Surface, lo: [f64; 2], span: [f64; 2]) -> [usize; 2] {
     [n(len_u), n(len_v)]
 }
 
-/// Emits the cell (`size` along u and v) whole when its corners and centre
-/// agree, else splits it into four, down to `depth` levels.
-fn refine(
+/// The triangles, in `(u, v)`, of the trim region over the box
+/// `lo + [0, span]`. The loops' polylines are constraint edges of a
+/// Delaunay triangulation, with the grid points of [`cell_counts`] that lie
+/// inside the region; the triangles whose centroid is inside are kept. It
+/// works in `(u, v)` scaled by the surface's 3-D lengths, so a face whose
+/// parameter ranges differ by a thousand times still gets well-shaped
+/// triangles.
+fn trim_triangles(
+    surface: &Surface,
     region: &Region,
-    u0: f64,
-    v0: f64,
-    size: [f64; 2],
-    depth: u32,
-    emit: &mut impl FnMut(f64, f64, f64, f64),
-) {
-    let [su, sv] = size;
-    let samples = [
-        (u0, v0),
-        (u0 + su, v0),
-        (u0, v0 + sv),
-        (u0 + su, v0 + sv),
-        (u0 + su / 2.0, v0 + sv / 2.0),
-    ];
-    let inside = samples
-        .iter()
-        .filter(|&&(u, v)| region.contains(Point2::new(u, v)))
-        .count();
-    if depth == 0 || inside == samples.len() {
-        // `emit` keeps the triangles whose centroid is inside.
-        emit(u0, v0, su, sv);
-    } else if inside > 0 || touches_boundary(region, u0, v0, size) {
-        split(region, u0, v0, size, depth, emit);
-    }
-}
+    lo: [f64; 2],
+    span: [f64; 2],
+    chord: f64,
+) -> Vec<[(f64, f64); 3]> {
+    type P = spade::Point2<f64>;
+    let [len_u, len_v] = lengths(surface, lo, span);
+    let longest = len_u.max(len_v);
+    let longest = if longest > 0.0 && longest.is_finite() {
+        longest
+    } else {
+        1.0
+    };
+    // Roughly mm along u and v; a direction that collapses (a pole) keeps a
+    // small length so its points stay apart.
+    let k = [len_u, len_v].map(|l| {
+        if l.is_finite() {
+            l.max(longest * 1e-3)
+        } else {
+            longest
+        }
+    });
+    let scale = [k[0] / span[0], k[1] / span[1]];
+    let to = |u: f64, v: f64| P::new((u - lo[0]) * scale[0], (v - lo[1]) * scale[1]);
+    let back = |p: P| (lo[0] + p.x / scale[0], lo[1] + p.y / scale[1]);
 
-fn split(
-    region: &Region,
-    u0: f64,
-    v0: f64,
-    size: [f64; 2],
-    depth: u32,
-    emit: &mut impl FnMut(f64, f64, f64, f64),
-) {
-    let h = [size[0] / 2.0, size[1] / 2.0];
-    for (du, dv) in [(0.0, 0.0), (h[0], 0.0), (0.0, h[1]), (h[0], h[1])] {
-        refine(region, u0 + du, v0 + dv, h, depth - 1, emit);
-    }
-}
-
-/// Whether a loop vertex lies in the cell (a small hole or spike between the
-/// samples).
-fn touches_boundary(region: &Region, u0: f64, v0: f64, size: [f64; 2]) -> bool {
-    match region {
-        Region::Band => false,
+    let [nu, nv] = cell_counts(surface, lo, span);
+    let cell = [k[0] / nu as f64, k[1] / nv as f64];
+    // The loops in scaled (u, v), their long segments split to the cell
+    // size so the border triangles are no longer than the inner ones.
+    let step = cell[0].max(cell[1]);
+    let loops: Vec<Vec<P>> = match region {
         Region::Loops(ls) => ls
             .iter()
-            .flatten()
-            .any(|p| p.x() >= u0 && p.x() <= u0 + size[0] && p.y() >= v0 && p.y() <= v0 + size[1]),
+            .map(|l| {
+                let mut out = Vec::with_capacity(l.len());
+                for (i, a) in l.iter().enumerate() {
+                    let z = l[(i + 1) % l.len()];
+                    let (a, z) = (to(a.x(), a.y()), to(z.x(), z.y()));
+                    let n = (((a.x - z.x).powi(2) + (a.y - z.y).powi(2)).sqrt() / step)
+                        .ceil()
+                        .max(1.0) as usize;
+                    out.extend((0..n.min(10_000)).map(|m| {
+                        let t = m as f64 / n as f64;
+                        P::new(a.x + (z.x - a.x) * t, a.y + (z.y - a.y) * t)
+                    }));
+                }
+                out
+            })
+            .collect(),
+        Region::Band => Vec::new(),
+    };
+    let mut cdt = ConstrainedDelaunayTriangulation::<P>::new();
+    for l in &loops {
+        let handles: Vec<_> = l.iter().filter_map(|&p| cdt.insert(p).ok()).collect();
+        for (i, &a) in handles.iter().enumerate() {
+            let z = handles[(i + 1) % handles.len()];
+            if a != z {
+                // Leaves out an edge that crosses one already in (a loop
+                // that touches itself); the centroid test still trims there.
+                cdt.try_add_constraint(a, z);
+            }
+        }
     }
+    let near = NEAR_LOOP * cell[0].min(cell[1]);
+    let segments: Vec<[P; 2]> = loops
+        .iter()
+        .flat_map(|l| (0..l.len()).map(move |i| [l[i], l[(i + 1) % l.len()]]))
+        .collect();
+    for i in 0..=nu {
+        for j in 0..=nv {
+            let q = P::new(i as f64 * cell[0], j as f64 * cell[1]);
+            let (u, v) = back(q);
+            if !region.contains(Point2::new(u, v))
+                || segments.iter().any(|s| segment_distance(q, s) < near)
+            {
+                continue;
+            }
+            let _ = cdt.insert(q);
+        }
+    }
+    let inside = |cdt: &ConstrainedDelaunayTriangulation<P>| -> Vec<[P; 3]> {
+        cdt.inner_faces()
+            .map(|t| t.positions())
+            .filter(|[a, b, c]| {
+                let (u, v) = back(P::new((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0));
+                region.contains(Point2::new(u, v))
+            })
+            .collect()
+    };
+    // Refinement: a point at the centroid of each triangle that stands off
+    // the surface by more than `chord` (at its centroid or the middle of a
+    // side) or across which the surface turns more than FACET_COS allows.
+    let at = |p: P| {
+        let (u, v) = back(p);
+        surface.eval(u, v)
+    };
+    // The cosine of the turn of the surface normal from `a` to `b`.
+    let turn = |a: P, b: P| {
+        let (ua, va) = back(a);
+        let (ub, vb) = back(b);
+        match (surface.normal(ua, va), surface.normal(ub, vb)) {
+            (Some(n), Some(m)) => n.get().dot(m.get()),
+            _ => 1.0,
+        }
+    };
+    let mid = |a: P, b: P| P::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    let mut added = 0;
+    for _ in 0..REFINE_ROUNDS {
+        let mut wanted = Vec::new();
+        for [a, b, c] in inside(&cdt) {
+            let (pa, pb, pc) = (at(a), at(b), at(c));
+            let centroid = P::new((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0);
+            let flat = Point3::new(
+                (pa.x() + pb.x() + pc.x()) / 3.0,
+                (pa.y() + pb.y() + pc.y()) / 3.0,
+                (pa.z() + pb.z() + pc.z()) / 3.0,
+            );
+            let sag = [(a, b, pa, pb), (b, c, pb, pc), (c, a, pc, pa)]
+                .iter()
+                .map(|&(x, y, px, py)| {
+                    at(mid(x, y)).distance(Point3::new(
+                        (px.x() + py.x()) / 2.0,
+                        (px.y() + py.y()) / 2.0,
+                        (px.z() + py.z()) / 2.0,
+                    ))
+                })
+                .fold(at(centroid).distance(flat), f64::max);
+            let bent = turn(a, b).min(turn(b, c)).min(turn(c, a)) < FACET_COS;
+            if sag > chord || bent {
+                wanted.push(centroid);
+            }
+        }
+        if wanted.is_empty() || added >= REFINE_POINTS {
+            break;
+        }
+        for q in wanted.into_iter().take(REFINE_POINTS - added) {
+            if cdt.insert(q).is_ok() {
+                added += 1;
+            }
+        }
+    }
+    inside(&cdt)
+        .into_iter()
+        .map(|[a, b, c]| [back(a), back(b), back(c)])
+        .collect()
+}
+
+/// The display chord tolerance of `b`: [`CHORD_FRACTION`] of the diagonal
+/// of its vertices' box, at least [`MIN_CHORD`].
+fn display_chord(b: &BrepBody) -> f64 {
+    let mut bounds = Bounds::EMPTY;
+    for v in &b.vertices {
+        bounds.add(f(v.p));
+    }
+    if bounds.is_empty() {
+        return 0.05;
+    }
+    let d = (0..3)
+        .map(|i| f64::from(bounds.max[i] - bounds.min[i]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    (d * CHORD_FRACTION).max(MIN_CHORD)
+}
+
+/// The distance from `p` to the segment `s`.
+fn segment_distance(p: spade::Point2<f64>, s: &[spade::Point2<f64>; 2]) -> f64 {
+    let [a, z] = *s;
+    let (dx, dy) = (z.x - a.x, z.y - a.y);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((a.x + t * dx - p.x).powi(2) + (a.y + t * dy - p.y).powi(2)).sqrt()
 }
 
 #[cfg(test)]
@@ -736,6 +871,13 @@ mod tests {
     /// One rectangular B-spline face, `w` by `h` mm, whose u parameter runs
     /// over `[0, du]` and v over `[0, 1]`, with its four edges and p-curves.
     fn stretched_face(w: f64, h: f64, du: f64) -> BrepBody {
+        let p = |x, y| Point3::new(x, y, 0.0);
+        polygon_face(w, h, du, &[p(0.0, 0.0), p(w, 0.0), p(w, h), p(0.0, h)])
+    }
+
+    /// A planar B-spline patch `w` by `h` mm (u over `[0, du]`, v over
+    /// `[0, 1]`) trimmed by the polygon `corners`, with p-curves.
+    fn polygon_face(w: f64, h: f64, du: f64, corners: &[Point3]) -> BrepBody {
         use fluut_geom::{BSplineSurface, Interval, UnitVec3, Vec3};
         use fluut_topo::brep::{Coedge, Edge, Face, Loop, Shell, Vertex};
         let p = |x, y| Point3::new(x, y, 0.0);
@@ -750,16 +892,16 @@ mod tests {
             None,
         )
         .unwrap();
-        let corners = [p(0.0, 0.0), p(w, 0.0), p(w, h), p(0.0, h)];
+        let n = corners.len() as u32;
         let mut b = BrepBody {
-            name: "stretched".into(),
+            name: "polygon".into(),
             tol_model: 1e-5,
             surfaces: vec![Surface::BSpline(std::sync::Arc::new(s))],
             vertices: corners.iter().map(|&p| Vertex { p }).collect(),
             ..BrepBody::default()
         };
-        for i in 0..4u32 {
-            let (a, z) = (corners[i as usize], corners[(i as usize + 1) % 4]);
+        for i in 0..n {
+            let (a, z) = (corners[i as usize], corners[(i + 1) as usize % n as usize]);
             let d = z - a;
             let dir = UnitVec3::new(Vec3::new(d.x(), d.y(), d.z())).unwrap();
             b.curves.push(Curve3::line(a, dir));
@@ -767,7 +909,7 @@ mod tests {
                 curve: Some(i),
                 range: Interval::new(0.0, d.length()).unwrap(),
                 v0: i,
-                v1: (i + 1) % 4,
+                v1: (i + 1) % n,
             });
             b.coedges.push(Coedge {
                 edge: i,
@@ -776,7 +918,7 @@ mod tests {
         }
         b.loops.push(Loop {
             outer: true,
-            coedges: vec![0, 1, 2, 3],
+            coedges: (0..n).collect(),
         });
         b.faces.push(Face {
             surface: 0,
@@ -809,10 +951,85 @@ mod tests {
         for du in [1.0, 1e-3, 1e-5] {
             let b = stretched_face(10.0, 10.0, du);
             let mut m = Mesh::default();
-            face_mesh(&b, 0, 0, &mut m);
+            face_mesh(&b, 0, 0, display_chord(&b), &mut m);
             let a = mesh_area(&m);
             assert!((a - 100.0).abs() < 0.5, "du {du}: area {a}");
         }
+    }
+
+    #[test]
+    fn a_narrow_corner_of_a_face_is_drawn_to_its_tip() {
+        // A wedge with a 1.7 degree corner at the origin: the grid cells
+        // near the tip are wider than the wedge.
+        let p = |x, y| Point3::new(x, y, 0.0);
+        let b = polygon_face(
+            100.0,
+            100.0,
+            1.0,
+            &[p(0.0, 0.0), p(100.0, 0.0), p(100.0, 3.0)],
+        );
+        let mut m = Mesh::default();
+        face_mesh(&b, 0, 0, display_chord(&b), &mut m);
+        let area = mesh_area(&m);
+        assert!((area - 150.0).abs() < 0.15, "area {area}");
+        let tip = m
+            .positions
+            .iter()
+            .map(|q| {
+                Point3::new(f64::from(q[0]), f64::from(q[1]), f64::from(q[2])).distance(p(0.0, 0.0))
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(tip < 1e-3, "the mesh stops {tip} mm short of the tip");
+    }
+
+    #[test]
+    fn a_face_with_a_hole_keeps_the_hole_open() {
+        // A square with a square hole, the hole loop running the other way.
+        let p = |x, y| Point3::new(x, y, 0.0);
+        let mut b = polygon_face(
+            10.0,
+            10.0,
+            1.0,
+            &[p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), p(0.0, 10.0)],
+        );
+        let hole = polygon_face(
+            10.0,
+            10.0,
+            1.0,
+            &[p(3.0, 3.0), p(3.0, 7.0), p(7.0, 7.0), p(7.0, 3.0)],
+        );
+        let (nv, nc, ne, nl) = (
+            b.vertices.len() as u32,
+            b.curves.len() as u32,
+            b.edges.len() as u32,
+            b.coedges.len() as u32,
+        );
+        b.vertices.extend(hole.vertices.iter().cloned());
+        b.curves.extend(hole.curves.iter().cloned());
+        for e in &hole.edges {
+            let mut e = e.clone();
+            e.curve = e.curve.map(|c| c + nc);
+            e.v0 += nv;
+            e.v1 += nv;
+            b.edges.push(e);
+        }
+        for c in &hole.coedges {
+            b.coedges.push(fluut_topo::brep::Coedge {
+                edge: c.edge + ne,
+                forward: c.forward,
+            });
+        }
+        b.loops.push(fluut_topo::brep::Loop {
+            outer: false,
+            coedges: (nl..nl + 4).collect(),
+        });
+        b.faces[0].loops.push(1);
+        b.pcurves.clear();
+        fluut_topo::pcurve::compute(&mut b);
+        let mut m = Mesh::default();
+        face_mesh(&b, 0, 0, display_chord(&b), &mut m);
+        let area = mesh_area(&m);
+        assert!((area - 84.0).abs() < 0.05, "area {area}");
     }
 
     #[test]
@@ -821,7 +1038,7 @@ mod tests {
         // parameter range along the length: the cells follow the 3-D shape.
         let b = stretched_face(100.0, 1.0, 0.05);
         let mut m = Mesh::default();
-        face_mesh(&b, 0, 0, &mut m);
+        face_mesh(&b, 0, 0, display_chord(&b), &mut m);
         assert!((mesh_area(&m) - 100.0).abs() < 0.5);
         let longest = m
             .indices

@@ -34,6 +34,8 @@ log = "0.4"
 env_filter = { version = "2.1", default-features = false, features = ["std"] }
 # Native file dialogs: Win32 and Cocoa dialogs, the xdg portal on Linux (no GTK).
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+# Constrained Delaunay triangulation of trimmed faces in (u, v) (`scene`).
+spade = "2.15"
 
 [build-dependencies]
 resvg = { version = "0.49", default-features = false }
