@@ -253,3 +253,31 @@ fn a_direction_pick_takes_planar_and_cylindrical_faces_and_ends() {
     let s = run(&mut j, e);
     assert_eq!(m.current(&s), [Sel::Face(flat)]);
 }
+
+#[test]
+fn an_axis_of_the_model_is_a_direction_and_ends_the_pick() {
+    use fluut_model::project::AxisDir;
+    let mut j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    // Body picks take no axis.
+    assert!(!PickMode::for_setup("s1", SetupPick::Bodies).picks_direction());
+    let mut m = PickMode::for_setup("s1", SetupPick::Bodies);
+    assert!(m.hit_axis(&s, AxisDir::PosX).is_none());
+    // A direction pick takes it, both ways, as the dropdown does.
+    let mut m = PickMode::for_setup("s1", SetupPick::ToolAxis);
+    assert!(m.picks_direction());
+    let e = m.hit_axis(&s, AxisDir::NegY).unwrap();
+    assert!(m.done);
+    let s = run(&mut j, e);
+    assert_eq!(
+        s.project.setup("s1").unwrap().orientation,
+        Some(Orientation::ThreeAxis {
+            tool_axis: AxisPick::Axis(AxisDir::NegY),
+            x_axis: AxisPick::Axis(AxisDir::PosX),
+        })
+    );
+    // The scene of the Setup knows where the model's axes now point in W:
+    // the model's -Y is up.
+    let axes = s.scenes["s1"].model_axes.unwrap();
+    assert!((axes[1][2] + 1.0).abs() < 1e-5, "{axes:?}");
+}

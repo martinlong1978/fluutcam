@@ -852,6 +852,20 @@ pub fn setup_pick_edit(
     }
 }
 
+/// The edit that sets orientation direction `role` of Setup `setup` to the
+/// model axis `dir`: what choosing it in the row's dropdown does, and what a
+/// click on that axis of the viewport triad does (#18).
+pub fn setup_axis_edit(
+    snap: &Snapshot,
+    setup: &str,
+    role: SetupPick,
+    dir: AxisDir,
+) -> Result<Edit, String> {
+    let r = resolve_setup(&snap.project, setup).map_err(|d| diagnostic(&d))?;
+    let o = orientation_with(&r.orientation, role, Some(AxisPick::Axis(dir))).ok_or(NO_FIELD)?;
+    Ok(orientation_edit(setup, o))
+}
+
 fn zero_from(choice: &str, r: &ResolvedSetup) -> Option<ZeroSpec> {
     Some(match choice {
         "top_centre" => ZeroSpec::StockTopCentre,

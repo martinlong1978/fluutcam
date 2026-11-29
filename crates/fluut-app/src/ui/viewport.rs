@@ -8,6 +8,7 @@
 //! frame, with that Setup's toolpaths.
 
 use super::UiState;
+use super::triad::{MODEL_FRAME, Triad, arm_length};
 use crate::brand::{self, Palette, c};
 use crate::jobs::Jobs;
 use crate::scene::SetupScene;
@@ -51,6 +52,8 @@ pub struct ViewportState {
     pub(super) handle_drag: Option<super::handles::HandleDrag>,
     /// Where each handle was drawn last frame, in screen points.
     pub(crate) handle_marks: Vec<(crate::vm::handles::HandleKind, Pos2)>,
+    /// The axis triad as last drawn.
+    pub(crate) triad: Triad,
     /// The view cube in the corner.
     pub(super) cube: super::view_cube::CubeState,
 }
@@ -81,6 +84,7 @@ impl ViewportState {
             hover_at: None,
             handle_drag: None,
             handle_marks: Vec::new(),
+            triad: Default::default(),
             cube: Default::default(),
         }
     }
@@ -112,6 +116,23 @@ fn scene_of<'a>(s: &'a Snapshot, id: &str) -> Option<&'a Arc<SetupScene>> {
             .as_ref()
             .filter(|_| id == crate::session::MODEL_SCENE)
     })
+}
+
+/// The axis triad: W's axes, or while a direction is picked the model's,
+/// with the one under `pointer` (#18, #19).
+fn triad(
+    camera: &Camera,
+    rect: Rect,
+    scene: Option<&SetupScene>,
+    pick: Option<&PickMode>,
+    pointer: Option<Pos2>,
+) -> Triad {
+    let model = pick
+        .filter(|m| m.picks_direction())
+        .map(|_| scene.and_then(|s| s.model_axes).unwrap_or(MODEL_FRAME));
+    let mut t = Triad::new(camera, rect, arm_length(scene), model);
+    t.hover = pointer.and_then(|q| t.hit(q));
+    t
 }
 
 /// The Setup the viewport shows for a selection.
@@ -298,10 +319,21 @@ pub fn show(
     }
     // What is under the pointer, while picking; only when it moved.
     let pointer = resp.hover_pos();
+    let triad = triad(
+        &vs.camera,
+        rect,
+        scene.map(|s| &**s),
+        state.pick.as_ref(),
+        pointer,
+    );
+    if triad.hover.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     if let Some(mode) = state.pick.as_mut() {
         if pointer != vs.hover_at {
             vs.hover_at = pointer;
-            mode.hover = pointer.and_then(|pos| {
+            // An axis of the triad under the pointer hides the model.
+            mode.hover = pointer.filter(|_| triad.hover.is_none()).and_then(|pos| {
                 let local = (pos - rect.min) * ppp;
                 let (x, y) = (local.x as u32, local.y as u32);
                 let hit = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, pick_mask(mode));
@@ -340,7 +372,14 @@ pub fn show(
         && let Some(pos) = resp.interact_pointer_pos()
     {
         let local = (pos - rect.min) * ppp;
-        if let Some(mode) = state.pick.as_mut() {
+        // Only a direction pick has arms to click.
+        if let Some(dir) = triad.hit(pos)
+            && let Some(mode) = state.pick.as_mut()
+        {
+            if let Some(e) = mode.hit_axis(&snap, dir) {
+                jobs.edit(e);
+            }
+        } else if let Some(mode) = state.pick.as_mut() {
             let (x, y) = (local.x as u32, local.y as u32);
             let hit = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, pick_mask(mode));
             if let Some(e) = entity(scene.map(|s| &**s), hit).and_then(|s| mode.hit(&snap, &s)) {
@@ -380,27 +419,14 @@ pub fn show(
             egui::Color32::WHITE,
         );
     }
-    // Overlay: the work-zero triad at the origin of W.
+    // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {
         vs.camera
             .project(v, glam::Vec2::new(size.x, size.y))
             .map(|q| rect.min + Vec2::new(q.x, q.y))
     };
-    let len = scene.and_then(|s| s.bounds).map_or(10.0, |b| {
-        ((b.max[0] - b.min[0]).max(b.max[1] - b.min[1]) * 0.12).max(1.0)
-    });
-    if let Some(o) = px(glam::Vec3::ZERO) {
-        for (axis, col) in [
-            (glam::Vec3::X, brand::RED),
-            (glam::Vec3::Y, brand::GREEN),
-            (glam::Vec3::Z, brand::BLUE),
-        ] {
-            if let Some(e) = px(axis * len) {
-                painter.line_segment([o, e], Stroke::new(2.5, c(col)));
-            }
-        }
-        painter.circle(o, 4.0, c(brand::PAPER), Stroke::new(1.5, c(brand::INK)));
-    }
+    triad.draw(&painter, p);
+    vs.triad = triad;
     // The tool at the playhead and the finding looked at.
     let tool = sim_frame
         .as_ref()
@@ -430,10 +456,10 @@ pub fn show(
         let (field, banner) = match &mode.setup {
             Some((_, role)) => (
                 tr(role.label_id()),
-                if matches!(role, SetupPick::Bodies) {
-                    "pick-banner"
-                } else {
-                    "pick-banner-one"
+                match role {
+                    SetupPick::Bodies => "pick-banner",
+                    SetupPick::StockBody => "pick-banner-one",
+                    _ => "pick-banner-direction",
                 },
             ),
             None => (
@@ -444,13 +470,16 @@ pub fn show(
                 "pick-banner",
             ),
         };
-        painter.text(
-            rect.center_top() + Vec2::new(0.0, 10.0),
-            egui::Align2::CENTER_TOP,
+        // It wraps clear of the view cube in the top-right corner.
+        let wrap = (rect.width() - 2.0 * (super::view_cube::SIDE + 50.0)).max(120.0);
+        let galley = painter.layout(
             tr_args(banner, &[("field", &field)]),
             egui::FontId::proportional(14.0),
             c(brand::CUTTER_ORANGE),
+            wrap,
         );
+        let at = rect.center_top() + Vec2::new(-galley.size().x / 2.0, 10.0);
+        painter.galley(at, galley, c(brand::CUTTER_ORANGE));
     }
     // What is selected in the view, and the controls.
     let picked = match &state.selection {
