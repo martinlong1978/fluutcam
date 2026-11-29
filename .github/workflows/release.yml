@@ -528,13 +528,21 @@ jobs:
         if: ${{ github.ref_type == 'tag' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.check.outputs.sign_windows }}
         run: |
           repo="https://github.com/${{ github.repository }}/blob/main"
+          # Claim SignPath only for a release it actually signed.
+          if [ "$SIGNED" = "true" ]; then
+            signing="Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+          [SignPath Foundation](https://signpath.org/)."
+          else
+            signing="The Windows programs and installer are not code-signed yet, so SmartScreen may warn.
+          Every file carries a build provenance attestation, and the checksums are signed with minisign."
+          fi
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           ## Code signing policy
 
-          Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-          [SignPath Foundation](https://signpath.org/). What is signed, who approves signatures and
+          $signing What is signed, who approves signatures and
           how to check a download: [Code signing policy]($repo/docs/CODE_SIGNING.md).
           Privacy: [Privacy policy]($repo/PRIVACY.md). Installing and uninstalling:
           [Installing FluutCAM]($repo/docs/install.md).
