@@ -1,3 +1,6 @@
 /target
 *.fluut-cache
 /spikes/*/target*
+
+# Machine-specific notes for coding agents (see AGENTS.md)
+/AGENTS.local.md
