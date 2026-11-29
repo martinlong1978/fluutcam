@@ -81,7 +81,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 ## Installing
 
-**Windows warns when I run the installer.** The installer and programs are signed (SignPath Foundation). If Windows still warns because the program is new, check the file as described in [Install](Install) and choose to run it.
+**Windows warns when I run the installer.** The installer and programs are not code-signed yet, so SmartScreen does not know the publisher. Check the file as described in [Install](Install), then choose **More info** and **Run anyway**.
 
 **macOS says the app cannot be opened.** The app is not notarised. Follow the steps in [Install](Install): right-click, Open, Open.
 

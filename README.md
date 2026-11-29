@@ -35,10 +35,11 @@ unnotarised macOS app and how to uninstall.
 
 ### Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/). Every release file also carries a GitHub build
-provenance attestation. Who approves signatures, what is signed and how to check a download:
-[Code signing policy](docs/CODE_SIGNING.md).
+The Windows programs and installer are not code-signed yet. Free signing through the
+[SignPath Foundation](https://signpath.org/) open-source programme needs a project with wider
+use, so it is planned for when FluutCAM has it. Until then, every release file carries a GitHub
+build provenance attestation, and the checksums and update lists are signed with minisign. What
+is signed and how to check a download: [Code signing policy](docs/CODE_SIGNING.md).
 
 ### Privacy
 

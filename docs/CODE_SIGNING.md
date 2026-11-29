@@ -1,7 +1,9 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
+**Status:** the Windows executables and installer are not Authenticode-signed yet. The
+release workflow is ready for signing through the [SignPath Foundation](https://signpath.org/)
+open-source programme, which accepts projects once they have wider use. Until then, check
+downloads with the attestation or the minisign-signed checksums below.
 
 This page says what FluutCAM release files are signed, who may approve a signature, and how
 you can check a download.
@@ -10,8 +12,8 @@ you can check a download.
 
 | File | Signature |
 |---|---|
-| `fluutcam.exe`, `fluut.exe` (Windows) | Authenticode, through SignPath. The publisher shown by Windows is SignPath Foundation |
-| `fluutcam-<version>-windows-x86_64.msi` | Authenticode, through SignPath, in a second request after it was built from the signed executables |
+| `fluutcam.exe`, `fluut.exe` (Windows) | Not yet. Planned: Authenticode, through SignPath, with SignPath Foundation as the publisher Windows shows |
+| `fluutcam-<version>-windows-x86_64.msi` | Not yet. Planned: Authenticode, through SignPath, in a second request after it is built from the signed executables |
 | Every release file | GitHub build provenance attestation (Sigstore), made by the release workflow |
 | `releases.json`, `releases-beta.json`, `SHA256SUMS` | minisign (Ed25519); the app checks the list of its release channel (stable or beta) before it offers an update. Beta releases are signed exactly like stable ones, with the same key and the same approval |
 | macOS app and disk image | Ad hoc only; see [macOS](#macos) |
@@ -29,7 +31,7 @@ listed in the SBOM of each release.
 |---|---|---|
 | Authors | [Repository members](https://github.com/martinlong1978/fluutcam/graphs/contributors) with write access: [@martinlong1978](https://github.com/martinlong1978) | change the repository without further review |
 | Reviewers | [@martinlong1978](https://github.com/martinlong1978) | review every change from other contributors (pull requests) before it is merged |
-| Approvers | [@martinlong1978](https://github.com/martinlong1978) | approve each signing request in SignPath, after checking that it comes from a release tag |
+| Approvers | [@martinlong1978](https://github.com/martinlong1978) | approve each signing request in SignPath (once signing starts), after checking that it comes from a release tag |
 
 Every team member uses multi-factor authentication on GitHub and on SignPath. The build
 scripts and workflows are source code: changes to them are reviewed like any other change.
@@ -39,7 +41,7 @@ scripts and workflows are source code: changes to them are reviewed like any oth
 1. A release is a tag `vX.Y.Z` on `main`. The tag must equal the workspace version.
 2. The release workflow builds the executables and checks their version resource (product
    name `FluutCAM`, product version equal to the tag).
-3. It sends the Windows executables to SignPath (the installer, built from them, goes in a second request). An approver checks the request and approves
+3. Once SignPath signing is set up, it sends the Windows executables to SignPath (the installer, built from them, goes in a second request). An approver checks the request and approves
    it; SignPath signs them with the SignPath Foundation certificate.
 4. The workflow verifies the signatures, packages every platform, writes checksums, the SBOM
    and the update manifest, signs the manifest and checksums with minisign, and attests every

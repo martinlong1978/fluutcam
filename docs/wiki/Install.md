@@ -19,7 +19,7 @@ You get two programs:
 
 **Portable zip.** Unzip `fluutcam-<version>-windows-x86_64.zip` to any folder. Run `fluutcam.exe` (the window) or `fluut.exe` (the command line).
 
-The installer and the programs are signed. Windows shows SignPath Foundation as the publisher.
+The installer and the programs are not code-signed yet, so Windows SmartScreen may warn that the publisher is unknown. Check the download first (see the link at the top of this page), then choose **More info** and **Run anyway**.
 
 **Uninstall.** For the installer, open Settings, Apps, Installed apps, FluutCAM, Uninstall. This removes the program, the Start menu entry and the `PATH` entry. It keeps your settings, crash reports and logs, which are in a different folder (`%LOCALAPPDATA%\FluutCAM`); delete that folder yourself to remove them. For the zip, delete the folder.
 
