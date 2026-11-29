@@ -3,6 +3,7 @@
 //! The viewport (D13 §5): orbit camera and `wgpu` renderer. The widget that
 //! shows it is in `ui::viewport`.
 
+pub mod bias;
 pub mod camera;
 pub mod cube;
 pub mod render;

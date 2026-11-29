@@ -79,6 +79,8 @@ fn ids_are_pinned_and_unique() {
         (Command::LibraryTools, "library.tools"),
         (Command::LibraryMachines, "library.machines"),
         (Command::LibraryPosts, "library.posts"),
+        (Command::RollClockwise, "view.roll_cw"),
+        (Command::RollAnticlockwise, "view.roll_ccw"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -116,6 +118,8 @@ fn stages_hold_their_commands() {
             "project.save_as",
             "model.import",
             "model.reimport",
+            "view.roll_cw",
+            "view.roll_ccw",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -130,6 +134,8 @@ fn stages_hold_their_commands() {
             "setup.new_based_on",
             "setup.stock",
             "setup.work_zero",
+            "view.roll_cw",
+            "view.roll_ccw",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -142,6 +148,8 @@ fn stages_hold_their_commands() {
             "simulation.play_pause",
             "simulation.step_back",
             "simulation.step_forward",
+            "view.roll_cw",
+            "view.roll_ccw",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -149,7 +157,14 @@ fn stages_hold_their_commands() {
     );
     assert_eq!(
         ids(&vm(&j, Stage::Post)),
-        ["post.all", "edit.undo", "edit.redo", "job.cancel"]
+        [
+            "post.all",
+            "view.roll_cw",
+            "view.roll_ccw",
+            "edit.undo",
+            "edit.redo",
+            "job.cancel"
+        ]
     );
     assert_eq!(
         ids(&vm(&j, Stage::Library)),
@@ -160,6 +175,8 @@ fn stages_hold_their_commands() {
             "library.tools",
             "library.machines",
             "library.posts",
+            "view.roll_cw",
+            "view.roll_ccw",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -176,6 +193,7 @@ fn stages_hold_their_commands() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
+            GroupId::View,
             GroupId::Edit,
             GroupId::Job
         ]
@@ -359,6 +377,7 @@ fn galleries_show_the_types_of_the_setup_kind() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
+            GroupId::View,
             GroupId::Edit,
             GroupId::Job
         ]
@@ -396,4 +415,22 @@ fn playback_commands_need_a_simulation() {
     let r = vm(&j, Stage::Simulate);
     assert!(!r.enabled(Command::PlayPause));
     assert!(!r.enabled(Command::StepBack) && !r.enabled(Command::StepForward));
+}
+
+#[test]
+fn the_roll_commands_need_a_project_but_not_a_free_worker() {
+    let none = Jobs::start(|| {});
+    let r = vm(&none, Stage::Model);
+    assert!(!r.enabled(Command::RollClockwise) && !r.enabled(Command::RollAnticlockwise));
+    let j = opened("block");
+    for stage in Stage::ALL {
+        let r = vm(&j, stage);
+        assert!(r.enabled(Command::RollClockwise), "{stage:?}");
+        assert!(r.enabled(Command::RollAnticlockwise), "{stage:?}");
+    }
+    // The turns are quarter turns the two ways, and no other command rolls.
+    let quarter = crate::viewport::camera::ROLL_STEP;
+    assert_eq!(Command::RollClockwise.roll_turn(), Some(-quarter));
+    assert_eq!(Command::RollAnticlockwise.roll_turn(), Some(quarter));
+    assert!(Command::Undo.roll_turn().is_none());
 }

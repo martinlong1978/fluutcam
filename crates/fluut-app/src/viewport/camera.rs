@@ -7,8 +7,18 @@ use crate::scene::Bounds;
 use glam::{Mat4, Vec2, Vec3, Vec4Swizzles};
 use std::f32::consts::{PI, TAU};
 
+/// The turn of one roll command (the view cube's roll arrows), radians.
+pub const ROLL_STEP: f32 = std::f32::consts::FRAC_PI_2;
+
 /// Radians of orbit per pixel of drag.
 const ORBIT_PER_PX: f32 = 0.008;
+
+/// `a` moved by whole turns into -π..=π.
+#[must_use]
+pub fn wrap_angle(a: f32) -> f32 {
+    let w = a - TAU * ((a + PI) / TAU).floor();
+    if w <= -PI { w + TAU } else { w }
+}
 
 /// Orbit camera.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,6 +34,11 @@ pub struct Camera {
     pub distance: f32,
     /// Vertical field of view, radians.
     pub fov_y: f32,
+    /// Turn of the view about the line of sight, radians: the model appears
+    /// turned this far counterclockwise on the screen (#30). It stays through
+    /// orbit, pan and zoom; Home clears it. [`Camera::rolled`] keeps it
+    /// within -π..=π.
+    pub roll: f32,
 }
 
 impl Camera {
@@ -38,6 +53,7 @@ impl Camera {
             pitch: 0.75,
             distance: radius / (fov_y * 0.5).sin() * 0.85,
             fov_y,
+            roll: 0.0,
         }
     }
 
@@ -61,14 +77,28 @@ impl Camera {
 
     /// The camera's axes in the model: right and up on the screen, and back
     /// toward the eye. Up is the camera's own, so a view straight down or up
-    /// (pitch ±90°, as the view cube's Top and Bottom) is defined too.
+    /// (pitch ±90°, as the view cube's Top and Bottom) is defined too. A roll
+    /// turns right and up about back.
     #[must_use]
     pub fn axes(&self) -> [Vec3; 3] {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
         let back = Vec3::new(cp * cy, cp * sy, sp);
         let up = Vec3::new(-sp * cy, -sp * sy, cp);
-        [up.cross(back), up, back]
+        let right = up.cross(back);
+        let (sr, cr) = self.roll.sin_cos();
+        [right * cr - up * sr, up * cr + right * sr, back]
+    }
+
+    /// This camera turned a further `delta` radians about the line of sight
+    /// (positive: the model turns counterclockwise on the screen), with the
+    /// roll kept within -π..=π.
+    #[must_use]
+    pub fn rolled(&self, delta: f32) -> Camera {
+        Camera {
+            roll: wrap_angle(self.roll + delta),
+            ..*self
+        }
     }
 
     fn view(&self) -> Mat4 {
@@ -93,16 +123,20 @@ impl Camera {
     /// While it is upside down (the camera's up has a negative Z) the yaw
     /// turns the other way, so a sideways drag still moves the near side of
     /// the model with the mouse.
+    ///
+    /// The drag is taken on the screen, so with a roll it is turned back to
+    /// the unrolled view first: dragging right still moves the near side of
+    /// the model to the right.
     pub fn orbit(&mut self, dx: f32, dy: f32) {
+        let (sr, cr) = self.roll.sin_cos();
+        // The drag with y up, turned by -roll.
+        let (vx, vy) = (dx, -dy);
+        let (dx, dy) = (vx * cr + vy * sr, vx * sr - vy * cr);
         let upside_down = self.pitch.cos() < 0.0;
         let dyaw = dx * ORBIT_PER_PX;
         self.yaw -= if upside_down { -dyaw } else { dyaw };
         let pitch = self.pitch + dy * ORBIT_PER_PX;
-        // Wrap into -π..=π.
-        self.pitch = pitch - TAU * ((pitch + PI) / TAU).floor();
-        if self.pitch <= -PI {
-            self.pitch += TAU;
-        }
+        self.pitch = wrap_angle(pitch);
     }
 
     /// Pan by a drag of `dx`, `dy` pixels in a viewport `height` pixels tall:
@@ -205,6 +239,100 @@ mod tests {
             upright != 0.0 && upright.signum() == flipped.signum(),
             "{upright} {flipped}"
         );
+    }
+
+    #[test]
+    fn four_quarter_rolls_bring_the_view_back() {
+        let c = cam();
+        let mut r = c;
+        for _ in 0..4 {
+            r = r.rolled(std::f32::consts::FRAC_PI_2);
+        }
+        assert!(r.roll.abs() < 1e-5, "{}", r.roll);
+        let size = Vec2::new(800.0, 600.0);
+        let p = Vec3::new(3.0, -4.0, 5.0);
+        assert!((r.project(p, size).unwrap() - c.project(p, size).unwrap()).length() < 1e-2);
+        let back = c.rolled(-1.0).rolled(1.0);
+        assert!(back.roll.abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_roll_keeps_the_target_and_distance_and_turns_the_view() {
+        let c = cam();
+        let size = Vec2::new(800.0, 600.0);
+        let r = c.rolled(std::f32::consts::FRAC_PI_2);
+        assert_eq!(
+            (r.target, r.distance, r.yaw, r.pitch),
+            (c.target, c.distance, c.yaw, c.pitch)
+        );
+        assert!((r.eye() - c.eye()).length() < 1e-4);
+        let t = r.project(r.target, size).unwrap();
+        assert!((t - size * 0.5).length() < 1e-3, "{t}");
+        // A point that was to the right of the target is now above it: the
+        // model turned counterclockwise.
+        let right = c.axes()[0] * 5.0;
+        let a = c.project(c.target + right, size).unwrap() - size * 0.5;
+        let b = r.project(r.target + right, size).unwrap() - size * 0.5;
+        assert!(a.x > 1.0 && a.y.abs() < 1e-2, "{a}");
+        assert!(b.y < -1.0 && b.x.abs() < 1e-2, "{b}");
+        let [rr, ru, rb] = r.axes();
+        assert!((rr.cross(ru) - rb).length() < 1e-5);
+    }
+
+    #[test]
+    fn roll_stays_through_orbit_pan_and_zoom() {
+        let mut c = cam().rolled(0.9);
+        c.orbit(30.0, -12.0);
+        c.pan(10.0, 5.0, 600.0);
+        c.zoom(2.0);
+        assert!((c.roll - 0.9).abs() < 1e-6, "{}", c.roll);
+    }
+
+    #[test]
+    fn orbiting_after_a_roll_follows_the_pointer() {
+        let size = Vec2::new(800.0, 600.0);
+        let moved = |roll: f32, drag: Vec2| {
+            let mut c = cam().rolled(roll);
+            let near = c.target + c.axes()[2] * (c.distance * 0.5);
+            let before = c.project(near, size).unwrap();
+            c.orbit(drag.x, drag.y);
+            c.project(near, size).unwrap() - before
+        };
+        for roll in [0.7, std::f32::consts::FRAC_PI_2, 3.0, -2.0] {
+            for drag in [
+                Vec2::new(5.0, 0.0),
+                Vec2::new(0.0, 5.0),
+                Vec2::new(-4.0, 3.0),
+            ] {
+                // The near side of the model goes the way the pointer does:
+                // on the screen, whatever the roll.
+                let rolled = moved(roll, drag);
+                let cos = rolled.normalize().dot(drag.normalize());
+                assert!(cos > 0.85, "roll {roll} drag {drag}: {rolled} (cos {cos})");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ray_through_a_projected_point_passes_through_it_after_a_roll() {
+        let c = cam().rolled(2.2);
+        let size = Vec2::new(800.0, 600.0);
+        for p in [Vec3::new(3.0, -4.0, 5.0), Vec3::new(-8.0, 2.0, -1.0)] {
+            let px = c.project(p, size).unwrap();
+            let (o, d) = c.ray(px, size);
+            let off = (p - o) - d * (p - o).dot(d);
+            assert!(off.length() < 1e-2, "{off}");
+        }
+    }
+
+    #[test]
+    fn pan_after_a_roll_moves_the_point_under_the_cursor_with_it() {
+        let mut c = cam().rolled(1.3);
+        let size = Vec2::new(800.0, 600.0);
+        let before = c.project(Vec3::ZERO, size).unwrap();
+        c.pan(50.0, 20.0, size.y);
+        let after = c.project(Vec3::ZERO, size).unwrap();
+        assert!((after - before - Vec2::new(50.0, 20.0)).length() < 1.0);
     }
 
     #[test]

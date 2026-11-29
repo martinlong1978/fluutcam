@@ -14,6 +14,7 @@
 //! class or by toolpath as the frame asks, so the colouring changes
 //! without an upload.
 
+use super::bias;
 use super::camera::Camera;
 use crate::brand::{self, Rgb};
 use crate::scene::{Bounds, Lines, Mesh};
@@ -120,6 +121,8 @@ struct Uniforms {
     /// Stock colours by rest class, then by toolpath.
     rest: [[f32; 4]; 4],
     clips: [[f32; 4]; 8],
+    /// Line depth pull, see [`bias`].
+    bias: [f32; 4],
     /// x: picked face + 1; y: stock colouring.
     selection: [u32; 4],
 }
@@ -250,6 +253,8 @@ pub struct Renderer {
     face_ranges: Vec<[u32; 2]>,
     edge_ranges: Vec<[u32; 2]>,
     tints: Tints,
+    /// Display chord of the scene, mm: the line depth pull's floor.
+    chord: f32,
 }
 
 fn uniform_layout(device: &wgpu::Device, dynamic: bool) -> wgpu::BindGroupLayout {
@@ -448,6 +453,7 @@ impl Renderer {
             face_ranges: Vec::new(),
             edge_ranges: Vec::new(),
             tints: Tints::default(),
+            chord: bias::MIN_CHORD,
         }
     }
 
@@ -483,6 +489,16 @@ impl Renderer {
         });
         self.face_ranges.clone_from(&mesh.ranges);
         self.edge_ranges.clone_from(&edges.ranges);
+        let mut size = stock.copied().unwrap_or(Bounds::EMPTY);
+        for p in &mesh.positions {
+            size.add(*p);
+        }
+        self.chord = if size.is_empty() {
+            bias::MIN_CHORD
+        } else {
+            let d: [f32; 3] = std::array::from_fn(|i| size.max[i] - size.min[i]);
+            bias::chord_of((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
+        };
         let mut lines = edges.clone();
         if let Some(b) = stock {
             box_lines(b, &mut lines);
@@ -655,6 +671,7 @@ impl Renderer {
                     1.0,
                 )
             }),
+            bias: bias::pull_params(self.chord, f.camera.fov_y, t.height as f32),
             selection: [f.face.map_or(0, |i| i + 1), f.stock_colour.code(), 0, 0],
         };
         queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));

@@ -131,6 +131,9 @@ pub struct UiState {
     pub launch_sent: Option<PathBuf>,
     /// A `.craftx` file waiting for its new project.
     pub new_for_link: Option<linked::NewForLink>,
+    /// Turns of the view about the line of sight that commands asked for
+    /// (radians, summed); the viewport starts the turn (#30).
+    pub view_roll: f32,
 }
 
 impl Default for UiState {
@@ -169,6 +172,7 @@ impl Default for UiState {
             launching: None,
             launch_sent: None,
             new_for_link: None,
+            view_roll: 0.0,
         }
     }
 }

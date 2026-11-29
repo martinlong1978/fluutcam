@@ -253,7 +253,8 @@ pub fn unwrap_yaw(yaw: f32, near: f32) -> f32 {
 }
 
 /// The camera that looks at `region` straight on: from its direction,
-/// keeping `from`'s target, distance and field of view. Top and Bottom
+/// keeping `from`'s target, distance, field of view and roll: a face click
+/// leaves the roll as it is, as in Fusion; Home clears it. Top and Bottom
 /// (straight down or up) have the Front side toward the bottom of the
 /// screen for Top and toward the top for Bottom, as the plan view of a
 /// drawing.
@@ -274,7 +275,7 @@ pub fn view_for(region: Region, from: &Camera) -> Camera {
 }
 
 /// The camera a fraction `t` (0..1) of the way from `from` to `to`, eased
-/// in and out. Yaw and pitch turn evenly; the caller unwraps `to.yaw`.
+/// in and out. Yaw, pitch and roll turn evenly; the caller unwraps `to.yaw`.
 #[must_use]
 pub fn tween(from: &Camera, to: &Camera, t: f32) -> Camera {
     if t >= 1.0 {
@@ -289,6 +290,7 @@ pub fn tween(from: &Camera, to: &Camera, t: f32) -> Camera {
         pitch: lerp(from.pitch, to.pitch),
         distance: lerp(from.distance, to.distance),
         fov_y: lerp(from.fov_y, to.fov_y),
+        roll: lerp(from.roll, to.roll),
     }
 }
 
