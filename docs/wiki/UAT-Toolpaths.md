@@ -151,7 +151,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Click **Calculate all**.
   2. Click **Cancel** while it runs.
-- **Expected:** The status bar says "Cancelled" after the current toolpath ends. Toolpaths that finished are green and keep their paths. The ones that did not start are not calculated. Calculate all again finishes the rest.
+- **Expected:** The status bar says "Cancelled" within about a second, also while a toolpath is part way through. Toolpaths that finished are green and keep their paths. The one that was stopped and the ones that did not start are not calculated. Calculate all again finishes the rest.
 - [ ] Pass
 
 ### UAT-TP-17 Calculate all the reference parts
@@ -345,4 +345,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Click **Cancel** while it runs.
   3. Click **Calculate selected** again and let it finish.
 - **Expected:** The bar and the ring move while the toolpath calculates; they do not sit at 0%. After **Cancel** the status bar says "Cancelled" within about a second, and the toolpath has no path. In step 3 it calculates to the end.
+- [ ] Pass
+
+### UAT-TP-36 Cancel a long 3-D roughing, waterline or 2-D toolpath
+
+- **Preconditions:** A project with a large model and a 3-axis Setup with a stock. Add a Pocket 3D (or Optimised load 3D) toolpath with a small tool and a small step-down, a Contour toolpath with a small step-down, and a Pocket 2D toolpath on a large face, so that each takes many seconds.
+- **Steps:**
+  1. Select the Pocket 3D toolpath and click **Calculate selected**. Watch the progress bar and the ring on its Browser icon.
+  2. Click **Cancel** while it runs.
+  3. Repeat steps 1 and 2 for the Contour toolpath and the Pocket 2D toolpath.
+- **Expected:** For each toolpath the bar and the ring move while it calculates; they do not sit at 0%. After **Cancel** the status bar says "Cancelled" within about a second, and the toolpath has no path.
 - [ ] Pass

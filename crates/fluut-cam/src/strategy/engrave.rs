@@ -14,7 +14,7 @@ use crate::layout::levels;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
-use crate::region::medial::{Edge, MedialAxis, medial_axis};
+use crate::region::medial::{Edge, MedialAxis, medial_axis_monitored};
 use crate::region::{Region2, Seg2};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::Point2;
@@ -129,7 +129,7 @@ impl ToolpathType for Engrave {
         let tp = input.toolpath;
         let s = setup(input)?;
         let mut diags = s.prep.warnings.clone();
-        let axis = medial_axis(&s.region).map_err(|e| {
+        let axis = medial_axis_monitored(&s.region, input.monitor).map_err(|e| {
             CamError::Invalid(tag(
                 vec![Diagnostic::error("cam.engrave.medial_axis", e.to_string())],
                 tp,
@@ -137,7 +137,9 @@ impl ToolpathType for Engrave {
         })?;
         let tan = libm::tan(s.alpha);
         let rmax = rho_max(&s);
+        input.check();
         let runs = carve_runs(&axis, &s, tan, rmax);
+        input.check();
         let flat = s.region.offset(-rmax);
         if !flat.is_empty() {
             diags.push(Diagnostic::warning(
@@ -167,7 +169,11 @@ impl ToolpathType for Engrave {
         let mut cuts = Vec::new();
         // Levels stop at the deepest point of the path: deeper levels
         // would repeat the last one.
-        for z in levels(top, top - deepest, s.step_down, None) {
+        let zs = levels(top, top - deepest, s.step_down, None);
+        // Steps: the levels, then the linking.
+        let steps = input.steps(zs.len() as u64 + 1);
+        for z in zs {
+            steps.tick();
             for it in &order {
                 cuts.push(it.cut(top, z));
             }
@@ -185,8 +191,10 @@ impl ToolpathType for Engrave {
             tool_diameter: input.tool.diameter,
             tol: s.tol,
             safe: &[],
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        steps.tick();
         let p = &s.prep.params.passes;
         let passes = finish(passes, p.output_arcs, p.max_segment_length, s.tol);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;

@@ -126,7 +126,10 @@ impl ToolpathType for Chamfer2d {
         }
         let mut cuts = Vec::new();
         let mut prev_end = None;
+        // Steps: the paths, then the linking.
+        let steps = input.steps(paths.len() as u64 + 1);
         for (path, turn) in paths {
+            steps.tick();
             let mut path = path;
             if path.closed
                 && let Some(q) = prev_end
@@ -143,8 +146,10 @@ impl ToolpathType for Chamfer2d {
             tool_diameter: input.tool.diameter,
             tol,
             safe: &[],
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        steps.tick();
         let passes = finish(
             passes,
             p.passes.output_arcs,
@@ -181,9 +186,13 @@ fn tip_gouges(
         return false;
     };
     for (path, _) in paths {
+        input.check();
         let len = path.length();
         let n = (len / PROBE_STEP).ceil().max(1.0) as usize;
         for k in 0..=n {
+            if k % 64 == 0 {
+                input.check();
+            }
             let pt = path.at(len * k as f64 / n as f64).0;
             if q.drop(pt.x(), pt.y()).is_some_and(|hit| hit.tip > z + tol) {
                 return true;

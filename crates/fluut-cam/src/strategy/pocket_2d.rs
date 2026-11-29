@@ -153,7 +153,8 @@ impl ToolpathType for Pocket2d {
         let zs = levels(h.top, bottom, pk.step_down, None);
         let climb = pk.direction == CutDirection::Climb;
         let turn = if climb { Turn::Left } else { Turn::Right };
-        let area_paths = |a: &Region2| area_passes(a, &pk, stepover, p.passes.pass_layout, tol);
+        let area_paths =
+            |a: &Region2| area_passes(a, &pk, stepover, p.passes.pass_layout, tol, input.monitor);
         // With rest machining each level clears only the tool-centre
         // positions within R of the stock left between it and the level
         // above (D15 §4); levels that meet the same stock share passes.
@@ -170,7 +171,10 @@ impl ToolpathType for Pocket2d {
         // Per level: indices into `safe` and the passes of each area.
         let mut plans: Vec<LevelPlan> = Vec::new();
         let mut seen: Vec<(Option<Region2>, LevelPlan)> = Vec::new();
+        // Steps: the levels, then the linking.
+        let steps = input.steps(zs.len() as u64 + 1);
         for li in 0..zs.len() {
+            steps.tick();
             let w = windows.as_ref().map(|w| w[li].clone());
             if let Some((_, plan)) = seen.iter().find(|(k, _)| *k == w) {
                 plans.push(plan.clone());
@@ -239,8 +243,10 @@ impl ToolpathType for Pocket2d {
             tool_diameter: d,
             tol,
             safe: &safe,
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        steps.tick();
         let passes = finish(
             passes,
             p.passes.output_arcs,
@@ -263,13 +269,14 @@ pub(crate) fn area_passes(
     stepover: f64,
     layout: PassLayout,
     tol: f64,
+    mon: Option<&dyn crate::Monitor>,
 ) -> Vec<Path2> {
     let climb = pk.direction == CutDirection::Climb;
     let orient = |path: Path2| if climb { path } else { path.reversed() };
     let mut v = Vec::new();
     match pk.pattern {
         Pattern::Offset => {
-            let rings = offset_rings(a, stepover, tol);
+            let rings = offset_rings(a, stepover, tol, mon);
             let mut rings: Vec<Vec<Path2>> = rings
                 .iter()
                 .map(|ls| ls.iter().map(|l| orient(Path2::from_loop(l))).collect())
@@ -291,6 +298,7 @@ pub(crate) fn area_passes(
             };
             let mut k = 0;
             for off in pos {
+                crate::monitor::check(mon);
                 let o = Point2::new(n.x() * off, n.y() * off);
                 let mut lines: Vec<Path2> = a
                     .clip_line(o, u)
@@ -325,15 +333,22 @@ pub(crate) fn area_passes(
 /// middle), the loops of the ring at −(k + ½)·s that pass through that part
 /// are added after ring k, so no point is more than s/2 from a pass
 /// (D08 §11 stepover test).
-fn offset_rings(a: &Region2, s: f64, tol: f64) -> Vec<Vec<crate::region::Loop2>> {
+fn offset_rings(
+    a: &Region2,
+    s: f64,
+    tol: f64,
+    mon: Option<&dyn crate::Monitor>,
+) -> Vec<Vec<crate::region::Loop2>> {
     let mut levels = Vec::new();
     let mut cur = a.clone();
     while !cur.is_empty() && levels.len() < MAX_RINGS {
+        crate::monitor::check(mon);
         levels.push(cur);
         cur = a.offset(-(levels.len() as f64) * s);
     }
     let mut out = Vec::new();
     for k in 0..levels.len() {
+        crate::monitor::check(mon);
         out.push(levels[k].loops.clone());
         let half = levels[k].offset(-0.5 * s);
         if half.is_empty() {

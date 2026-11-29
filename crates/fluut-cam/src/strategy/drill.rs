@@ -109,7 +109,10 @@ impl ToolpathType for Drill {
         let mut mismatch = false;
         let mut deep = false;
         let mut prev: Option<(Point2, f64)> = None;
+        // Steps: the holes.
+        let steps = input.steps(order.len() as u64);
         for &i in &order {
+            steps.tick();
             let hole: Stack = holes[i];
             let env = HeightEnv {
                 selection: Some((hole.bottom, hole.top)),
@@ -146,6 +149,7 @@ impl ToolpathType for Drill {
                     tool_diameter: d,
                     tol,
                     safe: &[],
+                    monitor: input.monitor,
                 },
                 StockFloor::of(input),
                 c,

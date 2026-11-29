@@ -162,7 +162,10 @@ impl ToolpathType for OptimisedLoad2d {
         let mut fell_back = false;
         let mut sets: Vec<(Option<Region2>, Vec<AreaPlan>)> = Vec::new();
         let mut level_set = Vec::new();
+        // Steps: the levels, then the linking.
+        let steps = input.steps(zs.len() as u64 + 1);
         for li in 0..zs.len() {
+            steps.tick();
             let w = windows.as_ref().map(|w| w[li].clone());
             if let Some(i) = sets.iter().position(|(k, _)| *k == w) {
                 level_set.push(i);
@@ -180,7 +183,15 @@ impl ToolpathType for OptimisedLoad2d {
             };
             let mut plans = Vec::new();
             for a in parts {
-                let out = plan_area(&a, stock.as_ref(), &params, &p.linking.ramp, tol, &mut safe);
+                let out = plan_area(
+                    &a,
+                    stock.as_ref(),
+                    &params,
+                    &p.linking.ramp,
+                    tol,
+                    &mut safe,
+                    input.monitor,
+                );
                 incomplete |= out.incomplete;
                 fell_back |= out.fell_back;
                 plans.push(out.plan);
@@ -260,8 +271,10 @@ impl ToolpathType for OptimisedLoad2d {
             tool_diameter: d,
             tol,
             safe: &safe,
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        steps.tick();
         let passes = finish(
             passes,
             p.passes.output_arcs,
@@ -297,6 +310,7 @@ pub(crate) fn plan_area(
     ramp: &Ramp,
     tol: f64,
     safe: &mut Vec<Region2>,
+    mon: Option<&dyn crate::Monitor>,
 ) -> AreaOut {
     let r = params.r;
     let climb = params.climb;
@@ -334,7 +348,7 @@ pub(crate) fn plan_area(
         passes,
         cleared,
         stats,
-    } = optimised_load::clear(&material, a, k0, deep, params);
+    } = optimised_load::clear(&material, a, k0, deep, params, mon);
     let reach = optimised_load::within_reach(a);
     let mut ps = Vec::new();
     for pass in passes {

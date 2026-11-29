@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Progress and cancel inside the toolpath types (#33, #41): 3-D roughing,
+//! the waterline types and the 2-D types report progress through their long
+//! loops and stop at the first check after a cancel.
+//!
+//! The tests count what happens rather than time it, so a slow runner
+//! cannot fail them: the number of checks a calculation makes says how
+//! often it looks for a cancel, and the checks made after the cancel say
+//! how much work went on. A wall-clock bound is a generous backstop.
+
+mod support;
+
+use fluut_cam::geometry::{SetupGeometry, face_id};
+use fluut_cam::{CamError, Generated, Monitor, StrategyInput, calculate};
+use fluut_geom::Affine;
+use fluut_model::project::{SetupKind, Toolpath};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
+use support::cam::{Stock, load, tool, tp};
+use support::{finish, step};
+
+/// Counts the checks, cancels after the first `after` and records the
+/// progress.
+struct Gauge {
+    after: u64,
+    checks: AtomicU64,
+    /// Checks answered "cancelled".
+    stopped: AtomicU64,
+    first_stop: Mutex<Option<Instant>>,
+    progress: Mutex<Vec<(u64, u64)>>,
+}
+
+impl Gauge {
+    fn new(after: u64) -> Gauge {
+        Gauge {
+            after,
+            checks: 0.into(),
+            stopped: 0.into(),
+            first_stop: Mutex::new(None),
+            progress: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn checks(&self) -> u64 {
+        self.checks.load(Relaxed)
+    }
+
+    fn reports(&self) -> Vec<(u64, u64)> {
+        self.progress.lock().unwrap().clone()
+    }
+}
+
+impl Monitor for Gauge {
+    fn cancelled(&self) -> bool {
+        let n = self.checks.fetch_add(1, Relaxed) + 1;
+        if n <= self.after {
+            return false;
+        }
+        self.stopped.fetch_add(1, Relaxed);
+        self.first_stop
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Instant::now);
+        true
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        assert!(done <= total, "{done} of {total}");
+        self.progress.lock().unwrap().push((done, total));
+    }
+}
+
+type Run<'a> = dyn Fn(Option<&dyn Monitor>) -> Result<Generated, CamError> + 'a;
+
+/// Runs `go` quietly, with a monitor that never cancels, and with ones that
+/// cancel half way through its checks and at the first.
+fn check_family(name: &str, min_checks: u64, go: &Run) {
+    check_family_with(name, min_checks, 3, go);
+}
+
+/// As [`check_family`], for a calculation whose progress takes only
+/// `min_steps` different values.
+fn check_family_with(name: &str, min_checks: u64, min_steps: usize, go: &Run) {
+    let plain = go(None).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let full = Gauge::new(u64::MAX);
+    let watched = go(Some(&full)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    // A monitor changes nothing in the result.
+    assert_eq!(
+        watched.result.segments().collect::<Vec<_>>(),
+        plain.result.segments().collect::<Vec<_>>(),
+        "{name}"
+    );
+    // The calculation looks for a cancel often...
+    let n = full.checks();
+    assert!(n >= min_checks, "{name}: only {n} checks");
+    // ...and reports progress that rises inside it, never past its total.
+    let reports = full.reports();
+    let mut seen: Vec<u64> = reports.iter().map(|r| r.0).collect();
+    seen.dedup();
+    assert!(seen.len() >= min_steps, "{name}: progress {reports:?}");
+    assert!(reports.iter().all(|r| r.0 <= r.1), "{name}: {reports:?}");
+    let top = seen.iter().copied().max().unwrap();
+    assert!(top > 0, "{name}");
+    // Cancelled half way: it stops, with little work after the cancel.
+    let half = Gauge::new(n / 2);
+    match go(Some(&half)) {
+        Err(CamError::Cancelled) => {}
+        other => panic!("{name}: {:?}", other.map(|_| ())),
+    }
+    // One check stops a thread; a few threads may each make one more.
+    let after = half.stopped.load(Relaxed);
+    assert!(
+        (1..=64).contains(&after),
+        "{name}: {after} checks after the cancel"
+    );
+    assert!(
+        half.checks() <= n / 2 + 64,
+        "{name}: ran on after the cancel"
+    );
+    let late = half.first_stop.lock().unwrap().unwrap().elapsed();
+    assert!(
+        late < Duration::from_secs(20),
+        "{name}: stopped after {late:?}"
+    );
+    // It stopped part way: progress was reported, and did not reach its end.
+    let last = half.reports().last().copied().unwrap();
+    assert!(last.0 <= top, "{name}: {last:?}");
+    // Cancelled at the first check: nothing is left half done.
+    match go(Some(&Gauge::new(0))) {
+        Err(CamError::Cancelled) => {}
+        other => panic!("{name}: {:?}", other.map(|_| ())),
+    }
+}
+
+/// A calculation with the harness of `support::cam` (a stock box).
+fn with_stock<'a>(
+    g: &'a SetupGeometry,
+    t: &'a Toolpath,
+    s: Stock,
+) -> impl Fn(Option<&dyn Monitor>) -> Result<Generated, CamError> + 'a {
+    move |m| {
+        let tl = tool(t.tool.split('#').nth(1).unwrap());
+        let input = StrategyInput {
+            toolpath: t,
+            geometry: g,
+            tool: &tl,
+            material: Some("MDF"),
+            setup_kind: SetupKind::ThreeAxis,
+            env: s.env(),
+            stock: Some(s.aabb()),
+            to_work: Affine::identity(),
+            machine: None,
+            post: None,
+            in_process: None,
+            rotary: None,
+            monitor: m,
+        };
+        calculate(&input)
+    }
+}
+
+/// A calculation with the harness of `support::finish` (no stock).
+fn on_model<'a>(
+    g: &'a SetupGeometry,
+    t: &'a Toolpath,
+) -> impl Fn(Option<&dyn Monitor>) -> Result<Generated, CamError> + 'a {
+    move |m| {
+        let tl = finish::tool(finish::tool_of(t));
+        let mut input = finish::input(g, t, &tl);
+        input.monitor = m;
+        calculate(&input)
+    }
+}
+
+#[test]
+fn rough3d_reports_and_cancels_inside_its_levels() {
+    let block = load(&step::pocket_block([0.0; 3]));
+    let block_stock = Stock::new([0.0, 0.0, 0.0], [80.0, 60.0, 20.0]);
+    let pocket = tp("pocket_3d", "f6", "[passes]\nstep_down = 2\n");
+    check_family("pocket_3d", 8, &with_stock(&block, &pocket, block_stock));
+    let ol = tp(
+        "optimised_load_3d",
+        "f6",
+        "[passes]\noptimal_load = 1.5\nstep_down = 4\n",
+    );
+    check_family(
+        "optimised_load_3d",
+        8,
+        &with_stock(&block, &ol, block_stock),
+    );
+}
+
+#[test]
+fn waterline_types_report_and_cancel_inside_their_levels() {
+    let g = finish::dome();
+    let contour = finish::tp("contour", "b6", "[passes]\nstep_down = 2\n");
+    check_family("contour", 20, &on_model(&g, &contour));
+    let horizontal = finish::tp("horizontal", "f6", "[passes]\nstepover = 3\n");
+    check_family("horizontal", 10, &on_model(&g, &horizontal));
+    let sns = finish::tp(
+        "steep_and_shallow",
+        "b6",
+        "[passes]\nthreshold_deg = 30\nsteep = { step_down = 2 }\nshallow = { stepover = 1.5 }\n",
+    );
+    check_family("steep_and_shallow", 20, &on_model(&g, &sns));
+}
+
+#[test]
+fn two_d_types_report_and_cancel_inside_their_loops() {
+    let plate = load(&step::plate([0.0; 3]));
+    let plate_stock = Stock::new([-5.0, -5.0, 0.0], [105.0, 75.0, 20.0]);
+    let floor = format!(
+        "[geometry]\ndrive_faces = [{{ face = \"{}\" }}]\n",
+        face_id(&plate.bodies[0].id, 14)
+    );
+    for (kind, passes) in [
+        ("optimised_load_2d", "optimal_load = 1.5\nstep_down = 4\n"),
+        ("pocket_2d", "stepover = 1.5\nstep_down = 4\n"),
+    ] {
+        let t = tp(kind, "f6", &format!("{floor}[passes]\n{passes}"));
+        check_family(kind, 6, &with_stock(&plate, &t, plate_stock));
+    }
+    let boss = load(&step::boss([0.0; 3]));
+    let face = tp("face", "f20", "[passes]\nstep_down = 0.8\n");
+    let face_stock = Stock::new([-5.0, -5.0, 0.0], [45.0, 35.0, 12.0]).model(0.0, 10.0);
+    check_family("face", 5, &with_stock(&boss, &face, face_stock));
+    let holes = load(&step::holes([0.0; 3]));
+    let hole_stock = Stock::new([0.0, 0.0, 0.0], [80.0, 50.0, 15.0]);
+    let drill = tp(
+        "drill",
+        "d5",
+        "[geometry]\nhole_diameter = { min = 4.9, max = 5.1 }\n",
+    );
+    check_family("drill", 3, &with_stock(&holes, &drill, hole_stock));
+    let bore = tp(
+        "bore",
+        "f6",
+        "[geometry]\nhole_diameter = { min = 21.9, max = 22.1 }\n",
+    );
+    check_family_with("bore", 2, 2, &with_stock(&holes, &bore, hole_stock));
+    let rect = support::cam::wire(&[
+        [0.0, 0.0, 20.0],
+        [40.0, 0.0, 20.0],
+        [40.0, 30.0, 20.0],
+        [0.0, 30.0, 20.0],
+        [0.0, 0.0, 20.0],
+    ]);
+    let wire_stock = Stock::new([-20.0, -20.0, 0.0], [60.0, 60.0, 20.0]);
+    let w = "[geometry]\ndrive_curves = [{ body = \"b-w\" }]\n";
+    let contour = tp(
+        "contour_2d",
+        "f6",
+        &format!(
+            "{w}[heights]\nbottom = {{ ref = \"work_zero\", offset = 0 }}\n[passes]\nstep_down = 2\n"
+        ),
+    );
+    check_family("contour_2d", 6, &with_stock(&rect, &contour, wire_stock));
+    let trace = tp(
+        "trace",
+        "v90",
+        &format!("{w}[heights]\nbottom = {{ ref = \"stock_top\", offset = -8 }}\n"),
+    );
+    check_family("trace", 4, &with_stock(&rect, &trace, wire_stock));
+    let engrave = tp("engrave", "v90", w);
+    check_family("engrave", 4, &with_stock(&rect, &engrave, wire_stock));
+}
