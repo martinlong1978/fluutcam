@@ -17,6 +17,7 @@
 //! uncut region shrinks by each pass's sweep instead of being rebuilt; 12
 //! bisection steps; start candidates are tried nearest first.
 
+use crate::monitor::Monitor;
 use crate::region::boolean::Indexed;
 use crate::region::{Inside, Region2};
 use crate::spike::engagement::{Arcs, measure, minus_window};
@@ -99,6 +100,7 @@ pub fn clear(
     k0: Region2,
     from: Point2,
     p: &Params,
+    mon: Option<&dyn Monitor>,
 ) -> Cleared {
     let cen = Indexed::new(centres);
     let reach = within_reach(centres);
@@ -115,6 +117,7 @@ pub fn clear(
     // Starts where no step could be made; not tried again.
     let mut dead: Vec<Point2> = Vec::new();
     for _ in 0..p.max_passes {
+        crate::monitor::check(mon);
         if uncut.area() < 1e-6 {
             stats.stop = "cleared";
             break;
@@ -124,7 +127,7 @@ pub fn clear(
         // left, slivers are taken at a fifth of it (the rest phase).
         let mut start = None;
         while start.is_none() && min_start > 0.0 {
-            start = find_start(&fu, &cen, &k, cur, p, min_start, &dead, &mut stats);
+            start = find_start(&fu, &cen, &k, cur, p, min_start, &dead, &mut stats, mon);
             if start.is_none() {
                 min_start = if min_start > REST * p.phi {
                     REST * p.phi
@@ -149,6 +152,7 @@ pub fn clear(
             &mut stats,
             &mut sq,
             &mut cutting,
+            mon,
         );
         if path.len() < 2 {
             dead.push(start);
@@ -484,6 +488,9 @@ fn from_crossings(hits: &[(f64, Option<bool>)]) -> Option<Arcs> {
 /// phase needs.
 const REST: f64 = 0.05;
 
+/// Iterations of a search loop between two checks for cancel.
+const CHECK_EVERY: usize = 32;
+
 /// The nearest point to `cur`, half a radius inside the edge of `k` and in
 /// `centres`, where the tool meets at least `min` engagement.
 #[allow(clippy::too_many_arguments)]
@@ -496,6 +503,7 @@ fn find_start(
     min: f64,
     dead: &[Point2],
     stats: &mut Stats,
+    mon: Option<&dyn Monitor>,
 ) -> Option<Point2> {
     let edge = k.offset(-0.5 * p.r);
     let mut cands: Vec<(f64, usize, Point2)> = Vec::new();
@@ -507,7 +515,10 @@ fn find_start(
         }
     }
     cands.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    for (_, _, q) in cands {
+    for (i, (_, _, q)) in cands.into_iter().enumerate() {
+        if i % CHECK_EVERY == 0 {
+            crate::monitor::check(mon);
+        }
         if centres.contains(q) == Inside::Out || dead.iter().any(|d| d.distance(q) < p.step) {
             continue;
         }
@@ -534,6 +545,7 @@ fn march(
     stats: &mut Stats,
     sq: &mut f64,
     cutting: &mut usize,
+    mon: Option<&dyn Monitor>,
 ) -> Vec<Point2> {
     let mut path = vec![start];
     let mut heading: Option<f64> = None;
@@ -545,7 +557,10 @@ fn march(
         PI
     };
     let side = if p.climb { 1.0 } else { -1.0 };
-    for _ in 0..p.max_steps {
+    for i in 0..p.max_steps {
+        if i % CHECK_EVERY == 0 {
+            crate::monitor::check(mon);
+        }
         // Candidate headings scanned from the cutting side's opposite to
         // the cutting side; on the first step, the whole circle.
         let (h0, span, n) = match heading {
@@ -738,7 +753,7 @@ mod tests {
         let centres = material.offset(-3.0);
         let k0 = Region2::circle(20.0, 15.0, 4.5).intersect(&material);
         let p = Params::new(3.0, 0.9);
-        let c = clear(&material, &centres, k0, Point2::new(20.0, 15.0), &p);
+        let c = clear(&material, &centres, k0, Point2::new(20.0, 15.0), &p, None);
         assert_eq!(c.stats.stop, "no start point", "{:?}", c.stats);
         // What the tool can reach is cleared, apart from slivers the final
         // contour takes.

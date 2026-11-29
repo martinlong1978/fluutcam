@@ -75,6 +75,8 @@ pub struct LinkCx<'a> {
     pub tool_diameter: f64,
     pub tol: f64,
     pub safe: &'a [Region2],
+    /// Where the linking checks for cancel.
+    pub monitor: Option<&'a dyn crate::Monitor>,
 }
 
 /// The in-process stock under a toolpath's entries (D08 §8.2): a rapid
@@ -119,6 +121,7 @@ pub fn link_over(
     let mut fell_back = false;
     let mut prev: Option<&Cut> = None;
     for cut in cuts {
+        crate::monitor::check(cx.monitor);
         if cut.path.is_empty() {
             continue;
         }
@@ -692,6 +695,7 @@ mod tests {
             tool_diameter: 6.0,
             tol: 0.01,
             safe,
+            monitor: None,
         };
         let mut d = Vec::new();
         let passes = link(cuts, &cx, &mut d);
@@ -768,6 +772,7 @@ mod tests {
                 tool_diameter: 6.0,
                 tol: 0.01,
                 safe: &safe,
+                monitor: None,
             };
             let r = ToolpathResult::new(link(&cuts, &cx, &mut Vec::new())).unwrap();
             let mut plunges = 0;
@@ -816,6 +821,7 @@ mod tests {
             tool_diameter: 6.0,
             tol: 0.01,
             safe: &[],
+            monitor: None,
         };
         let plunges = |floor: Option<StockFloor>| -> Vec<f64> {
             let r = ToolpathResult::new(link_over(&cuts, &cx, floor, &mut Vec::new())).unwrap();
@@ -887,6 +893,7 @@ mod tests {
                 tool_diameter: 6.0,
                 tol: 0.01,
                 safe: &[],
+                monitor: None,
             };
             let r = ToolpathResult::new(link_over(&cuts, &cx, floor, &mut Vec::new())).unwrap();
             r.passes()
@@ -950,6 +957,7 @@ mod tests {
             tool_diameter: 6.0,
             tol: 0.01,
             safe: &[],
+            monitor: None,
         };
         let mut stock = LayeredStock::planar(&Aabb3 {
             min: Point3::new(-20.0, -20.0, 0.0),

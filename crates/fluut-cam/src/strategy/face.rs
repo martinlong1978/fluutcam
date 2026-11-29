@@ -102,8 +102,11 @@ impl ToolpathType for Face {
             PassLayout::Even => layout_even(a, b, stepover),
             PassLayout::FixedFromEdge => layout_fixed(a, b, stepover),
         };
+        // Steps: the lines, the levels, then the linking.
+        let steps = input.steps((pos.len() + zs.len()) as u64 + 1);
         let mut lines: Vec<Path2> = Vec::new();
         for off in pos {
+            steps.tick();
             let o = Point2::new(n.x() * off, n.y() * off);
             for (t0, t1) in grown.clip_line(o, u) {
                 if t1 - t0 > tol {
@@ -133,6 +136,7 @@ impl ToolpathType for Face {
         let safe = [grown.clone()];
         let mut cuts = Vec::new();
         for (li, &z) in zs.iter().enumerate() {
+            steps.tick();
             let ramp_from = if li == 0 { h.top } else { zs[li - 1] };
             for (i, l) in lines.iter().enumerate() {
                 // Zig-zag levels run back and forth across levels too.
@@ -160,8 +164,10 @@ impl ToolpathType for Face {
             tool_diameter: d,
             tol,
             safe: &safe,
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        steps.tick();
         let passes = finish(
             passes,
             p.passes.output_arcs,

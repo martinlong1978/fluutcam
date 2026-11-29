@@ -812,11 +812,20 @@ fn cancel_stops_a_rotary_spiral_within_a_moment() {
     assert!(j.running.is_some(), "finished before the cancel");
     let f = progress.fraction();
     assert!(f > 0.0 && f < 1.0, "{f}");
+    // The work done after the cancel, not the time it took, says how soon
+    // it stopped: a slow runner does the same work, only later.
+    let before = progress.fraction();
     let t = std::time::Instant::now();
     j.cancel();
     assert_eq!(j.wait(), Some(Outcome::Cancelled));
+    let more = progress.fraction() - before;
+    assert!(
+        more < 0.5,
+        "{more} of the toolpath was cut after the cancel"
+    );
+    // A backstop only: a calculation that ignored the cancel takes minutes.
     let took = t.elapsed();
-    assert!(took.as_secs_f64() < 2.0, "cancel took {took:?}");
+    assert!(took.as_secs_f64() < 30.0, "cancel took {took:?}");
     let s = j.snapshot.clone().unwrap();
     assert_ne!(s.status("t4"), ToolpathStatus::Done);
     assert!(!s.paths.contains_key("t4"));

@@ -101,7 +101,9 @@ impl ToolpathType for Horizontal {
             ));
         }
         let region = st.region(input, waterline_grow(&st, input))?;
-        let wl = Waterline::new(&st.q, &region, tol, 0.5 * r, 0.5 * r);
+        // Steps: the seed lines, the flats' levels, then the linking.
+        let steps = input.steps(Waterline::seed_lines(&region, 0.5 * r) + flats.len() as u64 + 1);
+        let wl = Waterline::new(&st.q, &region, tol, 0.5 * r, 0.5 * r, Some(&steps));
         let climb = hz.direction == CutDirection::Climb;
         let turn = if climb { Turn::Left } else { Turn::Right };
         let orient = |p: Path2| if climb { p } else { p.reversed() };
@@ -111,6 +113,7 @@ impl ToolpathType for Horizontal {
         let zs: Vec<f64> = flats.iter().map(|(z, _)| z + stl).collect();
         let walls = wl.levels(&zs);
         for ((z, ids), walls) in flats.iter().zip(walls) {
+            steps.check();
             let sels: Vec<Sel> = ids.iter().map(|i| Sel::Face(i.clone())).collect();
             let faces = floor_regions(g, &sels, &[], tol / 4.0)
                 .map_err(|d| CamError::Invalid(tag(vec![d], input.toolpath)))?;
@@ -132,7 +135,7 @@ impl ToolpathType for Horizontal {
             for a in areas(&area) {
                 let ai = safe.len();
                 let mut paths: Vec<Path2> = match hz.pattern {
-                    Pattern::Offset => offset_rings(&a, stepover, tol)
+                    Pattern::Offset => offset_rings(&a, stepover, tol, input.monitor)
                         .iter()
                         .flatten()
                         .map(|l| orient(Path2::from_loop(l)))
@@ -143,6 +146,7 @@ impl ToolpathType for Horizontal {
                         stepover,
                         st.params.passes.pass_layout,
                         tol,
+                        input.monitor,
                     )
                     .into_iter()
                     .chain(a.loops.iter().map(|l| orient(Path2::from_loop(l))))
@@ -172,8 +176,10 @@ impl ToolpathType for Horizontal {
             tool_diameter: tool.diameter,
             tol,
             safe: &safe,
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        steps.tick();
         let passes = finish(
             passes,
             p.passes.output_arcs,
@@ -200,7 +206,14 @@ fn polygon(pts: impl Iterator<Item = Point2>) -> Loop2 {
 }
 
 /// Zig-zag raster lines across `a` at `angle_deg` (D15 §4.1).
-fn raster(a: &Region2, angle_deg: f64, s: f64, layout: PassLayout, tol: f64) -> Vec<Path2> {
+fn raster(
+    a: &Region2,
+    angle_deg: f64,
+    s: f64,
+    layout: PassLayout,
+    tol: f64,
+    mon: Option<&dyn crate::Monitor>,
+) -> Vec<Path2> {
     let (sn, cs) = libm::sincos(angle_deg.to_radians());
     let u = Vec2::new(cs, sn);
     let n = Vec2::new(-sn, cs);
@@ -212,6 +225,7 @@ fn raster(a: &Region2, angle_deg: f64, s: f64, layout: PassLayout, tol: f64) -> 
     let mut out = Vec::new();
     let mut k = 0;
     for off in pos {
+        crate::monitor::check(mon);
         let o = Point2::new(n.x() * off, n.y() * off);
         let mut lines: Vec<Path2> = a
             .clip_line(o, u)
@@ -240,15 +254,22 @@ fn raster(a: &Region2, angle_deg: f64, s: f64, layout: PassLayout, tol: f64) -> 
 /// Offset rings of the tool-centre region `a`, outermost first, with the
 /// half-step rings where a part runs out between two rings (as
 /// `pocket_2d`, D09 §2.2).
-fn offset_rings(a: &Region2, s: f64, tol: f64) -> Vec<Vec<Loop2>> {
+fn offset_rings(
+    a: &Region2,
+    s: f64,
+    tol: f64,
+    mon: Option<&dyn crate::Monitor>,
+) -> Vec<Vec<Loop2>> {
     let mut levels = Vec::new();
     let mut cur = a.clone();
     while !cur.is_empty() && levels.len() < MAX_RINGS {
+        crate::monitor::check(mon);
         levels.push(cur);
         cur = a.offset(-(levels.len() as f64) * s);
     }
     let mut out = Vec::new();
     for k in 0..levels.len() {
+        crate::monitor::check(mon);
         out.push(levels[k].loops.clone());
         let half = levels[k].offset(-0.5 * s);
         if half.is_empty() {

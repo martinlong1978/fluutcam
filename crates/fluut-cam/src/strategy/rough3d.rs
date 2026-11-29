@@ -148,6 +148,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     if let (Some(b), Some(bp)) = (&boundary, &p.geometry.boundary) {
         region = apply_boundary(&region, b, bp, r);
     }
+    // Steps: the sections, the levels, then the linking.
     let sectioner = Sectioner::new(g, tol)
         .map_err(|m| fail(vec![Diagnostic::error(&format!("cam.{ty}.section"), m)]))?;
     // Forbidden regions, accumulated from the top down over every level.
@@ -155,10 +156,12 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     heights.sort_by(|a, b| b.total_cmp(a));
     heights.dedup();
     let mut forbidden: Vec<(f64, Region2)> = Vec::new();
+    let steps = input.steps((heights.len() + lv.len()) as u64 + 1);
     // The sections are joined first and grown once: joining grown
     // regions whose edges nearly coincide leaves notches.
     let mut acc_sec = Region2::empty();
     for &z in &heights {
+        steps.tick();
         let mut s = sectioner
             .section(z - sta + DELTA)
             .map_err(|m| fail(vec![Diagnostic::error(&format!("cam.{ty}.section"), m)]))?;
@@ -190,7 +193,9 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let mut cuts: Vec<Cut> = Vec::new();
     let (mut incomplete, mut fell_back, mut unreachable) = (false, false, false);
     for l in &lv {
+        steps.tick();
         let centres = region.subtract(forbidden_at(l.z));
+        steps.check();
         let reach = centres.offset(r);
         let mut mat = rest_material(&stock.above(l.z), &reach, tol);
         if let (true, Method::OptimisedLoad { fine: Some(f), .. }) = (l.fine, &method) {
@@ -224,9 +229,18 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
             .collect();
         let mut swept = Vec::new();
         for a in &parts {
+            steps.check();
             match &method {
                 Method::OptimisedLoad { params, .. } => {
-                    let out = plan_area(a, Some(&mat), params, &p.linking.ramp, tol, &mut safe);
+                    let out = plan_area(
+                        a,
+                        Some(&mat),
+                        params,
+                        &p.linking.ramp,
+                        tol,
+                        &mut safe,
+                        input.monitor,
+                    );
                     incomplete |= out.incomplete;
                     fell_back |= out.fell_back;
                     swept.push(out.done.intersect(&mat));
@@ -236,7 +250,9 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                     safe.push(a.clone());
                     let si = safe.len() - 1;
                     let mut prev_end = None;
-                    for path in area_passes(a, pk, *stepover, p.passes.pass_layout, tol) {
+                    for path in
+                        area_passes(a, pk, *stepover, p.passes.pass_layout, tol, input.monitor)
+                    {
                         let mut path = path;
                         if path.closed
                             && let Some(q) = prev_end
@@ -280,8 +296,10 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         tool_diameter: d,
         tol,
         safe: &safe,
+        monitor: input.monitor,
     };
     let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+    steps.tick();
     let passes = finish(
         passes,
         p.passes.output_arcs,

@@ -60,7 +60,7 @@ pub fn check(m: Option<&dyn Monitor>) {
 pub struct Steps<'a> {
     m: Option<&'a dyn Monitor>,
     done: std::sync::atomic::AtomicU64,
-    total: u64,
+    total: std::sync::atomic::AtomicU64,
 }
 
 impl<'a> Steps<'a> {
@@ -69,7 +69,7 @@ impl<'a> Steps<'a> {
         let s = Steps {
             m,
             done: done.into(),
-            total,
+            total: total.into(),
         };
         step(m, done, total);
         s
@@ -83,7 +83,18 @@ impl<'a> Steps<'a> {
     /// `n` more steps done.
     pub fn add(&self, n: u64) {
         let d = self.done.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
-        step(self.m, d, self.total);
+        step(self.m, d, self.total());
+    }
+
+    /// The total, which work found along the way may raise.
+    pub fn total(&self) -> u64 {
+        self.total.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// `n` more steps to do than planned (levels a refinement adds).
+    pub fn grow(&self, n: u64) {
+        self.total
+            .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Steps done so far.

@@ -223,6 +223,14 @@ impl MedialAxis {
 
 /// The medial axis of `region`. Loops must not cross; they may touch.
 pub fn medial_axis(region: &Region2) -> Result<MedialAxis, MedialError> {
+    medial_axis_monitored(region, None)
+}
+
+/// As [`medial_axis`], stopping the calculation when `mon` says cancel.
+pub fn medial_axis_monitored(
+    region: &Region2,
+    mon: Option<&dyn crate::Monitor>,
+) -> Result<MedialAxis, MedialError> {
     let (lo, hi) = if region.is_empty() {
         (Point2::new(0.0, 0.0), Point2::new(0.0, 0.0))
     } else {
@@ -232,7 +240,7 @@ pub fn medial_axis(region: &Region2) -> Result<MedialAxis, MedialError> {
     let tol = 1e-8 * scale;
     let sites = build_sites(region, tol);
     let mut t = Tracer::new(sites, region.loops.len(), lo, hi, tol);
-    t.run()?;
+    t.run(mon)?;
     Ok(MedialAxis {
         sites: t.sites,
         nodes: t.nodes,
@@ -474,7 +482,7 @@ impl Tracer {
         self.grid.query(a, b, &mut self.stamp, self.epoch)
     }
 
-    fn run(&mut self) -> Result<(), MedialError> {
+    fn run(&mut self, mon: Option<&dyn crate::Monitor>) -> Result<(), MedialError> {
         let limit = 64 * self.sites.len() + 1024;
         let mut steps = 0usize;
         let mut covered = vec![false; self.loops];
@@ -517,6 +525,9 @@ impl Tracer {
                     }
                     while let Some((v, k)) = self.queue.pop_front() {
                         steps += 1;
+                        if steps.is_multiple_of(16) {
+                            crate::monitor::check(mon);
+                        }
                         if steps > limit {
                             return Err(MedialError::Runaway);
                         }

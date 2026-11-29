@@ -14,6 +14,7 @@ use crate::drive::is_horizontal_plane;
 use crate::follow::{Linker, Run, Sampler, Setup, merge, setup};
 use crate::layout::levels;
 use crate::link::StockFloor;
+use crate::monitor::Steps;
 use crate::moves::finish;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
 use crate::waterline::{End, WPoint, Waterline};
@@ -49,7 +50,8 @@ impl ToolpathType for Contour {
             order: st.params.linking.order,
         };
         let region = st.region(input, waterline_grow(&st, input))?;
-        let wl = waterline(&st, input, &region);
+        let steps = waterline_steps(&st, input, &settings, &region);
+        let wl = waterline(&st, input, &region, &steps);
         let LevelRuns {
             runs,
             lost,
@@ -66,7 +68,7 @@ impl ToolpathType for Contour {
             ));
         }
         let clear = |a: Point3, b: Point3| outlines.clear(&st.q, a, b);
-        link_runs(
+        let out = link_runs(
             &st,
             input,
             &region,
@@ -75,7 +77,9 @@ impl ToolpathType for Contour {
             "contour",
             Some(&clear),
             None,
-        )
+        );
+        steps.tick();
+        out
     }
 }
 
@@ -155,10 +159,24 @@ pub(crate) fn waterline<'a>(
     st: &'a Setup<'a>,
     input: &StrategyInput,
     region: &'a crate::Region2,
+    steps: &'a Steps<'a>,
 ) -> Waterline<'a> {
     let r = input.tool.radius();
     let tol = st.params.passes.machining_tolerance;
-    Waterline::new(&st.q, region, tol, 0.5 * r, 0.5 * r)
+    Waterline::new(&st.q, region, tol, 0.5 * r, 0.5 * r, Some(steps))
+}
+
+/// The steps of a waterline type: the seed lines, the levels and the
+/// linking (levels a scallop height adds are counted as they come).
+pub(crate) fn waterline_steps<'a>(
+    st: &Setup,
+    input: &'a StrategyInput,
+    levels: &Levels,
+    region: &crate::Region2,
+) -> Steps<'a> {
+    let r = input.tool.radius();
+    let n = Waterline::seed_lines(region, 0.5 * r) + levels.zs(st).len() as u64 + 1;
+    Steps::new(input.monitor, 0, n)
 }
 
 /// Links runs and builds the result, with `cam.<ty>.lead.dropped`.
@@ -391,7 +409,7 @@ impl Levels {
         let zm = 0.5 * (a.z + b.z);
         let m = Traced {
             z: zm,
-            contours: wl.level(zm),
+            contours: wl.extra_level(zm),
             gap: Some(g),
         };
         self.refine(wl, a, &m, k, gmin, out);

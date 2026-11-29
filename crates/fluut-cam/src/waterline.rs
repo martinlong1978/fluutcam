@@ -21,6 +21,7 @@
 
 use crate::follow::CUTOFF;
 use crate::layout::layout_even;
+use crate::monitor::Steps;
 use crate::region::{Inside, Region2};
 use crate::surface::{Probe, Side, SurfaceQuery};
 use fluut_geom::{Point2, Vec2};
@@ -87,25 +88,40 @@ pub struct Waterline<'a> {
     pub tol: f64,
     /// Longest step along a contour and between profile samples.
     pub max_step: f64,
+    /// Progress and cancel: a step per seed line and per level.
+    steps: Option<&'a Steps<'a>>,
     lines: Vec<SeedLine>,
     y0: f64,
     dy: f64,
 }
 
 impl<'a> Waterline<'a> {
+    /// How many seed lines [`Waterline::new`] samples over `region`.
+    pub fn seed_lines(region: &Region2, spacing: f64) -> u64 {
+        if region.is_empty() {
+            return 0;
+        }
+        let (lo, hi) = region.bbox();
+        layout_even(lo.y(), hi.y(), spacing).len() as u64
+    }
+
     /// Samples the seed lines. `spacing` is the largest gap between them.
+    /// `steps` counts a step per seed line, per level and per level added
+    /// by [`Waterline::extra_level`], and stops the work when cancelled.
     pub fn new(
         q: &'a SurfaceQuery<'a>,
         region: &'a Region2,
         tol: f64,
         max_step: f64,
         spacing: f64,
+        steps: Option<&'a Steps<'a>>,
     ) -> Waterline<'a> {
         let mut w = Waterline {
             q,
             region,
             tol,
             max_step,
+            steps,
             lines: Vec::new(),
             y0: 0.0,
             dy: 1.0,
@@ -123,6 +139,7 @@ impl<'a> Waterline<'a> {
         let lines: Vec<SeedLine> = ys
             .par_iter()
             .map(|&y| {
+                w.tick();
                 let mut prof = Vec::new();
                 for (t0, t1) in region.clip_line(Point2::new(0.0, y), Vec2::new(1.0, 0.0)) {
                     if t1 - t0 <= CUTOFF {
@@ -144,7 +161,35 @@ impl<'a> Waterline<'a> {
     /// The contours of each level of `zs`, in parallel, in the order of
     /// `zs` (D01 §6: levels are independent).
     pub fn levels(&self, zs: &[f64]) -> Vec<Vec<Contour>> {
-        zs.par_iter().map(|&z| self.level(z)).collect()
+        zs.par_iter()
+            .map(|&z| {
+                let c = self.level(z);
+                self.tick();
+                c
+            })
+            .collect()
+    }
+
+    /// The contours of a level the caller adds to the planned ones.
+    pub fn extra_level(&self, z: f64) -> Vec<Contour> {
+        if let Some(s) = self.steps {
+            s.grow(1);
+        }
+        let c = self.level(z);
+        self.tick();
+        c
+    }
+
+    fn tick(&self) {
+        if let Some(s) = self.steps {
+            s.tick();
+        }
+    }
+
+    fn check(&self) {
+        if let Some(s) = self.steps {
+            s.check();
+        }
     }
 
     fn tau(&self, p: Point2) -> f64 {
@@ -408,6 +453,7 @@ impl<'a> Waterline<'a> {
         // cross it.
         let mut covered: Vec<Vec<(Point2, Point2)>> = vec![Vec::new(); self.lines.len()];
         for li in 0..self.lines.len() {
+            self.check();
             let line = &self.lines[li];
             let th = z + DELTA;
             for w in line.prof.windows(2) {
@@ -535,7 +581,12 @@ impl<'a> Waterline<'a> {
         // and how far the last point was from its prediction.
         let mut kappa = 0.0;
         let mut miss = self.tol;
+        let mut iters = 0usize;
         loop {
+            iters += 1;
+            if iters.is_multiple_of(64) {
+                self.check();
+            }
             if pts.len() >= MAX_POINTS || travelled > limit || tiny > MAX_TINY {
                 return (pts, Some(End::Lost));
             }

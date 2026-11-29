@@ -112,7 +112,10 @@ impl ToolpathType for Bore {
         );
         let mut out = Out::new(tol);
         let h0 = prep.heights;
+        // Steps: the holes.
+        let steps = input.steps(order.len() as u64);
         for (k, &i) in order.iter().enumerate() {
+            steps.tick();
             let c = cyls[i];
             let env = HeightEnv {
                 selection: Some((c.lo, c.hi)),
@@ -126,6 +129,7 @@ impl ToolpathType for Bore {
                 tool_diameter: input.tool.diameter,
                 tol,
                 safe: &[],
+                monitor: input.monitor,
             };
             let bottom = h.bottom + p.passes.stock_to_leave_axial;
             let (rh, rf) = radii[i];
@@ -180,6 +184,7 @@ impl ToolpathType for Bore {
             let depth = h.top - bottom;
             let n = ((depth / b.pitch) - 1e-9).ceil().max(1.0) as usize;
             for t in 1..=n {
+                steps.check();
                 let z = if t == n {
                     bottom
                 } else {

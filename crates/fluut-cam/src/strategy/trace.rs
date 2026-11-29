@@ -68,7 +68,10 @@ impl ToolpathType for Trace {
         };
         // Passes per chain: the projected chain offset to the side.
         let mut per_chain: Vec<Vec<(Path2, Turn)>> = Vec::new();
+        // Steps: the offsets of each chain, its levels, then the linking.
+        let prog = input.steps(chains.len() as u64 + 1);
         for ch in &chains {
+            prog.tick();
             let d = t.side_offset;
             let mut v = Vec::new();
             if ch.path.closed {
@@ -121,10 +124,12 @@ impl ToolpathType for Trace {
         } else {
             steps(h.top, h.bottom)
         };
+        prog.grow((chains.len() * zs.len()) as u64);
         let mut below = false;
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
         let mut emit = |ci: usize, li: usize, cuts: &mut Vec<Cut>| {
+            prog.tick();
             for (path, turn) in &per_chain[ci] {
                 let mut path = path.clone();
                 let mut turn = *turn;
@@ -191,8 +196,10 @@ impl ToolpathType for Trace {
             tool_diameter: input.tool.diameter,
             tol,
             safe: &[],
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        prog.tick();
         let passes = finish(
             passes,
             p.passes.output_arcs,
