@@ -12,10 +12,14 @@ param(
   [Parameter(Mandatory)] [string] $BinDir,
   [Parameter(Mandatory)] [string] $IconFile,
   [Parameter(Mandatory)] [string] $Out,
-  [string] $RootDir = (Join-Path $PSScriptRoot '..\..')
+  [string] $RootDir
 )
 $ErrorActionPreference = 'Stop'
 $WixVersion = '5.0.2'
+
+# $PSScriptRoot is empty in a parameter default under Windows PowerShell 5.1,
+# so the default is computed here.
+if (-not $RootDir) { $RootDir = Join-Path $PSScriptRoot '..\..' }
 
 # MSI versions are numeric: major.minor.build. The pre-release suffix of
 # "1.2.3-rc.1" is dropped; packages of the same number replace each other.
