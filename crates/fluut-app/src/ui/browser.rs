@@ -2,12 +2,13 @@
 
 //! The browser (S 08 §8.2): Setups and toolpaths with status icons.
 
-use super::{UiState, status_colour, tool_libs};
+use super::{UiState, ribbon, status_colour, tool_libs};
 use crate::brand::{self, Palette, c};
 use crate::jobs::{Edit, Jobs};
 use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::Selection;
+use crate::vm::ribbon::{Command, MenuAction};
 use crate::vm::tool_libs::ToolLibRow;
 use crate::vm::tree::{
     RowStatus, TreeVm, delete_edit, drop_edit, enable_edit, name_of, rename_edit, step_edit,
@@ -134,11 +135,36 @@ fn menu(
             super::machines::edit_for(state, machine.as_deref());
             ui.close();
         }
+        based_on_items(ui, jobs, state, item);
     }
     if ui.button(tr("browser-delete")).clicked() {
         if let Some(e) = delete_edit(item) {
             jobs.edit(Edit::Model(e));
         }
+        ui.close();
+    }
+}
+
+/// The based-on commands of a Setup's row (#26): the ribbon's, for this
+/// Setup, with the same labels, enabled state and undo step.
+fn based_on_items(ui: &mut egui::Ui, jobs: &mut Jobs, state: &UiState, item: &Selection) {
+    let vm = ribbon::vm_for(jobs, state, item);
+    let new = ribbon::submenu(
+        ui,
+        &vm.item(Command::NewSetupBasedOn),
+        &tr("browser-new-based-on"),
+    );
+    let base = vm.item(Command::BaseOn);
+    let base = ribbon::submenu(ui, &base, &base.label);
+    let detach = vm.item(Command::Detach);
+    let detach = ui
+        .add_enabled(detach.enabled, egui::Button::new(&detach.label))
+        .on_hover_text(&detach.tooltip)
+        .on_disabled_hover_text(&detach.tooltip)
+        .clicked()
+        .then_some(MenuAction::Run(Command::Detach));
+    if let Some(a) = new.or(base).or(detach) {
+        ribbon::run_based_on(&a, &vm, jobs);
         ui.close();
     }
 }

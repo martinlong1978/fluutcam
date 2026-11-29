@@ -89,9 +89,7 @@ impl StatusVm {
                     ),
                     false,
                 ),
-                Outcome::SetupAdded { name, .. } => {
-                    (tr_args("job-setup-added", &[("name", name)]), false)
-                }
+                Outcome::SetupAdded { id, name } => (setup_added(jobs, id, name), false),
                 Outcome::ToolpathAdded { name, .. } => {
                     (tr_args("job-toolpath-added", &[("name", name)]), false)
                 }
@@ -168,10 +166,52 @@ impl StatusVm {
     }
 }
 
+/// "Added Setup 2", and for a new rotary or indexed Setup based on no other
+/// while an earlier one could be its parent, how to share that one's frame
+/// (#26).
+fn setup_added(jobs: &Jobs, id: &str, name: &str) -> String {
+    let parent = jobs.snapshot.as_ref().and_then(|s| {
+        let st = s.project.setup(id).filter(|st| st.based_on.is_none())?;
+        let r = fluut_model::setup::resolve_setup(&s.project, &st.id).ok()?;
+        if !r.kind.is_rotary() {
+            return None;
+        }
+        crate::vm::setup::based_on::parents(s, id)
+            .into_iter()
+            .next()
+    });
+    match parent {
+        Some((_, p)) => tr_args("job-setup-added-hint", &[("name", name), ("parent", &p)]),
+        None => tr_args("job-setup-added", &[("name", name)]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::tests::opened;
+    use fluut_model::project::SetupKind;
+
+    #[test]
+    fn a_new_rotary_setup_says_how_to_share_the_frame() {
+        let mut j = opened("shaft");
+        j.add_setup(SetupKind::Indexed, None);
+        j.wait();
+        assert_eq!(
+            StatusVm::new(&j).text,
+            "Added Setup 2. To share the frame of Turn, choose Turn in Based on, \
+             at the top of the inspector."
+        );
+        // Based on it already: nothing to say.
+        j.add_setup(SetupKind::Rotary, Some("s1"));
+        j.wait();
+        assert_eq!(StatusVm::new(&j).text, "Added Setup 3");
+        // A 3-axis Setup cannot share a rotary frame.
+        let mut j = opened("shaft");
+        j.add_setup(SetupKind::ThreeAxis, None);
+        j.wait();
+        assert_eq!(StatusVm::new(&j).text, "Added Setup 2");
+    }
 
     #[test]
     fn idle_open_and_failed() {

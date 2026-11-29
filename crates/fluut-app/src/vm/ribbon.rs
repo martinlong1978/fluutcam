@@ -10,6 +10,7 @@
 
 use super::Selection;
 use super::playback::{Playback, PlaybackVm, StockColour};
+use super::setup::based_on;
 use crate::jobs::Jobs;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
@@ -166,7 +167,16 @@ pub enum Command {
     Undo,
     Redo,
     NewSetup(SetupKind),
+    /// The menu of the kinds a Setup based on the current one can have
+    /// (#26). Run by itself, it makes one of the parent's kind.
     NewSetupBasedOn,
+    /// A Setup of this kind, based on the current Setup.
+    NewBasedOn(SetupKind),
+    /// The menu of the Setups the current one can be based on.
+    BaseOn,
+    /// Copies the inherited values into the current Setup and bases it on
+    /// no other.
+    Detach,
     Stock,
     WorkZero,
     AddToolpath(ToolpathTypeId),
@@ -204,7 +214,14 @@ impl Command {
             Command::Redo,
         ];
         v.extend(SetupKind::ALL.map(Command::NewSetup));
-        v.extend([Command::NewSetupBasedOn, Command::Stock, Command::WorkZero]);
+        v.push(Command::NewSetupBasedOn);
+        v.extend(SetupKind::ALL.map(Command::NewBasedOn));
+        v.extend([
+            Command::BaseOn,
+            Command::Detach,
+            Command::Stock,
+            Command::WorkZero,
+        ]);
         v.extend(ToolpathTypeId::ALL.map(Command::AddToolpath));
         v.extend([
             Command::CalculateSelected,
@@ -255,6 +272,11 @@ impl Command {
             Command::NewSetup(SetupKind::Rotary) => "setup.new_rotary",
             Command::NewSetup(SetupKind::Indexed) => "setup.new_indexed",
             Command::NewSetupBasedOn => "setup.new_based_on",
+            Command::NewBasedOn(SetupKind::ThreeAxis) => "setup.new_based_on:three_axis",
+            Command::NewBasedOn(SetupKind::Rotary) => "setup.new_based_on:rotary",
+            Command::NewBasedOn(SetupKind::Indexed) => "setup.new_based_on:indexed",
+            Command::BaseOn => "setup.base_on",
+            Command::Detach => "setup.detach",
             Command::Stock => "setup.stock",
             Command::WorkZero => "setup.work_zero",
             Command::AddToolpath(t) => match t {
@@ -317,6 +339,11 @@ impl Command {
             Command::NewSetup(SetupKind::Rotary) => "ribbon-new-setup-rotary",
             Command::NewSetup(SetupKind::Indexed) => "ribbon-new-setup-indexed",
             Command::NewSetupBasedOn => "ribbon-new-setup-based-on",
+            Command::NewBasedOn(SetupKind::ThreeAxis) => "ribbon-new-based-on-3axis",
+            Command::NewBasedOn(SetupKind::Rotary) => "ribbon-new-based-on-rotary",
+            Command::NewBasedOn(SetupKind::Indexed) => "ribbon-new-based-on-indexed",
+            Command::BaseOn => "ribbon-base-on",
+            Command::Detach => "ribbon-detach",
             Command::Stock => "ribbon-stock",
             Command::WorkZero => "ribbon-work-zero",
             Command::CalculateSelected => "ribbon-calculate-selected",
@@ -355,6 +382,11 @@ impl Command {
             Command::NewSetup(SetupKind::Rotary) => "new-setup-rotary",
             Command::NewSetup(SetupKind::Indexed) => "new-setup-indexed",
             Command::NewSetupBasedOn => "new-setup-based-on",
+            Command::NewBasedOn(SetupKind::ThreeAxis) => "new-setup-3axis",
+            Command::NewBasedOn(SetupKind::Rotary) => "new-setup-rotary",
+            Command::NewBasedOn(SetupKind::Indexed) => "new-setup-indexed",
+            Command::BaseOn => "base-on",
+            Command::Detach => "detach",
             Command::Stock => "stock",
             Command::WorkZero => "work-zero",
             Command::AddToolpath(t) => match t {
@@ -452,6 +484,9 @@ impl Command {
                 | Command::Undo
                 | Command::Redo
                 | Command::NewSetupBasedOn
+                | Command::NewBasedOn(_)
+                | Command::BaseOn
+                | Command::Detach
                 | Command::AddToolpath(_)
                 | Command::StepBack
                 | Command::StepForward
@@ -465,6 +500,7 @@ pub enum GroupId {
     File,
     Import,
     NewSetup,
+    BasedOn,
     Workpiece,
     Gallery(Category),
     Calculate,
@@ -486,6 +522,7 @@ impl GroupId {
             GroupId::File => "ribbon-group-file",
             GroupId::Import => "ribbon-group-import",
             GroupId::NewSetup => "ribbon-group-new-setup",
+            GroupId::BasedOn => "ribbon-group-based-on",
             GroupId::Workpiece => "ribbon-group-workpiece",
             GroupId::Calculate => "ribbon-group-calculate",
             GroupId::Simulation => "ribbon-group-simulation",
@@ -509,6 +546,27 @@ pub struct CommandVm {
     pub icon: &'static str,
     pub large: bool,
     pub enabled: bool,
+    /// The entries a click lists, for a command that is a menu: the ribbon
+    /// opens it below the button, a context menu as a submenu.
+    pub menu: Option<Vec<MenuItemVm>>,
+}
+
+/// What an entry of a command's menu does.
+#[derive(Clone, PartialEq, Debug)]
+pub enum MenuAction {
+    Run(Command),
+    /// Bases the current Setup on this one (#26).
+    BaseOn(String),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct MenuItemVm {
+    pub label: String,
+    pub tooltip: String,
+    pub enabled: bool,
+    /// Shown ticked: the current choice.
+    pub checked: bool,
+    pub action: MenuAction,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -536,6 +594,12 @@ pub struct RibbonVm {
     pub selected_toolpaths: Vec<String>,
     /// The Setup the selection belongs to, else the first.
     pub setup: Option<String>,
+    /// The name of [`RibbonVm::setup`], for tooltips.
+    setup_name: Option<String>,
+    /// The Setup [`RibbonVm::setup`] is based on.
+    based_on: Option<String>,
+    /// `(id, name)` of the Setups it can be based on.
+    parents: Vec<(String, String)>,
     busy: bool,
     open: bool,
     has_geometry: bool,
@@ -580,6 +644,9 @@ impl RibbonVm {
             setup_kind: None,
             selected_toolpaths: Vec::new(),
             setup: None,
+            setup_name: None,
+            based_on: None,
+            parents: Vec::new(),
             busy: jobs.is_busy(),
             open: jobs.snapshot.is_some(),
             has_geometry: false,
@@ -600,6 +667,11 @@ impl RibbonVm {
                 .and_then(|id| fluut_model::setup::resolve_setup(&s.project, id).ok())
                 .map(|r| r.kind);
             vm.selected_toolpaths = selected_toolpaths(s, cx.selection);
+            if let Some(st) = setup.as_deref().and_then(|id| s.project.setup(id)) {
+                vm.setup_name = Some(crate::text::data(&st.name));
+                vm.based_on.clone_from(&st.based_on);
+                vm.parents = based_on::parents(s, &st.id);
+            }
             // Only this stage shows them; the findings text is not free.
             if cx.stage == Stage::Simulate
                 && let Some(v) = setup.as_deref().and_then(|id| s.sims.get(id))
@@ -645,6 +717,7 @@ impl RibbonVm {
                         C::NewSetupBasedOn,
                     ],
                 ),
+                (GroupId::BasedOn, vec![C::BaseOn, C::Detach]),
                 (GroupId::Workpiece, vec![C::Stock, C::WorkZero]),
             ],
             Stage::Toolpaths => {
@@ -688,26 +761,99 @@ impl RibbonVm {
     /// The command as every place that offers it shows it: the ribbon, a
     /// context menu (#27).
     pub fn item(&self, c: Command) -> CommandVm {
+        CommandVm {
+            command: c,
+            label: c.label(),
+            tooltip: self.tooltip(c),
+            icon: c.icon(),
+            large: c.large(),
+            enabled: self.enabled(c),
+            menu: self.menu(c),
+        }
+    }
+
+    /// The hover text of `c`: its name and shortcut, whether it is still to
+    /// come, and for the based-on commands what they do to which Setup.
+    fn tooltip(&self, c: Command) -> String {
         let label = c.label();
         let mut tooltip = match c.shortcut() {
             Some(k) => tr_args(
                 "ribbon-tooltip-shortcut",
                 &[("name", &label), ("keys", &k.text())],
             ),
-            None => label.clone(),
+            None => label,
         };
+        if let Some(setup) = &self.setup_name {
+            let setup = ("setup", setup.as_str());
+            match c {
+                Command::NewBasedOn(k) => {
+                    let kind = tr(&format!("setup-kind-{}", k.as_str()));
+                    tooltip = tr_args("ribbon-new-based-on-tooltip", &[setup, ("kind", &kind)]);
+                }
+                Command::BaseOn => tooltip = tr_args("ribbon-base-on-tooltip", &[setup]),
+                Command::Detach => tooltip = tr_args("ribbon-detach-tooltip", &[setup]),
+                _ => {}
+            }
+        }
         if !c.wired() {
             tooltip.push('\n');
             tooltip.push_str(&tr("ribbon-coming"));
         }
-        CommandVm {
-            command: c,
-            label,
-            tooltip,
-            icon: c.icon(),
-            large: c.large(),
-            enabled: self.enabled(c),
+        tooltip
+    }
+
+    /// The entries of a command that is a menu: the kinds a Setup based on
+    /// the current one can have (every kind, none enabled, when there is no
+    /// Setup), or the Setups it can be based on, its parent ticked.
+    fn menu(&self, c: Command) -> Option<Vec<MenuItemVm>> {
+        match c {
+            Command::NewSetupBasedOn => {
+                let kinds = self
+                    .setup_kind
+                    .map_or_else(|| SetupKind::ALL.to_vec(), based_on::child_kinds);
+                let item = |k| {
+                    let c = Command::NewBasedOn(k);
+                    MenuItemVm {
+                        label: c.label(),
+                        tooltip: self.tooltip(c),
+                        enabled: self.enabled(c),
+                        checked: false,
+                        action: MenuAction::Run(c),
+                    }
+                };
+                Some(kinds.into_iter().map(item).collect())
+            }
+            Command::BaseOn => {
+                let ready = self.open && !self.busy;
+                let tooltip = self.tooltip(c);
+                let item = |(id, name): &(String, String)| {
+                    let checked = self.based_on.as_deref() == Some(id.as_str());
+                    MenuItemVm {
+                        label: name.clone(),
+                        tooltip: tooltip.clone(),
+                        enabled: ready && !checked,
+                        checked,
+                        action: MenuAction::BaseOn(id.clone()),
+                    }
+                };
+                Some(self.parents.iter().map(item).collect())
+            }
+            _ => None,
         }
+    }
+
+    /// The commands of the stage, with those in its menus.
+    pub fn all_commands(&self) -> Vec<Command> {
+        let mut out = Vec::new();
+        for c in self.commands() {
+            out.push(c.command);
+            for m in c.menu.iter().flatten() {
+                if let MenuAction::Run(x) = m.action {
+                    out.push(x);
+                }
+            }
+        }
+        out
     }
 
     /// Whether `c` can run now, on whichever stage it lives.
@@ -728,6 +874,15 @@ impl RibbonVm {
                 Command::Redo => ready && self.can_redo,
                 Command::NewSetup(_) => ready,
                 Command::NewSetupBasedOn => ready && self.setup_kind.is_some(),
+                Command::NewBasedOn(k) => {
+                    ready
+                        && self
+                            .setup_kind
+                            .is_some_and(|p| p.is_rotary() == k.is_rotary())
+                }
+                // Its menu shows the parent too, ticked.
+                Command::BaseOn => ready && !self.parents.is_empty(),
+                Command::Detach => ready && self.based_on.is_some(),
                 Command::Stock | Command::WorkZero => ready && self.setup.is_some(),
                 Command::AddToolpath(_) => ready && self.setup.is_some(),
                 Command::CalculateSelected => ready && !self.selected_toolpaths.is_empty(),

@@ -531,6 +531,18 @@ const SHOTS: &[Shot] = &[
             r.h.run_steps(2);
         },
     },
+    Shot {
+        name: "setup-context-menu",
+        shows: "The context menu of a Setup based on another: New Setup based on this, Base on… and Detach from parent",
+        crop: Some((0, 170, 420, 400)),
+        run: |r| {
+            r.h.get_all_by_label("Bottom")
+                .next()
+                .expect("the Browser row")
+                .click_secondary();
+            r.h.run_steps(3);
+        },
+    },
 ];
 
 const DATE: &str = "2026-11-04";

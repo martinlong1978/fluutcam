@@ -19,7 +19,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 ![The Model stage of the ribbon with no project open](images/ribbon-model.png)
 
 - **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import**. Open, Save as and Import open your system's file dialog.
-- **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, then **Stock** and **Work zero**. They select the Setup and mark the matching row of the inspector, where you edit it. See [Add a Setup](Add-a-Setup).
+- **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. See [Add a Setup](Add-a-Setup).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward).
 - **Post**: **Post** and the list of posts.
@@ -65,7 +65,7 @@ Hover over a toolpath to see its type, tool and status.
 
 **Duplicate.** Right-click a toolpath and choose **Duplicate**. The copy is named "<name> copy", goes right after the original and is selected.
 
-**Context menu.** Right-click a row: Rename, Move up, Move down, Duplicate and Disable or Enable (toolpaths only), **Edit machine…** (Setups only: opens the Machines window at the Setup's machine), Delete.
+**Context menu.** Right-click a row: Rename, Move up, Move down, Duplicate and Disable or Enable (toolpaths only), **Edit machine…** (Setups only: opens the Machines window at the Setup's machine), Delete. A Setup's menu also has **New Setup based on this** (choose the kind), **Base on…** (choose an earlier Setup) and **Detach from parent**: the same commands as in the ribbon, with the same names, and greyed out when they do not apply. See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on).
 
 Each of these is one undo step. They need an idle program: Duplicate waits while a job runs.
 
@@ -122,7 +122,7 @@ If the computer has no usable graphics device, the viewport says so and stays of
 
 ## Inspector
 
-Select a **Setup** and the inspector lists its name, kind, material, machine, work offset, stock, work zero and clearance, then its toolpath count. You can edit all of these. Each group starts with a heading and a line across the panel. The **Bodies** and **Orientation** groups have **Pick** buttons for choosing on the model. A **Pick** button is on the same line as its list, to the right. A list that is too long for its box ends in "…"; hold the pointer on it to see all of it. In a Setup based on another, a list's first entry is "From Setup 1 (…)", the parent's value, and is shown muted while the value is inherited; an inherited number is muted with "from Setup 1" under it. See [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero).
+Select a **Setup** and the inspector shows **New Setup based on this** under its name, then **Based on** (the Setup it takes its values from, or None), its name, kind, material, machine, work offset, stock, work zero and clearance, then its toolpath count. You can edit all of these. Each group starts with a heading and a line across the panel. The **Bodies** and **Orientation** groups have **Pick** buttons for choosing on the model. A **Pick** button is on the same line as its list, to the right. A list that is too long for its box ends in "…"; hold the pointer on it to see all of it. In a Setup based on another, a list's first entry is "From Setup 1 (…)", the parent's value, and is shown muted while the value is inherited; an inherited number is muted with "from Setup 1" under it. See [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero).
 
 **Help beside each setting.** Every setting in the inspector, and in the Settings window, has a small (i) after its name. Hold the pointer on it to read one or two sentences on what the setting does, with the unit it is in. Click it to keep the text open, for a touch screen or a longer text; the next click anywhere, or Esc, closes it. The texts of the toolpath settings are the same as on the [toolpath type pages](Toolpath-Types).
 

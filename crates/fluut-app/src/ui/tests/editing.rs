@@ -612,6 +612,19 @@ fn a_pocket_from_new_project_to_gcode_matches_a_hand_written_project() {
     newer(&mut h, r);
     states.push(snapshot(&mut h).project.clone());
     let r = snapshot(&mut h).revision;
+    // The Setup editor is taller than the window: scroll the list into view.
+    let at = h
+        .get_by_role_and_label(Role::ComboBox, "Location")
+        .rect()
+        .center();
+    h.hover_at(at - egui::vec2(0.0, 200.0));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -200.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+    });
+    h.run_steps(4);
     choose(&mut h, "Location", "Stock top, centre");
     newer(&mut h, r);
     states.push(snapshot(&mut h).project.clone());
