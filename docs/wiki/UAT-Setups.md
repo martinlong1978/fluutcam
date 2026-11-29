@@ -140,10 +140,11 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** A project with "Setup 1" and a Setup based on it ("New Setup based on selected").
 - **Steps:**
-  1. Select the based-on Setup. Find a value with "Inherited from Setup 1" under it, for example **Material**.
-  2. Change it. Look at the text under it.
-  3. Click **Reset to inherited**.
-- **Expected:** After step 2 the text under the value is gone and **Reset to inherited** is there. After step 3 the value is the parent's again and "Inherited from Setup 1" shows. Each step is one undo step.
+  1. Select the based-on Setup. Look at **Material** and **Work offset**.
+  2. Open the **Material** list and choose another material.
+  3. Open the list again and choose its first entry.
+  4. Open the **Stock** **Type** list.
+- **Expected:** At step 1 each list shows "From Setup 1 (…)" in muted text, with Setup 1's value in the brackets; there is no "Inherited from" line and no reset link. At step 2 the list shows the new material in normal text, and its first entry still reads "From Setup 1 (…)". At step 3 the value is the parent's again, muted. At step 4 the list offers "From Setup 1 (…)" first and, separately, "Material left by Setup 1", which is the selected stock. Each change is one undo step.
 - [ ] Pass
 
 ### UAT-SET-18 Name and sizes cannot be broken
@@ -268,8 +269,8 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   1. In **Orientation**, choose "+Y of the model" for **Rotary axis**.
   2. Click **Undo**.
   3. Click **Pick** next to **Rotary axis** and click the round surface of the shaft.
-  4. Choose "+Z of the model" for **A = 0 toward**.
-- **Expected:** The group shows **Rotary axis** and **A = 0 toward**. The viewport follows each choice. A round face gives its axis. **A = 0 toward** starts as "Default (+Z)". Each change is one undo step. If the A = 0 direction is along the rotary axis, the Setup shows a finding.
+  4. Choose "+X of the model" for **A = 0 toward**.
+- **Expected:** The group shows **Model axis along A (X)** and **A = 0 toward**. Hovering **Model axis along A (X)** explains that this model direction is laid along the machine's rotary axis A, which turns about X. The viewport follows each choice. A round face gives its axis. At step 1 **A = 0 toward** lists "Default (+Z)" and ±X and ±Z of the model, not ±Y. Each change is one undo step.
 - [ ] Pass
 
 ### UAT-SET-30 Drag the work zero
@@ -444,11 +445,11 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Steps:**
   1. Look at **Fixtures** for `s2`.
   2. Type a new **Length** for the chuck and press Enter.
-  3. Click **Reset to inherited** under **In use**.
+  3. Click **Use Top's value** under **In use**.
   4. Click **Remove all fixtures**.
-  5. Click **Reset to inherited** again, then **Make a local copy**.
+  5. Click **Use Top's value** again, then **Make a local copy**.
   6. Select `s1` and look at **Fixtures**.
-- **Expected:** Step 1: **In use** says "2 fixtures" with "Inherited from Top", the two fixtures are listed, and the viewport draws them. Step 2 gives `s2` its own list with the new length; "Inherited from" goes and **Reset to inherited** shows. Step 3 brings back the parent's list and "Inherited from Top". Step 4 makes `s2` have no fixtures (**In use** says "None", the viewport shows none) while `s1` keeps its two. After step 5 the list is `s2`'s own copy, equal to `s1`'s, and **Make a local copy** is gone. `s1` has no "Inherited from" line and no **Make a local copy**.
+- **Expected:** Step 1: **In use** says "2 fixtures" with "from Top" under it, the fixtures' sizes are muted, the two fixtures are listed, and the viewport draws them. Step 2 gives `s2` its own list with the new length; "from Top" goes and **Use Top's value** shows. Step 3 brings back the parent's list and "from Top". Step 4 makes `s2` have no fixtures (**In use** says "None", the viewport shows none) while `s1` keeps its two. After step 5 the list is `s2`'s own copy, equal to `s1`'s, and **Make a local copy** is gone. `s1` has no "from" line and no **Make a local copy**.
 - [ ] Pass
 
 ### UAT-SET-47 No Fixtures group in a 3-axis Setup
@@ -600,9 +601,63 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. With the model still upside down, drag the pointer sideways to the right, then to the left.
   4. Drag down until the model is upright again. Click a face of the cube while the model is upside down.
 - **Expected:** Step 1: the view does not stop at straight above or straight below. It goes over the top and on round, as sideways dragging does, and the cube turns with it. Step 2: you see the back of the model, upside down. Step 3: the near side of the model moves with the pointer, the same way as when the model is upright. Step 4: the model comes upright again. Clicking a cube face turns the view in one short movement and ends upright, looking at that face.
+
+### UAT-SET-61 A new rotary axis keeps A = 0 valid
+
+- **Preconditions:** A project with `shaft.step` and a rotary Setup, selected. **A = 0 toward** is "+X of the model".
+- **Steps:**
+  1. In **Orientation**, choose "+Y of the model" for **Model axis along A (X)**.
+  2. Choose "-X of the model" for **Model axis along A (X)**.
+  3. Choose "+Z of the model" for **Model axis along A (X)**.
+  4. Click **Undo** once, then once more.
+- **Expected:** At step 1 **A = 0 toward** keeps "+X of the model", and lists "Default (+Z)" and ±X and ±Z of the model. At step 2 it becomes "Default (+Z)", because +X is now along the axis. At step 3 it becomes "+X of the model", because +Z is along the axis too, and the list offers ±X and ±Y only, with no "Default (+Z)". The orientation shows no finding. The first **Undo** brings back "-X of the model" and "Default (+Z)" together; the second brings back step 1.
 - [ ] Pass
 
-### UAT-SET-61 Hidden edges stay hidden when zoomed out
+### UAT-SET-62 A pick along the rotary axis is refused
+
+- **Preconditions:** A project with `shaft.step` and its rotary Setup, selected (its rotary axis is the round face of the shaft).
+- **Steps:**
+  1. Click **Pick** to the right of **A = 0 toward** and click the round face of the shaft.
+  2. Click the solid blue +Z arrow at the work zero.
+  3. Click the dashed green -Y arrow.
+- **Expected:** At steps 1 and 2 nothing changes, the pick stays open, and a red line under the banner says the direction lies along the rotary axis. At step 3 the pick ends and **A = 0 toward** shows "-Y of the model". It is one undo step.
+- [ ] Pass
+
+### UAT-SET-63 A machine with only a B axis, and a file with A = 0 along the axis
+
+- **Preconditions:** A copy of the `shaft` project. In its `machines/` folder, a copy of its machine file with a new `id`, and with the one `[[axis.rotary]]` changed to `name = "B"` and `parallel_to = "Y"`.
+- **Steps:**
+  1. In the project file, set the Setup's `machine` to that machine and open the project. Select the Setup.
+  2. Set the `machine` back. Set `orientation = { rotary_axis = "+Z", a_zero_toward = "+Z" }` and open the project. Select the Setup.
+  3. Choose "+X of the model" for **A = 0 toward**.
+- **Expected:** At step 1 the Setup shows a warning under its name: the machine's rotary axis B turns about Y, which is not supported yet. At step 2 the project shows the finding that the A = 0 direction is parallel to the rotary axis, and **A = 0 toward** still shows "+Z of the model". At step 3 the finding goes and the viewport shows the shaft.
+- [ ] Pass
+
+### UAT-SET-64 Help beside each Setup setting
+
+- **Preconditions:** A project with `shaft.step` and a rotary Setup, selected.
+- **Steps:**
+  1. Look at the rows of the inspector.
+  2. Hold the pointer on the (i) after **Radius** in the **Stock** group.
+  3. Move the pointer away. Click the (i) after **Material**, then move the pointer away.
+  4. Click an empty part of the viewport.
+  5. Switch to the light theme and repeat step 2.
+- **Expected:** Every row has an (i) after its name; a check box row has it after the check box. At step 2 a short text says what the radius is, and ends with "Unit: mm." At step 3 the material text stays open with the pointer away. At step 4 it closes and nothing else changes. At step 5 the (i) and the text are as easy to read as in the dark theme.
+- [ ] Pass
+
+### UAT-SET-65 Every inherited row shows its source the same way
+
+- **Preconditions:** `flipside` open. Select Setup `s2` ("Bottom", based on `s1`, "Top").
+- **Steps:**
+  1. Look at **Kind**, **Machine**, **Model axis along A (X)**, **A = 0 toward**, **Location** and the clearance **Radius**.
+  2. Choose "-Z of the model" for **A = 0 toward**.
+  3. Open the **Model axis along A (X)** list and choose its first entry.
+  4. Type 90 for the clearance **Radius** and press Enter. Click **Use Top's value** under it.
+  5. Look at **Index angle**.
+- **Expected:** At step 1 every list shows "From Top (…)" in muted text with Top's value, for example "From Top (+X of the model)", and the radius is muted with "from Top" under it. At step 2 both orientation rows show values of their own in normal text. At step 3 both are "From Top (…)" again. At step 4 the radius is 90 in normal text with **Use Top's value** under it; the link takes Top's value back, muted. At step 5 the angle (180) is `s2`'s own, with **Use Top's value** under it. Each change is one undo step. Every row keeps its (i).
+- [ ] Pass
+
+### UAT-SET-66 Hidden edges stay hidden when zoomed out
 
 - **Preconditions:** A project with a detailed model open, for example a model with many holes, fillets and ribs, and a Setup shown in the viewport.
 - **Steps:**
@@ -613,7 +668,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** At every zoom only the edges you can see are drawn. The edges on the far side of the model do not show through its faces, however far you zoom out. The edges of curved faces on the near side are drawn whole, with no gaps, at every zoom. The stock box, the toolpaths and the fixtures draw as before.
 - [ ] Pass
 
-### UAT-SET-62 Roll the view with the arrows by the view cube
+### UAT-SET-67 Roll the view with the arrows by the view cube
 
 - **Preconditions:** `block` open, Setup `s1` selected, and the view as when the Setup was first shown.
 - **Steps:**
@@ -625,9 +680,9 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Step 1: the two curved arrows show only while the pointer is near the cube; the tooltip says "Roll 90° clockwise" (the left arrow says "Roll 90° anticlockwise"). Step 2: the view turns a quarter turn clockwise in one short movement, about the line of sight. The block stays at the same place on the screen, with the same size; only its turn changes. Step 3: the view turns three quarters anticlockwise (about a half turn from where it was), and the turns run on into each other. Step 4: the block is upright as at the start. Step 5: the cube and the work zero arrows turn with the block (the cube shows the same faces, turned).
 - [ ] Pass
 
-### UAT-SET-63 The roll stays through orbit, pan and zoom
+### UAT-SET-68 The roll stays through orbit, pan and zoom
 
-- **Preconditions:** As UAT-SET-62, and one roll done with the clockwise arrow.
+- **Preconditions:** As UAT-SET-67, and one roll done with the clockwise arrow.
 - **Steps:**
   1. Drag in the viewport to the right, then up. Drag on the cube the same way.
   2. Pan with a right drag, and zoom with the wheel.
@@ -637,7 +692,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Steps 1 and 2: the view does not lose its roll. A drag to the right moves the near side of the model to the right on the screen, as when not rolled. Panning follows the pointer. Step 3: the view turns to look squarely at **Front**, and keeps the roll: the block is still turned a quarter, with the front face square to the screen. Step 4: the view goes home and the roll is cleared, with the block upright. Step 5: the face under the pointer is the one that is selected.
 - [ ] Pass
 
-### UAT-SET-64 Roll from the ribbon and the context menu
+### UAT-SET-69 Roll from the ribbon and the context menu
 
 - **Preconditions:** `block` open, Setup `s1` selected.
 - **Steps:**

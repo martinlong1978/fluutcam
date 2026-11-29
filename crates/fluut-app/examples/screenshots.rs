@@ -291,6 +291,21 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "help-mark",
+        shows: "The (i) beside a toolpath setting, clicked: its help stays open, with the unit",
+        crop: Some((950, 190, 330, 360)),
+        run: |r| {
+            r.app().ui.inspector_tab = 3;
+            r.h.run_steps(3);
+            let mark =
+                r.h.get_all_by_label("About this setting")
+                    .find(|n| n.rect().left() > 950.0)
+                    .expect("an (i) in the inspector");
+            mark.click();
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "messages",
         shows: "The Messages tab: warnings from a calculation",
         crop: None,
@@ -378,6 +393,19 @@ const SHOTS: &[Shot] = &[
             r.app().jobs.calculate(CalcTargets::All);
             r.settle();
             r.h.run_steps(3);
+        },
+    },
+    Shot {
+        name: "rotary-orientation",
+        shows: "The Orientation group of a rotary Setup: the model axis laid along the machine's A axis (parallel to X), and A = 0 toward",
+        crop: Some((950, 170, 330, 700)),
+        run: |r| {
+            r.click("SETUP");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.app().ui.inspector_focus = Some("setup-orientation");
+            r.h.run_steps(4);
+            r.app().ui.inspector_focus = None;
+            r.h.run_steps(2);
         },
     },
     Shot {
@@ -488,6 +516,19 @@ const SHOTS: &[Shot] = &[
             r.app().ui.show_settings = false;
             r.click("Light theme");
             r.h.run_steps(3);
+        },
+    },
+    Shot {
+        name: "setup-inherited",
+        shows: "A Setup based on another: each list shows \"From Top (…)\" muted, an inherited number is muted with \"from Top\", and the Setup's own index angle has \"Use Top's value\"",
+        crop: Some((950, 190, 330, 650)),
+        run: |r| {
+            r.click("Dark theme");
+            r.app().ui.selection = Selection::Setup("s2".into());
+            r.app().ui.inspector_focus = Some("setup-general");
+            r.h.run_steps(4);
+            r.app().ui.inspector_focus = None;
+            r.h.run_steps(2);
         },
     },
 ];

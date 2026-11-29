@@ -8,7 +8,7 @@
 //! copy button: this build has no browser launcher, and FluutCAM never
 //! downloads or installs an update itself.
 
-use super::UiState;
+use super::{UiState, help};
 use crate::text::{tr, tr_args};
 use crate::updates::{UpdateState, Updates};
 use eframe::egui;
@@ -45,6 +45,13 @@ pub fn prompt(ctx: &egui::Context, updates: &mut Updates) {
     }
 }
 
+/// The settings of the Settings window, as `(label, help)` message ids:
+/// each has an (i) beside it (#24).
+pub const SETTINGS: [(&str, &str); 2] = [
+    ("settings-auto-check", "help-settings-auto-check"),
+    ("settings-channel", "help-settings-channel"),
+];
+
 /// The Settings window: the automatic-check toggle, "Check now" and the
 /// result.
 pub fn settings(ctx: &egui::Context, state: &mut UiState, updates: &mut Updates) {
@@ -60,15 +67,19 @@ pub fn settings(ctx: &egui::Context, state: &mut UiState, updates: &mut Updates)
         .show(ctx, |ui| {
             ui.set_max_width(460.0);
             ui.strong(tr("settings-updates"));
-            let mut auto = updates.auto_check();
-            let toggle = egui::Checkbox::new(&mut auto, tr("settings-auto-check"));
-            if ui.add_enabled(updates.has_key(), toggle).changed() {
-                updates.answer(auto);
-            }
+            ui.horizontal(|ui| {
+                let mut auto = updates.auto_check();
+                let toggle = egui::Checkbox::new(&mut auto, tr(SETTINGS[0].0));
+                if ui.add_enabled(updates.has_key(), toggle).changed() {
+                    updates.answer(auto);
+                }
+                help::mark(ui, SETTINGS[0].0, &tr(SETTINGS[0].1));
+            });
             ui.label(egui::RichText::new(tr("settings-privacy")).small());
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(tr("settings-channel"));
+                ui.label(tr(SETTINGS[1].0));
+                help::mark(ui, SETTINGS[1].0, &tr(SETTINGS[1].1));
                 let mut channel = updates.channel();
                 let before = channel;
                 ui.radio_value(&mut channel, Channel::Stable, tr("settings-channel-stable"));

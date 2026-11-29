@@ -8,7 +8,7 @@
 //! There is no path field: a new machine goes into the project's
 //! `machines/` folder under a name made from its id.
 
-use super::UiState;
+use super::{UiState, help};
 use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
 use crate::posts::PostChoice;
@@ -31,19 +31,12 @@ const BODY: f32 = 540.0;
 /// Room below each for its buttons.
 const FOOT: f32 = 40.0;
 
-/// The help of a field: today a hover text on a small "(i)". This is the
-/// one place to switch to the shared help widget (#24).
-fn info(ui: &mut egui::Ui, f: Field) {
-    ui.add(egui::Label::new(RichText::new("(i)").small().weak()).sense(egui::Sense::hover()))
-        .on_hover_text(tr(f.help_id()));
-}
-
 /// The label of a row, with its help; returns the label's id for the
 /// widgets it names.
 fn label(ui: &mut egui::Ui, f: Field) -> egui::Id {
     ui.horizontal(|ui| {
         let id = ui.label(tr(f.label_id())).on_hover_text(tr(f.help_id())).id;
-        info(ui, f);
+        help::mark(ui, f, &tr(f.help_id()));
         id
     })
     .inner

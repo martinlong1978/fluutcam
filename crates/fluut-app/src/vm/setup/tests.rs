@@ -172,7 +172,9 @@ fn a_child_shows_what_it_inherits_and_resets_it() {
     let id = s.project.setups[1].id.clone();
     let v = vm(&s, &id);
     let r = v.row("zero.choice").unwrap();
-    assert_eq!(r.origin.inherited.as_deref(), Some("Inherited from Top"));
+    assert_eq!(r.value, INHERIT);
+    assert!(r.origin.inherited);
+    assert_eq!(r.origin.from.as_deref(), Some("Top"));
     assert_eq!(r.origin.reset, None);
     // `from_previous` is offered to a child, and is what it starts with.
     assert_eq!(v.row("stock.kind").unwrap().value, "from_previous");
@@ -181,9 +183,13 @@ fn a_child_shows_what_it_inherits_and_resets_it() {
     let s = j.wait_snapshot().unwrap();
     let v = vm(&s, &id);
     let r = v.row("zero.choice").unwrap();
-    assert_eq!(r.origin.inherited, None);
-    assert_eq!(r.origin.reset, Some("zero"));
-    j.edit(JobEdit::Model(reset_edit(&id, "zero")));
+    assert_eq!(r.value, "top_centre");
+    assert!(!r.origin.inherited);
+    // A list resets through its first entry, not a button.
+    assert_eq!(r.origin.reset, None);
+    let e = setup_edit(&s, &id, "zero.choice", INHERIT).unwrap();
+    assert_eq!(e, reset_edit(&id, "zero"));
+    j.edit(JobEdit::Model(e));
     let s = j.wait_snapshot().unwrap();
     assert!(s.project.setup(&id).unwrap().zero.is_none());
 }
@@ -481,12 +487,14 @@ fn a_rotary_setup_orients_by_its_rotary_axis_and_the_a_zero_direction() {
     );
     assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "+X");
     assert!(v.row("orientation.tool_axis").is_none());
-    let e = setup_edit(&s, &id, "orientation.a_zero_toward", "").unwrap();
+    // The shaft lies along the model's Z, so the default (+Z) is no A = 0.
+    assert!(setup_edit(&s, &id, "orientation.a_zero_toward", "").is_err());
+    let e = setup_edit(&s, &id, "orientation.a_zero_toward", "+Y").unwrap();
     j.edit(JobEdit::Model(e));
     let s = j.wait_snapshot().unwrap();
     assert_eq!(
         vm(&s, &id).row("orientation.a_zero_toward").unwrap().value,
-        ""
+        "+Y"
     );
     let e = setup_edit(&s, &id, "orientation.a_zero_toward", "-Y").unwrap();
     j.edit(JobEdit::Model(e));
@@ -797,7 +805,8 @@ fn a_based_on_setup_shows_inherited_fixtures_and_replaces_or_resets_them() {
     let v = vm(&s, "s2");
     let head = v.row("fixtures").unwrap();
     assert_eq!(head.value, "2 fixtures");
-    assert_eq!(head.origin.inherited.as_deref(), Some("Inherited from Top"));
+    assert!(head.origin.inherited);
+    assert_eq!(head.origin.from.as_deref(), Some("Top"));
     assert_eq!(head.origin.reset, None);
     assert!(v.row("fixtures.local").is_some());
     // The parent shows no origin.
@@ -818,7 +827,7 @@ fn a_based_on_setup_shows_inherited_fixtures_and_replaces_or_resets_them() {
     };
     assert_ne!(length.v, 33.0);
     let head = vm(&s, "s2").row("fixtures").unwrap().origin.clone();
-    assert_eq!(head.inherited, None);
+    assert!(!head.inherited);
     assert_eq!(head.reset, Some("fixtures"));
     // Reset to inherited drops the child's list.
     j.edit(JobEdit::Model(reset_edit("s2", "fixtures")));
@@ -909,4 +918,492 @@ fn fixtures_are_drawn_in_the_scene_and_follow_the_index_angle() {
     );
     assert!(v.groups.iter().all(|g| g.id != "setup-fixtures"));
     let _ = s;
+}
+
+// --- Rotary orientation (#23) ----------------------------------------------
+
+/// The values a Choice row offers.
+fn offered(v: &SetupVm, key: &str) -> Vec<String> {
+    match &v.row(key).unwrap().widget {
+        RowWidget::Choice(o) => o.iter().map(|(v, _)| v.clone()).collect(),
+        w => panic!("{w:?}"),
+    }
+}
+
+/// The shaft's rotary Setup with its rotary axis set to model axis `axis`.
+fn shaft_about(axis: &str) -> (Jobs, String) {
+    let mut j = opened("shaft");
+    let id = j.snapshot.as_ref().unwrap().project.setups[0].id.clone();
+    apply_to(&mut j, &id, "orientation.rotary_axis", axis);
+    (j, id)
+}
+
+fn orientation_of(s: &Snapshot, id: &str) -> Orientation {
+    s.project.setup(id).unwrap().orientation.clone().unwrap()
+}
+
+#[test]
+fn the_rotary_axis_row_names_the_machine_axis_it_is_laid_along() {
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    let v = vm(&s, &id);
+    let r = v.row("orientation.rotary_axis").unwrap();
+    // The shaft's machine has A parallel to X.
+    assert_eq!(r.label, "Model axis along A\u{a0}(X)");
+    let help = r.help.as_deref().unwrap();
+    assert!(
+        help.contains("rotary axis A") && help.contains("turns about X"),
+        "{help}"
+    );
+    let a0 = v.row("orientation.a_zero_toward").unwrap();
+    assert!(a0.help.as_deref().unwrap().contains("points up"));
+    // Without a machine, the work frame's X is still the A axis.
+    let mut bare = Snapshot::clone(&s);
+    Arc::make_mut(&mut bare.project.setups[0]).machine = None;
+    let v = vm(&bare, &id);
+    assert_eq!(
+        v.row("orientation.rotary_axis").unwrap().label,
+        "Model axis along A\u{a0}(X)"
+    );
+}
+
+#[test]
+fn a_zero_offers_only_the_directions_square_to_the_rotary_axis() {
+    let (j, id) = shaft_about("+Y");
+    let s = j.snapshot.clone().unwrap();
+    let v = vm(&s, &id);
+    assert_eq!(v.row("orientation.rotary_axis").unwrap().value, "+Y");
+    // +X was square to +Y and stays.
+    assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "+X");
+    assert_eq!(
+        offered(&v, "orientation.a_zero_toward"),
+        ["", "+X", "-X", "+Z", "-Z"]
+    );
+    // The rotary axis itself offers all six.
+    assert_eq!(offered(&v, "orientation.rotary_axis").len(), 6);
+    // About +Z the default (+Z) is along the axis and is not offered.
+    let (j, id) = shaft_about("+Z");
+    let v = vm(j.snapshot.as_ref().unwrap(), &id);
+    assert_eq!(
+        offered(&v, "orientation.a_zero_toward"),
+        ["+X", "-X", "+Y", "-Y"]
+    );
+}
+
+#[test]
+fn a_new_rotary_axis_brings_a_valid_a_zero_in_the_same_undo_step() {
+    let (mut j, id) = shaft_about("+Y");
+    let before = j.snapshot.clone().unwrap();
+    // +X was A = 0; about X it is along the axis: back to the default, +Z.
+    let e = setup_edit(&before, &id, "orientation.rotary_axis", "-X").unwrap();
+    assert!(matches!(e, Edit::SetSetupField { .. }), "{e:?}");
+    j.edit(JobEdit::Model(e));
+    let s = j.wait_snapshot().unwrap();
+    assert_eq!(
+        orientation_of(&s, &id),
+        Orientation::Rotary {
+            rotary_axis: AxisPick::Axis(AxisDir::NegX),
+            a_zero_toward: None,
+        }
+    );
+    assert!(
+        s.warnings
+            .iter()
+            .all(|w| w.code != "setup.orientation.invalid"),
+        "{:?}",
+        s.warnings
+    );
+    // About Z the default is along the axis too: the first square axis.
+    let s = apply_to(&mut j, &id, "orientation.rotary_axis", "+Z");
+    assert_eq!(
+        orientation_of(&s, &id),
+        Orientation::Rotary {
+            rotary_axis: AxisPick::Axis(AxisDir::PosZ),
+            a_zero_toward: Some(AxisPick::Axis(AxisDir::PosX)),
+        }
+    );
+    // One undo takes back both directions.
+    let s = undo(&mut j);
+    assert_eq!(
+        orientation_of(&s, &id),
+        Orientation::Rotary {
+            rotary_axis: AxisPick::Axis(AxisDir::NegX),
+            a_zero_toward: None,
+        }
+    );
+    let s = undo(&mut j);
+    assert_eq!(s.project, before.project);
+}
+
+#[test]
+fn an_a_zero_along_the_rotary_axis_is_refused_with_a_message() {
+    let (j, id) = shaft_about("+Y");
+    let s = j.snapshot.clone().unwrap();
+    for text in ["+Y", "-Y"] {
+        let e = setup_edit(&s, &id, "orientation.a_zero_toward", text).unwrap_err();
+        assert!(e.contains("along the rotary axis"), "{e}");
+    }
+    // The triad's arrows go the same way.
+    assert!(setup_axis_edit(&s, &id, SetupPick::AZero, AxisDir::NegY).is_err());
+    assert!(setup_axis_edit(&s, &id, SetupPick::AZero, AxisDir::NegZ).is_ok());
+    // About +Z the default is along the axis: clearing A = 0 is refused.
+    let (j, id) = shaft_about("+Z");
+    let s = j.snapshot.clone().unwrap();
+    assert!(setup_edit(&s, &id, "orientation.a_zero_toward", "").is_err());
+}
+
+#[test]
+fn a_picked_face_or_edge_along_the_rotary_axis_is_refused() {
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    // The shaft turns about its round face: that face lies along the axis.
+    let round = Sel::Face("f-354.0".into());
+    let e = setup_pick_edit(&s, &id, SetupPick::AZero, &round).unwrap_err();
+    assert!(e.contains("along the rotary axis"), "{e}");
+    // In W the rotary axis is X: a straight edge along X is refused, a
+    // plane facing across the axis is taken.
+    let scene = &s.scenes[&id];
+    let along_x = |d: &[f32; 3]| d[0].abs() > 0.999;
+    let i = scene
+        .edge_dirs
+        .iter()
+        .position(|d| d.as_ref().is_some_and(along_x))
+        .unwrap();
+    let edge = Sel::Edge(scene.edge_ids[i].clone());
+    let e = setup_pick_edit(&s, &id, SetupPick::AZero, &edge).unwrap_err();
+    assert!(e.contains("along the rotary axis"), "{e}");
+    let i = scene
+        .face_dirs
+        .iter()
+        .zip(&scene.face_kinds)
+        .position(|(d, k)| {
+            *k == crate::scene::FaceKind::Plane && d.is_some_and(|d| d[0].abs() < 1e-3)
+        })
+        .unwrap();
+    let face = Sel::Face(scene.faces[i].clone());
+    assert!(setup_pick_edit(&s, &id, SetupPick::AZero, &face).is_ok());
+}
+
+#[test]
+fn a_round_face_as_rotary_axis_keeps_the_directions_not_parallel_to_it() {
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    // The shaft's round face lies along a model axis: four are offered.
+    let o = offered(&vm(&s, &id), "orientation.a_zero_toward");
+    let axes: Vec<&String> = o.iter().filter(|v| !v.is_empty()).collect();
+    assert_eq!(axes.len(), 4, "{o:?}");
+    assert!(axes.contains(&&"+X".to_owned()));
+    // A face tilted off every model axis: all six stay, as the angle says.
+    let mut tilted = Snapshot::clone(&s);
+    let mut scene = crate::scene::SetupScene::clone(&s.scenes[&id]);
+    let i = scene.faces.iter().position(|f| f == "f-354.0").unwrap();
+    let k = 1.0 / 3f32.sqrt();
+    scene.face_dirs[i] = Some([k, k, k]);
+    scene.model_axes = Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+    tilted.scenes.insert(id.clone(), Arc::new(scene.clone()));
+    let o = offered(&vm(&tilted, &id), "orientation.a_zero_toward");
+    assert_eq!(o, ["", "+X", "-X", "+Y", "-Y", "+Z", "-Z"]);
+    // Within a degree of a model axis counts as along it.
+    scene.face_dirs[i] = Some([0.01, 0.0, 1.0]);
+    tilted.scenes.insert(id.clone(), Arc::new(scene));
+    let o = offered(&vm(&tilted, &id), "orientation.a_zero_toward");
+    assert_eq!(o, ["+X", "-X", "+Y", "-Y"]);
+}
+
+#[test]
+fn a_machine_with_only_a_rotary_axis_along_y_says_it_is_not_supported() {
+    use fluut_core::ops::{MachineChoice, RotaryAxisName};
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    assert!(
+        vm(&s, &id)
+            .diagnostics
+            .iter()
+            .all(|d| d.code != "setup.machine.rotary_axis")
+    );
+    let mut b = Snapshot::clone(&s);
+    b.machines.push(MachineChoice {
+        reference: "shop/router-b@1".into(),
+        name: "Router with B".into(),
+        rotary: true,
+        rotary_axes: vec![RotaryAxisName {
+            name: "B".into(),
+            parallel_to: "Y".into(),
+        }],
+    });
+    Arc::make_mut(&mut b.project.setups[0]).machine = Some("shop/router-b@1".into());
+    let v = vm(&b, &id);
+    let d = v
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "setup.machine.rotary_axis")
+        .unwrap();
+    assert!(!d.error);
+    assert!(
+        d.text.contains("axis B") && d.text.contains("about Y") && d.text.contains("not supported"),
+        "{}",
+        d.text
+    );
+    // A three-axis Setup on that machine says nothing.
+    let st = Arc::make_mut(&mut b.project.setups[0]);
+    st.kind = Some(SetupKind::ThreeAxis);
+    st.orientation = None;
+    st.stock = None;
+    st.zero = None;
+    st.clearance = None;
+    let v = vm(&b, &id);
+    assert!(
+        v.diagnostics
+            .iter()
+            .all(|d| d.code != "setup.machine.rotary_axis")
+    );
+}
+
+#[test]
+fn a_file_with_an_a_zero_along_the_axis_keeps_its_finding() {
+    let mut j = opened("shaft");
+    let id = j.snapshot.as_ref().unwrap().project.setups[0].id.clone();
+    // Written as a file could hold it, past the inspector's checks.
+    j.edit(JobEdit::Model(Edit::set_setup_field(
+        &id,
+        "orientation",
+        Some("{ rotary_axis = \"+Z\", a_zero_toward = \"+Z\" }"),
+    )));
+    let s = j.wait_snapshot().unwrap();
+    assert!(
+        s.warnings
+            .iter()
+            .any(|w| w.code == "setup.orientation.invalid"),
+        "{:?}",
+        s.warnings
+    );
+    // The row still shows the value the file holds, and a valid one fixes it.
+    let v = vm(&s, &id);
+    assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "+Z");
+    assert!(offered(&v, "orientation.a_zero_toward").contains(&"+Z".to_owned()));
+    let s = apply_to(&mut j, &id, "orientation.a_zero_toward", "+X");
+    assert!(
+        s.warnings
+            .iter()
+            .all(|w| w.code != "setup.orientation.invalid"),
+        "{:?}",
+        s.warnings
+    );
+}
+
+// --- Help beside each row (#24) --------------------------------------------
+
+/// Rows of every Setup of `s` that have no help.
+fn rows_without_help(s: &Snapshot) -> Vec<String> {
+    s.project
+        .setups
+        .iter()
+        .flat_map(|st| {
+            vm(s, &st.id)
+                .groups
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .filter(|r| r.help.as_deref().is_none_or(|h| h.len() < 20))
+                .map(|r| format!("{}: {}", st.id, r.key))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn every_setup_row_has_help() {
+    let mut missing = Vec::new();
+    // 3-axis: margins, then a size, a point zero and a body stock.
+    let mut j = opened("block");
+    missing.extend(rows_without_help(j.snapshot.as_ref().unwrap()));
+    for (key, text) in [
+        ("stock.kind", "size"),
+        ("zero.choice", "point"),
+        ("scale.0", "2"),
+    ] {
+        missing.extend(rows_without_help(&apply(&mut j, key, text)));
+    }
+    let mut j = opened("plate");
+    missing.extend(rows_without_help(&apply(&mut j, "stock.kind", "body")));
+    // Rotary with every fixture and a typed zero; indexed and based-on.
+    let mut j = opened("shaft");
+    for kind in ["chuck", "tailstock", "clamp"] {
+        apply(&mut j, "fixtures.add", kind);
+    }
+    missing.extend(rows_without_help(&apply(&mut j, "zero.choice", "at")));
+    missing.extend(rows_without_help(&apply(&mut j, "kind", "indexed")));
+    let j = opened("flipside");
+    missing.extend(rows_without_help(j.snapshot.as_ref().unwrap()));
+    assert!(missing.is_empty(), "rows without help: {missing:#?}");
+    // A length row says its unit.
+    let j = opened("block");
+    let v = vm(j.snapshot.as_ref().unwrap(), "s1");
+    let h = v.row("stock.margin.0").unwrap().help.clone().unwrap();
+    assert!(h.ends_with("Unit: mm."), "{h}");
+}
+
+// --- Inherited values (#29) ------------------------------------------------
+
+/// The label of the entry a Choice row shows.
+fn shown_label(v: &SetupVm, key: &str) -> String {
+    let r = v.row(key).unwrap();
+    match &r.widget {
+        RowWidget::Choice(o) => o
+            .iter()
+            .find(|(x, _)| *x == r.value)
+            .map(|(_, l)| l.clone())
+            .unwrap_or_else(|| panic!("{key}: {} not offered", r.value)),
+        w => panic!("{w:?}"),
+    }
+}
+
+#[test]
+fn an_inherited_list_value_is_its_first_entry_and_choosing_it_resets() {
+    let mut j = opened("flipside");
+    let before = j.snapshot.clone().unwrap();
+    let v = vm(&before, "s2");
+    // Every inherited list shows "From Top (…)" as its value, first.
+    for key in ["kind", "machine", "material", "work_offset", "zero.choice"] {
+        let r = v.row(key).unwrap();
+        assert_eq!(r.value, INHERIT, "{key}");
+        assert!(r.origin.inherited, "{key}");
+        let RowWidget::Choice(o) = &r.widget else {
+            panic!()
+        };
+        assert_eq!(o[0].0, INHERIT, "{key}");
+        assert!(shown_label(&v, key).starts_with("From Top ("), "{key}");
+    }
+    assert_eq!(
+        shown_label(&v, "machine"),
+        "From Top (Router with rotary axis)"
+    );
+    // A child's machine has no "none": leaving it empty is inheriting.
+    let RowWidget::Choice(o) = &v.row("machine").unwrap().widget else {
+        panic!()
+    };
+    assert!(o.iter().all(|(x, _)| !x.is_empty()), "{o:?}");
+    // Another entry overrides, in one undo step; the first entry still
+    // says what the parent gives.
+    let s = apply_to(&mut j, "s2", "work_offset", "G55");
+    let v = vm(&s, "s2");
+    let r = v.row("work_offset").unwrap();
+    assert_eq!(r.value, "G55");
+    assert!(!r.origin.inherited);
+    let RowWidget::Choice(o) = &r.widget else {
+        panic!()
+    };
+    assert_eq!(o[0], (INHERIT.to_owned(), "From Top (G54)".to_owned()));
+    // Choosing it again resets.
+    let s = apply_to(&mut j, "s2", "work_offset", INHERIT);
+    assert_eq!(s.project.setup("s2").unwrap().work_offset, None);
+    assert_eq!(vm(&s, "s2").row("work_offset").unwrap().value, INHERIT);
+    undo(&mut j);
+    let s = undo(&mut j);
+    assert_eq!(s.project, before.project);
+    // A root Setup has no inheritance.
+    let v = vm(&before, "s1");
+    let r = v.row("work_offset").unwrap();
+    assert_eq!(r.origin, OriginVm::default());
+    assert_eq!(r.value, "G54");
+}
+
+#[test]
+fn the_rotary_rows_show_the_inheritance_with_the_parents_direction() {
+    let mut j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    let v = vm(&s, "s2");
+    for key in ["orientation.rotary_axis", "orientation.a_zero_toward"] {
+        assert_eq!(v.row(key).unwrap().value, INHERIT, "{key}");
+        assert!(v.row(key).unwrap().help.is_some(), "{key}");
+    }
+    let parent = vm(&s, "s1");
+    let theirs = shown_label(&parent, "orientation.rotary_axis");
+    assert_eq!(
+        shown_label(&v, "orientation.rotary_axis"),
+        format!("From Top ({theirs})")
+    );
+    // A = 0 of the child's own: both rows become local in one step, and
+    // the inherited entry gives both back.
+    let s = apply_to(&mut j, "s2", "orientation.a_zero_toward", "-Z");
+    let v = vm(&s, "s2");
+    assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "-Z");
+    assert!(!v.row("orientation.rotary_axis").unwrap().origin.inherited);
+    let s = apply_to(&mut j, "s2", "orientation.rotary_axis", INHERIT);
+    assert!(s.project.setup("s2").unwrap().orientation.is_none());
+}
+
+#[test]
+fn an_inherited_number_is_muted_and_a_local_one_can_take_the_parents_back() {
+    let mut j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    // flipside's Bottom sets its own index angle.
+    let r = vm(&s, "s2").row("index_angle").unwrap().clone();
+    assert!(!r.origin.inherited);
+    assert_eq!(r.origin.from.as_deref(), Some("Top"));
+    assert_eq!(r.origin.reset, Some("index_angle"));
+    // The clearance is the parent's: muted, from Top, no reset.
+    let v = vm(&s, "s2");
+    let r = v.row("clearance.radius").unwrap();
+    assert!(r.origin.inherited);
+    assert_eq!(r.origin.from.as_deref(), Some("Top"));
+    assert_eq!(r.origin.reset, None);
+    // A value of its own: the button takes the parent's back, one step.
+    let s = apply_to(&mut j, "s2", "clearance.radius", "90");
+    let r = vm(&s, "s2").row("clearance.radius").unwrap().clone();
+    assert!(!r.origin.inherited);
+    assert_eq!(r.origin.reset, Some("clearance"));
+    j.edit(JobEdit::Model(reset_edit("s2", "clearance")));
+    let s = j.wait_snapshot().unwrap();
+    assert!(s.project.setup("s2").unwrap().clearance.is_none());
+    // Rows under a list (the stock sizes) follow the list: muted, no button.
+    let v = vm(&s, "s2");
+    for r in v.groups.iter().flat_map(|g| &g.rows) {
+        if r.key.starts_with("stock.") && r.key != "stock.kind" {
+            assert_eq!(r.origin.reset, None, "{}", r.key);
+        }
+    }
+}
+
+#[test]
+fn material_another_setup_left_is_a_stock_kind_named_after_it() {
+    let mut j = opened("block");
+    j.add_setup(SetupKind::ThreeAxis, Some("s1"));
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[1].id.clone();
+    let v = vm(&s, &id);
+    let r = v.row("stock.kind").unwrap();
+    // The child's own stock is the material Top left: a kind, not the
+    // inheritance, so its value is not the first entry.
+    assert_eq!(r.value, "from_previous");
+    assert_eq!(shown_label(&v, "stock.kind"), "Material left by Top");
+    let RowWidget::Choice(o) = &r.widget else {
+        panic!()
+    };
+    assert!(o[0].1.starts_with("From Top ("), "{o:?}");
+    assert!(o.iter().filter(|(_, l)| l.contains("Top")).count() == 2);
+    // Choosing the inheritance takes the parent's stock instead.
+    let e = setup_edit(&s, &id, "stock.kind", INHERIT).unwrap();
+    j.edit(JobEdit::Model(e));
+    let s = j.wait_snapshot().unwrap();
+    assert!(s.project.setup(&id).unwrap().stock.is_none());
+    assert_eq!(vm(&s, &id).row("stock.kind").unwrap().value, INHERIT);
+}
+
+#[test]
+fn taking_the_parents_kind_is_one_undo_step() {
+    let mut j = opened("flipside");
+    let before = j.snapshot.clone().unwrap();
+    let s = apply_to(&mut j, "s2", "kind", "rotary");
+    assert_eq!(vm(&s, "s2").row("kind").unwrap().value, "rotary");
+    let s = apply_to(&mut j, "s2", "kind", INHERIT);
+    assert_eq!(s.project.setup("s2").unwrap().kind, None);
+    assert_eq!(vm(&s, "s2").row("kind").unwrap().value, INHERIT);
+    undo(&mut j);
+    let s = undo(&mut j);
+    assert_eq!(s.project, before.project);
 }
