@@ -1,0 +1,147 @@
+# D13b: Command reach audit (#27)
+
+Status: audit written before the gaps were filled. Part 2 below says what changed.
+
+Users look for a function in different places: the ribbon, the right-click menu of the thing they want to change, or the inspector of the selected thing. The rule (AGENTS.md, issue #27) is:
+
+- Every command that acts on a selected object is on that object's context menu, in the Browser and, where the object can be right-clicked there, in the viewport.
+- Every command is in the ribbon.
+- The inspector offers the commands that change the selected object.
+- All three call one shared command: the same label, enabled state, undo step and shortcut text.
+
+This page lists every command and where it can be reached. `Y` means reachable; a dash means not offered; **GAP** marks a place the rule says should offer it.
+
+## 1. The objects
+
+| Object | How it is selected | Browser row | Viewport right-click | Inspector |
+|---|---|---|---|---|
+| Model | Not selectable | "Model" header, one label per body, linked-model panel | No: a click on a face selects the face | None (empty) |
+| Body | Not selectable | A plain label under Model | Part of the model | None |
+| Face pick | Click a face in the viewport | None | Click selects; right-click does not pick | Shows the Setup it belongs to |
+| Edge pick | Edges are drawn, not selectable | None | Click on an edge selects the Setup | None |
+| Setup | Click a Browser row; click empty space in the viewport | Row | Right-click on empty space opens the viewport menu | Setup editor |
+| Toolpath | Click a Browser row; click its line in the viewport | Row | Line can be clicked; right-click opens the viewport menu | Toolpath editor |
+| Tool | Tool combo in the toolpath inspector; tool libraries list | Row under "Tool libraries" | No | Tool combo |
+| Post | Post combo in the Post stage of the ribbon | None | No | None |
+| Machine | Machines window | None | No | Machine combo in the Setup editor |
+| Fixture | Not an object yet: the project has no fixture type | - | - | - |
+| Viewport background | Right-click empty space | - | Menu | - |
+
+## 2. Commands, as audited
+
+Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or viewport context menu; **Inspector** is the inspector of the selected object; **Keys** are the shortcut.
+
+### 2.1 Project and model
+
+| Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
+|---|---|---|---|---|---|---|
+| New project | Project | Model / File | - | - | Ctrl+N | none: acts on no selection |
+| Open | Project | Model / File | - | - | Ctrl+O | none |
+| Save | Project | Model / File | - | - | Ctrl+S | none |
+| Save as | Project | Model / File | - | - | Ctrl+Shift+S | none |
+| Import model | Model | Model / Import | - | - | Ctrl+I | **GAP** Model menu |
+| Re-import model | Model | Model / Import | - | - | - | **GAP** Model menu |
+| Update linked model | Model | - (status bar notice and the Model panel only) | - | - | - | **GAP** ribbon, Model menu |
+| Undo, Redo | Project | Every stage / Edit | - | - | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | none |
+| Units badge | Project | - (title bar) | - | - | - | not a selection command |
+
+### 2.2 Setup
+
+| Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
+|---|---|---|---|---|---|---|
+| New Setup (3-axis, rotary, indexed) | Project | Setup / New Setup | - | - | - | none: adds a Setup anywhere |
+| New Setup based on this (kind) | Setup | Setup / New Setup | Browser | Y | - | none (#26) |
+| Base on…, Detach from parent | Setup | Setup / Based on | Browser | Based on row; Detach not offered | - | **GAP** inspector Detach (the Based on row is a different control) |
+| Stock, Work zero | Setup | Setup / Workpiece | - | The rows themselves | - | **GAP** Setup menu |
+| Edit machine… | Setup | Library / Machines (opens at no Setup) | Browser | Machine combo only | - | **GAP** ribbon Setup stage and inspector |
+| Rename | Setup | - | Browser | - | F2, double-click | **GAP** ribbon, inspector |
+| Move up, Move down | Setup | - | Browser | - | drag | **GAP** ribbon, inspector |
+| Delete | Setup | - | Browser | - | Del | **GAP** ribbon, inspector |
+| Add toolpath (22 types) | Setup | Toolpaths / galleries | - | - | - | **GAP** Setup menu, viewport menu, inspector |
+| Calculate selected | Setup | Toolpaths / Calculate | - | - | - | **GAP** menus, inspector |
+| Simulate | Setup | Simulate | - | - | - | **GAP** menus, inspector |
+| Pick on the model (several rows) | Setup | - | - | Pick, Done, Clear | Esc ends | field editing, not a command |
+| Use inherited value | Setup | - | - | Row link | - | field editing, not a command |
+
+### 2.3 Toolpath
+
+| Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
+|---|---|---|---|---|---|---|
+| Rename | Toolpath | - | Browser | - | F2, double-click | **GAP** ribbon, inspector, viewport |
+| Move up, Move down | Toolpath | - | Browser | - | drag | **GAP** ribbon, inspector, viewport |
+| Duplicate | Toolpath | - | Browser | - | - | **GAP** ribbon, inspector, viewport |
+| Disable, Enable | Toolpath | - | Browser | - | - | **GAP** ribbon, inspector, viewport |
+| Delete | Toolpath | - | Browser | - | Del | **GAP** ribbon, inspector, viewport |
+| Calculate selected | Toolpath | Toolpaths / Calculate | - | - | - | **GAP** menus, inspector |
+| Simulate | Toolpath | Simulate | - | - | - | **GAP** menus, inspector |
+| Calculate all | Project | Toolpaths / Calculate | - | - | - | acts on no selection |
+| Post | Project | Post | - | - | - | acts on no selection |
+| Cancel | Job | Every stage / Job; status bar | - | - | - | none |
+| Pick again (broken pick) | Toolpath | - | - | Banner | - | field editing, not a command |
+| Pick, Clear, Remove, Add loop, Reset | Toolpath | - | - | Fields | - | field editing, not a command |
+
+### 2.4 Face and edge picks
+
+| Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
+|---|---|---|---|---|---|---|
+| Add toolpath from the picked face | Face | - | - | - | - | **FOLLOW-UP**: a new feature (seed a toolpath's selection from a face); not wiring |
+| Commands of its Setup (Add toolpath, Calculate, Simulate, Stock, Work zero) | Face | Y | - | Setup editor | - | **GAP** viewport menu: right-click does not pick, and offers only Roll |
+| Edge pick | Edge | - | - | - | - | **FOLLOW-UP**: edges cannot be selected on their own |
+
+### 2.5 Simulation
+
+| Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
+|---|---|---|---|---|---|---|
+| Play or pause, Step back, Step forward | Setup's simulation | Simulate / Playback | - | Simulation tab buttons | - | acts on the shown simulation, not on a selection; no gap |
+| Step unit, stock colour, Show stock, scrubber, clips, findings | Simulation | - | - | Simulation tab | - | view settings of the tab |
+
+### 2.6 Library, tools, posts, machines
+
+| Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
+|---|---|---|---|---|---|---|
+| Import tools | Tool library | Library | - | - | - | none |
+| Add tool library | Tool library | Library | Button in the list | - | - | none |
+| Remove tool library | Tool library | - | - | - | - | **GAP** a button on the row only; **FOLLOW-UP**: tool libraries are not selectable, so no menu |
+| Library: Tools, Posts | Library | Library, greyed out | - | - | - | not built yet |
+| Library: Machines | Machine | Library | Setup menu: Edit machine… | - | - | see Setup |
+| Import post | Post | Library | - | - | - | none |
+| Post choice | Post | Post (combo) | - | - | - | **FOLLOW-UP**: posts are not selectable objects |
+| Machines window: Make a copy, New from, Save, Undo, Redo, Close, Add axis, Remove axis | Machine | - | - | - | Ctrl+Z, Ctrl+Y in the window | a window of its own with its own form |
+
+### 2.7 View
+
+| Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
+|---|---|---|---|---|---|---|
+| Roll clockwise, anticlockwise | Viewport | Every stage / View | Viewport | - | - | none |
+| View cube: faces, edges, corners, Home | Viewport | - | - | - | double-click fits | view navigation, not commands |
+| Orbit, pan, zoom, fit | Viewport | - | - | - | mouse | view navigation |
+
+### 2.8 Window and dialogs
+
+| Item | Where | Notes |
+|---|---|---|
+| Guide, Settings, About, Theme | Title bar | window level, no object |
+| Units prompt (new project) | Dialog | answers a New project |
+| Save, Don't save, Cancel | Dialog | keys S, D, C, Esc |
+| Update offer (linked file) | Dialog | Update, New project, Cancel |
+| Update report | Window | Show, Close |
+| Import tools, Import posts | Windows | Use, Close |
+| Update the app | Settings, status bar | window level |
+| File dialogs | Native | Open, Save as, Import, Post output, Add tool library, Import post |
+
+## 3. Main gaps
+
+1. The Browser's Rename, Move, Duplicate, Enable or Disable and Delete exist only in the Browser menu (and F2, Del). They are not in the ribbon or the inspector.
+2. The ribbon's Add toolpath, Calculate selected, Simulate, Stock and Work zero are not on the Setup or toolpath menus.
+3. The viewport menu has only the two roll commands. Right-click does not select what is under the pointer, so it cannot offer commands for a face or toolpath.
+4. The inspector has no command buttons at all, apart from New Setup based on this.
+5. The model has no menu, and Update linked model is not in the ribbon.
+6. Several commands do not tell the user why they are greyed out.
+
+## 4. Follow-ups that are features, not wiring
+
+- Add a toolpath from a picked face, and selecting edges on their own.
+- Tool libraries, tools and posts as selectable objects with their own menus and inspectors.
+- Fixtures: there is no fixture object in the project yet.
+- A Library stage that lists Tools and Posts (greyed out in the ribbon today).
+- Duplicate Setup.
