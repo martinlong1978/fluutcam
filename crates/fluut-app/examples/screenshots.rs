@@ -417,10 +417,65 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "machines-window",
+        shows: "The Machines window: the built-in machines and the project's own, the Setups that use each, and the form of the project's machine with its rotary axis",
+        crop: None,
+        run: |r| {
+            r.click("LIBRARY");
+            r.click("Machines");
+            r.click("Router with rotary axis");
+        },
+    },
+    Shot {
+        name: "machines-copy",
+        shows: "A copy of a built-in machine made with Make a copy to edit: a new file in the project's machines folder that extends the built-in machine",
+        crop: None,
+        run: |r| {
+            r.click("Generic 3-axis router");
+            r.click("Make a copy to edit");
+            for _ in 0..4000 {
+                r.h.step();
+                let made = r.app().jobs.snapshot.as_ref().is_some_and(|s| {
+                    s.machines
+                        .iter()
+                        .any(|m| m.reference == "user/generic-3axis-router-copy@1")
+                });
+                if made {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "machines-axes",
+        shows: "The rotary axis of a machine in the Machines window: Turns without limit is off, so the limits are needed, and the errors show beside the fields",
+        crop: Some((190, 120, 900, 620)),
+        run: |r| {
+            r.click("Router with rotary axis");
+            // The form scrolls: bring the box into view, then tick it off.
+            let boxed = egui::accesskit::Role::CheckBox;
+            r.h.get_by_role_and_label(boxed, "Turns without limit")
+                .scroll_to_me();
+            r.h.run_steps(3);
+            r.h.get_by_role_and_label(boxed, "Turns without limit")
+                .click();
+            r.h.run_steps(3);
+            r.h.get_by_label("Add rotary axis").scroll_to_me();
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "settings",
         shows: "Settings: the update check, which is off until you turn it on",
         crop: Some((400, 355, 480, 170)),
         run: |r| {
+            // Drop the changes of the shot before.
+            r.app().ui.machines.close();
+            r.app().ui.machines.discard();
+            // Back to the stage the shots before the Machines window had.
+            r.click("SETUP");
             r.app().ui.show_settings = true;
             r.h.run_steps(3);
         },
