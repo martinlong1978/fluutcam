@@ -5,7 +5,7 @@ Two kinds of definition describe your equipment:
 - A **machine** says what your machine can do: travel, spindle speeds, feed limits, a rotary axis, tool changer.
 - A **post** (post processor) says how to write G-code for your controller.
 
-FluutCAM ships a few of each, and you can add your own as text files.
+FluutCAM ships a few of each. You can add your own machines in the **Machines** window, and your own posts as text files.
 
 ## Built-in machines
 
@@ -14,9 +14,60 @@ FluutCAM ships a few of each, and you can add your own as text files.
 | `fluut/generic-3axis-router` | A router with 1000 x 1000 mm of X and Y travel and 150 mm of Z, a 6000 to 24000 rev/min spindle, a manual tool changer. A starting point for your own. Its post is `fluut/gcode`. |
 | `fluut/generic-4axis-router` | The same, with a rotary axis A along X that can turn without limit. Its post is `fluut/linuxcnc-4x`. |
 
-A new 3-axis Setup uses the first, and a new rotary or indexed Setup the second. To use another machine, choose it from the **Machine** list in the Setup's inspector ([Add a Setup](Add-a-Setup)).
+A new 3-axis Setup uses the first, and a new rotary or indexed Setup the second. To use another machine, choose it from the **Machine** list in the Setup's inspector ([Add a Setup](Add-a-Setup)). Built-in machines cannot be changed: make a copy in the Machines window (below) and change the copy.
 
 What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and enough travel, and checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip). The machine does not choose the post for the window or the command line; you do (see below).
+
+## The Machines window
+
+Click **Machines** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…** (the window then opens at that Setup's machine). A project must be open: your machines live in its `machines/` folder.
+
+![The Machines window](images/machines-window.png)
+
+The list on the left has the built-in machines, then the project's own. Under each name are its id (with the major version a Setup names, such as `shop/router-4x@1`), where it comes from (**Built-in** or **Project**), and which Setups use it. Click a machine to see it on the right.
+
+**Make your own machine.**
+
+1. Select the machine that is closest to yours.
+2. For a built-in machine click **Make a copy to edit**. For any machine, you can also click **New machine from…** under the list and choose the machine to start from.
+3. FluutCAM writes a new file in the project's `machines/` folder, for example `machines/generic-3axis-router-copy.machine.toml`, with the id `user/generic-3axis-router-copy` and the name "Generic 3-axis router (copy)". The note at the bottom of the window says which file it wrote, and the window shows the new machine.
+4. Change the fields, then click **Save**.
+
+A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-router@1"`): the file holds only what differs from the built-in machine. The form shows all the values, and the line under the name says which machine it extends. When you save, only the values you changed go into the file. If you empty a field, the machine takes the value of the machine it extends again. A copy of one of your own machines is a full copy of its file, comments included.
+
+![A copy of a built-in machine](images/machines-copy.png)
+
+**The fields.** Hover a field, or the small (i) beside its name, for help on it.
+
+| Group | Field | What it is |
+|---|---|---|
+| General | **Machine name** | The name in the lists, such as the Setup's **Machine** list. |
+| | **Machine id** | What a Setup names, such as `user/my-router`: letters, digits and `- _ . /`. The `fluut/` prefix is kept for built-in machines. While a Setup uses the machine, its id cannot change. |
+| | **Default post** | The post the machine is meant for, from the posts FluutCAM knows. It is stored in the file; you still choose the post on the Post stage. |
+| Travel | **X travel**, **Y travel**, **Z travel** | Min and max of the spindle's gauge line on each axis, in the project's unit. Leave both empty if you do not know: then that travel is not checked. |
+| Spindle and feed | **Spindle speed** | Min and max, in rev/min. |
+| | **Max cutting feed**, **Max rapid feed** | In mm/min or in/min, as the project. |
+| Tool changer | **Kind** | None, Manual or Automatic (ATC). With ATC, **Slots** is the number of tool places. |
+| Rotary axes | **Axis letter** | A, B or C. |
+| | **Turns about** | Parallel to X or parallel to Y. Rotary and indexed Setups use the axis that turns about X. |
+| | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
+| | **Turns without limit** | On for an axis that turns any number of times; off to give **Limits** in degrees. |
+| | **Positive direction** | Right hand (the default) or left hand. |
+| | **Clamp code**, **Unclamp code** | Optional codes such as `M10` and `M11`. |
+
+Use **Add rotary axis** and **Remove axis** to add and remove axes.
+
+Lengths and feeds are shown in the project's unit (the badge in the title bar), and are stored in millimetres. You can type a unit or a sum, as in the inspector: `48in`, `1220`, `2*3000`.
+
+**Errors.** A field that is wrong turns red and its error shows beside it: "Not a number.", "Must be more than the min.", "Give both values, or leave both empty.", "Another machine has this id." and so on. **Save** then writes nothing and says to correct the fields marked in red.
+
+![A rotary axis with limits that are not filled in](images/machines-axes.png)
+
+**Saving.** **Save** writes the machine's file. It changes only the values you changed: your comments, the order of the keys, and the keys the window does not show (gear ranges, `post_overrides`) stay as they were. The new values are used at once: the Setup inspector's **Machine** list shows the machine under its new name, and the speed, feed and travel checks use the new values. Saving a machine file does not change the project, so the title bar shows no `*` for it.
+
+**Undo.** **Undo change** and **Redo change** at the bottom of the window step through your changes to the form; typing in one field is one step. While the window is open, **Ctrl+Z** and **Ctrl+Y** do the same (in a text box they undo your typing). These steps are the window's own: the project's **Undo** does not undo a saved machine file. After **Save** you can still undo in the window, and then **Save** again to write the older values.
+
+**Closing.** **Close**, or the cross, closes the window. If the machine has changes that are not saved, the window asks first: **Discard changes** or **Keep editing**. It asks the same when you click another machine.
 
 ## Built-in posts
 
@@ -45,7 +96,7 @@ The folders beside the project file load when you open the project. Their defini
 
 ### A machine
 
-Start from a copy of a built-in machine. This is the machine file of the `flipside` reference project:
+The Machines window (above) writes machine files for you. You can also write one by hand, or edit a file the window wrote; a file you change by hand is read again when you open the project again. This is the machine file of the `flipside` reference project:
 
 ```toml
 format  = "fluut.machine/1"
@@ -71,7 +122,7 @@ continuous  = true
 kind = "manual"
 ```
 
-The `id` is what a Setup names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true`.
+The `id` is what a Setup names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words of the post for this machine; the window does not show these two, and keeps them when it saves.
 
 ### A post
 
@@ -92,6 +143,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 ## Not yet
 
+- A shared folder of machines for all your projects: the Machines window writes into the open project's `machines/` folder.
+- Using a rotary axis's direction and clamp codes in the built-in posts: the window and the file keep them, but the posts do not write them yet.
 - Importing machines from other CAM programs. Vectric posts import with **Import post…** or `fluut posts import` ([Import posts](Import-Posts)) and Fusion tool libraries with **Import tools…** or `fluut tools import` ([Import tools](Import-Tools)).
 - Making an imported post extend the closest built-in one (it is written as a standalone post).
 - Remembering the post you chose in the project: the Post stage's list is a choice for this window, and the project file does not store it.

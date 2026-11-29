@@ -15,6 +15,7 @@ mod editing;
 mod fixtures;
 mod guide;
 mod linked;
+mod machines;
 mod orientation;
 mod post_import;
 mod setup_edit;
@@ -296,7 +297,8 @@ fn commands_that_need_a_project_are_disabled_without_one() {
     for l in ["New 3-axis Setup", "New Rotary Setup", "Stock", "Work zero"] {
         assert!(!enabled(&h, l), "{l}");
     }
-    // The library browser is not built yet; the import needs no project.
+    // Tools and Posts are not built yet, Machines needs a project; the
+    // import needs no project.
     stage(&mut h, "LIBRARY");
     for l in ["Tools", "Machines", "Posts"] {
         assert!(!enabled(&h, l), "{l}");

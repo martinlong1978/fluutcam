@@ -125,6 +125,16 @@ fn menu(
             ui.close();
         }
     }
+    if let Selection::Setup(id) = item {
+        // The machine the Setup uses, inherited or its own.
+        let machine = fluut_model::setup::resolve_setup(&snap.project, id)
+            .ok()
+            .and_then(|r| r.machine);
+        if ui.button(tr("browser-edit-machine")).clicked() {
+            super::machines::edit_for(state, machine.as_deref());
+            ui.close();
+        }
+    }
     if ui.button(tr("browser-delete")).clicked() {
         if let Some(e) = delete_edit(item) {
             jobs.edit(Edit::Model(e));

@@ -28,7 +28,7 @@ These are manual test scripts for FluutCAM. Use them to check a build before you
 
 Copy the page into an issue or a document if you want to tick the boxes. In the wiki the boxes cannot be saved.
 
-The tests use the ribbon: click the stage tab (Model, Setup, Toolpaths, Simulate, Post), then the button by its label. **Open**, **Save as**, **Import model** and **Post** open your system's file dialog; pick or type the path it asks for. There is no File menu. The Library buttons are greyed out (not built yet).
+The tests use the ribbon: click the stage tab (Model, Setup, Toolpaths, Simulate, Post), then the button by its label. **Open**, **Save as**, **Import model** and **Post** open your system's file dialog; pick or type the path it asks for. There is no File menu. On the Library tab, Tools and Posts are greyed out (not built yet).
 
 ## The areas
 
@@ -44,6 +44,7 @@ The tests use the ribbon: click the stage tab (Model, Setup, Toolpaths, Simulate
 | [Command line](UAT-CLI) | UAT-CLI | `fluut calc`, `sim`, `post`, `run`, `model update`, exit codes, errors |
 | [Settings and updates](UAT-Settings) | UAT-STG | The Settings window: release channel, update check, saved choices |
 | [Import posts](UAT-Posts-Import) | UAT-PPI | `fluut posts import` of a Vectric post (UAT-PPI-01 to 10): result, posting with it, refusals, base posts, overwrite, ids, wrapped rotary output, a real Vectric post; **Import post…** in the window (UAT-PPI-11 to 16): result, using the post in a project, a post outside `posts`, cancel and overwrite, refusals, base posts |
+| [Machines](UAT-Machines) | UAT-MCH | The Machines window (UAT-MCH-01 to 09): the list and the Setups that use each machine, read-only built-in machines, a copy that extends a built-in one, the form with units and errors, rotary axes, saving with comments kept, the Machine list and the checks at once, undo in the window, Edit machine… on a Setup |
 | [Import tools](UAT-Tools) | UAT-TLS | Import of a Fusion tool library, in the window (UAT-TLS-09 to 16, including using a library in a project) and with `fluut tools import` (UAT-TLS-01 to 08), and a project's library references on the command line (UAT-TLS-17): result, overwrite, ids, bad files, bad arguments |
 | [Install (Flatpak)](UAT-Install) | UAT-INS | Installing, running, file dialogs and uninstalling the Linux Flatpak |
 | [Install (Windows)](UAT-Install-Windows) | UAT-WIN | Installing the MSI, starting from the Start menu, the theme with either Windows mode, uninstalling |

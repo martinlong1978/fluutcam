@@ -1,0 +1,676 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The Machines window (spec 02 §2.3): the list of machines on the left,
+//! the form of the selected one on the right. Opened from the Library tab
+//! (**Machines**) and from a Setup's context menu (**Edit machine…**). What
+//! it shows and does is in [`crate::vm::machines`]; this file paints it.
+//!
+//! There is no path field: a new machine goes into the project's
+//! `machines/` folder under a name made from its id.
+
+use super::UiState;
+use crate::brand::{self, c};
+use crate::jobs::{Edit, Jobs};
+use crate::posts::PostChoice;
+use crate::text::{data, tr, tr_args};
+use crate::vm::machines::{
+    AxisField, Errors, Field, MachineEditor, MachineForm, MachineRow, SaveError, new_from, rows,
+    unit_label,
+};
+use eframe::egui::{self, RichText};
+use fluut_model::FieldKind;
+use fluut_model::machine::{ChangerKind, Direction};
+use std::path::Path;
+
+/// Width of a number entry.
+const NUMBER: f32 = 80.0;
+/// Width of a text entry.
+const TEXT: f32 = 240.0;
+/// Height of the list and the form; the window does not grow past it.
+const BODY: f32 = 540.0;
+/// Room below each for its buttons.
+const FOOT: f32 = 40.0;
+
+/// The help of a field: today a hover text on a small "(i)". This is the
+/// one place to switch to the shared help widget (#24).
+fn info(ui: &mut egui::Ui, f: Field) {
+    ui.add(egui::Label::new(RichText::new("(i)").small().weak()).sense(egui::Sense::hover()))
+        .on_hover_text(tr(f.help_id()));
+}
+
+/// The label of a row, with its help; returns the label's id for the
+/// widgets it names.
+fn label(ui: &mut egui::Ui, f: Field) -> egui::Id {
+    ui.horizontal(|ui| {
+        let id = ui.label(tr(f.label_id())).on_hover_text(tr(f.help_id())).id;
+        info(ui, f);
+        id
+    })
+    .inner
+}
+
+fn error(ui: &mut egui::Ui, errors: &Errors, fields: &[Field]) {
+    let mut text: Vec<&str> = Vec::new();
+    for t in fields.iter().filter_map(|f| errors.get(f)) {
+        if !text.contains(&t.as_str()) {
+            text.push(t);
+        }
+    }
+    if text.is_empty() {
+        ui.label("");
+    } else {
+        ui.label(RichText::new(text.join(" ")).color(c(brand::RED)));
+    }
+}
+
+/// A text entry for `f`; `hint` is the inherited value.
+fn entry(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    f: Field,
+    width: f32,
+    hint: Option<&str>,
+    named: egui::Id,
+    errors: &Errors,
+) {
+    let mut text = e.form.text(f).unwrap_or_default().to_owned();
+    let enabled = !e.read_only() && !(f == Field::Id && e.id_locked);
+    let mut edit = egui::TextEdit::singleline(&mut text).desired_width(width);
+    if let Some(h) = hint.filter(|h| !h.is_empty()) {
+        edit = edit.hint_text(h);
+    }
+    if errors.contains_key(&f) {
+        edit = edit.text_color(c(brand::RED));
+    }
+    let r = ui
+        .add_enabled(enabled, edit)
+        .labelled_by(named)
+        .on_hover_text(tr(f.help_id()));
+    if r.changed() {
+        e.edit(f, |form| {
+            if let Some(t) = form.text_mut(f) {
+                *t = text;
+            }
+        });
+    }
+    if r.lost_focus() {
+        e.end_typing();
+    }
+}
+
+/// A min/max row: two entries, the unit and the errors.
+#[allow(clippy::too_many_arguments)]
+fn pair(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    parent: Option<&MachineForm>,
+    head: Field,
+    fields: [Field; 2],
+    unit: &str,
+    errors: &Errors,
+) {
+    let named = label(ui, head);
+    ui.horizontal(|ui| {
+        for (i, f) in fields.into_iter().enumerate() {
+            if i == 1 {
+                ui.label("–");
+            }
+            let hint = parent
+                .and_then(|p| p.text(f))
+                .map(str::to_owned)
+                .or_else(|| {
+                    Some(tr(if i == 0 {
+                        "machines-min"
+                    } else {
+                        "machines-max"
+                    }))
+                });
+            entry(ui, e, f, NUMBER, hint.as_deref(), named, errors);
+        }
+        ui.label(unit);
+    });
+    error(ui, errors, &fields);
+    ui.end_row();
+}
+
+/// A single entry row.
+#[allow(clippy::too_many_arguments)]
+fn single(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    parent: Option<&MachineForm>,
+    f: Field,
+    width: f32,
+    unit: &str,
+    errors: &Errors,
+) {
+    let named = label(ui, f);
+    ui.horizontal(|ui| {
+        let hint = parent.and_then(|p| p.text(f)).map(str::to_owned);
+        entry(ui, e, f, width, hint.as_deref(), named, errors);
+        if !unit.is_empty() {
+            ui.label(unit);
+        }
+    });
+    error(ui, errors, &[f]);
+    ui.end_row();
+}
+
+/// A dropdown row; `pick` returns the new value when one is chosen.
+fn choice<T: Clone + PartialEq>(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    f: Field,
+    current: T,
+    options: &[(T, String)],
+    set: impl FnOnce(&mut MachineForm, T),
+) {
+    let named = label(ui, f);
+    let shown = options
+        .iter()
+        .find(|(v, _)| *v == current)
+        .map_or_else(String::new, |(_, l)| l.clone());
+    let mut picked = None;
+    ui.add_enabled_ui(!e.read_only(), |ui| {
+        egui::ComboBox::from_id_salt(("machine", f))
+            .selected_text(shown)
+            .width(TEXT)
+            .show_ui(ui, |ui| {
+                for (v, l) in options {
+                    if ui.selectable_label(*v == current, l).clicked() && *v != current {
+                        picked = Some(v.clone());
+                    }
+                }
+            })
+            .response
+            .labelled_by(named)
+            .on_hover_text(tr(f.help_id()));
+    });
+    if let Some(v) = picked {
+        e.edit(f, |form| set(form, v));
+    }
+    ui.label("");
+    ui.end_row();
+}
+
+/// The post references to offer: none, the current one, then the
+/// library's posts as `id@major`.
+fn post_options(current: &str, posts: &[PostChoice]) -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), tr("machines-post-none"))];
+    let mut refs: Vec<String> = posts
+        .iter()
+        .map(|p| format!("{}@{}", p.id, p.major))
+        .collect();
+    if !current.is_empty() && !refs.iter().any(|r| r == current) {
+        refs.insert(0, current.to_owned());
+    }
+    v.extend(refs.into_iter().map(|r| (r.clone(), data(r))));
+    v
+}
+
+fn grid(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Grid::new(id)
+        .num_columns(3)
+        .spacing([12.0, 6.0])
+        .striped(false)
+        .show(ui, add);
+}
+
+fn heading(ui: &mut egui::Ui, id: &str) {
+    ui.add_space(6.0);
+    ui.label(RichText::new(tr(id)).strong());
+}
+
+/// The form of the selected machine. Returns whether **Make a copy to
+/// edit** was clicked.
+fn form(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    row: &MachineRow,
+    posts: &[PostChoice],
+    errors: &Errors,
+) -> bool {
+    let unit = e.unit;
+    let mut copy = false;
+    ui.label(RichText::new(&row.name).heading());
+    match &row.file {
+        Some(f) => {
+            ui.label(RichText::new(tr_args("machines-file", &[("file", &shown_path(f))])).weak());
+        }
+        None => {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tr("machines-read-only")).color(c(brand::AMBER)));
+                if ui.button(tr("machines-make-copy")).clicked() {
+                    copy = true;
+                }
+            });
+        }
+    }
+    if let Some(p) = &e.extends {
+        ui.label(RichText::new(tr_args("machines-extends", &[("parent", p)])).weak());
+    }
+    let parent = e.parent.as_ref().map(|p| MachineForm::of(p, unit));
+    let parent = parent.as_ref();
+    let len = unit_label(FieldKind::Length, unit);
+    let feed = unit_label(FieldKind::Feed, unit);
+    let rpm = unit_label(FieldKind::Speed, unit);
+
+    heading(ui, "machines-group-general");
+    grid(ui, "machine_general", |ui| {
+        single(ui, e, parent, Field::Name, TEXT, "", errors);
+        single(ui, e, None, Field::Id, TEXT, "", errors);
+        let current = e.form.post.clone();
+        choice(
+            ui,
+            e,
+            Field::Post,
+            current.clone(),
+            &post_options(&current, posts),
+            |f, v| {
+                f.post = v;
+            },
+        );
+    });
+    if e.id_locked && !e.read_only() {
+        ui.label(RichText::new(tr("machines-id-locked")).weak());
+    }
+
+    heading(ui, "machines-group-travel");
+    grid(ui, "machine_travel", |ui| {
+        for a in 0..3 {
+            pair(
+                ui,
+                e,
+                parent,
+                Field::Travel(a, 0),
+                [Field::Travel(a, 0), Field::Travel(a, 1)],
+                len,
+                errors,
+            );
+        }
+    });
+
+    heading(ui, "machines-group-spindle");
+    grid(ui, "machine_spindle", |ui| {
+        pair(
+            ui,
+            e,
+            parent,
+            Field::Rpm(0),
+            [Field::Rpm(0), Field::Rpm(1)],
+            rpm,
+            errors,
+        );
+        single(ui, e, parent, Field::MaxCut, NUMBER, feed, errors);
+        single(ui, e, parent, Field::MaxRapid, NUMBER, feed, errors);
+    });
+
+    heading(ui, "machines-group-changer");
+    grid(ui, "machine_changer", |ui| {
+        let kinds = [
+            (ChangerKind::None, tr("machines-changer-none")),
+            (ChangerKind::Manual, tr("machines-changer-manual")),
+            (ChangerKind::Atc, tr("machines-changer-atc")),
+        ];
+        let current = e.form.changer;
+        choice(ui, e, Field::Changer, current, &kinds, |f, v| f.changer = v);
+        if e.form.changer == ChangerKind::Atc {
+            single(ui, e, parent, Field::Slots, NUMBER, "", errors);
+        }
+    });
+
+    heading(ui, "machines-group-axes");
+    axes(ui, e, errors);
+    copy
+}
+
+fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {
+    let unit = e.unit;
+    let len = unit_label(FieldKind::Length, unit);
+    let deg = unit_label(FieldKind::Angle, unit);
+    if e.form.axes.is_empty() {
+        ui.label(RichText::new(tr("machines-no-axes")).weak());
+    }
+    let mut remove = None;
+    for i in 0..e.form.axes.len() {
+        let a = |x| Field::Axis(i, x);
+        let title = tr_args("machines-axis", &[("name", &e.form.axes[i].name)]);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).strong());
+            if !e.read_only() && ui.small_button(tr("machines-remove-axis")).clicked() {
+                remove = Some(i);
+            }
+        });
+        grid(ui, &format!("machine_axis_{i}"), |ui| {
+            single(ui, e, None, a(AxisField::Name), 40.0, "", errors);
+            let current = e.form.axes[i].parallel_to.clone();
+            let along = [
+                ("X".to_owned(), tr("machines-parallel-x")),
+                ("Y".to_owned(), tr("machines-parallel-y")),
+            ];
+            choice(ui, e, a(AxisField::ParallelTo), current, &along, |f, v| {
+                f.axes[i].parallel_to = v;
+            });
+            let named = label(ui, a(AxisField::Centre(0)));
+            ui.horizontal(|ui| {
+                for k in 0..3 {
+                    ui.label(["X", "Y", "Z"][k]);
+                    entry(ui, e, a(AxisField::Centre(k)), NUMBER, None, named, errors);
+                }
+                ui.label(len);
+            });
+            error(ui, errors, &[0, 1, 2].map(|k| a(AxisField::Centre(k))));
+            ui.end_row();
+            let named = label(ui, a(AxisField::Continuous));
+            let mut on = e.form.axes[i].continuous;
+            let field = a(AxisField::Continuous);
+            let r = ui
+                .add_enabled(!e.read_only(), egui::Checkbox::without_text(&mut on))
+                .labelled_by(named)
+                .on_hover_text(tr(field.help_id()));
+            // Screen readers name the box by its row.
+            r.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::Checkbox,
+                    !e.read_only(),
+                    on,
+                    tr(field.label_id()),
+                )
+            });
+            if r.changed() {
+                e.edit(a(AxisField::Continuous), |f| f.axes[i].continuous = on);
+            }
+            ui.label("");
+            ui.end_row();
+            if !e.form.axes[i].continuous {
+                pair(
+                    ui,
+                    e,
+                    None,
+                    a(AxisField::Limit(0)),
+                    [a(AxisField::Limit(0)), a(AxisField::Limit(1))],
+                    deg,
+                    errors,
+                );
+            }
+            let current = e.form.axes[i].direction;
+            let senses = [
+                (Direction::RightHand, tr("machines-direction-right")),
+                (Direction::LeftHand, tr("machines-direction-left")),
+            ];
+            choice(ui, e, a(AxisField::Direction), current, &senses, |f, v| {
+                f.axes[i].direction = v;
+            });
+            single(ui, e, None, a(AxisField::Clamp), NUMBER, "", errors);
+            single(ui, e, None, a(AxisField::Unclamp), NUMBER, "", errors);
+        });
+    }
+    if let Some(i) = remove {
+        e.remove_axis(i);
+    }
+    if !e.read_only() && e.form.axes.len() < 3 && ui.button(tr("machines-add-axis")).clicked() {
+        e.add_axis();
+    }
+}
+
+/// A path as shown: relative to the project folder where it is inside it.
+fn shown_path(p: &Path) -> String {
+    let parent = p.parent().and_then(Path::file_name);
+    match (parent, p.file_name()) {
+        (Some(d), Some(f)) => format!("{}/{}", d.to_string_lossy(), f.to_string_lossy()),
+        _ => p.display().to_string(),
+    }
+}
+
+/// The list of machines, and New machine from….
+fn list(
+    ui: &mut egui::Ui,
+    rows: &[MachineRow],
+    selected: Option<&str>,
+) -> (Option<String>, Option<usize>) {
+    let mut pick = None;
+    let mut copy = None;
+    egui::ScrollArea::vertical()
+        .id_salt("machines_list")
+        .max_height(BODY - FOOT)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for r in rows {
+                let on = selected == Some(r.key.as_str());
+                if ui
+                    .selectable_label(on, RichText::new(&r.name).strong())
+                    .on_hover_text(data(&r.reference))
+                    .clicked()
+                {
+                    pick = Some(r.key.clone());
+                }
+                let layer = if r.builtin {
+                    tr("machines-builtin")
+                } else {
+                    tr("machines-project")
+                };
+                ui.label(
+                    RichText::new(format!("{} · {layer}", r.reference))
+                        .small()
+                        .weak(),
+                );
+                let used = if r.used_by.is_empty() {
+                    tr("machines-unused")
+                } else {
+                    tr_args("machines-used-by", &[("setups", &r.used_by.join(", "))])
+                };
+                ui.label(RichText::new(used).small());
+                if let Some(p) = &r.problem {
+                    ui.label(RichText::new(p).small().color(c(brand::RED)));
+                }
+                ui.add_space(4.0);
+            }
+        });
+    ui.separator();
+    ui.menu_button(tr("machines-new-from"), |ui| {
+        for (i, r) in rows.iter().enumerate() {
+            if r.problem.is_none() && ui.button(&r.name).clicked() {
+                copy = Some(i);
+                ui.close();
+            }
+        }
+    });
+    (pick, copy)
+}
+
+/// Makes a machine from `from` and selects it once the library reads it.
+fn make(jobs: &mut Jobs, state: &mut UiState, from: &MachineRow, rows: &[MachineRow], dir: &Path) {
+    let w = &mut state.machines;
+    match new_from(from, rows, dir) {
+        Ok(m) => {
+            jobs.edit(Edit::ReloadDefinitions);
+            w.note = Some((
+                false,
+                tr_args(
+                    "machines-made",
+                    &[("id", &m.id), ("file", &shown_path(&m.file))],
+                ),
+            ));
+            w.select_file = Some(m.file);
+        }
+        Err(why) => {
+            w.note = Some((true, tr_args("machines-make-failed", &[("reason", &why)])));
+        }
+    }
+}
+
+/// The window, while it is open.
+pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
+    if !state.machines.open {
+        return;
+    }
+    let Some(snap) = jobs.snapshot.clone() else {
+        state.machines.open = false;
+        return;
+    };
+    let unit = snap.project.units;
+    let defs = &snap.machine_defs;
+    let rows = rows(defs, &snap.project);
+    let dir = snap
+        .path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    state.machines.sync(&rows, defs, unit);
+    let mut keep_open = true;
+    let mut picked = None;
+    let mut copy_row = None;
+    let mut save = false;
+    let mut close = false;
+    egui::Window::new(tr("machines-title"))
+        .id(egui::Id::new("machines_window"))
+        .open(&mut keep_open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(900.0)
+        .default_pos(ctx.content_rect().center() - egui::vec2(450.0, BODY / 2.0 + 50.0))
+        .show(ctx, |ui| {
+            let w = &mut state.machines;
+            if w.confirm.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(tr("machines-unsaved")).color(c(brand::AMBER)));
+                    if ui.button(tr("machines-discard")).clicked() {
+                        w.discard();
+                    }
+                    if ui.button(tr("machines-keep")).clicked() {
+                        w.keep_editing();
+                    }
+                });
+                ui.separator();
+            }
+            ui.horizontal_top(|ui| {
+                // A fixed height, so the separator between list and form
+                // does not stretch the window.
+                ui.set_height(BODY);
+                ui.vertical(|ui| {
+                    ui.set_width(250.0);
+                    let (pick, copy) = list(ui, &rows, w.selected.as_deref());
+                    picked = pick;
+                    copy_row = copy;
+                });
+                ui.separator();
+                ui.vertical(|ui| {
+                    let row = w
+                        .selected
+                        .as_ref()
+                        .and_then(|k| rows.iter().find(|r| &r.key == k));
+                    let (Some(row), Some(e)) = (row, w.editor.as_mut()) else {
+                        if let Some(p) = row.and_then(|r| r.problem.as_ref()) {
+                            ui.label(RichText::new(p).color(c(brand::RED)));
+                        }
+                        return;
+                    };
+                    let taken = taken(&rows, &e.key);
+                    let errors = if e.read_only() {
+                        Errors::new()
+                    } else {
+                        e.errors(&taken)
+                    };
+                    egui::ScrollArea::vertical()
+                        .id_salt("machine_form")
+                        .max_height(BODY - FOOT)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            if form(ui, e, row, &snap.posts, &errors) {
+                                copy_row = rows.iter().position(|r| r.key == row.key);
+                            }
+                        });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(e.can_undo(), egui::Button::new(tr("machines-undo")))
+                            .clicked()
+                        {
+                            e.undo();
+                        }
+                        if ui
+                            .add_enabled(e.can_redo(), egui::Button::new(tr("machines-redo")))
+                            .clicked()
+                        {
+                            e.redo();
+                        }
+                        let can_save = !e.read_only() && e.is_dirty();
+                        if ui
+                            .add_enabled(can_save, egui::Button::new(tr("machines-save")))
+                            .clicked()
+                        {
+                            save = true;
+                        }
+                        if ui.button(tr("machines-close")).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+            if let Some((err, text)) = &w.note {
+                let colour = if *err { brand::RED } else { brand::GREEN };
+                ui.label(RichText::new(text).color(c(colour)));
+            }
+        });
+    if let Some(k) = picked {
+        state.machines.select(&k);
+    }
+    if save {
+        let w = &mut state.machines;
+        if let Some(e) = w.editor.as_mut() {
+            let taken = taken(&rows, &e.key);
+            w.note = Some(match e.save(defs, &taken) {
+                Ok(f) => {
+                    // The library reads the file again: the Setup inspector's
+                    // Machine list and the checks use it at once.
+                    jobs.edit(Edit::ReloadDefinitions);
+                    (
+                        false,
+                        tr_args("machines-saved", &[("file", &shown_path(&f))]),
+                    )
+                }
+                Err(SaveError::Invalid(_)) => (true, SaveError::Invalid(Errors::new()).text()),
+                Err(err) => (true, err.text()),
+            });
+        }
+    }
+    if let Some(i) = copy_row
+        && let Some(from) = rows.get(i)
+    {
+        make(jobs, state, from, &rows, &dir);
+    }
+    if close || !keep_open {
+        state.machines.close();
+    }
+}
+
+/// The ids of the machines other than `key`.
+fn taken(rows: &[MachineRow], key: &str) -> Vec<String> {
+    rows.iter()
+        .filter(|r| r.key != key)
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+/// While the window is open, Ctrl+Z and Ctrl+Y step through its form.
+/// Returns whether the window took the key.
+pub fn undo_key(state: &mut UiState, redo: bool) -> bool {
+    let w = &mut state.machines;
+    if !w.open {
+        return false;
+    }
+    if let Some(e) = w.editor.as_mut() {
+        if redo {
+            e.redo();
+        } else {
+            e.undo();
+        }
+    }
+    true
+}
+
+/// The Setup's machine, for **Edit machine…**.
+pub fn edit_for(state: &mut UiState, reference: Option<&str>) {
+    state.machines.show_for(reference);
+}

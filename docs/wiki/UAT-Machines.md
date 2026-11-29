@@ -1,0 +1,106 @@
+# UAT: Machines
+
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 09). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (a project machine, `shop/router-4x`, used by both Setups) and the `block` reference project (no machine). See [Machines and posts](Machines-and-Posts).
+
+---
+
+### UAT-MCH-01 The list of machines
+
+- **Preconditions:** FluutCAM with no project open. A copy of `flipside` in a work folder, with its `machines`, `posts` and `tools` folders.
+- **Steps:**
+  1. Click the **Library** tab and look at **Machines**.
+  2. Open `flipside.fluut`. Click **Machines** on the Library tab.
+  3. Look at the list on the left.
+  4. Click **Generic 3-axis router**. Click in its **Max cutting feed** box and try to type.
+- **Expected:** Step 1: **Machines** is greyed out. Step 2: the **Machines** window opens. Step 3: the list has "Generic 3-axis router" and "Generic router with rotary axis", each marked `· Built-in` and "Not used by a Setup", then "Router with rotary axis" with `shop/router-4x@1 · Project` and "Used by: Top, Bottom". Step 4: the form shows "Built-in machines cannot be changed. Make a copy to change it." and a **Make a copy to edit** button; the fields are greyed out and cannot be typed in. **Save** is greyed out.
+- [ ] Pass
+
+### UAT-MCH-02 Make a copy of a built-in machine
+
+- **Preconditions:** UAT-MCH-01 done, with "Generic 3-axis router" selected.
+- **Steps:**
+  1. Click **Make a copy to edit**.
+  2. Look at the list, the form and the note at the bottom of the window.
+  3. Open `machines/generic-3axis-router-copy.machine.toml` in a text editor.
+- **Expected:** Step 2: the list gains "Generic 3-axis router (copy)" (`user/generic-3axis-router-copy@1 · Project`, "Not used by a Setup"), and it is selected. The form is not greyed out. It says "File: machines/generic-3axis-router-copy.machine.toml" and "Extends fluut/generic-3axis-router@1: an empty field takes its value." The travel, spindle and feed fields show the built-in machine's values (0 to 1000, 0 to 1000, -150 to 0 mm; 6000 to 24000 rpm; 10000 and 15000 mm/min). The note says "Made user/generic-3axis-router-copy in machines/generic-3axis-router-copy.machine.toml." Step 3: the file has a comment, then `format`, `id = "user/generic-3axis-router-copy"`, `version = "1.0"`, `name` and `extends = "fluut/generic-3axis-router@1"`, and nothing else.
+- [ ] Pass
+
+### UAT-MCH-03 New machine from another machine
+
+- **Preconditions:** UAT-MCH-02 done.
+- **Steps:**
+  1. Click **New machine from…** under the list and choose "Router with rotary axis".
+  2. Open the new file `machines/router-4x-copy.machine.toml` in a text editor and compare it with `machines/router-4x.machine.toml`.
+- **Expected:** Step 1: "Router with rotary axis (copy)" (`user/router-4x-copy@1`) is added and selected; its form shows the rotary axis A. Step 2: the new file is the old one, comment line included, with only `id`, `version` (`1.0`) and `name` changed. It has no `extends`.
+- [ ] Pass
+
+### UAT-MCH-04 Change and save a machine
+
+- **Preconditions:** UAT-MCH-02 done. Select "Generic 3-axis router (copy)".
+- **Steps:**
+  1. Set **Machine name** to `My router`, **Y travel** to `0` and `2440`, and **Max cutting feed** to `8000`.
+  2. Click **Save**.
+  3. Look at the title bar, the list, and the note.
+  4. Open the file in a text editor.
+  5. Close the window. Select the Setup "Top", open the **Machine** list in the inspector.
+- **Expected:** Step 2: the note says "Saved machines/generic-3axis-router-copy.machine.toml." and **Save** is greyed out again. Step 3: the title bar shows no new `*` (a machine file is not part of the project); the list shows "My router". Step 4: the file now has `name = "My router"`, a `[travel]` table with only `y = [0, 2440]`, and a `[feed]` table with only `max_cut = 8000`; the X and Z travel, the spindle speeds and the rapid feed are not written (they still come from the built-in machine). Step 5: the list offers "My router" (`user/generic-3axis-router-copy@1`).
+- [ ] Pass
+
+### UAT-MCH-05 Comments are kept
+
+- **Preconditions:** UAT-MCH-01 done. In a text editor, add the comment `# measured 2026` at the end of the line `max_cut   = 10000` in `machines/router-4x.machine.toml`, and the line `ranges = [[6000, 12000]]` under `rpm` in `[spindle]`. Open the project again.
+- **Steps:**
+  1. Open the Machines window and select "Router with rotary axis".
+  2. Set **Max cutting feed** to `9000` and click **Save**.
+  3. Open the file in a text editor.
+- **Expected:** The line reads `max_cut   = 9000` followed by the same spaces and `# measured 2026`. The first comment line of the file, the `ranges` line and every other line are as they were.
+- [ ] Pass
+
+### UAT-MCH-06 Units and errors
+
+- **Preconditions:** UAT-MCH-02 done, with "Generic 3-axis router (copy)" (or "My router") selected.
+- **Steps:**
+  1. Type `fast` in **Max cutting feed**.
+  2. Type `500` in the min box of **X travel** (the max is 1000), then `2000` in the min box.
+  3. Empty the max box of **Spindle speed**.
+  4. Type `fluut/mine` in **Machine id**, then `shop/router-4x`.
+  5. Click **Save**.
+  6. Set every field back to a valid value: `10000`, `0`, `24000`, `user/generic-3axis-router-copy`. Type `48in` in the max box of **X travel**, press Tab, and click **Save**.
+  7. Click the **mm** badge in the title bar to switch the project to inches and look at the form again (select another machine and back).
+- **Expected:** Each wrong field turns red, with its error beside it: step 1 "Not a number."; step 2 nothing for 500, then "Must be more than the min."; step 3 "Give both values, or leave both empty."; step 4 "The fluut/ prefix is for built-in machines…", then "Another machine has this id.". Step 5: "Not saved: correct the fields marked in red." and the file does not change. Step 6: it saves; the file has `x = [0, 1219.2]`. Step 7: the form shows lengths in in (X travel max 48) and feeds in in/min; the file is unchanged.
+- [ ] Pass
+
+### UAT-MCH-07 A rotary axis
+
+- **Preconditions:** UAT-MCH-02 done, with "Generic 3-axis router (copy)" selected (it has no rotary axis).
+- **Steps:**
+  1. Under **Rotary axes**, click **Add rotary axis**.
+  2. Clear **Turns without limit**.
+  3. Type `-90` and `90` in **Limits**. Choose **Parallel to Y** in **Turns about**, **Left hand** in **Positive direction**, and type `M10` and `M11` in **Clamp code** and **Unclamp code**.
+  4. Click **Save** and open the file in a text editor.
+  5. Click **Remove axis** and **Save**.
+- **Expected:** Step 1: "Axis A" appears with centre 0, 0, 0, parallel to X, turning without limit. Step 2: the **Limits** row appears with "Needed." beside it. Step 4: the file has one `[[axis.rotary]]` table with `name = "A"`, `parallel_to = "Y"`, `centre = [0, 0, 0]`, `continuous = false`, `direction = "left_hand"`, `clamp = "M10"`, `unclamp = "M11"` and `limits_deg = [-90, 90]`. Step 5: the table is gone from the file.
+- [ ] Pass
+
+### UAT-MCH-08 Undo in the window
+
+- **Preconditions:** UAT-MCH-01 done, with "Router with rotary axis" selected.
+- **Steps:**
+  1. Type `9000` in **Max cutting feed**, then click in **Max rapid feed** and type `20000`. Click outside the boxes.
+  2. Click **Undo change**. Press **Ctrl+Z**.
+  3. Press **Ctrl+Y**.
+  4. Click **Close**. Click **Keep editing**. Click **Close** again, then **Discard changes**.
+  5. Look at the ribbon's **Undo**.
+- **Expected:** Step 2: the rapid feed goes back to 15000, then the cutting feed to 10000 (each field's typing is one step). Step 3: the cutting feed is 9000 again. Step 4: the first **Close** shows "This machine has changes that are not saved." with **Discard changes** and **Keep editing**; **Keep editing** leaves the window open; **Discard changes** closes it, and the file is unchanged. Step 5: the project's **Undo** is greyed out (or undoes the last project change, not a machine change).
+- [ ] Pass
+
+### UAT-MCH-09 Edit machine… on a Setup, and the checks
+
+- **Preconditions:** A copy of `block` in a work folder, open.
+- **Steps:**
+  1. Open the Machines window, select "Generic 3-axis router" and click **Make a copy to edit**. Set **Max cutting feed** to `1500` and click **Save**. Close the window.
+  2. Select the Setup "Top" and choose "Generic 3-axis router (copy)" in its **Machine** list. Look at the Messages tab.
+  3. Right-click "Top" in the Browser and choose **Edit machine…**.
+  4. Set **Max cutting feed** to `3000` and click **Save**. Look at the Messages tab.
+- **Expected:** Step 2: without calculating, the toolpaths warn that their feed is above the machine's maximum (`param.tool_params.feed.machine_max`, 2000 mm/min against 1500). Step 3: the Machines window opens at "Generic 3-axis router (copy)", with "Used by: Top", and the **Machine id** greyed out with "Setups use this machine, so its id cannot change.". Step 4: the warnings go away.
+- [ ] Pass
