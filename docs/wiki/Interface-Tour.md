@@ -24,7 +24,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward).
 - **Post**: **Post** and the list of posts.
 - **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, where you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). Tools and Posts are greyed out ("Coming soon"): browsing and editing those libraries is not built yet.
-- **Edit** (on every stage): **Undo** and **Redo**.
+- **View** (on every stage): **Roll clockwise** and **Roll anticlockwise** turn the view 90 degrees about the line of sight. They are also in the viewport's context menu and are the same as the roll arrows by the view cube (below). They need an open project.
 - **Job**: **Cancel**, available while a job runs.
 
 **Panels.** Below the ribbon the window has these panels. Drag the lines between them to resize.
@@ -80,7 +80,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Mouse wheel | Zoom |
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
-| View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view (see below) |
+| View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view; roll the view (see below) |
 
 The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. The end of each arrow has its name, X, Y or Z, in the arrow's colour. The names stay the same size when you zoom. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport.
 
@@ -103,6 +103,10 @@ The work zero arrows agree with the cube: from the front, the red X arrow points
 The face, edge or corner under the pointer is orange, and its name shows in a tooltip. The view turns to the new direction in a short movement. The target point and the zoom stay the same; only Home changes them. From **Top**, the Front side is at the bottom of the screen. From **Bottom**, it is at the top. When you look straight at a face, you cannot see the faces beside it, but you can still click the bands along its border to look from an edge or a corner.
 
 A click on the cube does not pick or select anything in the model, also in pick mode.
+
+**Roll.** Move the pointer near the cube and two curved arrows show under it: one turns anticlockwise, the other clockwise. Each turns the view by 90 degrees about the line of sight, with the same short movement as a click on the cube. The model stays where it is on the screen and only turns round. **Roll clockwise** and **Roll anticlockwise** do the same from the ribbon's View group and from the viewport's context menu (right-click without dragging). Two quick clicks add up to a half turn.
+
+The roll stays while you orbit, pan and zoom: after a roll, a drag to the right still moves the near side of the model to the right on the screen. The cube, the work zero arrows and picking all follow the roll. A click on a face, an edge or a corner of the cube **keeps the roll**: the view looks at that face squarely, with the roll you had. **Home view**, and a double-click in the viewport, clear the roll.
 
 **Pick mode.** When you click **Pick** in a toolpath's Geometry tab, a banner at the top of the viewport says what you are picking ("Picking Drive faces: click to add or remove, Esc or Done to finish"). The face or curve under the pointer lights up, and the picked ones are tinted. Esc or **Done** leaves. See [Add a toolpath](Add-a-Toolpath).
 

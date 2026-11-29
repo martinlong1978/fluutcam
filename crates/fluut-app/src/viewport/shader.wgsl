@@ -12,6 +12,8 @@ struct Uniforms {
     palette: array<vec4<f32>, 8>, // line colours by tag
     rest: array<vec4<f32>, 4>,    // stock by rest class: off, rest, within, gouge
     clips: array<vec4<f32>, 8>,   // stock by toolpath
+    // x: display chord, mm; y: world size of two pixels per unit of depth
+    bias: vec4<f32>,
     // x: picked face index + 1 (0 = none)
     // y: stock colouring: 0 plain, 1 rest class, 2 toolpath
     selection: vec4<u32>,
@@ -113,8 +115,12 @@ fn vs_line(
 ) -> LineOut {
     var out: LineOut;
     out.clip = u.view_proj * vec4<f32>(pos, 1.0);
-    // Pull lines a little toward the eye so edges on faces stay visible.
-    out.clip.z = out.clip.z - 0.0004 * out.clip.w;
+    // Pull lines toward the eye along their own ray, so edges on faces stay
+    // visible but edges behind them do not: by the display chord, or two
+    // pixels at that depth (viewport/bias.rs, line_pull).
+    let pull = max(u.bias.x, u.bias.y * out.clip.w);
+    let near = u.view_proj * vec4<f32>(pos + normalize(u.eye.xyz - pos) * pull, 1.0);
+    out.clip.z = near.z / near.w * out.clip.w;
     let lit = u.palette[min(tag, 7u)].rgb * d.style.x;
     out.colour = mix(lit, d.tint.rgb, d.tint.a);
     out.clip = vec4<f32>(out.clip.xy + d.style.zw * out.clip.w, out.clip.zw);

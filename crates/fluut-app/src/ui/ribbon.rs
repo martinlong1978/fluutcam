@@ -219,6 +219,17 @@ fn stage_tabs(ui: &mut egui::Ui, state: &mut UiState, p: &Palette) {
     });
 }
 
+/// Runs a view command, if it is enabled: the ribbon, the viewport's context
+/// menu and the view cube's arrows all come here. The viewport starts the
+/// turn on its next frame.
+pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
+    if vm.enabled(c)
+        && let Some(turn) = c.roll_turn()
+    {
+        state.view_roll += turn;
+    }
+}
+
 /// Runs a command, if it is enabled. The guide runs its steps through here.
 pub(super) fn run(
     c: Command,
@@ -298,6 +309,7 @@ pub(super) fn run(
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
         Command::LibraryMachines => super::machines::edit_for(state, None),
+        Command::RollClockwise | Command::RollAnticlockwise => run_view(c, vm, state),
         _ => {}
     }
 }

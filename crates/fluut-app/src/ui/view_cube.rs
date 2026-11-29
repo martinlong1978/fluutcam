@@ -3,7 +3,8 @@
 //! The view cube in the top-right corner of the viewport (issue #20), with
 //! the home button beside it. It turns with the camera; a click on a face,
 //! an edge or a corner turns the view to look from it, a drag orbits, and
-//! Home goes back to the view the viewport fits a Setup with. The geometry
+//! Home goes back to the view the viewport fits a Setup with. Two curved
+//! arrows under the cube roll the view 90° about the line of sight (#30). The geometry
 //! and the views are in [`crate::viewport::cube`]; this draws them with the
 //! `egui` painter and runs the input. The cube is a widget above the
 //! viewport's own, so its clicks never reach the viewport's picking.
@@ -11,6 +12,7 @@
 use crate::brand::{self, Palette, c};
 use crate::text::{tr, tr_args};
 use crate::viewport::Camera;
+use crate::viewport::camera::wrap_angle;
 use crate::viewport::cube::{CubeView, OVERHANG, Region, face_point, tween, unwrap_yaw, view_for};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 
@@ -22,11 +24,18 @@ const MARGIN: f32 = 8.0;
 const HOME: f32 = 22.0;
 /// How long a turn to a new view takes, seconds.
 const TURN_S: f64 = 0.3;
+/// Side of a roll arrow's button, points.
+const ARROW: f32 = 24.0;
+/// How far past the cube's square the pointer may be for the roll arrows to
+/// show, points.
+const NEAR: f32 = 30.0;
 
 /// The cube's state between frames.
 #[derive(Clone, Debug, Default)]
 pub struct CubeState {
     turn: Option<Turn>,
+    /// Roll asked for and not yet started, radians (from the roll commands).
+    pending_roll: f32,
     /// The font texture's size when the labels were last laid out: their
     /// texture coordinates are scaled by it.
     font_size: [usize; 2],
@@ -78,12 +87,21 @@ fn name(r: Region) -> String {
 /// Starts a turn of the camera to `to`.
 fn turn_to(st: &mut CubeState, camera: &Camera, mut to: Camera, now: f64) {
     to.yaw = unwrap_yaw(to.yaw, camera.yaw);
+    to.roll = unwrap_yaw(to.roll, camera.roll);
     st.turn = Some(Turn {
         from: *camera,
         to,
         start: now,
         last: *camera,
     });
+}
+
+impl CubeState {
+    /// Asks for a further roll of `delta` radians, as the roll commands do;
+    /// the next frame starts the turn. Several add up.
+    pub fn roll_by(&mut self, delta: f32) {
+        self.pending_roll += delta;
+    }
 }
 
 /// Draws and runs the cube over the viewport `rect`. `home` is the view the
@@ -109,12 +127,22 @@ pub fn show(
             t.last = *camera;
             if f >= 1.0 {
                 st.turn = None;
+                camera.roll = wrap_angle(camera.roll);
             } else {
                 ui.ctx().request_repaint();
             }
         } else {
             st.turn = None;
         }
+    }
+    // A roll asked for by a command or an arrow: from where the turn in
+    // progress is going, if one is.
+    if st.pending_roll != 0.0 {
+        let mut to = st.turn.map_or(*camera, |t| t.to);
+        to.roll += st.pending_roll;
+        st.pending_roll = 0.0;
+        turn_to(st, camera, to, now);
+        ui.ctx().request_repaint();
     }
     // The cube can stand a little out of its square in some views.
     let hit_rect = sq.expand(SIDE * 0.5 * OVERHANG);
@@ -150,6 +178,92 @@ pub fn show(
         }
     }
     home_button(ui, camera, st, sq, dark, home, now);
+    roll_arrows(ui, st, sq, rect, dark);
+}
+
+/// The two roll arrows under the cube: anticlockwise at the left, clockwise
+/// at the right. They show while the pointer is near the cube (or an arrow
+/// has the keyboard focus); each asks for the roll command's turn.
+fn roll_arrows(ui: &mut egui::Ui, st: &mut CubeState, sq: Rect, rect: Rect, dark: bool) {
+    let top = sq.bottom() + SIDE * 0.5 * OVERHANG + 2.0;
+    if top + ARROW + MARGIN > rect.bottom() {
+        return;
+    }
+    let near = sq.expand(NEAR);
+    let pointer_near = ui
+        .input(|i| i.pointer.hover_pos())
+        .is_some_and(|p| near.contains(p));
+    let p = Palette::get(dark);
+    let arrows = [
+        (
+            false,
+            "roll-ccw",
+            "view-cube-roll-ccw",
+            Pos2::new(sq.left() + HOME * 0.5, top),
+        ),
+        (
+            true,
+            "roll-cw",
+            "view-cube-roll-cw",
+            Pos2::new(sq.right() - ARROW - HOME * 0.5, top),
+        ),
+    ];
+    for (clockwise, id, text, at) in arrows {
+        let r = Rect::from_min_size(at, Vec2::splat(ARROW));
+        let resp = ui.interact(r, ui.id().with(id), Sense::click());
+        let label = tr(text);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+        let hot = resp.hovered();
+        if hot || resp.has_focus() || pointer_near {
+            paint_arrow(ui, r, clockwise, hot, p);
+        }
+        if hot {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            let turn = if clockwise {
+                -crate::viewport::camera::ROLL_STEP
+            } else {
+                crate::viewport::camera::ROLL_STEP
+            };
+            st.roll_by(turn);
+            ui.ctx().request_repaint();
+        }
+        resp.on_hover_text(label);
+    }
+}
+
+/// A curved arrow in `r`, turning clockwise or not: three quarters of a
+/// circle with the head at its end.
+fn paint_arrow(ui: &egui::Ui, r: Rect, clockwise: bool, hot: bool, p: &Palette) {
+    let painter = ui.painter_at(r.expand(1.0));
+    if hot {
+        painter.rect_filled(r, 3.0, c(p.raised));
+    }
+    let ink = c(if hot { brand::CUTTER_ORANGE } else { p.text });
+    let m = r.center();
+    let radius = ARROW * 0.3;
+    let stroke = Stroke::new(1.5, ink);
+    // Screen angles, y down: the arc starts at the top and runs three
+    // quarters of a turn, to the left (clockwise) or the right.
+    let sign = if clockwise { 1.0 } else { -1.0 };
+    let start = -std::f32::consts::FRAC_PI_2;
+    let at = |a: f32| m + Vec2::new(a.cos(), a.sin()) * radius;
+    let points: Vec<Pos2> = (0..=24)
+        .map(|k| at(start + sign * std::f32::consts::PI * 1.5 * k as f32 / 24.0))
+        .collect();
+    let end = *points.last().expect("points");
+    painter.add(Shape::line(points, stroke));
+    // The head at the end, pointing along the arc's last direction (up).
+    let head = 3.5;
+    painter.add(Shape::line(
+        vec![
+            end + Vec2::new(-head, head),
+            end,
+            end + Vec2::new(head, head),
+        ],
+        stroke,
+    ));
 }
 
 /// The fill of a face turned `facing` (0..1) toward the camera.

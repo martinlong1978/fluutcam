@@ -18,6 +18,7 @@ use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::Selection;
 use crate::vm::pick::{PickMode, SetupPick, highlight};
 use crate::vm::playback::StockColour;
+use crate::vm::ribbon::{Command, RibbonCx, RibbonVm};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
 use fluut_core::fluut_sim::StockMesh;
@@ -198,6 +199,42 @@ fn upload(
     vs.drawn = None;
 }
 
+/// The view cube, after the roll commands' request goes to it.
+fn show_cube(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    vs: &mut ViewportState,
+    rect: Rect,
+    home: Camera,
+) {
+    vs.cube.roll_by(std::mem::take(&mut state.view_roll));
+    super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
+}
+
+/// The context menu of the viewport: the view commands, which are the
+/// ribbon's too (the same label, enabled state and tooltip).
+fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
+    let vm = RibbonVm::new(
+        jobs,
+        RibbonCx {
+            stage: state.stage,
+            selection: &state.selection,
+            playback: &state.playback,
+        },
+    );
+    for cmd in [Command::RollClockwise, Command::RollAnticlockwise] {
+        let item = vm.item(cmd);
+        if ui
+            .add_enabled(item.enabled, egui::Button::new(&item.label))
+            .on_hover_text(&item.tooltip)
+            .clicked()
+        {
+            super::ribbon::run_view(cmd, &vm, state);
+            ui.close();
+        }
+    }
+}
+
 pub fn show(
     ui: &mut egui::Ui,
     jobs: &mut Jobs,
@@ -208,6 +245,7 @@ pub fn show(
     let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let label = tr("viewport-label");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &label));
+    resp.context_menu(|ui| menu(ui, jobs, state));
     let p = Palette::get(state.dark);
     let painter = ui.painter_at(rect);
     let (Some(rs), Some(snap)) = (render, jobs.snapshot.clone()) else {
@@ -223,7 +261,7 @@ pub fn show(
         }
         if jobs.snapshot.is_some() {
             let home = Camera::fit(None);
-            super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
+            show_cube(ui, state, vs, rect, home);
         }
         return;
     };
@@ -519,5 +557,5 @@ pub fn show(
         c(p.weak_text),
     );
     let home = Camera::fit(scene.and_then(|s| s.bounds.as_ref()));
-    super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
+    show_cube(ui, state, vs, rect, home);
 }

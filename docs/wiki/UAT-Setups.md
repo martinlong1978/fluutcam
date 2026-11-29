@@ -656,3 +656,49 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   5. Look at **Index angle**.
 - **Expected:** At step 1 every list shows "From Top (…)" in muted text with Top's value, for example "From Top (+X of the model)", and the radius is muted with "from Top" under it. At step 2 both orientation rows show values of their own in normal text. At step 3 both are "From Top (…)" again. At step 4 the radius is 90 in normal text with **Use Top's value** under it; the link takes Top's value back, muted. At step 5 the angle (180) is `s2`'s own, with **Use Top's value** under it. Each change is one undo step. Every row keeps its (i).
 - [ ] Pass
+
+### UAT-SET-66 Hidden edges stay hidden when zoomed out
+
+- **Preconditions:** A project with a detailed model open, for example a model with many holes, fillets and ribs, and a Setup shown in the viewport.
+- **Steps:**
+  1. Double-click in the viewport to fit the whole model. Look at the model from above and at an angle.
+  2. Scroll the wheel to zoom out until the model is a small part of the viewport. Then zoom out further.
+  3. Zoom in a long way, until a single hole or fillet fills the viewport. Orbit over the top to see the back.
+  4. At each zoom, look at the edges of curved faces (holes, fillets, cylinders) on the near side. Calculate and simulate a toolpath, and look at the stock box and the toolpaths.
+- **Expected:** At every zoom only the edges you can see are drawn. The edges on the far side of the model do not show through its faces, however far you zoom out. The edges of curved faces on the near side are drawn whole, with no gaps, at every zoom. The stock box, the toolpaths and the fixtures draw as before.
+- [ ] Pass
+
+### UAT-SET-67 Roll the view with the arrows by the view cube
+
+- **Preconditions:** `block` open, Setup `s1` selected, and the view as when the Setup was first shown.
+- **Steps:**
+  1. Move the pointer away from the cube, then toward it. Stop just under the cube and wait for the tooltip on the right arrow.
+  2. Click the clockwise arrow (the right one). Wait for the turn to end.
+  3. Click the anticlockwise arrow (the left one) three times in quick succession.
+  4. Click the clockwise arrow until the model is upright again.
+  5. Look at the cube and the work zero arrows after step 2.
+- **Expected:** Step 1: the two curved arrows show only while the pointer is near the cube; the tooltip says "Roll 90° clockwise" (the left arrow says "Roll 90° anticlockwise"). Step 2: the view turns a quarter turn clockwise in one short movement, about the line of sight. The block stays at the same place on the screen, with the same size; only its turn changes. Step 3: the view turns three quarters anticlockwise (about a half turn from where it was), and the turns run on into each other. Step 4: the block is upright as at the start. Step 5: the cube and the work zero arrows turn with the block (the cube shows the same faces, turned).
+- [ ] Pass
+
+### UAT-SET-68 The roll stays through orbit, pan and zoom
+
+- **Preconditions:** As UAT-SET-67, and one roll done with the clockwise arrow.
+- **Steps:**
+  1. Drag in the viewport to the right, then up. Drag on the cube the same way.
+  2. Pan with a right drag, and zoom with the wheel.
+  3. Click a face of the cube, for example **Front**.
+  4. Click the house button.
+  5. Click a face in the viewport to select it.
+- **Expected:** Steps 1 and 2: the view does not lose its roll. A drag to the right moves the near side of the model to the right on the screen, as when not rolled. Panning follows the pointer. Step 3: the view turns to look squarely at **Front**, and keeps the roll: the block is still turned a quarter, with the front face square to the screen. Step 4: the view goes home and the roll is cleared, with the block upright. Step 5: the face under the pointer is the one that is selected.
+- [ ] Pass
+
+### UAT-SET-69 Roll from the ribbon and the context menu
+
+- **Preconditions:** `block` open, Setup `s1` selected.
+- **Steps:**
+  1. In the ribbon, find the **View** group. Hover **Roll clockwise**, then click it.
+  2. Right-click in the viewport without dragging. Click **Roll anticlockwise**.
+  3. Try the same in each stage of the ribbon.
+  4. Close the project, or start without one, and look at the **View** group.
+- **Expected:** Step 1: the tooltip says "Roll clockwise", and the view turns a quarter turn clockwise, as with the arrow by the cube. Step 2: the context menu has **Roll clockwise** and **Roll anticlockwise**, and the second turns the view back. Step 3: the View group is on every stage and works the same. A right drag still pans and does not open the menu. Step 4: with no project open the buttons are greyed out.
+- [ ] Pass

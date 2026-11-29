@@ -184,6 +184,10 @@ pub enum Command {
     LibraryTools,
     LibraryMachines,
     LibraryPosts,
+    /// Turn the view 90° clockwise about the line of sight (#30).
+    RollClockwise,
+    /// Turn the view 90° anticlockwise about the line of sight (#30).
+    RollAnticlockwise,
 }
 
 impl Command {
@@ -217,8 +221,22 @@ impl Command {
             Command::LibraryTools,
             Command::LibraryMachines,
             Command::LibraryPosts,
+            Command::RollClockwise,
+            Command::RollAnticlockwise,
         ]);
         v
+    }
+
+    /// The turn of the camera's roll this command asks for, radians:
+    /// clockwise turns the model clockwise on the screen, which lowers the
+    /// roll. `None` for the other commands.
+    #[must_use]
+    pub fn roll_turn(self) -> Option<f32> {
+        match self {
+            Command::RollClockwise => Some(-crate::viewport::camera::ROLL_STEP),
+            Command::RollAnticlockwise => Some(crate::viewport::camera::ROLL_STEP),
+            _ => None,
+        }
     }
 
     /// Stable id, for scripts and tests (D13 §3).
@@ -277,6 +295,8 @@ impl Command {
             Command::LibraryTools => "library.tools",
             Command::LibraryMachines => "library.machines",
             Command::LibraryPosts => "library.posts",
+            Command::RollClockwise => "view.roll_cw",
+            Command::RollAnticlockwise => "view.roll_ccw",
         }
     }
 
@@ -313,6 +333,8 @@ impl Command {
             Command::LibraryTools => "ribbon-library-tools",
             Command::LibraryMachines => "ribbon-library-machines",
             Command::LibraryPosts => "ribbon-library-posts",
+            Command::RollClockwise => "ribbon-roll-cw",
+            Command::RollAnticlockwise => "ribbon-roll-ccw",
             Command::AddToolpath(_) => unreachable!("returned above"),
         })
     }
@@ -373,6 +395,8 @@ impl Command {
             Command::LibraryTools => "library-tools",
             Command::LibraryMachines => "library-machines",
             Command::LibraryPosts => "library-posts",
+            Command::RollClockwise => "roll-cw",
+            Command::RollAnticlockwise => "roll-ccw",
         }
     }
 
@@ -448,6 +472,7 @@ pub enum GroupId {
     Playback,
     Output,
     Library,
+    View,
     Edit,
     Job,
 }
@@ -467,6 +492,7 @@ impl GroupId {
             GroupId::Playback => "ribbon-group-playback",
             GroupId::Output => "ribbon-group-output",
             GroupId::Library => "ribbon-group-library",
+            GroupId::View => "ribbon-group-view",
             GroupId::Edit => "ribbon-group-edit",
             GroupId::Job => "ribbon-group-job",
             GroupId::Gallery(_) => unreachable!("returned above"),
@@ -653,12 +679,15 @@ impl RibbonVm {
                 ],
             )],
         };
+        groups.push((GroupId::View, vec![C::RollClockwise, C::RollAnticlockwise]));
         groups.push((GroupId::Edit, vec![C::Undo, C::Redo]));
         groups.push((GroupId::Job, vec![C::Cancel]));
         groups
     }
 
-    fn item(&self, c: Command) -> CommandVm {
+    /// The command as every place that offers it shows it: the ribbon, a
+    /// context menu (#27).
+    pub fn item(&self, c: Command) -> CommandVm {
         let label = c.label();
         let mut tooltip = match c.shortcut() {
             Some(k) => tr_args(
@@ -707,6 +736,8 @@ impl RibbonVm {
                 Command::StepBack => self.can_back,
                 Command::StepForward => self.can_forward,
                 Command::Cancel => self.busy,
+                // The camera is not the project's: a job does not stop it.
+                Command::RollClockwise | Command::RollAnticlockwise => self.open,
                 // Looking needs no free worker; saving sends an edit.
                 Command::LibraryMachines => self.open,
                 _ => false,
