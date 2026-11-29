@@ -201,6 +201,7 @@ pub fn try_run_full(
         post,
         in_process,
         rotary: None,
+        monitor: None,
     };
     calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
 }

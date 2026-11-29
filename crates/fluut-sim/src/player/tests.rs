@@ -759,3 +759,64 @@ fn incremental_paint_equals_a_full_repaint() {
         "{classes:?}"
     );
 }
+
+/// Counts progress calls and cancels after `after` of them.
+struct Counting {
+    after: usize,
+    calls: std::sync::atomic::AtomicUsize,
+    last: std::sync::Mutex<(u64, u64)>,
+}
+
+impl Counting {
+    fn new(after: usize) -> Counting {
+        Counting {
+            after,
+            calls: 0.into(),
+            last: std::sync::Mutex::new((0, 0)),
+        }
+    }
+}
+
+impl Monitor for Counting {
+    fn cancelled(&self) -> bool {
+        self.calls.load(std::sync::atomic::Ordering::Relaxed) > self.after
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        assert!(done <= total, "{done} of {total}");
+        self.calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        *self.last.lock().unwrap() = (done, total);
+    }
+}
+
+/// The player Simulate builds at the end (#32) reports its cut and its
+/// blocks, ends at its total, and shows what a plain player shows.
+#[test]
+fn a_monitored_player_reports_progress_and_equals_a_plain_one() {
+    let s = long_sim();
+    let n = s.chords.len();
+    let m = Counting::new(usize::MAX);
+    let p = Player::with_monitor(&s, n, &m).unwrap();
+    let (done, total) = *m.last.lock().unwrap();
+    assert_eq!(done, total);
+    // A step at least every few hundred chords, and one per block.
+    let calls = m.calls.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(calls > p.mesh().blocks().len(), "{calls} calls");
+    let plain = Player::new(&s, n);
+    assert_eq!(p.stock().hash(), plain.stock().hash());
+    for (a, b) in p.mesh().blocks().iter().zip(plain.mesh().blocks()) {
+        assert!(**a == **b);
+    }
+}
+
+/// Cancel stops it in the cut or in the meshing, at the next check.
+#[test]
+fn a_monitored_player_stops_when_cancelled() {
+    let s = long_sim();
+    let n = s.chords.len();
+    for after in [0, 1, 5, 40] {
+        let m = Counting::new(after);
+        assert!(Player::with_monitor(&s, n, &m).is_err(), "after {after}");
+    }
+}

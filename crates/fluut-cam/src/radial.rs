@@ -11,11 +11,13 @@
 
 use crate::cutter::Cutter;
 use crate::geometry::SetupGeometry;
+use crate::monitor::Steps;
 use crate::moves::Mv;
 use crate::surface::{FaceSets, SurfaceQuery};
 use fluut_geom::{Affine, Point3, Surface, Vec3};
 use fluut_path::{AxisPos, Pass, PassKind, Segment};
 use glam::DMat3;
+use rayon::prelude::*;
 use std::f64::consts::TAU;
 
 /// R_x(θ): turns the direction (0, sin θ, cos θ) to +Z.
@@ -47,9 +49,24 @@ pub struct Turned {
 
 impl Turned {
     pub fn new(g: &SetupGeometry, angles: Vec<f64>) -> Result<Turned, String> {
+        Turned::with_steps(g, angles, None)
+    }
+
+    /// As [`Turned::new`], in parallel, one step of `steps` per angle.
+    pub fn with_steps(
+        g: &SetupGeometry,
+        angles: Vec<f64>,
+        steps: Option<&Steps>,
+    ) -> Result<Turned, String> {
         let geoms = angles
-            .iter()
-            .map(|&t| SetupGeometry::transformed(&g.bodies, &turn_x(t)))
+            .par_iter()
+            .map(|&t| {
+                let r = SetupGeometry::transformed(&g.bodies, &turn_x(t));
+                if let Some(s) = steps {
+                    s.tick();
+                }
+                r
+            })
             .collect::<Result<_, _>>()?;
         Ok(Turned { angles, geoms })
     }
@@ -59,6 +76,10 @@ impl Turned {
         Turned::new(g, (0..n).map(|k| TAU * k as f64 / n as f64).collect())
     }
 }
+
+/// Fine angles per step of the grid: the refinement between two grid
+/// angles halves the step at most six times ([`FINE`] = 2⁶).
+pub const FINE: usize = 64;
 
 /// Radial drop queries on turned geometry.
 #[derive(Debug)]
@@ -73,10 +94,27 @@ pub struct Radial<'a> {
 
 impl<'a> Radial<'a> {
     pub fn new(t: &'a Turned, sets: &FaceSets, cutter: Cutter, stl: f64) -> Option<Radial<'a>> {
+        Radial::with_steps(t, sets, cutter, stl, None)
+    }
+
+    /// As [`Radial::new`], in parallel, one step of `steps` per angle.
+    pub fn with_steps(
+        t: &'a Turned,
+        sets: &FaceSets,
+        cutter: Cutter,
+        stl: f64,
+        steps: Option<&Steps>,
+    ) -> Option<Radial<'a>> {
         let qs = t
             .geoms
-            .iter()
-            .map(|g| SurfaceQuery::new(g, sets, cutter, stl))
+            .par_iter()
+            .map(|g| {
+                let q = SurfaceQuery::new(g, sets, cutter, stl);
+                if let Some(s) = steps {
+                    s.tick();
+                }
+                q
+            })
             .collect::<Option<_>>()?;
         Some(Radial {
             qs,
@@ -93,12 +131,31 @@ impl<'a> Radial<'a> {
         self
     }
 
+    /// The query at any angle `theta` (radians), built for it alone.
+    /// `None` without a base.
+    fn query_at(&self, theta: f64) -> Option<SurfaceQuery<'static>> {
+        let g = SetupGeometry::transformed(&self.base?.bodies, &turn_x(theta)).ok()?;
+        SurfaceQuery::new(&g, &self.sets, self.cutter, self.stl).map(SurfaceQuery::into_owned)
+    }
+
     /// The CL radius at `x` and any angle `theta` (radians); builds the
     /// turned query for this one drop. `None` without a base.
     pub fn drop_at(&self, theta: f64, x: f64) -> Option<f64> {
-        let g = SetupGeometry::transformed(&self.base?.bodies, &turn_x(theta)).ok()?;
-        let q = SurfaceQuery::new(&g, &self.sets, self.cutter, self.stl)?;
-        q.drop(x, 0.0).map(|h| h.tip)
+        self.query_at(theta)?.drop(x, 0.0).map(|h| h.tip)
+    }
+
+    /// Drops at the fine angles between two grid angles ([`FINE`] per grid
+    /// step), each turned query built once and kept while the result lives
+    /// (a refinement that comes back to the same angle on every turn of a
+    /// spiral, or every ring, builds it once, not once per drop). The
+    /// grid must be `self.len()` equal angles from 0. Before it builds a
+    /// query it stops if `steps` was cancelled.
+    pub fn fine<'r>(&'r self, steps: Option<&'r Steps<'r>>) -> FineDrops<'r, 'a> {
+        FineDrops {
+            radial: self,
+            steps,
+            qs: std::collections::BTreeMap::new(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -113,6 +170,57 @@ impl<'a> Radial<'a> {
     /// leave; `None` when nothing is under the tool.
     pub fn drop(&self, k: usize, x: f64) -> Option<f64> {
         self.qs[k % self.qs.len()].drop(x, 0.0).map(|h| h.tip)
+    }
+}
+
+/// Drops of a [`Radial`] at fine angles, with the queries built so far.
+#[derive(Debug)]
+pub struct FineDrops<'r, 'a> {
+    radial: &'r Radial<'a>,
+    steps: Option<&'r Steps<'r>>,
+    /// By fine angle index (`FINE` per grid step); `None` where the base
+    /// is missing.
+    qs: std::collections::BTreeMap<usize, Option<SurfaceQuery<'static>>>,
+}
+
+impl FineDrops<'_, '_> {
+    /// Fine-angle queries built so far.
+    pub fn built(&self) -> usize {
+        self.qs.len()
+    }
+
+    /// The CL radius at `x` and A = `deg` degrees: on a grid angle, the
+    /// grid's query; on a fine angle, its kept query; elsewhere, a query
+    /// built for this drop alone. `None` when nothing is under the tool.
+    pub fn drop(&mut self, deg: f64, x: f64) -> Option<f64> {
+        let r = self.radial;
+        let n = r.qs.len();
+        let steps = (n * FINE) as f64;
+        let f = deg.rem_euclid(360.0) / 360.0 * steps;
+        let i = f.round();
+        let st = self.steps;
+        let check = || {
+            if let Some(s) = st {
+                s.check();
+            }
+        };
+        if (f - i).abs() > 1e-6 {
+            check();
+            return r.drop_at(deg.to_radians(), x);
+        }
+        let i = (i as usize) % (n * FINE);
+        if i.is_multiple_of(FINE) {
+            return r.drop(i / FINE, x);
+        }
+        self.qs
+            .entry(i)
+            .or_insert_with(|| {
+                check();
+                r.query_at(TAU * i as f64 / steps)
+            })
+            .as_ref()?
+            .drop(x, 0.0)
+            .map(|h| h.tip)
     }
 }
 

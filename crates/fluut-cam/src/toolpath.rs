@@ -3,6 +3,7 @@
 //! The strategy interface and registry (D08 §1, D09 §1).
 
 use crate::geometry::SetupGeometry;
+use crate::monitor::{Cancelled, Monitor};
 use crate::region::RegionFailure;
 use crate::stock::LayeredStock;
 use crate::strategy::{
@@ -51,6 +52,9 @@ pub struct StrategyInput<'a> {
     pub in_process: Option<&'a LayeredStock>,
     /// Rotary data of a `rotary` Setup.
     pub rotary: Option<RotaryInfo>,
+    /// Where the calculation reports progress and learns of a cancel
+    /// (`None`: it runs to the end, quietly).
+    pub monitor: Option<&'a dyn Monitor>,
 }
 
 /// What rotary types need of a `rotary` Setup (spec 03 §3.9). Heights in
@@ -77,6 +81,22 @@ pub struct RotaryAxisInfo {
 }
 
 impl StrategyInput<'_> {
+    /// Reports `done` of `total` steps, and stops the calculation (see
+    /// [`crate::monitor`]) if it was cancelled.
+    pub fn step(&self, done: u64, total: u64) {
+        crate::monitor::step(self.monitor, done, total);
+    }
+
+    /// Stops the calculation if it was cancelled.
+    pub fn check(&self) {
+        crate::monitor::check(self.monitor);
+    }
+
+    /// A shared count of `total` steps, for parallel work.
+    pub fn steps(&self, total: u64) -> crate::monitor::Steps<'_> {
+        crate::monitor::Steps::new(self.monitor, 0, total)
+    }
+
     /// A model-frame point in W, projected to XY.
     pub fn point_xy(&self, p: [f64; 3]) -> Point2 {
         let w = self.to_work.apply_point(Point3::new(p[0], p[1], p[2]));
@@ -99,6 +119,8 @@ pub enum CamError {
     Unavailable(String),
     /// The result broke a path invariant (a bug).
     Path(PathError),
+    /// The calculation was cancelled.
+    Cancelled,
 }
 
 impl CamError {
@@ -109,6 +131,10 @@ impl CamError {
             CamError::Path(e) => vec![Diagnostic::error(
                 "cam.internal.path",
                 format!("internal error, the toolpath is invalid: {e}"),
+            )],
+            CamError::Cancelled => vec![Diagnostic::error(
+                "cam.cancelled",
+                "the calculation was cancelled",
             )],
         }
     }
@@ -229,14 +255,16 @@ pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
 }
 
 /// Runs `f`, turning a [`RegionFailure`] raised in it (also on a `rayon`
-/// thread, which passes the payload on) into an error on toolpath `tp`.
-/// Other panics are bugs and are not caught.
+/// thread, which passes the payload on) into an error on toolpath `tp`,
+/// and a cancel ([`Cancelled`]) into [`CamError::Cancelled`]. Other panics
+/// are bugs and are not caught.
 fn guarded(
     tp: &Toolpath,
     f: impl FnOnce() -> Result<Generated, CamError>,
 ) -> Result<Generated, CamError> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(r) => r,
+        Err(e) if e.is::<Cancelled>() => Err(CamError::Cancelled),
         Err(e) => match e.downcast::<RegionFailure>() {
             Ok(fail) => Err(CamError::Invalid(vec![
                 Diagnostic::error(

@@ -11,6 +11,7 @@ pub mod geometry;
 pub mod holes;
 pub mod layout;
 pub mod link;
+pub mod monitor;
 pub mod moves;
 pub mod optimised_load;
 pub mod path2;
@@ -25,6 +26,7 @@ pub mod surface;
 pub mod toolpath;
 pub mod waterline;
 
+pub use monitor::{Cancelled, Monitor, Quiet};
 pub use region::{Inside, Loop2, Region2, Seg2, Vertex};
 pub use toolpath::{
     CamError, Generated, Role, RotaryAxisInfo, RotaryInfo, StrategyInput, ToolpathType, calculate,

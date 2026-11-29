@@ -123,6 +123,7 @@ fn main() {
         post: None,
         in_process: None,
         rotary: None,
+        monitor: None,
     };
     let mut st = setup(&input, "contour").unwrap();
     let r = tool.radius();

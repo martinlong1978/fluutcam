@@ -336,3 +336,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Compare the text with the **Stepover** row of the [Parallel](Toolpath-parallel) page.
 - **Expected:** Every setting has an (i) after its name. The Cut feed text ends with its unit ("Unit: mm/min."). At step 3 the text stays open until Esc. At step 4 the text is the same as the page's "What it does", without the unit sentence.
 - [ ] Pass
+
+### UAT-TP-35 Cancel a long rotary toolpath
+
+- **Preconditions:** `shaft/shaft.fluut` open. In the toolpath "Small diameter" (a rotary spiral) set **Advance** to 0.1 mm, the machining tolerance to 0.002 mm, and **X start** to the model left + 1, so that it takes many seconds.
+- **Steps:**
+  1. Select it and click **Calculate selected**. Watch the progress bar and the ring on its Browser icon.
+  2. Click **Cancel** while it runs.
+  3. Click **Calculate selected** again and let it finish.
+- **Expected:** The bar and the ring move while the toolpath calculates; they do not sit at 0%. After **Cancel** the status bar says "Cancelled" within about a second, and the toolpath has no path. In step 3 it calculates to the end.
+- [ ] Pass

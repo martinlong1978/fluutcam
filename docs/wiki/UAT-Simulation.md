@@ -91,7 +91,7 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
 - **Steps:**
   1. Simulate the Setup.
   2. Open the **Findings** list in the Simulation tab. Click one finding.
-- **Expected:** The list names each finding with its kind (for example Gouge or Rapid through stock) and a depth or place. Clicking one moves the view to it. The status bar number matches the list length. If the project has no findings, the list says "No findings."
+- **Expected:** The list names each finding with its kind (for example Gouge or Rapid through stock) and a depth or place. More than three findings of one kind on one toolpath are one row with their number (see UAT-SIM-16). Clicking one moves the view to it. The status bar number is the number of findings, a grouped row counting its places. If the project has no findings, the list says "No findings."
 - [ ] Pass
 
 ### UAT-SIM-11 Simulate a Setup that was changed
@@ -129,3 +129,41 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
 - **Expected:** One warning `cam.tool.length_missing` for the tool (not one per toolpath), saying that the holder cannot be placed without the overall length and is not checked. The simulation shows the same warning once. Add `overall_length = 60` and the warnings go.
 - [ ] Pass
 
+### UAT-SIM-15 An indexed Setup based on a rotary one: progress and Cancel
+
+- **Preconditions:** A copy of `shaft`, closed in FluutCAM. At the end of `shaft.fluut` add an indexed Setup based on the rotary Setup "Turn", with one Parallel toolpath:
+
+  ```toml
+  [[setup]]
+  id          = "s2"
+  name        = "Side"
+  based_on    = "s1"
+  kind        = "indexed"
+  index_angle = { mode = "absolute", value = 270 }
+  stock       = { kind = "from_previous" }
+
+    [[setup.toolpath]]
+    id   = "t9"
+    name = "Parallel side"
+    type = "parallel"
+    tool = "shop#ball-6"
+
+      [setup.toolpath.passes]
+      stepover = 1
+  ```
+
+  Open the copy.
+- **Steps:**
+  1. Select the Setup "Side" and click **Simulate**. Watch the progress bar.
+  2. Change the stepover of "Parallel side" to 0.3 mm, click **Simulate** again, and click **Cancel** while the bar moves.
+- **Expected:** In step 1 the bar fills from left to right while the toolpath calculates, the stock is cut and checked, and the final stock is drawn; it does not stop at 100% for a long time. The status bar then says "Simulated: N findings", and the stock shows in the viewport. In step 2 the status bar says "Cancelled" within about a second, whichever step was running, and the window stays responsive. If the simulation finished before you could click, record that and repeat with a stepover of 0.1 mm. Simulating the Setup "Turn" itself is refused as in UAT-SIM-08.
+- [ ] Pass
+
+### UAT-SIM-16 Many findings of one kind are one row
+
+- **Preconditions:** A copy of `flipside`, closed in FluutCAM, with the `flute_length` of the tool `flat-6` in `tools/shop.toml` set to 2. Open it and calculate all.
+- **Steps:**
+  1. Simulate the first Setup and open the **Findings** list.
+  2. Click the row "Cuts above the flute length".
+- **Expected:** Each toolpath with more than three such findings has one row, "Cuts above the flute length: <toolpath>, N places (segments a, b, c, …)", not one row per segment. Clicking it moves the view to the first place. The status bar says "Simulated: M findings", the sum of the places. `fluut sim` on the same project prints one warning per toolpath, with the number of places and the first three.
+- [ ] Pass

@@ -69,6 +69,7 @@ fn run_tool(
         post: None,
         in_process: None,
         rotary: None,
+        monitor: None,
     };
     calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
 }
@@ -193,6 +194,7 @@ fn wide_shapes_leave_a_flat_area() {
         post: None,
         in_process: None,
         rotary: None,
+        monitor: None,
     };
     let flat = Engrave::flat_areas(&input).unwrap();
     assert!((flat.area() - 21.8 * 21.8).abs() < 1e-6, "{}", flat.area());

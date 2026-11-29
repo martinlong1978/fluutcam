@@ -364,6 +364,7 @@ fn report(s: &Session, r: &JobReport) {
         JobState::Failed => "failed",
         JobState::Broken => "broken",
         JobState::Skipped => "disabled",
+        JobState::Cancelled => "cancelled",
     };
     let time = s
         .time_estimate(&r.toolpath)

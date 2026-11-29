@@ -474,7 +474,7 @@ impl Worker {
                 self.finish(&cx, outcome);
             }
             Request::Calculate(cx, targets) => {
-                let outcome = self.calculate(&cx, &targets);
+                let outcome = self.calculate(&cx, &targets, 0);
                 self.finish(&cx, outcome);
             }
             Request::Post(cx, req) => {
@@ -490,8 +490,9 @@ impl Worker {
         }
     }
 
-    /// Calculates what is stale in the Setup (with progress and cancel),
-    /// then simulates it and sends the final stock.
+    /// Calculates what is stale in the Setup, simulates it and sends the
+    /// final stock, each step with progress and cancel: the toolpaths, the
+    /// simulation (its cut and verification), then the stock's mesh.
     fn simulate(&mut self, cx: &JobCx, setup: &str) -> Outcome {
         let Some(st) = self.state.as_ref() else {
             return Outcome::Failed(vec![no_project()]);
@@ -503,14 +504,16 @@ impl Worker {
             )]);
         };
         let ids = s.toolpaths.iter().map(|t| t.id.clone()).collect();
-        match self.calculate(cx, &CalcTargets::Toolpaths(ids)) {
+        match self.calculate(cx, &CalcTargets::Toolpaths(ids), 2) {
             Outcome::Calculated { .. } => {}
             other => return other,
+        }
+        if cx.cancel.is_cancelled() {
+            return Outcome::Cancelled;
         }
         let Some(st) = self.state.as_mut() else {
             return Outcome::Failed(vec![no_project()]);
         };
-        cx.progress.set(0, 0);
         let settings = st.sim_settings;
         let outcome = match st.session.simulate(setup, &settings, &JobMonitor(cx)) {
             Ok(r) => Outcome::Simulated {
@@ -519,11 +522,46 @@ impl Worker {
             Err(_) if cx.cancel.is_cancelled() => Outcome::Cancelled,
             Err(d) => Outcome::Failed(d),
         };
+        cx.progress.advance();
         self.snapshot();
-        if let Outcome::Simulated { .. } = outcome {
-            self.scrub(setup, f64::INFINITY, 0);
+        if let Outcome::Simulated { .. } = outcome
+            && self.final_frame(cx, setup).is_err()
+        {
+            return Outcome::Cancelled;
         }
         outcome
+    }
+
+    /// Builds the player of `setup`'s current simulation at its end, with
+    /// progress and cancel, and sends that frame (#32). A cancel leaves no
+    /// player; the next scrub builds one.
+    fn final_frame(
+        &mut self,
+        cx: &JobCx,
+        setup: &str,
+    ) -> Result<(), fluut_core::fluut_sim::Cancelled> {
+        let Some(st) = self.state.as_mut() else {
+            return Ok(());
+        };
+        let Some(v) = st.sim_views.get(setup) else {
+            return Ok(());
+        };
+        let sim = &v.result.sim;
+        let p = Player::with_monitor(sim, sim.chords.len(), &JobMonitor(cx))?;
+        let frame = Frame {
+            setup: setup.to_owned(),
+            t: f64::INFINITY,
+            blocks: Some(p.mesh().blocks().to_vec()),
+            rebuilt: p.mesh().blocks().len(),
+            tool: sim
+                .tool_at(v.duration)
+                .map(|(_, p)| p.tip.as_vec3().to_array()),
+            requests: 0,
+        };
+        let result = v.result.clone();
+        st.players.insert(setup.to_owned(), (result, p));
+        self.send(Event::Frame(Arc::new(frame)));
+        Ok(())
     }
 
     /// Sends the stock of `setup` at time `t`, answering `n` requests. The
@@ -768,8 +806,11 @@ impl Worker {
         self.snapshot();
     }
 
-    /// Calculates the targets one toolpath at a time, in project order.
-    fn calculate(&mut self, cx: &JobCx, targets: &CalcTargets) -> Outcome {
+    /// Calculates the targets one toolpath at a time, in project order: one
+    /// step of the job's progress each, moving within the step as the
+    /// calculation reports, then `extra` steps for the caller. Cancel
+    /// stops the calculation where it is.
+    fn calculate(&mut self, cx: &JobCx, targets: &CalcTargets, extra: u64) -> Outcome {
         let Some(st) = self.state.as_ref() else {
             return Outcome::Failed(vec![no_project()]);
         };
@@ -785,7 +826,7 @@ impl Worker {
             })
             .map(|t| t.id.clone())
             .collect();
-        cx.progress.set_total(ids.len() as u64);
+        cx.progress.set_total(ids.len() as u64 + extra);
         let mut count = 0;
         for id in ids {
             if cx.cancel.is_cancelled() {
@@ -805,12 +846,14 @@ impl Worker {
                 .to_owned();
             // Earlier toolpaths that this one needs (in-process stock) come
             // back too; they were reported in their own step.
-            for report in st
+            let reports = st
                 .session
-                .calculate(&Targets::Toolpaths(vec![id.clone()]))
-                .into_iter()
-                .filter(|r| r.toolpath == id)
-            {
+                .calculate_monitored(&Targets::Toolpaths(vec![id.clone()]), &JobMonitor(cx));
+            if reports.iter().any(|r| r.state == JobState::Cancelled) {
+                self.snapshot();
+                return Outcome::Cancelled;
+            }
+            for report in reports.into_iter().filter(|r| r.toolpath == id) {
                 if let JobState::Done { .. } = report.state {
                     st.calculated.insert(report.toolpath.clone());
                     count += 1;
@@ -831,7 +874,7 @@ impl Worker {
 
     /// Calculates what is stale (with progress and cancel), then posts.
     fn post(&mut self, cx: &JobCx, req: &PostRequest) -> Outcome {
-        match self.calculate(cx, &CalcTargets::All) {
+        match self.calculate(cx, &CalcTargets::All, 0) {
             Outcome::Calculated { .. } => {}
             other => return other,
         }
@@ -878,7 +921,8 @@ impl Worker {
     }
 }
 
-/// Simulation progress and cancel through a job's context.
+/// Engine progress and cancel through a job's context: the engine's
+/// `done` of `total` is how far the job's current step is.
 struct JobMonitor<'a>(&'a JobCx);
 
 impl Monitor for JobMonitor<'_> {
@@ -887,7 +931,17 @@ impl Monitor for JobMonitor<'_> {
     }
 
     fn progress(&self, done: u64, total: u64) {
-        self.0.progress.set(done, total);
+        self.0.progress.set_part(done, total);
+    }
+}
+
+impl fluut_cam::Monitor for JobMonitor<'_> {
+    fn cancelled(&self) -> bool {
+        self.0.cancel.is_cancelled()
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        self.0.progress.set_part(done, total);
     }
 }
 

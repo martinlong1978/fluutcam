@@ -144,6 +144,7 @@ fn main() {
             post: None,
             in_process: None,
             rotary: None,
+            monitor: None,
         };
         let t = Instant::now();
         let r = calculate(&input);

@@ -671,3 +671,153 @@ fn reading_a_linked_file_tells_which_source_links_its_design() {
     };
     assert!(e[0].code.starts_with("import.craftx."), "{e:?}");
 }
+
+/// Simulate moves one bar through every step (#32): the toolpaths, the
+/// simulation, then the mesh of the final stock, and ends full, with the
+/// final stock sent before the job ends.
+#[test]
+fn simulate_reports_every_step_and_ends_full() {
+    let mut j = opened("block");
+    j.simulate("s1");
+    let progress = j.running.as_ref().unwrap().cx.progress.clone();
+    let mut frame_before_end = false;
+    while j.running.is_some() {
+        assert!(j.wait_event());
+        if j.running.is_some() && j.frame.is_some() {
+            frame_before_end = true;
+        }
+    }
+    assert!(matches!(
+        j.last.clone().unwrap().1,
+        Outcome::Simulated { .. }
+    ));
+    assert!(frame_before_end);
+    // Three toolpaths, the simulation, the stock.
+    let (done, total) = progress.get();
+    assert_eq!((done, total), (4, 5));
+    assert_eq!(progress.fraction(), 1.0);
+}
+
+/// A cancel while the final stock is meshed ends the job (#32: the job
+/// sat at 100% and Cancel did nothing). No player is kept; the next scrub
+/// builds one.
+#[test]
+fn cancel_while_meshing_the_final_stock_ends_the_job() {
+    let (tx, rx) = channel();
+    let mut w = Worker {
+        tx,
+        wake: Box::new(|| {}),
+        state: None,
+        revision: 0,
+    };
+    let cx = |id| JobCx {
+        id,
+        cancel: crate::jobs::CancelToken::default(),
+        progress: Arc::new(crate::jobs::Progress::default()),
+    };
+    w.run(Request::Open(cx(1), project("block")));
+    let ok = cx(2);
+    w.run(Request::Calculate(ok.clone(), CalcTargets::All));
+    let st = w.state.as_mut().unwrap();
+    let settings = st.sim_settings;
+    st.session
+        .simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    w.snapshot();
+    let stop = cx(3);
+    stop.cancel.cancel();
+    assert!(w.final_frame(&stop, "s1").is_err());
+    assert!(w.state.as_ref().unwrap().players.is_empty());
+    let frames = |rx: &Receiver<Event>| {
+        rx.try_iter()
+            .filter(|e| matches!(e, Event::Frame(_)))
+            .count()
+    };
+    assert_eq!(frames(&rx), 0);
+    // Not cancelled: the frame of the whole stock.
+    w.final_frame(&ok, "s1").unwrap();
+    assert_eq!(frames(&rx), 1);
+    assert!(w.state.as_ref().unwrap().players.contains_key("s1"));
+}
+
+/// The shape of the tester's project (#32): an indexed Setup based on a
+/// rotary one. It simulates from its full stock and its final stock
+/// arrives; the rotary Setup itself is refused at once.
+#[test]
+fn an_indexed_setup_based_on_a_rotary_one_simulates() {
+    let mut j = opened("shaft");
+    j.add_setup(SetupKind::Indexed, Some("s1"));
+    assert!(matches!(j.wait(), Some(Outcome::SetupAdded { .. })));
+    let id = match j.created.take() {
+        Some(crate::jobs::Created::Setup(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    j.add_toolpath(&id, ToolpathTypeId::Parallel);
+    assert!(matches!(j.wait(), Some(Outcome::ToolpathAdded { .. })));
+    j.frame = None;
+    j.simulate(&id);
+    match j.wait() {
+        Some(Outcome::Simulated { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    let f = j.frame.clone().expect("the final stock");
+    assert_eq!(f.setup, id);
+    assert!(f.volume() > 0.0);
+    let s = j.snapshot.clone().unwrap();
+    assert!(s.sims.contains_key(&id));
+    // The rotary Setup: its toolpaths calculate, then the simulation is
+    // refused with the reason.
+    j.simulate("s1");
+    match j.wait() {
+        Some(Outcome::Failed(d)) => assert_eq!(d[0].code, "sim.setup.rotary", "{d:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Cancel stops a long rotary calculation part way, within a moment
+/// (#33: the spiral ran for minutes at 0% and could not be cancelled),
+/// and the bar moves while it runs.
+#[test]
+fn cancel_stops_a_rotary_spiral_within_a_moment() {
+    let mut j = opened("shaft");
+    // A fine spiral over the whole shaft, the square part too.
+    for (path, v) in [
+        ("passes.advance", 0.1),
+        ("passes.machining_tolerance", 0.002),
+    ] {
+        j.edit(Edit::SetParam {
+            toolpath: "t4".into(),
+            path: path.into(),
+            value: Some(PValue::Num(Num::float(v))),
+        });
+        assert_eq!(j.wait_snapshot().unwrap().edit_error, None);
+    }
+    j.edit(Edit::SetParam {
+        toolpath: "t4".into(),
+        path: "geometry.x_start".into(),
+        value: Some(PValue::Height(fluut_model::params::HeightSpec::new(
+            "model_left",
+            1.0,
+        ))),
+    });
+    assert_eq!(j.wait_snapshot().unwrap().edit_error, None);
+    j.calculate(CalcTargets::Toolpaths(vec!["t4".into()]));
+    let progress = j.running.as_ref().unwrap().cx.progress.clone();
+    let t0 = std::time::Instant::now();
+    while progress.fraction() < 0.05 && j.running.is_some() {
+        assert!(t0.elapsed().as_secs() < 120, "no progress");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        j.poll();
+    }
+    assert!(j.running.is_some(), "finished before the cancel");
+    let f = progress.fraction();
+    assert!(f > 0.0 && f < 1.0, "{f}");
+    let t = std::time::Instant::now();
+    j.cancel();
+    assert_eq!(j.wait(), Some(Outcome::Cancelled));
+    let took = t.elapsed();
+    assert!(took.as_secs_f64() < 2.0, "cancel took {took:?}");
+    let s = j.snapshot.clone().unwrap();
+    assert_ne!(s.status("t4"), ToolpathStatus::Done);
+    assert!(!s.paths.contains_key("t4"));
+}

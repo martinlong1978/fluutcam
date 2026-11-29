@@ -130,6 +130,7 @@ fn input<'a>(g: &'a SetupGeometry, t: &'a Toolpath, tool: &'a Tool) -> StrategyI
         post: None,
         in_process: None,
         rotary: None,
+        monitor: None,
     }
 }
 

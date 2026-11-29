@@ -55,6 +55,7 @@ impl ToolpathType for Scallop {
             max_slope: sc.max_slope_deg.to_radians(),
             tol: st.params.passes.machining_tolerance,
             max_step: 0.5 * input.tool.radius(),
+            monitor: input.monitor,
         };
         let set = Loops {
             stepover: s,

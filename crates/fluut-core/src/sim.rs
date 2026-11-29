@@ -206,14 +206,67 @@ impl Clearance for BallClearance {
 
 /// A finding as a diagnostic on its toolpath.
 pub fn diagnostic(sim: &Simulation, f: &fluut_sim::Finding) -> Diagnostic {
-    let p = f.position;
-    let mut msg = format!(
-        "segment {} at ({:.3}, {:.3}, {:.3})",
-        f.segment, p.x, p.y, p.z
-    );
+    group_diagnostic(sim, &[f])
+}
+
+/// Places a grouped diagnostic lists (#32).
+pub const GROUP_PLACES: usize = 3;
+
+/// The findings as diagnostics: one per finding, except that the findings
+/// of one check on one toolpath, when there are more than
+/// [`GROUP_PLACES`] of them, are one diagnostic with their count and the
+/// first places (a flute length check can fail on every segment). In the
+/// order of each group's first finding.
+pub fn diagnostics(sim: &Simulation) -> Vec<Diagnostic> {
+    let mut groups: Vec<Vec<&fluut_sim::Finding>> = Vec::new();
+    for f in &sim.findings {
+        match groups
+            .iter_mut()
+            .find(|g| g[0].toolpath == f.toolpath && g[0].check == f.check)
+        {
+            Some(g) => g.push(f),
+            None => groups.push(vec![f]),
+        }
+    }
+    groups
+        .iter()
+        .flat_map(|g| {
+            if g.len() > GROUP_PLACES {
+                vec![group_diagnostic(sim, g)]
+            } else {
+                g.iter().map(|f| group_diagnostic(sim, &[f])).collect()
+            }
+        })
+        .collect()
+}
+
+/// One diagnostic for findings `fs` of one check on one toolpath.
+fn group_diagnostic(sim: &Simulation, fs: &[&fluut_sim::Finding]) -> Diagnostic {
+    let f = fs[0];
+    let places: Vec<String> = fs
+        .iter()
+        .take(GROUP_PLACES)
+        .map(|f| {
+            let p = f.position;
+            format!(
+                "segment {} at ({:.3}, {:.3}, {:.3})",
+                f.segment, p.x, p.y, p.z
+            )
+        })
+        .collect();
+    let mut msg = places.join("; ");
+    if fs.len() > GROUP_PLACES {
+        msg = format!(
+            "{} places: {msg}; and {} more",
+            fs.len(),
+            fs.len() - GROUP_PLACES
+        );
+    }
     let code = format!("sim.{}", f.check.id());
+    let depth = fs.iter().map(|f| f.depth).fold(0.0, f64::max);
+    let by = if fs.len() > 1 { "by up to" } else { "by" };
     msg = match f.check {
-        Check::Gouge => format!("gouges the part by {:.3} mm: {msg}", f.depth),
+        Check::Gouge => format!("gouges the part {by} {depth:.3} mm: {msg}"),
         Check::RapidInStock => format!("rapid move through stock: {msg}"),
         Check::Holder => format!("holder touches the stock: {msg}"),
         Check::Shank => format!("shank touches the stock: {msg}"),

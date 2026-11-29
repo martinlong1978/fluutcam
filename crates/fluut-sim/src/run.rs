@@ -352,9 +352,15 @@ impl Simulation {
                 passes,
             });
         }
-        let total = chords.len() as u64;
-        monitor.progress(0, total);
         let mut d = start.unwrap_or_else(|| TriDexel::new(&stock, res));
+        // Steps: the chords, then the verification's rows of rays.
+        let rows = if part.is_some() {
+            d.grids[2].nv as u64
+        } else {
+            0
+        };
+        let total = chords.len() as u64 + rows;
+        monitor.progress(0, total);
         let mut checkpoints = Vec::with_capacity(toolpaths.len() + 1);
         let mut stats = Stats::default();
         let mut hits = Vec::new();
@@ -388,7 +394,8 @@ impl Simulation {
             }
         }
         checkpoints.push((chords.len(), d));
-        monitor.progress(total, total);
+        let cut = chords.len() as u64;
+        monitor.progress(cut, total);
         let mut sim = Simulation {
             stock,
             res,
@@ -415,14 +422,21 @@ impl Simulation {
             })
             .collect();
         if let Some(part) = part {
+            // Called once per row.
+            let row = std::sync::atomic::AtomicU64::new(0);
+            let stop = || {
+                let k = row.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                monitor.progress(cut + k, total);
+                monitor.cancelled()
+            };
             let (g, rest, heights) =
-                verify::gouges_and_rest(&sim, part, settings.tol, &|| monitor.cancelled())
-                    .ok_or(Cancelled)?;
+                verify::gouges_and_rest(&sim, part, settings.tol, &stop).ok_or(Cancelled)?;
             findings.extend(g);
             sim.rest = Some(rest);
             sim.part = Some(heights);
         }
         sim.set_findings(findings);
+        monitor.progress(total, total);
         Ok(sim)
     }
 

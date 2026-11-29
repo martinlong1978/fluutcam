@@ -184,6 +184,7 @@ pub(crate) fn link_runs(
         max_slope: std::f64::consts::FRAC_PI_2,
         tol,
         max_step: 0.5 * input.tool.radius(),
+        monitor: input.monitor,
     };
     let lk = Linker {
         pl: &pl,

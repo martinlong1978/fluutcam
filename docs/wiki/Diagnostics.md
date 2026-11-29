@@ -149,6 +149,7 @@ The messages on this page have a code. The window also writes a log file with te
 | `cam.bore.core_left` | warning | the helix in a Ø… hole leaves a core in the centre: clear it first | The calculation found something while working out the path. The message says what; the path was still made unless the kind is error. Rule: hole helix radius > R: a core is left in the centre (clear it first) |
 | `cam.bore.hole_small` | error | a Ø… hole is too small for the tool and stock to leave | The calculation found something while working out the path. The message says what; the path was still made unless the kind is error. Rule: hole helix radius ≤ 0: hole radius ≤ R + `stock_to_leave` (+ `finishing_stepover`) |
 | `cam.bore.not_circle` | error |  | The calculation found something while working out the path. The message says what; the path was still made unless the kind is error. Rule: a drive curve is not a full circle |
+| `cam.cancelled` | error | the calculation was cancelled | You clicked Cancel while the toolpath was calculated. It has no path; calculate it again to finish it. |
 | `cam.chamfer_2d.edge.not_horizontal` | error | a drive chain is not at one Z (it spans … to …) | The calculation found something while working out the path. The message says what; the path was still made unless the kind is error. Rule: a drive chain is not at constant Z |
 | `cam.chamfer_2d.tip_gouge` | error | the tool tip at … mm below the edge would touch the model below it | The calculation found something while working out the path. The message says what; the path was still made unless the kind is error. Rule: the tip at depth d would touch the model below the edge (reduce `tip_offset`) |
 | `cam.contour.empty` | warning | no part of the region is cut: check the slope limits, heights and boundary | The calculation found something while working out the path. The message says what; the path was still made unless the kind is error. |
@@ -271,7 +272,7 @@ The messages on this page have a code. The window also writes a log file with te
 
 | Code | Kind | Message | What it means and what to do |
 |---|---|---|---|
-| `sim.cancelled` | error | the simulation was cancelled | The simulation could not run or found a problem in the program. The message says what. |
+| `sim.cancelled` | error | the simulation was cancelled | You clicked Cancel while the simulation ran. Click Simulate again to run it to the end. |
 | `sim.findings.dropped` | warning | … more findings not listed | The simulation could not run or found a problem in the program. The message says what. |
 | `sim.fixture` | error | the tool meets the … at (…, …, …), segment … | The tool meets a chuck, tailstock or clamp that turns with the part. Move the toolpath, shorten the tool or its holder, or correct the fixture's size or position in the Setup. |
 | `sim.index_turn` | error | the stock turns … mm into the tool, at (…, …, …) from `…`, before Setup `…` | When the stock turns for this Setup, material reaches the tool where the previous toolpath left it. Check the stock and the order of the Setups. |

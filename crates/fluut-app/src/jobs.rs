@@ -4,8 +4,8 @@
 //! back, and per-job cancel and progress.
 //!
 //! The UI thread sends [`Request`]s and drains [`Event`]s without blocking.
-//! Progress is two atomics the UI samples each frame; cancellation is a
-//! shared flag the worker checks between steps.
+//! Progress is atomics the UI samples each frame; cancellation is a shared
+//! flag the worker checks between steps and the engine checks inside them.
 
 use crate::text::{tr, tr_args};
 use fluut_model::project::{DisplayUnit, SetupKind};
@@ -34,29 +34,48 @@ impl CancelToken {
     }
 }
 
-/// Lock-free progress: `done` of `total` steps.
+/// Lock-free progress: `done` of `total` steps, and how far the current
+/// step is (#32, #33: a long step moves the bar too).
 #[derive(Debug, Default)]
 pub struct Progress {
     done: AtomicU64,
     total: AtomicU64,
+    /// The fraction of the current step done, in millionths.
+    part: AtomicU64,
 }
+
+/// [`Progress::part`] for a whole step.
+const PART: u64 = 1_000_000;
 
 impl Progress {
     pub fn set_total(&self, n: u64) {
         self.total.store(n, Ordering::Relaxed);
     }
 
+    /// One step done; the next starts at 0.
     pub fn advance(&self) {
+        self.part.store(0, Ordering::Relaxed);
         self.done.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Sets both counts at once (a job that reports its own steps).
     pub fn set(&self, done: u64, total: u64) {
+        self.part.store(0, Ordering::Relaxed);
         self.total.store(total, Ordering::Relaxed);
         self.done.store(done, Ordering::Relaxed);
     }
 
-    /// `(done, total)`.
+    /// The current step is `done` of `total` of its own units along.
+    pub fn set_part(&self, done: u64, total: u64) {
+        let f = if total == 0 {
+            0
+        } else {
+            ((done.min(total) as f64 / total as f64) * PART as f64) as u64
+        };
+        self.part.store(f, Ordering::Relaxed);
+    }
+
+    /// `(done, total)` steps.
     pub fn get(&self) -> (u64, u64) {
         (
             self.done.load(Ordering::Relaxed),
@@ -64,10 +83,15 @@ impl Progress {
         )
     }
 
-    /// Fraction done, 0 when the total is not known yet.
+    /// Fraction done, with the part of the current step; 0 when the total
+    /// is not known yet.
     pub fn fraction(&self) -> f32 {
         let (d, t) = self.get();
-        if t == 0 { 0.0 } else { d as f32 / t as f32 }
+        if t == 0 {
+            return 0.0;
+        }
+        let part = self.part.load(Ordering::Relaxed) as f64 / PART as f64;
+        ((d as f64 + part) / t as f64).clamp(0.0, 1.0) as f32
     }
 }
 

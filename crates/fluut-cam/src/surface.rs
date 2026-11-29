@@ -168,6 +168,27 @@ impl<'a> SurfaceQuery<'a> {
         })
     }
 
+    /// The same query with its own copy of the bodies, for a query that
+    /// outlives the geometry it was built from.
+    pub fn into_owned(self) -> SurfaceQuery<'static> {
+        SurfaceQuery {
+            bodies: self
+                .bodies
+                .into_iter()
+                .map(|b| BodyQuery {
+                    q: b.q.into_owned(),
+                    drive_face: b.drive_face,
+                    drive_edge: b.drive_edge,
+                    drive_vertex: b.drive_vertex,
+                })
+                .collect(),
+            cutter: self.cutter,
+            stock: self.stock,
+            opts: self.opts,
+            drops: AtomicU64::new(self.drops.into_inner()),
+        }
+    }
+
     /// The cutter with the stock to leave applied.
     pub fn cutter(&self) -> &Cutter {
         &self.cutter
