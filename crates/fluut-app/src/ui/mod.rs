@@ -99,8 +99,11 @@ pub struct UiState {
     /// A new project waiting for its unit: its file, and the unit offered
     /// first.
     pub new_project: Option<(PathBuf, DisplayUnit)>,
-    /// An Open or New waiting for the answer to "discard changes?".
-    pub pending: Option<project::Pending>,
+    /// A close, Open or New waiting for the answer to the unsaved-changes
+    /// question (issue #31).
+    pub pending: Option<crate::vm::unsaved::Guard>,
+    /// The window was told to close: the next close request goes through.
+    pub closing: bool,
     /// The Vectric post import (D10 §6.1).
     pub post_import: crate::vm::post_import::PostImport,
     /// The tool library import (D16 §10.2).
@@ -149,6 +152,7 @@ impl Default for UiState {
             pick: None,
             new_project: None,
             pending: None,
+            closing: false,
             post_import: Default::default(),
             tool_import: Default::default(),
             add_tool_library: false,
@@ -311,6 +315,7 @@ impl FluutApp {
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
         self.keep_pick(ui.ctx());
+        project::intercept_close(ui.ctx(), &self.jobs, &mut self.ui);
         if let Some(p) = self.dialogs.poll() {
             use crate::dialogs::DialogKind as K;
             match p.kind {
@@ -321,7 +326,7 @@ impl FluutApp {
                     post_import::picked(ui.ctx(), &self.jobs, &mut self.ui, &mut self.dialogs, p)
                 }
                 K::AddToolLibrary => tool_libs::picked(&mut self.jobs, &mut self.ui, p),
-                _ => project::picked(&mut self.jobs, &mut self.ui, p),
+                _ => project::picked(ui.ctx(), &mut self.jobs, &mut self.ui, p),
             }
         }
         if std::mem::take(&mut self.ui.add_tool_library) {
@@ -409,7 +414,7 @@ impl FluutApp {
                     .show_inside(ui, &mut tabs);
             });
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
-        project::discard_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
+        project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         linked::offer(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         linked::report(ui.ctx(), &mut self.ui);
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);

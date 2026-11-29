@@ -124,9 +124,9 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
 - **Preconditions:** `block` is open with an unsaved change (a `*` in the title).
 - **Steps:**
   1. Click **Open** and pick another project, for example `boss/boss.fluut`.
-  2. In the window that asks, choose **Keep editing**.
-  3. Repeat step 1, and this time choose **Discard**.
-- **Expected:** The window "Unsaved changes" says "The project has changes that are not saved. Discard them?". **Keep editing** closes it and leaves `block` open with its change. **Discard** opens `boss`.
+  2. In the window that asks, choose **Cancel**.
+  3. Repeat step 1, and this time choose **Don't save**.
+- **Expected:** The window "Unsaved changes" says that `block.fluut` has changes that are not saved, and offers **Save**, **Don't save** and **Cancel**. **Cancel** closes it and leaves `block` open with its change. **Don't save** opens `boss`, and the change to `block` is lost.
 - [ ] Pass
 
 ### UAT-PRJ-14 Undo and redo through several steps
@@ -192,4 +192,61 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
 - **Steps:**
   1. Open a copy of the `block` project, press **Ctrl+S** without changing anything, and compare the file with the original.
 - **Expected:** The file is identical, byte for byte.
+- [ ] Pass
+
+### UAT-PRJ-21 Closing the window asks about unsaved changes
+
+- **Preconditions:** A saved project is open and has an unsaved change (a `*` in the title bar).
+- **Steps:**
+  1. Click the window's close button.
+  2. Choose **Cancel**.
+  3. Close the window with **Alt+F4**, and press **Esc**.
+  4. Close the window again and press **Enter** (the **Save** button has the focus).
+  5. Open the project again, make a change, close the window, and choose **Don't save**.
+  6. Open the project again. Make a change and close the window; press **D** in the window that asks.
+- **Expected:** Steps 1 and 3: the window "Unsaved changes" names the project and offers **Save**, **Don't save** and **Cancel**, and the main window is still there. Steps 2 and 3: the window stays open and the change is still there (the `*` shows). Step 4: the project is saved, then the window closes. Step 5: the window closes and the file does not hold the change. Step 6: **D** does the same as **Don't save**.
+- [ ] Pass
+
+### UAT-PRJ-22 A closing window with no unsaved changes does not ask
+
+- **Preconditions:** A project is open with no `*` in the title bar. Then try again with no project open.
+- **Steps:**
+  1. Close the window.
+- **Expected:** The window closes at once, with no question.
+- [ ] Pass
+
+### UAT-PRJ-23 Save before closing when the save cannot work out
+
+- **Preconditions:** A project with an unsaved change, and a file in its folder that you can make unwritable, or a project on a drive you can disconnect.
+- **Steps:**
+  1. Make the project's file unwritable (or remove the drive).
+  2. Close the window and choose **Save**.
+  3. Close the window again, choose **Save**, and cancel any **Save as** dialog that opens.
+- **Expected:** Step 2: the status bar shows why the save failed, the window does not close, and the `*` is still in the title bar. Step 3: when the project has no file any more a **Save as** dialog opens; cancelling it cancels the close and the window stays. Nothing is lost in either step.
+- [ ] Pass
+
+### UAT-PRJ-24 Save as first when the project has no file
+
+- **Preconditions:** A project with an unsaved change whose file has been deleted outside FluutCAM.
+- **Steps:**
+  1. Close the window and choose **Save**.
+  2. In the **Save as** dialog, choose a new name and folder.
+- **Expected:** The **Save as** dialog opens after step 1. After step 2 the project is saved under the new name, then the window closes. The new file opens with the changes.
+- [ ] Pass
+
+### UAT-PRJ-25 New project asks about unsaved changes
+
+- **Preconditions:** A project is open with an unsaved change.
+- **Steps:**
+  1. Click **New project**, pick a folder and name, and choose a unit.
+  2. In the window that asks, choose **Save**.
+- **Expected:** The window "Unsaved changes" appears after the unit question. After **Save**, the old project is saved first, and then the new empty project opens. Choosing **Cancel** instead leaves the old project open, still with its `*`, and creates no new file.
+- [ ] Pass
+
+### UAT-PRJ-26 Closing says when it stops a calculation
+
+- **Preconditions:** A project with unsaved changes and several toolpaths that take some seconds to calculate.
+- **Steps:**
+  1. Click **Calculate all** and, while it runs, close the window.
+- **Expected:** The window "Unsaved changes" also says that a calculation or post is running and that closing the window stops it. For a simulation it says the simulation. **Cancel** lets the work go on.
 - [ ] Pass

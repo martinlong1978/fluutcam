@@ -24,9 +24,13 @@ A new project (**New project**, **Ctrl+N**) is saved at once, empty, so the file
 
 ## Unsaved changes
 
-If you click **New project** or **Open** (and pick a file) while the project has unsaved changes, a window asks "The project has changes that are not saved. Discard them?" Choose **Discard** to go on, or **Keep editing** to stay.
+Closing the window, **New project** and **Open** (the ribbon, **Ctrl+N** and **Ctrl+O**) ask first when the project has unsaved changes (a `*` after its name in the title bar). The window names the project and offers three choices:
 
-Closing the window does not ask yet. Save before you close it.
+- **Save** saves the project, then goes on. If the project's file is gone, a **Save as** dialog opens first; cancelling it cancels the whole action. If the save fails, the status bar shows the error and the window stays open, with nothing lost.
+- **Don't save** throws the changes away and goes on.
+- **Cancel** stays where you are, with nothing changed.
+
+**Save** is the default button, so **Enter** presses it. The keys **S**, **D** and **C** choose Save, Don't save and Cancel, and **Esc** cancels. This covers the close button, **Alt+F4** and a quit from the taskbar or the system. When a calculation, a post or a simulation is running, the window also says that closing stops it.
 
 ## Undo and redo
 

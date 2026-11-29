@@ -20,6 +20,7 @@ mod post_import;
 mod setup_edit;
 mod tool_import;
 mod tool_libs;
+mod unsaved;
 mod view_cube;
 
 /// The app is built on the first frame, from the harness's context.
@@ -730,7 +731,7 @@ fn a_dirty_project_asks_before_it_is_replaced() {
     settle(&mut h);
     h.run_steps(2);
     h.get_by_label("Unsaved changes");
-    h.get_by_label("Keep editing").click();
+    h.get_all_by_label("Cancel").last().unwrap().click();
     settle(&mut h);
     assert!(h.query_by_label("Unsaved changes").is_none());
     assert_eq!(snapshot(&mut h).project.name, "one");
@@ -739,7 +740,7 @@ fn a_dirty_project_asks_before_it_is_replaced() {
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::O);
     settle(&mut h);
     h.run_steps(2);
-    h.get_by_label("Discard").click();
+    h.get_by_label("Don't save").click();
     settle(&mut h);
     h.get_by_label("Opened block.fluut");
 }
