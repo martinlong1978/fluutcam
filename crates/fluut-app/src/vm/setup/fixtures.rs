@@ -5,7 +5,7 @@
 //! each, with Add and Remove. The list is inherited as a whole, so editing
 //! any row of an inherited list writes the whole list to the Setup.
 
-use super::{GroupVm, NO_FIELD, OriginVm, ResolvedSetup, RowVm, RowWidget, Snapshot, origin};
+use super::{GroupVm, NO_FIELD, OriginVm, ResolvedSetup, RowVm, RowWidget, Snapshot};
 use crate::text::{tr, tr_args};
 use fluut_model::edit::{Edit, setup_field_text};
 use fluut_model::params::Num;
@@ -24,6 +24,7 @@ fn row(key: String, label: String, widget: RowWidget, value: String) -> RowVm {
         value,
         origin: OriginVm::default(),
         pick: None,
+        help: None,
     }
 }
 
@@ -44,21 +45,23 @@ fn title(f: &Fixture, n: usize) -> String {
 
 /// The group, for rotary and indexed Setups. Its first row says where the
 /// list comes from and resets it.
-pub(super) fn group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
+pub(super) fn group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
     let list = &r.fixtures;
     let summary = match list.len() {
         0 => tr("fixtures-none"),
         1 => tr("fixtures-one"),
         n => tr_args("fixtures-count", &[("n", &n.to_string())]),
     };
-    let mut head = row(
+    let head = row(
         "fixtures".to_owned(),
         tr("fixtures-in-use"),
         RowWidget::ReadOnly,
         summary,
     );
-    head.origin = origin(s, r, "fixtures");
-    let inherited = head.origin.inherited.is_some();
+    let inherited = matches!(
+        r.origin("fixtures"),
+        fluut_model::setup::FieldOrigin::Inherited(_)
+    );
     let mut rows = vec![head];
     if inherited && !list.is_empty() {
         rows.push(button(

@@ -10,6 +10,8 @@ The title bar also has a **Light theme** / **Dark theme** button. The window sta
 
 ![The Settings window](images/settings.png)
 
+Each setting has a small (i) beside it: hold the pointer on it, or click it, to read what the setting does.
+
 ## Updates
 
 FluutCAM **never downloads or installs an update**. It can only tell you that a newer version exists, and then you download it yourself from the releases page.

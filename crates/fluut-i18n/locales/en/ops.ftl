@@ -23,10 +23,14 @@ dialog-post-title = Post to file
 dialog-filter-gcode = G-code files
 
 # Unsaved changes
-discard-title = Unsaved changes
-discard-text = The project has changes that are not saved. Discard them?
-discard-yes = Discard
-discard-no = Keep editing
+unsaved-title = Unsaved changes
+unsaved-text = { $name } has changes that are not saved. Save them first?
+unsaved-save = Save
+unsaved-discard = Don't save
+unsaved-cancel = Cancel
+unsaved-keys = Keys: S saves, D does not save, Esc or C cancels.
+unsaved-running = A calculation or post is running. Closing the window stops it.
+unsaved-running-simulation = A simulation is running. Closing the window stops it.
 
 # Job strip
 job-creating = Creating { $file }

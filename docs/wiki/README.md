@@ -7,7 +7,7 @@ These files are the pages of the [FluutCAM wiki](https://github.com/martinlong19
 - `Home.md`, `_Sidebar.md`, `_Footer.md`: the wiki's front page, side menu and footer.
 - `*.md`: pages. The file name is the page name (`Add-a-Setup.md` is the page "Add a Setup").
 - `images/`: screenshots, made by `cargo xtask screenshots`. Do not edit them by hand.
-- `reference/help.toml`, `reference/advice.toml`: text that the generator uses (not copied to the wiki).
+- `reference/help.toml`, `reference/advice.toml`: text that the generator uses (not copied to the wiki). The help text of each toolpath setting is in `crates/fluut-i18n/locales/en/help.ftl`, where the app reads it for the (i) beside the setting.
 - `README.md`: this note (not copied to the wiki).
 
 ## Generated pages
@@ -19,7 +19,7 @@ cargo xtask wiki-reference           # write them
 cargo xtask wiki-reference --check   # fail if they are out of date (CI runs this)
 ```
 
-To change the text of a setting, edit `reference/help.toml`. To change the advice for a diagnostic, edit `reference/advice.toml`. Everything else comes from the code and the design documents.
+To change the text of a setting, edit `crates/fluut-i18n/locales/en/help.ftl`; the inspector shows the same text. To change the description of a type, edit `reference/help.toml`. To change the advice for a diagnostic, edit `reference/advice.toml`. Everything else comes from the code and the design documents.
 
 ## Screenshots
 

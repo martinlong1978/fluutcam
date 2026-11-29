@@ -19,6 +19,7 @@ pub mod status;
 pub mod tool_import;
 pub mod tool_libs;
 pub mod tree;
+pub mod unsaved;
 pub mod visible;
 
 /// What is selected in the browser or the viewport.

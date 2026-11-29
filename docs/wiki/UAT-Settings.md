@@ -42,3 +42,13 @@ Tests of the Settings window's release channel. Part of the [user acceptance tes
   2. Start FluutCAM and open **Settings**.
 - **Expected:** **Stable** is selected. The automatic-check setting is what it was before the edit.
 - [ ] Pass
+
+### UAT-STG-05 Help beside each setting
+
+- **Preconditions:** FluutCAM open.
+- **Steps:**
+  1. Click **Settings** in the title bar.
+  2. Hold the pointer on the (i) after **Check for updates automatically**.
+  3. Click the (i) after **Releases:** and move the pointer away. Click it again.
+- **Expected:** Both settings have an (i). At step 2 a text says the check runs at most once a day and that **Check now** checks at once. At step 3 the release text stays open with the pointer away, and the second click closes it.
+- [ ] Pass

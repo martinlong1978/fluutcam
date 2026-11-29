@@ -13,7 +13,7 @@ use super::visible::visible;
 use super::{Selection, fmt_num};
 use crate::jobs::Edit;
 use crate::session::Snapshot;
-use crate::text::{data, diagnostic, field_label, tr, tr_args};
+use crate::text::{data, diagnostic, field_help_id, field_label, help_text, tr, tr_args};
 use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::{ConstVal, DefaultRule, HeightSpec};
@@ -87,6 +87,9 @@ pub struct FieldVm {
     pub default_text: String,
     pub visible: bool,
     pub diagnostics: Vec<DiagVm>,
+    /// What the setting does, for the (i) beside its name (#24); `None`
+    /// only for a setting the locale files do not describe yet.
+    pub help: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -106,6 +109,8 @@ pub struct ToolChoiceVm {
     pub options: Vec<(String, String)>,
     /// Why the tool does not suit, under the dropdown.
     pub diagnostics: Vec<DiagVm>,
+    /// What the choice does, for the (i) beside it.
+    pub help: String,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -319,9 +324,17 @@ impl Cx<'_> {
             },
         };
         let kind = self.tp.kind();
+        let widget = self.widget(m, local);
+        let unit = match &widget {
+            Widget::Number { unit } | Widget::Height { unit, .. } | Widget::Points { unit } => {
+                *unit
+            }
+            _ => None,
+        };
         FieldVm {
             label: field_label(m),
-            widget: self.widget(m, local),
+            help: help_text(&field_help_id(kind.as_str(), &path), unit),
+            widget,
             value,
             set: local.is_some(),
             default_text: self.default_text(m),
@@ -469,6 +482,7 @@ fn tool_choice(cx: &Cx, tools: &ToolStore, diags: &[Diagnostic]) -> ToolChoiceVm
     ToolChoiceVm {
         value,
         options,
+        help: tr("help-tool"),
         diagnostics: diags
             .iter()
             .filter(|d| d.field.as_deref() == Some("tool"))

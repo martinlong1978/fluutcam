@@ -297,3 +297,25 @@ fn a_saved_machine_is_in_the_machine_list_and_its_limits_are_checked_at_once() {
     h.get_by_label("Save").click();
     until(&mut h, |s| !has(s, "param.tool_params.feed.machine_max"));
 }
+
+#[test]
+fn the_form_uses_the_shared_help_mark_for_every_field() {
+    let (mut h, _) = opened("helpmarks");
+    open_window(&mut h);
+    copy_selected(&mut h);
+    // The shared (i), not a text "(i)" with a tooltip (#24, #25).
+    assert!(h.get_all_by_label("About this setting").count() >= 5);
+    assert!(h.query_by_label("(i)").is_none());
+    // The form comes last in the tree, after the inspector's marks.
+    let last = h.get_all_by_label("About this setting").last().unwrap();
+    last.click();
+    h.input_mut().events.push(egui::Event::PointerGone);
+    h.run_steps(3);
+    let ftl = include_str!("../../../../fluut-i18n/locales/en/app.ftl");
+    let shown = ftl
+        .lines()
+        .filter_map(|l| l.strip_prefix("machines-help-"))
+        .filter_map(|l| l.split_once(" = "))
+        .any(|(_, t)| h.query_by_label_contains(&t[..t.len().min(30)]).is_some());
+    assert!(shown, "the last mark opens its help text");
+}

@@ -160,6 +160,34 @@ pub struct SetupScene {
     /// The directions in W of the model's +X, +Y and +Z (unit vectors);
     /// `None` when W is the model frame.
     pub model_axes: Option<[[f32; 3]; 3]>,
+    /// By face pick index: the direction in W a face gives as an
+    /// orientation pick (a plane's normal, a cylinder's or cone's axis).
+    pub face_dirs: Vec<Option<[f32; 3]>>,
+    /// By edge pick index: the direction of a straight edge or wire line.
+    pub edge_dirs: Vec<Option<[f32; 3]>>,
+}
+
+/// The direction of a face as an orientation pick (spec 03 §3.9.3): the
+/// normal of a plane, on its outward side, or the axis of a cylinder or
+/// cone.
+fn face_dir(s: &Surface, same_sense: bool) -> Option<[f32; 3]> {
+    let (z, sign) = match s {
+        Surface::Plane { frame } => (frame.z.get(), if same_sense { 1.0 } else { -1.0 }),
+        Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => (frame.z.get(), 1.0),
+        _ => return None,
+    };
+    Some([z.x(), z.y(), z.z()].map(|v| (v * sign) as f32))
+}
+
+/// The direction of a straight curve.
+fn line_dir(c: &Curve3) -> Option<[f32; 3]> {
+    match c {
+        Curve3::Line { dir, .. } => {
+            let d = dir.get();
+            Some([d.x() as f32, d.y() as f32, d.z() as f32])
+        }
+        _ => None,
+    }
 }
 
 /// A point of the model the work zero snaps to (S 08 §8.4): a vertex of a
@@ -282,8 +310,10 @@ impl SetupScene {
                     for i in 0..b.faces.len() as u32 {
                         let pick = s.faces.len() as u32;
                         s.faces.push(face_id(&body.id, i));
-                        let surface = &b.surfaces[b.faces[i as usize].surface as usize];
+                        let face = &b.faces[i as usize];
+                        let surface = &b.surfaces[face.surface as usize];
                         s.face_kinds.push(FaceKind::of(surface));
+                        s.face_dirs.push(face_dir(surface, face.same_sense));
                         let start = s.mesh.positions.len() as u32;
                         face_mesh(b, i, pick, chord, &mut s.mesh);
                         s.mesh.ranges.push([start, s.mesh.positions.len() as u32]);
@@ -299,6 +329,9 @@ impl SetupScene {
                             Vec::new()
                         };
                         s.edge_ids.push(edge_id(&body.id, e));
+                        let curve = b.edges[e as usize].curve;
+                        s.edge_dirs
+                            .push(curve.and_then(|c| line_dir(&b.curves[c as usize])));
                         s.edges.edge(&pts, 0);
                     }
                     brep_loops(b, base, &mut flat, &mut other);
@@ -314,6 +347,7 @@ impl SetupScene {
                             .map(|(_, p)| f(p))
                             .collect();
                         s.edge_ids.push(edge_id(&body.id, i as u32));
+                        s.edge_dirs.push(line_dir(&c.curve));
                         s.edges.edge(&pts, 1);
                         ends.push(pts.first().copied().zip(pts.last().copied()));
                     }

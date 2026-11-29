@@ -25,7 +25,6 @@ The window is a first version. The ribbon drives everything the window can do. T
 - **Picking the unit when importing** a DXF, SVG or STL file. FluutCAM assumes the project's unit and warns.
 - **Running scripts.** Scripts run from the command line ([Scripting](Scripting)).
 - **Keeping the window's layout, theme and other choices.** The window starts with the default layout and the dark theme.
-- **Asking about unsaved changes** when you close the window. New project and Open do ask.
 - **Languages other than English.** All the text goes through a catalog ready for translation, but only English ships.
 
 Small thing you may notice: some error messages, such as a bad STEP file, show internal wording.
@@ -50,7 +49,7 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 
 - A new rotary or indexed Setup assumes the part lies along the X axis through the model origin. For any other axis, set the rotary axis in the Orientation group.
 - **Stock.** A 3-axis Setup calculates with a block of stock, a rotary one with a cylinder, an indexed one with either. Stock taken from a body of the model works in 3-axis Setups only.
-- **5-axis.** Not yet. FluutCAM supports one rotary axis (A): rotary Setups (simultaneous) and indexed Setups (the part turned to an angle, then 3-axis). Two-angle indexing (3+2) and simultaneous 5-axis are planned.
+- **5-axis.** Not yet. FluutCAM supports one rotary axis (A): rotary Setups (simultaneous) and indexed Setups (the part turned to an angle, then 3-axis). Two-angle indexing (3+2) and simultaneous 5-axis are planned. The rotary axis must be parallel to X; a machine whose only rotary axis is parallel to Y (a B axis) is not supported yet, and a rotary Setup on it says so.
 - **Fixtures** (a chuck, a tailstock, clamps on the rotary) are part of a rotary or indexed Setup, edited in the **Fixtures** group of the inspector, in the project file and in scripts. They raise the height the tool rises to before a turn, and the simulation of an indexed Setup reports a toolpath that meets one (`sim.fixture`). That check is conservative: a clamp counts as its bounding box, the tool as a plain cylinder, and arcs are checked at their ends only. Rotary Setups are not simulated, so a fixture hit there is not found. A vice or fixture that does not turn with A is not modelled; import it as a body of the model.
 - A tool with no `overall_length` is checked at its tip only when the Z travel is checked before a turn, and its holder cannot be placed, so the simulation does not check it. You get the warning `cam.tool.length_missing` once per tool; enter the overall length in the tool to remove it.
 

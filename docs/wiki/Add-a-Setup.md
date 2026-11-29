@@ -63,7 +63,7 @@ Each group of values starts with a heading and a line across the panel. The **Bo
 | **Material** | Choose one from the list. It picks the cutting data of the tools. |
 | **Machine** | Choose one from the machine list. |
 | **Work offset** | A list, G54 to G59. |
-| **Stock** | Choose the type, then type its sizes. A 3-axis Setup offers a block by margin or a block of a fixed size. A rotary or indexed Setup offers a cylinder. A Setup based on another also offers "From the previous Setup". Every kind also offers "Body" when the model has a body (see below). |
+| **Stock** | Choose the type, then type its sizes. A 3-axis Setup offers a block by margin or a block of a fixed size. A rotary or indexed Setup offers a cylinder. A Setup based on another also offers "Material left by Setup 1": the material the parent Setup's toolpaths left, which is a kind of stock of its own, not the parent's stock value. Every kind also offers "Body" when the model has a body (see below). |
 | **Bodies** | Choose which bodies of the model this Setup machines. See "Choose the bodies" below. |
 | **Orientation** | Choose the tool axis and X axis, or the rotary axis. See "Set the orientation" below. |
 | **Work zero** | Choose the location: a corner or the centre of the stock, or a point on the model (X, Y, Z). A rotary or indexed Setup offers the left or right end of the stock, or a position along the axis. |
@@ -72,7 +72,13 @@ Each group of values starts with a heading and a line across the panel. The **Bo
 
 The **Stock** and **Work zero** buttons in the Setup stage select the Setup and mark those rows of the inspector. Number boxes take expressions and units, as in the toolpath inspector (`1/4in`).
 
-**Inherited values.** A Setup based on another takes some values from its parent. The inspector shows such a value with "Inherited from" and the parent's name under it. Change the value and the Setup keeps its own. Click **Reset to inherited** to take the parent's value again.
+**Inherited values.** A Setup based on another takes the values it does not set from its parent, and the inspector shows this the same way on every row:
+
+- In a list, the first entry is the inheritance itself: "From Setup 1 (+Y of the model)" gives the name of the Setup the value comes from and the value it gives. While the value is inherited this entry is the one shown, in muted text. Choose another entry to give the Setup its own value; choose the first entry again to take the parent's value back.
+- A number or a check box that is inherited shows the parent's value in muted text, with "from Setup 1" under it. Type a value, or click the box, to make it the Setup's own. A value of its own has a **Use Setup 1's value** link under it that takes the parent's back. Rows under a list, such as the sizes of the stock, follow the list.
+- Each change is one undo step.
+
+![Inherited values in a Setup based on another](images/setup-inherited.png)
 
 Every change is one undo step. If the model refuses a change, the status bar says "Not changed" and gives the reason. [Setups, stock and work zero](Setups-Stock-and-Zero) explains the values.
 
@@ -83,7 +89,7 @@ You can also rename, reorder, and delete a Setup in the Browser: see the [Interf
 Use the **Kind** list in the inspector to change a Setup from one kind to another.
 
 - **Rotary and Indexed** share the same values. Changing between them writes only the kind.
-- **3-axis to Rotary or Indexed, or back,** changes more, because the two need different things. FluutCAM sets the default orientation and work zero of the new kind, a stock that fits it (a cylinder, or a block with the default margins), and the default clearance. A stock that is "From the previous Setup" stays as it is. All of this is one undo step.
+- **3-axis to Rotary or Indexed, or back,** changes more, because the two need different things. FluutCAM sets the default orientation and work zero of the new kind, a stock that fits it (a cylinder, or a block with the default margins), and the default clearance. A stock that is the material the previous Setup left stays as it is. All of this is one undo step.
 - A rotary or indexed kind needs a machine with a rotary axis. If the Setup's machine has none, the change is refused and the status bar names the machine. Choose a machine with a rotary axis first.
 
 The toolpaths stay where they are. If the new kind does not allow one of them, it shows its usual error in the Messages tab. Delete it or move it to another Setup.
@@ -113,15 +119,22 @@ The stock body is never machined. A new body stock starts with a body this Setup
 The **Orientation** group says how the model sits on the machine.
 
 - A **3-axis** Setup has **Tool axis (up)** and **X axis**. The tool axis is the direction the tool points down from. To cut the underside of a part, choose the opposite direction.
-- A **Rotary or Indexed** Setup has **Rotary axis** and **A = 0 toward**. The rotary axis is the line the part turns about. "A = 0 toward" is the model direction that points up when the axis is at A = 0.
+- A **Rotary or Indexed** Setup has **Model axis along A (X)** and **A = 0 toward**.
+  - **Model axis along A (X)** is the direction of the model that FluutCAM lays along the machine's rotary axis. The label names that axis and the linear axis it turns about, taken from the Setup's machine: "A (X)" is an A axis parallel to X. Hover the name for a short explanation. Choosing "+Y of the model" turns the model so its Y lies along A; the part then turns about its own Y.
+  - **A = 0 toward** is the model direction that points up (+Z) when the axis is at A = 0. It lists only the directions square to the rotary axis: with the model's +Y along A, it offers ±X and ±Z, and "Default (+Z)". A direction along the axis cannot point up, so it is not offered.
+  - When you change the rotary axis and the A = 0 direction is then along it, FluutCAM chooses a valid one in the same undo step: the default (+Z) if that is square to the axis, else the first model direction that is.
+  - When the rotary axis is a round face whose axis is not a model axis, the list keeps every model direction that is not within 1 degree of that axis.
+  - FluutCAM turns the part only about an axis parallel to X. If the Setup's machine has only a rotary axis parallel to Y (a B axis), the Setup says that this is not supported yet.
 
-Each one is a list of the six model directions (such as "+Z of the model"). Click **Pick** to the right of the list to take a direction from the model instead: click a flat face, a round face (its axis) or an edge. Esc or **Done** leaves.
+![The Orientation group of a rotary Setup](images/rotary-orientation.png)
+
+Each one is a list of model directions (such as "+Z of the model"). Click **Pick** to the right of the list to take a direction from the model instead: click a flat face, a round face (its axis) or an edge. Esc or **Done** leaves.
 
 While you pick, the arrows at the work zero show the axes of the model: solid for +X, +Y and +Z, dashed for -X, -Y and -Z. Click an arrow, or its name, to choose that direction, as in the list. The arrow under the pointer becomes thicker and shows its full name. This is the easy way to say "this way up" for a direction you can see on the model.
 
 ![Picking a direction on the arrows](images/pick-direction.png)
 
-The viewport follows your choice. If the choice makes no sense, for example both axes are the same line, or an edge is curved, the Setup shows the reason as a finding. Each change is one undo step.
+The viewport follows your choice. A picked face, edge or arrow along the rotary axis is refused for **A = 0 toward**: the pick stays open and a red line under the banner says why. If a choice still makes no sense, for example both axes of a 3-axis Setup are the same line, an edge is curved, or a project file holds an A = 0 direction along the rotary axis, the Setup shows the reason as a finding. Each change is one undo step.
 
 ## Drag handles on the model
 

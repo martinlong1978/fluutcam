@@ -3,7 +3,7 @@
 //! The inspector (S 08 §8.5): the selected item's fields, from
 //! [`InspectorVm`]. Changes apply at once as edits; there is no dialog.
 
-use super::UiState;
+use super::{UiState, help};
 use crate::brand::{self, Palette, c};
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
@@ -13,7 +13,7 @@ use crate::vm::inspector::{
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
-use crate::vm::setup::{RowVm, RowWidget, SetupVm, reset_edit, setup_edit};
+use crate::vm::setup::{INHERIT, RowVm, RowWidget, SetupVm, reset_edit, setup_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
 
@@ -83,7 +83,7 @@ impl Columns {
             .filter(|r| r.widget != RowWidget::Check)
             .map(|r| r.label.as_str())
             .chain(s.info.iter().map(|(k, _)| k.as_str()))
-            .map(|t| text_width(ui, t))
+            .map(|t| text_width(ui, t) + help::SIZE + ui.spacing().item_spacing.x)
             .fold(0.0, f32::max)
             .clamp(80.0, (width * 0.45).max(80.0));
         let pad = ui.spacing().button_padding.x * 2.0;
@@ -184,8 +184,26 @@ fn setup_row(
 ) {
     // A check box carries its own label.
     let check = matches!(r.widget, RowWidget::Check);
-    let label = ui.label(if check { "" } else { &r.label });
     let path = format!("setup/{id}/{}", r.key);
+    // The name and its (i); a check box has both beside the box.
+    let label = ui
+        .horizontal(|ui| {
+            // A long name wraps, so the controls keep their room.
+            let room = cols.label - help::SIZE - ui.spacing().item_spacing.x;
+            ui.set_max_width(cols.label);
+            let text = if check { "" } else { r.label.as_str() };
+            let label = ui
+                .scope(|ui| {
+                    ui.set_max_width(room);
+                    ui.add(egui::Label::new(text).wrap())
+                })
+                .inner;
+            if let Some(text) = r.help.as_deref().filter(|_| !check) {
+                help::mark(ui, &path, text);
+            }
+            label
+        })
+        .inner;
     ui.vertical(|ui| {
         let mut commit = None;
         ui.horizontal(|ui| {
@@ -196,7 +214,9 @@ fn setup_row(
                 RowWidget::Text => commit = entry(ui, state, &path, &r.value, None, label.id, ""),
                 RowWidget::Number { unit } => {
                     let help = tr("inspector-entry-help");
-                    commit = entry(ui, state, &path, &r.value, *unit, label.id, &help);
+                    let muted = r.origin.inherited.then_some(c(p.weak_text));
+                    commit =
+                        entry_with(ui, state, (&path, &r.value), *unit, label.id, &help, muted);
                 }
                 RowWidget::Action => {
                     if ui.button(&r.value).clicked() {
@@ -208,24 +228,36 @@ fn setup_row(
                     if ui.checkbox(&mut on, &r.label).changed() {
                         commit = Some(on.to_string());
                     }
+                    if let Some(text) = &r.help {
+                        help::mark(ui, &path, text);
+                    }
                 }
                 RowWidget::Choice(options) => {
                     let shown = options
                         .iter()
                         .find(|(v, _)| *v == r.value)
                         .map_or(r.value.as_str(), |(_, l)| l.as_str());
+                    // The inheritance is muted, in the box and in the list.
+                    let text = |v: &str, l: &str| {
+                        let t = egui::RichText::new(l);
+                        if v == INHERIT {
+                            t.color(c(p.weak_text))
+                        } else {
+                            t
+                        }
+                    };
                     // Every combo box has the same width; a long value is
                     // cut short, and its tooltip has all of it.
                     let size = egui::vec2(cols.combo, ui.spacing().interact_size.y);
                     let layout = egui::Layout::left_to_right(egui::Align::Center);
                     ui.allocate_ui_with_layout(size, layout, |ui| {
                         egui::ComboBox::from_id_salt(&path)
-                            .selected_text(shown)
+                            .selected_text(text(&r.value, shown))
                             .width(cols.combo)
                             .truncate()
                             .show_ui(ui, |ui| {
                                 for (v, l) in options {
-                                    if ui.selectable_label(*v == r.value, l).clicked()
+                                    if ui.selectable_label(*v == r.value, text(v, l)).clicked()
                                         && *v != r.value
                                     {
                                         commit = Some(v.clone());
@@ -243,6 +275,25 @@ fn setup_row(
                 setup_pick_button(ui, state, id, role, cols.pick);
             }
         });
+        // Where a value that is not a list's comes from (#29).
+        let listed = matches!(r.widget, RowWidget::Choice(_));
+        let marked = r.origin.inherited || r.origin.reset.is_some();
+        if let Some(from) = r.origin.from.as_deref().filter(|_| !listed && marked) {
+            ui.horizontal(|ui| {
+                if r.origin.inherited {
+                    let t = tr_args("setup-from-marker", &[("setup", from)]);
+                    ui.label(egui::RichText::new(t).small().color(c(p.weak_text)));
+                }
+                if let Some(field) = r.origin.reset {
+                    let t = tr_args("setup-use-inherited", &[("setup", from)]);
+                    let b = egui::Button::new(egui::RichText::new(t).small()).frame(false);
+                    if ui.add(b).clicked() {
+                        state.entries.remove(&path);
+                        jobs.edit(Edit::Model(reset_edit(id, field)));
+                    }
+                }
+            });
+        }
         if let Some(text) = commit
             && let Some(snap) = jobs.snapshot.clone()
         {
@@ -252,16 +303,6 @@ fn setup_row(
                     jobs.edit(Edit::Model(e));
                 }
                 Err(msg) => state.entry_error = Some((path.clone(), msg)),
-            }
-        }
-        if let Some(text) = &r.origin.inherited {
-            ui.label(egui::RichText::new(text).small().color(c(p.weak_text)));
-        }
-        if let Some(field) = r.origin.reset {
-            let reset = egui::Button::new(egui::RichText::new(tr("setup-reset-inherited")).small())
-                .frame(false);
-            if ui.add(reset).clicked() {
-                jobs.edit(Edit::Model(reset_edit(id, field)));
             }
         }
         entry_message(ui, state, &path);
@@ -318,14 +359,30 @@ fn entry(
     label: egui::Id,
     help: &str,
 ) -> Option<String> {
+    entry_with(ui, state, (key, value), unit, label, help, None)
+}
+
+/// [`entry`], with the value shown in `muted` while it is not being typed:
+/// an inherited value (#29).
+fn entry_with(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    (key, value): (&str, &str),
+    unit: Option<&str>,
+    label: egui::Id,
+    help: &str,
+    muted: Option<egui::Color32>,
+) -> Option<String> {
     let mut text = state
         .entries
         .get(key)
         .cloned()
         .unwrap_or_else(|| value.to_owned());
-    let mut r = ui
-        .add(egui::TextEdit::singleline(&mut text).desired_width(110.0))
-        .labelled_by(label);
+    let mut edit = egui::TextEdit::singleline(&mut text).desired_width(110.0);
+    if let Some(colour) = muted.filter(|_| !state.entries.contains_key(key)) {
+        edit = edit.text_color(colour);
+    }
+    let mut r = ui.add(edit).labelled_by(label);
     if !help.is_empty() {
         r = r.on_hover_text(help);
     }
@@ -395,6 +452,7 @@ fn tool_row(ui: &mut egui::Ui, jobs: &mut Jobs, tp: &str, v: &ToolChoiceVm) {
     let mut chosen = None;
     ui.horizontal(|ui| {
         let label = ui.label(tr("inspector-tool"));
+        help::mark(ui, ("tool", tp), &v.help);
         egui::ComboBox::from_id_salt(("tool", tp))
             .selected_text(shown)
             .width(260.0)
@@ -424,7 +482,15 @@ fn field(
     f: &FieldVm,
     p: &Palette,
 ) {
-    let label = ui.label(&f.label);
+    let label = ui
+        .horizontal(|ui| {
+            let label = ui.label(&f.label);
+            if let Some(text) = &f.help {
+                help::mark(ui, (tp, &f.path), text);
+            }
+            label
+        })
+        .inner;
     ui.vertical(|ui| {
         ui.horizontal(|ui| match &f.widget {
             Widget::Number { .. } => number(ui, jobs, state, tp, f, label.id),
