@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use super::*;
+use crate::defs::{DefRef, MemStore};
+use crate::machine::{BUILTIN_MACHINES, ChangerKind, Direction, Machine, RotaryAxis};
+
+const COMMENTED: &str = r#"# My router, measured by hand.
+format  = "fluut.machine/1"
+id      = "shop/router"
+version = "1.2"
+name    = "Shop router"
+post    = "fluut/linuxcnc@1"   # the post we use
+
+[travel]                       # gauge line
+x = [0, 1220]
+y = [0, 2440]
+z = [-150, 0]
+
+[spindle]
+rpm    = [6000, 24000]
+ranges = [[6000, 12000]]       # low gear
+
+[feed]
+max_cut   = 10000              # mm/min
+max_rapid = 15000
+
+[tool_changer]
+kind = "manual"
+
+[post_overrides]
+"words.F.decimals" = 0
+"#;
+
+fn store(texts: &[&str]) -> MemStore {
+    let mut s = MemStore::new();
+    for (_, t) in BUILTIN_MACHINES {
+        s.insert_toml(t).unwrap();
+    }
+    for t in texts {
+        s.insert_toml(t).unwrap();
+    }
+    s
+}
+
+fn machine(texts: &[&str], r: &str) -> Machine {
+    Machine::resolve(&store(texts), &DefRef::parse(r).unwrap()).unwrap()
+}
+
+fn spec_of(text: &str, r: &str) -> MachineSpec {
+    let m = machine(&[text], r);
+    MachineSpec::from_fields(&m.id, &m.fields)
+}
+
+fn axis_a() -> RotaryAxis {
+    RotaryAxis {
+        name: "A".into(),
+        parallel_to: "X".into(),
+        centre: [0.0, 600.0, -75.0],
+        continuous: true,
+        direction: Direction::RightHand,
+        clamp: None,
+        unclamp: None,
+        limits_deg: Vec::new(),
+    }
+}
+
+#[test]
+fn a_spec_holds_the_resolved_fields() {
+    let s = spec_of(COMMENTED, "shop/router@1");
+    assert_eq!(s.id, "shop/router");
+    assert_eq!(s.name, "Shop router");
+    assert_eq!(s.post.as_deref(), Some("fluut/linuxcnc@1"));
+    assert_eq!(
+        s.travel,
+        [
+            Some([0.0, 1220.0]),
+            Some([0.0, 2440.0]),
+            Some([-150.0, 0.0])
+        ]
+    );
+    assert_eq!(s.rpm, Some([6000.0, 24000.0]));
+    assert_eq!((s.max_cut, s.max_rapid), (Some(10000.0), Some(15000.0)));
+    assert_eq!((s.changer, s.slots), (ChangerKind::Manual, None));
+    assert!(s.rotary.is_empty());
+}
+
+#[test]
+fn writing_the_same_values_changes_nothing() {
+    let s = spec_of(COMMENTED, "shop/router@1");
+    assert_eq!(write(COMMENTED, &s, None).unwrap(), COMMENTED);
+}
+
+#[test]
+fn a_changed_value_keeps_the_comments_and_the_other_keys() {
+    let mut s = spec_of(COMMENTED, "shop/router@1");
+    s.max_cut = Some(8000.0);
+    s.travel[0] = Some([0.0, 1250.5]);
+    s.post = Some("fluut/grbl@1".into());
+    let out = write(COMMENTED, &s, None).unwrap();
+    assert!(
+        out.contains("max_cut   = 8000              # mm/min"),
+        "{out}"
+    );
+    assert!(out.contains("x = [0, 1250.5]"), "{out}");
+    assert!(
+        out.contains(r#"post    = "fluut/grbl@1"   # the post we use"#),
+        "{out}"
+    );
+    for kept in [
+        "# My router, measured by hand.",
+        "[travel]                       # gauge line",
+        "ranges = [[6000, 12000]]       # low gear",
+        "\"words.F.decimals\" = 0",
+        "version = \"1.2\"",
+    ] {
+        assert!(out.contains(kept), "{kept} in {out}");
+    }
+    let again = spec_of(&out, "shop/router@1");
+    assert_eq!(again, s);
+}
+
+#[test]
+fn an_empty_value_is_removed_from_the_file() {
+    let mut s = spec_of(COMMENTED, "shop/router@1");
+    s.travel[2] = None;
+    s.max_rapid = None;
+    s.post = None;
+    let out = write(COMMENTED, &s, None).unwrap();
+    assert!(!out.contains("z = "), "{out}");
+    assert!(!out.contains("max_rapid"), "{out}");
+    assert!(!out.contains("post    ="), "{out}");
+    assert_eq!(spec_of(&out, "shop/router@1"), s);
+}
+
+#[test]
+fn slots_and_a_new_table_are_written() {
+    let text = "format = \"fluut.machine/1\"\nid = \"user/m\"\nversion = \"1.0\"\nname = \"M\"\n";
+    let mut s = spec_of(text, "user/m@1");
+    s.changer = ChangerKind::Atc;
+    s.slots = Some(8);
+    s.rpm = Some([1000.0, 18000.0]);
+    let out = write(text, &s, None).unwrap();
+    assert!(out.contains("[tool_changer]"), "{out}");
+    assert!(out.contains("kind = \"atc\""), "{out}");
+    assert!(out.contains("slots = 8"), "{out}");
+    assert_eq!(spec_of(&out, "user/m@1"), s);
+}
+
+#[test]
+fn rotary_axes_are_written_added_and_removed() {
+    let text = "format = \"fluut.machine/1\"\nid = \"user/m\"\nversion = \"1.0\"\nname = \"M\"\n";
+    let mut s = spec_of(text, "user/m@1");
+    let mut b = axis_a();
+    b.name = "B".into();
+    b.parallel_to = "Y".into();
+    b.continuous = false;
+    b.limits_deg = vec![-90.0, 90.0];
+    b.direction = Direction::LeftHand;
+    b.clamp = Some("M10".into());
+    b.unclamp = Some("M11".into());
+    s.rotary = vec![axis_a(), b];
+    let out = write(text, &s, None).unwrap();
+    assert_eq!(out.matches("[[axis.rotary]]").count(), 2, "{out}");
+    assert!(out.contains("limits_deg = [-90, 90]"), "{out}");
+    assert!(out.contains("direction = \"left_hand\""), "{out}");
+    assert_eq!(spec_of(&out, "user/m@1"), s);
+    // One axis less, and the clamp codes of the first.
+    s.rotary.truncate(1);
+    s.rotary[0].clamp = Some("M10".into());
+    let out = write(&out, &s, None).unwrap();
+    assert_eq!(out.matches("[[axis.rotary]]").count(), 1, "{out}");
+    assert_eq!(spec_of(&out, "user/m@1"), s);
+    // None left.
+    s.rotary.clear();
+    let out = write(&out, &s, None).unwrap();
+    assert!(!out.contains("rotary"), "{out}");
+    assert_eq!(spec_of(&out, "user/m@1"), s);
+}
+
+#[test]
+fn a_comment_on_an_axis_survives_an_edit_of_that_axis() {
+    let text = r#"format = "fluut.machine/1"
+id = "user/m"
+version = "1.0"
+name = "M"
+
+[[axis.rotary]]
+name        = "A"
+parallel_to = "X"
+centre      = [0, 600, -75]   # measured with a dial gauge
+continuous  = true
+"#;
+    let mut s = spec_of(text, "user/m@1");
+    s.rotary[0].centre = [0.0, 601.0, -75.0];
+    let out = write(text, &s, None).unwrap();
+    assert!(
+        out.contains("centre      = [0, 601, -75]   # measured with a dial gauge"),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_extending_machine_writes_only_what_differs_from_its_parent() {
+    let parent = machine(&[], "fluut/generic-3axis-router@1");
+    let parent = MachineSpec::from_fields(&parent.id, &parent.fields);
+    let text = new_extending("user/mine", "Mine", "fluut/generic-3axis-router@1");
+    let mut s = spec_of(&text, "user/mine@1");
+    assert_eq!(s.name, "Mine");
+    // It takes the parent's values.
+    assert_eq!(s.travel, parent.travel);
+    assert_eq!(write(&text, &s, Some(&parent)).unwrap(), text);
+    s.travel[1] = Some([0.0, 2440.0]);
+    let out = write(&text, &s, Some(&parent)).unwrap();
+    assert!(out.contains("y = [0, 2440]"), "{out}");
+    assert!(!out.contains("x = "), "{out}");
+    assert!(!out.contains("[spindle]"), "{out}");
+    assert_eq!(spec_of(&out, "user/mine@1"), s);
+    // Taking away the parent's rotary axis needs an empty list.
+    let p4 = machine(&[], "fluut/generic-4axis-router@1");
+    let p4 = MachineSpec::from_fields(&p4.id, &p4.fields);
+    let text = new_extending("user/m4", "M4", "fluut/generic-4axis-router@1");
+    let mut s = spec_of(&text, "user/m4@1");
+    assert_eq!(s.rotary.len(), 1);
+    s.rotary.clear();
+    let out = write(&text, &s, Some(&p4)).unwrap();
+    assert!(spec_of(&out, "user/m4@1").rotary.is_empty(), "{out}");
+}
+
+#[test]
+fn a_copy_has_the_new_id_name_and_version_and_keeps_the_rest() {
+    let out = copy_text(COMMENTED, "user/router-2", "Router 2").unwrap();
+    assert!(out.contains("id      = \"user/router-2\""), "{out}");
+    assert!(out.contains("name    = \"Router 2\""), "{out}");
+    assert!(out.contains("version = \"1.0\""), "{out}");
+    assert!(out.contains("# My router, measured by hand."), "{out}");
+    assert!(
+        out.contains("ranges = [[6000, 12000]]       # low gear"),
+        "{out}"
+    );
+    let s = spec_of(&out, "user/router-2@1");
+    assert_eq!(s.max_cut, Some(10000.0));
+}
+
+#[test]
+fn a_new_extending_machine_is_a_valid_definition() {
+    let text = new_extending("user/a \"b\"", "Say \"hi\"", "fluut/generic-3axis-router@1");
+    let m = Def::from_toml(&text).unwrap();
+    assert_eq!(m.id, "user/a \"b\"");
+    assert_eq!(
+        m.table["extends"].as_str(),
+        Some("fluut/generic-3axis-router@1")
+    );
+    assert_eq!(
+        m.table["format"].as_str(),
+        Some(crate::machine::MACHINE_FORMAT)
+    );
+}
+
+#[test]
+fn a_file_that_is_not_toml_is_an_error() {
+    let s = spec_of(COMMENTED, "shop/router@1");
+    assert!(write("id = ", &s, None).is_err());
+    assert!(copy_text("[[", "a", "b").is_err());
+}
+
+#[test]
+fn numbers_are_written_as_integers_when_they_are_whole() {
+    assert_eq!(number(3.0).to_string(), "3");
+    assert_eq!(number(-0.5).to_string(), "-0.5");
+    assert_eq!(number(1e20).as_float(), Some(1e20));
+    let text = "x = 10000.0 # kept\n";
+    let mut doc: DocumentMut = text.parse().unwrap();
+    set(doc.as_table_mut(), "x", number(10000.0));
+    assert_eq!(doc.to_string(), text, "an equal value is left as written");
+}

@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Machine files written by the Machines window (spec 02 §2.3): a new
+//! machine that extends another, a copy under a new id, and the main fields
+//! written back into an existing file.
+//!
+//! Files are edited with `toml_edit`, so the user's comments, key order and
+//! layout survive: a key whose value does not change is not touched, and a
+//! changed value keeps the comment after it. A key the form does not know
+//! (gear ranges, post overrides, unknown keys) is left as it is.
+//!
+//! A machine that `extends` another writes only what differs from its
+//! parent: a value equal to the parent's is not added to the file, and an
+//! empty value is removed, so the parent's value applies again.
+
+use crate::defs::Def;
+use crate::machine::{ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
+
+#[cfg(test)]
+mod tests;
+
+/// The fields the Machines window edits, in file units (mm, mm/min,
+/// rev/min, degrees).
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct MachineSpec {
+    pub id: String,
+    pub name: String,
+    /// Post reference, e.g. `fluut/linuxcnc@1`.
+    pub post: Option<String>,
+    /// X, Y and Z travel, each `[min, max]`.
+    pub travel: [Option<[f64; 2]>; 3],
+    pub rpm: Option<[f64; 2]>,
+    pub max_cut: Option<f64>,
+    pub max_rapid: Option<f64>,
+    pub changer: ChangerKind,
+    pub slots: Option<u32>,
+    pub rotary: Vec<RotaryAxis>,
+}
+
+impl MachineSpec {
+    /// The spec of a resolved machine.
+    pub fn from_fields(id: &str, f: &MachineFields) -> MachineSpec {
+        MachineSpec {
+            id: id.to_owned(),
+            name: f.name.clone(),
+            post: f.post.clone(),
+            travel: [f.travel.x, f.travel.y, f.travel.z],
+            rpm: f.spindle.rpm,
+            max_cut: f.feed.max_cut,
+            max_rapid: f.feed.max_rapid,
+            changer: f.tool_changer.kind,
+            slots: f.tool_changer.slots,
+            rotary: f.axis.rotary.clone(),
+        }
+    }
+}
+
+fn parse(src: &str) -> Result<DocumentMut, String> {
+    src.parse::<DocumentMut>().map_err(|e| e.to_string())
+}
+
+/// The text of a new machine `id` that extends `parent` (`id@major`) and
+/// has its own name: every other value comes from the parent.
+pub fn new_extending(id: &str, name: &str, parent: &str) -> String {
+    let q = |s: &str| Value::from(s).to_string();
+    format!(
+        "# Made in the FluutCAM Machines window. Values not given here come\n\
+         # from the machine it extends.\n\
+         format  = {}\n\
+         id      = {}\n\
+         version = \"1.0\"\n\
+         name    = {}\n\
+         extends = {}\n",
+        q(MACHINE_FORMAT),
+        q(id),
+        q(name),
+        q(parent)
+    )
+}
+
+/// A copy of the machine file `src` as machine `id` named `name`, version
+/// 1.0; everything else, comments included, is kept.
+pub fn copy_text(src: &str, id: &str, name: &str) -> Result<String, String> {
+    let mut doc = parse(src)?;
+    let root = doc.as_table_mut();
+    set(root, "id", Value::from(id));
+    set(root, "version", Value::from("1.0"));
+    set(root, "name", Value::from(name));
+    Ok(doc.to_string())
+}
+
+/// Writes `spec` into the machine file `src`. `parent` is the spec of the
+/// machine it extends, if it extends one.
+pub fn write(
+    src: &str,
+    spec: &MachineSpec,
+    parent: Option<&MachineSpec>,
+) -> Result<String, String> {
+    let mut doc = parse(src)?;
+    let root = doc.as_table_mut();
+    let same = |f: &dyn Fn(&MachineSpec) -> bool| parent.is_some_and(f);
+    set(root, "id", Value::from(spec.id.as_str()));
+    put(
+        root,
+        &["name"],
+        Some(Value::from(spec.name.as_str())),
+        same(&|p| p.name == spec.name),
+    );
+    put(
+        root,
+        &["post"],
+        spec.post.as_deref().map(Value::from),
+        same(&|p| p.post == spec.post),
+    );
+    for (i, k) in ["x", "y", "z"].into_iter().enumerate() {
+        put(
+            root,
+            &["travel", k],
+            spec.travel[i].map(|v| numbers(&v)),
+            same(&|p| p.travel[i] == spec.travel[i]),
+        );
+    }
+    put(
+        root,
+        &["spindle", "rpm"],
+        spec.rpm.map(|v| numbers(&v)),
+        same(&|p| p.rpm == spec.rpm),
+    );
+    put(
+        root,
+        &["feed", "max_cut"],
+        spec.max_cut.map(number),
+        same(&|p| p.max_cut == spec.max_cut),
+    );
+    put(
+        root,
+        &["feed", "max_rapid"],
+        spec.max_rapid.map(number),
+        same(&|p| p.max_rapid == spec.max_rapid),
+    );
+    put(
+        root,
+        &["tool_changer", "kind"],
+        Some(Value::from(spec.changer.as_str())),
+        same(&|p| p.changer == spec.changer),
+    );
+    put(
+        root,
+        &["tool_changer", "slots"],
+        spec.slots.map(|n| Value::from(i64::from(n))),
+        same(&|p| p.slots == spec.slots),
+    );
+    put_rotary(root, spec, parent);
+    Ok(doc.to_string())
+}
+
+/// `v` as a TOML number: an integer when it is whole, as people write
+/// them.
+fn number(v: f64) -> Value {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        Value::from(v as i64)
+    } else {
+        Value::from(v)
+    }
+}
+
+fn numbers(v: &[f64]) -> Value {
+    let mut a = Array::new();
+    for x in v {
+        a.push(number(*x));
+    }
+    Value::Array(a)
+}
+
+fn as_number(v: &Value) -> Option<f64> {
+    v.as_float().or_else(|| v.as_integer().map(|i| i as f64))
+}
+
+/// Whether two values are equal as data (`10000` and `10000.0` are).
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(a, b)| same_value(a, b))
+        }
+        _ => match (as_number(a), as_number(b)) {
+            (Some(x), Some(y)) => x == y,
+            _ => match (a.as_str(), b.as_str()) {
+                (Some(x), Some(y)) => x == y,
+                _ => a.as_bool().is_some() && a.as_bool() == b.as_bool(),
+            },
+        },
+    }
+}
+
+/// Sets `key` in `t`. An equal value is left as written; a changed one
+/// keeps the spacing and the comment around it.
+fn set(t: &mut dyn TableLike, key: &str, v: Value) {
+    match t.get_mut(key) {
+        Some(Item::Value(old)) => {
+            if !same_value(old, &v) {
+                let decor = old.decor().clone();
+                *old = v;
+                *old.decor_mut() = decor;
+            }
+        }
+        _ => {
+            t.insert(key, Item::Value(v));
+        }
+    }
+}
+
+fn lookup<'a>(t: &'a dyn TableLike, path: &[&str]) -> Option<&'a Item> {
+    let (first, rest) = path.split_first()?;
+    let item = t.get(first)?;
+    if rest.is_empty() {
+        Some(item)
+    } else {
+        lookup(item.as_table_like()?, rest)
+    }
+}
+
+/// The table at `dirs`, made when `create` is set and it is missing.
+fn table_at<'a>(
+    t: &'a mut dyn TableLike,
+    dirs: &[&str],
+    create: bool,
+) -> Option<&'a mut dyn TableLike> {
+    let Some((first, rest)) = dirs.split_first() else {
+        return Some(t);
+    };
+    if t.get(first).and_then(Item::as_table_like).is_none() {
+        if !create {
+            return None;
+        }
+        t.insert(first, Item::Table(Table::new()));
+    }
+    table_at(t.get_mut(first)?.as_table_like_mut()?, rest, create)
+}
+
+/// Writes `new` at `path`, or removes the key when it is `None`.
+/// `inherited`: the value equals the parent's, so it is added only to
+/// update a key the file has already.
+fn put(root: &mut Table, path: &[&str], new: Option<Value>, inherited: bool) {
+    let Some((key, dirs)) = path.split_last() else {
+        return;
+    };
+    if inherited && lookup(root, path).is_none() {
+        return;
+    }
+    match new {
+        None => {
+            if let Some(t) = table_at(root, dirs, false) {
+                t.remove(key);
+            }
+        }
+        Some(v) => {
+            if let Some(t) = table_at(root, dirs, true) {
+                set(t, key, v);
+            }
+        }
+    }
+}
+
+fn put_rotary(root: &mut Table, spec: &MachineSpec, parent: Option<&MachineSpec>) {
+    let inherited = parent.is_some_and(|p| p.rotary == spec.rotary);
+    if inherited && lookup(root, &["axis", "rotary"]).is_none() {
+        return;
+    }
+    if spec.rotary.is_empty() {
+        if parent.is_some_and(|p| !p.rotary.is_empty()) {
+            // An empty list replaces the parent's axes.
+            if let Some(axis) = table_at(root, &["axis"], true) {
+                axis.insert("rotary", Item::Value(Value::Array(Array::new())));
+            }
+            if let Some(Item::Table(t)) = root.get_mut("axis") {
+                t.set_implicit(false);
+            }
+        } else if let Some(axis) = table_at(root, &["axis"], false) {
+            axis.remove("rotary");
+            if axis.is_empty() {
+                root.remove("axis");
+            }
+        }
+        return;
+    }
+    if root.get("axis").and_then(Item::as_table_like).is_none() {
+        let mut t = Table::new();
+        t.set_implicit(true);
+        root.insert("axis", Item::Table(t));
+    }
+    let Some(axis) = table_at(root, &["axis"], false) else {
+        return;
+    };
+    if !matches!(axis.get("rotary"), Some(Item::ArrayOfTables(_))) {
+        axis.insert("rotary", Item::ArrayOfTables(ArrayOfTables::new()));
+    }
+    let Some(Item::ArrayOfTables(list)) = axis.get_mut("rotary") else {
+        return;
+    };
+    while list.len() > spec.rotary.len() {
+        list.remove(list.len() - 1);
+    }
+    for (i, a) in spec.rotary.iter().enumerate() {
+        if i >= list.len() {
+            list.push(Table::new());
+        }
+        if let Some(t) = list.get_mut(i) {
+            write_axis(t, a);
+        }
+    }
+}
+
+fn write_axis(t: &mut Table, a: &RotaryAxis) {
+    set(t, "name", Value::from(a.name.as_str()));
+    set(t, "parallel_to", Value::from(a.parallel_to.as_str()));
+    set(t, "centre", numbers(&a.centre));
+    set(t, "continuous", Value::from(a.continuous));
+    if a.direction != Direction::RightHand || t.contains_key("direction") {
+        let d = match a.direction {
+            Direction::RightHand => "right_hand",
+            Direction::LeftHand => "left_hand",
+        };
+        set(t, "direction", Value::from(d));
+    }
+    for (key, code) in [("clamp", &a.clamp), ("unclamp", &a.unclamp)] {
+        match code {
+            Some(c) => set(t, key, Value::from(c.as_str())),
+            None => {
+                t.remove(key);
+            }
+        }
+    }
+    if a.limits_deg.is_empty() {
+        t.remove("limits_deg");
+    } else {
+        set(t, "limits_deg", numbers(&a.limits_deg));
+    }
+}
+
+/// Whether `text` reads as a machine definition.
+pub fn check(text: &str) -> Result<Def, String> {
+    let def = Def::from_toml(text).map_err(|e| e.to_string())?;
+    match def.table.get("format").and_then(|v| v.as_str()) {
+        Some(MACHINE_FORMAT) => Ok(def),
+        _ => Err(format!("`format` is not `{MACHINE_FORMAT}`")),
+    }
+}

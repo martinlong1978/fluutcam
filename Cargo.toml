@@ -42,6 +42,8 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 serde_ignored = "0.1"
 toml = "1"
+# Writing machine files with the user's comments kept (the Machines window).
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 sha2 = "0.11"
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 crc32fast = "1"
