@@ -1,6 +1,6 @@
 # Built-in hobby controller posts: design
 
-Date: 2026-11-29. Status: draft for the maintainer's approval.
+Date: 2026-11-29. Status: approved by the maintainer on 2026-11-29.
 
 ## Intent
 
@@ -107,6 +107,14 @@ A post declares named options with a type, a default and a help text, for exampl
 definitions and user posts override them through the existing layering (spec 05 §5.2.3).
 Templates and the engine read them like other values. Showing and editing them in the Machines
 window is a separate, later issue.
+
+## Tool change default
+
+On a controller with no M6 tool change (grbl, Marlin, RepRapFirmware unless set up for it), a
+program with several tools is split into one file per tool by default: the maintainer's choice.
+Each file starts with its tool's name and the tool it follows, and the user zeroes each tool.
+The pause style (spindle off, retract, park, M0 with a message, optional Z re-probe, all in one
+file) is an option.
 
 ## The layer tree
 
