@@ -420,6 +420,25 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_from_upside_down_lands_upright_without_a_spin() {
+        // Over the top and round: the camera's up points down.
+        let from = cam(2.0, 2.6);
+        assert!(from.axes()[1].z < 0.0);
+        let mut to = view_for(Region::FRONT, &from);
+        to.yaw = unwrap_yaw(to.yaw, from.yaw);
+        let mut last = from;
+        for k in 1..=20 {
+            let c = tween(&from, &to, k as f32 / 20.0);
+            // Each step turns the eye a little, never a wild jump.
+            let step = (c.eye() - last.eye()).length() / c.distance;
+            assert!(step < 0.6, "{k}: {step}");
+            last = c;
+        }
+        assert!(last.axes()[1].z > 0.99, "{last:?}");
+        assert!((last.eye() - last.target).normalize().dot(Vec3::NEG_Y) > 0.999);
+    }
+
+    #[test]
     fn tween_runs_from_start_to_end() {
         let a = cam(0.0, 0.2);
         let mut b = cam(1.0, 1.0);

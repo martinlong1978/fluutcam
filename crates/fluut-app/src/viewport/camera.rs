@@ -5,11 +5,10 @@
 
 use crate::scene::Bounds;
 use glam::{Mat4, Vec2, Vec3, Vec4Swizzles};
+use std::f32::consts::{PI, TAU};
 
 /// Radians of orbit per pixel of drag.
 const ORBIT_PER_PX: f32 = 0.008;
-/// Pitch limit, short of straight up or down.
-const PITCH_LIMIT: f32 = 1.55;
 
 /// Orbit camera.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,7 +16,9 @@ pub struct Camera {
     pub target: Vec3,
     /// Angle about Z, radians.
     pub yaw: f32,
-    /// Angle above the XY plane, radians.
+    /// Angle above the XY plane, radians. Orbiting carries it past straight
+    /// up and down, so the camera can go over the top and turn upside down;
+    /// [`Camera::orbit`] keeps it within -π..=π.
     pub pitch: f32,
     /// Distance from target to eye, mm.
     pub distance: f32,
@@ -87,10 +88,21 @@ impl Camera {
         self.proj(aspect) * self.view()
     }
 
-    /// Orbit by a drag of `dx`, `dy` pixels.
+    /// Orbit by a drag of `dx`, `dy` pixels. A vertical drag is continuous:
+    /// it goes over the top and on round, and the model turns upside down.
+    /// While it is upside down (the camera's up has a negative Z) the yaw
+    /// turns the other way, so a sideways drag still moves the near side of
+    /// the model with the mouse.
     pub fn orbit(&mut self, dx: f32, dy: f32) {
-        self.yaw -= dx * ORBIT_PER_PX;
-        self.pitch = (self.pitch + dy * ORBIT_PER_PX).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        let upside_down = self.pitch.cos() < 0.0;
+        let dyaw = dx * ORBIT_PER_PX;
+        self.yaw -= if upside_down { -dyaw } else { dyaw };
+        let pitch = self.pitch + dy * ORBIT_PER_PX;
+        // Wrap into -π..=π.
+        self.pitch = pitch - TAU * ((pitch + PI) / TAU).floor();
+        if self.pitch <= -PI {
+            self.pitch += TAU;
+        }
     }
 
     /// Pan by a drag of `dx`, `dy` pixels in a viewport `height` pixels tall:
@@ -156,10 +168,43 @@ mod tests {
     }
 
     #[test]
-    fn pitch_is_clamped() {
+    fn orbiting_up_goes_over_the_top_and_round() {
         let mut c = cam();
-        c.orbit(0.0, 1e6);
-        assert!(c.pitch <= PITCH_LIMIT);
+        c.pitch = 0.0;
+        let start = c.eye() - c.target;
+        let half_turn = std::f32::consts::PI / ORBIT_PER_PX;
+        c.orbit(0.0, half_turn);
+        // Over the top to the far side, upside down.
+        assert!((c.eye() - c.target + start).length() < 1e-2, "{c:?}");
+        assert!(c.axes()[1].z < -0.99, "up {:?}", c.axes()[1]);
+        c.orbit(0.0, half_turn);
+        assert!((c.eye() - c.target - start).length() < 1e-2, "{c:?}");
+        assert!(c.axes()[1].z > 0.99);
+        assert!(
+            c.pitch.abs() <= std::f32::consts::PI,
+            "pitch stays wrapped: {}",
+            c.pitch
+        );
+    }
+
+    #[test]
+    fn a_sideways_drag_turns_the_model_the_same_way_upside_down() {
+        let size = Vec2::new(800.0, 600.0);
+        // How far the point nearest the eye moves across the screen for a
+        // small drag to the right.
+        let shift = |pitch: f32| {
+            let mut c = cam();
+            c.pitch = pitch;
+            let near = c.target + c.axes()[2] * (c.distance * 0.5);
+            let before = c.project(near, size).unwrap();
+            c.orbit(5.0, 0.0);
+            c.project(near, size).unwrap().x - before.x
+        };
+        let (upright, flipped) = (shift(0.4), shift(std::f32::consts::PI - 0.4));
+        assert!(
+            upright != 0.0 && upright.signum() == flipped.signum(),
+            "{upright} {flipped}"
+        );
     }
 
     #[test]
@@ -170,6 +215,20 @@ mod tests {
         c.pan(50.0, 20.0, size.y);
         let after = c.project(Vec3::ZERO, size).unwrap();
         // The scene follows the drag: the origin moves by about the drag.
+        assert!(
+            (after - before - Vec2::new(50.0, 20.0)).length() < 1.0,
+            "{before} {after}"
+        );
+    }
+
+    #[test]
+    fn pan_upside_down_moves_the_point_under_the_cursor_with_it() {
+        let mut c = cam();
+        c.pitch = std::f32::consts::PI - 0.5;
+        let size = Vec2::new(800.0, 600.0);
+        let before = c.project(Vec3::ZERO, size).unwrap();
+        c.pan(50.0, 20.0, size.y);
+        let after = c.project(Vec3::ZERO, size).unwrap();
         assert!(
             (after - before - Vec2::new(50.0, 20.0)).length() < 1.0,
             "{before} {after}"

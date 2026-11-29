@@ -592,7 +592,17 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - [ ] Pass
 
-### UAT-SET-60 A new rotary axis keeps A = 0 valid
+### UAT-SET-60 Orbit all the way round, over the top
+
+- **Preconditions:** `block` open, Setup `s1` selected. Do not orbit yet.
+- **Steps:**
+  1. Drag up and down in the viewport (not on the cube), a long way and in one go if you can. Keep going past the point where you look straight down, and on past a full turn.
+  2. Stop when the model is upside down, with the cube showing **Bottom**. Look at the back of the model.
+  3. With the model still upside down, drag the pointer sideways to the right, then to the left.
+  4. Drag down until the model is upright again. Click a face of the cube while the model is upside down.
+- **Expected:** Step 1: the view does not stop at straight above or straight below. It goes over the top and on round, as sideways dragging does, and the cube turns with it. Step 2: you see the back of the model, upside down. Step 3: the near side of the model moves with the pointer, the same way as when the model is upright. Step 4: the model comes upright again. Clicking a cube face turns the view in one short movement and ends upright, looking at that face.
+
+### UAT-SET-61 A new rotary axis keeps A = 0 valid
 
 - **Preconditions:** A project with `shaft.step` and a rotary Setup, selected. **A = 0 toward** is "+X of the model".
 - **Steps:**
@@ -603,7 +613,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** At step 1 **A = 0 toward** keeps "+X of the model", and lists "Default (+Z)" and ±X and ±Z of the model. At step 2 it becomes "Default (+Z)", because +X is now along the axis. At step 3 it becomes "+X of the model", because +Z is along the axis too, and the list offers ±X and ±Y only, with no "Default (+Z)". The orientation shows no finding. The first **Undo** brings back "-X of the model" and "Default (+Z)" together; the second brings back step 1.
 - [ ] Pass
 
-### UAT-SET-61 A pick along the rotary axis is refused
+### UAT-SET-62 A pick along the rotary axis is refused
 
 - **Preconditions:** A project with `shaft.step` and its rotary Setup, selected (its rotary axis is the round face of the shaft).
 - **Steps:**
@@ -613,7 +623,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** At steps 1 and 2 nothing changes, the pick stays open, and a red line under the banner says the direction lies along the rotary axis. At step 3 the pick ends and **A = 0 toward** shows "-Y of the model". It is one undo step.
 - [ ] Pass
 
-### UAT-SET-62 A machine with only a B axis, and a file with A = 0 along the axis
+### UAT-SET-63 A machine with only a B axis, and a file with A = 0 along the axis
 
 - **Preconditions:** A copy of the `shaft` project. In its `machines/` folder, a copy of its machine file with a new `id`, and with the one `[[axis.rotary]]` changed to `name = "B"` and `parallel_to = "Y"`.
 - **Steps:**
@@ -623,7 +633,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** At step 1 the Setup shows a warning under its name: the machine's rotary axis B turns about Y, which is not supported yet. At step 2 the project shows the finding that the A = 0 direction is parallel to the rotary axis, and **A = 0 toward** still shows "+Z of the model". At step 3 the finding goes and the viewport shows the shaft.
 - [ ] Pass
 
-### UAT-SET-63 Help beside each Setup setting
+### UAT-SET-64 Help beside each Setup setting
 
 - **Preconditions:** A project with `shaft.step` and a rotary Setup, selected.
 - **Steps:**
@@ -635,7 +645,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Every row has an (i) after its name; a check box row has it after the check box. At step 2 a short text says what the radius is, and ends with "Unit: mm." At step 3 the material text stays open with the pointer away. At step 4 it closes and nothing else changes. At step 5 the (i) and the text are as easy to read as in the dark theme.
 - [ ] Pass
 
-### UAT-SET-64 Every inherited row shows its source the same way
+### UAT-SET-65 Every inherited row shows its source the same way
 
 - **Preconditions:** `flipside` open. Select Setup `s2` ("Bottom", based on `s1`, "Top").
 - **Steps:**

@@ -75,7 +75,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 
 | Action | Result |
 |---|---|
-| Drag | Orbit around the model |
+| Drag | Orbit around the model. Drag sideways to turn it about the vertical, and up or down to turn it over the top and on round, so you can see its back; the model is then upside down, and sideways drags still follow the pointer |
 | Right or middle drag | Pan |
 | Mouse wheel | Zoom |
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
@@ -97,7 +97,7 @@ The work zero arrows agree with the cube: from the front, the red X arrow points
 | Click the middle of a face | Look straight at that face |
 | Click an edge (the band along the border of a face) | Look from between the two faces, at 45 degrees to each |
 | Click a corner (the small square at the corner of a face) | Look from between the three faces (an isometric view) |
-| Drag | Orbit, the same as a drag in the viewport |
+| Drag | Orbit, the same as a drag in the viewport, including over the top |
 | Click the house button at the left of the cube | **Home view**: look from the front, right and top, and zoom to fit. This is the same as a double-click in the viewport |
 
 The face, edge or corner under the pointer is orange, and its name shows in a tooltip. The view turns to the new direction in a short movement. The target point and the zoom stay the same; only Home changes them. From **Top**, the Front side is at the bottom of the screen. From **Bottom**, it is at the top. When you look straight at a face, you cannot see the faces beside it, but you can still click the bands along its border to look from an edge or a corner.
