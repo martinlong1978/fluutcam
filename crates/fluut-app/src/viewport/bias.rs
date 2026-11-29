@@ -70,6 +70,7 @@ mod tests {
             pitch: 0.0,
             distance,
             fov_y: 35f32.to_radians(),
+            roll: 0.0,
         };
         let chord = chord_of(100.0 * 3f32.sqrt());
         (c, pull_params(chord, c.fov_y, HEIGHT))

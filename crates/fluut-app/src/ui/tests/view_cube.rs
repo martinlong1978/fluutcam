@@ -154,3 +154,100 @@ fn a_click_on_the_cube_does_not_pick_in_the_drawn_viewport() {
     );
     assert_eq!(app(&mut h).ui.selection, picked);
 }
+
+/// Opens the block and returns the harness with its view settled.
+fn opened_block() -> Harness<'static, State> {
+    let mut h = harness();
+    h.step();
+    open(&mut h, project("block"));
+    h.run_steps(2);
+    h
+}
+
+#[test]
+fn the_roll_arrows_turn_the_view_a_quarter_each_way_and_four_come_round() {
+    let mut h = opened_block();
+    let start = camera(&mut h);
+    h.get_by_role_and_label(Role::Button, "Roll 90° clockwise")
+        .click();
+    h.run_steps(8);
+    let c = camera(&mut h);
+    assert!(same_angle(c.roll, -FRAC_PI_2), "{c:?}");
+    // Only the roll changed: the model stays where it is on the screen.
+    assert_eq!(
+        (c.target, c.distance, c.yaw, c.pitch),
+        (start.target, start.distance, start.yaw, start.pitch)
+    );
+    h.get_by_role_and_label(Role::Button, "Roll 90° anticlockwise")
+        .click();
+    h.run_steps(8);
+    assert!(camera(&mut h).roll.abs() < 1e-4);
+    for _ in 0..4 {
+        h.get_by_role_and_label(Role::Button, "Roll 90° anticlockwise")
+            .click();
+        h.run_steps(8);
+    }
+    assert!(camera(&mut h).roll.abs() < 1e-4, "{:?}", camera(&mut h));
+}
+
+#[test]
+fn the_ribbon_rolls_the_view_through_the_same_command() {
+    let mut h = opened_block();
+    h.get_by_role_and_label(Role::Button, "Roll anticlockwise")
+        .click();
+    h.run_steps(8);
+    assert!(same_angle(camera(&mut h).roll, FRAC_PI_2));
+    h.get_by_role_and_label(Role::Button, "Roll clockwise")
+        .click();
+    h.run_steps(8);
+    assert!(camera(&mut h).roll.abs() < 1e-4);
+}
+
+#[test]
+fn a_face_click_keeps_the_roll_and_home_clears_it() {
+    let mut h = opened_block();
+    h.get_by_role_and_label(Role::Button, "Roll 90° clockwise")
+        .click();
+    h.run_steps(8);
+    let at = on_cube(&h, Region::FRONT.dir());
+    click_at(&mut h, at);
+    let c = camera(&mut h);
+    assert!(same_angle(c.roll, -FRAC_PI_2), "{c:?}");
+    assert!(
+        same_angle(c.yaw, -FRAC_PI_2) && c.pitch.abs() < 1e-5,
+        "{c:?}"
+    );
+    h.get_by_role_and_label(Role::Button, "Home view").click();
+    h.run_steps(8);
+    assert!(camera(&mut h).roll.abs() < 1e-4);
+}
+
+#[test]
+fn the_viewport_context_menu_has_the_roll_commands() {
+    let mut h = opened_block();
+    let rect = h.get_by_label("3-D viewport").rect();
+    let at = rect.left_top() + egui::vec2(rect.width() * 0.3, rect.height() * 0.6);
+    h.hover_at(at);
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(3);
+    // The ribbon has the same button; the menu's is the one drawn last.
+    let items = h.get_all_by_role_and_label(Role::Button, "Roll clockwise");
+    assert_eq!(items.count(), 2);
+    h.get_all_by_role_and_label(Role::Button, "Roll clockwise")
+        .last()
+        .expect("the menu item")
+        .click();
+    h.run_steps(8);
+    assert!(same_angle(camera(&mut h).roll, -FRAC_PI_2));
+}

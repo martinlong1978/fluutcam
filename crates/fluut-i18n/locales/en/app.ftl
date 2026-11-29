@@ -20,6 +20,8 @@ ribbon-import-model = Import model
 ribbon-reimport = Re-import
 ribbon-undo = Undo
 ribbon-redo = Redo
+ribbon-roll-cw = Roll clockwise
+ribbon-roll-ccw = Roll anticlockwise
 ribbon-new-setup-3axis = New 3-axis Setup
 ribbon-new-setup-rotary = New Rotary Setup
 ribbon-new-setup-indexed = New Indexed Setup
@@ -51,6 +53,7 @@ ribbon-group-playback = Playback
 ribbon-group-output = Output
 ribbon-group-library = Library
 ribbon-group-edit = Edit
+ribbon-group-view = View
 ribbon-group-job = Job
 ribbon-gallery-2d = 2D
 ribbon-gallery-holes = Holes
@@ -444,6 +447,8 @@ view-cube-right = Right
 view-cube-edge = { $a } and { $b }
 view-cube-corner = { $a }, { $b } and { $c }
 view-cube-home = Home view
+view-cube-roll-cw = Roll 90° clockwise
+view-cube-roll-ccw = Roll 90° anticlockwise
 view-cube-home-tip = Home view: look from the front, right and top, and zoom to fit
 
 # Jobs
