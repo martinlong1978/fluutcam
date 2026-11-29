@@ -63,7 +63,7 @@ Each group of values starts with a heading and a line across the panel. The **Bo
 | **Material** | Choose one from the list. It picks the cutting data of the tools. |
 | **Machine** | Choose one from the machine list. |
 | **Work offset** | A list, G54 to G59. |
-| **Stock** | Choose the type, then type its sizes. A 3-axis Setup offers a block by margin or a block of a fixed size. A rotary or indexed Setup offers a cylinder. A Setup based on another also offers "From the previous Setup". Every kind also offers "Body" when the model has a body (see below). |
+| **Stock** | Choose the type, then type its sizes. A 3-axis Setup offers a block by margin or a block of a fixed size. A rotary or indexed Setup offers a cylinder. A Setup based on another also offers "Material left by Setup 1": the material the parent Setup's toolpaths left, which is a kind of stock of its own, not the parent's stock value. Every kind also offers "Body" when the model has a body (see below). |
 | **Bodies** | Choose which bodies of the model this Setup machines. See "Choose the bodies" below. |
 | **Orientation** | Choose the tool axis and X axis, or the rotary axis. See "Set the orientation" below. |
 | **Work zero** | Choose the location: a corner or the centre of the stock, or a point on the model (X, Y, Z). A rotary or indexed Setup offers the left or right end of the stock, or a position along the axis. |
@@ -72,7 +72,13 @@ Each group of values starts with a heading and a line across the panel. The **Bo
 
 The **Stock** and **Work zero** buttons in the Setup stage select the Setup and mark those rows of the inspector. Number boxes take expressions and units, as in the toolpath inspector (`1/4in`).
 
-**Inherited values.** A Setup based on another takes some values from its parent. The inspector shows such a value with "Inherited from" and the parent's name under it. Change the value and the Setup keeps its own. Click **Reset to inherited** to take the parent's value again.
+**Inherited values.** A Setup based on another takes the values it does not set from its parent, and the inspector shows this the same way on every row:
+
+- In a list, the first entry is the inheritance itself: "From Setup 1 (+Y of the model)" gives the name of the Setup the value comes from and the value it gives. While the value is inherited this entry is the one shown, in muted text. Choose another entry to give the Setup its own value; choose the first entry again to take the parent's value back.
+- A number or a check box that is inherited shows the parent's value in muted text, with "from Setup 1" under it. Type a value, or click the box, to make it the Setup's own. A value of its own has a **Use Setup 1's value** link under it that takes the parent's back. Rows under a list, such as the sizes of the stock, follow the list.
+- Each change is one undo step.
+
+![Inherited values in a Setup based on another](images/setup-inherited.png)
 
 Every change is one undo step. If the model refuses a change, the status bar says "Not changed" and gives the reason. [Setups, stock and work zero](Setups-Stock-and-Zero) explains the values.
 
@@ -83,7 +89,7 @@ You can also rename, reorder, and delete a Setup in the Browser: see the [Interf
 Use the **Kind** list in the inspector to change a Setup from one kind to another.
 
 - **Rotary and Indexed** share the same values. Changing between them writes only the kind.
-- **3-axis to Rotary or Indexed, or back,** changes more, because the two need different things. FluutCAM sets the default orientation and work zero of the new kind, a stock that fits it (a cylinder, or a block with the default margins), and the default clearance. A stock that is "From the previous Setup" stays as it is. All of this is one undo step.
+- **3-axis to Rotary or Indexed, or back,** changes more, because the two need different things. FluutCAM sets the default orientation and work zero of the new kind, a stock that fits it (a cylinder, or a block with the default margins), and the default clearance. A stock that is the material the previous Setup left stays as it is. All of this is one undo step.
 - A rotary or indexed kind needs a machine with a rotary axis. If the Setup's machine has none, the change is refused and the status bar names the machine. Choose a machine with a rotary axis first.
 
 The toolpaths stay where they are. If the new kind does not allow one of them, it shows its usual error in the Messages tab. Delete it or move it to another Setup.

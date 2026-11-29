@@ -86,7 +86,7 @@ fn pick_sits_beside_each_direction_combo() {
         &[("machine", "shop/router-4x@1"), ("kind", "rotary")],
     );
     h.get_by_role_and_label(Role::Heading, "Orientation");
-    let rotary = combo(&h, "Model axis along A (X)");
+    let rotary = combo(&h, "Model axis along A\u{a0}(X)");
     let zero = combo(&h, "A = 0 toward");
     let (p, q) = (pick_beside(&h, rotary), pick_beside(&h, zero));
     assert!((rotary.width() - zero.width()).abs() < 1.0);

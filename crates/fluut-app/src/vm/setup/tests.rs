@@ -172,7 +172,9 @@ fn a_child_shows_what_it_inherits_and_resets_it() {
     let id = s.project.setups[1].id.clone();
     let v = vm(&s, &id);
     let r = v.row("zero.choice").unwrap();
-    assert_eq!(r.origin.inherited.as_deref(), Some("Inherited from Top"));
+    assert_eq!(r.value, INHERIT);
+    assert!(r.origin.inherited);
+    assert_eq!(r.origin.from.as_deref(), Some("Top"));
     assert_eq!(r.origin.reset, None);
     // `from_previous` is offered to a child, and is what it starts with.
     assert_eq!(v.row("stock.kind").unwrap().value, "from_previous");
@@ -181,9 +183,13 @@ fn a_child_shows_what_it_inherits_and_resets_it() {
     let s = j.wait_snapshot().unwrap();
     let v = vm(&s, &id);
     let r = v.row("zero.choice").unwrap();
-    assert_eq!(r.origin.inherited, None);
-    assert_eq!(r.origin.reset, Some("zero"));
-    j.edit(JobEdit::Model(reset_edit(&id, "zero")));
+    assert_eq!(r.value, "top_centre");
+    assert!(!r.origin.inherited);
+    // A list resets through its first entry, not a button.
+    assert_eq!(r.origin.reset, None);
+    let e = setup_edit(&s, &id, "zero.choice", INHERIT).unwrap();
+    assert_eq!(e, reset_edit(&id, "zero"));
+    j.edit(JobEdit::Model(e));
     let s = j.wait_snapshot().unwrap();
     assert!(s.project.setup(&id).unwrap().zero.is_none());
 }
@@ -799,7 +805,8 @@ fn a_based_on_setup_shows_inherited_fixtures_and_replaces_or_resets_them() {
     let v = vm(&s, "s2");
     let head = v.row("fixtures").unwrap();
     assert_eq!(head.value, "2 fixtures");
-    assert_eq!(head.origin.inherited.as_deref(), Some("Inherited from Top"));
+    assert!(head.origin.inherited);
+    assert_eq!(head.origin.from.as_deref(), Some("Top"));
     assert_eq!(head.origin.reset, None);
     assert!(v.row("fixtures.local").is_some());
     // The parent shows no origin.
@@ -820,7 +827,7 @@ fn a_based_on_setup_shows_inherited_fixtures_and_replaces_or_resets_them() {
     };
     assert_ne!(length.v, 33.0);
     let head = vm(&s, "s2").row("fixtures").unwrap().origin.clone();
-    assert_eq!(head.inherited, None);
+    assert!(!head.inherited);
     assert_eq!(head.reset, Some("fixtures"));
     // Reset to inherited drops the child's list.
     j.edit(JobEdit::Model(reset_edit("s2", "fixtures")));
@@ -943,7 +950,7 @@ fn the_rotary_axis_row_names_the_machine_axis_it_is_laid_along() {
     let v = vm(&s, &id);
     let r = v.row("orientation.rotary_axis").unwrap();
     // The shaft's machine has A parallel to X.
-    assert_eq!(r.label, "Model axis along A (X)");
+    assert_eq!(r.label, "Model axis along A\u{a0}(X)");
     let help = r.help.as_deref().unwrap();
     assert!(
         help.contains("rotary axis A") && help.contains("turns about X"),
@@ -957,7 +964,7 @@ fn the_rotary_axis_row_names_the_machine_axis_it_is_laid_along() {
     let v = vm(&bare, &id);
     assert_eq!(
         v.row("orientation.rotary_axis").unwrap().label,
-        "Model axis along A (X)"
+        "Model axis along A\u{a0}(X)"
     );
 }
 
@@ -1237,4 +1244,166 @@ fn every_setup_row_has_help() {
     let v = vm(j.snapshot.as_ref().unwrap(), "s1");
     let h = v.row("stock.margin.0").unwrap().help.clone().unwrap();
     assert!(h.ends_with("Unit: mm."), "{h}");
+}
+
+// --- Inherited values (#29) ------------------------------------------------
+
+/// The label of the entry a Choice row shows.
+fn shown_label(v: &SetupVm, key: &str) -> String {
+    let r = v.row(key).unwrap();
+    match &r.widget {
+        RowWidget::Choice(o) => o
+            .iter()
+            .find(|(x, _)| *x == r.value)
+            .map(|(_, l)| l.clone())
+            .unwrap_or_else(|| panic!("{key}: {} not offered", r.value)),
+        w => panic!("{w:?}"),
+    }
+}
+
+#[test]
+fn an_inherited_list_value_is_its_first_entry_and_choosing_it_resets() {
+    let mut j = opened("flipside");
+    let before = j.snapshot.clone().unwrap();
+    let v = vm(&before, "s2");
+    // Every inherited list shows "From Top (…)" as its value, first.
+    for key in ["kind", "machine", "material", "work_offset", "zero.choice"] {
+        let r = v.row(key).unwrap();
+        assert_eq!(r.value, INHERIT, "{key}");
+        assert!(r.origin.inherited, "{key}");
+        let RowWidget::Choice(o) = &r.widget else {
+            panic!()
+        };
+        assert_eq!(o[0].0, INHERIT, "{key}");
+        assert!(shown_label(&v, key).starts_with("From Top ("), "{key}");
+    }
+    assert_eq!(
+        shown_label(&v, "machine"),
+        "From Top (Router with rotary axis)"
+    );
+    // A child's machine has no "none": leaving it empty is inheriting.
+    let RowWidget::Choice(o) = &v.row("machine").unwrap().widget else {
+        panic!()
+    };
+    assert!(o.iter().all(|(x, _)| !x.is_empty()), "{o:?}");
+    // Another entry overrides, in one undo step; the first entry still
+    // says what the parent gives.
+    let s = apply_to(&mut j, "s2", "work_offset", "G55");
+    let v = vm(&s, "s2");
+    let r = v.row("work_offset").unwrap();
+    assert_eq!(r.value, "G55");
+    assert!(!r.origin.inherited);
+    let RowWidget::Choice(o) = &r.widget else {
+        panic!()
+    };
+    assert_eq!(o[0], (INHERIT.to_owned(), "From Top (G54)".to_owned()));
+    // Choosing it again resets.
+    let s = apply_to(&mut j, "s2", "work_offset", INHERIT);
+    assert_eq!(s.project.setup("s2").unwrap().work_offset, None);
+    assert_eq!(vm(&s, "s2").row("work_offset").unwrap().value, INHERIT);
+    undo(&mut j);
+    let s = undo(&mut j);
+    assert_eq!(s.project, before.project);
+    // A root Setup has no inheritance.
+    let v = vm(&before, "s1");
+    let r = v.row("work_offset").unwrap();
+    assert_eq!(r.origin, OriginVm::default());
+    assert_eq!(r.value, "G54");
+}
+
+#[test]
+fn the_rotary_rows_show_the_inheritance_with_the_parents_direction() {
+    let mut j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    let v = vm(&s, "s2");
+    for key in ["orientation.rotary_axis", "orientation.a_zero_toward"] {
+        assert_eq!(v.row(key).unwrap().value, INHERIT, "{key}");
+        assert!(v.row(key).unwrap().help.is_some(), "{key}");
+    }
+    let parent = vm(&s, "s1");
+    let theirs = shown_label(&parent, "orientation.rotary_axis");
+    assert_eq!(
+        shown_label(&v, "orientation.rotary_axis"),
+        format!("From Top ({theirs})")
+    );
+    // A = 0 of the child's own: both rows become local in one step, and
+    // the inherited entry gives both back.
+    let s = apply_to(&mut j, "s2", "orientation.a_zero_toward", "-Z");
+    let v = vm(&s, "s2");
+    assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "-Z");
+    assert!(!v.row("orientation.rotary_axis").unwrap().origin.inherited);
+    let s = apply_to(&mut j, "s2", "orientation.rotary_axis", INHERIT);
+    assert!(s.project.setup("s2").unwrap().orientation.is_none());
+}
+
+#[test]
+fn an_inherited_number_is_muted_and_a_local_one_can_take_the_parents_back() {
+    let mut j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    // flipside's Bottom sets its own index angle.
+    let r = vm(&s, "s2").row("index_angle").unwrap().clone();
+    assert!(!r.origin.inherited);
+    assert_eq!(r.origin.from.as_deref(), Some("Top"));
+    assert_eq!(r.origin.reset, Some("index_angle"));
+    // The clearance is the parent's: muted, from Top, no reset.
+    let v = vm(&s, "s2");
+    let r = v.row("clearance.radius").unwrap();
+    assert!(r.origin.inherited);
+    assert_eq!(r.origin.from.as_deref(), Some("Top"));
+    assert_eq!(r.origin.reset, None);
+    // A value of its own: the button takes the parent's back, one step.
+    let s = apply_to(&mut j, "s2", "clearance.radius", "90");
+    let r = vm(&s, "s2").row("clearance.radius").unwrap().clone();
+    assert!(!r.origin.inherited);
+    assert_eq!(r.origin.reset, Some("clearance"));
+    j.edit(JobEdit::Model(reset_edit("s2", "clearance")));
+    let s = j.wait_snapshot().unwrap();
+    assert!(s.project.setup("s2").unwrap().clearance.is_none());
+    // Rows under a list (the stock sizes) follow the list: muted, no button.
+    let v = vm(&s, "s2");
+    for r in v.groups.iter().flat_map(|g| &g.rows) {
+        if r.key.starts_with("stock.") && r.key != "stock.kind" {
+            assert_eq!(r.origin.reset, None, "{}", r.key);
+        }
+    }
+}
+
+#[test]
+fn material_another_setup_left_is_a_stock_kind_named_after_it() {
+    let mut j = opened("block");
+    j.add_setup(SetupKind::ThreeAxis, Some("s1"));
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[1].id.clone();
+    let v = vm(&s, &id);
+    let r = v.row("stock.kind").unwrap();
+    // The child's own stock is the material Top left: a kind, not the
+    // inheritance, so its value is not the first entry.
+    assert_eq!(r.value, "from_previous");
+    assert_eq!(shown_label(&v, "stock.kind"), "Material left by Top");
+    let RowWidget::Choice(o) = &r.widget else {
+        panic!()
+    };
+    assert!(o[0].1.starts_with("From Top ("), "{o:?}");
+    assert!(o.iter().filter(|(_, l)| l.contains("Top")).count() == 2);
+    // Choosing the inheritance takes the parent's stock instead.
+    let e = setup_edit(&s, &id, "stock.kind", INHERIT).unwrap();
+    j.edit(JobEdit::Model(e));
+    let s = j.wait_snapshot().unwrap();
+    assert!(s.project.setup(&id).unwrap().stock.is_none());
+    assert_eq!(vm(&s, &id).row("stock.kind").unwrap().value, INHERIT);
+}
+
+#[test]
+fn taking_the_parents_kind_is_one_undo_step() {
+    let mut j = opened("flipside");
+    let before = j.snapshot.clone().unwrap();
+    let s = apply_to(&mut j, "s2", "kind", "rotary");
+    assert_eq!(vm(&s, "s2").row("kind").unwrap().value, "rotary");
+    let s = apply_to(&mut j, "s2", "kind", INHERIT);
+    assert_eq!(s.project.setup("s2").unwrap().kind, None);
+    assert_eq!(vm(&s, "s2").row("kind").unwrap().value, INHERIT);
+    undo(&mut j);
+    let s = undo(&mut j);
+    assert_eq!(s.project, before.project);
 }

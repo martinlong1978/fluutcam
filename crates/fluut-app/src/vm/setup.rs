@@ -41,14 +41,24 @@ pub enum RowWidget {
     ReadOnly,
 }
 
-/// Where an inheritable field comes from.
+/// Where the value of a row of a Setup based on another comes from (#29).
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct OriginVm {
-    /// "Inherited from …", when it comes from a parent.
-    pub inherited: Option<String>,
-    /// The Setup field that "reset to inherited" clears.
+    /// The name of the Setup the value comes from, or would come from
+    /// after a reset, on the row that says so: a list, or the first row of
+    /// a field that has none. `None` in a Setup based on no other.
+    pub from: Option<String>,
+    /// The value is that Setup's: it is shown muted.
+    pub inherited: bool,
+    /// The Setup field that the row's "Use …'s" button clears. A row edited
+    /// by a list has none: the list's first entry is the inheritance.
     pub reset: Option<&'static str>,
 }
+
+/// The value of a list entry that is the inheritance itself (#29): the
+/// selected entry while the value is inherited, and choosing it resets
+/// the field to the parent's.
+pub const INHERIT: &str = "@inherited";
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct RowVm {
@@ -94,18 +104,117 @@ impl SetupVm {
     }
 }
 
-fn origin(s: &Snapshot, r: &ResolvedSetup, field: &'static str) -> OriginVm {
-    let inherited = match r.origin(field) {
-        FieldOrigin::Inherited(id) => {
-            let name = s.project.setup(id).map_or(id.as_str(), |x| x.name.as_str());
-            Some(tr_args("setup-inherited", &[("setup", name)]))
+/// The Setup field a row edits, when the field is inherited as a whole;
+/// `None` for rows that are actions (add, remove, a local copy) or not
+/// inherited (the name).
+fn field_of(key: &str) -> Option<&'static str> {
+    let parts: Vec<&str> = key.split('.').collect();
+    Some(match parts.as_slice() {
+        ["kind"] => "kind",
+        ["material"] => "material",
+        ["machine"] => "machine",
+        ["work_offset"] => "work_offset",
+        ["index_angle"] => "index_angle",
+        ["orientation", ..] => "orientation",
+        ["stock", ..] => "stock",
+        ["zero", ..] => "zero",
+        ["clearance", ..] => "clearance",
+        ["fixtures"] | ["fixtures", _, _] | ["fixtures", _, _, _] if !key.ends_with(".remove") => {
+            "fixtures"
         }
-        _ => None,
+        ["bodies" | "scale" | "mirror", ..] => "geometry",
+        _ => return None,
+    })
+}
+
+/// What a row shows: the label of the chosen entry, or its text with the
+/// unit.
+fn shown(r: &RowVm) -> String {
+    match &r.widget {
+        RowWidget::Choice(o) => o
+            .iter()
+            .find(|(v, _)| *v == r.value)
+            .map_or_else(|| r.value.clone(), |(_, l)| l.clone()),
+        RowWidget::Number { unit: Some(u) } if !r.value.is_empty() => {
+            format!("{} {u}", r.value)
+        }
+        RowWidget::Check => tr(if r.value == "true" {
+            "inspector-yes"
+        } else {
+            "inspector-no"
+        }),
+        _ => r.value.clone(),
+    }
+}
+
+/// Shows where each value of a Setup based on another comes from (#29),
+/// the same way on every row: a list's first entry is the inheritance,
+/// "From Setup 1 (+Y of the model)", and is selected while the value is
+/// inherited; any other row shows an inherited value muted with "from
+/// Setup 1", and a local one has a button that takes the parent's back.
+fn inheritance(s: &Snapshot, r: &ResolvedSetup, groups: &mut [GroupVm]) {
+    let Some(p) = r
+        .based_on
+        .as_deref()
+        .and_then(|id| resolve_setup(&s.project, id).ok())
+    else {
+        return;
     };
-    let local = *r.origin(field) == FieldOrigin::Local;
-    OriginVm {
-        inherited,
-        reset: (local && r.based_on.is_some()).then_some(field),
+    // What the parent shows on each row: what a reset gives.
+    let theirs: std::collections::BTreeMap<String, String> = plain_groups(s, &p)
+        .iter()
+        .flat_map(|g| &g.rows)
+        .map(|row| (row.key.clone(), shown(row)))
+        .collect();
+    let name = |id: &str| {
+        s.project
+            .setup(id)
+            .map_or_else(|| data(id), |x| data(&x.name))
+    };
+    let rows = groups.iter_mut().flat_map(|g| &mut g.rows);
+    let rows: Vec<&mut RowVm> = rows.collect();
+    // A field edited by a list has its inheritance in the list.
+    let listed: std::collections::BTreeSet<&str> = rows
+        .iter()
+        .filter(|row| matches!(row.widget, RowWidget::Choice(_)))
+        .filter_map(|row| field_of(&row.key))
+        .collect();
+    let mut with_reset = std::collections::BTreeSet::new();
+    for row in rows {
+        let Some(field) = field_of(&row.key) else {
+            continue;
+        };
+        let local = *r.origin(field) == FieldOrigin::Local;
+        let source = match (r.origin(field), p.origin(field)) {
+            (FieldOrigin::Inherited(a), _) | (_, FieldOrigin::Inherited(a)) => a.clone(),
+            _ => p.id.clone(),
+        };
+        let from = name(&source);
+        if let RowWidget::Choice(o) = &mut row.widget {
+            // An empty choice would be "inherit" again.
+            if matches!(row.key.as_str(), "material" | "machine") {
+                o.retain(|(v, _)| !v.is_empty());
+            }
+            let label = match theirs.get(&row.key) {
+                Some(v) if !v.is_empty() => {
+                    tr_args("setup-from", &[("setup", &from), ("value", v)])
+                }
+                _ => tr_args("setup-from-only", &[("setup", &from)]),
+            };
+            o.insert(0, (INHERIT.to_owned(), label));
+            if !local {
+                row.value = INHERIT.to_owned();
+            }
+        }
+        // A list says it itself; otherwise the first row of the field
+        // carries "from …" or the button, and the others are only muted.
+        let choice = matches!(row.widget, RowWidget::Choice(_));
+        let first = !listed.contains(field) && with_reset.insert(field);
+        row.origin = OriginVm {
+            from: (choice || first).then_some(from),
+            inherited: !local,
+            reset: (first && local).then_some(field),
+        };
     }
 }
 
@@ -160,6 +269,16 @@ fn stock_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
         })
         .collect();
     let mut widget = choices(&offered);
+    // The material another Setup left is a kind of stock, not the parent's
+    // stock value: it names that Setup (#29).
+    if let (RowWidget::Choice(o), Some(parent)) = (&mut widget, r.based_on.as_deref()) {
+        let name = s.project.setup(parent).map_or(parent, |x| x.name.as_str());
+        for (v, l) in o.iter_mut() {
+            if v == "from_previous" {
+                *l = tr_args("stock-from-previous", &[("setup", name)]);
+            }
+        }
+    }
     let has_bodies = project_bodies(s).next().is_some();
     if let RowWidget::Choice(o) = &mut widget
         && (matches!(st, StockSpec::Body { .. }) || has_bodies)
@@ -171,7 +290,7 @@ fn stock_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
         label: tr("setup-stock-kind"),
         widget,
         value: stock_key(&st).to_owned(),
-        origin: origin(s, r, "stock"),
+        origin: OriginVm::default(),
         pick: None,
         help: None,
     }];
@@ -265,7 +384,7 @@ pub(super) fn zero_key(z: &ZeroSpec) -> String {
     }
 }
 
-fn zero_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
+fn zero_group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
     let widget = if r.kind.is_rotary() {
         choices(&ZERO_ROTARY)
     } else {
@@ -276,7 +395,7 @@ fn zero_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
         label: tr("setup-zero-at"),
         widget,
         value: zero_key(&r.zero),
-        origin: origin(s, r, "zero"),
+        origin: OriginVm::default(),
         pick: None,
         help: None,
     }];
@@ -308,7 +427,7 @@ fn zero_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
     }
 }
 
-fn clearance_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
+fn clearance_group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
     let row = if r.kind.is_rotary() {
         let radius = match &r.clearance {
             Some(ClearanceSpec::Cylinder { radius }) => Some(radius.v),
@@ -336,10 +455,7 @@ fn clearance_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupV
     GroupVm {
         id: "setup-clearance",
         label: tr("setup-clearance"),
-        rows: vec![RowVm {
-            origin: origin(s, r, "clearance"),
-            ..row
-        }],
+        rows: vec![row],
     }
 }
 
@@ -371,23 +487,17 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
         .map(|m| (m.reference.clone(), data(&m.name)));
     let materials = s.tools.materials().into_iter().map(|m| (m.clone(), m));
     let offsets = WORK_OFFSETS.iter().map(|o| ((*o).to_owned(), data(*o)));
-    let plain = |key: &str, id: &str, widget, value: String, field: Option<&'static str>| RowVm {
+    let plain = |key: &str, id: &str, widget, value: String| RowVm {
         key: key.to_owned(),
         label: tr(id),
         widget,
         value,
-        origin: field.map_or_else(OriginVm::default, |f| origin(s, r, f)),
+        origin: OriginVm::default(),
         pick: None,
         help: None,
     };
     let mut rows = vec![
-        plain(
-            "name",
-            "setup-name-label",
-            RowWidget::Text,
-            data(&r.name),
-            None,
-        ),
+        plain("name", "setup-name-label", RowWidget::Text, data(&r.name)),
         plain(
             "kind",
             "setup-kind",
@@ -403,28 +513,24 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
                     .collect(),
             ),
             r.kind.as_str().to_owned(),
-            None,
         ),
         plain(
             "material",
             "setup-material",
             options(materials, r.material.as_deref(), true),
             r.material.clone().unwrap_or_default(),
-            Some("material"),
         ),
         plain(
             "machine",
             "setup-machine",
             options(machines, r.machine.as_deref(), true),
             r.machine.clone().unwrap_or_default(),
-            Some("machine"),
         ),
         plain(
             "work_offset",
             "setup-work-offset",
             options(offsets, Some(&r.work_offset), false),
             data(&r.work_offset),
-            Some("work_offset"),
         ),
     ];
     if r.kind == SetupKind::Indexed {
@@ -435,7 +541,6 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
                 unit: display(FieldKind::Angle, s.project.units).0,
             },
             fmt_num(r.index_angle),
-            Some("index_angle"),
         ));
     }
     GroupVm {
@@ -445,28 +550,35 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
     }
 }
 
+/// The groups of a Setup's rows, without where their values come from.
+fn plain_groups(s: &Snapshot, r: &ResolvedSetup) -> Vec<GroupVm> {
+    let unit = s.project.units;
+    let mut groups = vec![
+        general_group(s, r),
+        bodies_group(s, r),
+        orientation_group(s, r),
+        stock_group(s, r, unit),
+        zero_group(r, unit),
+        clearance_group(r, unit),
+    ];
+    // A three_axis Setup has nothing that turns (the model warns
+    // `setup.fixtures.ignored` for a list it has).
+    if r.kind.is_rotary() {
+        groups.push(fixtures::group(r, unit));
+    }
+    groups.push(geometry_group(s, r));
+    groups
+}
+
 impl SetupVm {
     pub fn new(s: &Snapshot, r: &ResolvedSetup) -> SetupVm {
-        let unit = s.project.units;
         let toolpaths = s.project.setup(&r.id).map_or(0, |x| x.toolpaths.len());
         SetupVm {
             id: r.id.clone(),
             title: data(&r.name),
             groups: {
-                let mut groups = vec![
-                    general_group(s, r),
-                    bodies_group(s, r),
-                    orientation_group(s, r),
-                    stock_group(s, r, unit),
-                    zero_group(s, r, unit),
-                    clearance_group(s, r, unit),
-                ];
-                // A three_axis Setup has nothing that turns (the model
-                // warns `setup.fixtures.ignored` for a list it has).
-                if r.kind.is_rotary() {
-                    groups.push(fixtures::group(s, r, unit));
-                }
-                groups.push(geometry_group(s, r));
+                let mut groups = plain_groups(s, r);
+                inheritance(s, r, &mut groups);
                 for row in groups.iter_mut().flat_map(|g| &mut g.rows) {
                     if row.help.is_none() {
                         let unit = match row.widget {
@@ -654,8 +766,6 @@ fn parse_pick(text: &str) -> Option<AxisPick> {
 /// pick (shown even when `offer` drops it), and `none` as the empty choice
 /// when given.
 fn axis_row(
-    s: &Snapshot,
-    r: &ResolvedSetup,
     (key, label, role): (&str, String, SetupPick),
     current: Option<&AxisPick>,
     none: Option<String>,
@@ -687,7 +797,7 @@ fn axis_row(
         label,
         widget: RowWidget::Choice(o),
         value,
-        origin: origin(s, r, "orientation"),
+        origin: OriginVm::default(),
         pick: Some(role),
         help: None,
     }
@@ -824,8 +934,6 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
     let rows = match &r.orientation {
         Orientation::ThreeAxis { tool_axis, x_axis } => vec![
             axis_row(
-                s,
-                r,
                 (
                     "orientation.tool_axis",
                     tr("orientation-tool-axis"),
@@ -836,8 +944,6 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
                 &all,
             ),
             axis_row(
-                s,
-                r,
                 (
                     "orientation.x_axis",
                     tr("orientation-x-axis"),
@@ -867,8 +973,6 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
             let default = (a_zero_toward.is_none() || !a_zero_along(s, &r.id, rotary_axis, None))
                 .then(|| tr("orientation-default-z"));
             let mut along_row = axis_row(
-                s,
-                r,
                 (
                     "orientation.rotary_axis",
                     tr_args("orientation-rotary-axis-along", &names),
@@ -880,8 +984,6 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
             );
             along_row.help = Some(tr_args("orientation-rotary-axis-help", &names));
             let mut zero = axis_row(
-                s,
-                r,
                 (
                     "orientation.a_zero_toward",
                     tr("orientation-a-zero"),
@@ -1256,6 +1358,9 @@ pub fn setup_edit(snap: &Snapshot, setup: &str, key: &str, text: &str) -> Result
             })
     };
     let length = || eval(FieldKind::Length);
+    if text == INHERIT {
+        return inherit_edit(snap, &r, key);
+    }
     let mut t = Setup::new(setup, "");
     let field = match key.split_once('.').map_or(key, |(a, _)| a) {
         "kind" => return kind_edit(snap, &r, text),
@@ -1426,6 +1531,29 @@ fn kind_edit(snap: &Snapshot, r: &ResolvedSetup, text: &str) -> Result<Edit, Str
     Ok(Edit::Group {
         label: format!("Change kind of {id}"),
         edits,
+    })
+}
+
+/// The edit that makes row `key` take its value from the parent again: the
+/// field is cleared. Taking the parent's kind also rewrites what the other
+/// class of kind needs, as a change of kind does, in one undo step.
+fn inherit_edit(snap: &Snapshot, r: &ResolvedSetup, key: &str) -> Result<Edit, String> {
+    let field = field_of(key).ok_or(NO_FIELD)?;
+    if field != "kind" {
+        return Ok(reset_edit(&r.id, field));
+    }
+    let parent = r
+        .based_on
+        .as_deref()
+        .and_then(|p| resolve_setup(&snap.project, p).ok())
+        .ok_or(NO_FIELD)?;
+    let unset = Edit::set_setup_field(&r.id, "kind", None);
+    Ok(match kind_edit(snap, r, parent.kind.as_str())? {
+        Edit::Group { label, mut edits } => {
+            edits[0] = unset;
+            Edit::Group { label, edits }
+        }
+        _ => unset,
     })
 }
 

@@ -463,6 +463,19 @@ const SHOTS: &[Shot] = &[
             r.h.run_steps(3);
         },
     },
+    Shot {
+        name: "setup-inherited",
+        shows: "A Setup based on another: each list shows \"From Top (…)\" muted, an inherited number is muted with \"from Top\", and the Setup's own index angle has \"Use Top's value\"",
+        crop: Some((950, 190, 330, 650)),
+        run: |r| {
+            r.click("Dark theme");
+            r.app().ui.selection = Selection::Setup("s2".into());
+            r.app().ui.inspector_focus = Some("setup-general");
+            r.h.run_steps(4);
+            r.app().ui.inspector_focus = None;
+            r.h.run_steps(2);
+        },
+    },
 ];
 
 const DATE: &str = "2026-11-04";

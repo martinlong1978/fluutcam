@@ -140,10 +140,11 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** A project with "Setup 1" and a Setup based on it ("New Setup based on selected").
 - **Steps:**
-  1. Select the based-on Setup. Find a value with "Inherited from Setup 1" under it, for example **Material**.
-  2. Change it. Look at the text under it.
-  3. Click **Reset to inherited**.
-- **Expected:** After step 2 the text under the value is gone and **Reset to inherited** is there. After step 3 the value is the parent's again and "Inherited from Setup 1" shows. Each step is one undo step.
+  1. Select the based-on Setup. Look at **Material** and **Work offset**.
+  2. Open the **Material** list and choose another material.
+  3. Open the list again and choose its first entry.
+  4. Open the **Stock** **Type** list.
+- **Expected:** At step 1 each list shows "From Setup 1 (…)" in muted text, with Setup 1's value in the brackets; there is no "Inherited from" line and no reset link. At step 2 the list shows the new material in normal text, and its first entry still reads "From Setup 1 (…)". At step 3 the value is the parent's again, muted. At step 4 the list offers "From Setup 1 (…)" first and, separately, "Material left by Setup 1", which is the selected stock. Each change is one undo step.
 - [ ] Pass
 
 ### UAT-SET-18 Name and sizes cannot be broken
@@ -444,11 +445,11 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Steps:**
   1. Look at **Fixtures** for `s2`.
   2. Type a new **Length** for the chuck and press Enter.
-  3. Click **Reset to inherited** under **In use**.
+  3. Click **Use Top's value** under **In use**.
   4. Click **Remove all fixtures**.
-  5. Click **Reset to inherited** again, then **Make a local copy**.
+  5. Click **Use Top's value** again, then **Make a local copy**.
   6. Select `s1` and look at **Fixtures**.
-- **Expected:** Step 1: **In use** says "2 fixtures" with "Inherited from Top", the two fixtures are listed, and the viewport draws them. Step 2 gives `s2` its own list with the new length; "Inherited from" goes and **Reset to inherited** shows. Step 3 brings back the parent's list and "Inherited from Top". Step 4 makes `s2` have no fixtures (**In use** says "None", the viewport shows none) while `s1` keeps its two. After step 5 the list is `s2`'s own copy, equal to `s1`'s, and **Make a local copy** is gone. `s1` has no "Inherited from" line and no **Make a local copy**.
+- **Expected:** Step 1: **In use** says "2 fixtures" with "from Top" under it, the fixtures' sizes are muted, the two fixtures are listed, and the viewport draws them. Step 2 gives `s2` its own list with the new length; "from Top" goes and **Use Top's value** shows. Step 3 brings back the parent's list and "from Top". Step 4 makes `s2` have no fixtures (**In use** says "None", the viewport shows none) while `s1` keeps its two. After step 5 the list is `s2`'s own copy, equal to `s1`'s, and **Make a local copy** is gone. `s1` has no "from" line and no **Make a local copy**.
 - [ ] Pass
 
 ### UAT-SET-47 No Fixtures group in a 3-axis Setup
@@ -632,4 +633,16 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. Click an empty part of the viewport.
   5. Switch to the light theme and repeat step 2.
 - **Expected:** Every row has an (i) after its name; a check box row has it after the check box. At step 2 a short text says what the radius is, and ends with "Unit: mm." At step 3 the material text stays open with the pointer away. At step 4 it closes and nothing else changes. At step 5 the (i) and the text are as easy to read as in the dark theme.
+- [ ] Pass
+
+### UAT-SET-64 Every inherited row shows its source the same way
+
+- **Preconditions:** `flipside` open. Select Setup `s2` ("Bottom", based on `s1`, "Top").
+- **Steps:**
+  1. Look at **Kind**, **Machine**, **Model axis along A (X)**, **A = 0 toward**, **Location** and the clearance **Radius**.
+  2. Choose "-Z of the model" for **A = 0 toward**.
+  3. Open the **Model axis along A (X)** list and choose its first entry.
+  4. Type 90 for the clearance **Radius** and press Enter. Click **Use Top's value** under it.
+  5. Look at **Index angle**.
+- **Expected:** At step 1 every list shows "From Top (…)" in muted text with Top's value, for example "From Top (+X of the model)", and the radius is muted with "from Top" under it. At step 2 both orientation rows show values of their own in normal text. At step 3 both are "From Top (…)" again. At step 4 the radius is 90 in normal text with **Use Top's value** under it; the link takes Top's value back, muted. At step 5 the angle (180) is `s2`'s own, with **Use Top's value** under it. Each change is one undo step. Every row keeps its (i).
 - [ ] Pass

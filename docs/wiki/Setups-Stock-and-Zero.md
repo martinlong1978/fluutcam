@@ -24,13 +24,13 @@ All lengths in the file are millimetres, whatever unit the project shows. A key 
 
 Select a Setup in the Browser and use its inspector. The lists offer only choices that work for the Setup:
 
-- **Stock.** A 3-axis Setup offers a block by margin, a block of a fixed size, and a body of the model. A rotary or indexed Setup offers a cylinder, or a body of the model. A Setup based on another also offers "From the previous Setup".
+- **Stock.** A 3-axis Setup offers a block by margin, a block of a fixed size, and a body of the model. A rotary or indexed Setup offers a cylinder, or a body of the model. A Setup based on another also offers "Material left by Setup 1" (the stock kind `from_previous`).
 - **Kind.** Rotary and Indexed share their values. Changing to or from 3-axis also rewrites the orientation, the work zero, the stock and the clearance to the defaults of the new kind (one undo step).
 - **Bodies.** A check box for each body, and **Pick** to choose on the model.
 - **Scale and mirror.** **Scale, all axes** takes one factor for the model (for example `25.4` for a model drawn in inches). **Mirror X**, **Mirror Y** and **Mirror Z** flip the model across the model's own planes. Both are about the model's origin, and the Setup's stock, zero and handles follow.
 - **Orientation.** The tool axis and X axis, or the model axis laid along the machine's rotary axis (**Model axis along A (X)**, named from the Setup's machine) and the A = 0 direction. A list of model directions, or **Pick** a face, an edge or an axis arrow of the model. **A = 0 toward** offers only the directions square to the rotary axis, and a new rotary axis brings a valid A = 0 direction in the same undo step.
 - **Work zero.** A 3-axis Setup offers the four top corners, the centre of the top, the four bottom corners, and a point on the model. A rotary or indexed Setup offers the left end, the right end, or a position along the axis.
-- **Inherited values.** A value that a based-on Setup takes from its parent shows "Inherited from" and the parent's name. Edit it to make it the Setup's own. **Reset to inherited** takes the parent's value back.
+- **Inherited values.** In a Setup based on another, each list starts with the inheritance, "From Setup 1 (value)", shown muted while the value is the parent's. Choose another entry to override it, and the first entry to take the parent's back. An inherited number or check box is muted with "from Setup 1" under it; one of the Setup's own has **Use Setup 1's value**. "Material left by Setup 1" in the **Stock** list is a kind of stock (the material the parent's toolpaths left), not the inheritance of the parent's stock.
 
 - **Fixtures.** A rotary or indexed Setup has a **Fixtures** group: add a chuck, a tailstock or a clamp, and edit or remove each one. See [Fixtures](#fixtures) below.
 - **Handles.** Drag the work zero, the block margins or size, a cylinder's radius and length, and the index angle of an indexed Setup on the model. The work zero also snaps to the model's vertices and the centres of its arcs and circles. See [Add a Setup](Add-a-Setup).
@@ -113,7 +113,7 @@ A rotary or indexed Setup can list the **fixtures that turn with the part**, so 
 
 A new fixture starts with a size that fits the stock and does not touch it: a chuck three times the stock's radius wide and 40 % of its length long, a tailstock the stock's radius wide, and a clamp beside the stock on the +Y side. Change the numbers to match your fixture. An entry is checked as the project file is: sizes must be above 0, the tip diameter must not be negative, and each maximum of a clamp must be above its minimum; a refused entry shows the reason under the row and changes nothing. Each add, remove and edit is one undo step.
 
-The list is inherited as a whole. In a Setup based on another that has no list of its own, **In use** says "Inherited from" and the parent's name and shows the parent's fixtures. Editing any of them, or clicking **Make a local copy**, gives the Setup its own copy; **Remove all fixtures** gives it an empty list, which overrides the parent's. **Reset to inherited** takes the parent's list back.
+The list is inherited as a whole. In a Setup based on another that has no list of its own, **In use** and the fixtures are muted, with "from" and the parent's name. Editing any of them, or clicking **Make a local copy**, gives the Setup its own copy; **Remove all fixtures** gives it an empty list, which overrides the parent's. **Use Top's value** (with the parent's name) under **In use** takes the parent's list back.
 
 The viewport draws the fixtures of the selected Setup as blue wire frames in the Setup's frame, at its index angle: a drum for a chuck, a cylinder or cone for a tailstock, and a box for a clamp, which turns with the part. They are drawings for orientation, not solids; you cannot pick them.
 
