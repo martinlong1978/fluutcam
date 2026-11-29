@@ -692,15 +692,15 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Steps 1 and 2: the view does not lose its roll. A drag to the right moves the near side of the model to the right on the screen, as when not rolled. Panning follows the pointer. Step 3: the view turns to look squarely at **Front**, and keeps the roll: the block is still turned a quarter, with the front face square to the screen. Step 4: the view goes home and the roll is cleared, with the block upright. Step 5: the face under the pointer is the one that is selected.
 - [ ] Pass
 
-### UAT-SET-69 Roll from the ribbon and the context menu
+### UAT-SET-69 Roll from the glyphs by the view cube and the context menu
 
 - **Preconditions:** `block` open, Setup `s1` selected.
 - **Steps:**
-  1. In the ribbon, find the **View** group. Hover **Roll clockwise**, then click it.
+  1. Look under the view cube without moving the pointer near it. Hover the clockwise arrow, then click it.
   2. Right-click in the viewport without dragging. Click **Roll anticlockwise**.
-  3. Try the same in each stage of the ribbon.
-  4. Close the project, or start without one, and look at the **View** group.
-- **Expected:** Step 1: the tooltip says "Roll clockwise", and the view turns a quarter turn clockwise, as with the arrow by the cube. Step 2: the context menu has **Roll clockwise** and **Roll anticlockwise**, and the second turns the view back. Step 3: the View group is on every stage and works the same. A right drag still pans and does not open the menu. Step 4: with no project open the buttons are greyed out.
+  3. Look through every stage of the ribbon for roll buttons.
+  4. Close the project, or start without one.
+- **Expected:** Step 1: both curved arrows are drawn all the time, the tooltip says "Roll 90° clockwise", and the view turns a quarter turn clockwise. Step 2: the context menu has **Roll clockwise** and **Roll anticlockwise**, and the second turns the view back. A right drag still pans and does not open the menu. Step 3: no stage has a View group or roll buttons. Step 4: with no project open there is no cube and no arrows.
 - [ ] Pass
 
 ### UAT-SET-70 New Setup based on: choose the kind
@@ -755,4 +755,38 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   1. Look at the status bar.
   2. Open the **Based on** list of the new Setup. Right-click it and point at **Base on…**.
 - **Expected:** Step 1: the status bar says "Added Setup 3" and nothing about sharing a frame. Step 2: the list has only **None**, and **Base on…** is greyed out: a 3-axis Setup cannot be based on an indexed one.
+- [ ] Pass
+
+### UAT-SET-75 A Setup's context menu has the ribbon's commands
+
+- **Preconditions:** `flipside` open, with a toolpath in "Top".
+- **Steps:**
+  1. Right-click "Top" in the Browser. Read the menu.
+  2. Point at **Add toolpath** and choose a gallery, then a type.
+  3. Right-click "Top" and choose **Stock**.
+  4. Right-click "Top". Hover **Move up** and **Detach from parent**.
+  5. In the Setup stage of the ribbon with "Top" selected, compare each name with the menu.
+- **Expected:** Step 1: the menu has, in groups: **Add toolpath**, **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Move up**, **Move down**; **Delete**. Step 2: the galleries are 2D, Holes, 3D and Utility (no Rotary for a 3-axis Setup), and the toolpath is added to "Top" and selected. Step 3: the inspector shows the Setup with the Stock group outlined. Step 4: the greyed-out entries say why in their tooltips ("It is the first in its list.", "This Setup is not based on another."). Step 5: every command has the same name, tooltip text and enabled state in the ribbon and the menu.
+- [ ] Pass
+
+### UAT-SET-76 Right-click in the viewport
+
+- **Preconditions:** `block` open and calculated.
+- **Steps:**
+  1. Right-click a face of the model.
+  2. Right-click a toolpath line.
+  3. Right-click empty space.
+  4. Drag with the right button.
+- **Expected:** Step 1: the face is selected and the menu has **Add toolpath**, **Calculate selected**, **Simulate**, **Stock**, **Work zero** and the two roll commands. Step 2: the toolpath is selected and the menu has its commands (**Calculate selected**, **Simulate**, **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down**, **Delete**) and the roll commands. Step 3: the selection stays and the menu has **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero** and the roll commands. Step 4: the view pans and no menu opens.
+- [ ] Pass
+
+### UAT-SET-77 The inspector offers the commands of the selection
+
+- **Preconditions:** `block` open.
+- **Steps:**
+  1. Select "Top". Look under the heading of the inspector.
+  2. Select a toolpath and look again.
+  3. Click a face in the viewport and look again.
+  4. In the toolpath's inspector click **Disable**, then **Duplicate**, then **Delete**. Undo each.
+- **Expected:** Step 1: a row of buttons: **Add toolpath**, **Calculate selected**, **Simulate**, **New Setup based on selected**, **Rename**, **Delete**. Step 2: **Calculate selected**, **Simulate**, **Duplicate**, **Disable**, **Rename**, **Delete**. Step 3: **Add toolpath**, **Calculate selected**, **Simulate**. Step 4: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
 - [ ] Pass

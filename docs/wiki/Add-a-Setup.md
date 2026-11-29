@@ -40,7 +40,7 @@ A Setup can be **based on** an earlier one. It inherits that Setup's machine, ma
 1. Select the Setup to build on, in the Browser.
 2. In the **Setup** stage click **New Setup based on selected**, and choose the kind from its menu. A rotary or indexed Setup offers **Rotary Setup** and **Indexed Setup**; a 3-axis Setup offers **3-axis Setup**.
 
-The same menu is on the Setup's context menu in the Browser (right-click the Setup, **New Setup based on this**) and under the Setup's name at the top of its inspector.
+The same menu is on the Setup's context menu in the Browser (right-click the Setup, **New Setup based on selected**) and in the row of buttons under the Setup's name at the top of its inspector.
 
 The new Setup stores only what differs: the parent, the stock (`from_previous`), and its kind when that is not the parent's. Changes to the parent flow through to it. The toolpaths are **not** inherited: each Setup has its own list.
 

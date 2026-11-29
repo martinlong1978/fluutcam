@@ -1,6 +1,6 @@
 # D13b: Command reach audit (#27)
 
-Status: audit written before the gaps were filled. Part 2 below says what changed.
+Status: audit as found, with the gaps marked "filled" once the change in §5 closed them. Follow-ups are marked FOLLOW-UP.
 
 Users look for a function in different places: the ribbon, the right-click menu of the thing they want to change, or the inspector of the selected thing. The rule (AGENTS.md, issue #27) is:
 
@@ -9,7 +9,7 @@ Users look for a function in different places: the ribbon, the right-click menu 
 - The inspector offers the commands that change the selected object.
 - All three call one shared command: the same label, enabled state, undo step and shortcut text.
 
-This page lists every command and where it can be reached. `Y` means reachable; a dash means not offered; **GAP** marks a place the rule says should offer it.
+This page lists every command and where it can be reached. `Y` means reachable; a dash means not offered; gap, filled (§5) marks a place the rule says should offer it.
 
 ## 1. The objects
 
@@ -39,9 +39,9 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 | Open | Project | Model / File | - | - | Ctrl+O | none |
 | Save | Project | Model / File | - | - | Ctrl+S | none |
 | Save as | Project | Model / File | - | - | Ctrl+Shift+S | none |
-| Import model | Model | Model / Import | - | - | Ctrl+I | **GAP** Model menu |
-| Re-import model | Model | Model / Import | - | - | - | **GAP** Model menu |
-| Update linked model | Model | - (status bar notice and the Model panel only) | - | - | - | **GAP** ribbon, Model menu |
+| Import model | Model | Model / Import | - | - | Ctrl+I | gap, filled (§5) Model menu |
+| Re-import model | Model | Model / Import | - | - | - | gap, filled (§5) Model menu |
+| Update linked model | Model | - (status bar notice and the Model panel only) | - | - | - | gap, filled (§5) ribbon, Model menu |
 | Undo, Redo | Project | Every stage / Edit | - | - | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | none |
 | Units badge | Project | - (title bar) | - | - | - | not a selection command |
 
@@ -51,15 +51,15 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 |---|---|---|---|---|---|---|
 | New Setup (3-axis, rotary, indexed) | Project | Setup / New Setup | - | - | - | none: adds a Setup anywhere |
 | New Setup based on this (kind) | Setup | Setup / New Setup | Browser | Y | - | none (#26) |
-| Base on…, Detach from parent | Setup | Setup / Based on | Browser | Based on row; Detach not offered | - | **GAP** inspector Detach (the Based on row is a different control) |
-| Stock, Work zero | Setup | Setup / Workpiece | - | The rows themselves | - | **GAP** Setup menu |
-| Edit machine… | Setup | Library / Machines (opens at no Setup) | Browser | Machine combo only | - | **GAP** ribbon Setup stage and inspector |
-| Rename | Setup | - | Browser | - | F2, double-click | **GAP** ribbon, inspector |
-| Move up, Move down | Setup | - | Browser | - | drag | **GAP** ribbon, inspector |
-| Delete | Setup | - | Browser | - | Del | **GAP** ribbon, inspector |
-| Add toolpath (22 types) | Setup | Toolpaths / galleries | - | - | - | **GAP** Setup menu, viewport menu, inspector |
-| Calculate selected | Setup | Toolpaths / Calculate | - | - | - | **GAP** menus, inspector |
-| Simulate | Setup | Simulate | - | - | - | **GAP** menus, inspector |
+| Base on…, Detach from parent | Setup | Setup / Based on | Browser | Based on row; Detach not offered | - | gap, filled (§5) inspector Detach (the Based on row is a different control) |
+| Stock, Work zero | Setup | Setup / Workpiece | - | The rows themselves | - | gap, filled (§5) Setup menu |
+| Edit machine… | Setup | Library / Machines (opens at no Setup) | Browser | Machine combo only | - | gap, filled (§5) ribbon Setup stage and inspector |
+| Rename | Setup | - | Browser | - | F2, double-click | gap, filled (§5) ribbon, inspector |
+| Move up, Move down | Setup | - | Browser | - | drag | gap, filled (§5) ribbon, inspector |
+| Delete | Setup | - | Browser | - | Del | gap, filled (§5) ribbon, inspector |
+| Add toolpath (22 types) | Setup | Toolpaths / galleries | - | - | - | gap, filled (§5) Setup menu, viewport menu, inspector |
+| Calculate selected | Setup | Toolpaths / Calculate | - | - | - | gap, filled (§5) menus, inspector |
+| Simulate | Setup | Simulate | - | - | - | gap, filled (§5) menus, inspector |
 | Pick on the model (several rows) | Setup | - | - | Pick, Done, Clear | Esc ends | field editing, not a command |
 | Use inherited value | Setup | - | - | Row link | - | field editing, not a command |
 
@@ -67,13 +67,13 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 
 | Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
 |---|---|---|---|---|---|---|
-| Rename | Toolpath | - | Browser | - | F2, double-click | **GAP** ribbon, inspector, viewport |
-| Move up, Move down | Toolpath | - | Browser | - | drag | **GAP** ribbon, inspector, viewport |
-| Duplicate | Toolpath | - | Browser | - | - | **GAP** ribbon, inspector, viewport |
-| Disable, Enable | Toolpath | - | Browser | - | - | **GAP** ribbon, inspector, viewport |
-| Delete | Toolpath | - | Browser | - | Del | **GAP** ribbon, inspector, viewport |
-| Calculate selected | Toolpath | Toolpaths / Calculate | - | - | - | **GAP** menus, inspector |
-| Simulate | Toolpath | Simulate | - | - | - | **GAP** menus, inspector |
+| Rename | Toolpath | - | Browser | - | F2, double-click | gap, filled (§5) ribbon, inspector, viewport |
+| Move up, Move down | Toolpath | - | Browser | - | drag | gap, filled (§5) ribbon, inspector, viewport |
+| Duplicate | Toolpath | - | Browser | - | - | gap, filled (§5) ribbon, inspector, viewport |
+| Disable, Enable | Toolpath | - | Browser | - | - | gap, filled (§5) ribbon, inspector, viewport |
+| Delete | Toolpath | - | Browser | - | Del | gap, filled (§5) ribbon, inspector, viewport |
+| Calculate selected | Toolpath | Toolpaths / Calculate | - | - | - | gap, filled (§5) menus, inspector |
+| Simulate | Toolpath | Simulate | - | - | - | gap, filled (§5) menus, inspector |
 | Calculate all | Project | Toolpaths / Calculate | - | - | - | acts on no selection |
 | Post | Project | Post | - | - | - | acts on no selection |
 | Cancel | Job | Every stage / Job; status bar | - | - | - | none |
@@ -85,7 +85,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 | Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
 |---|---|---|---|---|---|---|
 | Add toolpath from the picked face | Face | - | - | - | - | **FOLLOW-UP**: a new feature (seed a toolpath's selection from a face); not wiring |
-| Commands of its Setup (Add toolpath, Calculate, Simulate, Stock, Work zero) | Face | Y | - | Setup editor | - | **GAP** viewport menu: right-click does not pick, and offers only Roll |
+| Commands of its Setup (Add toolpath, Calculate, Simulate, Stock, Work zero) | Face | Y | - | Setup editor | - | gap, filled (§5) viewport menu: right-click does not pick, and offers only Roll |
 | Edge pick | Edge | - | - | - | - | **FOLLOW-UP**: edges cannot be selected on their own |
 
 ### 2.5 Simulation
@@ -101,7 +101,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 |---|---|---|---|---|---|---|
 | Import tools | Tool library | Library | - | - | - | none |
 | Add tool library | Tool library | Library | Button in the list | - | - | none |
-| Remove tool library | Tool library | - | - | - | - | **GAP** a button on the row only; **FOLLOW-UP**: tool libraries are not selectable, so no menu |
+| Remove tool library | Tool library | - | - | - | - | gap, filled (§5) a button on the row only; **FOLLOW-UP**: tool libraries are not selectable, so no menu |
 | Library: Tools, Posts | Library | Library, greyed out | - | - | - | not built yet |
 | Library: Machines | Machine | Library | Setup menu: Edit machine… | - | - | see Setup |
 | Import post | Post | Library | - | - | - | none |
@@ -112,7 +112,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 
 | Command | Object | Ribbon | Menu | Inspector | Keys | Gaps |
 |---|---|---|---|---|---|---|
-| Roll clockwise, anticlockwise | Viewport | Every stage / View | Viewport | - | - | none |
+| Roll clockwise, anticlockwise | Viewport | Not in the ribbon: glyphs under the view cube, always drawn (view navigation, exempt) | Viewport | - | - | none |
 | View cube: faces, edges, corners, Home | Viewport | - | - | - | double-click fits | view navigation, not commands |
 | Orbit, pan, zoom, fit | Viewport | - | - | - | mouse | view navigation |
 
@@ -145,3 +145,15 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 - Fixtures: there is no fixture object in the project yet.
 - A Library stage that lists Tools and Posts (greyed out in the ribbon today).
 - Duplicate Setup.
+
+## 5. What changed
+
+- **One command list.** `Command` gained `Rename`, `MoveUp`, `MoveDown`, `Duplicate`, `ToggleEnabled` (its label turns into Enable), `Delete`, `EditMachine`, `UpdateLinked` and `AddToolpathMenu`. `Command::targets()` says which objects (`Target`: model, Setup, toolpath, face, background) it acts on.
+- **Ribbon.** A **Selected** group (Setup and Toolpaths stages), **Edit machine…** (Setup stage) and **Update linked model** (Model stage). F2 and Del are now keys of the commands (`Command::plain_key`), so their tooltips show them.
+- **Context menus.** `RibbonVm::context_menu(target, viewport)` builds the groups for the Browser (Setup, toolpath, Model and bodies) and the viewport (face, toolpath, background). Both call `ui::ribbon::context_menu`, which runs the entries through `ribbon::run_action`, the ribbon's own code. Right-click selects the row; in the viewport it picks the face or toolpath under the pointer. Add toolpath is a submenu of galleries.
+- **Inspector.** A row of buttons under the heading of a Setup, toolpath or face (`RibbonVm::inspector_commands`), a subset of the object's menu.
+- **Greyed out.** `RibbonVm::why_not` gives the reason, which ends the tooltip of the ribbon button, the menu entry and the inspector button.
+- **View navigation is exempt from the ribbon.** The roll glyphs under the view cube (always drawn), the cube and Home are navigation, not ribbon commands. Roll stays on the viewport menu and runs through `ribbon::run_view`. The test that every selection command is on its menu skips them when checking the ribbon.
+- **Tests.** `every_command_acting_on_a_selection_is_on_its_context_menu` (vm) checks every command against the menu of every target, that every menu entry is in the ribbon, and that the inspector's commands are on the menu.
+
+Left as follow-ups (features, not wiring): add a toolpath from a picked face; selectable edges; tools, posts and tool libraries as selectable objects; the model as a selectable object with an inspector; fixtures (no such object); Duplicate Setup; Move up and down and Detach in the inspector.

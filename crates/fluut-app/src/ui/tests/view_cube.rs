@@ -191,19 +191,6 @@ fn the_roll_arrows_turn_the_view_a_quarter_each_way_and_four_come_round() {
 }
 
 #[test]
-fn the_ribbon_rolls_the_view_through_the_same_command() {
-    let mut h = opened_block();
-    h.get_by_role_and_label(Role::Button, "Roll anticlockwise")
-        .click();
-    h.run_steps(8);
-    assert!(same_angle(camera(&mut h).roll, FRAC_PI_2));
-    h.get_by_role_and_label(Role::Button, "Roll clockwise")
-        .click();
-    h.run_steps(8);
-    assert!(camera(&mut h).roll.abs() < 1e-4);
-}
-
-#[test]
 fn a_face_click_keeps_the_roll_and_home_clears_it() {
     let mut h = opened_block();
     h.get_by_role_and_label(Role::Button, "Roll 90° clockwise")
@@ -241,12 +228,10 @@ fn the_viewport_context_menu_has_the_roll_commands() {
         modifiers: egui::Modifiers::NONE,
     });
     h.run_steps(3);
-    // The ribbon has the same button; the menu's is the one drawn last.
+    // The ribbon has no roll buttons: the only one is the menu item.
     let items = h.get_all_by_role_and_label(Role::Button, "Roll clockwise");
-    assert_eq!(items.count(), 2);
-    h.get_all_by_role_and_label(Role::Button, "Roll clockwise")
-        .last()
-        .expect("the menu item")
+    assert_eq!(items.count(), 1);
+    h.get_by_role_and_label(Role::Button, "Roll clockwise")
         .click();
     h.run_steps(8);
     assert!(same_angle(camera(&mut h).roll, -FRAC_PI_2));
