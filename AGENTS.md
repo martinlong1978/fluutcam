@@ -47,7 +47,8 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
    - Regenerate screenshots with `cargo xtask screenshots` when the UI changes.
    - Run `cargo xtask wiki-reference` when a toolpath setting or a diagnostic changes.
 5. Commit each finished task with a clear message, then go on to the next task without waiting. Stop and ask only for a real product decision, or for anything outward-facing that this file does not already cover.
-6. Keep files LF. On Windows, scripts that rewrite files must write `\n` line endings: in Python, use `open(..., newline='\n')`.
+6. When `Cargo.lock` gains or changes a crate, run `packaging/flatpak/update-cargo-sources.sh` and commit `packaging/flatpak/cargo-sources.json`. Otherwise the `flatpak-sources` CI job fails. After each push to `main`, check that CI passes.
+7. Keep files LF. On Windows, scripts that rewrite files must write `\n` line endings: in Python, use `open(..., newline='\n')`.
 
 ## Branches and parallel agents
 
