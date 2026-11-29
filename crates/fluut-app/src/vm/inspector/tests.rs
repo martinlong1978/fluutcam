@@ -320,6 +320,53 @@ fn every_field_kind_of_every_type_has_an_editor() {
     }
 }
 
+/// Every setting of every toolpath type has an (i) with its help (#24),
+/// with the unit it is shown in.
+#[test]
+fn every_setting_of_every_type_has_help() {
+    use fluut_model::ToolpathTypeId;
+    let mut missing = Vec::new();
+    for t in ToolpathTypeId::ALL {
+        for (path, m) in Params::leaf_fields(t) {
+            let tp = Toolpath::new("x", "x", t, "");
+            let cx = Cx {
+                tp: &tp,
+                tool: None,
+                material: None,
+                unit: DisplayUnit::Inch,
+            };
+            match cx.field(path.clone(), m, &[]).help {
+                Some(h) => assert!(!h.contains('`'), "{h}"),
+                None => missing.push(format!("{}: {path}", t.as_str())),
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "no help in help.ftl for {} settings: {missing:#?}",
+        missing.len()
+    );
+    // The unit follows the project's.
+    let tp = Toolpath::new("x", "x", ToolpathTypeId::Pocket2d, "");
+    let cx = Cx {
+        tp: &tp,
+        tool: None,
+        material: None,
+        unit: DisplayUnit::Inch,
+    };
+    let (path, m) = Params::leaf_fields(ToolpathTypeId::Pocket2d)
+        .into_iter()
+        .find(|(p, _)| p == "passes.stepover")
+        .unwrap();
+    let h = cx.field(path, m, &[]).help.unwrap();
+    assert!(h.ends_with("Unit: in."), "{h}");
+    // A type's own text wins over the shared one.
+    let drill = crate::text::field_help_id("drill", "geometry.drive_faces");
+    assert_eq!(drill, "help-drill-geometry-drive_faces");
+    let pocket = crate::text::field_help_id("pocket_2d", "geometry.drive_faces");
+    assert_eq!(pocket, "help-geometry-drive_faces");
+}
+
 #[test]
 fn points_and_text_are_entered_as_text() {
     let start = "passes.start_point";

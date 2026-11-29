@@ -1187,3 +1187,54 @@ fn a_file_with_an_a_zero_along_the_axis_keeps_its_finding() {
         s.warnings
     );
 }
+
+// --- Help beside each row (#24) --------------------------------------------
+
+/// Rows of every Setup of `s` that have no help.
+fn rows_without_help(s: &Snapshot) -> Vec<String> {
+    s.project
+        .setups
+        .iter()
+        .flat_map(|st| {
+            vm(s, &st.id)
+                .groups
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .filter(|r| r.help.as_deref().is_none_or(|h| h.len() < 20))
+                .map(|r| format!("{}: {}", st.id, r.key))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn every_setup_row_has_help() {
+    let mut missing = Vec::new();
+    // 3-axis: margins, then a size, a point zero and a body stock.
+    let mut j = opened("block");
+    missing.extend(rows_without_help(j.snapshot.as_ref().unwrap()));
+    for (key, text) in [
+        ("stock.kind", "size"),
+        ("zero.choice", "point"),
+        ("scale.0", "2"),
+    ] {
+        missing.extend(rows_without_help(&apply(&mut j, key, text)));
+    }
+    let mut j = opened("plate");
+    missing.extend(rows_without_help(&apply(&mut j, "stock.kind", "body")));
+    // Rotary with every fixture and a typed zero; indexed and based-on.
+    let mut j = opened("shaft");
+    for kind in ["chuck", "tailstock", "clamp"] {
+        apply(&mut j, "fixtures.add", kind);
+    }
+    missing.extend(rows_without_help(&apply(&mut j, "zero.choice", "at")));
+    missing.extend(rows_without_help(&apply(&mut j, "kind", "indexed")));
+    let j = opened("flipside");
+    missing.extend(rows_without_help(j.snapshot.as_ref().unwrap()));
+    assert!(missing.is_empty(), "rows without help: {missing:#?}");
+    // A length row says its unit.
+    let j = opened("block");
+    let v = vm(j.snapshot.as_ref().unwrap(), "s1");
+    let h = v.row("stock.margin.0").unwrap().help.clone().unwrap();
+    assert!(h.ends_with("Unit: mm."), "{h}");
+}

@@ -325,3 +325,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Select the pocket and open its **Geometry** tab.
 - **Expected:** The status bar says "Re-imported 1 models, 0 selections not found". The picked face is still listed. The toolpath still calculates.
 - [ ] Pass
+
+### UAT-TP-34 Help beside each toolpath setting
+
+- **Preconditions:** A project with `block.step`, a 3-axis Setup and a Parallel toolpath, selected.
+- **Steps:**
+  1. On each tab of the inspector, look at the settings.
+  2. On the **Tool** tab, hold the pointer on the (i) after **Tool**, then after **Cut feed**.
+  3. On the **Passes** tab, click the (i) after **Stepover** and move the pointer away. Press Esc.
+  4. Compare the text with the **Stepover** row of the [Parallel](Toolpath-parallel) page.
+- **Expected:** Every setting has an (i) after its name. The Cut feed text ends with its unit ("Unit: mm/min."). At step 3 the text stays open until Esc. At step 4 the text is the same as the page's "What it does", without the unit sentence.
+- [ ] Pass

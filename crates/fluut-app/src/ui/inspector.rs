@@ -3,7 +3,7 @@
 //! The inspector (S 08 §8.5): the selected item's fields, from
 //! [`InspectorVm`]. Changes apply at once as edits; there is no dialog.
 
-use super::UiState;
+use super::{UiState, help};
 use crate::brand::{self, Palette, c};
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
@@ -83,7 +83,7 @@ impl Columns {
             .filter(|r| r.widget != RowWidget::Check)
             .map(|r| r.label.as_str())
             .chain(s.info.iter().map(|(k, _)| k.as_str()))
-            .map(|t| text_width(ui, t))
+            .map(|t| text_width(ui, t) + help::SIZE + ui.spacing().item_spacing.x)
             .fold(0.0, f32::max)
             .clamp(80.0, (width * 0.45).max(80.0));
         let pad = ui.spacing().button_padding.x * 2.0;
@@ -184,11 +184,17 @@ fn setup_row(
 ) {
     // A check box carries its own label.
     let check = matches!(r.widget, RowWidget::Check);
-    let mut label = ui.label(if check { "" } else { &r.label });
-    if let Some(help) = &r.help {
-        label = label.on_hover_text(help);
-    }
     let path = format!("setup/{id}/{}", r.key);
+    // The name and its (i); a check box has both beside the box.
+    let label = ui
+        .horizontal(|ui| {
+            let label = ui.label(if check { "" } else { &r.label });
+            if let Some(text) = r.help.as_deref().filter(|_| !check) {
+                help::mark(ui, &path, text);
+            }
+            label
+        })
+        .inner;
     ui.vertical(|ui| {
         let mut commit = None;
         ui.horizontal(|ui| {
@@ -210,6 +216,9 @@ fn setup_row(
                     let mut on = r.value == "true";
                     if ui.checkbox(&mut on, &r.label).changed() {
                         commit = Some(on.to_string());
+                    }
+                    if let Some(text) = &r.help {
+                        help::mark(ui, &path, text);
                     }
                 }
                 RowWidget::Choice(options) => {
@@ -398,6 +407,7 @@ fn tool_row(ui: &mut egui::Ui, jobs: &mut Jobs, tp: &str, v: &ToolChoiceVm) {
     let mut chosen = None;
     ui.horizontal(|ui| {
         let label = ui.label(tr("inspector-tool"));
+        help::mark(ui, ("tool", tp), &v.help);
         egui::ComboBox::from_id_salt(("tool", tp))
             .selected_text(shown)
             .width(260.0)
@@ -427,7 +437,15 @@ fn field(
     f: &FieldVm,
     p: &Palette,
 ) {
-    let label = ui.label(&f.label);
+    let label = ui
+        .horizontal(|ui| {
+            let label = ui.label(&f.label);
+            if let Some(text) = &f.help {
+                help::mark(ui, (tp, &f.path), text);
+            }
+            label
+        })
+        .inner;
     ui.vertical(|ui| {
         ui.horizontal(|ui| match &f.widget {
             Widget::Number { .. } => number(ui, jobs, state, tp, f, label.id),

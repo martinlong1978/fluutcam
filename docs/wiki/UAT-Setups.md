@@ -621,3 +621,15 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. Choose "+X of the model" for **A = 0 toward**.
 - **Expected:** At step 1 the Setup shows a warning under its name: the machine's rotary axis B turns about Y, which is not supported yet. At step 2 the project shows the finding that the A = 0 direction is parallel to the rotary axis, and **A = 0 toward** still shows "+Z of the model". At step 3 the finding goes and the viewport shows the shaft.
 - [ ] Pass
+
+### UAT-SET-63 Help beside each Setup setting
+
+- **Preconditions:** A project with `shaft.step` and a rotary Setup, selected.
+- **Steps:**
+  1. Look at the rows of the inspector.
+  2. Hold the pointer on the (i) after **Radius** in the **Stock** group.
+  3. Move the pointer away. Click the (i) after **Material**, then move the pointer away.
+  4. Click an empty part of the viewport.
+  5. Switch to the light theme and repeat step 2.
+- **Expected:** Every row has an (i) after its name; a check box row has it after the check box. At step 2 a short text says what the radius is, and ends with "Unit: mm." At step 3 the material text stays open with the pointer away. At step 4 it closes and nothing else changes. At step 5 the (i) and the text are as easy to read as in the dark theme.
+- [ ] Pass

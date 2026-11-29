@@ -9,7 +9,7 @@ use super::fmt_num;
 use super::inspector::{DiagVm, display, num_text};
 use super::pick::SetupPick;
 use crate::session::Snapshot;
-use crate::text::{data, diagnostic, tr, tr_args};
+use crate::text::{data, diagnostic, help_text, tr, tr_args};
 use fluut_core::ops::{DEFAULT_STOCK_MARGIN, RotaryAxisName};
 use fluut_model::edit::{Edit, setup_field_text};
 use fluut_model::params::Num;
@@ -61,7 +61,8 @@ pub struct RowVm {
     pub origin: OriginVm,
     /// A Pick button beside the row starts this pick on the model.
     pub pick: Option<SetupPick>,
-    /// What the setting does, shown beside its name.
+    /// What the setting does, for the (i) beside its name (#24), with its
+    /// unit.
     pub help: Option<String>,
 }
 
@@ -466,6 +467,16 @@ impl SetupVm {
                     groups.push(fixtures::group(s, r, unit));
                 }
                 groups.push(geometry_group(s, r));
+                for row in groups.iter_mut().flat_map(|g| &mut g.rows) {
+                    if row.help.is_none() {
+                        let unit = match row.widget {
+                            RowWidget::Number { unit } => unit,
+                            _ => None,
+                        };
+                        row.help = row_help(&row.key, r.kind.is_rotary())
+                            .and_then(|id| help_text(id, unit));
+                    }
+                }
                 groups
             },
             info: vec![(tr("setup-toolpaths"), toolpaths.to_string())],
@@ -475,6 +486,52 @@ impl SetupVm {
                 .collect(),
         }
     }
+}
+
+/// The help id of Setup row `key` (#24); the rotary orientation rows
+/// bring their own, naming the machine's axis.
+fn row_help(key: &str, rotary: bool) -> Option<&'static str> {
+    let parts: Vec<&str> = key.split('.').collect();
+    Some(match parts.as_slice() {
+        ["name"] => "help-setup-name",
+        ["kind"] => "help-setup-kind",
+        ["material"] => "help-setup-material",
+        ["machine"] => "help-setup-machine",
+        ["work_offset"] => "help-setup-work_offset",
+        ["index_angle"] => "help-setup-index_angle",
+        ["bodies", "all"] => "help-setup-bodies-all",
+        ["bodies", _] => "help-setup-bodies-one",
+        ["orientation", "tool_axis"] => "help-setup-tool_axis",
+        ["orientation", "x_axis"] => "help-setup-x_axis",
+        ["stock", "kind"] => "help-setup-stock-kind",
+        ["stock", "margin", "0"] => "help-setup-stock-margin-0",
+        ["stock", "margin", "1"] => "help-setup-stock-margin-1",
+        ["stock", "margin", "2"] => "help-setup-stock-margin-2",
+        ["stock", "size", _] => "help-setup-stock-size",
+        ["stock", "radius"] => "help-setup-stock-radius",
+        ["stock", "length"] => "help-setup-stock-length",
+        ["stock", "body"] => "help-setup-stock-body",
+        ["zero", "choice"] if rotary => "help-setup-zero-choice-rotary",
+        ["zero", "choice"] => "help-setup-zero-choice",
+        ["zero", "point", _] => "help-setup-zero-point",
+        ["zero", "at"] => "help-setup-zero-at",
+        ["clearance", "offset"] => "help-setup-clearance-offset",
+        ["clearance", "radius"] => "help-setup-clearance-radius",
+        ["fixtures"] => "help-setup-fixtures",
+        ["fixtures", "local"] => "help-setup-fixtures-local",
+        ["fixtures", "add"] => "help-setup-fixtures-add",
+        ["fixtures", "clear"] => "help-setup-fixtures-clear",
+        ["fixtures", _, "remove"] => "help-setup-fixtures-remove",
+        ["fixtures", _, "diameter"] => "help-setup-fixture-diameter",
+        ["fixtures", _, "length"] => "help-setup-fixture-length",
+        ["fixtures", _, "tip_diameter"] => "help-setup-fixture-tip_diameter",
+        ["fixtures", _, "min", _] => "help-setup-fixture-min",
+        ["fixtures", _, "max", _] => "help-setup-fixture-max",
+        ["scale", "all"] => "help-setup-scale-all",
+        ["scale", _] => "help-setup-scale-axis",
+        ["mirror", _] => "help-setup-mirror-axis",
+        _ => return None,
+    })
 }
 
 /// `(id, label)` of every body of the project's sources, in order.

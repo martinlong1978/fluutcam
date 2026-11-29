@@ -120,6 +120,10 @@ If the computer has no usable graphics device, the viewport says so and stays of
 
 Select a **Setup** and the inspector lists its name, kind, material, machine, work offset, stock, work zero and clearance, then its toolpath count. You can edit all of these. Each group starts with a heading and a line across the panel. The **Bodies** and **Orientation** groups have **Pick** buttons for choosing on the model. A **Pick** button is on the same line as its list, to the right. A list that is too long for its box ends in "…"; hold the pointer on it to see all of it. A value taken from the parent Setup shows "Inherited from" and can be reset. See [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero).
 
+**Help beside each setting.** Every setting in the inspector, and in the Settings window, has a small (i) after its name. Hold the pointer on it to read one or two sentences on what the setting does, with the unit it is in. Click it to keep the text open, for a touch screen or a longer text; the next click anywhere, or Esc, closes it. The texts of the toolpath settings are the same as on the [toolpath type pages](Toolpath-Types).
+
+![The help of a setting, held open](images/help-mark.png)
+
 ![The inspector for a toolpath](images/calculated.png)
 
 Select a **toolpath** and the inspector shows its name, its type, its Setup and its tool, then five tabs:

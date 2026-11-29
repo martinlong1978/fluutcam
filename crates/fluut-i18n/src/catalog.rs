@@ -18,10 +18,11 @@ use unic_langid::LanguageIdentifier;
 type Bundle = FluentBundle<FluentResource>;
 
 /// The shipped English resources, by file name.
-pub(crate) const EN_FILES: [(&str, &str); 4] = [
+pub(crate) const EN_FILES: [(&str, &str); 5] = [
     ("app.ftl", include_str!("../locales/en/app.ftl")),
     ("ops.ftl", include_str!("../locales/en/ops.ftl")),
     ("params.ftl", include_str!("../locales/en/params.ftl")),
+    ("help.ftl", include_str!("../locales/en/help.ftl")),
     (
         "diagnostics.ftl",
         include_str!("../locales/en/diagnostics.ftl"),

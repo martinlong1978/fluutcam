@@ -291,6 +291,21 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "help-mark",
+        shows: "The (i) beside a toolpath setting, clicked: its help stays open, with the unit",
+        crop: Some((950, 190, 330, 360)),
+        run: |r| {
+            r.app().ui.inspector_tab = 3;
+            r.h.run_steps(3);
+            let mark =
+                r.h.get_all_by_label("About this setting")
+                    .find(|n| n.rect().left() > 950.0)
+                    .expect("an (i) in the inspector");
+            mark.click();
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "messages",
         shows: "The Messages tab: warnings from a calculation",
         crop: None,

@@ -14,6 +14,7 @@ use std::time::Duration;
 mod editing;
 mod fixtures;
 mod guide;
+mod help;
 mod linked;
 mod orientation;
 mod post_import;

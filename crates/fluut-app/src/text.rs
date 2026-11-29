@@ -87,6 +87,38 @@ pub fn diagnostic(d: &Diagnostic) -> String {
     catalog().get_or(&d.fluent_id(), &d.message)
 }
 
+/// The help of a setting (#24): message `id` as plain text, with the unit
+/// the setting is shown in after it. The texts are shared with the wiki,
+/// where `code` is marked with backquotes; the app shows them plainly.
+pub fn help_text(id: &str, unit: Option<&str>) -> Option<String> {
+    let c = catalog();
+    if !c.has(id) {
+        return None;
+    }
+    let mut s = c.get(id).replace('`', "");
+    if let Some(u) = unit.filter(|u| !u.is_empty()) {
+        let unit = if u == "°" {
+            tr("help-unit-degrees")
+        } else {
+            data(u)
+        };
+        s.push(' ');
+        s.push_str(&tr_args("help-unit", &[("unit", &unit)]));
+    }
+    Some(s)
+}
+
+/// The help id of setting `path` (`group.key…`) of toolpath type `kind`:
+/// the type's own text when it has one, else the one all types share.
+pub fn field_help_id(kind: &str, path: &str) -> String {
+    let own = format!("help-{kind}-{}", path.replace('.', "-"));
+    if catalog().has(&own) {
+        own
+    } else {
+        format!("help-{}", path.replace('.', "-"))
+    }
+}
+
 /// A value that is data, not a message (names, numbers, ids): shown as is.
 /// Kept separate so the pseudo-locale test can tell data from text.
 pub fn data(s: impl Into<String>) -> String {
