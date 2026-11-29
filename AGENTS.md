@@ -23,7 +23,7 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 
 - Work that makes the GUI prototype usable comes first: the ribbon, the viewport, the inspector, and first-project flows.
 - Engine speed work waits unless an issue says otherwise.
-- Make every command easy to find wherever a user looks for it. A command that acts on a selected object is in the ribbon, on that object's context menu (Browser, and viewport where it can be right-clicked), and in the inspector where it changes the object. All three call one shared command, with the same label, enabled state, undo step and shortcut (#27).
+- Make every command easy to find wherever a user looks for it. A command that acts on a selected object is in the ribbon, on that object's context menu (Browser, and viewport where it can be right-clicked), and in the inspector where it changes the object. All three call one shared command, with the same label, enabled state, undo step and shortcut (#27). View navigation controls (the view cube, the roll glyphs below it, Home) are the exception: they live in the viewport and its context menu, not the ribbon.
 - Do not put a path text box in the ribbon or a dialog. Open, Save as, Import and Post output use native file dialogs (`rfd`).
 
 ## Every change
