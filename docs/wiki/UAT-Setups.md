@@ -585,7 +585,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. Click the dashed green arrow.
   4. Click **Undo**. Click **Pick** to the right of **Tool axis (up)** and click the name "+X" at the end of the solid red arrow.
   5. Click **Undo**. Make a rotary Setup with `shaft.step`, click **Pick** to the right of **Rotary axis** and click an arrow.
-- **Expected:** At step 2 there are six arrows: solid +X, +Y and +Z, and dashed -X, -Y and -Z, each with its name. The banner says an axis of the triad can be clicked. The arrow under the pointer becomes thicker and shows "+Y of the model"; the face under it does not light up. At step 3 the pick ends, **X axis** shows "-Y of the model" and the viewport turns to follow. At step 4 **Tool axis (up)** shows "+X of the model". At step 5 the rotary axis takes the model direction of the arrow. Each click is one undo step, the same as choosing the value in the list.
+- **Expected:** At step 2 there are six arrows: solid +X, +Y and +Z, and dashed -X, -Y and -Z, each with its name. The banner says a face, an edge or an arrow can be clicked. The arrow under the pointer becomes thicker and shows "+Y of the model"; the face under it does not light up. At step 3 the pick ends, **X axis** shows "-Y of the model" and the viewport turns to follow. At step 4 **Tool axis (up)** shows "+X of the model". At step 5 the rotary axis takes the model direction of the arrow. Each click is one undo step, the same as choosing the value in the list.
 
 ![Picking a direction on the arrows](images/pick-direction.png)
 

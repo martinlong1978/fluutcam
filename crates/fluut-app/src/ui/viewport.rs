@@ -470,13 +470,16 @@ pub fn show(
                 "pick-banner",
             ),
         };
-        painter.text(
-            rect.center_top() + Vec2::new(0.0, 10.0),
-            egui::Align2::CENTER_TOP,
+        // It wraps clear of the view cube in the top-right corner.
+        let wrap = (rect.width() - 2.0 * (super::view_cube::SIDE + 50.0)).max(120.0);
+        let galley = painter.layout(
             tr_args(banner, &[("field", &field)]),
             egui::FontId::proportional(14.0),
             c(brand::CUTTER_ORANGE),
+            wrap,
         );
+        let at = rect.center_top() + Vec2::new(-galley.size().x / 2.0, 10.0);
+        painter.galley(at, galley, c(brand::CUTTER_ORANGE));
     }
     // What is selected in the view, and the controls.
     let picked = match &state.selection {
