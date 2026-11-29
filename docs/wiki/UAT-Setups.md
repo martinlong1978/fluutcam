@@ -590,3 +590,14 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 ![Picking a direction on the arrows](images/pick-direction.png)
 
 - [ ] Pass
+
+### UAT-SET-60 Orbit all the way round, over the top
+
+- **Preconditions:** `block` open, Setup `s1` selected. Do not orbit yet.
+- **Steps:**
+  1. Drag up and down in the viewport (not on the cube), a long way and in one go if you can. Keep going past the point where you look straight down, and on past a full turn.
+  2. Stop when the model is upside down, with the cube showing **Bottom**. Look at the back of the model.
+  3. With the model still upside down, drag the pointer sideways to the right, then to the left.
+  4. Drag down until the model is upright again. Click a face of the cube while the model is upside down.
+- **Expected:** Step 1: the view does not stop at straight above or straight below. It goes over the top and on round, as sideways dragging does, and the cube turns with it. Step 2: you see the back of the model, upside down. Step 3: the near side of the model moves with the pointer, the same way as when the model is upright. Step 4: the model comes upright again. Clicking a cube face turns the view in one short movement and ends upright, looking at that face.
+- [ ] Pass
