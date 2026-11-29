@@ -212,7 +212,10 @@ fn only_the_library_is_still_to_come() {
             }
         }
     }
-    assert_eq!(library, 3);
+    // Tools and Posts; Machines is built.
+    assert_eq!(library, 2);
+    let r = vm_with(&j, Stage::Library, &Selection::Setup("s1".into()));
+    assert!(r.enabled(Command::LibraryMachines));
 }
 
 #[test]

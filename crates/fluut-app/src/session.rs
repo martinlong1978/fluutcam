@@ -29,7 +29,7 @@ use fluut_model::project::SetupKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::ToolStore;
-use fluut_model::validate::{ValidateCx, validate};
+use fluut_model::validate::{MachineLimits, ValidateCx, validate};
 use fluut_model::{Diagnostic, Severity};
 use fluut_path::{PathStats, ToolpathResult};
 use std::collections::VecDeque;
@@ -37,6 +37,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// The codes of the machine's speed and feed checks (`validate` with the
+/// machine's limits).
+const MACHINE_CHECKS: [&str; 2] = [
+    "param.tool_params.spindle_rpm.machine_range",
+    "param.tool_params.feed.machine_max",
+];
 
 /// Toolpath state shown in the browser (S 08 §8.6). "Calculating" is not
 /// here: the UI takes it from the running job.
@@ -88,6 +95,9 @@ pub struct Snapshot {
     pub tools: ToolStore,
     /// The machines a Setup can name.
     pub machines: Vec<MachineChoice>,
+    /// Every machine definition of the library, built-in and the
+    /// project's own, with where it came from (the Machines window).
+    pub machine_defs: Vec<fluut_model::library::Entry>,
     /// The posts Post can use: the built-in ones and the project's own.
     pub posts: Vec<crate::posts::PostChoice>,
     /// Load findings and Setup frame errors.
@@ -1015,6 +1025,18 @@ impl State {
             .flatten()
             .map(|r| (r.id, r.kind))
             .collect();
+        // The machine's speed and feed limits, also inherited: checked here
+        // with the library as it is now, so a machine saved in the Machines
+        // window is checked at once, without calculating again.
+        let by_ref = self.session.machines();
+        let limits: BTreeMap<String, MachineLimits> = resolve_all(&project)
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                let m = by_ref.get(r.machine.as_deref()?)?.as_ref().ok()?;
+                Some((r.id, m.limits()?))
+            })
+            .collect();
         let mut status = BTreeMap::new();
         let mut diagnostics = BTreeMap::new();
         let mut stats = BTreeMap::new();
@@ -1026,6 +1048,7 @@ impl State {
                 let cx = ValidateCx {
                     material: s.material.as_deref(),
                     setup_kind: kinds.get(&s.id).copied().unwrap_or(SetupKind::ThreeAxis),
+                    machine: limits.get(&s.id),
                     ..ValidateCx::new(tool)
                 };
                 let mut diags = validate(t, &cx);
@@ -1038,7 +1061,13 @@ impl State {
                     .filter(|r| r.hash == hash)
                     .map(|r| &r.report);
                 if let Some(r) = report {
-                    for d in &r.diagnostics {
+                    // The machine checks above are newer than the
+                    // calculation's, whose hash does not cover the machine.
+                    for d in r
+                        .diagnostics
+                        .iter()
+                        .filter(|d| !MACHINE_CHECKS.contains(&d.code.as_str()))
+                    {
                         push_unique(&mut diags, d.clone());
                     }
                 }
@@ -1113,6 +1142,14 @@ impl State {
             project,
             tools: self.session.tools.clone(),
             machines: self.session.machine_choices(),
+            machine_defs: self
+                .session
+                .library
+                .entries()
+                .iter()
+                .filter(|e| e.kind == fluut_model::library::DefKind::Machine)
+                .cloned()
+                .collect(),
             posts: crate::posts::library_choices(&self.session.library),
             warnings,
             status,

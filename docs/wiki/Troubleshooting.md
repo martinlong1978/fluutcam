@@ -10,7 +10,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **No file dialog opens** (Linux). The dialogs use the desktop portal, `xdg-desktop-portal`, with a backend for your desktop. Install it and start FluutCAM again. Meanwhile you can start the window with the project as the first argument: `fluutcam my-part.fluut`.
 
-**A ribbon button is greyed out.** It does not apply now. Save, Save as, Import model and Post need an open project. New Setup based on selected needs a selected Setup. The toolpath buttons need a Setup. Undo and Redo need something to undo or redo. Re-import needs a model. While a job runs, most buttons wait; the status bar shows the job. The Library buttons are always greyed out: they are not built yet.
+**A ribbon button is greyed out.** It does not apply now. Save, Save as, Import model and Post need an open project. New Setup based on selected needs a selected Setup. The toolpath buttons need a Setup. Undo and Redo need something to undo or redo. Re-import needs a model. While a job runs, most buttons wait; the status bar shows the job. **Machines** on the Library tab needs an open project; Tools and Posts there are always greyed out: they are not built yet.
 
 **The window says "Failed: ..." in red.** The last job failed and changed nothing. The text says why. Import problems are in [Import a model](Import-a-Model).
 

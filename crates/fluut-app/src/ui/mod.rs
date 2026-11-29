@@ -15,6 +15,7 @@ mod help;
 mod icons;
 mod inspector;
 mod linked;
+mod machines;
 mod post_import;
 mod project;
 mod ribbon;
@@ -106,6 +107,8 @@ pub struct UiState {
     pub post_import: crate::vm::post_import::PostImport,
     /// The tool library import (D16 §10.2).
     pub tool_import: crate::vm::tool_import::ToolImport,
+    /// The Machines window (spec 02 §2.3).
+    pub machines: crate::vm::machines::MachinesWindow,
     /// The browser's "Add tool library…" button was pressed; the frame
     /// opens the dialog (the browser has no access to the dialogs).
     pub add_tool_library: bool,
@@ -152,6 +155,7 @@ impl Default for UiState {
             pending: None,
             post_import: Default::default(),
             tool_import: Default::default(),
+            machines: Default::default(),
             add_tool_library: false,
             tool_lib_note: None,
             guide: GuideState::default(),
@@ -415,6 +419,7 @@ impl FluutApp {
         linked::report(ui.ctx(), &mut self.ui);
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         post_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        machines::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         guide::show(
             ui.ctx(),
             &mut self.jobs,

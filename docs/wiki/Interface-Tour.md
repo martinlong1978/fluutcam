@@ -23,7 +23,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward).
 - **Post**: **Post** and the list of posts.
-- **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). Tools, Machines and Posts are greyed out ("Coming soon"): browsing and editing the libraries is not built yet.
+- **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, where you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). Tools and Posts are greyed out ("Coming soon"): browsing and editing those libraries is not built yet.
 - **Edit** (on every stage): **Undo** and **Redo**.
 - **Job**: **Cancel**, available while a job runs.
 
@@ -65,7 +65,7 @@ Hover over a toolpath to see its type, tool and status.
 
 **Duplicate.** Right-click a toolpath and choose **Duplicate**. The copy is named "<name> copy", goes right after the original and is selected.
 
-**Context menu.** Right-click a row: Rename, Move up, Move down, Duplicate and Disable or Enable (toolpaths only), Delete.
+**Context menu.** Right-click a row: Rename, Move up, Move down, Duplicate and Disable or Enable (toolpaths only), **Edit machine…** (Setups only: opens the Machines window at the Setup's machine), Delete.
 
 Each of these is one undo step. They need an idle program: Duplicate waits while a job runs.
 
