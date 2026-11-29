@@ -551,4 +551,42 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   1. Orbit so a part of the model is behind the cube. Click a face of the cube.
   2. In the toolpath's Geometry tab, click **Pick** for the drive faces, then click a face of the cube. Press Esc.
 - **Expected:** Step 1: the view turns, and the toolpath stays selected: the inspector still shows "Pocket floor raster". Step 2: the view turns, and the count of picked faces does not change.
+
+### UAT-SET-57 Group headings and Pick beside its list
+
+- **Preconditions:** A project with `block.step` and a 3-axis Setup, selected. Use the dark theme, then the light theme.
+- **Steps:**
+  1. Look at the inspector from **Setup** down to **Clearance**.
+  2. Look at the **Tool axis (up)** and **X axis** rows.
+  3. Change **Kind** to Rotary (on a machine with a rotary axis) and look at the **Orientation** group again.
+  4. Hold the pointer on a list whose text ends in "…".
+- **Expected:** Each group (Setup, Bodies, Orientation, Stock, Work zero, Clearance and so on) starts with a heading in larger text and a line across the panel. A heading is not in the column of the row names. The lists and boxes of all groups start at the same left edge, and all lists have the same width. The **Pick** button is on the same line as its list, to the right, for **Tool axis (up)**, **X axis**, **Rotary axis** and **A = 0 toward**, and to the right of **All bodies**. The **Pick** buttons line up. After **Pick**, **Done** takes its place on the same line. A long value ends in "…" and its tooltip shows all of it.
+- [ ] Pass
+
+### UAT-SET-58 The axis names in the viewport
+
+- **Preconditions:** A project with `block.step` and a 3-axis Setup, selected.
+- **Steps:**
+  1. Look at the arrows at the work zero.
+  2. Zoom in and out with the wheel, and orbit the view.
+  3. Change to the light theme and look again.
+- **Expected:** The end of the red arrow says X, the green one Y and the blue one Z, in the colour of the arrow. The names stay the same size at every zoom and move with the ends of the arrows. They are easy to read in both themes.
+
+![The handles on the model](images/setup-handles.png)
+
+- [ ] Pass
+
+### UAT-SET-59 Pick a direction on the axis arrows
+
+- **Preconditions:** A project with `block.step` and a 3-axis Setup, selected.
+- **Steps:**
+  1. Click **Pick** to the right of **X axis**.
+  2. Look at the arrows at the work zero. Move the pointer over the solid green arrow, then off it.
+  3. Click the dashed green arrow.
+  4. Click **Undo**. Click **Pick** to the right of **Tool axis (up)** and click the name "+X" at the end of the solid red arrow.
+  5. Click **Undo**. Make a rotary Setup with `shaft.step`, click **Pick** to the right of **Rotary axis** and click an arrow.
+- **Expected:** At step 2 there are six arrows: solid +X, +Y and +Z, and dashed -X, -Y and -Z, each with its name. The banner says a face, an edge or an arrow can be clicked. The arrow under the pointer becomes thicker and shows "+Y of the model"; the face under it does not light up. At step 3 the pick ends, **X axis** shows "-Y of the model" and the viewport turns to follow. At step 4 **Tool axis (up)** shows "+X of the model". At step 5 the rotary axis takes the model direction of the arrow. Each click is one undo step, the same as choosing the value in the list.
+
+![Picking a direction on the arrows](images/pick-direction.png)
+
 - [ ] Pass

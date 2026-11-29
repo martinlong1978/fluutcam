@@ -156,6 +156,9 @@ pub struct SetupScene {
     pub bounds: Option<Bounds>,
     /// Model vertices and arc centres the work zero can snap to.
     pub snap: Vec<SnapPoint>,
+    /// The directions in W of the model's +X, +Y and +Z (unit vectors);
+    /// `None` when W is the model frame.
+    pub model_axes: Option<[[f32; 3]; 3]>,
 }
 
 /// A point of the model the work zero snaps to (S 08 §8.4): a vertex of a

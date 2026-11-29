@@ -46,8 +46,84 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
     }
 }
 
-/// The Setup editor: one titled grid per group. The group Stock or Work
-/// zero pointed at is outlined and scrolled to.
+/// The widths that line the Setup editor's rows up: the label column of
+/// every group, the combo boxes and the Pick button (#16, #17).
+#[derive(Copy, Clone, Debug)]
+struct Columns {
+    label: f32,
+    combo: f32,
+    pick: f32,
+}
+
+/// Grid spacing of the editor: between the columns, and between rows.
+const GRID_SPACING: [f32; 2] = [12.0, 4.0];
+/// The widest a combo box gets; a narrow panel makes them narrower.
+const COMBO_MAX: f32 = 180.0;
+const COMBO_MIN: f32 = 100.0;
+
+fn text_width(ui: &egui::Ui, text: impl Into<egui::WidgetText>) -> f32 {
+    text.into()
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x
+}
+
+impl Columns {
+    fn of(ui: &egui::Ui, s: &SetupVm) -> Columns {
+        let width = ui.available_width();
+        let label = s
+            .groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .filter(|r| r.widget != RowWidget::Check)
+            .map(|r| r.label.as_str())
+            .chain(s.info.iter().map(|(k, _)| k.as_str()))
+            .map(|t| text_width(ui, t))
+            .fold(0.0, f32::max)
+            .clamp(80.0, (width * 0.45).max(80.0));
+        let pad = ui.spacing().button_padding.x * 2.0;
+        let pick = text_width(ui, tr("pick-start")).max(text_width(ui, tr("pick-done"))) + pad;
+        let value = width - label - GRID_SPACING[0];
+        let combo = (value - pick - ui.spacing().item_spacing.x).clamp(COMBO_MIN, COMBO_MAX);
+        Columns { label, combo, pick }
+    }
+}
+
+/// A section heading of the inspector (#16): its text over a line across
+/// the panel. Screen readers hear it as a heading.
+fn section(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
+    let galley = egui::WidgetText::from(egui::RichText::new(text).strong().size(14.5)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        ui.available_width(),
+        egui::TextStyle::Body,
+    );
+    let size = egui::vec2(ui.available_width(), galley.size().y + 4.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let painter = ui.painter();
+    painter.galley(rect.left_top(), galley, c(p.text));
+    painter.hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1.0, c(p.line)),
+    );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+    ui.ctx().accesskit_node_builder(resp.id, |n| {
+        n.set_role(egui::accesskit::Role::Heading);
+        n.clear_value();
+        n.set_label(text);
+    });
+    resp
+}
+
+/// The Setup editor: one section per group, each a grid whose columns line
+/// up with the others'. The group Stock or Work zero pointed at is
+/// outlined and scrolled to.
 fn setup(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, s: &SetupVm, p: &Palette) {
     ui.heading(&s.title);
     for d in &s.diagnostics {
@@ -55,10 +131,14 @@ fn setup(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, s: &SetupVm, p
     }
     ui.separator();
     egui::ScrollArea::vertical().show(ui, |ui| {
-        for g in &s.groups {
-            let head = ui.label(egui::RichText::new(&g.label).color(c(p.text)).strong());
+        let cols = Columns::of(ui, s);
+        for (i, g) in s.groups.iter().enumerate() {
+            if i > 0 {
+                ui.add_space(10.0);
+            }
+            let head = section(ui, &g.label, p);
             if state.inspector_focus == Some(g.id) {
-                let rect = head.rect.expand2(egui::vec2(6.0, 2.0));
+                let rect = head.rect.expand2(egui::vec2(2.0, 2.0));
                 ui.painter().rect_stroke(
                     rect,
                     egui::CornerRadius::same(3),
@@ -67,21 +147,22 @@ fn setup(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, s: &SetupVm, p
                 );
                 head.scroll_to_me(Some(egui::Align::TOP));
             }
+            ui.add_space(4.0);
             egui::Grid::new(("setup", &s.id, g.id))
                 .num_columns(2)
-                .spacing([12.0, 4.0])
-                .min_col_width(110.0)
+                .spacing(GRID_SPACING)
+                .min_col_width(cols.label)
                 .show(ui, |ui| {
                     for r in &g.rows {
-                        setup_row(ui, jobs, state, &s.id, r, p);
+                        setup_row(ui, jobs, state, &s.id, r, p, cols);
                     }
                 });
-            ui.add_space(8.0);
         }
+        ui.add_space(10.0);
         egui::Grid::new(("info", &s.id))
             .num_columns(2)
-            .spacing([12.0, 4.0])
-            .min_col_width(110.0)
+            .spacing(GRID_SPACING)
+            .min_col_width(cols.label)
             .show(ui, |ui| {
                 for (k, v) in &s.info {
                     ui.label(egui::RichText::new(k).color(c(p.weak_text)));
@@ -99,6 +180,7 @@ fn setup_row(
     id: &str,
     r: &RowVm,
     p: &Palette,
+    cols: Columns,
 ) {
     // A check box carries its own label.
     let check = matches!(r.widget, RowWidget::Check);
@@ -106,48 +188,61 @@ fn setup_row(
     let path = format!("setup/{id}/{}", r.key);
     ui.vertical(|ui| {
         let mut commit = None;
-        ui.horizontal(|ui| match &r.widget {
-            RowWidget::ReadOnly => {
-                ui.label(&r.value);
-            }
-            RowWidget::Text => commit = entry(ui, state, &path, &r.value, None, label.id, ""),
-            RowWidget::Number { unit } => {
-                let help = tr("inspector-entry-help");
-                commit = entry(ui, state, &path, &r.value, *unit, label.id, &help);
-            }
-            RowWidget::Action => {
-                if ui.button(&r.value).clicked() {
-                    commit = Some("true".to_owned());
+        ui.horizontal(|ui| {
+            match &r.widget {
+                RowWidget::ReadOnly => {
+                    ui.label(&r.value);
+                }
+                RowWidget::Text => commit = entry(ui, state, &path, &r.value, None, label.id, ""),
+                RowWidget::Number { unit } => {
+                    let help = tr("inspector-entry-help");
+                    commit = entry(ui, state, &path, &r.value, *unit, label.id, &help);
+                }
+                RowWidget::Action => {
+                    if ui.button(&r.value).clicked() {
+                        commit = Some("true".to_owned());
+                    }
+                }
+                RowWidget::Check => {
+                    let mut on = r.value == "true";
+                    if ui.checkbox(&mut on, &r.label).changed() {
+                        commit = Some(on.to_string());
+                    }
+                }
+                RowWidget::Choice(options) => {
+                    let shown = options
+                        .iter()
+                        .find(|(v, _)| *v == r.value)
+                        .map_or(r.value.as_str(), |(_, l)| l.as_str());
+                    // Every combo box has the same width; a long value is
+                    // cut short, and its tooltip has all of it.
+                    let size = egui::vec2(cols.combo, ui.spacing().interact_size.y);
+                    let layout = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(size, layout, |ui| {
+                        egui::ComboBox::from_id_salt(&path)
+                            .selected_text(shown)
+                            .width(cols.combo)
+                            .truncate()
+                            .show_ui(ui, |ui| {
+                                for (v, l) in options {
+                                    if ui.selectable_label(*v == r.value, l).clicked()
+                                        && *v != r.value
+                                    {
+                                        commit = Some(v.clone());
+                                    }
+                                }
+                            })
+                            .response
+                            .labelled_by(label.id)
+                            .on_hover_text(shown);
+                    });
                 }
             }
-            RowWidget::Check => {
-                let mut on = r.value == "true";
-                if ui.checkbox(&mut on, &r.label).changed() {
-                    commit = Some(on.to_string());
-                }
-            }
-            RowWidget::Choice(options) => {
-                let shown = options
-                    .iter()
-                    .find(|(v, _)| *v == r.value)
-                    .map_or(r.value.as_str(), |(_, l)| l.as_str());
-                egui::ComboBox::from_id_salt(&path)
-                    .selected_text(shown)
-                    .width(180.0)
-                    .show_ui(ui, |ui| {
-                        for (v, l) in options {
-                            if ui.selectable_label(*v == r.value, l).clicked() && *v != r.value {
-                                commit = Some(v.clone());
-                            }
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
+            // Pick on the same line, right of the control (#17).
+            if let Some(role) = r.pick {
+                setup_pick_button(ui, state, id, role, cols.pick);
             }
         });
-        if let Some(role) = r.pick {
-            setup_pick_button(ui, state, id, role);
-        }
         if let Some(text) = commit
             && let Some(snap) = jobs.snapshot.clone()
         {
@@ -175,18 +270,28 @@ fn setup_row(
 }
 
 /// Pick or Done beside a Setup row: starts or ends the pick on the model.
-fn setup_pick_button(ui: &mut egui::Ui, state: &mut UiState, setup: &str, role: SetupPick) {
+fn setup_pick_button(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    setup: &str,
+    role: SetupPick,
+    width: f32,
+) {
     let picking = state
         .pick
         .as_ref()
         .is_some_and(|p| p.setup.as_ref() == Some(&(setup.to_owned(), role)));
     let name = tr(role.label_id());
+    let size = egui::vec2(width, ui.spacing().interact_size.y);
     if picking {
-        if ui.button(tr("pick-done")).clicked() {
+        if ui
+            .add_sized(size, egui::Button::new(tr("pick-done")))
+            .clicked()
+        {
             state.pick = None;
         }
     } else if ui
-        .button(tr("pick-start"))
+        .add_sized(size, egui::Button::new(tr("pick-start")))
         .on_hover_text(tr_args("pick-start-for", &[("field", &name)]))
         .clicked()
     {
