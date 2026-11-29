@@ -25,7 +25,6 @@ The window is a first version. The ribbon drives everything the window can do. T
 - **Picking the unit when importing** a DXF, SVG or STL file. FluutCAM assumes the project's unit and warns.
 - **Running scripts.** Scripts run from the command line ([Scripting](Scripting)).
 - **Keeping the window's layout, theme and other choices.** The window starts with the default layout and the dark theme.
-- **Asking about unsaved changes** when you close the window. New project and Open do ask.
 - **Languages other than English.** All the text goes through a catalog ready for translation, but only English ships.
 
 Small thing you may notice: some error messages, such as a bad STEP file, show internal wording.

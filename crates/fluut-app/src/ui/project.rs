@@ -1,23 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! What happens with the answer of a file dialog, and the "discard unsaved
-//! changes?" question that a project-replacing answer can raise. The ribbon
+//! What happens with the answer of a file dialog, and the "unsaved
+//! changes" question that a project-replacing answer can raise. The ribbon
 //! asks the dialog (`ui::ribbon`); the frame passes the path here.
 
 use super::UiState;
 use crate::dialogs::{DialogKind, Dialogs, Picked};
-use crate::jobs::{Jobs, PostRequest};
-use crate::text::tr;
+use crate::jobs::{JobKind, Jobs, Outcome, PostRequest};
+use crate::text::{tr, tr_args};
+use crate::vm::unsaved::{Choice, Guard, Next, Saved, Seen, Step};
 use eframe::egui;
 use fluut_model::project::DisplayUnit;
 use std::path::PathBuf;
-
-/// A project-replacing action waiting for the answer to "discard changes?".
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Pending {
-    Open(PathBuf),
-    New(PathBuf, DisplayUnit),
-}
 
 /// The folder of the open project's file.
 fn dir_of(jobs: &Jobs) -> Option<PathBuf> {
@@ -101,66 +95,172 @@ pub fn units_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         state.new_project = None;
     } else if let Some(u) = answer {
         state.new_project = None;
-        let new = Pending::New(path, u);
-        if jobs.snapshot.as_ref().is_some_and(|s| s.dirty) {
-            state.pending = Some(new);
-        } else {
-            run(jobs, new);
+        request(ctx, jobs, state, Next::New(path, u));
+    }
+}
+
+fn is_dirty(jobs: &Jobs) -> bool {
+    jobs.snapshot.as_ref().is_some_and(|s| s.dirty)
+}
+
+/// Does `next`, asking first when that would throw away unsaved changes.
+pub fn request(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: Next) {
+    if is_dirty(jobs) {
+        state.pending = Some(Guard::new(next));
+    } else {
+        run(ctx, jobs, state, next);
+    }
+}
+
+fn run(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: Next) {
+    match next {
+        Next::Open(path) => jobs.open(path),
+        Next::New(path, units) => jobs.new_project(path, units),
+        Next::Close => {
+            // The next close request is the one sent here: let it through.
+            state.closing = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
 }
 
-/// The "discard unsaved changes?" window for a pending Open or New.
-pub fn discard_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
-    let Some(p) = state.pending.clone() else {
+/// A close request of the window (its button, Alt+F4, a quit from the OS)
+/// with unsaved changes is cancelled and asked about instead.
+pub fn intercept_close(ctx: &egui::Context, jobs: &Jobs, state: &mut UiState) {
+    if state.closing || !ctx.input(|i| i.viewport().close_requested()) || !is_dirty(jobs) {
+        return;
+    }
+    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+    if state.pending.is_none() {
+        state.pending = Some(Guard::new(Next::Close));
+    }
+}
+
+/// How the last job ended, for the guard.
+fn saved(jobs: &Jobs) -> Saved {
+    match &jobs.last {
+        Some((JobKind::Save, Outcome::Saved { .. })) => Saved::Yes,
+        Some((JobKind::Save, Outcome::Failed(_) | Outcome::Cancelled)) => Saved::Failed,
+        _ => Saved::Other,
+    }
+}
+
+/// Work that closing the window would stop.
+fn stops_work(jobs: &Jobs) -> Option<JobKind> {
+    jobs.running
+        .as_ref()
+        .map(|r| r.kind)
+        .filter(|k| matches!(k, JobKind::Calculate | JobKind::Simulate | JobKind::Post))
+}
+
+/// The question: Save, Don't save or Cancel. Keys: S, D, C and Esc; Enter
+/// presses the focused button, which is Save at first.
+fn ask_window(ctx: &egui::Context, jobs: &Jobs, next: &Next) -> Option<Choice> {
+    let name = jobs
+        .snapshot
+        .as_ref()
+        .map_or_else(String::new, |s| s.file_name());
+    let mut answer = None;
+    egui::Modal::new(egui::Id::new("UnsavedChangesModal")).show(ctx, |ui| {
+        ui.heading(tr("unsaved-title"));
+        ui.label(tr_args("unsaved-text", &[("name", &name)]));
+        if matches!(next, Next::Close)
+            && let Some(kind) = stops_work(jobs)
+        {
+            let id = if kind == JobKind::Simulate {
+                "unsaved-running-simulation"
+            } else {
+                "unsaved-running"
+            };
+            ui.colored_label(ui.visuals().warn_fg_color, tr(id));
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let save = ui.button(tr("unsaved-save"));
+            if ctx.memory(|m| m.focused().is_none()) {
+                save.request_focus();
+            }
+            if save.clicked() {
+                answer = Some(Choice::Save);
+            }
+            if ui.button(tr("unsaved-discard")).clicked() {
+                answer = Some(Choice::Discard);
+            }
+            if ui.button(tr("unsaved-cancel")).clicked() {
+                answer = Some(Choice::Cancel);
+            }
+        });
+        ui.weak(tr("unsaved-keys"));
+    });
+    let none = egui::Modifiers::NONE;
+    let key = |k| ctx.input_mut(|i| i.consume_key(none, k));
+    if key(egui::Key::Escape) || key(egui::Key::C) {
+        answer = Some(Choice::Cancel);
+    } else if key(egui::Key::S) {
+        answer = Some(Choice::Save);
+    } else if key(egui::Key::D) {
+        answer = Some(Choice::Discard);
+    }
+    answer
+}
+
+/// The unsaved-changes question, and what follows the answer: the save, a
+/// Save as dialog for a project without a file, and then the action.
+pub fn unsaved_prompt(
+    ctx: &egui::Context,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    dialogs: &mut Dialogs,
+) {
+    let Some(mut guard) = state.pending.take() else {
         return;
     };
-    let mut answer = None;
-    egui::Window::new(tr("discard-title"))
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .show(ctx, |ui| {
-            ui.label(tr("discard-text"));
-            ui.horizontal(|ui| {
-                if ui.button(tr("discard-yes")).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(tr("discard-no")).clicked() {
-                    answer = Some(false);
-                }
-            });
+    let mut step = Step::Wait;
+    if guard.is_asking()
+        && let Some(c) = ask_window(ctx, jobs, &guard.next)
+    {
+        let has_file = jobs.snapshot.as_ref().is_some_and(|s| s.path.is_file());
+        step = guard.choose(c, has_file);
+    }
+    if step == Step::Wait {
+        step = guard.poll(Seen {
+            busy: jobs.is_busy(),
+            finished: jobs.finished,
+            last: saved(jobs),
+            dialog_open: dialogs.is_open(),
         });
-    match answer {
-        Some(true) => {
-            state.pending = None;
-            run(jobs, p);
+    }
+    match step {
+        Step::Wait => {}
+        Step::Save => jobs.save(),
+        Step::AskPath => ask(jobs, state, dialogs, DialogKind::SaveAs),
+        Step::SaveAs(p) => jobs.save_as(p),
+        Step::Run(next) => {
+            run(ctx, jobs, state, next);
+            return;
         }
-        Some(false) => state.pending = None,
-        None => {}
+        Step::Stop => return,
     }
-}
-
-fn run(jobs: &mut Jobs, p: Pending) {
-    match p {
-        Pending::Open(path) => jobs.open(path),
-        Pending::New(path, units) => jobs.new_project(path, units),
-    }
+    state.pending = Some(guard);
 }
 
 /// Acts on a path the user chose in a dialog. Replacing a project with
 /// unsaved changes asks first.
-pub fn picked(jobs: &mut Jobs, state: &mut UiState, p: Picked) {
+pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Picked) {
     use DialogKind as K;
-    let dirty = jobs.snapshot.as_ref().is_some_and(|s| s.dirty);
     let replace = match p.kind {
-        K::Open => Some(Pending::Open(p.path.clone())),
+        K::Open => Some(Next::Open(p.path.clone())),
         _ => None,
     };
     match (p.kind, replace) {
         (K::New(u), _) => state.new_project = Some((p.path, u)),
-        (_, Some(r)) if dirty => state.pending = Some(r),
-        (_, Some(r)) => run(jobs, r),
+        (_, Some(r)) => request(ctx, jobs, state, r),
+        // The Save as of a Save that the question asked for.
+        (K::SaveAs, None) if state.pending.as_ref().is_some_and(Guard::awaits_path) => {
+            if let Some(g) = state.pending.as_mut() {
+                g.path_picked(p.path);
+            }
+        }
         (K::SaveAs, None) => jobs.save_as(p.path),
         (K::Import, None) if super::linked::is_linked_file(&p.path) => jobs.read_link(p.path),
         (K::Import, None) => jobs.import_model(p.path),
