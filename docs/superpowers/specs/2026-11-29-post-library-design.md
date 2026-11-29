@@ -1,0 +1,164 @@
+# Built-in hobby controller posts: design
+
+Date: 2026-11-29. Status: draft for the maintainer's approval.
+
+## Intent
+
+FluutCAM should ship really good posts for the controllers hobby and small-shop machines use.
+Imported posts from other products are too thin for advanced milling: a typical grbl post has no
+arcs, no helixes and no tool change handling. The built-in posts are written from the ground up,
+from each controller's public documentation, and use the layered post format (`extends` and
+`mixins`, spec 05 §5.2). Each post is as complete as its controller allows.
+
+Every post declares what its controller can do. Where a controller cannot do something, the engine
+makes up for it (for example, arcs become short lines), refuses with a clear message, or drops it
+with a warning. A toolpath never turns into wrong G-code silently.
+
+## Goals
+
+- A capability model: every feature a post may lack is a declared capability, with a defined engine
+  fallback when it is missing.
+- Built-in posts for LinuxCNC, Tormach PathPilot, grbl 1.1, grblHAL, FluidNC, Mach3, Mach4, UCCNC,
+  RepRapFirmware (Duet), Marlin, Masso, Centroid (Acorn, CNC12) and PlanetCNC.
+- One layer tree, with shared behaviour in parents and mixins, never copied between siblings.
+- User-set post options (for example the tool change style or the spindle start delay) that the
+  machine and the user can override through the existing layering.
+- Output checked by the controllers' own interpreters wherever a free one exists.
+
+## Non-goals
+
+- Laser, plasma, drag-knife and 3D printing modes. Marlin and RepRapFirmware are posted for milling
+  only. (My call; they can come later as mixins.)
+- Industrial dialects (Fanuc, Haas, Siemens, Heidenhain). The tree leaves room for `fluut/fanuc`.
+- Probing routines other than a tool length re-probe at a tool change.
+- Spline output (spec 05 OQ-07).
+- Changes to the post importers. Imported posts keep working as they do.
+
+## Anti-goals
+
+- Wrong output without a word: any fallback that changes what the machine does must be reported.
+- Content taken from other products' posts. Sources are the controllers' public documentation only,
+  cited in the capability table.
+- A post that works only on one machine because of hidden assumptions (fixed park position, fixed
+  spindle delay). Those are options.
+- Copying blocks between sibling posts instead of layering them.
+
+## Constraints
+
+- Posts use the `fluut.post/1` TOML format, `extends` and `mixins`. Built-in layers are never
+  edited by users; a change ships as a new version (spec 05 §5.2.1).
+- The toolpath stays exact and machine-independent. All fallbacks happen in the post engine, so
+  switching posts never needs a recalculation (spec 05 §5.6).
+- The post engine stays in `fluut-post` and keeps its layer position (`cargo xtask check-layers`).
+
+## Approaches
+
+- **A. Engine first, then posts.** Build every engine feature first, then write all posts. Each post
+  is complete when it lands, but nothing usable arrives for a long time, and engine features are
+  designed without a real post using them.
+- **B. One post at a time.** Finish LinuxCNC, extending the engine as needed, then grbl, and so on.
+  Usable posts arrive early, but later controllers force rework of features built for earlier ones.
+- **C. Capability table first, then the engine against the whole table, then posts family by
+  family.** Chosen by the maintainer. The table is cheap research that shows every engine gap
+  before anything is designed, so the engine features are right the first time, and posts still
+  arrive one family at a time.
+
+## The capability model
+
+Today a post already declares `arcs`, `helix`, `rotary`, `spline`, `cycles`, `feed.rotary_method`,
+`line_numbering` and the `output` limits, and the engine linearizes arcs and expands canned cycles
+it cannot post. This design widens that into one model. Each capability has:
+
+- a declaration in the post (a section or key, inherited and overridable like any other key);
+- a fallback, one of: **emulate** (the engine produces equivalent moves), **refuse** (posting stops
+  with a message naming the Setup, the toolpath and what is missing), or **drop with a warning**;
+- a warning in the post output (`PostOutput.warnings`, which exists) whenever a fallback changes
+  what the machine does. The window must show these warnings after posting; if it does not yet,
+  that is part of step 2.
+
+| Capability | Declared as (sketch) | When missing |
+|---|---|---|
+| Arcs, per plane | `arcs.enabled`, `arcs.planes` (exists) | Emulate: lines within the toolpath tolerance (exists) |
+| Arc form | `arcs.centre_mode`, radius limits, `max_sweep_deg` (exists) | Emulate: R form and sweep splitting (exist); add IJK absolute if missing |
+| Helixes | `helix.enabled`, `helix.planes` (exists) | Emulate: lines (exists) |
+| Canned cycles, per kind | `cycles.supported` (exists) | Emulate: moves and dwells (exists). Tapping: refuse, never emulate |
+| Cutter compensation | the `cutter_comp_*` blocks (exist) | Refuse (exists) |
+| Tool change | `tool_change.method`: `atc`, `m6_manual`, `pause`, `none` | `pause`: the engine writes spindle off, safe retract, park, M0 with a message, optional re-probe. `none`: refuse a multi-tool program, or split it into one file per tool (option) |
+| Tool length offset | `tool_length.method`: `g43_h`, `g43_1`, `none` | `none` with several tools: needs a re-probe or one file per tool, else refuse |
+| Work offsets | `work_offsets`: the list available (G54-G59, G59.1-G59.3, G54.1 Pn) | Refuse a Setup whose offset is not available |
+| Machine-coordinate moves | `machine_moves` (G53) | Emulate: retract to the safe Z in work coordinates, with a warning |
+| Park and home | `park.method`: `g28`, `g30`, `g53`, `none`, and a position option | Drop with a warning |
+| Spindle | directions, speed range, `spindle.start_delay`, `spindle.controlled` | Clamp speed with a warning. Not controlled: M0 "start the spindle" prompt (option) or drop with a warning |
+| Coolant | `coolant.kinds`: flood, mist, air | Drop with a warning |
+| Dwell | `dwell.units`: seconds or milliseconds | Convert |
+| Feed | max feed, `feed.rotary_method` (exists) | Clamp with a warning; rotary feed as spec 05 §5.7 |
+| Rotary axis | the rotary mixins, continuous or index only, `max_angle_per_line` (exists) | Refuse a continuous rotary Setup on an index-only post |
+| Path control | blending (G64 P Q), exact stop (G61) | Drop with a warning |
+| Program form | `%`, O-number, line numbers (exist), max line length, comment style or none, allowed characters, file size split (exists) | Emulate: strip or reshape comments, split lines and files |
+| Units | G20 or G21 output (exists) | Convert |
+
+Exact key names are for the builder. The table is a sketch of what must be expressible, not the
+final schema.
+
+## Post options
+
+A post declares named options with a type, a default and a help text, for example
+`tool_change_style`, `spindle_start_delay`, `park_position`, `one_file_per_tool`. Machine
+definitions and user posts override them through the existing layering (spec 05 §5.2.3).
+Templates and the engine read them like other values. Showing and editing them in the Machines
+window is a separate, later issue.
+
+## The layer tree
+
+```
+fluut/gcode                RS-274/NGC core (exists)
+├─ fluut/linuxcnc          (exists; deepened)
+│  └─ fluut/pathpilot      Tormach
+├─ fluut/grbl              grbl 1.1 (exists; deepened)
+│  ├─ fluut/grblhal
+│  └─ fluut/fluidnc
+├─ fluut/mach3
+│  ├─ fluut/mach4
+│  └─ fluut/uccnc
+├─ fluut/reprap            RepRapFirmware 3 (Duet)
+├─ fluut/marlin
+├─ fluut/masso
+├─ fluut/centroid          Acorn, CNC12
+└─ fluut/planetcnc
+
+mixins: rotary-a (exists), rotary-b, toolchange-pause, toolchange-reprobe, inverse-time-feed,
+        no-arcs, line-numbers, inch
+```
+
+Only current major firmware versions get their own post. Where a family member differs only in a
+few blocks, it extends its parent and patches those blocks. The tree may change where the
+capability table shows a better parent (for example, if UCCNC turns out closer to Mach4 than to
+Mach3).
+
+## Validation
+
+- Every post has golden tests on the reference toolpath suite (spec 05 §5.11), covering every
+  capability it declares and every fallback it relies on.
+- A dialect check per post, generated from its declared capabilities, rejects any word, code or
+  form the controller does not accept.
+- Where a free interpreter exists, CI runs the output through it: LinuxCNC's standalone `rs274`
+  interpreter and the grbl and grblHAL simulators. (My call; the builder confirms each one can run
+  in CI.) Mach3 and other closed controllers rely on the dialect check and on maintainer UAT.
+
+## Work order
+
+1. The capability table, `docs/design/D18-controller-capabilities.md`: one row per capability, one
+   column per controller, each cell cited to public documentation.
+2. The engine capability model, the fallbacks, the post report findings and the post options,
+   designed against the whole table. Several issues.
+3. Posts family by family: LinuxCNC and PathPilot; grbl, grblHAL and FluidNC; Mach3, Mach4 and
+   UCCNC; RepRapFirmware and Marlin; Masso, Centroid and PlanetCNC. One issue per family, each with
+   the wiki page for its controllers and UAT cases.
+4. The interpreter checks in CI, alongside the first family that can use them.
+
+## Left to the builder
+
+- Exact TOML keys and how the capability declarations map onto the existing post sections.
+- How fallbacks and findings are built inside the emitter.
+- How each free interpreter is built and run in CI.
+- The test models for the reference toolpath suite.
