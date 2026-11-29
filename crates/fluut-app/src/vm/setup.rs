@@ -497,6 +497,7 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
         help: None,
     };
     let mut rows = vec![
+        based_on_row(s, r),
         plain("name", "setup-name-label", RowWidget::Text, data(&r.name)),
         plain(
             "kind",
@@ -547,6 +548,29 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
         id: "setup-general",
         label: tr("setup-general"),
         rows,
+    }
+}
+
+/// The Setup this one is based on (#26): "None", then the earlier Setups
+/// it can be based on. A parent the rules would not offer, from a file, is
+/// listed too, so the row shows it.
+fn based_on_row(s: &Snapshot, r: &ResolvedSetup) -> RowVm {
+    let mut o = vec![(String::new(), tr("setup-based-on-none"))];
+    o.extend(based_on::parents(s, &r.id));
+    if let Some(p) = r.based_on.as_deref()
+        && !o.iter().any(|(id, _)| id == p)
+    {
+        let name = s.project.setup(p).map_or(p, |x| x.name.as_str());
+        o.push((p.to_owned(), data(name)));
+    }
+    RowVm {
+        key: "based_on".to_owned(),
+        label: tr("setup-based-on"),
+        widget: RowWidget::Choice(o),
+        value: r.based_on.clone().unwrap_or_default(),
+        origin: OriginVm::default(),
+        pick: None,
+        help: None,
     }
 }
 
@@ -605,6 +629,7 @@ impl SetupVm {
 fn row_help(key: &str, rotary: bool) -> Option<&'static str> {
     let parts: Vec<&str> = key.split('.').collect();
     Some(match parts.as_slice() {
+        ["based_on"] => "help-setup-based_on",
         ["name"] => "help-setup-name",
         ["kind"] => "help-setup-kind",
         ["material"] => "help-setup-material",
@@ -1364,6 +1389,10 @@ pub fn setup_edit(snap: &Snapshot, setup: &str, key: &str, text: &str) -> Result
     let mut t = Setup::new(setup, "");
     let field = match key.split_once('.').map_or(key, |(a, _)| a) {
         "kind" => return kind_edit(snap, &r, text),
+        "based_on" => {
+            let parent = (!text.is_empty()).then_some(text);
+            return based_on::base_on_edit(snap, setup, parent);
+        }
         "bodies" => {
             let on = text == "true";
             return match key.strip_prefix("bodies.") {
@@ -1562,6 +1591,7 @@ pub fn reset_edit(setup: &str, field: &str) -> Edit {
     Edit::set_setup_field(setup, field, None)
 }
 
+pub mod based_on;
 mod fixtures;
 
 #[cfg(test)]

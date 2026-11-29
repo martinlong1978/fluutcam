@@ -8,11 +8,13 @@ use crate::brand::{self, Palette, c};
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
 use crate::text::{data, tr, tr_args};
+use crate::vm::Selection;
 use crate::vm::inspector::{
     DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, height_edit, number_edit,
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
+use crate::vm::ribbon::Command;
 use crate::vm::setup::{INHERIT, RowVm, RowWidget, SetupVm, reset_edit, setup_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
@@ -126,6 +128,12 @@ fn section(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
 /// outlined and scrolled to.
 fn setup(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, s: &SetupVm, p: &Palette) {
     ui.heading(&s.title);
+    // The ribbon's New Setup based on, for this Setup (#26).
+    let vm = super::ribbon::vm_for(jobs, state, &Selection::Setup(s.id.clone()));
+    let item = vm.item(Command::NewSetupBasedOn);
+    if let Some(a) = super::ribbon::submenu(ui, &item, &tr("browser-new-based-on")) {
+        super::ribbon::run_based_on(&a, &vm, jobs);
+    }
     for d in &s.diagnostics {
         diag(ui, d);
     }

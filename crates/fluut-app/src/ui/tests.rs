@@ -11,6 +11,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use fluut_model::project::DisplayUnit;
 use std::time::Duration;
 
+mod based_on;
 mod editing;
 mod fixtures;
 mod guide;
@@ -225,6 +226,8 @@ fn each_stage_renders_its_commands_in_both_themes() {
                 "New Rotary Setup",
                 "New Indexed Setup",
                 "New Setup based on selected",
+                "Base on…",
+                "Detach from parent",
                 "Stock",
                 "Work zero",
             ],
@@ -612,8 +615,11 @@ fn ribbon_adds_setups_and_toolpaths_and_undoes() {
     settle(&mut h);
     assert_eq!(app(&mut h).ui.selection, Selection::Setup("s1".into()));
     h.get_all_by_label("Setup 1").next().unwrap();
-    // New Setup based on the selected one.
+    // New Setup based on the selected one: a 3-axis parent offers 3-axis.
     h.get_by_label("New Setup based on selected").click();
+    h.run_steps(3);
+    h.get_by_label("3-axis Setup").click();
+    h.run_steps(2);
     settle(&mut h);
     let s = snapshot(&mut h);
     assert_eq!(s.project.setups.len(), 2);

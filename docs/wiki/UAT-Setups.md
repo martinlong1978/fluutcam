@@ -60,7 +60,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** UAT-SET-01 done, with "Setup 1" selected.
 - **Steps:**
-  1. Click **New Setup based on selected** in the Setup stage.
+  1. Click **New Setup based on selected** in the Setup stage, and choose **3-axis Setup**, the only entry of its menu.
 - **Expected:** "Setup 2" is added with kind `three_axis` (the kind of the Setup it is based on). The inspector shows it takes the machine, material and bodies of "Setup 1", and that its stock comes from the previous Setup. It has no toolpaths of its own.
 - [ ] Pass
 
@@ -76,23 +76,23 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** A project with `shaft.step` and a rotary "Setup 1", selected.
 - **Steps:**
-  1. Click **New Setup based on selected**.
-- **Expected:** "Setup 2" is added with kind `rotary`. There is no way to ask for a 3-axis Setup based on a rotary one: the button takes the kind of the selected Setup.
+  1. Click **New Setup based on selected**, and choose **Rotary Setup**.
+- **Expected:** The menu offers **Rotary Setup** and **Indexed Setup**, and no 3-axis Setup. "Setup 2" is added with kind `rotary`.
 - [ ] Pass
 
 ### UAT-SET-10 Based on a 3-axis Setup gives a 3-axis Setup
 
 - **Preconditions:** A project with a model and a 3-axis "Setup 1", selected.
 - **Steps:**
-  1. Click **New Setup based on selected**.
-- **Expected:** The new Setup has kind `three_axis`. The window cannot make a rotary Setup based on a 3-axis one (the project file could, and it is refused: `setup.add.kind`).
+  1. Click **New Setup based on selected**, and choose **3-axis Setup**.
+- **Expected:** The menu offers only **3-axis Setup**. The new Setup has kind `three_axis`. The window cannot make a rotary Setup based on a 3-axis one (the project file could, and it is refused: `setup.add.kind`).
 - [ ] Pass
 
 ### UAT-SET-11 An indexed Setup based on an indexed one
 
 - **Preconditions:** A project with `shaft.step` and an indexed "Setup 1" (from **New Indexed Setup**), selected.
 - **Steps:**
-  1. Click **New Setup based on selected**.
+  1. Click **New Setup based on selected**, and choose **Indexed Setup**.
 - **Expected:** "Setup 2" is added with kind `indexed`, and its stock comes from the previous Setup.
 - [ ] Pass
 
@@ -701,4 +701,58 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. Try the same in each stage of the ribbon.
   4. Close the project, or start without one, and look at the **View** group.
 - **Expected:** Step 1: the tooltip says "Roll clockwise", and the view turns a quarter turn clockwise, as with the arrow by the cube. Step 2: the context menu has **Roll clockwise** and **Roll anticlockwise**, and the second turns the view back. Step 3: the View group is on every stage and works the same. A right drag still pans and does not open the menu. Step 4: with no project open the buttons are greyed out.
+- [ ] Pass
+
+### UAT-SET-70 New Setup based on: choose the kind
+
+- **Preconditions:** `flipside` open: "Top" (indexed) and "Bottom" (based on Top).
+- **Steps:**
+  1. Select "Top". In the **Setup** stage click **New Setup based on selected**. Hold the pointer on **Rotary Setup**, then click it.
+  2. Right-click "Top" in the Browser and point at **New Setup based on this**. Choose **Indexed Setup**.
+  3. Select "Top". Under its name at the top of the inspector, click **New Setup based on this** and choose **Indexed Setup**.
+  4. Open the `block` project. Select its Setup and click **New Setup based on selected**.
+- **Expected:** Steps 1 to 3: each menu lists **Rotary Setup** and **Indexed Setup** and no 3-axis Setup; the tooltip at step 1 says "New Rotary Setup based on Top". Each adds a Setup based on Top, of the kind chosen, selected in the Browser, in one undo step. Its **Based on** row says "Top". Step 4: the menu lists only **3-axis Setup**.
+- [ ] Pass
+
+### UAT-SET-71 Detach a Setup from its parent
+
+- **Preconditions:** `flipside` open. Select "Bottom".
+- **Steps:**
+  1. Look at the **Based on** row at the top of the inspector, and at **Machine**, **Model axis along A (X)** and the stock.
+  2. Open the **Based on** list and choose **None**.
+  3. Look at the same rows again, and at the viewport.
+  4. Undo.
+- **Expected:** Step 1: **Based on** shows "Top", its list has **None** and **Top**, and the other rows show "From Top (…)". Step 3: **Based on** shows **None**. Machine, orientation, work zero and index angle have the same values as before, now in normal text with no "From Top" and no **Use Top's value**. The stock is the block Top had, as its own stock, not "Material left by Top". The viewport does not move. Step 4: one undo brings back "Top" and the inherited rows.
+- [ ] Pass
+
+### UAT-SET-72 Base a Setup on an earlier one
+
+- **Preconditions:** `shaft.step` imported, with **New Rotary Setup** clicked twice: "Setup 1" and "Setup 2", neither based on the other.
+- **Steps:**
+  1. Look at the status bar, just after adding "Setup 2".
+  2. Select "Setup 2". Open the **Based on** list.
+  3. Choose "Setup 1".
+  4. Change **Machine** of "Setup 1".
+- **Expected:** Step 1: the status bar says "Added Setup 2. To share the frame of Setup 1, choose Setup 1 in Based on, at the top of the inspector." Step 2: the list has **None** and "Setup 1". Step 3: **Based on** shows "Setup 1"; each row whose value is the same as Setup 1's now shows "From Setup 1 (…)" muted, and the rest keep their values in normal text. Nothing in the viewport moves. It is one undo step. Step 4: the machine of "Setup 2" follows.
+- [ ] Pass
+
+### UAT-SET-73 Base on and Detach from the ribbon and the context menu
+
+- **Preconditions:** `flipside` open.
+- **Steps:**
+  1. Select "Top". In the **Setup** stage look at the **Based on** group: **Base on…** and **Detach from parent**.
+  2. Select "Bottom". Click **Base on…**.
+  3. Click **Detach from parent**.
+  4. Right-click "Bottom" in the Browser. Point at **Base on…** and choose **Top**.
+  5. Right-click "Top" in the Browser.
+- **Expected:** Step 1: both are greyed out: Top has nothing before it and no parent. Step 2: the menu lists **Top**, ticked and greyed out, since it is already the parent. Step 3: Bottom is detached, as in UAT-SET-71. Step 4: Bottom is based on Top again: its values equal to Top's are inherited. Step 5: the menu has **New Setup based on this**, **Base on…** and **Detach from parent**, the last two greyed out. The commands have the same names in the ribbon, the menu and the inspector, and each is one undo step.
+- [ ] Pass
+
+### UAT-SET-74 A 3-axis Setup is not offered a rotary parent
+
+- **Preconditions:** `flipside` open. Click **New 3-axis Setup**.
+- **Steps:**
+  1. Look at the status bar.
+  2. Open the **Based on** list of the new Setup. Right-click it and point at **Base on…**.
+- **Expected:** Step 1: the status bar says "Added Setup 3" and nothing about sharing a frame. Step 2: the list has only **None**, and **Base on…** is greyed out: a 3-axis Setup cannot be based on an indexed one.
 - [ ] Pass

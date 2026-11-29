@@ -38,13 +38,28 @@ FluutCAM assumes your part lies along the X axis through the model origin. If it
 A Setup can be **based on** an earlier one. It inherits that Setup's machine, material, orientation, bodies and work zero, and it starts from the material the earlier Setup left behind. Use it to flip or turn a part and carry on, and to machine the second side from the stock the first side left.
 
 1. Select the Setup to build on, in the Browser.
-2. In the **Setup** stage click **New Setup based on selected**. The new Setup has the same kind as the one you selected.
+2. In the **Setup** stage click **New Setup based on selected**, and choose the kind from its menu. A rotary or indexed Setup offers **Rotary Setup** and **Indexed Setup**; a 3-axis Setup offers **3-axis Setup**.
 
-The new Setup stores only what differs: the parent and the stock (`from_previous`). Changes to the parent flow through to it. The toolpaths are **not** inherited: each Setup has its own list.
+The same menu is on the Setup's context menu in the Browser (right-click the Setup, **New Setup based on this**) and under the Setup's name at the top of its inspector.
 
-The button makes a Setup of the selected Setup's kind. (A 3-axis Setup cannot be based on a rotary or indexed one, or the other way round, because the orientation and zero could not carry over; a project file that does this is refused with "a ... Setup cannot be based on the ... Setup".)
+The new Setup stores only what differs: the parent, the stock (`from_previous`), and its kind when that is not the parent's. Changes to the parent flow through to it. The toolpaths are **not** inherited: each Setup has its own list.
+
+A 3-axis Setup cannot be based on a rotary or indexed one, or the other way round, because the orientation and zero could not carry over. So an indexed Setup can share the frame of a rotary one, but a 3-axis Setup cannot. (A project file that does this is refused with "a ... Setup cannot be based on the ... Setup".)
 
 The index angle of an indexed Setup (for example 0 and then 180 degrees for two sides) is a box in its inspector. The reference project `flipside` is a worked example.
+
+### Change what a Setup is based on
+
+The **Based on** row, at the top of the Setup's inspector, names the Setup it is based on. Its list has **None** and every earlier Setup it can be based on: those of the same class of kind (3-axis, or rotary and indexed). A Setup can only be based on one that comes before it.
+
+- **Choose a Setup** to base this one on it. Each value that equals that Setup's is then inherited from it, and the others stay this Setup's own, so nothing the Setup shows changes. Use it when you made a separate rotary or indexed Setup and want it to share the frame of an earlier one.
+- **Choose None** to detach the Setup. FluutCAM copies the values it inherits into it, so nothing it shows changes, and it no longer follows the earlier Setup. Stock that was the material the earlier Setup left becomes that Setup's stock.
+
+Each is one undo step. The same commands are in the ribbon's **Based on** group (**Base on…** and **Detach from parent**) and on the Setup's context menu in the Browser. **Base on…** lists the Setups it can be based on, with the current one ticked.
+
+![The context menu of a Setup based on another](images/setup-context-menu.png)
+
+When you add a rotary or indexed Setup with **New Rotary Setup** or **New Indexed Setup** and the project already has one, the status bar says how to base the new Setup on it to share its frame.
 
 ## Edit a Setup
 

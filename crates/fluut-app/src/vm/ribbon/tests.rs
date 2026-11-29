@@ -63,6 +63,20 @@ fn ids_are_pinned_and_unique() {
         (Command::NewSetup(SetupKind::Rotary), "setup.new_rotary"),
         (Command::NewSetup(SetupKind::Indexed), "setup.new_indexed"),
         (Command::NewSetupBasedOn, "setup.new_based_on"),
+        (
+            Command::NewBasedOn(SetupKind::ThreeAxis),
+            "setup.new_based_on:three_axis",
+        ),
+        (
+            Command::NewBasedOn(SetupKind::Rotary),
+            "setup.new_based_on:rotary",
+        ),
+        (
+            Command::NewBasedOn(SetupKind::Indexed),
+            "setup.new_based_on:indexed",
+        ),
+        (Command::BaseOn, "setup.base_on"),
+        (Command::Detach, "setup.detach"),
         (Command::Stock, "setup.stock"),
         (Command::WorkZero, "setup.work_zero"),
         (Command::CalculateSelected, "toolpath.calculate_selected"),
@@ -132,6 +146,8 @@ fn stages_hold_their_commands() {
             "setup.new_rotary",
             "setup.new_indexed",
             "setup.new_based_on",
+            "setup.base_on",
+            "setup.detach",
             "setup.stock",
             "setup.work_zero",
             "view.roll_cw",
@@ -203,9 +219,16 @@ fn stages_hold_their_commands() {
 #[test]
 fn every_command_is_on_a_stage() {
     let j = Jobs::start(|| {});
+    // A command in a menu of the ribbon is on its stage too.
     let shown: BTreeSet<_> = Stage::ALL
         .into_iter()
-        .flat_map(|s| ids(&vm(&j, s)))
+        .flat_map(|s| {
+            vm(&j, s)
+                .all_commands()
+                .into_iter()
+                .map(Command::id)
+                .collect::<Vec<_>>()
+        })
         .collect();
     for c in Command::all() {
         assert!(shown.contains(c.id()), "{}", c.id());
@@ -433,4 +456,80 @@ fn the_roll_commands_need_a_project_but_not_a_free_worker() {
     assert_eq!(Command::RollClockwise.roll_turn(), Some(-quarter));
     assert_eq!(Command::RollAnticlockwise.roll_turn(), Some(quarter));
     assert!(Command::Undo.roll_turn().is_none());
+}
+
+fn menu_commands(r: &RibbonVm, c: Command) -> Vec<(Command, bool)> {
+    r.item(c)
+        .menu
+        .expect("a menu")
+        .into_iter()
+        .map(|m| match m.action {
+            MenuAction::Run(c) => (c, m.enabled),
+            other @ MenuAction::BaseOn(_) => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn new_setup_based_on_offers_the_kinds_the_parent_allows() {
+    use SetupKind as K;
+    let flip = opened("flipside");
+    let r = vm_with(&flip, Stage::Setup, &Selection::Setup("s1".into()));
+    assert_eq!(
+        menu_commands(&r, Command::NewSetupBasedOn),
+        [
+            (Command::NewBasedOn(K::Rotary), true),
+            (Command::NewBasedOn(K::Indexed), true)
+        ]
+    );
+    assert!(!r.enabled(Command::NewBasedOn(K::ThreeAxis)));
+    let item = r.item(Command::NewBasedOn(K::Rotary));
+    assert_eq!(item.label, "Rotary Setup");
+    assert_eq!(item.tooltip, "New Rotary Setup based on Top");
+    let block = opened("block");
+    let r = vm(&block, Stage::Setup);
+    assert_eq!(
+        menu_commands(&r, Command::NewSetupBasedOn),
+        [(Command::NewBasedOn(K::ThreeAxis), true)]
+    );
+    assert!(!r.enabled(Command::NewBasedOn(K::Rotary)));
+    // With no project, every kind is listed and none can run.
+    let none = Jobs::start(|| {});
+    let r = vm(&none, Stage::Setup);
+    let m = menu_commands(&r, Command::NewSetupBasedOn);
+    assert_eq!(m.len(), 3);
+    assert!(m.iter().all(|(_, on)| !on));
+}
+
+#[test]
+fn base_on_and_detach_follow_the_parent() {
+    let flip = opened("flipside");
+    // Top is first: nothing to base it on, and no parent to leave.
+    let r = vm_with(&flip, Stage::Setup, &Selection::Setup("s1".into()));
+    assert!(!r.enabled(Command::BaseOn) && !r.enabled(Command::Detach));
+    assert_eq!(r.item(Command::BaseOn).menu, Some(Vec::new()));
+    // Bottom is based on Top: Top is listed, ticked, and cannot be chosen
+    // again; Detach can run.
+    let r = vm_with(&flip, Stage::Setup, &Selection::Setup("s2".into()));
+    assert!(r.enabled(Command::Detach) && r.enabled(Command::BaseOn));
+    let m = r.item(Command::BaseOn).menu.unwrap();
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].label, "Top");
+    assert_eq!(m[0].action, MenuAction::BaseOn("s1".into()));
+    assert!(m[0].checked && !m[0].enabled);
+    assert_eq!(
+        r.item(Command::Detach).tooltip,
+        "Copy the values Bottom inherits into it, and base it on no other Setup"
+    );
+    // A second root rotary Setup can be based on either.
+    let mut j = opened("flipside");
+    j.add_setup(SetupKind::Rotary, None);
+    j.wait();
+    let id = j.snapshot.as_ref().unwrap().project.setups[2].id.clone();
+    let r = vm_with(&j, Stage::Setup, &Selection::Setup(id));
+    assert!(r.enabled(Command::BaseOn) && !r.enabled(Command::Detach));
+    let m = r.item(Command::BaseOn).menu.unwrap();
+    let labels: Vec<&str> = m.iter().map(|x| x.label.as_str()).collect();
+    assert_eq!(labels, ["Top", "Bottom"]);
+    assert!(m.iter().all(|x| x.enabled && !x.checked));
 }
