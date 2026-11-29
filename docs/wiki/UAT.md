@@ -39,7 +39,7 @@ The tests use the ribbon: click the stage tab (Model, Setup, Toolpaths, Simulate
 | [Import](UAT-Import) | UAT-IMP | STEP, DXF, SVG and STL files, copying, units, bad files, no project; linked `.craftx` models (UAT-IMP-24 to 33): change notice, Update and each outcome, broken toolpaths and Pick again, opening from the command line; faces that meet at their edges and look round (UAT-IMP-35) |
 | [Setups](UAT-Setups) | UAT-SET | 3-axis, rotary, indexed, based on another, editing, inherited values, kind, bodies, body stock, orientation (also on the axis arrows), scale and mirror, handles and snapping, fixtures, the index angle dial, failures; the view cube in the viewport (UAT-SET-52 to 56); inspector layout and axis names (UAT-SET-57 to 59); orbiting all the way round (UAT-SET-60) |
 | [Toolpaths](UAT-Toolpaths) | UAT-TP | Adding, editing, tool and heights, picking on the model, Browser actions, defaults, out-of-date marks, errors and warnings, cancel |
-| [Simulation](UAT-Simulation) | UAT-SIM | Simulate, playback, colours, findings, failures |
+| [Simulation](UAT-Simulation) | UAT-SIM | Simulate, playback, colours, findings, failures; progress and Cancel through every step of a simulation (UAT-SIM-15); many findings of one kind as one row (UAT-SIM-16) |
 | [Post](UAT-Post) | UAT-PST | The three posts, the output file, the G-code, failures |
 | [Command line](UAT-CLI) | UAT-CLI | `fluut calc`, `sim`, `post`, `run`, `model update`, exit codes, errors |
 | [Settings and updates](UAT-Settings) | UAT-STG | The Settings window: release channel, update check, saved choices |

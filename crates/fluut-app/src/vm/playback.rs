@@ -142,6 +142,76 @@ pub struct FindingVm {
     pub position: [f32; 3],
 }
 
+/// Findings of one check on one toolpath beyond this many are one row
+/// with their count and first segments (#32: a flute length check can
+/// fail on every segment); clicking it shows the first.
+pub const GROUP: usize = 3;
+
+/// The findings list: one row per finding, or per group of more than
+/// [`GROUP`] findings of one check on one toolpath, in the order of each
+/// group's first finding.
+fn finding_rows(v: &SimView) -> Vec<FindingVm> {
+    let mut groups: Vec<Vec<&crate::session::FindingView>> = Vec::new();
+    for f in &v.findings {
+        match groups
+            .iter_mut()
+            .find(|g| g[0].toolpath == f.toolpath && g[0].check == f.check)
+        {
+            Some(g) => g.push(f),
+            None => groups.push(vec![f]),
+        }
+    }
+    let mut rows = Vec::new();
+    for g in groups {
+        let f = g[0];
+        let (one, many) = match f.check {
+            Check::Gouge => ("sim-finding-gouge", "sim-findings-gouge"),
+            Check::RapidInStock => ("sim-finding-rapid", "sim-findings-rapid"),
+            Check::Holder => ("sim-finding-holder", "sim-findings-holder"),
+            Check::Shank => ("sim-finding-shank", "sim-findings-shank"),
+            Check::FluteLength => ("sim-finding-flute", "sim-findings-flute"),
+        };
+        let row = |text| FindingVm {
+            text,
+            error: f.check.is_error(),
+            position: f.position,
+        };
+        if g.len() > GROUP {
+            let mut segs: Vec<String> = g
+                .iter()
+                .take(GROUP)
+                .map(|f| f.segment.to_string())
+                .collect();
+            segs.push("…".into());
+            let depth = g.iter().map(|f| f.depth).fold(0.0, f64::max);
+            rows.push(row(tr_args(
+                many,
+                &[
+                    ("name", &f.name),
+                    ("count", &g.len().to_string()),
+                    ("segments", &segs.join(", ")),
+                    ("depth", &fmt_num(depth)),
+                ],
+            )));
+            continue;
+        }
+        for f in g {
+            rows.push(FindingVm {
+                position: f.position,
+                ..row(tr_args(
+                    one,
+                    &[
+                        ("name", &f.name),
+                        ("segment", &f.segment.to_string()),
+                        ("depth", &fmt_num(f.depth)),
+                    ],
+                ))
+            });
+        }
+    }
+    rows
+}
+
 /// A row of the stock colour legend.
 #[derive(Clone, PartialEq, Debug)]
 pub struct LegendVm {
@@ -215,31 +285,7 @@ impl PlaybackVm {
                     && (p.t < c.end || (i + 1 == v.clips.len() && p.t <= c.end)),
             })
             .collect();
-        let findings = v
-            .findings
-            .iter()
-            .map(|f| {
-                let id = match f.check {
-                    Check::Gouge => "sim-finding-gouge",
-                    Check::RapidInStock => "sim-finding-rapid",
-                    Check::Holder => "sim-finding-holder",
-                    Check::Shank => "sim-finding-shank",
-                    Check::FluteLength => "sim-finding-flute",
-                };
-                FindingVm {
-                    text: tr_args(
-                        id,
-                        &[
-                            ("name", &f.name),
-                            ("segment", &f.segment.to_string()),
-                            ("depth", &fmt_num(f.depth)),
-                        ],
-                    ),
-                    error: f.check.is_error(),
-                    position: f.position,
-                }
-            })
-            .collect();
+        let findings = finding_rows(v);
         let (rest, max) = v.rest.unwrap_or_default();
         let colour = if colour == StockColour::Rest && !v.has_part() {
             StockColour::Plain

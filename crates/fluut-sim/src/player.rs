@@ -11,7 +11,7 @@
 
 use crate::dexel::TriDexel;
 use crate::mesh::{Column, MeshTiles, OFF, Paint, REST, WITHIN};
-use crate::run::Simulation;
+use crate::run::{Cancelled, Monitor, Quiet, Simulation};
 use crate::verify::{Clearance, PartHeights};
 use glam::DVec3;
 use rayon::prelude::*;
@@ -388,6 +388,10 @@ impl Keeper {
     /// Cuts `d`, the stock after `at` chords, on to `n`, leaving snapshots
     /// at every stride in the last [`FINE`] strides, at the start of that
     /// zone, and at the `moves`.
+    /// `go(at)` is asked before each piece of the cut, which is at most
+    /// [`PIECE`] chords when `piece` is set; the cut stops (false) as soon
+    /// as it says no.
+    #[allow(clippy::too_many_arguments)]
     fn advance(
         &mut self,
         sim: &Simulation,
@@ -395,11 +399,16 @@ impl Keeper {
         mut at: usize,
         n: usize,
         moves: &[usize],
-    ) {
+        piece: bool,
+        go: &dyn Fn(usize) -> bool,
+    ) -> bool {
         // The stride is fixed for this cut, so the stops line up.
         let stride = self.stride();
         let fine = n.saturating_sub(FINE * stride).div_ceil(stride) * stride;
         while at < n {
+            if !go(at) {
+                return false;
+            }
             // The next place to keep a snapshot: every stride in the fine
             // zone before `n`; before it, the start of the fine zone; and
             // the start of each move before `n`.
@@ -409,7 +418,8 @@ impl Keeper {
                 fine
             };
             let next_move = moves.iter().rev().copied().find(|&m| m > at);
-            let to = stop.min(n).min(next_move.unwrap_or(usize::MAX));
+            let limit = if piece { at + PIECE } else { usize::MAX };
+            let to = stop.min(n).min(next_move.unwrap_or(usize::MAX)).min(limit);
             // Only the pieces of the fine zone give the speed of small cuts.
             let timed = self.limits.stride == 0 && at >= fine && to - at >= MIN_STRIDE;
             let t = timed.then(std::time::Instant::now);
@@ -429,8 +439,12 @@ impl Keeper {
                 self.snaps.insert(sim, at, d, self.limits, n);
             }
         }
+        true
     }
 }
+
+/// Most chords a monitored cut makes between two checks for cancel.
+const PIECE: usize = 256;
 
 impl Player {
     /// The stock after `n` chords of `sim`, meshed whole.
@@ -440,6 +454,27 @@ impl Player {
 
     /// As [`Player::new`], with the snapshot stride and budget given.
     pub fn with_limits(sim: &Simulation, n: usize, limits: Limits) -> Player {
+        Player::build(sim, n, limits, &Quiet, false).expect("never cancelled")
+    }
+
+    /// As [`Player::new`], reporting progress (chords cut, then blocks
+    /// meshed) to `monitor` and checking it for cancel every few hundred
+    /// chords and before every block (#32).
+    pub fn with_monitor(
+        sim: &Simulation,
+        n: usize,
+        monitor: &dyn Monitor,
+    ) -> Result<Player, Cancelled> {
+        Player::build(sim, n, Limits::default(), monitor, true)
+    }
+
+    fn build(
+        sim: &Simulation,
+        n: usize,
+        limits: Limits,
+        monitor: &dyn Monitor,
+        piece: bool,
+    ) -> Result<Player, Cancelled> {
         let n = n.min(sim.chords.len());
         // Cut on from the checkpoint like a jump, leaving snapshots for the
         // steps back from `n`.
@@ -448,9 +483,25 @@ impl Player {
         moves.truncate(MOVES);
         let (from, cp) = sim.checkpoint_at(moves.last().copied().unwrap_or(n));
         let mut d = cp.clone();
-        keep.advance(sim, &mut d, from, n, &moves);
-        let mesh = MeshTiles::new(&d, &SimPaint::new(sim, &d, n));
-        Player { n, mesh, keep }
+        let (bx, by) = crate::mesh::blocks_of(&d);
+        let blocks = (bx * by) as u64;
+        let cut = (n - from) as u64;
+        let total = cut + blocks;
+        let go = |at: usize| {
+            monitor.progress((at - from) as u64, total);
+            !monitor.cancelled()
+        };
+        if !keep.advance(sim, &mut d, from, n, &moves, piece, &go) {
+            return Err(Cancelled);
+        }
+        let paint = SimPaint::new(sim, &d, n);
+        let go = |done: u64, _: u64| {
+            monitor.progress(cut + done, total);
+            !monitor.cancelled()
+        };
+        let mesh = MeshTiles::new_monitored(&d, &paint, &go).ok_or(Cancelled)?;
+        monitor.progress(total, total);
+        Ok(Player { n, mesh, keep })
     }
 
     /// Moves to the stock after `n` chords of `sim`, the simulation this
@@ -508,7 +559,8 @@ impl Player {
         }
         moves.retain(|&m| m > at);
         self.keep.last_cut = n - at;
-        self.keep.advance(sim, &mut d, at, n, &moves);
+        self.keep
+            .advance(sim, &mut d, at, n, &moves, false, &|_| true);
         let changed = self.mesh.update(&d, &SimPaint::new(sim, &d, n));
         self.n = n;
         changed

@@ -8,7 +8,7 @@ use crate::frame::SetupFrame;
 use crate::graph::{Graph, NodeId};
 use crate::names::Outcome as PickOutcome;
 use crate::reimport::{ReimportReport, Unmatched, belongs, match_bodies, references};
-use crate::sim::{DropPart, SimResult, SimSettings, assembly, diagnostic, feeds, kinematics};
+use crate::sim::{DropPart, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::stock::{LayeredStock, StockFrame, Sweep};
@@ -812,8 +812,7 @@ impl Session {
         let sim =
             fluut_sim::Simulation::run_from(stock, start, &programs, &run, Some(&part), monitor)
                 .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
-        let mut diagnostics: Vec<Diagnostic> =
-            sim.findings.iter().map(|f| diagnostic(&sim, f)).collect();
+        let mut diagnostics = crate::sim::diagnostics(&sim);
         diagnostics.append(&mut notes);
         if sim.dropped > 0 {
             diagnostics.push(Diagnostic::warning(

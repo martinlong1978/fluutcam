@@ -270,7 +270,7 @@ The messages on this page have a code. The window also writes a log file with te
 
 | Code | Kind | Message | What it means and what to do |
 |---|---|---|---|
-| `sim.cancelled` | error | the simulation was cancelled | The simulation could not run or found a problem in the program. The message says what. |
+| `sim.cancelled` | error | the simulation was cancelled | You clicked Cancel while the simulation ran. Click Simulate again to run it to the end. |
 | `sim.findings.dropped` | warning | … more findings not listed | The simulation could not run or found a problem in the program. The message says what. |
 | `sim.fixture` | error | the tool meets the … at (…, …, …), segment … | The tool meets a chuck, tailstock or clamp that turns with the part. Move the toolpath, shorten the tool or its holder, or correct the fixture's size or position in the Setup. |
 | `sim.index_turn` | error | the stock turns … mm into the tool, at (…, …, …) from `…`, before Setup `…` | When the stock turns for this Setup, material reaches the tool where the previous toolpath left it. Check the stock and the order of the Setups. |

@@ -280,6 +280,10 @@ match = "sim.*"
 text = "The simulation could not run or found a problem in the program. The message says what."
 
 [[advice]]
+match = "sim.cancelled"
+text = "You clicked Cancel while the simulation ran. Click Simulate again to run it to the end."
+
+[[advice]]
 match = "sim.result.missing"
 text = "Calculate the toolpaths first, then simulate."
 

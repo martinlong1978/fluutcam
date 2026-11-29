@@ -284,6 +284,14 @@ pub struct MeshTiles {
     stock: TriDexel,
 }
 
+/// Blocks along X and Y of the mesh of `d`.
+pub fn blocks_of(d: &TriDexel) -> (usize, usize) {
+    (
+        (d.grids[2].nu + 1).div_ceil(BLOCK),
+        (d.grids[2].nv + 1).div_ceil(BLOCK),
+    )
+}
+
 /// Whether two stocks have the same rays (and so the same blocks).
 fn same_layout(a: &TriDexel, b: &TriDexel) -> bool {
     a.res == b.res
@@ -297,18 +305,32 @@ fn same_layout(a: &TriDexel, b: &TriDexel) -> bool {
 impl MeshTiles {
     /// Every block of `d`, built in parallel.
     pub fn new(d: &TriDexel, paint: &dyn Paint) -> MeshTiles {
-        let nbx = (d.grids[2].nu + 1).div_ceil(BLOCK);
-        let nby = (d.grids[2].nv + 1).div_ceil(BLOCK);
+        MeshTiles::new_monitored(d, paint, &|_, _| true).expect("never stopped")
+    }
+
+    /// As [`MeshTiles::new`], calling `go(done, total)` before each block
+    /// (blocks done so far, of all): `None` as soon as it returns false.
+    pub fn new_monitored(
+        d: &TriDexel,
+        paint: &dyn Paint,
+        go: &(dyn Fn(u64, u64) -> bool + Sync),
+    ) -> Option<MeshTiles> {
+        let (nbx, nby) = blocks_of(d);
+        let total = (nbx * nby) as u64;
+        let done = std::sync::atomic::AtomicU64::new(0);
         let blocks = (0..nbx * nby)
             .into_par_iter()
-            .map(|b| Arc::new(build(d, paint, b % nbx, b / nbx)))
-            .collect();
-        MeshTiles {
+            .map(|b| {
+                let k = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                go(k, total).then(|| Arc::new(build(d, paint, b % nbx, b / nbx)))
+            })
+            .collect::<Option<_>>()?;
+        Some(MeshTiles {
             nbx,
             nby,
             blocks,
             stock: d.clone(),
-        }
+        })
     }
 
     pub fn blocks(&self) -> &[Arc<StockMesh>] {

@@ -40,7 +40,7 @@ Click **Cancel** (in the ribbon or the status bar) to stop. FluutCAM finishes th
 
 ## Simulate
 
-Select a Setup, or a toolpath in it, and click **Simulate**. FluutCAM simulates that Setup: it starts from the Setup's stock and cuts it with the Setup's calculated toolpaths in order, using the real tool shape. A toolpath that has not been calculated cannot be simulated; calculate first. The status bar says "Simulated: 0 findings", with the number of problems it found.
+Select a Setup, or a toolpath in it, and click **Simulate**. FluutCAM simulates that Setup: it starts from the Setup's stock and cuts it with the Setup's calculated toolpaths in order, using the real tool shape. Toolpaths of the Setup that are not up to date are calculated first. While it runs, one progress bar moves through each step: the toolpaths it calculates, the cut, the check against the model, and the stock shown at the end. **Cancel** stops it at any of these steps within a moment. When it ends the status bar says "Simulated: 0 findings", with the number of problems it found.
 
 Then open the **Simulation** tab beside **Messages**.
 
@@ -61,7 +61,7 @@ With **Colour: Rest material** the stock shows how close each place is to the mo
 
 ### Findings
 
-Under the controls the **Findings** list names problems the simulation found. Click one to look at it in the viewport. The kinds are:
+Under the controls the **Findings** list names problems the simulation found. Click one to look at it in the viewport. When one toolpath has more than three findings of the same kind, they are one row with their number and the first segments, for example "Cuts above the flute length: Parallel 1, 213 places (segments 12, 40, 51, …)"; clicking it shows the first. The kinds are:
 
 | Finding | Meaning |
 |---|---|
@@ -77,7 +77,7 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 
 - **Rotary Setups cannot be simulated yet.** FluutCAM refuses with "rotary Setups are not simulated yet". 3-axis and indexed Setups can.
 - The simulation is an approximation at the resolution it shows. Details smaller than that, such as very thin walls, can look different from the real cut.
-- A simulation can take from a second to a minute for big programs. **Cancel** stops it.
+- A simulation can take from a second to a minute for big programs. **Cancel** stops it, also while the final stock is drawn.
 
 ## Next
 

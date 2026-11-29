@@ -302,6 +302,17 @@ pub fn curve_box(curve: &Curve3, range: Interval) -> Aabb3 {
             ellipse_box(frame.origin, frame.x.get(), frame.y().get(), *a, *b, range)
         }
         Curve3::BSpline(b) => {
+            // The Bézier points of the curve cut to the range: a box that
+            // shrinks with the range, also inside one span, so that halving
+            // an edge (`solve::edge_split`) leaves the halves out of reach.
+            let d = b.domain();
+            let r = Interval {
+                lo: range.lo.clamp(d.lo, d.hi),
+                hi: range.hi.clamp(d.lo, d.hi),
+            };
+            if let Some(bx) = b.segment_bounds(r, 1).and_then(|v| v.first().copied()) {
+                return bx;
+            }
             // Poles of every span the range touches (convex hull property).
             let (k, poles, p) = (b.knots(), b.poles(), b.degree() as usize);
             let mut bx = Aabb3::empty();
@@ -607,6 +618,40 @@ mod tests {
         let b = curve_box(&c, r);
         contains_all(&b, (0..=500).map(|i| c.eval(r.at(i as f64 / 500.0))));
         assert!(b.max.x() < 6.0, "only spans touching the range");
+    }
+
+    /// A box of part of one span shrinks with the part (#32): with the
+    /// span's poles alone, halving a one-span edge in `solve::edge_split`
+    /// never left a half out of reach, and a clearance query with a small
+    /// ball split it 2¹⁴ times, for seconds per query.
+    #[test]
+    fn bspline_curve_box_shrinks_inside_one_span() {
+        let poles = vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(2.0, 3.0, 1.0),
+            Point3::new(4.0, -3.0, 2.0),
+            Point3::new(6.0, 0.0, 0.5),
+        ];
+        let k = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let c = Curve3::BSpline(Arc::new(BSplineCurve3::new(3, k, poles, None).unwrap()));
+        for r in [iv(0.0, 1.0), iv(0.2, 0.3), iv(0.5, 0.501), iv(0.999, 1.0)] {
+            let b = curve_box(&c, r);
+            let pts: Vec<Point3> = (0..=500).map(|i| c.eval(r.at(i as f64 / 500.0))).collect();
+            contains_all(&b, pts.iter().copied());
+            if r.length() > 0.1 {
+                continue;
+            }
+            // A short part: close to the points' own box.
+            let tight = Aabb3::from_points(&pts);
+            let slack = 0.1 * (tight.max - tight.min).length() + 1e-9;
+            assert!(
+                (b.max - tight.max).length() <= slack && (b.min - tight.min).length() <= slack,
+                "{r:?}: {b:?} against {tight:?}"
+            );
+        }
+        // Out of the domain the curve is clamped: the end point.
+        let b = curve_box(&c, iv(1.0, 1.5));
+        contains_all(&b, [c.eval(1.0)]);
     }
 
     #[test]

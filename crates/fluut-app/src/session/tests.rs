@@ -671,3 +671,105 @@ fn reading_a_linked_file_tells_which_source_links_its_design() {
     };
     assert!(e[0].code.starts_with("import.craftx."), "{e:?}");
 }
+
+/// Simulate moves one bar through every step (#32): the toolpaths, the
+/// simulation, then the mesh of the final stock, and ends full, with the
+/// final stock sent before the job ends.
+#[test]
+fn simulate_reports_every_step_and_ends_full() {
+    let mut j = opened("block");
+    j.simulate("s1");
+    let progress = j.running.as_ref().unwrap().cx.progress.clone();
+    let mut frame_before_end = false;
+    while j.running.is_some() {
+        assert!(j.wait_event());
+        if j.running.is_some() && j.frame.is_some() {
+            frame_before_end = true;
+        }
+    }
+    assert!(matches!(
+        j.last.clone().unwrap().1,
+        Outcome::Simulated { .. }
+    ));
+    assert!(frame_before_end);
+    // Three toolpaths, the simulation, the stock.
+    let (done, total) = progress.get();
+    assert_eq!((done, total), (4, 5));
+    assert_eq!(progress.fraction(), 1.0);
+}
+
+/// A cancel while the final stock is meshed ends the job (#32: the job
+/// sat at 100% and Cancel did nothing). No player is kept; the next scrub
+/// builds one.
+#[test]
+fn cancel_while_meshing_the_final_stock_ends_the_job() {
+    let (tx, rx) = channel();
+    let mut w = Worker {
+        tx,
+        wake: Box::new(|| {}),
+        state: None,
+        revision: 0,
+    };
+    let cx = |id| JobCx {
+        id,
+        cancel: crate::jobs::CancelToken::default(),
+        progress: Arc::new(crate::jobs::Progress::default()),
+    };
+    w.run(Request::Open(cx(1), project("block")));
+    let ok = cx(2);
+    w.run(Request::Calculate(ok.clone(), CalcTargets::All));
+    let st = w.state.as_mut().unwrap();
+    let settings = st.sim_settings;
+    st.session
+        .simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    w.snapshot();
+    let stop = cx(3);
+    stop.cancel.cancel();
+    assert!(w.final_frame(&stop, "s1").is_err());
+    assert!(w.state.as_ref().unwrap().players.is_empty());
+    let frames = |rx: &Receiver<Event>| {
+        rx.try_iter()
+            .filter(|e| matches!(e, Event::Frame(_)))
+            .count()
+    };
+    assert_eq!(frames(&rx), 0);
+    // Not cancelled: the frame of the whole stock.
+    w.final_frame(&ok, "s1").unwrap();
+    assert_eq!(frames(&rx), 1);
+    assert!(w.state.as_ref().unwrap().players.contains_key("s1"));
+}
+
+/// The shape of the tester's project (#32): an indexed Setup based on a
+/// rotary one. It simulates from its full stock and its final stock
+/// arrives; the rotary Setup itself is refused at once.
+#[test]
+fn an_indexed_setup_based_on_a_rotary_one_simulates() {
+    let mut j = opened("shaft");
+    j.add_setup(SetupKind::Indexed, Some("s1"));
+    assert!(matches!(j.wait(), Some(Outcome::SetupAdded { .. })));
+    let id = match j.created.take() {
+        Some(crate::jobs::Created::Setup(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    j.add_toolpath(&id, ToolpathTypeId::Parallel);
+    assert!(matches!(j.wait(), Some(Outcome::ToolpathAdded { .. })));
+    j.frame = None;
+    j.simulate(&id);
+    match j.wait() {
+        Some(Outcome::Simulated { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    let f = j.frame.clone().expect("the final stock");
+    assert_eq!(f.setup, id);
+    assert!(f.volume() > 0.0);
+    let s = j.snapshot.clone().unwrap();
+    assert!(s.sims.contains_key(&id));
+    // The rotary Setup: its toolpaths calculate, then the simulation is
+    // refused with the reason.
+    j.simulate("s1");
+    match j.wait() {
+        Some(Outcome::Failed(d)) => assert_eq!(d[0].code, "sim.setup.rotary", "{d:?}"),
+        other => panic!("{other:?}"),
+    }
+}

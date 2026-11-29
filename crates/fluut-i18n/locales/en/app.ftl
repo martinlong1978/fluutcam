@@ -103,6 +103,11 @@ sim-finding-rapid = Rapid through stock: { $name }, segment { $segment }
 sim-finding-holder = Holder touches the stock: { $name }, segment { $segment }
 sim-finding-shank = Shank touches the stock: { $name }, segment { $segment }
 sim-finding-flute = Cuts above the flute length: { $name }, segment { $segment }
+sim-findings-gouge = Gouges up to { $depth } mm: { $name }, { $count } places (segments { $segments })
+sim-findings-rapid = Rapids through stock: { $name }, { $count } places (segments { $segments })
+sim-findings-holder = Holder touches the stock: { $name }, { $count } places (segments { $segments })
+sim-findings-shank = Shank touches the stock: { $name }, { $count } places (segments { $segments })
+sim-findings-flute = Cuts above the flute length: { $name }, { $count } places (segments { $segments })
 
 # Browser
 browser-model = Model

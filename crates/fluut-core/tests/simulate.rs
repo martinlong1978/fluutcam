@@ -141,6 +141,28 @@ fn deliberate_gouge_is_found_on_its_toolpath() {
         .unwrap();
     assert_eq!(d.toolpath.as_deref(), Some("t2"));
     assert!(d.is_error());
+    // Many gouges of one toolpath are one diagnostic, with their count
+    // and the first places (#32).
+    assert!(g.len() > fluut_core::sim::GROUP_PLACES, "{}", g.len());
+    let all: Vec<_> = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "sim.gouge")
+        .collect();
+    assert_eq!(all.len(), 1, "{all:?}");
+    let more = g.len() - fluut_core::sim::GROUP_PLACES;
+    assert!(
+        d.message.starts_with("gouges the part by up to 0.")
+            && d.message
+                .contains(&format!(" mm: {} places: segment ", g.len()))
+            && d.message.ends_with(&format!("; and {more} more")),
+        "{}",
+        d.message
+    );
+    assert_eq!(
+        d.message.matches("segment ").count(),
+        fluut_core::sim::GROUP_PLACES
+    );
 }
 
 #[test]
