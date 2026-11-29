@@ -95,8 +95,15 @@ impl LinkWatch {
     }
 
     /// Checks `files` at once, here, without a thread (tests).
+    ///
+    /// A check already running on its thread started before the caller's
+    /// last change to the files, so its answer may be stale and, while it
+    /// runs, the stamps are out. It is waited for, then replaced by this
+    /// check.
     pub fn check_now(&mut self, files: &[LinkedFile], due: Due) {
-        self.receive();
+        if let Some(rx) = self.rx.take() {
+            self.stamps = Some(rx.recv().map_or_else(|_| Stamps::new(), |(st, _)| st));
+        }
         if let Some(st) = self.stamps.as_mut() {
             self.changed = st.check(files, due).into_iter().map(Into::into).collect();
         }
