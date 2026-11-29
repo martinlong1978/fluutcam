@@ -131,7 +131,7 @@ fn main() {
     let region = st.region(&input, r + tol).unwrap();
     let t = Instant::now();
     let d0 = st.q.drops();
-    let wl = Waterline::new(&st.q, &region, tol, 0.5 * r, 0.5 * r);
+    let wl = Waterline::new(&st.q, &region, tol, 0.5 * r, 0.5 * r, None);
     println!(
         "seeds: {:.1} s, {} drops",
         t.elapsed().as_secs_f64(),

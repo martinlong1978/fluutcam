@@ -136,8 +136,11 @@ impl ToolpathType for Contour2d {
         let start_point = c.start_point.map(|q| input.point_xy(q));
         let tab_top = h.bottom + c.tabs.height;
         // Offset paths per chain and finishing index (0 = final offset).
+        // Steps: the offsets of each chain, its levels, then the linking.
+        let steps = input.steps((chains.len() * (zs.len() + 1) + 1) as u64);
         let mut per_chain = Vec::new();
         for ch in &chains {
+            steps.tick();
             let side = side_of(&c, ch);
             let mut offs = Vec::new();
             for i in 0..=n_fin {
@@ -177,6 +180,7 @@ impl ToolpathType for Contour2d {
         let mut prev_end: Option<Point2> = None;
         let mut overlap = false;
         let mut emit = |ci: usize, li: usize, fin: &[usize], cuts: &mut Vec<Cut>| {
+            steps.tick();
             let (offs, tabs) = &per_chain[ci];
             let z = zs[li];
             let ramp_from = if li == 0 { h.top } else { zs[li - 1] };
@@ -261,8 +265,10 @@ impl ToolpathType for Contour2d {
             tool_diameter: d,
             tol,
             safe: &[],
+            monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        steps.tick();
         let passes = finish(
             passes,
             p.passes.output_arcs,

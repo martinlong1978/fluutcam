@@ -13,7 +13,7 @@
 //! - **Shallow:** `parallel` or `scallop` inside that region, with no slope
 //!   limit.
 
-use super::contour::{Levels, link_runs, waterline, waterline_grow};
+use super::contour::{Levels, link_runs, waterline, waterline_grow, waterline_steps};
 use super::parallel::parallel_runs;
 use super::scallop::Loops;
 use crate::follow::{Run, Sampler, setup};
@@ -62,7 +62,8 @@ impl ToolpathType for SteepAndShallow {
             direction: ss.steep.direction,
             order: st.params.linking.order,
         };
-        let wl = waterline(&st, input, &wide);
+        let steps = waterline_steps(&st, input, &steep, &wide);
+        let wl = waterline(&st, input, &wide, &steps);
         let lr = steep.runs(&st, input, &wl);
         // Shallow region from a probe parallel.
         let probe = Sampler {
@@ -136,7 +137,7 @@ impl ToolpathType for SteepAndShallow {
         }
         let outlines = lr.outlines;
         let clear = |a: Point3, b: Point3| outlines.clear(&st.q, a, b);
-        link_runs(
+        let out = link_runs(
             &st,
             input,
             &wide,
@@ -145,7 +146,9 @@ impl ToolpathType for SteepAndShallow {
             "steep_and_shallow",
             Some(&clear),
             None,
-        )
+        );
+        steps.tick();
+        out
     }
 }
 

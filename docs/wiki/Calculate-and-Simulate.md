@@ -36,7 +36,7 @@ A **warning** does not stop the calculation. The path is made, and you should ch
 
 ### Cancel
 
-Click **Cancel** (in the ribbon or the status bar) to stop. The rotary types and the 3-D finishing types that follow the surface (Parallel, Contour, Scallop, Spiral, Steep and shallow) stop part way through, within a moment. The other types finish the toolpath they are working on. Either way the next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
+Click **Cancel** (in the ribbon or the status bar) to stop. Every toolpath type stops part way through, within a moment: the rotary types, the 3-D roughing types, the 3-D finishing types (Parallel, Contour, Scallop, Spiral, Steep and shallow, Horizontal) and the 2-D types. The progress bar moves while each of them calculates, level by level or pass by pass. The next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
 
 ## Simulate
 

@@ -52,7 +52,7 @@ fn main() {
         let e = deepest(&centres, p.step);
         let k0 = Region2::circle(e.x(), e.y(), 1.5 * r).intersect(&material);
         let t = Instant::now();
-        let c = clear(&material, &centres, k0, e, &p);
+        let c = clear(&material, &centres, k0, e, &p, None);
         let ms = t.elapsed().as_secs_f64() * 1e3;
         let len: f64 = c
             .passes
