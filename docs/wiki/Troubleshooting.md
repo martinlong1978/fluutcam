@@ -63,7 +63,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **The path has gaps or leaves material in narrow places.** A tool larger than a narrow feature cannot cut it. The warning `... narrower than the tool` says so. Use a smaller tool for those places, in a second toolpath.
 
-**The calculation seems stuck.** A big 3-D model or a very small stepover takes a while; the progress bar shows the toolpath it is on. Click **Cancel** to stop after the current toolpath.
+**The calculation seems stuck.** A big 3-D model or a very small stepover takes a while; the progress bar shows the toolpath it is on and moves as it goes. Click **Cancel** to stop: most types stop at once, the others after the current toolpath.
 
 ## Simulating and posting
 

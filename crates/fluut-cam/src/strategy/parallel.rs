@@ -78,6 +78,7 @@ impl ToolpathType for Parallel {
             max_slope: pp.max_slope_deg.to_radians(),
             tol,
             max_step: 0.5 * tool.radius(),
+            monitor: input.monitor,
         };
         let runs = parallel_runs(
             &pl,

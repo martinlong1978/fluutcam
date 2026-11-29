@@ -52,6 +52,8 @@ pub enum JobState {
     /// A named pick is no longer in the model (spec 03 §3.5 item 4): the
     /// toolpath is refused until it is picked again.
     Broken,
+    /// Stopped by its monitor; the toolpaths after it are not reported.
+    Cancelled,
 }
 
 /// The outcome of one calculation job.
@@ -965,10 +967,26 @@ impl Session {
     /// Calculates the targets, one job per toolpath, in project order. Up
     /// to date results come from the cache.
     pub fn calculate(&mut self, targets: &Targets) -> Vec<JobReport> {
-        self.calculate_with(targets, None)
+        self.calculate_with(targets, None, &fluut_cam::Quiet)
     }
 
-    fn calculate_with(&mut self, targets: &Targets, post: Option<PostCaps>) -> Vec<JobReport> {
+    /// As [`Session::calculate`], reporting each calculation's progress to
+    /// `monitor` and stopping when it cancels: the toolpath it stopped is
+    /// reported [`JobState::Cancelled`] and the ones after it are not.
+    pub fn calculate_monitored(
+        &mut self,
+        targets: &Targets,
+        monitor: &dyn fluut_cam::Monitor,
+    ) -> Vec<JobReport> {
+        self.calculate_with(targets, None, monitor)
+    }
+
+    fn calculate_with(
+        &mut self,
+        targets: &Targets,
+        post: Option<PostCaps>,
+        monitor: &dyn fluut_cam::Monitor,
+    ) -> Vec<JobReport> {
         let graph = self.graph();
         let mut reports = Vec::new();
         let project = self.project.clone();
@@ -1128,6 +1146,7 @@ impl Session {
                             .map(|m| self.machine(Some(m)).and_then(|m| rotary_axis(&m))),
                         ..i
                     }),
+                    monitor: Some(monitor),
                 };
                 match fluut_cam::calculate(&input) {
                     Ok(g) => {
@@ -1154,6 +1173,10 @@ impl Session {
                             g.diagnostics,
                             Some(st),
                         ));
+                    }
+                    Err(fluut_cam::CamError::Cancelled) => {
+                        reports.push(report(JobState::Cancelled, Vec::new(), None));
+                        return reports;
                     }
                     Err(e) => reports.push(report(JobState::Failed, e.diagnostics(), None)),
                 }
@@ -1296,7 +1319,7 @@ impl Session {
                     .collect(),
             ),
         };
-        let mut reports = self.calculate_with(&targets, Some(caps));
+        let mut reports = self.calculate_with(&targets, Some(caps), &fluut_cam::Quiet);
         // `manual_nc` needs the post's `manual_nc` block (D15b §7).
         if !has("manual_nc") {
             let chosen_tps = self.project.setups.iter().filter(|s| chosen(&s.id));

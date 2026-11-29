@@ -64,6 +64,7 @@ impl ToolpathType for Spiral {
             max_slope: FRAC_PI_2,
             tol,
             max_step: 0.5 * tool.radius(),
+            monitor: input.monitor,
         };
         let mut runs = Vec::new();
         let r_max = far(&region, centre);

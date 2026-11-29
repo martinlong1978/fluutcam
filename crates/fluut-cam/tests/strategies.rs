@@ -85,6 +85,7 @@ fn run(g: &SetupGeometry, t: &Toolpath, top: f64) -> Generated {
         post: None,
         in_process: None,
         rotary: None,
+        monitor: None,
     };
     calculate(&input).unwrap_or_else(|e| panic!("{e}"))
 }
@@ -104,6 +105,7 @@ fn run_err(g: &SetupGeometry, t: &Toolpath) -> Vec<String> {
         post: None,
         in_process: None,
         rotary: None,
+        monitor: None,
     };
     calculate(&input)
         .unwrap_err()

@@ -81,6 +81,7 @@ fn try_run(
         post: None,
         in_process: stock,
         rotary: Some(info(dx, axis)),
+        monitor: None,
     };
     calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
 }
@@ -410,4 +411,138 @@ fn calculation_codes() {
     assert!(!codes(&run(&ok)).contains(&"param.geometry.x_range.stock".into()));
     // Without a machine the axis rules are not checked.
     assert!(try_run(&t, 0.0, None, SetupKind::Rotary, None).is_ok());
+}
+
+/// Records progress and cancels at the `after`-th report.
+struct Cancel {
+    after: usize,
+    calls: std::sync::atomic::AtomicUsize,
+    last: std::sync::Mutex<(u64, u64)>,
+}
+
+impl Cancel {
+    fn after(after: usize) -> Cancel {
+        Cancel {
+            after,
+            calls: 0.into(),
+            last: std::sync::Mutex::new((0, 0)),
+        }
+    }
+}
+
+impl fluut_cam::Monitor for Cancel {
+    fn cancelled(&self) -> bool {
+        self.calls.load(std::sync::atomic::Ordering::Relaxed) >= self.after
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        assert!(done <= total, "{done} of {total}");
+        self.calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        *self.last.lock().unwrap() = (done, total);
+    }
+}
+
+fn run_monitored(
+    t: &Toolpath,
+    m: &dyn fluut_cam::Monitor,
+) -> Result<Generated, fluut_cam::CamError> {
+    let g = shaft(0.0);
+    let tool = tool(t.tool.split('#').nth(1).unwrap());
+    let input = StrategyInput {
+        toolpath: t,
+        geometry: &g,
+        tool: &tool,
+        material: Some("MDF"),
+        setup_kind: SetupKind::Rotary,
+        env: env(),
+        stock: None,
+        to_work: Affine::identity(),
+        machine: None,
+        post: None,
+        in_process: None,
+        rotary: Some(info(0.0, CONTINUOUS)),
+        monitor: Some(m),
+    };
+    calculate(&input)
+}
+
+const EVERY_TYPE: [(&str, &str); 4] = [
+    (
+        "rotary_rough",
+        "[passes]\nradial_step_down = 4\nstepover_x = 6\n",
+    ),
+    ("rotary_around_a", "[passes]\nstepover_x = 3\n"),
+    ("rotary_spiral", "[passes]\nadvance = 3\n"),
+    ("rotary_along_x", "[passes]\nstepover_deg = 20\n"),
+];
+
+/// Every rotary type reports its progress up to its total, gives the
+/// same path as without a monitor, and stops when cancelled (#33): at the
+/// first report, and part way.
+#[test]
+fn rotary_types_report_progress_and_stop_when_cancelled() {
+    for (k, g) in EVERY_TYPE {
+        let t = tp(k, "f6", g);
+        let m = Cancel::after(usize::MAX);
+        let r = run_monitored(&t, &m).unwrap_or_else(|e| panic!("{k}: {e}"));
+        let (done, total) = *m.last.lock().unwrap();
+        assert!(total > 0 && done == total, "{k}: {done} of {total}");
+        let calls = m.calls.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(calls > 3, "{k}: {calls} reports");
+        let plain = run(&t);
+        assert_eq!(
+            r.result.segments().collect::<Vec<_>>(),
+            plain.result.segments().collect::<Vec<_>>(),
+            "{k}"
+        );
+        for after in [0, calls / 2] {
+            match run_monitored(&t, &Cancel::after(after)) {
+                Err(fluut_cam::CamError::Cancelled) => {}
+                other => panic!("{k} after {after}: {other:?}"),
+            }
+        }
+    }
+}
+
+/// A refinement that comes back to the same fine angles, as a spiral does
+/// on every turn, builds each angle's query once (#33: the spiral built one
+/// for every refined span, 934 s on a detailed model), with the drops of a
+/// query built for the angle alone.
+#[test]
+fn fine_drops_build_each_angle_once() {
+    let g = shaft(0.0);
+    let n = 24;
+    let turned = Turned::grid(&g, n).unwrap();
+    let t = tool("f6");
+    let q = Radial::new(
+        &turned,
+        &FaceSets::default(),
+        Cutter::new(t.diameter, t.corner_radius()).unwrap(),
+        0.0,
+    )
+    .unwrap()
+    .with_base(&g);
+    let mut fine = q.fine(None);
+    let step = 360.0 / n as f64;
+    let angles = [0.5, 0.25, 0.75, 0.125, 10.5, 23.984375].map(|f| f * step);
+    for turn in 0..5 {
+        for (i, &a) in angles.iter().enumerate() {
+            // Unwound angles of later turns, and X along the square part.
+            let deg = a + 360.0 * turn as f64 * if i % 2 == 0 { 1.0 } else { -1.0 };
+            let x = 32.0 + 4.0 * turn as f64 + i as f64;
+            let got = fine.drop(deg, x);
+            let want = q.drop_at(a.to_radians(), x);
+            match (got, want) {
+                (Some(a), Some(b)) => assert!((a - b).abs() < 1e-9, "{deg} {x}: {a} {b}"),
+                (None, None) => {}
+                other => panic!("{deg} {x}: {other:?}"),
+            }
+        }
+    }
+    assert_eq!(fine.built(), angles.len());
+    // On the grid: the grid's own query, nothing built.
+    let on_grid = fine.drop(3.0 * step + 720.0, 40.0);
+    assert_eq!(on_grid, q.drop(3, 40.0));
+    assert_eq!(fine.built(), angles.len());
 }

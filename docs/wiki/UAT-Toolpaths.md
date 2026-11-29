@@ -325,3 +325,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Select the pocket and open its **Geometry** tab.
 - **Expected:** The status bar says "Re-imported 1 models, 0 selections not found". The picked face is still listed. The toolpath still calculates.
 - [ ] Pass
+
+### UAT-TP-34 Cancel a long rotary toolpath
+
+- **Preconditions:** `shaft/shaft.fluut` open. In the toolpath "Small diameter" (a rotary spiral) set **Advance** to 0.1 mm, the machining tolerance to 0.002 mm, and **X start** to the model left + 1, so that it takes many seconds.
+- **Steps:**
+  1. Select it and click **Calculate selected**. Watch the progress bar and the ring on its Browser icon.
+  2. Click **Cancel** while it runs.
+  3. Click **Calculate selected** again and let it finish.
+- **Expected:** The bar and the ring move while the toolpath calculates; they do not sit at 0%. After **Cancel** the status bar says "Cancelled" within about a second, and the toolpath has no path. In step 3 it calculates to the end.
+- [ ] Pass

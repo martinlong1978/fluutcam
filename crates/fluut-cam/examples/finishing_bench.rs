@@ -462,6 +462,7 @@ fn main() {
                     post: None,
                     in_process: None,
                     rotary: None,
+                    monitor: None,
                 };
                 let record = *ty == "parallel" && std::env::var_os("FB_SKIP").is_none();
                 let Some(one) = run(&input, 1, record) else {

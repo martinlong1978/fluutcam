@@ -72,6 +72,7 @@ impl ToolpathType for SteepAndShallow {
             max_slope: theta,
             tol,
             max_step,
+            monitor: input.monitor,
         };
         let strips: Vec<Region2> = parallel_runs(
             &probe,
@@ -92,6 +93,7 @@ impl ToolpathType for SteepAndShallow {
             max_slope: FRAC_PI_2,
             tol,
             max_step,
+            monitor: input.monitor,
         };
         let mut shallow: Vec<Run> = match ss.shallow.pattern {
             ShallowPattern::Parallel => parallel_runs(

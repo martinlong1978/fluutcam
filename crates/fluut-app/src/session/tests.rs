@@ -773,3 +773,51 @@ fn an_indexed_setup_based_on_a_rotary_one_simulates() {
         other => panic!("{other:?}"),
     }
 }
+
+/// Cancel stops a long rotary calculation part way, within a moment
+/// (#33: the spiral ran for minutes at 0% and could not be cancelled),
+/// and the bar moves while it runs.
+#[test]
+fn cancel_stops_a_rotary_spiral_within_a_moment() {
+    let mut j = opened("shaft");
+    // A fine spiral over the whole shaft, the square part too.
+    for (path, v) in [
+        ("passes.advance", 0.1),
+        ("passes.machining_tolerance", 0.002),
+    ] {
+        j.edit(Edit::SetParam {
+            toolpath: "t4".into(),
+            path: path.into(),
+            value: Some(PValue::Num(Num::float(v))),
+        });
+        assert_eq!(j.wait_snapshot().unwrap().edit_error, None);
+    }
+    j.edit(Edit::SetParam {
+        toolpath: "t4".into(),
+        path: "geometry.x_start".into(),
+        value: Some(PValue::Height(fluut_model::params::HeightSpec::new(
+            "model_left",
+            1.0,
+        ))),
+    });
+    assert_eq!(j.wait_snapshot().unwrap().edit_error, None);
+    j.calculate(CalcTargets::Toolpaths(vec!["t4".into()]));
+    let progress = j.running.as_ref().unwrap().cx.progress.clone();
+    let t0 = std::time::Instant::now();
+    while progress.fraction() < 0.05 && j.running.is_some() {
+        assert!(t0.elapsed().as_secs() < 120, "no progress");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        j.poll();
+    }
+    assert!(j.running.is_some(), "finished before the cancel");
+    let f = progress.fraction();
+    assert!(f > 0.0 && f < 1.0, "{f}");
+    let t = std::time::Instant::now();
+    j.cancel();
+    assert_eq!(j.wait(), Some(Outcome::Cancelled));
+    let took = t.elapsed();
+    assert!(took.as_secs_f64() < 2.0, "cancel took {took:?}");
+    let s = j.snapshot.clone().unwrap();
+    assert_ne!(s.status("t4"), ToolpathStatus::Done);
+    assert!(!s.paths.contains_key("t4"));
+}

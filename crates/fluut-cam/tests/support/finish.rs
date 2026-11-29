@@ -121,6 +121,7 @@ pub fn input<'a>(g: &'a SetupGeometry, t: &'a Toolpath, tool: &'a Tool) -> Strat
         post: None,
         in_process: None,
         rotary: None,
+        monitor: None,
     }
 }
 

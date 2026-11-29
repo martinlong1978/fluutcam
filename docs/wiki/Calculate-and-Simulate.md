@@ -8,7 +8,7 @@ Click **Calculate all** in the ribbon (the **Toolpaths** stage). **Calculate sel
 
 While it runs:
 
-- the status bar shows a progress bar and "Calculating Parallel 1 (1 of 3)";
+- the status bar shows a progress bar and "Calculating Parallel 1 (1 of 3)"; the bar moves while each toolpath calculates, not only between toolpaths;
 - each toolpath's Browser icon shows a ring that fills;
 - **Calculate all** and **Open** are greyed out, and **Cancel** is available.
 
@@ -36,7 +36,7 @@ A **warning** does not stop the calculation. The path is made, and you should ch
 
 ### Cancel
 
-Click **Cancel** (in the ribbon or the status bar) to stop. FluutCAM finishes the toolpath it is working on and does not start the next. The status bar says "Cancelled". Toolpaths that finished keep their paths; the rest stay not calculated.
+Click **Cancel** (in the ribbon or the status bar) to stop. The rotary types and the 3-D finishing types that follow the surface (Parallel, Contour, Scallop, Spiral, Steep and shallow) stop part way through, within a moment. The other types finish the toolpath they are working on. Either way the next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
 
 ## Simulate
 

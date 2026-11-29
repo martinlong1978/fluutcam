@@ -54,6 +54,7 @@ pub(crate) fn report_map(r: &JobReport) -> Map {
         JobState::Failed => "failed",
         JobState::Broken => "broken",
         JobState::Skipped => "disabled",
+        JobState::Cancelled => "cancelled",
     };
     m.insert("state".into(), state.into());
     m.insert("diagnostics".into(), diag_array(&r.diagnostics).into());

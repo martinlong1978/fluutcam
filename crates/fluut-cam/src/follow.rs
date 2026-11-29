@@ -454,6 +454,8 @@ pub struct Sampler<'a> {
     pub max_slope: f64,
     pub tol: f64,
     pub max_step: f64,
+    /// Checked for cancel at each run sampled (#33).
+    pub monitor: Option<&'a dyn crate::Monitor>,
 }
 
 impl Sampler<'_> {
@@ -751,6 +753,7 @@ impl Sampler<'_> {
     /// As [`Sampler::cut_runs`], with the largest slope of the cut samples
     /// (0 when none is cut).
     pub fn cut_runs_slope(&self, d: &impl Drive, t0: f64, t1: f64) -> (Vec<Vec<Point3>>, f64) {
+        crate::monitor::check(self.monitor);
         let mut steepest: f64 = 0.0;
         let pt = |s: &Sample| {
             let p = d.at(s.t);

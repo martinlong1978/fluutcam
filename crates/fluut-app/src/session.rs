@@ -807,7 +807,9 @@ impl Worker {
     }
 
     /// Calculates the targets one toolpath at a time, in project order: one
-    /// step of the job's progress each, then `extra` steps for the caller.
+    /// step of the job's progress each, moving within the step as the
+    /// calculation reports, then `extra` steps for the caller. Cancel
+    /// stops the calculation where it is.
     fn calculate(&mut self, cx: &JobCx, targets: &CalcTargets, extra: u64) -> Outcome {
         let Some(st) = self.state.as_ref() else {
             return Outcome::Failed(vec![no_project()]);
@@ -844,12 +846,14 @@ impl Worker {
                 .to_owned();
             // Earlier toolpaths that this one needs (in-process stock) come
             // back too; they were reported in their own step.
-            for report in st
+            let reports = st
                 .session
-                .calculate(&Targets::Toolpaths(vec![id.clone()]))
-                .into_iter()
-                .filter(|r| r.toolpath == id)
-            {
+                .calculate_monitored(&Targets::Toolpaths(vec![id.clone()]), &JobMonitor(cx));
+            if reports.iter().any(|r| r.state == JobState::Cancelled) {
+                self.snapshot();
+                return Outcome::Cancelled;
+            }
+            for report in reports.into_iter().filter(|r| r.toolpath == id) {
                 if let JobState::Done { .. } = report.state {
                     st.calculated.insert(report.toolpath.clone());
                     count += 1;
@@ -922,6 +926,16 @@ impl Worker {
 struct JobMonitor<'a>(&'a JobCx);
 
 impl Monitor for JobMonitor<'_> {
+    fn cancelled(&self) -> bool {
+        self.0.cancel.is_cancelled()
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        self.0.progress.set_part(done, total);
+    }
+}
+
+impl fluut_cam::Monitor for JobMonitor<'_> {
     fn cancelled(&self) -> bool {
         self.0.cancel.is_cancelled()
     }

@@ -310,3 +310,7 @@ text = "The post processor could not be loaded or could not write the program. T
 [[advice]]
 match = "post.load"
 text = "The post id is wrong or its file is missing. Choose one from the list (see Machines and posts)."
+
+[[advice]]
+match = "cam.cancelled"
+text = "You clicked Cancel while the toolpath was calculated. It has no path; calculate it again to finish it."
