@@ -503,6 +503,55 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Step 1: **Index angle** shows 90 and the pointer is at the 90 mark (the angle after adding the parent's 0). After step 2 the pointer is at 270, and the saved line is `index_angle = { mode = "relative", value = -90 }` (270 relative to the parent's 0, written in the range -180 to 180). In step 4 the 3-axis and the rotary Setups draw no ring and no pointer.
 - [ ] Pass
 
+### UAT-SET-52 The view cube turns with the view
+
+- **Preconditions:** `block` open, Setup `s1` selected. Do not orbit yet.
+- **Steps:**
+  1. Look at the cube in the top-right corner of the viewport.
+  2. Drag in the viewport (not on the cube) to orbit a little to the left and right, and up and down.
+  3. Switch to the other theme with the button in the title bar.
+- **Expected:** Step 1: the cube shows the faces **Top**, **Front** and **Right**, the same sides of the block that you see. A house button is at the left of the cube. Step 2: the cube turns with the model all the time. Step 3: the cube is easy to see in both themes, and its labels can be read.
+- [ ] Pass
+
+### UAT-SET-53 Click a face of the view cube
+
+- **Preconditions:** As UAT-SET-52.
+- **Steps:**
+  1. Move the pointer over the middle of the **Front** face of the cube, and wait for the tooltip.
+  2. Click it.
+  3. Click the band along the top border of the cube's Front face (the edge with Top), then click the middle of **Top**.
+  4. Orbit until **Bottom** shows on the cube, and click it.
+- **Expected:** Step 1: the middle of the face is orange, the tooltip says "Front", and the pointer is a hand. Step 2: the view turns in a short movement and stops looking straight at the front of the block, toward +Y. The red X arrow of the work zero points right and the blue Z arrow points up. The cube shows only **Front**, upright. The zoom does not change. Step 3: first the view looks down at 45 degrees from the front; then it looks straight down at the block, with the Front side at the bottom of the screen, X to the right and Y up. Step 4: the view looks straight up at the block, with the Front side at the top of the screen.
+- [ ] Pass
+
+### UAT-SET-54 Click an edge or a corner of the view cube
+
+- **Preconditions:** As UAT-SET-52.
+- **Steps:**
+  1. Move the pointer over the vertical edge between **Front** and **Right** on the cube, and click it.
+  2. Click the corner of the cube where **Top**, **Front** and **Right** meet.
+  3. Orbit to see **Back** and **Left**, and click the corner where **Top**, **Back** and **Left** meet.
+- **Expected:** Step 1: before the click, a band on both faces along the edge is orange, and the tooltip says "Front and Right". After the click the view looks horizontally from between the front and the right side, at 45 degrees to each. Step 2: the tooltip says "Top, Front and Right"; the view is isometric: the three faces of the cube look the same size. Step 3: the view is isometric from the back left.
+- [ ] Pass
+
+### UAT-SET-55 Drag the view cube and go home
+
+- **Preconditions:** As UAT-SET-52.
+- **Steps:**
+  1. Drag on the cube to the left and down, and let go.
+  2. Zoom in with the mouse wheel and pan with a right drag.
+  3. Click the house button at the left of the cube. Wait for the tooltip first.
+- **Expected:** Step 1: the view orbits the same way as a drag in the viewport; the cube and the model turn together. Nothing is selected or picked when you let go. Step 3: the tooltip names **Home view**. The view turns back to the first view of the Setup, from the front, right and top, and the whole Setup fits in the viewport, as after a double-click in the viewport.
+- [ ] Pass
+
+### UAT-SET-56 A click on the view cube does not pick
+
+- **Preconditions:** `block` open. Click the toolpath "Pocket floor raster" in the Browser.
+- **Steps:**
+  1. Orbit so a part of the model is behind the cube. Click a face of the cube.
+  2. In the toolpath's Geometry tab, click **Pick** for the drive faces, then click a face of the cube. Press Esc.
+- **Expected:** Step 1: the view turns, and the toolpath stays selected: the inspector still shows "Pocket floor raster". Step 2: the view turns, and the count of picked faces does not change.
+
 ### UAT-SET-57 Group headings and Pick beside its list
 
 - **Preconditions:** A project with `block.step` and a 3-axis Setup, selected. Use the dark theme, then the light theme.

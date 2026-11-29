@@ -58,8 +58,21 @@ impl Camera {
         self.target + self.distance * Vec3::new(cp * cy, cp * sy, sp)
     }
 
+    /// The camera's axes in the model: right and up on the screen, and back
+    /// toward the eye. Up is the camera's own, so a view straight down or up
+    /// (pitch ±90°, as the view cube's Top and Bottom) is defined too.
+    #[must_use]
+    pub fn axes(&self) -> [Vec3; 3] {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        let back = Vec3::new(cp * cy, cp * sy, sp);
+        let up = Vec3::new(-sp * cy, -sp * sy, cp);
+        [up.cross(back), up, back]
+    }
+
     fn view(&self) -> Mat4 {
-        glam::camera::rh::view::look_at_mat4(self.eye(), self.target, Vec3::Z)
+        let [_, up, _] = self.axes();
+        glam::camera::rh::view::look_at_mat4(self.eye(), self.target, up)
     }
 
     fn proj(&self, aspect: f32) -> Mat4 {
@@ -188,6 +201,38 @@ mod tests {
             );
         }
         assert_eq!(Camera::fit(None).target, Vec3::ZERO);
+    }
+
+    #[test]
+    fn axes_are_right_handed_and_match_the_view() {
+        for (yaw, pitch) in [(-0.6, 0.75), (2.0, -1.2), (0.3, 0.0)] {
+            let c = Camera {
+                yaw,
+                pitch,
+                ..cam()
+            };
+            let [r, u, b] = c.axes();
+            assert!((r.cross(u) - b).length() < 1e-5);
+            assert!(((c.eye() - c.target).normalize() - b).length() < 1e-5);
+            // The old view (Z up) and the camera's own up agree off the poles.
+            let old = glam::camera::rh::view::look_at_mat4(c.eye(), c.target, Vec3::Z);
+            assert!(old.abs_diff_eq(c.view(), 1e-4), "{yaw} {pitch}");
+        }
+    }
+
+    #[test]
+    fn a_view_straight_down_has_x_right_and_y_up() {
+        let c = Camera {
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: std::f32::consts::FRAC_PI_2,
+            ..cam()
+        };
+        let size = Vec2::new(800.0, 600.0);
+        let o = c.project(Vec3::ZERO, size).unwrap();
+        let x = c.project(Vec3::X, size).unwrap() - o;
+        let y = c.project(Vec3::Y, size).unwrap() - o;
+        assert!(x.x > 1.0 && x.y.abs() < 1e-2, "{x}");
+        assert!(y.y < -1.0 && y.x.abs() < 1e-2, "{y}");
     }
 
     #[test]

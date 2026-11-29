@@ -22,6 +22,7 @@ mod tool_import;
 mod tool_libs;
 mod triad;
 mod updates;
+mod view_cube;
 mod viewport;
 
 use crate::bench::Bench;

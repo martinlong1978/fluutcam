@@ -4,6 +4,7 @@
 //! shows it is in `ui::viewport`.
 
 pub mod camera;
+pub mod cube;
 pub mod render;
 
 pub use camera::Camera;

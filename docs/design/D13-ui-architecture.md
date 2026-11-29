@@ -162,6 +162,7 @@ Measured on a Radeon Pro W5700 (Vulkan, Windows 11, release build; [GPU frame ti
 | Ribbon with galleries | custom painted widgets |
 | Docking, floating and multi-window panels | `egui_dock` |
 | `wgpu` viewport and overlays | `egui_wgpu` paint callback; overlays drawn by `egui` on top |
+| View cube (orientation, #20) | `egui` painter over the viewport's top-right corner (`ui::view_cube`); regions, hit test and views are pure functions in `viewport::cube`. Axes are those of the Setup's work frame W: Top +Z, Front the -Y side (looking toward +Y), Right +X |
 | Timeline | custom painted |
 | Accessibility | AccessKit, through `egui` |
 | Theming | style tokens in `egui::Style`, using the brand colours (`assets/README.md`) |
