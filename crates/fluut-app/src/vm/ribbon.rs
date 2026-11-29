@@ -415,10 +415,7 @@ impl Command {
 
     /// The operation exists, so the command can run.
     pub fn wired(self) -> bool {
-        !matches!(
-            self,
-            Command::LibraryTools | Command::LibraryMachines | Command::LibraryPosts
-        )
+        !matches!(self, Command::LibraryTools | Command::LibraryPosts)
     }
 
     /// Shown as a large icon over its label; else a small icon beside it.
@@ -710,6 +707,8 @@ impl RibbonVm {
                 Command::StepBack => self.can_back,
                 Command::StepForward => self.can_forward,
                 Command::Cancel => self.busy,
+                // Looking needs no free worker; saving sends an edit.
+                Command::LibraryMachines => self.open,
                 _ => false,
             }
     }

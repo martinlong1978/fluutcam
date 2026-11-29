@@ -4,7 +4,7 @@
 //! (mixins do not), with the extension of the files each writes.
 
 use fluut_model::library::{DefKind, Library};
-use fluut_model::{DefRef, MemStore};
+use fluut_model::{DefRef, DefStore, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::{Post, resolve_post};
 use std::collections::BTreeSet;
@@ -14,6 +14,8 @@ use std::sync::OnceLock;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PostChoice {
     pub id: String,
+    /// Major version, for a reference such as `fluut/gcode@1`.
+    pub major: u32,
     /// File extension without the dot.
     pub extension: String,
 }
@@ -40,10 +42,13 @@ pub fn library_choices(library: &Library) -> Vec<PostChoice> {
 fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<PostChoice> {
     let mut v: Vec<PostChoice> = ids
         .filter_map(|id| {
-            let resolved = resolve_post(store, &DefRef::parse(id).ok()?, None).ok()?;
+            let r = DefRef::parse(id).ok()?;
+            let major = store.lookup(&r).ok()?.version.major;
+            let resolved = resolve_post(store, &r, None).ok()?;
             let loaded = Post::load(&resolved).ok()?;
             Some(PostChoice {
                 id: id.to_owned(),
+                major,
                 extension: loaded.post.output.extension,
             })
         })

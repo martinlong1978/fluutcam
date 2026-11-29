@@ -9,6 +9,7 @@ pub mod guide;
 pub mod handles;
 pub mod inspector;
 pub mod link;
+pub mod machines;
 pub mod pick;
 pub mod playback;
 pub mod post_import;

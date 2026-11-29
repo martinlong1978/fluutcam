@@ -297,6 +297,7 @@ pub(super) fn run(
         Command::ImportTools => super::tool_import::ask(jobs, state, dialogs),
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
+        Command::LibraryMachines => super::machines::edit_for(state, None),
         _ => {}
     }
 }
@@ -335,6 +336,11 @@ fn shortcuts(
             continue;
         }
         if ctx.input_mut(|i| i.consume_shortcut(&chord)) {
+            // The Machines window has its own undo while it is open.
+            let undo = matches!(cmd, Command::Undo | Command::Redo);
+            if undo && super::machines::undo_key(state, cmd == Command::Redo) {
+                continue;
+            }
             run(cmd, vm, jobs, state, dialogs);
         }
     }

@@ -6,6 +6,8 @@
 //!   templates; D06 §4).
 //! - `library`: the layered definition library (built-in, user, project).
 //! - `machine`: machine definitions (spec 02 §2.3).
+//! - `machine_file`: machine files written from the Machines window, with
+//!   the user's comments kept.
 //! - `edit`, `document`: edits, undo and redo (D06 §6).
 //! - `persist`, `journal`: atomic save and the edit journal (D06 §7).
 //! - `params`: toolpath parameter metadata and values (D06 §3, D15).
@@ -25,6 +27,7 @@ pub mod hash;
 pub mod journal;
 pub mod library;
 pub mod machine;
+pub mod machine_file;
 pub mod params;
 pub mod persist;
 pub mod project;
