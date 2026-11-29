@@ -161,7 +161,7 @@ fn ask_window(ctx: &egui::Context, jobs: &Jobs, next: &Next) -> Option<Choice> {
         .as_ref()
         .map_or_else(String::new, |s| s.file_name());
     let mut answer = None;
-    egui::Modal::new(egui::Id::new("unsaved-changes")).show(ctx, |ui| {
+    egui::Modal::new(egui::Id::new("UnsavedChangesModal")).show(ctx, |ui| {
         ui.heading(tr("unsaved-title"));
         ui.label(tr_args("unsaved-text", &[("name", &name)]));
         if matches!(next, Next::Close)
