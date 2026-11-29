@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The Machines window: the list, a copy of a built-in machine, the form,
+//! saving, undo and the way in from a Setup (spec 02 §2.3).
+
+use super::editing::enter;
+use super::*;
+use egui::accesskit::Role;
+
+/// A copy of `flipside` (a project machine used by both Setups) in a fresh
+/// folder; returns its project file.
+fn flipside(name: &str) -> PathBuf {
+    let from = project("flipside");
+    let from = from.parent().unwrap();
+    let to = std::env::temp_dir()
+        .join("fluut-app-machines-ui")
+        .join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&to);
+    copy_dir(from, &to);
+    to.join("flipside.fluut")
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let t = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &t);
+        } else {
+            std::fs::copy(e.path(), t).unwrap();
+        }
+    }
+}
+
+/// Steps until the snapshot satisfies `done` (edits run on the worker).
+fn until(h: &mut Harness<'static, State>, done: impl Fn(&crate::session::Snapshot) -> bool) {
+    for _ in 0..2000 {
+        h.step();
+        if app(h).jobs.snapshot.as_deref().is_some_and(&done) {
+            h.run_steps(3);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the snapshot did not change");
+}
+
+fn open_window(h: &mut Harness<'static, State>) {
+    stage(h, "LIBRARY");
+    h.get_by_label("Machines").click();
+    h.run_steps(3);
+    assert!(app(h).ui.machines.open);
+}
+
+fn opened(name: &str) -> (Harness<'static, State>, PathBuf) {
+    let file = flipside(name);
+    let mut h = harness();
+    h.step();
+    open(&mut h, file.clone());
+    (h, file.parent().unwrap().to_path_buf())
+}
+
+/// Makes a copy of the selected built-in machine and waits until the
+/// window shows it.
+fn copy_selected(h: &mut Harness<'static, State>) {
+    h.get_by_label("Make a copy to edit").click();
+    until(h, |s| {
+        s.machines
+            .iter()
+            .any(|m| m.reference == "user/generic-3axis-router-copy@1")
+    });
+    h.run_steps(3);
+}
+
+#[test]
+fn machines_is_enabled_with_a_project_and_lists_every_machine() {
+    let (mut h, _) = opened("list");
+    stage(&mut h, "LIBRARY");
+    assert!(enabled(&h, "Machines"));
+    assert!(!enabled(&h, "Tools") && !enabled(&h, "Posts"));
+    open_window(&mut h);
+    h.get_all_by_label("Generic 3-axis router").next().unwrap();
+    h.get_by_label("Generic router with rotary axis");
+    h.get_by_label("Router with rotary axis");
+    // Both Setups use the project's machine; the built-ins are not used.
+    h.get_by_label("Used by: Top, Bottom");
+    assert_eq!(h.query_all_by_label("Not used by a Setup").count(), 2);
+    // The first is selected: a built-in machine is read-only.
+    h.get_by_label("Built-in machines cannot be changed. Make a copy to change it.");
+    assert!(
+        h.get_by_role_and_label(Role::TextInput, "Max cutting feed")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(!enabled(&h, "Save"));
+}
+
+#[test]
+fn a_copy_of_a_built_in_machine_is_edited_saved_and_offered_to_setups() {
+    let (mut h, dir) = opened("copy");
+    open_window(&mut h);
+    copy_selected(&mut h);
+    let file = dir.join("machines/generic-3axis-router-copy.machine.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("extends = \"fluut/generic-3axis-router@1\""),
+        "{text}"
+    );
+    h.get_by_label_contains("Made user/generic-3axis-router-copy in machines/");
+    h.get_by_label("Extends fluut/generic-3axis-router@1: an empty field takes its value.");
+    enter(&mut h, "Machine name", "Shop router");
+    enter(&mut h, "Max cutting feed", "8000");
+    assert!(enabled(&h, "Save"));
+    h.get_by_label("Save").click();
+    until(&mut h, |s| {
+        s.machines.iter().any(|m| m.name == "Shop router")
+    });
+    h.get_by_label("Saved machines/generic-3axis-router-copy.machine.toml.");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("max_cut = 8000"), "{text}");
+    assert!(text.contains("name    = \"Shop router\""), "{text}");
+    assert!(
+        !text.contains("max_rapid"),
+        "the parent's value stays with it: {text}"
+    );
+    assert!(!enabled(&h, "Save"));
+    // Saving is not a change to the project.
+    assert!(!snapshot(&mut h).dirty);
+}
+
+#[test]
+fn a_wrong_entry_shows_its_error_and_is_not_saved() {
+    let (mut h, dir) = opened("errors");
+    open_window(&mut h);
+    h.get_by_label("Router with rotary axis").click();
+    h.run_steps(3);
+    let file = dir.join("machines/router-4x.machine.toml");
+    let before = std::fs::read_to_string(&file).unwrap();
+    enter(&mut h, "Max cutting feed", "fast");
+    h.get_by_label("Not a number.");
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    h.get_by_label("Not saved: correct the fields marked in red.");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+}
+
+#[test]
+fn ctrl_z_steps_back_in_the_window_not_in_the_project() {
+    let (mut h, _) = opened("undo");
+    open_window(&mut h);
+    h.get_by_label("Router with rotary axis").click();
+    h.run_steps(3);
+    enter(&mut h, "Max cutting feed", "9000");
+    let rev = snapshot(&mut h).revision;
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    let e = app(&mut h).ui.machines.editor.clone().unwrap();
+    assert_eq!(e.form.max_cut, "10000");
+    assert!(e.can_redo());
+    assert_eq!(snapshot(&mut h).revision, rev);
+    h.get_by_label("Redo change").click();
+    h.run_steps(2);
+    assert_eq!(
+        app(&mut h)
+            .ui
+            .machines
+            .editor
+            .as_ref()
+            .unwrap()
+            .form
+            .max_cut,
+        "9000"
+    );
+}
+
+#[test]
+fn closing_with_changes_asks_first() {
+    let (mut h, _) = opened("close");
+    open_window(&mut h);
+    h.get_by_label("Router with rotary axis").click();
+    h.run_steps(3);
+    enter(&mut h, "Max cutting feed", "9000");
+    h.get_by_label("Close").click();
+    h.run_steps(3);
+    h.get_by_label("This machine has changes that are not saved.");
+    h.get_by_label("Keep editing").click();
+    h.run_steps(2);
+    assert!(app(&mut h).ui.machines.open);
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    h.get_by_label("Discard changes").click();
+    h.run_steps(3);
+    assert!(!app(&mut h).ui.machines.open);
+}
+
+#[test]
+fn edit_machine_on_a_setup_opens_its_machine() {
+    let (mut h, _) = opened("from-setup");
+    h.get_all_by_label("Bottom")
+        .next()
+        .unwrap()
+        .click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Edit machine…").click();
+    h.run_steps(4);
+    let w = &app(&mut h).ui.machines;
+    assert!(w.open);
+    let e = w.editor.as_ref().unwrap();
+    assert_eq!(e.form.id, "shop/router-4x");
+    // Setups use it, so the id is locked.
+    assert!(e.id_locked);
+    h.get_by_label("Setups use this machine, so its id cannot change.");
+}
+
+#[test]
+fn a_rotary_axis_is_added_with_its_fields() {
+    let (mut h, dir) = opened("axis");
+    open_window(&mut h);
+    h.get_by_label("Router with rotary axis").click();
+    h.run_steps(3);
+    // The form scrolls: bring each control into view before clicking it.
+    h.get_by_label("Add rotary axis").scroll_to_me();
+    h.run_steps(3);
+    h.get_by_label("Add rotary axis").click();
+    h.run_steps(3);
+    h.get_by_label("Axis B");
+    h.query_all_by_role_and_label(Role::CheckBox, "Turns without limit")
+        .nth(1)
+        .unwrap()
+        .scroll_to_me();
+    h.run_steps(3);
+    h.query_all_by_role_and_label(Role::CheckBox, "Turns without limit")
+        .nth(1)
+        .unwrap()
+        .click();
+    h.run_steps(3);
+    // A limited axis needs its limits.
+    assert!(h.query_all_by_label("Needed.").count() >= 1);
+    assert_eq!(
+        h.query_all_by_role_and_label(Role::TextInput, "Limits")
+            .count(),
+        2
+    );
+    {
+        let w = &mut app(&mut h).ui.machines;
+        let e = w.editor.as_mut().unwrap();
+        e.edit(crate::vm::machines::Field::Axes, |f| {
+            f.axes[1].limits = ["-90".into(), "90".into()];
+            f.axes[1].parallel_to = "Y".into();
+        });
+    }
+    h.run_steps(2);
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    h.get_by_label("Saved machines/router-4x.machine.toml.");
+    let text = std::fs::read_to_string(dir.join("machines/router-4x.machine.toml")).unwrap();
+    assert_eq!(text.matches("[[axis.rotary]]").count(), 2, "{text}");
+    assert!(text.contains("limits_deg = [-90, 90]"), "{text}");
+    assert!(
+        text.starts_with("# A router with a continuous A axis"),
+        "{text}"
+    );
+}
+
+/// Whether any toolpath has the diagnostic `code`.
+fn has(s: &crate::session::Snapshot, code: &str) -> bool {
+    s.diagnostics.values().flatten().any(|d| d.code == code)
+}
+
+#[test]
+fn a_saved_machine_is_in_the_machine_list_and_its_limits_are_checked_at_once() {
+    // `block` has no machine; its tool cuts at 2000 mm/min.
+    let from = project("block");
+    let to = std::env::temp_dir()
+        .join("fluut-app-machines-ui")
+        .join(format!("checks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&to);
+    copy_dir(from.parent().unwrap(), &to);
+    let mut h = harness();
+    h.step();
+    open(&mut h, to.join("block.fluut"));
+    open_window(&mut h);
+    copy_selected(&mut h);
+    enter(&mut h, "Max cutting feed", "1500");
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    // The Setup's Machine list offers it; choose it as the inspector does.
+    let s = snapshot(&mut h);
+    let copy = "user/generic-3axis-router-copy@1";
+    assert!(s.machines.iter().any(|m| m.reference == copy));
+    let e = crate::vm::setup::setup_edit(&s, "s1", "machine", copy).unwrap();
+    app(&mut h).jobs.edit(crate::jobs::Edit::Model(e));
+    until(&mut h, |s| has(s, "param.tool_params.feed.machine_max"));
+    // A faster machine: the warning goes once it is saved.
+    enter(&mut h, "Max cutting feed", "3000");
+    h.get_by_label("Save").click();
+    until(&mut h, |s| !has(s, "param.tool_params.feed.machine_max"));
+}

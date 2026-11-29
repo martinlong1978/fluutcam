@@ -267,6 +267,8 @@ fn a_file_that_is_not_toml_is_an_error() {
 fn numbers_are_written_as_integers_when_they_are_whole() {
     assert_eq!(number(3.0).to_string(), "3");
     assert_eq!(number(-0.5).to_string(), "-0.5");
+    assert_eq!(number(48.0 * 25.4).to_string(), "1219.2");
+    assert_eq!(number(0.1234567).to_string(), "0.1234567");
     assert_eq!(number(1e20).as_float(), Some(1e20));
     let text = "x = 10000.0 # kept\n";
     let mut doc: DocumentMut = text.parse().unwrap();

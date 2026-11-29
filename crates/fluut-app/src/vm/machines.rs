@@ -1,0 +1,1004 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The Machines window (spec 02 §2.3): the machines of the library, which
+//! Setups use each, and the form that edits a machine of the project's
+//! `machines/` folder. No `egui` here.
+//!
+//! - Built-in machines are read-only. **New machine from…** writes a new
+//!   file in `machines/`: a built-in machine is extended (`extends`), a
+//!   project machine is copied, comments and all.
+//! - The form holds the text of each field, so a wrong entry stays on
+//!   screen with its error under it. Lengths and feeds are in the project's
+//!   unit and accept the inspector's entries (`48in`, `2*3000`).
+//! - Undo and redo step through the form's changes; typing in one field is
+//!   one step. They are the window's own: saving writes the file and is not
+//!   a step of the project's undo, and the window's history survives a
+//!   save, so an undone change is written by the next save.
+//! - Saving keeps the file's comments (`fluut_model::machine_file`), checks
+//!   that the library reads the new file, and writes it in one rename.
+
+use super::fmt_num;
+use super::inspector::num_text;
+use crate::text::{data, tr, tr_args};
+use crate::vm::entry::{EntryUnit, evaluate};
+use fluut_model::FieldKind;
+use fluut_model::defs::{DefRef, MemStore, Version, VersionReq};
+use fluut_model::library::{Entry, LayerKind};
+use fluut_model::machine::{ChangerKind, Direction, Machine, RotaryAxis};
+use fluut_model::machine_file::{self, MachineSpec};
+use fluut_model::project::{DisplayUnit, Project};
+use fluut_model::setup::resolve_all;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// One machine of the list.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct MachineRow {
+    /// Where it came from: the built-in name or the file path. Unique.
+    pub key: String,
+    pub id: String,
+    pub version: String,
+    /// `id@major`, as a Setup names it.
+    pub reference: String,
+    /// Its name, or its id when it has none.
+    pub name: String,
+    pub builtin: bool,
+    /// The file, for a project machine.
+    pub file: Option<PathBuf>,
+    /// The names of the Setups that use it.
+    pub used_by: Vec<String>,
+    pub rotary: bool,
+    /// Why the machine does not resolve, if it does not.
+    pub problem: Option<String>,
+}
+
+/// The library's machines as a store: higher layers win on equal versions.
+fn store(defs: &[Entry]) -> MemStore {
+    let mut v: Vec<&Entry> = defs.iter().collect();
+    v.sort_by_key(|e| e.layer);
+    let mut s = MemStore::new();
+    for e in v {
+        s.insert_arc(e.def.clone());
+    }
+    s
+}
+
+/// The entry `r` resolves to, as the library finds it.
+fn find<'a>(defs: &'a [Entry], r: &DefRef) -> Option<&'a Entry> {
+    defs.iter()
+        .filter(|e| e.def.id == r.id && r.version.matches(e.def.version))
+        .max_by_key(|e| (e.def.version, e.layer))
+}
+
+fn exact(id: &str, v: Version) -> DefRef {
+    DefRef {
+        id: id.to_owned(),
+        version: VersionReq::Exact(v),
+    }
+}
+
+/// The unit shown beside a field of `kind`.
+pub fn unit_label(kind: FieldKind, unit: DisplayUnit) -> &'static str {
+    let e = EntryUnit::of(kind, unit);
+    fluut_i18n::unit_symbol(e.dim, crate::vm::entry::length_unit(unit))
+}
+
+/// The rows: built-in machines first, then the project's, each by id.
+pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
+    let s = store(defs);
+    let setups: Vec<(String, Option<&Entry>)> = project
+        .setups
+        .iter()
+        .zip(resolve_all(project))
+        .map(|(st, r)| {
+            let m = r
+                .ok()
+                .and_then(|r| r.machine)
+                .and_then(|m| DefRef::parse(&m).ok())
+                .and_then(|m| find(defs, &m));
+            (st.name.clone(), m)
+        })
+        .collect();
+    let mut v: Vec<&Entry> = defs.iter().collect();
+    v.sort_by(|a, b| (a.layer, &a.def.id, a.def.version).cmp(&(b.layer, &b.def.id, b.def.version)));
+    v.into_iter()
+        .map(|e| {
+            let resolved = Machine::resolve(&s, &exact(&e.def.id, e.def.version));
+            let name = match &resolved {
+                Ok(m) if !m.fields.name.is_empty() => m.fields.name.clone(),
+                _ => e.def.id.clone(),
+            };
+            let builtin = e.layer == LayerKind::BuiltIn;
+            MachineRow {
+                key: e.source.clone(),
+                id: e.def.id.clone(),
+                version: e.def.version.to_string(),
+                reference: format!("{}@{}", e.def.id, e.def.version.major),
+                name: data(name),
+                builtin,
+                file: (!builtin).then(|| PathBuf::from(&e.source)),
+                used_by: setups
+                    .iter()
+                    .filter(|(_, m)| m.is_some_and(|m| m.source == e.source))
+                    .map(|(n, _)| data(n.clone()))
+                    .collect(),
+                rotary: resolved.as_ref().is_ok_and(Machine::has_rotary),
+                problem: resolved
+                    .err()
+                    .map(|err| tr_args("machines-problem", &[("reason", &err.to_string())])),
+            }
+        })
+        .collect()
+}
+
+/// A part of a rotary axis.
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
+pub enum AxisField {
+    Name,
+    ParallelTo,
+    /// X, Y or Z of the centre.
+    Centre(usize),
+    Continuous,
+    /// The lower or upper limit.
+    Limit(usize),
+    Direction,
+    Clamp,
+    Unclamp,
+}
+
+/// A field of the form: what its error, its help and its undo step are
+/// keyed by.
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
+pub enum Field {
+    Id,
+    Name,
+    Post,
+    /// Axis (X, Y, Z) and end (min, max).
+    Travel(usize, usize),
+    /// Min or max.
+    Rpm(usize),
+    MaxCut,
+    MaxRapid,
+    Changer,
+    Slots,
+    Axis(usize, AxisField),
+    /// Adding or removing an axis.
+    Axes,
+}
+
+impl Field {
+    /// Typing changes a text field one character at a time; those changes
+    /// make one undo step.
+    fn is_text(self) -> bool {
+        !matches!(
+            self,
+            Field::Post
+                | Field::Changer
+                | Field::Axes
+                | Field::Axis(
+                    _,
+                    AxisField::ParallelTo | AxisField::Continuous | AxisField::Direction
+                )
+        )
+    }
+
+    /// The message of the field's label.
+    pub fn label_id(self) -> &'static str {
+        match self {
+            Field::Id => "machines-field-id",
+            Field::Name => "machines-field-name",
+            Field::Post => "machines-field-post",
+            Field::Travel(0, _) => "machines-field-travel-x",
+            Field::Travel(1, _) => "machines-field-travel-y",
+            Field::Travel(..) => "machines-field-travel-z",
+            Field::Rpm(_) => "machines-field-rpm",
+            Field::MaxCut => "machines-field-max-cut",
+            Field::MaxRapid => "machines-field-max-rapid",
+            Field::Changer => "machines-field-changer",
+            Field::Slots => "machines-field-slots",
+            Field::Axes => "machines-field-axes",
+            Field::Axis(_, a) => match a {
+                AxisField::Name => "machines-field-axis-name",
+                AxisField::ParallelTo => "machines-field-axis-parallel",
+                AxisField::Centre(_) => "machines-field-axis-centre",
+                AxisField::Continuous => "machines-field-axis-continuous",
+                AxisField::Limit(_) => "machines-field-axis-limits",
+                AxisField::Direction => "machines-field-axis-direction",
+                AxisField::Clamp => "machines-field-axis-clamp",
+                AxisField::Unclamp => "machines-field-axis-unclamp",
+            },
+        }
+    }
+
+    /// The message of the field's help, for the (i) beside it.
+    pub fn help_id(self) -> &'static str {
+        match self {
+            Field::Id => "machines-help-id",
+            Field::Name => "machines-help-name",
+            Field::Post => "machines-help-post",
+            Field::Travel(..) => "machines-help-travel",
+            Field::Rpm(_) => "machines-help-rpm",
+            Field::MaxCut => "machines-help-max-cut",
+            Field::MaxRapid => "machines-help-max-rapid",
+            Field::Changer => "machines-help-changer",
+            Field::Slots => "machines-help-slots",
+            Field::Axes => "machines-help-axes",
+            Field::Axis(_, a) => match a {
+                AxisField::Name => "machines-help-axis-name",
+                AxisField::ParallelTo => "machines-help-axis-parallel",
+                AxisField::Centre(_) => "machines-help-axis-centre",
+                AxisField::Continuous => "machines-help-axis-continuous",
+                AxisField::Limit(_) => "machines-help-axis-limits",
+                AxisField::Direction => "machines-help-axis-direction",
+                AxisField::Clamp => "machines-help-axis-clamp",
+                AxisField::Unclamp => "machines-help-axis-unclamp",
+            },
+        }
+    }
+}
+
+/// A rotary axis as typed.
+#[derive(Clone, PartialEq, Debug)]
+pub struct AxisForm {
+    pub name: String,
+    /// `X` or `Y`.
+    pub parallel_to: String,
+    pub centre: [String; 3],
+    pub continuous: bool,
+    pub limits: [String; 2],
+    pub direction: Direction,
+    pub clamp: String,
+    pub unclamp: String,
+}
+
+/// The form as typed: text for the entries, values for the choices.
+#[derive(Clone, PartialEq, Debug)]
+pub struct MachineForm {
+    pub id: String,
+    pub name: String,
+    /// Post reference; empty for none.
+    pub post: String,
+    pub travel: [[String; 2]; 3],
+    pub rpm: [String; 2],
+    pub max_cut: String,
+    pub max_rapid: String,
+    pub changer: ChangerKind,
+    pub slots: String,
+    pub axes: Vec<AxisForm>,
+}
+
+/// Errors by field, for display under each.
+pub type Errors = BTreeMap<Field, String>;
+
+fn unit_of(kind: FieldKind, unit: DisplayUnit) -> EntryUnit {
+    EntryUnit::of(kind, unit)
+}
+
+fn shown(v: Option<f64>, kind: FieldKind, unit: DisplayUnit) -> String {
+    v.map_or_else(String::new, |v| num_text(v, kind, unit))
+}
+
+fn pair_text(v: Option<[f64; 2]>, kind: FieldKind, unit: DisplayUnit) -> [String; 2] {
+    [
+        shown(v.map(|p| p[0]), kind, unit),
+        shown(v.map(|p| p[1]), kind, unit),
+    ]
+}
+
+impl AxisForm {
+    fn of(a: &RotaryAxis, unit: DisplayUnit) -> AxisForm {
+        let len = |v: f64| num_text(v, FieldKind::Length, unit);
+        AxisForm {
+            name: a.name.clone(),
+            parallel_to: a.parallel_to.to_ascii_uppercase(),
+            centre: a.centre.map(len),
+            continuous: a.continuous,
+            limits: match a.limits_deg.as_slice() {
+                [lo, hi] => [fmt_num(*lo), fmt_num(*hi)],
+                _ => [String::new(), String::new()],
+            },
+            direction: a.direction,
+            clamp: a.clamp.clone().unwrap_or_default(),
+            unclamp: a.unclamp.clone().unwrap_or_default(),
+        }
+    }
+
+    /// A new axis named `name`, along X through the origin.
+    fn new(name: &str) -> AxisForm {
+        AxisForm {
+            name: name.to_owned(),
+            parallel_to: "X".to_owned(),
+            centre: ["0".to_owned(), "0".to_owned(), "0".to_owned()],
+            continuous: true,
+            limits: [String::new(), String::new()],
+            direction: Direction::RightHand,
+            clamp: String::new(),
+            unclamp: String::new(),
+        }
+    }
+}
+
+/// Reads one number; `None` for an empty field.
+fn read(
+    text: &str,
+    kind: FieldKind,
+    unit: DisplayUnit,
+    field: Field,
+    errs: &mut Errors,
+) -> Option<f64> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    match evaluate(text, unit_of(kind, unit), None) {
+        Ok(v) => Some(v),
+        Err(_) => {
+            errs.insert(field, tr("machines-error-number"));
+            None
+        }
+    }
+}
+
+/// Reads a `[min, max]` pair: both empty is `None`, one empty is an error.
+/// `equal`: min may equal max.
+fn read_pair(
+    text: &[String; 2],
+    kind: FieldKind,
+    unit: DisplayUnit,
+    field: impl Fn(usize) -> Field,
+    equal: bool,
+    errs: &mut Errors,
+) -> Option<[f64; 2]> {
+    let blank = |i: usize| text[i].trim().is_empty();
+    if blank(0) && blank(1) {
+        return None;
+    }
+    for i in 0..2 {
+        if blank(i) {
+            errs.insert(field(i), tr("machines-error-both"));
+        }
+    }
+    let lo = read(&text[0], kind, unit, field(0), errs);
+    let hi = read(&text[1], kind, unit, field(1), errs);
+    let (lo, hi) = (lo?, hi?);
+    let ordered = if equal { lo <= hi } else { lo < hi };
+    if !ordered {
+        let id = if equal {
+            "machines-error-below-min"
+        } else {
+            "machines-error-not-above-min"
+        };
+        errs.insert(field(1), tr(id));
+        return None;
+    }
+    Some([lo, hi])
+}
+
+/// Why `id` cannot be a machine id, if it cannot.
+fn id_problem(id: &str, taken: &[String]) -> Option<String> {
+    let ok_char = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
+    if id.is_empty() {
+        Some(tr("machines-error-id-empty"))
+    } else if !id.chars().all(ok_char) || id.starts_with('/') || id.ends_with('/') {
+        Some(tr("machines-error-id-chars"))
+    } else if id.starts_with("fluut/") {
+        Some(tr("machines-error-id-reserved"))
+    } else if taken.iter().any(|t| t == id) {
+        Some(tr("machines-error-id-taken"))
+    } else {
+        None
+    }
+}
+
+impl MachineForm {
+    /// The form of `spec`, in the project unit.
+    pub fn of(spec: &MachineSpec, unit: DisplayUnit) -> MachineForm {
+        let len = FieldKind::Length;
+        MachineForm {
+            id: spec.id.clone(),
+            name: spec.name.clone(),
+            post: spec.post.clone().unwrap_or_default(),
+            travel: spec.travel.map(|t| pair_text(t, len, unit)),
+            rpm: pair_text(spec.rpm, FieldKind::Speed, unit),
+            max_cut: shown(spec.max_cut, FieldKind::Feed, unit),
+            max_rapid: shown(spec.max_rapid, FieldKind::Feed, unit),
+            changer: spec.changer,
+            slots: spec.slots.map_or_else(String::new, |n| n.to_string()),
+            axes: spec.rotary.iter().map(|a| AxisForm::of(a, unit)).collect(),
+        }
+    }
+
+    /// The text of a text field; `None` for a choice or a missing axis.
+    pub fn text(&self, f: Field) -> Option<&str> {
+        let a = |i: usize| self.axes.get(i);
+        Some(match f {
+            Field::Id => &self.id,
+            Field::Name => &self.name,
+            Field::Travel(x, i) => self.travel.get(x)?.get(i)?,
+            Field::Rpm(i) => self.rpm.get(i)?,
+            Field::MaxCut => &self.max_cut,
+            Field::MaxRapid => &self.max_rapid,
+            Field::Slots => &self.slots,
+            Field::Axis(i, AxisField::Name) => &a(i)?.name,
+            Field::Axis(i, AxisField::Centre(k)) => a(i)?.centre.get(k)?,
+            Field::Axis(i, AxisField::Limit(k)) => a(i)?.limits.get(k)?,
+            Field::Axis(i, AxisField::Clamp) => &a(i)?.clamp,
+            Field::Axis(i, AxisField::Unclamp) => &a(i)?.unclamp,
+            _ => return None,
+        })
+    }
+
+    /// The text of a text field, to change.
+    pub fn text_mut(&mut self, f: Field) -> Option<&mut String> {
+        Some(match f {
+            Field::Id => &mut self.id,
+            Field::Name => &mut self.name,
+            Field::Travel(x, i) => self.travel.get_mut(x)?.get_mut(i)?,
+            Field::Rpm(i) => self.rpm.get_mut(i)?,
+            Field::MaxCut => &mut self.max_cut,
+            Field::MaxRapid => &mut self.max_rapid,
+            Field::Slots => &mut self.slots,
+            Field::Axis(i, x) => {
+                let a = self.axes.get_mut(i)?;
+                match x {
+                    AxisField::Name => &mut a.name,
+                    AxisField::Centre(k) => a.centre.get_mut(k)?,
+                    AxisField::Limit(k) => a.limits.get_mut(k)?,
+                    AxisField::Clamp => &mut a.clamp,
+                    AxisField::Unclamp => &mut a.unclamp,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// The values, or the error of each field that is wrong. `taken` are
+    /// the ids of the other machines.
+    pub fn spec(&self, unit: DisplayUnit, taken: &[String]) -> Result<MachineSpec, Errors> {
+        let mut errs = Errors::new();
+        if let Some(why) = id_problem(&self.id, taken) {
+            errs.insert(Field::Id, why);
+        }
+        if self.name.trim().is_empty() {
+            errs.insert(Field::Name, tr("machines-error-name-empty"));
+        }
+        let travel: [Option<[f64; 2]>; 3] = std::array::from_fn(|a| {
+            read_pair(
+                &self.travel[a],
+                FieldKind::Length,
+                unit,
+                |i| Field::Travel(a, i),
+                false,
+                &mut errs,
+            )
+        });
+        let rpm = read_pair(
+            &self.rpm,
+            FieldKind::Speed,
+            unit,
+            Field::Rpm,
+            true,
+            &mut errs,
+        );
+        if evaluate(&self.rpm[0], unit_of(FieldKind::Speed, unit), None).is_ok_and(|v| v < 0.0) {
+            errs.insert(Field::Rpm(0), tr("machines-error-negative"));
+        }
+        let positive = |text: &str, f: Field, errs: &mut Errors| {
+            let v = read(text, FieldKind::Feed, unit, f, errs)?;
+            if v <= 0.0 {
+                errs.insert(f, tr("machines-error-positive"));
+            }
+            Some(v)
+        };
+        let max_cut = positive(&self.max_cut, Field::MaxCut, &mut errs);
+        let max_rapid = positive(&self.max_rapid, Field::MaxRapid, &mut errs);
+        let slots = if self.changer == ChangerKind::Atc && !self.slots.trim().is_empty() {
+            match self.slots.trim().parse::<u32>() {
+                Ok(n) if n >= 1 => Some(n),
+                _ => {
+                    errs.insert(Field::Slots, tr("machines-error-slots"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let rotary = self.axes(unit, &mut errs);
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        Ok(MachineSpec {
+            id: self.id.clone(),
+            name: self.name.trim().to_owned(),
+            post: (!self.post.is_empty()).then(|| self.post.clone()),
+            travel,
+            rpm,
+            max_cut,
+            max_rapid,
+            changer: self.changer,
+            slots,
+            rotary,
+        })
+    }
+
+    fn axes(&self, unit: DisplayUnit, errs: &mut Errors) -> Vec<RotaryAxis> {
+        let mut out = Vec::new();
+        for (i, a) in self.axes.iter().enumerate() {
+            let f = |x| Field::Axis(i, x);
+            let name = a.name.trim().to_ascii_uppercase();
+            if !["A", "B", "C"].contains(&name.as_str()) {
+                errs.insert(f(AxisField::Name), tr("machines-error-axis-name"));
+            } else if self.axes[..i]
+                .iter()
+                .any(|b| b.name.trim().eq_ignore_ascii_case(&name))
+            {
+                errs.insert(f(AxisField::Name), tr("machines-error-axis-twice"));
+            }
+            let centre: [Option<f64>; 3] = std::array::from_fn(|k| {
+                let field = f(AxisField::Centre(k));
+                if a.centre[k].trim().is_empty() {
+                    errs.insert(field, tr("machines-error-required"));
+                    return None;
+                }
+                read(&a.centre[k], FieldKind::Length, unit, field, errs)
+            });
+            let limits = if a.continuous {
+                Vec::new()
+            } else {
+                for k in 0..2 {
+                    if a.limits[k].trim().is_empty() {
+                        errs.insert(f(AxisField::Limit(k)), tr("machines-error-required"));
+                    }
+                }
+                read_pair(
+                    &a.limits,
+                    FieldKind::Angle,
+                    unit,
+                    |k| f(AxisField::Limit(k)),
+                    false,
+                    errs,
+                )
+                .map_or_else(Vec::new, |p| p.to_vec())
+            };
+            let mut code = |text: &str, x: AxisField| {
+                if text.contains(['\n', '\r']) {
+                    errs.insert(f(x), tr("machines-error-one-line"));
+                }
+                let t = text.trim();
+                (!t.is_empty()).then(|| t.to_owned())
+            };
+            let clamp = code(&a.clamp, AxisField::Clamp);
+            let unclamp = code(&a.unclamp, AxisField::Unclamp);
+            if let [Some(x), Some(y), Some(z)] = centre {
+                out.push(RotaryAxis {
+                    name,
+                    parallel_to: a.parallel_to.clone(),
+                    centre: [x, y, z],
+                    continuous: a.continuous,
+                    direction: a.direction,
+                    clamp,
+                    unclamp,
+                    limits_deg: limits,
+                });
+            }
+        }
+        out
+    }
+}
+
+/// Why a save did not happen.
+#[derive(Clone, PartialEq, Debug)]
+pub enum SaveError {
+    /// A built-in machine.
+    ReadOnly,
+    /// Fields are wrong; their errors show under them.
+    Invalid(Errors),
+    /// The file could not be read, written or read back (text for the
+    /// user).
+    Failed(String),
+}
+
+impl SaveError {
+    pub fn text(&self) -> String {
+        match self {
+            SaveError::ReadOnly => tr("machines-read-only"),
+            SaveError::Invalid(_) => tr("machines-save-invalid"),
+            SaveError::Failed(why) => tr_args("machines-save-failed", &[("reason", why)]),
+        }
+    }
+}
+
+/// The machine being looked at or edited.
+#[derive(Clone, Debug)]
+pub struct MachineEditor {
+    /// The row it shows.
+    pub key: String,
+    /// The project file; `None` for a built-in machine.
+    pub file: Option<PathBuf>,
+    /// Setups use it, so its id does not change.
+    pub id_locked: bool,
+    /// The machine it extends, and that machine's values: an empty field
+    /// takes them.
+    pub extends: Option<String>,
+    pub parent: Option<MachineSpec>,
+    /// The unit the form's lengths and feeds are typed in: the project's
+    /// when the form was opened.
+    pub unit: DisplayUnit,
+    pub form: MachineForm,
+    saved: MachineForm,
+    undo: Vec<MachineForm>,
+    redo: Vec<MachineForm>,
+    /// The text field the last change was typed in.
+    typing: Option<Field>,
+}
+
+impl MachineEditor {
+    /// The editor of `row`; `None` when the machine does not resolve.
+    pub fn open(row: &MachineRow, defs: &[Entry], unit: DisplayUnit) -> Option<MachineEditor> {
+        let s = store(defs);
+        let e = defs.iter().find(|e| e.source == row.key)?;
+        let m = Machine::resolve(&s, &exact(&e.def.id, e.def.version)).ok()?;
+        let extends = e
+            .def
+            .table
+            .get("extends")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        let parent = extends
+            .as_deref()
+            .and_then(|r| DefRef::parse(r).ok())
+            .and_then(|r| Machine::resolve(&s, &r).ok())
+            .map(|p| MachineSpec::from_fields(&p.id, &p.fields));
+        let form = MachineForm::of(&MachineSpec::from_fields(&m.id, &m.fields), unit);
+        Some(MachineEditor {
+            key: row.key.clone(),
+            file: row.file.clone(),
+            id_locked: !row.used_by.is_empty(),
+            extends,
+            parent,
+            unit,
+            saved: form.clone(),
+            form,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            typing: None,
+        })
+    }
+
+    pub fn read_only(&self) -> bool {
+        self.file.is_none()
+    }
+
+    /// Changes the form. Changes typed in one text field one after another
+    /// are one undo step.
+    pub fn edit(&mut self, field: Field, change: impl FnOnce(&mut MachineForm)) {
+        if self.read_only() || (field == Field::Id && self.id_locked) {
+            return;
+        }
+        let before = self.form.clone();
+        change(&mut self.form);
+        if self.form == before {
+            return;
+        }
+        let same_run = field.is_text() && self.typing == Some(field);
+        if !same_run {
+            self.undo.push(before);
+        }
+        self.typing = field.is_text().then_some(field);
+        self.redo.clear();
+    }
+
+    /// Typing in a field ended (it lost focus): the next change is a new
+    /// step.
+    pub fn end_typing(&mut self) {
+        self.typing = None;
+    }
+
+    /// Adds a rotary axis with the first free name of A, B and C.
+    pub fn add_axis(&mut self) {
+        let used: Vec<String> = self
+            .form
+            .axes
+            .iter()
+            .map(|a| a.name.trim().to_ascii_uppercase())
+            .collect();
+        let name = ["A", "B", "C"]
+            .into_iter()
+            .find(|n| !used.iter().any(|u| u == n))
+            .unwrap_or("A");
+        self.edit(Field::Axes, |f| f.axes.push(AxisForm::new(name)));
+    }
+
+    pub fn remove_axis(&mut self, i: usize) {
+        if i < self.form.axes.len() {
+            self.edit(Field::Axes, |f| {
+                f.axes.remove(i);
+            });
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(prev) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.form, prev));
+            self.typing = None;
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.form, next));
+            self.typing = None;
+        }
+    }
+
+    /// The form differs from the file.
+    pub fn is_dirty(&self) -> bool {
+        self.form != self.saved
+    }
+
+    /// The errors of the form now.
+    pub fn errors(&self, taken: &[String]) -> Errors {
+        self.form.spec(self.unit, taken).err().unwrap_or_default()
+    }
+
+    /// Writes the form into the machine's file. `defs` is the library's
+    /// machines (to check that the new file resolves); `taken` the ids of
+    /// the other machines.
+    pub fn save(&mut self, defs: &[Entry], taken: &[String]) -> Result<PathBuf, SaveError> {
+        let Some(file) = self.file.clone() else {
+            return Err(SaveError::ReadOnly);
+        };
+        let spec = self
+            .form
+            .spec(self.unit, taken)
+            .map_err(SaveError::Invalid)?;
+        let fail = |e: &dyn std::fmt::Display| SaveError::Failed(e.to_string());
+        let text = std::fs::read_to_string(&file).map_err(|e| fail(&e))?;
+        let new = machine_file::write(&text, &spec, self.parent.as_ref()).map_err(|e| fail(&e))?;
+        // The library must read what is written.
+        let def = machine_file::check(&new).map_err(|e| fail(&e))?;
+        let mut s = MemStore::new();
+        let mut others: Vec<&Entry> = defs.iter().filter(|e| e.source != self.key).collect();
+        others.sort_by_key(|e| e.layer);
+        for e in others {
+            s.insert_arc(e.def.clone());
+        }
+        let r = exact(&def.id, def.version);
+        s.insert_arc(Arc::new(def));
+        Machine::resolve(&s, &r).map_err(|e| fail(&e))?;
+        write_atomic(&file, &new).map_err(|e| fail(&e))?;
+        self.saved = self.form.clone();
+        self.typing = None;
+        Ok(file)
+    }
+}
+
+/// Writes `text` beside `file`, then renames it over `file`.
+fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, file).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// A machine **New machine from…** wrote.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Made {
+    pub id: String,
+    pub file: PathBuf,
+}
+
+/// `s` as a file and id word: lower case, `-` for anything else.
+fn slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let t = out.trim_matches('-');
+    if t.is_empty() {
+        "machine".to_owned()
+    } else {
+        t.to_owned()
+    }
+}
+
+/// Writes a new machine in `dir/machines/` made from `from`: a built-in
+/// machine is extended, a project machine copied. The id is
+/// `user/<name>-copy` (then `-copy-2`, …), free among `rows` and as a file.
+pub fn new_from(from: &MachineRow, rows: &[MachineRow], dir: &Path) -> Result<Made, String> {
+    let last = from.id.rsplit('/').next().unwrap_or(&from.id);
+    let base = format!("{}-copy", slug(last));
+    let folder = dir.join("machines");
+    let (id, file) = (1..)
+        .map(|n| {
+            let word = if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            };
+            (
+                format!("user/{word}"),
+                folder.join(format!("{word}.machine.toml")),
+            )
+        })
+        .find(|(id, f)| !rows.iter().any(|r| &r.id == id) && !f.exists())
+        .expect("a free name");
+    let name = tr_args("machines-copy-name", &[("name", &from.name)]);
+    let text = match &from.file {
+        None => machine_file::new_extending(&id, &name, &from.reference),
+        Some(src) => {
+            let t = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
+            machine_file::copy_text(&t, &id, &name)?
+        }
+    };
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+        .map_err(|e| e.to_string())?;
+    Ok(Made { id, file })
+}
+
+/// Whether two paths name one file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// What waits for "Discard changes?".
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Pending {
+    /// Show this row.
+    Select(String),
+    Close,
+}
+
+/// The state of the window.
+#[derive(Clone, Debug, Default)]
+pub struct MachinesWindow {
+    pub open: bool,
+    /// The row shown, by key.
+    pub selected: Option<String>,
+    pub editor: Option<MachineEditor>,
+    /// Select the row a Setup's machine reference names, once the list has
+    /// it.
+    pub select_reference: Option<String>,
+    /// Select the row of this file, once the library has read it.
+    pub select_file: Option<PathBuf>,
+    /// A choice that would drop unsaved changes.
+    pub confirm: Option<Pending>,
+    /// The result of the last save or copy: `(is error, text)`.
+    pub note: Option<(bool, String)>,
+}
+
+impl MachinesWindow {
+    /// Opens the window, at the machine `reference` names if given.
+    pub fn show_for(&mut self, reference: Option<&str>) {
+        self.open = true;
+        if let Some(r) = reference {
+            self.select_reference = Some(r.to_owned());
+        }
+    }
+
+    /// Once per frame: follows pending selections, and opens the editor of
+    /// the selected row.
+    pub fn sync(&mut self, rows: &[MachineRow], defs: &[Entry], unit: DisplayUnit) {
+        if let Some(r) = self.select_reference.take()
+            && let Ok(r) = DefRef::parse(&r)
+            && let Some(e) = find(defs, &r)
+        {
+            self.request(e.source.clone());
+        }
+        if let Some(f) = &self.select_file
+            && let Some(row) = rows
+                .iter()
+                .find(|r| r.file.as_deref().is_some_and(|x| same_file(x, f)))
+        {
+            let key = row.key.clone();
+            self.select_file = None;
+            // Keep the note that says the file was made.
+            let note = self.note.take();
+            self.request(key);
+            self.note = self.note.take().or(note);
+        }
+        if self.selected.is_none() {
+            self.selected = rows.first().map(|r| r.key.clone());
+        }
+        let Some(key) = self.selected.clone() else {
+            self.editor = None;
+            return;
+        };
+        let Some(row) = rows.iter().find(|r| r.key == key) else {
+            // The file went away.
+            self.selected = None;
+            self.editor = None;
+            return;
+        };
+        match &mut self.editor {
+            // The project's unit changed: a form without changes is shown
+            // again in the new unit; one with changes keeps its own.
+            Some(e) if e.key == key && (e.unit == unit || e.is_dirty()) => {
+                // The list may have changed which Setups use it.
+                e.id_locked = !row.used_by.is_empty();
+            }
+            _ => self.editor = MachineEditor::open(row, defs, unit),
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.editor.as_ref().is_some_and(MachineEditor::is_dirty)
+    }
+
+    fn request(&mut self, key: String) {
+        if self.selected.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        if self.dirty() {
+            self.confirm = Some(Pending::Select(key));
+        } else {
+            self.selected = Some(key);
+            self.editor = None;
+            self.note = None;
+        }
+    }
+
+    /// The user chose another row.
+    pub fn select(&mut self, key: &str) {
+        self.request(key.to_owned());
+    }
+
+    pub fn close(&mut self) {
+        if self.dirty() {
+            self.confirm = Some(Pending::Close);
+        } else {
+            self.shut();
+        }
+    }
+
+    fn shut(&mut self) {
+        self.open = false;
+        self.editor = None;
+        self.confirm = None;
+        self.note = None;
+    }
+
+    /// "Discard changes": does what waited.
+    pub fn discard(&mut self) {
+        match self.confirm.take() {
+            Some(Pending::Select(key)) => {
+                self.selected = Some(key);
+                self.editor = None;
+                self.note = None;
+            }
+            Some(Pending::Close) => self.shut(),
+            None => {}
+        }
+    }
+
+    pub fn keep_editing(&mut self) {
+        self.confirm = None;
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

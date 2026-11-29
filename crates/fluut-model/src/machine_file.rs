@@ -156,8 +156,15 @@ pub fn write(
 }
 
 /// `v` as a TOML number: an integer when it is whole, as people write
-/// them.
+/// them. Noise from a unit conversion (`48in` is 1219.1999999999998 mm)
+/// is rounded away at a millionth.
 fn number(v: f64) -> Value {
+    let r = (v * 1e6).round() / 1e6;
+    let v = if (r - v).abs() <= 1e-9 * v.abs().max(1.0) {
+        r
+    } else {
+        v
+    };
     if v.fract() == 0.0 && v.abs() < 1e15 {
         Value::from(v as i64)
     } else {
