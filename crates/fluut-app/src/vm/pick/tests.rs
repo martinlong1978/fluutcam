@@ -281,3 +281,22 @@ fn an_axis_of_the_model_is_a_direction_and_ends_the_pick() {
     let axes = s.scenes["s1"].model_axes.unwrap();
     assert!((axes[1][2] + 1.0).abs() < 1e-5, "{axes:?}");
 }
+
+#[test]
+fn a_refused_direction_pick_says_why_and_stays_open() {
+    use fluut_model::project::AxisDir;
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    // A = 0 along the shaft's own round face: no edit, a message, still picking.
+    let mut m = PickMode::for_setup(&id, SetupPick::AZero);
+    assert!(m.hit(&s, &Sel::Face("f-354.0".into())).is_none());
+    assert!(!m.done);
+    let why = m.refused.clone().unwrap();
+    assert!(why.contains("along the rotary axis"), "{why}");
+    // The triad's +Z lies along the shaft too; -Y is taken and clears it.
+    assert!(m.hit_axis(&s, AxisDir::PosZ).is_none());
+    assert!(m.refused.is_some() && !m.done);
+    assert!(m.hit_axis(&s, AxisDir::NegY).is_some());
+    assert!(m.done && m.refused.is_none());
+}

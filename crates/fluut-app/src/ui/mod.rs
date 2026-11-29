@@ -11,6 +11,7 @@ mod about;
 mod browser;
 mod guide;
 mod handles;
+mod help;
 mod icons;
 mod inspector;
 mod linked;

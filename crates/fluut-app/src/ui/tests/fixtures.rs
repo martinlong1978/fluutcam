@@ -113,7 +113,7 @@ fn a_based_on_setup_shows_the_inherited_fixtures_and_can_replace_or_reset_them()
     flipside(&mut h, "s1");
     add(&mut h, "Tailstock");
     select(&mut h, "s2");
-    h.get_all_by_label("Inherited from Top").next().unwrap();
+    h.get_all_by_label("from Top").next().unwrap();
     h.get_by_label("Tailstock 1");
     assert_eq!(fixtures(&mut h, "s2"), None);
     // Replace the inherited list: a local copy, then a field of it.
@@ -127,15 +127,15 @@ fn a_based_on_setup_shows_the_inherited_fixtures_and_can_replace_or_reset_them()
         panic!()
     };
     assert_eq!(length.v, 12.0);
-    // Reset to inherited drops it again; the parent never changed.
+    // "Use Top's value" drops it again; the parent never changed.
     let r = snapshot(&mut h).revision;
-    h.get_all_by_label("Reset to inherited")
+    h.get_all_by_label("Use Top's value")
         .last()
         .unwrap()
         .click();
     newer(&mut h, r);
     assert_eq!(fixtures(&mut h, "s2"), None);
-    h.get_all_by_label("Inherited from Top").next().unwrap();
+    h.get_all_by_label("from Top").next().unwrap();
     assert_eq!(fixtures(&mut h, "s1").unwrap().len(), 1);
 }
 

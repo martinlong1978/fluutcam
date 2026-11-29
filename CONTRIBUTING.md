@@ -96,7 +96,8 @@ same pull request:
   `crates/fluut-app/examples/screenshots.rs`; add a row for a new window);
 - run `cargo xtask wiki-reference` when a toolpath setting or a diagnostic changes, and commit
   the result (`cargo xtask wiki-reference --check` fails in CI when a generated page is out of
-  date). A new setting needs a line in `docs/wiki/reference/help.toml`; a new diagnostic can get
+  date). A new setting needs a help text in `crates/fluut-i18n/locales/en/help.ftl` (the
+  inspector shows it too, and a test fails without it); a new diagnostic can get
   advice in `docs/wiki/reference/advice.toml`;
 - a feature that is planned but not built is "not yet" in the pages, and goes on the
   [Known limits](docs/wiki/Known-Limits.md) page.

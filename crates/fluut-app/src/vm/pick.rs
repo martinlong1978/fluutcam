@@ -118,6 +118,9 @@ pub struct PickMode {
     pub setup: Option<(String, SetupPick)>,
     /// A single-value pick has taken its value: leave the mode.
     pub done: bool,
+    /// Why the last click was refused (an A = 0 along the rotary axis, for
+    /// example); the pick stays open.
+    pub refused: Option<String>,
 }
 
 impl PickMode {
@@ -130,6 +133,7 @@ impl PickMode {
             offer: Vec::new(),
             setup: None,
             done: false,
+            refused: None,
         }
     }
 
@@ -143,6 +147,7 @@ impl PickMode {
             offer: Vec::new(),
             setup: Some((setup.to_owned(), role)),
             done: false,
+            refused: None,
         }
     }
 
@@ -230,8 +235,10 @@ impl PickMode {
             return None;
         }
         if let Some((setup, role)) = &self.setup {
-            let e = setup_pick_edit(s, setup, *role, sel).ok()?;
-            self.done = role.single();
+            let e = setup_pick_edit(s, setup, *role, sel);
+            let single = role.single();
+            let e = self.take(e)?;
+            self.done = single;
             return Some(Edit::Model(e));
         }
         let mut items = selected(s, &self.toolpath, &self.path);
@@ -261,9 +268,27 @@ impl PickMode {
     /// sets the direction to it, as the dropdown does. It ends the pick.
     pub fn hit_axis(&mut self, s: &Snapshot, dir: AxisDir) -> Option<Edit> {
         let (setup, role) = self.setup.as_ref().filter(|_| self.picks_direction())?;
-        let e = setup_axis_edit(s, setup, *role, dir).ok()?;
+        let e = setup_axis_edit(s, setup, *role, dir);
+        let e = self.take(e)?;
         self.done = true;
         Some(Edit::Model(e))
+    }
+
+    /// The edit of a Setup pick, or `None` with why it was refused.
+    fn take(
+        &mut self,
+        e: Result<fluut_model::edit::Edit, String>,
+    ) -> Option<fluut_model::edit::Edit> {
+        match e {
+            Ok(e) => {
+                self.refused = None;
+                Some(e)
+            }
+            Err(why) => {
+                self.refused = Some(why);
+                None
+            }
+        }
     }
 
     /// Takes up the offer: the edit that adds the rest of the loop.
