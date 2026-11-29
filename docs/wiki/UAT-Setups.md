@@ -268,8 +268,8 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   1. In **Orientation**, choose "+Y of the model" for **Rotary axis**.
   2. Click **Undo**.
   3. Click **Pick** next to **Rotary axis** and click the round surface of the shaft.
-  4. Choose "+Z of the model" for **A = 0 toward**.
-- **Expected:** The group shows **Rotary axis** and **A = 0 toward**. The viewport follows each choice. A round face gives its axis. **A = 0 toward** starts as "Default (+Z)". Each change is one undo step. If the A = 0 direction is along the rotary axis, the Setup shows a finding.
+  4. Choose "+X of the model" for **A = 0 toward**.
+- **Expected:** The group shows **Model axis along A (X)** and **A = 0 toward**. Hovering **Model axis along A (X)** explains that this model direction is laid along the machine's rotary axis A, which turns about X. The viewport follows each choice. A round face gives its axis. At step 1 **A = 0 toward** lists "Default (+Z)" and ±X and ±Z of the model, not ±Y. Each change is one undo step.
 - [ ] Pass
 
 ### UAT-SET-30 Drag the work zero
@@ -589,4 +589,35 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 ![Picking a direction on the arrows](images/pick-direction.png)
 
+- [ ] Pass
+
+### UAT-SET-60 A new rotary axis keeps A = 0 valid
+
+- **Preconditions:** A project with `shaft.step` and a rotary Setup, selected. **A = 0 toward** is "+X of the model".
+- **Steps:**
+  1. In **Orientation**, choose "+Y of the model" for **Model axis along A (X)**.
+  2. Choose "-X of the model" for **Model axis along A (X)**.
+  3. Choose "+Z of the model" for **Model axis along A (X)**.
+  4. Click **Undo** once, then once more.
+- **Expected:** At step 1 **A = 0 toward** keeps "+X of the model", and lists "Default (+Z)" and ±X and ±Z of the model. At step 2 it becomes "Default (+Z)", because +X is now along the axis. At step 3 it becomes "+X of the model", because +Z is along the axis too, and the list offers ±X and ±Y only, with no "Default (+Z)". The orientation shows no finding. The first **Undo** brings back "-X of the model" and "Default (+Z)" together; the second brings back step 1.
+- [ ] Pass
+
+### UAT-SET-61 A pick along the rotary axis is refused
+
+- **Preconditions:** A project with `shaft.step` and its rotary Setup, selected (its rotary axis is the round face of the shaft).
+- **Steps:**
+  1. Click **Pick** to the right of **A = 0 toward** and click the round face of the shaft.
+  2. Click the solid blue +Z arrow at the work zero.
+  3. Click the dashed green -Y arrow.
+- **Expected:** At steps 1 and 2 nothing changes, the pick stays open, and a red line under the banner says the direction lies along the rotary axis. At step 3 the pick ends and **A = 0 toward** shows "-Y of the model". It is one undo step.
+- [ ] Pass
+
+### UAT-SET-62 A machine with only a B axis, and a file with A = 0 along the axis
+
+- **Preconditions:** A copy of the `shaft` project. In its `machines/` folder, a copy of its machine file with a new `id`, and with the one `[[axis.rotary]]` changed to `name = "B"` and `parallel_to = "Y"`.
+- **Steps:**
+  1. In the project file, set the Setup's `machine` to that machine and open the project. Select the Setup.
+  2. Set the `machine` back. Set `orientation = { rotary_axis = "+Z", a_zero_toward = "+Z" }` and open the project. Select the Setup.
+  3. Choose "+X of the model" for **A = 0 toward**.
+- **Expected:** At step 1 the Setup shows a warning under its name: the machine's rotary axis B turns about Y, which is not supported yet. At step 2 the project shows the finding that the A = 0 direction is parallel to the rotary axis, and **A = 0 toward** still shows "+Z of the model". At step 3 the finding goes and the viewport shows the shaft.
 - [ ] Pass

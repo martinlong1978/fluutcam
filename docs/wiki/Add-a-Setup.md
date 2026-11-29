@@ -113,15 +113,22 @@ The stock body is never machined. A new body stock starts with a body this Setup
 The **Orientation** group says how the model sits on the machine.
 
 - A **3-axis** Setup has **Tool axis (up)** and **X axis**. The tool axis is the direction the tool points down from. To cut the underside of a part, choose the opposite direction.
-- A **Rotary or Indexed** Setup has **Rotary axis** and **A = 0 toward**. The rotary axis is the line the part turns about. "A = 0 toward" is the model direction that points up when the axis is at A = 0.
+- A **Rotary or Indexed** Setup has **Model axis along A (X)** and **A = 0 toward**.
+  - **Model axis along A (X)** is the direction of the model that FluutCAM lays along the machine's rotary axis. The label names that axis and the linear axis it turns about, taken from the Setup's machine: "A (X)" is an A axis parallel to X. Hover the name for a short explanation. Choosing "+Y of the model" turns the model so its Y lies along A; the part then turns about its own Y.
+  - **A = 0 toward** is the model direction that points up (+Z) when the axis is at A = 0. It lists only the directions square to the rotary axis: with the model's +Y along A, it offers ±X and ±Z, and "Default (+Z)". A direction along the axis cannot point up, so it is not offered.
+  - When you change the rotary axis and the A = 0 direction is then along it, FluutCAM chooses a valid one in the same undo step: the default (+Z) if that is square to the axis, else the first model direction that is.
+  - When the rotary axis is a round face whose axis is not a model axis, the list keeps every model direction that is not within 1 degree of that axis.
+  - FluutCAM turns the part only about an axis parallel to X. If the Setup's machine has only a rotary axis parallel to Y (a B axis), the Setup says that this is not supported yet.
 
-Each one is a list of the six model directions (such as "+Z of the model"). Click **Pick** to the right of the list to take a direction from the model instead: click a flat face, a round face (its axis) or an edge. Esc or **Done** leaves.
+![The Orientation group of a rotary Setup](images/rotary-orientation.png)
+
+Each one is a list of model directions (such as "+Z of the model"). Click **Pick** to the right of the list to take a direction from the model instead: click a flat face, a round face (its axis) or an edge. Esc or **Done** leaves.
 
 While you pick, the arrows at the work zero show the axes of the model: solid for +X, +Y and +Z, dashed for -X, -Y and -Z. Click an arrow, or its name, to choose that direction, as in the list. The arrow under the pointer becomes thicker and shows its full name. This is the easy way to say "this way up" for a direction you can see on the model.
 
 ![Picking a direction on the arrows](images/pick-direction.png)
 
-The viewport follows your choice. If the choice makes no sense, for example both axes are the same line, or an edge is curved, the Setup shows the reason as a finding. Each change is one undo step.
+The viewport follows your choice. A picked face, edge or arrow along the rotary axis is refused for **A = 0 toward**: the pick stays open and a red line under the banner says why. If a choice still makes no sense, for example both axes of a 3-axis Setup are the same line, an edge is curved, or a project file holds an A = 0 direction along the rotary axis, the Setup shows the reason as a finding. Each change is one undo step.
 
 ## Drag handles on the model
 

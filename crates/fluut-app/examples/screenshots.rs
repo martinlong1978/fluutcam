@@ -381,6 +381,19 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "rotary-orientation",
+        shows: "The Orientation group of a rotary Setup: the model axis laid along the machine's A axis (parallel to X), and A = 0 toward",
+        crop: Some((950, 170, 330, 700)),
+        run: |r| {
+            r.click("SETUP");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.app().ui.inspector_focus = Some("setup-orientation");
+            r.h.run_steps(4);
+            r.app().ui.inspector_focus = None;
+            r.h.run_steps(2);
+        },
+    },
+    Shot {
         name: "setup-fixtures",
         shows: "An indexed Setup with a chuck, a tailstock and a clamp: the Fixtures group of the inspector, the fixtures as wire frames, and the index angle dial (the ring with its orange pointer)",
         crop: None,

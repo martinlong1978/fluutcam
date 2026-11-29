@@ -24,6 +24,7 @@ fn row(key: String, label: String, widget: RowWidget, value: String) -> RowVm {
         value,
         origin: OriginVm::default(),
         pick: None,
+        help: None,
     }
 }
 

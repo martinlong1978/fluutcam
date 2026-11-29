@@ -10,7 +10,7 @@ use super::inspector::{DiagVm, display, num_text};
 use super::pick::SetupPick;
 use crate::session::Snapshot;
 use crate::text::{data, diagnostic, tr, tr_args};
-use fluut_core::ops::DEFAULT_STOCK_MARGIN;
+use fluut_core::ops::{DEFAULT_STOCK_MARGIN, RotaryAxisName};
 use fluut_model::edit::{Edit, setup_field_text};
 use fluut_model::params::Num;
 use fluut_model::project::{
@@ -20,7 +20,7 @@ use fluut_model::project::{
 use fluut_model::setup::{
     FieldOrigin, ResolvedSetup, default_orientation, default_zero, resolve_setup,
 };
-use fluut_model::{FieldKind, Sel};
+use fluut_model::{Diagnostic, FieldKind, Sel};
 
 /// Work offsets of the dropdown.
 const WORK_OFFSETS: [&str; 6] = ["G54", "G55", "G56", "G57", "G58", "G59"];
@@ -61,6 +61,8 @@ pub struct RowVm {
     pub origin: OriginVm,
     /// A Pick button beside the row starts this pick on the model.
     pub pick: Option<SetupPick>,
+    /// What the setting does, shown beside its name.
+    pub help: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -125,6 +127,7 @@ fn length_row(key: String, label: String, mm: Option<f64>, unit: DisplayUnit) ->
         value: mm.map_or_else(String::new, |v| num_text(v, FieldKind::Length, unit)),
         origin: OriginVm::default(),
         pick: None,
+        help: None,
     }
 }
 
@@ -169,6 +172,7 @@ fn stock_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
         value: stock_key(&st).to_owned(),
         origin: origin(s, r, "stock"),
         pick: None,
+        help: None,
     }];
     let triple = |rows: &mut Vec<RowVm>, what: &str, ids: [&str; 3], v: Option<[Num; 3]>| {
         for (i, id) in ids.into_iter().enumerate() {
@@ -214,6 +218,7 @@ fn stock_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
             value: body.clone(),
             origin: OriginVm::default(),
             pick: Some(SetupPick::StockBody),
+            help: None,
         }),
         StockSpec::FromPrevious => {}
     }
@@ -272,6 +277,7 @@ fn zero_group(s: &Snapshot, r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
         value: zero_key(&r.zero),
         origin: origin(s, r, "zero"),
         pick: None,
+        help: None,
     }];
     match &r.zero {
         ZeroSpec::Point(p) => {
@@ -371,6 +377,7 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
         value,
         origin: field.map_or_else(OriginVm::default, |f| origin(s, r, f)),
         pick: None,
+        help: None,
     };
     let mut rows = vec![
         plain(
@@ -462,7 +469,10 @@ impl SetupVm {
                 groups
             },
             info: vec![(tr("setup-toolpaths"), toolpaths.to_string())],
-            diagnostics: r.diagnostics.iter().map(DiagVm::of).collect(),
+            diagnostics: unsupported_axis_note(s, r)
+                .into_iter()
+                .chain(r.diagnostics.iter().map(DiagVm::of))
+                .collect(),
         }
     }
 }
@@ -492,6 +502,7 @@ fn check_row(key: String, label: String, on: bool, pick: Option<SetupPick>) -> R
         value: on.to_string(),
         origin: OriginVm::default(),
         pick,
+        help: None,
     }
 }
 
@@ -528,6 +539,7 @@ fn geometry_group(_s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
         value: if same { fmt_num(k[0]) } else { String::new() },
         origin: OriginVm::default(),
         pick: None,
+        help: None,
     }];
     // A file with a factor per axis shows them; the bodies decide whether
     // the frame accepts them.
@@ -540,6 +552,7 @@ fn geometry_group(_s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
             value: fmt_num(v),
             origin: OriginVm::default(),
             pick: None,
+            help: None,
         });
     }
     for (i, n) in AXIS_NAMES.into_iter().enumerate() {
@@ -580,22 +593,27 @@ fn parse_pick(text: &str) -> Option<AxisPick> {
         .map(AxisPick::Axis)
 }
 
-/// One orientation direction: the six model axes, the current pick if it
-/// is a face or edge, and `none` as the empty choice when given.
+/// One orientation direction: the model axes `offer` keeps, the current
+/// pick (shown even when `offer` drops it), and `none` as the empty choice
+/// when given.
 fn axis_row(
     s: &Snapshot,
     r: &ResolvedSetup,
     (key, label, role): (&str, String, SetupPick),
     current: Option<&AxisPick>,
     none: Option<String>,
+    offer: &dyn Fn(&AxisPick) -> bool,
 ) -> RowVm {
     let mut o: Vec<(String, String)> = Vec::new();
     if let Some(n) = none {
         o.push((String::new(), n));
     }
     for a in AxisDir::ALL {
-        let name = tr_args("orientation-axis", &[("axis", a.as_str())]);
-        o.push((a.as_str().to_owned(), name));
+        let pick = AxisPick::Axis(a);
+        if offer(&pick) || current == Some(&pick) {
+            let name = tr_args("orientation-axis", &[("axis", a.as_str())]);
+            o.push((a.as_str().to_owned(), name));
+        }
     }
     let value = current.map(pick_value).unwrap_or_default();
     match current {
@@ -614,12 +632,138 @@ fn axis_row(
         value,
         origin: origin(s, r, "orientation"),
         pick: Some(role),
+        help: None,
     }
+}
+
+/// A direction this close to the rotary axis counts as along it: cos 1°.
+/// Such a direction gives no A = 0 (spec 03 §3.9.3).
+const ALONG_AXIS_COS: f64 = 0.999_847_695_156_391_3;
+
+/// What A = 0 is when `a_zero_toward` is not given.
+const DEFAULT_A_ZERO: AxisPick = AxisPick::Axis(AxisDir::PosZ);
+
+/// The direction in the work frame of pick `p` of Setup `setup`, from its
+/// scene; `None` when the scene does not have it.
+fn work_dir(s: &Snapshot, setup: &str, p: &AxisPick) -> Option<[f64; 3]> {
+    let scene = s.scenes.get(setup)?;
+    let d = match p {
+        AxisPick::Axis(a) => {
+            let v = a.vector();
+            let i = v.iter().position(|c| *c != 0.0)?;
+            scene.model_axes?[i].map(|c| c * v[i] as f32)
+        }
+        AxisPick::Face(id) => {
+            let i = scene.faces.iter().position(|f| f == id)?;
+            (*scene.face_dirs.get(i)?)?
+        }
+        AxisPick::Edge(id) => {
+            let i = scene.edge_ids.iter().position(|e| e == id)?;
+            (*scene.edge_dirs.get(i)?)?
+        }
+    };
+    Some(d.map(f64::from))
+}
+
+/// Whether directions `a` and `b` of Setup `setup` lie along one line;
+/// `None` when the scene cannot tell (a face or edge of a frame that
+/// failed). Model axes are compared exactly; others within 1°.
+fn along(s: &Snapshot, setup: &str, a: &AxisPick, b: &AxisPick) -> Option<bool> {
+    if let (AxisPick::Axis(x), AxisPick::Axis(y)) = (a, b) {
+        let dot: f64 = x.vector().iter().zip(y.vector()).map(|(p, q)| p * q).sum();
+        return Some(dot != 0.0);
+    }
+    let (u, v) = (work_dir(s, setup, a)?, work_dir(s, setup, b)?);
+    let dot: f64 = u.iter().zip(v).map(|(p, q)| p * q).sum();
+    let sq = |w: [f64; 3]| w.iter().map(|c| c * c).sum::<f64>();
+    let len = (sq(u) * sq(v)).sqrt();
+    (len > 0.0).then(|| dot.abs() >= ALONG_AXIS_COS * len)
+}
+
+/// Whether A = 0 toward `zero` (`None` is the default, +Z) lies along
+/// rotary axis `axis`, and so gives no A = 0.
+fn a_zero_along(s: &Snapshot, setup: &str, axis: &AxisPick, zero: Option<&AxisPick>) -> bool {
+    along(s, setup, axis, zero.unwrap_or(&DEFAULT_A_ZERO)) == Some(true)
+}
+
+/// The A = 0 direction once the rotary axis is `axis`: `current` while it
+/// is square to the axis, else the default (+Z), else the first model axis
+/// square to the axis.
+fn a_zero_for(
+    s: &Snapshot,
+    setup: &str,
+    axis: &AxisPick,
+    current: Option<AxisPick>,
+) -> Option<AxisPick> {
+    if !a_zero_along(s, setup, axis, current.as_ref()) {
+        return current;
+    }
+    if !a_zero_along(s, setup, axis, None) {
+        return None;
+    }
+    AxisDir::ALL
+        .into_iter()
+        .map(AxisPick::Axis)
+        .find(|p| along(s, setup, axis, p) == Some(false))
+        .or(current)
+}
+
+/// The machine's rotary axis as a Setup sees it.
+#[derive(Clone, PartialEq, Debug)]
+enum MachineRotary<'a> {
+    /// An axis parallel to X: the one FluutCAM uses.
+    AlongX(&'a RotaryAxisName),
+    /// The machine has rotary axes, none of them parallel to X.
+    Unsupported(&'a RotaryAxisName),
+    /// No machine, or one that is not in the library.
+    Unknown,
+}
+
+fn machine_rotary<'a>(s: &'a Snapshot, r: &ResolvedSetup) -> MachineRotary<'a> {
+    let Some(m) = r
+        .machine
+        .as_deref()
+        .and_then(|m| s.machines.iter().find(|c| c.reference == m))
+    else {
+        return MachineRotary::Unknown;
+    };
+    if let Some(a) = m.rotary_axes.iter().find(|a| a.parallel_to == "X") {
+        return MachineRotary::AlongX(a);
+    }
+    m.rotary_axes
+        .first()
+        .map_or(MachineRotary::Unknown, MachineRotary::Unsupported)
+}
+
+/// The note a rotary or indexed Setup shows when its machine's rotary axes
+/// all turn about another linear axis than X.
+fn unsupported_axis_note(s: &Snapshot, r: &ResolvedSetup) -> Option<DiagVm> {
+    if !r.kind.is_rotary() {
+        return None;
+    }
+    let MachineRotary::Unsupported(a) = machine_rotary(s, r) else {
+        return None;
+    };
+    let d = Diagnostic::warning(
+        "setup.machine.rotary_axis",
+        format!(
+            "the machine's rotary axis {} turns about {}; only an axis parallel to X is supported",
+            a.name, a.parallel_to
+        ),
+    );
+    Some(DiagVm {
+        text: tr_args(
+            "setup-machine-rotary-unsupported",
+            &[("axis", &a.name), ("linear", &a.parallel_to)],
+        ),
+        ..DiagVm::of(&d)
+    })
 }
 
 /// Which model direction is up (and along X), or the rotary axis (spec 03
 /// §3.9.3). The frame, and so the viewport, follows.
 fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
+    let all = |_: &AxisPick| true;
     let rows = match &r.orientation {
         Orientation::ThreeAxis { tool_axis, x_axis } => vec![
             axis_row(
@@ -632,6 +776,7 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
                 ),
                 Some(tool_axis),
                 None,
+                &all,
             ),
             axis_row(
                 s,
@@ -643,24 +788,41 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
                 ),
                 Some(x_axis),
                 None,
+                &all,
             ),
         ],
         Orientation::Rotary {
             rotary_axis,
             a_zero_toward,
-        } => vec![
-            axis_row(
+        } => {
+            // The work frame lays the model direction along its X, which is
+            // the machine's axis parallel to X: A unless the machine names
+            // it otherwise.
+            let (axis, linear) = match machine_rotary(s, r) {
+                MachineRotary::AlongX(a) => (a.name.as_str(), a.parallel_to.as_str()),
+                _ => ("A", "X"),
+            };
+            let names = [("axis", axis), ("linear", linear)];
+            // A = 0 offers what is not along the rotary axis; the current
+            // value shows even when it is (a file can hold one, and the
+            // frame reports it).
+            let square = |p: &AxisPick| !a_zero_along(s, &r.id, rotary_axis, Some(p));
+            let default = (a_zero_toward.is_none() || !a_zero_along(s, &r.id, rotary_axis, None))
+                .then(|| tr("orientation-default-z"));
+            let mut along_row = axis_row(
                 s,
                 r,
                 (
                     "orientation.rotary_axis",
-                    tr("orientation-rotary-axis"),
+                    tr_args("orientation-rotary-axis-along", &names),
                     SetupPick::RotaryAxis,
                 ),
                 Some(rotary_axis),
                 None,
-            ),
-            axis_row(
+                &all,
+            );
+            along_row.help = Some(tr_args("orientation-rotary-axis-help", &names));
+            let mut zero = axis_row(
                 s,
                 r,
                 (
@@ -669,9 +831,12 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
                     SetupPick::AZero,
                 ),
                 a_zero_toward.as_ref(),
-                Some(tr("orientation-default-z")),
-            ),
-        ],
+                default,
+                &square,
+            );
+            zero.help = Some(tr_args("orientation-a-zero-help", &names));
+            vec![along_row, zero]
+        }
     };
     GroupVm {
         id: "setup-orientation",
@@ -681,30 +846,41 @@ fn orientation_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
 }
 
 /// The orientation with direction `role` replaced by `pick` (`None` clears
-/// the optional A = 0 direction).
+/// the optional A = 0 direction). A new rotary axis brings an A = 0 square
+/// to it in the same edit; an A = 0 along the rotary axis is refused.
 fn orientation_with(
-    o: &Orientation,
+    s: &Snapshot,
+    r: &ResolvedSetup,
     role: SetupPick,
     pick: Option<AxisPick>,
-) -> Option<Orientation> {
-    Some(match (o.clone(), role) {
+) -> Result<Orientation, String> {
+    let no_field = || NO_FIELD.to_owned();
+    Ok(match (r.orientation.clone(), role) {
         (Orientation::ThreeAxis { x_axis, .. }, SetupPick::ToolAxis) => Orientation::ThreeAxis {
-            tool_axis: pick?,
+            tool_axis: pick.ok_or_else(no_field)?,
             x_axis,
         },
         (Orientation::ThreeAxis { tool_axis, .. }, SetupPick::XAxis) => Orientation::ThreeAxis {
             tool_axis,
-            x_axis: pick?,
+            x_axis: pick.ok_or_else(no_field)?,
         },
-        (Orientation::Rotary { a_zero_toward, .. }, SetupPick::RotaryAxis) => Orientation::Rotary {
-            rotary_axis: pick?,
-            a_zero_toward,
-        },
-        (Orientation::Rotary { rotary_axis, .. }, SetupPick::AZero) => Orientation::Rotary {
-            rotary_axis,
-            a_zero_toward: pick,
-        },
-        _ => return None,
+        (Orientation::Rotary { a_zero_toward, .. }, SetupPick::RotaryAxis) => {
+            let rotary_axis = pick.ok_or_else(no_field)?;
+            Orientation::Rotary {
+                a_zero_toward: a_zero_for(s, &r.id, &rotary_axis, a_zero_toward),
+                rotary_axis,
+            }
+        }
+        (Orientation::Rotary { rotary_axis, .. }, SetupPick::AZero) => {
+            if a_zero_along(s, &r.id, &rotary_axis, pick.as_ref()) {
+                return Err(tr("orientation-a-zero-along"));
+            }
+            Orientation::Rotary {
+                rotary_axis,
+                a_zero_toward: pick,
+            }
+        }
+        _ => return Err(no_field()),
     })
 }
 
@@ -846,7 +1022,7 @@ pub fn setup_pick_edit(
                 Sel::Edge(id) => AxisPick::Edge(id.clone()),
                 Sel::Body(_) => return Err(NO_FIELD.to_owned()),
             };
-            let o = orientation_with(&r.orientation, role, Some(pick)).ok_or(NO_FIELD)?;
+            let o = orientation_with(snap, &r, role, Some(pick))?;
             Ok(orientation_edit(setup, o))
         }
     }
@@ -862,7 +1038,7 @@ pub fn setup_axis_edit(
     dir: AxisDir,
 ) -> Result<Edit, String> {
     let r = resolve_setup(&snap.project, setup).map_err(|d| diagnostic(&d))?;
-    let o = orientation_with(&r.orientation, role, Some(AxisPick::Axis(dir))).ok_or(NO_FIELD)?;
+    let o = orientation_with(snap, &r, role, Some(AxisPick::Axis(dir)))?;
     Ok(orientation_edit(setup, o))
 }
 
@@ -1049,7 +1225,7 @@ pub fn setup_edit(snap: &Snapshot, setup: &str, key: &str, text: &str) -> Result
             } else {
                 Some(parse_pick(text).ok_or(NO_FIELD)?)
             };
-            let o = orientation_with(&r.orientation, role, pick).ok_or(NO_FIELD)?;
+            let o = orientation_with(snap, &r, role, pick)?;
             return Ok(orientation_edit(setup, o));
         }
         "name" => {

@@ -28,7 +28,7 @@ Select a Setup in the Browser and use its inspector. The lists offer only choice
 - **Kind.** Rotary and Indexed share their values. Changing to or from 3-axis also rewrites the orientation, the work zero, the stock and the clearance to the defaults of the new kind (one undo step).
 - **Bodies.** A check box for each body, and **Pick** to choose on the model.
 - **Scale and mirror.** **Scale, all axes** takes one factor for the model (for example `25.4` for a model drawn in inches). **Mirror X**, **Mirror Y** and **Mirror Z** flip the model across the model's own planes. Both are about the model's origin, and the Setup's stock, zero and handles follow.
-- **Orientation.** The tool axis and X axis, or the rotary axis and the A = 0 direction. A list of model directions, or **Pick** a face, an edge or an axis arrow of the model.
+- **Orientation.** The tool axis and X axis, or the model axis laid along the machine's rotary axis (**Model axis along A (X)**, named from the Setup's machine) and the A = 0 direction. A list of model directions, or **Pick** a face, an edge or an axis arrow of the model. **A = 0 toward** offers only the directions square to the rotary axis, and a new rotary axis brings a valid A = 0 direction in the same undo step.
 - **Work zero.** A 3-axis Setup offers the four top corners, the centre of the top, the four bottom corners, and a point on the model. A rotary or indexed Setup offers the left end, the right end, or a position along the axis.
 - **Inherited values.** A value that a based-on Setup takes from its parent shows "Inherited from" and the parent's name. Edit it to make it the Setup's own. **Reset to inherited** takes the parent's value back.
 
@@ -57,7 +57,9 @@ Orientation says how the model sits relative to the machine's axes.
 
 **3-axis.** `orientation = { tool_axis = "+Z", x_axis = "+X" }`. The tool axis is the direction the tool points down from; the X axis is the direction the machine's X runs along the model. The default is +Z and +X: the model as you imported it. Each can be a model axis (`"+X"`, `"-Y"`, `"+Z"` and so on) or a face (`{ face = "f-3" }`), which uses that face's direction. To cut the underside of a part, point the tool axis the other way.
 
-**Rotary and indexed.** `orientation = { rotary_axis = "+X", a_zero_toward = "+Z" }`. The rotary axis is the line the part turns about; give a model axis or a round face (`{ face = "f-354.0" }`) whose axis it is. `a_zero_toward` is the direction in the model that points up (+Z of the work frame) when the rotary axis is at A = 0. The default is +Z.
+**Rotary and indexed.** `orientation = { rotary_axis = "+X", a_zero_toward = "+Z" }`. The rotary axis is the line the part turns about; give a model axis or a round face (`{ face = "f-354.0" }`) whose axis it is. `a_zero_toward` is the direction in the model that points up (+Z of the work frame) when the rotary axis is at A = 0. The default is +Z. It must not lie along the rotary axis: a file that has one shows the finding `setup.orientation.invalid`, and the window offers only valid directions.
+
+FluutCAM lays `rotary_axis` along X of the work frame, which is the machine's rotary axis parallel to X (A on most machines). The machine's own axes come from its definition (`[[axis.rotary]]` with `parallel_to`). A machine whose only rotary axis is parallel to Y (a B axis) is not supported yet; the Setup says so.
 
 In the window, use the **Orientation** group: choose a model direction from the list, or click **Pick** and click a flat face, a round face, an edge, or one of the model's axis arrows at the work zero (dashed arrows are the minus directions). The window stores the face or edge id for you. To write one by hand, click the face in the viewport: its id shows at the top left ("Face f-494.10").
 

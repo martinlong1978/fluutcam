@@ -479,7 +479,19 @@ pub fn show(
             wrap,
         );
         let at = rect.center_top() + Vec2::new(-galley.size().x / 2.0, 10.0);
+        let below = at.y + galley.size().y + 4.0;
         painter.galley(at, galley, c(brand::CUTTER_ORANGE));
+        // Why the last click was refused, under the banner.
+        if let Some(why) = &mode.refused {
+            let galley = painter.layout(
+                why.clone(),
+                egui::FontId::proportional(13.0),
+                c(brand::RED),
+                wrap,
+            );
+            let at = egui::pos2(rect.center().x - galley.size().x / 2.0, below);
+            painter.galley(at, galley, c(brand::RED));
+        }
     }
     // What is selected in the view, and the controls.
     let picked = match &state.selection {

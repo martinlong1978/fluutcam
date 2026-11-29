@@ -52,6 +52,17 @@ pub struct MachineChoice {
     pub name: String,
     /// It has a rotary axis.
     pub rotary: bool,
+    /// Its rotary axes, in the order of the machine file.
+    pub rotary_axes: Vec<RotaryAxisName>,
+}
+
+/// A rotary axis of a machine as a Setup names it (spec 02 §2.3).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RotaryAxisName {
+    /// `A`, `B`, ...
+    pub name: String,
+    /// The linear axis it turns about, upper case: `X` or `Y`.
+    pub parallel_to: String,
 }
 
 /// What an import added.
@@ -172,6 +183,16 @@ impl Session {
                         m.fields.name.clone()
                     },
                     rotary: m.has_rotary(),
+                    rotary_axes: m
+                        .fields
+                        .axis
+                        .rotary
+                        .iter()
+                        .map(|a| RotaryAxisName {
+                            name: a.name.clone(),
+                            parallel_to: a.parallel_to.to_ascii_uppercase(),
+                        })
+                        .collect(),
                     reference,
                 })
             })

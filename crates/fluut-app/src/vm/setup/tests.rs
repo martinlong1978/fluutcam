@@ -481,12 +481,14 @@ fn a_rotary_setup_orients_by_its_rotary_axis_and_the_a_zero_direction() {
     );
     assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "+X");
     assert!(v.row("orientation.tool_axis").is_none());
-    let e = setup_edit(&s, &id, "orientation.a_zero_toward", "").unwrap();
+    // The shaft lies along the model's Z, so the default (+Z) is no A = 0.
+    assert!(setup_edit(&s, &id, "orientation.a_zero_toward", "").is_err());
+    let e = setup_edit(&s, &id, "orientation.a_zero_toward", "+Y").unwrap();
     j.edit(JobEdit::Model(e));
     let s = j.wait_snapshot().unwrap();
     assert_eq!(
         vm(&s, &id).row("orientation.a_zero_toward").unwrap().value,
-        ""
+        "+Y"
     );
     let e = setup_edit(&s, &id, "orientation.a_zero_toward", "-Y").unwrap();
     j.edit(JobEdit::Model(e));
@@ -909,4 +911,279 @@ fn fixtures_are_drawn_in_the_scene_and_follow_the_index_angle() {
     );
     assert!(v.groups.iter().all(|g| g.id != "setup-fixtures"));
     let _ = s;
+}
+
+// --- Rotary orientation (#23) ----------------------------------------------
+
+/// The values a Choice row offers.
+fn offered(v: &SetupVm, key: &str) -> Vec<String> {
+    match &v.row(key).unwrap().widget {
+        RowWidget::Choice(o) => o.iter().map(|(v, _)| v.clone()).collect(),
+        w => panic!("{w:?}"),
+    }
+}
+
+/// The shaft's rotary Setup with its rotary axis set to model axis `axis`.
+fn shaft_about(axis: &str) -> (Jobs, String) {
+    let mut j = opened("shaft");
+    let id = j.snapshot.as_ref().unwrap().project.setups[0].id.clone();
+    apply_to(&mut j, &id, "orientation.rotary_axis", axis);
+    (j, id)
+}
+
+fn orientation_of(s: &Snapshot, id: &str) -> Orientation {
+    s.project.setup(id).unwrap().orientation.clone().unwrap()
+}
+
+#[test]
+fn the_rotary_axis_row_names_the_machine_axis_it_is_laid_along() {
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    let v = vm(&s, &id);
+    let r = v.row("orientation.rotary_axis").unwrap();
+    // The shaft's machine has A parallel to X.
+    assert_eq!(r.label, "Model axis along A (X)");
+    let help = r.help.as_deref().unwrap();
+    assert!(
+        help.contains("rotary axis A") && help.contains("turns about X"),
+        "{help}"
+    );
+    let a0 = v.row("orientation.a_zero_toward").unwrap();
+    assert!(a0.help.as_deref().unwrap().contains("points up"));
+    // Without a machine, the work frame's X is still the A axis.
+    let mut bare = Snapshot::clone(&s);
+    Arc::make_mut(&mut bare.project.setups[0]).machine = None;
+    let v = vm(&bare, &id);
+    assert_eq!(
+        v.row("orientation.rotary_axis").unwrap().label,
+        "Model axis along A (X)"
+    );
+}
+
+#[test]
+fn a_zero_offers_only_the_directions_square_to_the_rotary_axis() {
+    let (j, id) = shaft_about("+Y");
+    let s = j.snapshot.clone().unwrap();
+    let v = vm(&s, &id);
+    assert_eq!(v.row("orientation.rotary_axis").unwrap().value, "+Y");
+    // +X was square to +Y and stays.
+    assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "+X");
+    assert_eq!(
+        offered(&v, "orientation.a_zero_toward"),
+        ["", "+X", "-X", "+Z", "-Z"]
+    );
+    // The rotary axis itself offers all six.
+    assert_eq!(offered(&v, "orientation.rotary_axis").len(), 6);
+    // About +Z the default (+Z) is along the axis and is not offered.
+    let (j, id) = shaft_about("+Z");
+    let v = vm(j.snapshot.as_ref().unwrap(), &id);
+    assert_eq!(
+        offered(&v, "orientation.a_zero_toward"),
+        ["+X", "-X", "+Y", "-Y"]
+    );
+}
+
+#[test]
+fn a_new_rotary_axis_brings_a_valid_a_zero_in_the_same_undo_step() {
+    let (mut j, id) = shaft_about("+Y");
+    let before = j.snapshot.clone().unwrap();
+    // +X was A = 0; about X it is along the axis: back to the default, +Z.
+    let e = setup_edit(&before, &id, "orientation.rotary_axis", "-X").unwrap();
+    assert!(matches!(e, Edit::SetSetupField { .. }), "{e:?}");
+    j.edit(JobEdit::Model(e));
+    let s = j.wait_snapshot().unwrap();
+    assert_eq!(
+        orientation_of(&s, &id),
+        Orientation::Rotary {
+            rotary_axis: AxisPick::Axis(AxisDir::NegX),
+            a_zero_toward: None,
+        }
+    );
+    assert!(
+        s.warnings
+            .iter()
+            .all(|w| w.code != "setup.orientation.invalid"),
+        "{:?}",
+        s.warnings
+    );
+    // About Z the default is along the axis too: the first square axis.
+    let s = apply_to(&mut j, &id, "orientation.rotary_axis", "+Z");
+    assert_eq!(
+        orientation_of(&s, &id),
+        Orientation::Rotary {
+            rotary_axis: AxisPick::Axis(AxisDir::PosZ),
+            a_zero_toward: Some(AxisPick::Axis(AxisDir::PosX)),
+        }
+    );
+    // One undo takes back both directions.
+    let s = undo(&mut j);
+    assert_eq!(
+        orientation_of(&s, &id),
+        Orientation::Rotary {
+            rotary_axis: AxisPick::Axis(AxisDir::NegX),
+            a_zero_toward: None,
+        }
+    );
+    let s = undo(&mut j);
+    assert_eq!(s.project, before.project);
+}
+
+#[test]
+fn an_a_zero_along_the_rotary_axis_is_refused_with_a_message() {
+    let (j, id) = shaft_about("+Y");
+    let s = j.snapshot.clone().unwrap();
+    for text in ["+Y", "-Y"] {
+        let e = setup_edit(&s, &id, "orientation.a_zero_toward", text).unwrap_err();
+        assert!(e.contains("along the rotary axis"), "{e}");
+    }
+    // The triad's arrows go the same way.
+    assert!(setup_axis_edit(&s, &id, SetupPick::AZero, AxisDir::NegY).is_err());
+    assert!(setup_axis_edit(&s, &id, SetupPick::AZero, AxisDir::NegZ).is_ok());
+    // About +Z the default is along the axis: clearing A = 0 is refused.
+    let (j, id) = shaft_about("+Z");
+    let s = j.snapshot.clone().unwrap();
+    assert!(setup_edit(&s, &id, "orientation.a_zero_toward", "").is_err());
+}
+
+#[test]
+fn a_picked_face_or_edge_along_the_rotary_axis_is_refused() {
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    // The shaft turns about its round face: that face lies along the axis.
+    let round = Sel::Face("f-354.0".into());
+    let e = setup_pick_edit(&s, &id, SetupPick::AZero, &round).unwrap_err();
+    assert!(e.contains("along the rotary axis"), "{e}");
+    // In W the rotary axis is X: a straight edge along X is refused, a
+    // plane facing across the axis is taken.
+    let scene = &s.scenes[&id];
+    let along_x = |d: &[f32; 3]| d[0].abs() > 0.999;
+    let i = scene
+        .edge_dirs
+        .iter()
+        .position(|d| d.as_ref().is_some_and(along_x))
+        .unwrap();
+    let edge = Sel::Edge(scene.edge_ids[i].clone());
+    let e = setup_pick_edit(&s, &id, SetupPick::AZero, &edge).unwrap_err();
+    assert!(e.contains("along the rotary axis"), "{e}");
+    let i = scene
+        .face_dirs
+        .iter()
+        .zip(&scene.face_kinds)
+        .position(|(d, k)| {
+            *k == crate::scene::FaceKind::Plane && d.is_some_and(|d| d[0].abs() < 1e-3)
+        })
+        .unwrap();
+    let face = Sel::Face(scene.faces[i].clone());
+    assert!(setup_pick_edit(&s, &id, SetupPick::AZero, &face).is_ok());
+}
+
+#[test]
+fn a_round_face_as_rotary_axis_keeps_the_directions_not_parallel_to_it() {
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    // The shaft's round face lies along a model axis: four are offered.
+    let o = offered(&vm(&s, &id), "orientation.a_zero_toward");
+    let axes: Vec<&String> = o.iter().filter(|v| !v.is_empty()).collect();
+    assert_eq!(axes.len(), 4, "{o:?}");
+    assert!(axes.contains(&&"+X".to_owned()));
+    // A face tilted off every model axis: all six stay, as the angle says.
+    let mut tilted = Snapshot::clone(&s);
+    let mut scene = crate::scene::SetupScene::clone(&s.scenes[&id]);
+    let i = scene.faces.iter().position(|f| f == "f-354.0").unwrap();
+    let k = 1.0 / 3f32.sqrt();
+    scene.face_dirs[i] = Some([k, k, k]);
+    scene.model_axes = Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+    tilted.scenes.insert(id.clone(), Arc::new(scene.clone()));
+    let o = offered(&vm(&tilted, &id), "orientation.a_zero_toward");
+    assert_eq!(o, ["", "+X", "-X", "+Y", "-Y", "+Z", "-Z"]);
+    // Within a degree of a model axis counts as along it.
+    scene.face_dirs[i] = Some([0.01, 0.0, 1.0]);
+    tilted.scenes.insert(id.clone(), Arc::new(scene));
+    let o = offered(&vm(&tilted, &id), "orientation.a_zero_toward");
+    assert_eq!(o, ["+X", "-X", "+Y", "-Y"]);
+}
+
+#[test]
+fn a_machine_with_only_a_rotary_axis_along_y_says_it_is_not_supported() {
+    use fluut_core::ops::{MachineChoice, RotaryAxisName};
+    let j = opened("shaft");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    assert!(
+        vm(&s, &id)
+            .diagnostics
+            .iter()
+            .all(|d| d.code != "setup.machine.rotary_axis")
+    );
+    let mut b = Snapshot::clone(&s);
+    b.machines.push(MachineChoice {
+        reference: "shop/router-b@1".into(),
+        name: "Router with B".into(),
+        rotary: true,
+        rotary_axes: vec![RotaryAxisName {
+            name: "B".into(),
+            parallel_to: "Y".into(),
+        }],
+    });
+    Arc::make_mut(&mut b.project.setups[0]).machine = Some("shop/router-b@1".into());
+    let v = vm(&b, &id);
+    let d = v
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "setup.machine.rotary_axis")
+        .unwrap();
+    assert!(!d.error);
+    assert!(
+        d.text.contains("axis B") && d.text.contains("about Y") && d.text.contains("not supported"),
+        "{}",
+        d.text
+    );
+    // A three-axis Setup on that machine says nothing.
+    let st = Arc::make_mut(&mut b.project.setups[0]);
+    st.kind = Some(SetupKind::ThreeAxis);
+    st.orientation = None;
+    st.stock = None;
+    st.zero = None;
+    st.clearance = None;
+    let v = vm(&b, &id);
+    assert!(
+        v.diagnostics
+            .iter()
+            .all(|d| d.code != "setup.machine.rotary_axis")
+    );
+}
+
+#[test]
+fn a_file_with_an_a_zero_along_the_axis_keeps_its_finding() {
+    let mut j = opened("shaft");
+    let id = j.snapshot.as_ref().unwrap().project.setups[0].id.clone();
+    // Written as a file could hold it, past the inspector's checks.
+    j.edit(JobEdit::Model(Edit::set_setup_field(
+        &id,
+        "orientation",
+        Some("{ rotary_axis = \"+Z\", a_zero_toward = \"+Z\" }"),
+    )));
+    let s = j.wait_snapshot().unwrap();
+    assert!(
+        s.warnings
+            .iter()
+            .any(|w| w.code == "setup.orientation.invalid"),
+        "{:?}",
+        s.warnings
+    );
+    // The row still shows the value the file holds, and a valid one fixes it.
+    let v = vm(&s, &id);
+    assert_eq!(v.row("orientation.a_zero_toward").unwrap().value, "+Z");
+    assert!(offered(&v, "orientation.a_zero_toward").contains(&"+Z".to_owned()));
+    let s = apply_to(&mut j, &id, "orientation.a_zero_toward", "+X");
+    assert!(
+        s.warnings
+            .iter()
+            .all(|w| w.code != "setup.orientation.invalid"),
+        "{:?}",
+        s.warnings
+    );
 }

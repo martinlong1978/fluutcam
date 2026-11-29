@@ -232,8 +232,13 @@ setup-entry-nonzero = Must not be 0.
 setup-orientation = Orientation
 orientation-tool-axis = Tool axis (up)
 orientation-x-axis = X axis
-orientation-rotary-axis = Rotary axis
+orientation-rotary-axis = Model axis along the rotary axis
+orientation-rotary-axis-along = Model axis along { $axis } ({ $linear })
+orientation-rotary-axis-help = The direction of the model that is laid along the machine's rotary axis { $axis }, which turns about { $linear }.
 orientation-a-zero = A = 0 toward
+orientation-a-zero-help = The direction of the model that points up (+Z) when { $axis } is at 0. Directions along the rotary axis cannot point up, so they are not offered.
+orientation-a-zero-along = That direction lies along the rotary axis, so it cannot point up at A = 0. Pick one square to the axis.
+setup-machine-rotary-unsupported = The machine's rotary axis { $axis } turns about { $linear }. That is not supported yet: FluutCAM turns the part only about an axis parallel to X.
 orientation-default-z = Default (+Z)
 orientation-axis = { $axis } of the model
 orientation-face = Face { $id }

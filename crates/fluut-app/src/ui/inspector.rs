@@ -184,7 +184,10 @@ fn setup_row(
 ) {
     // A check box carries its own label.
     let check = matches!(r.widget, RowWidget::Check);
-    let label = ui.label(if check { "" } else { &r.label });
+    let mut label = ui.label(if check { "" } else { &r.label });
+    if let Some(help) = &r.help {
+        label = label.on_hover_text(help);
+    }
     let path = format!("setup/{id}/{}", r.key);
     ui.vertical(|ui| {
         let mut commit = None;
