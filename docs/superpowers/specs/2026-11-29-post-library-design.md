@@ -110,20 +110,26 @@ window is a separate, later issue.
 
 ## Tool change default
 
-The tool change style is a machine setting with three choices (the maintainer's decision after
+The tool change style is a machine setting with four choices (the maintainer's decisions after
 D18):
 
 1. **One file per tool.** Each file starts with its tool's name and the tool it follows, and the
    user zeroes each tool. The default for a new machine.
 2. **One file with pauses.** Spindle off, safe retract, park, M0 with a message naming the next
-   tool, an optional Z re-probe, then carry on.
-3. **M6 tool changes.** One file with M6 (manual or automatic changer), with the post's tool
-   length method.
+   tool, a Z re-probe, then carry on. The re-probe is optional where the post has a tool length
+   offset, and always included where it has none (Masso, Marlin, RepRapFirmware).
+3. **M6, semi-automatic with touch off.** One file with M6; the operator changes the tool and
+   touches it off, so the length comes from the touch off, not from stored lengths.
+4. **M6, automatic with a tool table.** One file with M6, and the controller applies the tool's
+   stored length (G43 H with the tool number where the controller needs it; Masso applies it on
+   M6 by itself and is trusted, with no re-probe).
 
-The post declares which of the three its controller can do (grbl 1.1 cannot do M6; Mach3, Mach4,
-UCCNC and grblHAL can when the user's macro or setting is in place). The machine setting offers
-only those, and posting refuses a style the post cannot write. A machine set to M6 on a post
-whose controller needs a macro shows a note that the macro must be configured.
+The post declares which choices its controller can do, and the machine setting offers only
+those; posting refuses a style the post cannot write. A controller with no tool table never
+offers the automatic choice: grbl and FluidNC have only G43.1, and FluutCAM does not write
+G43.1 from its own tool library. grbl 1.1 has no M6 at all, so it offers choices 1 and 2. Where M6
+needs a user macro or setting (Mach3, Mach4, UCCNC, grblHAL by `$341`), the setting shows a note
+that it must be configured.
 
 ## The layer tree
 
@@ -170,7 +176,8 @@ Taken by the maintainer after D18 (2026-11-30):
   well as in tests. When output holds a word, code or form the post's controller does not
   accept, posting stops, and the message names the Setup, the toolpath and the code. Some
   controllers (Masso) skip such a line silently, so a warning is not enough.
-- **Tool change style** is a machine setting with three choices (see Tool change default).
+- **Tool change style** is a machine setting with four choices, and the machine offers only
+  those its post can do (see Tool change default).
 - **Untested posts ship with a label.** A post that no interpreter in CI and no tester has run
   shows an "untested" badge in the post list, with a note asking for a report. The badge goes
   once a run is confirmed.
@@ -187,9 +194,13 @@ Taken by the maintainer after D18 (2026-11-30):
   RepRapFirmware), the "one file with pauses" style always includes a Z re-probe or re-zero
   prompt, and it cannot be turned off.
 - **The tree changes from D18 are accepted:** UCCNC at the root, PlanetCNC under LinuxCNC.
-- **Settings-dependent behaviour** (Mach3 dwell units and IJ mode, the Mach3 M7 and M8 meaning,
-  grblHAL's tool change mode) becomes post options with the controller's documented default. (My
-  call.)
+- **Dwell in both units.** Dwell is seconds inside FluutCAM. Templates get the dwell in both
+  seconds and milliseconds (for example `[DWELL_S]` and `[DWELL_MS]`), and each post writes the one
+  its controller reads: UCCNC and Masso milliseconds, the others seconds. Mach3, where it depends
+  on the "Dwell in ms" setting, has a post option that picks one, defaulting to seconds (Mach3's
+  default). A range is still declared where the controller limits it (Centroid 0.01 to 327.67 s).
+- **Settings-dependent behaviour** (Mach3 IJ mode, the Mach3 M7 and M8 meaning, grblHAL's tool
+  change mode) becomes post options with the controller's documented default. (My call.)
 - **Engine gaps** are D18's "Gap list for phase 2", in its order.
 
 ## Work order
