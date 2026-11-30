@@ -66,7 +66,7 @@ resolve(post):
 |---|---|
 | Scalar (`output.extension`, `words.X.decimals`, …) | child replaces |
 | Table (`words.X`, `arcs`, `rotary`) | deep merge by key |
-| Block (`blocks.header`, …) | `mode = "replace"` (default), `"append"`, `"prepend"`, `"remove"`, or `"patch"` |
+| Block (`blocks.header`, …) | `mode = "replace"` (default), `"append"`, `"prepend"`, `"remove"`, `"noop"`, or `"patch"` |
 | Block line with `id` (`mode = "patch"`) | child may `replace_line`, `remove_line`, or insert `before`/`after` that id |
 | Other arrays | child replaces |
 
@@ -87,6 +87,12 @@ mode = "patch"
 replace_line = { safe = "G17 G40 G49 G80 G90 G94" }
 after        = { units = ["G54"] }
 ```
+
+`"remove"` leaves the block unset: the engine behaves as if the post had no such block and falls
+back (§5.5). `"noop"` declares that the block writes nothing: the block counts as set, and the
+engine does not fall back. A block whose output moves the machine or changes the cut (motion and
+`first_*` blocks, `cycle_start`, `cycle_point`, `cutter_comp_*`, `rotary_index`, `manual_nc`)
+cannot be a no-op.
 
 Rules:
 - Missing parent or mixin: error. Never fall back silently.
@@ -276,6 +282,39 @@ max_segment_length = 0                     # Vectric MAXIMUM_LENGTH
 
 A segment type or geometry the post cannot accept is linearized to the segment's own machining
 tolerance. Output therefore stays valid for every controller.
+
+### 5.5.1 Fallbacks and warnings
+
+Each capability has one fallback: **emulate** (equivalent moves), **refuse** (posting stops with a
+message naming the Setup, the toolpath and what is missing) or **drop** (left out with a
+warning). Every fallback that changes what the machine does is a warning. Warnings are grouped
+per kind after posting ("arcs written as lines: 214 moves in 3 toolpaths"), with one detail line
+per Setup, toolpath and reason. Today: arcs and helixes the post cannot write become lines with a
+warning; sweeps are split, canned cycles expanded and index turns made with a rapid without a
+warning (the same motion); tapping, controller compensation and rotary moves are refused; dwells
+and manual NC items without a block are dropped with a warning. The capability table and the
+phase 2 additions are in D18.
+
+### 5.5.2 Post options
+
+```toml
+[options.spindle_start_delay]
+type    = "number"        # number | text | choice | bool
+default = 0
+min     = 0               # number only, optional
+max     = 60
+help    = "Seconds to wait after the spindle starts."
+# choices = [...]         # choice only
+# value = 2               # set by a child, a mixin or a machine
+```
+
+The value in use is `value`, else `default`. A child post or mixin may set `value` or change
+`default`; a machine sets `"options.NAME.value"` in `post_overrides` (§5.2.3). Templates read
+`[option.NAME]` in a line (never unit-converted; a `bool` option is a compile error there) and
+`option.NAME` in a condition. Missing type, default or help, a value of the wrong type, out of
+range or not among the choices are validation errors (§5.2.5). A value for an option no layer
+declares is a warning and is ignored. Settings-dependent controller behaviour (for example Mach3's
+dwell unit) is an option with the controller's documented default.
 
 ## 5.6 Emission algorithm
 

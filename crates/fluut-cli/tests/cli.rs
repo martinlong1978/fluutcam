@@ -1164,3 +1164,122 @@ fn the_post_definition_warnings_come_once() {
     assert_eq!(out.warnings[0].summary, "post definition: 1 warning");
     assert_eq!(out.warnings[0].details, ["unknown key `arcs.enabeld`"]);
 }
+
+/// `holes` with a dwell drilling cycle, posted with a Grbl post whose
+/// `dwell` block is `mode`; returns the program and the error stream.
+fn holes_dwell(name: &str, mode: &str) -> (String, String) {
+    let d = tmp(name);
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::create_dir_all(d.join("posts")).unwrap();
+    for f in ["holes.step", "tools/shop.toml"] {
+        std::fs::copy(here(&format!("projects/holes/{f}")), d.join(f)).unwrap();
+    }
+    let p = std::fs::read_to_string(here("projects/holes/holes.fluut"))
+        .unwrap()
+        .replace("cycle        = \"peck\"", "cycle        = \"dwell\"");
+    std::fs::write(d.join("holes.fluut"), p).unwrap();
+    std::fs::write(
+        d.join("posts/grbl-dwell.post.toml"),
+        format!(
+            "format = 'fluut.post/1'\nid = 'user/grbl-dwell'\nversion = '1.0'\n\
+             extends = 'fluut/grbl@1'\n[blocks.dwell]\nmode = '{mode}'\n"
+        ),
+    )
+    .unwrap();
+    let out = d.join("out.gcode");
+    let o = fluut(&[
+        "post",
+        d.join("holes.fluut").to_str().unwrap(),
+        "--post",
+        "user/grbl-dwell",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(o.status.success(), "{err}");
+    (std::fs::read_to_string(&out).unwrap(), err)
+}
+
+#[test]
+fn an_unset_dwell_warns_and_a_noop_dwell_does_not() {
+    let (text, err) = holes_dwell("dwell-unset", "remove");
+    assert!(err.contains("warning: post: dwells left out: "), "{err}");
+    assert!(!text.contains("G4"), "{text}");
+    let (text, err) = holes_dwell("dwell-noop", "noop");
+    assert!(!err.contains("warning: post:"), "{err}");
+    assert!(!text.contains("G4"), "{text}");
+}
+
+#[test]
+fn a_noop_on_a_motion_block_is_refused() {
+    let d = boss_with_post(
+        "noop-rapid",
+        "format = 'fluut.post/1'\nid = 'user/bad'\nversion = '1.0'\n\
+         extends = 'fluut/linuxcnc@1'\n[blocks.rapid]\nmode = 'noop'\n",
+    );
+    let o = fluut(&[
+        "post",
+        d.join("boss.fluut").to_str().unwrap(),
+        "--post",
+        "user/bad",
+        "-o",
+        d.join("out.ngc").to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success());
+    assert!(err.contains("blocks.rapid cannot be a no-op"), "{err}");
+}
+
+#[test]
+fn a_machine_sets_a_post_option_and_another_post_ignores_it() {
+    let d = tmp("machine-option");
+    for sub in ["tools", "posts", "machines"] {
+        std::fs::create_dir_all(d.join(sub)).unwrap();
+    }
+    for f in ["flipside.fluut", "flipside.step", "tools/shop.toml"] {
+        std::fs::copy(here(&format!("projects/flipside/{f}")), d.join(f)).unwrap();
+    }
+    let post = std::fs::read_to_string(here("projects/flipside/posts/linuxcnc-4x.post.toml"))
+        .unwrap()
+        + "
+[options.spindle_start_delay]
+type = 'number'
+default = 0
+min = 0
+max = 60
+           help = 'Seconds to wait after the spindle starts.'
+           [blocks.spindle_on]
+mode = 'append'
+           lines = [{ when = 'option.spindle_start_delay > 0',            line = 'G4 P[option.spindle_start_delay]' }]
+";
+    std::fs::write(d.join("posts/linuxcnc-4x.post.toml"), post).unwrap();
+    let m = std::fs::read_to_string(here("projects/flipside/machines/router-4x.machine.toml"))
+        .unwrap()
+        + "
+[post_overrides]
+\"options.spindle_start_delay.value\" = 3
+";
+    std::fs::write(d.join("machines/router-4x.machine.toml"), m).unwrap();
+    let mut s = Session::open(&d.join("flipside.fluut"), &[]).unwrap();
+    let store = s.library.mem_store(fluut_model::library::DefKind::Post);
+    let opts = PostOptions {
+        date: "2026-11-01".into(),
+        time: "12:00:00".into(),
+        notes: String::new(),
+    };
+    let (out, _) = s.post("shop/linuxcnc-4x", &store, &opts).unwrap();
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let l: Vec<&str> = out.files[0].lines().collect();
+    let i = l.iter().position(|x| x.ends_with(" M3")).unwrap();
+    assert_eq!(l[i + 1], "G4 P3");
+    // Another post does not have the option: the value is ignored.
+    let (out, _) = s.post("fluut/linuxcnc-4x", &store, &opts).unwrap();
+    assert!(!out.files[0].contains("G4 P3"));
+    assert_eq!(out.warnings[0].summary, "post definition: 1 warning");
+    assert!(
+        out.warnings[0].details[0]
+            .starts_with("option `spindle_start_delay` is set by shop/router-4x@1.0,"),
+        "{:?}",
+        out.warnings
+    );
+}
