@@ -942,3 +942,76 @@ fn section_marched_revolution_is_closed_loop() {
     assert!(sec.curves.iter().all(|c| c.closed), "{sec:?}");
     check_section(&s, uv, &plane, &sec, 0.005);
 }
+
+/// Whether `(u, v)` lies on a side of `uv`, within `eps`.
+fn on_box_side(uv: UvBox, u: f64, v: f64, eps: f64) -> bool {
+    [uv.u.lo, uv.u.hi].iter().any(|s| (u - s).abs() <= eps)
+        || [uv.v.lo, uv.v.hi].iter().any(|s| (v - s).abs() <= eps)
+}
+
+#[test]
+fn section_marched_cone_near_rim_reaches_the_box() {
+    // A cone along X cut by a plane parallel to its axis just inside its
+    // widest rim: the section is a short hyperbola arc near its vertex that
+    // leaves the box through u = hi and v = hi. A step predicted out of the
+    // box must not end the march short of the box side (issue #43): the
+    // short curve made a second seed trace the arc again.
+    let f = Frame::new(
+        Point3::new(20.0, 0.0, 0.0),
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, -1.0),
+    )
+    .unwrap();
+    let s = Surface::cone(f, 9.0, 0.8).unwrap();
+    let uv = UvBox::new(iv(-0.03, 3.17), iv(-1.6, 0.016));
+    let plane = SectionPlane::horizontal(8.98);
+    let tol = Tol::for_machining(1e-5, 0.01);
+    let sec = plane_section(&s, uv, &plane, &tol);
+    assert_eq!(sec.curves.len(), 1, "{:?}", sec.curves);
+    check_section(&s, uv, &plane, &sec, 0.005);
+    let c = &sec.curves[0];
+    for t in [c.range.lo, c.range.hi] {
+        let p = c.curve.eval(t);
+        let cp = s.closest(p, uv, &tol);
+        assert!(
+            on_box_side(uv, cp.u, cp.v, 1e-6),
+            "end {p:?} at ({}, {})",
+            cp.u,
+            cp.v
+        );
+    }
+}
+
+#[test]
+fn section_marched_torus_oval_cut_by_the_box_is_open() {
+    // A plane just above the lowest point of a torus tube lying on its side
+    // cuts a small oval, of which the box keeps the part with v below the
+    // box side through the oval's middle. The march must stop at that side
+    // and not close the curve by a step back to its seed (#43).
+    let f = Frame::new(
+        Point3::new(5.7, 0.0, 0.0),
+        Vec3::new(-1.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, 1.0),
+    )
+    .unwrap();
+    let s = Surface::torus(f, 10.8, 0.4).unwrap();
+    let uv = UvBox::new(iv(-0.0314, 3.173), iv(5.437, 6.2916));
+    let plane = SectionPlane::horizontal(-11.1999);
+    for machining in [0.01, 0.1, 0.2] {
+        let tol = Tol::for_machining(1e-5, machining);
+        let sec = plane_section(&s, uv, &plane, &tol);
+        assert_eq!(sec.curves.len(), 1, "machining {machining}");
+        let c = &sec.curves[0];
+        assert!(!c.closed, "machining {machining}");
+        for t in [c.range.lo, c.range.hi] {
+            let p = c.curve.eval(t);
+            let cp = s.closest(p, uv, &tol);
+            assert!(
+                on_box_side(uv, cp.u, cp.v, 1e-6),
+                "machining {machining}: end {p:?} at ({}, {})",
+                cp.u,
+                cp.v
+            );
+        }
+    }
+}

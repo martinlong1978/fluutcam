@@ -356,3 +356,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Repeat steps 1 and 2 for the Contour toolpath and the Pocket 2D toolpath.
 - **Expected:** For each toolpath the bar and the ring move while it calculates; they do not sit at 0%. After **Cancel** the status bar says "Cancelled" within about a second, and the toolpath has no path.
 - [ ] Pass
+
+### UAT-TP-37 3-D roughing on a turned part in an indexed Setup
+
+- **Preconditions:** A project with a turned model that has fillets and blended faces (a chess piece, for example), a rotary Setup with a cylinder stock, and an indexed Setup based on it at 270°.
+- **Steps:**
+  1. Add an Optimised load 3D toolpath to the indexed Setup and click **Calculate selected**.
+  2. Add a Pocket 3D toolpath to the indexed Setup and calculate it.
+  3. Set the machining tolerance of both to 0.1 mm and calculate them again.
+  4. Simulate the indexed Setup.
+- **Expected:** Each toolpath calculates; none fails with "the section of ... is not closed". If a level cannot be sectioned, the toolpath shows an amber triangle with "the section of the part does not close at Z ...; that level is left uncut", and the other levels are still cut. The simulation shows no cut into the part.
+- [ ] Pass

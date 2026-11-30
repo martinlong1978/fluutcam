@@ -160,11 +160,14 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     // The sections are joined first and grown once: joining grown
     // regions whose edges nearly coincide leaves notches.
     let mut acc_sec = Region2::empty();
+    // Levels whose section does not close are left uncut (#43).
+    let mut open: Vec<f64> = Vec::new();
     for &z in &heights {
         steps.tick();
-        let mut s = sectioner
-            .section(z - sta + DELTA)
-            .map_err(|m| fail(vec![Diagnostic::error(&format!("cam.{ty}.section"), m)]))?;
+        let Some(mut s) = section_near(&sectioner, z - sta + DELTA, tol) else {
+            open.push(z);
+            continue;
+        };
         acc_sec = if acc_sec.is_empty() {
             s.region.clone()
         } else {
@@ -181,6 +184,16 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         );
         forbidden.push((z, f));
     }
+    if !open.is_empty() {
+        let list: Vec<String> = open.iter().map(|z| format!("{z:.3}")).collect();
+        diags.push(Diagnostic::warning(
+            &format!("cam.{ty}.section.open"),
+            format!(
+                "the section of the part does not close at Z {}; that level is left uncut",
+                list.join(", ")
+            ),
+        ));
+    }
     let forbidden_at = |z: f64| -> &Region2 {
         &forbidden
             .iter()
@@ -194,6 +207,9 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let (mut incomplete, mut fell_back, mut unreachable) = (false, false, false);
     for l in &lv {
         steps.tick();
+        if open.contains(&l.z) {
+            continue;
+        }
         let centres = region.subtract(forbidden_at(l.z));
         steps.check();
         let reach = centres.offset(r);
@@ -311,6 +327,16 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         result,
         diagnostics: tag(diags, tp),
     })
+}
+
+/// The section at `z`, or when it does not close the first one that does
+/// a little above it, by up to half the machining tolerance `tol`: a level
+/// cut against it goes at most that deep into the part. `None` when none
+/// closes (#43).
+fn section_near(sectioner: &Sectioner, z: f64, tol: f64) -> Option<Section> {
+    [0.0, 0.125, 0.25, 0.5]
+        .iter()
+        .find_map(|k| sectioner.section(z + k * tol).ok())
 }
 
 /// The clearing method, the step-down and whether flats add levels.
