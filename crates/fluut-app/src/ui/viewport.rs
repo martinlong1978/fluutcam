@@ -520,10 +520,14 @@ pub fn show(
     };
     triad.draw(&painter, p);
     vs.triad = triad;
-    // The tool at the playhead and the finding looked at.
+    // The tool at the playhead, on the toolpaths as drawn (#45), and the
+    // finding looked at.
     let tool = sim_frame
         .as_ref()
-        .and_then(|f| f.tool)
+        .and_then(|f| match state.path_frame {
+            PathFrame::Part => f.tool,
+            PathFrame::Machine => f.tool_machine,
+        })
         .filter(|_| stock.is_some());
     if let Some(q) = tool.and_then(|p| px(glam::Vec3::from(p))) {
         painter.circle(

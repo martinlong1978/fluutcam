@@ -716,12 +716,7 @@ impl Session {
             })?
             .clone();
         let rs = fluut_model::setup::resolve_setup(&self.project, setup).map_err(|d| vec![d])?;
-        if rs.kind == SetupKind::Rotary {
-            return Err(err(
-                "sim.setup.rotary",
-                format!("Setup `{setup}` is rotary; rotary Setups are not simulated yet"),
-            ));
-        }
+        let rotary = rs.kind == SetupKind::Rotary;
         let fr = self
             .setup_bodies(&rs)
             .and_then(|b| SetupFrame::new(&rs, b))
@@ -768,7 +763,13 @@ impl Session {
                 format!("calculate first: {}", missing.join(", ")),
             ));
         }
-        let stock = match fr.index.and_then(|i| i.cylinder) {
+        // A rotary Setup's stock is its cylinder on X, in the frame before
+        // the A turn (D11 §2).
+        let cylinder = match (&fr.rotary, fr.index.and_then(|i| i.cylinder)) {
+            (Some(r), _) => Some((r.stock_radius, r.stock_x)),
+            (None, c) => c,
+        };
+        let stock = match cylinder {
             Some((radius, (x0, x1))) => fluut_sim::Stock::Cylinder { x0, x1, radius },
             None => fluut_sim::Stock::Box {
                 min: fr.stock.min,
@@ -793,7 +794,7 @@ impl Session {
             .collect();
         let run = fluut_sim::Settings {
             res: fluut_sim::resolution(&stock, settings.error, settings.budget),
-            rotary: false,
+            rotary,
             kinematics: kinematics(self.machine(rs.machine.as_deref()).as_ref()),
             tol,
         };
@@ -810,10 +811,30 @@ impl Session {
                 notes.push(d.on(id));
             }
         }
-        let part = DropPart::new(&fr.geometry);
-        let sim =
-            fluut_sim::Simulation::run_from(stock, start, &programs, &run, Some(&part), monitor)
-                .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
+        // A rotary part is checked in four quarter views (D11 §5).
+        let (part, quarters);
+        let against = if rotary {
+            quarters = crate::sim::quarter_parts(&fr.geometry).ok_or_else(|| {
+                err(
+                    "sim.part.turn",
+                    format!("Setup `{setup}`: the bodies cannot be turned about the rotary axis"),
+                )
+            })?;
+            let [a, b, c, d] = &quarters;
+            fluut_sim::Against::Around([a, b, c, d])
+        } else {
+            part = DropPart::new(&fr.geometry);
+            fluut_sim::Against::Top(&part)
+        };
+        let sim = fluut_sim::Simulation::run_against(
+            stock,
+            start,
+            &programs,
+            &run,
+            Some(against),
+            monitor,
+        )
+        .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
         let mut diagnostics = crate::sim::diagnostics(&sim);
         diagnostics.append(&mut notes);
         if sim.dropped > 0 {
@@ -921,9 +942,6 @@ impl Session {
             ))
         };
         let pr = fluut_model::setup::resolve_setup(&self.project, &pid).map_err(|d| vec![d])?;
-        if pr.kind == SetupKind::Rotary {
-            return full("rotary Setups are not simulated yet");
-        }
         let turn = setup_angle(rs) - setup_angle(&pr);
         let quarters = turn / 90.0;
         if quarters != quarters.round() {

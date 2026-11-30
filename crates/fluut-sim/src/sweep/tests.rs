@@ -401,3 +401,28 @@ fn ball_fast_path_matches_full_hull() {
     // path.
     assert!(decided * 2 > total, "{decided} of {total}");
 }
+
+/// A rotary chord of a flat Ø6 on the shaft (#45): the axes tilt by a few
+/// degrees. The support along a direction almost down the axis used to
+/// land off the tool, and the ray cast stopped 0.6 mm early, which read as
+/// a gouge.
+#[test]
+fn a_rotary_flat_chord_is_cut_where_the_tool_is() {
+    let p0 = Pose {
+        tip: DVec3::new(5.0, 15.08160903825426, -2.575862732609686),
+        axis: DVec3::new(0.0, 0.9857260809316509, -0.1683570413470383),
+        length: 1.9,
+    };
+    let p1 = Pose {
+        tip: DVec3::new(5.0, 15.188445773700225, -1.8442112079064537),
+        axis: DVec3::new(0.0, 0.9927088740980539, -0.12053668025532377),
+        length: 1.9,
+    };
+    let s = Sweep::new(Tool::flat(3.0), p0, p1);
+    let o = DVec3::new(5.9, -17.0, 0.5);
+    let (t0, _) = s.ray(o, DVec3::Y).unwrap();
+    // The bottom of p1's disc meets the ray at y = 15.47; the hull of the
+    // two poses lies within its chord's sagitta of that.
+    let y = o.y + t0;
+    assert!((15.43..15.48).contains(&y), "{y}");
+}

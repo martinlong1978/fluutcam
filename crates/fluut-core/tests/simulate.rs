@@ -2,7 +2,7 @@
 
 //! Simulation through the session (D11) on the `block` reference project.
 
-use fluut_core::fluut_sim::{Check, Monitor};
+use fluut_core::fluut_sim::{Check, Monitor, Part, quarter};
 use fluut_core::{NodeId, Session, SimSettings, Targets};
 use fluut_model::params::{HeightSpec, Num, PValue};
 use std::path::PathBuf;
@@ -165,17 +165,154 @@ fn deliberate_gouge_is_found_on_its_toolpath() {
     );
 }
 
+fn shaft_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/shaft")
+}
+
+/// The `shaft` reference project with `extra` appended, in a folder of its
+/// own.
+fn shaft_with(name: &str, extra: &str) -> Session {
+    let src = shaft_dir();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in ["tools", "machines", "posts"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+        for e in std::fs::read_dir(src.join(sub)).unwrap() {
+            let e = e.unwrap();
+            std::fs::copy(e.path(), dir.join(sub).join(e.file_name())).unwrap();
+        }
+    }
+    std::fs::copy(src.join("shaft.step"), dir.join("shaft.step")).unwrap();
+    let text = std::fs::read_to_string(src.join("shaft.fluut")).unwrap() + extra;
+    std::fs::write(dir.join("shaft.fluut"), text).unwrap();
+    Session::open(&dir.join("shaft.fluut"), &[]).unwrap()
+}
+
 #[test]
-fn rotary_setups_are_refused_and_manual_nc_is_skipped() {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../fluut-cli/tests/projects/shaft/shaft.fluut");
-    let mut s = Session::open(&p, &[]).unwrap();
+fn a_rotary_setup_simulates_round_its_axis() {
+    let mut s = Session::open(&shaft_dir().join("shaft.fluut"), &[]).unwrap();
     s.calculate(&Targets::All);
-    let err = s
+    // The `manual_nc` stop has no tool: it is skipped, not missing.
+    let r = s
         .simulate("s1", &coarse(), &fluut_core::fluut_sim::Quiet)
-        .unwrap_err();
-    // Not `sim.result.missing` for the `manual_nc` stop, which has no tool.
-    assert_eq!(err[0].code, "sim.setup.rotary", "{err:?}");
+        .unwrap();
+    let sim = &r.sim;
+    assert_eq!(sim.toolpaths.len(), 4);
+    // The stock is the Setup's cylinder of radius 17 on X.
+    assert!(matches!(
+        sim.stock,
+        fluut_core::fluut_sim::Stock::Cylinder { radius, .. } if radius == 17.0
+    ));
+    // Roughing leaves 0.3 mm and the finishes follow the part: no gouge,
+    // no holder or rapid finding.
+    assert!(
+        sim.findings.iter().all(|f| f.check == Check::FluteLength),
+        "{:?}",
+        r.diagnostics
+    );
+    let rest = sim.rest.unwrap();
+    assert!(rest.on_part > 0.0, "{rest:?}");
+    assert!(sim.radial.is_some() && sim.part.is_none() && sim.has_part());
+    // Material came off all round, and none is left beyond the stock.
+    let v0 = sim.stock_initial().volumes()[2];
+    let v1 = sim.stock_final().volumes()[2];
+    assert!(v1 < 0.8 * v0, "{v0} {v1}");
+    let (reach, _) = sim.stock_final().reach().unwrap();
+    assert!(reach <= 17.0 + sim.res, "{reach}");
+    // The tool plays back in the stock frame: the tips go all round the
+    // axis, inside the clearance cylinder.
+    let mut quarters = [false; 4];
+    for c in &sim.chords {
+        let p = c.sweep.p1.tip;
+        let r = (p.y * p.y + p.z * p.z).sqrt();
+        assert!(r <= 25.0 + 1e-6, "{p:?}");
+        if r > 5.0 {
+            let k = if p.z >= p.y.abs() {
+                0
+            } else if p.y >= p.z.abs() {
+                1
+            } else if -p.z >= p.y.abs() {
+                2
+            } else {
+                3
+            };
+            quarters[k] = true;
+        }
+    }
+    assert_eq!(quarters, [true; 4]);
+}
+
+#[test]
+fn the_quarter_views_turn_the_part_as_the_stock_turns() {
+    // The `block` part lies off the X axis of its frame, so a quarter turn
+    // one way or the other puts it in different places.
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../fluut-cli/tests/projects/block/block.fluut");
+    let s = Session::open(&p, &[]).unwrap();
+    let r = fluut_model::setup::resolve_setup(&s.project, "s1").unwrap();
+    let f = fluut_core::SetupFrame::new(&r, s.store.bodies().cloned().collect()).unwrap();
+    let parts = fluut_core::sim::quarter_parts(&f.geometry).unwrap();
+    let b = f.model;
+    // A point just under the part's top, turned with it, is under the top
+    // of the turned part. (A point on a flat top lies in a plane the
+    // turned view sees edge on, so the test point is a little inside.)
+    let fits = |part: &dyn Part, q: glam::DVec3| part.top(q.x, q.y).is_some_and(|h| h >= q.z);
+    let (mut inside, mut wrong) = (0, 0);
+    for i in 1..20 {
+        for j in 1..20 {
+            // Off the model's seams and symmetry lines.
+            let x = b.min.x() + (b.max.x() - b.min.x()) * (f64::from(i) + 0.137) / 20.0;
+            let y = b.min.y() + (b.max.y() - b.min.y()) * (f64::from(j) + 0.291) / 20.0;
+            let Some(t) = parts[0].top(x, y) else {
+                continue;
+            };
+            let p0 = glam::DVec3::new(x, y, t - 0.05);
+            // Inside the part, not under its bottom: the half turn sees the
+            // bottom from above.
+            if !fits(&parts[2], quarter(p0, 2)) {
+                continue;
+            }
+            inside += 1;
+            for k in [1, 3] {
+                assert!(fits(&parts[k], quarter(p0, k)), "{k}: {p0:?}");
+            }
+            wrong += usize::from(fits(&parts[1], quarter(p0, 3)));
+        }
+    }
+    assert!(inside > 100, "{inside}");
+    // The other way round does not fit: the test tells them apart.
+    assert!(wrong * 2 < inside, "{wrong} of {inside}");
+}
+
+#[test]
+fn an_indexed_setup_after_a_rotary_one_starts_from_its_result() {
+    let mut s = shaft_with(
+        "sim-after-rotary",
+        "\n[[setup]]\nid          = \"s2\"\nname        = \"Flats\"\nkind        = \"indexed\"\nbased_on    = \"s1\"\nindex_angle = { mode = \"absolute\", value = 90 }\nstock       = { kind = \"from_previous\" }\n",
+    );
+    let g0 = s.graph();
+    assert!(
+        g0.nodes[&NodeId::Simulation("s2".into())]
+            .deps
+            .contains(&NodeId::Simulation("s1".into()))
+    );
+    s.calculate(&Targets::All);
+    let st = coarse();
+    let quiet = fluut_core::fluut_sim::Quiet;
+    let r2 = s.simulate("s2", &st, &quiet).unwrap();
+    let r1 = s
+        .simulation("s1", &st)
+        .expect("the rotary parent was simulated first");
+    assert!(
+        r2.diagnostics.iter().all(|d| d.code != "sim.stock.full"),
+        "{:?}",
+        r2.diagnostics
+    );
+    // Turned a quarter into the indexed Setup's frame.
+    assert_eq!(
+        r2.sim.stock_initial().hash(),
+        r1.sim.stock_final().turned_quarter().hash()
+    );
 }
 
 struct Cancel(AtomicBool);

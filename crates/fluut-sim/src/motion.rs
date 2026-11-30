@@ -180,6 +180,11 @@ mod tests {
         // A = 90°: the tool on top of W sits on +Y of the stock, pointing +Y.
         assert!((last.tip - DVec3::new(10.0, 8.0, 0.0)).length() < 1e-12);
         assert!((last.axis - DVec3::Y).length() < 1e-12);
+        // Back in machine coordinates, every chord end is on the move.
+        for ch in &chords {
+            let m = ch.p1.machine_tip();
+            assert!((m - DVec3::new(10.0, 0.0, 8.0)).length() < 1e-9, "{m:?}");
+        }
         // Shank reaches the stock surface plus the margin.
         assert!((last.length - 2.1).abs() < 1e-12);
         for w in chords.windows(2) {

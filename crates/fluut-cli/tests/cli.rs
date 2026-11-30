@@ -658,12 +658,6 @@ const ALLOWED_FINDINGS: &[(&str, &str, &str, &str)] = &[
         "sim.gouge",
         "the chamfer is cut into the model's sharp outer edge by design",
     ),
-    (
-        "shaft",
-        "",
-        "sim.setup.rotary",
-        "rotary Setups are not simulated yet (D11 §10)",
-    ),
 ];
 
 #[test]
