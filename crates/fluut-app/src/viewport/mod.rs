@@ -211,4 +211,64 @@ mod tests {
         let (blue, red) = count(&mut r, StockColour::Plain);
         assert!(blue == 0 && red == 0, "plain: {blue} blue, {red} red");
     }
+
+    /// A rotary toolpath picks where it is drawn (#44): a point of its
+    /// wrapped drawing below the rotary axis picks it, and the same pixel
+    /// misses its machine drawing, which stays above the axis. Skips
+    /// without an adapter.
+    #[test]
+    fn rotary_toolpaths_pick_where_they_are_drawn() {
+        use crate::scene::{Lines, Mesh, PathFrame};
+        let Some((device, queue)) = render::headless() else {
+            eprintln!("no wgpu adapter: rotary_toolpaths_pick_where_they_are_drawn skipped");
+            return;
+        };
+        let mut j = opened("shaft");
+        j.calculate(CalcTargets::Toolpaths(vec!["t3".into()]));
+        j.wait();
+        let s = j.snapshot.clone().unwrap();
+        let path = &s.paths["t3"];
+        let mut r = Renderer::new(&device);
+        r.set_scene(&device, &Mesh::default(), &Lines::default(), None);
+        let (w, h) = (320, 240);
+        r.ensure_size(&device, w, h);
+        // Look from the front (-Y), so Z is up on the screen.
+        let mut camera = Camera::fit(path.bounds.as_ref());
+        camera.yaw = -std::f32::consts::FRAC_PI_2;
+        camera.pitch = 0.0;
+        let f = FrameState {
+            camera,
+            dark: true,
+            face: None,
+            toolpath: None,
+            stock_colour: Default::default(),
+        };
+        // The lowest point of the wrapped drawing, under the axis.
+        let low = path
+            .lines
+            .points
+            .iter()
+            .copied()
+            .min_by(|a, b| a[2].total_cmp(&b[2]))
+            .unwrap();
+        assert!(low[2] < -5.0, "{low:?}");
+        let size = glam::Vec2::new(w as f32, h as f32);
+        let at = camera.project(glam::Vec3::from(low), size).unwrap();
+        let near = |r: &mut Renderer| {
+            let mut hit = false;
+            for dy in -2..=2 {
+                for dx in -2..=2 {
+                    let (x, y) = ((at.x as i32 + dx) as u32, (at.y as i32 + dy) as u32);
+                    hit |= r.pick(&device, &queue, &f, x, y) == Pick::Toolpath(0);
+                }
+            }
+            hit
+        };
+        r.set_toolpaths(&device, &[Some(path.get(PathFrame::Part))]);
+        r.render(&device, &queue, &f);
+        assert!(near(&mut r));
+        r.set_toolpaths(&device, &[Some(path.get(PathFrame::Machine))]);
+        r.render(&device, &queue, &f);
+        assert!(!near(&mut r));
+    }
 }

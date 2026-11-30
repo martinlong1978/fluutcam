@@ -409,6 +409,13 @@ fn entry_with(
 fn toolpath(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, t: &ToolpathVm, p: &Palette) {
     ui.heading(&t.title);
     ui.label(egui::RichText::new(&t.subtitle).color(c(p.weak_text)));
+    // How a rotary toolpath is drawn (#44): the ribbon's toggle.
+    let selection = state.selection.clone();
+    let vm = super::ribbon::vm_for(jobs, state, &selection);
+    let view = vm.item(Command::MachineAxes);
+    if view.enabled && super::ribbon::menu_command(ui, &view) {
+        super::ribbon::run_view(Command::MachineAxes, &vm, state);
+    }
     super::linked::broken_banner(ui, jobs, state, &t.id);
     for d in &t.general {
         diag(ui, d);

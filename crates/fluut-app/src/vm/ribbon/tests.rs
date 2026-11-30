@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::jobs::CalcTargets;
+use crate::scene::PathFrame;
 use crate::session::tests::opened;
 use std::collections::BTreeSet;
 
@@ -12,6 +13,7 @@ fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             stage,
             selection,
             playback: &Playback::default(),
+            path_frame: crate::scene::PathFrame::Part,
         },
     )
 }
@@ -95,6 +97,7 @@ fn ids_are_pinned_and_unique() {
         (Command::LibraryPosts, "library.posts"),
         (Command::RollClockwise, "view.roll_cw"),
         (Command::RollAnticlockwise, "view.roll_ccw"),
+        (Command::MachineAxes, "view.machine_axes"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -164,6 +167,7 @@ fn stages_hold_their_commands() {
             "simulation.play_pause",
             "simulation.step_back",
             "simulation.step_forward",
+            "view.machine_axes",
             "view.roll_cw",
             "view.roll_ccw",
             "edit.undo",
@@ -209,6 +213,7 @@ fn stages_hold_their_commands() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
+            GroupId::Show,
             GroupId::View,
             GroupId::Edit,
             GroupId::Job
@@ -400,6 +405,7 @@ fn galleries_show_the_types_of_the_setup_kind() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
+            GroupId::Show,
             GroupId::View,
             GroupId::Edit,
             GroupId::Job
@@ -532,4 +538,58 @@ fn base_on_and_detach_follow_the_parent() {
     let labels: Vec<&str> = m.iter().map(|x| x.label.as_str()).collect();
     assert_eq!(labels, ["Top", "Bottom"]);
     assert!(m.iter().all(|x| x.enabled && !x.checked));
+}
+
+fn vm_framed(j: &Jobs, stage: Stage, selection: &Selection, frame: PathFrame) -> RibbonVm {
+    RibbonVm::new(
+        j,
+        RibbonCx {
+            stage,
+            selection,
+            playback: &Playback::default(),
+            path_frame: frame,
+        },
+    )
+}
+
+/// The machine-axes toggle (#44): only a rotary Setup's toolpaths have two
+/// drawings, so it is offered for those, on the Toolpaths and Simulate
+/// stages, and shows whether it is on. A running job does not stop it.
+#[test]
+fn machine_axes_is_a_toggle_for_rotary_setups() {
+    let mut shaft = opened("shaft");
+    let tp = Selection::Toolpath("t3".into());
+    for stage in [Stage::Toolpaths, Stage::Simulate] {
+        let r = vm_framed(&shaft, stage, &tp, PathFrame::Part);
+        assert!(ids(&r).contains(&"view.machine_axes"), "{stage:?}");
+        let item = r.item(Command::MachineAxes);
+        assert!(item.enabled && !item.checked);
+        assert_eq!(item.label, "Machine axes");
+        let on = vm_framed(&shaft, stage, &tp, PathFrame::Machine);
+        assert!(on.item(Command::MachineAxes).checked);
+    }
+    shaft.calculate(CalcTargets::All);
+    let r = vm_framed(&shaft, Stage::Toolpaths, &tp, PathFrame::Part);
+    assert!(r.enabled(Command::MachineAxes));
+    shaft.wait();
+
+    // A 3-axis Setup has one drawing: no toggle on its stages.
+    let block = opened("block");
+    let r = vm_framed(&block, Stage::Toolpaths, &Selection::None, PathFrame::Part);
+    assert!(!ids(&r).contains(&"view.machine_axes"));
+    assert!(!r.enabled(Command::MachineAxes));
+    assert!(
+        r.item(Command::MachineAxes)
+            .tooltip
+            .contains("rotary Setup")
+    );
+    // An indexed one neither.
+    let flip = opened("flipside");
+    let r = vm_framed(
+        &flip,
+        Stage::Simulate,
+        &Selection::Setup("s2".into()),
+        PathFrame::Part,
+    );
+    assert!(!r.enabled(Command::MachineAxes));
 }

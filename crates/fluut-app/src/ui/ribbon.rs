@@ -8,6 +8,7 @@ use super::{UiState, group_frame, icons, project};
 use crate::brand::{self, Palette, c};
 use crate::dialogs::{DialogKind, Dialogs};
 use crate::jobs::{CalcTargets, Edit, Jobs};
+use crate::scene::PathFrame;
 use crate::text::tr;
 use crate::vm::Selection;
 use crate::vm::ribbon::{
@@ -79,9 +80,20 @@ fn button(ui: &mut egui::Ui, item: &CommandVm, width: f32, p: &Palette) -> egui:
     };
     let (rect, r) = ui.allocate_exact_size(size, sense);
     r.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, item.enabled, &item.label)
+        let mut info =
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, item.enabled, &item.label);
+        if item.command == Command::MachineAxes {
+            info.selected = Some(item.checked);
+        }
+        info
     });
     if ui.is_rect_visible(rect) {
+        // A toggle that is on looks pressed.
+        if item.checked {
+            let fill = c(brand::CUTTER_ORANGE).gamma_multiply(0.25);
+            let corner = CornerRadius::same(4);
+            ui.painter().rect_filled(rect, corner, fill);
+        }
         if item.enabled && (r.hovered() || r.has_focus()) {
             let fill = if r.is_pointer_button_down_on() {
                 c(brand::CUTTER_ORANGE).gamma_multiply(0.35)
@@ -117,6 +129,20 @@ fn button(ui: &mut egui::Ui, item: &CommandVm, width: f32, p: &Palette) -> egui:
         }
     }
     r.on_hover_text(&item.tooltip)
+}
+
+/// A command as an entry of a context menu or a row of the inspector: a
+/// toggle as a check box, any other as a button. Whether it was clicked.
+pub(super) fn menu_command(ui: &mut egui::Ui, item: &CommandVm) -> bool {
+    let r = if item.command == Command::MachineAxes {
+        let mut on = item.checked;
+        ui.add_enabled(item.enabled, egui::Checkbox::new(&mut on, &item.label))
+    } else {
+        ui.add_enabled(item.enabled, egui::Button::new(&item.label))
+    };
+    r.on_hover_text(&item.tooltip)
+        .on_disabled_hover_text(&item.tooltip)
+        .clicked()
 }
 
 /// The entries of a command's menu, as buttons; the one clicked, which
@@ -169,6 +195,7 @@ pub(super) fn vm_for(jobs: &Jobs, state: &UiState, selection: &Selection) -> Rib
             stage: state.stage,
             selection,
             playback: &state.playback,
+            path_frame: state.path_frame,
         },
     )
 }
@@ -348,13 +375,21 @@ fn stage_tabs(ui: &mut egui::Ui, state: &mut UiState, p: &Palette) {
 }
 
 /// Runs a view command, if it is enabled: the ribbon, the viewport's context
-/// menu and the view cube's arrows all come here. The viewport starts the
-/// turn on its next frame.
+/// menu, the view cube's arrows and the toolpath inspector all come here.
+/// The viewport starts a turn, or draws the other toolpath frame, on its
+/// next frame.
 pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
-    if vm.enabled(c)
-        && let Some(turn) = c.roll_turn()
-    {
+    if !vm.enabled(c) {
+        return;
+    }
+    if let Some(turn) = c.roll_turn() {
         state.view_roll += turn;
+    }
+    if c == Command::MachineAxes {
+        state.path_frame = match state.path_frame {
+            PathFrame::Part => PathFrame::Machine,
+            PathFrame::Machine => PathFrame::Part,
+        };
     }
 }
 
@@ -440,7 +475,9 @@ pub(super) fn run(
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
         Command::LibraryMachines => super::machines::edit_for(state, None),
-        Command::RollClockwise | Command::RollAnticlockwise => run_view(c, vm, state),
+        Command::RollClockwise | Command::RollAnticlockwise | Command::MachineAxes => {
+            run_view(c, vm, state);
+        }
         _ => {}
     }
 }
@@ -496,6 +533,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             stage: state.stage,
             selection: &state.selection,
             playback: &state.playback,
+            path_frame: state.path_frame,
         },
     );
     let p = Palette::get(state.dark);

@@ -134,6 +134,9 @@ pub struct UiState {
     /// Turns of the view about the line of sight that commands asked for
     /// (radians, summed); the viewport starts the turn (#30).
     pub view_roll: f32,
+    /// How rotary toolpaths are drawn: wrapped round the part, or as the
+    /// machine moves (#44).
+    pub path_frame: crate::scene::PathFrame,
 }
 
 impl Default for UiState {
@@ -173,6 +176,7 @@ impl Default for UiState {
             launch_sent: None,
             new_for_link: None,
             view_roll: 0.0,
+            path_frame: crate::scene::PathFrame::Part,
         }
     }
 }

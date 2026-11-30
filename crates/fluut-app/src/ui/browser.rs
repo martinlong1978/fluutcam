@@ -125,6 +125,13 @@ fn menu(
             jobs.edit(Edit::Model(enable_edit(id, !on)));
             ui.close();
         }
+        // How a rotary toolpath is drawn (#44): the ribbon's toggle.
+        let vm = ribbon::vm_for(jobs, state, item);
+        let view = vm.item(Command::MachineAxes);
+        if view.enabled && ribbon::menu_command(ui, &view) {
+            ribbon::run_view(Command::MachineAxes, &vm, state);
+            ui.close();
+        }
     }
     if let Selection::Setup(id) = item {
         // The machine the Setup uses, inherited or its own.

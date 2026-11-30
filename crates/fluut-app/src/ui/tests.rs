@@ -17,6 +17,7 @@ mod fixtures;
 mod guide;
 mod help;
 mod linked;
+mod machine_axes;
 mod machines;
 mod orientation;
 mod post_import;
