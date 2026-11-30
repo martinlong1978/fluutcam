@@ -919,7 +919,10 @@ impl Worker {
             }
             files.push(path);
         }
-        Outcome::Posted { files }
+        Outcome::Posted {
+            files,
+            warnings: output.warnings,
+        }
     }
 
     /// Builds and sends a snapshot of the current state.

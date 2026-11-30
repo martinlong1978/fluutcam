@@ -143,3 +143,100 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Expected:** Step 1: one warning, `cam.tool.length_missing`, for tool `flat-6` (not one for each of the four toolpaths): the retract before the A turn is checked against the Z travel at the tool tip only. Step 2: no warning. A machine without a `[travel]` table never gives the warning.
 - [ ] Pass
 
+
+### UAT-PST-17 Warnings after posting with a post that cannot write arcs
+
+- **Preconditions:** A copy of `block` in a work folder. In its folder, make a folder `posts` with a file `no-arcs.post.toml` that holds these lines:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/no-arcs"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [arcs]
+  enabled = false
+  ```
+
+  Open the copy of `block`.
+- **Steps:**
+  1. In the **Post** stage choose `user/no-arcs`, click **Post** and confirm the dialog.
+  2. Read the status bar and the window that opens.
+  3. Click the row "arcs written as lines: …".
+  4. Click **Close**.
+  5. Choose `fluut/linuxcnc` and post again.
+- **Expected:** Step 2: the file is written, the status bar says "Wrote … with 1 warning", and a **Post warnings** window has one row: "arcs written as lines: 85 moves in 3 toolpaths". Step 3: the row opens to one line per toolpath, such as `Setup "Top", toolpath "Pocket": 54 moves; the post writes no arcs (arcs.enabled = false)`. The file has no `G2` or `G3`. Step 4: the window closes. Step 5: no window opens, and the status bar says "Wrote …" with no warning.
+
+![Post warnings](images/post-warnings.png)
+
+- [ ] Pass
+
+### UAT-PST-18 Post warnings on the command line
+
+- **Preconditions:** The work folder of UAT-PST-17.
+- **Steps:**
+  1. Run `fluut post block.fluut --post user/no-arcs -o out.ngc`.
+- **Expected:** The command succeeds. The error stream has the line `warning: post: arcs written as lines: 85 moves in 3 toolpaths`, followed by one indented line per toolpath that starts with `Setup "Top", toolpath`.
+- [ ] Pass
+
+### UAT-PST-19 A block left unset and a block that writes nothing
+
+- **Preconditions:** A copy of `holes` in a work folder. In `holes.fluut`, change `cycle        = "peck"` to `cycle        = "dwell"`. Make a folder `posts` beside it with `grbl-dwell.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/grbl-dwell"
+  version = "1.0"
+  extends = "fluut/grbl@1"
+
+  [blocks.dwell]
+  mode = "remove"
+  ```
+- **Steps:**
+  1. Run `fluut post holes.fluut --post user/grbl-dwell -o out.gcode`.
+  2. Change `mode = "remove"` to `mode = "noop"` and run it again.
+  3. Change it to `[blocks.rapid]` with `mode = "noop"` and run it again.
+- **Expected:** Step 1: a warning `warning: post: dwells left out: …` with the toolpath `Drill 5 mm` on the next line, and no `G4` in the file. Step 2: no post warning, and still no `G4`: the post says on purpose that a dwell writes nothing. Step 3: the command fails, nothing is written, and the error says `blocks.rapid cannot be a no-op`.
+- [ ] Pass
+
+### UAT-PST-20 A post option, changed by a post and by a machine
+
+- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `delay.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/delay"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [options.spindle_start_delay]
+  type    = "number"
+  default = 0
+  min     = 0
+  max     = 60
+  help    = "Seconds to wait after the spindle starts."
+
+  [blocks.spindle_on]
+  mode  = "append"
+  lines = [{ when = "option.spindle_start_delay > 0", line = "G4 P[option.spindle_start_delay]" }]
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/delay -o out.ngc` and look at the lines after `M3`.
+  2. Add `value = 2.5` under `help` in the post and run it again.
+  3. Change `value = 2.5` to `value = 90` and run it again.
+- **Expected:** Step 1: no `G4` after `S… M3` (the default is 0). Step 2: the line after `S… M3` is `G4 P2.5`. Step 3: the command fails, and the error says `options.spindle_start_delay.value must be at most 60`.
+- [ ] Pass
+
+### UAT-PST-21 A machine sets a post option
+
+- **Preconditions:** The `flipside` project copied with its `posts`, `machines` and `tools` folders. Add to `posts/linuxcnc-4x.post.toml` the option and the `spindle_on` block from UAT-PST-20 (without a `value`). In `machines/router-4x.machine.toml` add at the end:
+
+  ```toml
+  [post_overrides]
+  "options.spindle_start_delay.value" = 3
+  ```
+- **Steps:**
+  1. Run `fluut post flipside.fluut --post shop/linuxcnc-4x -o out.ngc`.
+  2. Post the same project with `--post fluut/linuxcnc-4x`.
+- **Expected:** Step 1: `G4 P3` follows each spindle start. Step 2: the post is written, with no `G4` after the spindle start, and a warning `warning: post: post definition: 1 warning` whose next line says the option `spindle_start_delay` is set by the machine but the post does not declare it, so it is ignored.
+- [ ] Pass

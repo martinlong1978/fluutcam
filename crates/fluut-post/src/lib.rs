@@ -8,19 +8,23 @@
 
 pub mod arcs;
 pub mod builtin;
+pub mod capability;
 pub mod emit;
 pub mod expr;
 pub mod format;
 pub mod job;
 pub mod merge;
+pub mod options;
 pub mod post;
 pub mod reference;
 pub mod template;
 
+pub use capability::{Capability, Fallback, PostWarning, WarningKind};
 pub use emit::{EmitError, LineMapEntry, PostOutput, post};
 pub use job::{
     Coolant, Feeds, MachineInfo, PostJob, Provenance, SetupJob, SetupKind, ToolInfo, ToolpathJob,
 };
 pub use merge::{POST_FORMAT, PostMerger, flatten, resolve_post};
+pub use options::{OptionType, OptionValue, PostOption};
 pub use post::{LoadedPost, Post, PostError};
 pub use template::{CompiledPost, TemplateError};

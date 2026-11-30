@@ -23,7 +23,8 @@ merge_block(parent_lines, child):
         replace (default): child.lines
         append:            parent_lines ++ child.lines
         prepend:           child.lines ++ parent_lines
-        remove:            []
+        remove:            []                  // unset: the engine falls back
+        noop:              [] and noop = true  // set, writes nothing (#78)
         patch:
             lines = parent_lines
             for (id, text) in child.replace_line: lines[id].line = text        // error if id missing
@@ -36,7 +37,11 @@ Line ids are unique within a block; duplicates are a validation error. Provenanc
 recorded (layer that supplied or last changed it) for `explain` [S 05 §5.2.4].
 
 `flatten` serialises the resolved tree as a standalone post (no `extends`, no mixins, `mode`
-keys removed, line ids kept).
+keys removed except `mode = "noop"`, line ids kept).
+
+A no-op block is declared: required-block checks accept it and the engine does not fall back.
+Blocks that move the machine or change the cut cannot be a no-op (`post::noop_forbidden`); a
+required block emptied by `remove` is an error.
 
 ## 3. Compilation
 
@@ -164,6 +169,23 @@ resolved).
   already at that value are suppressed as usual (M3).
 - A line map `Vec<(line_range, setup, toolpath, pass, segment)>` is produced for the Post-tab
   preview: clicking a G-code line highlights the segment in the viewport [S 08 §8.3].
+
+### 4.8 Capabilities, fallbacks and warnings (#78)
+
+`capability.rs` lists every capability a post declares (`Capability`), the keys and blocks that
+declare it, and its one `Fallback`: emulate, refuse or drop. The emitter counts each fallback
+that changes the machine's work with its Setup, toolpath and reason (`Fallbacks::record`); a
+refusal is `EmitError::Refused` naming the Setup, the toolpath and the capability.
+`PostOutput.warnings` holds one `PostWarning` per kind (summary and details), the post
+definition's own warnings first. The window shows them after posting; the CLI prints them.
+Phase 2 issues (#79 to #88) add their capabilities to the registry.
+
+### 4.9 Post options (#78)
+
+`[options.NAME]` declares a typed option (`number`, `text`, `choice`, `bool`) with a default and
+help text; layers and machine `post_overrides` set `value` (`options.rs`). The compiled post
+holds the value in use (`CompiledPost::option`); templates read `[option.NAME]` and
+`option.NAME`. A value for an undeclared option is a warning and is ignored.
 
 ## 5. Canned cycles
 

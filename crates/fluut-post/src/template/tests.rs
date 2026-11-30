@@ -70,6 +70,7 @@ fn block_errors_name_block_and_line() {
                 ..Line::default()
             },
         ],
+        noop: false,
     };
     let e = compile_block("tool_change", &b, &words(), &Schema::post()).unwrap_err();
     assert_eq!(
@@ -82,6 +83,7 @@ fn block_errors_name_block_and_line() {
             when: Some("tool.number".into()),
             ..Line::default()
         }],
+        noop: false,
     };
     let e = compile_block("tool_change", &b, &words(), &Schema::post()).unwrap_err();
     assert!(e.msg.contains("not a boolean"), "{e}");

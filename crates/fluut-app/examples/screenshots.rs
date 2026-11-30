@@ -557,6 +557,49 @@ const SHOTS: &[Shot] = &[
             r.h.run_steps(3);
         },
     },
+    Shot {
+        name: "post-warnings",
+        shows: "Post warnings after posting: one row per kind, the first opened to show the toolpaths where arcs were written as lines",
+        crop: None,
+        run: |r| {
+            std::fs::create_dir_all("block/posts").expect("create posts folder");
+            std::fs::write(
+                "block/posts/no-arcs.post.toml",
+                "format = 'fluut.post/1'
+id = 'user/no-arcs'
+version = '1.0'
+                 extends = 'fluut/linuxcnc@1'
+[arcs]
+enabled = false
+",
+            )
+            .expect("write the post");
+            // The project before has changes: do not save them.
+            r.click("MODEL");
+            r.ask(DialogKind::Open, "block/block.fluut");
+            r.click("Open");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+            }
+            r.settle();
+            r.app().ui.post_id = "user/no-arcs".into();
+            r.click("POST");
+            r.ask(DialogKind::PostOutput, "block-no-arcs.ngc");
+            r.click("Post");
+            r.settle();
+            use egui_kittest::kittest::NodeT;
+            let summary =
+                r.h.query_all(egui_kittest::kittest::by().predicate(|n| {
+                    n.label()
+                        .is_some_and(|l| l.starts_with("arcs written as lines"))
+                }))
+                .next()
+                .and_then(|n| n.accesskit_node().label())
+                .expect("the summary row");
+            r.click(&summary);
+            r.h.run_steps(30);
+        },
+    },
 ];
 
 const DATE: &str = "2026-11-04";

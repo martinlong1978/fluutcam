@@ -14,6 +14,18 @@ The status bar says "Wrote my-part.ngc".
 
 If a toolpath has an error, nothing is written and the status bar says "Cannot post the project" with the reason. Fix the error (see [Diagnostics](Diagnostics)) and post again. Warnings do not stop a post.
 
+If the post cannot write something as it is, for example a post without arcs, FluutCAM writes it another way or leaves it out, and tells you: the status bar says "Wrote my-part.ngc with 1 warning", and a **Post warnings** window lists one row per kind, such as "arcs written as lines: 85 moves in 3 toolpaths". Click a row to see each Setup and toolpath, and why. **Close** closes the window. Some things a post cannot write stop the post instead, with a message that names the Setup and the toolpath: tapping without a tapping cycle, cutter compensation in the controller, rotary moves. See [Machines and posts](Machines-and-Posts) for the full list.
+
+![Post warnings](images/post-warnings.png)
+
+From the command line, each kind is one line, then one indented line per toolpath:
+
+```
+warning: post: arcs written as lines: 85 moves in 3 toolpaths
+  Setup "Top", toolpath "Pocket": 54 moves; the post writes no arcs (arcs.enabled = false)
+  ...
+```
+
 The program covers every enabled toolpath of every Setup, in order, as one file. A post can ask for more than one file; FluutCAM then names the extra files `name.2.ngc`, `name.3.ngc` and lists them all in the status bar.
 
 ## What the program looks like
