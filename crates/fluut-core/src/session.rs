@@ -1304,7 +1304,6 @@ impl Session {
             .map_err(|e| err("post.load", format!("{post_id}: {e}")))?;
         let loaded =
             Post::load(&resolved).map_err(|e| err("post.load", format!("{post_id}: {e}")))?;
-        let post_warnings = loaded.warnings.clone();
         let cp = CompiledPost::compile(loaded).map_err(|es| {
             es.into_iter()
                 .map(|e| Diagnostic::error("post.compile", format!("{post_id}: {e}")))
@@ -1419,8 +1418,8 @@ impl Session {
                 keep
             });
         }
-        let mut out = fluut_post::post(&job, &cp).map_err(|e| err("post.emit", e.to_string()))?;
-        out.warnings.splice(0..0, post_warnings);
+        // The post's own warnings are in `cp` and come out first, once.
+        let out = fluut_post::post(&job, &cp).map_err(|e| err("post.emit", e.to_string()))?;
         Ok((out, reports))
     }
 

@@ -18,6 +18,7 @@
 //! writes every axis in full.
 
 use crate::arcs::{self, Plane, corrected_centre, principal_plane, radius_error, split};
+use crate::capability::{Capability, Fallbacks, PostWarning, WarningKind};
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
@@ -67,17 +68,32 @@ pub struct LineMapEntry {
 pub struct PostOutput {
     pub files: Vec<String>,
     pub line_map: Vec<LineMapEntry>,
-    pub warnings: Vec<String>,
+    /// One warning per kind (issue #78): the post definition's own warnings
+    /// first, then every fallback that changed what the machine does.
+    pub warnings: Vec<PostWarning>,
 }
 
 #[derive(Clone, PartialEq, Debug, thiserror::Error)]
 pub enum EmitError {
-    #[error("setup {setup}, toolpath {toolpath}: {what}")]
-    Unsupported {
-        setup: usize,
-        toolpath: usize,
-        what: &'static str,
+    /// A capability whose fallback is to refuse (`capability.rs`).
+    #[error("Setup \"{setup}\", toolpath \"{toolpath}\": cannot post: {what}")]
+    Refused {
+        setup: String,
+        toolpath: String,
+        capability: Capability,
+        what: String,
     },
+}
+
+/// Why a segment cannot be posted.
+#[derive(Copy, Clone, PartialEq, Debug)]
+struct Refusal {
+    capability: Capability,
+    what: &'static str,
+}
+
+fn refuse(capability: Capability, what: &'static str) -> Refusal {
+    Refusal { capability, what }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -101,7 +117,10 @@ struct Emitter<'a> {
     unit: f64,
     lines: Vec<String>,
     line_map: Vec<LineMapEntry>,
-    warnings: Vec<String>,
+    /// Fallbacks that change what the machine does, for the warnings.
+    fallbacks: Fallbacks,
+    /// (Setup, toolpath) being written, for the fallbacks.
+    in_toolpath: Option<(usize, usize)>,
     line_no: u64,
     /// Last emitted text per word key, for `when = "changed"`.
     last_word: BTreeMap<String, String>,
@@ -156,7 +175,8 @@ impl<'a> Emitter<'a> {
             },
             lines: Vec::new(),
             line_map: Vec::new(),
-            warnings: cp.warnings.clone(),
+            fallbacks: Fallbacks::default(),
+            in_toolpath: None,
             line_no: cp.post.line_numbering.start,
             last_word: BTreeMap::new(),
             motion_code: None,
@@ -304,9 +324,9 @@ impl<'a> Emitter<'a> {
     fn finish(mut self) -> PostOutput {
         self.close_file();
         PostOutput {
+            warnings: self.fallbacks.group(self.job, &self.cp.warnings),
             files: self.files,
             line_map: self.line_map,
-            warnings: self.warnings,
         }
     }
 
@@ -463,6 +483,18 @@ impl<'a> Emitter<'a> {
     }
 
     fn toolpath(&mut self, si: usize, ti: usize, tp: &ToolpathJob) -> Result<(), EmitError> {
+        self.in_toolpath = Some((si, ti));
+        let r = self.toolpath_body(si, ti, tp);
+        self.in_toolpath = None;
+        r
+    }
+
+    /// Counts a fallback of `kind` in the toolpath being written.
+    fn fall_back(&mut self, kind: WarningKind, reason: &str) {
+        self.fallbacks.record(kind, self.in_toolpath, reason);
+    }
+
+    fn toolpath_body(&mut self, si: usize, ti: usize, tp: &ToolpathJob) -> Result<(), EmitError> {
         // A toolpath of markers only (`manual_nc`) emits its blocks and
         // nothing else: no tool change, spindle or toolpath blocks.
         if tp.result.segments().all(|s| s.start().is_none()) {
@@ -502,10 +534,12 @@ impl<'a> Emitter<'a> {
         if let Some(start) = tp.result.segments().find_map(Segment::start).copied() {
             self.motion("rapid", &start, None, Vec::new());
         }
-        let err = |what| EmitError::Unsupported {
-            setup: si,
-            toolpath: ti,
-            what,
+        let setup_name = self.job.setups.get(si).map_or("", |s| s.name.as_str());
+        let err = |r: Refusal| EmitError::Refused {
+            setup: setup_name.to_owned(),
+            toolpath: tp.name.clone(),
+            capability: r.capability,
+            what: r.what.to_owned(),
         };
         for (pi, pass) in tp.result.passes().iter().enumerate() {
             let max = self.cp.post.output.max_file_size;
@@ -524,9 +558,10 @@ impl<'a> Emitter<'a> {
                     None => "cutter_comp_off",
                 };
                 if !self.has(need) {
-                    return Err(err(
+                    return Err(err(refuse(
+                        Capability::CutterComp,
                         "controller compensation needs the post's cutter_comp blocks",
-                    ));
+                    )));
                 }
                 self.set_comp(pass.comp);
             }
@@ -545,7 +580,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn segment(&mut self, tp: &ToolpathJob, seg: &Segment) -> Result<(), &'static str> {
+    fn segment(&mut self, tp: &ToolpathJob, seg: &Segment) -> Result<(), Refusal> {
         if let (Some(c), Segment::Line { a, b, m }) = (&self.cycle_open, seg)
             && m.motion == Motion::Rapid
             && a.xyz.z().min(b.xyz.z()) >= c.retract_z - 1e-9
@@ -613,10 +648,13 @@ impl<'a> Emitter<'a> {
         b: &AxisPos,
         radius: f64,
         m: &MotionInfo,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Refusal> {
         let post = &self.cp.post;
         if !post.rotary.enabled {
-            return Err("rotary moves need a post with rotary.enabled");
+            return Err(refuse(
+                Capability::Rotary,
+                "rotary moves need a post with rotary.enabled",
+            ));
         }
         let method = post.feed.rotary_method;
         let turn = |x: Option<f64>, y: Option<f64>| (y.unwrap_or(0.0) - x.unwrap_or(0.0)).abs();
@@ -680,7 +718,7 @@ impl<'a> Emitter<'a> {
         at: &AxisPos,
         c: &CycleParams,
         m: &MotionInfo,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Refusal> {
         let post = &self.cp.post;
         let feed = tp.feeds.get(m.feed).or(Some(tp.feeds.plunge));
         let native = post.cycles.enabled && post.cycles.supported.contains(&cycle_name(c.kind));
@@ -730,12 +768,17 @@ impl<'a> Emitter<'a> {
         at: &AxisPos,
         c: &CycleParams,
         feed: Option<f64>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Refusal> {
         let rapid = |e: &mut Self, z: f64| e.motion("rapid", &at_z(at, z), None, Vec::new());
         let cut = |e: &mut Self, z: f64| e.motion("feed", &at_z(at, z), feed, Vec::new());
         rapid(self, c.retract_z);
         match c.kind {
-            CycleKind::Tap => return Err("tapping needs a post with a native tap cycle"),
+            CycleKind::Tap => {
+                return Err(refuse(
+                    Capability::Tapping,
+                    "tapping needs a post with a native tap cycle",
+                ));
+            }
             CycleKind::Peck | CycleKind::ChipBreak if c.peck.is_some_and(|q| q > 0.0) => {
                 let q = c.peck.unwrap_or(0.0);
                 let gap = PECK_GAP.min(q / 2.0);
@@ -772,8 +815,10 @@ impl<'a> Emitter<'a> {
 
     fn dwell(&mut self, seconds: f64) {
         if !self.has("dwell") {
-            self.warnings
-                .push("dwell skipped: the post has no `dwell` block".into());
+            // A no-op dwell is the post's own choice: nothing to report.
+            if !self.cp.post.declares_block("dwell") {
+                self.fall_back(WarningKind::DwellsDropped, "the post has no `dwell` block");
+            }
             return;
         }
         self.event.clear();
@@ -786,8 +831,10 @@ impl<'a> Emitter<'a> {
     /// test `marker.kind`.
     fn marker(&mut self, kind: &MarkerKind) {
         if !self.has("manual_nc") {
-            self.warnings
-                .push("manual NC item skipped: the post has no `manual_nc` block".into());
+            self.fall_back(
+                WarningKind::ManualNcDropped,
+                "the post has no `manual_nc` block",
+            );
             return;
         }
         let (name, comment, dwell) = match kind {
@@ -812,7 +859,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// Writes `seg` as line moves within its own tolerance.
-    fn linear(&mut self, tp: &ToolpathJob, seg: &Segment) -> Result<(), &'static str> {
+    fn linear(&mut self, tp: &ToolpathJob, seg: &Segment) -> Result<(), Refusal> {
         let tol = seg.motion().map_or(0.01, |m| f64::from(m.tol));
         for piece in linearize(seg, tol) {
             self.segment(tp, &piece)?;
@@ -822,7 +869,7 @@ impl<'a> Emitter<'a> {
 
     /// An arc or helix: accepted, split and written as arc events, or
     /// linearized (spec 05 §5.5, D10 §4.2).
-    fn arc(&mut self, tp: &ToolpathJob, seg: &Segment) -> Result<(), &'static str> {
+    fn arc(&mut self, tp: &ToolpathJob, seg: &Segment) -> Result<(), Refusal> {
         let (a, b, centre, normal, sweep, m, helix) = match seg {
             Segment::Arc {
                 a,
@@ -859,13 +906,41 @@ impl<'a> Emitter<'a> {
                     )
             })
         };
-        let kind_ok = if helix {
-            post.helix.enabled && allowed(&post.helix.planes)
-        } else {
-            cfg.enabled && allowed(&cfg.planes)
+        // A rapid arc is always written as lines: no controller has one.
+        if feed.is_none() {
+            return self.linear(tp, seg);
+        }
+        let plane_name = match plane {
+            Plane::XY => "XY",
+            Plane::XZ => "XZ",
+            Plane::YZ => "YZ",
         };
         let r = arcs::radius(a, centre, normal);
-        if !kind_ok || feed.is_none() || r < cfg.min_radius || r > cfg.max_radius {
+        let (kind, what, key) = if helix {
+            (WarningKind::HelixesAsLines, "helixes", "helix")
+        } else {
+            (WarningKind::ArcsAsLines, "arcs", "arcs")
+        };
+        let (enabled, planes) = if helix {
+            (post.helix.enabled, &post.helix.planes)
+        } else {
+            (cfg.enabled, &cfg.planes)
+        };
+        let why = if !enabled {
+            Some(format!("the post writes no {what} ({key}.enabled = false)"))
+        } else if !allowed(planes) {
+            Some(format!(
+                "the post writes no {what} in the {plane_name} plane ({key}.planes)"
+            ))
+        } else if r < cfg.min_radius {
+            Some("the radius is below arcs.min_radius".to_owned())
+        } else if r > cfg.max_radius {
+            Some("the radius is above arcs.max_radius".to_owned())
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            self.fall_back(kind, &why);
             return self.linear(tp, seg);
         }
         let max = cfg.max_sweep_deg * std::f64::consts::PI / 180.0;

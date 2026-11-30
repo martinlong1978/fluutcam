@@ -1067,3 +1067,100 @@ fn the_simulation_reports_a_toolpath_that_hits_a_fixture() {
         r.diagnostics
     );
 }
+
+/// A copy of `boss` with the post file `post` in its `posts` folder.
+fn boss_with_post(name: &str, post: &str) -> PathBuf {
+    let d = tmp(name);
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::create_dir_all(d.join("posts")).unwrap();
+    for f in ["boss.fluut", "boss.step", "tools/shop.toml"] {
+        std::fs::copy(here(&format!("projects/boss/{f}")), d.join(f)).unwrap();
+    }
+    std::fs::write(d.join("posts/mine.post.toml"), post).unwrap();
+    d
+}
+
+#[test]
+fn post_fallback_warnings_are_printed_grouped_with_details() {
+    let d = boss_with_post(
+        "post-fallbacks",
+        "format = 'fluut.post/1'\nid = 'user/no-arcs'\nversion = '1.0'\n\
+         extends = 'fluut/linuxcnc@1'\n[arcs]\nenabled = false\n",
+    );
+    let out = d.join("out.ngc");
+    let o = fluut(&[
+        "post",
+        d.join("boss.fluut").to_str().unwrap(),
+        "--post",
+        "user/no-arcs",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{err}");
+    let lines: Vec<&str> = err.lines().collect();
+    let i = lines
+        .iter()
+        .position(|l| l.starts_with("warning: post: arcs written as lines: "))
+        .unwrap_or_else(|| panic!("{err}"));
+    assert!(lines[i].ends_with(" in 1 toolpath"), "{err}");
+    assert!(
+        lines[i + 1].starts_with("  Setup \"")
+            && lines[i + 1].ends_with("the post writes no arcs (arcs.enabled = false)"),
+        "{err}"
+    );
+    let text = std::fs::read_to_string(&out).unwrap();
+    let arc = |w: &str| w == "G2" || w == "G3";
+    assert!(
+        !text.lines().any(|l| l.split_whitespace().any(arc)),
+        "{text}"
+    );
+}
+
+#[test]
+fn post_options_from_a_user_post_reach_the_output() {
+    let d = boss_with_post(
+        "post-options",
+        "format = 'fluut.post/1'\nid = 'user/delay'\nversion = '1.0'\n\
+         extends = 'fluut/linuxcnc@1'\n\
+         [options.spindle_start_delay]\ntype = 'number'\ndefault = 0\nmin = 0\n\
+         help = 'Seconds to wait after the spindle starts.'\nvalue = 2.5\n\
+         [blocks.spindle_on]\nmode = 'append'\n\
+         lines = [{ when = 'option.spindle_start_delay > 0', \
+         line = 'G4 P[option.spindle_start_delay]' }]\n",
+    );
+    let out = d.join("out.ngc");
+    let o = fluut(&[
+        "post",
+        d.join("boss.fluut").to_str().unwrap(),
+        "--post",
+        "user/delay",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    let l: Vec<&str> = text.lines().collect();
+    let i = l.iter().position(|x| x.ends_with(" M3")).unwrap();
+    assert_eq!(l[i + 1], "G4 P2.5", "{text}");
+}
+
+#[test]
+fn the_post_definition_warnings_come_once() {
+    let d = boss_with_post(
+        "post-definition-warnings",
+        "format = 'fluut.post/1'\nid = 'user/typo'\nversion = '1.0'\n\
+         extends = 'fluut/linuxcnc@1'\n[arcs]\nenabeld = true\n",
+    );
+    let mut s = Session::open(&d.join("boss.fluut"), &[]).unwrap();
+    let store = s.library.mem_store(fluut_model::library::DefKind::Post);
+    let opts = PostOptions {
+        date: "2026-11-01".into(),
+        time: "12:00:00".into(),
+        notes: String::new(),
+    };
+    let (out, _) = s.post("user/typo", &store, &opts).unwrap();
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert_eq!(out.warnings[0].summary, "post definition: 1 warning");
+    assert_eq!(out.warnings[0].details, ["unknown key `arcs.enabeld`"]);
+}

@@ -8,6 +8,7 @@
 
 pub mod arcs;
 pub mod builtin;
+pub mod capability;
 pub mod emit;
 pub mod expr;
 pub mod format;
@@ -18,6 +19,7 @@ pub mod post;
 pub mod reference;
 pub mod template;
 
+pub use capability::{Capability, Fallback, PostWarning, WarningKind};
 pub use emit::{EmitError, LineMapEntry, PostOutput, post};
 pub use job::{
     Coolant, Feeds, MachineInfo, PostJob, Provenance, SetupJob, SetupKind, ToolInfo, ToolpathJob,
