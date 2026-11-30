@@ -50,7 +50,7 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 - A new rotary or indexed Setup assumes the part lies along the X axis through the model origin. For any other axis, set the rotary axis in the Orientation group.
 - **Stock.** A 3-axis Setup calculates with a block of stock, a rotary one with a cylinder, an indexed one with either. Stock taken from a body of the model works in 3-axis Setups only.
 - **5-axis.** Not yet. FluutCAM supports one rotary axis (A): rotary Setups (simultaneous) and indexed Setups (the part turned to an angle, then 3-axis). Two-angle indexing (3+2) and simultaneous 5-axis are planned. The rotary axis must be parallel to X; a machine whose only rotary axis is parallel to Y (a B axis) is not supported yet, and a rotary Setup on it says so.
-- **Fixtures** (a chuck, a tailstock, clamps on the rotary) are part of a rotary or indexed Setup, edited in the **Fixtures** group of the inspector, in the project file and in scripts. They raise the height the tool rises to before a turn, and the simulation of an indexed Setup reports a toolpath that meets one (`sim.fixture`). That check is conservative: a clamp counts as its bounding box, the tool as a plain cylinder, and arcs are checked at their ends only. Rotary Setups are not simulated, so a fixture hit there is not found. A vice or fixture that does not turn with A is not modelled; import it as a body of the model.
+- **Fixtures** (a chuck, a tailstock, clamps on the rotary) are part of a rotary or indexed Setup, edited in the **Fixtures** group of the inspector, in the project file and in scripts. They raise the height the tool rises to before a turn, and the simulation of a rotary or indexed Setup reports a toolpath that meets one (`sim.fixture`). That check is conservative: a clamp counts as its bounding box (in a rotary Setup, the box of the clamp turned to the A of each place checked), the tool as a plain cylinder, and arcs are checked at their ends only. A vice or fixture that does not turn with A is not modelled; import it as a body of the model.
 - A tool with no `overall_length` is checked at its tip only when the Z travel is checked before a turn, and its holder cannot be placed, so the simulation does not check it. You get the warning `cam.tool.length_missing` once per tool; enter the overall length in the tool to remove it.
 
 ## Calculating
@@ -62,7 +62,9 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 
 ## Simulating
 
-- **Rotary Setups cannot be simulated yet.** 3-axis and indexed Setups can. Their toolpaths are drawn wrapped round the part, or in machine axes, but there is no playback of the tool along them.
+- **Rotary simulation is slower.** Each turn of A is cut as many short chords, and a flat or bull tool tilted by A needs a slower intersection test: the `shaft` example takes about 3 seconds at the default 0.2 mm rays and about 12 at 0.1 mm, and a bigger job proportionally longer. The progress bar moves and **Cancel** stops it at any time.
+- **Rotary checks look from four sides.** The gouge and rest checks of a rotary Setup look at the part from above, below and both sides (every 90°) and measure along the radius. Where the part has deep, narrow features that face none of these sides squarely, such as a slot cut at 45°, the rest thickness is an estimate and a small gouge there can be missed.
+- **Machine axes during a rotary simulation** shows the tool on the machine-axes drawing, but the stock does not turn with A.
 - **Machine axes** is a choice of the window, not of the project: every new window starts with toolpaths wrapped round the part. The drawing turns A the way FluutCAM calculates it; the rotary axis's direction stored in a machine does not change the drawing.
 - The simulation is an approximation at its resolution (0.2 mm by default); it does not model clamps or machine limits, or what the controller does.
 

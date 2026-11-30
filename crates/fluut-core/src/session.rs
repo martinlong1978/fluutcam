@@ -716,12 +716,7 @@ impl Session {
             })?
             .clone();
         let rs = fluut_model::setup::resolve_setup(&self.project, setup).map_err(|d| vec![d])?;
-        if rs.kind == SetupKind::Rotary {
-            return Err(err(
-                "sim.setup.rotary",
-                format!("Setup `{setup}` is rotary; rotary Setups are not simulated yet"),
-            ));
-        }
+        let rotary = rs.kind == SetupKind::Rotary;
         let fr = self
             .setup_bodies(&rs)
             .and_then(|b| SetupFrame::new(&rs, b))
@@ -768,7 +763,13 @@ impl Session {
                 format!("calculate first: {}", missing.join(", ")),
             ));
         }
-        let stock = match fr.index.and_then(|i| i.cylinder) {
+        // A rotary Setup's stock is its cylinder on X, in the frame before
+        // the A turn (D11 §2).
+        let cylinder = match (&fr.rotary, fr.index.and_then(|i| i.cylinder)) {
+            (Some(r), _) => Some((r.stock_radius, r.stock_x)),
+            (None, c) => c,
+        };
+        let stock = match cylinder {
             Some((radius, (x0, x1))) => fluut_sim::Stock::Cylinder { x0, x1, radius },
             None => fluut_sim::Stock::Box {
                 min: fr.stock.min,
@@ -793,7 +794,7 @@ impl Session {
             .collect();
         let run = fluut_sim::Settings {
             res: fluut_sim::resolution(&stock, settings.error, settings.budget),
-            rotary: false,
+            rotary,
             kinematics: kinematics(self.machine(rs.machine.as_deref()).as_ref()),
             tol,
         };
@@ -806,14 +807,38 @@ impl Session {
             });
         }
         for (id, r, a, _) in &inputs {
-            if let Some(d) = fixture_finding(&fr, r, a) {
+            let turning = fr
+                .rotary
+                .as_ref()
+                .map(|f| (rs.fixtures.as_slice(), f.stock_x));
+            if let Some(d) = fixture_finding(&fr, r, a, turning) {
                 notes.push(d.on(id));
             }
         }
-        let part = DropPart::new(&fr.geometry);
-        let sim =
-            fluut_sim::Simulation::run_from(stock, start, &programs, &run, Some(&part), monitor)
-                .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
+        // A rotary part is checked in four quarter views (D11 §5).
+        let (part, quarters);
+        let against = if rotary {
+            quarters = crate::sim::quarter_parts(&fr.geometry).ok_or_else(|| {
+                err(
+                    "sim.part.turn",
+                    format!("Setup `{setup}`: the bodies cannot be turned about the rotary axis"),
+                )
+            })?;
+            let [a, b, c, d] = &quarters;
+            fluut_sim::Against::Around([a, b, c, d])
+        } else {
+            part = DropPart::new(&fr.geometry);
+            fluut_sim::Against::Top(&part)
+        };
+        let sim = fluut_sim::Simulation::run_against(
+            stock,
+            start,
+            &programs,
+            &run,
+            Some(against),
+            monitor,
+        )
+        .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
         let mut diagnostics = crate::sim::diagnostics(&sim);
         diagnostics.append(&mut notes);
         if sim.dropped > 0 {
@@ -921,9 +946,6 @@ impl Session {
             ))
         };
         let pr = fluut_model::setup::resolve_setup(&self.project, &pid).map_err(|d| vec![d])?;
-        if pr.kind == SetupKind::Rotary {
-            return full("rotary Setups are not simulated yet");
-        }
         let turn = setup_angle(rs) - setup_angle(&pr);
         let quarters = turn / 90.0;
         if quarters != quarters.round() {
@@ -1854,18 +1876,37 @@ fn length_warning(tool: &fluut_model::tools::Tool, setups: &[String], holder: bo
 /// the tool is its cutter (and a wider shank) from the tip up, and the
 /// holder from the overall length up, each a vertical cylinder, so the check
 /// errs towards a hit. Arcs and helices are checked at their ends only.
+///
+/// A rotary Setup (`turning`: its fixtures and the stock's X in W) turns
+/// them with A: at each place a clamp is the bounding box of the clamp
+/// turned by the A there, and moves that turn A are also checked every 2°
+/// (#45).
 fn fixture_finding(
     fr: &SetupFrame,
     result: &ToolpathResult,
     a: &fluut_sim::Assembly,
+    turning: Option<(&[fluut_model::project::Fixture], (f64, f64))>,
 ) -> Option<Diagnostic> {
     if fr.fixtures.is_empty() {
         return None;
     }
     let cutter = a.tool.radius.max(a.shank.unwrap_or(0.0));
-    let at = |p: fluut_geom::Point3| {
-        let hit =
-            |r: f64, up: f64| fr.fixture_hit(fluut_geom::Point3::new(p.x(), p.y(), p.z() + up), r);
+    let at = |p: fluut_geom::Point3, angle: f64| -> Option<crate::fixture::FixtureShape> {
+        let turned: Vec<crate::fixture::FixtureShape>;
+        let shapes = match turning {
+            Some((fx, stock_x)) => {
+                turned = fx
+                    .iter()
+                    .map(|f| crate::fixture::FixtureShape::of(f, stock_x, angle))
+                    .collect();
+                &turned
+            }
+            None => &fr.fixtures,
+        };
+        let hit = |r: f64, up: f64| {
+            let tip = [p.x(), p.y(), p.z() + up];
+            shapes.iter().find(|f| f.hit_by(tip, r)).cloned()
+        };
         hit(cutter, 0.0).or_else(|| a.holder.and_then(|(r, from, _)| hit(r, from)))
     };
     let report = |n: usize, p: fluut_geom::Point3, f: &crate::fixture::FixtureShape| {
@@ -1885,24 +1926,32 @@ fn fixture_finding(
             continue;
         };
         let (p, q) = (from.xyz, to.xyz);
-        let straight = matches!(seg, fluut_path::Segment::Line { .. });
+        let (a0, a1) = match turning {
+            Some(_) => (from.a.unwrap_or(0.0), to.a.unwrap_or(0.0)),
+            None => (0.0, 0.0),
+        };
+        let straight = matches!(
+            seg,
+            fluut_path::Segment::Line { .. } | fluut_path::Segment::Rotary { .. }
+        );
         let steps = if straight {
-            (p.distance(q) / 1.0).ceil() as usize
+            let along = (p.distance(q) / 1.0).ceil();
+            let round = ((a1 - a0).abs() / 2.0).ceil();
+            along.max(round) as usize
         } else {
             1
         };
         for i in 0..=steps.max(1) {
             let t = i as f64 / steps.max(1) as f64;
             let x = p + (q - p) * t;
-            if let Some(f) = at(x) {
-                return Some(report(n, x, f));
+            if let Some(f) = at(x, a0 + (a1 - a0) * t) {
+                return Some(report(n, x, &f));
             }
         }
     }
     None
 }
-
-/// The spec 05 §5.5 name of a post cycle.
+// The spec 05 §5.5 name of a post cycle.
 fn cycle_name(c: fluut_post::post::CycleName) -> &'static str {
     use fluut_post::post::CycleName as C;
     match c {

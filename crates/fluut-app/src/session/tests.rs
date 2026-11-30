@@ -740,9 +740,9 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
     assert!(w.state.as_ref().unwrap().players.contains_key("s1"));
 }
 
-/// The shape of the tester's project (#32): an indexed Setup based on a
-/// rotary one. It simulates from its full stock and its final stock
-/// arrives; the rotary Setup itself is refused at once.
+/// The shape of the tester's project (#32, #45): an indexed Setup based on
+/// a rotary one. The rotary Setup simulates first, and the indexed one
+/// starts from its result; both final stocks arrive.
 #[test]
 fn an_indexed_setup_based_on_a_rotary_one_simulates() {
     let mut j = opened("shaft");
@@ -765,13 +765,38 @@ fn an_indexed_setup_based_on_a_rotary_one_simulates() {
     assert!(f.volume() > 0.0);
     let s = j.snapshot.clone().unwrap();
     assert!(s.sims.contains_key(&id));
-    // The rotary Setup: its toolpaths calculate, then the simulation is
-    // refused with the reason.
+    // Carried on from the rotary Setup, not from its full stock.
+    let child = &s.sims[&id];
+    assert!(
+        child
+            .result
+            .diagnostics
+            .iter()
+            .all(|d| d.code != "sim.stock.full"),
+        "{:?}",
+        child.result.diagnostics
+    );
+    // The rotary Setup itself: simulated round its axis, the tool played
+    // back in the part's frame, the stock painted by its rest.
+    j.frame = None;
     j.simulate("s1");
     match j.wait() {
-        Some(Outcome::Failed(d)) => assert_eq!(d[0].code, "sim.setup.rotary", "{d:?}"),
+        Some(Outcome::Simulated { .. }) => {}
         other => panic!("{other:?}"),
     }
+    let f = j.frame.clone().expect("the rotary Setup's final stock");
+    assert_eq!(f.setup, "s1");
+    assert!(f.volume() > 0.0);
+    // The tool on the wrapped drawing and on the Machine axes drawing: the
+    // same X and distance from the axis, turned by A.
+    let (p, m) = (f.tool.unwrap(), f.tool_machine.unwrap());
+    let r = |v: [f32; 3]| (v[1] * v[1] + v[2] * v[2]).sqrt();
+    assert!(
+        (p[0] - m[0]).abs() < 1e-4 && (r(p) - r(m)).abs() < 1e-3,
+        "{p:?} {m:?}"
+    );
+    let s = j.snapshot.clone().unwrap();
+    assert!(s.sims["s1"].has_part());
 }
 
 /// Cancel stops a long rotary calculation part way, within a moment

@@ -101,11 +101,25 @@ pub struct Pose {
 }
 
 impl Pose {
+    /// The tip in machine coordinates for a pose of a rotary Setup, whose
+    /// axis is `R_x(−A)·Z`: `R_x(A)·tip`, which undoes the turn of
+    /// `fluut_path::turn_to_part`. A vertical axis leaves the tip as it is.
+    pub fn machine_tip(&self) -> DVec3 {
+        let (s, c) = (self.axis.y, self.axis.z);
+        let t = self.tip;
+        DVec3::new(t.x, t.y * c - t.z * s, t.y * s + t.z * c)
+    }
+
     /// The point of the tool farthest in direction `n`.
     pub fn support(&self, tool: &Tool, n: DVec3) -> DVec3 {
         let w = self.axis;
         let nh = n.dot(w);
         let np = n - w * nh;
+        // Once more: for `n` nearly along a tilted axis (rotary chords),
+        // the rounding left in `np` is mostly along the axis, and scaled to
+        // the radius it would put the point off the tool (#45). A vertical
+        // axis leaves `np` exactly as it was.
+        let np = np - w * np.dot(w);
         if let Some((tip, _)) = tool.cone {
             // The hull of the tip disc and the cylinder above the cone.
             let lp = np.length();
@@ -202,6 +216,44 @@ mod tests {
                 );
                 let (lo, hi) = pose.aabb(&tool);
                 assert!(s.cmpge(lo - 1e-9).all() && s.cmple(hi + 1e-9).all());
+            }
+        }
+    }
+
+    #[test]
+    fn support_along_a_tilted_axis_stays_on_the_tool() {
+        // A rotary pose, and directions within rounding of its axis (#45).
+        let (sn, cs) = libm::sincos(0.1205);
+        let pose = Pose {
+            tip: DVec3::new(5.0, 15.2, -1.8),
+            axis: DVec3::new(0.0, cs, -sn),
+            length: 2.0,
+        };
+        for tool in [
+            Tool::flat(3.0),
+            Tool::bull(3.0, 0.5),
+            Tool::cone(3.0, 0.1, 0.5),
+        ] {
+            for k in 0..20 {
+                let e = f64::from(k) * 1e-17;
+                for n in [
+                    -pose.axis + DVec3::new(e, -e, e),
+                    pose.axis + DVec3::new(-e, e, 0.0),
+                ] {
+                    let s = pose.support(&tool, n);
+                    // On the tool: between its ends (the convex top of a
+                    // bull reaches its corner radius past the length), within
+                    // its radius.
+                    let d = s - pose.tip;
+                    let h = d.dot(pose.axis);
+                    let rho = (d - pose.axis * h).length();
+                    assert!(
+                        h > -1e-9
+                            && h < pose.length + tool.corner + 1e-9
+                            && rho < tool.radius + 1e-9,
+                        "{tool:?} {n}: {h} {rho}"
+                    );
+                }
             }
         }
     }

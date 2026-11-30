@@ -68,12 +68,13 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
 - **Expected:** The simulated stock is hidden and the model's own faces show. Tick it again to bring the stock back.
 - [ ] Pass
 
-### UAT-SIM-08 A rotary Setup is refused
+### UAT-SIM-08 A rotary Setup simulates
 
 - **Preconditions:** `shaft/shaft.fluut` open and calculated.
 - **Steps:**
-  1. Select the Setup "Turn" and click **Simulate**.
-- **Expected:** The status bar turns red with a message that rotary Setups are not simulated yet. Nothing is simulated and the program does not crash.
+  1. Select the Setup "Turn" and click **Simulate**. Watch the progress bar.
+  2. Open the Simulation tab when it ends.
+- **Expected:** The bar moves through the cut and the check and does not stop at 100% for long. The status bar says "Simulated: N findings" (no gouge, holder or rapid findings on this project; flute length warnings are allowed). The stock shows as a turned shaft: the round and square sections and the small diameter are cut, with the roughing's 0.3 mm left where the finishes do not reach. The line of text gives the rays and the rest on the part.
 - [ ] Pass
 
 ### UAT-SIM-09 Cancel a simulation
@@ -156,7 +157,7 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
 - **Steps:**
   1. Select the Setup "Side" and click **Simulate**. Watch the progress bar.
   2. Change the stepover of "Parallel side" to 0.3 mm, click **Simulate** again, and click **Cancel** while the bar moves.
-- **Expected:** In step 1 the bar fills from left to right while the toolpath calculates, the stock is cut and checked, and the final stock is drawn; it does not stop at 100% for a long time. The status bar then says "Simulated: N findings", and the stock shows in the viewport. In step 2 the status bar says "Cancelled" within about a second, whichever step was running, and the window stays responsive. If the simulation finished before you could click, record that and repeat with a stepover of 0.1 mm. Simulating the Setup "Turn" itself is refused as in UAT-SIM-08.
+- **Expected:** In step 1 the bar fills from left to right while the toolpath calculates, the stock is cut and checked, and the final stock is drawn; it does not stop at 100% for a long time. The status bar then says "Simulated: N findings", and the stock shows in the viewport. In step 2 the status bar says "Cancelled" within about a second, whichever step was running, and the window stays responsive. If the simulation finished before you could click, record that and repeat with a stepover of 0.1 mm. The Setup "Turn" is simulated first, and "Side" starts from the stock it left: the turned shaft, not the full cylinder, and no `sim.stock.full` warning.
 - [ ] Pass
 
 ### UAT-SIM-16 Many findings of one kind are one row
@@ -166,4 +167,49 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
   1. Simulate the first Setup and open the **Findings** list.
   2. Click the row "Cuts above the flute length".
 - **Expected:** Each toolpath with more than three such findings has one row, "Cuts above the flute length: <toolpath>, N places (segments a, b, c, …)", not one row per segment. Clicking it moves the view to the first place. The status bar says "Simulated: M findings", the sum of the places. `fluut sim` on the same project prints one warning per toolpath, with the number of places and the first three.
+- [ ] Pass
+
+### UAT-SIM-17 Rotary playback goes round the part
+
+- **Preconditions:** UAT-SIM-08 done, **Machine axes** off.
+- **Steps:**
+  1. Move the slider into "Rotary rough", then click **Play**.
+  2. Step forward by **Move** a few times while a turn of A runs.
+- **Expected:** The model and the stock stay still. The orange tool marker travels on the drawn toolpath, round the part, and the stock is cut behind it all round, not only on top. A full turn of A takes the marker once round the shaft.
+- [ ] Pass
+
+### UAT-SIM-18 Machine axes during a rotary simulation
+
+- **Preconditions:** UAT-SIM-17 done, the slider part way through a toolpath.
+- **Steps:**
+  1. Turn on **Machine axes** (ribbon **Show** group, the toolpath's inspector buttons, or the viewport's context menu).
+  2. Move the slider a little; then turn **Machine axes** off.
+- **Expected:** With it on, the tool marker sits on the machine-axes drawing of the path (above the part, moving in X and Z only) and the stock does not turn. With it off, the marker is back on the wrapped path, on the stock. All three places show the same toggle state.
+- [ ] Pass
+
+### UAT-SIM-19 Rest colours of a rotary stock
+
+- **Preconditions:** UAT-SIM-08 done, the slider at the end.
+- **Steps:**
+  1. Set **Colour** to **Rest material**. Orbit the view all round the shaft.
+  2. Click any finding in the **Findings** list, if there is one.
+- **Expected:** The colours are the same all round the shaft, not only on top: within tolerance on the finished large diameter, square and small diameter, with thin rings or stripes above tolerance where the ball leaves scallops between its passes; above tolerance where only the roughing passed (it leaves 0.3 mm); no gouge colour. The stock beyond the ends of the part has the "no part" colour. A finding, if any, moves the view to a place on the part's surface.
+- [ ] Pass
+
+### UAT-SIM-20 A clamp that comes round under the tool
+
+- **Preconditions:** A copy of `shaft`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [10, -3, -22], max = [12, 3, -20] }]` under the `clearance` line of Setup `s1`. Open it and calculate all.
+- **Steps:**
+  1. Simulate the Setup "Turn" and open the **Findings** list.
+  2. Move the clamp out of reach (`min = [-20, -3, -22], max = [-15, 3, -20]`), open again, calculate and simulate.
+- **Expected:** In step 1 there is an error `sim.fixture`, "the tool meets the clamp at ...", on "Rotary rough": the clamp is under the part at A = 0 and comes up under the tool during a turn. In step 2 there is none.
+- [ ] Pass
+
+### UAT-SIM-21 Cancel a rotary simulation
+
+- **Preconditions:** A copy of `shaft` with `advance = 0.2` for "Small diameter" and `stepover_x = 0.5` for "Large diameter". Open and calculate all.
+- **Steps:**
+  1. Simulate the Setup "Turn" and click **Cancel** while the bar moves.
+  2. Simulate it again and let it finish.
+- **Expected:** In step 1 the status bar says "Cancelled" within about a second and the window stays responsive. In step 2 the simulation runs to the end with the bar moving, and the stock shows.
 - [ ] Pass

@@ -312,6 +312,34 @@ impl TriDexel {
         }
     }
 
+    /// The largest distance of material from the X axis, at the Z rays,
+    /// and the X range of the material on the X rays; `None` for no
+    /// material.
+    pub fn reach(&self) -> Option<(f64, (f64, f64))> {
+        let gz = &self.grids[2];
+        let gx = &self.grids[0];
+        let mut r2 = f64::NEG_INFINITY;
+        for j in 0..gz.nv {
+            for i in 0..gz.nu {
+                let o = gz.ray_origin(self, i, j);
+                for s in gz.ray(i, j) {
+                    let z = (o.z + f64::from(s.lo))
+                        .abs()
+                        .max((o.z + f64::from(s.hi)).abs());
+                    r2 = r2.max(o.y * o.y + z * z);
+                }
+            }
+        }
+        let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
+        for r in gx.rays() {
+            if let (Some(f), Some(l)) = (r.first(), r.last()) {
+                a = a.min(self.origin.x + f64::from(f.lo));
+                b = b.max(self.origin.x + f64::from(l.hi));
+            }
+        }
+        (r2 >= 0.0 && a <= b).then(|| (r2.sqrt(), (a, b)))
+    }
+
     pub fn origin_point(&self) -> Point3 {
         Point3(self.origin)
     }

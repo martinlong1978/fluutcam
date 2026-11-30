@@ -16,7 +16,7 @@ use crate::stock::Stock;
 use crate::sweep::Sweep;
 use crate::time::{Feeds, Kinematics, segment_times};
 use crate::tool::{Pose, Tool};
-use crate::verify::{self, Part, PartHeights, Rest};
+use crate::verify::{self, Part, PartHeights, RadialHeights, Rest};
 use fluut_path::{Motion, ToolpathResult};
 use glam::DVec3;
 
@@ -36,6 +36,49 @@ pub fn resolution(stock: &Stock, error: f64, budget: usize) -> f64 {
     let area = s.x * s.y + s.y * s.z + s.z * s.x;
     let by_budget = (area * BYTES_PER_RAY / budget as f64).sqrt();
     (2.0 * error).max(by_budget)
+}
+
+/// What a run checks the stock against (D11 §5).
+#[derive(Copy, Clone)]
+pub enum Against<'a> {
+    /// The part's top on vertical lines of the stock frame: three-axis and
+    /// indexed Setups.
+    Top(&'a dyn Part),
+    /// A rotary Setup's part in four quarter views: `[k]` is the part
+    /// turned `k` quarter turns about X ([`verify::quarter`]), seen from
+    /// above (#45).
+    Around([&'a dyn Part; 4]),
+}
+
+impl std::fmt::Debug for Against<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Against::Top(_) => "Against::Top",
+            Against::Around(_) => "Against::Around",
+        })
+    }
+}
+
+/// `stock` widened to hold the material of `start` when that is a cylinder
+/// on X and the material reaches more than a ray spacing beyond it (a
+/// rotary Setup after an indexed block): the tool's shank and the split of
+/// its turns use the wider radius.
+fn widened(stock: Stock, start: &TriDexel) -> Stock {
+    let Stock::Cylinder { x0, x1, radius } = stock else {
+        return stock;
+    };
+    let Some((r, (a, b))) = start.reach() else {
+        return stock;
+    };
+    let res = start.res;
+    if r <= radius + res && a >= x0 - res && b <= x1 + res {
+        return stock;
+    }
+    Stock::Cylinder {
+        x0: x0.min(a),
+        x1: x1.max(b),
+        radius: radius.max(r),
+    }
 }
 
 /// A tool with its non-cutting parts (spec 04 §4.14). Heights are from the
@@ -236,6 +279,9 @@ pub struct Simulation {
     pub rest: Option<Rest>,
     /// The part's heights at the Z rays, when the run had a part.
     pub part: Option<PartHeights>,
+    /// A rotary Setup's part in the four quarter views, when the run had
+    /// one (#45).
+    pub radial: Option<RadialHeights>,
     pub stats: Stats,
 }
 
@@ -294,7 +340,30 @@ impl Simulation {
         part: Option<&dyn Part>,
         monitor: &dyn Monitor,
     ) -> Result<Simulation, Cancelled> {
+        Simulation::run_against(
+            stock,
+            start,
+            programs,
+            settings,
+            part.map(Against::Top),
+            monitor,
+        )
+    }
+
+    /// As [`Simulation::run_from`], checked `against` the part as a
+    /// three-axis or a rotary Setup sees it (D11 §5). A rotary Setup
+    /// (`settings.rotary`) has a cylinder `stock` on X; material of `start`
+    /// beyond it widens the reach of the tool.
+    pub fn run_against(
+        stock: Stock,
+        start: Option<TriDexel>,
+        programs: &[Program],
+        settings: &Settings,
+        against: Option<Against>,
+        monitor: &dyn Monitor,
+    ) -> Result<Simulation, Cancelled> {
         let res = start.as_ref().map_or(settings.res, |d| d.res);
+        let reach = start.as_ref().map_or(stock, |d| widened(stock, d));
         let mut chords = Vec::new();
         let mut toolpaths = Vec::new();
         let mut t = 0.0;
@@ -304,7 +373,7 @@ impl Simulation {
             }
             let start = t;
             let first = chords.len();
-            let mut chorder = Chorder::new(p.tool.tool, stock, settings.rotary, res);
+            let mut chorder = Chorder::new(p.tool.tool, reach, settings.rotary, res);
             // Chords of arcs lie inside them; keep that well inside the
             // gouge tolerance.
             chorder.tol = chorder.tol.min(settings.tol / 4.0);
@@ -354,10 +423,10 @@ impl Simulation {
         }
         let mut d = start.unwrap_or_else(|| TriDexel::new(&stock, res));
         // Steps: the chords, then the verification's rows of rays.
-        let rows = if part.is_some() {
-            d.grids[2].nv as u64
-        } else {
-            0
+        let rows = match against {
+            Some(Against::Top(_)) => d.grids[2].nv as u64,
+            Some(Against::Around(_)) => verify::around_rows(&d),
+            None => 0,
         };
         let total = chords.len() as u64 + rows;
         monitor.progress(0, total);
@@ -406,6 +475,7 @@ impl Simulation {
             dropped: 0,
             rest: None,
             part: None,
+            radial: None,
             stats,
         };
         let mut findings: Vec<Finding> = hits
@@ -421,23 +491,40 @@ impl Simulation {
                 }
             })
             .collect();
-        if let Some(part) = part {
-            // Called once per row.
-            let row = std::sync::atomic::AtomicU64::new(0);
-            let stop = || {
-                let k = row.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                monitor.progress(cut + k, total);
-                monitor.cancelled()
-            };
-            let (g, rest, heights) =
-                verify::gouges_and_rest(&sim, part, settings.tol, &stop).ok_or(Cancelled)?;
-            findings.extend(g);
-            sim.rest = Some(rest);
-            sim.part = Some(heights);
+        // Called once per row.
+        let row = std::sync::atomic::AtomicU64::new(0);
+        let stop = || {
+            let k = row.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            monitor.progress(cut + k, total);
+            monitor.cancelled()
+        };
+        match against {
+            Some(Against::Top(part)) => {
+                let (g, rest, heights) =
+                    verify::gouges_and_rest(&sim, part, settings.tol, &stop).ok_or(Cancelled)?;
+                findings.extend(g);
+                sim.rest = Some(rest);
+                sim.part = Some(heights);
+            }
+            Some(Against::Around(parts)) => {
+                let (g, rest, heights) =
+                    verify::gouges_and_rest_around(&sim, parts, settings.tol, &stop)
+                        .ok_or(Cancelled)?;
+                findings.extend(g);
+                sim.rest = Some(rest);
+                sim.radial = Some(heights);
+            }
+            None => {}
         }
         sim.set_findings(findings);
         monitor.progress(total, total);
         Ok(sim)
+    }
+
+    /// Whether the run had a part, so that the stock can be painted by its
+    /// rest.
+    pub fn has_part(&self) -> bool {
+        self.part.is_some() || self.radial.is_some()
     }
 
     /// Keeps the first finding per toolpath, segment and check, at most

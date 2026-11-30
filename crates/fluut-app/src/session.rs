@@ -250,7 +250,7 @@ impl SimView {
 
     /// Whether the stock can be coloured by rest material.
     pub fn has_part(&self) -> bool {
-        self.result.sim.part.is_some()
+        self.result.sim.has_part()
     }
 }
 
@@ -265,7 +265,13 @@ pub struct Frame {
     pub blocks: Option<Vec<Arc<StockMesh>>>,
     /// Blocks rebuilt for this frame.
     pub rebuilt: usize,
+    /// The tool tip in the Setup's stock frame: on the toolpaths as drawn
+    /// round the part (#45).
     pub tool: Option<[f32; 3]>,
+    /// The tool tip in machine coordinates, on the toolpaths as the
+    /// Machine axes view draws them. The same as `tool` but in rotary
+    /// Setups.
+    pub tool_machine: Option<[f32; 3]>,
     /// Scrub requests this frame answers.
     pub requests: usize,
 }
@@ -556,6 +562,9 @@ impl Worker {
             tool: sim
                 .tool_at(v.duration)
                 .map(|(_, p)| p.tip.as_vec3().to_array()),
+            tool_machine: sim
+                .tool_at(v.duration)
+                .map(|(_, p)| p.machine_tip().as_vec3().to_array()),
             requests: 0,
         };
         let result = v.result.clone();
@@ -574,6 +583,7 @@ impl Worker {
             blocks: None,
             rebuilt: 0,
             tool: None,
+            tool_machine: None,
             requests: n,
         };
         if let Some(st) = self.state.as_mut() {
@@ -597,7 +607,9 @@ impl Worker {
                 }
                 let p = &st.players[setup].1;
                 frame.blocks = Some(p.mesh().blocks().to_vec());
-                frame.tool = sim.tool_at(t).map(|(_, p)| p.tip.as_vec3().to_array());
+                let at = sim.tool_at(t).map(|(_, p)| p);
+                frame.tool = at.map(|p| p.tip.as_vec3().to_array());
+                frame.tool_machine = at.map(|p| p.machine_tip().as_vec3().to_array());
             }
         }
         self.send(Event::Frame(Arc::new(frame)));

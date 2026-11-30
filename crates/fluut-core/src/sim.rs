@@ -152,6 +152,26 @@ impl DropPart {
     }
 }
 
+/// A rotary Setup's part in the four quarter views of the simulation
+/// (D11 §5, #45): view `k` is the part turned `k` quarter turns about X,
+/// `(x, y, z)` to `(x, −z, y)` each, as `fluut_sim::quarter` turns the
+/// stock. `None` when the bodies cannot be moved.
+pub fn quarter_parts(g: &SetupGeometry) -> Option<[DropPart; 4]> {
+    // One quarter turn: X stays, Y goes to Z, Z to −Y.
+    let q = glam::DMat3::from_cols(glam::DVec3::X, glam::DVec3::Z, -glam::DVec3::Y);
+    let view = |k: usize| -> Option<DropPart> {
+        if k == 0 {
+            return Some(DropPart::new(g));
+        }
+        let m = (0..k).fold(glam::DMat3::IDENTITY, |m, _| q * m);
+        let a = fluut_geom::Affine::from_mat3_translation(m, fluut_geom::Vec3::new(0.0, 0.0, 0.0));
+        SetupGeometry::transformed(&g.bodies, &a)
+            .ok()
+            .map(|t| DropPart::new(&t))
+    };
+    Some([view(0)?, view(1)?, view(2)?, view(3)?])
+}
+
 impl Part for DropPart {
     fn top(&self, x: f64, y: f64) -> Option<f64> {
         let mut st = SolveStats::default();

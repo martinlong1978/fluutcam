@@ -69,7 +69,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 ## Simulating and posting
 
-**"rotary Setups are not simulated yet".** Right: only 3-axis and indexed Setups can be simulated.
+**A rotary simulation reports a gouge where the part looks fine.** Gouges in a rotary Setup are measured along the radius, and the place is given on the part as it lies at A = 0. Click the finding to see it; with **Machine axes** off the stock and the tool are drawn where they are on the part. If the toolpath goes closer to the part than its stock to leave there, the gouge is real.
 
 **Simulate says "calculate first".** Calculate the Setup's toolpaths, then simulate.
 

@@ -5,7 +5,8 @@
 //! scrub and mesh times, and playback steps through a `Player` (incremental
 //! meshing, [plan](../../../docs/plan/2026-11-02-sim-playback.md)).
 //!
-//! `cargo run -p fluut-core --example m7 --release -- [projects|standins|all] [error…]`
+//! `cargo run -p fluut-core --example m7 --release -- [projects|standins|all] [error…]`,
+//! or `-- file <project.fluut> [error…]` for one project of your own.
 
 use fluut_core::fluut_sim::spike::{relief, rotary};
 use fluut_core::fluut_sim::{
@@ -102,22 +103,29 @@ fn playback(sim: &Simulation) -> String {
 }
 
 fn projects(errors: &[f64]) {
-    println!("\n## Reference projects ({} threads)", threads());
-    println!(
-        "| project | error (mm) | res (mm) | segments | chords | memory (MB) | simulate (s) | µs per segment | scrub (s) | mesh (s) | triangles | findings | player (s) | blocks | 1 move (ms) | {STEP} moves (ms) | mesh update (ms) | rebuilt | back (ms) | back 1 move avg / worst (ms) | snapshots (MB) |"
-    );
-    println!(
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
-    );
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects");
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .collect();
     names.sort();
-    for name in names {
-        let p = dir.join(&name).join(format!("{name}.fluut"));
-        let Ok(mut s) = Session::open(&p, &[]) else {
+    let paths: Vec<(String, PathBuf)> = names
+        .into_iter()
+        .map(|n| (n.clone(), dir.join(&n).join(format!("{n}.fluut"))))
+        .collect();
+    table("Reference projects", &paths, errors);
+}
+
+fn table(title: &str, paths: &[(String, PathBuf)], errors: &[f64]) {
+    println!("\n## {title} ({} threads)", threads());
+    println!(
+        "| project | error (mm) | res (mm) | segments | chords | memory (MB) | simulate (s) | µs per segment | scrub (s) | mesh (s) | triangles | findings | player (s) | blocks | 1 move (ms) | {STEP} moves (ms) | mesh update (ms) | rebuilt | back (ms) | back 1 move avg / worst (ms) | snapshots (MB) |"
+    );
+    println!(
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    );
+    for (name, p) in paths {
+        let Ok(mut s) = Session::open(p, &[]) else {
             continue;
         };
         s.calculate(&Targets::All);
@@ -230,12 +238,16 @@ fn standins(errors: &[f64]) {
 fn main() {
     let mut args = std::env::args().skip(1);
     let what = args.next().unwrap_or_else(|| "all".into());
+    let file = (what == "file").then(|| PathBuf::from(args.next().expect("a project file")));
     let errors: Vec<f64> = args.filter_map(|a| a.parse().ok()).collect();
     let errors = if errors.is_empty() {
         vec![0.1, 0.05]
     } else {
         errors
     };
+    if let Some(p) = file {
+        table("One project", &[("project".into(), p)], &errors);
+    }
     if what == "projects" || what == "all" {
         projects(&errors);
     }

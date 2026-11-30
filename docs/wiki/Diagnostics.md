@@ -279,9 +279,9 @@ The messages on this page have a code. The window also writes a log file with te
 | `sim.findings.dropped` | warning | … more findings not listed | The simulation could not run or found a problem in the program. The message says what. |
 | `sim.fixture` | error | the tool meets the … at (…, …, …), segment … | The tool meets a chuck, tailstock or clamp that turns with the part. Move the toolpath, shorten the tool or its holder, or correct the fixture's size or position in the Setup. |
 | `sim.index_turn` | error | the stock turns … mm into the tool, at (…, …, …) from `…`, before Setup `…` | When the stock turns for this Setup, material reaches the tool where the previous toolpath left it. Check the stock and the order of the Setups. |
+| `sim.part.turn` | error | Setup `…`: the bodies cannot be turned about the rotary axis | A rotary Setup's part is checked from four sides, and the model could not be turned for that. Check that the model is a clean solid and import it again; the Setup can still be calculated and posted. |
 | `sim.result.missing` | error | calculate first: … | Calculate the toolpaths first, then simulate. |
 | `sim.setup.missing` | error | Setup `…` is not in the project | The simulation could not run or found a problem in the program. The message says what. |
-| `sim.setup.rotary` | error | Setup `…` is rotary; rotary Setups are not simulated yet | Rotary Setups cannot be simulated yet (see Known limits). Calculate and post them without it. |
 | `sim.stock.full` | warning | Setup `…` starts from its full stock, not from `…`'s: … | The simulation could not run or found a problem in the program. The message says what. |
 | `sim.tool.unsupported` | error | toolpath `…`: the tool has no usable size | The simulation could not run or found a problem in the program. The message says what. |
 

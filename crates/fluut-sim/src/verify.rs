@@ -18,6 +18,11 @@
 //! part. The dexel spacing only sets where samples are taken; distances come
 //! from the exact part.
 //!
+//! A rotary Setup is checked in four quarter views (#45): the stock and the
+//! part turned about X by 0, 90, 180 and 270°, each seen from above and
+//! checked only where its surface faces that view, with gaps measured
+//! along the radius ([`RadialHeights`]).
+//!
 //! [`index_turn`] checks the stock against the tool while A turns between
 //! Setups.
 
@@ -165,13 +170,14 @@ const RING: usize = 8;
 /// to a quarter of the tolerance (see `Simulation::run`).
 const SAGITTA: f64 = 0.25;
 
-/// A gouged Z ray.
+/// A gouged Z ray, in its view's frame.
 #[derive(Copy, Clone, Debug)]
 struct Gouge {
     i: usize,
     j: usize,
     part: f64,
     top: f64,
+    depth: f64,
 }
 
 /// One Z ray's result: a gouge, or rest on or off the part.
@@ -185,54 +191,160 @@ struct Sample {
     part: Option<f64>,
 }
 
-pub(crate) fn gouges_and_rest(
+/// `p` turned `k` quarter turns about X, each `(x, y, z)` to `(x, −z, y)`,
+/// as [`TriDexel::turned_quarter`] turns the stock. View `k` of a rotary
+/// Setup looks down on the side of the stock that faces `+Z` once turned
+/// so: `+Z`, `+Y`, `−Z`, `−Y` of the stock frame for `k` = 0 to 3.
+pub fn quarter(p: DVec3, k: usize) -> DVec3 {
+    (0..k % 4).fold(p, |p, _| DVec3::new(p.x, -p.z, p.y))
+}
+
+/// The box `[lo, hi]` turned `k` quarter turns.
+fn quarter_box(lo: DVec3, hi: DVec3, k: usize) -> (DVec3, DVec3) {
+    (0..k % 4).fold((lo, hi), |(lo, hi), _| {
+        (DVec3::new(lo.x, -hi.z, lo.y), DVec3::new(hi.x, -lo.z, hi.y))
+    })
+}
+
+/// The distance from the X axis of the point at `(y, z)`.
+fn radius(y: f64, z: f64) -> f64 {
+    (y * y + z * z).sqrt()
+}
+
+/// One view of the stock for the checks: the final and initial stock
+/// turned `k` quarter turns, with the part seen the same way. `around`: a
+/// view of a rotary Setup, which checks only the stock it faces and
+/// measures along the radius (see [`gouges_and_rest_around`]).
+struct View<'a> {
+    fin: &'a TriDexel,
+    init: &'a TriDexel,
+    k: usize,
+    around: bool,
+}
+
+/// What one view found: the gouges as findings in the stock frame, the
+/// rest, and the part's top at each Z ray (NaN where it misses).
+type ViewResult = (Vec<Finding>, Rest, Vec<f32>);
+
+fn check_view(
+    v: &View,
     sim: &Simulation,
     part: &dyn Part,
     tol: f64,
     stop: &(dyn Fn() -> bool + Sync),
-) -> Option<(Vec<Finding>, Rest, PartHeights)> {
-    let d = sim.stock_final();
+) -> Option<ViewResult> {
+    let d = v.fin;
     let g = &d.grids[2];
-    let g0 = &sim.stock_initial().grids[2];
+    let g0 = &v.init.grids[2];
     let (nu, nv, res, o) = (g.nu, g.nv, d.res, d.origin);
+    let around = v.around;
     let limit = tol * (1.0 + SAGITTA);
     let area = res * res;
+    // How far height `a` at `ya` is above height `b` at `yb`: along Z, or
+    // in a rotary view along the radius. A height below the axis is taken
+    // at the axis: the part's top there is on the other side, so the part
+    // does not reach up into this view.
+    let gap = |ya: f64, a: f64, yb: f64, b: f64| {
+        if around {
+            radius(ya, a.max(0.0)) - radius(yb, b.max(0.0))
+        } else {
+            a - b
+        }
+    };
+    // A rotary view: whether the part is on the axis line at each column,
+    // so that a ray beside the part is rest around it, not stock off it.
+    let beside: Vec<bool> = if around {
+        (0..nu)
+            .into_par_iter()
+            .map(|i| part.top(o.x + (i as f64 + 0.5) * res, 0.0).is_some())
+            .collect()
+    } else {
+        Vec::new()
+    };
     let sample = |i: usize, j: usize| -> Sample {
         let Some(first) = g0.ray(i, j).last() else {
             return Sample::default();
         };
         let (x, y) = (o.x + (i as f64 + 0.5) * res, o.y + (j as f64 + 0.5) * res);
+        // A rotary view faces the stock above `|y|`, within 45° of its Z
+        // axis: the four views share the stock out between them. The part
+        // is still sampled a ray spacing beyond, for the paint of the
+        // surface at the edge of the view.
+        let floor = if around { y.abs() } else { f64::NEG_INFINITY };
+        if o.z + f64::from(first.hi) < floor - res {
+            return Sample::default();
+        }
         let spans = g.ray(i, j);
         let top = spans.last().map_or(o.z, |s| o.z + f64::from(s.hi));
         let cut = top < o.z + f64::from(first.hi);
+        let faces = top >= floor;
+        // The stock's surface this view sees; cut through below its floor,
+        // the floor.
+        let surf = if faces { top } else { floor };
         let Some(pt) = part.top(x, y) else {
-            let len: f64 = spans.iter().map(|s| f64::from(s.hi - s.lo)).sum();
+            let len: f64 = if around {
+                spans
+                    .iter()
+                    .map(|s| (f64::from(s.hi) - f64::from(s.lo).max(floor - o.z)).max(0.0))
+                    .sum()
+            } else {
+                spans.iter().map(|s| f64::from(s.hi - s.lo)).sum()
+            };
+            // Beside a rotary part: rest around it, the part's top taken
+            // on the axis for the paint.
+            if around && beside[i] {
+                return Sample {
+                    on: len * area,
+                    part: Some(0.0),
+                    ..Sample::default()
+                };
+            }
             return Sample {
                 off: len * area,
                 ..Sample::default()
             };
         };
+        // Neither the stock nor the part faces this view here.
+        if !faces && pt <= floor {
+            return Sample {
+                part: Some(pt),
+                ..Sample::default()
+            };
+        }
         let mut s = Sample {
-            top,
+            top: surf,
             part: Some(pt),
             ..Sample::default()
         };
-        if top - pt > tol {
-            s.on = (top - pt) * area;
-            s.rest = top - pt;
+        let above = gap(y, surf, y, pt);
+        if above > tol {
+            s.on = (surf - pt.max(floor)) * area;
+            s.rest = above;
         }
-        if cut && top < pt - limit {
+        let below = if around {
+            above < -limit
+        } else {
+            top < pt - limit
+        };
+        if cut && below {
             let ring = (0..RING).all(|k| {
                 let (sn, cs) = libm::sincos(k as f64 * std::f64::consts::TAU / RING as f64);
-                part.top(x + limit * cs, y + limit * sn)
-                    .is_some_and(|h| h >= top + limit)
+                let yr = y + limit * sn;
+                part.top(x + limit * cs, yr).is_some_and(|h| {
+                    if around {
+                        gap(yr, h, y, surf) >= limit
+                    } else {
+                        h >= top + limit
+                    }
+                })
             });
             if ring {
                 s.gouge = Some(Gouge {
                     i,
                     j,
                     part: pt,
-                    top,
+                    top: surf,
+                    depth: -above,
                 });
             }
         }
@@ -263,29 +375,169 @@ pub(crate) fn gouges_and_rest(
     {
         rest.at.x = o.x + (i as f64 + 0.5) * res;
         rest.at.y = o.y + (j as f64 + 0.5) * res;
+        rest.at = quarter(rest.at, 4 - v.k % 4);
     }
+    let top = rows
+        .iter()
+        .flatten()
+        .map(|s| s.part.map_or(f32::NAN, |p| p as f32))
+        .collect();
+    Some((attribute(v, sim, &gouges, limit), rest, top))
+}
+
+pub(crate) fn gouges_and_rest(
+    sim: &Simulation,
+    part: &dyn Part,
+    tol: f64,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> Option<(Vec<Finding>, Rest, PartHeights)> {
+    let v = View {
+        fin: sim.stock_final(),
+        init: sim.stock_initial(),
+        k: 0,
+        around: false,
+    };
+    let (findings, rest, top) = check_view(&v, sim, part, tol, stop)?;
     let heights = PartHeights {
         tol,
-        top: rows
-            .iter()
-            .flatten()
-            .map(|s| s.part.map_or(f32::NAN, |p| p as f32))
-            .collect(),
+        top,
         clearance: part.clearance(),
         cache: Arc::new(ClearCache::new()),
     };
-    Some((attribute(sim, &gouges, limit), rest, heights))
+    Some((findings, rest, heights))
+}
+
+/// The part's top at the Z rays of one view of a rotary Setup's stock.
+#[derive(Clone, Debug)]
+pub struct ViewTop {
+    /// The view's stock origin (its grid of Z rays starts there).
+    pub origin: DVec3,
+    pub nu: usize,
+    pub nv: usize,
+    /// By Z ray, row by row; NaN where the ray misses the part.
+    pub top: Vec<f32>,
+}
+
+/// The part's tops in the four quarter views of a rotary Setup, kept from
+/// the verification to paint the stock by its distance from the part
+/// along the radius (D11 §5).
+#[derive(Clone, Debug)]
+pub struct RadialHeights {
+    /// Gouge tolerance, mm.
+    pub tol: f64,
+    /// Ray spacing, mm.
+    pub res: f64,
+    /// View `k` is the stock turned `k` quarter turns ([`quarter`]).
+    pub views: Vec<ViewTop>,
+}
+
+impl RadialHeights {
+    /// The rest class of the stock surface at `p` (stock frame): in the view
+    /// that faces it, `p`'s radius against the part's radius at the top of
+    /// the nearest Z ray. Depends on `p` only.
+    pub fn class(&self, p: DVec3) -> u8 {
+        for (k, v) in self.views.iter().enumerate() {
+            let q = quarter(p, k);
+            if q.z < q.y.abs() {
+                continue;
+            }
+            let i = ((q.x - v.origin.x) / self.res).floor();
+            let j = ((q.y - v.origin.y) / self.res).floor();
+            if i < 0.0 || j < 0.0 || i >= v.nu as f64 || j >= v.nv as f64 {
+                return OFF;
+            }
+            let h = v.top[j as usize * v.nu + i as usize];
+            if h.is_nan() {
+                return OFF;
+            }
+            // The part's radius on the ray, against the vertex's; a top
+            // below the axis is on the other side, so the part does not
+            // reach up into this view there.
+            let y = v.origin.y + (j + 0.5) * self.res;
+            let gap = radius(q.y, q.z) - radius(y, f64::from(h).max(0.0));
+            return if gap > self.tol {
+                REST
+            } else if gap < -self.tol * (1.0 + SAGITTA) {
+                GOUGE
+            } else {
+                WITHIN
+            };
+        }
+        OFF
+    }
+}
+
+/// The checks of a rotary Setup (D11 §5) against `parts[k]`, the part
+/// turned `k` quarter turns ([`quarter`]) and seen from above. Each view
+/// turns the stock the same way and checks only the stock surface within
+/// 45° of its Z axis, so every place is checked once. Gaps are measured
+/// along the radius between the stock and the part on the same Z ray;
+/// the rest volume is that of the columns between them.
+pub(crate) fn gouges_and_rest_around(
+    sim: &Simulation,
+    parts: [&dyn Part; 4],
+    tol: f64,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> Option<(Vec<Finding>, Rest, RadialHeights)> {
+    let mut fin = sim.stock_final().clone();
+    let mut init = sim.stock_initial().clone();
+    let mut findings = Vec::new();
+    let mut rest = Rest::default();
+    let mut views = Vec::with_capacity(4);
+    for (k, part) in parts.into_iter().enumerate() {
+        if k > 0 {
+            fin = fin.turned_quarter();
+            init = init.turned_quarter();
+        }
+        let v = View {
+            fin: &fin,
+            init: &init,
+            k,
+            around: true,
+        };
+        let (f, r, top) = check_view(&v, sim, part, tol, stop)?;
+        findings.extend(f);
+        rest.on_part += r.on_part;
+        rest.off_part += r.off_part;
+        if r.max > rest.max {
+            rest.max = r.max;
+            rest.at = r.at;
+        }
+        let g = &fin.grids[2];
+        views.push(ViewTop {
+            origin: fin.origin,
+            nu: g.nu,
+            nv: g.nv,
+            top,
+        });
+    }
+    findings.sort_by(|a, b| b.depth.total_cmp(&a.depth));
+    let heights = RadialHeights {
+        tol,
+        res: fin.res,
+        views,
+    };
+    Some((findings, rest, heights))
+}
+
+/// The rows of Z rays [`gouges_and_rest_around`] checks: those of the four
+/// views of `d`.
+pub(crate) fn around_rows(d: &TriDexel) -> u64 {
+    2 * (d.grids[2].nv + d.grids[0].nv) as u64
 }
 
 /// The first chord that cut each gouged ray below the part (or, failing
-/// that, down to its final top), as findings.
-fn attribute(sim: &Simulation, gouges: &[Gouge], limit: f64) -> Vec<Finding> {
+/// that, down to its final top), as findings in the stock frame.
+fn attribute(v: &View, sim: &Simulation, gouges: &[Gouge], limit: f64) -> Vec<Finding> {
     if gouges.is_empty() {
         return Vec::new();
     }
-    let d = sim.stock_final();
+    let d = v.fin;
     let g = &d.grids[2];
     let (nu, nv, res, o) = (g.nu, g.nv, d.res, d.origin);
+    // From the view back to the stock frame.
+    let back = 4 - v.k % 4;
+    let up = quarter(DVec3::Z, back);
     let mut index = vec![u32::MAX; nu * nv];
     for (k, x) in gouges.iter().enumerate() {
         index[x.j * nu + x.i] = k as u32;
@@ -302,12 +554,13 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], limit: f64) -> Vec<Finding> {
         if left == 0 {
             break;
         }
-        if s.min.z > highest {
+        let (lo, hi) = quarter_box(s.min, s.max, v.k);
+        if lo.z > highest {
             continue;
         }
         let (Some((i0, i1)), Some((j0, j1))) = (
-            ray_range(s.min.x, s.max.x, o.x, res, nu),
-            ray_range(s.min.y, s.max.y, o.y, res, nv),
+            ray_range(lo.x, hi.x, o.x, res, nu),
+            ray_range(lo.y, hi.y, o.y, res, nv),
         ) else {
             continue;
         };
@@ -323,7 +576,7 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], limit: f64) -> Vec<Finding> {
                     o.y + (j as f64 + 0.5) * res,
                     o.z,
                 );
-                let Some((t0, _)) = s.ray(ray, DVec3::Z) else {
+                let Some((t0, _)) = s.ray(quarter(ray, back), up) else {
                     continue;
                 };
                 let bottom = o.z + t0;
@@ -342,16 +595,17 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], limit: f64) -> Vec<Finding> {
         .filter_map(|(x, (&a, &b))| {
             let ci = if a != u32::MAX { a } else { b };
             let c = sim.chords.get(ci as usize)?;
+            let p = DVec3::new(
+                o.x + (x.i as f64 + 0.5) * res,
+                o.y + (x.j as f64 + 0.5) * res,
+                x.top,
+            );
             Some(Finding {
                 check: Check::Gouge,
                 toolpath: c.toolpath as usize,
                 segment: c.segment as usize,
-                position: DVec3::new(
-                    o.x + (x.i as f64 + 0.5) * res,
-                    o.y + (x.j as f64 + 0.5) * res,
-                    x.top,
-                ),
-                depth: x.part - x.top,
+                position: quarter(p, back),
+                depth: x.depth,
             })
         })
         .collect();
