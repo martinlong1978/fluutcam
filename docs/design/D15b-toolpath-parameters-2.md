@@ -729,6 +729,7 @@ stock) are entered from outside.
 | `param.optimised_load_3d.min_cutting_radius.large` | W | `min_cutting_radius` > tool radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.optimised_load_3d.incomplete` | W | material above tolerance is left after the path search stops (CH-16) |
+| `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
 | `cam.linking.ramp_fallback` | W | the helix does not fit and a plunge was used |
 
 #### Example
@@ -784,6 +785,7 @@ use a ramp where clear(z) cannot be reached from outside the stock (D09 §4.1).
 | `param.passes.stepover.flat_width` | W | `stepover` > D − 2·corner radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.pocket_3d.region.unreachable` | W | part of clear(z) is narrower than the tool and is left uncut |
+| `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
 | `cam.linking.ramp_fallback` | W | the ramp does not fit and a fallback was used |
 
 #### Example

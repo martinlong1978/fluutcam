@@ -368,7 +368,6 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Right-click **Model** in the Browser.
   6. Look at the Model stage of the ribbon.
 - **Expected:** Step 1: **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down** and **Delete**; **Move up** is greyed out with "It is the first in its list." Step 2: the row turns into a name box; F2 starts the same rename and Esc cancels it. Step 3: each is one undo step and the same as in the Browser menu. Step 4: **Delete** is greyed out and says that another Setup is based on this one. Step 5: the menu has **Import model**, **Re-import** and **Update linked model**, the last greyed out unless a model is linked. Step 6: the same three commands are in the Import group.
-- [ ] Pass
 
 ### UAT-TP-38 A rotary toolpath wraps round the part
 
@@ -400,4 +399,15 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Calculate all, then select "Bottom pocket" (in the Setup "Bottom", turned 180 degrees) and look at it from the front.
 - **Expected:** The path lies on the part as it is turned for that Setup, the same as before this change. There is no **Machine axes** button or check box for it.
+- [ ] Pass
+
+### UAT-TP-41 3-D roughing on a turned part in an indexed Setup
+
+- **Preconditions:** A project with a turned model that has fillets and blended faces (a chess piece, for example), a rotary Setup with a cylinder stock, and an indexed Setup based on it at 270°.
+- **Steps:**
+  1. Add an Optimised load 3D toolpath to the indexed Setup and click **Calculate selected**.
+  2. Add a Pocket 3D toolpath to the indexed Setup and calculate it.
+  3. Set the machining tolerance of both to 0.1 mm and calculate them again.
+  4. Simulate the indexed Setup.
+- **Expected:** Each toolpath calculates; none fails with "the section of ... is not closed". If a level cannot be sectioned, the toolpath shows an amber triangle with "the section of the part does not close at Z ...; that level is left uncut", and the other levels are still cut. The simulation shows no cut into the part.
 - [ ] Pass

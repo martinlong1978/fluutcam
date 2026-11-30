@@ -328,7 +328,14 @@ fn trace(cx: &Ctx, seed: Node) -> (Vec<Node>, bool) {
         let step = next.p.distance(cur.p);
         travelled += step;
         // Closed: back near the seed after going round, heading the same way.
-        if travelled > 2.0 * step && next.p.distance(seed.p) < step && next.t.dot(seed.t) > 0.0 {
+        // A step that reached the box side ends the curve there instead,
+        // even when the seed is nearer than the step: on a small loop cut
+        // by the box the seed can lie just across the gap (#43).
+        if !at_boundary
+            && travelled > 2.0 * step
+            && next.p.distance(seed.p) < step
+            && next.t.dot(seed.t) > 0.0
+        {
             // Replace the last node with the seed so the loop closes exactly,
             // provided the closing chord is accurate.
             if hermite_error(cx, &cur, &seed) <= tol * 0.5 {
@@ -345,29 +352,63 @@ fn trace(cx: &Ctx, seed: Node) -> (Vec<Node>, bool) {
     (nodes, false)
 }
 
-/// The point where the section leaves the box between `cur` and the predicted
-/// step `(du, dv)`, found by bisection on the step fraction.
+/// The point where the section leaves the box through the side that the
+/// predicted step `(du, dv)` from `cur` crosses first: the root of `f` on
+/// that side, found by Newton along the side from the predicted crossing.
+///
+/// `None` when there is no root on the side within the box; the caller then
+/// tries a shorter step. A long step can be predicted out of the box while
+/// the section itself bends back inside (near the vertex of a hyperbola, for
+/// example); the node is then never a point short of the side, since the
+/// march would end there and leave the rest of the curve to another seed
+/// (#43).
 fn boundary_node(cx: &Ctx, cur: &Node, du: f64, dv: f64) -> Option<Node> {
-    let (mut lo, mut hi) = (0.0, 1.0);
-    let mut best: Option<(f64, f64)> = None;
-    for _ in 0..50 {
-        let m = 0.5 * (lo + hi);
-        let (u, v) = cx.uv.clamp(cur.u + du * m, cur.v + dv * m);
-        match cx.correct(u, v) {
-            Some((cu, cv)) if cx.inside(cu, cv) => {
-                lo = m;
-                best = Some((cu, cv));
-            }
-            _ => hi = m,
+    let (pu, pv) = cx.wrap_periods();
+    // The first side crossed: step fraction, whether it is a u side, value.
+    let mut first: Option<(f64, bool, f64)> = None;
+    for (x, d, iv, on_u, period) in [
+        (cur.u, du, cx.uv.u, true, pu),
+        (cur.v, dv, cx.uv.v, false, pv),
+    ] {
+        if period.is_some() || d == 0.0 {
+            continue;
         }
-        if (hi - lo) * (du.abs() + dv.abs()) < cx.tol.solver {
-            break;
+        let side = if d > 0.0 { iv.hi } else { iv.lo };
+        let m = (side - x) / d;
+        if (0.0..=1.0).contains(&m) && first.is_none_or(|(fm, ..)| m < fm) {
+            first = Some((m, on_u, side));
         }
     }
-    // Snap to the box edge along the section by one more corrected clamp.
-    let (u, v) = best?;
-    let (u, v) = cx.uv.clamp(u, v);
-    let (u, v) = cx.correct(u, v).map(|(a, b)| cx.uv.clamp(a, b))?;
+    let (m, on_u, side) = first?;
+    let (mut u, mut v) = if on_u {
+        (side, cur.v + dv * m)
+    } else {
+        (cur.u + du * m, side)
+    };
+    let mut converged = false;
+    for _ in 0..CORRECTOR_ITER {
+        let (f, gu, gv, ..) = cx.f_grad(u, v);
+        if f.abs() <= cx.tol.solver {
+            converged = true;
+            break;
+        }
+        let g = if on_u { gv } else { gu };
+        if g == 0.0 || !g.is_finite() {
+            return None;
+        }
+        if on_u {
+            v -= f / g;
+        } else {
+            u -= f / g;
+        }
+    }
+    if !converged && cx.f(u, v).abs() > cx.tol.solver * 10.0 {
+        return None;
+    }
+    let (u, v) = cx.wrap(u, v);
+    if !cx.inside(u, v) {
+        return None;
+    }
     cx.node(u, v, Some(cur.t))
 }
 

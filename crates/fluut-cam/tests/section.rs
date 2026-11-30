@@ -70,3 +70,112 @@ fn shaft_sections() {
     assert!((area_at(&text, 40.0) - 400.0).abs() < 1e-6);
     assert!((area_at(&text, 70.0) - pi * 64.0).abs() < 1e-6);
 }
+
+/// The cone shaft turned so that its axis is X (model Z → X, model X → −Z),
+/// as an indexed Setup turns a rotary part.
+fn cone_shaft_on_x() -> fluut_cam::geometry::SetupGeometry {
+    let g = load(&step::cone_shaft([0.0; 3]));
+    let m = glam::DMat3::from_cols(
+        glam::DVec3::new(0.0, 0.0, -1.0),
+        glam::DVec3::new(0.0, 1.0, 0.0),
+        glam::DVec3::new(1.0, 0.0, 0.0),
+    );
+    fluut_cam::geometry::SetupGeometry::transformed(
+        &g.bodies,
+        &fluut_geom::Affine::from_mat3_translation(m, fluut_geom::Vec3::new(0.0, 0.0, 0.0)),
+    )
+    .unwrap()
+}
+
+#[test]
+fn turned_cone_just_inside_its_rim_closes() {
+    // Planes parallel to the axis just inside the Ø18 rim cut the frustum in
+    // a short hyperbola arc over its vertex, where the two half-cones meet
+    // (#43). The section is the cap, the two cylinder lines and that arc.
+    let g = cone_shaft_on_x();
+    let s = Sectioner::new(&g, 0.01).unwrap();
+    for z in [8.9, 8.95, 8.98, 8.99, 8.995] {
+        let sec = s.section(z).unwrap_or_else(|e| panic!("Z {z}: {e}"));
+        // Width 2w over the 10 mm cylinder, and a little more over the cone.
+        let w = (81.0f64 - z * z).sqrt();
+        let a = sec.region.area();
+        assert!(
+            a > 20.0 * w && a < 20.0 * w + 2.0 * w * (9.0 - z),
+            "Z {z}: {a}"
+        );
+    }
+}
+
+#[test]
+fn turned_cone_closes_at_coarse_tolerances() {
+    // The frustum's sections are marched curves that stand off the cone by
+    // up to half the machining tolerance between their nodes. Such a piece
+    // still lies on the face (#43).
+    let g = cone_shaft_on_x();
+    for tol in [0.05, 0.1, 0.2] {
+        let s = Sectioner::new(&g, tol).unwrap();
+        for z in [7.0, 7.5, 8.0, 8.5, 8.9] {
+            let sec = s
+                .section(z)
+                .unwrap_or_else(|e| panic!("tolerance {tol}, Z {z}: {e}"));
+            let w = (81.0f64 - z * z).sqrt();
+            let a = sec.region.area();
+            assert!(
+                a > 20.0 * w - tol && a < 20.0 * w + 2.0 * w * (9.0 - z),
+                "tolerance {tol}, Z {z}: {a}"
+            );
+        }
+    }
+}
+
+#[test]
+fn edges_off_their_faces_by_more_than_the_model_tolerance() {
+    // The model tolerance is 1e-6; the skewed edge leaves the X 10 face by
+    // up to 4e-4 (2e-4 at Z 5), within the 1e-3 the pieces are joined by.
+    // Its crossing still ends the X 10 face's section line (#43).
+    let g = load(&step::skewed_block(4e-4));
+    let s = Sectioner::new(&g, 0.01).unwrap();
+    for z in [1.0, 5.0, 9.0] {
+        let a = s
+            .section(z)
+            .unwrap_or_else(|e| panic!("Z {z}: {e}"))
+            .region
+            .area();
+        assert!((a - 100.0).abs() < 1e-2, "Z {z}: {a}");
+    }
+}
+
+#[test]
+fn short_chords_of_curved_trims_at_coarse_tolerances() {
+    // The cone shaft on X, turned about X so that no point of the trim
+    // polygons lies at the bottom of its round ends. Just above the bottom
+    // the Z 0 end is cut in a chord about 1 mm long, whose middle
+    // lies inside the end's circle by less than a coarse machining
+    // tolerance (#43). It still bounds the section.
+    let g = load(&step::cone_shaft([0.0; 3]));
+    let m = glam::DMat3::from_cols(
+        glam::DVec3::new(0.0, 0.6, -0.8),
+        glam::DVec3::new(0.0, 0.8, 0.6),
+        glam::DVec3::new(1.0, 0.0, 0.0),
+    );
+    let g = fluut_cam::geometry::SetupGeometry::transformed(
+        &g.bodies,
+        &fluut_geom::Affine::from_mat3_translation(m, fluut_geom::Vec3::new(0.0, 0.0, 0.0)),
+    )
+    .unwrap();
+    for tol in [0.01, 0.1, 0.2] {
+        let s = Sectioner::new(&g, tol).unwrap();
+        for d in [0.01, 0.02, 0.04] {
+            let z = -9.0 + d;
+            let sec = s
+                .section(z)
+                .unwrap_or_else(|e| panic!("tolerance {tol}, Z {z}: {e}"));
+            let w = (81.0f64 - z * z).sqrt();
+            let a = sec.region.area();
+            assert!(
+                (a - 20.0 * w).abs() < 0.1 * w,
+                "tolerance {tol}, Z {z}: {a}"
+            );
+        }
+    }
+}

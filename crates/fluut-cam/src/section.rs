@@ -19,9 +19,13 @@ use crate::drive::nest;
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
 use crate::region::Region2;
 use fluut_geom::{
-    Curve3, Interval, Point2, Point3, SectionPlane, Surface, Tol, UvBox, plane_section,
+    Curve3, Interval, Point2, Point3, SectionCurve, SectionPlane, Surface, Tol, UvBox,
+    plane_section,
 };
 use fluut_topo::BrepBody;
+
+/// The chord of the face trims, mm.
+const TRIM_CHORD: f64 = 1e-5;
 
 /// One face, ready to be sectioned.
 #[derive(Debug)]
@@ -67,7 +71,13 @@ impl<'a> Sectioner<'a> {
             };
             let mut faces = Vec::new();
             for (fi, f) in body.faces.iter().enumerate() {
-                let trim = Trim::build(body, fi as u32, (tol / 4.0).max(1e-4)).map_err(|e| {
+                // The trim polygon stands inside curved edges by up to its
+                // chord. A span of a section between two edge crossings is
+                // kept when its middle is inside, so the chord is kept well
+                // under the lengths pieces are joined across, whatever the
+                // machining tolerance, and under the 1e-4 mm above
+                // horizontal edges that 3-D roughing takes sections (#43).
+                let trim = Trim::build(body, fi as u32, TRIM_CHORD).map_err(|e| {
                     format!(
                         "face {} cannot be sectioned: {e:?}",
                         face_id(&b.id, fi as u32)
@@ -116,11 +126,16 @@ impl<'a> Sectioner<'a> {
             let crossings: Vec<Vec<Point3>> = (0..b.body.edges.len() as u32)
                 .map(|e| edge_crossings(b.body, e, z))
                 .collect();
+            // Pieces closer than this are joined; CAD edges can leave their
+            // faces by more than the model tolerance, up to about this much.
+            let join = (1e3 * b.body.tol_model).max(1e-5);
             let mut pieces = Vec::new();
             for f in &b.faces {
                 let s = plane_section(&f.surface, f.uv, &plane, &tol);
-                for c in s.curves.iter().filter(|c| !c.tangent) {
-                    for (range, ends) in split(&c.curve, c.range, f, &crossings, &tol) {
+                let curves: Vec<&SectionCurve> = s.curves.iter().filter(|c| !c.tangent).collect();
+                let cuts = cuts(&curves, f, &crossings, &tol, join);
+                for (c, cuts) in curves.iter().zip(cuts) {
+                    for (range, ends) in split(&c.curve, c.range, f, cuts, &tol) {
                         let mut p = project_curve(&c.curve, range, self.tol);
                         snap(&mut p, ends);
                         if !p.segs.is_empty() {
@@ -129,7 +144,7 @@ impl<'a> Sectioner<'a> {
                     }
                 }
             }
-            let Some(chains) = close_chains(&pieces, (1e3 * b.body.tol_model).max(1e-5)) else {
+            let Some(chains) = close_chains(&pieces, join) else {
                 return Err(format!(
                     "the section of {} at Z {z} is not closed",
                     b.body.name
@@ -225,24 +240,62 @@ fn edge_crossings(b: &BrepBody, e: u32, z: f64) -> Vec<Point3> {
     out
 }
 
-/// Sub-ranges of a section curve that lie on face `f`, with the exact
-/// edge crossings at their ends where there are any.
+/// How far a section curve may stand off the true section. Closed-form
+/// sections are exact. Marched ones (B-splines) are exact at their nodes
+/// only, and stand off by up to half the machining tolerance between them
+/// (#43).
+fn fit(c: &Curve3, tol: &Tol) -> f64 {
+    if matches!(c, Curve3::BSpline(_)) {
+        tol.machining
+    } else {
+        0.0
+    }
+}
+
+/// The crossings of face `f`'s edges that end each of its section
+/// `curves`, with their parameters there.
+///
+/// Each crossing goes to the curve nearest to it, if that is within `join`
+/// (plus the curve's [`fit`]). Edges written by CAD systems often leave
+/// their faces by more than the model tolerance; a crossing that missed its
+/// curve would leave the piece running on past the face's edge (#43).
+fn cuts(
+    curves: &[&SectionCurve],
+    f: &SFace,
+    crossings: &[Vec<Point3>],
+    tol: &Tol,
+    join: f64,
+) -> Vec<Vec<(f64, Point3)>> {
+    let mut out = vec![Vec::new(); curves.len()];
+    for &e in &f.edges {
+        for &p in &crossings[e as usize] {
+            let mut best: Option<(usize, f64, f64)> = None;
+            for (i, c) in curves.iter().enumerate() {
+                let (t, d) = c.curve.closest(p, c.range, tol);
+                if d <= join + fit(&c.curve, tol) && best.is_none_or(|(.., bd)| d < bd) {
+                    best = Some((i, t, d));
+                }
+            }
+            if let Some((i, t, _)) = best {
+                out[i].push((t, p));
+            }
+        }
+    }
+    out
+}
+
+/// Sub-ranges of a section curve that lie on face `f`, split at `cuts`
+/// (from [`cuts`]), with those edge crossings at their ends.
 fn split(
     c: &Curve3,
     range: Interval,
     f: &SFace,
-    crossings: &[Vec<Point3>],
+    mut cuts: Vec<(f64, Point3)>,
     tol: &Tol,
 ) -> Vec<(Interval, [Option<Point3>; 2])> {
-    let mut cuts: Vec<(f64, Point3)> = Vec::new();
-    for &e in &f.edges {
-        for &p in &crossings[e as usize] {
-            let (t, d) = c.closest(p, range, tol);
-            if d <= 1e-6 + 10.0 * tol.model {
-                cuts.push((t, p));
-            }
-        }
-    }
+    // The middle of a span is on the face when the surface is found there
+    // (not clamped at the parameter box) inside the trim.
+    let near = 1e-6 + 10.0 * tol.model + fit(c, tol);
     cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
     cuts.dedup_by(|a, b| (a.0 - b.0).abs() <= 1e-12);
     let closed = c.eval(range.lo).distance(c.eval(range.hi)) <= 1e-9;
@@ -273,7 +326,7 @@ fn split(
         .filter(|&(a, b, _, _)| {
             let m = c.eval(0.5 * (a + b));
             let cp = f.surface.closest(m, f.uv, tol);
-            cp.dist <= 1e-6 + 10.0 * tol.model && f.trim.contains(cp.u, cp.v)
+            cp.dist <= near && f.trim.contains(cp.u, cp.v)
         })
         .map(|(a, b, p0, p1)| (Interval { lo: a, hi: b }, [p0, p1]))
         .collect()

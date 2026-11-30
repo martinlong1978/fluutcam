@@ -273,6 +273,42 @@ impl Writer {
         }
     }
 
+    /// The two half-cone faces of a frustum about the Z axis through
+    /// `centre`, from radius `r0` at `z0` to `r1 < r0` at `z1`, facing out.
+    /// The halves meet at y = centre's y, like the halves of
+    /// [`Profile::circle`].
+    pub fn frustum(&mut self, centre: [f64; 2], r0: f64, z0: f64, r1: f64, z1: f64) {
+        let [cx, cy] = centre;
+        let (ccw, cw) = (
+            Kind::Arc { centre, ccw: true },
+            Kind::Arc { centre, ccw: false },
+        );
+        let at = |r: f64, z: f64| [[cx + r, cy, z], [cx - r, cy, z]];
+        let (lo, hi) = (at(r0, z0), at(r1, z1));
+        // tan of the semi-angle; the apex side is +Z, so the cone's axis
+        // runs down from z1, where its radius is r1.
+        let tan = (r0 - r1) / (z1 - z0);
+        assert!((tan - 1.0).abs() < 1e-12, "the test frustum is at 45°");
+        for i in 0..2 {
+            let j = 1 - i;
+            let b = self.bound(
+                &[
+                    (lo[i], lo[j], ccw),
+                    (lo[j], hi[j], Kind::Line),
+                    (hi[j], hi[i], cw),
+                    (hi[i], lo[i], Kind::Line),
+                ],
+                true,
+            );
+            let ax = self.placement([cx, cy, z1], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+            let s = self.add(&format!(
+                "CONICAL_SURFACE('',#{ax},{r1:?},{:?})",
+                std::f64::consts::FRAC_PI_4
+            ));
+            self.face(&[b], s, true);
+        }
+    }
+
     /// A horizontal face at `z` bounded by `outer` and `holes`, facing up or
     /// down.
     pub fn cap(&mut self, outer: &Profile, holes: &[Profile], z: f64, up: bool) {
@@ -332,6 +368,11 @@ impl Writer {
         let ax = self.placement(centre, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         let s = self.add(&format!("SPHERICAL_SURFACE('',#{ax},{r:?})"));
         self.face(&[b], s, true);
+    }
+
+    /// Leaves the last face added out of the solid, opening its shell.
+    pub fn drop_last_face(&mut self) {
+        self.faces.pop();
     }
 
     /// The file: one solid of every face added.
@@ -565,6 +606,75 @@ pub fn dome(shift: [f64; 3]) -> String {
     let (a, b) = ([cx - r, cy, DOME_SHOULDER], [cx + r, cy, DOME_SHOULDER]);
     w.sphere_face(&[(a, b, arc), (b, a, arc)], [cx, cy, DOME_SHOULDER], r);
     w.finish("dome")
+}
+
+/// A Ø18 cylinder along Z from Z 0 to 10 under a 45° frustum to Ø14 at
+/// Z 12: a turned part whose sections parallel to its axis just inside the
+/// Ø18 rim cut the frustum in a short hyperbola arc (#43). Faces: 0–1 the
+/// cylinder, 2–3 the frustum, 4 the Z 0 end, 5 the Z 12 end.
+pub fn cone_shaft(shift: [f64; 3]) -> String {
+    let mut w = Writer::new(shift);
+    let big = Profile::circle(0.0, 0.0, 9.0);
+    let small = Profile::circle(0.0, 0.0, 7.0);
+    w.walls(&big, 0.0, 10.0, true);
+    w.frustum([0.0, 0.0], 9.0, 10.0, 7.0, 12.0);
+    w.cap(&big, &[], 0.0, false);
+    w.cap(&small, &[], 12.0, true);
+    w.finish("cone_shaft")
+}
+
+/// A 10 × 10 × 10 block whose top vertex at (10, 0, 10) is moved out by
+/// `skew` along X, so that the edge from (10, 0, 0) leaves the X 10 face by
+/// up to `skew`, as edges written by CAD systems leave their faces by more
+/// than the model tolerance (#43). Faces: bottom, top, front (Y 0), right
+/// (X 10), back (Y 10), left (X 0).
+pub fn skewed_block(skew: f64) -> String {
+    let mut w = Writer::new([0.0; 3]);
+    let l = Kind::Line;
+    let (a, b, c, d) = (
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [0.0, 10.0, 0.0],
+    );
+    let (e, f, g, h) = (
+        [0.0, 0.0, 10.0],
+        [10.0 + skew, 0.0, 10.0],
+        [10.0, 10.0, 10.0],
+        [0.0, 10.0, 10.0],
+    );
+    let lp = |p: &[[f64; 3]]| -> Vec<([f64; 3], [f64; 3], Kind)> {
+        (0..p.len())
+            .map(|i| (p[i], p[(i + 1) % p.len()], l))
+            .collect()
+    };
+    let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let neg = |v: [f64; 3]| v.map(|t| -t);
+    w.plane_face(&lp(&[a, d, c, b]), neg(z), x);
+    w.plane_face(&lp(&[e, f, g, h]), z, x);
+    w.plane_face(&lp(&[a, b, f, e]), neg(y), x);
+    // The X 10 face's plane goes through b, c and g, not f.
+    w.plane_face(&lp(&[b, c, g, f]), x, y);
+    w.plane_face(&lp(&[c, d, h, g]), y, x);
+    w.plane_face(&lp(&[d, a, e, h]), neg(x), y);
+    w.finish("skewed_block")
+}
+
+/// An 80 × 60 × 10 block under a 40 × 30 boss from Z 10 to 20 at
+/// (20…60, 15…45), with the boss's wall at X 20 left out: sections through
+/// the boss do not close, sections through the block do (#43).
+pub fn open_boss() -> String {
+    let mut w = Writer::new([0.0; 3]);
+    let outer = Profile::rect(0.0, 0.0, 80.0, 60.0);
+    let boss = Profile::rect(20.0, 15.0, 60.0, 45.0);
+    w.walls(&outer, 0.0, 10.0, true);
+    w.cap(&outer, &[], 0.0, false);
+    w.cap(&outer, std::slice::from_ref(&boss), 10.0, true);
+    w.cap(&boss, &[], 20.0, true);
+    // The rectangle's last side runs from (20, 45) to (20, 15).
+    w.walls(&boss, 10.0, 20.0, true);
+    w.drop_last_face();
+    w.finish("open_boss")
 }
 
 /// A shaft along Z for rotary Setups: Ø30 from Z 0 to 30, a 20 × 20 square

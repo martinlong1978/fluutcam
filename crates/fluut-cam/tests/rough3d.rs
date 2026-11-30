@@ -231,3 +231,26 @@ fn optimised_load_3d_on_the_dome() {
     assert!(!cuts(&r).is_empty());
     assert_clear_of_part(&g, &r, 3.5);
 }
+
+#[test]
+fn levels_whose_section_does_not_close_are_left_uncut() {
+    // The boss's shell is open, so its levels cannot be sectioned; the
+    // levels through the block still are, and are cut (#43).
+    let g = load(&step::open_boss());
+    let stock = Stock::new([-10.0, -10.0, 0.0], [90.0, 70.0, 20.0]);
+    for kind in ["pocket_3d", "optimised_load_3d"] {
+        let t = tp(kind, "f6", "[passes]\nstep_down = 5\n");
+        let r = run(&g, &t, stock);
+        let levels = cut_levels(&r);
+        assert!(levels.contains(&5.0), "{kind}: {levels:?}");
+        assert!(levels.iter().all(|&z| z < 10.0), "{kind}: {levels:?}");
+        let code = format!("cam.{kind}.section.open");
+        let d = r
+            .diagnostics
+            .iter()
+            .find(|d| d.code == code)
+            .unwrap_or_else(|| panic!("{kind}: {:?}", codes(&r)));
+        assert!(d.message.contains("Z 15.000"), "{}", d.message);
+        assert_clear_of_part(&g, &r, 3.0);
+    }
+}

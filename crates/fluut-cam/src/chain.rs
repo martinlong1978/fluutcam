@@ -109,7 +109,8 @@ fn reversed(segs: &[Seg2]) -> Vec<Seg2> {
 }
 
 /// Joins pieces whose ends meet within `tol`, in selection order: each
-/// chain grows at its end, then at its start. Joints are snapped so the
+/// chain grows at its end, then at its start, by the piece with the nearest
+/// end. Joints are snapped so the
 /// chain is continuous bitwise; a chain whose ends meet is closed.
 pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
     let mut pieces: Vec<Option<Piece>> = pieces
@@ -127,45 +128,34 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
         loop {
             let end = segs[segs.len() - 1].b;
             let start = segs[0].a;
-            if segs.len() > 1 && end.distance(start) <= tol {
+            // The nearest piece end within `tol` of the chain's end or start;
+            // the chain closes instead when its own ends are nearer. Taking
+            // the first end within `tol` instead can pass over a piece
+            // shorter than `tol` and leave it over (#43).
+            let close = if segs.len() > 1 {
+                end.distance(start)
+            } else {
+                f64::INFINITY
+            };
+            let Some((k, reverse, at_end)) = nearest(&pieces, end, start, tol, close) else {
                 break;
-            }
-            let mut grown = false;
-            for slot in pieces.iter_mut() {
-                let Some(p) = slot else { continue };
-                let (ps, pe) = (p.segs[0].a, p.segs[p.segs.len() - 1].b);
-                let add = if ps.distance(end) <= tol {
-                    Some((p.segs.clone(), true))
-                } else if pe.distance(end) <= tol {
-                    Some((reversed(&p.segs), true))
-                } else if pe.distance(start) <= tol {
-                    Some((p.segs.clone(), false))
-                } else if ps.distance(start) <= tol {
-                    Some((reversed(&p.segs), false))
-                } else {
-                    None
-                };
-                if let Some((mut s, at_end)) = add {
-                    z = Interval {
-                        lo: z.lo.min(p.z.lo),
-                        hi: z.hi.max(p.z.hi),
-                    };
-                    *slot = None;
-                    if at_end {
-                        s[0].a = end;
-                        segs.extend(s);
-                    } else {
-                        let n = s.len();
-                        s[n - 1].b = start;
-                        s.extend(segs);
-                        segs = s;
-                    }
-                    grown = true;
-                    break;
-                }
-            }
-            if !grown {
+            };
+            let Some(p) = pieces[k].take() else {
                 break;
+            };
+            z = Interval {
+                lo: z.lo.min(p.z.lo),
+                hi: z.hi.max(p.z.hi),
+            };
+            let mut s = if reverse { reversed(&p.segs) } else { p.segs };
+            if at_end {
+                s[0].a = end;
+                segs.extend(s);
+            } else {
+                let n = s.len();
+                s[n - 1].b = start;
+                s.extend(segs);
+                segs = s;
             }
         }
         let n = segs.len();
@@ -180,6 +170,44 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
     }
     out
 }
+
+/// The piece end nearest to a chain's `end` or `start`, within `tol` and
+/// nearer than `close` (the gap between the chain's own ends): the piece's
+/// index, whether it is to be reversed, and
+/// whether it goes on at the chain's end. A piece goes on at the end from
+/// its start, at the start up to its end. Ends closer than [`SAME`] count
+/// as equally near, so that the first found wins as it did before nearest
+/// ends were sought.
+fn nearest(
+    pieces: &[Option<Piece>],
+    end: Point2,
+    start: Point2,
+    tol: f64,
+    close: f64,
+) -> Option<(usize, bool, bool)> {
+    let mut best: Option<(usize, bool, bool, f64)> = None;
+    for (k, slot) in pieces.iter().enumerate() {
+        let Some(p) = slot else { continue };
+        let (ps, pe) = (p.segs[0].a, p.segs[p.segs.len() - 1].b);
+        for (d, reverse, at_end) in [
+            (ps.distance(end), false, true),
+            (pe.distance(end), true, true),
+            (pe.distance(start), false, false),
+            (ps.distance(start), true, false),
+        ] {
+            if d <= tol && d < close - SAME && best.is_none_or(|(.., bd)| d < bd - SAME) {
+                best = Some((k, reverse, at_end, d));
+            }
+        }
+        if best.is_some_and(|(.., bd)| bd <= SAME) {
+            break;
+        }
+    }
+    best.map(|(k, reverse, at_end, _)| (k, reverse, at_end))
+}
+
+/// Piece ends this close are the same point for [`nearest`], mm.
+const SAME: f64 = 1e-9;
 
 impl Chain {
     /// The chain as a loop, counter-clockwise. Closed chains only.
@@ -274,6 +302,31 @@ mod tests {
         assert_eq!(ch[0].z, Interval { lo: 5.0, hi: 5.0 });
         assert!((ch[0].ccw_loop().area() - 100.0).abs() < 1e-12);
         assert!(!ch[0].self_intersects());
+    }
+
+    #[test]
+    fn short_piece_joins_its_nearest_neighbours() {
+        // A sliver face leaves a piece shorter than the join distance
+        // between two long ones (#43). The long piece before it ends within
+        // the join distance of both its start and the next long piece: the
+        // nearest end is taken, so the short piece is not left over.
+        let cs = [
+            line([0.0, 0.0, 0.0], [10.0, 0.0, 0.0]),
+            line([10.008, 0.0, 0.0], [10.008, 10.0, 0.0]),
+            line([10.0, 0.0, 0.0], [10.008, 0.0, 0.0]),
+            line([10.008, 10.0, 0.0], [0.0, 10.0, 0.0]),
+            line([0.0, 10.0, 0.0], [0.0, 0.0, 0.0]),
+        ];
+        // Started from any piece: one started after the short piece must
+        // not close over it.
+        for k in 0..cs.len() {
+            let mut ps = pieces(&cs);
+            ps.rotate_left(k);
+            let ch = chain_pieces(ps, 0.01);
+            assert_eq!(ch.len(), 1, "start {k}: {ch:?}");
+            assert!(ch[0].path.closed);
+            assert_eq!(ch[0].path.segs.len(), 5);
+        }
     }
 
     #[test]
