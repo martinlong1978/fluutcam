@@ -183,8 +183,14 @@ Taken by the maintainer after D18 (2026-11-30):
   once a run is confirmed.
 - **Test coverage.** The maintainer and testers can run LinuxCNC (and PathPilot) and the grbl
   family (grbl, grblHAL, FluidNC). Those posts get maintainer UAT; the others start as untested.
-- **No-op overrides.** A child post or mixin can override any block with an explicit no-op, which
-  is different from leaving it unset. The program end is declared by every post: the root keeps
+- **No-op overrides.** A child post or mixin can override a block with an explicit no-op, which
+  is different from leaving it unset. Blocks that move the machine or shape the cut (motion,
+  arcs, splines, cycle start and points, cutter compensation, rotary index, manual NC items)
+  cannot be no-ops: the maintainer kept that limit after #78, since a no-op there would drop
+  cutting moves silently. Removing such a block makes the engine fall back, with a warning.
+- **Every changed move warns.** Any move written differently from the toolpath gets a grouped
+  warning, including arcs in tilted planes, rapid arcs, arcs too small after rounding, and
+  splines written as lines (#91). Warning texts go through the text catalogue with #83. The program end is declared by every post: the root keeps
   `M30`, RepRapFirmware and Marlin override it, and Centroid overrides it with a no-op (its
   manual says M2 restarts the program and M30 does nothing). A post that leaves the end unset is
   refused.
