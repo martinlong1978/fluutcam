@@ -176,6 +176,20 @@ Taken by the maintainer after D18 (2026-11-30):
   once a run is confirmed.
 - **Test coverage.** The maintainer and testers can run LinuxCNC (and PathPilot) and the grbl
   family (grbl, grblHAL, FluidNC). Those posts get maintainer UAT; the others start as untested.
+- **No-op overrides.** A child post or mixin can override any block with an explicit no-op, which
+  is different from leaving it unset. The program end is declared by every post: the root keeps
+  `M30`, RepRapFirmware and Marlin override it, and Centroid overrides it with a no-op (its
+  manual says M2 restarts the program and M30 does nothing). A post that leaves the end unset is
+  refused.
+- **Fallback warnings are grouped per kind** after posting, for example "arcs written as lines:
+  214 moves in 3 toolpaths", with the details on expand.
+- **No tool length offset means the pause re-probes Z.** On posts without G43 (Masso, Marlin,
+  RepRapFirmware), the "one file with pauses" style always includes a Z re-probe or re-zero
+  prompt, and it cannot be turned off.
+- **The tree changes from D18 are accepted:** UCCNC at the root, PlanetCNC under LinuxCNC.
+- **Settings-dependent behaviour** (Mach3 dwell units and IJ mode, the Mach3 M7 and M8 meaning,
+  grblHAL's tool change mode) becomes post options with the controller's documented default. (My
+  call.)
 - **Engine gaps** are D18's "Gap list for phase 2", in its order.
 
 ## Work order
