@@ -30,14 +30,14 @@ On macOS, use **Cmd** where this page says **Ctrl**.
 | Click | Pick the face or toolpath under the pointer. In pick mode: add or remove the face or curve |
 | Double-click | Zoom to fit |
 
-The view cube in the top-right corner of the viewport turns the view to the standard directions with a click. See [Interface tour](Interface-Tour). The roll commands (**Roll clockwise** and **Roll anticlockwise**) and the standard views have no keyboard shortcuts yet.
+The view cube in the top-right corner of the viewport turns the view to the standard directions with a click. See [Interface tour](Interface-Tour). The roll arrows under the cube and the standard views have no keyboard shortcuts yet.
 
 ## Browser and pick mode
 
 | Key | Result |
 |---|---|
-| **F2** | Rename the selected Setup or toolpath |
-| **Del** | Delete the selected Setup or toolpath (undo brings it back) |
+| **F2** | Rename the selected Setup or toolpath (the ribbon's **Rename**) |
+| **Del** | Delete the selected Setup or toolpath (the ribbon's **Delete**; undo brings it back) |
 | **Esc** | In pick mode: leave it. While renaming: cancel the rename |
 
 F2 and Del do nothing while you type in a box, while you rename, or in pick mode. Click a row of the Browser first, so the selection is the one you mean.

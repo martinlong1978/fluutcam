@@ -11,6 +11,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use fluut_model::project::DisplayUnit;
 use std::time::Duration;
 
+mod based_on;
 mod editing;
 mod fixtures;
 mod guide;
@@ -19,6 +20,7 @@ mod linked;
 mod machines;
 mod orientation;
 mod post_import;
+mod reach;
 mod setup_edit;
 mod tool_import;
 mod tool_libs;
@@ -225,6 +227,8 @@ fn each_stage_renders_its_commands_in_both_themes() {
                 "New Rotary Setup",
                 "New Indexed Setup",
                 "New Setup based on selected",
+                "Base on…",
+                "Detach from parent",
                 "Stock",
                 "Work zero",
             ],
@@ -330,7 +334,10 @@ fn calculate_selected_calculates_the_selection() {
     h.get_by_label("Pocket floor raster").click();
     h.run_steps(2);
     stage(&mut h, "TOOLPATHS");
-    h.get_by_label("Calculate selected").click();
+    h.get_all_by_label("Calculate selected")
+        .next()
+        .unwrap()
+        .click();
     h.run_steps(2);
     settle(&mut h);
     let snap = app(&mut h).jobs.snapshot.clone().unwrap();
@@ -612,8 +619,14 @@ fn ribbon_adds_setups_and_toolpaths_and_undoes() {
     settle(&mut h);
     assert_eq!(app(&mut h).ui.selection, Selection::Setup("s1".into()));
     h.get_all_by_label("Setup 1").next().unwrap();
-    // New Setup based on the selected one.
-    h.get_by_label("New Setup based on selected").click();
+    // New Setup based on the selected one: a 3-axis parent offers 3-axis.
+    h.get_all_by_label("New Setup based on selected")
+        .next()
+        .unwrap()
+        .click();
+    h.run_steps(3);
+    h.get_by_label("3-axis Setup").click();
+    h.run_steps(2);
     settle(&mut h);
     let s = snapshot(&mut h);
     assert_eq!(s.project.setups.len(), 2);

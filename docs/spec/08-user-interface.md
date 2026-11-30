@@ -62,7 +62,7 @@ adapts the panels for that stage, as DaVinci Resolve's pages do. The viewport st
 | Tab | Ribbon groups (commands only) | Panels emphasised |
 |---|---|---|
 | **Model** | Import (STEP, STL, DXF/SVG, bitmap); Re-import; Body visibility; Measure; Section view | Browser (Model) |
-| **Setup** | New Setup (3-axis / Rotary / Indexed); New Setup based on selected; Stock; Work zero; Machine | Inspector (Setup) |
+| **Setup** | New Setup (3-axis / Rotary / Indexed); New Setup based on selected (choice of kind); Base on; Detach from parent; Stock; Work zero; Machine | Inspector (Setup) |
 | **Toolpaths** | Galleries per category: 2D, Holes, 3D, Rotary, Multi-axis, Utility (04 §4.13); Templates; Calculate selected / all | Browser, Inspector (Toolpath) |
 | **Simulate** | Play / step / speed; Stock display; Gouge and rest checks; Compare to model | Timeline, viewport |
 | **Post** | Post selected / all; Machine and post choice; Preview G-code; Save to file or folder; direct send to controllers after v1 (OQ-19) | G-code panel beside the viewport |

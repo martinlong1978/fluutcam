@@ -401,8 +401,7 @@ toolpath suite (§5.11). Otherwise the standalone post is kept.
 
 ### 5.10.2 DeskProto `.ppr`, `.mch`, `.ctr`
 
-Declarative INI. Full static conversion; field mapping is specified with the importer.
-Rebasing as §5.10.1.
+**Not planned** (decided 2026-11-29). FluutCAM does not import DeskProto definitions.
 
 ### 5.10.3 Autodesk `.cps` (Fusion, HSMWorks, Inventor CAM)
 
@@ -410,7 +409,7 @@ These posts are JavaScript programs written against Autodesk's post API (event c
 `onOpen`, `onSection`, `onLinear`, `onCircular`, `onClose`, and helpers such as `createFormat`,
 `createModal`, `writeBlock`). They cannot be converted statically in general.
 
-**[DECIDED — OQ-13]** Not in v1. v1 imports declarative posts only (Vectric, DeskProto).
+**[DECIDED — OQ-13]** Not in v1. v1 imports declarative posts only (Vectric).
 Fusion `.cps` support follows in a later release, using this approach:
 
 1. **Hosted execution.** Run the `.cps` in a sandboxed pure-Rust JavaScript engine
@@ -450,5 +449,5 @@ the post engine. It is used to:
 | Id | Raised by | Decision |
 |---|---|---|
 | OQ-07 | DC-01 | No spline (G5.2/G6.2) output in v1; SplineSegments are linearized. Added when target controllers support it. |
-| OQ-13 | DC-04 | v1: Vectric and DeskProto import only. Fusion `.cps` hosted execution later. SheetCAM, FreeCAD not planned. |
+| OQ-13 | DC-04 | v1: Vectric import only. Fusion `.cps` hosted execution later. SheetCAM, FreeCAD not planned. |
 | OQ-14 | DC-04 | Own small expression grammar (§5.4.3) |

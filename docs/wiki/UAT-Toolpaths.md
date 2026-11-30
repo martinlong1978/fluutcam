@@ -357,7 +357,19 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** For each toolpath the bar and the ring move while it calculates; they do not sit at 0%. After **Cancel** the status bar says "Cancelled" within about a second, and the toolpath has no path.
 - [ ] Pass
 
-### UAT-TP-37 3-D roughing on a turned part in an indexed Setup
+### UAT-TP-37 The Selected group of the ribbon and the model's menu
+
+- **Preconditions:** `block` open and calculated.
+- **Steps:**
+  1. In the Toolpaths stage select the first toolpath. Look at the **Selected** group.
+  2. Click **Rename**, type a name and press Enter. Press **F2** and **Esc**.
+  3. Click **Disable**, then **Enable**, **Duplicate** and **Delete** in turn.
+  4. Select a Setup that another is based on and look at **Delete**.
+  5. Right-click **Model** in the Browser.
+  6. Look at the Model stage of the ribbon.
+- **Expected:** Step 1: **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down** and **Delete**; **Move up** is greyed out with "It is the first in its list." Step 2: the row turns into a name box; F2 starts the same rename and Esc cancels it. Step 3: each is one undo step and the same as in the Browser menu. Step 4: **Delete** is greyed out and says that another Setup is based on this one. Step 5: the menu has **Import model**, **Re-import** and **Update linked model**, the last greyed out unless a model is linked. Step 6: the same three commands are in the Import group.
+
+### UAT-TP-38 3-D roughing on a turned part in an indexed Setup
 
 - **Preconditions:** A project with a turned model that has fillets and blended faces (a chess piece, for example), a rotary Setup with a cylinder stock, and an indexed Setup based on it at 270°.
 - **Steps:**

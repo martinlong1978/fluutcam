@@ -4,13 +4,17 @@
 //! each stage holds, and what is enabled, comes from
 //! [`RibbonVm`]; this file paints it and runs the commands.
 
-use super::{UiState, group_frame, icons, project};
+use super::{UiState, browser, group_frame, icons, project};
 use crate::brand::{self, Palette, c};
 use crate::dialogs::{DialogKind, Dialogs};
-use crate::jobs::{CalcTargets, Jobs};
+use crate::jobs::{CalcTargets, Edit, Jobs};
 use crate::text::tr;
 use crate::vm::Selection;
-use crate::vm::ribbon::{Command, CommandVm, GroupId, GroupVm, RibbonCx, RibbonVm, Stage};
+use crate::vm::ribbon::{
+    Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
+};
+use crate::vm::tree;
+use eframe::egui::containers::menu;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Sense, Stroke, Vec2};
 use fluut_core::fluut_sim::Step;
 use fluut_model::project::DisplayUnit;
@@ -27,22 +31,41 @@ const GROUP_LABEL_SIZE: f32 = 11.0;
 const GROUP_LABEL_HEIGHT: f32 = 15.0;
 /// Width of the post dropdown.
 const POST_WIDTH: f32 = 200.0;
+/// The width kept for the pinned groups until they have been measured.
+const PINNED_WIDTH: f32 = 200.0;
+/// The narrowest a menu of a command is.
+const MENU_MIN_WIDTH: f32 = 120.0;
+/// The arrow after a submenu's name in a context menu.
+const SUBMENU_ARROW: &str = "›";
+/// Room for the arrow of a button that opens a menu.
+const MENU_ARROW: f32 = 12.0;
 
 fn label_font() -> FontId {
     FontId::proportional(LABEL_SIZE)
 }
 
-/// The width a small button needs for its label.
-fn small_width(ui: &egui::Ui, label: &str) -> f32 {
+/// The width a small button needs for its label, and its menu arrow.
+fn small_width(ui: &egui::Ui, item: &CommandVm) -> f32 {
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), label_font(), c(brand::INK));
-    SMALL_ICON + galley.size().x + 16.0
+        .layout_no_wrap(item.label.clone(), label_font(), c(brand::INK));
+    let arrow = if item.menu.is_some() { MENU_ARROW } else { 0.0 };
+    SMALL_ICON + galley.size().x + 16.0 + arrow
+}
+
+/// The small down arrow at the right of a button that opens a menu.
+fn menu_arrow(ui: &egui::Ui, rect: egui::Rect, colour: egui::Color32) {
+    let o = egui::pos2(rect.right() - MENU_ARROW / 2.0 - 2.0, rect.center().y);
+    let s = Stroke::new(1.5, colour);
+    ui.painter()
+        .line_segment([o + Vec2::new(-3.0, -1.5), o + Vec2::new(0.0, 1.5)], s);
+    ui.painter()
+        .line_segment([o + Vec2::new(0.0, 1.5), o + Vec2::new(3.0, -1.5)], s);
 }
 
 /// A command button: large with the icon over the label, small with the
-/// icon before it.
-fn button(ui: &mut egui::Ui, item: &CommandVm, width: f32, p: &Palette) -> bool {
+/// icon before it. A command that is a menu has an arrow after its label.
+fn button(ui: &mut egui::Ui, item: &CommandVm, width: f32, p: &Palette) -> egui::Response {
     let text = if item.enabled { p.text } else { p.weak_text };
     let galley = ui
         .painter()
@@ -91,21 +114,208 @@ fn button(ui: &mut egui::Ui, item: &CommandVm, width: f32, p: &Palette) -> bool 
             icons::paint(ui, icon, item.icon, SMALL_ICON, item.enabled, p);
             let at = rect.left_center() + Vec2::new(SMALL_ICON + 10.0, -galley.size().y / 2.0);
             ui.painter().galley(at.round(), galley, c(text));
+            if item.menu.is_some() {
+                menu_arrow(ui, rect, c(text));
+            }
         }
     }
-    r.on_hover_text(&item.tooltip).clicked()
+    r.on_hover_text(&item.tooltip)
+}
+
+/// The entries of a command's menu, as buttons; the one clicked, which
+/// closes the menu. The ribbon, the Browser's context menu and the
+/// inspector all list a menu with this.
+pub(super) fn menu_items(ui: &mut egui::Ui, items: &[MenuItemVm]) -> Option<MenuAction> {
+    let mut chosen = None;
+    ui.set_min_width(MENU_MIN_WIDTH);
+    for it in items {
+        if let MenuAction::Submenu(sub) = &it.action {
+            // A group of entries: the types of a gallery.
+            ui.add_enabled_ui(it.enabled, |ui| {
+                let b = egui::Button::new(&it.label).right_text(SUBMENU_ARROW);
+                let (_, inner) =
+                    menu::SubMenuButton::from_button(b).ui(ui, |ui| menu_items(ui, sub));
+                if let Some(a) = inner.and_then(|x| x.inner) {
+                    chosen = Some(a);
+                }
+            });
+            continue;
+        }
+        let b = egui::Button::new(&it.label).selected(it.checked);
+        if ui
+            .add_enabled(it.enabled, b)
+            .on_hover_text(&it.tooltip)
+            .on_disabled_hover_text(&it.tooltip)
+            .clicked()
+        {
+            chosen = Some(it.action.clone());
+            ui.close();
+        }
+    }
+    chosen
+}
+
+/// A command as a button of a context menu or a panel: its label and
+/// keys, its tooltip, and why it is greyed out. `true` when clicked.
+fn command_button(ui: &mut egui::Ui, item: &CommandVm) -> bool {
+    // The keys are in the tooltip: a menu entry with keys beside it would be
+    // announced with them, and named differently from the ribbon button.
+    ui.add_enabled(item.enabled, egui::Button::new(&item.label))
+        .on_hover_text(&item.tooltip)
+        .on_disabled_hover_text(&item.tooltip)
+        .clicked()
+}
+
+/// A context menu (#27): the commands of the object, in groups, each the
+/// ribbon's own command: the same label, keys and enabled state, run by the
+/// same code. The viewport adds the view commands.
+pub(super) fn context_menu(
+    ui: &mut egui::Ui,
+    vm: &RibbonVm,
+    target: Target,
+    viewport: bool,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+) {
+    let (jobs, state, dialogs) = run_with;
+    let mut chosen = None;
+    for (i, group) in vm.context_menu(target, viewport).iter().enumerate() {
+        if i > 0 {
+            ui.separator();
+        }
+        for item in group {
+            if item.menu.is_some() {
+                chosen = submenu(ui, item, &item.label).or(chosen);
+            } else if command_button(ui, item) {
+                chosen = Some(MenuAction::Run(item.command));
+            }
+        }
+    }
+    if let Some(a) = chosen {
+        run_action(&a, vm, jobs, state, dialogs);
+        ui.close();
+    }
+}
+
+/// The commands of the selected object as a row of buttons in a panel
+/// (#27): the inspector's, a part of the object's context menu.
+pub(super) fn command_row(
+    ui: &mut egui::Ui,
+    vm: &RibbonVm,
+    commands: &[Command],
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+) {
+    let (jobs, state, dialogs) = run_with;
+    let mut chosen = None;
+    ui.horizontal_wrapped(|ui| {
+        for c in commands {
+            let item = vm.item(*c);
+            if item.menu.is_some() {
+                chosen = submenu(ui, &item, &item.label).or(chosen.take());
+            } else if command_button(ui, &item) {
+                chosen = Some(MenuAction::Run(item.command));
+            }
+        }
+    });
+    if let Some(a) = chosen {
+        run_action(&a, vm, jobs, state, dialogs);
+    }
+}
+
+/// A command that is a menu, as a submenu of a context menu or a menu
+/// button in a panel, under `label`; the entry chosen.
+pub(super) fn submenu(ui: &mut egui::Ui, item: &CommandVm, label: &str) -> Option<MenuAction> {
+    let items = item.menu.as_deref().unwrap_or_default();
+    if !item.enabled {
+        ui.add_enabled(false, egui::Button::new(label))
+            .on_disabled_hover_text(&item.tooltip);
+        return None;
+    }
+    let content = |ui: &mut egui::Ui| menu_items(ui, items);
+    if menu::is_in_menu(ui) {
+        // The UI font has no "⏵", egui's own arrow for a submenu.
+        let b = egui::Button::new(label).right_text(SUBMENU_ARROW);
+        let (_, inner) = menu::SubMenuButton::from_button(b).ui(ui, content);
+        inner.and_then(|x| x.inner)
+    } else {
+        ui.menu_button(label, content).inner.flatten()
+    }
+}
+
+/// The ribbon's commands for `selection`, as a context menu or a panel
+/// offers them for the object it shows.
+pub(super) fn vm_for(jobs: &Jobs, state: &UiState, selection: &Selection) -> RibbonVm {
+    RibbonVm::new(
+        jobs,
+        RibbonCx {
+            stage: state.stage,
+            selection,
+            playback: &state.playback,
+        },
+    )
+}
+
+/// Runs a based-on command (#26), if it is enabled, without the dialogs
+/// that other commands need: New Setup based on the current one of a kind,
+/// Base on, Detach. `false` for any other.
+pub(super) fn run_based_on(a: &MenuAction, vm: &RibbonVm, jobs: &mut Jobs) -> bool {
+    let (command, parent) = match a {
+        MenuAction::Run(c @ (Command::NewBasedOn(_) | Command::Detach)) => (*c, None),
+        MenuAction::BaseOn(p) => (Command::BaseOn, Some(p.as_str())),
+        MenuAction::Run(_) | MenuAction::Submenu(_) => return false,
+    };
+    let (Some(setup), Some(snap)) = (vm.setup.as_deref(), jobs.snapshot.clone()) else {
+        return true;
+    };
+    if !vm.enabled(command) {
+        return true;
+    }
+    match command {
+        Command::NewBasedOn(kind) => jobs.add_setup(kind, Some(setup)),
+        _ => match crate::vm::setup::based_on::base_on_edit(&snap, setup, parent) {
+            Ok(e) => jobs.edit(Edit::Model(e)),
+            Err(why) => log::warn!("{why}"),
+        },
+    }
+    true
+}
+
+/// Runs the entry chosen from a menu of the ribbon.
+pub(super) fn run_action(
+    a: &MenuAction,
+    vm: &RibbonVm,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    dialogs: &mut Dialogs,
+) {
+    if run_based_on(a, vm, jobs) {
+        return;
+    }
+    if let MenuAction::Run(c) = a {
+        run(*c, vm, jobs, state, dialogs);
+    }
+}
+
+/// What a click on a command button asks for: the command, or for a menu
+/// the entry chosen from the menu it opens below the button.
+fn clicked(item: &CommandVm, r: &egui::Response) -> Option<MenuAction> {
+    match &item.menu {
+        None => r.clicked().then_some(MenuAction::Run(item.command)),
+        Some(_) if !item.enabled => None,
+        Some(items) => egui::Popup::menu(r)
+            .show(|ui| menu_items(ui, items))
+            .and_then(|x| x.inner),
+    }
 }
 
 /// The commands of a group: large ones side by side, runs of small ones
 /// stacked in columns of three, with one width per column.
-fn commands(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<Command> {
-    let mut clicked = Vec::new();
+fn commands(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<MenuAction> {
+    let mut chosen = Vec::new();
     let mut i = 0;
     while i < g.items.len() {
         if g.items[i].large {
-            if button(ui, &g.items[i], 0.0, p) {
-                clicked.push(g.items[i].command);
-            }
+            let r = button(ui, &g.items[i], 0.0, p);
+            chosen.extend(clicked(&g.items[i], &r));
             i += 1;
             continue;
         }
@@ -113,22 +323,21 @@ fn commands(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<Command> {
         for column in g.items[i..i + run].chunks(3) {
             let width = column
                 .iter()
-                .map(|x| small_width(ui, &x.label))
+                .map(|x| small_width(ui, x))
                 .fold(0.0, f32::max);
             ui.allocate_ui(Vec2::new(width, LARGE_HEIGHT), |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = ROW_GAP;
                     for item in column {
-                        if button(ui, item, width, p) {
-                            clicked.push(item.command);
-                        }
+                        let r = button(ui, item, width, p);
+                        chosen.extend(clicked(item, &r));
                     }
                 });
             });
         }
         i += run;
     }
-    clicked
+    chosen
 }
 
 /// What Post acts on: the post. The output file is chosen in the dialog
@@ -157,7 +366,7 @@ fn group(
     state: &mut UiState,
     posts: &[crate::posts::PostChoice],
     p: &Palette,
-) -> Vec<Command> {
+) -> Vec<MenuAction> {
     let mut clicked = Vec::new();
     group_frame(p).show(ui, |ui| {
         ui.vertical(|ui| {
@@ -262,6 +471,9 @@ pub(super) fn run(
                 jobs.add_setup(kind, Some(id));
             }
         }
+        Command::NewBasedOn(_) | Command::Detach => {
+            run_based_on(&MenuAction::Run(c), vm, jobs);
+        }
         // Parameters live in the inspector: show the Setup, at that group.
         Command::Stock | Command::WorkZero => {
             if let Some(id) = &vm.setup {
@@ -284,7 +496,7 @@ pub(super) fn run(
         Command::Calculate => jobs.calculate(CalcTargets::All),
         Command::Simulate => {
             if let Some(s) = jobs.snapshot.clone()
-                && let Some(id) = super::viewport::shown_setup(&s, &state.selection)
+                && let Some(id) = super::viewport::shown_setup(&s, &vm.selection)
             {
                 jobs.simulate(&id);
             }
@@ -310,6 +522,51 @@ pub(super) fn run(
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
         Command::LibraryMachines => super::machines::edit_for(state, None),
         Command::RollClockwise | Command::RollAnticlockwise => run_view(c, vm, state),
+        Command::Rename => {
+            if let Some(s) = jobs.snapshot.clone() {
+                browser::start_rename(&s, state, &vm.selection);
+            }
+        }
+        Command::Delete => {
+            if let Some(e) = tree::delete_edit(&vm.selection) {
+                jobs.edit(Edit::Model(e));
+            }
+        }
+        Command::MoveUp | Command::MoveDown => {
+            let s = jobs.snapshot.clone();
+            if let Some(e) =
+                s.and_then(|s| tree::step_edit(&s, &vm.selection, c == Command::MoveUp))
+            {
+                jobs.edit(Edit::Model(e));
+            }
+        }
+        Command::Duplicate => {
+            if let Selection::Toolpath(id) = &vm.selection {
+                jobs.duplicate_toolpath(id);
+            }
+        }
+        Command::ToggleEnabled => {
+            if let (Selection::Toolpath(id), Some(on)) = (&vm.selection, vm.toolpath_on) {
+                jobs.edit(Edit::Model(tree::enable_edit(id, !on)));
+            }
+        }
+        Command::EditMachine => {
+            if let (Some(s), Some(id)) = (&jobs.snapshot, &vm.setup) {
+                // The machine the Setup uses, inherited or its own.
+                let machine = fluut_model::setup::resolve_setup(&s.project, id)
+                    .ok()
+                    .and_then(|r| r.machine);
+                super::machines::edit_for(state, machine.as_deref());
+            }
+        }
+        Command::UpdateLinked => {
+            if let Some(s) = jobs.snapshot.clone() {
+                let sources = s.links.iter().map(|l| l.source.clone()).collect();
+                jobs.update(sources, None);
+            }
+        }
+        // Only the menu of its entries, which run the types.
+        Command::AddToolpathMenu => {}
         _ => {}
     }
 }
@@ -356,6 +613,22 @@ fn shortcuts(
             run(cmd, vm, jobs, state, dialogs);
         }
     }
+    // F2 and Del: left to text fields, and off while a name is typed or a
+    // pick is on.
+    for cmd in Command::all() {
+        let Some((name, _)) = cmd.plain_key() else {
+            continue;
+        };
+        let Some(key) = egui::Key::from_name(name) else {
+            continue;
+        };
+        if typing || state.renaming.is_some() || state.pick.is_some() {
+            continue;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+            run(cmd, vm, jobs, state, dialogs);
+        }
+    }
 }
 
 pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
@@ -373,18 +646,37 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
     stage_tabs(ui, state, p);
     ui.add_space(6.0);
     let mut clicked = Vec::new();
-    egui::ScrollArea::horizontal()
-        .id_salt("ribbon_groups")
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for g in &vm.groups {
-                    clicked.extend(group(ui, g, state, &posts, p));
-                }
+    // Undo, Redo and Cancel stay at the right end, in view; the other
+    // groups scroll when the window is too narrow for them (#27).
+    let pinned = |g: &&GroupVm| matches!(g.id, GroupId::Edit | GroupId::Job);
+    let width_id = egui::Id::new("ribbon_pinned_width");
+    let pinned_width = ui
+        .data(|d| d.get_temp::<f32>(width_id))
+        .unwrap_or(PINNED_WIDTH);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let room = (ui.available_width() - pinned_width - 6.0).max(120.0);
+        egui::ScrollArea::horizontal()
+            .id_salt("ribbon_groups")
+            .max_width(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for g in vm.groups.iter().filter(|g| !pinned(g)) {
+                        clicked.extend(group(ui, g, state, &posts, p));
+                    }
+                });
             });
+        let right = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for g in vm.groups.iter().filter(pinned) {
+                clicked.extend(group(ui, g, state, &posts, p));
+            }
         });
-    for cmd in clicked {
-        run(cmd, &vm, jobs, state, dialogs);
+        ui.data_mut(|d| d.insert_temp(width_id, right.response.rect.width()));
+    });
+    for a in clicked {
+        run_action(&a, &vm, jobs, state, dialogs);
     }
 }

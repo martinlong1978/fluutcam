@@ -160,7 +160,7 @@ Plan: [`../plan/2026-11-01-m7-simulation.md`](../plan/2026-11-01-m7-simulation.m
 How it differs from §2–§6:
 
 - **Resolution (§2):** twice the error target (S5: the largest error on sharp detail is about half the spacing), coarsened to fit the budget at 115 B per ray (24 B, +20 % spill, ×4 for checkpoint copies, as measured). The default error target is 0.1 mm, so 0.2 mm rays. Region-of-interest refinement is not built.
-- **Stock:** block stock from the Setup frame. Cylinder stock works in `fluut-sim` but no Setup reaches it (rotary Setups are not calculated yet). Body stock is not built: it needs exact line–body intersection, which `fluut-topo` lacks.
+- **Stock:** block stock from the Setup frame. Cylinder stock reaches the simulation through indexed Setups; rotary Setups are not simulated yet (#45). Body stock is not built: it needs exact line–body intersection, which `fluut-topo` lacks.
 - **Tools (§3):** V, taper and drill tools are cones and use the GJK fallback for every ray; a taper's corner radius is left out. Chords of arcs have a sagitta of at most `min(res/4, tol/4)`, so they stay within the gouge threshold.
 - **Checkpoints (§4):** copy-on-write tiles of two rows. A checkpoint is taken before each toolpath and every 32 768 chords within one, so a scrub re-runs at most that many chords.
 - **Mesh (§4):** the dual of the lattice through the three families' rays: inside and outside from the Z family, crossings from the ray on each edge, one vertex per cell at the mean of its crossings (no QEF, no normals stored). ~~The whole stock is meshed on each scrub, not only dirty tiles; no deviation colours.~~ Meshed per block and only where rays changed, with rest colours, since 2026-11-02 (below).

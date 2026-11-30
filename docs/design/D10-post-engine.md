@@ -277,8 +277,7 @@ converted post posted the reference suite. Warnings by files: `placeholder` 250,
 
 ### 6.2 DeskProto `.ppr`, `.mch`, `.ctr`
 
-INI reader; `.ppr` → native post, `.mch` → machine definition, `.ctr` → tool. Field mapping is
-specified with the importer (M7).
+Not planned (decided 2026-11-29). FluutCAM does not import DeskProto definitions.
 
 ### 6.3 Rebasing [S 05 §5.10.1]
 

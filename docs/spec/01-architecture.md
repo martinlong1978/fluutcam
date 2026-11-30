@@ -170,7 +170,7 @@ FluutCAM MUST be written entirely in Rust.
 |---|---|
 | Language | Rust, stable toolchain, edition 2024. No C or C++ in first-party code. |
 | Dependencies | SHOULD be pure Rust. **[DECIDED — OQ-08]** A non-Rust dependency (C/C++ via FFI) is allowed only by a recorded exception: a written reason, no suitable pure-Rust alternative, and confined to one crate that is the only place with `unsafe` for it. Exceptions are listed in §1.8.3. System APIs reached through Rust bindings (graphics drivers, OS file dialogs) are not counted. |
-| Numerics | `f64` throughout for geometry and toolpaths. Linear algebra: `glam` (`DVec3`) or `nalgebra` **[OPEN]**. |
+| Numerics | `f64` throughout for geometry and toolpaths. Linear algebra: `glam` (`DVec3`) **[DECIDED]**. |
 | Parallelism | `rayon` data parallelism for per-pass and per-face work. Every long calculation takes a cancellation token and reports progress. |
 | 2D offsetting | Arc-aware, floating-point. **[DECIDED — OQ-06]** `cavalier_contours` (polylines with arc segments), wrapped behind an internal trait. Integer-grid libraries are excluded by DC-02. |
 | STEP parsing | Own Part 21 reader (OQ-01 decision, §1.4); `ruststep` may be evaluated in the spike. |
@@ -204,7 +204,7 @@ fluut-model       project, model, setups, toolpaths, definitions (serde)
 fluut-cam         cutter queries, strategies, fitting, linking
 fluut-sim         stock simulation (display / verification)
 fluut-post        native post engine, resolver, emitter
-fluut-post-import Vectric, DeskProto, Fusion importers
+fluut-post-import Vectric and Fusion importers
 fluut-script      rhai engine, sandbox, object API (09)
 fluut-cli         headless: load project, calculate, post, run scripts (automation, tests)
 fluut-app         UI

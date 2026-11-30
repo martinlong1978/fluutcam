@@ -31,6 +31,16 @@ pub(crate) fn choose(h: &mut Harness<'static, State>, label: &str, option: &str)
     h.run_steps(2);
 }
 
+/// Clicks the entry `label` of the context menu that is open: the ribbon
+/// and the inspector have buttons of the same name, but a menu's entries
+/// fill its width, so the widest button is the menu's.
+pub(crate) fn click_menu(h: &mut Harness<'static, State>, label: &str) {
+    h.get_all_by_role_and_label(Role::Button, label)
+        .max_by(|a, b| a.rect().width().total_cmp(&b.rect().width()))
+        .unwrap_or_else(|| panic!("{label}"))
+        .click();
+}
+
 /// Steps until a snapshot newer than `after` has arrived.
 pub(crate) fn newer(h: &mut Harness<'static, State>, after: u64) {
     for _ in 0..2000 {
@@ -70,7 +80,6 @@ fn the_setup_editor_edits_stock_and_zero_in_the_window() {
     let zero =
         |h: &mut Harness<'static, State>| snapshot(h).project.setup("s1").unwrap().zero.clone();
     assert_eq!(zero(&mut h), Some(ZeroSpec::StockTopCentre));
-    // Undo goes back one edit at a time.
     h.get_by_label("Undo").click();
     settle(&mut h);
     assert_ne!(zero(&mut h), Some(ZeroSpec::StockTopCentre));
@@ -400,13 +409,13 @@ fn the_context_menu_moves_duplicates_disables_and_deletes() {
     open(&mut h, project("block"));
     row_menu(&mut h, "Cut out");
     let r = snapshot(&mut h).revision;
-    h.get_by_label("Move up").click();
+    click_menu(&mut h, "Move up");
     h.run_steps(2);
     newer(&mut h, r);
     assert_eq!(toolpath_ids(&mut h), ["t1", "t3", "t2"]);
     // Duplicate selects the copy, after the original.
     row_menu(&mut h, "Cut out");
-    h.get_by_label("Duplicate").click();
+    click_menu(&mut h, "Duplicate");
     h.run_steps(2);
     settle(&mut h);
     let ids = toolpath_ids(&mut h);
@@ -419,7 +428,7 @@ fn the_context_menu_moves_duplicates_disables_and_deletes() {
     // Disable, then enable again from the same place.
     row_menu(&mut h, "Cut out copy");
     let r = snapshot(&mut h).revision;
-    h.get_by_label("Disable").click();
+    click_menu(&mut h, "Disable");
     h.run_steps(2);
     newer(&mut h, r);
     assert!(
@@ -431,16 +440,18 @@ fn the_context_menu_moves_duplicates_disables_and_deletes() {
             .is_enabled()
     );
     row_menu(&mut h, "Cut out copy");
-    h.get_by_label("Enable");
+    h.get_all_by_label("Enable")
+        .next()
+        .expect("the menu says Enable");
     let r = snapshot(&mut h).revision;
-    h.get_by_label("Delete").click();
+    click_menu(&mut h, "Delete");
     h.run_steps(2);
     newer(&mut h, r);
     assert_eq!(toolpath_ids(&mut h), ["t1", "t3", "t2"]);
 }
 
 #[test]
-fn deleting_a_parent_setup_is_refused_in_the_status_line() {
+fn deleting_a_parent_setup_is_greyed_out_and_the_key_does_nothing() {
     let mut h = harness();
     h.step();
     open(&mut h, project("block"));
@@ -450,10 +461,12 @@ fn deleting_a_parent_setup_is_refused_in_the_status_line() {
     h.run_steps(2);
     let r = snapshot(&mut h).revision;
     h.key_press(egui::Key::Delete);
-    h.run_steps(2);
-    newer(&mut h, r);
+    h.run_steps(4);
+    assert_eq!(snapshot(&mut h).revision, r);
     assert_eq!(snapshot(&mut h).project.setups.len(), 2);
-    assert!(snapshot(&mut h).edit_error.is_some());
+    // The command is greyed out, and its tooltip says why.
+    let delete = h.get_all_by_label("Delete").next().unwrap();
+    assert!(delete.accesskit_node().is_disabled());
 }
 
 #[test]
@@ -612,6 +625,19 @@ fn a_pocket_from_new_project_to_gcode_matches_a_hand_written_project() {
     newer(&mut h, r);
     states.push(snapshot(&mut h).project.clone());
     let r = snapshot(&mut h).revision;
+    // The Setup editor is taller than the window: scroll the list into view.
+    let at = h
+        .get_by_role_and_label(Role::ComboBox, "Location")
+        .rect()
+        .center();
+    h.hover_at(at - egui::vec2(0.0, 200.0));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -200.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+    });
+    h.run_steps(4);
     choose(&mut h, "Location", "Stock top, centre");
     newer(&mut h, r);
     states.push(snapshot(&mut h).project.clone());

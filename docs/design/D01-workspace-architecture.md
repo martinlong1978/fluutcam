@@ -64,7 +64,7 @@ Rules:
 | `fluut-cam` | tool model, cutter queries, framework, strategies, linking, in-process stock (D07–D09) |
 | `fluut-sim` | material removal simulation, verification, time estimate (D11) |
 | `fluut-post` | post resolution, emission, formatting (D10) |
-| `fluut-post-import` | Vectric, DeskProto importers; Fusion host later (D10) |
+| `fluut-post-import` | Vectric importer; Fusion host later (D10) |
 | `fluut-core` | session, job system, invalidation, result cache (§3–§5) |
 | `fluut-script` | rhai engine, sandbox, API bindings (D12) |
 | `fluut-cli` | `fluut` binary: `calc`, `post`, `run`, `check` |

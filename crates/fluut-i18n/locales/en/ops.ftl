@@ -46,6 +46,7 @@ job-created = Created { $file }
 job-saved = Saved { $file }
 job-imported = Imported { $file } ({ $count } bodies)
 job-setup-added = Added { $name }
+job-setup-added-hint = Added { $name }. To share the frame of { $parent }, choose { $parent } in Based on, at the top of the inspector.
 job-toolpath-added = Added { $name }
 job-reimported = Re-imported { $count } models, { $unmatched } selections not found
 job-updating = Updating the linked model
