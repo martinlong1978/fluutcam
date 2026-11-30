@@ -9,7 +9,8 @@
 use crate::stock::Stock;
 use crate::sweep::Sweep;
 use crate::tool::{Pose, Tool};
-use fluut_path::{AxisPos, Segment, linearize};
+use fluut_geom::Point3;
+use fluut_path::{AxisPos, Segment, linearize, turn_pieces, turn_to_part};
 use glam::DVec3;
 
 /// Splits segments into chords.
@@ -85,26 +86,19 @@ impl Chorder {
         }
     }
 
+    /// A in degrees; 0 unless the Setup is rotary.
     fn angle(&self, p: &AxisPos) -> f64 {
-        if self.rotary {
-            p.a.unwrap_or(0.0).to_radians()
-        } else {
-            0.0
-        }
+        if self.rotary { p.a.unwrap_or(0.0) } else { 0.0 }
     }
 
-    /// A straight move in machine coordinates; split when A changes.
+    /// A straight move in machine coordinates; split when A changes, so
+    /// that the sagitta at the stock's largest radius is within `tol`.
     fn line(&self, a: &AxisPos, b: &AxisPos, out: &mut Vec<Sweep>) {
         let (aa, ab) = (self.angle(a), self.angle(b));
         let n = if aa == ab {
             1
         } else {
-            let step = if self.tol < self.r_out {
-                2.0 * libm::acos(1.0 - self.tol / self.r_out)
-            } else {
-                std::f64::consts::FRAC_PI_2
-            };
-            ((ab - aa).abs() / step).ceil().max(1.0) as usize
+            turn_pieces(self.r_out, ab - aa, self.tol)
         };
         let (pa, pb) = (a.xyz.0, b.xyz.0);
         let at = |i: usize| -> (DVec3, f64) {
@@ -128,16 +122,12 @@ impl Chorder {
         }
     }
 
+    /// The tool at machine position `xyz` and A (degrees) in the stock
+    /// frame: the tip at `R_x(−A)·xyz`, the axis `R_x(−A)·Z` (the same
+    /// turn as the wrapped toolpath drawing, `fluut_path::wrap`).
     fn pose(&self, (xyz, a): (DVec3, f64)) -> Pose {
-        let (tip, axis) = if a == 0.0 {
-            (xyz, DVec3::Z)
-        } else {
-            let (s, c) = libm::sincos(a);
-            (
-                DVec3::new(xyz.x, xyz.y * c + xyz.z * s, -xyz.y * s + xyz.z * c),
-                DVec3::new(0.0, s, c),
-            )
-        };
+        let tip = turn_to_part(Point3(xyz), a).0;
+        let axis = turn_to_part(Point3(DVec3::Z), a).0;
         let length = self.stock.extent_along(tip, axis).max(0.0) + self.margin;
         Pose { tip, axis, length }
     }
@@ -151,7 +141,6 @@ impl Chorder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fluut_geom::Point3;
     use fluut_path::{FeedRef, Motion, MotionInfo};
 
     fn m() -> MotionInfo {

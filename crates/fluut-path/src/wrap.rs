@@ -46,8 +46,12 @@ fn radius(p: Point3) -> f64 {
 }
 
 /// Pieces of an A change of `da` degrees, so that a chord at radius `r`
-/// stands off the arc by at most `tol`: `r·(1 − cos(δ/2)) ≤ tol`.
-fn pieces(r: f64, da: f64, tol: f64) -> usize {
+/// stands off the arc by at most `tol`: `r·(1 − cos(δ/2)) ≤ tol`. A piece
+/// turns at most a quarter turn, and there are at most 65 536. The
+/// simulation splits
+/// its rotary chords with it too, at the stock's radius (D11 §3).
+#[must_use]
+pub fn turn_pieces(r: f64, da: f64, tol: f64) -> usize {
     let da = da.to_radians().abs();
     if da == 0.0 {
         return 1;
@@ -66,7 +70,7 @@ fn pieces(r: f64, da: f64, tol: f64) -> usize {
 fn line_points(a: &AxisPos, b: &AxisPos, tol: f64, out: &mut Vec<Point3>) {
     let (aa, ab) = (a.a.unwrap_or(0.0), b.a.unwrap_or(0.0));
     let r = radius(a.xyz).max(radius(b.xyz));
-    let n = pieces(r, ab - aa, tol);
+    let n = turn_pieces(r, ab - aa, tol);
     for i in 1..n {
         let f = i as f64 / n as f64;
         let xyz = Point3(a.xyz.0.lerp(b.xyz.0, f));

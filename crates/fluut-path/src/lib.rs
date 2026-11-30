@@ -17,4 +17,4 @@ pub use pass::{CompSide, Pass, PassKind, PathError, PathStats, ToolpathResult};
 pub use segment::{
     AxisPos, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, PersistId, Segment,
 };
-pub use wrap::{part_points, turn_to_part};
+pub use wrap::{part_points, turn_pieces, turn_to_part};

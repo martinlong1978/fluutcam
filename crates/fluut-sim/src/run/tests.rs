@@ -299,3 +299,5 @@ fn resolution_from_error_and_budget() {
     assert!(r > 0.01);
     assert!((rays * BYTES_PER_RAY - DEFAULT_BUDGET as f64).abs() < 1.0);
 }
+
+mod rotary;

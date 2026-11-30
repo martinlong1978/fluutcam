@@ -35,12 +35,14 @@ pub use mesh::{MeshTiles, NoPaint, Paint, StockMesh, surface};
 pub use motion::Chorder;
 pub use player::{Limits, Player, SimPaint};
 pub use run::{
-    Assembly, Cancelled, Check, Clip, Finding, Monitor, Program, Quiet, Settings, Simulation, Step,
-    resolution,
+    Against, Assembly, Cancelled, Check, Clip, Finding, Monitor, Program, Quiet, Settings,
+    Simulation, Step, resolution,
 };
 pub use sim::{Stats, cut};
 pub use stock::Stock;
 pub use sweep::Sweep;
 pub use time::{Feeds, Kinematics};
 pub use tool::{Pose, Tool};
-pub use verify::{ClearCache, Clearance, Part, PartHeights, Rest, index_turn};
+pub use verify::{
+    ClearCache, Clearance, Part, PartHeights, RadialHeights, Rest, ViewTop, index_turn, quarter,
+};
