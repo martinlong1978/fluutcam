@@ -172,6 +172,10 @@ impl Default for WordFmt {
 #[serde(default)]
 pub struct Block {
     pub lines: Vec<Line>,
+    /// Declared to write nothing (`mode = "noop"`). A block without lines
+    /// and without this flag is unset: the engine falls back as if the post
+    /// had no such block.
+    pub noop: bool,
 }
 
 /// A merged block line (see `merge`): every line is a table there.
@@ -355,6 +359,32 @@ pub const FIRST_EVENTS: [&str; 9] = [
     "rotary",
 ];
 
+/// Blocks every post must set (spec 05 §5.2.5). Phase 2 adds the program
+/// end here (#79): a post that leaves it unset is refused, and a no-op
+/// counts as set.
+pub const REQUIRED_BLOCKS: [&str; 2] = ["rapid", "feed"];
+
+/// Blocks that may not be a no-op: writing nothing for them would drop a
+/// move, a hole, the cutter compensation, an index turn or a stop the user
+/// asked for, so the machine would cut something else without a word.
+pub fn noop_forbidden(name: &str) -> bool {
+    const BLOCKS: [&str; 8] = [
+        "spline",
+        "cycle_start",
+        "cycle_point",
+        "cutter_comp_left",
+        "cutter_comp_right",
+        "cutter_comp_off",
+        "rotary_index",
+        "manual_nc",
+    ];
+    BLOCKS.contains(&name)
+        || FIRST_EVENTS.contains(&name)
+        || name
+            .strip_prefix("first_")
+            .is_some_and(|e| FIRST_EVENTS.contains(&e))
+}
+
 /// `v > 0`, false for NaN.
 fn positive(v: f64) -> bool {
     v > 0.0
@@ -384,6 +414,14 @@ pub struct LoadedPost {
 }
 
 impl Post {
+    /// Whether block `name` is set: it has lines, or it is a declared no-op.
+    /// A block that is absent or emptied by `mode = "remove"` is unset.
+    pub fn declares_block(&self, name: &str) -> bool {
+        self.blocks
+            .get(name)
+            .is_some_and(|b| b.noop || !b.lines.is_empty())
+    }
+
     /// Reads and validates a resolved post. Unknown keys are warnings (spec
     /// 02 §2.0); validation failures are errors (spec 05 §5.2.5).
     pub fn load(resolved: &Resolved) -> Result<LoadedPost, PostError> {
@@ -410,16 +448,27 @@ impl Post {
                 e.push(format!("unknown block `{name}`"));
             }
         }
+        for (name, b) in &self.blocks {
+            if b.noop && !b.lines.is_empty() {
+                e.push(format!("blocks.{name} is a no-op but has lines"));
+            } else if b.noop && noop_forbidden(name) {
+                e.push(format!(
+                    "blocks.{name} cannot be a no-op: writing nothing would change the cut;                      use `mode = \"remove\"` to leave it unset"
+                ));
+            }
+        }
+        // A required block emptied by `mode = "remove"` is as good as
+        // missing: its events would write nothing.
         let mut need = |cond: bool, blocks: &[&str], why: &str| {
             if cond {
                 for b in blocks {
-                    if !self.blocks.contains_key(*b) {
+                    if !self.declares_block(b) {
                         e.push(format!("block `{b}` is required ({why})"));
                     }
                 }
             }
         };
-        need(true, &["rapid", "feed"], "every post");
+        need(true, &REQUIRED_BLOCKS, "every post");
         need(self.arcs.enabled, &["arc_cw", "arc_ccw"], "arcs.enabled");
         need(
             self.helix.enabled,

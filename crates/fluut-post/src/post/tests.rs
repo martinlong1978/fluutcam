@@ -109,3 +109,50 @@ fn missing_motion_blocks() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn noop_and_unset_blocks() {
+    let p = load("[blocks.dwell]\nmode='noop'\n[blocks.footer]\nlines=['M30']\n[blocks.footer2]\nmode='remove'")
+        .err();
+    assert!(p.is_some(), "footer2 is not a block");
+    let p = load("[blocks.dwell]\nmode='noop'\n[blocks.footer]\nmode='remove'")
+        .unwrap()
+        .post;
+    assert!(p.blocks["dwell"].noop);
+    assert!(p.declares_block("dwell"));
+    assert!(!p.declares_block("footer"), "removed is unset");
+    assert!(!p.declares_block("header"), "absent is unset");
+    assert!(p.declares_block("rapid"));
+}
+
+#[test]
+fn noop_on_a_block_that_moves_the_machine_is_invalid() {
+    for b in [
+        "rapid",
+        "plunge",
+        "first_feed",
+        "arc_cw",
+        "cycle_point",
+        "cutter_comp_left",
+        "rotary_index",
+        "manual_nc",
+    ] {
+        let e = errors(&format!("[blocks.{b}]\nmode='noop'"));
+        assert!(
+            e.iter()
+                .any(|m| m.contains(&format!("blocks.{b}")) && m.contains("no-op")),
+            "{b}: {e:?}"
+        );
+    }
+}
+
+#[test]
+fn a_required_block_emptied_by_remove_is_invalid() {
+    let e = errors(
+        "[arcs]\nenabled=true\n[blocks.arc_cw]\nmode='remove'\n[blocks.arc_ccw]\nlines=['G3']",
+    );
+    assert!(
+        e.iter().any(|m| m.contains("`arc_cw` is required")),
+        "{e:?}"
+    );
+}
