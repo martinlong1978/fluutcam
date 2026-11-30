@@ -56,8 +56,8 @@ Mach4 differ in several rows, and the Mach3 and Mach4 columns are separate for t
 ## Inch machines and extra axes
 
 The Machine rows record units words and number formats, so inch output is designed in. They also
-record how many axes each controller supports and whether A can be rotary: stock grbl and grbl
-1.1 have three axes only.
+record how many axes each controller supports and whether A can be rotary: stock grbl
+1.1 has three axes only.
 
 
 ## The table
@@ -66,84 +66,84 @@ record how many axes each controller supports and whether A can be rotary: stock
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Axes supported; can A be rotary | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Units words G20 / G21 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Number format (decimals, leading zeros, case) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Axes supported; can A be rotary | yes LC1,LC5 | partial PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Units words G20 / G21 | yes LC2,LC5 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Number format (decimals, leading zeros, case) | partial LC1 | not documented | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Motion
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Arcs G2/G3 in XY (G17) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Arcs in XZ and YZ (G18, G19) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Arc centre forms (IJK incremental, R) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Arc centre IJK absolute (G90.1) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Helix (arc plus linear axis) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Inverse time feed G93 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Units per minute feed G94 and feed limits | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Path control G61, G61.1, G64 (P, Q) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Dwell G4 (word and units) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Arcs G2/G3 in XY (G17) | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Arcs in XZ and YZ (G18, G19) | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Arc centre forms (IJK incremental, R) | yes LC2 | partial PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Arc centre IJK absolute (G90.1) | yes LC2 | partial PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Helix (arc plus linear axis) | yes LC2 | partial PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Inverse time feed G93 | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Units per minute feed G94 and feed limits | yes LC2,LC5 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Path control G61, G61.1, G64 (P, Q) | yes LC2 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Dwell G4 (word and units) | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Cycles
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| G81 drill | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G82 drill with dwell | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G83 peck drill | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G73 chip break | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G84 tap | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G85 bore, feed out | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G86 bore, spindle stop | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G89 bore with dwell | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| G98 and G99 return level | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G81 drill | yes LC2 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G82 drill with dwell | yes LC2 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G83 peck drill | yes LC2 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G73 chip break | yes LC2 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G84 tap | yes LC2 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G85 bore, feed out | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G86 bore, spindle stop | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G89 bore with dwell | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| G98 and G99 return level | yes LC2 | partial PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Compensation
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Cutter compensation G41, G42, G40 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Cutter compensation G41, G42, G40 | yes LC2 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Tool
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Tool change M6 behaviour | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Tool length offset G43 H and G49 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Dynamic tool length G43.1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Tool change M6 behaviour | depends on INI and HAL LC3,LC5 | yes PP2,PP3 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Tool length offset G43 H and G49 | yes LC2,LC3 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Dynamic tool length G43.1 | yes LC2 | no PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Offsets
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Work offsets available | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Machine coordinate moves G53 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Park and home G28, G30 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Work offsets available | yes LC2,LC4 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Machine coordinate moves G53 | yes LC2,LC4 | yes PP1 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Park and home G28, G30 | yes LC2 | yes PP1,PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Spindle
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Spindle M3, M4, M5 and S | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Spindle speed range and start behaviour | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Spindle M3, M4, M5 and S | yes LC3 | yes PP2,PP3 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Spindle speed range and start behaviour | depends on INI [SPINDLE_n] MIN_FORWARD_VELOCITY and MAX_ LC5 | not documented | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Coolant
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Coolant M7, M8, M9 and air | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Coolant M7, M8, M9 and air | yes LC3 | yes PP2,PP3 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ### Program
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Optional stop M1 and stop M0 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Program end M2, M30 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Program start and end: percent, O number | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Line numbers N | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Maximum line length | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Comment styles | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| Allowed characters | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Optional stop M1 and stop M0 | yes LC3 | yes PP2,PP3 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Program end M2, M30 | yes LC3 | yes PP2,PP3 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Program start and end: percent, O number | yes LC1 | partial PP2 | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Line numbers N | yes LC1 | not documented | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Maximum line length | yes LC1 | not documented | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Comment styles | yes LC1 | not documented | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| Allowed characters | partial LC1 | not documented | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
 
 ## Cell notes
 
@@ -151,8 +151,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Axes supported; can A be rotary
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: up to 9 (X Y Z A B C U V W); each axis is linear or angular by INI, so A can be rotary (LC1 §2.3, LC5 §2.10, §2.12)
+- **Tormach PathPilot**: partial: X Y Z A listed as axis words; rotary feed in degrees per minute; fourth-axis hardware not described (PP2 (Axes))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -167,8 +167,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Units words G20 / G21
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G20 inch, G21 mm; INI LINEAR_UNITS is the machine unit (LC2 §19, LC5 §2.10)
+- **Tormach PathPilot**: yes: G20, G21 (PP1, PP2 (Unit words))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -183,8 +183,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Number format (decimals, leading zeros, case)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: partial: optional sign, digits, one decimal point; decimal count not documented (LC1 §2.5)
+- **Tormach PathPilot**: not documented
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -199,8 +199,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Arcs G2/G3 in XY (G17)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 §5)
+- **Tormach PathPilot**: yes: G2, G3 (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -215,8 +215,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Arcs in XZ and YZ (G18, G19)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G17, G18, G19 (LC2 §5, §18)
+- **Tormach PathPilot**: yes: G17, G18, G19 plane select (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -231,8 +231,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Arc centre forms (IJK incremental, R)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: IJK offsets or R; R not for full circles and poor near 180 (LC2 §5.1, §5.3)
+- **Tormach PathPilot**: partial: G2/G3 and G90.1/G91.1 listed; IJK versus R not stated (PP1, PP2 (Arcs))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -247,8 +247,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Arc centre IJK absolute (G90.1)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G90.1 absolute IJK, G91.1 incremental (LC2 §55)
+- **Tormach PathPilot**: partial: G90.1 and G91.1 named in PP2 but not in the PP1 list (PP2 (Arcs))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -263,8 +263,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Helix (arc plus linear axis)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: axis word perpendicular to the plane; P gives extra turns (LC2 §5)
+- **Tormach PathPilot**: partial: G2/G3 described as helical or circular moves (PP2 (Arcs))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -279,8 +279,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Inverse time feed G93
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 §59)
+- **Tormach PathPilot**: yes: G93, G94, G95 (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -295,8 +295,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Units per minute feed G94 and feed limits
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G94 units per minute; no feed maximum documented on the page (axis and trajectory velocity limits are INI) (LC2 §59, LC5 §2.10)
+- **Tormach PathPilot**: yes: G94 default feed mode; feed maximum not documented (PP1, PP2 (Unit words))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -311,8 +311,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Path control G61, G61.1, G64 (P, Q)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G61, G61.1, G64 with P (tolerance) and Q (naive CAM tolerance); power-up default not documented (LC2 §35-37)
+- **Tormach PathPilot**: yes: G61, G61.1, G64; bare G64 equals G64 P0.005 and Q is the naive CAM tolerance; P in inches (PP1, PP2 (G64))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -327,8 +327,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Dwell G4 (word and units)
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G4 P in seconds (LC2 §6)
+- **Tormach PathPilot**: yes: G4 listed; word and units not stated (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -343,8 +343,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G81 drill
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 #gcode:g81)
+- **Tormach PathPilot**: yes (PP1, PP2 (Canned cycles))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -359,8 +359,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G82 drill with dwell
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 #gcode:g82)
+- **Tormach PathPilot**: yes (PP1, PP2)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -375,8 +375,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G83 peck drill
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: retract always to R (LC2 #gcode:g83)
+- **Tormach PathPilot**: yes (PP1, PP2)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -391,8 +391,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G73 chip break
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: Q per peck (LC2 §40)
+- **Tormach PathPilot**: yes: mill only (PP1, PP2)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -407,8 +407,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G84 tap
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G84 floating tap with dwell; G74 left-hand; G33.1 rigid tap needs spindle index (LC2 §23, #gcode:g84)
+- **Tormach PathPilot**: yes: on mill and router per PP2; PP1 shows G84 only in navigation; G33.1 rigid tap is listed (PP1, PP2)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -423,8 +423,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G85 bore, feed out
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 #gcode:g85)
+- **Tormach PathPilot**: yes (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -439,8 +439,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G86 bore, spindle stop
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 #gcode:g86)
+- **Tormach PathPilot**: yes (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -455,8 +455,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G89 bore with dwell
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 #gcode:g89)
+- **Tormach PathPilot**: yes (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -471,8 +471,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### G98 and G99 return level
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 §61)
+- **Tormach PathPilot**: partial: G98 listed; G99 not listed on PP1 (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -487,8 +487,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Cutter compensation G41, G42, G40
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G41, G42, G40, plus G41.1 and G42.1 (dynamic diameter) (LC2 §25-27)
+- **Tormach PathPilot**: yes: G40, G41, G42, G41.1, G42.1 (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -503,8 +503,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Tool change M6 behaviour
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: depends on INI and HAL: M6 uses the last T word; a manual change or an automatic one is configured, with TOOL_CHANGE_POSITION, TOOL_CHANGE_WITH_SPINDLE_ON, TOOL_CHANGE_QUILL_UP and TOOL_CHANGE_AT_G30; length offset not changed by M6 (LC3 §6, LC5 §2.15)
+- **Tormach PathPilot**: yes: M6 with Txx on the same line or the line before; Tormach strongly recommends G30 before the change and G43 on the M6 line; M6 is mill only (PP2 (Tool change), PP3)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -519,8 +519,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Tool length offset G43 H and G49
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G43 (with or without H), G49 cancels; the offset is not applied by M6 (LC2 §28, §31, LC3 §6)
+- **Tormach PathPilot**: yes: G43, G49; the guidelines say to put G43 on the M6 line (PP1, PP2)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -535,8 +535,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Dynamic tool length G43.1
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes (LC2 §29)
+- **Tormach PathPilot**: no: G43.1 is not listed (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -551,8 +551,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Work offsets available
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G54 to G59.3 (nine); G54.1 Pn not documented on the coordinates page (LC2 §34, LC4)
+- **Tormach PathPilot**: yes: G54 to G59.3 (nine) and G54.1 P1 to P500. PP2 (Work offsets) (PP1 lists only G54 to G59)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -567,8 +567,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Machine coordinate moves G53
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: non-modal, with G0 or G1 (LC2 §33, LC4)
+- **Tormach PathPilot**: yes (PP1)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -583,8 +583,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Park and home G28, G30
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: G28 and G30 go to stored positions; G28.1 and G30.1 store them; error if cutter compensation is on (LC2 §20, §21)
+- **Tormach PathPilot**: yes: G28, G30, G28.1; Tormach says G30 goes to a preset tool change position (PP1, PP2)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -599,8 +599,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Spindle M3, M4, M5 and S
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: M3, M4, M5, S (LC3 §5)
+- **Tormach PathPilot**: yes: M3, M4, M5, S in RPM (PP2, PP3)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -615,8 +615,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Spindle speed range and start behaviour
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: depends on INI [SPINDLE_n] MIN_FORWARD_VELOCITY and MAX_FORWARD_VELOCITY (commands are raised or limited); start delay not documented in G-code pages (LC5 §2.14)
+- **Tormach PathPilot**: not documented
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -631,8 +631,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Coolant M7, M8, M9 and air
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: M7 mist, M8 flood, M9 off; air not documented; outputs must be wired in HAL (LC3 §7)
+- **Tormach PathPilot**: yes: M7 (mill and router only), M8, M9; air blast not documented (PP2, PP3)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -647,8 +647,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Optional stop M1 and stop M0
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: M0 always pauses; M1 pauses only when the optional-stop switch is on (LC3 §2)
+- **Tormach PathPilot**: yes: M0, M1 (PP2, PP3)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -663,8 +663,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Program end M2, M30
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: M2 and M30 end the program and reset modal state (LC3 §3)
+- **Tormach PathPilot**: yes: M2, M30 (PP2, PP3)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -679,8 +679,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Program start and end: percent, O number
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: percent lines are optional (a program ends at M2/M30 or a pair of percent lines); O words are flow control and subroutines (LC1 §21, §2.3.2)
+- **Tormach PathPilot**: partial: Tormach says not to use percent signs at the program start or end; O words are used for subprograms (PP2 (Comments, line numbers, program numbers))
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -695,8 +695,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Line numbers N
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: optional N, may have a decimal part (LC1 §2.2)
+- **Tormach PathPilot**: not documented: on PP2
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -711,8 +711,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Maximum line length
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: 256 characters (LC1 §2)
+- **Tormach PathPilot**: not documented
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -727,8 +727,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Comment styles
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: yes: parentheses, and semicolon to end of line; only the last comment on a line is used (LC1 §2.3.3, §14)
+- **Tormach PathPilot**: not documented: on PP2 (semicolon must not be used as an end-of-block character)
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -743,8 +743,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Allowed characters
 
-- **LinuxCNC**: TODO
-- **Tormach PathPilot**: TODO
+- **LinuxCNC**: partial: letters (any case), digits, signs, one decimal point, whitespace and the comment and structure symbols; other input is an error (LC1 §2)
+- **Tormach PathPilot**: not documented
 - **grbl**: TODO
 - **grblHAL**: TODO
 - **FluidNC**: TODO
@@ -763,11 +763,17 @@ Each source id is a controller prefix and a number. Every source is the controll
 
 ### LinuxCNC
 
-- TODO
+- **LC1**: https://linuxcnc.org/docs/2.9/html/gcode/overview.html
+- **LC2**: https://linuxcnc.org/docs/2.9/html/gcode/g-code.html
+- **LC3**: https://linuxcnc.org/docs/2.9/html/gcode/m-code.html
+- **LC4**: https://linuxcnc.org/docs/2.9/html/gcode/coordinates.html
+- **LC5**: https://linuxcnc.org/docs/2.9/html/config/ini-config.html
 
 ### Tormach PathPilot
 
-- TODO
+- **PP1**: https://tormach.com/supported-g-codes-reference
+- **PP2**: https://knowledgebase.tormach.com/8l/pathpilot-post-processor-guidelines
+- **PP3**: https://tormach.com/machine-codes
 
 ### grbl
 
