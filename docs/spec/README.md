@@ -57,7 +57,7 @@ its point in the spec.
 | OQ-10 | Platforms | Windows, macOS and Linux in v1 | 01 §1.8 |
 | OQ-11 | Rest regions | In-process stock as layered exact 2D regions (cylindrical layers in rotary Setups) | 04 §4.12.6 |
 | OQ-12 | File extensions | `.fluut`; `.post.toml`, `.machine.toml`, `.tools.toml`, `.template.toml` | 02 §2.0 |
-| OQ-13 | Procedural post import | v1 declarative only (Vectric, DeskProto); Fusion `.cps` hosted later; SheetCAM, FreeCAD not planned | 05 §5.10.3 |
+| OQ-13 | Procedural post import | v1 declarative only (Vectric); Fusion `.cps` hosted later; SheetCAM, FreeCAD not planned | 05 §5.10.3 |
 | OQ-14 | Post expression grammar | Small own grammar, specified in EBNF | 05 §5.4.3 |
 | OQ-15 | Stock between Setups | Carry the layered 2D stock model into the child Setup | 03 §3.9.6 |
 | OQ-16 | 5-axis | v1: 3-axis, rotary, indexed (A). Next: 3+2 (A+B). Simultaneous: future | 03 §3.9.2 |
