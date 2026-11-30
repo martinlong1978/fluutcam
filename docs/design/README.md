@@ -56,3 +56,4 @@ the product owner straight away.
 | [D15b](D15b-toolpath-parameters-2.md) | Toolpath parameter definitions, part 2 (the other 19 v1 types) | `fluut-model`, `fluut-cam` | 03 §3.10, 04 §4.13.7 |
 | [D16](D16-tool-library-import.md) | Tool library import (Fusion JSON built; Vectric `.vtdb` designed) | `fluut-post-import`, `fluut-cli` | 02 §2.5, 05 §5.10.5 |
 | [D17](D17-telemetry-and-channels.md) | Telemetry policy (recommendation, pending the maintainer) and release channels (stable, beta) | CI, `fluut-core::update` | 06 §6.4, §6.5 |
+| [D18](D18-controller-capabilities.md) | Controller capability table for the built-in post library (13 controllers, cited to public documentation), engine gaps, layer tree check, CI interpreters | `fluut-post` | 05 §5.2, §5.6, §5.8 |
