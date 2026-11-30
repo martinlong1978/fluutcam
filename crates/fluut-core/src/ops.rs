@@ -262,10 +262,7 @@ impl Session {
         if let Some(j) = self.doc_journal_mut() {
             let target = journal_path(&path);
             j.move_to(&target, &file_hash(&saved.bytes)).map_err(|e| {
-                Diagnostic::error(
-                    "model.journal.reset",
-                    format!("{}: {e}", target.display()),
-                )
+                Diagnostic::error("model.journal.reset", format!("{}: {e}", target.display()))
             })?;
         }
         Ok(())

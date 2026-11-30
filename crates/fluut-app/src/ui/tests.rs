@@ -22,6 +22,7 @@ mod machines;
 mod orientation;
 mod post_import;
 mod reach;
+mod recovery;
 mod setup_edit;
 mod tool_import;
 mod tool_libs;

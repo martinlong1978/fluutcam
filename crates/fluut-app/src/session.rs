@@ -14,13 +14,17 @@
 //! edits change `Session::project` directly. When M4 lands `apply`, undo and
 //! the journal, this is the file that changes.
 
-use crate::jobs::{CalcTargets, Edit, Event, JobCx, Outcome, PostRequest, Request};
+use crate::jobs::{
+    CalcTargets, Edit, Event, JobCx, Outcome, PostRequest, Recovery, RecoveryOffer, Request,
+};
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
 use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
 use fluut_core::ops::MachineChoice;
-use fluut_core::{JobReport, JobState, NodeId, PostOptions, Session, SetupFrame, Targets};
+use fluut_core::{
+    JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
+};
 use fluut_core::{SimResult, SimSettings};
 use fluut_geom::Point3;
 use fluut_model::PValue;
@@ -36,7 +40,11 @@ use std::collections::VecDeque;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Duration;
+
+/// How long the worker waits for a request before it writes the journal out.
+const JOURNAL_IDLE: Duration = Duration::from_secs(1);
 
 /// The codes of the machine's speed and feed checks (`validate` with the
 /// machine's limits).
@@ -308,7 +316,10 @@ fn file_name(p: &Path) -> String {
 }
 
 /// Starts the worker thread.
-pub(crate) fn spawn(wake: Box<dyn Fn() + Send>) -> (Sender<Request>, Receiver<Event>) {
+pub(crate) fn spawn(
+    wake: Box<dyn Fn() + Send>,
+    journal: bool,
+) -> (Sender<Request>, Receiver<Event>) {
     let (req_tx, req_rx) = channel();
     let (ev_tx, ev_rx) = channel();
     std::thread::Builder::new()
@@ -319,18 +330,29 @@ pub(crate) fn spawn(wake: Box<dyn Fn() + Send>) -> (Sender<Request>, Receiver<Ev
                 wake,
                 state: None,
                 revision: 0,
+                journal,
+                clock: std::time::Instant::now(),
             };
             let mut pending = VecDeque::new();
             loop {
                 let r = match pending.pop_front() {
                     Some(r) => r,
-                    None => match req_rx.recv() {
+                    // An idle second writes the journal out (D06 §7.3).
+                    None => match req_rx.recv_timeout(JOURNAL_IDLE) {
                         Ok(r) => r,
-                        Err(_) => break,
+                        Err(RecvTimeoutError::Timeout) => {
+                            w.sync_journal(false);
+                            continue;
+                        }
+                        Err(RecvTimeoutError::Disconnected) => {
+                            w.sync_journal(true);
+                            break;
+                        }
                     },
                 };
                 let Request::Scrub { .. } = r else {
                     w.run(r);
+                    w.sync_journal(false);
                     continue;
                 };
                 // Serve only the latest of the scrubs that have queued up.
@@ -385,6 +407,10 @@ struct Worker {
     wake: Box<dyn Fn() + Send>,
     state: Option<State>,
     revision: u64,
+    /// Whether edits are journalled (issue #65).
+    journal: bool,
+    /// Zero of the journal's clock.
+    clock: std::time::Instant,
 }
 
 impl Worker {
@@ -409,7 +435,7 @@ impl Worker {
             st.edit_error = None;
         }
         match r {
-            Request::Open(cx, path) => self.open(&cx, path),
+            Request::Open(cx, path, recovery) => self.open(&cx, path, recovery),
             Request::New(cx, path, units) => {
                 let outcome = self.new_project(&path, units);
                 self.finish(&cx, outcome);
@@ -615,19 +641,76 @@ impl Worker {
         self.send(Event::Frame(Arc::new(frame)));
     }
 
-    fn open(&mut self, cx: &JobCx, path: PathBuf) {
+    /// Makes `st` the open project. The project it replaces is closed
+    /// without saving (the UI has asked about unsaved changes), which
+    /// removes its journal.
+    fn replace_state(&mut self, st: State) {
+        if let Some(old) = self.state.replace(st) {
+            old.session.close();
+        }
+    }
+
+    /// Writes the journal out when it is due, or at once with `force`.
+    fn sync_journal(&mut self, force: bool) {
+        let now = if force {
+            u64::MAX
+        } else {
+            u64::try_from(self.clock.elapsed().as_millis()).unwrap_or(u64::MAX - 1)
+        };
+        if let Some(st) = self.state.as_mut() {
+            // A failed sync is not a failed edit: the records are written.
+            let _ = st.session.sync_journal(now);
+        }
+    }
+
+    fn open(&mut self, cx: &JobCx, path: PathBuf, recovery: Recovery) {
         cx.progress.set_total(1);
-        match Session::open(&path, &[]) {
+        // Opening the project that is already open starts it afresh: its
+        // own journal is not a crash's.
+        if self.state.as_ref().is_some_and(|s| s.path == path)
+            && let Some(old) = self.state.take()
+        {
+            old.session.close();
+        }
+        let found = Session::pending_recovery(&path);
+        if let (Recovery::Ask, Some(changes)) = (recovery, found) {
+            self.finish(
+                cx,
+                Outcome::RecoveryOffered(RecoveryOffer { path, changes }),
+            );
+            return;
+        }
+        if recovery == Recovery::Discard
+            && let Err(e) = Session::discard_recovery(&path)
+        {
+            let d = Diagnostic::error(
+                "model.journal.discard",
+                format!(
+                    "{}: {e}",
+                    fluut_model::journal::journal_path(&path).display()
+                ),
+            );
+            self.finish(cx, Outcome::Failed(vec![d]));
+            return;
+        }
+        let opts = OpenOptions {
+            journal: self.journal,
+            recover: recovery == Recovery::Recover,
+            ..OpenOptions::default()
+        };
+        match Session::open_with(&path, &opts) {
             Ok(session) => {
-                self.state = Some(State::new(session, path.clone()));
+                self.replace_state(State::new(session, path.clone()));
                 cx.progress.advance();
                 self.snapshot();
-                self.finish(
-                    cx,
-                    Outcome::Opened {
-                        file: file_name(&path),
-                    },
-                );
+                let file = file_name(&path);
+                let outcome = match found {
+                    Some(changes) if recovery == Recovery::Recover => {
+                        Outcome::Recovered { file, changes }
+                    }
+                    _ => Outcome::Opened { file },
+                };
+                self.finish(cx, outcome);
             }
             Err(d) => self.finish(cx, Outcome::Failed(d)),
         }
@@ -636,10 +719,15 @@ impl Worker {
     /// Starts an empty project and makes it the open one.
     fn new_project(&mut self, path: &Path, units: DisplayUnit) -> Outcome {
         match Session::new_project(path, units) {
-            Ok(session) => {
+            Ok(mut session) => {
+                if self.journal
+                    && let Err(d) = session.start_journal()
+                {
+                    session.warnings.push(d);
+                }
                 let file = session.path.clone().unwrap_or_else(|| path.to_path_buf());
                 let name = file_name(&file);
-                self.state = Some(State::new(session, file));
+                self.replace_state(State::new(session, file));
                 self.snapshot();
                 Outcome::Created { file: name }
             }

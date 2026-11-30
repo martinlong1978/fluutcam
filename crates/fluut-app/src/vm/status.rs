@@ -80,6 +80,25 @@ impl StatusVm {
             None => (tr("job-idle"), false),
             Some((_, o)) => match o {
                 Outcome::Opened { file } => (tr_args("job-opened", &[("file", file)]), false),
+                Outcome::Recovered { file, changes } => (
+                    tr_args(
+                        "job-recovered",
+                        &[("file", file), ("count", &changes.to_string())],
+                    ),
+                    false,
+                ),
+                Outcome::RecoveryOffered(o) => (
+                    tr_args(
+                        "job-recovery-offered",
+                        &[(
+                            "file",
+                            &o.path
+                                .file_name()
+                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                        )],
+                    ),
+                    false,
+                ),
                 Outcome::Created { file } => (tr_args("job-created", &[("file", file)]), false),
                 Outcome::Saved { file } => (tr_args("job-saved", &[("file", file)]), false),
                 Outcome::Imported { file, bodies } => (

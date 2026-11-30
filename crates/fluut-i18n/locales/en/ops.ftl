@@ -129,3 +129,12 @@ posts-import-use = Use this post
 posts-import-used = Post now uses this post.
 posts-import-no-project = Open a project to use the post.
 posts-import-close = Close
+
+# Recover after a crash (issue #65)
+recover-title = Recover unsaved changes?
+recover-text = FluutCAM did not close { $name } properly last time. { $count } changes made since its last save were kept.
+recover-note = Recover opens the project with those changes, still unsaved. Discard throws them away and opens the project as last saved.
+recover-recover = Recover
+recover-discard = Discard changes
+recover-cancel = Not now
+recover-keys = Keys: R recovers, D discards, Esc or N does nothing now.

@@ -306,10 +306,7 @@ impl Session {
         }
         let target = journal_path(&path);
         let fail = |e: &dyn std::fmt::Display| {
-            Diagnostic::error(
-                "model.journal.create",
-                format!("{}: {e}", target.display()),
-            )
+            Diagnostic::error("model.journal.create", format!("{}: {e}", target.display()))
         };
         let bytes = std::fs::read(&path).map_err(|e| fail(&e))?;
         let j = Journal::create(&target, &file_hash(&bytes)).map_err(|e| fail(&e))?;

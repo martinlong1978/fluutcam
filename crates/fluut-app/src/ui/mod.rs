@@ -265,6 +265,13 @@ impl FluutApp {
         self
     }
 
+    /// Replaces the worker, for a test that needs its journal on or off.
+    #[cfg(test)]
+    pub(crate) fn with_jobs(mut self, jobs: Jobs) -> FluutApp {
+        self.jobs = jobs;
+        self
+    }
+
     /// Opens the linked model `path` (`fluutcam <file.craftx>`): in a new
     /// project, or, when the project opened with it links the same design,
     /// with the offer to update that model instead (spec 02 §2.6.4).
@@ -433,6 +440,7 @@ impl FluutApp {
             });
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
+        project::recovery_prompt(ui.ctx(), &mut self.jobs, &self.ui);
         linked::offer(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         linked::report(ui.ctx(), &mut self.ui);
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);

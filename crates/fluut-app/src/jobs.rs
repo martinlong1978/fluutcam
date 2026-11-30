@@ -155,9 +155,31 @@ pub struct PostRequest {
     pub time: String,
 }
 
+/// What opening a project does with the unsaved changes a crash left in
+/// its journal (issue #65).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    /// Offer them, and open nothing, when there are any.
+    Ask,
+    /// Open the project with them applied.
+    Recover,
+    /// Throw them away, then open the project as saved.
+    Discard,
+}
+
+/// Unsaved changes found for a project, waiting for the user's answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryOffer {
+    pub path: PathBuf,
+    /// How many journal records there are.
+    pub changes: usize,
+}
+
 #[derive(Clone, Debug)]
 pub enum Request {
-    Open(JobCx, PathBuf),
+    /// Opens a project; `Recovery` says what to do with the unsaved
+    /// changes a crash left.
+    Open(JobCx, PathBuf, Recovery),
     New(JobCx, PathBuf, DisplayUnit),
     /// Saves to the project's file, or as the path.
     Save(JobCx, Option<PathBuf>),
@@ -233,6 +255,14 @@ pub enum Outcome {
     Opened {
         file: String,
     },
+    /// Opened with the unsaved changes of an earlier session applied.
+    Recovered {
+        file: String,
+        changes: usize,
+    },
+    /// Not opened: a crash left changes, and the user is to say what to do
+    /// with them.
+    RecoveryOffered(RecoveryOffer),
     Created {
         file: String,
     },
@@ -331,6 +361,9 @@ pub struct Jobs {
     pub updated: Option<Vec<fluut_core::reimport::ReimportReport>>,
     /// The last `.craftx` file read, until the UI takes it.
     pub link_read: Option<LinkRead>,
+    /// Unsaved changes a crash left for a project that was to be opened,
+    /// until the user answers.
+    pub recovery: Option<RecoveryOffer>,
     /// Jobs finished so far.
     pub finished: u64,
 }
@@ -346,7 +379,15 @@ impl Jobs {
     /// Starts the worker. `wake` is called after each event is sent, so the
     /// UI can repaint (it must not block).
     pub fn start(wake: impl Fn() + Send + 'static) -> Jobs {
-        let (tx, rx) = crate::session::spawn(Box::new(wake));
+        // The tests of this crate edit the sample projects where they are;
+        // they must not leave journals beside them.
+        Jobs::start_with(wake, !cfg!(test))
+    }
+
+    /// As [`Jobs::start`], saying whether every edit is journalled in
+    /// `name.fluut-autosave` beside the project (issue #65).
+    pub fn start_with(wake: impl Fn() + Send + 'static, journal: bool) -> Jobs {
+        let (tx, rx) = crate::session::spawn(Box::new(wake), journal);
         Jobs {
             tx,
             rx,
@@ -359,6 +400,7 @@ impl Jobs {
             created: None,
             updated: None,
             link_read: None,
+            recovery: None,
             finished: 0,
         }
     }
@@ -392,14 +434,21 @@ impl Jobs {
 
     /// Starts opening `path`. Ignored while a job runs.
     pub fn open(&mut self, path: PathBuf) {
+        self.open_with(path, Recovery::Ask);
+    }
+
+    /// As [`Jobs::open`], saying what to do with unsaved changes a crash
+    /// left for the project.
+    pub fn open_with(&mut self, path: PathBuf, recovery: Recovery) {
         if self.is_busy() {
             return;
         }
+        self.recovery = None;
         let name = path.file_name().map_or_else(
             || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        self.start_job(JobKind::Open, name, |cx| Request::Open(cx, path));
+        self.start_job(JobKind::Open, name, |cx| Request::Open(cx, path, recovery));
     }
 
     /// Starts a new empty project at `path` (`.fluut` is added when there
@@ -666,6 +715,7 @@ impl Jobs {
                         self.updated = Some(reports.clone());
                     }
                     Outcome::LinkRead(l) => self.link_read = Some(l.clone()),
+                    Outcome::RecoveryOffered(o) => self.recovery = Some(o.clone()),
                     _ => {}
                 }
                 self.finished += 1;

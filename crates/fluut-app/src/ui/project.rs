@@ -6,7 +6,7 @@
 
 use super::UiState;
 use crate::dialogs::{DialogKind, Dialogs, Picked};
-use crate::jobs::{JobKind, Jobs, Outcome, PostRequest};
+use crate::jobs::{JobKind, Jobs, Outcome, PostRequest, Recovery};
 use crate::text::{tr, tr_args};
 use crate::vm::unsaved::{Choice, Guard, Next, Saved, Seen, Step};
 use eframe::egui;
@@ -127,12 +127,76 @@ fn run(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: Next) {
 /// A close request of the window (its button, Alt+F4, a quit from the OS)
 /// with unsaved changes is cancelled and asked about instead.
 pub fn intercept_close(ctx: &egui::Context, jobs: &Jobs, state: &mut UiState) {
-    if state.closing || !ctx.input(|i| i.viewport().close_requested()) || !is_dirty(jobs) {
+    if !ctx.input(|i| i.viewport().close_requested()) {
+        return;
+    }
+    if state.closing || !is_dirty(jobs) {
+        // The window closes: what the journal holds is saved, or the user
+        // chose to leave it, so the next start has nothing to recover.
+        if let Some(s) = &jobs.snapshot {
+            let _ = fluut_core::Session::discard_recovery(&s.path);
+        }
         return;
     }
     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
     if state.pending.is_none() {
         state.pending = Some(Guard::new(Next::Close));
+    }
+}
+
+/// The question after a crash: Recover, Discard or Not now. Keys: R, D, N
+/// and Esc. Asked when a project to open has unsaved changes in its
+/// journal; nothing is opened until the answer, and Not now leaves the
+/// journal where it is.
+pub fn recovery_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &UiState) {
+    // The unsaved-changes question of the project that is open comes first.
+    if state.pending.is_some() {
+        return;
+    }
+    let Some(offer) = jobs.recovery.clone() else {
+        return;
+    };
+    let name = offer
+        .path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let mut answer = None;
+    egui::Modal::new(egui::Id::new("RecoveryModal")).show(ctx, |ui| {
+        ui.heading(tr("recover-title"));
+        ui.label(tr_args(
+            "recover-text",
+            &[("name", &name), ("count", &offer.changes.to_string())],
+        ));
+        ui.label(tr("recover-note"));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let recover = ui.button(tr("recover-recover"));
+            if ctx.memory(|m| m.focused().is_none()) {
+                recover.request_focus();
+            }
+            if recover.clicked() {
+                answer = Some(Recovery::Recover);
+            }
+            if ui.button(tr("recover-discard")).clicked() {
+                answer = Some(Recovery::Discard);
+            }
+            if ui.button(tr("recover-cancel")).clicked() {
+                jobs.recovery = None;
+            }
+        });
+        ui.weak(tr("recover-keys"));
+    });
+    let none = egui::Modifiers::NONE;
+    let key = |k| ctx.input_mut(|i| i.consume_key(none, k));
+    if key(egui::Key::Escape) || key(egui::Key::N) {
+        jobs.recovery = None;
+    } else if key(egui::Key::R) {
+        answer = Some(Recovery::Recover);
+    } else if key(egui::Key::D) {
+        answer = Some(Recovery::Discard);
+    }
+    if let Some(r) = answer {
+        jobs.open_with(offer.path, r);
     }
 }
 

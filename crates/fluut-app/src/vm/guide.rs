@@ -143,7 +143,10 @@ impl GuideState {
     pub fn observe(&mut self, last: Option<&(JobKind, Outcome)>) {
         match last {
             Some((_, Outcome::Posted { .. })) => self.posted = true,
-            Some((_, Outcome::Opened { .. } | Outcome::Created { .. })) => self.posted = false,
+            Some((
+                _,
+                Outcome::Opened { .. } | Outcome::Recovered { .. } | Outcome::Created { .. },
+            )) => self.posted = false,
             // The toolpath never came, so its tool has no home.
             Some((JobKind::AddToolpath, Outcome::Failed(_))) => self.pending_tool = None,
             _ => {}

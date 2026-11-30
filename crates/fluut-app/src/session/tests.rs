@@ -709,13 +709,19 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
         wake: Box::new(|| {}),
         state: None,
         revision: 0,
+        journal: false,
+        clock: std::time::Instant::now(),
     };
     let cx = |id| JobCx {
         id,
         cancel: crate::jobs::CancelToken::default(),
         progress: Arc::new(crate::jobs::Progress::default()),
     };
-    w.run(Request::Open(cx(1), project("block")));
+    w.run(Request::Open(
+        cx(1),
+        project("block"),
+        crate::jobs::Recovery::Ask,
+    ));
     let ok = cx(2);
     w.run(Request::Calculate(ok.clone(), CalcTargets::All));
     let st = w.state.as_mut().unwrap();
