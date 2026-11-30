@@ -56,7 +56,7 @@ fn label_starting(h: &Harness<'static, State>, start: &str) -> Option<String> {
 
 #[test]
 fn warnings_after_posting_show_in_a_window_with_details_on_expand() {
-    let d = block_without_arcs("post-warnings");
+    let d = block_without_arcs("warnings_window");
     let mut h = harness();
     h.step();
     open(&mut h, d.join("block.fluut"));
@@ -84,7 +84,7 @@ fn warnings_after_posting_show_in_a_window_with_details_on_expand() {
 
 #[test]
 fn no_window_without_warnings() {
-    let d = block_without_arcs("post-no-warnings");
+    let d = block_without_arcs("no_warnings_window");
     let mut h = harness();
     h.step();
     open(&mut h, d.join("block.fluut"));
