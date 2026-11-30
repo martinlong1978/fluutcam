@@ -261,6 +261,11 @@ impl Session {
             // Replayed through the new journal, so a second crash keeps them.
             let n = s.doc.replay(&records);
             s.project = s.doc.project().clone();
+            // Replayed imports and tool library references need their
+            // files loaded, as after an undo.
+            s.sync_store();
+            s.sync_tool_libraries();
+            warnings.append(&mut s.warnings);
             warnings.push(Diagnostic::warning(
                 "model.journal.recovered",
                 format!("recovered {n} of {} unsaved changes", records.len()),

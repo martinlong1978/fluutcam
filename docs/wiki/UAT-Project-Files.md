@@ -250,3 +250,68 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
   1. Click **Calculate all** and, while it runs, close the window.
 - **Expected:** The window "Unsaved changes" also says that a calculation or post is running and that closing the window stops it. For a simulation it says the simulation. **Cancel** lets the work go on.
 - [ ] Pass
+
+### UAT-PRJ-27 Recover after a crash
+
+- **Preconditions:** A saved project `crash-test.fluut` with at least one toolpath. FluutCAM is open on it.
+- **Steps:**
+  1. Add a Setup, change a toolpath setting and rename a toolpath. Do not save. The title bar shows `*`.
+  2. Wait two seconds, then stop FluutCAM without closing it: on Windows end it in Task Manager, on Linux and macOS run `kill -9` on the process.
+  3. Look in the project folder, then start FluutCAM and click **Open**, and choose `crash-test.fluut`.
+  4. In the question that appears, click **Recover**.
+- **Expected:** Step 3: next to `crash-test.fluut` there is a file `crash-test.fluut-autosave`. The window "Recover unsaved changes?" names `crash-test.fluut` and says how many changes were kept (three or more). Nothing is open behind it. Step 4: the project opens with the new Setup, the changed setting and the new name. The title bar shows `*`, and the status bar says the project was opened with the unsaved changes recovered. **Undo** steps back through the recovered changes. The file `crash-test.fluut` itself is still as you last saved it until you save.
+- [ ] Pass
+
+### UAT-PRJ-28 Discard after a crash
+
+- **Preconditions:** As UAT-PRJ-27 after step 2: a crash left changes for `crash-test.fluut`.
+- **Steps:**
+  1. Start FluutCAM from the command line with the project: `fluutcam crash-test.fluut`. (Or click **Open**.)
+  2. In the question, click **Discard changes**.
+  3. Close the window.
+  4. Open the project again.
+- **Expected:** Step 1 shows the question and nothing is open. Step 2: the project opens as last saved, with no `*`, and the status bar says "Opened crash-test.fluut". The file `crash-test.fluut-autosave` holds no changes. Step 4 opens the project at once, with no question.
+- [ ] Pass
+
+### UAT-PRJ-29 Not now keeps the changes
+
+- **Preconditions:** As UAT-PRJ-27 after step 2, and a second project open in FluutCAM.
+- **Steps:**
+  1. Click **Open** and choose `crash-test.fluut`.
+  2. In the question, click **Not now** (or press **Esc**).
+  3. Look at the title bar, then close FluutCAM and start it again.
+  4. Open `crash-test.fluut` once more and click **Recover**.
+- **Expected:** Step 2: the question closes, the second project is still open and unchanged, and nothing is deleted. Step 4: the question came again, and the recovered project has all of the changes.
+- [ ] Pass
+
+### UAT-PRJ-30 Saving or leaving without saving leaves nothing to recover
+
+- **Preconditions:** A saved project open, with the project folder visible.
+- **Steps:**
+  1. Make a change, wait two seconds, and click **Save**. Open the project again.
+  2. Make a change. Close the window and choose **Don't save**. Open the project again.
+  3. Make a change. Click **Open**, choose another project, and in "Unsaved changes" choose **Don't save**. Then open the first project again.
+  4. Make a change and choose **Save as** with a new name in a new folder. Make another change. Stop FluutCAM as in UAT-PRJ-27 step 2, and open the new file.
+- **Expected:** Steps 1 to 3: the project opens at once with no question, and no changes come back. Step 4: the question names the new file and says one change was kept; the old folder has no `.fluut-autosave` file; **Recover** gives the project with the second change but not the first (the first was saved by Save as).
+- [ ] Pass
+
+### UAT-PRJ-31 A project that was never saved again is recovered
+
+- **Preconditions:** None open.
+- **Steps:**
+  1. Click **New project**, name it `fresh`, choose a unit, then import a model and add a Setup. Do not save.
+  2. Stop FluutCAM as in UAT-PRJ-27 step 2.
+  3. Start FluutCAM, open `fresh.fluut` and click **Recover**.
+- **Expected:** The question appears and **Recover** gives a project with the model and the Setup, shown as unsaved. The model file is in the project folder.
+- [ ] Pass
+
+### UAT-PRJ-32 The recovery question and the unsaved-changes question
+
+- **Preconditions:** A crash left changes for `crash-test.fluut` (UAT-PRJ-27 step 2), and another project is open with an unsaved change.
+- **Steps:**
+  1. Click **Open** and choose `crash-test.fluut`.
+  2. In "Unsaved changes", click **Save**.
+  3. In the recovery question, click **Recover**.
+  4. Close the window.
+- **Expected:** Step 1 shows "Unsaved changes" first, about the project that is open. Step 2 saves it, and then the recovery question appears. Step 3 opens `crash-test.fluut` with its changes, shown as unsaved. Step 4 asks "Unsaved changes" for it, and **Save** saves the recovered changes.
+- [ ] Pass

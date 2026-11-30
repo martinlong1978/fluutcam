@@ -53,11 +53,27 @@ The undo history lives as long as the project is open. It is not saved with the 
 
 ## Recover
 
-FluutCAM has the machinery to keep an edit journal (`name.fluut-autosave`) and to replay it after a crash, but **it is not switched on in the window or the command line yet**. Today:
+FluutCAM keeps a journal of your changes while a project is open, so a crash or a power cut does not cost you the work since your last save. The journal is a file beside the project file, `name.fluut-autosave`, that FluutCAM writes after every change, including undo and redo. It is written to disk at least once a second. You never have to ask for it, and it adds no noticeable delay to an edit.
 
-- **Save often.** Anything you have not saved is lost if the program or the computer stops.
+**After a crash.** When you open a project that has a journal with changes in it (with **Open**, or by starting FluutCAM with the project), FluutCAM does not open it at once. It asks **Recover unsaved changes?** and says how many changes it kept:
+
+- **Recover** (the default button, or press **R**) opens the project with those changes put back. They are still **unsaved**: the title bar shows `*`, and closing asks the usual [question about unsaved changes](#unsaved-changes). Look the project over, then save it. Undo still works on the recovered changes.
+- **Discard changes** (or press **D**) throws the changes away and opens the project as last saved.
+- **Not now** (or press **Esc** or **N**) opens nothing and keeps the journal, so the question comes again next time. Nothing is lost by waiting. If another project is open, it stays open.
+
+FluutCAM never deletes a journal that holds changes unless you choose **Discard changes**, close the window and choose **Don't save**, or open another project and choose **Don't save**.
+
+**What clears the journal.** A save (**Save**, **Save as**) writes the project file and starts the journal over, empty. A clean close, with nothing to save or after **Save** or **Don't save**, removes it. **Save as** moves it to sit beside the new file. A project that has not been saved since it was created is saved empty when you create it, so its journal works from the first change.
+
+The journal is tied to one version of the project file. If the file was changed outside FluutCAM after the crash (a newer save, an edit in a text editor), the old journal no longer fits it, and FluutCAM does not offer it.
+
+**On the command line.** The journal also protects work done with `fluut run` and `fluut model update`. If a crash left changes for a project, those two commands stop with a message and do not touch the project. Use `fluut recover <project>` to apply the changes and save the project, or `fluut recover <project> --discard` to throw them away. See [Command line](Command-Line#recover-after-a-crash).
+
+**If something else goes wrong.**
+
 - If a save goes wrong, the previous version is in `name.fluut.bak`. Rename it to `name.fluut` to go back.
 - Crash reports are written to a folder on your computer and sent nowhere: `%LOCALAPPDATA%\FluutCAM\crashes` on Windows, `~/Library/Application Support/FluutCAM/crashes` on macOS, `~/.local/share/fluutcam/crashes` on Linux. If FluutCAM crashes, please look at the report and send it with a description if you are willing to; it holds the error, the version and your operating system, and no project data.
+- The journal sits beside the project and holds only your changes to the project file, not the model files; those are already in the project folder. If you keep projects in version control, leave `*.fluut-autosave` out of it.
 
 See [Known limits](Known-Limits).
 

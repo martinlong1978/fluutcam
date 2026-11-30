@@ -203,3 +203,69 @@ fn a_session_killed_mid_edit_is_recovered() {
     assert_eq!(r.project.setups[0].material.as_deref(), Some("Oak"));
     assert!(r.is_dirty());
 }
+
+/// The cost of journalling: the time of one typical edit with the journal
+/// off and on, on the `block` sample project. Run with
+/// `cargo test --release -p fluut-core --test autosave -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn the_cost_of_journalling_an_edit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/block");
+    let d = dir("cost");
+    for f in ["block.fluut", "block.step"] {
+        std::fs::copy(root.join(f), d.join(f)).unwrap();
+    }
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::copy(root.join("tools/shop.toml"), d.join("tools/shop.toml")).unwrap();
+    let path = d.join("block.fluut");
+    let run = |journal: bool| {
+        let opts = OpenOptions {
+            journal,
+            ..OpenOptions::default()
+        };
+        let mut s = Session::open_with(&path, &opts).unwrap();
+        let n = 2000;
+        let t = std::time::Instant::now();
+        for i in 0..n {
+            let feed = (1000 + i).to_string();
+            s.apply(Edit::set_toolpath_field(
+                "t1",
+                "tool_params.feed.cut",
+                Some(&feed),
+            ))
+            .unwrap();
+            // What the window's worker does after every request.
+            let _ = s.sync_journal(i as u64 * 100);
+        }
+        let per = t.elapsed() / n as u32;
+        s.close();
+        per
+    };
+    let off = run(false);
+    let on = run(true);
+    println!(
+        "edit without journal {off:?}, with journal {on:?}, added {:?}",
+        on.saturating_sub(off)
+    );
+}
+
+#[test]
+fn a_recovered_import_has_its_model_loaded() {
+    let d = dir("import");
+    let path = d.join("p.fluut");
+    let step =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/boss/boss.step");
+    let mut s = started(&path);
+    s.import_model(&step).unwrap();
+    let want = s.store.sources().count();
+    assert_eq!(want, 1);
+    drop(s);
+    assert!(Session::pending_recovery(&path).is_some());
+    let r = Session::open_with(&path, &journalled()).unwrap();
+    assert_eq!(r.project.geometry.len(), 1);
+    assert_eq!(r.store.sources().count(), want, "{:?}", r.warnings);
+    // The recovered import can be undone like any other.
+    let mut r = r;
+    r.undo().unwrap();
+    assert!(r.project.geometry.is_empty());
+}
