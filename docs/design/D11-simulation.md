@@ -87,6 +87,10 @@ Ray ∩ V uses the cheapest exact method (S5 measured the cost per ray):
   program.
 - Display: mesh extracted per tile by dual contouring on the tri-dexel intervals, updated only
   for dirty tiles. Optional colouring by deviation from the part (§5).
+- Rotary Setups (#45): the viewport draws their toolpaths in the stock frame by default (#44,
+  D13 §5.1), with `fluut_path::AxisPos::part_tip` and `part_points`, the relation of §3. Playback
+  places the tool with the same functions, so it runs along the drawn path over a fixed stock;
+  with the **Machine axes** view the tool stays at `xyz` and the stock mesh turns by A.
 
 ## 5. Verification
 

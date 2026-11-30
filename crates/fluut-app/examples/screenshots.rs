@@ -396,10 +396,24 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "rotary-machine-axes",
+        shows: "The same rotary toolpath with Machine axes on: drawn as the machine moves, in X and Z with A turning the part, as a row of lines above it",
+        crop: None,
+        run: |r| {
+            r.app().ui.selection = Selection::Toolpath("t3".into());
+            r.click("TOOLPATHS");
+            r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Machine axes")
+                .click();
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "rotary-orientation",
         shows: "The Orientation group of a rotary Setup: the model axis laid along the machine's A axis (parallel to X), and A = 0 toward",
         crop: Some((950, 170, 330, 700)),
         run: |r| {
+            // Back to the default drawing after the shot before.
+            r.app().ui.path_frame = fluut_app::scene::PathFrame::Part;
             r.click("SETUP");
             r.app().ui.selection = Selection::Setup("s1".into());
             r.app().ui.inspector_focus = Some("setup-orientation");

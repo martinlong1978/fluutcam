@@ -915,8 +915,8 @@ impl RibbonVm {
                     })
                     .collect();
                 g.push((GroupId::Calculate, vec![C::CalculateSelected, C::Calculate]));
-                g.push((GroupId::Selected, Self::selected_group()));
                 g.extend(self.show_group());
+                g.push((GroupId::Selected, Self::selected_group()));
                 g
             }
             Stage::Simulate => {

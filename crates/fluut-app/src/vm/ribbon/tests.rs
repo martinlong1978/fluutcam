@@ -215,8 +215,8 @@ fn stages_hold_their_commands() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
-            GroupId::Selected,
             GroupId::Show,
+            GroupId::Selected,
             GroupId::Edit,
             GroupId::Job
         ]
@@ -414,8 +414,8 @@ fn galleries_show_the_types_of_the_setup_kind() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
-            GroupId::Selected,
             GroupId::Show,
+            GroupId::Selected,
             GroupId::Edit,
             GroupId::Job
         ]
