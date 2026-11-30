@@ -137,6 +137,9 @@ pub struct UiState {
     /// How rotary toolpaths are drawn: wrapped round the part, or as the
     /// machine moves (#44).
     pub path_frame: crate::scene::PathFrame,
+    /// What the last right click in the viewport hit: `Some(Background)`
+    /// when nothing, so the menu is the background's; `None` otherwise (#27).
+    pub viewport_menu: Option<crate::vm::ribbon::Target>,
 }
 
 impl Default for UiState {
@@ -177,6 +180,7 @@ impl Default for UiState {
             new_for_link: None,
             view_roll: 0.0,
             path_frame: crate::scene::PathFrame::Part,
+            viewport_menu: None,
         }
     }
 }
@@ -417,6 +421,7 @@ impl FluutApp {
                 let mut tabs = Tabs {
                     jobs: &mut self.jobs,
                     ui: &mut self.ui,
+                    dialogs: &mut self.dialogs,
                     view: &mut self.view,
                     render: self.render.as_ref(),
                 };
@@ -586,6 +591,7 @@ impl eframe::App for FluutApp {
 struct Tabs<'a> {
     jobs: &'a mut Jobs,
     ui: &'a mut UiState,
+    dialogs: &'a mut Dialogs,
     view: &'a mut ViewportState,
     render: Option<&'a egui_wgpu::RenderState>,
 }
@@ -610,9 +616,11 @@ impl TabViewer for Tabs<'_> {
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
         match tab {
-            Tab::Browser => browser::show(ui, self.jobs, self.ui),
-            Tab::Viewport => viewport::show(ui, self.jobs, self.ui, self.view, self.render),
-            Tab::Inspector => inspector::show(ui, self.jobs, self.ui),
+            Tab::Browser => browser::show(ui, self.jobs, self.ui, self.dialogs),
+            Tab::Viewport => {
+                viewport::show(ui, self.jobs, self.ui, self.dialogs, self.view, self.render);
+            }
+            Tab::Inspector => inspector::show(ui, self.jobs, self.ui, self.dialogs),
             Tab::Messages => messages(ui, self.jobs, self.ui),
             Tab::Simulation => simulation::show(ui, self.jobs, self.ui, self.view),
         }

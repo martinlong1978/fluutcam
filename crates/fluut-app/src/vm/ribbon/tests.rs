@@ -98,6 +98,15 @@ fn ids_are_pinned_and_unique() {
         (Command::RollClockwise, "view.roll_cw"),
         (Command::RollAnticlockwise, "view.roll_ccw"),
         (Command::MachineAxes, "view.machine_axes"),
+        (Command::Rename, "selection.rename"),
+        (Command::MoveUp, "selection.move_up"),
+        (Command::MoveDown, "selection.move_down"),
+        (Command::Duplicate, "toolpath.duplicate"),
+        (Command::ToggleEnabled, "toolpath.toggle_enabled"),
+        (Command::Delete, "selection.delete"),
+        (Command::EditMachine, "setup.edit_machine"),
+        (Command::UpdateLinked, "model.update_linked"),
+        (Command::AddToolpathMenu, "toolpath.add_menu"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -135,8 +144,7 @@ fn stages_hold_their_commands() {
             "project.save_as",
             "model.import",
             "model.reimport",
-            "view.roll_cw",
-            "view.roll_ccw",
+            "model.update_linked",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -153,8 +161,12 @@ fn stages_hold_their_commands() {
             "setup.detach",
             "setup.stock",
             "setup.work_zero",
-            "view.roll_cw",
-            "view.roll_ccw",
+            "selection.rename",
+            "toolpath.duplicate",
+            "toolpath.toggle_enabled",
+            "selection.move_up",
+            "selection.move_down",
+            "selection.delete",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -168,8 +180,6 @@ fn stages_hold_their_commands() {
             "simulation.step_back",
             "simulation.step_forward",
             "view.machine_axes",
-            "view.roll_cw",
-            "view.roll_ccw",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -177,14 +187,7 @@ fn stages_hold_their_commands() {
     );
     assert_eq!(
         ids(&vm(&j, Stage::Post)),
-        [
-            "post.all",
-            "view.roll_cw",
-            "view.roll_ccw",
-            "edit.undo",
-            "edit.redo",
-            "job.cancel"
-        ]
+        ["post.all", "edit.undo", "edit.redo", "job.cancel"]
     );
     assert_eq!(
         ids(&vm(&j, Stage::Library)),
@@ -194,9 +197,8 @@ fn stages_hold_their_commands() {
             "library.import_post",
             "library.tools",
             "library.machines",
+            "setup.edit_machine",
             "library.posts",
-            "view.roll_cw",
-            "view.roll_ccw",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -213,8 +215,8 @@ fn stages_hold_their_commands() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
+            GroupId::Selected,
             GroupId::Show,
-            GroupId::View,
             GroupId::Edit,
             GroupId::Job
         ]
@@ -236,6 +238,13 @@ fn every_command_is_on_a_stage() {
         })
         .collect();
     for c in Command::all() {
+        // A grouping of the gallery types for context menus: the types are on
+        // the stage.
+        // The roll glyphs by the view cube are view navigation, like the cube
+        // itself: not ribbon commands.
+        if c == Command::AddToolpathMenu || c.roll_turn().is_some() {
+            continue;
+        }
         assert!(shown.contains(c.id()), "{}", c.id());
     }
 }
@@ -405,8 +414,8 @@ fn galleries_show_the_types_of_the_setup_kind() {
             GroupId::Gallery(Category::Rotary),
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
+            GroupId::Selected,
             GroupId::Show,
-            GroupId::View,
             GroupId::Edit,
             GroupId::Job
         ]
@@ -471,7 +480,7 @@ fn menu_commands(r: &RibbonVm, c: Command) -> Vec<(Command, bool)> {
         .into_iter()
         .map(|m| match m.action {
             MenuAction::Run(c) => (c, m.enabled),
-            other @ MenuAction::BaseOn(_) => panic!("{other:?}"),
+            other => panic!("{other:?}"),
         })
         .collect()
 }
@@ -568,6 +577,21 @@ fn machine_axes_is_a_toggle_for_rotary_setups() {
         let on = vm_framed(&shaft, stage, &tp, PathFrame::Machine);
         assert!(on.item(Command::MachineAxes).checked);
     }
+    // On the toolpath's menus (the Browser's and the viewport's, once)
+    // and in its inspector.
+    let r = vm_framed(&shaft, Stage::Model, &tp, PathFrame::Machine);
+    for viewport in [false, true] {
+        let menu = r.context_commands(Target::Toolpath, viewport);
+        let n = menu.iter().filter(|c| **c == Command::MachineAxes).count();
+        assert_eq!(n, 1, "viewport {viewport}");
+    }
+    assert!(r.offered(Command::MachineAxes));
+    assert!(RibbonVm::inspector_commands(Target::Toolpath).contains(&Command::MachineAxes));
+    let bg = vm_framed(&shaft, Stage::Model, &Selection::None, PathFrame::Part);
+    assert!(
+        bg.context_commands(Target::Background, true)
+            .contains(&Command::MachineAxes)
+    );
     shaft.calculate(CalcTargets::All);
     let r = vm_framed(&shaft, Stage::Toolpaths, &tp, PathFrame::Part);
     assert!(r.enabled(Command::MachineAxes));
@@ -577,7 +601,13 @@ fn machine_axes_is_a_toggle_for_rotary_setups() {
     let block = opened("block");
     let r = vm_framed(&block, Stage::Toolpaths, &Selection::None, PathFrame::Part);
     assert!(!ids(&r).contains(&"view.machine_axes"));
-    assert!(!r.enabled(Command::MachineAxes));
+    assert!(!r.enabled(Command::MachineAxes) && !r.offered(Command::MachineAxes));
+    let tp = Selection::Toolpath("t1".into());
+    let r = vm_framed(&block, Stage::Model, &tp, PathFrame::Part);
+    assert!(
+        !r.context_commands(Target::Toolpath, true)
+            .contains(&Command::MachineAxes)
+    );
     assert!(
         r.item(Command::MachineAxes)
             .tooltip
@@ -592,4 +622,210 @@ fn machine_axes_is_a_toggle_for_rotary_setups() {
         PathFrame::Part,
     );
     assert!(!r.enabled(Command::MachineAxes));
+}
+
+/// Every ribbon command that acts on a selected object is on that object's
+/// context menu, and every entry of a menu is a command of the ribbon (#27).
+#[test]
+fn every_command_acting_on_a_selection_is_on_its_context_menu() {
+    use crate::vm::setup::based_on;
+    let j = opened("block");
+    let selections = [
+        (Target::Setup, Selection::Setup("s1".into())),
+        (Target::Toolpath, Selection::Toolpath("t1".into())),
+        (
+            Target::Face,
+            Selection::Face {
+                setup: "s1".into(),
+                face: "f-pocket_block.1".into(),
+            },
+        ),
+        (Target::Background, Selection::None),
+        (Target::Model, Selection::None),
+    ];
+    let kind = SetupKind::ThreeAxis;
+    for (target, selection) in &selections {
+        assert_eq!(Target::of(selection) == *target, *target != Target::Model);
+        let r = vm_with(&j, Stage::Model, selection);
+        let on_menu = r.context_commands(*target, true);
+        for c in Command::all() {
+            if !c.targets().contains(target) {
+                continue;
+            }
+            // A gallery or a kind this Setup cannot hold is not offered.
+            let offered = match c {
+                Command::AddToolpath(t) => Category::ALL
+                    .into_iter()
+                    .any(|g| g.types().contains(&t) && g.allowed_in(kind)),
+                Command::NewBasedOn(k) => based_on::child_kinds(kind).contains(&k),
+                // Only a rotary Setup's toolpaths have two drawings.
+                Command::MachineAxes => kind == SetupKind::Rotary,
+                _ => true,
+            };
+            assert_eq!(
+                on_menu.contains(&c),
+                offered,
+                "{} on the {target:?} menu",
+                c.id()
+            );
+        }
+        // Whatever a menu lists is in the ribbon, on some stage.
+        let in_ribbon: BTreeSet<_> = Stage::ALL
+            .into_iter()
+            .flat_map(|s| vm_with(&j, s, selection).all_commands())
+            .map(Command::id)
+            .collect();
+        // View navigation is exempt, and the menu of galleries stands for them.
+        let exempt = |c: &Command| c.roll_turn().is_some() || *c == Command::AddToolpathMenu;
+        for c in on_menu.iter().filter(|c| !exempt(c)) {
+            assert!(
+                in_ribbon.contains(c.id()),
+                "{} is not in the ribbon",
+                c.id()
+            );
+        }
+        // The inspector offers part of the menu.
+        for c in RibbonVm::inspector_commands(*target)
+            .iter()
+            .filter(|c| r.offered(**c))
+        {
+            assert!(
+                on_menu.contains(c),
+                "{} is not on the {target:?} menu",
+                c.id()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_menu_entry_is_the_ribbon_command_itself() {
+    let j = opened("block");
+    let sel = Selection::Toolpath("t2".into());
+    let ribbon = vm_with(&j, Stage::Toolpaths, &sel);
+    let other_stage = vm_with(&j, Stage::Post, &sel);
+    let menu: Vec<_> = other_stage
+        .context_menu(Target::Toolpath, false)
+        .into_iter()
+        .flatten()
+        .collect();
+    assert!(menu.len() >= 8);
+    for item in &menu {
+        let c = ribbon.item(item.command);
+        // The same label, tooltip, enabled state and keys.
+        assert_eq!(item, &c, "{}", item.command.id());
+    }
+    // Keys in the tooltip; F2 and Del are plain keys.
+    let rename = ribbon.item(Command::Rename);
+    assert!(
+        rename.tooltip.starts_with("Rename (F2)"),
+        "{}",
+        rename.tooltip
+    );
+    let delete = ribbon.item(Command::Delete);
+    assert!(
+        delete.tooltip.starts_with("Delete (Del)"),
+        "{}",
+        delete.tooltip
+    );
+}
+
+#[test]
+fn toggling_a_toolpath_says_what_it_will_do() {
+    let mut j = opened("block");
+    let sel = Selection::Toolpath("t2".into());
+    let r = vm_with(&j, Stage::Toolpaths, &sel);
+    assert_eq!(r.item(Command::ToggleEnabled).label, "Disable");
+    j.edit(crate::jobs::Edit::Model(crate::vm::tree::enable_edit(
+        "t2", false,
+    )));
+    j.wait_snapshot();
+    let r = vm_with(&j, Stage::Toolpaths, &sel);
+    assert_eq!(r.item(Command::ToggleEnabled).label, "Enable");
+    assert!(r.item(Command::ToggleEnabled).enabled);
+    // No toolpath selected: greyed out, and it says why.
+    let r = vm_with(&j, Stage::Toolpaths, &Selection::Setup("s1".into()));
+    let t = r.item(Command::Duplicate);
+    assert!(!t.enabled);
+    assert!(
+        t.tooltip.ends_with("Select a toolpath first."),
+        "{}",
+        t.tooltip
+    );
+}
+
+#[test]
+fn a_greyed_out_command_says_why() {
+    let j = opened("block");
+    let first = vm_with(&j, Stage::Setup, &Selection::Toolpath("t1".into()));
+    let up = first.item(Command::MoveUp);
+    assert!(!up.enabled);
+    assert!(up.tooltip.contains("first in its list"), "{}", up.tooltip);
+    assert!(first.item(Command::MoveDown).enabled);
+    let last = vm_with(&j, Stage::Setup, &Selection::Toolpath("t3".into()));
+    assert!(
+        last.item(Command::MoveDown)
+            .tooltip
+            .contains("last in its list")
+    );
+    let none = vm_with(&j, Stage::Setup, &Selection::None);
+    for c in [Command::Rename, Command::Delete, Command::MoveUp] {
+        let i = none.item(c);
+        assert!(!i.enabled && i.tooltip.contains("Select a Setup or toolpath"));
+    }
+    let i = none.item(Command::UpdateLinked);
+    assert!(
+        !i.enabled && i.tooltip.contains("links no model"),
+        "{}",
+        i.tooltip
+    );
+    // Without a project every one of them says so.
+    let closed = Jobs::start(|| {});
+    let r = vm(&closed, Stage::Setup);
+    for c in [
+        Command::Stock,
+        Command::Delete,
+        Command::Calculate,
+        Command::Simulate,
+    ] {
+        let i = r.item(c);
+        assert!(i.tooltip.contains("Open a project first."), "{}", i.tooltip);
+    }
+    // A command that runs has no reason.
+    assert_eq!(first.why_not(Command::MoveDown), None);
+}
+
+#[test]
+fn a_setup_another_is_based_on_cannot_be_deleted_or_moved_past_it() {
+    let mut j = opened("block");
+    j.add_setup(SetupKind::ThreeAxis, Some("s1"));
+    j.wait();
+    let r = vm_with(&j, Stage::Setup, &Selection::Setup("s1".into()));
+    let del = r.item(Command::Delete);
+    assert!(!del.enabled);
+    assert!(del.tooltip.contains("based on this one"), "{}", del.tooltip);
+    let down = r.item(Command::MoveDown);
+    assert!(
+        !down.enabled && down.tooltip.contains("based on"),
+        "{}",
+        down.tooltip
+    );
+    let child = j.snapshot.as_ref().unwrap().project.setups[1].id.clone();
+    let r = vm_with(&j, Stage::Setup, &Selection::Setup(child));
+    assert!(r.item(Command::Delete).enabled);
+}
+
+#[test]
+fn the_add_toolpath_menu_groups_the_types_the_setup_can_hold() {
+    let j = opened("block");
+    let r = vm_with(&j, Stage::Model, &Selection::Setup("s1".into()));
+    let menu = r.item(Command::AddToolpathMenu).menu.unwrap();
+    let names: Vec<_> = menu.iter().map(|m| m.label.as_str()).collect();
+    // A 3-axis Setup has no rotary types.
+    assert_eq!(names, ["2D", "Holes", "3D", "Utility"]);
+    let MenuAction::Submenu(items) = &menu[0].action else {
+        panic!("{:?}", menu[0]);
+    };
+    assert_eq!(items.len(), Category::TwoD.types().len());
+    assert!(items.iter().all(|i| i.enabled));
 }

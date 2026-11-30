@@ -4,15 +4,14 @@
 
 use super::{UiState, ribbon, status_colour, tool_libs};
 use crate::brand::{self, Palette, c};
+use crate::dialogs::Dialogs;
 use crate::jobs::{Edit, Jobs};
 use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::Selection;
-use crate::vm::ribbon::{Command, MenuAction};
+use crate::vm::ribbon::Target;
 use crate::vm::tool_libs::ToolLibRow;
-use crate::vm::tree::{
-    RowStatus, TreeVm, delete_edit, drop_edit, enable_edit, name_of, rename_edit, step_edit,
-};
+use crate::vm::tree::{RowStatus, TreeVm, drop_edit, name_of, rename_edit};
 use eframe::egui::{self, Pos2, Sense, Shape, Stroke, Vec2};
 
 fn colour(st: RowStatus) -> egui::Color32 {
@@ -33,7 +32,7 @@ pub struct Renaming {
     pub focused: bool,
 }
 
-fn start_rename(snap: &Snapshot, state: &mut UiState, item: &Selection) {
+pub(super) fn start_rename(snap: &Snapshot, state: &mut UiState, item: &Selection) {
     if let Some(text) = name_of(snap, item) {
         state.renaming = Some(Renaming {
             item: item.clone(),
@@ -69,123 +68,18 @@ fn rename_field(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
     }
 }
 
-/// F2 renames the selection, Del removes it. Text fields keep the keys.
-fn keys(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, snap: &Snapshot) {
-    if ctx.egui_wants_keyboard_input() || state.renaming.is_some() || state.pick.is_some() {
-        return;
-    }
-    let pressed = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
-    if pressed(egui::Key::F2) {
-        let item = state.selection.clone();
-        start_rename(snap, state, &item);
-    } else if pressed(egui::Key::Delete)
-        && let Some(e) = delete_edit(&state.selection)
-    {
-        jobs.edit(Edit::Model(e));
-    }
-}
-
-/// The context menu of a row: everything the row can do.
-fn menu(
-    ui: &mut egui::Ui,
-    jobs: &mut Jobs,
-    state: &mut UiState,
-    snap: &Snapshot,
-    item: &Selection,
-    enabled: Option<bool>,
-) {
-    if ui.button(tr("browser-rename")).clicked() {
-        start_rename(snap, state, item);
-        ui.close();
-    }
-    for (id, up) in [("browser-move-up", true), ("browser-move-down", false)] {
-        let e = step_edit(snap, item, up);
-        if ui
-            .add_enabled(e.is_some(), egui::Button::new(tr(id)))
-            .clicked()
-        {
-            jobs.edit(Edit::Model(e.expect("the button is enabled")));
-            ui.close();
-        }
-    }
-    if let (Selection::Toolpath(id), Some(on)) = (item, enabled) {
-        if ui
-            .add_enabled(!jobs.is_busy(), egui::Button::new(tr("browser-duplicate")))
-            .clicked()
-        {
-            jobs.duplicate_toolpath(id);
-            ui.close();
-        }
-        let label = if on {
-            "browser-disable"
-        } else {
-            "browser-enable"
-        };
-        if ui.button(tr(label)).clicked() {
-            jobs.edit(Edit::Model(enable_edit(id, !on)));
-            ui.close();
-        }
-        // How a rotary toolpath is drawn (#44): the ribbon's toggle.
-        let vm = ribbon::vm_for(jobs, state, item);
-        let view = vm.item(Command::MachineAxes);
-        if view.enabled && ribbon::menu_command(ui, &view) {
-            ribbon::run_view(Command::MachineAxes, &vm, state);
-            ui.close();
-        }
-    }
-    if let Selection::Setup(id) = item {
-        // The machine the Setup uses, inherited or its own.
-        let machine = fluut_model::setup::resolve_setup(&snap.project, id)
-            .ok()
-            .and_then(|r| r.machine);
-        if ui.button(tr("browser-edit-machine")).clicked() {
-            super::machines::edit_for(state, machine.as_deref());
-            ui.close();
-        }
-        based_on_items(ui, jobs, state, item);
-    }
-    if ui.button(tr("browser-delete")).clicked() {
-        if let Some(e) = delete_edit(item) {
-            jobs.edit(Edit::Model(e));
-        }
-        ui.close();
-    }
-}
-
-/// The based-on commands of a Setup's row (#26): the ribbon's, for this
-/// Setup, with the same labels, enabled state and undo step.
-fn based_on_items(ui: &mut egui::Ui, jobs: &mut Jobs, state: &UiState, item: &Selection) {
-    let vm = ribbon::vm_for(jobs, state, item);
-    let new = ribbon::submenu(
-        ui,
-        &vm.item(Command::NewSetupBasedOn),
-        &tr("browser-new-based-on"),
-    );
-    let base = vm.item(Command::BaseOn);
-    let base = ribbon::submenu(ui, &base, &base.label);
-    let detach = vm.item(Command::Detach);
-    let detach = ui
-        .add_enabled(detach.enabled, egui::Button::new(&detach.label))
-        .on_hover_text(&detach.tooltip)
-        .on_disabled_hover_text(&detach.tooltip)
-        .clicked()
-        .then_some(MenuAction::Run(Command::Detach));
-    if let Some(a) = new.or(base).or(detach) {
-        ribbon::run_based_on(&a, &vm, jobs);
-        ui.close();
-    }
-}
-
 /// The name of a Setup or toolpath row: click selects, double click
-/// renames, drag moves, right click opens the menu.
+/// renames, drag moves, right click selects it and opens its menu. The
+/// menu offers the ribbon's own commands for the row (#27).
 fn name_row(
     ui: &mut egui::Ui,
     jobs: &mut Jobs,
     state: &mut UiState,
+    dialogs: &mut Dialogs,
     snap: &Snapshot,
-    row: (&Selection, &str, bool, Option<bool>),
+    row: (&Selection, &str, bool),
 ) -> Option<egui::Response> {
-    let (item, label, selected, enabled) = row;
+    let (item, label, selected) = row;
     if state.renaming.as_ref().is_some_and(|r| r.item == *item) {
         rename_field(ui, jobs, state);
         return None;
@@ -193,7 +87,7 @@ fn name_row(
     let r = ui
         .selectable_label(selected, label)
         .interact(Sense::click_and_drag());
-    if r.clicked() {
+    if r.clicked() || r.secondary_clicked() {
         state.selection = item.clone();
     }
     if r.double_clicked() {
@@ -213,8 +107,27 @@ fn name_row(
     {
         jobs.edit(Edit::Model(e));
     }
-    r.context_menu(|ui| menu(ui, jobs, state, snap, item, enabled));
+    r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, item));
     Some(r)
+}
+
+/// The context menu of the Setup or toolpath of a row (#27).
+fn object_menu(
+    ui: &mut egui::Ui,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    dialogs: &mut Dialogs,
+    item: &Selection,
+) {
+    let vm = ribbon::vm_for(jobs, state, item);
+    ribbon::context_menu(ui, &vm, Target::of(item), false, (jobs, state, dialogs));
+}
+
+/// The context menu of the model and its bodies (#27).
+fn model_menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
+    let selection = state.selection.clone();
+    let vm = ribbon::vm_for(jobs, state, &selection);
+    ribbon::context_menu(ui, &vm, Target::Model, false, (jobs, state, dialogs));
 }
 
 /// Status icon: a different shape per state, so colour is not the only
@@ -282,7 +195,7 @@ fn status_icon(ui: &mut egui::Ui, st: RowStatus, text: &str) {
     }
 }
 
-pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
+pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
     let vm = TreeVm::new(
         jobs.snapshot.as_deref(),
         jobs.running.as_ref(),
@@ -295,7 +208,6 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
     let Some(snap) = jobs.snapshot.clone() else {
         return;
     };
-    keys(ui.ctx(), jobs, state, &snap);
     let p = Palette::get(state.dark);
     egui::ScrollArea::vertical().show(ui, |ui| {
         for s in &vm.setups {
@@ -303,7 +215,14 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
                 .show_header(ui, |ui| {
                     let item = Selection::Setup(s.id.clone());
-                    name_row(ui, jobs, state, &snap, (&item, &s.label, s.selected, None));
+                    name_row(
+                        ui,
+                        jobs,
+                        state,
+                        dialogs,
+                        &snap,
+                        (&item, &s.label, s.selected),
+                    );
                     ui.label(egui::RichText::new(&s.detail).color(c(p.weak_text)).small());
                 })
                 .body(|ui| {
@@ -311,22 +230,27 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
                         ui.horizontal(|ui| {
                             status_icon(ui, t.status, &t.status_text);
                             let item = Selection::Toolpath(t.id.clone());
-                            let row = (&item, t.label.as_str(), t.selected, Some(t.enabled));
-                            if let Some(r) = name_row(ui, jobs, state, &snap, row) {
+                            let row = (&item, t.label.as_str(), t.selected);
+                            if let Some(r) = name_row(ui, jobs, state, dialogs, &snap, row) {
                                 r.on_hover_text(&t.detail);
                             }
                         });
                     }
                 });
         }
-        egui::CollapsingHeader::new(tr("browser-model"))
+        let model = egui::CollapsingHeader::new(tr("browser-model"))
             .default_open(true)
             .show(ui, |ui| {
                 for b in &vm.bodies {
-                    ui.label(b);
+                    // A body is part of the model: its menu is the model's.
+                    let r = ui.add(egui::Label::new(b).sense(Sense::click()));
+                    r.context_menu(|ui| model_menu(ui, jobs, state, dialogs));
                 }
                 super::linked::model_panel(ui, jobs, state, p);
             });
+        model
+            .header_response
+            .context_menu(|ui| model_menu(ui, jobs, state, dialogs));
         tool_libraries(ui, jobs, state, &vm.tool_libraries, p);
     });
 }

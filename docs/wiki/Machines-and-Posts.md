@@ -20,7 +20,7 @@ What the machine is used for today: FluutCAM warns when a spindle speed or feed 
 
 ## The Machines window
 
-Click **Machines** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…** (the window then opens at that Setup's machine). A project must be open: your machines live in its `machines/` folder.
+Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…** (the window then opens at that Setup's machine). A project must be open: your machines live in its `machines/` folder.
 
 ![The Machines window](images/machines-window.png)
 

@@ -21,6 +21,7 @@ mod machine_axes;
 mod machines;
 mod orientation;
 mod post_import;
+mod reach;
 mod setup_edit;
 mod tool_import;
 mod tool_libs;
@@ -334,7 +335,10 @@ fn calculate_selected_calculates_the_selection() {
     h.get_by_label("Pocket floor raster").click();
     h.run_steps(2);
     stage(&mut h, "TOOLPATHS");
-    h.get_by_label("Calculate selected").click();
+    h.get_all_by_label("Calculate selected")
+        .next()
+        .unwrap()
+        .click();
     h.run_steps(2);
     settle(&mut h);
     let snap = app(&mut h).jobs.snapshot.clone().unwrap();
@@ -617,7 +621,10 @@ fn ribbon_adds_setups_and_toolpaths_and_undoes() {
     assert_eq!(app(&mut h).ui.selection, Selection::Setup("s1".into()));
     h.get_all_by_label("Setup 1").next().unwrap();
     // New Setup based on the selected one: a 3-axis parent offers 3-axis.
-    h.get_by_label("New Setup based on selected").click();
+    h.get_all_by_label("New Setup based on selected")
+        .next()
+        .unwrap()
+        .click();
     h.run_steps(3);
     h.get_by_label("3-axis Setup").click();
     h.run_steps(2);

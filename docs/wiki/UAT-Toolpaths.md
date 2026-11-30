@@ -357,7 +357,20 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** For each toolpath the bar and the ring move while it calculates; they do not sit at 0%. After **Cancel** the status bar says "Cancelled" within about a second, and the toolpath has no path.
 - [ ] Pass
 
-### UAT-TP-37 A rotary toolpath wraps round the part
+### UAT-TP-37 The Selected group of the ribbon and the model's menu
+
+- **Preconditions:** `block` open and calculated.
+- **Steps:**
+  1. In the Toolpaths stage select the first toolpath. Look at the **Selected** group.
+  2. Click **Rename**, type a name and press Enter. Press **F2** and **Esc**.
+  3. Click **Disable**, then **Enable**, **Duplicate** and **Delete** in turn.
+  4. Select a Setup that another is based on and look at **Delete**.
+  5. Right-click **Model** in the Browser.
+  6. Look at the Model stage of the ribbon.
+- **Expected:** Step 1: **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down** and **Delete**; **Move up** is greyed out with "It is the first in its list." Step 2: the row turns into a name box; F2 starts the same rename and Esc cancels it. Step 3: each is one undo step and the same as in the Browser menu. Step 4: **Delete** is greyed out and says that another Setup is based on this one. Step 5: the menu has **Import model**, **Re-import** and **Update linked model**, the last greyed out unless a model is linked. Step 6: the same three commands are in the Import group.
+- [ ] Pass
+
+### UAT-TP-38 A rotary toolpath wraps round the part
 
 - **Preconditions:** `shaft/shaft.fluut` open.
 - **Steps:**
@@ -368,20 +381,20 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** At step 2 the path lies on the shaft all the way round, not as a row of upright lines above it. Seen along the axis it is a ring round the part, and the turns look round, not cornered. The rapids and the moves in and out are on the same side of the part as the cuts they lead to. At step 3 "Large diameter" is selected: the path turns bright orange and its name shows in the top-left corner. At step 4 the spiral winds round the shaft along its length.
 - [ ] Pass
 
-### UAT-TP-38 Machine axes shows the machine's X and Z travel
+### UAT-TP-39 Machine axes shows the machine's X and Z travel
 
-- **Preconditions:** UAT-TP-37 done, "Large diameter" selected.
+- **Preconditions:** UAT-TP-38 done, "Large diameter" selected.
 - **Steps:**
   1. In the ribbon's **Show** group, click **Machine axes**.
-  2. In the inspector, clear the **Machine axes** check box under the toolpath's name.
+  2. In the inspector, clear the **Machine axes** check box among the buttons under the toolpath's title.
   3. Right-click "Large diameter" in the Browser and tick **Machine axes**.
   4. Right-click the viewport without dragging and clear **Machine axes**.
   5. Open the **Simulate** stage and look at the **Show** group.
   6. Select a toolpath of a 3-axis Setup (open `block`) and open the **Toolpaths** stage.
-- **Expected:** At step 1 the button looks pressed and the path is drawn as the machine moves: lines above the shaft in X and Z, with no turn round it; the inspector's check box is ticked. Steps 2 to 4 each switch the drawing back or again, and all four places always agree. Clicking the path still selects the toolpath in either drawing. At step 5 **Machine axes** is there too, with the same state. At step 6 there is no **Show** group, and no **Machine axes** in the inspector or on the Browser row's context menu; the viewport's context menu has it greyed out, with a hover text saying only rotary Setups have it.
+- **Expected:** At step 1 the button looks pressed and the path is drawn as the machine moves: lines above the shaft in X and Z, with no turn round it; the inspector's check box is ticked. Steps 2 to 4 each switch the drawing back or again, and all four places always agree. Clicking the path still selects the toolpath in either drawing. At step 5 **Machine axes** is there too, with the same state. At step 6 there is no **Show** group, and no **Machine axes** in the inspector, on the Browser row's context menu or on the viewport's context menu.
 - [ ] Pass
 
-### UAT-TP-39 An indexed Setup's toolpath stays in its turned frame
+### UAT-TP-40 An indexed Setup's toolpath stays in its turned frame
 
 - **Preconditions:** `flipside/flipside.fluut` open.
 - **Steps:**

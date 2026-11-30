@@ -5,16 +5,16 @@
 
 use super::{UiState, help};
 use crate::brand::{self, Palette, c};
+use crate::dialogs::Dialogs;
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
 use crate::text::{data, tr, tr_args};
-use crate::vm::Selection;
 use crate::vm::inspector::{
     DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, height_edit, number_edit,
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
-use crate::vm::ribbon::Command;
+use crate::vm::ribbon::{RibbonVm, Target};
 use crate::vm::setup::{INHERIT, RowVm, RowWidget, SetupVm, reset_edit, setup_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
@@ -36,15 +36,15 @@ fn diag(ui: &mut egui::Ui, d: &DiagVm) {
     .on_hover_text(&d.code);
 }
 
-pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
+pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
     let vm = InspectorVm::new(jobs.snapshot.as_deref(), &state.selection);
     let p = *Palette::get(state.dark);
     match vm {
         InspectorVm::Empty(text) => {
             ui.label(text);
         }
-        InspectorVm::Setup(s) => setup(ui, jobs, state, &s, &p),
-        InspectorVm::Toolpath(t) => toolpath(ui, jobs, state, &t, &p),
+        InspectorVm::Setup(s) => setup(ui, (jobs, state, dialogs), &s, &p),
+        InspectorVm::Toolpath(t) => toolpath(ui, (jobs, state, dialogs), &t, &p),
     }
 }
 
@@ -123,17 +123,28 @@ fn section(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
     resp
 }
 
+/// The commands that change the selected object, as a row of buttons under
+/// its title: the ribbon's own, the same as on its context menu (#27).
+fn inspector_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
+    let (jobs, state, dialogs) = run_with;
+    let selection = state.selection.clone();
+    let vm = super::ribbon::vm_for(jobs, state, &selection);
+    let commands = RibbonVm::inspector_commands(Target::of(&selection));
+    super::ribbon::command_row(ui, &vm, commands, (jobs, state, dialogs));
+}
+
 /// The Setup editor: one section per group, each a grid whose columns line
 /// up with the others'. The group Stock or Work zero pointed at is
 /// outlined and scrolled to.
-fn setup(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, s: &SetupVm, p: &Palette) {
+fn setup(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+    s: &SetupVm,
+    p: &Palette,
+) {
+    let (jobs, state, dialogs) = run_with;
     ui.heading(&s.title);
-    // The ribbon's New Setup based on, for this Setup (#26).
-    let vm = super::ribbon::vm_for(jobs, state, &Selection::Setup(s.id.clone()));
-    let item = vm.item(Command::NewSetupBasedOn);
-    if let Some(a) = super::ribbon::submenu(ui, &item, &tr("browser-new-based-on")) {
-        super::ribbon::run_based_on(&a, &vm, jobs);
-    }
+    inspector_commands(ui, (jobs, state, dialogs));
     for d in &s.diagnostics {
         diag(ui, d);
     }
@@ -406,16 +417,16 @@ fn entry_with(
     None
 }
 
-fn toolpath(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, t: &ToolpathVm, p: &Palette) {
+fn toolpath(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+    t: &ToolpathVm,
+    p: &Palette,
+) {
+    let (jobs, state, dialogs) = run_with;
     ui.heading(&t.title);
     ui.label(egui::RichText::new(&t.subtitle).color(c(p.weak_text)));
-    // How a rotary toolpath is drawn (#44): the ribbon's toggle.
-    let selection = state.selection.clone();
-    let vm = super::ribbon::vm_for(jobs, state, &selection);
-    let view = vm.item(Command::MachineAxes);
-    if view.enabled && super::ribbon::menu_command(ui, &view) {
-        super::ribbon::run_view(Command::MachineAxes, &vm, state);
-    }
+    inspector_commands(ui, (jobs, state, dialogs));
     super::linked::broken_banner(ui, jobs, state, &t.id);
     for d in &t.general {
         diag(ui, d);

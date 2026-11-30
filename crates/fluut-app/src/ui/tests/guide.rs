@@ -13,7 +13,11 @@ use fluut_core::settings::Settings;
 
 /// The card's button of a label.
 fn step_button<'a>(h: &'a Harness<'static, State>, label: &'a str) -> egui_kittest::Node<'a> {
-    h.get_by_role_and_label(Role::Button, label)
+    // The inspector may have a button of the same name; the card is drawn
+    // over it, so it is the last.
+    h.get_all_by_role_and_label(Role::Button, label)
+        .last()
+        .unwrap_or_else(|| panic!("{label}"))
 }
 
 fn card_open(h: &mut Harness<'static, State>) {

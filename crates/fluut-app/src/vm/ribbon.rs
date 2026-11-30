@@ -11,6 +11,7 @@
 use super::Selection;
 use super::playback::{Playback, PlaybackVm, StockColour};
 use super::setup::based_on;
+use super::tree;
 use crate::jobs::Jobs;
 use crate::scene::PathFrame;
 use crate::session::Snapshot;
@@ -202,6 +203,55 @@ pub enum Command {
     /// Draw rotary toolpaths in machine space instead of wrapped round the
     /// part, or back (#44). A view option: it changes no project.
     MachineAxes,
+    /// Rename the selected Setup or toolpath (#27).
+    Rename,
+    MoveUp,
+    MoveDown,
+    /// Copy the selected toolpath to just after itself.
+    Duplicate,
+    /// Turn the selected toolpath off, or on again.
+    ToggleEnabled,
+    /// Remove the selected Setup or toolpath.
+    Delete,
+    /// Open the Machines window at the machine of the selected Setup.
+    EditMachine,
+    /// Update the linked models from their files.
+    UpdateLinked,
+    /// The menu of the toolpath types the current Setup can hold: what a
+    /// context menu offers instead of the galleries.
+    AddToolpathMenu,
+}
+
+/// The kind of object a context menu belongs to (#27).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Target {
+    /// The model and its bodies, in the Browser.
+    Model,
+    Setup,
+    Toolpath,
+    /// A face picked in the viewport.
+    Face,
+    /// The viewport where nothing is picked.
+    Background,
+}
+
+impl Target {
+    pub const ALL: [Target; 5] = [
+        Target::Model,
+        Target::Setup,
+        Target::Toolpath,
+        Target::Face,
+        Target::Background,
+    ];
+
+    pub fn of(selection: &Selection) -> Target {
+        match selection {
+            Selection::None => Target::Background,
+            Selection::Setup(_) => Target::Setup,
+            Selection::Toolpath(_) => Target::Toolpath,
+            Selection::Face { .. } => Target::Face,
+        }
+    }
 }
 
 impl Command {
@@ -245,8 +295,45 @@ impl Command {
             Command::RollClockwise,
             Command::RollAnticlockwise,
             Command::MachineAxes,
+            Command::Rename,
+            Command::MoveUp,
+            Command::MoveDown,
+            Command::Duplicate,
+            Command::ToggleEnabled,
+            Command::Delete,
+            Command::EditMachine,
+            Command::UpdateLinked,
+            Command::AddToolpathMenu,
         ]);
         v
+    }
+
+    /// The objects whose context menu offers the command, because it acts
+    /// on them (#27). The ribbon, the menus and the inspector share it.
+    pub fn targets(self) -> &'static [Target] {
+        use Target as T;
+        match self {
+            Command::ImportModel | Command::Reimport | Command::UpdateLinked => &[T::Model],
+            Command::NewSetupBasedOn
+            | Command::NewBasedOn(_)
+            | Command::BaseOn
+            | Command::Detach
+            | Command::EditMachine => &[T::Setup],
+            Command::Stock | Command::WorkZero => &[T::Setup, T::Face, T::Background],
+            Command::Rename | Command::MoveUp | Command::MoveDown | Command::Delete => {
+                &[T::Setup, T::Toolpath]
+            }
+            Command::Duplicate | Command::ToggleEnabled => &[T::Toolpath],
+            Command::AddToolpath(_) | Command::AddToolpathMenu => {
+                &[T::Setup, T::Face, T::Background]
+            }
+            Command::CalculateSelected => &[T::Setup, T::Toolpath, T::Face],
+            Command::Simulate => &[T::Setup, T::Toolpath, T::Face, T::Background],
+            Command::RollClockwise | Command::RollAnticlockwise => &[T::Background],
+            // The viewport's menu has it as a view command too.
+            Command::MachineAxes => &[T::Toolpath],
+            _ => &[],
+        }
     }
 
     /// The turn of the camera's roll this command asks for, radians:
@@ -325,6 +412,15 @@ impl Command {
             Command::RollClockwise => "view.roll_cw",
             Command::RollAnticlockwise => "view.roll_ccw",
             Command::MachineAxes => "view.machine_axes",
+            Command::Rename => "selection.rename",
+            Command::MoveUp => "selection.move_up",
+            Command::MoveDown => "selection.move_down",
+            Command::Duplicate => "toolpath.duplicate",
+            Command::ToggleEnabled => "toolpath.toggle_enabled",
+            Command::Delete => "selection.delete",
+            Command::EditMachine => "setup.edit_machine",
+            Command::UpdateLinked => "model.update_linked",
+            Command::AddToolpathMenu => "toolpath.add_menu",
         }
     }
 
@@ -369,6 +465,15 @@ impl Command {
             Command::RollClockwise => "ribbon-roll-cw",
             Command::RollAnticlockwise => "ribbon-roll-ccw",
             Command::MachineAxes => "ribbon-machine-axes",
+            Command::Rename => "ribbon-rename",
+            Command::MoveUp => "ribbon-move-up",
+            Command::MoveDown => "ribbon-move-down",
+            Command::Duplicate => "ribbon-duplicate",
+            Command::ToggleEnabled => "ribbon-disable",
+            Command::Delete => "ribbon-delete",
+            Command::EditMachine => "ribbon-edit-machine",
+            Command::UpdateLinked => "ribbon-update-linked",
+            Command::AddToolpathMenu => "ribbon-add-toolpath",
             Command::AddToolpath(_) => unreachable!("returned above"),
         })
     }
@@ -437,6 +542,15 @@ impl Command {
             Command::RollClockwise => "roll-cw",
             Command::RollAnticlockwise => "roll-ccw",
             Command::MachineAxes => "machine-axes",
+            Command::Rename => "rename",
+            Command::MoveUp => "move-up",
+            Command::MoveDown => "move-down",
+            Command::Duplicate => "duplicate",
+            Command::ToggleEnabled => "toggle-enabled",
+            Command::Delete => "delete",
+            Command::EditMachine => "edit-machine",
+            Command::UpdateLinked => "reload-model",
+            Command::AddToolpathMenu => "add-toolpath",
         }
     }
 
@@ -470,6 +584,24 @@ impl Command {
             }),
             _ => None,
         }
+    }
+
+    /// A key with no modifier: egui's name for it, and as shown in
+    /// tooltips. They are left to text fields, and do nothing while a name
+    /// is typed or a pick is on.
+    pub fn plain_key(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Command::Rename => Some(("F2", "F2")),
+            Command::Delete => Some(("Delete", "Del")),
+            _ => None,
+        }
+    }
+
+    /// The keys of the command as the tooltips of every place show them.
+    pub fn shortcut_text(self) -> Option<String> {
+        self.shortcut()
+            .map(Shortcut::text)
+            .or_else(|| self.plain_key().map(|(_, t)| t.to_owned()))
     }
 
     /// Whether the keys of the command are left to a focused text field.
@@ -519,9 +651,10 @@ pub enum GroupId {
     Library,
     /// How the toolpaths are drawn.
     Show,
-    View,
     Edit,
     Job,
+    /// What acts on the selected Setup or toolpath (#27).
+    Selected,
 }
 
 impl GroupId {
@@ -541,9 +674,9 @@ impl GroupId {
             GroupId::Output => "ribbon-group-output",
             GroupId::Library => "ribbon-group-library",
             GroupId::Show => "ribbon-group-show",
-            GroupId::View => "ribbon-group-view",
             GroupId::Edit => "ribbon-group-edit",
             GroupId::Job => "ribbon-group-job",
+            GroupId::Selected => "ribbon-group-selected",
             GroupId::Gallery(_) => unreachable!("returned above"),
         })
     }
@@ -571,6 +704,9 @@ pub enum MenuAction {
     Run(Command),
     /// Bases the current Setup on this one (#26).
     BaseOn(String),
+    /// A group of entries, opened as a submenu: the toolpath types of one
+    /// gallery. It runs nothing itself.
+    Submenu(Vec<MenuItemVm>),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -616,6 +752,17 @@ pub struct RibbonVm {
     based_on: Option<String>,
     /// `(id, name)` of the Setups it can be based on.
     parents: Vec<(String, String)>,
+    /// What the selection is, for the commands that act on a row.
+    pub selection: Selection,
+    /// The selected toolpath is on; `None` when none is selected.
+    pub toolpath_on: Option<bool>,
+    /// Where the selected row stands in its list (index, length).
+    place: Option<(usize, usize)>,
+    can_move_up: bool,
+    can_move_down: bool,
+    can_delete: bool,
+    /// The project links models that Update can read again.
+    has_links: bool,
     busy: bool,
     open: bool,
     has_geometry: bool,
@@ -665,6 +812,13 @@ impl RibbonVm {
             setup_name: None,
             based_on: None,
             parents: Vec::new(),
+            selection: cx.selection.clone(),
+            toolpath_on: None,
+            place: None,
+            can_move_up: false,
+            can_move_down: false,
+            can_delete: false,
+            has_links: false,
             busy: jobs.is_busy(),
             open: jobs.snapshot.is_some(),
             has_geometry: false,
@@ -686,6 +840,14 @@ impl RibbonVm {
                 .and_then(|id| fluut_model::setup::resolve_setup(&s.project, id).ok())
                 .map(|r| r.kind);
             vm.selected_toolpaths = selected_toolpaths(s, cx.selection);
+            vm.has_links = !s.links.is_empty();
+            vm.place = tree::position(s, cx.selection);
+            vm.can_move_up = tree::step_edit(s, cx.selection, true).is_some();
+            vm.can_move_down = tree::step_edit(s, cx.selection, false).is_some();
+            vm.can_delete = tree::can_delete(s, cx.selection);
+            if let Selection::Toolpath(id) = cx.selection {
+                vm.toolpath_on = s.project.toolpath(id).map(|(_, t)| t.is_enabled());
+            }
             if let Some(st) = setup.as_deref().and_then(|id| s.project.setup(id)) {
                 vm.setup_name = Some(crate::text::data(&st.name));
                 vm.based_on.clone_from(&st.based_on);
@@ -724,7 +886,10 @@ impl RibbonVm {
                     GroupId::File,
                     vec![C::NewProject, C::Open, C::Save, C::SaveAs],
                 ),
-                (GroupId::Import, vec![C::ImportModel, C::Reimport]),
+                (
+                    GroupId::Import,
+                    vec![C::ImportModel, C::Reimport, C::UpdateLinked],
+                ),
             ],
             Stage::Setup => vec![
                 (
@@ -738,6 +903,7 @@ impl RibbonVm {
                 ),
                 (GroupId::BasedOn, vec![C::BaseOn, C::Detach]),
                 (GroupId::Workpiece, vec![C::Stock, C::WorkZero]),
+                (GroupId::Selected, Self::selected_group()),
             ],
             Stage::Toolpaths => {
                 let mut g: Vec<_> = Category::ALL
@@ -749,6 +915,7 @@ impl RibbonVm {
                     })
                     .collect();
                 g.push((GroupId::Calculate, vec![C::CalculateSelected, C::Calculate]));
+                g.push((GroupId::Selected, Self::selected_group()));
                 g.extend(self.show_group());
                 g
             }
@@ -772,11 +939,11 @@ impl RibbonVm {
                     C::ImportPost,
                     C::LibraryTools,
                     C::LibraryMachines,
+                    C::EditMachine,
                     C::LibraryPosts,
                 ],
             )],
         };
-        groups.push((GroupId::View, vec![C::RollClockwise, C::RollAnticlockwise]));
         groups.push((GroupId::Edit, vec![C::Undo, C::Redo]));
         groups.push((GroupId::Job, vec![C::Cancel]));
         groups
@@ -796,7 +963,7 @@ impl RibbonVm {
     pub fn item(&self, c: Command) -> CommandVm {
         CommandVm {
             command: c,
-            label: c.label(),
+            label: self.label(c),
             tooltip: self.tooltip(c),
             icon: c.icon(),
             large: c.large(),
@@ -806,15 +973,36 @@ impl RibbonVm {
         }
     }
 
+    /// The label of `c` now: Disable turns into Enable for a toolpath that
+    /// is off.
+    pub fn label(&self, c: Command) -> String {
+        if c == Command::ToggleEnabled && self.toolpath_on == Some(false) {
+            return tr("ribbon-enable");
+        }
+        c.label()
+    }
+
+    /// The commands of the group of what acts on the selected Setup or
+    /// toolpath.
+    fn selected_group() -> Vec<Command> {
+        use Command as C;
+        vec![
+            C::Rename,
+            C::Duplicate,
+            C::ToggleEnabled,
+            C::MoveUp,
+            C::MoveDown,
+            C::Delete,
+        ]
+    }
+
     /// The hover text of `c`: its name and shortcut, whether it is still to
-    /// come, and for the based-on commands what they do to which Setup.
+    /// come, why it is greyed out, and for the based-on commands what they
+    /// do to which Setup.
     fn tooltip(&self, c: Command) -> String {
-        let label = c.label();
-        let mut tooltip = match c.shortcut() {
-            Some(k) => tr_args(
-                "ribbon-tooltip-shortcut",
-                &[("name", &label), ("keys", &k.text())],
-            ),
+        let label = self.label(c);
+        let mut tooltip = match c.shortcut_text() {
+            Some(k) => tr_args("ribbon-tooltip-shortcut", &[("name", &label), ("keys", &k)]),
             None => label,
         };
         if let Some(setup) = &self.setup_name {
@@ -831,16 +1019,85 @@ impl RibbonVm {
         }
         if c == Command::MachineAxes {
             tooltip = tr("ribbon-machine-axes-tooltip");
-            if !self.enabled(c) && self.open {
-                tooltip.push('\n');
-                tooltip.push_str(&tr("ribbon-machine-axes-not-rotary"));
-            }
         }
         if !c.wired() {
             tooltip.push('\n');
             tooltip.push_str(&tr("ribbon-coming"));
+        } else if let Some(why) = self.why_not(c) {
+            tooltip.push('\n');
+            tooltip.push_str(&why);
         }
         tooltip
+    }
+
+    /// Why `c` is greyed out, for its tooltip; `None` when it can run.
+    pub fn why_not(&self, c: Command) -> Option<String> {
+        if self.enabled(c) {
+            return None;
+        }
+        let row = matches!(self.selection, Selection::Setup(_) | Selection::Toolpath(_));
+        let toolpath = matches!(self.selection, Selection::Toolpath(_));
+        let no_setup = self.setup.is_none();
+        let specific = match c {
+            Command::NewProject | Command::Open | Command::ImportTools | Command::ImportPost
+                if !self.open =>
+            {
+                None
+            }
+            _ if !self.open => Some("why-no-project"),
+            Command::Cancel => Some("why-nothing-running"),
+            Command::Undo if !self.can_undo => Some("why-nothing-to-undo"),
+            Command::Redo if !self.can_redo => Some("why-nothing-to-redo"),
+            Command::PlayPause | Command::StepBack | Command::StepForward if !self.can_play => {
+                Some("why-no-simulation")
+            }
+            Command::Rename | Command::MoveUp | Command::MoveDown | Command::Delete if !row => {
+                Some("why-no-row")
+            }
+            Command::Duplicate | Command::ToggleEnabled if !toolpath => Some("why-no-toolpath"),
+            Command::MoveUp if self.place.is_some_and(|(i, _)| i == 0) => Some("why-first"),
+            Command::MoveDown if self.place.is_some_and(|(i, n)| i + 1 >= n) => Some("why-last"),
+            Command::MoveUp | Command::MoveDown if !self.busy => Some("why-move-based-on"),
+            Command::Delete if !self.can_delete => Some("why-delete-based-on"),
+            Command::UpdateLinked if !self.has_links => Some("why-no-links"),
+            Command::Reimport if !self.has_geometry => Some("why-no-model"),
+            Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
+            Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
+            Command::MachineAxes => Some("why-not-rotary"),
+            Command::CalculateSelected if self.selected_toolpaths.is_empty() => {
+                Some("why-no-selected-toolpaths")
+            }
+            Command::NewSetupBasedOn
+            | Command::NewBasedOn(_)
+            | Command::Stock
+            | Command::WorkZero
+            | Command::EditMachine
+            | Command::AddToolpathMenu
+            | Command::AddToolpath(_)
+                if no_setup =>
+            {
+                Some("why-no-setup")
+            }
+            _ => None,
+        };
+        let idle = !matches!(
+            c,
+            Command::PlayPause
+                | Command::StepBack
+                | Command::StepForward
+                | Command::RollClockwise
+                | Command::RollAnticlockwise
+                | Command::MachineAxes
+                | Command::LibraryMachines
+                | Command::EditMachine
+                | Command::Rename
+                | Command::MoveUp
+                | Command::MoveDown
+                | Command::Delete
+                | Command::ToggleEnabled
+        );
+        let key = specific.or_else(|| (self.busy && idle).then_some("why-busy"))?;
+        Some(tr(key))
     }
 
     /// The entries of a command that is a menu: the kinds a Setup based on
@@ -879,7 +1136,65 @@ impl RibbonVm {
                 };
                 Some(self.parents.iter().map(item).collect())
             }
+            Command::AddToolpathMenu => {
+                let kind = self.setup_kind;
+                let ready = self.enabled(c);
+                let groups = Category::ALL
+                    .into_iter()
+                    .filter(|g| kind.is_none_or(|k| g.allowed_in(k)))
+                    .map(|g| {
+                        let items = g
+                            .types()
+                            .iter()
+                            .map(|t| {
+                                let c = Command::AddToolpath(*t);
+                                MenuItemVm {
+                                    label: c.label(),
+                                    tooltip: self.tooltip(c),
+                                    enabled: self.enabled(c),
+                                    checked: false,
+                                    action: MenuAction::Run(c),
+                                }
+                            })
+                            .collect();
+                        MenuItemVm {
+                            label: g.label(),
+                            tooltip: String::new(),
+                            enabled: ready,
+                            checked: false,
+                            action: MenuAction::Submenu(items),
+                        }
+                    });
+                Some(groups.collect())
+            }
             _ => None,
+        }
+    }
+
+    /// The commands the inspector of an object offers: the ones that change
+    /// it, a part of its context menu (#27).
+    pub fn inspector_commands(target: Target) -> &'static [Command] {
+        use Command as C;
+        match target {
+            Target::Setup => &[
+                C::AddToolpathMenu,
+                C::CalculateSelected,
+                C::Simulate,
+                C::NewSetupBasedOn,
+                C::Rename,
+                C::Delete,
+            ],
+            Target::Toolpath => &[
+                C::CalculateSelected,
+                C::Simulate,
+                C::Duplicate,
+                C::ToggleEnabled,
+                C::Rename,
+                C::Delete,
+                C::MachineAxes,
+            ],
+            Target::Face => &[C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
+            Target::Model | Target::Background => &[],
         }
     }
 
@@ -888,11 +1203,73 @@ impl RibbonVm {
         let mut out = Vec::new();
         for c in self.commands() {
             out.push(c.command);
-            for m in c.menu.iter().flatten() {
-                if let MenuAction::Run(x) = m.action {
-                    out.push(x);
-                }
-            }
+            menu_commands(c.menu.as_deref().unwrap_or_default(), &mut out);
+        }
+        out
+    }
+
+    /// The context menu of an object: groups of commands, the most used
+    /// first. A command that cannot run now stays in, greyed out with its
+    /// reason in the tooltip. The viewport adds the view commands (#27).
+    pub fn context_menu(&self, target: Target, viewport: bool) -> Vec<Vec<CommandVm>> {
+        use Command as C;
+        let mut groups: Vec<Vec<Command>> = match target {
+            Target::Model => vec![vec![C::ImportModel, C::Reimport, C::UpdateLinked]],
+            Target::Setup => vec![
+                vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
+                vec![C::Stock, C::WorkZero, C::EditMachine],
+                vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
+                vec![C::Rename, C::MoveUp, C::MoveDown],
+                vec![C::Delete],
+            ],
+            Target::Toolpath => vec![
+                vec![C::CalculateSelected, C::Simulate],
+                vec![C::Rename, C::Duplicate, C::ToggleEnabled],
+                vec![C::MoveUp, C::MoveDown],
+                vec![C::MachineAxes],
+                vec![C::Delete],
+            ],
+            Target::Face => vec![
+                vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
+                vec![C::Stock, C::WorkZero],
+            ],
+            Target::Background => vec![
+                vec![C::AddToolpathMenu, C::Calculate, C::Simulate, C::Post],
+                vec![C::Stock, C::WorkZero],
+            ],
+        };
+        if viewport {
+            let view = vec![C::RollClockwise, C::RollAnticlockwise, C::MachineAxes];
+            // A toolpath's menu has the toggle already.
+            groups.retain(|g| !(g.len() == 1 && g[0] == C::MachineAxes));
+            groups.push(view);
+        }
+        groups
+            .into_iter()
+            .map(|g| {
+                g.into_iter()
+                    .filter(|c| self.offered(*c))
+                    .map(|c| self.item(c))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|g| !g.is_empty())
+            .collect()
+    }
+
+    /// Whether a menu or the inspector lists `c` for the current Setup:
+    /// **Machine axes** only for a rotary Setup, whose toolpaths have two
+    /// drawings (#44); every other command always, greyed out when it
+    /// cannot run.
+    pub fn offered(&self, c: Command) -> bool {
+        c != Command::MachineAxes || self.setup_kind == Some(SetupKind::Rotary)
+    }
+
+    /// The commands of a context menu, with those in its submenus.
+    pub fn context_commands(&self, target: Target, viewport: bool) -> Vec<Command> {
+        let mut out = Vec::new();
+        for item in self.context_menu(target, viewport).iter().flatten() {
+            out.push(item.command);
+            menu_commands(item.menu.as_deref().unwrap_or_default(), &mut out);
         }
         out
     }
@@ -925,6 +1302,16 @@ impl RibbonVm {
                 Command::BaseOn => ready && !self.parents.is_empty(),
                 Command::Detach => ready && self.based_on.is_some(),
                 Command::Stock | Command::WorkZero => ready && self.setup.is_some(),
+                // Edits, not jobs: a row can be changed while one runs.
+                Command::Rename => self.open && self.place.is_some(),
+                Command::MoveUp => self.open && self.can_move_up,
+                Command::MoveDown => self.open && self.can_move_down,
+                Command::Delete => self.open && self.can_delete,
+                Command::ToggleEnabled => self.open && self.toolpath_on.is_some(),
+                Command::Duplicate => ready && self.toolpath_on.is_some(),
+                Command::EditMachine => self.open && self.setup.is_some(),
+                Command::UpdateLinked => ready && self.has_links,
+                Command::AddToolpathMenu => ready && self.setup.is_some(),
                 Command::AddToolpath(_) => ready && self.setup.is_some(),
                 Command::CalculateSelected => ready && !self.selected_toolpaths.is_empty(),
                 Command::Calculate | Command::Post | Command::Simulate => ready,
@@ -956,6 +1343,17 @@ impl RibbonVm {
                 _ => None,
             })
             .collect()
+    }
+}
+
+/// The commands the entries of a menu run, those of its submenus too.
+fn menu_commands(items: &[MenuItemVm], out: &mut Vec<Command>) {
+    for m in items {
+        match &m.action {
+            MenuAction::Run(x) => out.push(*x),
+            MenuAction::Submenu(sub) => menu_commands(sub, out),
+            MenuAction::BaseOn(_) => {}
+        }
     }
 }
 

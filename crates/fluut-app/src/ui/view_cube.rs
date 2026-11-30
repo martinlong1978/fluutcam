@@ -14,6 +14,7 @@ use crate::text::{tr, tr_args};
 use crate::viewport::Camera;
 use crate::viewport::camera::wrap_angle;
 use crate::viewport::cube::{CubeView, OVERHANG, Region, face_point, tween, unwrap_yaw, view_for};
+use crate::vm::ribbon::Command;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 
 /// Side of the cube's square, points (so it scales with the UI).
@@ -26,9 +27,6 @@ const HOME: f32 = 22.0;
 const TURN_S: f64 = 0.3;
 /// Side of a roll arrow's button, points.
 const ARROW: f32 = 24.0;
-/// How far past the cube's square the pointer may be for the roll arrows to
-/// show, points.
-const NEAR: f32 = 30.0;
 
 /// The cube's state between frames.
 #[derive(Clone, Debug, Default)]
@@ -113,10 +111,10 @@ pub fn show(
     rect: Rect,
     dark: bool,
     home: Camera,
-) {
+) -> Option<Command> {
     let sq = square(rect);
     if rect.width() < SIDE + HOME + 3.0 * MARGIN || rect.height() < SIDE + 2.0 * MARGIN {
-        return;
+        return None;
     }
     let now = ui.input(|i| i.time);
     // A turn in progress, unless something else moved the camera.
@@ -178,21 +176,18 @@ pub fn show(
         }
     }
     home_button(ui, camera, st, sq, dark, home, now);
-    roll_arrows(ui, st, sq, rect, dark);
+    roll_arrows(ui, sq, rect, dark)
 }
 
 /// The two roll arrows under the cube: anticlockwise at the left, clockwise
-/// at the right. They show while the pointer is near the cube (or an arrow
-/// has the keyboard focus); each asks for the roll command's turn.
-fn roll_arrows(ui: &mut egui::Ui, st: &mut CubeState, sq: Rect, rect: Rect, dark: bool) {
+/// at the right. They show whenever the cube does; a click returns the roll
+/// command, which the viewport runs as the ribbon once did.
+fn roll_arrows(ui: &mut egui::Ui, sq: Rect, rect: Rect, dark: bool) -> Option<Command> {
+    let mut asked = None;
     let top = sq.bottom() + SIDE * 0.5 * OVERHANG + 2.0;
     if top + ARROW + MARGIN > rect.bottom() {
-        return;
+        return None;
     }
-    let near = sq.expand(NEAR);
-    let pointer_near = ui
-        .input(|i| i.pointer.hover_pos())
-        .is_some_and(|p| near.contains(p));
     let p = Palette::get(dark);
     let arrows = [
         (
@@ -214,23 +209,21 @@ fn roll_arrows(ui: &mut egui::Ui, st: &mut CubeState, sq: Rect, rect: Rect, dark
         let label = tr(text);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
         let hot = resp.hovered();
-        if hot || resp.has_focus() || pointer_near {
-            paint_arrow(ui, r, clockwise, hot, p);
-        }
+        paint_arrow(ui, r, clockwise, hot, p);
         if hot {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if resp.clicked() {
-            let turn = if clockwise {
-                -crate::viewport::camera::ROLL_STEP
+            asked = Some(if clockwise {
+                Command::RollClockwise
             } else {
-                crate::viewport::camera::ROLL_STEP
-            };
-            st.roll_by(turn);
+                Command::RollAnticlockwise
+            });
             ui.ctx().request_repaint();
         }
         resp.on_hover_text(label);
     }
+    asked
 }
 
 /// A curved arrow in `r`, turning clockwise or not: three quarters of a
