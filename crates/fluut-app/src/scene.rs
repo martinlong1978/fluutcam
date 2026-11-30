@@ -165,6 +165,10 @@ pub struct SetupScene {
     pub face_dirs: Vec<Option<[f32; 3]>>,
     /// By edge pick index: the direction of a straight edge or wire line.
     pub edge_dirs: Vec<Option<[f32; 3]>>,
+    /// The display chord tolerance of the bodies, mm: 1/1000 of their size
+    /// (the most a face's triangles stand off it), which rotary toolpaths
+    /// are drawn to as well.
+    pub chord: f64,
 }
 
 /// The direction of a face as an orientation pick (spec 03 §3.9.3): the
@@ -228,11 +232,35 @@ impl MotionClass {
     }
 }
 
+/// Where a rotary toolpath is drawn (#44).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum PathFrame {
+    /// Wrapped round the part: each tool position turned by −A about the
+    /// rotary axis, so the path lies on the model where it cuts.
+    #[default]
+    Part,
+    /// As the machine moves: X, Y and Z with A turning the part, to check
+    /// the X and Z travel.
+    Machine,
+}
+
 /// A toolpath as lines tagged with their [`MotionClass`].
+///
+/// A rotary toolpath has both drawings: [`ToolpathLines::lines`] in the
+/// part's frame and [`ToolpathLines::machine`] in machine space. Simulate
+/// playback of a rotary Setup (#45) places the tool with the same
+/// functions, [`fluut_path::AxisPos::part_tip`] and
+/// [`fluut_path::part_points`], so in the part frame the tool runs along the
+/// drawn path; in the machine frame it stays on the `xyz` lines and the
+/// part turns by A instead.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ToolpathLines {
+    /// The default drawing: in W, and for a rotary toolpath in the part's
+    /// frame.
     pub lines: Lines,
     pub bounds: Option<Bounds>,
+    /// A rotary toolpath's machine-space drawing; `None` for the others.
+    pub machine: Option<Lines>,
 }
 
 /// Chord for edge polylines and linearised arcs, mm.
@@ -259,28 +287,82 @@ fn f(p: Point3) -> [f32; 3] {
     [p.x() as f32, p.y() as f32, p.z() as f32]
 }
 
-impl ToolpathLines {
-    pub fn new(r: &ToolpathResult) -> ToolpathLines {
-        let mut lines = Lines::default();
-        for s in r.segments() {
-            let class = s
-                .motion()
-                .map_or(MotionClass::Cut, |m| MotionClass::of(m.motion));
-            let parts = match s {
-                Segment::Arc { .. } | Segment::Helix { .. } => linearize(s, CHORD),
-                _ => vec![s.clone()],
-            };
-            for p in &parts {
-                if let (Some(a), Some(b)) = (p.start(), p.end()) {
-                    lines.push(f(a.xyz), f(b.xyz), class as u32);
-                }
+fn class_of(s: &Segment) -> u32 {
+    s.motion()
+        .map_or(MotionClass::Cut, |m| MotionClass::of(m.motion)) as u32
+}
+
+/// The lines of `r` as the machine moves: the tool tip at `xyz`.
+fn machine_lines(r: &ToolpathResult) -> Lines {
+    let mut lines = Lines::default();
+    for s in r.segments() {
+        let class = class_of(s);
+        let parts = match s {
+            Segment::Arc { .. } | Segment::Helix { .. } => linearize(s, CHORD),
+            _ => vec![s.clone()],
+        };
+        for p in &parts {
+            if let (Some(a), Some(b)) = (p.start(), p.end()) {
+                lines.push(f(a.xyz), f(b.xyz), class);
             }
         }
+    }
+    lines
+}
+
+/// The lines of a rotary toolpath in the part's frame: every move, rapids
+/// and links included, turned by −A, with moves that turn A split so each
+/// chord stands off the true path by at most `chord` mm.
+fn part_lines(r: &ToolpathResult, chord: f64) -> Lines {
+    let mut lines = Lines::default();
+    for s in r.segments() {
+        let class = class_of(s);
+        let pts: Vec<[f32; 3]> = fluut_path::part_points(s, chord)
+            .into_iter()
+            .map(f)
+            .collect();
+        if let [p] = pts[..] {
+            // A cycle: its point, as the machine drawing has it.
+            lines.push(p, p, class);
+        }
+        lines.polyline(&pts, class);
+    }
+    lines
+}
+
+impl ToolpathLines {
+    /// A toolpath of a three-axis or indexed Setup: in W, which for an
+    /// indexed Setup is already the part turned by its index angle.
+    pub fn new(r: &ToolpathResult) -> ToolpathLines {
+        ToolpathLines::from_lines(machine_lines(r), None)
+    }
+
+    /// A toolpath of a rotary Setup: wrapped round the part by default
+    /// (#44), with the machine-space drawing as the option. `chord` is the
+    /// display chord of the Setup's bodies ([`SetupScene::chord`]).
+    pub fn rotary(r: &ToolpathResult, chord: f64) -> ToolpathLines {
+        ToolpathLines::from_lines(part_lines(r, chord), Some(machine_lines(r)))
+    }
+
+    fn from_lines(lines: Lines, machine: Option<Lines>) -> ToolpathLines {
         let b = Bounds::of(&lines.points);
         ToolpathLines {
             bounds: (!b.is_empty()).then_some(b),
             lines,
+            machine,
         }
+    }
+
+    /// The drawing for `frame`: only a rotary toolpath has two.
+    pub fn get(&self, frame: PathFrame) -> &Lines {
+        match (frame, &self.machine) {
+            (PathFrame::Machine, Some(m)) => m,
+            _ => &self.lines,
+        }
+    }
+
+    pub fn is_rotary(&self) -> bool {
+        self.machine.is_some()
     }
 }
 
@@ -357,6 +439,7 @@ impl SetupScene {
         }
         flat.extend(other);
         s.edge_loops = flat;
+        s.chord = chord_of(&Bounds::of(&s.mesh.positions).union(&Bounds::of(&s.edges.points)));
         let b = Bounds::of(&s.mesh.positions)
             .union(&Bounds::of(&s.edges.points))
             .union(&s.stock.unwrap_or(Bounds::EMPTY));
@@ -875,6 +958,12 @@ fn display_chord(b: &BrepBody) -> f64 {
     for v in &b.vertices {
         bounds.add(f(v.p));
     }
+    chord_of(&bounds)
+}
+
+/// The display chord of geometry within `bounds`: [`CHORD_FRACTION`] of
+/// its diagonal, at least [`MIN_CHORD`]; 0.05 mm when there is none.
+fn chord_of(bounds: &Bounds) -> f64 {
     if bounds.is_empty() {
         return 0.05;
     }
@@ -1203,5 +1292,115 @@ mod tests {
         s.add_fixtures(&list, (0.0, 100.0), 0.0);
         assert_eq!(s.edges.points.len(), s.edges.tag.len());
         assert!(s.bounds.is_none(), "fixtures stay out of the bounds");
+    }
+
+    /// A rotary toolpath: a rapid down to radius 10 at A = 0, a full turn
+    /// of A, then a cut along X at A = 90 after a quarter more.
+    fn rotary_result() -> ToolpathResult {
+        use fluut_path::{AxisPos, FeedRef, Motion, MotionInfo, Pass, PassKind};
+        let m = |k| MotionInfo::new(k, FeedRef::Cut, 0.01);
+        let at = |x, z, a| AxisPos {
+            xyz: Point3::new(x, 0.0, z),
+            a: Some(a),
+            b: None,
+        };
+        let segs = vec![
+            Segment::Line {
+                a: at(0.0, 20.0, 0.0),
+                b: at(0.0, 10.0, 0.0),
+                m: m(Motion::Rapid),
+            },
+            Segment::Rotary {
+                a: at(0.0, 10.0, 0.0),
+                b: at(0.0, 10.0, 450.0),
+                radius: 10.0,
+                m: m(Motion::Cut),
+            },
+            Segment::Line {
+                a: at(0.0, 10.0, 450.0),
+                b: at(30.0, 10.0, 450.0),
+                m: m(Motion::Cut),
+            },
+        ];
+        ToolpathResult::new(vec![Pass {
+            kind: PassKind::Cut,
+            segments: segs,
+            comp: None,
+        }])
+        .unwrap()
+    }
+
+    #[test]
+    fn rotary_toolpaths_wrap_round_the_part() {
+        let r = rotary_result();
+        let l = ToolpathLines::rotary(&r, 0.01);
+        assert!(l.is_rotary());
+        let pts = &l.get(PathFrame::Part).points;
+        // The rapid stays above the axis at A = 0.
+        assert_eq!(pts[0], [0.0, 0.0, 20.0]);
+        assert_eq!(pts[1], [0.0, 0.0, 10.0]);
+        // The turn is drawn as a circle of radius 10 about X, ending a
+        // quarter turn round, where the X cut runs on the part's +Y side.
+        let radius = |p: &[f32; 3]| (p[1] * p[1] + p[2] * p[2]).sqrt();
+        assert!(
+            pts[1..pts.len() - 1]
+                .iter()
+                .all(|p| (radius(p) - 10.0).abs() < 1e-4)
+        );
+        let last = pts[pts.len() - 1];
+        assert!((last[0] - 30.0).abs() < 1e-5 && (last[1] - 10.0).abs() < 1e-4);
+        assert!(last[2].abs() < 1e-4);
+        assert_eq!(l.lines.points.len(), l.lines.tag.len());
+        // The rapid keeps its colour class; the turn and the cut theirs.
+        assert_eq!(l.lines.tag[0], MotionClass::Rapid as u32);
+        assert_eq!(*l.lines.tag.last().unwrap(), MotionClass::Cut as u32);
+        // Its bounds are the wrapped drawing's.
+        let b = l.bounds.unwrap();
+        assert!(b.min[1] < -9.9 && b.max[1] > 9.9);
+    }
+
+    #[test]
+    fn the_machine_drawing_is_the_machine_positions() {
+        let r = rotary_result();
+        let l = ToolpathLines::rotary(&r, 0.01);
+        let m = l.get(PathFrame::Machine);
+        // Three moves, three lines: the turn is a point in X and Z.
+        assert_eq!(m.segment_count(), 3);
+        assert_eq!(m.points[2], [0.0, 0.0, 10.0]);
+        assert_eq!(m.points[3], [0.0, 0.0, 10.0]);
+        assert_eq!(m.points[5], [30.0, 0.0, 10.0]);
+        assert_eq!(*m, ToolpathLines::new(&r).lines);
+    }
+
+    #[test]
+    fn rotary_turns_follow_the_display_chord() {
+        let r = rotary_result();
+        let coarse = ToolpathLines::rotary(&r, 0.1).lines.segment_count();
+        let fine = ToolpathLines::rotary(&r, 0.001).lines.segment_count();
+        assert!(fine > 5 * coarse, "{coarse} {fine}");
+        // r·(1 − cos(δ/2)) ≤ 0.1 at r = 10: 450° in 28 chords, plus the
+        // rapid and the cut.
+        assert_eq!(coarse, 28 + 2);
+    }
+
+    #[test]
+    fn other_toolpaths_have_one_drawing() {
+        let r = rotary_result();
+        let l = ToolpathLines::new(&r);
+        assert!(!l.is_rotary());
+        assert_eq!(l.get(PathFrame::Part), l.get(PathFrame::Machine));
+    }
+
+    #[test]
+    fn the_scene_chord_is_a_thousandth_of_the_bodies() {
+        use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
+        let g = SetupGeometry {
+            bodies: vec![SetupBody {
+                id: "b-1".into(),
+                geom: BodyGeom::Brep(stretched_face(30.0, 40.0, 1.0)),
+            }],
+        };
+        let s = SetupScene::new(&g, None);
+        assert!((s.chord - 0.05).abs() < 1e-6, "{}", s.chord);
     }
 }
