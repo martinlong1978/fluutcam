@@ -376,12 +376,13 @@ pub enum Created {
 }
 
 impl Jobs {
-    /// Starts the worker. `wake` is called after each event is sent, so the
-    /// UI can repaint (it must not block).
+    /// Starts the worker, without a journal. `wake` is called after each
+    /// event is sent, so the UI can repaint (it must not block). Tests,
+    /// examples and benches open the sample projects where they are, so
+    /// they must not journal; the window asks for it with
+    /// [`Jobs::start_with`].
     pub fn start(wake: impl Fn() + Send + 'static) -> Jobs {
-        // The tests of this crate edit the sample projects where they are;
-        // they must not leave journals beside them.
-        Jobs::start_with(wake, !cfg!(test))
+        Jobs::start_with(wake, false)
     }
 
     /// As [`Jobs::start`], saying whether every edit is journalled in

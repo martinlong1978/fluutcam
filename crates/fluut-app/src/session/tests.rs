@@ -901,3 +901,17 @@ fn rotary_toolpaths_are_drawn_wrapped_round_the_part() {
     let s = j.snapshot.clone().unwrap();
     assert!(!s.paths[&tp].is_rotary());
 }
+
+/// Tests open the sample projects where they are, in the source tree, so
+/// the default worker must never journal beside them (issue #65).
+#[test]
+fn the_default_worker_leaves_no_journal_beside_a_sample() {
+    let mut j = opened("block");
+    j.edit(Edit::Model(fluut_model::edit::Edit::SetName(
+        "Changed".into(),
+    )));
+    j.wait_snapshot();
+    drop(j);
+    let journal = fluut_model::journal::journal_path(&project("block"));
+    assert!(!journal.exists(), "{} was written", journal.display());
+}

@@ -231,11 +231,24 @@ impl FluutApp {
         open: Option<PathBuf>,
         t0: Instant,
     ) -> FluutApp {
+        FluutApp::new_with(ctx, render, open, t0, false)
+    }
+
+    /// As [`FluutApp::new`], saying whether edits are journalled beside the
+    /// project for crash recovery (the real window does; tests do not, as
+    /// they open the sample projects in place).
+    pub fn new_with(
+        ctx: &egui::Context,
+        render: Option<egui_wgpu::RenderState>,
+        open: Option<PathBuf>,
+        t0: Instant,
+        journal: bool,
+    ) -> FluutApp {
         ctx.set_fonts(brand::fonts());
         let ui = UiState::default();
         brand::apply_theme(ctx, ui.dark);
         let wake = ctx.clone();
-        let mut jobs = Jobs::start(move || wake.request_repaint());
+        let mut jobs = Jobs::start_with(move || wake.request_repaint(), journal);
         let wake = ctx.clone();
         let dialogs = Dialogs::new(move || wake.request_repaint());
         if let Some(p) = open {
