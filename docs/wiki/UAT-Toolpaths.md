@@ -411,3 +411,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Simulate the indexed Setup.
 - **Expected:** Each toolpath calculates; none fails with "the section of ... is not closed". If a level cannot be sectioned, the toolpath shows an amber triangle with "the section of the part does not close at Z ...; that level is left uncut", and the other levels are still cut. The simulation shows no cut into the part.
 - [ ] Pass
+
+### UAT-TP-42 3-D roughing with a small step-down on a turned part
+
+- **Preconditions:** UAT-TP-41 done, with its Pocket 3D toolpath.
+- **Steps:**
+  1. Set the step-down of the Pocket 3D toolpath to 0.2 mm, leave the other settings at their defaults, and calculate it.
+  2. Set the step-down to 0.3 mm and calculate it again.
+  3. Simulate the indexed Setup.
+- **Expected:** Both calculate; neither fails with `cam.region.boolean_failed` ("a 2-D region boolean operation failed"). The levels are cut all the way down, and the simulation shows no cut into the part.
+- [ ] Pass
