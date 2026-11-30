@@ -21,6 +21,7 @@ use crate::arcs::{self, Plane, corrected_centre, principal_plane, radius_error, 
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
+use crate::options::OptionValue;
 use crate::post::{ArcPlane, CentreMode, CycleName, RotaryMethod, Units, When, WordFmt};
 use crate::template::{CompiledPost, Tok};
 use fluut_geom::{Aabb3, Point3};
@@ -233,6 +234,14 @@ impl<'a> Emitter<'a> {
             "machine.has_rotary".into(),
             Value::Bool(j.machine.has_rotary),
         );
+        for (name, v) in &self.cp.options {
+            let v = match v {
+                OptionValue::Num(n) => Value::Num(*n),
+                OptionValue::Text(t) => Value::Str(t.clone()),
+                OptionValue::Bool(b) => Value::Bool(*b),
+            };
+            cx.insert(format!("option.{name}"), v);
+        }
         self.update_state_cx();
     }
 
@@ -1134,6 +1143,18 @@ impl<'a> Emitter<'a> {
                         changed.push((key.clone(), s.clone(), rounded));
                         text.push_str(&s);
                     }
+                    // Options are written as given: never unit-converted.
+                    Tok::Option(name) => match self.cp.options.get(name) {
+                        Some(OptionValue::Num(n)) => {
+                            shown += 1;
+                            text.push_str(&format_number(*n, &default_fmt, dc));
+                        }
+                        Some(OptionValue::Text(s)) => {
+                            shown += 1;
+                            text.push_str(s);
+                        }
+                        Some(OptionValue::Bool(_)) | None => {}
+                    },
                     Tok::Placeholder(p) => {
                         let counts = p != "N";
                         match self.value(p) {

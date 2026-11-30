@@ -3,6 +3,7 @@
 //! The typed post: a resolved post table read into structs with spec 05
 //! defaults (§5.3, §5.5), plus validation (§5.2.5).
 
+use crate::options::PostOption;
 use fluut_model::Resolved;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -26,6 +27,8 @@ pub struct Post {
     pub spline: Spline,
     pub cycles: Cycles,
     pub feed: Feed,
+    /// Post options by name (issue #78, `options.rs`).
+    pub options: BTreeMap<String, PostOption>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
@@ -426,11 +429,26 @@ impl Post {
     /// 02 §2.0); validation failures are errors (spec 05 §5.2.5).
     pub fn load(resolved: &Resolved) -> Result<LoadedPost, PostError> {
         let mut warnings = Vec::new();
-        let post: Post =
+        let mut post: Post =
             serde_ignored::deserialize(toml::Value::Table(resolved.table.clone()), |path| {
                 warnings.push(format!("unknown key `{path}`"))
             })
             .map_err(|e| PostError::Read(e.to_string()))?;
+        // A machine may set an option of the post it was made for and then
+        // be used with another post: ignore the value, do not fail.
+        post.options.retain(|name, o| {
+            if !o.is_undeclared() {
+                return true;
+            }
+            let by = resolved
+                .provenance
+                .get(&format!("options.{name}.value"))
+                .map_or_else(|| "a layer".to_owned(), |l| l.to_string());
+            warnings.push(format!(
+                "option `{name}` is set by {by}, but the post does not declare it; ignored"
+            ));
+            false
+        });
         let errors = post.validate();
         if errors.is_empty() {
             Ok(LoadedPost { post, warnings })
@@ -513,6 +531,9 @@ impl Post {
             if !(w.scale.is_finite() && w.scale != 0.0) {
                 e.push(format!("words.{k}.scale must be finite and non-zero"));
             }
+        }
+        for (name, o) in &self.options {
+            e.extend(o.validate(name));
         }
         e
     }
