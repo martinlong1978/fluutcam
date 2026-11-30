@@ -221,6 +221,28 @@ fn move_toolpath(s: &Snapshot, id: &str, setup: &str, to: usize) -> Option<Edit>
     )
 }
 
+/// Where a Setup or toolpath row stands in its list: its index and the
+/// length of the list.
+pub fn position(s: &Snapshot, item: &Selection) -> Option<(usize, usize)> {
+    match item {
+        Selection::Setup(id) => Some((s.project.setup_index(id)?, s.project.setups.len())),
+        Selection::Toolpath(id) => {
+            let (st, _) = s.project.toolpath(id)?;
+            Some((
+                st.toolpaths.iter().position(|t| t.id == *id)?,
+                st.toolpaths.len(),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the model takes the removal of a row: a Setup that another is
+/// based on stays.
+pub fn can_delete(s: &Snapshot, item: &Selection) -> bool {
+    delete_edit(item).is_some_and(|e| apply(&s.project, &e).is_ok())
+}
+
 /// The edit that moves a row up (`up`) or down within its list, if it can.
 pub fn step_edit(s: &Snapshot, item: &Selection, up: bool) -> Option<Edit> {
     let shift = |i: usize, n: usize| {

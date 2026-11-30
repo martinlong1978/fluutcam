@@ -33,7 +33,7 @@ Under **Model** in the Browser, each linked model shows:
 
 FluutCAM checks the linked files when its window gains focus and every 2 seconds while it has focus. When a file has changed, the status bar shows **Linked model changed: bracket.craftx** with **Update** and **Later**, and the Model panel says "The file has changed since the project took it." Nothing is re-read or recalculated on its own.
 
-- **Update** reads the file again and finds every pick by its name. It is one undo step: **Undo** brings the old revision back, picks and all.
+- **Update** (also **Update linked model** in the Model stage of the ribbon and on the Model's context menu) reads the file again and finds every pick by its name. It is one undo step: **Undo** brings the old revision back, picks and all.
 - **Later** hides the notice until the file changes again. The Update button in the Model panel still works.
 
 The **Re-import** button in the Model stage of the ribbon also shows this report. It reads the files of every model in the project, so the report has one section for each model. For a linked model it says the same as Update. A model that is not linked (a STEP or STL file) has no names to find, so its section can only list the picks that FluutCAM could not find again. If nothing changed, the sections say so.

@@ -18,13 +18,12 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 
 ![The Model stage of the ribbon with no project open](images/ribbon-model.png)
 
-- **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import**. Open, Save as and Import open your system's file dialog.
-- **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. See [Add a Setup](Add-a-Setup).
+- **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import** and **Update linked model**. Open, Save as and Import open your system's file dialog.
+- **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward).
 - **Post**: **Post** and the list of posts.
-- **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, where you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). Tools and Posts are greyed out ("Coming soon"): browsing and editing those libraries is not built yet.
-- **View** (on every stage): **Roll clockwise** and **Roll anticlockwise** turn the view 90 degrees about the line of sight. They are also in the viewport's context menu and are the same as the roll arrows by the view cube (below). They need an open project.
+- **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, and **Edit machine…** opens it at the selected Setup's machine; there you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). Tools and Posts are greyed out ("Coming soon"): browsing and editing those libraries is not built yet.
 - **Job**: **Cancel**, available while a job runs.
 
 **Panels.** Below the ribbon the window has these panels. Drag the lines between them to resize.
@@ -65,9 +64,15 @@ Hover over a toolpath to see its type, tool and status.
 
 **Duplicate.** Right-click a toolpath and choose **Duplicate**. The copy is named "<name> copy", goes right after the original and is selected.
 
-**Context menu.** Right-click a row: Rename, Move up, Move down, Duplicate and Disable or Enable (toolpaths only), **Edit machine…** (Setups only: opens the Machines window at the Setup's machine), Delete. A Setup's menu also has **New Setup based on this** (choose the kind), **Base on…** (choose an earlier Setup) and **Detach from parent**: the same commands as in the ribbon, with the same names, and greyed out when they do not apply. See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on).
+**Context menus.** Right-click a row to select it and open its menu; the menu lists the same commands as the ribbon, with the same names and keys. A command that does not apply now is greyed out, and its tooltip says why.
 
-Each of these is one undo step. They need an idle program: Duplicate waits while a job runs.
+| Right-click | Commands |
+|---|---|
+| A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Move up**, **Move down**; **Delete** |
+| A toolpath | **Calculate selected**, **Simulate**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
+| The Model or a body | **Import model**, **Re-import**, **Update linked model** |
+
+See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath or a picked face has the main ones as buttons under its title. Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
 
 The **Model** lists the bodies of the imported files. A project with no Setup shows its model in the viewport, so you can see an import straight away. **Tool libraries** below it lists the tool library files the project refers to ([Tools](Tools)); a library that could not be loaded has a warning mark and says why.
 
@@ -80,6 +85,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Mouse wheel | Zoom |
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
+| Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero** and the two roll commands |
 | View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view; roll the view (see below) |
 
 The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. The end of each arrow has its name, X, Y or Z, in the arrow's colour. The names stay the same size when you zoom. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport.
@@ -104,7 +110,7 @@ The face, edge or corner under the pointer is orange, and its name shows in a to
 
 A click on the cube does not pick or select anything in the model, also in pick mode.
 
-**Roll.** Move the pointer near the cube and two curved arrows show under it: one turns anticlockwise, the other clockwise. Each turns the view by 90 degrees about the line of sight, with the same short movement as a click on the cube. The model stays where it is on the screen and only turns round. **Roll clockwise** and **Roll anticlockwise** do the same from the ribbon's View group and from the viewport's context menu (right-click without dragging). Two quick clicks add up to a half turn.
+**Roll.** Two curved arrows are always under the cube: one turns anticlockwise, the other clockwise. Each turns the view by 90 degrees about the line of sight, with the same short movement as a click on the cube. The model stays where it is on the screen and only turns round. The viewport's context menu (right-click without dragging) has **Roll clockwise** and **Roll anticlockwise**, which do the same. The view cube, its roll arrows and the Home button are view controls, so they are not in the ribbon. Two quick clicks add up to a half turn.
 
 The roll stays while you orbit, pan and zoom: after a roll, a drag to the right still moves the near side of the model to the right on the screen. The cube, the work zero arrows and picking all follow the roll. A click on a face, an edge or a corner of the cube **keeps the roll**: the view looks at that face squarely, with the roll you had. **Home view**, and a double-click in the viewport, clear the roll.
 

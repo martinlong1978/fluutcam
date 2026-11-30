@@ -10,6 +10,7 @@
 use super::UiState;
 use super::triad::{MODEL_FRAME, Triad, arm_length};
 use crate::brand::{self, Palette, c};
+use crate::dialogs::Dialogs;
 use crate::jobs::Jobs;
 use crate::scene::SetupScene;
 use crate::session::Snapshot;
@@ -18,7 +19,7 @@ use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::Selection;
 use crate::vm::pick::{PickMode, SetupPick, highlight};
 use crate::vm::playback::StockColour;
-use crate::vm::ribbon::{Command, RibbonCx, RibbonVm};
+use crate::vm::ribbon::{RibbonCx, RibbonVm, Target};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
 use fluut_core::fluut_sim::StockMesh;
@@ -199,53 +200,63 @@ fn upload(
     vs.drawn = None;
 }
 
-/// The view cube, after the roll commands' request goes to it.
+/// The view cube, after the roll commands' request goes to it. The roll
+/// glyphs below it run the shared view command (#27, #30).
 fn show_cube(
     ui: &mut egui::Ui,
+    jobs: &Jobs,
     state: &mut UiState,
     vs: &mut ViewportState,
     rect: Rect,
     home: Camera,
 ) {
     vs.cube.roll_by(std::mem::take(&mut state.view_roll));
-    super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
+    let asked = super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
+    if let Some(c) = asked {
+        let vm = RibbonVm::new(
+            jobs,
+            RibbonCx {
+                stage: state.stage,
+                selection: &state.selection,
+                playback: &state.playback,
+            },
+        );
+        super::ribbon::run_view(c, &vm, state);
+    }
 }
 
-/// The context menu of the viewport: the view commands, which are the
-/// ribbon's too (the same label, enabled state and tooltip).
-fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
+/// The context menu of the viewport (#27): the commands of what the right
+/// click hit (a face or a toolpath), or of the background, and the view
+/// commands. They are the ribbon's own: the same label, keys and enabled
+/// state, run by the same code.
+fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
+    let selection = state.selection.clone();
+    let target = state
+        .viewport_menu
+        .unwrap_or_else(|| Target::of(&selection));
     let vm = RibbonVm::new(
         jobs,
         RibbonCx {
             stage: state.stage,
-            selection: &state.selection,
+            selection: &selection,
             playback: &state.playback,
         },
     );
-    for cmd in [Command::RollClockwise, Command::RollAnticlockwise] {
-        let item = vm.item(cmd);
-        if ui
-            .add_enabled(item.enabled, egui::Button::new(&item.label))
-            .on_hover_text(&item.tooltip)
-            .clicked()
-        {
-            super::ribbon::run_view(cmd, &vm, state);
-            ui.close();
-        }
-    }
+    super::ribbon::context_menu(ui, &vm, target, true, (jobs, state, dialogs));
 }
 
 pub fn show(
     ui: &mut egui::Ui,
     jobs: &mut Jobs,
     state: &mut UiState,
+    dialogs: &mut Dialogs,
     vs: &mut ViewportState,
     render: Option<&egui_wgpu::RenderState>,
 ) {
     let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let label = tr("viewport-label");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &label));
-    resp.context_menu(|ui| menu(ui, jobs, state));
+    resp.context_menu(|ui| menu(ui, jobs, state, dialogs));
     let p = Palette::get(state.dark);
     let painter = ui.painter_at(rect);
     let (Some(rs), Some(snap)) = (render, jobs.snapshot.clone()) else {
@@ -261,7 +272,7 @@ pub fn show(
         }
         if jobs.snapshot.is_some() {
             let home = Camera::fit(None);
-            show_cube(ui, state, vs, rect, home);
+            show_cube(ui, jobs, state, vs, rect, home);
         }
         return;
     };
@@ -409,6 +420,7 @@ pub fn show(
     if resp.clicked()
         && let Some(pos) = resp.interact_pointer_pos()
     {
+        state.viewport_menu = None;
         let local = (pos - rect.min) * ppp;
         // Only a direction pick has arms to click.
         if let Some(dir) = triad.hit(pos)
@@ -448,6 +460,42 @@ pub fn show(
                 Pick::Edge(_) | Pick::None => Selection::Setup(setup.clone()),
             };
         }
+    }
+    // A right click without a drag picks what is under the pointer, so the
+    // menu is that object's; where nothing is, it is the background's
+    // (#27).
+    if resp.secondary_clicked()
+        && state.pick.is_none()
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let local = (pos - rect.min) * ppp;
+        let picked = r.pick(
+            &rs.device,
+            &rs.queue,
+            &frame,
+            local.x as u32,
+            local.y as u32,
+        );
+        let hit = match picked {
+            Pick::Face(i) => scene
+                .and_then(|s| s.faces.get(i as usize))
+                .map(|f| Selection::Face {
+                    setup: setup.clone(),
+                    face: f.clone(),
+                }),
+            Pick::Toolpath(i) => vs
+                .toolpaths
+                .get(i as usize)
+                .map(|t| Selection::Toolpath(t.clone())),
+            Pick::Edge(_) | Pick::None => None,
+        };
+        state.viewport_menu = match hit {
+            Some(sel) => {
+                state.selection = sel;
+                None
+            }
+            None => Some(Target::Background),
+        };
     }
     if let Some(id) = vs.texture {
         painter.image(
@@ -557,5 +605,5 @@ pub fn show(
         c(p.weak_text),
     );
     let home = Camera::fit(scene.and_then(|s| s.bounds.as_ref()));
-    show_cube(ui, state, vs, rect, home);
+    show_cube(ui, jobs, state, vs, rect, home);
 }
