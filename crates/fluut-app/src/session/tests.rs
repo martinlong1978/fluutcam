@@ -709,13 +709,19 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
         wake: Box::new(|| {}),
         state: None,
         revision: 0,
+        journal: false,
+        clock: std::time::Instant::now(),
     };
     let cx = |id| JobCx {
         id,
         cancel: crate::jobs::CancelToken::default(),
         progress: Arc::new(crate::jobs::Progress::default()),
     };
-    w.run(Request::Open(cx(1), project("block")));
+    w.run(Request::Open(
+        cx(1),
+        project("block"),
+        crate::jobs::Recovery::Ask,
+    ));
     let ok = cx(2);
     w.run(Request::Calculate(ok.clone(), CalcTargets::All));
     let st = w.state.as_mut().unwrap();
@@ -894,4 +900,18 @@ fn rotary_toolpaths_are_drawn_wrapped_round_the_part() {
     assert!(matches!(j.wait(), Some(Outcome::Calculated { .. })));
     let s = j.snapshot.clone().unwrap();
     assert!(!s.paths[&tp].is_rotary());
+}
+
+/// Tests open the sample projects where they are, in the source tree, so
+/// the default worker must never journal beside them (issue #65).
+#[test]
+fn the_default_worker_leaves_no_journal_beside_a_sample() {
+    let mut j = opened("block");
+    j.edit(Edit::Model(fluut_model::edit::Edit::SetName(
+        "Changed".into(),
+    )));
+    j.wait_snapshot();
+    drop(j);
+    let journal = fluut_model::journal::journal_path(&project("block"));
+    assert!(!journal.exists(), "{} was written", journal.display());
 }

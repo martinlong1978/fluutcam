@@ -23,6 +23,7 @@ mod orientation;
 mod post_import;
 mod post_warnings;
 mod reach;
+mod recovery;
 mod setup_edit;
 mod tool_import;
 mod tool_libs;

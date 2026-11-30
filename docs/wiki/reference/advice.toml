@@ -276,6 +276,18 @@ match = "model.geometry.unit.*"
 text = "DXF and STL files need a unit. Set `unit` on the geometry in the project file."
 
 [[advice]]
+match = "model.journal.create"
+text = "FluutCAM could not start the change journal (`name.fluut-autosave`) beside the project, so changes made now cannot be recovered after a crash. Check that the project's folder can be written to. Save often."
+
+[[advice]]
+match = "model.journal.discard"
+text = "The unsaved changes a crash left could not be removed. Check that the `name.fluut-autosave` file beside the project is not open elsewhere and can be deleted."
+
+[[advice]]
+match = "model.journal.reset"
+text = "The change journal could not be emptied after a save. The project itself was saved. Check that the project's folder can be written to."
+
+[[advice]]
 match = "model.journal.recovered"
 text = "FluutCAM found changes from a session that did not end cleanly and recovered them. Check the project, then save it."
 

@@ -235,11 +235,24 @@ impl FluutApp {
         open: Option<PathBuf>,
         t0: Instant,
     ) -> FluutApp {
+        FluutApp::new_with(ctx, render, open, t0, false)
+    }
+
+    /// As [`FluutApp::new`], saying whether edits are journalled beside the
+    /// project for crash recovery (the real window does; tests do not, as
+    /// they open the sample projects in place).
+    pub fn new_with(
+        ctx: &egui::Context,
+        render: Option<egui_wgpu::RenderState>,
+        open: Option<PathBuf>,
+        t0: Instant,
+        journal: bool,
+    ) -> FluutApp {
         ctx.set_fonts(brand::fonts());
         let ui = UiState::default();
         brand::apply_theme(ctx, ui.dark);
         let wake = ctx.clone();
-        let mut jobs = Jobs::start(move || wake.request_repaint());
+        let mut jobs = Jobs::start_with(move || wake.request_repaint(), journal);
         let wake = ctx.clone();
         let dialogs = Dialogs::new(move || wake.request_repaint());
         if let Some(p) = open {
@@ -266,6 +279,13 @@ impl FluutApp {
         // The "Getting started" card shows until the user has closed it.
         self.ui.guide.open = !updates.guide_dismissed();
         self.updates = updates;
+        self
+    }
+
+    /// Replaces the worker, for a test that needs its journal on or off.
+    #[cfg(test)]
+    pub(crate) fn with_jobs(mut self, jobs: Jobs) -> FluutApp {
+        self.jobs = jobs;
         self
     }
 
@@ -437,6 +457,7 @@ impl FluutApp {
             });
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
+        project::recovery_prompt(ui.ctx(), &mut self.jobs, &self.ui);
         linked::offer(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         linked::report(ui.ctx(), &mut self.ui);
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);

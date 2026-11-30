@@ -108,6 +108,15 @@ pub fn recover(path: &Path, hash: &[u8; 32]) -> io::Result<Option<Vec<Record>>> 
     Ok(decode(&bytes, hash).filter(|r| !r.is_empty()))
 }
 
+/// Removes the journal at `path`, if there is one. Used when the user
+/// discards a recovery, and when a project is closed without saving.
+pub fn discard(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// An open journal file.
 #[derive(Debug)]
 pub struct Journal {
@@ -165,6 +174,17 @@ impl Journal {
     pub fn sync(&mut self) -> io::Result<()> {
         self.file.sync_data()?;
         self.dirty = false;
+        Ok(())
+    }
+
+    /// Moves the journal to `path` for the project file `hash`, empty (a
+    /// Save as); the old file is removed.
+    pub fn move_to(&mut self, path: &Path, hash: &[u8; 32]) -> io::Result<()> {
+        let old = self.path.clone();
+        *self = Journal::create(path, hash)?;
+        if old != path {
+            discard(&old)?;
+        }
         Ok(())
     }
 

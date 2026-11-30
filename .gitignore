@@ -4,3 +4,4 @@
 
 # Machine-specific notes for coding agents (see AGENTS.md)
 /AGENTS.local.md
+*.fluut-autosave

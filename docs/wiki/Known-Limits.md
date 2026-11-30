@@ -77,7 +77,6 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 
 ## Saving and recovery
 
-- **No autosave and no crash recovery yet.** The pieces exist but are not switched on. Save often. The previous version of the file is kept as `name.fluut.bak`.
 - The undo history is not saved with the project.
 
 ## Platforms

@@ -59,11 +59,12 @@ fn main() -> eframe::Result {
             }
             let wake = cc.egui_ctx.clone();
             let updates = Updates::load(move || wake.request_repaint());
-            let mut app = FluutApp::new(
+            let mut app = FluutApp::new_with(
                 &cc.egui_ctx,
                 cc.wgpu_render_state.clone(),
                 launch.project,
                 t0,
+                true,
             );
             if let Some(f) = launch.linked {
                 app = app.open_linked(f);

@@ -8,6 +8,7 @@ fluut sim <project> [--tools <file>]... [--error <mm>]
 fluut post <project> --post <id> -o <file> [--tools <file>]... [--date <yyyy-mm-dd>] [--time <hh:mm:ss>]
 fluut run <script> [<project>] [--tools <file>]... [--date <yyyy-mm-dd>] [--time <hh:mm:ss>] [-- <args>...]
 fluut model update <project> [--model <geometry id>] [--tools <file>]...
+fluut recover <project> [--discard]
 fluut tools import <file> -o <library.toml> [--id <library id>] [--name <text>] [--force]
 fluut posts import <file.pp> -o <post.toml> [--id <post id>] [--force]
 fluut update-check [--channel stable|beta]
@@ -100,6 +101,17 @@ saved p.fluut
 The first word of a pick's line is its outcome: `exact`, `merged`, `split`, `by_geometry` or `missing`; [Linked models](Linked-Models#the-update-report) says what each means. When the file has not changed, the report says "the file has not changed". Other findings print on the error stream as usual.
 
 Exit status: **0** when every pick was found (also `merged`, `split` and `by_geometry`, which only ask you to check), **1** when a pick is missing and its toolpath is broken (the project is still saved, with the pick kept), **2** on an error: a wrong command line, a project or model file that cannot be read, an unknown `--model`, a project with no linked model (`model.link.none`), or a project that cannot be saved. A broken toolpath then fails `fluut calc` and `fluut post` with `model.pick.missing` until it is picked again in the window.
+
+## Recover after a crash
+
+While `fluut run` (with a project) and `fluut model update` work on a project, they write every change to the project's journal, `name.fluut-autosave`, as the window does ([Save, undo and recover](Save-Undo-Recover#recover)). The journal is removed when the command ends. If the computer or the program stopped in the middle, the changes stay in it.
+
+When a journal with changes exists, those two commands refuse to start, print how many changes it holds and exit with status 2, because saving over the project would make the changes impossible to recover. The window asks you what to do instead; on the command line you decide:
+
+- `fluut recover <project>` puts the changes back and saves the project, then removes the journal. It prints how many changes it recovered.
+- `fluut recover <project> --discard` removes the journal and leaves the project file as it is.
+
+When there is nothing to recover, `fluut recover` says so and exits with status 0. `calc`, `sim` and `post` only read the project and ignore the journal. Exit status of `recover`: 0, or 2 when the project cannot be read or saved or the journal cannot be removed.
 
 ## `--tools <file>`
 

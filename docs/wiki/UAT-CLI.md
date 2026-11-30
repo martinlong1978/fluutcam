@@ -179,3 +179,23 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   3. Run `fluut model update` on a project with no `.craftx` model.
 - **Expected:** Step 1 prints a line starting with `missing` that names the toolpath `Edge`, the edge `F1:side:l1|F1:side:l2`, where it was, and "the toolpath is broken until you pick it again", then `1 toolpath broken`; exit status 1, and the project is saved with the pick kept. Step 2 shows the toolpath as broken with `model.pick.missing`, status 1. Step 3: `model.link.none`, status 2.
 - [ ] Pass
+
+### UAT-CLI-23 Recover after a crash
+
+- **Preconditions:** A crash left changes for `my-part.fluut` (UAT-PRJ-27 step 2), or a run of `fluut run` on it was stopped with `kill -9`/Task Manager before it ended.
+- **Steps:**
+  1. Run `fluut run job.rhai my-part.fluut`, with any script, and look at the exit status.
+  2. Run `fluut model update my-part.fluut`.
+  3. Run `fluut recover my-part.fluut --discard`, then `fluut recover my-part.fluut`.
+  4. Make the same crash again and run `fluut recover my-part.fluut`.
+- **Expected:** Steps 1 and 2 print that the project has unsaved changes left by a session that did not end properly, and name both `fluut recover` forms; exit status 2, and the project and the `.fluut-autosave` file are unchanged. Step 3: the first command says it discarded the changes, the second says there is nothing to recover; both exit 0. Step 4 says it recovered the changes and saved the project, exit 0; the project file now holds the changes and the `.fluut-autosave` file is gone.
+- [ ] Pass
+
+### UAT-CLI-24 A script run that ends leaves nothing behind
+
+- **Preconditions:** A project `my-part.fluut` with no journal and a script that changes a toolpath and does not save.
+- **Steps:**
+  1. Run `fluut run job.rhai my-part.fluut`.
+  2. Look in the project folder, then run `fluut recover my-part.fluut`.
+- **Expected:** The run ends normally and the project file is unchanged. There is no `.fluut-autosave` file, and `fluut recover` says there is nothing to recover.
+- [ ] Pass

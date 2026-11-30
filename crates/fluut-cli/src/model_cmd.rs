@@ -12,7 +12,7 @@
 //! toolpath is broken), 2 on an error (bad arguments, a project or file
 //! that cannot be read, a project that cannot be saved).
 
-use fluut_core::Session;
+use fluut_core::{OpenOptions, Session};
 use fluut_model::Diagnostic;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -55,13 +55,28 @@ fn print(d: &[Diagnostic]) {
 }
 
 pub fn run(a: &UpdateArgs) -> ExitCode {
-    let mut s = match Session::open(&a.project, &a.tools) {
+    if let Some(code) = crate::recover_cmd::refuse_pending(&a.project) {
+        return code;
+    }
+    let opts = OpenOptions {
+        tool_files: a.tools.clone(),
+        journal: true,
+        ..OpenOptions::default()
+    };
+    let mut s = match Session::open_with(&a.project, &opts) {
         Ok(s) => s,
         Err(d) => {
             print(&d);
             return ExitCode::from(2);
         }
     };
+    let code = update(&mut s, a);
+    // The command is over, saved or not: nothing is left for a recovery.
+    s.close();
+    code
+}
+
+fn update(s: &mut Session, a: &UpdateArgs) -> ExitCode {
     // Load findings, such as "the file changed since it was imported",
     // say what this command is about to fix; they are printed as usual.
     print(&s.warnings);
