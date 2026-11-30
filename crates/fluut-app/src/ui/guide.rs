@@ -162,6 +162,7 @@ pub fn show(
             stage: state.stage,
             selection: &state.selection,
             playback: &state.playback,
+            path_frame: state.path_frame,
         },
     );
     let p = *Palette::get(state.dark);

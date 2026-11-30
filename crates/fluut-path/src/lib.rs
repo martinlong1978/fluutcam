@@ -10,9 +10,11 @@
 pub mod linearize;
 pub mod pass;
 pub mod segment;
+pub mod wrap;
 
 pub use linearize::linearize;
 pub use pass::{CompSide, Pass, PassKind, PathError, PathStats, ToolpathResult};
 pub use segment::{
     AxisPos, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, PersistId, Segment,
 };
+pub use wrap::{part_points, turn_to_part};

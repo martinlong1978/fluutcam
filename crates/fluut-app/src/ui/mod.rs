@@ -134,6 +134,9 @@ pub struct UiState {
     /// Turns of the view about the line of sight that commands asked for
     /// (radians, summed); the viewport starts the turn (#30).
     pub view_roll: f32,
+    /// How rotary toolpaths are drawn: wrapped round the part, or as the
+    /// machine moves (#44).
+    pub path_frame: crate::scene::PathFrame,
     /// What the last right click in the viewport hit: `Some(Background)`
     /// when nothing, so the menu is the background's; `None` otherwise (#27).
     pub viewport_menu: Option<crate::vm::ribbon::Target>,
@@ -176,6 +179,7 @@ impl Default for UiState {
             launch_sent: None,
             new_for_link: None,
             view_roll: 0.0,
+            path_frame: crate::scene::PathFrame::Part,
             viewport_menu: None,
         }
     }

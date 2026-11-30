@@ -12,7 +12,7 @@ use super::triad::{MODEL_FRAME, Triad, arm_length};
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::Jobs;
-use crate::scene::SetupScene;
+use crate::scene::{PathFrame, SetupScene};
 use crate::session::Snapshot;
 use crate::text::{field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
@@ -34,6 +34,7 @@ struct Uploaded {
     setup: String,
     scene: usize,
     paths: Vec<usize>,
+    frame: PathFrame,
 }
 
 pub struct ViewportState {
@@ -147,11 +148,14 @@ pub fn shown_setup(s: &Snapshot, sel: &Selection) -> Option<String> {
     id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))
 }
 
+/// Uploads what the viewport shows of `setup`: its scene, its toolpaths in
+/// `frame` (only rotary toolpaths differ, #44) and the simulated `stock`.
+/// Picking and the highlight of the selected toolpath use these same lines.
 fn upload(
     vs: &mut ViewportState,
     rs: &egui_wgpu::RenderState,
     s: &Snapshot,
-    setup: &str,
+    (setup, frame): (&str, PathFrame),
     stock: Option<&[Arc<StockMesh>]>,
 ) {
     let Some(scene) = scene_of(s, setup) else {
@@ -168,6 +172,7 @@ fn upload(
             .iter()
             .map(|id| s.paths.get(id).map_or(0, |p| Arc::as_ptr(p) as usize))
             .collect(),
+        frame,
     };
     let Some(r) = vs.renderer.as_mut() else {
         return;
@@ -188,7 +193,7 @@ fn upload(
     }
     let lines: Vec<Option<&crate::scene::Lines>> = ids
         .iter()
-        .map(|id| s.paths.get(id).map(|p| &p.lines))
+        .map(|id| s.paths.get(id).map(|p| p.get(frame)))
         .collect();
     r.set_toolpaths(&rs.device, &lines);
     if vs.fitted.as_deref() != Some(setup) {
@@ -219,6 +224,7 @@ fn show_cube(
                 stage: state.stage,
                 selection: &state.selection,
                 playback: &state.playback,
+                path_frame: state.path_frame,
             },
         );
         super::ribbon::run_view(c, &vm, state);
@@ -240,6 +246,7 @@ fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut D
             stage: state.stage,
             selection: &selection,
             playback: &state.playback,
+            path_frame: state.path_frame,
         },
     );
     super::ribbon::context_menu(ui, &vm, target, true, (jobs, state, dialogs));
@@ -300,7 +307,7 @@ pub fn show(
         .as_ref()
         .and_then(|f| f.blocks.as_deref())
         .filter(|_| state.show_stock && state.pick.is_none());
-    upload(vs, rs, &snap, &setup, stock);
+    upload(vs, rs, &snap, (&setup, state.path_frame), stock);
     // Camera input.
     let size = rect.size();
     if resp.dragged_by(egui::PointerButton::Primary) {

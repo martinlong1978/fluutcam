@@ -62,7 +62,8 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 
 ## Simulating
 
-- **Rotary Setups cannot be simulated yet.** 3-axis and indexed Setups can.
+- **Rotary Setups cannot be simulated yet.** 3-axis and indexed Setups can. Their toolpaths are drawn wrapped round the part, or in machine axes, but there is no playback of the tool along them.
+- **Machine axes** is a choice of the window, not of the project: every new window starts with toolpaths wrapped round the part. The drawing turns A the way FluutCAM calculates it; the rotary axis's direction stored in a machine does not change the drawing.
 - The simulation is an approximation at its resolution (0.2 mm by default); it does not model clamps or machine limits, or what the controller does.
 
 ## Posting

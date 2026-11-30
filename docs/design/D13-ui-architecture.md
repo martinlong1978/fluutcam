@@ -119,6 +119,17 @@ Generated from field metadata (D06 §3.3):
 Toolpath colouring modes [S 08 §8.9] are a shader uniform; switching mode does not rebuild
 buffers.
 
+A rotary Setup's toolpath is drawn in the part's frame by default (#44): each tool position
+`xyz, A` is turned to `R_x(−A)·xyz` (D11 §3), and moves that turn A are split so each chord
+stands off the true path by at most the bodies' display chord (1/1000 of their size). Its
+machine-space polylines (`xyz` alone) are built too, and the **Machine axes** view toggle
+uploads those instead. Picking and the selected toolpath's tint use whichever buffers are
+uploaded, so they agree with the drawing. Indexed and three-axis toolpaths are in W already and
+have one drawing. Simulate playback of a rotary Setup (#45) places the tool with the same
+functions (`AxisPos::part_tip`, `part_points` in `fluut-path`): in the part frame the tool runs
+along the drawn path over a fixed part; in machine axes the tool stays on the `xyz` lines and
+the part turns by A.
+
 ### 5.2 Picking
 
 An ID render target (u32 per pixel: layer + object id) is rendered on demand at the cursor
