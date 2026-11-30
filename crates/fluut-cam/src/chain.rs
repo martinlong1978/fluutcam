@@ -128,23 +128,16 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
         loop {
             let end = segs[segs.len() - 1].b;
             let start = segs[0].a;
-            // The nearest piece end within `tol`, at the chain's end, else at
-            // its start; the chain closes instead when its own ends are
-            // nearer. Taking the first end within `tol` instead can pass
-            // over a piece shorter than `tol` and leave it over (#43).
+            // The nearest piece end within `tol` of the chain's end or start;
+            // the chain closes instead when its own ends are nearer. Taking
+            // the first end within `tol` instead can pass over a piece
+            // shorter than `tol` and leave it over (#43).
             let close = if segs.len() > 1 {
                 end.distance(start)
             } else {
                 f64::INFINITY
             };
-            let Some((k, reverse, at_end)) = [
-                nearest(&pieces, end, true, tol),
-                nearest(&pieces, start, false, tol),
-            ]
-            .into_iter()
-            .flatten()
-            .find(|&(.., d)| d < close)
-            .map(|(k, reverse, at_end, _)| (k, reverse, at_end)) else {
+            let Some((k, reverse, at_end)) = nearest(&pieces, end, start, tol, close) else {
                 break;
             };
             let Some(p) = pieces[k].take() else {
@@ -178,35 +171,43 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
     out
 }
 
-/// The piece with an end nearest to `q` within `tol`: its index, whether it
-/// is to be reversed, `at_end` and the distance. At a chain's end (`at_end`) a piece is
-/// added from its start; at a chain's start, up to its end. An exact match
-/// ends the search.
+/// The piece end nearest to a chain's `end` or `start`, within `tol` and
+/// nearer than `close` (the gap between the chain's own ends): the piece's
+/// index, whether it is to be reversed, and
+/// whether it goes on at the chain's end. A piece goes on at the end from
+/// its start, at the start up to its end. Ends closer than [`SAME`] count
+/// as equally near, so that the first found wins as it did before nearest
+/// ends were sought.
 fn nearest(
     pieces: &[Option<Piece>],
-    q: Point2,
-    at_end: bool,
+    end: Point2,
+    start: Point2,
     tol: f64,
-) -> Option<(usize, bool, bool, f64)> {
-    let mut best: Option<(usize, bool, f64)> = None;
+    close: f64,
+) -> Option<(usize, bool, bool)> {
+    let mut best: Option<(usize, bool, bool, f64)> = None;
     for (k, slot) in pieces.iter().enumerate() {
         let Some(p) = slot else { continue };
         let (ps, pe) = (p.segs[0].a, p.segs[p.segs.len() - 1].b);
-        // Forward when the piece's start meets a chain end, or its end
-        // meets a chain start.
-        let (fwd, back) = if at_end { (ps, pe) } else { (pe, ps) };
-        for (e, reverse) in [(fwd, false), (back, true)] {
-            let d = e.distance(q);
-            if d <= tol && best.is_none_or(|(.., bd)| d < bd) {
-                best = Some((k, reverse, d));
+        for (d, reverse, at_end) in [
+            (ps.distance(end), false, true),
+            (pe.distance(end), true, true),
+            (pe.distance(start), false, false),
+            (ps.distance(start), true, false),
+        ] {
+            if d <= tol && d < close - SAME && best.is_none_or(|(.., bd)| d < bd - SAME) {
+                best = Some((k, reverse, at_end, d));
             }
         }
-        if best.is_some_and(|(.., bd)| bd == 0.0) {
+        if best.is_some_and(|(.., bd)| bd <= SAME) {
             break;
         }
     }
-    best.map(|(k, reverse, d)| (k, reverse, at_end, d))
+    best.map(|(k, reverse, at_end, _)| (k, reverse, at_end))
 }
+
+/// Piece ends this close are the same point for [`nearest`], mm.
+const SAME: f64 = 1e-9;
 
 impl Chain {
     /// The chain as a loop, counter-clockwise. Closed chains only.
