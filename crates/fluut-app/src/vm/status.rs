@@ -157,13 +157,21 @@ impl StatusVm {
                     tr_args("job-calculated", &[("count", &count.to_string())]),
                     false,
                 ),
-                Outcome::Posted { files } => {
+                Outcome::Posted { files, warnings } => {
                     let names: Vec<String> =
                         files.iter().map(|f| f.display().to_string()).collect();
-                    (
-                        tr_args("job-posted", &[("files", &names.join(", "))]),
-                        false,
-                    )
+                    let files = names.join(", ");
+                    let text = if warnings.is_empty() {
+                        tr_args("job-posted", &[("files", &files)])
+                    } else if warnings.len() == 1 {
+                        tr_args("job-posted-warning", &[("files", &files)])
+                    } else {
+                        tr_args(
+                            "job-posted-warnings",
+                            &[("files", &files), ("count", &warnings.len().to_string())],
+                        )
+                    };
+                    (text, false)
                 }
                 Outcome::Simulated { findings } => (
                     tr_args("job-simulated", &[("count", &findings.to_string())]),

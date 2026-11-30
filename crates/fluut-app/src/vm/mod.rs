@@ -13,6 +13,7 @@ pub mod machines;
 pub mod pick;
 pub mod playback;
 pub mod post_import;
+pub mod post_warnings;
 pub mod ribbon;
 pub mod setup;
 pub mod status;

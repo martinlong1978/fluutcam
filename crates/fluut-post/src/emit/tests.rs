@@ -619,7 +619,7 @@ fn rotary_feed_methods() {
         &job(vec![toolpath("A", 1, half_turn_then_line())]),
         &compiled(""),
     );
-    assert!(matches!(r, Err(EmitError::Unsupported { .. })));
+    assert!(matches!(r, Err(EmitError::Refused { .. })));
 }
 
 #[test]
@@ -777,7 +777,7 @@ fn expanded_cycles() {
         &job(vec![toolpath("A", 1, holes(CycleKind::Tap, None))]),
         &compiled(""),
     );
-    assert!(matches!(r, Err(EmitError::Unsupported { .. })));
+    assert!(matches!(r, Err(EmitError::Refused { .. })));
 }
 
 #[test]
@@ -796,7 +796,11 @@ fn markers() {
     assert_eq!(&l[i..i + 3], ["M0", "(check clamps)", "G4 P1.5"]);
     assert!(!l.iter().any(|x| x == "(A)" || x.contains("M6")), "{l:?}");
     let out = post(&job(vec![toolpath("A", 1, r)]), &compiled("")).unwrap();
-    assert_eq!(out.warnings.len(), 3);
+    assert_eq!(out.warnings.len(), 1);
+    assert_eq!(
+        out.warnings[0].summary,
+        "manual NC items left out: 3 items in 1 toolpath"
+    );
 }
 
 #[test]
@@ -958,4 +962,204 @@ fn rotary_post_without_index_block_turns_with_a_rapid() {
     ];
     let out = post(&j, &c).unwrap();
     assert!(lines(&out).contains(&"G0 A90"), "{:?}", lines(&out));
+}
+
+/// A quarter arc in XY from (10, 0) to (0, 10), or a helix down by 1.
+fn quarter(helix: bool) -> Arc<ToolpathResult> {
+    let z = if helix { -1.0 } else { 0.0 };
+    arc_result(
+        [10.0, 0.0, 0.0],
+        [0.0, 10.0, z],
+        [0.0; 3],
+        [0.0, 0.0, 1.0],
+        Q,
+        helix,
+    )
+}
+
+fn warnings_of(extra: &[&str], tps: Vec<ToolpathJob>) -> Vec<PostWarning> {
+    post(&job(tps), &compiled_stack(extra)).unwrap().warnings
+}
+
+#[test]
+fn arcs_the_post_cannot_write_become_lines_with_a_warning() {
+    let one = |extra: &str| warnings_of(&[ARCS, extra], vec![toolpath("A", 1, quarter(false))]);
+    // Written as an arc: no warning.
+    assert!(one("").is_empty());
+    let w = one(
+        "[arcs]\nenabled = false\n[blocks.arc_cw]\nmode = 'remove'\n[blocks.arc_ccw]\nmode = 'remove'",
+    );
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].kind, WarningKind::ArcsAsLines);
+    assert_eq!(w[0].summary, "arcs written as lines: 1 move in 1 toolpath");
+    assert_eq!(
+        w[0].details,
+        ["Setup \"Top\", toolpath \"A\": 1 move; the post writes no arcs (arcs.enabled = false)"]
+    );
+    let w = one("[arcs]\nplanes = ['XZ']");
+    assert!(
+        w[0].details[0].ends_with("the post writes no arcs in the XY plane (arcs.planes)"),
+        "{w:?}"
+    );
+    let w = one("[arcs]\nmin_radius = 20.0");
+    assert!(
+        w[0].details[0].ends_with("the radius is below arcs.min_radius"),
+        "{w:?}"
+    );
+    let w = one("[arcs]\nmax_radius = 5.0");
+    assert!(
+        w[0].details[0].ends_with("the radius is above arcs.max_radius"),
+        "{w:?}"
+    );
+}
+
+#[test]
+fn helixes_the_post_cannot_write_become_lines_with_a_warning() {
+    let w = warnings_of(&[ARCS], vec![toolpath("A", 1, quarter(true))]);
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].kind, WarningKind::HelixesAsLines);
+    assert_eq!(
+        w[0].summary,
+        "helixes written as lines: 1 move in 1 toolpath"
+    );
+    assert!(
+        w[0].details[0].ends_with("the post writes no helixes (helix.enabled = false)"),
+        "{w:?}"
+    );
+    let on = "[helix]\nenabled = true\nplanes = ['XZ']\n[blocks.helix_cw]\nlines=['G2 [X] [Y] [Z] [I] [J] F[F]']\n[blocks.helix_ccw]\nlines=['G3 [X] [Y] [Z] [I] [J] F[F]']";
+    let w = warnings_of(&[ARCS, on], vec![toolpath("A", 1, quarter(true))]);
+    assert!(
+        w[0].details[0].ends_with("the post writes no helixes in the XY plane (helix.planes)"),
+        "{w:?}"
+    );
+}
+
+#[test]
+fn fallbacks_are_grouped_per_kind_over_setups_and_toolpaths() {
+    let mut j = job(vec![
+        toolpath("A", 1, quarter(false)),
+        toolpath("B", 1, quarter(false)),
+    ]);
+    j.setups.push(SetupJob {
+        name: "Bottom".into(),
+        toolpaths: vec![
+            toolpath("C", 1, quarter(false)),
+            toolpath("D", 1, quarter(true)),
+        ],
+        ..SetupJob::default()
+    });
+    // Two quarter arcs in toolpath B.
+    let next = arc_result(
+        [0.0, 10.0, 0.0],
+        [-10.0, 0.0, 0.0],
+        [0.0; 3],
+        [0.0, 0.0, 1.0],
+        Q,
+        false,
+    );
+    let segs = [
+        quarter(false).passes()[0].segments.clone(),
+        next.passes()[0].segments.clone(),
+    ]
+    .concat();
+    let two = ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap();
+    j.setups[0].toolpaths[1].result = Arc::new(two);
+    let off = "[arcs]\nenabled = false\n[blocks.arc_cw]\nmode = 'remove'\n[blocks.arc_ccw]\nmode = 'remove'";
+    let out = post(&j, &compiled_stack(&[ARCS, off])).unwrap();
+    let w = &out.warnings;
+    assert_eq!(w.len(), 2, "{w:?}");
+    assert_eq!(
+        w[0].summary,
+        "arcs written as lines: 4 moves in 3 toolpaths"
+    );
+    assert_eq!(
+        w[0].details,
+        [
+            "Setup \"Top\", toolpath \"A\": 1 move; the post writes no arcs (arcs.enabled = false)",
+            "Setup \"Top\", toolpath \"B\": 2 moves; the post writes no arcs (arcs.enabled = false)",
+            "Setup \"Bottom\", toolpath \"C\": 1 move; the post writes no arcs (arcs.enabled = false)",
+        ]
+    );
+    assert_eq!(
+        w[1].summary,
+        "helixes written as lines: 1 move in 1 toolpath"
+    );
+    // The same job posts the same warnings every time.
+    assert_eq!(
+        post(&j, &compiled_stack(&[ARCS, off])).unwrap().warnings,
+        *w
+    );
+}
+
+#[test]
+fn an_unset_dwell_warns_and_a_noop_dwell_is_silent() {
+    let spot = |dwell| {
+        let mut r = (*holes(CycleKind::Spot, None)).clone();
+        let segs = r.passes()[0]
+            .segments
+            .iter()
+            .map(|s| match s {
+                Segment::Cycle { at, cycle, m } => Segment::Cycle {
+                    at: *at,
+                    cycle: CycleParams {
+                        dwell_s: dwell,
+                        ..*cycle
+                    },
+                    m: *m,
+                },
+                s => s.clone(),
+            })
+            .collect();
+        r = ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap();
+        vec![toolpath("Spot", 1, Arc::new(r))]
+    };
+    let w = warnings_of(&[""], spot(Some(0.5)));
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].kind, WarningKind::DwellsDropped);
+    assert_eq!(w[0].summary, "dwells left out: 3 dwells in 1 toolpath");
+    assert_eq!(
+        w[0].details,
+        ["Setup \"Top\", toolpath \"Spot\": 3 dwells; the post has no `dwell` block"]
+    );
+    let out = post(
+        &job(spot(Some(0.5))),
+        &compiled("[blocks.dwell]\nmode = 'noop'"),
+    )
+    .unwrap();
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(!out.files[0].contains("G4"));
+}
+
+#[test]
+fn refusals_name_the_setup_the_toolpath_and_what_is_missing() {
+    let r = post(
+        &job(vec![toolpath("Taps", 1, holes(CycleKind::Tap, None))]),
+        &compiled(""),
+    );
+    let Err(e) = r else { panic!("{r:?}") };
+    assert!(matches!(
+        e,
+        EmitError::Refused {
+            capability: Capability::Tapping,
+            ..
+        }
+    ));
+    assert_eq!(
+        e.to_string(),
+        "Setup \"Top\", toolpath \"Taps\": cannot post: tapping needs a post with a native tap cycle"
+    );
+}
+
+#[test]
+fn post_definition_warnings_come_first_once() {
+    let out = post(
+        &job(vec![toolpath("A", 1, quarter(false))]),
+        &compiled_stack(&[ARCS, "[arcs]\nplanes = ['XZ']\n[words.X]\ndecimal = 4"]),
+    )
+    .unwrap();
+    let w = &out.warnings;
+    assert_eq!(w[0].kind, WarningKind::PostDefinition);
+    assert_eq!(w[0].summary, "post definition: 1 warning");
+    assert_eq!(w[0].details, ["unknown key `words.X.decimal`"]);
+    assert_eq!(w[1].kind, WarningKind::ArcsAsLines);
 }

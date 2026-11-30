@@ -31,7 +31,7 @@ fluut --help
 
 A script (`fluut run`) sets its own status with `fluut.exit(n)`.
 
-Warnings and errors print on the error stream as `warning [t3] code: message` or `error [t3] code: message`, where `t3` is the toolpath's id. [Diagnostics](Diagnostics) lists every code.
+Warnings and errors print on the error stream as `warning [t3] code: message` or `error [t3] code: message`, where `t3` is the toolpath's id. [Diagnostics](Diagnostics) lists every code. `fluut post` also prints the post's own warnings, one line per kind (`warning: post: arcs written as lines: 85 moves in 3 toolpaths`) followed by an indented line for each Setup and toolpath ([Post G-code](Post-G-code)).
 
 ## `fluut calc`
 

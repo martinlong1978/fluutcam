@@ -6,6 +6,11 @@
 //! before?, after? }`. Each line is a string or `{ id?, when?, line }`. The
 //! merged block is `{ lines = [...] }`, every line a table that also records
 //! the layer that supplied or last changed it (`layer`), for `explain`.
+//!
+//! `mode = "noop"` declares a block that writes nothing: it merges to
+//! `{ lines = [], noop = true }`. That differs from `mode = "remove"`, which
+//! leaves the block unset (`{ lines = [] }`), so the engine falls back as if
+//! the post had no such block (spec 05 §5.2.2, issue #78).
 
 use fluut_model::{DefError, DefRef, DefStore, LayerId, ModeMerger, Resolved, resolve};
 use std::collections::BTreeSet;
@@ -64,10 +69,10 @@ impl ModeMerger for PostMerger {
             Some(Value::String(m)) => m.as_str(),
             Some(v) => return Err(err(format!("`mode` must be a string, not {v}"))),
         };
-        let allowed: &[&str] = if mode == "patch" {
-            &["mode", "replace_line", "remove_line", "before", "after"]
-        } else {
-            &["mode", "lines"]
+        let allowed: &[&str] = match mode {
+            "patch" => &["mode", "replace_line", "remove_line", "before", "after"],
+            "noop" => &["mode"],
+            _ => &["mode", "lines"],
         };
         if let Some(k) = child.keys().find(|k| !allowed.contains(&k.as_str())) {
             return Err(err(format!("`{k}` is not allowed with mode `{mode}`")));
@@ -82,11 +87,11 @@ impl ModeMerger for PostMerger {
             "replace" => own()?,
             "append" => [parent_lines, own()?].concat(),
             "prepend" => [own()?, parent_lines].concat(),
-            "remove" => Vec::new(),
+            "remove" | "noop" => Vec::new(),
             "patch" => patch(parent_lines, child, layer).map_err(err)?,
             m => {
                 return Err(err(format!(
-                    "unknown mode `{m}` (replace, append, prepend, remove, patch)"
+                    "unknown mode `{m}` (replace, append, prepend, remove, noop, patch)"
                 )));
             }
         };
@@ -103,6 +108,9 @@ impl ModeMerger for PostMerger {
             "lines".into(),
             Value::Array(lines.into_iter().map(Value::Table).collect()),
         );
+        if mode == "noop" {
+            out.insert("noop".into(), Value::Boolean(true));
+        }
         Ok(Value::Table(out))
     }
 }
@@ -215,7 +223,8 @@ pub fn resolve_post(
 }
 
 /// The resolved post as a standalone post file: no `extends`, no mixins, no
-/// `mode` keys; line ids and conditions kept (spec 05 §5.2.4).
+/// `mode` keys except `mode = "noop"` for a no-op block; line ids and
+/// conditions kept (spec 05 §5.2.4).
 pub fn flatten(resolved: &Resolved, id: &str, version: &str) -> String {
     let mut t = Table::new();
     t.insert("format".into(), Value::String(POST_FORMAT.into()));
@@ -224,6 +233,12 @@ pub fn flatten(resolved: &Resolved, id: &str, version: &str) -> String {
     let mut body = resolved.table.clone();
     if let Some(Value::Table(blocks)) = body.get_mut("blocks") {
         for (_, b) in blocks.iter_mut() {
+            if b.get("noop").and_then(Value::as_bool) == Some(true) {
+                let mut t = Table::new();
+                t.insert("mode".into(), Value::String("noop".into()));
+                *b = Value::Table(t);
+                continue;
+            }
             let Some(Value::Array(lines)) = b.get_mut("lines") else {
                 continue;
             };

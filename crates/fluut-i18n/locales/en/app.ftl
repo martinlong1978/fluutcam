@@ -491,6 +491,8 @@ job-recovery-offered = { $file } has unsaved changes from an earlier session
 job-calculated = Calculated { $count } toolpaths
 job-cancelled = Cancelled
 job-posted = Wrote { $files }
+job-posted-warning = Wrote { $files } with 1 warning
+job-posted-warnings = Wrote { $files } with { $count } warnings
 job-failed = Failed: { $reason }
 job-edit-refused = Not changed: { $reason }
 job-open-failed = Cannot open the project
@@ -636,3 +638,8 @@ why-no-parents = No earlier Setup of a matching kind to base it on.
 why-no-selected-toolpaths = Select a Setup or toolpath that has toolpaths.
 why-no-setup = Add a Setup first.
 why-not-rotary = Only the toolpaths of a rotary Setup have a machine-axes drawing.
+
+# Post warnings (issue #78)
+post-warnings-title = Post warnings
+post-warnings-intro = The program was written, but the post cannot write everything as it is. Open a row to see where.
+post-warnings-close = Close

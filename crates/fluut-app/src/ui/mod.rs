@@ -17,6 +17,7 @@ mod inspector;
 mod linked;
 mod machines;
 mod post_import;
+mod post_warnings;
 mod project;
 mod ribbon;
 mod simulation;
@@ -112,6 +113,8 @@ pub struct UiState {
     pub tool_import: crate::vm::tool_import::ToolImport,
     /// The Machines window (spec 02 §2.3).
     pub machines: crate::vm::machines::MachinesWindow,
+    /// The warnings of the last post, while their window shows (#78).
+    pub post_warnings: crate::vm::post_warnings::PostWarnings,
     /// The browser's "Add tool library…" button was pressed; the frame
     /// opens the dialog (the browser has no access to the dialogs).
     pub add_tool_library: bool,
@@ -169,6 +172,7 @@ impl Default for UiState {
             post_import: Default::default(),
             tool_import: Default::default(),
             machines: Default::default(),
+            post_warnings: Default::default(),
             add_tool_library: false,
             tool_lib_note: None,
             guide: GuideState::default(),
@@ -459,6 +463,8 @@ impl FluutApp {
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         post_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         machines::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        self.ui.post_warnings.observe(&self.jobs);
+        post_warnings::show(ui.ctx(), &mut self.ui);
         guide::show(
             ui.ctx(),
             &mut self.jobs,

@@ -185,3 +185,38 @@ fn machine_overrides_apply_last() {
     assert_eq!(r.table["words"]["F"]["decimals"].as_integer(), Some(0));
     assert_eq!(r.layers.last(), Some(&layer));
 }
+
+#[test]
+fn noop_mode_is_declared_and_empty() {
+    let r = resolve_child(&child("[blocks.footer]\nmode='noop'")).unwrap();
+    let footer = r.table["blocks"]["footer"].as_table().unwrap();
+    assert_eq!(footer["lines"].as_array().unwrap().len(), 0);
+    assert_eq!(footer["noop"].as_bool(), Some(true));
+    // Unset (`remove`) has no flag.
+    let r = resolve_child(&child("[blocks.footer]\nmode='remove'")).unwrap();
+    assert!(r.table["blocks"]["footer"].get("noop").is_none());
+    assert!(merge_err("[blocks.footer]\nmode='noop'\nlines=['M2']").contains("`lines`"));
+}
+
+#[test]
+fn replace_after_noop_clears_it() {
+    let mut s = MemStore::new();
+    s.insert_toml(PARENT).unwrap();
+    s.insert_toml(&child("[blocks.footer]\nmode='noop'"))
+        .unwrap();
+    s.insert_toml("id='g'\nversion='1.0'\nextends='c@1'\n[blocks.footer]\nlines=['M2']")
+        .unwrap();
+    let r = resolve_post(&s, &DefRef::parse("g").unwrap(), None).unwrap();
+    assert_eq!(texts(&r, "footer"), ["M2"]);
+    assert!(r.table["blocks"]["footer"].get("noop").is_none());
+}
+
+#[test]
+fn flatten_keeps_noop() {
+    let r = resolve_child(&child("[blocks.footer]\nmode='noop'")).unwrap();
+    let flat = flatten(&r, "user/flat", "1.0");
+    let mut s = MemStore::new();
+    s.insert_toml(&flat).unwrap();
+    let again = resolve_post(&s, &DefRef::parse("user/flat").unwrap(), None).unwrap();
+    assert_eq!(without_layers(&again.table), without_layers(&r.table));
+}

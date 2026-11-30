@@ -303,6 +303,8 @@ pub enum Outcome {
     },
     Posted {
         files: Vec<PathBuf>,
+        /// The post's warnings, one per kind (issue #78).
+        warnings: Vec<fluut_post::PostWarning>,
     },
     Simulated {
         findings: usize,

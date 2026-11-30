@@ -509,8 +509,12 @@ fn post(a: &Args) -> ExitCode {
                 report(&s, r);
                 print_diags(&r.diagnostics);
             }
+            // One line per kind, then where it happened (issue #78).
             for w in &output.warnings {
-                eprintln!("warning: post: {w}");
+                eprintln!("warning: post: {}", w.summary);
+                for d in &w.details {
+                    eprintln!("  {d}");
+                }
             }
             for (i, text) in output.files.iter().enumerate() {
                 let path = if i == 0 {

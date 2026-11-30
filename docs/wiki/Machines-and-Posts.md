@@ -122,7 +122,7 @@ continuous  = true
 kind = "manual"
 ```
 
-The `id` is what a Setup names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words of the post for this machine; the window does not show these two, and keeps them when it saves.
+The `id` is what a Setup names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
 
 ### A post
 
@@ -141,12 +141,80 @@ You then change only what differs: a word's format, a block of lines at the star
 
 The built-in posts never change under you: a project names a post by major version (`@1`), and the program records the exact versions it used in its header.
 
+### What a post can do, and what happens when it cannot
+
+A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
+
+When a toolpath needs something the post cannot write, FluutCAM does one of three things, always the same one for each capability:
+
+- **Writes it another way** that does the same job. When that changes what the machine does, you get a warning.
+- **Refuses**: nothing is written, and the message names the Setup, the toolpath and what is missing.
+- **Leaves it out**, with a warning.
+
+| Capability | Declared by | When the post cannot | Warning |
+|---|---|---|---|
+| Arcs | `arcs.enabled`, `arcs.planes`, `arcs.min_radius`, `arcs.max_radius` | Written as short lines within the toolpath's tolerance | "arcs written as lines" |
+| Arc form | `arcs.centre_mode`, `arcs.max_sweep_deg` | Long arcs are split into shorter ones (the same arc) | none |
+| Helixes | `helix.enabled`, `helix.planes` | Written as short lines | "helixes written as lines" |
+| Drilling cycles | `cycles.enabled`, `cycles.supported` | Written as moves and dwells (the same motion) | none |
+| Tapping | `tap` in `cycles.supported` | Refused | |
+| Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
+| Rotary moves | `rotary.enabled` | Refused | |
+| Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
+| Dwell | the `dwell` block | Left out | "dwells left out" |
+| Manual NC items | the `manual_nc` block | Left out | "manual NC items left out" |
+
+An arc that no controller can write as `G2` or `G3` (one in a tilted plane) is always written as lines, without a warning.
+
+**Warnings after posting.** The warnings are grouped by kind, for example "arcs written as lines: 85 moves in 3 toolpaths". In the window, a **Post warnings** window opens after posting, and the status bar says how many warnings there are; click a row to see each Setup and toolpath and the reason. The command line prints the same row, then one indented line for each toolpath ([Post G-code](Post-G-code)). Problems in the post file itself, such as a misspelt key, come first, as "post definition: 1 warning".
+
+![Post warnings after posting](images/post-warnings.png)
+
+### Leave a block out, or make it write nothing
+
+A post that extends another can change a block in two ways that look alike but are not:
+
+```toml
+[blocks.dwell]
+mode = "remove"   # unset: FluutCAM acts as if the post had no dwell block
+
+[blocks.dwell]
+mode = "noop"     # set, and writes nothing: the controller needs nothing here
+```
+
+With `remove`, FluutCAM falls back as the table above says: dwells are left out with a warning, a missing `plunge` block uses `feed`, and a block that every post must have (such as `rapid`) is an error. With `noop`, the post says on purpose that nothing is written, so there is no fallback and no warning. A block that moves the machine or changes the cut cannot be a no-op, because the machine would then cut something else without a word: every motion block (`rapid`, `feed`, `plunge`, `retract`, the arc, helix and rotary blocks and their `first_` blocks), `cycle_start`, `cycle_point`, the three cutter compensation blocks, `rotary_index` and `manual_nc`. A post that tries it is refused when you post.
+
+### Post options
+
+A post can have options: settings that depend on how your controller is set up, or on your shop. Each has a type, a default and a help text:
+
+```toml
+[options.spindle_start_delay]
+type    = "number"       # number, text, choice or bool
+default = 0
+min     = 0              # numbers only, optional
+max     = 60
+help    = "Seconds to wait after the spindle starts."
+
+[blocks.spindle_on]
+mode  = "append"
+lines = [{ when = "option.spindle_start_delay > 0", line = "G4 P[option.spindle_start_delay]" }]
+```
+
+A `choice` option lists its `choices`, for example `choices = ["seconds", "milliseconds"]`. To change an option, set its `value`, without repeating the rest:
+
+- in a post that extends it: `[options.spindle_start_delay]` then `value = 2`;
+- for one machine, in the machine file: `[post_overrides]` then `"options.spindle_start_delay.value" = 2`.
+
+A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post. The Machines window does not show options yet: set them in the files.
+
 ## Not yet
 
 - A shared folder of machines for all your projects: the Machines window writes into the open project's `machines/` folder.
 - Using a rotary axis's direction and clamp codes in the built-in posts: the window and the file keep them, but the posts do not write them yet.
 - Importing machines from other CAM programs. Vectric posts import with **Import post…** or `fluut posts import` ([Import posts](Import-Posts)) and Fusion tool libraries with **Import tools…** or `fluut tools import` ([Import tools](Import-Tools)).
 - Making an imported post extend the closest built-in one (it is written as a standalone post).
+- Showing and changing post options in the Machines window: set them in the post or machine file.
 - Remembering the post you chose in the project: the Post stage's list is a choice for this window, and the project file does not store it.
 - A user folder of definitions shared between projects.
 - More built-in posts (Fanuc, Mach3, Marlin and so on).

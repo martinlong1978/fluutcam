@@ -90,7 +90,8 @@ fn through_jobs(project: &str, post: &str, golden: &str) {
     assert_eq!(
         j.wait(),
         Some(Outcome::Posted {
-            files: vec![out.clone()]
+            files: vec![out.clone()],
+            warnings: Vec::new(),
         })
     );
     same_as_golden(&out, golden);
