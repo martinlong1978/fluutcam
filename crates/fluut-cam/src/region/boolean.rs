@@ -116,32 +116,75 @@ pub(super) fn boolean(a: &Region2, b: &Region2, op: Op, mode: Mode) -> Region2 {
             }
         }
     }
+    let classified = |ix: &Indexed, cuts: &[Vec<Point2>], other: &Indexed| -> Vec<(Seg2, Class)> {
+        ix.segs
+            .iter()
+            .zip(cuts)
+            .flat_map(|(s, c)| split(s, c))
+            .map(|piece| (piece, classify(&piece, other, mode)))
+            .collect()
+    };
+    let (pa, pb) = (classified(&ia, &cut_a, &ib), classified(&ib, &cut_b, &ia));
+    // Coincident pieces are kept from one side only, so a piece taken as
+    // coincident must have a coincident twin on the other side. Where two
+    // boundaries part at a shallow angle, one side's piece can lie within
+    // the tolerance of the other boundary at every sampled point and end on
+    // it, while the twin ends at a vertex just beyond the tolerance and is
+    // taken as in or out: both pieces were dropped and the loop was lost
+    // (#73). A coincident piece without a coincident twin is classified by
+    // the side it lies on instead.
+    let (pa, pb) = (paired(&pa, &pb, &ib, snap), paired(&pb, &pa, &ia, snap));
     let mut kept = Vec::new();
-    for (s, cuts) in ia.segs.iter().zip(&cut_a) {
-        for piece in split(s, cuts) {
-            let keep = matches!(
-                (classify(&piece, &ib, mode), op),
-                (Class::Out, Op::Union | Op::Subtract)
-                    | (Class::In, Op::Intersect)
-                    | (Class::Same, Op::Union | Op::Intersect)
-                    | (Class::Opposite, Op::Subtract)
-            );
-            if keep {
-                kept.push(piece);
-            }
+    for (piece, class) in pa {
+        let keep = matches!(
+            (class, op),
+            (Class::Out, Op::Union | Op::Subtract)
+                | (Class::In, Op::Intersect)
+                | (Class::Same, Op::Union | Op::Intersect)
+                | (Class::Opposite, Op::Subtract)
+        );
+        if keep {
+            kept.push(piece);
         }
     }
-    for (s, cuts) in ib.segs.iter().zip(&cut_b) {
-        for piece in split(s, cuts) {
-            // Coincident pieces were decided on the `a` side.
-            match (classify(&piece, &ia, mode), op) {
-                (Class::Out, Op::Union) | (Class::In, Op::Intersect) => kept.push(piece),
-                (Class::In, Op::Subtract) => kept.push(reverse(&piece)),
-                _ => {}
-            }
+    for (piece, class) in pb {
+        // Coincident pieces were decided on the `a` side.
+        match (class, op) {
+            (Class::Out, Op::Union) | (Class::In, Op::Intersect) => kept.push(piece),
+            (Class::In, Op::Subtract) => kept.push(reverse(&piece)),
+            _ => {}
         }
     }
     stitch(kept, if snapped { SNAP } else { LOOSE })
+}
+
+/// The classified `pieces`, with each coincident one that has no coincident
+/// piece of `twins` within `snap` of its midpoint classified by its side of
+/// `other` (the region that `twins` were cut from).
+fn paired(
+    pieces: &[(Seg2, Class)],
+    twins: &[(Seg2, Class)],
+    other: &Indexed,
+    snap: f64,
+) -> Vec<(Seg2, Class)> {
+    let coincident = |c: Class| matches!(c, Class::Same | Class::Opposite);
+    let on = Indexed::from_segs(
+        twins
+            .iter()
+            .filter(|(_, c)| coincident(*c))
+            .map(|(s, _)| *s)
+            .collect(),
+    );
+    pieces
+        .iter()
+        .map(|&(piece, class)| {
+            if coincident(class) && on.distance_within(piece.point_at(0.5), snap).is_none() {
+                (piece, side_of(&piece, other))
+            } else {
+                (piece, class)
+            }
+        })
+        .collect()
 }
 
 /// `r` with each vertex within [`SNAP`] of a vertex of `to`, but not within
@@ -212,7 +255,10 @@ pub(crate) struct Indexed {
 
 impl Indexed {
     pub(crate) fn new(r: &Region2) -> Self {
-        let segs: Vec<Seg2> = r.segs().collect();
+        Self::from_segs(r.segs().collect())
+    }
+
+    fn from_segs(segs: Vec<Seg2>) -> Self {
         let boxes: Vec<Box2> = segs.iter().map(seg_box).collect();
         let index = if boxes.is_empty() {
             None
@@ -299,12 +345,7 @@ fn classify(piece: &Seg2, other: &Indexed, mode: Mode) -> Class {
     // crossing stays within PROBE of it for a while, but is in or out.
     let ends_on = other.near_boundary(piece.a, SNAP) && other.near_boundary(piece.b, SNAP);
     if !ends_on {
-        let p = [0.5, 0.25, 0.75]
-            .into_iter()
-            .map(|t| piece.point_at(t))
-            .find(|&p| !other.near_boundary(p, JOIN))
-            .unwrap_or(piece.point_at(0.5));
-        return side(p);
+        return side_of(piece, other);
     }
     // Otherwise, where it runs within SNAP of the other boundary at its
     // midpoint and quarter points, it is classified by probes on either
@@ -347,14 +388,7 @@ fn classify_plain(piece: &Seg2, other: &Indexed) -> Class {
         .iter()
         .all(|&p| other.near_boundary(p, JOIN));
     if !on {
-        let p = [m, piece.point_at(0.25), piece.point_at(0.75)]
-            .into_iter()
-            .find(|&p| !other.near_boundary(p, JOIN))
-            .unwrap_or(m);
-        return match other.contains(p) {
-            Inside::In => Class::In,
-            _ => Class::Out,
-        };
+        return side_of(piece, other);
     }
     // The piece's own interior is on its left.
     let q = m + left_normal(piece, 0.5) * PROBE;
@@ -362,6 +396,21 @@ fn classify_plain(piece: &Seg2, other: &Indexed) -> Class {
         Class::Same
     } else {
         Class::Opposite
+    }
+}
+
+/// In or out of `other`, for a piece that does not run along its boundary:
+/// decided at the first of the midpoint and the quarter points that is not
+/// within [`JOIN`] of the boundary, or at the midpoint when none is.
+fn side_of(piece: &Seg2, other: &Indexed) -> Class {
+    let p = [0.5, 0.25, 0.75]
+        .into_iter()
+        .map(|t| piece.point_at(t))
+        .find(|&p| !other.near_boundary(p, JOIN))
+        .unwrap_or(piece.point_at(0.5));
+    match other.contains(p) {
+        Inside::In => Class::In,
+        _ => Class::Out,
     }
 }
 
