@@ -1703,3 +1703,73 @@ fn tidied_parts_split_a_loop_where_it_touches_itself_before_tidying() {
     assert!(!t.verts.iter().any(|v| v.p == Point2::new(p.0, p.1)));
     assert_eq!(boolean::split_touching(t.verts.clone()).len(), 1);
 }
+
+/// Two regions whose left walls coincide over most of their length (#73).
+/// At two places the wall of `a` leaves the shared line at a shallow angle,
+/// ends at a vertex `h` inside `b`, and turns back out across the wall of
+/// `b`: a wedge 20 mm long and a few micrometres wide. The wall of `b`
+/// along the wedge lies within the coincidence tolerance of `a` at every
+/// sampled point, and both its ends are on `a`, but the piece of `a`
+/// ends `h` away from `b`. With `h` just above the tolerance (`JOIN` for
+/// the first wedge, `SNAP` for the second), only one side took the wedge
+/// as coincident, both dropped their piece, and the union came back empty.
+/// Also returns the area of `b` outside `a` (the two wedges).
+fn wedged_walls() -> (Region2, Region2, f64) {
+    let (h1, h2) = (1.2e-7, 6e-6);
+    let a = Region2::polygon(&[
+        (60.0, 10.0),
+        (0.0, 10.0),
+        (0.0, -20.0),
+        (h1, -40.0),
+        (-1.0, -41.0),
+        (-1.0, -59.0),
+        (0.0, -60.0),
+        (h2, -80.0),
+        (-1.0, -81.0),
+        (-1.0, -110.0),
+        (60.0, -110.0),
+    ]);
+    let b = Region2::rect(0.0, -100.0, 50.0, 0.0);
+    // Each wedge is the triangle between the wall of `b` (x = 0), the
+    // vertex (h, y1) and the point where `a` crosses back to x < 0.
+    let wedge = |h: f64| 0.5 * h * (20.0 + h / (1.0 + h));
+    (a, b, wedge(h1) + wedge(h2))
+}
+
+#[test]
+fn union_where_walls_part_at_a_shallow_angle() {
+    let (a, b, outside) = wedged_walls();
+    let want = a.area() + outside;
+    let u = a.try_union(&b).unwrap();
+    assert!(close(u.area(), want, 1e-9), "{} {}", u.area(), want);
+    let u = b.try_union(&a).unwrap();
+    assert!(close(u.area(), want, 1e-9), "{} {}", u.area(), want);
+}
+
+#[test]
+fn booleans_where_walls_part_at_a_shallow_angle_in_each_mode() {
+    // Each mode on its own, for every operation and both orders: the
+    // pieces along a wedge are decided the same way from both sides.
+    let (a, b, outside) = wedged_walls();
+    let (sa, sb) = (a.area(), b.area());
+    let inter = sb - outside;
+    // Snapped mode takes boundaries within `SNAP` as one, so it may drop
+    // the narrower wedge (1.2e-6 mm²); never more.
+    for (mode, tol) in [(boolean::Mode::Plain, 1e-9), (boolean::Mode::Snapped, 2e-6)] {
+        for (x, y, x_minus_y) in [(&a, &b, sa - inter), (&b, &a, outside)] {
+            let cases = [
+                (boolean::Op::Union, sa + outside),
+                (boolean::Op::Intersect, inter),
+                (boolean::Op::Subtract, x_minus_y),
+            ];
+            for (op, want) in cases {
+                let r = boolean::boolean(x, y, op, mode);
+                assert!(
+                    close(r.area(), want, tol),
+                    "{mode:?} {op:?}: {} {want}",
+                    r.area()
+                );
+            }
+        }
+    }
+}
