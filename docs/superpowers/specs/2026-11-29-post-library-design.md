@@ -110,29 +110,38 @@ window is a separate, later issue.
 
 ## Tool change default
 
-On a controller with no M6 tool change (grbl, Marlin, RepRapFirmware unless set up for it), a
-program with several tools is split into one file per tool by default: the maintainer's choice.
-Each file starts with its tool's name and the tool it follows, and the user zeroes each tool.
-The pause style (spindle off, retract, park, M0 with a message, optional Z re-probe, all in one
-file) is an option.
+The tool change style is a machine setting with three choices (the maintainer's decision after
+D18):
+
+1. **One file per tool.** Each file starts with its tool's name and the tool it follows, and the
+   user zeroes each tool. The default for a new machine.
+2. **One file with pauses.** Spindle off, safe retract, park, M0 with a message naming the next
+   tool, an optional Z re-probe, then carry on.
+3. **M6 tool changes.** One file with M6 (manual or automatic changer), with the post's tool
+   length method.
+
+The post declares which of the three its controller can do (grbl 1.1 cannot do M6; Mach3, Mach4,
+UCCNC and grblHAL can when the user's macro or setting is in place). The machine setting offers
+only those, and posting refuses a style the post cannot write. A machine set to M6 on a post
+whose controller needs a macro shows a note that the macro must be configured.
 
 ## The layer tree
 
 ```
 fluut/gcode                RS-274/NGC core (exists)
 ├─ fluut/linuxcnc          (exists; deepened)
-│  └─ fluut/pathpilot      Tormach
+│  ├─ fluut/pathpilot      Tormach
+│  └─ fluut/planetcnc      under LinuxCNC (D18; back to the root if it patches more than it keeps)
 ├─ fluut/grbl              grbl 1.1 (exists; deepened)
 │  ├─ fluut/grblhal
 │  └─ fluut/fluidnc
 ├─ fluut/mach3
-│  ├─ fluut/mach4
-│  └─ fluut/uccnc
+│  └─ fluut/mach4
+├─ fluut/uccnc             at the root, not under Mach3 (D18)
 ├─ fluut/reprap            RepRapFirmware 3 (Duet)
 ├─ fluut/marlin
 ├─ fluut/masso
-├─ fluut/centroid          Acorn, CNC12
-└─ fluut/planetcnc
+└─ fluut/centroid          Acorn, CNC12
 
 mixins: rotary-a (exists), rotary-b, toolchange-pause, toolchange-reprobe, inverse-time-feed,
         no-arcs, line-numbers, inch
@@ -152,6 +161,22 @@ Mach3).
 - Where a free interpreter exists, CI runs the output through it: LinuxCNC's standalone `rs274`
   interpreter and the grbl and grblHAL simulators. (My call; the builder confirms each one can run
   in CI.) Mach3 and other closed controllers rely on the dialect check and on maintainer UAT.
+
+## Decisions after the capability table
+
+Taken by the maintainer after D18 (2026-11-30):
+
+- **Codes the controller does not accept block posting.** The dialect check runs in the app as
+  well as in tests. When output holds a word, code or form the post's controller does not
+  accept, posting stops, and the message names the Setup, the toolpath and the code. Some
+  controllers (Masso) skip such a line silently, so a warning is not enough.
+- **Tool change style** is a machine setting with three choices (see Tool change default).
+- **Untested posts ship with a label.** A post that no interpreter in CI and no tester has run
+  shows an "untested" badge in the post list, with a note asking for a report. The badge goes
+  once a run is confirmed.
+- **Test coverage.** The maintainer and testers can run LinuxCNC (and PathPilot) and the grbl
+  family (grbl, grblHAL, FluidNC). Those posts get maintainer UAT; the others start as untested.
+- **Engine gaps** are D18's "Gap list for phase 2", in its order.
 
 ## Work order
 
