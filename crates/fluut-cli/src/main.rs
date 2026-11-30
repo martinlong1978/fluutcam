@@ -8,6 +8,7 @@
 //! fluut post <project> --post <id> -o <file> [--tools <file>]... [--date <d>] [--time <t>]
 //! fluut run <script> [<project>] [--tools <file>]... [--date <d>] [--time <t>] [-- <args>...]
 //! fluut model update <project> [--model <id>] [--tools <file>]...
+//! fluut recover <project> [--discard]
 //! fluut tools import <file> -o <library.toml> [--id <id>] [--name <text>] [--force]
 //! fluut posts import <file.pp> -o <post.toml> [--id <id>] [--force]
 //! fluut update-check [--channel stable|beta]
@@ -39,6 +40,7 @@
 
 mod model_cmd;
 mod posts_cmd;
+mod recover_cmd;
 mod tools_cmd;
 
 use fluut_core::settings::{Settings, settings_path};
@@ -55,6 +57,7 @@ const USAGE: &str = "usage:
   fluut post <project> --post <id> -o <file> [--tools <file>]... [--date <yyyy-mm-dd>] [--time <hh:mm:ss>]
   fluut run <script> [<project>] [--tools <file>]... [--date <yyyy-mm-dd>] [--time <hh:mm:ss>] [-- <args>...]
   fluut model update <project> [--model <geometry id>] [--tools <file>]...
+  fluut recover <project> [--discard]
   fluut tools import <file> -o <library.toml> [--id <library id>] [--name <text>] [--force]
   fluut posts import <file.pp> -o <post.toml> [--id <post id>] [--force]
   fluut update-check [--channel stable|beta]";
@@ -175,6 +178,19 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.peek().map(String::as_str) == Some("recover") {
+        args.next();
+        return match recover_cmd::parse(args) {
+            Ok(r) => recover_cmd::run(&r),
+            Err(e) => {
+                eprintln!(
+                    "fluut: {e}
+{USAGE}"
+                );
+                ExitCode::from(2)
+            }
+        };
+    }
     if args.peek().map(String::as_str) == Some("posts") {
         args.next();
         return match posts_cmd::parse(args) {
@@ -267,8 +283,17 @@ fn run_script(a: &RunArgs) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // A script that edits a project is journalled like the window, so a
+    // crash leaves its changes to recover; one the crash left is not
+    // buried by this run.
+    if let Some(p) = &a.project
+        && let Some(code) = recover_cmd::refuse_pending(p)
+    {
+        return code;
+    }
     let open = fluut_core::OpenOptions {
         tool_files: a.tools.clone(),
+        journal: true,
         ..fluut_core::OpenOptions::default()
     };
     let session = match &a.project {
@@ -318,6 +343,10 @@ fn run_script(a: &RunArgs) -> ExitCode {
     };
     let host = std::sync::Arc::new(fluut_script::Console::echo());
     let out = fluut_script::run(&source, session, opts, host);
+    // The run ended: what it did not save is not for a recovery.
+    if let Some(s) = out.session {
+        s.close();
+    }
     if let Err(e) = &out.result {
         match e.line {
             Some(l) => eprintln!("fluut: {name}:{l}: {}", e.message),
