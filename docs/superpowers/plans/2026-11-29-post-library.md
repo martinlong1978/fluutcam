@@ -103,25 +103,34 @@ the engine gap list and writes the phase 2 plan.
 
 ## Phase 2: the engine (issues filed from D18's gap list)
 
-Expected issues (final list comes from D18):
+Filed on 2026-11-30 from D18's "Gap list for phase 2" and the decisions recorded in the design
+("Decisions after the capability table"). Order of work:
 
-- Capability declarations and the fallback rule (emulate, refuse, warn), with the warnings shown in
-  the window after posting.
-- Post options: declared in the post, overridden by machines and user posts.
-- Tool change methods: `atc`, `m6_manual`, `pause`, `none`, and one file per tool (the default
-  for controllers without M6).
-- Machine-coordinate moves, park and home, with their fallbacks.
-- Spindle: start delay, speed clamp, not-controlled prompt. Coolant kinds. Dwell units.
-- Program form: max line length, comment styles or none, allowed characters.
-- Work offset ranges and tool length offset methods.
+1. #78 Capability declarations, fallbacks, grouped warnings, no-op overrides and post options.
+   Everything else builds on it, so it runs alone.
+2. #79 Safe program end and program start, and #81 tool length offset method (small).
+3. #80 Tool change style as a machine setting (one file per tool, pauses, M6), with park, home
+   and G53.
+4. #87 Dialect check that blocks posting. It starts after #78 and is kept in step with the
+   declarations that later issues add.
+5. #82 work offsets, #83 dwell, spindle, coolant, feed and stops, #84 program text form, #85 arc
+   forms, helix planes and path control.
+6. #86 canned cycle variants and #88 untested label, rotary B and C, axis lists and the inch
+   mixin.
+
+Issues that both change `post.rs` and `emit.rs` do not run at the same time. Each issue gets its
+own plan when it starts, written by the agent that takes it, against D18's Engine support table.
 
 ## Phase 3: the posts (one issue per family, filed with phase 1)
 
-1. LinuxCNC (deepened) and PathPilot.
-2. grbl 1.1 (deepened), grblHAL and FluidNC.
-3. Mach3, Mach4 and UCCNC.
-4. RepRapFirmware 3 and Marlin 2.
-5. Masso, Centroid and PlanetCNC.
+1. #36 LinuxCNC (deepened), PathPilot and PlanetCNC (under LinuxCNC, per D18).
+2. #37 grbl 1.1 (deepened), grblHAL and FluidNC.
+3. #38 Mach3, Mach4 and UCCNC (UCCNC at the root, per D18).
+4. #39 RepRapFirmware 3 and Marlin 2.
+5. #40 Masso and Centroid.
+
+LinuxCNC, PathPilot and the grbl family get maintainer UAT; the others ship with the "untested"
+label (#88) until a run is confirmed.
 
 Each issue: the posts and any mixins, golden tests on the reference toolpath suite for every
 declared capability and fallback, a dialect check from the declared capabilities, the wiki page
