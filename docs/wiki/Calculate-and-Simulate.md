@@ -85,11 +85,21 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 | Shank touches the stock | The part of the tool above the flutes reaches the material |
 | Cuts above the flute length | The cut is deeper than the flutes |
 
-"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your clamps, your vise or your machine's limits.
+"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your vise or your machine's limits. In rotary and indexed Setups it does check the chuck, tailstock and clamps of the Setup's **Fixtures** group ("The tool meets the clamp at ...").
+
+### Rotary Setups
+
+A rotary Setup simulates like any other: select it and click **Simulate**. The stock is the Setup's cylinder, and every move turns it by its A angle, as the machine does.
+
+- **Playback goes round the part.** The model and the stock stay still and the tool travels round them, on the toolpath as it is drawn wrapped round the part. A turn of A moves the tool round the stock.
+- **Machine axes** moves the tool marker onto the machine-axes drawing of the path, so you can follow the X and Z travel. The stock does not turn with A in that view; turn **Machine axes** off to see the tool on the stock again.
+- **Findings and rest** are checked all round the part: a gouge is measured along the radius, and places in the Findings list are given on the part as it lies at A = 0. **Colour: Rest material** colours the stock by how far it is from the part along the radius.
+- **The next Setup carries on.** A Setup based on the rotary one with stock "from previous", for example an indexed Setup for flats, starts from the stock the rotary Setup left, turned to its index angle.
+- The chuck, tailstock and clamps of the Setup turn with A: a clamp that comes round under the tool during a turn is found.
 
 ### Limits
 
-- **Rotary Setups cannot be simulated yet.** FluutCAM refuses with "rotary Setups are not simulated yet". 3-axis and indexed Setups can.
+- **Index angles that are not a multiple of 90°.** A Setup based on another starts from the other's stock only when their angles differ by a multiple of 90°; otherwise it starts from its full stock, with the warning `sim.stock.full`.
 - The simulation is an approximation at the resolution it shows. Details smaller than that, such as very thin walls, can look different from the real cut.
 - A simulation can take from a second to a minute for big programs. **Cancel** stops it, also while the final stock is drawn.
 

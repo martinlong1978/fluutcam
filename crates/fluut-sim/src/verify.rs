@@ -241,10 +241,12 @@ fn check_view(
     let limit = tol * (1.0 + SAGITTA);
     let area = res * res;
     // How far height `a` at `ya` is above height `b` at `yb`: along Z, or
-    // in a rotary view along the radius.
+    // in a rotary view along the radius. A height below the axis is taken
+    // at the axis: the part's top there is on the other side, so the part
+    // does not reach up into this view.
     let gap = |ya: f64, a: f64, yb: f64, b: f64| {
         if around {
-            radius(ya, a) - radius(yb, b)
+            radius(ya, a.max(0.0)) - radius(yb, b.max(0.0))
         } else {
             a - b
         }
@@ -448,9 +450,11 @@ impl RadialHeights {
             if h.is_nan() {
                 return OFF;
             }
-            // The part's radius on the ray, against the vertex's.
+            // The part's radius on the ray, against the vertex's; a top
+            // below the axis is on the other side, so the part does not
+            // reach up into this view there.
             let y = v.origin.y + (j + 0.5) * self.res;
-            let gap = radius(q.y, q.z) - radius(y, f64::from(h));
+            let gap = radius(q.y, q.z) - radius(y, f64::from(h).max(0.0));
             return if gap > self.tol {
                 REST
             } else if gap < -self.tol * (1.0 + SAGITTA) {

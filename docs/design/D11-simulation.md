@@ -89,8 +89,9 @@ Ray ∩ V uses the cheapest exact method (S5 measured the cost per ray):
   for dirty tiles. Optional colouring by deviation from the part (§5).
 - Rotary Setups (#45): the viewport draws their toolpaths in the stock frame by default (#44,
   D13 §5.1), with `fluut_path::AxisPos::part_tip` and `part_points`, the relation of §3. Playback
-  places the tool with the same functions, so it runs along the drawn path over a fixed stock;
-  with the **Machine axes** view the tool stays at `xyz` and the stock mesh turns by A.
+  places the tool with the same functions, so it runs along the drawn path over a fixed stock.
+  With the **Machine axes** view the tool marker is at `xyz` (`Pose::machine_tip`), on the
+  machine-axes drawing; the stock mesh does not turn by A (not built, §11).
 
 ## 5. Verification
 
@@ -102,7 +103,7 @@ Ray ∩ V uses the cheapest exact method (S5 measured the cost per ray):
 | Rapid through stock | rapid moves: swept volume ∩ stock non-empty | error |
 | Flute length | cutting contact height above tip > flute length | warning |
 | Index turn | before an indexed Setup: the start stock turned a full revolution about X (per Z ray its largest radius + the ray spacing) against the tool assembly where the post leaves it for the turn, as a vertical cylinder of its largest radius from the tip up | error `sim.index_turn` on the Setup's first toolpath |
-| Fixture | indexed Setups: the cutter (and a wider shank) from the tip up, and the holder from the overall length up, as vertical cylinders, against the Setup's fixtures that turn with A; segment ends and lines every millimetre | error `sim.fixture` on the toolpath |
+| Fixture | indexed and rotary Setups: the cutter (and a wider shank) from the tip up, and the holder from the overall length up, as vertical cylinders, against the Setup's fixtures that turn with A (in a rotary Setup a clamp is the box of the clamp turned by the A at that place); segment ends, lines every millimetre, and moves that turn A every 2° | error `sim.fixture` on the toolpath |
 
 Gouge and rest checks use exact geometry for the distance, and the dexel resolution only for
 where samples are taken [S 04 §4.10].
@@ -164,7 +165,7 @@ Plan: [`../plan/2026-11-01-m7-simulation.md`](../plan/2026-11-01-m7-simulation.m
 How it differs from §2–§6:
 
 - **Resolution (§2):** twice the error target (S5: the largest error on sharp detail is about half the spacing), coarsened to fit the budget at 115 B per ray (24 B, +20 % spill, ×4 for checkpoint copies, as measured). The default error target is 0.1 mm, so 0.2 mm rays. Region-of-interest refinement is not built.
-- **Stock:** block stock from the Setup frame. Cylinder stock reaches the simulation through indexed Setups; rotary Setups are not simulated yet (#45). Body stock is not built: it needs exact line–body intersection, which `fluut-topo` lacks.
+- **Stock:** block stock from the Setup frame. Cylinder stock reaches the simulation through indexed and rotary Setups (rotary since #45, §11). Body stock is not built: it needs exact line–body intersection, which `fluut-topo` lacks.
 - **Tools (§3):** V, taper and drill tools are cones and use the GJK fallback for every ray; a taper's corner radius is left out. Chords of arcs have a sagitta of at most `min(res/4, tol/4)`, so they stay within the gouge threshold.
 - **Checkpoints (§4):** copy-on-write tiles of two rows. A checkpoint is taken before each toolpath and every 32 768 chords within one, so a scrub re-runs at most that many chords.
 - **Mesh (§4):** the dual of the lattice through the three families' rays: inside and outside from the Z family, crossings from the ray on each edge, one vertex per cell at the mean of its crossings (no QEF, no normals stored). ~~The whole stock is meshed on each scrub, not only dirty tiles; no deviation colours.~~ Meshed per block and only where rays changed, with rest colours, since 2026-11-02 (below).
@@ -221,3 +222,24 @@ A step of a few hundred moves on the relief at 0.2 mm re-meshes in about 22 ms, 
 - **Measured** (Windows, 12 threads, release, `fluut-core/examples/m7.rs`; the machine was shared, so before and after were run alternately, 7 times, medians; mesh update after 300 moves, ms): `holes` 0.1 mm 4.1 to 5.7 (+1.6 ms), 0.05 mm 15.9 to 18.8; `dome` 0.1 mm 20.2 to 21.8, 0.05 mm 166 to 189; `flipside` s1 8.1 to 8.8 and 59.6 to 56.6, s2 7.9 to 8.3 and 42.6 to 43.5; `boss`, `ridge`, `rough3d` and the others are within noise (projects with no part moved by up to 15 % between runs). The first mesh of a new `Player` is within noise except `dome` at 0.05 mm (0.38 to 0.46 s). A step back is unchanged (`holes` worst 52.8 to 55.1 ms). Remaining: the one block ring of queries around a hole rim on `holes` at 0.1 mm.
 
 **Paint speed (2026-11-11).** Plan: [`../plan/2026-11-11-sim-paint-speed.md`](../plan/2026-11-11-sim-paint-speed.md). Profiling a step on `plate2d` showed paint is about 2 % of the block rebuild there (no vertex is in the rest class, so no query runs); the step is the cut of a long chord (5.5 ms) plus block geometry (vertex step, edges). Where the part has a large rest area (`dome`, `ridge`, `rough3d`) the shortcuts before the query are about a quarter of the CPU of a jump. `SimPaint::far_above` now reads only the columns within the tolerance of the vertex instead of 5 x 5, with the same answers (tested against the full scan); incremental paint equals a full repaint (tested). Timings are unchanged within noise.
+
+## 11. Rotary Setups (2026-11-30, #45)
+
+Code: `fluut-sim` (`motion::Chorder`, `verify::gouges_and_rest_around`, `RadialHeights`, `Against`), `fluut-core` (`Session::simulate`, `sim::quarter_parts`), `fluut-app` (tool marker).
+
+- **Stock and moves (§2, §3):** the Setup's cylinder on X, in the frame before the A turn. The chorder places each pose with `fluut_path::turn_to_part` (tip `R_x(−A)·xyz`, axis `R_x(−A)·Z`) and splits a move that turns A with `fluut_path::turn_pieces` at the stock's radius, the functions the wrapped drawing of #44 uses. A rotary chord is the hull of its two end poses; a ball uses the capsule cases, flat and bull tools the GJK ray cast.
+- **Support fix:** for a direction within rounding of a tilted axis, the part of it perpendicular to the axis was mostly rounding along the axis, and scaled to the radius it put the support point off the tool; the GJK ray cast then stopped up to 0.6 mm early and rotary flat chords cut too deep (false gouges on `shaft`). `Pose::support` now makes it perpendicular again; a vertical axis leaves it unchanged bit for bit.
+- **Checks (§5):** four quarter views. View `k` is the final and initial stock turned `k` quarter turns (`TriDexel::turned_quarter`, `verify::quarter`) and the part turned the same way (`quarter_parts`: the Setup's bodies moved by the quarter turns, each with its own drop query). Each view checks only the Z rays whose stock surface lies within 45° of its Z axis (`top ≥ |y|`), so the four views share the stock out; a ray cut through below that floor is checked when the part reaches above it. Gaps are radial, between the stock's and the part's points on the same Z ray (`sqrt(y² + z²)`); a part top below the axis belongs to the other side and counts as the axis. Gouge needs the ring test as in §10, in radial terms; rest volume is the columns between the stock and the part (or the view's floor); material on rays that miss the part, at an X where the part is on the axis line, is rest beside the part, not stock off it. Findings are in the stock frame (the part at A = 0). Progress counts the rows of all four views.
+- **Paint (§10):** `RadialHeights` keeps the part's top at each view's Z rays; a vertex's class is its radius against the part's on the nearest Z ray of the view that faces it, so it depends on the vertex alone. The clearance refinement of 2026-11-04 is not used for rotary stock.
+- **Carried stock:** a Setup based on a rotary one starts from its final stock, turned by the index angle in quarter turns as for indexed Setups. A carried stock that reaches beyond a rotary Setup's cylinder by more than a ray spacing widens the tool's reach (`run::widened`).
+- **Fixtures:** clamps turn with A (above); chucks and tailstocks are solids of revolution and need no turn.
+- **Playback:** frames carry the tip in the stock frame and in machine coordinates; the viewport places the marker on the drawing that is shown.
+- **Not built:** the stock mesh turning under a fixed tool in the Machine axes view (the issue's optional machine view): it needs a transform of the stock blocks per frame in the renderer.
+
+**Measurements** (Windows, 12 threads, release, `cargo run -p fluut-core --example m7 --release -- file <project> 0.1 0.05`):
+
+| Case | res (mm) | Segments | Chords | Simulate (s) | Memory (MB) | Player: 1 move (ms) |
+|---|---|---|---|---|---|---|
+| `shaft` (flat roughing, three ball finishes) | 0.2 / 0.1 | 689 | 11 370 | 3.1 / 11.5 | 15 / 61 | 55 / 172 |
+
+On a larger rotary job (flat roughing and a ball spiral, about 6 000 moves and 31 000 chords) the four views' checks took under a tenth of the time: the cut is most of it, since a flat tool's rotary chords take the GJK ray cast on every ray (CH-22).

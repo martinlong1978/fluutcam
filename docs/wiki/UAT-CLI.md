@@ -133,7 +133,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   1. Run `fluut calc shaft.fluut`.
   2. Run `fluut sim shaft.fluut`.
   3. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o shaft.ngc`.
-- **Expected:** The calculation lists five calculated toolpaths. `sim` prints `error sim.setup.rotary: ...` saying that Setup s1 is rotary and rotary Setups are not simulated yet, and does not crash; check its exit status and record it. `post` writes `shaft.ngc` with A words.
+- **Expected:** The calculation lists five calculated toolpaths. `sim` prints `s1 "Turn": simulated at 0.2 mm in ... s; 4 toolpaths` with the rest on the part, no `error` lines, and exits with status 0. `post` writes `shaft.ngc` with A words.
 - [ ] Pass
 
 ### UAT-CLI-18 Update check

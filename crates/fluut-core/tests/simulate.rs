@@ -172,6 +172,12 @@ fn shaft_dir() -> PathBuf {
 /// The `shaft` reference project with `extra` appended, in a folder of its
 /// own.
 fn shaft_with(name: &str, extra: &str) -> Session {
+    shaft_edited(name, |t| t + extra)
+}
+
+/// The `shaft` reference project with its file text changed by `edit`, in
+/// a folder of its own.
+fn shaft_edited(name: &str, edit: impl FnOnce(String) -> String) -> Session {
     let src = shaft_dir();
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
@@ -183,7 +189,7 @@ fn shaft_with(name: &str, extra: &str) -> Session {
         }
     }
     std::fs::copy(src.join("shaft.step"), dir.join("shaft.step")).unwrap();
-    let text = std::fs::read_to_string(src.join("shaft.fluut")).unwrap() + extra;
+    let text = edit(std::fs::read_to_string(src.join("shaft.fluut")).unwrap());
     std::fs::write(dir.join("shaft.fluut"), text).unwrap();
     Session::open(&dir.join("shaft.fluut"), &[]).unwrap()
 }
@@ -282,6 +288,52 @@ fn the_quarter_views_turn_the_part_as_the_stock_turns() {
     assert!(inside > 100, "{inside}");
     // The other way round does not fit: the test tells them apart.
     assert!(wrong * 2 < inside, "{wrong} of {inside}");
+}
+
+/// A clamp that turns with A (#45): under the part at A = 0, so a tool
+/// that only checked A = 0 would pass over it; a full turn of the roughing
+/// brings it up under the tool.
+#[test]
+fn a_rotary_turn_brings_a_clamp_to_the_tool() {
+    // The Setup `s1` with one clamp from `min` to `max`.
+    let with_clamp = |name: &str, min: [f64; 3], max: [f64; 3]| {
+        shaft_edited(name, |t| {
+            let line = "clearance   = { kind = \"cylinder\", radius = 25 }\n";
+            t.replace(
+                line,
+                &format!(
+                    "{line}fixtures    = [{{ kind = \"clamp\", min = {min:?}, max = {max:?} }}]\n"
+                ),
+            )
+        })
+    };
+    let mut s = with_clamp("sim-rotary-clamp", [10.0, -3.0, -22.0], [12.0, 3.0, -20.0]);
+    s.calculate(&Targets::All);
+    let r = s
+        .simulate("s1", &coarse(), &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let d = r
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "sim.fixture")
+        .unwrap_or_else(|| panic!("{:?}", r.diagnostics));
+    assert_eq!(d.toolpath.as_deref(), Some("t1"), "{d:?}");
+    assert!(d.message.contains("clamp"), "{}", d.message);
+    // Beyond the tool's reach along X, it is clear.
+    let mut s = with_clamp(
+        "sim-rotary-clamp-clear",
+        [-20.0, -3.0, -22.0],
+        [-15.0, 3.0, -20.0],
+    );
+    s.calculate(&Targets::All);
+    let r = s
+        .simulate("s1", &coarse(), &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    assert!(
+        r.diagnostics.iter().all(|d| d.code != "sim.fixture"),
+        "{:?}",
+        r.diagnostics
+    );
 }
 
 #[test]

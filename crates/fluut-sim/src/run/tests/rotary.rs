@@ -347,3 +347,74 @@ fn the_player_paints_a_rotary_stock_by_its_radius() {
     // round.
     assert!(r.iter().all(|r| (5.45..5.875).contains(r)), "{r:?}");
 }
+
+/// A plate on the far side of the axis, from z = −9 to −8, as seen in view
+/// `k`.
+struct Plate(usize);
+
+impl Part for Plate {
+    fn top(&self, x: f64, y: f64) -> Option<f64> {
+        let (lo, hi) = (
+            glam::DVec3::new(1.2, -2.0, -9.0),
+            glam::DVec3::new(38.8, 2.0, -8.0),
+        );
+        let mut a = glam::DVec3::splat(f64::INFINITY);
+        let mut b = glam::DVec3::splat(f64::NEG_INFINITY);
+        for c in 0..8 {
+            let p = glam::DVec3::new(
+                if c & 1 == 0 { lo.x } else { hi.x },
+                if c & 2 == 0 { lo.y } else { hi.y },
+                if c & 4 == 0 { lo.z } else { hi.z },
+            );
+            let q = quarter(p, self.0);
+            a = a.min(q);
+            b = b.max(q);
+        }
+        (x >= a.x && x <= b.x && y >= a.y && y <= b.y).then_some(b.z)
+    }
+}
+
+#[test]
+fn a_part_on_the_far_side_is_no_gouge_under_a_cut_on_this_side() {
+    // A slot along the top at A = 0, down to z = 6, and a skim of the
+    // bottom at A = 180 to radius 9.7; the part is a plate below the axis,
+    // untouched by both. Seen from above, the part's top on the Z rays is
+    // at z = −8: its distance from the axis is more than the slot's, but it
+    // is on the other side.
+    let r = ToolpathResult::new(vec![Pass::new(
+        PassKind::Cut,
+        vec![
+            Segment::Line {
+                a: at(-5.0, 6.0, 0.0),
+                b: at(45.0, 6.0, 0.0),
+                m: cut(),
+            },
+            // Beyond the stock's end.
+            rapid(at(45.0, 6.0, 0.0), at(45.0, 9.7, 180.0)),
+            Segment::Line {
+                a: at(45.0, 9.7, 180.0),
+                b: at(-5.0, 9.7, 180.0),
+                m: cut(),
+            },
+        ],
+    )])
+    .unwrap();
+    let progs = [program("t1", &r, Tool::ball(BALL))];
+    let parts = [&Plate(0), &Plate(1), &Plate(2), &Plate(3)];
+    let parts: [&dyn Part; 4] = parts.map(|p| p as &dyn Part);
+    let s = Simulation::run_against(
+        STOCK,
+        None,
+        &progs,
+        &rotary(0.4),
+        Some(Against::Around(parts)),
+        &Quiet,
+    )
+    .unwrap();
+    assert!(s.findings.is_empty(), "{:?}", s.findings);
+    let h = s.radial.as_ref().unwrap();
+    assert_eq!(h.class(glam::DVec3::new(20.0, 0.0, 6.0)), REST);
+    // The skimmed stock under the plate, 0.7 mm off it.
+    assert_eq!(h.class(glam::DVec3::new(20.0, 0.1, -9.7)), REST);
+    assert_eq!(h.class(glam::DVec3::new(20.0, 0.1, -8.5)), GOUGE);
+}

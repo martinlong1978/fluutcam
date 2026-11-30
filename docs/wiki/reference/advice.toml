@@ -292,8 +292,8 @@ match = "sim.result.missing"
 text = "Calculate the toolpaths first, then simulate."
 
 [[advice]]
-match = "sim.setup.rotary"
-text = "Rotary Setups cannot be simulated yet (see Known limits). Calculate and post them without it."
+match = "sim.part.turn"
+text = "A rotary Setup's part is checked from four sides, and the model could not be turned for that. Check that the model is a clean solid and import it again; the Setup can still be calculated and posted."
 
 [[advice]]
 match = "sim.index_turn"
