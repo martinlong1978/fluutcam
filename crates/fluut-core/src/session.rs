@@ -288,6 +288,64 @@ impl Session {
             .map(|r| r.len())
     }
 
+    /// Throws away what a crash left for the project file at `path`: the
+    /// user chose to. The project file is not touched.
+    pub fn discard_recovery(path: &Path) -> std::io::Result<()> {
+        fluut_model::journal::discard(&journal_path(path))
+    }
+
+    /// Starts the journal for a session that was started without one, such
+    /// as a new project (`OpenOptions::journal` does this at open). Does
+    /// nothing when the journal is on or the session has no project file.
+    pub fn start_journal(&mut self) -> Result<(), Diagnostic> {
+        let Some(path) = self.path.clone() else {
+            return Ok(());
+        };
+        if self.doc.journal_mut().is_some() {
+            return Ok(());
+        }
+        let target = journal_path(&path);
+        let fail = |e: &dyn std::fmt::Display| {
+            Diagnostic::error(
+                "model.journal.create",
+                format!("{}: {e}", target.display()),
+            )
+        };
+        let bytes = std::fs::read(&path).map_err(|e| fail(&e))?;
+        let j = Journal::create(&target, &file_hash(&bytes)).map_err(|e| fail(&e))?;
+        self.sync_doc();
+        let doc = std::mem::replace(&mut self.doc, Document::new(Project::new("")));
+        self.doc = doc.with_journal(j);
+        Ok(())
+    }
+
+    pub(crate) fn doc_journal_mut(&mut self) -> Option<&mut Journal> {
+        self.doc.journal_mut()
+    }
+
+    /// Writes the journal to disk if its records are older than a second
+    /// (D06 §7.3: at most one `fsync` a second). `now_ms` is any
+    /// increasing clock. An error is not fatal: the records are in the
+    /// file, only not yet forced to the disk.
+    pub fn sync_journal(&mut self, now_ms: u64) -> std::io::Result<bool> {
+        match self.doc.journal_mut() {
+            Some(j) => j.sync_if_due(now_ms),
+            None => Ok(false),
+        }
+    }
+
+    /// Ends the session and removes its journal: the project is closed
+    /// without saving what is left of its changes (the user chose Don't
+    /// save), or has none. A session that is only dropped, as after a
+    /// crash, leaves the journal for the next start to offer.
+    pub fn close(mut self) {
+        if let Some(j) = self.doc_journal_take() {
+            let path = j.path().to_owned();
+            drop(j);
+            let _ = fluut_model::journal::discard(&path);
+        }
+    }
+
     /// Applies an edit: one undo step, journalled when the journal is on
     /// (D01 §5: every mutation goes through here). Results whose inputs
     /// changed become stale through their hashes.

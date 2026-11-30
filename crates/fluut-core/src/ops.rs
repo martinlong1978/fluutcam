@@ -13,6 +13,7 @@ use fluut_cam::geometry::{BodyGeom, SetupGeometry};
 use fluut_model::defs::DefRef;
 use fluut_model::edit::Edit;
 use fluut_model::hash::sha256_hex;
+use fluut_model::journal::{file_hash, journal_path};
 use fluut_model::library::{DefKind, LayerKind, check_tool_ref, resolve_tool_ref, tool_ref_for};
 use fluut_model::params::{Num, ToolpathTypeId};
 use fluut_model::persist;
@@ -254,10 +255,19 @@ impl Session {
         let saved = persist::save(&path, &self.project).map_err(|e| {
             Diagnostic::error("model.project.save", format!("{}: {e}", path.display()))
         })?;
-        drop(saved);
-        self.path = Some(path);
+        self.path = Some(path.clone());
         self.dir = new_dir;
         self.saved = self.project.clone();
+        // The journal follows the project file: empty, beside the new file.
+        if let Some(j) = self.doc_journal_mut() {
+            let target = journal_path(&path);
+            j.move_to(&target, &file_hash(&saved.bytes)).map_err(|e| {
+                Diagnostic::error(
+                    "model.journal.reset",
+                    format!("{}: {e}", target.display()),
+                )
+            })?;
+        }
         Ok(())
     }
 
