@@ -66,84 +66,84 @@ record how many axes each controller supports and whether A can be rotary: stock
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Axes supported; can A be rotary | yes LC1,LC5 | partial PP2 | partial GR2,GR3 | depends on build GH6,GH4 | depends on machine config FN1,FN4 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Units words G20 / G21 | yes LC2,LC5 | yes PP1,PP2 | yes GR1,GR3 | yes GH5 | yes FN1 | yes | yes | not documented | TODO | TODO | TODO | TODO | TODO |
-| Number format (decimals, leading zeros, case) | partial LC1 | not documented | not documented | not documented | not documented | partial | partial | not documented | TODO | TODO | TODO | TODO | TODO |
+| Axes supported; can A be rotary | yes LC1,LC5 | partial PP2 | partial GR2,GR3 | depends on build GH6,GH4 | depends on machine config FN1,FN4 | yes | yes | yes UC1 | depends on configuration RR1,RR5 | depends on firmware build MA1 | TODO | TODO | TODO |
+| Units words G20 / G21 | yes LC2,LC5 | yes PP1,PP2 | yes GR1,GR3 | yes GH5 | yes FN1 | yes | yes | not documented | yes RR1 | depends on build option INCH_MODE_SUPPORT MA8 | TODO | TODO | TODO |
+| Number format (decimals, leading zeros, case) | partial LC1 | not documented | not documented | not documented | not documented | partial | partial | not documented | not documented | not documented | TODO | TODO | TODO |
 
 ### Motion
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Arcs G2/G3 in XY (G17) | yes LC2 | yes PP1 | yes GR1,GR2 | yes GH5 | yes FN1 | ? | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Arcs in XZ and YZ (G18, G19) | yes LC2 | yes PP1 | yes GR1 | yes GH5 | yes FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Arc centre forms (IJK incremental, R) | yes LC2 | partial PP1,PP2 | yes GR2 | yes GH4,GH5 | yes FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Arc centre IJK absolute (G90.1) | yes LC2 | partial PP2 | no GR3,GR1 | no GH5 | no FN1 | depends on the IJ mode set in Configure > State | yes | no UC1 | TODO | TODO | TODO | TODO | TODO |
-| Helix (arc plus linear axis) | yes LC2 | partial PP2 | yes GR6 | yes GH1,GH5 | yes FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Inverse time feed G93 | yes LC2 | yes PP1 | yes GR1,GR3 | yes GH1,GH5 | yes FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Units per minute feed G94 and feed limits | yes LC2,LC5 | yes PP1,PP2 | yes GR2 | yes GH5,GH7 | yes FN1,FN4 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Path control G61, G61.1, G64 (P, Q) | yes LC2 | yes PP1,PP2 | partial GR3 | partial GH5,GH6 | partial FN1 | partial | partial | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Dwell G4 (word and units) | yes LC2 | yes PP1 | yes GR2 | yes GH4,GH5 | yes FN1 | depends on Config > Logic | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
+| Arcs G2/G3 in XY (G17) | yes LC2 | yes PP1 | yes GR1,GR2 | yes GH5 | yes FN1 | ? | yes | yes UC1 | yes RR1 | depends on build option ARC_SUPPORT MA1 | TODO | TODO | TODO |
+| Arcs in XZ and YZ (G18, G19) | yes LC2 | yes PP1 | yes GR1 | yes GH5 | yes FN1 | yes | yes | yes UC1 | yes RR1,RR2 | depends on build option CNC_WORKSPACE_PLANES MA1,MA8 | TODO | TODO | TODO |
+| Arc centre forms (IJK incremental, R) | yes LC2 | partial PP1,PP2 | yes GR2 | yes GH4,GH5 | yes FN1 | yes | yes | yes UC1 | yes RR2 | yes MA1 | TODO | TODO | TODO |
+| Arc centre IJK absolute (G90.1) | yes LC2 | partial PP2 | no GR3,GR1 | no GH5 | no FN1 | depends on the IJ mode set in Configure > State | yes | no UC1 | not documented | not documented | TODO | TODO | TODO |
+| Helix (arc plus linear axis) | yes LC2 | partial PP2 | yes GR6 | yes GH1,GH5 | yes FN1 | yes | yes | yes UC1 | yes RR1 | yes MA1 | TODO | TODO | TODO |
+| Inverse time feed G93 | yes LC2 | yes PP1 | yes GR1,GR3 | yes GH1,GH5 | yes FN1 | yes | yes | yes UC1 | yes RR1 | no MA8 | TODO | TODO | TODO |
+| Units per minute feed G94 and feed limits | yes LC2,LC5 | yes PP1,PP2 | yes GR2 | yes GH5,GH7 | yes FN1,FN4 | yes | yes | yes UC1 | yes RR1 | not documented | TODO | TODO | TODO |
+| Path control G61, G61.1, G64 (P, Q) | yes LC2 | yes PP1,PP2 | partial GR3 | partial GH5,GH6 | partial FN1 | partial | partial | yes UC1 | no RR1 | no MA3 | TODO | TODO | TODO |
+| Dwell G4 (word and units) | yes LC2 | yes PP1 | yes GR2 | yes GH4,GH5 | yes FN1 | depends on Config > Logic | yes | yes UC1 | yes RR2 | yes MA2 | TODO | TODO | TODO |
 
 ### Cycles
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| G81 drill | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | ? | ? | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G82 drill with dwell | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | ? | partial | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G83 peck drill | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | yes | ? | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G73 chip break | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | ? | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G84 tap | yes LC2 | yes PP1,PP2 | no GR1,GR3 | partial GH5 | no FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G85 bore, feed out | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | ? | ? | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G86 bore, spindle stop | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | ? | ? | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G89 bore with dwell | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | ? | ? | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| G98 and G99 return level | yes LC2 | partial PP1 | no GR1,GR3 | yes GH1 | no FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
+| G81 drill | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | ? | ? | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G82 drill with dwell | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | ? | partial | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G83 peck drill | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | yes | ? | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G73 chip break | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | ? | yes | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G84 tap | yes LC2 | yes PP1,PP2 | no GR1,GR3 | partial GH5 | no FN1 | yes | yes | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G85 bore, feed out | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | ? | ? | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G86 bore, spindle stop | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | ? | ? | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G89 bore with dwell | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | ? | ? | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
+| G98 and G99 return level | yes LC2 | partial PP1 | no GR1,GR3 | yes GH1 | no FN1 | yes | yes | yes UC1 | no RR1 | no MA4 | TODO | TODO | TODO |
 
 ### Compensation
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Cutter compensation G41, G42, G40 | yes LC2 | yes PP1 | partial GR1,GR3 | depends on build option CUTTER_COMP_ENABLE GH5,GH6 | partial FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
+| Cutter compensation G41, G42, G40 | yes LC2 | yes PP1 | partial GR1,GR3 | depends on build option CUTTER_COMP_ENABLE GH5,GH6 | partial FN1 | yes | yes | yes UC1 | no RR1 | no MA8 | TODO | TODO | TODO |
 
 ### Tool
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Tool change M6 behaviour | depends on INI and HAL LC3,LC5 | yes PP2,PP3 | no GR1,GR3 | depends on setting $341 GH2,GH1 | depends on config FN1,FN3 | depends on Configure > Logic and macros | depends on the profile macro | depends on the setting for M6 UC1 | TODO | TODO | TODO | TODO | TODO |
-| Tool length offset G43 H and G49 | yes LC2,LC3 | yes PP1,PP2 | partial GR3 | depends on tool table support in the driver GH1,GH5 | partial FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Dynamic tool length G43.1 | yes LC2 | no PP1 | yes GR1,GR3 | yes GH5 | yes FN1 | no | no | no UC1 | TODO | TODO | TODO | TODO | TODO |
+| Tool change M6 behaviour | depends on INI and HAL LC3,LC5 | yes PP2,PP3 | no GR1,GR3 | depends on setting $341 GH2,GH1 | depends on config FN1,FN3 | depends on Configure > Logic and macros | depends on the profile macro | depends on the setting for M6 UC1 | depends on tool setup RR2,RR1 | no MA8 | TODO | TODO | TODO |
+| Tool length offset G43 H and G49 | yes LC2,LC3 | yes PP1,PP2 | partial GR3 | depends on tool table support in the driver GH1,GH5 | partial FN1 | yes | yes | yes UC1 | no RR1 | no MA8 | TODO | TODO | TODO |
+| Dynamic tool length G43.1 | yes LC2 | no PP1 | yes GR1,GR3 | yes GH5 | yes FN1 | no | no | no UC1 | no RR1 | no MA8 | TODO | TODO | TODO |
 
 ### Offsets
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Work offsets available | yes LC2,LC4 | yes PP1 | partial GR1,GR2 | depends on COMPATIBILITY_LEVEL GH3,GH4 | yes FN1 | yes | yes | partial UC1 | TODO | TODO | TODO | TODO | TODO |
-| Machine coordinate moves G53 | yes LC2,LC4 | yes PP1 | yes GR1 | yes GH5 | yes FN1 | yes | ? | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Park and home G28, G30 | yes LC2 | yes PP1,PP2 | yes GR1 | yes GH5 | yes FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
+| Work offsets available | yes LC2,LC4 | yes PP1 | partial GR1,GR2 | depends on COMPATIBILITY_LEVEL GH3,GH4 | yes FN1 | yes | yes | partial UC1 | yes RR1,RR4 | depends on build option CNC_COORDINATE_SYSTEMS MA3 | TODO | TODO | TODO |
+| Machine coordinate moves G53 | yes LC2,LC4 | yes PP1 | yes GR1 | yes GH5 | yes FN1 | yes | ? | yes UC1 | yes RR1 | depends on build option CNC_COORDINATE_SYSTEMS MA3 | TODO | TODO | TODO |
+| Park and home G28, G30 | yes LC2 | yes PP1,PP2 | yes GR1 | yes GH5 | yes FN1 | yes | yes | yes UC1 | partial RR1 | no MA8 | TODO | TODO | TODO |
 
 ### Spindle
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Spindle M3, M4, M5 and S | yes LC3 | yes PP2,PP3 | yes GR1,GR3 | yes GH5 | yes FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Spindle speed range and start behaviour | depends on INI [SPINDLE_n] MIN_FORWARD_VELOCITY and MAX_ LC5 | not documented | yes GR2 | yes GH7 | depends on spindle config FN4 | depends on configuration | not documented | depends on spindle setup UC1 | TODO | TODO | TODO | TODO | TODO |
+| Spindle M3, M4, M5 and S | yes LC3 | yes PP2,PP3 | yes GR1,GR3 | yes GH5 | yes FN1 | yes | yes | yes UC1 | yes RR1 | depends on build option SPINDLE_FEATURE MA7,MA6 | TODO | TODO | TODO |
+| Spindle speed range and start behaviour | depends on INI [SPINDLE_n] MIN_FORWARD_VELOCITY and MAX_ LC5 | not documented | yes GR2 | yes GH7 | depends on spindle config FN4 | depends on configuration | not documented | depends on spindle setup UC1 | depends on M453 spindle setup RR1 | depends on SPEED_POWER_MIN MA6 | TODO | TODO | TODO |
 
 ### Coolant
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Coolant M7, M8, M9 and air | yes LC3 | yes PP2,PP3 | depends on build option GR2,GR3 | depends on driver GH5 | depends on config FN1 | ? | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
+| Coolant M7, M8, M9 and air | yes LC3 | yes PP2,PP3 | depends on build option GR2,GR3 | depends on driver GH5 | depends on config FN1 | ? | yes | yes UC1 | no RR1 | depends on build option COOLANT_CONTROL MA6,MA7 | TODO | TODO | TODO |
 
 ### Program
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Optional stop M1 and stop M0 | yes LC3 | yes PP2,PP3 | partial GR3 | yes GH5 | partial FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Program end M2, M30 | yes LC3 | yes PP2,PP3 | yes GR1,GR3 | yes GH5 | yes FN1 | yes | yes | yes UC1 | TODO | TODO | TODO | TODO | TODO |
-| Program start and end: percent, O number | yes LC1 | partial PP2 | no GR3,GR4 | no GH5,GH6,GH1 | not documented | partial | partial | not documented | TODO | TODO | TODO | TODO | TODO |
-| Line numbers N | yes LC1 | not documented | yes GR2 | yes GH5 | not documented | yes | yes | not documented | TODO | TODO | TODO | TODO | TODO |
-| Maximum line length | yes LC1 | not documented | yes GR5,GR2 | yes GH6 | yes FN2 | yes | not documented | not documented | TODO | TODO | TODO | TODO | TODO |
-| Comment styles | yes LC1 | not documented | yes GR4 | yes GH5 | yes FN1 | yes | partial | partial | TODO | TODO | TODO | TODO | TODO |
-| Allowed characters | partial LC1 | not documented | partial GR2,GR4 | not documented | not documented | partial | not documented | not documented | TODO | TODO | TODO | TODO | TODO |
+| Optional stop M1 and stop M0 | yes LC3 | yes PP2,PP3 | partial GR3 | yes GH5 | partial FN1 | yes | yes | yes UC1 | partial RR1 | partial MA5 | TODO | TODO | TODO |
+| Program end M2, M30 | yes LC3 | yes PP2,PP3 | yes GR1,GR3 | yes GH5 | yes FN1 | yes | yes | yes UC1 | partial RR1 | no MA7 | TODO | TODO | TODO |
+| Program start and end: percent, O number | yes LC1 | partial PP2 | no GR3,GR4 | no GH5,GH6,GH1 | not documented | partial | partial | not documented | not documented | not documented | TODO | TODO | TODO |
+| Line numbers N | yes LC1 | not documented | yes GR2 | yes GH5 | not documented | yes | yes | not documented | yes RR3 | not documented | TODO | TODO | TODO |
+| Maximum line length | yes LC1 | not documented | yes GR5,GR2 | yes GH6 | yes FN2 | yes | not documented | not documented | not documented | not documented | TODO | TODO | TODO |
+| Comment styles | yes LC1 | not documented | yes GR4 | yes GH5 | yes FN1 | yes | partial | partial | yes RR3 | yes MA8 | TODO | TODO | TODO |
+| Allowed characters | partial LC1 | not documented | partial GR2,GR4 | not documented | not documented | partial | not documented | not documented | not documented | not documented | TODO | TODO | TODO |
 
 ## Cell notes
 
@@ -159,8 +159,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: X Y Z A B C (U V W are synonyms for A B C); which are rotary is set in configuration. M31 §10.7
 - **Mach4**: yes: X Y Z A B C words; rotary behaviour set in the machine profile (not described in the guide). M41 Ch.2 (note on rotational moves)
 - **UCCNC**: yes: six axes X Y Z A B C; A, B and C can be set to rotary in the axis setup (UC1 §2 (axis settings), §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: depends on configuration: M453 switches to CNC mode and the axes, including any rotary axis, are set up in the machine configuration (RR1 (case 453), RR5)
+- **Marlin**: depends on firmware build: X Y Z plus extra named axes (A B C and more, since 2.0.9) when their drivers are defined; whether an axis is rotary: not documented (MA1 (parameters))
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -175,8 +175,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G20, G21. M31 §10.7.9
 - **Mach4**: yes: G20, G21. M41 Ch.2
 - **UCCNC**: not documented
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: G20, G21 (RR1 (case 20, 21))
+- **Marlin**: depends on build option INCH_MODE_SUPPORT (G20); G21 mm (MA8)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -191,8 +191,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: partial: any number of digits, optional sign, one decimal point, leading and trailing zeros allowed; about 17 significant figures kept. M31 §10.5.3.1
 - **Mach4**: partial: leading zeros not needed; decimal point and trailing zero recommended; X1 equals X1.0. M41 Ch.1 (Format)
 - **UCCNC**: not documented
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: not documented
+- **Marlin**: not documented
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -207,8 +207,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: yes: G2, G3. M41 Ch.2
 - **UCCNC**: yes (UC1 §4.1.1 (G2 and G3))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: G2, G3 (RR1 (case 2, 3))
+- **Marlin**: depends on build option ARC_SUPPORT (arcs become short lines of MM_PER_ARC_SEGMENT, default 1 mm) (MA1)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -223,8 +223,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G17, G18, G19. M31 §10.7.3, §10.7.8
 - **Mach4**: yes: G17, G18 (ZX), G19. M41 Ch.2
 - **UCCNC**: yes: G17, G18, G19 (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: G17, G18, G19 select XY, ZX, YZ (RR1 (case 17 to 19), RR2)
+- **Marlin**: depends on build option CNC_WORKSPACE_PLANES: G17, G18, G19 (MA1, MA8)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -239,8 +239,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: R format (positive R up to 180 degrees, negative R above) and IJK; error if start and end radii differ by more than 0.002 mm. M31 §10.7.3.1, §10.7.3.2
 - **Mach4**: yes: R (positive under 180 degrees, negative over) or IJK, one or the other. M41 Ch.2 (G02/G03)
 - **UCCNC**: yes: IJK (I J for XY, I K for XZ, J K for YZ) or R (positive up to 180 degrees) (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: R takes precedence over IJ; R too small is tolerated by up to 1 percent (RR2 (DoArcMove))
+- **Marlin**: yes: IJ form or R form (not mixed); the given end point is not error-checked in IJ form (MA1)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -255,8 +255,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: depends on the IJ mode set in Configure > State; G90.1 and G91.1 also exist. M31 §10.7.3.2, §10.7.26
 - **Mach4**: yes: G90.1 absolute and G91.1 incremental arc centre. M41 Ch.2 (G90.1/G91.1)
 - **UCCNC**: no: G90.1 is not in the supported list (UC1 §4.1.1 (modal group table))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: not documented
+- **Marlin**: not documented
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -271,8 +271,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: circular or helical, axis parallel to X, Y or Z. M31 §10.7.3
 - **Mach4**: yes: a third axis on an arc gives helical interpolation. M41 Ch.2 (G02/G03)
 - **UCCNC**: yes: a third axis on the arc gives a helix (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: an axis word outside the plane gives a corkscrew move (source comment) (RR1 (case 2, 3))
+- **Marlin**: yes: other axes are interpolated linearly over the arc; P gives full circles with ARC_P_CIRCLES (MA1)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -287,8 +287,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G93, G94, G95. M31 §10.7.28
 - **Mach4**: yes: G93 inverse time, G94, G95 (machine dependent). M41 Ch.2
 - **UCCNC**: yes: G93 inverse time, G94 (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: G93 inverse time, G94 (RR1 (case 93, 94))
+- **Marlin**: no: G93 is not in the G-code list (MA8 (command pages))
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -303,8 +303,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G94; feed limits not documented there. M31 §10.7.28
 - **Mach4**: yes: G94 units per minute; feed limits not documented. M41 Ch.2
 - **UCCNC**: yes: G94; per-axis velocity limits in the axis setup (UC1 §4.1.1, §2)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: G94; limits by M203 and M566 style settings, not checked (RR1)
+- **Marlin**: not documented: (feed is set by F; no G94 page)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -319,8 +319,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: partial: G61 exact stop and G64 constant velocity; no P or Q words. M31 §10.7.19
 - **Mach4**: partial: G61 exact stop and G64 constant velocity; no P or Q. M41 Ch.2 (G61, G64)
 - **UCCNC**: yes: G61 and G61.1 exact stop; G64 with D E H L P Q parameters from the screen settings (UC1 §4.1.1 (G61, G64))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no: G61 and G64 are not in the dispatcher (RR1)
+- **Marlin**: no: G61 in Marlin restores a saved position, and there is no G64 (MA3 (G61 page))
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -335,8 +335,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: depends on Config > Logic: G4 P is in seconds or milliseconds as configured. M31 §10.7.4
 - **Mach4**: yes: G4 P in seconds. M41 Ch.2 (G04)
 - **UCCNC**: yes: G4 P in milliseconds (not seconds) (UC1 §4.1.1 (G4))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: G4 with S in seconds or P in milliseconds (RR2 (DoDwell))
+- **Marlin**: yes: G4 P in milliseconds, S in seconds (MA2)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -351,8 +351,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: ?
 - **UCCNC**: yes (UC1 §4.1.1 (group 1))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no: no canned cycle codes in the dispatcher (RR1)
+- **Marlin**: no: Marlin does not implement canned cycles (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -367,8 +367,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: partial: G82 is listed as spot face (dwell at the bottom). M41 Ch.3
 - **UCCNC**: yes (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -383,8 +383,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: Q is the peck step; Q must be above zero. M31 §10.7.24.4
 - **Mach4**: ?
 - **UCCNC**: yes (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -399,8 +399,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: yes: high speed peck drilling. M41 Ch.3
 - **UCCNC**: yes: back-off distance is a setting (UC1 §4.1.1, §3 (G73 back off))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -415,8 +415,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: right-hand tapping; speed and feed must be matched by the programmer. M31 §10.7.24.5
 - **Mach4**: yes: G84 right-hand tapping; G84.2 and G84.3 rigid tapping depend on machine and control configuration. M41 Ch.3
 - **UCCNC**: yes: rigid peck tapping with K pitch, Q peck, H for left hand; XY plane only (UC1 §4.1.1 (G84))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -431,8 +431,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: ?
 - **UCCNC**: yes (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -447,8 +447,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: ?
 - **UCCNC**: yes (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -463,8 +463,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: ?
 - **UCCNC**: yes (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -479,8 +479,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G98, G99. M31 §10.7.29
 - **Mach4**: yes: G98 initial point, G99 R point. M41 Ch.2
 - **UCCNC**: yes: G98, G99 (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1 (G98 and G99 are not handled; M98 and M99 are macro calls))
+- **Marlin**: no (MA4)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -495,8 +495,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G40, G41, G42 with optional D and P; XY plane only. M31 §10.7.13
 - **Mach4**: yes: G40, G41, G42 (chapter 4). M41 Ch.2, Ch.4
 - **UCCNC**: yes: G40, G41, G42, with a warning list for invalid entry moves (UC1 §4.1.1, cutter compensation warnings)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no: G40, G41, G42 not in the dispatcher (RR1)
+- **Marlin**: no: there are no G40, G41, G42 pages (MA8)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -511,8 +511,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: depends on Configure > Logic and macros: M6 runs the M6Start macro, waits for Cycle Start, then runs M6End, or is ignored if configured so. M31 §10.8.3
 - **Mach4**: depends on the profile macro: M6 needs T in the same block or earlier; the work is done by an M6 macro written in Lua (M6.mcs) in the profile. M41 Ch.5 (M06, Custom M Codes)
 - **UCCNC**: depends on the setting for M6: ignore M6, stop and wait for the operator, or run the M6 macro (a text file in the profile; M6 T2 selects tool 2) (UC1 §3 (general settings), §4 (macros, Tool change M6))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: depends on tool setup: T selects a tool and runs the macros tfree, tpre and tpost for it; M6 has no built-in handler (an M-code with no handler looks for a macro file of that number) (RR2 (macro names), RR1)
+- **Marlin**: no: M6: T selects a tool (physical or virtual) and the change is controlled by the tool change settings, which are aimed at extruders (MA8 (T page))
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -527,8 +527,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G43 H, G44 for negative tables, G49 cancels. M31 §10.7.14
 - **Mach4**: yes: G43 H, G44, G49. M41 Ch.2 (G43/G44)
 - **UCCNC**: yes: G43 H, G44 H, G49 (UC1 §4.1.1 (G43))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no: G43 and G49 not in the dispatcher (RR1)
+- **Marlin**: no: G43 and G49 have no pages (MA8)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -543,8 +543,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: no: G43.1 is not listed. M31 §10.7.14
 - **Mach4**: no: G43.1 is not listed. M41 Ch.2
 - **UCCNC**: no: G43.1 is not listed (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no (RR1)
+- **Marlin**: no (MA8)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -559,8 +559,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G54 to G59 (six) and G59 P1 to P254. M31 §10.7.18
 - **Mach4**: yes: G54 to G59 and G54.1 P1 to P248 (G59 P7 and up are the legacy form). M41 Ch.2 (G54.1)
 - **UCCNC**: partial: G54 to G59 (six); no G59.1 to G59.3 or G54.1 listed (UC1 §4.1.1)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: G54 to G59.3 (nine coordinate systems) (RR1 (case 54 to 59), RR4)
+- **Marlin**: depends on build option CNC_COORDINATE_SYSTEMS: G54 to G59.3 (nine) (MA3)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -575,8 +575,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: with G0 or G1; error under cutter compensation. M31 §10.7.17
 - **Mach4**: ?
 - **UCCNC**: yes: needs G0 or G1 active (UC1 §4.1.1 (G53))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes (RR1 (case 53))
+- **Marlin**: depends on build option CNC_COORDINATE_SYSTEMS: G53 as a modifier or alone (MA3)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -591,8 +591,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: G28 and G30 go to the home position (parameters 5161 to 5166) through the programmed point; G28.1 references axes. M31 §10.7.10, §10.7.11
 - **Mach4**: yes: G28 via an intermediate point, G30 for second, third and fourth positions. M41 Ch.2
 - **UCCNC**: yes: G28 via an intermediate point to the set home coordinates; G28.1 sets it. G30 not listed (UC1 §4.1.1 (G28))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: partial: G28 is homing, not a stored home; G30 is probe-point setting, not a second home (RR1 (case 28, 30))
+- **Marlin**: no: G28 is homing; no G30 home (MA8)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -607,8 +607,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: M3, M4, M5, S; PWM or step and direction spindles use S, on/off spindles use gearing. M31 §10.8.2, §10.10.2
 - **Mach4**: yes: M3, M4, M5, S; last S used if none given. M41 Ch.5
 - **UCCNC**: yes: M3, M4, M5 as macros; S in RPM (UC1 §4 (macros))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: M3, M4, M5 with S and optional P for spindle number once M453 has defined spindles (RR1 (case 3 to 5))
+- **Marlin**: depends on build option SPINDLE_FEATURE: M3, M4, M5 with S (or O) (MA7, MA6)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -623,8 +623,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: depends on configuration (pulley and PWM setup); not in the code reference. Start delay: not documented in chapter 10. M31 §10.8.2
 - **Mach4**: not documented
 - **UCCNC**: depends on spindle setup: pulley slots (up to 15, M215 P selects one) give the accepted minimum and maximum S; PWM and step spindle ranges follow their setup. Start delay: not documented in the pages read (UC1 §2 (spindle pulleys))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: depends on M453 spindle setup (speed limits and PWM are set there); start delay: not documented in the source read (RR1 (case 453))
+- **Marlin**: depends on SPEED_POWER_MIN, SPEED_POWER_MAX and SPEED_POWER_STARTUP; example defaults 5000 to 30000 RPM, S is clamped to that range; start delay: not documented (MA6)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -639,8 +639,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: ?
 - **Mach4**: yes: M7 mist, M8 flood, M9 all off; air not documented. M41 Ch.5
 - **UCCNC**: yes: M7 mist, M8 flood, M9 all off; air not documented (UC1 §4 (Coolant Control))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: no: M7, M8, M9 are not built in; coolant is a pin or fan switched with M42 or M106, or a user macro (RR1 (case 42, 106))
+- **Marlin**: depends on build option COOLANT_CONTROL: M7 mist, M8 flood, M9 off; M8 and M9 also switch air assist (AIR_ASSIST) when enabled (MA6, MA7)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -655,8 +655,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: M0 always; M1 only if the optional stop switch is on. M31 §10.8.1
 - **Mach4**: yes: M0 mandatory (spindle also stops), M1 optional. M41 Ch.5
 - **UCCNC**: yes: M0, M1 and M60 all stop the program (M1 is not conditional on an optional-stop switch) (UC1 §4 (Program stop))
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: partial: M0 stops, M1 is sleep and not an optional stop, M2 stops (RR1 (case 0 to 2))
+- **Marlin**: partial: M0 pauses and waits; M1 is a deprecated alias of M0, so it always stops (MA5)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -671,8 +671,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: M2 (stay on the M2 line) and M30 (rewind); reset effects depend on Configure > Logic. M31 §10.8.1
 - **Mach4**: yes: M2 (no rewind) and M30 (rewind), both reset defaults. M41 Ch.5
 - **UCCNC**: yes: M2 end; M30 end and rewind (UC1 §4)
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: partial: M2 stops the job; M30 is not a program end here (it deletes a file) (RR1 (case 2, case 30))
+- **Marlin**: no: M2 not listed and M30 deletes an SD card file (MA7)
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -687,8 +687,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: partial: a line starting with % is a comment; O is a subroutine label (1 to 5 digits). M31 §10.5.5, §10.5.2
 - **Mach4**: partial: a final % after M30 is suggested only so the last line has an end of block; O numbers label subprograms. M41 Ch.1 (Format), Ch.5 (M98)
 - **UCCNC**: not documented
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: not documented
+- **Marlin**: not documented
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -703,8 +703,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: N, 0 to 99999, at most five digits. M31 §10.5.1
 - **Mach4**: yes: N sequence numbers. M41 Ch.1 (Glossary)
 - **UCCNC**: not documented
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: N word parsed (and checksums) (RR3)
+- **Marlin**: not documented
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -719,8 +719,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: 256 characters. M31 §10.5
 - **Mach4**: not documented
 - **UCCNC**: not documented
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: not documented
+- **Marlin**: not documented
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -735,8 +735,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: yes: parentheses, and // to end of line; (MSG, text) shows a message; only the last comment on a line is used. M31 §10.5.5, §10.5.6
 - **Mach4**: partial: parentheses comments appear in examples; semicolon not documented. M41 Ch.5 (examples)
 - **UCCNC**: partial: round brackets are mentioned only inside expressions; program comments not described in the pages read
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: yes: semicolon to end of line, and parentheses (RR3)
+- **Marlin**: yes: semicolon to end of line (MA8 (G-code overview, Comments))
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -751,8 +751,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: partial: case-insensitive outside comments; spaces and tabs allowed anywhere outside comments; anything not allowed is an error or ignored line; slash block delete. M31 §10.5
 - **Mach4**: not documented
 - **UCCNC**: not documented
-- **RepRapFirmware**: TODO
-- **Marlin**: TODO
+- **RepRapFirmware**: not documented
+- **Marlin**: not documented
 - **Masso**: TODO
 - **Centroid CNC12**: TODO
 - **PlanetCNC**: TODO
@@ -815,11 +815,22 @@ Each source id is a controller prefix and a number. Every source is the controll
 
 ### RepRapFirmware
 
-- TODO
+- **RR1**: https://github.com/Duet3D/RepRapFirmware/blob/main/src/GCodes/GCodes2.cpp (source repository, G and M code dispatch; checked at the November 2026 tip)
+- **RR2**: https://github.com/Duet3D/RepRapFirmware/blob/main/src/GCodes/GCodes.cpp (source repository, arc moves, dwell, tool change macro names)
+- **RR3**: https://github.com/Duet3D/RepRapFirmware/blob/main/src/GCodes/GCodeBuffer/StringParser.cpp (source repository, line parser)
+- **RR4**: https://github.com/Duet3D/RepRapFirmware/blob/main/src/RepRapFirmware.h (source repository, NumCoordinateSystems)
+- **RR5**: https://docs.duet3d.com/en/User_manual/Reference/Gcodes (the Duet G-code dictionary; its page could not be read by the tools used, so the cells cite the firmware source instead)
 
 ### Marlin
 
-- TODO
+- **MA1**: https://marlinfw.org/docs/gcode/G002-G003.html (arcs, workspace planes, I J and R forms)
+- **MA2**: https://marlinfw.org/docs/gcode/G004.html (dwell)
+- **MA3**: https://marlinfw.org/docs/gcode/G054-G059.html and https://marlinfw.org/docs/gcode/G053.html (workspaces, machine coordinates)
+- **MA4**: https://marlinfw.org/docs/gcode/G080.html (motion mode; no canned cycles)
+- **MA5**: https://marlinfw.org/docs/gcode/M000-M001.html (M0 and M1)
+- **MA6**: https://marlinfw.org/docs/features/laser_spindle.html (spindle speed range, coolant, air assist)
+- **MA7**: https://marlinfw.org/docs/gcode/M003.html, M004.html, M005.html, M007-M009.html, M030.html (spindle, coolant, SD file delete)
+- **MA8**: https://marlinfw.org/docs/gcode/index.html (G-code overview: comments) and https://marlinfw.org/docs/gcode/G020.html, G021.html, G017-G019.html, T.html
 
 ### Masso
 
