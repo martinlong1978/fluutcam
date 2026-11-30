@@ -20,8 +20,8 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 
 - **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import** and **Update linked model**. Open, Save as and Import open your system's file dialog.
 - **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
-- **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**.
-- **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward).
+- **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**. For a rotary Setup the **Show** group has **Machine axes**, which draws its toolpaths as the machine moves instead of wrapped round the part ([Calculate and simulate](Calculate-and-Simulate#rotary-toolpaths)); the button looks pressed while it is on.
+- **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward), and for a rotary Setup **Machine axes**.
 - **Post**: **Post** and the list of posts.
 - **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, and **Edit machine…** opens it at the selected Setup's machine; there you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). Tools and Posts are greyed out ("Coming soon"): browsing and editing those libraries is not built yet.
 - **Job**: **Cancel**, available while a job runs.
@@ -88,7 +88,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero** and the two roll commands |
 | View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view; roll the view (see below) |
 
-The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. The end of each arrow has its name, X, Y or Z, in the arrow's colour. The names stay the same size when you zoom. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport.
+The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. The end of each arrow has its name, X, Y or Z, in the arrow's colour. The names stay the same size when you zoom. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport. A rotary Setup's toolpaths wrap round the model where they cut; the **Machine axes** check box on the viewport's context menu (right-click without dragging) draws them as the machine moves instead. The same command is in the ribbon's **Show** group, among the toolpath's inspector buttons and on its context menu in the Browser. It is offered only for a rotary Setup.
 
 **View cube.** The cube in the top-right corner of the viewport shows the direction you look from. It turns when the view turns. Its faces are **Top**, **Bottom**, **Front**, **Back**, **Left** and **Right**. They are the sides of the work frame of the Setup that the viewport shows:
 
@@ -136,7 +136,7 @@ Select a **Setup** and the inspector shows **New Setup based on this** under its
 
 ![The inspector for a toolpath](images/calculated.png)
 
-Select a **toolpath** and the inspector shows its name, its type, its Setup and its tool, then five tabs:
+Select a **toolpath** and the inspector shows its name, its type, its Setup and its tool, then five tabs. A toolpath of a rotary Setup also has the **Machine axes** check box among the buttons under its title (see the viewport, above).
 
 | Tab | What is on it |
 |---|---|

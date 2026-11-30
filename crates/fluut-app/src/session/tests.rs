@@ -830,3 +830,43 @@ fn cancel_stops_a_rotary_spiral_within_a_moment() {
     assert_ne!(s.status("t4"), ToolpathStatus::Done);
     assert!(!s.paths.contains_key("t4"));
 }
+
+/// A rotary toolpath is drawn wrapped round the part (#44): the machine
+/// keeps the tool over the axis (Y = 0) while A turns, so its machine
+/// drawing is flat in Y; wrapped, it goes all round. An indexed Setup's
+/// toolpath has one drawing, in its turned frame.
+#[test]
+fn rotary_toolpaths_are_drawn_wrapped_round_the_part() {
+    let mut j = opened("shaft");
+    j.calculate(CalcTargets::Toolpaths(vec!["t3".into()]));
+    assert!(matches!(j.wait(), Some(Outcome::Calculated { .. })));
+    let s = j.snapshot.clone().unwrap();
+    let l = &s.paths["t3"];
+    assert!(l.is_rotary());
+    let machine = crate::scene::Bounds::of(&l.get(crate::scene::PathFrame::Machine).points);
+    assert!(machine.max[1] - machine.min[1] < 1e-3, "{machine:?}");
+    let part = l.bounds.unwrap();
+    assert!(part.min[1] < -10.0 && part.max[1] > 10.0, "{part:?}");
+    assert!(part.min[2] < -10.0, "{part:?}");
+    // Every tool tip stays outside the stock's axis: none falls inside the
+    // shaft's core.
+    let r = |p: &[f32; 3]| (p[1] * p[1] + p[2] * p[2]).sqrt();
+    assert!(l.lines.points.iter().all(|p| r(p) > 1.0));
+    // The indexed Setup based on it draws in its own frame.
+    j.add_setup(SetupKind::Indexed, Some("s1"));
+    assert!(matches!(j.wait(), Some(Outcome::SetupAdded { .. })));
+    let id = match j.created.take() {
+        Some(crate::jobs::Created::Setup(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    j.add_toolpath(&id, ToolpathTypeId::Parallel);
+    assert!(matches!(j.wait(), Some(Outcome::ToolpathAdded { .. })));
+    let tp = match j.created.take() {
+        Some(crate::jobs::Created::Toolpath(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    j.calculate(CalcTargets::Toolpaths(vec![tp.clone()]));
+    assert!(matches!(j.wait(), Some(Outcome::Calculated { .. })));
+    let s = j.snapshot.clone().unwrap();
+    assert!(!s.paths[&tp].is_rotary());
+}

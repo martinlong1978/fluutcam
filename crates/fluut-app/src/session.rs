@@ -1138,10 +1138,18 @@ impl State {
                     ToolpathStatus::Broken
                 } else if let Some(res) = &result {
                     stats.insert(t.id.clone(), *res.stats());
+                    // A rotary toolpath is drawn wrapped round the part, to
+                    // the display chord of the Setup's bodies (#44).
+                    let rotary = cx.setup_kind == SetupKind::Rotary;
                     let lines = match self.lines.get(&t.id) {
-                        Some((r, l)) if Arc::ptr_eq(r, res) => l.clone(),
+                        Some((r, l)) if Arc::ptr_eq(r, res) && l.is_rotary() == rotary => l.clone(),
                         _ => {
-                            let l = Arc::new(ToolpathLines::new(res));
+                            let l = Arc::new(if rotary {
+                                let chord = scenes.get(&s.id).map_or(0.05, |sc| sc.chord);
+                                ToolpathLines::rotary(res, chord)
+                            } else {
+                                ToolpathLines::new(res)
+                            });
                             self.lines.insert(t.id.clone(), (res.clone(), l.clone()));
                             l
                         }

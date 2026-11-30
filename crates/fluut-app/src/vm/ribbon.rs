@@ -13,6 +13,7 @@ use super::playback::{Playback, PlaybackVm, StockColour};
 use super::setup::based_on;
 use super::tree;
 use crate::jobs::Jobs;
+use crate::scene::PathFrame;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
 use fluut_model::ToolpathTypeId;
@@ -199,6 +200,9 @@ pub enum Command {
     RollClockwise,
     /// Turn the view 90° anticlockwise about the line of sight (#30).
     RollAnticlockwise,
+    /// Draw rotary toolpaths in machine space instead of wrapped round the
+    /// part, or back (#44). A view option: it changes no project.
+    MachineAxes,
     /// Rename the selected Setup or toolpath (#27).
     Rename,
     MoveUp,
@@ -290,6 +294,7 @@ impl Command {
             Command::LibraryPosts,
             Command::RollClockwise,
             Command::RollAnticlockwise,
+            Command::MachineAxes,
             Command::Rename,
             Command::MoveUp,
             Command::MoveDown,
@@ -325,6 +330,8 @@ impl Command {
             Command::CalculateSelected => &[T::Setup, T::Toolpath, T::Face],
             Command::Simulate => &[T::Setup, T::Toolpath, T::Face, T::Background],
             Command::RollClockwise | Command::RollAnticlockwise => &[T::Background],
+            // The viewport's menu has it as a view command too.
+            Command::MachineAxes => &[T::Toolpath],
             _ => &[],
         }
     }
@@ -404,6 +411,7 @@ impl Command {
             Command::LibraryPosts => "library.posts",
             Command::RollClockwise => "view.roll_cw",
             Command::RollAnticlockwise => "view.roll_ccw",
+            Command::MachineAxes => "view.machine_axes",
             Command::Rename => "selection.rename",
             Command::MoveUp => "selection.move_up",
             Command::MoveDown => "selection.move_down",
@@ -456,6 +464,7 @@ impl Command {
             Command::LibraryPosts => "ribbon-library-posts",
             Command::RollClockwise => "ribbon-roll-cw",
             Command::RollAnticlockwise => "ribbon-roll-ccw",
+            Command::MachineAxes => "ribbon-machine-axes",
             Command::Rename => "ribbon-rename",
             Command::MoveUp => "ribbon-move-up",
             Command::MoveDown => "ribbon-move-down",
@@ -532,6 +541,7 @@ impl Command {
             Command::LibraryPosts => "library-posts",
             Command::RollClockwise => "roll-cw",
             Command::RollAnticlockwise => "roll-ccw",
+            Command::MachineAxes => "machine-axes",
             Command::Rename => "rename",
             Command::MoveUp => "move-up",
             Command::MoveDown => "move-down",
@@ -620,6 +630,7 @@ impl Command {
                 | Command::AddToolpath(_)
                 | Command::StepBack
                 | Command::StepForward
+                | Command::MachineAxes
         )
     }
 }
@@ -638,6 +649,8 @@ pub enum GroupId {
     Playback,
     Output,
     Library,
+    /// How the toolpaths are drawn.
+    Show,
     Edit,
     Job,
     /// What acts on the selected Setup or toolpath (#27).
@@ -660,6 +673,7 @@ impl GroupId {
             GroupId::Playback => "ribbon-group-playback",
             GroupId::Output => "ribbon-group-output",
             GroupId::Library => "ribbon-group-library",
+            GroupId::Show => "ribbon-group-show",
             GroupId::Edit => "ribbon-group-edit",
             GroupId::Job => "ribbon-group-job",
             GroupId::Selected => "ribbon-group-selected",
@@ -677,6 +691,8 @@ pub struct CommandVm {
     pub icon: &'static str,
     pub large: bool,
     pub enabled: bool,
+    /// A toggle that is on: shown pressed, or ticked in a menu.
+    pub checked: bool,
     /// The entries a click lists, for a command that is a menu: the ribbon
     /// opens it below the button, a context menu as a submenu.
     pub menu: Option<Vec<MenuItemVm>>,
@@ -716,6 +732,8 @@ pub struct RibbonCx<'a> {
     pub stage: Stage,
     pub selection: &'a Selection,
     pub playback: &'a Playback,
+    /// How rotary toolpaths are drawn now.
+    pub path_frame: PathFrame,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -753,6 +771,8 @@ pub struct RibbonVm {
     can_play: bool,
     can_back: bool,
     can_forward: bool,
+    /// Rotary toolpaths are drawn in machine space.
+    machine_axes: bool,
 }
 
 /// The Setup a selection belongs to, else the first (as the viewport shows).
@@ -807,6 +827,7 @@ impl RibbonVm {
             can_play: false,
             can_back: false,
             can_forward: false,
+            machine_axes: cx.path_frame == PathFrame::Machine,
         };
         if let Some(s) = &jobs.snapshot {
             let setup = current_setup(s, cx.selection);
@@ -894,16 +915,21 @@ impl RibbonVm {
                     })
                     .collect();
                 g.push((GroupId::Calculate, vec![C::CalculateSelected, C::Calculate]));
+                g.extend(self.show_group());
                 g.push((GroupId::Selected, Self::selected_group()));
                 g
             }
-            Stage::Simulate => vec![
-                (GroupId::Simulation, vec![C::Simulate]),
-                (
-                    GroupId::Playback,
-                    vec![C::PlayPause, C::StepBack, C::StepForward],
-                ),
-            ],
+            Stage::Simulate => {
+                let mut g = vec![
+                    (GroupId::Simulation, vec![C::Simulate]),
+                    (
+                        GroupId::Playback,
+                        vec![C::PlayPause, C::StepBack, C::StepForward],
+                    ),
+                ];
+                g.extend(self.show_group());
+                g
+            }
             Stage::Post => vec![(GroupId::Output, vec![C::Post])],
             Stage::Library => vec![(
                 GroupId::Library,
@@ -923,6 +949,15 @@ impl RibbonVm {
         groups
     }
 
+    /// How the toolpaths are drawn: only a rotary Setup's toolpaths have a
+    /// choice, so the group shows for one (or, like the galleries, when
+    /// there is no Setup).
+    fn show_group(&self) -> Option<(GroupId, Vec<Command>)> {
+        self.setup_kind
+            .is_none_or(|k| k == SetupKind::Rotary)
+            .then(|| (GroupId::Show, vec![Command::MachineAxes]))
+    }
+
     /// The command as every place that offers it shows it: the ribbon, a
     /// context menu (#27).
     pub fn item(&self, c: Command) -> CommandVm {
@@ -933,6 +968,7 @@ impl RibbonVm {
             icon: c.icon(),
             large: c.large(),
             enabled: self.enabled(c),
+            checked: c == Command::MachineAxes && self.machine_axes,
             menu: self.menu(c),
         }
     }
@@ -981,6 +1017,9 @@ impl RibbonVm {
                 _ => {}
             }
         }
+        if c == Command::MachineAxes {
+            tooltip = tr("ribbon-machine-axes-tooltip");
+        }
         if !c.wired() {
             tooltip.push('\n');
             tooltip.push_str(&tr("ribbon-coming"));
@@ -1024,6 +1063,7 @@ impl RibbonVm {
             Command::Reimport if !self.has_geometry => Some("why-no-model"),
             Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
             Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
+            Command::MachineAxes => Some("why-not-rotary"),
             Command::CalculateSelected if self.selected_toolpaths.is_empty() => {
                 Some("why-no-selected-toolpaths")
             }
@@ -1047,6 +1087,7 @@ impl RibbonVm {
                 | Command::StepForward
                 | Command::RollClockwise
                 | Command::RollAnticlockwise
+                | Command::MachineAxes
                 | Command::LibraryMachines
                 | Command::EditMachine
                 | Command::Rename
@@ -1150,6 +1191,7 @@ impl RibbonVm {
                 C::ToggleEnabled,
                 C::Rename,
                 C::Delete,
+                C::MachineAxes,
             ],
             Target::Face => &[C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
             Target::Model | Target::Background => &[],
@@ -1184,6 +1226,7 @@ impl RibbonVm {
                 vec![C::CalculateSelected, C::Simulate],
                 vec![C::Rename, C::Duplicate, C::ToggleEnabled],
                 vec![C::MoveUp, C::MoveDown],
+                vec![C::MachineAxes],
                 vec![C::Delete],
             ],
             Target::Face => vec![
@@ -1196,12 +1239,29 @@ impl RibbonVm {
             ],
         };
         if viewport {
-            groups.push(vec![C::RollClockwise, C::RollAnticlockwise]);
+            let view = vec![C::RollClockwise, C::RollAnticlockwise, C::MachineAxes];
+            // A toolpath's menu has the toggle already.
+            groups.retain(|g| !(g.len() == 1 && g[0] == C::MachineAxes));
+            groups.push(view);
         }
         groups
             .into_iter()
-            .map(|g| g.into_iter().map(|c| self.item(c)).collect())
+            .map(|g| {
+                g.into_iter()
+                    .filter(|c| self.offered(*c))
+                    .map(|c| self.item(c))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|g| !g.is_empty())
             .collect()
+    }
+
+    /// Whether a menu or the inspector lists `c` for the current Setup:
+    /// **Machine axes** only for a rotary Setup, whose toolpaths have two
+    /// drawings (#44); every other command always, greyed out when it
+    /// cannot run.
+    pub fn offered(&self, c: Command) -> bool {
+        c != Command::MachineAxes || self.setup_kind == Some(SetupKind::Rotary)
     }
 
     /// The commands of a context menu, with those in its submenus.
@@ -1261,6 +1321,9 @@ impl RibbonVm {
                 Command::Cancel => self.busy,
                 // The camera is not the project's: a job does not stop it.
                 Command::RollClockwise | Command::RollAnticlockwise => self.open,
+                // Only rotary toolpaths have two drawings; a job does not
+                // stop the view either.
+                Command::MachineAxes => self.open && self.setup_kind == Some(SetupKind::Rotary),
                 // Looking needs no free worker; saving sends an edit.
                 Command::LibraryMachines => self.open,
                 _ => false,
