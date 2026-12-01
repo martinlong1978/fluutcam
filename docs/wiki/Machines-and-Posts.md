@@ -141,6 +141,15 @@ You then change only what differs: a word's format, a block of lines at the star
 
 The built-in posts never change under you: a project names a post by major version (`@1`), and the program records the exact versions it used in its header.
 
+**Blocks that moved in version 1.1.** The G-code of the built-in posts is the same, but two lines moved to blocks of their own. A post of yours that patches them by line id must patch the new block:
+
+| Post | Before (1.0) | Now (1.1) |
+|---|---|---|
+| `fluut/gcode` | `M30`, line `end` of `footer` | line `end` of `program_end` |
+| `fluut/linuxcnc` | `G43 H[T]`, line `length` of `tool_change` | line `length` of `tool_length` |
+
+`fluut/grbl` is 1.1 too: it now declares `[tool_length] method = "g43_1"`.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.

@@ -50,8 +50,9 @@ help    = "Program number, written as O<n> at the start of the program; 0 writes
   `Capability::ProgramForm` (`program.percent`, `options.o_number`, `blocks.program_start`;
   emulate: added where declared, none otherwise).
 - The Vectric importer writes `[blocks.program_end] mode = "noop"`, because the imported footer
-  carries the source's own end code. A post imported before this change has no `program_end`
-  and is refused until the block is added (the message says how).
+  carries the source's own end code. A post imported before this change (`origin =
+  "imported"`) with no `program_end` gets an implicit no-op end and a "post definition" warning
+  to import it again (the maintainer's decision); a hand-written post without one is refused.
 - Built-in posts move to version 1.1 (`fluut/gcode`, `fluut/linuxcnc`, `fluut/grbl`).
 
 ## #81: tool length offset method

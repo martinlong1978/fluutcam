@@ -237,3 +237,47 @@ fn tool_length_method_parses_and_a_length_code_needs_g43_h() {
     let p = load("[tool_length]\nmethod = 'none'\n[blocks.tool_length]\nmode = 'noop'");
     assert!(p.is_ok(), "{p:?}");
 }
+
+/// A post that `MIN` would be without its end block, as a standalone file.
+fn standalone(extra: &str) -> Result<LoadedPost, PostError> {
+    let mut s = MemStore::new();
+    s.insert_toml(&format!(
+        "id = 'v'\nversion = '1.0'\n{extra}\n[arcs]\nenabled = false\n\
+         [blocks.rapid]\nlines = ['G0 [X]']\n[blocks.feed]\nlines = ['G1 [X]']\n\
+         [blocks.footer]\nlines = ['M30']"
+    ))
+    .unwrap();
+    Post::load(&resolve_post(&s, &DefRef::parse("v").unwrap(), None).unwrap())
+}
+
+/// A post imported before #79 has no end block: its footer writes the end,
+/// so the end is an implicit no-op, with a warning to import it again.
+#[test]
+fn an_imported_post_without_an_end_gets_a_noop_end_and_a_warning() {
+    let l = standalone("origin = 'imported'").unwrap();
+    assert!(l.post.blocks["program_end"].noop);
+    assert!(l.post.declares_block("program_end"));
+    assert_eq!(l.warnings.len(), 1, "{:?}", l.warnings);
+    assert!(
+        l.warnings[0].contains("import the post again"),
+        "{:?}",
+        l.warnings
+    );
+    // An imported post with its end block declared loads without a warning.
+    let l = standalone("origin = 'imported'\n[blocks.program_end]\nmode = 'noop'").unwrap();
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    // A hand-written post with no end is still refused.
+    match standalone("") {
+        Err(PostError::Invalid(e)) => {
+            assert!(
+                e.iter().any(|m| m.contains("`program_end` is required")),
+                "{e:?}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+    match standalone("origin = 'reviewed'") {
+        Err(PostError::Invalid(_)) => {}
+        other => panic!("{other:?}"),
+    }
+}

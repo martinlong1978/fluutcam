@@ -466,6 +466,9 @@ fn o_number_errors(o: &PostOption) -> Vec<String> {
         .collect()
 }
 
+/// The `origin` of a post written by a post importer (spec 05 §5.9).
+pub const IMPORTED: &str = "imported";
+
 /// `v > 0`, false for NaN.
 fn positive(v: f64) -> bool {
     v > 0.0
@@ -527,6 +530,25 @@ impl Post {
             ));
             false
         });
+        // A post the importer wrote before every post declared its end has
+        // no `program_end`; its imported footer writes the end code, so the
+        // end is a no-op. A hand-written post that leaves it unset is still
+        // refused (validation below).
+        if post.origin.as_deref() == Some(IMPORTED) && !post.declares_block("program_end") {
+            post.blocks.insert(
+                "program_end".to_owned(),
+                Block {
+                    lines: Vec::new(),
+                    noop: true,
+                },
+            );
+            warnings.push(
+                "the imported post does not declare its program end, so its footer is taken \
+                 as the end; import the post again to add `[blocks.program_end]` with \
+                 `mode = \"noop\"`"
+                    .to_owned(),
+            );
+        }
         let errors = post.validate();
         if errors.is_empty() {
             Ok(LoadedPost { post, warnings })

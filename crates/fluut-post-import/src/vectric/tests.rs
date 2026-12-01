@@ -592,3 +592,30 @@ fn default_id_from_file_stem() {
     );
     assert_eq!(Options::for_file_stem("").post_id, "vectric/post");
 }
+
+/// A post this importer wrote before #79 has no end block. It still posts,
+/// with its footer as the end, and the post output carries a grouped
+/// warning to import it again.
+#[test]
+fn a_post_imported_before_the_end_block_posts_with_a_warning() {
+    let c = ok(&pp(""));
+    let old = c
+        .post
+        .replace("[blocks.program_end]\nmode = \"noop\"", "")
+        .replace(
+            "# The imported footer ends the program, so no end code is added.",
+            "",
+        );
+    assert!(!old.contains("program_end"), "{old}");
+    let mut s = fluut_model::MemStore::new();
+    s.insert_toml(&old).unwrap();
+    let r = fluut_post::resolve_post(&s, &fluut_model::DefRef::parse("test/pp").unwrap(), None)
+        .unwrap();
+    let cp = fluut_post::CompiledPost::compile(fluut_post::Post::load(&r).unwrap()).unwrap();
+    let out = fluut_post::post(&fluut_post::PostJob::default(), &cp).unwrap();
+    assert_eq!(out.files[0].lines().last(), Some("M30"));
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    let w = &out.warnings[0];
+    assert_eq!(w.kind, fluut_post::WarningKind::PostDefinition);
+    assert!(w.details[0].contains("import the post again"), "{w:?}");
+}

@@ -194,7 +194,9 @@ the `o_number` option and its value is above 0 (file k of a split program gets n
 `program_start` block and the provenance comments; at the end the `footer`, the `program_end`
 block and `%`. `program_end` is in `post::REQUIRED_BLOCKS`: a no-op declares that the controller
 needs no end code (Centroid), and a post that leaves it unset fails validation
-(`Capability::ProgramEnd`, refuse). The `%` and `O` lines are never numbered.
+(`Capability::ProgramEnd`, refuse). An imported post (`origin = "imported"`) that leaves it
+unset gets an implicit no-op, since its footer carries the source's end code, and a post
+definition warning to import it again. The `%` and `O` lines are never numbered.
 
 ### 4.11 Tool length (#81)
 
