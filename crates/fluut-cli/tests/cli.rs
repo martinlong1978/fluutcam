@@ -1347,3 +1347,62 @@ fn percent_lines_and_a_program_number_frame_the_program() {
         &["%", "N10 (MY SHOP)"]
     );
 }
+
+/// `holes` (two tools) posted with a post over `fluut/gcode` that adds
+/// `body`; returns the program, or the error stream when posting fails.
+fn holes_with_gcode_child(name: &str, body: &str) -> Result<String, String> {
+    let d = tmp(name);
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::create_dir_all(d.join("posts")).unwrap();
+    for f in ["holes.fluut", "holes.step", "tools/shop.toml"] {
+        std::fs::copy(here(&format!("projects/holes/{f}")), d.join(f)).unwrap();
+    }
+    std::fs::write(
+        d.join("posts/mine.post.toml"),
+        format!(
+            "format = 'fluut.post/1'\nid = 'user/mine'\nversion = '1.0'\n\
+             extends = 'fluut/gcode@1'\n{body}\n"
+        ),
+    )
+    .unwrap();
+    let out = d.join("out.nc");
+    let o = fluut(&[
+        "post",
+        d.join("holes.fluut").to_str().unwrap(),
+        "--post",
+        "user/mine",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    if o.status.success() {
+        Ok(std::fs::read_to_string(&out).unwrap())
+    } else {
+        assert!(!out.exists(), "nothing is written when posting fails");
+        Err(String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+}
+
+/// UAT-PST-24: the tool length method of a post.
+#[test]
+fn the_tool_length_method_decides_the_length_code() {
+    let t = holes_with_gcode_child("length-g43h", "[blocks.tool_length]\nlines = ['G43 H[T]']")
+        .unwrap();
+    let l: Vec<&str> = t.lines().collect();
+    for n in [1, 2] {
+        let i = l.iter().position(|x| *x == format!("T{n} M6")).unwrap();
+        assert_eq!(l[i + 1], format!("G43 H{n}"), "{t}");
+    }
+    let t = holes_with_gcode_child("length-g431", "[tool_length]\nmethod = 'g43_1'").unwrap();
+    assert!(t.contains("T2 M6") && !t.contains("G43"), "{t}");
+    let e = holes_with_gcode_child("length-none", "[tool_length]\nmethod = 'none'").unwrap_err();
+    assert!(
+        e.contains("toolpath \"Drill 5 mm\": cannot post: the post has no tool length offset"),
+        "{e}"
+    );
+    let e = holes_with_gcode_child(
+        "length-none-g43",
+        "[tool_length]\nmethod = 'none'\n[blocks.tool_length]\nlines = ['G43 H[T]']",
+    )
+    .unwrap_err();
+    assert!(e.contains("blocks.tool_length writes a length code"), "{e}");
+}

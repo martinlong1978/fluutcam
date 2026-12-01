@@ -165,6 +165,7 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 | `footer` | program end, before `program_end` | `FOOTER` |
 | `program_end` | the controller's end code, last before the closing `%`; required, may be a no-op (#79) | — |
 | `tool_change` | tool differs from previous | `TOOLCHANGE` |
+| `tool_length` | after `tool_change`, and after the header of each later file of a split program, when the controller applies the stored length (`tool_length.method = "g43_h"`, #81) | — |
 | `setup_start` | each Setup | — |
 | `rotary_index` | indexed Setup start: move rotary axis to the index angle, after the turn retract (§5.6) | — |
 | `rotary_clamp` / `rotary_unclamp` | after indexing / before rotary motion or re-index; lines default to machine `clamp`/`unclamp` codes | — |
@@ -278,6 +279,10 @@ enabled = false                            # not in v1 (OQ-07)
 enabled = true                             # false: expand to rapid/feed/dwell moves
 supported = ["drill", "spot", "peck", "chip_break", "tap", "ream", "bore"]
 
+[tool_length]                              # #81
+method = "g43_h"                           # g43_h | g43_1 | none; default g43_h
+                                           # none: a second tool in one file is refused
+
 [program]
 percent = false                            # `%` first and last in every file (#79)
 
@@ -344,7 +349,10 @@ for setup in setups:                                          // machining order
         emit block rotary_clamp
     if setup.kind == rotary and rotary clamped: emit block rotary_unclamp
     for tp in setup.toolpaths:
-        if tp.tool != prev_tool: emit block tool_change
+        if tp.tool != prev_tool:
+            if prev_tool and tool_length.method == none: refuse     // #81
+            emit block tool_change
+            if tool_length.method == g43_h: emit block tool_length
         emit block toolpath_start
         for pass in tp.result.passes:
             for seg in pass.segments:

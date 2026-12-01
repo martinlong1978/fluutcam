@@ -131,3 +131,37 @@ fn end_unset_is_refused() {
     let e = Post::load(&r).unwrap_err().to_string();
     assert!(e.contains("`program_end` is required"), "{e}");
 }
+
+/// Masso-, Marlin- or RepRapFirmware-like: no tool length offset. The
+/// reference program has two tools, so it is refused at the second (#81).
+#[test]
+fn length_none_refuses_the_second_tool() {
+    let s = leaf("test/length-none", "[tool_length]\nmethod = 'none'");
+    let r = resolve_post(&s, &DefRef::parse("test/length-none").unwrap(), None).unwrap();
+    let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
+    let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, "x"));
+    let e = post(&job, &cp).unwrap_err().to_string();
+    assert!(
+        e.contains("cannot post: the post has no tool length offset"),
+        "{e}"
+    );
+}
+
+/// The built-in posts declare their method; LinuxCNC writes `G43 H` from its
+/// `tool_length` block, as it did from its tool change before.
+#[test]
+fn builtin_length_methods() {
+    use fluut_post::post::LengthMethod;
+    let s = builtin_store();
+    for (id, want, block) in [
+        ("fluut/gcode", LengthMethod::G43H, false),
+        ("fluut/linuxcnc", LengthMethod::G43H, true),
+        ("fluut/linuxcnc-4x", LengthMethod::G43H, true),
+        ("fluut/grbl", LengthMethod::G431, false),
+    ] {
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        let p = Post::load(&r).unwrap().post;
+        assert_eq!(p.tool_length.method, want, "{id}");
+        assert_eq!(p.declares_block("tool_length"), block, "{id}");
+    }
+}

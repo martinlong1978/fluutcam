@@ -200,3 +200,40 @@ fn o_number_is_a_whole_number() {
     );
     assert!(load(&format!("{}\nvalue=1234", opt("number", "0"))).is_ok());
 }
+
+#[test]
+fn tool_length_method_parses_and_a_length_code_needs_g43_h() {
+    assert_eq!(
+        load("").unwrap().post.tool_length.method,
+        LengthMethod::G43H
+    );
+    for (m, want) in [
+        ("g43_h", LengthMethod::G43H),
+        ("g43_1", LengthMethod::G431),
+        ("none", LengthMethod::None),
+    ] {
+        let p = load(&format!("[tool_length]\nmethod = '{m}'"))
+            .unwrap()
+            .post;
+        assert_eq!(p.tool_length.method, want);
+        assert_eq!(want.as_str(), m);
+    }
+    assert!(matches!(
+        load("[tool_length]\nmethod = 'g43'"),
+        Err(PostError::Read(_))
+    ));
+    let block = "[blocks.tool_length]\nlines = ['G43 H[T]']";
+    assert!(load(&format!("[tool_length]\nmethod = 'g43_h'\n{block}")).is_ok());
+    for m in ["none", "g43_1"] {
+        let e = errors(&format!("[tool_length]\nmethod = '{m}'\n{block}"));
+        assert!(
+            e.iter()
+                .any(|x| x.contains("blocks.tool_length writes a length code")
+                    && x.contains(&format!("tool_length.method = \"{m}\""))),
+            "{m}: {e:?}"
+        );
+    }
+    // A post that writes G43 on its M6 line declares the block a no-op.
+    let p = load("[tool_length]\nmethod = 'none'\n[blocks.tool_length]\nmode = 'noop'");
+    assert!(p.is_ok(), "{p:?}");
+}

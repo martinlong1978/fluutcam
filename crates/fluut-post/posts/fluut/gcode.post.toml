@@ -54,6 +54,12 @@ planes  = ["XY"]
 enabled   = true
 supported = ["drill", "spot", "peck", "chip_break", "ream", "bore"]
 
+# RS-274/NGC has a tool table and G43 H (#81). The root writes no length
+# code itself: a post that wants the stored length applied after each tool
+# change sets the `tool_length` block, as LinuxCNC does.
+[tool_length]
+method = "g43_h"
+
 [blocks.header]
 lines = [
   { id = "units", line = "G21" },

@@ -23,7 +23,9 @@ use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
-use crate::post::{ArcPlane, CentreMode, CycleName, O_NUMBER, RotaryMethod, Units, When, WordFmt};
+use crate::post::{
+    ArcPlane, CentreMode, CycleName, LengthMethod, O_NUMBER, RotaryMethod, Units, When, WordFmt,
+};
 use crate::template::{CompiledPost, Tok};
 use fluut_geom::{Aabb3, Point3};
 use fluut_path::{
@@ -94,6 +96,20 @@ struct Refusal {
 
 fn refuse(capability: Capability, what: &'static str) -> Refusal {
     Refusal { capability, what }
+}
+
+/// How the tool's length is set at a tool change (#81).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum LengthAtChange {
+    /// The engine writes the `tool_length` block (`G43 H`) after the
+    /// change: the controller applies the length stored in its tool table.
+    Offset,
+    /// Nothing is written: the operator's touch off or the controller's own
+    /// probing sets it (G43.1 controllers).
+    Operator,
+    /// The controller has no length offset: a second tool cannot be cut in
+    /// the same file without one file per tool or a pause with a Z re-probe.
+    Missing,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -385,11 +401,34 @@ impl<'a> Emitter<'a> {
         self.close_file();
         self.file_start();
         self.block("header");
+        // The header may cancel the length offset (`G49`) while the tool
+        // stays loaded: apply it again.
+        if self.tool.is_some() && self.length_at_change() == LengthAtChange::Offset {
+            self.block("tool_length");
+        }
         if self.spindle.is_some() {
             self.block("spindle_on");
         }
         if self.coolant != Coolant::Off {
             self.block("coolant_on");
+        }
+    }
+
+    /// How the length of a newly loaded tool is set.
+    ///
+    /// Hook for the tool change style (#80): `G43 H` belongs to "M6,
+    /// automatic with a tool table" only; with "semi-automatic with touch
+    /// off" it is written only where the controller needs G43 to apply the
+    /// touch off; Masso (`none`, automatic) applies the stored length on M6
+    /// itself and is trusted; "one file per tool" and "one file with pauses"
+    /// (with a Z re-probe where the method is `none`) make `Missing` safe.
+    /// Until the style exists this follows the method alone, which is the
+    /// output the built-in posts have always written.
+    fn length_at_change(&self) -> LengthAtChange {
+        match self.cp.post.tool_length.method {
+            LengthMethod::G43H => LengthAtChange::Offset,
+            LengthMethod::G431 => LengthAtChange::Operator,
+            LengthMethod::None => LengthAtChange::Missing,
         }
     }
 
@@ -544,9 +583,27 @@ impl<'a> Emitter<'a> {
             return Ok(());
         }
         self.toolpath_values(ti, tp);
+        let setup_name = self.job.setups.get(si).map_or("", |s| s.name.as_str());
+        let err = |r: Refusal| EmitError::Refused {
+            setup: setup_name.to_owned(),
+            toolpath: tp.name.clone(),
+            capability: r.capability,
+            what: r.what.to_owned(),
+        };
         if self.tool != Some(tp.tool.number) {
+            let length = self.length_at_change();
+            if self.tool.is_some() && length == LengthAtChange::Missing {
+                return Err(err(refuse(
+                    Capability::ToolLength,
+                    "the post has no tool length offset (tool_length.method = \"none\"), \
+                     so a second tool needs one file per tool or a pause with a Z re-probe",
+                )));
+            }
             self.stop_spindle_and_coolant();
             self.block("tool_change");
+            if length == LengthAtChange::Offset {
+                self.block("tool_length");
+            }
             self.tool = Some(tp.tool.number);
         }
         if self.spindle != Some(tp.spindle_rpm) {
@@ -572,13 +629,6 @@ impl<'a> Emitter<'a> {
         if let Some(start) = tp.result.segments().find_map(Segment::start).copied() {
             self.motion("rapid", &start, None, Vec::new());
         }
-        let setup_name = self.job.setups.get(si).map_or("", |s| s.name.as_str());
-        let err = |r: Refusal| EmitError::Refused {
-            setup: setup_name.to_owned(),
-            toolpath: tp.name.clone(),
-            capability: r.capability,
-            what: r.what.to_owned(),
-        };
         for (pi, pass) in tp.result.passes().iter().enumerate() {
             let max = self.cp.post.output.max_file_size;
             if max > 0

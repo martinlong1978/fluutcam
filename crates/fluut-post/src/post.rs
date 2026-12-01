@@ -29,6 +29,8 @@ pub struct Post {
     pub feed: Feed,
     /// The program's frame: `%` lines (issue #79).
     pub program: Program,
+    /// How the controller takes a tool's length (issue #81).
+    pub tool_length: ToolLength,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
 }
@@ -324,17 +326,53 @@ pub struct Program {
     pub percent: bool,
 }
 
+/// How a controller takes a tool's length (issue #81, D18 "Tool length
+/// offset").
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+pub enum LengthMethod {
+    /// `G43 H` with an offset number: the controller has a tool table
+    /// (RS-274/NGC, LinuxCNC, Mach3, Centroid).
+    #[default]
+    #[serde(rename = "g43_h")]
+    G43H,
+    /// Only a dynamic offset, `G43.1` (grbl, FluidNC). FluutCAM never writes
+    /// it from its own tool library: the operator or the controller's own
+    /// probing sets it.
+    #[serde(rename = "g43_1")]
+    G431,
+    /// No length offset at all (Masso, Marlin, RepRapFirmware).
+    #[serde(rename = "none")]
+    None,
+}
+
+impl LengthMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LengthMethod::G43H => "g43_h",
+            LengthMethod::G431 => "g43_1",
+            LengthMethod::None => "none",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ToolLength {
+    pub method: LengthMethod,
+}
+
 /// The option a post declares when its controller reads a program number:
 /// the engine writes `O<n>` at the start of each file, and none for 0.
 pub const O_NUMBER: &str = "o_number";
 
 /// Block names (spec 05 §5.4.1).
-pub const EVENTS: [&str; 35] = [
+pub const EVENTS: [&str; 36] = [
     "program_start",
     "header",
     "footer",
     "program_end",
     "tool_change",
+    "tool_length",
     "setup_start",
     "rotary_index",
     "rotary_clamp",
@@ -583,6 +621,23 @@ impl Post {
         }
         for (name, o) in &self.options {
             e.extend(o.validate(name));
+        }
+        let method = self.tool_length.method;
+        if method != LengthMethod::G43H
+            && self
+                .blocks
+                .get("tool_length")
+                .is_some_and(|b| !b.lines.is_empty())
+        {
+            e.push(format!(
+                "blocks.tool_length writes a length code, but tool_length.method = \"{}\": {}",
+                method.as_str(),
+                if method == LengthMethod::None {
+                    "the controller has no tool length offset and may skip the line"
+                } else {
+                    "FluutCAM does not write G43.1 from its tool library"
+                }
+            ));
         }
         if let Some(o) = self.options.get(O_NUMBER) {
             e.extend(o_number_errors(o));

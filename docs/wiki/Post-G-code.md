@@ -36,7 +36,7 @@ Open the file in a text editor. A LinuxCNC program starts like this:
 (FluutCAM 0.1.0)
 (Project: Block)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.1, fluut/linuxcnc@1.0)
+(Layers: fluut/gcode@1.1, fluut/linuxcnc@1.1)
 (Post hash: sha256:...)
 G21
 G17 G40 G49 G80 G90 G94
@@ -74,9 +74,11 @@ FluutCAM is early software. Before you put a tool in material:
 
 ## Tool changes and the post you choose
 
-- **LinuxCNC** writes `T1 M6` and a tool length offset (`G43 H1`) at each tool change.
+- **LinuxCNC** writes `T1 M6` and a tool length offset (`G43 H1`) at each tool change, so the length in LinuxCNC's tool table is used. Set each tool's length there.
 - **Grbl** has no tool changer, so it writes a stop that tells you which tool to fit: `M0 (Change to T1: 12 mm flat)`. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.
-- **Generic G-code** (`fluut/gcode`) is the plain RS-274 core the other two are built on.
+- **Generic G-code** (`fluut/gcode`) is the plain RS-274 core the other two are built on. It writes no tool length offset: touch off each tool before you run it.
+
+Grbl, and controllers with no tool length offset at all, cannot take a stored length for each tool. A post for a controller with no offset (`tool_length.method = "none"`) refuses a program with a second tool, and names the toolpath where it changes ([Machines and posts](Machines-and-Posts#tool-length)).
 
 ## Rotary and indexed Setups
 

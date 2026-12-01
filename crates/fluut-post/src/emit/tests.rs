@@ -1261,3 +1261,85 @@ fn every_split_file_has_the_whole_frame_and_the_next_program_number() {
         assert_eq!(f.matches("M2\n").count(), 1, "file {k}: {f}");
     }
 }
+
+/// Three toolpaths: tool 1, tool 1 again, tool 2.
+fn two_tools() -> PostJob {
+    job(vec![
+        toolpath("A", 1, pocket()),
+        toolpath("B", 1, pocket()),
+        toolpath("C", 2, pocket()),
+    ])
+}
+
+#[test]
+fn g43_h_writes_the_tool_length_block_after_each_tool_change() {
+    let c = compiled("[blocks.tool_length]\nlines = ['G43 H[T]']");
+    let out = post(&two_tools(), &c).unwrap();
+    let l = lines(&out);
+    for t in [1, 2] {
+        let i = l.iter().position(|x| *x == format!("T{t} M6")).unwrap();
+        assert_eq!(l[i + 1], format!("G43 H{t}"));
+    }
+    assert_eq!(l.iter().filter(|x| x.starts_with("G43")).count(), 2);
+    // The root's default method writes nothing without the block.
+    let out = post(&two_tools(), &compiled("")).unwrap();
+    assert!(!out.files[0].contains("G43"));
+}
+
+#[test]
+fn g43_1_writes_no_length_code_and_posts_several_tools() {
+    let out = post(&two_tools(), &compiled("[tool_length]\nmethod = 'g43_1'")).unwrap();
+    assert!(out.files[0].contains("T2 M6"));
+    assert!(!out.files[0].contains("G43"));
+}
+
+#[test]
+fn no_length_offset_refuses_a_second_tool_and_names_it() {
+    let c = compiled("[tool_length]\nmethod = 'none'");
+    match post(&two_tools(), &c) {
+        Err(EmitError::Refused {
+            setup,
+            toolpath,
+            capability,
+            what,
+        }) => {
+            assert_eq!((setup.as_str(), toolpath.as_str()), ("Top", "C"));
+            assert_eq!(capability, Capability::ToolLength);
+            assert!(what.contains("one file per tool"), "{what}");
+            assert!(what.contains("Z re-probe"), "{what}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // One tool, even in several toolpaths, is fine.
+    let one = job(vec![toolpath("A", 1, pocket()), toolpath("B", 1, pocket())]);
+    let out = post(&one, &c).unwrap();
+    assert_eq!(lines(&out).iter().filter(|x| x.ends_with("M6")).count(), 1);
+}
+
+#[test]
+fn a_split_file_applies_the_length_offset_again() {
+    let c = compiled(
+        "[blocks.tool_length]\nlines = ['G43 H[T]']\n[blocks.header]\nlines = ['G21 G49']\n\
+         [output]\nmax_file_size = 200",
+    );
+    let out = post(&job(vec![toolpath("A", 1, long_result())]), &c).unwrap();
+    assert!(out.files.len() > 1, "{:?}", out.files);
+    for (k, f) in out.files.iter().enumerate() {
+        let l: Vec<&str> = f.lines().collect();
+        let h = l.iter().position(|x| *x == "G21 G49").unwrap();
+        let want = if k == 0 { "T1 M6" } else { "G43 H1" };
+        assert_eq!(l[h + 1], want, "file {k}: {f}");
+        assert_eq!(l.iter().filter(|x| **x == "G43 H1").count(), 1, "file {k}");
+    }
+}
+
+#[test]
+fn g43_1_and_none_never_repeat_a_length_code_in_a_split_file() {
+    let c = compiled(
+        "[tool_length]\nmethod = 'g43_1'\n[blocks.header]\nlines = ['G21 G49']\n\
+         [output]\nmax_file_size = 200",
+    );
+    let out = post(&job(vec![toolpath("A", 1, long_result())]), &c).unwrap();
+    assert!(out.files.len() > 1);
+    assert!(out.files.iter().all(|f| !f.contains("G43")));
+}

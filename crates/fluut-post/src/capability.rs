@@ -61,10 +61,13 @@ pub enum Capability {
     /// `%` lines, a program number and a start block: written where the
     /// post declares them, left out where it does not (#79).
     ProgramForm,
+    /// The tool length offset method; without one, a second tool in the
+    /// same file is refused (#81).
+    ToolLength,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 12] = [
+    pub const ALL: [Capability; 13] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -77,6 +80,7 @@ impl Capability {
         Capability::ManualNc,
         Capability::ProgramEnd,
         Capability::ProgramForm,
+        Capability::ToolLength,
     ];
 
     pub fn id(self) -> &'static str {
@@ -93,6 +97,7 @@ impl Capability {
             Capability::ManualNc => "manual_nc",
             Capability::ProgramEnd => "program_end",
             Capability::ProgramForm => "program_form",
+            Capability::ToolLength => "tool_length",
         }
     }
 
@@ -124,6 +129,7 @@ impl Capability {
                 "options.o_number",
                 "blocks.program_start",
             ],
+            Capability::ToolLength => &["tool_length.method", "blocks.tool_length"],
         }
     }
 
@@ -139,7 +145,8 @@ impl Capability {
             Capability::Tapping
             | Capability::CutterComp
             | Capability::Rotary
-            | Capability::ProgramEnd => Fallback::Refuse,
+            | Capability::ProgramEnd
+            | Capability::ToolLength => Fallback::Refuse,
             Capability::Dwell | Capability::ManualNc => Fallback::Drop,
         }
     }

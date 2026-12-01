@@ -64,3 +64,11 @@ fn the_program_end_is_required_and_refused_when_unset() {
     assert_eq!(Capability::ProgramForm.fallback(), Fallback::Emulate);
     assert!(Capability::ProgramForm.warning().is_none());
 }
+
+#[test]
+fn tool_length_is_refused_without_a_warning() {
+    let c = Capability::ToolLength;
+    assert_eq!(c.fallback(), Fallback::Refuse);
+    assert!(c.warning().is_none());
+    assert!(c.declared_by().contains(&"tool_length.method"));
+}
