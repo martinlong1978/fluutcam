@@ -59,4 +59,4 @@ the sample projects with the flute lengths removed (no check at all).
   along X 14.2 → 16.5 ms; holes, engrave and the toolpaths that clear their bound unchanged.
 - *A long 3-D toolpath:* parallel finishing over the dome at 0.1 mm stepover and 0.005 mm
   tolerance (54 m of cutting moves): 118-139 ms without the check; 248-254 ms with the short
-  holder, which trims 802 places; 212 ms with an 14 mm stick-out (778 places).
+  holder, which trims 802 places; 212 ms with a 14 mm stick-out (778 places).
