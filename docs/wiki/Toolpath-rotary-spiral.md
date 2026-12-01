@@ -7,6 +7,7 @@ Type id `rotary_spiral` · category: Rotary · runs in Setups of kind: rotary
 One continuous spiral: the part turns while the tool advances along the axis, with no lifts. A finishing type for rotary Setups.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: no.
+- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model: moves where they would touch it are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
 See [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).
 

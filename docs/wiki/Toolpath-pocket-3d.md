@@ -7,6 +7,7 @@ Type id `pocket_3d` · category: 3-D roughing · runs in Setups of kind: three_a
 Clears the stock above a 3-D model level by level, with offset or straight passes. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
+- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model: moves where they would touch it are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
 See [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).
 
