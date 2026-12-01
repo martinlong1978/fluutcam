@@ -1,6 +1,6 @@
 # UAT: Toolpaths
 
-Tests of adding, editing and calculating toolpaths. Part of the [user acceptance tests](UAT). Test files: the `block`, `ridge`, `plate2d`, `shaft` and `holes` projects. Work on copies.
+Tests of adding, editing and calculating toolpaths. Part of the [user acceptance tests](UAT). Test files: the `block`, `ridge`, `dome`, `plate2d`, `shaft` and `holes` projects. Work on copies.
 
 A 2-D toolpath you add in the window reports an error until you pick its faces or curves on the model (UAT-TP-21). The reference projects already have their geometry set.
 
@@ -420,4 +420,34 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Set the step-down to 0.3 mm and calculate it again.
   3. Simulate the indexed Setup.
 - **Expected:** Both calculate; neither fails with `cam.region.boolean_failed` ("a 2-D region boolean operation failed"). The levels are cut all the way down, and the simulation shows no cut into the part.
+- [ ] Pass
+
+### UAT-TP-43 A short stick-out is trimmed and reported
+
+- **Preconditions:** A copy of the `dome` project. In its `tools/shop.toml`, under both tools (`ball-6` and `flat-6`), add the two lines `overall_length = 8` and `holder = { diameter = 30, length = 40 }`, and save the file. Then open `dome.fluut`.
+- **Steps:**
+  1. Click **Calculate all**.
+  2. Select "Waterline" and open the **Messages** tab.
+  3. Look at the toolpath in the viewport.
+- **Expected:** "Waterline" has the amber warning icon and the warning `cam.collision.trimmed`: "the holder would touch the model in 6 places: 762.5 mm of cutting moves were left out and linked round above the part, the first at (40.095, 21.736, -11.000); a stick-out (overall length) of at least 18.0 mm would clear it". The lowest rings of the waterline are cut only where the holder clears the dome; between the pieces the tool goes up to the clearance height and comes back down. "Flats", "Spiral dome" and "Steep and shallow" have the same kind of warning; "Scallop dome" has none.
+- [ ] Pass
+
+### UAT-TP-44 Enough stick-out changes nothing
+
+- **Preconditions:** UAT-TP-43 done. Note the cut length of each toolpath before the change: calculate the original `dome` project with `fluut calc dome.fluut` (Waterline 2293.8 mm, Flats 2003.6 mm, Spiral dome 603.2 mm, Scallop dome 365.3 mm, Steep and shallow 4259.8 mm).
+- **Steps:**
+  1. Close the project. In the work folder's `tools/shop.toml` change both `overall_length = 8` to `overall_length = 18` and save.
+  2. Open `dome.fluut` again and click **Calculate all**.
+  3. Run `fluut calc dome.fluut` in the work folder.
+- **Expected:** No toolpath has the warning `cam.collision.trimmed`. The cut lengths are the same as in the original project, to the last digit.
+- [ ] Pass
+
+### UAT-TP-45 The holder in a rotary Setup
+
+- **Preconditions:** A copy of the `shaft` project. In its `tools/shop.toml`, under both tools (`flat-6` and `ball-6`), add `overall_length = 5` and `holder = { diameter = 30, length = 40 }`, and save. Then open `shaft.fluut`.
+- **Steps:**
+  1. Click **Calculate all** and read the messages of each toolpath.
+  2. Select "Small diameter" and look at it in the viewport, wrapped round the part.
+  3. Click **Cancel** while it calculates once more (change its **Advance** to force a new calculation).
+- **Expected:** "Rotary rough", "Square finish" and "Small diameter" have the warning `cam.collision.trimmed`; "Small diameter"'s says "the holder would touch the model in 44 places: 285.9 mm of cutting moves were left out ... the first at X 60.059, A 21.4° at radius 8.000; a stick-out (overall length) of at least 6.3 mm would clear it". "Large diameter" has no such warning. On "Small diameter" the spiral is broken where the square's corners come up under the holder, near X 55 to 65, and the tool goes out to the clearance radius between the pieces. In step 3 the status bar says "Cancelled" within about a second.
 - [ ] Pass

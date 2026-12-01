@@ -223,7 +223,15 @@ impl<'a> Check<'a> {
         if checked.iter().all(|c| !c.changed) {
             return Ok(g);
         }
-        let mut b = Builder::new(top);
+        // The type rapids down to its plunges: the highest place it starts
+        // one is safe to rapid down to again.
+        let floor = g
+            .result
+            .segments()
+            .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Plunge))
+            .filter_map(|s| s.start().map(|p| p.xyz.z()))
+            .fold(f64::NEG_INFINITY, f64::max);
+        let mut b = Builder::new(top, floor);
         let mut zones = Vec::new();
         for (p, c) in passes.iter().zip(checked) {
             zones.extend(c.zones);
@@ -888,11 +896,13 @@ struct Builder {
     cur: Option<AxisPos>,
     detached: bool,
     top: f64,
+    /// The tool rapids down to here before it plunges (at most `top`).
+    floor: f64,
     tol: f32,
 }
 
 impl Builder {
-    fn new(top: f64) -> Builder {
+    fn new(top: f64, floor: f64) -> Builder {
         Builder {
             passes: Vec::new(),
             segs: Vec::new(),
@@ -901,6 +911,7 @@ impl Builder {
             cur: None,
             detached: false,
             top,
+            floor: floor.min(top),
             tol: 0.01,
         }
     }
@@ -953,7 +964,8 @@ impl Builder {
         self.segs.push(seg);
     }
 
-    /// Up to the top, across and down to `to`, as one link pass.
+    /// Up to the top, across, rapid down to the floor and plunge to `to`,
+    /// as one link pass.
     fn link(&mut self, to: AxisPos) {
         let high = |p: AxisPos, top: f64| AxisPos {
             xyz: Point3::new(p.xyz.x(), p.xyz.y(), top.max(p.xyz.z())),
@@ -969,7 +981,12 @@ impl Builder {
             self.line(c, up, Motion::Retract, FeedRef::Rapid);
             self.line(up, over, Motion::Rapid, FeedRef::Rapid);
         }
-        self.line(over, to, Motion::Plunge, FeedRef::Plunge);
+        let down = AxisPos {
+            xyz: Point3::new(to.xyz.x(), to.xyz.y(), self.floor.max(to.xyz.z())),
+            ..to
+        };
+        self.line(over, down, Motion::Rapid, FeedRef::Rapid);
+        self.line(down, to, Motion::Plunge, FeedRef::Plunge);
         self.flush();
         self.kind = kind;
         self.comp = comp;

@@ -364,14 +364,9 @@ fn the_check_reports_progress_and_stops_on_cancel() {
     let r = calculate(&input(&g, &t, &tl, Some(&gauge))).unwrap();
     assert_eq!(r.result, plain.result);
     let seen = gauge.seen.lock().unwrap().clone();
-    // The check fills the bar from 90 %, and it ends full.
+    // The check fills the bar from 90 % (threads may report a step out of
+    // order), and it ends full.
     let frac = |(d, t): (u64, u64)| if t == 0 { 0.0 } else { d as f64 / t as f64 };
-    let check: Vec<f64> = seen
-        .iter()
-        .map(|&s| frac(s))
-        .skip_while(|f| *f <= 0.9)
-        .collect();
-    assert!(check.windows(2).all(|w| w[1] >= w[0]), "{seen:?}");
     assert!(
         seen.iter().any(|&s| frac(s) > 0.9 && frac(s) < 1.0),
         "{seen:?}"

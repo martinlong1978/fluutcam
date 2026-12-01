@@ -79,7 +79,7 @@ fn lerp_ends_are_exact_and_axes_move_together() {
 
 #[test]
 fn a_gap_is_linked_round_at_the_top() {
-    let mut b = Builder::new(50.0);
+    let mut b = Builder::new(50.0, 8.0);
     b.push(
         cut(pos(0.0, 0.0, 5.0), pos(10.0, 0.0, 5.0)),
         PassKind::Cut,
@@ -116,10 +116,12 @@ fn a_gap_is_linked_round_at_the_top() {
     assert_eq!(
         moves,
         [
+            (Motion::Rapid, [0.0, 0.0, 8.0]),
             (Motion::Plunge, [0.0, 0.0, 5.0]),
             (Motion::Cut, [10.0, 0.0, 5.0]),
             (Motion::Retract, [10.0, 0.0, 50.0]),
             (Motion::Rapid, [20.0, 0.0, 50.0]),
+            (Motion::Rapid, [20.0, 0.0, 8.0]),
             (Motion::Plunge, [20.0, 0.0, 4.0]),
             (Motion::Cut, [30.0, 0.0, 4.0]),
             (Motion::Retract, [30.0, 0.0, 50.0]),
@@ -135,7 +137,7 @@ fn a_rotary_gap_turns_a_at_the_top() {
         a: Some(a),
         b: None,
     };
-    let mut b = Builder::new(25.0);
+    let mut b = Builder::new(25.0, 25.0);
     b.push(
         cut(at(0.0, 8.0, 0.0), at(5.0, 8.0, 0.0)),
         PassKind::Cut,
