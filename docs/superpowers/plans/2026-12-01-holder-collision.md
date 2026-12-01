@@ -47,5 +47,16 @@ warning); progress and cancel through the step. Unit tests for the interval sear
 **Docs:** D07 §6 and D08 §4.4 "as built", D15 diagnostics table row, `advice.toml`, generated
 Diagnostics page, Known-Limits, Tools, Calculate-and-Simulate, Toolpath-Types, UAT-TP cases.
 
-**Timing:** the added time per toolpath on the sample projects (tools as shipped, and with a
-holder added) and on a long 3-D toolpath, recorded in this plan when measured.
+**Timing (measured 2026-12-01, release build, best of 3, per toolpath, one machine).** Baseline:
+the sample projects with the flute lengths removed (no check at all).
+
+- *Tools as shipped* (flute lengths, no holders): the check is skipped by the model-top bound in
+  every sample toolpath; differences are within noise (for example dome contour 42.4 → 43.6 ms,
+  rough3d optimised-load 3-D 1612 → 1674 ms run to run, pocket 3-D 196.5 → 193.5 ms).
+- *A short holder on every tool* (overall length 8 mm, Ø30): 2-D pocket and contour +1 to +20 ms
+  (block contour 68.1 → 70.9 ms, flipside pocket 32.4 → 50.3 ms), 3-D finishing +3 to +22 ms
+  (dome contour 42.4 → 56.8, horizontal 29.7 → 51.7, steep and shallow 53.4 → 70.4 ms), rotary
+  along X 14.2 → 16.5 ms; holes, engrave and the toolpaths that clear their bound unchanged.
+- *A long 3-D toolpath:* parallel finishing over the dome at 0.1 mm stepover and 0.005 mm
+  tolerance (54 m of cutting moves): 118-139 ms without the check; 248-254 ms with the short
+  holder, which trims 802 places; 212 ms with an 14 mm stick-out (778 places).
