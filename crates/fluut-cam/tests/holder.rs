@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Holder and shank collision avoidance while calculating (#46, spec 04
+//! §4.14): a deep pocket where a short stick-out puts the holder on the top
+//! face (trimmed, reported, the minimum stick-out given), the same with
+//! enough stick-out (unchanged), a shank wider than the cutter, the rotary
+//! test shaft, and progress and cancel through the check.
+
+mod support;
+
+use fluut_cam::geometry::SetupGeometry;
+use fluut_cam::{
+    CamError, Generated, Monitor, RotaryAxisInfo, RotaryInfo, StrategyInput, calculate,
+};
+use fluut_geom::{Affine, Vec3};
+use fluut_model::project::{SetupKind, Toolpath, read};
+use fluut_model::resolve::HeightEnv;
+use fluut_model::tools::{Tool, ToolLibrary};
+use fluut_path::{Motion, PassKind, Segment};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use support::cam::load;
+use support::step;
+
+/// Ball and flat cutters: no holder, a holder on a short stick-out, the
+/// stick-out the short one needs, a long one; a shank wider than the
+/// cutter above a short flute length.
+fn tools() -> Vec<Tool> {
+    let preset = "[[tool.preset]]\nmaterial = \"MDF\"\nrpm = 18000\nfeed = 2000\nplunge = 500\n\
+                  stepover = 2\n";
+    let holder = "holder = { diameter = 20, length = 40 }\n";
+    let src = format!(
+        "format = \"fluut.tools/1\"\nid = \"lib\"\n\
+         [[tool]]\nid = \"plain\"\nshape = \"ball\"\ndiameter = 6\n{preset}\
+         [[tool]]\nid = \"short\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 20\n{holder}{preset}\
+         [[tool]]\nid = \"enough\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 30\n{holder}{preset}\
+         [[tool]]\nid = \"long\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 45\n{holder}{preset}\
+         [[tool]]\nid = \"wide\"\nshape = \"ball\"\ndiameter = 6\nflute_length = 20\nshank_diameter = 8\n{preset}\
+         [[tool]]\nid = \"f6\"\nshape = \"flat\"\ndiameter = 6\n{preset}\
+         [[tool]]\nid = \"f6-short\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 5\n{holder}{preset}\
+         [[tool]]\nid = \"f6-long\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 30\n{holder}{preset}"
+    );
+    ToolLibrary::parse(&src).unwrap().0.tools
+}
+
+fn tool(id: &str) -> Tool {
+    tools().into_iter().find(|t| t.id == id).unwrap()
+}
+
+fn tp(kind: &str, tool: &str, groups: &str) -> Toolpath {
+    let src = format!(
+        "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+         id = \"t\"\ntype = \"{kind}\"\ntool = \"lib#{tool}\"\n{}",
+        groups.replace('[', "[setup.toolpath.")
+    );
+    read(&src)
+        .unwrap_or_else(|e| panic!("{e}\n{src}"))
+        .project
+        .setups[0]
+        .toolpaths[0]
+        .clone()
+}
+
+fn pocket() -> SetupGeometry {
+    load(&step::deep_pocket([0.0; 3]))
+}
+
+fn env(g: &SetupGeometry) -> HeightEnv {
+    let b = g.bounds(1e-3);
+    HeightEnv {
+        setup_clearance: b.max.z() + 20.0,
+        stock_top: b.max.z() + 1.0,
+        stock_bottom: b.min.z(),
+        model_top: b.max.z(),
+        model_bottom: b.min.z(),
+        selection: None,
+    }
+}
+
+fn input<'a>(
+    g: &'a SetupGeometry,
+    t: &'a Toolpath,
+    tl: &'a Tool,
+    m: Option<&'a dyn Monitor>,
+) -> StrategyInput<'a> {
+    StrategyInput {
+        toolpath: t,
+        geometry: g,
+        tool: tl,
+        material: Some("MDF"),
+        setup_kind: SetupKind::ThreeAxis,
+        env: env(g),
+        stock: None,
+        to_work: Affine::identity(),
+        machine: None,
+        post: None,
+        in_process: None,
+        rotary: None,
+        monitor: m,
+    }
+}
+
+/// Parallel finishing over the pocket block with `tool`.
+fn finish(tool_id: &str) -> Generated {
+    let g = pocket();
+    let t = tp("parallel", tool_id, "");
+    let tl = tool(tool_id);
+    calculate(&input(&g, &t, &tl, None)).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn trimmed(r: &Generated) -> Vec<&str> {
+    r.diagnostics
+        .iter()
+        .filter(|d| d.code == "cam.collision.trimmed")
+        .map(|d| d.message.as_str())
+        .collect()
+}
+
+fn cuts(r: &Generated) -> Vec<&Segment> {
+    r.result
+        .segments()
+        .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Cut))
+        .collect()
+}
+
+fn cut_ends(r: &Generated) -> Vec<fluut_path::AxisPos> {
+    r.result
+        .segments()
+        .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Cut))
+        .flat_map(|s| [*s.start().unwrap(), *s.end().unwrap()])
+        .collect()
+}
+
+/// Length of the cutting moves.
+fn cut_length(r: &Generated) -> f64 {
+    r.result
+        .segments()
+        .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Cut))
+        .map(Segment::length)
+        .sum()
+}
+
+/// Distance in XY from a point inside the pocket to the top face round it.
+fn to_top(x: f64, y: f64) -> f64 {
+    (x - 15.0).min(45.0 - x).min(y - 15.0).min(45.0 - y)
+}
+
+#[test]
+fn a_short_stick_out_is_trimmed_and_reported() {
+    let plain = finish("plain");
+    let r = finish("short");
+    let w = trimmed(&r);
+    assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
+    assert!(
+        w[0].starts_with("the holder would touch the model in "),
+        "{}",
+        w[0]
+    );
+    // The holder (Ø20 from 20 mm up) clears the top (Z 40) with a tip on
+    // the floor (Z 10) at a stick-out of 30 mm.
+    assert!(
+        w[0].ends_with("a stick-out (overall length) of at least 30.0 mm would clear it"),
+        "{}",
+        w[0]
+    );
+    // No cutting move is left where the holder is below the top within its
+    // radius of it (checked at the ends and the middles of the moves).
+    let mut checked = 0;
+    for s in r.result.segments() {
+        if !s.motion().is_some_and(|m| m.motion != Motion::Rapid) {
+            continue;
+        }
+        let (a, b) = (s.start().unwrap().xyz, s.end().unwrap().xyz);
+        for p in [a, b, a.lerp(b, 0.5)] {
+            let inside = p.x() > 15.0 && p.x() < 45.0 && p.y() > 15.0 && p.y() < 45.0;
+            if inside && p.z() + 20.0 < 40.0 - 1e-3 {
+                checked += 1;
+                assert!(to_top(p.x(), p.y()) >= 10.0 - 2e-3, "{p:?} in {s:?}");
+            }
+        }
+    }
+    // The middle of the floor is still cut.
+    assert!(checked > 0);
+    assert!(cuts(&r).iter().any(|s| {
+        let m = s.start().unwrap().xyz.lerp(s.end().unwrap().xyz, 0.5);
+        (m.z() - 10.0).abs() < 1e-6 && to_top(m.x(), m.y()) > 11.0
+    }));
+    // Fewer cutting moves than without the holder, and it still starts and
+    // ends at the top.
+    assert!(cut_length(&r) < cut_length(&plain));
+    let top = plain.result.stats().bounds.max.z();
+    let segs: Vec<&Segment> = r.result.segments().collect();
+    assert_eq!(segs.first().unwrap().start().unwrap().xyz.z(), top);
+    assert_eq!(segs.last().unwrap().end().unwrap().xyz.z(), top);
+    // Every gap is linked round at the top: a plunge after a rapid there.
+    let plunges: Vec<&Segment> = segs
+        .iter()
+        .copied()
+        .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Plunge))
+        .collect();
+    assert!(plunges.iter().all(|s| s.start().unwrap().xyz.z() <= top));
+    assert!(r.result.passes().iter().any(|p| p.kind == PassKind::Link));
+}
+
+#[test]
+fn enough_stick_out_changes_nothing() {
+    let plain = finish("plain");
+    for id in ["enough", "long"] {
+        let r = finish(id);
+        assert!(trimmed(&r).is_empty(), "{id}: {:?}", r.diagnostics);
+        assert_eq!(r.result, plain.result, "{id}");
+    }
+}
+
+#[test]
+fn a_wide_shank_above_a_short_flute_length_is_trimmed() {
+    let r = finish("wide");
+    let w = trimmed(&r);
+    assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
+    assert!(
+        w[0].starts_with("the shank would touch the model"),
+        "{}",
+        w[0]
+    );
+    // The Ø8 shank from 20 mm up meets the top (Z 40) when the tip is below
+    // Z 20 within 4 mm of the walls: on the floor, a flute length of 30 mm.
+    assert!(
+        w[0].ends_with("a flute length of at least 30.0 mm would clear it"),
+        "{}",
+        w[0]
+    );
+    for p in cut_ends(&r) {
+        let (x, y, z) = (p.xyz.x(), p.xyz.y(), p.xyz.z());
+        if x > 15.0 && x < 45.0 && y > 15.0 && y < 45.0 && z + 20.0 < 40.0 - 1e-3 {
+            assert!(to_top(x, y) >= 4.0 - 2e-3, "{p:?}");
+        }
+    }
+}
+
+// ── Rotary ─────────────────────────────────────────────────────────────
+
+/// The test shaft in W: Ø30 from X 0 to 30, a 20 × 20 square to 55, Ø16
+/// to 80.
+fn shaft() -> SetupGeometry {
+    let g = load(&step::shaft([0.0; 3]));
+    let m = glam::DMat3::from_cols(
+        glam::DVec3::new(0.0, 0.0, 1.0),
+        glam::DVec3::new(0.0, -1.0, 0.0),
+        glam::DVec3::new(1.0, 0.0, 0.0),
+    );
+    SetupGeometry::transformed(&g.bodies, &Affine::from_mat3_translation(m, Vec3::ZERO)).unwrap()
+}
+
+fn rotary(tool_id: &str) -> Generated {
+    let g = shaft();
+    let t = tp("rotary_along_x", tool_id, "[passes]\nstepover_deg = 5\n");
+    let tl = tool(tool_id);
+    let input = StrategyInput {
+        setup_kind: SetupKind::Rotary,
+        env: HeightEnv {
+            setup_clearance: 25.0,
+            stock_top: 17.0,
+            stock_bottom: 0.0,
+            model_top: 15.0,
+            model_bottom: 8.0,
+            selection: None,
+        },
+        rotary: Some(RotaryInfo {
+            stock_radius: 17.0,
+            stock_x: (-1.0, 81.0),
+            model_x: (0.0, 80.0),
+            machine_axis: Some(Some(RotaryAxisInfo {
+                continuous: true,
+                limits_deg: None,
+            })),
+        }),
+        ..input(&g, &t, &tl, None)
+    };
+    calculate(&input).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn rotary_holder_over_the_square_is_trimmed() {
+    let plain = rotary("f6");
+    // A long stick-out: nothing changes.
+    let long = rotary("f6-long");
+    assert!(trimmed(&long).is_empty(), "{:?}", long.diagnostics);
+    assert_eq!(long.result, plain.result);
+    // 5 mm out: on the Ø16 part (tip at radius 8) the holder's bottom is at
+    // radius 13, below the square's corners (14.14) when a corner is within
+    // about 23° of the top and the square is within the holder's 10 mm.
+    let r = rotary("f6-short");
+    let w = trimmed(&r);
+    assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
+    assert!(
+        w[0].starts_with("the holder would touch the model"),
+        "{}",
+        w[0]
+    );
+    assert!(cut_length(&r) < cut_length(&plain));
+    let near_square = |p: &fluut_path::AxisPos| {
+        let x = p.xyz.x();
+        (58.5..=63.5).contains(&x) && (p.xyz.z() - 8.0).abs() < 0.1
+    };
+    let corner_up = |p: &fluut_path::AxisPos| {
+        let d = (p.a.unwrap().rem_euclid(90.0) - 45.0).abs();
+        d < 22.5
+    };
+    let kept = cut_ends(&r);
+    assert!(
+        !kept.iter().any(|p| near_square(p) && corner_up(p)),
+        "a cut with the holder on a corner of the square was kept"
+    );
+    // Where the corners are down, the cut along the Ø16 part is kept.
+    assert!(cuts(&r).iter().any(|s| {
+        let (a, b) = (s.start().unwrap(), s.end().unwrap());
+        let (x0, x1) = (a.xyz.x().min(b.xyz.x()), a.xyz.x().max(b.xyz.x()));
+        a.a == Some(0.0) && x0 <= 60.0 && x1 >= 63.0 && (a.xyz.z() - 8.0).abs() < 0.1
+    }));
+    // Past the holder's reach of the square everything is kept.
+    let far = |r: &Generated| cut_ends(r).into_iter().filter(|p| p.xyz.x() > 66.0).count();
+    assert_eq!(far(&r), far(&plain));
+    // A rotary result still starts and ends at the clearance radius.
+    let segs: Vec<&Segment> = r.result.segments().collect();
+    let top = plain.result.stats().bounds.max.z();
+    assert_eq!(segs.last().unwrap().end().unwrap().xyz.z(), top);
+}
+
+// ── Progress and cancel ────────────────────────────────────────────────
+
+/// Records the progress; cancels once the check has reported progress
+/// past the type's 90 % when `cancel` is set.
+struct Gauge {
+    cancel: bool,
+    in_check: AtomicBool,
+    seen: Mutex<Vec<(u64, u64)>>,
+}
+
+impl Monitor for Gauge {
+    fn cancelled(&self) -> bool {
+        self.cancel && self.in_check.load(Relaxed)
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        assert!(done <= total, "{done} of {total}");
+        if done * 10 > total * 9 {
+            self.in_check.store(true, Relaxed);
+        }
+        self.seen.lock().unwrap().push((done, total));
+    }
+}
+
+#[test]
+fn the_check_reports_progress_and_stops_on_cancel() {
+    let g = pocket();
+    let t = tp("parallel", "short", "");
+    let tl = tool("short");
+    let plain = calculate(&input(&g, &t, &tl, None)).unwrap();
+    let gauge = Gauge {
+        cancel: false,
+        in_check: AtomicBool::new(false),
+        seen: Mutex::new(Vec::new()),
+    };
+    let r = calculate(&input(&g, &t, &tl, Some(&gauge))).unwrap();
+    assert_eq!(r.result, plain.result);
+    let seen = gauge.seen.lock().unwrap().clone();
+    // The check fills the bar from 90 %, and it ends full.
+    let frac = |(d, t): (u64, u64)| if t == 0 { 0.0 } else { d as f64 / t as f64 };
+    let check: Vec<f64> = seen
+        .iter()
+        .map(|&s| frac(s))
+        .skip_while(|f| *f <= 0.9)
+        .collect();
+    assert!(check.windows(2).all(|w| w[1] >= w[0]), "{seen:?}");
+    assert!(
+        seen.iter().any(|&s| frac(s) > 0.9 && frac(s) < 1.0),
+        "{seen:?}"
+    );
+    assert_eq!(frac(*seen.last().unwrap()), 1.0);
+    // Cancelled inside the check, the calculation stops.
+    let gauge = Gauge {
+        cancel: true,
+        in_check: AtomicBool::new(false),
+        seen: Mutex::new(Vec::new()),
+    };
+    assert!(matches!(
+        calculate(&input(&g, &t, &tl, Some(&gauge))),
+        Err(CamError::Cancelled)
+    ));
+}

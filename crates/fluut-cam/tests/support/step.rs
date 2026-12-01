@@ -425,6 +425,21 @@ pub fn pocket_block(shift: [f64; 3]) -> String {
     w.finish("pocket_block")
 }
 
+/// A 60 × 60 × 40 block with a 30 × 30 pocket 30 mm deep (floor at Z 10),
+/// its lower left corner at the origin: deep enough for the holder of a
+/// short tool to reach the top (#46).
+pub fn deep_pocket(shift: [f64; 3]) -> String {
+    let mut w = Writer::new(shift);
+    let outer = Profile::rect(0.0, 0.0, 60.0, 60.0);
+    let pocket = Profile::rect(15.0, 15.0, 45.0, 45.0);
+    w.walls(&outer, 0.0, 40.0, true);
+    w.cap(&outer, &[], 0.0, false);
+    w.cap(&outer, std::slice::from_ref(&pocket), 40.0, true);
+    w.walls(&pocket, 10.0, 40.0, false);
+    w.cap(&pocket, &[], 10.0, true);
+    w.finish("deep_pocket")
+}
+
 /// Radius of the [`ridge`] top.
 pub const RIDGE_RADIUS: f64 = 40.0;
 

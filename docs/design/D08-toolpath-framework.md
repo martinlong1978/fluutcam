@@ -157,6 +157,17 @@ of the predicate between neighbouring samples are bisected to `tol.solver`. Coll
 are removed from the pass, recorded as `Diagnostic { code: "cam.collision.trimmed", location }`
 with the minimum stick-out that would clear (max over the zone of required part bottom height).
 
+*As built (2026-12-01, #46):* one framework step after every type (D07 §6 as built), so 2-D, 3-D,
+indexed and rotary types are covered without changes to the strategies. Cut, lead and ramp passes
+keep their clear pieces; arcs, helices and splines that are cut become lines within their
+tolerance. A link or retract that collides is left out whole. Wherever the moves no longer join,
+the tool retracts to the toolpath's own top (its clearance, or clearance radius), moves across
+(turning A in a rotary Setup) and plunges at the plunge feed; straight up and down is clear where
+its ends are. One warning `cam.collision.trimmed` per part (holder; flute or shank) gives the
+number of places, the length of cutting moves left out, the first place, and the stick-out (holder)
+or flute length that would clear every place, rounded up to 0.1 mm. When the check runs, the type's
+progress fills 90 % of the bar and the check the rest. Viewport markers for the zones are not built.
+
 ## 5. Segment fitting [S 04 §4.3.3]
 
 Input: CL point sequence with flags (exact endpoints, transitions). Output: segments within

@@ -86,6 +86,15 @@ impl<'a> Steps<'a> {
         step(self.m, d, self.total());
     }
 
+    /// `n` more steps done, reported without looking for a cancel (for a
+    /// caller that has just looked).
+    pub fn add_quietly(&self, n: u64) {
+        let d = self.done.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
+        if let Some(m) = self.m {
+            m.progress(d.min(self.total()), self.total());
+        }
+    }
+
     /// The total, which work found along the way may raise.
     pub fn total(&self) -> u64 {
         self.total.load(std::sync::atomic::Ordering::Relaxed)

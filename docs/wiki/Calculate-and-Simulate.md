@@ -48,9 +48,25 @@ A **warning** does not stop the calculation. The path is made, and you should ch
 
 [Diagnostics](Diagnostics) lists every message and what to do.
 
+### The holder and the shank
+
+Only the cutting part of a tool may touch the model. While it calculates, FluutCAM checks every move of every toolpath against the rest of the tool as the tool library describes it:
+
+- the **holder**, from the tool's overall length (its stick-out) up, as a cylinder of the holder's diameter;
+- a **shank** wider than the cutter, from the flute length up;
+- the **cutter above its flute length**.
+
+Where one of these would touch the model, the cutting moves there are left out. The tool goes up to the toolpath's clearance height, across, and plunges back down where the path is clear again; in a rotary Setup it goes out to the clearance radius and turns A there. A link that would touch the model is raised the same way. The toolpath then has a warning, `cam.collision.trimmed`, one per part, for example:
+
+> the holder would touch the model in 16 places: 434.0 mm of cutting moves were left out and linked round above the part, the first at (18.000, 20.000, 19.999); a stick-out (overall length) of at least 30.0 mm would clear it
+
+Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
+
+The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check (see [Tools](Tools)). It checks against the model, not the stock still uncut; **Simulate** checks the holder and shank against the stock. See [Known limits](Known-Limits) for what else it does not do.
+
 ### Cancel
 
-Click **Cancel** (in the ribbon or the status bar) to stop. Every toolpath type stops part way through, within a moment: the rotary types, the 3-D roughing types, the 3-D finishing types (Parallel, Contour, Scallop, Spiral, Steep and shallow, Horizontal) and the 2-D types. The progress bar moves while each of them calculates, level by level or pass by pass. The next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
+Click **Cancel** (in the ribbon or the status bar) to stop. Every toolpath type stops part way through, within a moment: the rotary types, the 3-D roughing types, the 3-D finishing types (Parallel, Contour, Scallop, Spiral, Steep and shallow, Horizontal) and the 2-D types, and the holder and shank check after each of them. The progress bar moves while each of them calculates, level by level or pass by pass; when the check runs, it fills the last tenth of the bar. The next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
 
 ## Simulate
 

@@ -510,6 +510,9 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
     if t.follows_surface() {
         s.push_str("- Follows the surface of the model: stock to leave is measured along the surface normal.\n");
     }
+    if t != ToolpathTypeId::ManualNc {
+        s.push_str("- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model: moves where they would touch it are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).\n");
+    }
     s.push_str("\nSee [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).\n\n");
     s.push_str("In the project file a setting is written as `group.key`, for example `passes.stepover`. In the app the inspector shows each group on its own tab. Lengths are in millimetres in the file whatever unit the project shows.\n");
     for g in Group::ALL {
@@ -573,6 +576,7 @@ fn index_page(cat: &BTreeMap<String, String>) -> String {
     let mut s = format!("{MARK}\n\n# Toolpath types\n\n");
     s.push_str("A toolpath is one cutting job with one tool: for example a pocket, a contour or a finishing pass over a 3-D surface. This page lists every type FluutCAM has. Each type has its own page with every setting, its unit and its default.\n\n");
     s.push_str("To add one to a Setup, see [Add a toolpath](Add-a-Toolpath). 3-D types do not need curves picked; 2-D types cut along curves or faces you select, which the app cannot pick yet (see [Known limits](Known-Limits)).\n\n");
+    s.push_str("Every type keeps the tool's holder and shank off the model while it calculates, when the tool has an overall length and a holder, a flute length, or a shank wider than the cutter (see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).\n\n");
     for c in [
         "2-D",
         "Holes",

@@ -1915,7 +1915,7 @@ fn length_warning(tool: &fluut_model::tools::Tool, setups: &[String], holder: bo
     }
     if holder {
         needs.push(
-            "its holder starts at the overall length, so the simulation cannot place it and does not check it"
+            "its holder starts at the overall length, so neither calculation nor simulation can place it, and toolpaths are not kept clear of it"
                 .to_owned(),
         );
     }
