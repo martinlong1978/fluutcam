@@ -119,3 +119,7 @@ lines = [
   { when = "!state.first_tool", line = "T[T] M6" },
   { when = "!state.first_tool", line = "M3 [S]" },
 ]
+
+# The imported footer ends the program, so no end code is added.
+[blocks.program_end]
+mode = "noop"

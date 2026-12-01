@@ -1283,3 +1283,67 @@ mode = 'append'
         out.warnings
     );
 }
+
+/// Posts `boss` with a post over `fluut/gcode` that adds `body`; returns the
+/// program, or the error stream when posting fails.
+fn boss_with_gcode_child(name: &str, body: &str) -> Result<String, String> {
+    let d = boss_with_post(
+        name,
+        &format!(
+            "format = 'fluut.post/1'\nid = 'user/mine'\nversion = '1.0'\n\
+             extends = 'fluut/gcode@1'\n{body}\n"
+        ),
+    );
+    let out = d.join("out.nc");
+    let o = fluut(&[
+        "post",
+        d.join("boss.fluut").to_str().unwrap(),
+        "--post",
+        "user/mine",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    if o.status.success() {
+        Ok(std::fs::read_to_string(&out).unwrap())
+    } else {
+        assert!(!out.exists(), "nothing is written when posting fails");
+        Err(String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+}
+
+/// UAT-PST-22: the program end of a post, changed, a no-op and unset.
+#[test]
+fn the_program_end_is_declared_by_every_post() {
+    let last = |t: &str| t.lines().last().unwrap().to_owned();
+    let t = boss_with_gcode_child("end-root", "").unwrap();
+    assert_eq!(last(&t), "M30");
+    let t = boss_with_gcode_child("end-m2", "[blocks.program_end]\nlines = ['M2']").unwrap();
+    assert_eq!(last(&t), "M2");
+    assert!(!t.contains("M30"), "{t}");
+    let t = boss_with_gcode_child("end-noop", "[blocks.program_end]\nmode = 'noop'").unwrap();
+    assert_eq!(last(&t), "M5");
+    let e =
+        boss_with_gcode_child("end-unset", "[blocks.program_end]\nmode = 'remove'").unwrap_err();
+    assert!(e.contains("block `program_end` is required"), "{e}");
+}
+
+/// UAT-PST-23: `%` lines, a program number and a start block.
+#[test]
+fn percent_lines_and_a_program_number_frame_the_program() {
+    let body = "[program]\npercent = true\n\
+                [options.o_number]\ntype = 'number'\ndefault = 0\nmin = 0\n\
+                help = 'Program number.'\nvalue = 1234\n\
+                [blocks.program_start]\nlines = ['(MY SHOP)']\n\
+                [line_numbering]\nenabled = true";
+    let t = boss_with_gcode_child("tape", body).unwrap();
+    let l: Vec<&str> = t.lines().collect();
+    assert_eq!(&l[..3], ["%", "O1234", "N10 (MY SHOP)"]);
+    assert!(l[3].starts_with("(FluutCAM "), "{t}");
+    assert_eq!(l[l.len() - 1], "%");
+    assert!(l[l.len() - 2].ends_with(" M30"), "{t}");
+    let t = boss_with_gcode_child("tape-0", &body.replace("value = 1234", "value = 0")).unwrap();
+    assert_eq!(
+        &t.lines().take(2).collect::<Vec<_>>(),
+        &["%", "N10 (MY SHOP)"]
+    );
+}

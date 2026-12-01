@@ -187,6 +187,15 @@ help text; layers and machine `post_overrides` set `value` (`options.rs`). The c
 holds the value in use (`CompiledPost::option`); templates read `[option.NAME]` and
 `option.NAME`. A value for an undeclared option is a warning and is ignored.
 
+### 4.10 Program frame (#79)
+
+Every file is framed the same way: `%` when `program.percent`, `O<n>` when the post declares
+the `o_number` option and its value is above 0 (file k of a split program gets n + k), the
+`program_start` block and the provenance comments; at the end the `footer`, the `program_end`
+block and `%`. `program_end` is in `post::REQUIRED_BLOCKS`: a no-op declares that the controller
+needs no end code (Centroid), and a post that leaves it unset fails validation
+(`Capability::ProgramEnd`, refuse). The `%` and `O` lines are never numbered.
+
 ## 5. Canned cycles
 
 | Cycle kind | Typical Fanuc-family code | Expansion when unsupported |

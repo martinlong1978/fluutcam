@@ -51,6 +51,17 @@ fn golden(name: &str, store: &MemStore, id: &str) {
     }
 }
 
+/// A test post over `fluut/gcode` with `body`, for the program end forms
+/// (#79). The controllers' own posts come with #36 to #40.
+fn leaf(id: &str, body: &str) -> MemStore {
+    let mut s = builtin_store();
+    s.insert_toml(&format!(
+        "id = '{id}'\nversion = '1.0'\nextends = 'fluut/gcode@1'\n{body}"
+    ))
+    .unwrap();
+    s
+}
+
 #[test]
 fn gcode() {
     golden("gcode", &builtin_store(), "fluut/gcode");
@@ -71,4 +82,52 @@ fn linuxcnc_rotary_a() {
     let mut s = builtin_store();
     s.insert_toml(ROTARY_LEAF).unwrap();
     golden("linuxcnc-rotary-a", &s, "test/linuxcnc-rotary-a");
+}
+
+/// RepRapFirmware-like: M30 deletes a file there, so the end is M2.
+#[test]
+fn end_m2() {
+    let s = leaf("test/end-m2", "[blocks.program_end]\nlines = ['M2']");
+    golden("end-m2", &s, "test/end-m2");
+}
+
+/// Centroid-like: M30 does nothing and M2 restarts, so the end is a no-op.
+#[test]
+fn end_noop() {
+    let s = leaf("test/end-noop", "[blocks.program_end]\nmode = 'noop'");
+    golden("end-noop", &s, "test/end-noop");
+}
+
+/// Tape form: `%` lines, a program number and a start block.
+#[test]
+fn end_tape_o_number() {
+    let s = leaf(
+        "test/tape",
+        r#"
+[program]
+percent = true
+[words.O]
+prefix = "O"
+decimals = 0
+pad_width = 4
+[options.o_number]
+type = "number"
+default = 0
+min = 0
+help = "Program number."
+value = 1001
+[blocks.program_start]
+lines = ["(PROGRAM [option.o_number])"]
+"#,
+    );
+    golden("end-tape", &s, "test/tape");
+}
+
+/// A post that leaves the end unset is refused.
+#[test]
+fn end_unset_is_refused() {
+    let s = leaf("test/end-unset", "[blocks.program_end]\nmode = 'remove'");
+    let r = resolve_post(&s, &DefRef::parse("test/end-unset").unwrap(), None).unwrap();
+    let e = Post::load(&r).unwrap_err().to_string();
+    assert!(e.contains("`program_end` is required"), "{e}");
 }

@@ -23,7 +23,7 @@ use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
-use crate::post::{ArcPlane, CentreMode, CycleName, RotaryMethod, Units, When, WordFmt};
+use crate::post::{ArcPlane, CentreMode, CycleName, O_NUMBER, RotaryMethod, Units, When, WordFmt};
 use crate::template::{CompiledPost, Tok};
 use fluut_geom::{Aabb3, Point3};
 use fluut_path::{
@@ -304,8 +304,8 @@ impl<'a> Emitter<'a> {
     }
 
     fn run(&mut self) -> Result<(), EmitError> {
-        self.provenance();
         self.preload_first_toolpath();
+        self.file_start();
         self.block("header");
         for (si, setup) in self.job.setups.iter().enumerate() {
             self.setup_values(si, setup);
@@ -318,7 +318,43 @@ impl<'a> Emitter<'a> {
         }
         self.stop_spindle_and_coolant();
         self.block("footer");
+        self.file_end();
         Ok(())
+    }
+
+    /// The start of every file (issue #79): `%`, the program number, the
+    /// `program_start` block, then the provenance comments.
+    fn file_start(&mut self) {
+        if self.cp.post.program.percent {
+            self.push_line("%".into(), false, false);
+        }
+        if let Some(OptionValue::Num(n)) = self.cp.option(O_NUMBER)
+            && *n > 0.0
+        {
+            // Each file of a split program is a program of its own, and
+            // two programs in a controller cannot share a number.
+            let n = n + self.files.len() as f64;
+            let text = match self.cp.post.words.get("O") {
+                Some(f) => format!(
+                    "{}{}",
+                    f.prefix,
+                    format_number(n, f, &self.cp.post.output.decimal_char)
+                ),
+                None => format!("O{n}"),
+            };
+            self.push_line(text, false, false);
+        }
+        self.block("program_start");
+        self.provenance();
+    }
+
+    /// The end of every file: the `program_end` block (the controller's end
+    /// code, or nothing for a no-op) and the closing `%`.
+    fn file_end(&mut self) {
+        self.block("program_end");
+        if self.cp.post.program.percent {
+            self.push_line("%".into(), false, false);
+        }
     }
 
     fn finish(mut self) -> PostOutput {
@@ -340,12 +376,14 @@ impl<'a> Emitter<'a> {
     }
 
     /// Ends the current file and starts the next (spec 05 §5.5
-    /// `max_file_size`). Each file is a whole program: provenance, header,
-    /// spindle and coolant restored, …, footer. The tool stays loaded.
+    /// `max_file_size`). Each file is a whole program: its frame (`%`, the
+    /// next program number, `program_start`), provenance, header, spindle
+    /// and coolant restored, …, footer, `program_end`. The tool stays loaded.
     fn split_file(&mut self) {
         self.block("footer");
+        self.file_end();
         self.close_file();
-        self.provenance();
+        self.file_start();
         self.block("header");
         if self.spindle.is_some() {
             self.block("spindle_on");

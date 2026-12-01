@@ -83,6 +83,23 @@ fn minimal_post_converts_cleanly() {
     assert_eq!(c.report.words_written, 4);
 }
 
+/// Every post declares its program end (#79). The imported `FOOTER` carries
+/// the source's own end code, so the end block is a no-op, and the post
+/// loads.
+#[test]
+fn the_program_end_is_a_noop_because_the_footer_ends_the_program() {
+    let c = ok(&pp(""));
+    let t = table(&c);
+    assert_eq!(t["blocks"]["program_end"]["mode"].as_str(), Some("noop"));
+    assert_eq!(lines_of(&c, "footer"), ["M30"]);
+    let mut s = fluut_model::MemStore::new();
+    s.insert_toml(&c.post).unwrap();
+    let r = fluut_post::resolve_post(&s, &fluut_model::DefRef::parse("test/pp").unwrap(), None)
+        .unwrap();
+    let p = fluut_post::Post::load(&r).unwrap().post;
+    assert!(p.declares_block("program_end"));
+}
+
 // ----- value formats (CH-21): one test per form seen in real posts.
 
 #[test]

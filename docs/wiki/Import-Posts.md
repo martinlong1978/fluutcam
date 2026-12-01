@@ -54,6 +54,8 @@ fluut post my-part.fluut --post vectric/my-router-mm -o my-part.tap
 
 The new post is a standalone post: it does not extend a built-in one. It is marked `origin = "imported"`. It is plain text, so you can open it, read it and change it like any post of your own.
 
+The Vectric `FOOTER` already writes the program's end, so the new post ends with `[blocks.program_end]` and `mode = "noop"`: FluutCAM adds no end code of its own. A post imported with an older FluutCAM lacks that block and is refused when you post; import it again, or add those two lines at the end of the file.
+
 ## What carries over
 
 | Vectric | FluutCAM |

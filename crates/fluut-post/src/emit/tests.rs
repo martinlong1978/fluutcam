@@ -32,6 +32,8 @@ when = "changed"
 lines = ["%", "G21 G90"]
 [blocks.footer]
 lines = ["M30", "%"]
+[blocks.program_end]
+mode = "noop"
 [blocks.tool_change]
 lines = ["T[T] M6", { when = "machine.tool_changer == 'manual'", line = "M0 ([TOOLNAME])" }]
 [blocks.spindle_on]
@@ -1162,4 +1164,100 @@ fn post_definition_warnings_come_first_once() {
     assert_eq!(w[0].summary, "post definition: 1 warning");
     assert_eq!(w[0].details, ["unknown key `words.X.decimal`"]);
     assert_eq!(w[1].kind, WarningKind::ArcsAsLines);
+}
+
+/// A program frame: `%` lines, an O number, a start block and an end
+/// block, over the base post without its own `%` lines.
+const FRAME: &str = r#"
+[program]
+percent = true
+[options.o_number]
+type = "number"
+default = 0
+help = "Program number."
+value = 1234
+[blocks.program_start]
+lines = ["(START)"]
+[blocks.header]
+lines = ["G21 G90"]
+[blocks.footer]
+mode = "remove"
+[blocks.program_end]
+lines = ["M2"]
+"#;
+
+#[test]
+fn program_frame_order_and_line_numbers() {
+    let c = compiled(&format!(
+        "{FRAME}\n[line_numbering]\nenabled = true\nstart = 10\nincrement = 10"
+    ));
+    let out = post(&job(vec![toolpath("Pocket", 1, pocket())]), &c).unwrap();
+    let l = lines(&out);
+    let v = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        &l[..6],
+        [
+            "%",
+            "O1234",
+            "N10 (START)",
+            &format!("(FluutCAM {v})"),
+            "(Post: c)",
+            "N20 G21 G90"
+        ]
+    );
+    let n = l.len();
+    assert_eq!(&l[n - 3..], ["N120 M5", "N130 M2", "%"]);
+}
+
+#[test]
+fn o_number_zero_writes_no_o_line_and_words_o_formats_it() {
+    let c = compiled_stack(&[FRAME, "[options.o_number]\nvalue = 0"]);
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap();
+    assert_eq!(&lines(&out)[..2], ["%", "(START)"]);
+    let c = compiled_stack(&[
+        FRAME,
+        "[options.o_number]\nvalue = 12\n[words.O]\nprefix = 'O'\ndecimals = 0\npad_width = 4",
+    ]);
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap();
+    assert_eq!(&lines(&out)[..2], ["%", "O0012"]);
+}
+
+#[test]
+fn a_noop_program_end_writes_nothing() {
+    let c = compiled("[blocks.footer]\nlines = ['G0 Z50']\n[blocks.program_end]\nmode = 'noop'");
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap();
+    let l = lines(&out);
+    assert_eq!(&l[l.len() - 2..], ["M5", "G0 Z50"]);
+}
+
+/// Six pocket passes joined by rapid links, so the output can split.
+fn long_result() -> Arc<ToolpathResult> {
+    let mut all = Vec::new();
+    for i in 0..6 {
+        if i > 0 {
+            all.push(Pass::new(
+                PassKind::Link,
+                vec![Segment::Line {
+                    a: ax(10.0, 5.0, 5.0, None),
+                    b: ax(0.0, 0.0, 10.0, None),
+                    m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.01),
+                }],
+            ));
+        }
+        all.push(pocket().passes()[0].clone());
+    }
+    Arc::new(ToolpathResult::new(all).unwrap())
+}
+
+#[test]
+fn every_split_file_has_the_whole_frame_and_the_next_program_number() {
+    let c = compiled(&format!("{FRAME}\n[output]\nmax_file_size = 200"));
+    let out = post(&job(vec![toolpath("A", 1, long_result())]), &c).unwrap();
+    assert!(out.files.len() > 2, "{:?}", out.files);
+    for (k, f) in out.files.iter().enumerate() {
+        let want = format!("%\nO{}\n(START)\n(FluutCAM", 1234 + k);
+        assert!(f.starts_with(&want), "file {k}: {f}");
+        assert!(f.ends_with("\nM2\n%\n"), "file {k}: {f}");
+        assert_eq!(f.matches("M2\n").count(), 1, "file {k}: {f}");
+    }
 }

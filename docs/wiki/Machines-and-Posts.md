@@ -73,7 +73,7 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 
 | Id | For | Notes |
 |---|---|---|
-| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30`. |
+| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30` (the `program_end` block). |
 | `fluut/linuxcnc` | LinuxCNC | Adds path blending (`G64`) and a tool length offset after each tool change (`G43 H1`). |
 | `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no drilling cycles (they are written out as moves), no controller cutter compensation. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary A axis along X | For rotary and indexed Setups. |
@@ -163,6 +163,8 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
 | Dwell | the `dwell` block | Left out | "dwells left out" |
 | Manual NC items | the `manual_nc` block | Left out | "manual NC items left out" |
+| Program end | the `program_end` block | Refused: every post must say how its program ends | |
+| `%` lines and program number | `program.percent`, the `o_number` option, the `program_start` block | Not written | none |
 
 An arc that no controller can write as `G2` or `G3` (one in a tilted plane) is always written as lines, without a warning.
 
@@ -183,6 +185,38 @@ mode = "noop"     # set, and writes nothing: the controller needs nothing here
 ```
 
 With `remove`, FluutCAM falls back as the table above says: dwells are left out with a warning, a missing `plunge` block uses `feed`, and a block that every post must have (such as `rapid`) is an error. With `noop`, the post says on purpose that nothing is written, so there is no fallback and no warning. A block that moves the machine or changes the cut cannot be a no-op, because the machine would then cut something else without a word: every motion block (`rapid`, `feed`, `plunge`, `retract`, the arc, helix and rotary blocks and their `first_` blocks), `cycle_start`, `cycle_point`, the three cutter compensation blocks, `rotary_index` and `manual_nc`. A post that tries it is refused when you post.
+
+### How a program starts and ends
+
+Every post says how its program ends, in the `program_end` block. `fluut/gcode` ends with `M30`, and every post that extends it does too unless it says otherwise. Some controllers need another end: on RepRapFirmware and Marlin, `M30` deletes a file, and on Centroid `M30` does nothing while `M2` starts the program again. A post for such a controller changes the end, or makes it write nothing:
+
+```toml
+[blocks.program_end]
+lines = ["M2"]       # this controller's end code
+
+[blocks.program_end]
+mode = "noop"        # the controller needs no end code
+```
+
+A post that leaves the end unset (`mode = "remove"`, or a post of your own with no `program_end` block) is refused when you post, with a message that says how to declare it. Lines that should come before the end, such as a move to a park position, go in `footer`, which is written just before `program_end`.
+
+A post can also frame each file:
+
+```toml
+[program]
+percent = true       # a % line first and last in every file
+
+[blocks.program_start]
+lines = ["(MY SHOP)"] # first lines of every file, before the FluutCAM comments
+
+[options.o_number]   # only for a controller that reads a program number
+type    = "number"
+default = 0          # 0 writes no O line
+min     = 0
+help    = "Program number, written as O<n> at the start of the program."
+```
+
+Each file then starts with `%`, `O1234` (when the option is more than 0), the `program_start` lines and the FluutCAM comments, and ends with the footer, the end code and `%`. The `%` and `O` lines never get a line number. A post with `[words.O]` formats the number with it, for example `pad_width = 4` writes `O0012`. When a post splits a long program into several files, each file is a whole program with its own frame, and each next file gets the next program number. The built-in posts write no `%` and no program number: LinuxCNC and grbl read an `O` word as the start of a subroutine.
 
 ### Post options
 

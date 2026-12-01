@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Holes)
 (Post: fluut/grbl)
-(Layers: fluut/gcode@1.0, fluut/grbl@1.0)
-(Post hash: sha256:426a007cfffeccdbd008506d072687b3c3221d897390d59502c12a5d7974fbd7)
+(Layers: fluut/gcode@1.1, fluut/grbl@1.0)
+(Post hash: sha256:ba0457a45853ddb558cda83a524e9ef09e595d2ec88522bd615e55029210565b)
 G21
 G17 G90 G94
 (Top)

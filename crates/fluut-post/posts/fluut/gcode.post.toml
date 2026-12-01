@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.0"
+version = "1.1"
 name    = "RS-274/NGC G-code"
 
 [output]
@@ -60,7 +60,11 @@ lines = [
   { id = "modes", line = "G17 G40 G49 G80 G90 G94" },
 ]
 
-[blocks.footer]
+# Every post says how its program ends (#79). M30 deletes a file on
+# RepRapFirmware and Marlin, and does nothing on Centroid, so their posts
+# override it; a post that leaves it unset is refused. A child that only
+# adds lines at the end (park, home) uses `footer`, which comes before it.
+[blocks.program_end]
 lines = [{ id = "end", line = "M30" }]
 
 [blocks.setup_start]

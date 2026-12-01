@@ -13,6 +13,8 @@ enabled = false
 lines = ["G0 [X][Y][Z]"]
 [blocks.feed]
 lines = ["G1 [X][Y][Z] F[F]"]
+[blocks.program_end]
+lines = ["M30"]
 "#;
 
 fn load(extra: &str) -> Result<LoadedPost, PostError> {
@@ -105,7 +107,7 @@ fn missing_motion_blocks() {
         .unwrap();
     let r = resolve_post(&s, &DefRef::parse("e").unwrap(), None).unwrap();
     match Post::load(&r) {
-        Err(PostError::Invalid(e)) => assert_eq!(e.len(), 2),
+        Err(PostError::Invalid(e)) => assert_eq!(e.len(), 3, "rapid, feed, program_end: {e:?}"),
         other => panic!("{other:?}"),
     }
 }
@@ -155,4 +157,46 @@ fn a_required_block_emptied_by_remove_is_invalid() {
         e.iter().any(|m| m.contains("`arc_cw` is required")),
         "{e:?}"
     );
+}
+
+#[test]
+fn program_end_is_required_and_a_noop_declares_it() {
+    let e = errors("[blocks.program_end]\nmode='remove'");
+    assert!(
+        e.iter()
+            .any(|m| m.contains("`program_end` is required") && m.contains("mode = \"noop\"")),
+        "{e:?}"
+    );
+    let p = load("[blocks.program_end]\nmode='noop'").unwrap().post;
+    assert!(p.declares_block("program_end"));
+    let p = load("[blocks.program_start]\nlines=['(start)']\n[program]\npercent=true")
+        .unwrap()
+        .post;
+    assert!(p.program.percent);
+    assert!(!load("").unwrap().post.program.percent, "off by default");
+}
+
+#[test]
+fn o_number_is_a_whole_number() {
+    let opt = |ty: &str, default: &str| {
+        format!("[options.o_number]\ntype='{ty}'\ndefault={default}\nhelp='Program number.'")
+    };
+    let has = |extra: &str, needle: &str| {
+        let e = errors(extra);
+        assert!(e.iter().any(|m| m.contains(needle)), "{needle}: {e:?}");
+    };
+    has(&opt("text", "'O1'"), "options.o_number must be a number");
+    has(
+        &opt("number", "1.5"),
+        "options.o_number must be a whole number",
+    );
+    has(
+        &opt("number", "-2"),
+        "options.o_number must be a whole number",
+    );
+    has(
+        &format!("{}\nvalue=2.5", opt("number", "0")),
+        "options.o_number must be a whole number",
+    );
+    assert!(load(&format!("{}\nvalue=1234", opt("number", "0"))).is_ok());
 }

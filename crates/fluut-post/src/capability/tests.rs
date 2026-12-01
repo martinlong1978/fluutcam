@@ -52,3 +52,15 @@ fn definition_warnings_are_one_group() {
             .is_empty()
     );
 }
+
+#[test]
+fn the_program_end_is_required_and_refused_when_unset() {
+    let c = Capability::ProgramEnd;
+    assert_eq!(c.fallback(), Fallback::Refuse);
+    for key in c.declared_by() {
+        let block = key.strip_prefix("blocks.").unwrap();
+        assert!(crate::post::REQUIRED_BLOCKS.contains(&block), "{key}");
+    }
+    assert_eq!(Capability::ProgramForm.fallback(), Fallback::Emulate);
+    assert!(Capability::ProgramForm.warning().is_none());
+}

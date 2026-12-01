@@ -55,10 +55,16 @@ pub enum Capability {
     Dwell,
     /// Manual NC items: stops, comments, dwells, text passed through.
     ManualNc,
+    /// The program's end code (M30, M2, or nothing on purpose). A post that
+    /// leaves it unset is refused when it is read (#79).
+    ProgramEnd,
+    /// `%` lines, a program number and a start block: written where the
+    /// post declares them, left out where it does not (#79).
+    ProgramForm,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 10] = [
+    pub const ALL: [Capability; 12] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -69,6 +75,8 @@ impl Capability {
         Capability::RotaryIndex,
         Capability::Dwell,
         Capability::ManualNc,
+        Capability::ProgramEnd,
+        Capability::ProgramForm,
     ];
 
     pub fn id(self) -> &'static str {
@@ -83,6 +91,8 @@ impl Capability {
             Capability::RotaryIndex => "rotary_index",
             Capability::Dwell => "dwell",
             Capability::ManualNc => "manual_nc",
+            Capability::ProgramEnd => "program_end",
+            Capability::ProgramForm => "program_form",
         }
     }
 
@@ -108,6 +118,12 @@ impl Capability {
             Capability::RotaryIndex => &["blocks.rotary_index"],
             Capability::Dwell => &["blocks.dwell"],
             Capability::ManualNc => &["blocks.manual_nc"],
+            Capability::ProgramEnd => &["blocks.program_end"],
+            Capability::ProgramForm => &[
+                "program.percent",
+                "options.o_number",
+                "blocks.program_start",
+            ],
         }
     }
 
@@ -118,8 +134,12 @@ impl Capability {
             | Capability::ArcForm
             | Capability::Helix
             | Capability::Cycles
-            | Capability::RotaryIndex => Fallback::Emulate,
-            Capability::Tapping | Capability::CutterComp | Capability::Rotary => Fallback::Refuse,
+            | Capability::RotaryIndex
+            | Capability::ProgramForm => Fallback::Emulate,
+            Capability::Tapping
+            | Capability::CutterComp
+            | Capability::Rotary
+            | Capability::ProgramEnd => Fallback::Refuse,
             Capability::Dwell | Capability::ManualNc => Fallback::Drop,
         }
     }

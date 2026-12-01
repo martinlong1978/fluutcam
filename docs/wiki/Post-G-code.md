@@ -36,7 +36,7 @@ Open the file in a text editor. A LinuxCNC program starts like this:
 (FluutCAM 0.1.0)
 (Project: Block)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.0, fluut/linuxcnc@1.0)
+(Layers: fluut/gcode@1.1, fluut/linuxcnc@1.0)
 (Post hash: sha256:...)
 G21
 G17 G40 G49 G80 G90 G94
@@ -58,7 +58,7 @@ G0 X61.091 Y26.6 Z10
 - The Setup's name is a comment, then its work offset (`G54`).
 - Then the tool: its name, a tool change, its length offset, the spindle speed and direction, and coolant if the toolpath asks for it.
 - Each toolpath starts with a comment of its name, then its moves.
-- The program ends with `M30`.
+- The program ends with `M30`, the end code of the post's `program_end` block ([Machines and posts](Machines-and-Posts#how-a-program-starts-and-ends)).
 
 The same project and the same post always give the same G-code.
 
