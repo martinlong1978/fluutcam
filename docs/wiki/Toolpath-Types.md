@@ -6,7 +6,7 @@ A toolpath is one cutting job with one tool: for example a pocket, a contour or 
 
 To add one to a Setup, see [Add a toolpath](Add-a-Toolpath). 3-D types do not need curves picked; 2-D types cut along curves or faces you select, which the app cannot pick yet (see [Known limits](Known-Limits)).
 
-Every type keeps the tool's holder and shank off the model while it calculates, when the tool has an overall length and a holder, a flute length, or a shank wider than the cutter (see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
+Every type keeps the tool's holder and shank off the model and the stock while it calculates, when the tool has an overall length and a holder, a flute length, or a shank wider than the cutter (see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
 ## 2-D
 

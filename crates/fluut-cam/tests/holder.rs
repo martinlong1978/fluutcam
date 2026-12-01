@@ -38,7 +38,10 @@ fn tools() -> Vec<Tool> {
          [[tool]]\nid = \"wide\"\nshape = \"ball\"\ndiameter = 6\nflute_length = 20\nshank_diameter = 8\n{preset}\
          [[tool]]\nid = \"f6\"\nshape = \"flat\"\ndiameter = 6\n{preset}\
          [[tool]]\nid = \"f6-short\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 5\n{holder}{preset}\
-         [[tool]]\nid = \"f6-long\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 30\n{holder}{preset}"
+         [[tool]]\nid = \"f6-long\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 30\n{holder}{preset}\
+         [[tool]]\nid = \"f6-9\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 9\n{holder}{preset}\
+         [[tool]]\nid = \"over-model\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 35\n{holder}{preset}\
+         [[tool]]\nid = \"over-stock\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 40\n{holder}{preset}"
     );
     ToolLibrary::parse(&src).unwrap().0.tools
 }
@@ -100,12 +103,21 @@ fn input<'a>(
     }
 }
 
-/// Parallel finishing over the pocket block with `tool`.
+/// Parallel finishing over the pocket block with `tool`, without stock.
 fn finish(tool_id: &str) -> Generated {
+    finish_in(tool_id, None)
+}
+
+/// As [`finish`], in a Setup with the stock box `stock`.
+fn finish_in(tool_id: &str, stock: Option<fluut_geom::Aabb3>) -> Generated {
     let g = pocket();
     let t = tp("parallel", tool_id, "");
     let tl = tool(tool_id);
-    calculate(&input(&g, &t, &tl, None)).unwrap_or_else(|e| panic!("{e}"))
+    let i = StrategyInput {
+        stock,
+        ..input(&g, &t, &tl, None)
+    };
+    calculate(&i).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn trimmed(r: &Generated) -> Vec<&str> {
@@ -251,7 +263,9 @@ fn shaft() -> SetupGeometry {
     SetupGeometry::transformed(&g.bodies, &Affine::from_mat3_translation(m, Vec3::ZERO)).unwrap()
 }
 
-fn rotary(tool_id: &str) -> Generated {
+/// `rotary_along_x` on the shaft in a Setup with cylinder stock of
+/// `stock` radius (none at 0).
+fn rotary(tool_id: &str, stock: f64) -> Generated {
     let g = shaft();
     let t = tp("rotary_along_x", tool_id, "[passes]\nstepover_deg = 5\n");
     let tl = tool(tool_id);
@@ -266,7 +280,7 @@ fn rotary(tool_id: &str) -> Generated {
             selection: None,
         },
         rotary: Some(RotaryInfo {
-            stock_radius: 17.0,
+            stock_radius: stock,
             stock_x: (-1.0, 81.0),
             model_x: (0.0, 80.0),
             machine_axis: Some(Some(RotaryAxisInfo {
@@ -281,6 +295,8 @@ fn rotary(tool_id: &str) -> Generated {
 
 #[test]
 fn rotary_holder_over_the_square_is_trimmed() {
+    // No stock: the model alone.
+    let rotary = |id: &str| rotary(id, 0.0);
     let plain = rotary("f6");
     // A long stick-out: nothing changes.
     let long = rotary("f6-long");
@@ -382,4 +398,122 @@ fn the_check_reports_progress_and_stops_on_cancel() {
         calculate(&input(&g, &t, &tl, Some(&gauge))),
         Err(CamError::Cancelled)
     ));
+}
+
+// ── Stock ──────────────────────────────────────────────────────────────
+
+/// The pocket block's stock: 10 mm above the model's top (Z 40).
+fn stock_above() -> Option<fluut_geom::Aabb3> {
+    Some(fluut_geom::Aabb3 {
+        min: fluut_geom::Point3::new(-2.0, -2.0, 0.0),
+        max: fluut_geom::Point3::new(62.0, 62.0, 50.0),
+    })
+}
+
+#[test]
+fn a_holder_that_clears_the_model_is_trimmed_at_the_stock() {
+    // 35 mm out clears the model (30 mm needed on the floor at Z 10)...
+    let free = finish("over-model");
+    assert!(trimmed(&free).is_empty(), "{:?}", free.diagnostics);
+    // ...but not the stock up to Z 50: 40 mm needed.
+    let plain = finish_in("plain", stock_above());
+    let r = finish_in("over-model", stock_above());
+    let w = trimmed(&r);
+    assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
+    assert!(
+        w[0].starts_with("the holder would touch the stock in "),
+        "{}",
+        w[0]
+    );
+    assert!(
+        w[0].ends_with("a stick-out (overall length) of at least 40.0 mm would clear it"),
+        "{}",
+        w[0]
+    );
+    assert!(cut_length(&r) < cut_length(&plain));
+    // No cutting move is left with the holder below the stock's top.
+    for s in r.result.segments() {
+        if !s.motion().is_some_and(|m| m.motion == Motion::Cut) {
+            continue;
+        }
+        for p in [s.start().unwrap().xyz, s.end().unwrap().xyz] {
+            assert!(p.z() + 35.0 >= 50.0 - 2e-3, "{p:?} in {s:?}");
+        }
+    }
+}
+
+#[test]
+fn enough_stick_out_clears_the_stock_unchanged() {
+    let plain = finish_in("plain", stock_above());
+    let r = finish_in("over-stock", stock_above());
+    assert!(trimmed(&r).is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.result, plain.result);
+}
+
+#[test]
+fn rotary_holder_against_the_cylinder_stock() {
+    let plain = rotary("f6", 17.0);
+    // 9 mm out: on the Ø16 part (tip at radius 8) the holder starts at the
+    // stock's radius 17. Nothing changes.
+    let enough = rotary("f6-9", 17.0);
+    assert!(trimmed(&enough).is_empty(), "{:?}", enough.diagnostics);
+    assert_eq!(enough.result, plain.result);
+    // 5 mm out clears the model where the square's corners are down, but
+    // never the Ø34 stock below radius 12.
+    let r = rotary("f6-short", 17.0);
+    let w = trimmed(&r);
+    assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
+    assert!(w[0].starts_with("the holder would touch "), "{}", w[0]);
+    assert!(w[0].contains(" the stock in "), "{}", w[0]);
+    assert!(
+        w[0].ends_with("a stick-out (overall length) of at least 9.0 mm would clear it"),
+        "{}",
+        w[0]
+    );
+    let kept = cut_ends(&r);
+    assert!(!kept.is_empty());
+    assert!(
+        kept.iter().all(|p| p.xyz.z() + 5.0 >= 17.0 - 2e-3),
+        "{kept:?}"
+    );
+    assert!(cut_length(&r) < cut_length(&plain));
+}
+
+/// As [`finish`], with the in-process stock `s` (a toolpath that reads the
+/// stock left by the earlier toolpaths of its Setup).
+fn finish_after(tool_id: &str, s: &fluut_cam::stock::LayeredStock) -> Generated {
+    let g = pocket();
+    let t = tp("parallel", tool_id, "");
+    let tl = tool(tool_id);
+    let i = StrategyInput {
+        stock: stock_above(),
+        in_process: Some(s),
+        ..input(&g, &t, &tl, None)
+    };
+    calculate(&i).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn the_in_process_stock_counts_what_earlier_toolpaths_cut() {
+    use fluut_cam::Region2;
+    use fluut_cam::stock::LayeredStock;
+    // Uncut: the same as the stock box, 40 mm needed.
+    let uncut = LayeredStock::planar(&stock_above().unwrap());
+    let r = finish_after("over-model", &uncut);
+    let w = trimmed(&r);
+    assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
+    assert!(
+        w[0].ends_with("a stick-out (overall length) of at least 40.0 mm would clear it"),
+        "{}",
+        w[0]
+    );
+    // Faced down to the model's top and the pocket cleared to its floor by
+    // earlier toolpaths: 35 mm out now clears everything.
+    let mut cut = uncut.clone();
+    cut.remove_swept(40.0, &Region2::rect(-2.0, -2.0, 62.0, 62.0));
+    cut.remove_swept(10.0, &Region2::rect(15.0, 15.0, 45.0, 45.0));
+    let plain = finish_after("plain", &cut);
+    let r = finish_after("over-model", &cut);
+    assert!(trimmed(&r).is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.result, plain.result);
 }

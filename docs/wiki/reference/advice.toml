@@ -117,7 +117,7 @@ text = "The ramp you chose did not fit at some starts, so a plain plunge or smal
 
 [[advice]]
 match = "cam.collision.trimmed"
-text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model, so those cutting moves were left out and the tool goes round them above the part. Material is left there. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, or machine that area from another Setup."
+text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model or the Setup's stock, so those cutting moves were left out and the tool goes round them above the part. Material is left there. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, or machine that area from another Setup. The stock counted is the stock the toolpath starts from, not cut by the toolpath itself."
 
 [[advice]]
 match = "cam.region.*"

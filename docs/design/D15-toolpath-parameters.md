@@ -331,7 +331,7 @@ Every type's result is checked against the parts of the tool that do not cut (S 
 
 | Code | Sev | Rule |
 |---|---|---|
-| `cam.collision.trimmed` | W | the cutter above its flute length, a wider shank or the holder would meet the model; those cutting moves were left out and linked round |
+| `cam.collision.trimmed` | W | the cutter above its flute length, a wider shank or the holder would meet the model or the Setup's stock; those cutting moves were left out and linked round |
 
 ## 3. `contour_2d`
 

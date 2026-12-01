@@ -286,7 +286,7 @@ length (radius R − 0.02 mm, so a wall the cutter only touches is clear) or a w
 flute length up, and the holder from the overall length up, each a vertical cylinder (frustums are
 not used yet). The check is a flat-cutter drop of the part's diameter (`SurfaceQuery::top_with`,
 with the part's bottom as the drop's floor, so most drops stop at the bound), against every face of
-the Setup's bodies; the in-process stock is not checked. Where the model is more than 0.05 mm above
+the Setup's bodies. Where the model is more than 0.05 mm above
 the tip straight above it (a 2-D toolpath cutting a feature the model does not have) the model is
 not the material, and that place is not checked. Instead of D08's samples the moves are halved
 while a bound (`SurfaceQuery::bound_within`, the highest primitive box within the radius) does not
@@ -294,6 +294,13 @@ clear them, down to half the smallest part radius; changes are bisected to 1 µm
 Setup the bodies are turned by A on a lazily built grid of A whose step moves the model by at most
 0.05 mm at its largest radius; the parts are widened and lowered by that much, and a bound from the
 primitives' radii per X bin clears most moves.
+
+The parts are also checked against the Setup's stock (`collision::Stock`), analytically: the
+block (`StrategyInput::stock`), the rotary cylinder (`RotaryInput::stock_radius`, `stock_x`, the
+same at any A), or the planar in-process stock the toolpath is given (`StrategyInput::in_process`: the stock
+after the earlier stock-updating toolpaths, from the carried stock of a child Setup), through
+`LayeredStock::top_near` and `top_along`. A part meets the stock where the stock top within its
+radius is above its bottom; no pin filter applies. The toolpath's own cuts are not taken out (#47).
 
 ## 7. Push queries for waterline
 

@@ -25,6 +25,11 @@
 //!   the bodies turned by A ([`turn_x`]) are queried the same way. Turned
 //!   queries are built when needed on a grid of A; the parts are widened and
 //!   lowered by the most a grid step moves the model at its largest radius.
+//! - **The stock.** Each part is also checked against the stock the
+//!   toolpath starts from ([`Stock`]): the in-process stock it is given,
+//!   else the stock box, or the stock cylinder of a rotary Setup. Box and
+//!   cylinder are analytic. The toolpath's own cuts are not taken out of
+//!   the stock (#47), and the pin filter above does not apply to it.
 //! - **Trim and link.** Cut, lead and ramp passes keep their clear pieces
 //!   (an arc or helix that is cut becomes lines within its tolerance). A
 //!   link or retract that collides is left out. Wherever the moves no
@@ -40,9 +45,10 @@ use crate::cutter::Cutter;
 use crate::geometry::{BodyGeom, SetupGeometry};
 use crate::monitor::{Cancelled, Monitor, Steps};
 use crate::radial::turn_x;
+use crate::stock::{LayeredStock, StockFrame};
 use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::{Generated, StrategyInput};
-use fluut_geom::{Point2, Point3};
+use fluut_geom::{Aabb3, Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::project::SetupKind;
 use fluut_model::tools::Tool;
@@ -140,6 +146,7 @@ pub struct Check<'a> {
     geometry: &'a SetupGeometry,
     parts: Vec<Part>,
     rotary: bool,
+    stock: Option<Stock<'a>>,
 }
 
 impl<'a> Check<'a> {
@@ -150,10 +157,13 @@ impl<'a> Check<'a> {
             .bodies
             .iter()
             .any(|b| matches!(b.geom, BodyGeom::Brep(_)));
-        (!parts.is_empty() && breps).then(|| Check {
+        let rotary = input.setup_kind == SetupKind::Rotary;
+        let stock = Stock::of(input, rotary);
+        (!parts.is_empty() && (breps || stock.is_some())).then_some(Check {
             geometry: input.geometry,
             parts,
-            rotary: input.setup_kind == SetupKind::Rotary,
+            rotary,
+            stock,
         })
     }
 
@@ -184,12 +194,12 @@ impl<'a> Check<'a> {
         }
         let low = stats.bounds.min.z();
         let top = stats.bounds.max.z();
-        // Only parts that can reach the model at the lowest tip.
+        // Only parts that can reach the model or the stock at the lowest
+        // tip.
         let model = self.geometry.bounds(0.1);
-        if model.is_empty() {
-            return Ok(g);
-        }
-        let reach = if self.rotary {
+        let mut reach = if model.is_empty() {
+            f64::NEG_INFINITY
+        } else if self.rotary {
             let y = model.min.y().abs().max(model.max.y().abs());
             let z = model.min.z().abs().max(model.max.z().abs());
             (y * y + z * z).sqrt()
@@ -198,19 +208,23 @@ impl<'a> Check<'a> {
         };
         // The bounds of `SetupGeometry::bounds` sample curved edges 0.1 mm
         // apart; a margin keeps the cut-off on the safe side.
-        let margin = 0.25 + if self.rotary { ROTARY_SHIFT } else { 0.0 };
+        reach += 0.25 + if self.rotary { ROTARY_SHIFT } else { 0.0 };
+        if let Some(s) = &self.stock {
+            reach = reach.max(s.top() + EPS);
+        }
         let parts: Vec<Part> = self
             .parts
             .iter()
             .copied()
-            .filter(|p| low + p.bottom < reach + margin)
+            .filter(|p| low + p.bottom < reach)
             .collect();
         if parts.is_empty() {
             return Ok(g);
         }
-        let Some(world) = World::new(self.geometry, &parts, self.rotary) else {
+        let world = World::new(self.geometry, &parts, self.rotary, self.stock);
+        if world.model.is_none() && world.stock.is_none() {
             return Ok(g);
-        };
+        }
         let passes = g.result.passes();
         let checked: Vec<PassOut> = passes
             .par_iter()
@@ -246,7 +260,7 @@ impl<'a> Check<'a> {
         b.finish();
         let result = ToolpathResult::new(b.passes)?;
         let mut diagnostics = g.diagnostics;
-        diagnostics.extend(report(&parts, &zones, self.rotary, world.shift()));
+        diagnostics.extend(report(&parts, &zones, self.rotary));
         Ok(Generated {
             result,
             diagnostics,
@@ -313,12 +327,18 @@ impl Monitor for Tail<'_> {
 #[derive(Copy, Clone, PartialEq, Debug)]
 struct Eval {
     bad: u8,
+    /// Of `bad`, the parts that met the model.
+    model: u8,
+    /// Of `bad`, the parts that met the stock (a part can meet both).
+    stock: u8,
     need: [f64; 2],
 }
 
 impl Eval {
     const CLEAR: Eval = Eval {
         bad: 0,
+        model: 0,
+        stock: 0,
         need: [f64::NEG_INFINITY; 2],
     };
 
@@ -326,8 +346,15 @@ impl Eval {
         self.bad != 0
     }
 
+    /// The parts that met the model.
+    fn model_bits(&self) -> u8 {
+        self.model
+    }
+
     fn merge(&mut self, o: &Eval) {
         self.bad |= o.bad;
+        self.model |= o.model;
+        self.stock |= o.stock;
         for k in 0..2 {
             self.need[k] = self.need[k].max(o.need[k]);
         }
@@ -432,22 +459,128 @@ impl Rotary<'_> {
     }
 }
 
+/// The Setup's stock as the parts see it: the uncut block, the rotary
+/// cylinder, or the stock a toolpath that reads it is given (a child
+/// Setup's carried stock, D08 §7). All in the machine frame: the cylinder
+/// about X looks the same at any A.
+#[derive(Copy, Clone, Debug)]
+pub enum Stock<'a> {
+    Block(Aabb3),
+    Cylinder { radius: f64, x0: f64, x1: f64 },
+    Layered(&'a LayeredStock),
+}
+
+impl<'a> Stock<'a> {
+    fn of(input: &StrategyInput<'a>, rotary: bool) -> Option<Stock<'a>> {
+        if rotary {
+            let r = input.rotary?;
+            let (x0, x1) = r.stock_x;
+            return (r.stock_radius > 0.0 && x0 < x1).then_some(Stock::Cylinder {
+                radius: r.stock_radius,
+                x0,
+                x1,
+            });
+        }
+        if let Some(s) = input.in_process
+            && s.frame == StockFrame::Planar
+        {
+            return Some(Stock::Layered(s));
+        }
+        input.stock.filter(|b| !b.is_empty()).map(Stock::Block)
+    }
+
+    /// The highest stock anywhere.
+    fn top(&self) -> f64 {
+        match self {
+            Stock::Block(b) => b.max.z(),
+            Stock::Cylinder { radius, .. } => *radius,
+            Stock::Layered(s) => s.top(),
+        }
+    }
+
+    /// The highest stock less than `r` from the vertical axis through
+    /// `(x, y)`; `None` when there is none.
+    fn top_at(&self, x: f64, y: f64, r: f64) -> Option<f64> {
+        match *self {
+            Stock::Block(b) => {
+                let dx = (b.min.x() - x).max(x - b.max.x()).max(0.0);
+                let dy = (b.min.y() - y).max(y - b.max.y()).max(0.0);
+                (dx * dx + dy * dy < {
+                    let q = (r - EPS).max(0.0);
+                    q * q
+                })
+                .then_some(b.max.z())
+            }
+            Stock::Cylinder { radius, x0, x1 } => {
+                if x + r <= x0 + EPS || x - r >= x1 - EPS {
+                    return None;
+                }
+                let d = (y.abs() - r).max(0.0);
+                (d < radius).then(|| (radius * radius - d * d).sqrt())
+            }
+            Stock::Layered(s) => s.top_near(Point2::new(x, y), (r - EPS).max(0.0)),
+        }
+    }
+
+    /// An upper bound of [`Stock::top_at`] along the move from `a` to `b`
+    /// (−∞ when no stock is near).
+    fn bound(&self, a: &AxisPos, b: &AxisPos, r: f64) -> f64 {
+        let (ax, ay, bx, by) = (a.xyz.x(), a.xyz.y(), b.xyz.x(), b.xyz.y());
+        match *self {
+            Stock::Block(bb) => {
+                let near = ax.min(bx) - r < bb.max.x()
+                    && ax.max(bx) + r > bb.min.x()
+                    && ay.min(by) - r < bb.max.y()
+                    && ay.max(by) + r > bb.min.y();
+                if near { bb.max.z() } else { f64::NEG_INFINITY }
+            }
+            Stock::Cylinder { radius, x0, x1 } => {
+                if ax.max(bx) + r <= x0 || ax.min(bx) - r >= x1 {
+                    f64::NEG_INFINITY
+                } else {
+                    radius
+                }
+            }
+            Stock::Layered(s) => s
+                .top_along(Point2::new(ax, ay), Point2::new(bx, by), r)
+                .unwrap_or(f64::NEG_INFINITY),
+        }
+    }
+}
+
 /// What the check needs of the Setup and the tool.
 struct World<'g> {
     parts: Vec<Part>,
-    model: Model<'g>,
+    /// `None` when the Setup has no body to query.
+    model: Option<Model<'g>>,
+    stock: Option<Stock<'g>>,
     /// Pieces of a move are halved down to this length, mm.
     step: f64,
 }
 
 impl<'g> World<'g> {
-    fn new(g: &'g SetupGeometry, parts: &[Part], rotary: bool) -> Option<World<'g>> {
-        let step = parts
-            .iter()
-            .map(|p| 0.5 * p.radius)
-            .fold(f64::INFINITY, f64::min)
-            .max(MIN_STEP);
-        let model = if rotary {
+    fn new(
+        g: &'g SetupGeometry,
+        parts: &[Part],
+        rotary: bool,
+        stock: Option<Stock<'g>>,
+    ) -> World<'g> {
+        World {
+            parts: parts.to_vec(),
+            model: Model::new(g, parts, rotary),
+            stock,
+            step: parts
+                .iter()
+                .map(|p| 0.5 * p.radius)
+                .fold(f64::INFINITY, f64::min)
+                .max(MIN_STEP),
+        }
+    }
+}
+
+impl<'g> Model<'g> {
+    fn new(g: &'g SetupGeometry, parts: &[Part], rotary: bool) -> Option<Model<'g>> {
+        Some(if rotary {
             // The model's radius by X, from the primitive boxes.
             let q = SurfaceQuery::new(g, &FaceSets::default(), Cutter::flat(2.0 * PIN)?, 0.0)?;
             let boxes: Vec<_> = q.boxes().copied().collect();
@@ -492,47 +625,58 @@ impl<'g> World<'g> {
             })
         } else {
             Model::Flat(Frame::new(g, parts, 0.0)?)
-        };
-        Some(World {
-            parts: parts.to_vec(),
-            model,
-            step,
         })
     }
+}
 
-    /// The widening of rotary parts (0 in W).
-    fn shift(&self) -> f64 {
-        match &self.model {
-            Model::Flat(_) => 0.0,
-            Model::Rotary(r) => r.shift,
-        }
-    }
-
+impl World<'_> {
     fn eval(&self, p: &AxisPos) -> Eval {
         let (x, y, z) = (p.xyz.x(), p.xyz.y(), p.xyz.z());
-        match &self.model {
-            Model::Flat(f) => f.eval(&self.parts, x, y, z, 0.0),
-            Model::Rotary(r) => match r.frame(&self.parts, p.a.unwrap_or(0.0)) {
+        let mut e = match &self.model {
+            None => Eval::CLEAR,
+            Some(Model::Flat(f)) => f.eval(&self.parts, x, y, z, 0.0),
+            Some(Model::Rotary(r)) => match r.frame(&self.parts, p.a.unwrap_or(0.0)) {
                 Some(f) => f.eval(&self.parts, x, y, z, r.shift),
                 None => Eval::CLEAR,
             },
+        };
+        e.model = e.bad;
+        if let Some(s) = &self.stock {
+            for (k, part) in self.parts.iter().enumerate() {
+                if let Some(t) = s.top_at(x, y, part.radius)
+                    && t > z + part.bottom + EPS
+                {
+                    e.bad |= 1 << k;
+                    e.stock |= 1 << k;
+                    e.need[k] = e.need[k].max(t - z);
+                }
+            }
         }
+        e
     }
 
-    /// No part can meet the model on the straight move from `a` to `b`.
+    /// No part can meet the model or the stock on the straight move from
+    /// `a` to `b`.
     fn clear(&self, a: &AxisPos, b: &AxisPos) -> bool {
         let low = a.xyz.z().min(b.xyz.z());
-        match &self.model {
-            Model::Flat(f) => {
+        let model = match &self.model {
+            None => true,
+            Some(Model::Flat(f)) => {
                 let (pa, pb) = (xy(a), xy(b));
                 self.parts
                     .iter()
                     .all(|p| f.q.bound_within(p.radius, pa, pb) <= low + p.bottom + EPS)
             }
-            Model::Rotary(r) => self.parts.iter().all(|p| {
+            Some(Model::Rotary(r)) => self.parts.iter().all(|p| {
                 r.bound(a.xyz.x(), b.xyz.x(), p.radius + r.shift) <= low + p.bottom - r.shift + EPS
             }),
-        }
+        };
+        model
+            && self.stock.as_ref().is_none_or(|s| {
+                self.parts
+                    .iter()
+                    .all(|p| s.bound(a, b, p.radius) <= low + p.bottom + EPS)
+            })
     }
 
     /// Length of the move from `a` to `b` as the tool sees it: in a rotary
@@ -540,7 +684,7 @@ impl<'g> World<'g> {
     fn length(&self, a: &AxisPos, b: &AxisPos) -> f64 {
         let d = a.xyz.distance(b.xyz);
         match (&self.model, a.a, b.a) {
-            (Model::Rotary(_), Some(x), Some(y)) if x != y => {
+            (Some(Model::Rotary(_)), Some(x), Some(y)) if x != y => {
                 let arc = (y - x).to_radians().abs() * a.xyz.z().abs().max(b.xyz.z().abs());
                 (d * d + arc * arc).sqrt()
             }
@@ -1012,7 +1156,7 @@ impl Builder {
 }
 
 /// One warning per part kind that met the model.
-fn report(parts: &[Part], zones: &[Zone], rotary: bool, shift: f64) -> Vec<Diagnostic> {
+fn report(parts: &[Part], zones: &[Zone], rotary: bool) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (k, p) in parts.iter().enumerate() {
         let mine: Vec<&Zone> = zones
@@ -1027,11 +1171,17 @@ fn report(parts: &[Part], zones: &[Zone], rotary: bool, shift: f64) -> Vec<Diagn
         let need = mine
             .iter()
             .map(|z| z.what.need[k])
-            .fold(f64::NEG_INFINITY, f64::max)
-            + shift;
+            .fold(f64::NEG_INFINITY, f64::max);
         // Up to 0.1 mm; a part within EPS of the model clears it.
         let need = libm::ceil((need - EPS) * 10.0) / 10.0;
         let part = p.kind.words();
+        let stock = mine.iter().any(|z| z.what.stock & (1 << k) != 0);
+        let model = mine.iter().any(|z| z.what.model_bits() & (1 << k) != 0);
+        let what = match (model, stock) {
+            (true, true) => "the model and the stock",
+            (false, true) => "the stock",
+            _ => "the model",
+        };
         let places = if n == 1 { "place" } else { "places" };
         let at = first.at;
         let at = if rotary {
@@ -1053,7 +1203,7 @@ fn report(parts: &[Part], zones: &[Zone], rotary: bool, shift: f64) -> Vec<Diagn
         out.push(Diagnostic::warning(
             "cam.collision.trimmed",
             format!(
-                "the {part} would touch the model in {n} {places}: {length:.1} mm of cutting moves were left out and linked round above the part, the first at {at}; {fix} would clear it"
+                "the {part} would touch {what} in {n} {places}: {length:.1} mm of cutting moves were left out and linked round above the part, the first at {at}; {fix} would clear it"
             ),
         ));
     }

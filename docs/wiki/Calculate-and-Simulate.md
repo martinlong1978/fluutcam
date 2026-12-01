@@ -50,19 +50,21 @@ A **warning** does not stop the calculation. The path is made, and you should ch
 
 ### The holder and the shank
 
-Only the cutting part of a tool may touch the model. While it calculates, FluutCAM checks every move of every toolpath against the rest of the tool as the tool library describes it:
+Only the cutting part of a tool may touch the model or the stock. While it calculates, FluutCAM checks every move of every toolpath against the rest of the tool as the tool library describes it:
 
 - the **holder**, from the tool's overall length (its stick-out) up, as a cylinder of the holder's diameter;
 - a **shank** wider than the cutter, from the flute length up;
 - the **cutter above its flute length**.
 
-Where one of these would touch the model, the cutting moves there are left out. The tool goes up to the toolpath's clearance height, across, and plunges back down where the path is clear again; in a rotary Setup it goes out to the clearance radius and turns A there. A link that would touch the model is raised the same way. The toolpath then has a warning, `cam.collision.trimmed`, one per part, for example:
+Each is checked against the model and against the stock the toolpath starts from. In a 3-axis or indexed Setup that is the stock left by the Setup's earlier roughing and 2-D toolpaths (3-D finishing toolpaths do not take material out of it), starting from the stock block or the stock carried on from the Setup it is based on. In a rotary Setup it is the uncut stock cylinder. Where the stock is above the model, a holder that clears the model can still meet the stock.
 
-> the holder would touch the model in 16 places: 434.0 mm of cutting moves were left out and linked round above the part, the first at (18.000, 20.000, 19.999); a stick-out (overall length) of at least 30.0 mm would clear it
+Where one of these would touch the model or the stock, the cutting moves there are left out. The tool goes up to the toolpath's clearance height, across, and plunges back down where the path is clear again; in a rotary Setup it goes out to the clearance radius and turns A there. A link that would touch the model or the stock is raised the same way. The toolpath then has a warning, `cam.collision.trimmed`, one per part, that says whether the part met the model, the stock or both, for example:
+
+> the holder would touch the stock in 7 places: 1590.4 mm of cutting moves were left out and linked round above the part, the first at (39.926, 20.884, -19.000); a stick-out (overall length) of at least 29.0 mm would clear it
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
 
-The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check (see [Tools](Tools)). It checks against the model, not the stock still uncut; **Simulate** checks the holder and shank against the stock. See [Known limits](Known-Limits) for what else it does not do.
+The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check (see [Tools](Tools)). The stock it checks against is not cut by the toolpath itself, so a toolpath that cuts deep into uncut stock needs a stick-out (or flute length) that reaches from the stock top down to that depth; rough first, or use a longer tool. **Simulate** checks the holder and shank against the stock as it is cut. See [Known limits](Known-Limits) for what else it does not do.
 
 ### Cancel
 

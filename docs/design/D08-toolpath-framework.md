@@ -167,6 +167,13 @@ its ends are. One warning `cam.collision.trimmed` per part (holder; flute or sha
 number of places, the length of cutting moves left out, the first place, and the stick-out (holder)
 or flute length that would clear every place, rounded up to 0.1 mm. When the check runs, the type's
 progress fills 90 % of the bar and the check the rest. Viewport markers for the zones are not built.
+The parts are checked against the Setup's stock too (D07 §6 as built): the toolpath's in-process
+stock where it is given one (a child Setup's carried stock), else the stock box, or in a rotary
+Setup the stock cylinder. Body stock counts as its box. The in-process stock is the one D08 §7 already
+keeps (roughing and 2-D types take material out of it; 3-D finishing types do not); the rotary
+cylinder is never updated, and no stock is cut by the toolpath being checked (#47). So a holder
+that clears the model is still trimmed where it would enter stock that is left; the warning names
+the model, the stock or both.
 
 ## 5. Segment fitting [S 04 §4.3.3]
 

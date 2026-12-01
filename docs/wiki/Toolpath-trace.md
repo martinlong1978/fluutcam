@@ -7,7 +7,7 @@ Type id `trace` · category: 2-D · runs in Setups of kind: three_axis, indexed
 Moves the tool centre along curves, at the depth of the curve itself or at a depth you set. Use it for grooves and lines. A finishing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
-- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model: moves where they would touch it are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
+- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
 See [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).
 

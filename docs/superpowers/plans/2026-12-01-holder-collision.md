@@ -60,3 +60,25 @@ the sample projects with the flute lengths removed (no check at all).
 - *A long 3-D toolpath:* parallel finishing over the dome at 0.1 mm stepover and 0.005 mm
   tolerance (54 m of cutting moves): 118-139 ms without the check; 248-254 ms with the short
   holder, which trims 802 places; 212 ms with a 14 mm stick-out (778 places).
+
+**Addendum: the stock (2026-12-01).** The parts are checked against the stock the toolpath starts
+from as well: the in-process stock it is given (`StrategyInput::in_process`, planar; the stock
+after the Setup's earlier stock-updating toolpaths, from a child Setup's carried stock), else the
+Setup's stock box, or in a rotary Setup the stock cylinder. Block and cylinder are analytic
+(distance from the part's axis to the box or the cylinder's top line); the in-process stock uses
+`LayeredStock::top_near` and `top_along`. The toolpath's own cuts and the 3-D finishing
+toolpaths before it are not taken out (#47). A place that meets both is reported as "the model
+and the stock". Tests: a holder that clears the model but not the stock above it (trimmed, 40.0 mm
+reported), enough stick-out (unchanged), the in-process stock after facing and pocketing (35 mm
+then clears), and the rotary cylinder (5 mm trimmed with 9.0 mm reported; 9 mm unchanged). The
+`dome` sample's ball-6 flute length went from 25 to 30 mm, since its waterline cuts 28 mm into
+the uncut block with the flutes; its golden G-code is unchanged.
+
+*Timing with the stock check* (same method, same day; this run's no-check baseline moved by up to
+8 %, for example rough3d optimised-load 3-D 1612 → 1742 ms with no check at all): tools as
+shipped are within noise of no check (dome contour 40.7 → 40.6 ms, block contour 69.7 → 71.2,
+rough3d optimised-load 3-D 1742 → 1755, pocket 3-D 202.5 → 200.9). With the short holder, the
+2-D and 3-D finishing types change by 0 to +6 ms against the model-only check (block contour 70.9
+→ 76.8, plate contour 22.9 → 28.7, dome steep and shallow 70.4 → 69.4); rotary spiral 13.4 →
+48.5 ms, where the stock cylinder now trims the whole 1 m spiral. The dense dome parallel: 114 ms
+without the check, 260 ms with the short holder, 182 ms with the 14 mm stick-out.
