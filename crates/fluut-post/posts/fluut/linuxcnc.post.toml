@@ -2,7 +2,7 @@
 # after each tool change.
 format  = "fluut.post/1"
 id      = "fluut/linuxcnc"
-version = "1.0"
+version = "1.1"
 name    = "LinuxCNC"
 extends = "fluut/gcode@1"
 
@@ -13,6 +13,6 @@ extension = "ngc"
 mode  = "patch"
 after = { modes = [{ id = "blend", line = "G64 P0.01" }] }
 
-[blocks.tool_change]
-mode  = "patch"
-after = { change = [{ id = "length", line = "G43 H[T]" }] }
+# M6 does not apply the tool's length on LinuxCNC: G43 H does (#81).
+[blocks.tool_length]
+lines = [{ id = "length", line = "G43 H[T]" }]

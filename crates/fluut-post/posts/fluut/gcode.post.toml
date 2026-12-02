@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.0"
+version = "1.1"
 name    = "RS-274/NGC G-code"
 
 [output]
@@ -54,13 +54,23 @@ planes  = ["XY"]
 enabled   = true
 supported = ["drill", "spot", "peck", "chip_break", "ream", "bore"]
 
+# RS-274/NGC has a tool table and G43 H (#81). The root writes no length
+# code itself: a post that wants the stored length applied after each tool
+# change sets the `tool_length` block, as LinuxCNC does.
+[tool_length]
+method = "g43_h"
+
 [blocks.header]
 lines = [
   { id = "units", line = "G21" },
   { id = "modes", line = "G17 G40 G49 G80 G90 G94" },
 ]
 
-[blocks.footer]
+# Every post says how its program ends (#79). M30 deletes a file on
+# RepRapFirmware and Marlin, and does nothing on Centroid, so their posts
+# override it; a post that leaves it unset is refused. A child that only
+# adds lines at the end (park, home) uses `footer`, which comes before it.
+[blocks.program_end]
 lines = [{ id = "end", line = "M30" }]
 
 [blocks.setup_start]

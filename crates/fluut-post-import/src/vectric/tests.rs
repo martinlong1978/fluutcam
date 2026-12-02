@@ -83,6 +83,23 @@ fn minimal_post_converts_cleanly() {
     assert_eq!(c.report.words_written, 4);
 }
 
+/// Every post declares its program end (#79). The imported `FOOTER` carries
+/// the source's own end code, so the end block is a no-op, and the post
+/// loads.
+#[test]
+fn the_program_end_is_a_noop_because_the_footer_ends_the_program() {
+    let c = ok(&pp(""));
+    let t = table(&c);
+    assert_eq!(t["blocks"]["program_end"]["mode"].as_str(), Some("noop"));
+    assert_eq!(lines_of(&c, "footer"), ["M30"]);
+    let mut s = fluut_model::MemStore::new();
+    s.insert_toml(&c.post).unwrap();
+    let r = fluut_post::resolve_post(&s, &fluut_model::DefRef::parse("test/pp").unwrap(), None)
+        .unwrap();
+    let p = fluut_post::Post::load(&r).unwrap().post;
+    assert!(p.declares_block("program_end"));
+}
+
 // ----- value formats (CH-21): one test per form seen in real posts.
 
 #[test]
@@ -574,4 +591,31 @@ fn default_id_from_file_stem() {
         "vectric/my-router-mm"
     );
     assert_eq!(Options::for_file_stem("").post_id, "vectric/post");
+}
+
+/// A post this importer wrote before #79 has no end block. It still posts,
+/// with its footer as the end, and the post output carries a grouped
+/// warning to import it again.
+#[test]
+fn a_post_imported_before_the_end_block_posts_with_a_warning() {
+    let c = ok(&pp(""));
+    let old = c
+        .post
+        .replace("[blocks.program_end]\nmode = \"noop\"", "")
+        .replace(
+            "# The imported footer ends the program, so no end code is added.",
+            "",
+        );
+    assert!(!old.contains("program_end"), "{old}");
+    let mut s = fluut_model::MemStore::new();
+    s.insert_toml(&old).unwrap();
+    let r = fluut_post::resolve_post(&s, &fluut_model::DefRef::parse("test/pp").unwrap(), None)
+        .unwrap();
+    let cp = fluut_post::CompiledPost::compile(fluut_post::Post::load(&r).unwrap()).unwrap();
+    let out = fluut_post::post(&fluut_post::PostJob::default(), &cp).unwrap();
+    assert_eq!(out.files[0].lines().last(), Some("M30"));
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    let w = &out.warnings[0];
+    assert_eq!(w.kind, fluut_post::WarningKind::PostDefinition);
+    assert!(w.details[0].contains("import the post again"), "{w:?}");
 }

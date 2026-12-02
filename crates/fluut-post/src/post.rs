@@ -27,6 +27,10 @@ pub struct Post {
     pub spline: Spline,
     pub cycles: Cycles,
     pub feed: Feed,
+    /// The program's frame: `%` lines (issue #79).
+    pub program: Program,
+    /// How the controller takes a tool's length (issue #81).
+    pub tool_length: ToolLength,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
 }
@@ -312,11 +316,63 @@ pub struct Feed {
     pub rotary_method: RotaryMethod,
 }
 
+/// The frame of every file (issue #79): `%` lines around it. The program
+/// number is the engine option `o_number` (see [`O_NUMBER`]); the start and
+/// end codes are the `program_start` and `program_end` blocks.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Program {
+    /// `%` is the first and the last line of every file.
+    pub percent: bool,
+}
+
+/// How a controller takes a tool's length (issue #81, D18 "Tool length
+/// offset").
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+pub enum LengthMethod {
+    /// `G43 H` with an offset number: the controller has a tool table
+    /// (RS-274/NGC, LinuxCNC, Mach3, Centroid).
+    #[default]
+    #[serde(rename = "g43_h")]
+    G43H,
+    /// Only a dynamic offset, `G43.1` (grbl, FluidNC). FluutCAM never writes
+    /// it from its own tool library: the operator or the controller's own
+    /// probing sets it.
+    #[serde(rename = "g43_1")]
+    G431,
+    /// No length offset at all (Masso, Marlin, RepRapFirmware).
+    #[serde(rename = "none")]
+    None,
+}
+
+impl LengthMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LengthMethod::G43H => "g43_h",
+            LengthMethod::G431 => "g43_1",
+            LengthMethod::None => "none",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ToolLength {
+    pub method: LengthMethod,
+}
+
+/// The option a post declares when its controller reads a program number:
+/// the engine writes `O<n>` at the start of each file, and none for 0.
+pub const O_NUMBER: &str = "o_number";
+
 /// Block names (spec 05 §5.4.1).
-pub const EVENTS: [&str; 33] = [
+pub const EVENTS: [&str; 36] = [
+    "program_start",
     "header",
     "footer",
+    "program_end",
     "tool_change",
+    "tool_length",
     "setup_start",
     "rotary_index",
     "rotary_clamp",
@@ -362,10 +418,10 @@ pub const FIRST_EVENTS: [&str; 9] = [
     "rotary",
 ];
 
-/// Blocks every post must set (spec 05 §5.2.5). Phase 2 adds the program
-/// end here (#79): a post that leaves it unset is refused, and a no-op
-/// counts as set.
-pub const REQUIRED_BLOCKS: [&str; 2] = ["rapid", "feed"];
+/// Blocks every post must set (spec 05 §5.2.5). A no-op counts as set: a
+/// controller that needs no end code declares `program_end` as a no-op
+/// (#79), and a post that leaves it unset is refused.
+pub const REQUIRED_BLOCKS: [&str; 3] = ["rapid", "feed", "program_end"];
 
 /// Blocks that may not be a no-op: writing nothing for them would drop a
 /// move, a hole, the cutter compensation, an index turn or a stop the user
@@ -387,6 +443,31 @@ pub fn noop_forbidden(name: &str) -> bool {
             .strip_prefix("first_")
             .is_some_and(|e| FIRST_EVENTS.contains(&e))
 }
+
+/// The engine writes `o_number` as a program number: a whole number, 0 for
+/// none.
+fn o_number_errors(o: &PostOption) -> Vec<String> {
+    use crate::options::OptionType;
+    if o.ty != Some(OptionType::Number) {
+        return vec![format!(
+            "options.{O_NUMBER} must be a number: the engine writes it as the program number"
+        )];
+    }
+    let whole = |v: &toml::Value| match v {
+        toml::Value::Integer(i) => *i >= 0,
+        toml::Value::Float(f) => *f >= 0.0 && f.fract() == 0.0,
+        _ => true, // a wrong type is reported by the option itself
+    };
+    [&o.default, &o.value]
+        .into_iter()
+        .flatten()
+        .filter(|v| !whole(v))
+        .map(|v| format!("options.{O_NUMBER} must be a whole number >= 0, not {v}"))
+        .collect()
+}
+
+/// The `origin` of a post written by a post importer (spec 05 §5.9).
+pub const IMPORTED: &str = "imported";
 
 /// `v > 0`, false for NaN.
 fn positive(v: f64) -> bool {
@@ -449,6 +530,25 @@ impl Post {
             ));
             false
         });
+        // A post the importer wrote before every post declared its end has
+        // no `program_end`; its imported footer writes the end code, so the
+        // end is a no-op. A hand-written post that leaves it unset is still
+        // refused (validation below).
+        if post.origin.as_deref() == Some(IMPORTED) && !post.declares_block("program_end") {
+            post.blocks.insert(
+                "program_end".to_owned(),
+                Block {
+                    lines: Vec::new(),
+                    noop: true,
+                },
+            );
+            warnings.push(
+                "the imported post does not declare its program end, so its footer is taken \
+                 as the end; import the post again to add `[blocks.program_end]` with \
+                 `mode = \"noop\"`"
+                    .to_owned(),
+            );
+        }
         let errors = post.validate();
         if errors.is_empty() {
             Ok(LoadedPost { post, warnings })
@@ -471,7 +571,8 @@ impl Post {
                 e.push(format!("blocks.{name} is a no-op but has lines"));
             } else if b.noop && noop_forbidden(name) {
                 e.push(format!(
-                    "blocks.{name} cannot be a no-op: writing nothing would change the cut;                      use `mode = \"remove\"` to leave it unset"
+                    "blocks.{name} cannot be a no-op: writing nothing would change the cut; \
+                     use `mode = \"remove\"` to leave it unset"
                 ));
             }
         }
@@ -480,9 +581,17 @@ impl Post {
         let mut need = |cond: bool, blocks: &[&str], why: &str| {
             if cond {
                 for b in blocks {
-                    if !self.declares_block(b) {
-                        e.push(format!("block `{b}` is required ({why})"));
+                    if self.declares_block(b) {
+                        continue;
                     }
+                    e.push(if *b == "program_end" {
+                        "block `program_end` is required: every post says how its program \
+                         ends, with the controller's end code (for example `M30` or `M2`), \
+                         or with `mode = \"noop\"` when the controller needs none"
+                            .to_owned()
+                    } else {
+                        format!("block `{b}` is required ({why})")
+                    });
                 }
             }
         };
@@ -534,6 +643,26 @@ impl Post {
         }
         for (name, o) in &self.options {
             e.extend(o.validate(name));
+        }
+        let method = self.tool_length.method;
+        if method != LengthMethod::G43H
+            && self
+                .blocks
+                .get("tool_length")
+                .is_some_and(|b| !b.lines.is_empty())
+        {
+            e.push(format!(
+                "blocks.tool_length writes a length code, but tool_length.method = \"{}\": {}",
+                method.as_str(),
+                if method == LengthMethod::None {
+                    "the controller has no tool length offset and may skip the line"
+                } else {
+                    "FluutCAM does not write G43.1 from its tool library"
+                }
+            ));
+        }
+        if let Some(o) = self.options.get(O_NUMBER) {
+            e.extend(o_number_errors(o));
         }
         e
     }

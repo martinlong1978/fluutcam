@@ -101,7 +101,7 @@ fn project_members() {
         try { p.add_setup(#{ colour: "red" }) } catch (e) { print(e) }
         try { p.units = "furlong" } catch (e) { print(e) }
         print(fluut.has_project);
-        print(fluut.library.posts.contains("fluut/linuxcnc@1.0"));
+        print(fluut.library.posts.contains("fluut/linuxcnc@1.1"));
         print(fluut.library.machines.len > 0);
         print(fluut.library.tool("shop#flat-6").diameter);
         print(fluut.library.tools("shop").len > 0);

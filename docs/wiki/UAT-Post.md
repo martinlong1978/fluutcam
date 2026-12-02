@@ -240,3 +240,70 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Post the same project with `--post fluut/linuxcnc-4x`.
 - **Expected:** Step 1: `G4 P3` follows each spindle start. Step 2: the post is written, with no `G4` after the spindle start, and a warning `warning: post: post definition: 1 warning` whose next line says the option `spindle_start_delay` is set by the machine but the post does not declare it, so it is ignored.
 - [ ] Pass
+
+### UAT-PST-22 How a program ends
+
+- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `mine.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/mine"
+  version = "1.0"
+  extends = "fluut/gcode@1"
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/mine -o out.nc` and look at the last line.
+  2. Add `[blocks.program_end]` and `lines = ["M2"]` to the post and run it again.
+  3. Change `lines = ["M2"]` to `mode = "noop"` and run it again.
+  4. Change `mode = "noop"` to `mode = "remove"` and run it again.
+- **Expected:** Step 1: the last line is `M30`. Step 2: the last line is `M2`, and there is no `M30`. Step 3: the last line is `M5`: the program has no end code. Step 4: the command fails, no file is written, and the error says that the block `program_end` is required and how to declare it.
+- [ ] Pass
+
+### UAT-PST-23 Percent lines and a program number
+
+- **Preconditions:** The work folder of UAT-PST-22. Replace what you added to `mine.post.toml` with:
+
+  ```toml
+  [program]
+  percent = true
+
+  [options.o_number]
+  type    = "number"
+  default = 0
+  min     = 0
+  help    = "Program number."
+  value   = 1234
+
+  [blocks.program_start]
+  lines = ["(MY SHOP)"]
+
+  [line_numbering]
+  enabled = true
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/mine -o out.nc` and look at the first and last lines.
+  2. Change `value = 1234` to `value = 0` and run it again.
+- **Expected:** Step 1: the file starts with `%`, `O1234`, `N10 (MY SHOP)`, then the `(FluutCAM …)` comments; it ends with a numbered `M30` line, then `%`. The `%` and `O1234` lines have no line number. Step 2: there is no `O` line; the file starts with `%`, then `N10 (MY SHOP)`.
+- [ ] Pass
+
+### UAT-PST-24 The tool length method of a post
+
+- **Preconditions:** A copy of `holes` in a work folder (it has two tools). Make a folder `posts` beside it with `mine.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/mine"
+  version = "1.0"
+  extends = "fluut/gcode@1"
+
+  [blocks.tool_length]
+  lines = ["G43 H[T]"]
+  ```
+- **Steps:**
+  1. Run `fluut post holes.fluut --post user/mine -o out.nc` and look at the lines after `T1 M6` and `T2 M6`.
+  2. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc` and compare.
+  3. Replace the `[blocks.tool_length]` table with `[tool_length]` and `method = "g43_1"`, and post with `user/mine` again.
+  4. Change `"g43_1"` to `"none"` and post again.
+  5. Add back the `[blocks.tool_length]` table from the preconditions and post again.
+- **Expected:** Step 1: `G43 H1` follows `T1 M6`, and `G43 H2` follows `T2 M6`. Step 2: the same two lines. Step 3: the program is written with `T2 M6` and no `G43` line. Step 4: the command fails, no file is written, and the error names toolpath `Drill 5 mm` and says the post has no tool length offset, so a second tool needs one file per tool or a pause with a Z re-probe. Step 5: the command fails, and the error says `blocks.tool_length writes a length code, but tool_length.method = "none"`.
+- [ ] Pass

@@ -73,9 +73,9 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 
 | Id | For | Notes |
 |---|---|---|
-| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30`. |
+| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30` (the `program_end` block). |
 | `fluut/linuxcnc` | LinuxCNC | Adds path blending (`G64`) and a tool length offset after each tool change (`G43 H1`). |
-| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no drilling cycles (they are written out as moves), no controller cutter compensation. |
+| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary A axis along X | For rotary and indexed Setups. |
 
 The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
@@ -141,6 +141,15 @@ You then change only what differs: a word's format, a block of lines at the star
 
 The built-in posts never change under you: a project names a post by major version (`@1`), and the program records the exact versions it used in its header.
 
+**Blocks that moved in version 1.1.** The G-code of the built-in posts is the same, but two lines moved to blocks of their own. A post of yours that patches them by line id must patch the new block:
+
+| Post | Before (1.0) | Now (1.1) |
+|---|---|---|
+| `fluut/gcode` | `M30`, line `end` of `footer` | line `end` of `program_end` |
+| `fluut/linuxcnc` | `G43 H[T]`, line `length` of `tool_change` | line `length` of `tool_length` |
+
+`fluut/grbl` is 1.1 too: it now declares `[tool_length] method = "g43_1"`.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -163,6 +172,9 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
 | Dwell | the `dwell` block | Left out | "dwells left out" |
 | Manual NC items | the `manual_nc` block | Left out | "manual NC items left out" |
+| Program end | the `program_end` block | Refused: every post must say how its program ends | |
+| Tool length offset | `tool_length.method`, the `tool_length` block | Refused for a second tool when the method is `none` | |
+| `%` lines and program number | `program.percent`, the `o_number` option, the `program_start` block | Not written | none |
 
 An arc that no controller can write as `G2` or `G3` (one in a tilted plane) is always written as lines, without a warning.
 
@@ -183,6 +195,58 @@ mode = "noop"     # set, and writes nothing: the controller needs nothing here
 ```
 
 With `remove`, FluutCAM falls back as the table above says: dwells are left out with a warning, a missing `plunge` block uses `feed`, and a block that every post must have (such as `rapid`) is an error. With `noop`, the post says on purpose that nothing is written, so there is no fallback and no warning. A block that moves the machine or changes the cut cannot be a no-op, because the machine would then cut something else without a word: every motion block (`rapid`, `feed`, `plunge`, `retract`, the arc, helix and rotary blocks and their `first_` blocks), `cycle_start`, `cycle_point`, the three cutter compensation blocks, `rotary_index` and `manual_nc`. A post that tries it is refused when you post.
+
+### How a program starts and ends
+
+Every post says how its program ends, in the `program_end` block. `fluut/gcode` ends with `M30`, and every post that extends it does too unless it says otherwise. Some controllers need another end: on RepRapFirmware and Marlin, `M30` deletes a file, and on Centroid `M30` does nothing while `M2` starts the program again. A post for such a controller changes the end, or makes it write nothing:
+
+```toml
+[blocks.program_end]
+lines = ["M2"]       # this controller's end code
+
+[blocks.program_end]
+mode = "noop"        # the controller needs no end code
+```
+
+A post that leaves the end unset (`mode = "remove"`, or a post of your own with no `program_end` block) is refused when you post, with a message that says how to declare it. Lines that should come before the end, such as a move to a park position, go in `footer`, which is written just before `program_end`.
+
+A post can also frame each file:
+
+```toml
+[program]
+percent = true       # a % line first and last in every file
+
+[blocks.program_start]
+lines = ["(MY SHOP)"] # first lines of every file, before the FluutCAM comments
+
+[options.o_number]   # only for a controller that reads a program number
+type    = "number"
+default = 0          # 0 writes no O line
+min     = 0
+help    = "Program number, written as O<n> at the start of the program."
+```
+
+Each file then starts with `%`, `O1234` (when the option is more than 0), the `program_start` lines and the FluutCAM comments, and ends with the footer, the end code and `%`. The `%` and `O` lines never get a line number. A post with `[words.O]` formats the number with it, for example `pad_width = 4` writes `O0012`. When a post splits a long program into several files, each file is a whole program with its own frame, and each next file gets the next program number. The built-in posts write no `%` and no program number: LinuxCNC and grbl read an `O` word as the start of a subroutine.
+
+### Tool length
+
+A post says how its controller takes the length of each tool:
+
+```toml
+[tool_length]
+method = "g43_h"     # g43_h, g43_1 or none
+
+[blocks.tool_length]
+lines = ["G43 H[T]"] # written after each tool change
+```
+
+- `g43_h`: the controller has a tool table and `G43 H` applies a tool's stored length (LinuxCNC, Mach3, Centroid). This is the default. FluutCAM writes the `tool_length` block right after the tool change, and again at the start of each file of a split program, since its header cancels the offset with `G49`. `fluut/gcode` has no `tool_length` block, so it writes no length code; `fluut/linuxcnc` writes `G43 H1`.
+- `g43_1`: the controller has only a dynamic offset, `G43.1` (grbl, FluidNC). FluutCAM writes no length code: it does not write `G43.1` from its own tool library, so you set Z for each tool, or your controller's probing does.
+- `none`: the controller has no length offset (Masso, Marlin, RepRapFirmware). A program with one tool posts as usual. A program with a second tool is refused, and the message names the Setup and the toolpath where the tool changes: that needs one file per tool, or a pause with a Z re-probe.
+
+A `tool_length` block with lines is an error with `g43_1` or `none`: some controllers skip a line they do not know without a word. A post that writes `G43` on its tool change line itself can make the block a no-op (`mode = "noop"`).
+
+The tool change style, a machine setting coming later, will refine this: `G43 H` then belongs to the style "M6, automatic with a tool table", one file per tool and pauses with a re-probe make `none` safe for several tools, and a Masso machine applies the stored length on `M6` by itself.
 
 ### Post options
 

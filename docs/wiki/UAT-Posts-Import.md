@@ -82,7 +82,7 @@ begin FOOTER
 - **Preconditions:** UAT-PPI-01 done.
 - **Steps:**
   1. Open `router.post.toml` in a text editor.
-- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`.
+- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`. The file ends with `[blocks.program_end]` and `mode = "noop"`: the footer writes the end.
 - [ ] Pass
 
 ### UAT-PPI-03 Post a project with it

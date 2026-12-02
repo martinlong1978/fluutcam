@@ -32,6 +32,8 @@ when = "changed"
 lines = ["%", "G21 G90"]
 [blocks.footer]
 lines = ["M30", "%"]
+[blocks.program_end]
+mode = "noop"
 [blocks.tool_change]
 lines = ["T[T] M6", { when = "machine.tool_changer == 'manual'", line = "M0 ([TOOLNAME])" }]
 [blocks.spindle_on]
@@ -1162,4 +1164,182 @@ fn post_definition_warnings_come_first_once() {
     assert_eq!(w[0].summary, "post definition: 1 warning");
     assert_eq!(w[0].details, ["unknown key `words.X.decimal`"]);
     assert_eq!(w[1].kind, WarningKind::ArcsAsLines);
+}
+
+/// A program frame: `%` lines, an O number, a start block and an end
+/// block, over the base post without its own `%` lines.
+const FRAME: &str = r#"
+[program]
+percent = true
+[options.o_number]
+type = "number"
+default = 0
+help = "Program number."
+value = 1234
+[blocks.program_start]
+lines = ["(START)"]
+[blocks.header]
+lines = ["G21 G90"]
+[blocks.footer]
+mode = "remove"
+[blocks.program_end]
+lines = ["M2"]
+"#;
+
+#[test]
+fn program_frame_order_and_line_numbers() {
+    let c = compiled(&format!(
+        "{FRAME}\n[line_numbering]\nenabled = true\nstart = 10\nincrement = 10"
+    ));
+    let out = post(&job(vec![toolpath("Pocket", 1, pocket())]), &c).unwrap();
+    let l = lines(&out);
+    let v = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        &l[..6],
+        [
+            "%",
+            "O1234",
+            "N10 (START)",
+            &format!("(FluutCAM {v})"),
+            "(Post: c)",
+            "N20 G21 G90"
+        ]
+    );
+    let n = l.len();
+    assert_eq!(&l[n - 3..], ["N120 M5", "N130 M2", "%"]);
+}
+
+#[test]
+fn o_number_zero_writes_no_o_line_and_words_o_formats_it() {
+    let c = compiled_stack(&[FRAME, "[options.o_number]\nvalue = 0"]);
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap();
+    assert_eq!(&lines(&out)[..2], ["%", "(START)"]);
+    let c = compiled_stack(&[
+        FRAME,
+        "[options.o_number]\nvalue = 12\n[words.O]\nprefix = 'O'\ndecimals = 0\npad_width = 4",
+    ]);
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap();
+    assert_eq!(&lines(&out)[..2], ["%", "O0012"]);
+}
+
+#[test]
+fn a_noop_program_end_writes_nothing() {
+    let c = compiled("[blocks.footer]\nlines = ['G0 Z50']\n[blocks.program_end]\nmode = 'noop'");
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap();
+    let l = lines(&out);
+    assert_eq!(&l[l.len() - 2..], ["M5", "G0 Z50"]);
+}
+
+/// Six pocket passes joined by rapid links, so the output can split.
+fn long_result() -> Arc<ToolpathResult> {
+    let mut all = Vec::new();
+    for i in 0..6 {
+        if i > 0 {
+            all.push(Pass::new(
+                PassKind::Link,
+                vec![Segment::Line {
+                    a: ax(10.0, 5.0, 5.0, None),
+                    b: ax(0.0, 0.0, 10.0, None),
+                    m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.01),
+                }],
+            ));
+        }
+        all.push(pocket().passes()[0].clone());
+    }
+    Arc::new(ToolpathResult::new(all).unwrap())
+}
+
+#[test]
+fn every_split_file_has_the_whole_frame_and_the_next_program_number() {
+    let c = compiled(&format!("{FRAME}\n[output]\nmax_file_size = 200"));
+    let out = post(&job(vec![toolpath("A", 1, long_result())]), &c).unwrap();
+    assert!(out.files.len() > 2, "{:?}", out.files);
+    for (k, f) in out.files.iter().enumerate() {
+        let want = format!("%\nO{}\n(START)\n(FluutCAM", 1234 + k);
+        assert!(f.starts_with(&want), "file {k}: {f}");
+        assert!(f.ends_with("\nM2\n%\n"), "file {k}: {f}");
+        assert_eq!(f.matches("M2\n").count(), 1, "file {k}: {f}");
+    }
+}
+
+/// Three toolpaths: tool 1, tool 1 again, tool 2.
+fn two_tools() -> PostJob {
+    job(vec![
+        toolpath("A", 1, pocket()),
+        toolpath("B", 1, pocket()),
+        toolpath("C", 2, pocket()),
+    ])
+}
+
+#[test]
+fn g43_h_writes_the_tool_length_block_after_each_tool_change() {
+    let c = compiled("[blocks.tool_length]\nlines = ['G43 H[T]']");
+    let out = post(&two_tools(), &c).unwrap();
+    let l = lines(&out);
+    for t in [1, 2] {
+        let i = l.iter().position(|x| *x == format!("T{t} M6")).unwrap();
+        assert_eq!(l[i + 1], format!("G43 H{t}"));
+    }
+    assert_eq!(l.iter().filter(|x| x.starts_with("G43")).count(), 2);
+    // The root's default method writes nothing without the block.
+    let out = post(&two_tools(), &compiled("")).unwrap();
+    assert!(!out.files[0].contains("G43"));
+}
+
+#[test]
+fn g43_1_writes_no_length_code_and_posts_several_tools() {
+    let out = post(&two_tools(), &compiled("[tool_length]\nmethod = 'g43_1'")).unwrap();
+    assert!(out.files[0].contains("T2 M6"));
+    assert!(!out.files[0].contains("G43"));
+}
+
+#[test]
+fn no_length_offset_refuses_a_second_tool_and_names_it() {
+    let c = compiled("[tool_length]\nmethod = 'none'");
+    match post(&two_tools(), &c) {
+        Err(EmitError::Refused {
+            setup,
+            toolpath,
+            capability,
+            what,
+        }) => {
+            assert_eq!((setup.as_str(), toolpath.as_str()), ("Top", "C"));
+            assert_eq!(capability, Capability::ToolLength);
+            assert!(what.contains("one file per tool"), "{what}");
+            assert!(what.contains("Z re-probe"), "{what}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // One tool, even in several toolpaths, is fine.
+    let one = job(vec![toolpath("A", 1, pocket()), toolpath("B", 1, pocket())]);
+    let out = post(&one, &c).unwrap();
+    assert_eq!(lines(&out).iter().filter(|x| x.ends_with("M6")).count(), 1);
+}
+
+#[test]
+fn a_split_file_applies_the_length_offset_again() {
+    let c = compiled(
+        "[blocks.tool_length]\nlines = ['G43 H[T]']\n[blocks.header]\nlines = ['G21 G49']\n\
+         [output]\nmax_file_size = 200",
+    );
+    let out = post(&job(vec![toolpath("A", 1, long_result())]), &c).unwrap();
+    assert!(out.files.len() > 1, "{:?}", out.files);
+    for (k, f) in out.files.iter().enumerate() {
+        let l: Vec<&str> = f.lines().collect();
+        let h = l.iter().position(|x| *x == "G21 G49").unwrap();
+        let want = if k == 0 { "T1 M6" } else { "G43 H1" };
+        assert_eq!(l[h + 1], want, "file {k}: {f}");
+        assert_eq!(l.iter().filter(|x| **x == "G43 H1").count(), 1, "file {k}");
+    }
+}
+
+#[test]
+fn g43_1_and_none_never_repeat_a_length_code_in_a_split_file() {
+    let c = compiled(
+        "[tool_length]\nmethod = 'g43_1'\n[blocks.header]\nlines = ['G21 G49']\n\
+         [output]\nmax_file_size = 200",
+    );
+    let out = post(&job(vec![toolpath("A", 1, long_result())]), &c).unwrap();
+    assert!(out.files.len() > 1);
+    assert!(out.files.iter().all(|f| !f.contains("G43")));
 }
