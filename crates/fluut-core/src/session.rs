@@ -11,7 +11,7 @@ use crate::reimport::{ReimportReport, Unmatched, belongs, match_bodies, referenc
 use crate::sim::{DropPart, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
 use fluut_cam::geometry::SetupBody;
-use fluut_cam::stock::{LayeredStock, StockFrame, Sweep};
+use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
 use fluut_cam::{RotaryAxisInfo, RotaryInfo, StrategyInput};
 use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
@@ -1073,7 +1073,7 @@ impl Session {
         let mut reports = Vec::new();
         let project = self.project.clone();
         let resolved = resolve_all(&project);
-        let plan = stock_plan(&project, &resolved, targets);
+        let plan = stock_plan(&project, &resolved, targets, &self.tools);
         // The final in-process stock of each Setup a later one carries.
         let mut finals: BTreeMap<String, LayeredStock> = BTreeMap::new();
         for (si, (s, rs)) in project.setups.iter().zip(&resolved).enumerate() {
@@ -1204,7 +1204,7 @@ impl Session {
                         continue;
                     }
                 };
-                let in_process = if t.params.reads_stock() {
+                let in_process = if crate::graph::uses_stock(t, Some(tool)) {
                     stock.as_ref()
                 } else {
                     None
@@ -1739,14 +1739,16 @@ struct SetupPlan {
 }
 
 /// Which toolpaths to calculate for `targets`, and where the in-process
-/// stock is needed (D08 §7). A toolpath that reads the stock needs every
-/// earlier toolpath of its Setup and the whole of the Setup its stock
-/// comes from (`from_previous`, spec 03 §3.9.6). From the last Setup back,
-/// so chains of children reach their first ancestor.
+/// stock is needed (D08 §7). A toolpath that uses the stock
+/// ([`crate::graph::uses_stock`]) needs every earlier toolpath of its Setup
+/// and the whole of the Setup its stock comes from (`from_previous`, spec
+/// 03 §3.9.6). From the last Setup back, so chains of children reach their
+/// first ancestor.
 fn stock_plan(
     p: &Project,
     resolved: &[Result<ResolvedSetup, Diagnostic>],
     targets: &Targets,
+    tools: &fluut_model::tools::ToolStore,
 ) -> Vec<SetupPlan> {
     let mut plan: Vec<SetupPlan> = p
         .setups
@@ -1771,11 +1773,9 @@ fn stock_plan(
             sp.wanted.iter_mut().for_each(|w| *w = true);
             sp.feed_until = Some(s.toolpaths.len());
         } else {
-            sp.feed_until = s
-                .toolpaths
-                .iter()
-                .zip(&sp.wanted)
-                .rposition(|(t, w)| *w && t.is_enabled() && t.params.reads_stock());
+            sp.feed_until = s.toolpaths.iter().zip(&sp.wanted).rposition(|(t, w)| {
+                *w && t.is_enabled() && crate::graph::uses_stock(t, tools.get(t.tool_ref()))
+            });
             if let Some(i) = sp.feed_until {
                 sp.wanted[..i].iter_mut().for_each(|w| *w = true);
             }
@@ -1840,7 +1840,9 @@ fn carried_stock(
     }
 }
 
-/// Takes what `result` cut out of `stock` (D08 §7).
+/// Takes what `result` cut out of `stock` (D08 §7): out of its top map for
+/// every type that cuts, and out of its layers for the 2-D and roughing
+/// types (#47).
 fn update_stock(
     stock: &mut LayeredStock,
     result: &ToolpathResult,
@@ -1848,9 +1850,12 @@ fn update_stock(
     tool: &fluut_model::tools::Tool,
     rs: &ResolvedSetup,
 ) {
-    let p = resolve(&t.params, tool, rs.material.as_deref());
-    let tol = p.passes.machining_tolerance.max(1e-4);
-    stock.apply(result, Sweep::of(tool), tol);
+    if t.kind().updates_layers() {
+        let p = resolve(&t.params, tool, rs.material.as_deref());
+        let tol = p.passes.machining_tolerance.max(1e-4);
+        stock.apply(result, Sweep::of(tool), tol);
+    }
+    stock.carve(result, &Profile::of(tool));
 }
 
 /// Validation codes that depend on the post. They are checked again at

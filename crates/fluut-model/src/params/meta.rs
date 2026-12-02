@@ -298,9 +298,17 @@ impl ToolpathTypeId {
             )
     }
 
-    /// The type takes its swept material out of the in-process stock
-    /// (D15 §1.9, D15b §1.10).
+    /// The type takes the material it cuts out of the in-process stock for
+    /// the toolpaths after it (D08 §7): every type that cuts, so all but
+    /// `manual_nc` (#47).
     pub fn updates_stock(self) -> bool {
+        self != ToolpathTypeId::ManualNc
+    }
+
+    /// The type also cuts its swept regions out of the stock's layers,
+    /// which rest roughing reads level by level (D15 §1.9, D15b §1.10); the
+    /// others lower the stock's top map only.
+    pub fn updates_layers(self) -> bool {
         matches!(
             self,
             ToolpathTypeId::Contour2d

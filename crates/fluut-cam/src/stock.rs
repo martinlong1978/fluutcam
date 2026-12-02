@@ -21,6 +21,15 @@
 //! A child Setup turned about the rotary axis gets the stock
 //! [`LayeredStock::reframed`] (D08 §7, CH-15): never smaller than the
 //! material it came from.
+//!
+//! Beside the layers each stock has a [`TopMap`] (#47): a grid of the
+//! height above which there is no material, which every toolpath that cuts
+//! lowers ([`LayeredStock::carve`]), 3-D finishing and rotary types too.
+//! Every query takes the lower of the two.
+
+pub mod map;
+
+pub use map::{Dirty, MapKind, Profile, TopMap};
 
 use crate::region::{Inside, Loop2, Region2, Vertex};
 use crate::spike::pocket::{stadium, swept_path};
@@ -72,7 +81,27 @@ pub struct LayeredStock {
     levels: BTreeMap<Key, Region2>,
     /// The stock bottom (planar) or the axis, 0 (cylindrical).
     pub bottom: f64,
+    /// The top of the material over a grid (#47); `None` for a stock made
+    /// without one, whose layers alone hold the material.
+    map: Option<TopMap>,
+    /// Regions the map has cleared, by level.
+    memo: Memo,
 }
+
+/// The last regions [`LayeredStock::cleared`] made, by the bits of their
+/// level. Clones share it until one of them changes its map; it takes no
+/// part in equality.
+#[derive(Clone, Debug, Default)]
+struct Memo(std::sync::Arc<std::sync::Mutex<Vec<(u64, Region2)>>>);
+
+impl PartialEq for Memo {
+    fn eq(&self, _: &Memo) -> bool {
+        true
+    }
+}
+
+/// The most regions a [`Memo`] keeps.
+const MEMO: usize = 32;
 
 /// How a tool sweeps: its radius and the height above the tip where it
 /// reaches that radius.
@@ -110,6 +139,14 @@ impl LayeredStock {
             frame: StockFrame::Planar,
             levels,
             bottom: b.min.z(),
+            map: Some(TopMap::planar(
+                b.min.x(),
+                b.min.y(),
+                b.max.x(),
+                b.max.y(),
+                b.max.z(),
+            )),
+            memo: Memo::default(),
         }
     }
 
@@ -121,6 +158,77 @@ impl LayeredStock {
             frame: StockFrame::Cylindrical,
             levels,
             bottom: 0.0,
+            map: Some(TopMap::cylindrical(radius, x0, x1)),
+            memo: Memo::default(),
+        }
+    }
+
+    /// The top map, if the stock has one.
+    pub fn map(&self) -> Option<&TopMap> {
+        self.map.as_ref()
+    }
+
+    /// Takes out what the cutting moves of `result` cut with a tool of
+    /// profile `tool`, from the top map only (#47): every type that cuts
+    /// does this; the 2-D and roughing types also cut the layers
+    /// ([`LayeredStock::apply`]).
+    pub fn carve(&mut self, result: &ToolpathResult, tool: &Profile) {
+        if let Some(m) = &mut self.map {
+            m.carve(result.segments(), tool);
+            self.memo = Memo::default();
+        }
+    }
+
+    /// The cells the map has cleared down to `lo`, as a region in the
+    /// frame of the layers.
+    fn cleared(&self, lo: f64) -> Option<Region2> {
+        let m = self.map.as_ref()?;
+        // Nothing cleared that low; cells with no material at all lie in
+        // the margin only for maps made from the stock itself.
+        if !m.has_holes() && m.low().is_some_and(|l| l > f64::from(map::up(lo))) {
+            return None;
+        }
+        let key = lo.to_bits();
+        if let Ok(memo) = self.memo.0.lock()
+            && let Some((_, r)) = memo.iter().find(|(k, _)| *k == key)
+        {
+            return (!r.is_empty()).then(|| r.clone());
+        }
+        let c = m.cleared(lo);
+        if let Ok(mut memo) = self.memo.0.lock() {
+            if memo.len() >= MEMO {
+                memo.remove(0);
+            }
+            memo.push((key, c.clone()));
+        }
+        (!c.is_empty()).then_some(c)
+    }
+
+    /// `r` without the cells the map has cleared down to `lo`.
+    ///
+    /// Planar: the result is then opened by half a cell, which drops the
+    /// slivers, at most a cell wide, that the cells' staircase leaves along
+    /// a cut: material a cell wide or less next to what a finishing
+    /// toolpath cut is not rest material.
+    fn less_cleared(&self, r: Region2, lo: f64) -> Region2 {
+        if r.is_empty() {
+            return r;
+        }
+        let Some(c) = self.cleared(lo) else {
+            return r;
+        };
+        let out = r.subtract(&c);
+        match &self.map {
+            Some(m) if m.kind == MapKind::Planar && !out.is_empty() => {
+                let h = 0.5 * m.cell();
+                let o = out.offset(-h);
+                if o.is_empty() {
+                    o
+                } else {
+                    o.offset(h).intersect(&out)
+                }
+            }
+            _ => out,
         }
     }
 
@@ -134,19 +242,29 @@ impl LayeredStock {
         self.levels.keys().map(|k| k.0).collect()
     }
 
-    /// The material at height `z`: the region of the slab holding `z`.
+    /// The material at height `z`: the region of the slab holding `z`,
+    /// without the cells the map has cleared down to `z`.
     pub fn at(&self, z: f64) -> Region2 {
         if z <= self.bottom {
             return Region2::empty();
         }
-        self.levels
+        let r = self
+            .levels
             .range(Key(z)..)
             .next()
-            .map_or_else(Region2::empty, |(_, r)| r.clone())
+            .map_or_else(Region2::empty, |(_, r)| r.clone());
+        self.less_cleared(r, z)
     }
 
-    /// The material anywhere above `z`: the union of the slabs above it.
+    /// The material anywhere above `z`: the union of the slabs above it,
+    /// without the cells the map has cleared to `z`.
     pub fn above(&self, z: f64) -> Region2 {
+        let r = self.layers_above(z);
+        self.less_cleared(r, z.max(self.bottom))
+    }
+
+    /// As [`LayeredStock::above`], from the layers alone.
+    fn layers_above(&self, z: f64) -> Region2 {
         let z = z.max(self.bottom);
         let mut parts: Vec<Region2> = self
             .levels
@@ -162,8 +280,15 @@ impl LayeredStock {
     }
 
     /// The material between `lo` and `hi`: the union of the slabs that
-    /// reach into (`lo`, `hi`]. `hi` may be infinite.
+    /// reach into (`lo`, `hi`], without the cells the map has cleared to
+    /// `lo`. `hi` may be infinite.
     pub fn between(&self, lo: f64, hi: f64) -> Region2 {
+        let r = self.layers_between(lo, hi);
+        self.less_cleared(r, lo.max(self.bottom))
+    }
+
+    /// As [`LayeredStock::between`], from the layers alone.
+    fn layers_between(&self, lo: f64, hi: f64) -> Region2 {
         let lo = lo.max(self.bottom);
         let mut parts = Vec::new();
         for (k, r) in self.levels.range((
@@ -219,10 +344,20 @@ impl LayeredStock {
         }
     }
 
-    /// The key of the highest slab with material within `r` of `p`: no
-    /// material under a tool of radius `r` at `p` lies above it. `None`
-    /// when there is none, and for cylindrical stock.
+    /// The highest material within `r` of `p`: no material under a tool of
+    /// radius `r` at `p` lies above it. The lower of the layers' answer and
+    /// the map's. `None` when there is none, and for cylindrical stock.
     pub fn top_near(&self, p: Point2, r: f64) -> Option<f64> {
+        let l = self.layers_top_near(p, r)?;
+        match &self.map {
+            Some(m) => m.top_near(p, r).map(|t| t.min(l)),
+            None => Some(l),
+        }
+    }
+
+    /// The key of the highest slab with material within `r` of `p`, from
+    /// the layers alone.
+    pub fn layers_top_near(&self, p: Point2, r: f64) -> Option<f64> {
         if self.frame != StockFrame::Planar {
             return None;
         }
@@ -236,12 +371,21 @@ impl LayeredStock {
     }
 
     /// As [`LayeredStock::top_near`], for a tool of radius `r` moving along
-    /// the segment `a`–`b` (a rapid, and the lift and descent at its ends):
-    /// the key of the highest slab with material within `r` of any point of
-    /// it. Conservative: the segment is sampled at most `r / 2` apart and
-    /// each sample reaches `r` plus its distance to the farthest point it
-    /// stands for, so the answer is never below the exact one.
+    /// the segment `a`–`b` (a rapid, and the lift and descent at its ends).
     pub fn top_along(&self, a: Point2, b: Point2, r: f64) -> Option<f64> {
+        let l = self.layers_top_along(a, b, r)?;
+        match &self.map {
+            Some(m) => m.top_along(a, b, r).map(|t| t.min(l)),
+            None => Some(l),
+        }
+    }
+
+    /// The key of the highest slab with material within `r` of any point
+    /// of the segment `a`–`b`, from the layers alone. Conservative: the
+    /// segment is sampled at most `r / 2` apart and each sample reaches `r`
+    /// plus its distance to the farthest point it stands for, so the answer
+    /// is never below the exact one.
+    pub fn layers_top_along(&self, a: Point2, b: Point2, r: f64) -> Option<f64> {
         if self.frame != StockFrame::Planar {
             return None;
         }
@@ -273,15 +417,47 @@ impl LayeredStock {
     /// slabs as prisms at most [`RESLICE_STEP`] high, each child slab the
     /// union of boxes round the parts of the parent's slabs that turn into
     /// it. Cylindrical stock becomes its [`LayeredStock::revolved`]
-    /// outline, which no turn changes.
+    /// outline, which no turn changes. The layers are first cut by the
+    /// map ([`LayeredStock::baked`]), and the child gets the map turned
+    /// into its frame ([`TopMap::turned`]).
     pub fn reframed(&self, turn: f64) -> LayeredStock {
+        let map = self.map.as_ref().map(|m| m.turned(self.bottom, turn));
         if self.frame == StockFrame::Cylindrical {
-            return LayeredStock::revolved(&self.profile());
+            let mut out = LayeredStock::revolved(&self.baked().profile());
+            if map.is_some() {
+                out.map = map;
+            }
+            return out;
         }
         let (s, c) = sin_cos_deg(turn);
         if s == 0.0 && c == 1.0 {
             return self.clone();
         }
+        let base = self.baked();
+        let mut out = base.reframed_layers(s, c);
+        out.map = map;
+        out
+    }
+
+    /// The layers of this stock without the cells its map has cleared to
+    /// each slab's floor, with no map: never smaller than the material.
+    pub fn baked(&self) -> LayeredStock {
+        let mut out = self.clone();
+        out.map = None;
+        if self.map.is_none() {
+            return out;
+        }
+        let mut lo = self.bottom;
+        for (k, r) in out.levels.iter_mut() {
+            *r = self.less_cleared(std::mem::take(r), lo);
+            lo = k.0;
+        }
+        out
+    }
+
+    /// [`LayeredStock::reframed`] of the layers, for a turn of sine `s`
+    /// and cosine `c` that is not the identity.
+    fn reframed_layers(&self, s: f64, c: f64) -> LayeredStock {
         let mut levels = BTreeMap::new();
         if s == 0.0 {
             // Slab (lo, k] turns into [-k, -lo), mirrored in Y.
@@ -294,6 +470,8 @@ impl LayeredStock {
                 frame: StockFrame::Planar,
                 levels,
                 bottom: -self.top(),
+                map: None,
+                memo: Memo::default(),
             };
         }
         // Each parent slab: (z0, z1, region, outer loop boxes).
@@ -322,6 +500,8 @@ impl LayeredStock {
                 frame: StockFrame::Planar,
                 levels,
                 bottom: 0.0,
+                map: None,
+                memo: Memo::default(),
             };
         }
         let n = ((z_hi - z_lo) / RESLICE_STEP).ceil().max(1.0) as usize;
@@ -339,6 +519,8 @@ impl LayeredStock {
             frame: StockFrame::Planar,
             levels,
             bottom: z_lo,
+            map: None,
+            memo: Memo::default(),
         }
     }
 
@@ -353,6 +535,8 @@ impl LayeredStock {
                 frame: StockFrame::Planar,
                 levels,
                 bottom: 0.0,
+                map: None,
+                memo: Memo::default(),
             };
         }
         let n = (2.0 * rho / RESLICE_STEP).ceil().max(1.0) as usize;
@@ -380,6 +564,8 @@ impl LayeredStock {
             frame: StockFrame::Planar,
             levels,
             bottom: -rho,
+            map: Some(TopMap::revolved(pieces)),
+            memo: Memo::default(),
         }
     }
 

@@ -295,15 +295,17 @@ Setup the bodies are turned by A on a lazily built grid of A whose step moves th
 0.05 mm at its largest radius; the parts are widened and lowered by that much, and a bound from the
 primitives' radii per X bin clears most moves.
 
-The parts are also checked against the Setup's stock (`collision::Stock`), analytically: the
-block (`StrategyInput::stock`), the rotary cylinder (`RotaryInput::stock_radius`, `stock_x`, the
-same at any A), or the planar in-process stock the toolpath is given (`StrategyInput::in_process`: the stock
-after the earlier stock-updating toolpaths, from the carried stock of a child Setup), through
-`LayeredStock::top_near` and `top_along`. A part meets the stock where the stock top within its
-radius is above its bottom; no pin filter applies. The toolpath's own cuts are not taken out (#47),
-so while `TRIM_STOCK` is off the stock only warns: a second pass over the kept moves, with the
-stock alone, finds the places to report, and the stock is evaluated in the trimming pass only
-where the model is already met.
+The parts are also checked against the stock (`collision::Stock`): the in-process stock the
+toolpath is given (`StrategyInput::in_process`: the stock after the earlier toolpaths of the Setup
+and of a `from_previous` parent, planar or, in a rotary Setup, cylindrical), else the block
+(`StrategyInput::stock`) or the rotary cylinder (`RotaryInfo::stock_radius`, `stock_x`), each as a
+top map (D08 §7). A part meets the stock where the stock top within its radius is above its
+bottom: `TopMap::top_near` and `top_along` with the layers' `layers_top_near` and
+`layers_top_along` in a planar Setup, `TopMap::machine_top` (the radii turned by the position's
+A) and `radius_near` in a rotary one; no pin filter applies. Since #47 the stock trims like the
+model (`TRIM_STOCK`): after the model check, the stock is checked in order, a piece of at most
+20 mm of cutting at a time, against a working copy of the map into which the kept moves of the
+earlier pieces have been carved (D08 §4.4).
 
 ## 7. Push queries for waterline
 

@@ -22,7 +22,7 @@ Problems found during detailed design. Each has a status:
 | CH-11 | Definition version scheme | D06 §4.2 | resolved |
 | CH-12 | Free-form face contact convergence and seeding | D07 §4.3 | deferred |
 | CH-13 | B-spline boundaries through a lines-and-arcs offset library | D08 §3.1 | deferred |
-| CH-14 | 3-D finishing toolpaths do not update in-process stock | D08 §7 | deferred |
+| CH-14 | 3-D finishing toolpaths do not update in-process stock | D08 §7 | resolved (top map, #47) |
 | CH-15 | Reframing layered stock between indexed Setups | D08 §7 | resolved (conservative reframe) |
 | CH-16 | Constant-engagement clearing (optimised load): robustness and speed | D09 §2.3 | deferred |
 | CH-17 | Exact medial axis for lines and arcs | D09 §2.6 | resolved (M6) |
@@ -333,6 +333,16 @@ floor after them is the roughed stock: higher, never lower, than the real materi
 **2026-11-03.** The 3-D finishing types now also link over the in-process stock (D08 §8.2): lifts
 and descents stop above the stock within the tool's reach of the link, so finishing after roughing
 no longer lifts to the original stock top. Finishing still does not update the stock.
+
+**2026-12-02 (#47), resolved.** Each stock carries a top map beside its layers (D08 §7): per grid
+cell, a height above which there is no material, Z over XY or the radius over (X, θ) in a rotary
+Setup. Every type that cuts lowers it, finishing and rotary types too, conservatively (a cell is
+lowered only to what one tool position clears over the whole cell). Links, rapid floors and the
+holder check take the lower of layers and map; rest roughing takes the layer regions without the
+cells cleared to each level. A child Setup at another angle gets the layers cut by the map and the
+map turned into its frame. Left as it was: the layers themselves (and so a level-by-level rest
+region) follow finishing only to the cell size, at least 0.2 mm, and a carried stock at another
+angle is still re-sliced as boxes before the turned map trims it.
 
 ### CH-15 Reframing layered stock between indexed Setups
 

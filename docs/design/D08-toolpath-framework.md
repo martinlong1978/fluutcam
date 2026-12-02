@@ -169,13 +169,17 @@ or flute length that would clear every place, rounded up to 0.1 mm. When the che
 progress fills 90 % of the bar and the check the rest. Viewport markers for the zones are not built.
 The parts are checked against the Setup's stock too (D07 §6 as built): the toolpath's in-process
 stock where it is given one (a child Setup's carried stock), else the stock box, or in a rotary
-Setup the stock cylinder. Body stock counts as its box. The in-process stock is the one D08 §7 already
-keeps (roughing and 2-D types take material out of it; 3-D finishing types do not); the rotary
-cylinder is never updated, and no stock is cut by the toolpath being checked (#47). Until then a
-place where a part meets only the stock keeps its moves and is reported in the same warning (moves
-kept, the stick-out or flute length that clears it, and a note to confirm with Simulate); only
-model places are trimmed, and their reported minimum includes the stock there. One constant,
-`collision::TRIM_STOCK`, makes the stock trim like the model once #47 lands.
+Setup the stock cylinder. Body stock counts as its box. The in-process stock is the one D08 §7
+keeps; since #47 every toolpath that cuts takes material out of it, 3-D finishing and rotary types
+too.
+
+*Stock trims (2026-12-02, #47).* The stock now trims like the model (`collision::TRIM_STOCK` is
+true). The model is checked first, in parallel over the passes. The stock is then checked in order,
+a piece of at most 20 mm of cutting at a time, each piece against a working copy of the stock's top
+map (§7) into which the kept moves of the pieces before it have been carved: the toolpath's own
+earlier passes count, so a roughing or waterline toolpath does not see its own upper levels as
+uncut. The warning names the model, the stock, or both. With `TRIM_STOCK` false the stock places
+keep their moves and are only reported.
 
 ## 5. Segment fitting [S 04 §4.3.3]
 
@@ -237,11 +241,37 @@ impl LayeredStock {
 - Roughing and 2-D toolpaths update the stock: at each level, swept region = union over passes
   at or above that level of (pass centre-line region offset by tool radius at that height).
   A cut at level z also clears every level between z and the level above it.
-- 3-D finishing toolpaths do not update the stock in v1 (CH-14).
+- **Top map (2026-12-02, #47, CH-14).** Beside its layers each stock has a `TopMap`
+  (`stock/map.rs`): per grid cell, a height above which the cell holds no material: Z over XY for
+  planar stock, the radius over (X, θ) for a rotary Setup's (θ the part angle A turns to the
+  top). Every type that cuts lowers it (`updates_stock`: all but `manual_nc`), 3-D finishing and
+  rotary types too; the 2-D and roughing types also cut the layers (`updates_layers`). Cells are
+  square, at least 0.2 mm, at most about a million per map, with 1.5 cells of margin round the
+  stock. A straight piece of a cutting move lowers a cell only where the whole cell lies in the
+  tool's footprint, to the height one real tool position clears over the whole cell (the
+  position nearest the cell's centre, or the piece's lower end, at the distance of the cell's
+  farthest corner, widened by the chord tolerance for arcs); the profile is an upper bound of the
+  tool's (flat, ball and bull exact; V, taper and drill as cones). Rotary positions are sampled at
+  most half a cell apart; a cell is lowered to the radius from which every point of it, out to its
+  current radius, lies inside the tool. Values are `f32` rounded up, so the map never lies below
+  the material. A max pyramid answers the highest material within a radius of a point or a
+  segment, and in a rotary Setup within a radius of a vertical line at any A.
+- Queries take the lower of the layers and the map: `top_near` and `top_along` (links, rapid
+  floors, the holder check) the smaller answer; `at`, `above`, `between` and `windows` (rest
+  roughing) the layer regions without the cells the map has cleared to the level (traced from the
+  cell mask; the outer ring of cells is left out, so no edge lies on the stock's), opened by half a
+  cell in planar stock so that the cells' staircase along a finishing cut is not rest material.
+- The simulation's tri-dexel stock is not reused: fluut-cam cannot depend on fluut-sim (same
+  layer), the strategies need tops and regions only, and a 2-D grid costs far less to update.
 - Rest roughing: at each level, the region to clear = `remaining(z) ∩ machinable(z)`.
 - Reframing for an indexed child at a different angle: the parent stock is converted to a 3-D
   solid approximation (prisms between levels), rotated, and re-sliced at the child's levels.
-  This is exact for prism stacks and conservative (keeps material) elsewhere (CH-15).
+  This is exact for prism stacks and conservative (keeps material) elsewhere (CH-15). Since #47
+  the layers are first cut by the map (`baked`: each slab without the cells cleared to its floor),
+  and the child gets the parent's map turned into its frame (`TopMap::turned`): each parent column
+  (from the stock bottom to its top), or each rotary wedge (as a quadrilateral round it), is turned
+  and clipped to each child column, which takes the highest corner of the clipped polygon. At the
+  same angle the map is kept as it is.
 
 **Carried stock (2026-11-01).** A `from_previous` child shares its parent's rotary axis and
 zero (S 03 §3.9.4), so its W is the parent's turned about X by the difference of their index
@@ -253,7 +283,8 @@ after the parent's last enabled stock-updating toolpath:
   and each outer loop of the cut gives a box (its X range by the turned Y range). Holes are
   ignored, so the result always holds the parent's material;
 - a cylindrical (rotary) parent under a planar child: `revolved`, each slab's outer loops as X
-  ranges at the slab's radius, sliced at most 1 mm † high; under a rotary child: unchanged;
+  ranges at the slab's radius, sliced at most 1 mm † high, with the parent's radius map turned by
+  the child's index angle as its map (#47); under a rotary child: unchanged;
 - a planar parent under a rotary child: the child's own cylinder.
 
 An indexed Setup with cylinder stock starts from `revolved` slices of its cylinder.
@@ -413,5 +444,5 @@ primitive index. Same inputs → identical result (D01 §6).
 ## 12. Challenges
 
 - CH-13 B-spline boundaries through a lines-and-arcs offset library (deferred).
-- CH-14 3-D finishing toolpaths do not update in-process stock (deferred).
+- CH-14 3-D finishing toolpaths do not update in-process stock (resolved by the top map, #47).
 - CH-15 Reframing layered stock between indexed Setups (deferred).

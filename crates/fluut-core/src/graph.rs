@@ -6,10 +6,20 @@
 use crate::ALGORITHM_VERSION;
 use crate::store::ModelStore;
 use fluut_model::hash::{setup_text, sha256_hex, toolpath_p_text, toolpath_r_text};
-use fluut_model::project::{Project, StockSpec};
+use fluut_model::params::ToolpathTypeId;
+use fluut_model::project::{Project, StockSpec, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
-use fluut_model::tools::ToolStore;
+use fluut_model::tools::{Tool, ToolStore};
 use std::collections::BTreeMap;
+
+/// Whether the result of `t` with `tool` depends on the in-process stock
+/// (D08 §7): its type reads it (rest machining, links over it), or its tool
+/// has a part the holder and shank check keeps off the stock (#46, #47).
+pub fn uses_stock(t: &Toolpath, tool: Option<&Tool>) -> bool {
+    t.kind() != ToolpathTypeId::ManualNc
+        && (t.params.reads_stock()
+            || tool.is_some_and(|tl| !fluut_cam::collision::parts(tl).is_empty()))
+}
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum NodeId {
@@ -122,7 +132,7 @@ impl Graph {
                 let m = material.as_deref();
                 let mut text = format!("{setup_hash}\n{}", toolpath_r_text(t, tool, m));
                 let mut deps = vec![setup.clone()];
-                if t.params.reads_stock() {
+                if uses_stock(t, tool) {
                     text.push_str(&format!("in_process:\n{stock_text}"));
                     deps.extend(stock_deps.iter().cloned());
                 }

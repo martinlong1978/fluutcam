@@ -455,7 +455,8 @@ fn rest_toolpaths_depend_on_earlier_stock_updates() {
             .changed(&g2)
             .contains(&NodeId::Result("t3".into()))
     );
-    // Editing t2 (no stock update) does not reach t3.
+    // Editing t2 reaches t3 too: a finishing toolpath updates the stock
+    // (#47).
     let g3 = s.graph();
     s.project
         .toolpath_mut("t2")
@@ -464,8 +465,21 @@ fn rest_toolpaths_depend_on_earlier_stock_updates() {
         .set("passes.stock_to_leave", Some(PValue::Num(Num::float(0.5))))
         .unwrap();
     assert!(
-        !s.graph()
+        s.graph()
             .changed(&g3)
+            .contains(&NodeId::Result("t3".into()))
+    );
+    // A P edit of t2 does not.
+    let g4 = s.graph();
+    s.project
+        .toolpath_mut("t2")
+        .unwrap()
+        .params
+        .set("tool_params.feed.cut", Some(PValue::Num(Num::int(1500))))
+        .unwrap();
+    assert!(
+        !s.graph()
+            .changed(&g4)
             .contains(&NodeId::Result("t3".into()))
     );
 }

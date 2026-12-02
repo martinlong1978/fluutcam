@@ -4,7 +4,9 @@
 //! §4.14): a deep pocket where a short stick-out puts the holder on the top
 //! face (trimmed, reported, the minimum stick-out given), the same with
 //! enough stick-out (unchanged), a shank wider than the cutter, the rotary
-//! test shaft, and progress and cancel through the check.
+//! test shaft, progress and cancel through the check, and the stock: the
+//! Setup's, the in-process stock of earlier toolpaths (finishing too), and
+//! the toolpath's own earlier levels (#47).
 
 mod support;
 
@@ -40,6 +42,7 @@ fn tools() -> Vec<Tool> {
          [[tool]]\nid = \"f6-short\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 5\n{holder}{preset}\
          [[tool]]\nid = \"f6-long\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 30\n{holder}{preset}\
          [[tool]]\nid = \"f6-9\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 9\n{holder}{preset}\
+         [[tool]]\nid = \"f6-20\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 20\n{holder}{preset}\
          [[tool]]\nid = \"over-model\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 35\n{holder}{preset}\
          [[tool]]\nid = \"over-stock\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 40\n{holder}{preset}"
     );
@@ -410,42 +413,48 @@ fn stock_above() -> Option<fluut_geom::Aabb3> {
     })
 }
 
-/// The end of a warning that names places meeting only the stock.
-const CAVEAT: &str = ". The stock does not yet count this toolpath's own earlier passes or the finishing toolpaths before it, so check these places with Simulate";
+/// Whether `p` is a tip in the pocket.
+fn in_pocket(p: &fluut_path::AxisPos) -> bool {
+    let (x, y) = (p.xyz.x(), p.xyz.y());
+    x > 15.0 && x < 45.0 && y > 15.0 && y < 45.0
+}
 
 #[test]
-fn a_holder_that_clears_the_model_warns_at_the_stock_and_keeps_its_moves() {
+fn a_holder_that_clears_the_model_is_trimmed_at_the_stock() {
     // 35 mm out clears the model (30 mm needed on the floor at Z 10)...
     let free = finish("over-model");
     assert!(trimmed(&free).is_empty(), "{:?}", free.diagnostics);
-    // ...but not the stock up to Z 50: 40 mm needed. Until #47 the moves
-    // are kept and the places reported.
+    // ...but not the stock up to Z 50 that the passes ahead have not cut
+    // yet: 40 mm needed, and those moves are left out (#47).
     let plain = finish_in("plain", stock_above());
     let r = finish_in("over-model", stock_above());
     let w = trimmed(&r);
     assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
     assert!(
-        w[0].starts_with("the holder may touch the stock in "),
+        w[0].starts_with("the holder would touch the stock in "),
         "{}",
         w[0]
     );
     assert!(
-        w[0].contains(" mm of cutting moves were kept, the first at ("),
+        w[0].contains(" mm of cutting moves were left out and linked round above the part"),
         "{}",
         w[0]
     );
     assert!(
-        w[0].ends_with(&format!(
-            "a stick-out (overall length) of at least 40.0 mm would clear it{CAVEAT}"
-        )),
+        w[0].ends_with("a stick-out (overall length) of at least 40.0 mm would clear it"),
         "{}",
         w[0]
     );
-    assert_eq!(r.result, plain.result);
+    assert!(cut_length(&r) < cut_length(&plain));
+    // No cut is kept with the holder (from 35 mm up) below the uncut
+    // stock's top in the pocket.
+    for p in cut_ends(&r) {
+        assert!(!(in_pocket(&p) && p.xyz.z() + 35.0 < 50.0 - 1e-3), "{p:?}");
+    }
 }
 
 #[test]
-fn a_place_that_meets_the_model_is_trimmed_and_the_stock_counts_in_the_minimum() {
+fn a_place_that_meets_the_model_and_the_stock_is_trimmed() {
     // 20 mm out meets the model (30 mm needed) inside the stock up to Z 50.
     let model_only = finish("short");
     let r = finish_in("short", stock_above());
@@ -456,16 +465,13 @@ fn a_place_that_meets_the_model_is_trimmed_and_the_stock_counts_in_the_minimum()
         "{}",
         w[0]
     );
-    assert!(w[0].contains("; it may touch the stock in "), "{}", w[0]);
     assert!(
-        w[0].ends_with(&format!(
-            "a stick-out (overall length) of at least 40.0 mm would clear it{CAVEAT}"
-        )),
+        w[0].ends_with("a stick-out (overall length) of at least 40.0 mm would clear it"),
         "{}",
         w[0]
     );
-    // Trimmed where it meets the model only, as without the stock.
-    assert_eq!(r.result, model_only.result);
+    // Trimmed at least where the model alone trims it.
+    assert!(cut_length(&r) < cut_length(&model_only));
 }
 
 #[test]
@@ -484,27 +490,118 @@ fn rotary_holder_against_the_cylinder_stock() {
     let enough = rotary("f6-9", 17.0);
     assert!(trimmed(&enough).is_empty(), "{:?}", enough.diagnostics);
     assert_eq!(enough.result, plain.result);
-    // 5 mm out: trimmed where the square's corners come up under the
-    // holder, as without stock; it never clears the Ø34 stock below radius
-    // 12, but those moves are kept until #47, with 9.0 mm reported.
+    // 5 mm out: it never clears the uncut Ø34 stock below radius 12, so
+    // the cuts there go too, with 9.0 mm reported.
     let model_only = rotary("f6-short", 0.0);
     let r = rotary("f6-short", 17.0);
     let w = trimmed(&r);
     assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
     assert!(
-        w[0].starts_with("the holder would touch the model"),
+        w[0].starts_with("the holder would touch the model and the stock"),
         "{}",
         w[0]
     );
-    assert!(w[0].contains("may touch the stock in "), "{}", w[0]);
     assert!(
-        w[0].ends_with(&format!(
-            "a stick-out (overall length) of at least 9.0 mm would clear it{CAVEAT}"
-        )),
+        w[0].ends_with("a stick-out (overall length) of at least 9.0 mm would clear it"),
         "{}",
         w[0]
     );
-    assert_eq!(r.result, model_only.result);
+    assert!(cut_length(&r) < cut_length(&model_only));
+    // Past the square's reach, along the Ø16 part, nothing is left.
+    let far = |r: &Generated| cut_ends(r).into_iter().filter(|p| p.xyz.x() > 66.0).count();
+    assert!(far(&model_only) > 0);
+    assert_eq!(far(&r), 0);
+}
+
+/// `rotary_along_x` on the shaft after `rotary_rough` with `f6` in the
+/// same Setup: the in-process stock the rough left.
+fn rotary_after_rough(tool_id: &str) -> Generated {
+    use fluut_cam::stock::{LayeredStock, Profile};
+    let g = shaft();
+    let rough_t = tp(
+        "rotary_rough",
+        "f6",
+        "[passes]\nstock_to_leave = 0.3\nradial_step_down = 3\n",
+    );
+    let rough_tool = tool("f6");
+    let info = RotaryInfo {
+        stock_radius: 17.0,
+        stock_x: (-1.0, 81.0),
+        model_x: (0.0, 80.0),
+        machine_axis: Some(Some(RotaryAxisInfo {
+            continuous: true,
+            limits_deg: None,
+        })),
+    };
+    let env = HeightEnv {
+        setup_clearance: 25.0,
+        stock_top: 17.0,
+        stock_bottom: 0.0,
+        model_top: 15.0,
+        model_bottom: 8.0,
+        selection: None,
+    };
+    let rough = calculate(&StrategyInput {
+        setup_kind: SetupKind::Rotary,
+        env,
+        rotary: Some(info),
+        ..input(&g, &rough_t, &rough_tool, None)
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    let mut stock = LayeredStock::cylindrical(17.0, -1.0, 81.0);
+    stock.carve(&rough.result, &Profile::of(&rough_tool));
+    let t = tp("rotary_along_x", tool_id, "[passes]\nstepover_deg = 5\n");
+    let tl = tool(tool_id);
+    calculate(&StrategyInput {
+        setup_kind: SetupKind::Rotary,
+        env,
+        rotary: Some(info),
+        in_process: Some(&stock),
+        ..input(&g, &t, &tl, None)
+    })
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn a_rotary_toolpath_sees_the_rough_before_it() {
+    // After the rough the Ø16 part holds 0.3 mm of stock: the 5 mm
+    // stick-out clears it there, so far more is cut than against the uncut
+    // cylinder, and never more than against the model alone.
+    let model_only = rotary("f6-short", 0.0);
+    let uncut = rotary("f6-short", 17.0);
+    let r = rotary_after_rough("f6-short");
+    let (a, b, c) = (cut_length(&uncut), cut_length(&r), cut_length(&model_only));
+    assert!(b > a + 100.0, "{a} {b} {c}");
+    assert!(b <= c + 1e-6, "{a} {b} {c}");
+    // Along the Ø16 part, more than the holder's radius from the rough's
+    // leftovers beside the square (X 55 to 58), nothing more is left out
+    // than against the model alone.
+    let mid = |r: &Generated| -> f64 {
+        cuts(r)
+            .into_iter()
+            .map(|s| {
+                // The share of the move with X in 70 to 75.
+                let (p, q) = (s.start().unwrap().xyz.x(), s.end().unwrap().xyz.x());
+                let (lo, hi) = (p.min(q), p.max(q));
+                if hi <= lo {
+                    return if (70.0..=75.0).contains(&lo) {
+                        s.length()
+                    } else {
+                        0.0
+                    };
+                }
+                let inside = (hi.min(75.0) - lo.max(70.0)).max(0.0);
+                s.length() * inside / (hi - lo)
+            })
+            .sum()
+    };
+    assert!(
+        (mid(&r) - mid(&model_only)).abs() < 1e-6,
+        "{} {}",
+        mid(&r),
+        mid(&model_only)
+    );
+    assert!(mid(&uncut) < mid(&model_only));
 }
 
 /// As [`finish`], with the in-process stock `s` (a toolpath that reads the
@@ -525,19 +622,17 @@ fn finish_after(tool_id: &str, s: &fluut_cam::stock::LayeredStock) -> Generated 
 fn the_in_process_stock_counts_what_earlier_toolpaths_cut() {
     use fluut_cam::Region2;
     use fluut_cam::stock::LayeredStock;
-    // Uncut: the same as the stock box, 40 mm needed (moves kept).
+    // Uncut: the same as the stock box, 40 mm needed (trimmed).
     let uncut = LayeredStock::planar(&stock_above().unwrap());
     let r = finish_after("over-model", &uncut);
     let w = trimmed(&r);
     assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
     assert!(
-        w[0].ends_with(&format!(
-            "a stick-out (overall length) of at least 40.0 mm would clear it{CAVEAT}"
-        )),
+        w[0].ends_with("a stick-out (overall length) of at least 40.0 mm would clear it"),
         "{}",
         w[0]
     );
-    assert_eq!(r.result, finish_after("plain", &uncut).result);
+    assert_eq!(r.result, finish_in("over-model", stock_above()).result);
     // Faced down to the model's top and the pocket cleared to its floor by
     // earlier toolpaths: 35 mm out now clears everything.
     let mut cut = uncut.clone();
@@ -547,4 +642,49 @@ fn the_in_process_stock_counts_what_earlier_toolpaths_cut() {
     let r = finish_after("over-model", &cut);
     assert!(trimmed(&r).is_empty(), "{:?}", r.diagnostics);
     assert_eq!(r.result, plain.result);
+}
+
+#[test]
+fn a_finishing_toolpath_before_counts_too() {
+    use fluut_cam::stock::{LayeredStock, Profile};
+    // A first parallel finish with no holder cuts the stock above the
+    // model; the second, with 35 mm out, then clears everything.
+    let first = finish_in("plain", stock_above());
+    let mut s = LayeredStock::planar(&stock_above().unwrap());
+    s.carve(&first.result, &Profile::of(&tool("plain")));
+    let r = finish_after("over-model", &s);
+    assert!(trimmed(&r).is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.result.passes().len(), first.result.passes().len());
+}
+
+#[test]
+fn a_toolpath_s_own_earlier_levels_count() {
+    // 3-D pocket roughing in the block with the holder 20 mm out: on the
+    // pocket floor (Z 10) the holder is 10 mm below the block's top, over
+    // material the toolpath's own upper levels took out. The middle of the
+    // floor is still cut; only the walls (the model) trim it.
+    let g = pocket();
+    let t = tp(
+        "pocket_3d",
+        "f6-20",
+        "[passes]\nstep_down = 5\nstock_to_leave = 0.2\n",
+    );
+    let tl = tool("f6-20");
+    let block = fluut_geom::Aabb3 {
+        min: fluut_geom::Point3::new(0.0, 0.0, 0.0),
+        max: fluut_geom::Point3::new(60.0, 60.0, 40.0),
+    };
+    let r = calculate(&StrategyInput {
+        stock: Some(block),
+        ..input(&g, &t, &tl, None)
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    let floor = cut_ends(&r)
+        .into_iter()
+        .filter(|p| in_pocket(p) && p.xyz.z() < 11.0 && to_top(p.xyz.x(), p.xyz.y()) > 11.0)
+        .count();
+    assert!(floor > 0, "{:?}", r.diagnostics);
+    for d in trimmed(&r) {
+        assert!(!d.starts_with("the holder would touch the stock"), "{d}");
+    }
 }
