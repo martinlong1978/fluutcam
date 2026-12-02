@@ -4,6 +4,7 @@
 //! §5.11, D10 §9). Run with `FLUUT_BLESS=1` to rewrite the files after a
 //! deliberate change, then review the diff by eye.
 
+use fluut_model::machine::ToolChangeStyle;
 use fluut_model::{DefRef, MemStore};
 use fluut_post::builtin::builtin_store;
 use fluut_post::reference::{SuiteOptions, reference_job};
@@ -14,28 +15,39 @@ const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
 
 fn golden(name: &str, store: &MemStore, id: &str) {
+    golden_styled(name, store, id, None);
+}
+
+/// As [`golden`], with the machine's tool change style (#80). A program of
+/// several files is compared file by file, as `name.1.nc`, `name.2.nc`, ….
+fn golden_styled(name: &str, store: &MemStore, id: &str, style: Option<ToolChangeStyle>) {
     let r = resolve_post(store, &DefRef::parse(id).unwrap(), None).unwrap();
     let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
-    let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
+    let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
+    job.machine.tool_change = style;
     let out = post(&job, &cp).unwrap();
     assert!(out.warnings.is_empty(), "{name}: {:?}", out.warnings);
-    assert_eq!(out.files.len(), 1);
-    let text = &out.files[0];
-    let path: PathBuf = [
-        env!("CARGO_MANIFEST_DIR"),
-        "tests",
-        "golden",
-        &format!("{name}.nc"),
-    ]
-    .iter()
-    .collect();
+    if out.files.len() == 1 {
+        compare(&format!("{name}.nc"), &out.files[0]);
+    } else {
+        for (k, text) in out.files.iter().enumerate() {
+            compare(&format!("{name}.{}.nc", k + 1), text);
+        }
+    }
+}
+
+fn compare(file: &str, text: &str) {
+    let name = file;
+    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "golden", file]
+        .iter()
+        .collect();
     if std::env::var_os("FLUUT_BLESS").is_some() {
         std::fs::write(&path, text).unwrap();
         return;
     }
     let want = std::fs::read_to_string(&path)
         .unwrap_or_else(|_| panic!("{} missing: run with FLUUT_BLESS=1", path.display()));
-    if *text != want {
+    if text != want {
         let line = text
             .lines()
             .zip(want.lines())
@@ -136,7 +148,11 @@ fn end_unset_is_refused() {
 /// reference program has two tools, so it is refused at the second (#81).
 #[test]
 fn length_none_refuses_the_second_tool() {
-    let s = leaf("test/length-none", "[tool_length]\nmethod = 'none'");
+    let s = leaf(
+        "test/length-none",
+        "[tool_length]\nmethod = 'none'\n\
+         [tool_change]\nstyles = ['one_file_per_tool', 'pause']",
+    );
     let r = resolve_post(&s, &DefRef::parse("test/length-none").unwrap(), None).unwrap();
     let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
     let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, "x"));
@@ -163,5 +179,70 @@ fn builtin_length_methods() {
         let p = Post::load(&r).unwrap().post;
         assert_eq!(p.tool_length.method, want, "{id}");
         assert_eq!(p.declares_block("tool_length"), block, "{id}");
+    }
+}
+
+/// One file per tool (#80): the reference program has three tool runs, so
+/// three files, each starting with its tool and the tool it follows.
+#[test]
+fn gcode_one_file_per_tool() {
+    golden_styled(
+        "gcode-file-per-tool",
+        &builtin_store(),
+        "fluut/gcode",
+        Some(ToolChangeStyle::OneFilePerTool),
+    );
+}
+
+/// One file with pauses (#80): retract with G53, park at G30, the stop and
+/// the Z re-probe prompt.
+#[test]
+fn gcode_pause() {
+    golden_styled(
+        "gcode-pause",
+        &builtin_store(),
+        "fluut/gcode",
+        Some(ToolChangeStyle::Pause),
+    );
+}
+
+#[test]
+fn grbl_pause() {
+    golden_styled(
+        "grbl-pause",
+        &builtin_store(),
+        "fluut/grbl",
+        Some(ToolChangeStyle::Pause),
+    );
+}
+
+/// "M6, automatic with a tool table" is what LinuxCNC has always written:
+/// the same file as a machine with no style.
+#[test]
+fn linuxcnc_m6_tool_table_is_the_output_before_the_setting() {
+    golden_styled(
+        "linuxcnc",
+        &builtin_store(),
+        "fluut/linuxcnc",
+        Some(ToolChangeStyle::M6ToolTable),
+    );
+}
+
+/// The choices each built-in post offers (#80, from D18).
+#[test]
+fn builtin_tool_change_styles() {
+    use ToolChangeStyle as S;
+    let s = builtin_store();
+    for (id, want, note) in [
+        ("fluut/gcode", &S::ALL[..], false),
+        ("fluut/linuxcnc", &S::ALL[..], true),
+        ("fluut/linuxcnc-4x", &S::ALL[..], true),
+        ("fluut/grbl", &[S::OneFilePerTool, S::Pause][..], false),
+    ] {
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        let p = Post::load(&r).unwrap().post;
+        assert_eq!(p.tool_change.styles, want, "{id}");
+        assert_eq!(!p.tool_change.m6_note.is_empty(), note, "{id}");
+        assert!(p.machine_moves.g53, "{id}");
     }
 }

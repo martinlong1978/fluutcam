@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.1"
+version = "1.2"
 name    = "RS-274/NGC G-code"
 
 [output]
@@ -60,6 +60,22 @@ supported = ["drill", "spot", "peck", "chip_break", "ream", "bore"]
 [tool_length]
 method = "g43_h"
 
+# The tool change styles a machine can choose (#80). RS-274/NGC has M6 and a
+# tool table, so all four; a child for a controller without them lists fewer.
+[tool_change]
+styles = ["one_file_per_tool", "pause", "m6_touch_off", "m6_tool_table"]
+
+# G53 moves in machine coordinates: the safe retract before a pause.
+[machine_moves]
+g53 = true
+
+# G28 and G30 go to stored positions (set with G28.1 and G30.1). A pause
+# parks at the G30 position, a common tool change position.
+[park]
+g28    = "stored"
+g30    = "stored"
+method = "g30"
+
 [blocks.header]
 lines = [
   { id = "units", line = "G21" },
@@ -78,6 +94,15 @@ lines = ["([SETUP_NAME])", "[WORK_OFFSET]"]
 
 [blocks.tool_change]
 lines = [{ id = "comment", line = "([TOOLNAME])" }, { id = "change", line = "T[T] M6" }]
+
+# The pause style (#80): the stop that names the next tool, after the
+# engine's safe retract and park, then the Z re-probe. A post whose
+# controller can probe replaces the prompt with its probing lines.
+[blocks.tool_pause]
+lines = [{ id = "stop", line = "M0 (Change to T[T]: [TOOLNAME])" }]
+
+[blocks.tool_probe]
+lines = [{ id = "prompt", line = "M0 (Set Z zero for T[T]: [TOOLNAME])" }]
 
 [blocks.spindle_on]
 lines = ["[S] M3"]

@@ -281,3 +281,105 @@ fn an_imported_post_without_an_end_gets_a_noop_end_and_a_warning() {
         other => panic!("{other:?}"),
     }
 }
+
+/// The blocks a post that offers every style needs (#80).
+const STYLE_BLOCKS: &str = "[blocks.tool_change]\nlines = ['T[T] M6']\n\
+    [blocks.tool_pause]\nlines = ['M0']\n[blocks.tool_probe]\nlines = ['M0']\n";
+
+#[test]
+fn tool_change_styles_default_to_one_file_per_tool() {
+    use fluut_model::machine::ToolChangeStyle as S;
+    let p = load("").unwrap().post;
+    assert_eq!(p.tool_change.styles, [S::OneFilePerTool]);
+    assert!(p.tool_change.m6_note.is_empty());
+    assert!(!p.machine_moves.g53);
+    assert_eq!(p.park.method, ParkMethod::None);
+    let p = load(&format!(
+        "{STYLE_BLOCKS}[tool_change]\n\
+         styles = ['one_file_per_tool', 'pause', 'm6_touch_off', 'm6_tool_table']\n\
+         m6_note = 'Needs the M6 macro.'\n\
+         [machine_moves]\ng53 = true\n\
+         [park]\ng28 = 'homing'\ng30 = 'stored'\nmethod = 'g53'\nposition = [10, 20]"
+    ))
+    .unwrap()
+    .post;
+    assert_eq!(p.tool_change.styles, S::ALL);
+    assert_eq!(p.tool_change.m6_note, "Needs the M6 macro.");
+    assert_eq!(p.park.g28, G28Meaning::Homing);
+    assert_eq!(p.park.g30, G30Meaning::Stored);
+    assert_eq!(p.park.position, Some([10.0, 20.0]));
+}
+
+#[test]
+fn each_style_needs_what_it_writes() {
+    let has = |extra: &str, want: &str| {
+        let e = errors(extra);
+        assert!(e.iter().any(|x| x.contains(want)), "{want} in {e:?}");
+    };
+    has("[tool_change]\nstyles = []", "offers no tool change style");
+    has(
+        "[tool_change]\nstyles = ['m6_tool_table']",
+        "blocks.tool_change",
+    );
+    has(
+        "[tool_change]\nstyles = ['pause']\n[blocks.tool_pause]\nlines = ['M0']",
+        "blocks.tool_probe",
+    );
+    // Without a tool table, M6 with a tool table is not offered: a post
+    // that lists only it offers nothing.
+    has(
+        &format!(
+            "{STYLE_BLOCKS}[tool_change]\nstyles = ['m6_tool_table']\n[tool_length]\nmethod = 'g43_1'"
+        ),
+        "offers no tool change style",
+    );
+    has(
+        "[tool_length]\nmethod = 'g43_1'\ntouch_off_g43 = true",
+        "touch_off_g43",
+    );
+    has(
+        "[tool_length]\nm6_applies_length = true",
+        "m6_applies_length",
+    );
+    has("[park]\nmethod = 'g28'", "park.method = \"g28\"");
+    has(
+        "[park]\nmethod = 'g30'\ng30 = 'none'",
+        "park.method = \"g30\"",
+    );
+    has(
+        "[park]\nmethod = 'g53'\nposition = [0, 0]",
+        "machine_moves.g53",
+    );
+    has(
+        "[machine_moves]\ng53 = true\n[park]\nmethod = 'g53'",
+        "park.position",
+    );
+    // A stop and a re-probe that write nothing would skip the change.
+    for b in ["tool_pause", "tool_probe"] {
+        has(&format!("[blocks.{b}]\nmode = 'noop'"), "cannot be a no-op");
+    }
+    // Masso: no G43, but M6 applies the stored length.
+    let ok = load(&format!(
+        "{STYLE_BLOCKS}[tool_change]\nstyles = ['m6_tool_table']\n\
+         [tool_length]\nmethod = 'none'\nm6_applies_length = true"
+    ));
+    assert!(ok.is_ok(), "{ok:?}");
+}
+
+#[test]
+fn without_a_tool_table_m6_with_a_tool_table_is_not_offered() {
+    use fluut_model::machine::ToolChangeStyle as S;
+    for method in ["g43_1", "none"] {
+        let l = load(&format!(
+            "{STYLE_BLOCKS}[tool_change]\nstyles = ['one_file_per_tool', 'm6_tool_table']\n\
+             [tool_length]\nmethod = '{method}'"
+        ))
+        .unwrap();
+        assert_eq!(l.post.tool_change.styles, [S::OneFilePerTool], "{method}");
+        assert!(
+            l.warnings.iter().any(|w| w.contains("no tool table")),
+            "{:?}",
+            l.warnings
+        );
+    }
+}

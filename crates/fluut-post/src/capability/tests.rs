@@ -72,3 +72,28 @@ fn tool_length_is_refused_without_a_warning() {
     assert!(c.warning().is_none());
     assert!(c.declared_by().contains(&"tool_length.method"));
 }
+
+#[test]
+fn tool_change_park_and_machine_moves_follow_d18() {
+    // A style the post cannot write is refused (#80).
+    assert_eq!(Capability::ToolChange.fallback(), Fallback::Refuse);
+    assert!(
+        Capability::ToolChange
+            .declared_by()
+            .contains(&"tool_change.styles")
+    );
+    // Without G53 the retract goes to the safe Z in work coordinates.
+    assert_eq!(Capability::MachineMoves.fallback(), Fallback::Emulate);
+    assert_eq!(
+        Capability::MachineMoves.warning(),
+        Some(WarningKind::RetractsInWorkCoordinates)
+    );
+    // Without a park, the tool stops where it is.
+    assert_eq!(Capability::Park.fallback(), Fallback::Drop);
+    assert_eq!(Capability::Park.warning(), Some(WarningKind::ParksDropped));
+    assert!(
+        Capability::ToolLength
+            .declared_by()
+            .contains(&"tool_length.touch_off_g43")
+    );
+}

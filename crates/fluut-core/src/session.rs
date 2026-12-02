@@ -1695,6 +1695,10 @@ impl Session {
                     },
                     tool_changer: m.fields.tool_changer.kind.as_str().into(),
                     has_rotary: m.has_rotary(),
+                    // Unset in a machine made before #80: posts as before.
+                    tool_change: m.fields.tool_changer.style,
+                    reprobe_z: m.fields.tool_changer.reprobe_z(),
+                    z_top: m.fields.travel.z.map(|[_, top]| top),
                 },
                 None => MachineInfo {
                     name: setups_r
@@ -1702,7 +1706,7 @@ impl Session {
                         .find_map(|s| s.as_ref().ok().and_then(|s| s.machine.clone()))
                         .unwrap_or_default(),
                     tool_changer: "atc".into(),
-                    has_rotary: false,
+                    ..MachineInfo::default()
                 },
             },
             setups,

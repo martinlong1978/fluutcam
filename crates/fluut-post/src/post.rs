@@ -5,6 +5,7 @@
 
 use crate::options::PostOption;
 use fluut_model::Resolved;
+use fluut_model::machine::ToolChangeStyle;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -31,6 +32,12 @@ pub struct Post {
     pub program: Program,
     /// How the controller takes a tool's length (issue #81).
     pub tool_length: ToolLength,
+    /// The tool change styles the controller can do (issue #80).
+    pub tool_change: ToolChange,
+    /// Moves in machine coordinates (issue #80, D18 "Machine moves G53").
+    pub machine_moves: MachineMoves,
+    /// What G28 and G30 do, and how a pause parks (issue #80).
+    pub park: Park,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
 }
@@ -359,6 +366,105 @@ impl LengthMethod {
 #[serde(default)]
 pub struct ToolLength {
     pub method: LengthMethod,
+    /// With "M6, semi-automatic with touch off": the controller keeps a
+    /// touch off in its tool table, so `G43` applies it (LinuxCNC,
+    /// PathPilot). Needs `g43_h`.
+    pub touch_off_g43: bool,
+    /// With "M6, automatic with a tool table" and no length offset: M6
+    /// applies the stored length by itself (Masso). Needs `none`.
+    pub m6_applies_length: bool,
+}
+
+/// The tool change styles a controller can do (issue #80). The machine's
+/// choice must be one of them.
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[serde(default)]
+pub struct ToolChange {
+    pub styles: Vec<ToolChangeStyle>,
+    /// Shown beside the machine setting with an M6 style, where M6 needs a
+    /// macro or a setting on the controller.
+    pub m6_note: String,
+}
+
+impl Default for ToolChange {
+    /// One file per tool writes no tool change code, so any controller can
+    /// run it: the choice of a post that declares nothing (an imported one).
+    fn default() -> ToolChange {
+        ToolChange {
+            styles: vec![ToolChangeStyle::OneFilePerTool],
+            m6_note: String::new(),
+        }
+    }
+}
+
+/// Moves in machine coordinates (D18 "Machine moves G53").
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MachineMoves {
+    /// `G53 G0` moves in machine coordinates: the safe retract before a
+    /// pause uses it.
+    pub g53: bool,
+}
+
+/// What G28 does on the controller (D18 "Park and home").
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum G28Meaning {
+    /// Not a park: unknown or not accepted.
+    #[default]
+    None,
+    /// Goes to a stored position (RS-274/NGC, LinuxCNC, grbl, Mach3).
+    Stored,
+    /// Runs the homing cycle (RepRapFirmware, Marlin).
+    Homing,
+}
+
+/// What G30 does on the controller.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum G30Meaning {
+    /// Not a park (RepRapFirmware's G30 probes; Marlin has none).
+    #[default]
+    None,
+    /// Goes to a second stored position.
+    Stored,
+}
+
+/// How the pause style parks the machine for a tool change.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+pub enum ParkMethod {
+    #[serde(rename = "g28")]
+    G28,
+    #[serde(rename = "g30")]
+    G30,
+    /// `G53 G0` to `park.position`.
+    #[serde(rename = "g53")]
+    G53,
+    /// No park: the tool stops for the change where it is, with a warning.
+    #[default]
+    #[serde(rename = "none")]
+    None,
+}
+
+impl ParkMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ParkMethod::G28 => "g28",
+            ParkMethod::G30 => "g30",
+            ParkMethod::G53 => "g53",
+            ParkMethod::None => "none",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Park {
+    pub g28: G28Meaning,
+    pub g30: G30Meaning,
+    pub method: ParkMethod,
+    /// Machine X and Y of the park position, mm, for `method = "g53"`.
+    pub position: Option<[f64; 2]>,
 }
 
 /// The option a post declares when its controller reads a program number:
@@ -366,13 +472,15 @@ pub struct ToolLength {
 pub const O_NUMBER: &str = "o_number";
 
 /// Block names (spec 05 §5.4.1).
-pub const EVENTS: [&str; 36] = [
+pub const EVENTS: [&str; 38] = [
     "program_start",
     "header",
     "footer",
     "program_end",
     "tool_change",
     "tool_length",
+    "tool_pause",
+    "tool_probe",
     "setup_start",
     "rotary_index",
     "rotary_clamp",
@@ -424,10 +532,13 @@ pub const FIRST_EVENTS: [&str; 9] = [
 pub const REQUIRED_BLOCKS: [&str; 3] = ["rapid", "feed", "program_end"];
 
 /// Blocks that may not be a no-op: writing nothing for them would drop a
-/// move, a hole, the cutter compensation, an index turn or a stop the user
-/// asked for, so the machine would cut something else without a word.
+/// move, a hole, the cutter compensation, an index turn, a stop the user
+/// asked for or the stop and re-probe of a tool change, so the machine
+/// would cut something else without a word.
 pub fn noop_forbidden(name: &str) -> bool {
-    const BLOCKS: [&str; 8] = [
+    const BLOCKS: [&str; 10] = [
+        "tool_pause",
+        "tool_probe",
         "spline",
         "cycle_start",
         "cycle_point",
@@ -549,6 +660,18 @@ impl Post {
                     .to_owned(),
             );
         }
+        // A controller without a tool table never offers "M6, automatic
+        // with a tool table" (#80): a child that changes the length method
+        // of a parent that offers it (the root offers all four) loses it.
+        if let Some(why) = post.no_tool_table() {
+            post.tool_change
+                .styles
+                .retain(|s| *s != ToolChangeStyle::M6ToolTable);
+            warnings.push(format!(
+                "tool_change.styles offers \"m6_tool_table\", but {why}; it is not offered: \
+                 list the styles the controller can do in tool_change.styles"
+            ));
+        }
         let errors = post.validate();
         if errors.is_empty() {
             Ok(LoadedPost { post, warnings })
@@ -663,6 +786,96 @@ impl Post {
         }
         if let Some(o) = self.options.get(O_NUMBER) {
             e.extend(o_number_errors(o));
+        }
+        e.extend(self.tool_change_errors());
+        e
+    }
+
+    /// Why the post cannot offer "M6, automatic with a tool table" when it
+    /// lists it: the controller has no tool table, and M6 does not apply a
+    /// stored length by itself.
+    fn no_tool_table(&self) -> Option<String> {
+        let tl = &self.tool_length;
+        let ok = tl.method == LengthMethod::G43H
+            || tl.method == LengthMethod::None && tl.m6_applies_length;
+        (self
+            .tool_change
+            .styles
+            .contains(&ToolChangeStyle::M6ToolTable)
+            && !ok)
+            .then(|| {
+                format!(
+                    "the controller has no tool table (tool_length.method = \"{}\"; set \
+                 tool_length.m6_applies_length where M6 applies the stored length by itself)",
+                    tl.method.as_str()
+                )
+            })
+    }
+
+    /// What each offered tool change style needs (#80), and the park and
+    /// length keys that go with them.
+    fn tool_change_errors(&self) -> Vec<String> {
+        use ToolChangeStyle as S;
+        let mut e = Vec::new();
+        let styles = &self.tool_change.styles;
+        let lines = |b: &str| self.blocks.get(b).is_some_and(|b| !b.lines.is_empty());
+        if styles.is_empty() {
+            e.push(
+                "tool_change.styles offers no tool change style: list at least \
+                 \"one_file_per_tool\""
+                    .to_owned(),
+            );
+        }
+        if styles.iter().any(|s| s.is_m6()) && !lines("tool_change") {
+            e.push(
+                "tool_change.styles offers an M6 style, so blocks.tool_change needs lines"
+                    .to_owned(),
+            );
+        }
+        if styles.contains(&S::Pause) {
+            for b in ["tool_pause", "tool_probe"] {
+                if !lines(b) {
+                    e.push(format!(
+                        "tool_change.styles offers \"pause\", so blocks.{b} needs lines"
+                    ));
+                }
+            }
+        }
+        let tl = &self.tool_length;
+        // `load` drops it with a warning; a post validated directly says so.
+        if let Some(why) = self.no_tool_table() {
+            e.push(format!(
+                "tool_change.styles offers \"m6_tool_table\", but {why}"
+            ));
+        }
+        if tl.touch_off_g43 && tl.method != LengthMethod::G43H {
+            e.push("tool_length.touch_off_g43 needs tool_length.method = \"g43_h\"".to_owned());
+        }
+        if tl.m6_applies_length && tl.method != LengthMethod::None {
+            e.push(
+                "tool_length.m6_applies_length is for a controller without a length offset \
+                 (tool_length.method = \"none\")"
+                    .to_owned(),
+            );
+        }
+        let p = &self.park;
+        let why = match p.method {
+            ParkMethod::G28 if p.g28 == G28Meaning::None => {
+                Some("park.g28 says G28 does not park on this controller")
+            }
+            ParkMethod::G30 if p.g30 != G30Meaning::Stored => {
+                Some("park.g30 says G30 does not go to a stored position on this controller")
+            }
+            ParkMethod::G53 if !self.machine_moves.g53 => {
+                Some("the controller has no G53 (machine_moves.g53)")
+            }
+            ParkMethod::G53 if p.position.is_none() => {
+                Some("it needs park.position, the machine X and Y")
+            }
+            _ => None,
+        };
+        if let Some(why) = why {
+            e.push(format!("park.method = \"{}\": {why}", p.method.as_str()));
         }
         e
     }
