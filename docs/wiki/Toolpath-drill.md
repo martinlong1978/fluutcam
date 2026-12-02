@@ -7,6 +7,7 @@ Type id `drill` · category: Holes · runs in Setups of kind: three_axis, indexe
 Drills holes with the drilling cycles of the machine: drill, spot, dwell, peck, chip-break, tap, ream and bore. Holes come from the round faces of the model, or from circles. If the post has no such cycle, FluutCAM writes the moves out instead.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
+- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model: moves where they would touch it are left out and reported, and places where they would touch only the stock are reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
 See [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).
 

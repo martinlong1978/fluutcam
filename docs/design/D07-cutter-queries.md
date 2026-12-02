@@ -279,6 +279,32 @@ where it changes value between samples, the transition parameter is found by bis
 `tol.solver` (the predicate is not smooth, so Brent does not apply). These are the exact trim
 points of [S 04 §4.14].
 
+**As built (2026-12-01, #46,** [plan](../superpowers/plans/2026-12-01-holder-collision.md)**).**
+`fluut_cam::collision` runs after every type in `calculate`. The parts come from
+`fluut_model::tools::Tool::parts`, which Simulate's probes use too: the cutter above its flute
+length (radius R − 0.02 mm, so a wall the cutter only touches is clear) or a wider shank from the
+flute length up, and the holder from the overall length up, each a vertical cylinder (frustums are
+not used yet). The check is a flat-cutter drop of the part's diameter (`SurfaceQuery::top_with`,
+with the part's bottom as the drop's floor, so most drops stop at the bound), against every face of
+the Setup's bodies. Where the model is more than 0.05 mm above
+the tip straight above it (a 2-D toolpath cutting a feature the model does not have) the model is
+not the material, and that place is not checked. Instead of D08's samples the moves are halved
+while a bound (`SurfaceQuery::bound_within`, the highest primitive box within the radius) does not
+clear them, down to half the smallest part radius; changes are bisected to 1 µm. In a rotary
+Setup the bodies are turned by A on a lazily built grid of A whose step moves the model by at most
+0.05 mm at its largest radius; the parts are widened and lowered by that much, and a bound from the
+primitives' radii per X bin clears most moves.
+
+The parts are also checked against the Setup's stock (`collision::Stock`), analytically: the
+block (`StrategyInput::stock`), the rotary cylinder (`RotaryInput::stock_radius`, `stock_x`, the
+same at any A), or the planar in-process stock the toolpath is given (`StrategyInput::in_process`: the stock
+after the earlier stock-updating toolpaths, from the carried stock of a child Setup), through
+`LayeredStock::top_near` and `top_along`. A part meets the stock where the stock top within its
+radius is above its bottom; no pin filter applies. The toolpath's own cuts are not taken out (#47),
+so while `TRIM_STOCK` is off the stock only warns: a second pass over the kept moves, with the
+stock alone, finds the places to report, and the stock is evaluated in the trimming pass only
+where the model is already met.
+
 ## 7. Push queries for waterline
 
 Waterline (D09 §3.4) needs the CL contour at fixed tip height z: the set of (x, y) where

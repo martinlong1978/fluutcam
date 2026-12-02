@@ -247,10 +247,23 @@ pub fn find(id: ToolpathTypeId) -> &'static dyn ToolpathType {
     }
 }
 
-/// Calculates one toolpath with its type.
+/// Calculates one toolpath with its type. Every type's result is then
+/// checked against the parts of the tool that do not cut, and trimmed where
+/// they would meet the model (spec 04 §4.14, [`crate::collision`]).
 pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
     guarded(input.toolpath, || {
-        find(input.toolpath.kind()).generate(input)
+        let ty = find(input.toolpath.kind());
+        let Some(check) = crate::collision::Check::new(input) else {
+            return ty.generate(input);
+        };
+        // The type fills 90 % of the progress, the check the rest.
+        let head = input.monitor.map(crate::collision::Head);
+        let inner = StrategyInput {
+            monitor: head.as_ref().map(|h| h as &dyn Monitor),
+            ..*input
+        };
+        let g = ty.generate(&inner)?;
+        check.apply(g, input.monitor).map_err(CamError::Path)
     })
 }
 

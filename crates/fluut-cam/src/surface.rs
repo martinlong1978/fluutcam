@@ -491,6 +491,54 @@ impl<'a> SurfaceQuery<'a> {
         z + self.stock.max(0.0)
     }
 
+    /// The highest tip of cutter `c`, not grown by the stock to leave, with
+    /// its axis through `(x, y)`, among contacts above `floor`; `None` when
+    /// nothing above `floor` is under it. For a flat cutter that is the
+    /// highest point of the bodies within its radius (D07 §6: a part of
+    /// the tool assembly as a cutter).
+    pub fn top_with(&self, c: &Cutter, x: f64, y: f64, floor: f64) -> Option<f64> {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+        let opts = DropOptions { floor, ..self.opts };
+        let mut st = SolveStats::default();
+        let mut best: Option<f64> = None;
+        for b in &self.bodies {
+            if let Some(ct) = drop(&b.q, c, x, y, &opts, &mut st)
+                && ct.tau >= floor
+            {
+                best = Some(best.map_or(ct.tau, |t| t.max(ct.tau)));
+            }
+        }
+        best
+    }
+
+    /// As [`SurfaceQuery::link_bound`], for a flat cutter of radius `r`
+    /// without the stock to leave: an upper bound of the bodies' height
+    /// within `r` of the XY move from `a` to `b`. −∞ if nothing is near.
+    pub fn bound_within(&self, r: f64, a: Point2, b: Point2) -> f64 {
+        let q = Aabb3 {
+            min: Point3::new(a.x().min(b.x()) - r, a.y().min(b.y()) - r, -1e300),
+            max: Point3::new(a.x().max(b.x()) + r, a.y().max(b.y()) + r, 1e300),
+        };
+        let mut z = f64::NEG_INFINITY;
+        for body in &self.bodies {
+            for i in body.q.bvh.query(&q) {
+                let bx = body.q.prim_box(i);
+                if bx.max.z() > z && seg_box_distance(a, b, bx) <= r {
+                    z = bx.max.z();
+                }
+            }
+        }
+        z
+    }
+
+    /// The boxes of every primitive of the bodies (faces or their patches,
+    /// edges, vertices): together they hold the bodies.
+    pub fn boxes(&self) -> impl Iterator<Item = &Aabb3> + '_ {
+        self.bodies
+            .iter()
+            .flat_map(|b| (0..b.q.prims.len() as u32).map(move |i| b.q.prim_box(i)))
+    }
+
     /// XY box of the drive faces from their edges: exact for lines,
     /// circles and ellipses. A face that bulges sideways beyond its edges
     /// is not covered. `None` if there are no drive faces.

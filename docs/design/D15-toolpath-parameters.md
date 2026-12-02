@@ -326,6 +326,13 @@ All Linking fields are class **R**.
 | `param.linking.ramp.angle` | E | angle outside (0, 90] |
 | `param.linking.ramp.plunge_tool` | W | `plunge` ramp with a tool that has `centre_cutting = false` [S 02 §2.4] |
 
+Every type's result is checked against the parts of the tool that do not cut (S 04 §4.14, D08
+§4.4):
+
+| Code | Sev | Rule |
+|---|---|---|
+| `cam.collision.trimmed` | W | the cutter above its flute length, a wider shank or the holder would meet the model (those cutting moves were left out and linked round) or the stock (kept and reported until #47) |
+
 ## 3. `contour_2d`
 
 Profile along curves, or along the projection of walls, at one or more depths, with optional
