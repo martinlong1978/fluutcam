@@ -15,6 +15,8 @@ enabled = false
 lines = ["G0 [X][Y][Z]"]
 [blocks.feed]
 lines = ["G1 [X][Y][Z] F[F]"]
+[blocks.program_end]
+lines = ["M30"]
 [options.spindle_start_delay]
 type    = "number"
 default = 0

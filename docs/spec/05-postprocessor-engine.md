@@ -121,7 +121,8 @@ feature invites, and the rules that address them:
 ### 5.2.5 Validation
 
 The resolved post MUST be checked for: undefined placeholders, blocks required by enabled
-capabilities (e.g. `arc_cw` when `arcs.enabled`), inconsistent limits (e.g. `centre_mode = "R"`
+capabilities (e.g. `arc_cw` when `arcs.enabled`), a `program_end` block (lines or a no-op: every
+post declares how its program ends, #79), inconsistent limits (e.g. `centre_mode = "R"`
 with `max_sweep_deg > 180`), and unknown keys. Errors block posting. Warnings are shown.
 
 ## 5.3 Words
@@ -159,9 +160,12 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 
 | Block | Fired when | Vectric equivalent |
 |---|---|---|
+| `program_start` | first lines of every file, after `%` and the program number, before the provenance comments (#79) | — |
 | `header` | program start | `HEADER` |
-| `footer` | program end | `FOOTER` |
+| `footer` | program end, before `program_end` | `FOOTER` |
+| `program_end` | the controller's end code, last before the closing `%`; required, may be a no-op (#79) | — |
 | `tool_change` | tool differs from previous | `TOOLCHANGE` |
+| `tool_length` | after `tool_change`, and after the header of each later file of a split program, when the controller applies the stored length (`tool_length.method = "g43_h"`, #81) | — |
 | `setup_start` | each Setup | — |
 | `rotary_index` | indexed Setup start: move rotary axis to the index angle, after the turn retract (§5.6) | — |
 | `rotary_clamp` / `rotary_unclamp` | after indexing / before rotary motion or re-index; lines default to machine `clamp`/`unclamp` codes | — |
@@ -275,6 +279,18 @@ enabled = false                            # not in v1 (OQ-07)
 enabled = true                             # false: expand to rapid/feed/dwell moves
 supported = ["drill", "spot", "peck", "chip_break", "tap", "ream", "bore"]
 
+[tool_length]                              # #81
+method = "g43_h"                           # g43_h | g43_1 | none; default g43_h
+                                           # none: a second tool in one file is refused
+
+[program]
+percent = false                            # `%` first and last in every file (#79)
+
+[options.o_number]                         # only where the controller reads a program number
+type = "number"                            # whole, >= 0; 0 writes no O line; [words.O] formats it
+default = 0
+help = "Program number, written as O<n> at the start of the program."
+
 [output]
 max_file_size = 0                          # 0 = no split; Vectric TAPE_SPLITTING
 max_segment_length = 0                     # Vectric MAXIMUM_LENGTH
@@ -321,6 +337,7 @@ dwell unit) is an option with the controller's documented default.
 ```
 post = resolve(machine.post) with machine overrides           // §5.2
 validate(post)                                                // §5.2.5
+emit % (program.percent), O<n> (option o_number > 0), block program_start, provenance
 emit block header
 for setup in setups:                                          // machining order (03 §3.9)
     emit block setup_start                                    // work offset, comments
@@ -332,7 +349,10 @@ for setup in setups:                                          // machining order
         emit block rotary_clamp
     if setup.kind == rotary and rotary clamped: emit block rotary_unclamp
     for tp in setup.toolpaths:
-        if tp.tool != prev_tool: emit block tool_change
+        if tp.tool != prev_tool:
+            if prev_tool and tool_length.method == none: refuse     // #81
+            emit block tool_change
+            if tool_length.method == g43_h: emit block tool_length
         emit block toolpath_start
         for pass in tp.result.passes:
             for seg in pass.segments:
@@ -345,7 +365,8 @@ for setup in setups:                                          // machining order
         emit block toolpath_end
     emit block setup_end
 emit block footer
-split file if output.max_file_size exceeded
+emit block program_end, then % (program.percent)
+split file if output.max_file_size exceeded                   // each file: the whole frame, next O number
 ```
 
 Setups that share a machine are posted into one program, in machining order. Setups on

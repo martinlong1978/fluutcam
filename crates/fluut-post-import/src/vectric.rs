@@ -1354,6 +1354,13 @@ impl Conv {
             }
             let _ = writeln!(o, "]");
         }
+        // Every post declares its program end; the imported footer already
+        // writes the source's own end code.
+        let _ = writeln!(
+            o,
+            "\n# The imported footer ends the program, so no end code is added."
+        );
+        let _ = writeln!(o, "[blocks.program_end]\nmode = \"noop\"");
         Some((o, name))
     }
 

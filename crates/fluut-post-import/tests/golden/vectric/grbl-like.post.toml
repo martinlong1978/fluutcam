@@ -149,3 +149,7 @@ lines = [
   { when = "!state.first_tool", line = "M3 [S]" },
   { when = "!state.first_tool", line = "([TOOLPATH_NAME])" },
 ]
+
+# The imported footer ends the program, so no end code is added.
+[blocks.program_end]
+mode = "noop"

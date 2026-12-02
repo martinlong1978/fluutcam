@@ -105,6 +105,8 @@ lines = ["G0 [X]", { when = "1 / 0 == 0", line = "(x)" }]
 lines = ["G1 [X] [BAD]"]
 [blocks.footer]
 lines = ["[ALSO_BAD]"]
+[blocks.program_end]
+lines = ["M30"]
 "#,
     )
     .unwrap();
@@ -114,7 +116,7 @@ lines = ["[ALSO_BAD]"]
 
     let mut s = MemStore::new();
     s.insert_toml(
-        "id='p'\nversion='1.0'\n[arcs]\nenabled=false\n[blocks.rapid]\nlines=[{when='1 / 0 == 0', line='G0'}]\n[blocks.feed]\nlines=['G1']",
+        "id='p'\nversion='1.0'\n[arcs]\nenabled=false\n[blocks.rapid]\nlines=[{when='1 / 0 == 0', line='G0'}]\n[blocks.feed]\nlines=['G1']\n[blocks.program_end]\nlines=['M30']",
     )
     .unwrap();
     let r = resolve_post(&s, &DefRef::parse("p").unwrap(), None).unwrap();

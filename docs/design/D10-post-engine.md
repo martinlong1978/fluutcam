@@ -187,6 +187,28 @@ help text; layers and machine `post_overrides` set `value` (`options.rs`). The c
 holds the value in use (`CompiledPost::option`); templates read `[option.NAME]` and
 `option.NAME`. A value for an undeclared option is a warning and is ignored.
 
+### 4.10 Program frame (#79)
+
+Every file is framed the same way: `%` when `program.percent`, `O<n>` when the post declares
+the `o_number` option and its value is above 0 (file k of a split program gets n + k), the
+`program_start` block and the provenance comments; at the end the `footer`, the `program_end`
+block and `%`. `program_end` is in `post::REQUIRED_BLOCKS`: a no-op declares that the controller
+needs no end code (Centroid), and a post that leaves it unset fails validation
+(`Capability::ProgramEnd`, refuse). An imported post (`origin = "imported"`) that leaves it
+unset gets an implicit no-op, since its footer carries the source's end code, and a post
+definition warning to import it again. The `%` and `O` lines are never numbered.
+
+### 4.11 Tool length (#81)
+
+`tool_length.method` (`post::LengthMethod`) says how the controller takes a tool's length.
+`Emitter::length_at_change` maps it to `Offset` (write the `tool_length` block after the tool
+change and after the header of each later split file), `Operator` (`g43_1`: nothing; FluutCAM
+never writes G43.1 from its tool library) or `Missing` (`none`: a second tool is
+`EmitError::Refused` with `Capability::ToolLength`). Validation rejects a `tool_length` block with
+lines unless the method is `g43_h`. `length_at_change` is the hook for the tool change style
+(#80), which will make `Offset` depend on "M6, automatic with a tool table", trust Masso's M6,
+and make `Missing` safe with one file per tool or a pause with a Z re-probe.
+
 ## 5. Canned cycles
 
 | Cycle kind | Typical Fanuc-family code | Expansion when unsupported |

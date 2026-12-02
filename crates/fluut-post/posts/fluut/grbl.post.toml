@@ -3,7 +3,7 @@
 # controller compensation cannot be posted.
 format  = "fluut.post/1"
 id      = "fluut/grbl"
-version = "1.0"
+version = "1.1"
 name    = "Grbl 1.1"
 extends = "fluut/gcode@1"
 
@@ -12,6 +12,11 @@ extension = "gcode"
 
 [cycles]
 enabled = false
+
+# Grbl has only G43.1, a dynamic offset; FluutCAM never writes it from its
+# tool library, so the operator sets Z for each tool (#81).
+[tool_length]
+method = "g43_1"
 
 [blocks.header]
 mode         = "patch"

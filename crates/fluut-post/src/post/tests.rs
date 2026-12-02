@@ -13,6 +13,8 @@ enabled = false
 lines = ["G0 [X][Y][Z]"]
 [blocks.feed]
 lines = ["G1 [X][Y][Z] F[F]"]
+[blocks.program_end]
+lines = ["M30"]
 "#;
 
 fn load(extra: &str) -> Result<LoadedPost, PostError> {
@@ -105,7 +107,7 @@ fn missing_motion_blocks() {
         .unwrap();
     let r = resolve_post(&s, &DefRef::parse("e").unwrap(), None).unwrap();
     match Post::load(&r) {
-        Err(PostError::Invalid(e)) => assert_eq!(e.len(), 2),
+        Err(PostError::Invalid(e)) => assert_eq!(e.len(), 3, "rapid, feed, program_end: {e:?}"),
         other => panic!("{other:?}"),
     }
 }
@@ -155,4 +157,127 @@ fn a_required_block_emptied_by_remove_is_invalid() {
         e.iter().any(|m| m.contains("`arc_cw` is required")),
         "{e:?}"
     );
+}
+
+#[test]
+fn program_end_is_required_and_a_noop_declares_it() {
+    let e = errors("[blocks.program_end]\nmode='remove'");
+    assert!(
+        e.iter()
+            .any(|m| m.contains("`program_end` is required") && m.contains("mode = \"noop\"")),
+        "{e:?}"
+    );
+    let p = load("[blocks.program_end]\nmode='noop'").unwrap().post;
+    assert!(p.declares_block("program_end"));
+    let p = load("[blocks.program_start]\nlines=['(start)']\n[program]\npercent=true")
+        .unwrap()
+        .post;
+    assert!(p.program.percent);
+    assert!(!load("").unwrap().post.program.percent, "off by default");
+}
+
+#[test]
+fn o_number_is_a_whole_number() {
+    let opt = |ty: &str, default: &str| {
+        format!("[options.o_number]\ntype='{ty}'\ndefault={default}\nhelp='Program number.'")
+    };
+    let has = |extra: &str, needle: &str| {
+        let e = errors(extra);
+        assert!(e.iter().any(|m| m.contains(needle)), "{needle}: {e:?}");
+    };
+    has(&opt("text", "'O1'"), "options.o_number must be a number");
+    has(
+        &opt("number", "1.5"),
+        "options.o_number must be a whole number",
+    );
+    has(
+        &opt("number", "-2"),
+        "options.o_number must be a whole number",
+    );
+    has(
+        &format!("{}\nvalue=2.5", opt("number", "0")),
+        "options.o_number must be a whole number",
+    );
+    assert!(load(&format!("{}\nvalue=1234", opt("number", "0"))).is_ok());
+}
+
+#[test]
+fn tool_length_method_parses_and_a_length_code_needs_g43_h() {
+    assert_eq!(
+        load("").unwrap().post.tool_length.method,
+        LengthMethod::G43H
+    );
+    for (m, want) in [
+        ("g43_h", LengthMethod::G43H),
+        ("g43_1", LengthMethod::G431),
+        ("none", LengthMethod::None),
+    ] {
+        let p = load(&format!("[tool_length]\nmethod = '{m}'"))
+            .unwrap()
+            .post;
+        assert_eq!(p.tool_length.method, want);
+        assert_eq!(want.as_str(), m);
+    }
+    assert!(matches!(
+        load("[tool_length]\nmethod = 'g43'"),
+        Err(PostError::Read(_))
+    ));
+    let block = "[blocks.tool_length]\nlines = ['G43 H[T]']";
+    assert!(load(&format!("[tool_length]\nmethod = 'g43_h'\n{block}")).is_ok());
+    for m in ["none", "g43_1"] {
+        let e = errors(&format!("[tool_length]\nmethod = '{m}'\n{block}"));
+        assert!(
+            e.iter()
+                .any(|x| x.contains("blocks.tool_length writes a length code")
+                    && x.contains(&format!("tool_length.method = \"{m}\""))),
+            "{m}: {e:?}"
+        );
+    }
+    // A post that writes G43 on its M6 line declares the block a no-op.
+    let p = load("[tool_length]\nmethod = 'none'\n[blocks.tool_length]\nmode = 'noop'");
+    assert!(p.is_ok(), "{p:?}");
+}
+
+/// A post that `MIN` would be without its end block, as a standalone file.
+fn standalone(extra: &str) -> Result<LoadedPost, PostError> {
+    let mut s = MemStore::new();
+    s.insert_toml(&format!(
+        "id = 'v'\nversion = '1.0'\n{extra}\n[arcs]\nenabled = false\n\
+         [blocks.rapid]\nlines = ['G0 [X]']\n[blocks.feed]\nlines = ['G1 [X]']\n\
+         [blocks.footer]\nlines = ['M30']"
+    ))
+    .unwrap();
+    Post::load(&resolve_post(&s, &DefRef::parse("v").unwrap(), None).unwrap())
+}
+
+/// A post imported before #79 has no end block: its footer writes the end,
+/// so the end is an implicit no-op, with a warning to import it again.
+#[test]
+fn an_imported_post_without_an_end_gets_a_noop_end_and_a_warning() {
+    let l = standalone("origin = 'imported'").unwrap();
+    assert!(l.post.blocks["program_end"].noop);
+    assert!(l.post.declares_block("program_end"));
+    assert_eq!(l.warnings.len(), 1, "{:?}", l.warnings);
+    assert!(
+        l.warnings[0].contains("import the post again"),
+        "{:?}",
+        l.warnings
+    );
+    // An imported post with its end block declared loads without a warning.
+    let l = standalone("origin = 'imported'\n[blocks.program_end]\nmode = 'noop'").unwrap();
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    // A hand-written post with no end is still refused.
+    match standalone("") {
+        Err(PostError::Invalid(e)) => {
+            assert!(
+                e.iter().any(|m| m.contains("`program_end` is required")),
+                "{e:?}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+    match standalone("origin = 'reviewed'") {
+        Err(PostError::Invalid(_)) => {}
+        other => panic!("{other:?}"),
+    }
 }
