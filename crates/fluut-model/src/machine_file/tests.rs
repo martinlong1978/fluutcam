@@ -275,3 +275,71 @@ fn numbers_are_written_as_integers_when_they_are_whole() {
     set(doc.as_table_mut(), "x", number(10000.0));
     assert_eq!(doc.to_string(), text, "an equal value is left as written");
 }
+
+#[test]
+fn a_machine_without_a_style_is_unset() {
+    let s = spec_of(COMMENTED, "shop/router@1");
+    assert_eq!(s.style, None);
+    assert!(
+        s.reprobe_z,
+        "the re-probe is on unless the file turns it off"
+    );
+    for (id, _) in BUILTIN_MACHINES {
+        let m = machine(&[], &format!("{id}@1"));
+        assert_eq!(m.fields.tool_changer.style, None, "{id}");
+    }
+}
+
+#[test]
+fn the_tool_change_style_is_read_and_written() {
+    use crate::machine::ToolChangeStyle as S;
+    let mut s = spec_of(COMMENTED, "shop/router@1");
+    s.style = Some(S::Pause);
+    s.reprobe_z = false;
+    let out = write(COMMENTED, &s, None).unwrap();
+    assert!(out.contains("style = \"pause\""), "{out}");
+    assert!(out.contains("reprobe_z = false"), "{out}");
+    assert_eq!(spec_of(&out, "shop/router@1"), s);
+    // Back to the defaults: the re-probe key goes, and so does an unset
+    // style.
+    s.reprobe_z = true;
+    s.style = None;
+    let back = write(&out, &s, None).unwrap();
+    assert!(!back.contains("style"), "{back}");
+    assert!(!back.contains("reprobe_z"), "{back}");
+    for (style, id) in [
+        (S::OneFilePerTool, "one_file_per_tool"),
+        (S::Pause, "pause"),
+        (S::M6TouchOff, "m6_touch_off"),
+        (S::M6ToolTable, "m6_tool_table"),
+    ] {
+        assert_eq!(style.as_str(), id);
+        assert_eq!(S::from_id(id), Some(style));
+        s.style = Some(style);
+        let out = write(COMMENTED, &s, None).unwrap();
+        assert_eq!(spec_of(&out, "shop/router@1").style, Some(style));
+    }
+    assert_eq!(S::ALL.len(), 4);
+}
+
+#[test]
+fn a_new_machine_makes_one_file_per_tool() {
+    use crate::machine::ToolChangeStyle as S;
+    let parent = machine(&[], "fluut/generic-3axis-router@1");
+    let parent = MachineSpec::from_fields(&parent.id, &parent.fields);
+    let text = new_extending("user/mine", "Mine", "fluut/generic-3axis-router@1");
+    let s = spec_of(&text, "user/mine@1");
+    assert_eq!(s.style, Some(S::OneFilePerTool));
+    assert_eq!(s.changer, parent.changer, "the rest comes from the parent");
+    assert_eq!(write(&text, &s, Some(&parent)).unwrap(), text);
+}
+
+#[test]
+fn an_unknown_style_is_an_error() {
+    let text = COMMENTED.replace(
+        "[tool_changer]\nkind = \"manual\"",
+        "[tool_changer]\nkind = \"manual\"\nstyle = \"teleport\"",
+    );
+    let r = Machine::resolve(&store(&[&text]), &DefRef::parse("shop/router@1").unwrap());
+    assert!(r.is_err(), "{r:?}");
+}

@@ -97,11 +97,73 @@ impl ChangerKind {
     }
 }
 
+/// How tools are changed in a program (issue #80; design "Tool change
+/// default"). The post says which of them its controller can do.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Deserialize, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolChangeStyle {
+    /// One file per tool; each starts with its tool's name and the tool it
+    /// follows, and the operator zeroes each tool. The default for a new
+    /// machine.
+    OneFilePerTool,
+    /// One file: spindle off, safe retract, park, a stop naming the next
+    /// tool and a Z re-probe at each change.
+    Pause,
+    /// One file with M6; the operator changes the tool and touches it off.
+    M6TouchOff,
+    /// One file with M6; the controller applies the length stored in its
+    /// tool table.
+    M6ToolTable,
+}
+
+impl ToolChangeStyle {
+    pub const ALL: [ToolChangeStyle; 4] = [
+        ToolChangeStyle::OneFilePerTool,
+        ToolChangeStyle::Pause,
+        ToolChangeStyle::M6TouchOff,
+        ToolChangeStyle::M6ToolTable,
+    ];
+
+    /// The id in machine and post files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolChangeStyle::OneFilePerTool => "one_file_per_tool",
+            ToolChangeStyle::Pause => "pause",
+            ToolChangeStyle::M6TouchOff => "m6_touch_off",
+            ToolChangeStyle::M6ToolTable => "m6_tool_table",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<ToolChangeStyle> {
+        ToolChangeStyle::ALL.into_iter().find(|s| s.as_str() == id)
+    }
+
+    /// The program changes tools with M6.
+    pub fn is_m6(self) -> bool {
+        matches!(
+            self,
+            ToolChangeStyle::M6TouchOff | ToolChangeStyle::M6ToolTable
+        )
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Deserialize, Default)]
 pub struct ToolChanger {
     #[serde(default)]
     pub kind: ChangerKind,
     pub slots: Option<u32>,
+    /// `None` in a file without the key (every machine made before #80):
+    /// the post's own tool change, as before.
+    pub style: Option<ToolChangeStyle>,
+    /// For [`ToolChangeStyle::Pause`]: a Z re-probe after each change;
+    /// `None` is on. Always on where the post has no tool length offset.
+    pub reprobe_z: Option<bool>,
+}
+
+impl ToolChanger {
+    pub fn reprobe_z(&self) -> bool {
+        self.reprobe_z.unwrap_or(true)
+    }
 }
 
 /// The fields of a resolved machine definition.

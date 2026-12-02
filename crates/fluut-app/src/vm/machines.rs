@@ -24,7 +24,7 @@ use crate::vm::entry::{EntryUnit, evaluate};
 use fluut_model::FieldKind;
 use fluut_model::defs::{DefRef, MemStore, Version, VersionReq};
 use fluut_model::library::{Entry, LayerKind};
-use fluut_model::machine::{ChangerKind, Direction, Machine, RotaryAxis};
+use fluut_model::machine::{ChangerKind, Direction, Machine, RotaryAxis, ToolChangeStyle};
 use fluut_model::machine_file::{self, MachineSpec};
 use fluut_model::project::{DisplayUnit, Project};
 use fluut_model::setup::resolve_all;
@@ -265,6 +265,9 @@ pub struct MachineForm {
     pub max_rapid: String,
     pub changer: ChangerKind,
     pub slots: String,
+    /// `None`: not set, the post's own tool change, as before (#80).
+    pub style: Option<ToolChangeStyle>,
+    pub reprobe_z: bool,
     pub axes: Vec<AxisForm>,
 }
 
@@ -404,6 +407,8 @@ impl MachineForm {
             max_rapid: shown(spec.max_rapid, FieldKind::Feed, unit),
             changer: spec.changer,
             slots: spec.slots.map_or_else(String::new, |n| n.to_string()),
+            style: spec.style,
+            reprobe_z: spec.reprobe_z,
             axes: spec.rotary.iter().map(|a| AxisForm::of(a, unit)).collect(),
         }
     }
@@ -518,6 +523,8 @@ impl MachineForm {
             max_rapid,
             changer: self.changer,
             slots,
+            style: self.style,
+            reprobe_z: self.reprobe_z,
             rotary,
         })
     }

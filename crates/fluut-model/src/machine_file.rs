@@ -14,7 +14,9 @@
 //! empty value is removed, so the parent's value applies again.
 
 use crate::defs::Def;
-use crate::machine::{ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis};
+use crate::machine::{
+    ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis, ToolChangeStyle,
+};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 
 #[cfg(test)]
@@ -35,6 +37,10 @@ pub struct MachineSpec {
     pub max_rapid: Option<f64>,
     pub changer: ChangerKind,
     pub slots: Option<u32>,
+    /// `None`: not set, the post's own tool change (issue #80).
+    pub style: Option<ToolChangeStyle>,
+    /// A Z re-probe after each change with the pause style.
+    pub reprobe_z: bool,
     pub rotary: Vec<RotaryAxis>,
 }
 
@@ -51,6 +57,8 @@ impl MachineSpec {
             max_rapid: f.feed.max_rapid,
             changer: f.tool_changer.kind,
             slots: f.tool_changer.slots,
+            style: f.tool_changer.style,
+            reprobe_z: f.tool_changer.reprobe_z(),
             rotary: f.axis.rotary.clone(),
         }
     }
@@ -61,7 +69,8 @@ fn parse(src: &str) -> Result<DocumentMut, String> {
 }
 
 /// The text of a new machine `id` that extends `parent` (`id@major`) and
-/// has its own name: every other value comes from the parent.
+/// has its own name: every other value comes from the parent, except the
+/// tool change style, which is one file per tool for a new machine (#80).
 pub fn new_extending(id: &str, name: &str, parent: &str) -> String {
     let q = |s: &str| Value::from(s).to_string();
     format!(
@@ -71,11 +80,15 @@ pub fn new_extending(id: &str, name: &str, parent: &str) -> String {
          id      = {}\n\
          version = \"1.0\"\n\
          name    = {}\n\
-         extends = {}\n",
+         extends = {}\n\
+         \n\
+         [tool_changer]\n\
+         style = {}\n",
         q(MACHINE_FORMAT),
         q(id),
         q(name),
-        q(parent)
+        q(parent),
+        q(ToolChangeStyle::OneFilePerTool.as_str())
     )
 }
 
@@ -150,6 +163,24 @@ pub fn write(
         &["tool_changer", "slots"],
         spec.slots.map(|n| Value::from(i64::from(n))),
         same(&|p| p.slots == spec.slots),
+    );
+    put(
+        root,
+        &["tool_changer", "style"],
+        spec.style.map(|s| Value::from(s.as_str())),
+        same(&|p| p.style == spec.style),
+    );
+    // On is the default: a file without a parent has the key only to turn
+    // the re-probe off.
+    let reprobe = match parent {
+        None if spec.reprobe_z => None,
+        _ => Some(Value::from(spec.reprobe_z)),
+    };
+    put(
+        root,
+        &["tool_changer", "reprobe_z"],
+        reprobe,
+        same(&|p| p.reprobe_z == spec.reprobe_z),
     );
     put_rotary(root, spec, parent);
     Ok(doc.to_string())
