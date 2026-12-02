@@ -289,7 +289,7 @@ impl Machine {
                     .cloned()
                     .unwrap_or(LayerId(r.id.clone())),
                 path: "tool_changer.z_probe".to_owned(),
-                msg: "z_probe = \"touch_plate\" needs a [touch_plate] table with position,                       thickness, probe_feed and max_depth"
+                msg: "z_probe = \"touch_plate\" needs a [touch_plate] table with position, thickness, probe_feed and max_depth"
                     .to_owned(),
             });
         }

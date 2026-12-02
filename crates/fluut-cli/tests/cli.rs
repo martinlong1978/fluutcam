@@ -1546,6 +1546,18 @@ fn a_touch_plate_re_probes_with_g38_2() {
         err.contains("touch plate re-probes written as stops: 1 re-probe"),
         "{err}"
     );
+    // The touch plate needs its table: the machine cannot be read, which
+    // warns, and the program is posted as with no machine.
+    let (files, err) = holes_on_machine(
+        "plate-missing",
+        "style = 'pause'\nz_probe = 'touch_plate'",
+        "fluut/linuxcnc",
+    );
+    assert!(
+        err.contains("setup.machine.missing") && err.contains("needs a [touch_plate] table"),
+        "{err}"
+    );
+    assert!(files[0].contains("T2 M6"), "{}", files[0]);
 }
 
 /// UAT-PST-30: park at the end of the program, off by default.

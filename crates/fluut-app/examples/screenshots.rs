@@ -510,7 +510,7 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "machines-tool-change",
-        shows: "The tool change style of a machine: the choices its default post can write, here One file with pauses with the Z re-probe after each change",
+        shows: "The tool change style of a machine: the choices its default post can write, here One file with pauses with a Z re-probe to the touch plate, and Park at program end",
         crop: Some((190, 120, 900, 620)),
         run: |r| {
             let combo = egui::accesskit::Role::ComboBox;
@@ -520,6 +520,18 @@ const SHOTS: &[Shot] = &[
             r.h.get_by_role_and_label(combo, "Tool change").click();
             r.h.run_steps(3);
             r.h.get_by_label("One file with pauses").click();
+            r.h.run_steps(3);
+            r.h.get_by_role_and_label(combo, "Re-probe with").click();
+            r.h.run_steps(3);
+            r.h.get_by_label("A probing cycle to the touch plate")
+                .click();
+            r.h.run_steps(3);
+            if let Some(e) = r.app().ui.machines.editor.as_mut() {
+                e.edit(fluut_app::vm::machines::Field::Plate(0), |f| {
+                    f.plate = ["-20", "-20", "12.7", "60", "50"].map(String::from);
+                    f.park_at_end = true;
+                });
+            }
             r.h.run_steps(3);
             r.h.get_by_role_and_label(combo, "Tool change")
                 .scroll_to_me();
