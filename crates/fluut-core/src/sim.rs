@@ -85,17 +85,13 @@ pub fn assembly(t: &ModelTool) -> Option<Assembly> {
             }
         }
     };
-    let holder = match (&t.holder, t.overall_length) {
-        (Some(h), Some(l)) if h.diameter > 0.0 && h.length > 0.0 => {
-            Some((0.5 * h.diameter, l, l + h.length))
-        }
-        _ => None,
-    };
+    // The same non-cutting parts that calculation avoids (spec 04 §4.14).
+    let parts = t.parts();
     Some(Assembly {
         tool,
-        flute_length: t.flute_length.filter(|f| *f > 0.0),
-        shank: t.shank_diameter.map(|d| 0.5 * d).filter(|s| *s > r),
-        holder,
+        flute_length: parts.flute_length,
+        shank: parts.shank,
+        holder: parts.holder,
     })
 }
 

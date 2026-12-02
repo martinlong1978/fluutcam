@@ -8,7 +8,7 @@ name          = "6 mm ball"
 number        = 2
 shape         = "ball"
 diameter      = 6.0
-flute_length  = 25
+flute_length  = 30
 
   [[tool.preset]]
   material  = "MDF"

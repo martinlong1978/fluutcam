@@ -53,6 +53,18 @@ pub struct Holder {
     pub length: f64,
 }
 
+/// The parts of a tool that do not cut, as heights above the tip along its
+/// axis ([`Tool::parts`]).
+#[derive(Copy, Clone, PartialEq, Debug, Default)]
+pub struct ToolParts {
+    /// The cutter does not cut above this height.
+    pub flute_length: Option<f64>,
+    /// A shank wider than the cutter: its radius, from the flute length up.
+    pub shank: Option<f64>,
+    /// The holder: radius, bottom (the overall length) and top heights.
+    pub holder: Option<(f64, f64, f64)>,
+}
+
 #[derive(Clone, PartialEq, Debug, Deserialize)]
 pub struct Tool {
     pub id: String,
@@ -162,6 +174,50 @@ impl Tool {
         let l = self.overall_length.filter(|l| l.is_finite() && *l > 0.0)?;
         let h = self.holder.as_ref().map_or(0.0, |h| h.length.max(0.0));
         Some(l + h)
+    }
+
+    /// Height of the shaped bottom above the tip: the corner radius, the
+    /// cone of a V or taper tool (a taper's corner radius left out), or the
+    /// point of a drill. Above it the cutter is straight.
+    pub fn profile_height(&self) -> f64 {
+        match self.shape {
+            ToolShape::V | ToolShape::Taper => self
+                .cone_height()
+                .unwrap_or_else(|| self.corner_radius())
+                .max(0.0),
+            ToolShape::Drill => {
+                let half = (self.point_angle() / 2.0).to_radians();
+                if half > 0.0 && half < std::f64::consts::FRAC_PI_2 {
+                    self.radius() / libm::tan(half)
+                } else {
+                    0.0
+                }
+            }
+            _ => self.corner_radius(),
+        }
+    }
+
+    /// The parts of the tool assembly that do not cut (spec 04 §4.14, D11
+    /// §5). Calculation avoids them and simulation checks them, both from
+    /// this one description.
+    pub fn parts(&self) -> ToolParts {
+        let r = self.radius();
+        let holder = match (&self.holder, self.overall_length) {
+            (Some(h), Some(l))
+                if h.diameter > 0.0 && h.length > 0.0 && l.is_finite() && l > 0.0 =>
+            {
+                Some((0.5 * h.diameter, l, l + h.length))
+            }
+            _ => None,
+        };
+        ToolParts {
+            flute_length: self.flute_length.filter(|f| f.is_finite() && *f > 0.0),
+            shank: self
+                .shank_diameter
+                .map(|d| 0.5 * d)
+                .filter(|s| s.is_finite() && *s > r),
+            holder,
+        }
     }
 
     /// Point angle of a drill in degrees (default 118, D15b §9 decision 3).
@@ -460,5 +516,34 @@ colour = "red"
             length: 40.0,
         });
         assert_eq!(t.gauge_length(), None);
+    }
+
+    #[test]
+    fn parts_are_the_flute_length_a_wider_shank_and_the_holder() {
+        let (lib, _) = ToolLibrary::parse(LIB).unwrap();
+        let mut t = lib.tools[0].clone();
+        assert_eq!(
+            t.parts(),
+            ToolParts {
+                flute_length: Some(22.0),
+                shank: None,
+                holder: Some((10.0, 60.0, 100.0)),
+            }
+        );
+        t.shank_diameter = Some(8.0);
+        assert_eq!(t.parts().shank, Some(4.0));
+        // The holder starts at the overall length: without it, no holder.
+        t.overall_length = None;
+        assert_eq!(t.parts().holder, None);
+        assert_eq!(lib.tools[1].parts(), ToolParts::default());
+        // Shaped bottoms: ball, V cone, drill point.
+        assert_eq!(lib.tools[1].profile_height(), 3.0);
+        t.shape = ToolShape::V;
+        t.half_angle_deg = Some(45.0);
+        t.tip_diameter = Some(2.0);
+        assert!((t.profile_height() - 2.0).abs() < 1e-12);
+        t.shape = ToolShape::Drill;
+        t.point_angle_deg = Some(90.0);
+        assert!((t.profile_height() - 3.0).abs() < 1e-12);
     }
 }

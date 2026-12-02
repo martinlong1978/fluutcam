@@ -116,6 +116,10 @@ match = "cam.linking.ramp_fallback"
 text = "The ramp you chose did not fit at some starts, so a plain plunge or smaller ramp was used there. Use a smaller ramp angle or radius, or accept the fallback."
 
 [[advice]]
+match = "cam.collision.trimmed"
+text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model, so those cutting moves were left out and the tool goes round them above the part, and material is left there; or it may touch the stock, where the moves are kept. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, or machine that area from another Setup. The stock does not yet count the toolpath's own earlier passes or the finishing toolpaths before it, so check the places it names with Simulate."
+
+[[advice]]
 match = "cam.region.*"
 text = "A 2-D shape calculation failed on a very thin or touching feature. Try a slightly different stepover, tolerance or stock to leave. If it still fails, report it."
 

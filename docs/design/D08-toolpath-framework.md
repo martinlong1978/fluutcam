@@ -157,6 +157,26 @@ of the predicate between neighbouring samples are bisected to `tol.solver`. Coll
 are removed from the pass, recorded as `Diagnostic { code: "cam.collision.trimmed", location }`
 with the minimum stick-out that would clear (max over the zone of required part bottom height).
 
+*As built (2026-12-01, #46):* one framework step after every type (D07 §6 as built), so 2-D, 3-D,
+indexed and rotary types are covered without changes to the strategies. Cut, lead and ramp passes
+keep their clear pieces; arcs, helices and splines that are cut become lines within their
+tolerance. A link or retract that collides is left out whole. Wherever the moves no longer join,
+the tool retracts to the toolpath's own top (its clearance, or clearance radius), moves across
+(turning A in a rotary Setup) and plunges at the plunge feed; straight up and down is clear where
+its ends are. One warning `cam.collision.trimmed` per part (holder; flute or shank) gives the
+number of places, the length of cutting moves left out, the first place, and the stick-out (holder)
+or flute length that would clear every place, rounded up to 0.1 mm. When the check runs, the type's
+progress fills 90 % of the bar and the check the rest. Viewport markers for the zones are not built.
+The parts are checked against the Setup's stock too (D07 §6 as built): the toolpath's in-process
+stock where it is given one (a child Setup's carried stock), else the stock box, or in a rotary
+Setup the stock cylinder. Body stock counts as its box. The in-process stock is the one D08 §7 already
+keeps (roughing and 2-D types take material out of it; 3-D finishing types do not); the rotary
+cylinder is never updated, and no stock is cut by the toolpath being checked (#47). Until then a
+place where a part meets only the stock keeps its moves and is reported in the same warning (moves
+kept, the stick-out or flute length that clears it, and a note to confirm with Simulate); only
+model places are trimmed, and their reported minimum includes the stock there. One constant,
+`collision::TRIM_STOCK`, makes the stock trim like the model once #47 lands.
+
 ## 5. Segment fitting [S 04 §4.3.3]
 
 Input: CL point sequence with flags (exact endpoints, transitions). Output: segments within
