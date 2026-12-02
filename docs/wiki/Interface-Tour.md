@@ -72,7 +72,7 @@ Hover over a toolpath to see its type, tool and status.
 | A toolpath | **Calculate selected**, **Simulate**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
 | The Model or a body | **Import model**, **Re-import**, **Update linked model** |
 
-See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath or a picked face has the main ones as buttons under its title; a Setup's include **Edit machine…**, and its last rows show how its machine changes tools (**Tool change**). Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
+See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath or a picked face has the main ones as buttons under its title; a Setup's include **Edit machine…**, and its last rows show how its machine changes tools (**Tool change**); the Machines window sets that, the touch plate and **Park at program end**. Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
 
 The **Model** lists the bodies of the imported files. A project with no Setup shows its model in the viewport, so you can see an import straight away. **Tool libraries** below it lists the tool library files the project refers to ([Tools](Tools)); a library that could not be loaded has a warning mark and says why.
 

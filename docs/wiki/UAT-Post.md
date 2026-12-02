@@ -305,7 +305,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   3. Replace the `[blocks.tool_length]` table with `[tool_length]` and `method = "g43_1"`, and post with `user/mine` again.
   4. Change `"g43_1"` to `"none"` and post again.
   5. Add back the `[blocks.tool_length]` table from the preconditions and post again.
-- **Expected:** Step 1: `G43 H1` follows `T1 M6`, and `G43 H2` follows `T2 M6`. Step 2: the same two lines. Step 3: the program is written with `T2 M6` and no `G43` line, with the warning `post definition: 1 warning` saying that `m6_tool_table` is not offered, since the controller has no tool table. Step 4: the same warning, then the command fails, no file is written, and the error names toolpath `Drill 5 mm` and says the post has no tool length offset, so a second tool needs one file per tool or a pause with a Z re-probe. Step 5: the command fails, and the error says `blocks.tool_length writes a length code, but tool_length.method = "none"`.
+- **Expected:** Step 1: `G43 H1` follows `T1 M6`, and `G43 H2` follows `T2 M6`. Step 2: the same two lines. Step 3: the program is written with `T2 M6` and no `G43` line, with the warning `post definition: 1 warning` saying that `m6_tool_table` is not offered, since the controller has no tool table. Step 4: the same warning; the program is written with `T2 M6` and no `G43` line (with no machine, a post without a tool table writes `M6` with a touch off). Step 5: the command fails, and the error says `blocks.tool_length writes a length code, but tool_length.method = "none"`.
 - [ ] Pass
 
 ### UAT-PST-25 One file per tool
@@ -346,10 +346,10 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Preconditions:** The work folder of UAT-PST-25.
 - **Steps:**
   1. Set `style = "m6_touch_off"` and post with `fluut/gcode`, then with `fluut/linuxcnc`.
-  2. Set `style = "m6_tool_table"` and post with `fluut/linuxcnc`. Compare with the golden `crates/fluut-cli/tests/golden/holes-linuxcnc.ngc` (the program from before the setting).
+  2. Set `style = "m6_tool_table"` and post with `fluut/linuxcnc`. Compare with the golden `crates/fluut-cli/tests/golden/holes-linuxcnc.ngc` (the program posted with no machine).
   3. Post with `fluut/grbl`.
-  4. Remove the `style` line and post with `fluut/linuxcnc` and `fluut/grbl`.
-- **Expected:** Step 1: both write `T2 M6`; `fluut/gcode` writes no `G43`, `fluut/linuxcnc` writes `G43 H2` after it (LinuxCNC keeps the touch off in its tool table). Step 2: the moves and codes are the same as the golden file; only the provenance comments differ. Step 3: the command fails and writes nothing; the error names Setup "Top", toolpath "Bore 22 mm", the style `m6_tool_table` and the post's choices `one_file_per_tool, pause`. Step 4: as before the setting: LinuxCNC writes `T2 M6` and `G43 H2`, Grbl writes `M0 (Change to T2: 5 mm drill)`.
+  4. Remove the `style` line and post with `fluut/linuxcnc`.
+- **Expected:** Step 1: both write `T2 M6`; `fluut/gcode` writes no `G43`, `fluut/linuxcnc` writes `G43 H2` after it (LinuxCNC keeps the touch off in its tool table). Step 2: the moves and codes are the same as the golden file; only the provenance comments differ. Step 3: the command fails and writes nothing; the error names Setup "Top", toolpath "Bore 22 mm", the style `m6_tool_table` and the post's choices `one_file_per_tool, pause`. Step 4: the machine takes `m6_tool_table` from the built-in machine it extends, so the program is the one of step 2.
 - [ ] Pass
 
 ### UAT-PST-28 Park and machine moves in a post
@@ -372,4 +372,34 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   4. Add `[machine_moves]` with `g53 = false` and post again.
   5. Set `method = "g30"` and `g30 = "none"`, and post again.
 - **Expected:** Step 1: `G53 G0 Z0`, then `G91 G28 X0 Y0` and `G90`. Step 2: `G28 X Y` (G28 is homing on this controller). Step 3: no park line, and the warning `parks left out: 1 park in 1 toolpath`. Step 4: the retract is `G0 Z` and the toolpaths' highest safe Z, with the warning `safe retracts in work coordinates: 1 retract in 1 toolpath`. Step 5: the command fails: `park.method = "g30": park.g30 says G30 does not go to a stored position on this controller`.
+- [ ] Pass
+
+### UAT-PST-29 A touch plate re-probe
+
+- **Preconditions:** The work folder of UAT-PST-25. In the machine file, set the `[tool_changer]` table to `style = "pause"` and `z_probe = "touch_plate"`, and add:
+
+  ```toml
+  [touch_plate]
+  position   = [-20, -20]
+  thickness  = 12.7
+  probe_feed = 60
+  max_depth  = 50
+  ```
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc` and find the tool change.
+  2. Post with `fluut/grbl -o out.gcode`.
+  3. Post with `fluut/gcode -o out.nc`.
+  4. Remove the `[touch_plate]` table and post with `fluut/linuxcnc`.
+- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same five lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the warning `setup.machine.missing` says `z_probe = "touch_plate"` needs a `[touch_plate]` table, and the program is posted as for a Setup without a machine (`T2 M6` and `G43 H2`).
+- [ ] Pass
+
+### UAT-PST-30 Park at program end
+
+- **Preconditions:** The work folder of UAT-PST-25, with `style = "m6_tool_table"` in the machine file, and the `posts` folder of UAT-PST-28.
+- **Steps:**
+  1. Post with `fluut/linuxcnc` and look at the end of the program.
+  2. Add a `[park]` table with `at_end = true` to the machine file and post again.
+  3. Set `style = "one_file_per_tool"` and post again; look at the end of both files.
+  4. Post with `user/mine` from UAT-PST-28 with `method = "none"`.
+- **Expected:** Step 1: `M5` then `M30`, with no park. Step 2: `M5`, `G53 G0 Z0`, `G91 G30 X0 Y0`, `G90`, `M30`. Step 3: both files end so. Step 4: no park line, and the warning `parks left out` names the end of the program.
 - [ ] Pass

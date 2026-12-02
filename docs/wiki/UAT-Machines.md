@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 09). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (a project machine, `shop/router-4x`, used by both Setups) and the `block` reference project (no machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 12). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (a project machine, `shop/router-4x`, used by both Setups) and the `block` reference project (no machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -111,11 +111,11 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 09). Part of 
 - **Steps:**
   1. Look at **Tool change** under **Tool changer**.
   2. Open the list.
-  3. Choose **M6, automatic with a tool table**.
+  3. Choose **M6, semi-automatic with touch off**.
   4. Choose **One file with pauses**. Clear **Re-probe Z after each change**, then click **Save** and open `machines/router-4x.machine.toml` in a text editor.
-  5. Click **Undo change** twice, then **Save**, and look at the file again.
+  5. Click **Undo change** three times, then **Save**, and look at the file again.
   6. Close the window. Select the Setup "Top" and look at the bottom of its inspector, then click **Edit machine…** in the inspector's row of buttons.
-- **Expected:** Step 1: it shows "Not set: as before (the post's own tool change)". Step 2: four choices: **One file per tool**, **One file with pauses**, **M6, semi-automatic with touch off** and **M6, automatic with a tool table** (the machine's post extends LinuxCNC). Step 3: under the list, a note says LinuxCNC runs `M6` only with a tool change set up in its INI and HAL files. Step 4: **Re-probe Z after each change** appears, ticked, under the list; the file's `[tool_changer]` table has `style = "pause"` and `reprobe_z = false`, and its comments are kept. Step 5: the list shows **M6, automatic with a tool table** again and the file has `style = "m6_tool_table"` and no `reprobe_z`. Step 6: the inspector's last rows include **Tool change** with "M6, automatic with a tool table"; **Edit machine…** opens the Machines window at "Router with rotary axis".
+- **Expected:** Step 1: it shows "M6, automatic with a tool table", the choice of the machine's file. Step 2: four choices: **One file per tool**, **One file with pauses**, **M6, semi-automatic with touch off** and **M6, automatic with a tool table** (the machine's post extends LinuxCNC). Step 3: under the list, a note says LinuxCNC runs `M6` only with a tool change set up in its INI and HAL files. Step 4: **Re-probe Z after each change** appears, ticked, under the list; the file's `[tool_changer]` table has `style = "pause"` and `reprobe_z = false`, and its comments are kept. Step 5: the list shows **M6, automatic with a tool table** again and the file has `style = "m6_tool_table"` and no `reprobe_z`. Under the list, **Park at program end** is shown in every step, cleared. Step 6: the inspector's last rows include **Tool change** with "M6, automatic with a tool table"; **Edit machine…** opens the Machines window at "Router with rotary axis".
 - [ ] Pass
 
 ### UAT-MCH-11 Only the choices the post can write
@@ -125,5 +125,17 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 09). Part of 
   1. Select "Generic 3-axis router" and click **Make a copy to edit**. Look at **Tool change**.
   2. Choose `fluut/grbl@1` in **Default post**, then open the **Tool change** list.
   3. Set **Default post** back to `fluut/gcode@1`, choose **M6, automatic with a tool table**, then choose `fluut/grbl@1` again.
-- **Expected:** Step 1: a new machine starts with **One file per tool**, and its file has `style = "one_file_per_tool"` under `[tool_changer]`. Step 2: only **One file per tool** and **One file with pauses** (Grbl has no `M6` and no tool table). Step 3: an amber note says the post `fluut/grbl@1` cannot write "M6, automatic with a tool table" and that posting with it is refused; the list still shows the choice until you change it.
+- **Expected:** Step 1: the copy keeps the built-in machine's **M6, automatic with a tool table**. Step 2: an amber note says the post `fluut/grbl@1` cannot write "M6, automatic with a tool table" and that posting with it is refused; the list offers **One file per tool** and **One file with pauses** (Grbl has no `M6` and no tool table), and still shows the M6 choice until you change it. Step 3: the note goes with `fluut/gcode@1` and comes back with `fluut/grbl@1`.
+- [ ] Pass
+
+### UAT-MCH-12 The touch plate and park at program end
+
+- **Preconditions:** UAT-MCH-10 done.
+- **Steps:**
+  1. With "Router with rotary axis" selected, choose **One file with pauses** and tick **Re-probe Z after each change**. Open **Re-probe with**.
+  2. Choose **A probing cycle to the touch plate**. Click **Save**.
+  3. Type -20 and -20 in **Touch plate at**, 12.7 in **Plate thickness**, 60 in **Probe feed** and 50 in **Max probe depth**. Tick **Park at program end**, click **Save** and open `machines/router-4x.machine.toml` in a text editor.
+  4. Choose `fluut/gcode@1` in **Default post**.
+  5. Clear **Re-probe Z after each change**.
+- **Expected:** Step 1: two choices, **A stop: you set Z zero** (shown) and **A probing cycle to the touch plate**. Step 2: the rows **Touch plate at** (X and Y), **Plate thickness**, **Probe feed** and **Max probe depth** appear; the save fails and each empty row says "Needed for the touch plate." Step 3: the file has `z_probe = "touch_plate"` under `[tool_changer]`, a `[touch_plate]` table with `position = [-20, -20]`, `thickness = 12.7`, `probe_feed = 60` and `max_depth = 50`, and `[park]` with `at_end = true`; its comments are kept. Step 4: an amber note says `fluut/gcode@1` has no probing cycle, so the re-probe will be a stop with a warning. Step 5: **Re-probe with** and the plate's rows go; **Park at program end** stays.
 - [ ] Pass

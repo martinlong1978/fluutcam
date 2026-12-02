@@ -133,3 +133,28 @@ tool (`Capability::ToolChange`), naming the Setup and toolpath and the styles th
 5. Wiki (Machines-and-Posts, Post-G-code), spec 05 and 02, D18 engine support, D13b, UAT cases,
    screenshots. Six checks. Commit.
 6. Merge `origin/main`, rerun all six checks, report.
+
+## Follow-up after the maintainer's answers
+
+1. No backward compatibility: a machine without `style` makes one file per tool, in the model,
+   the window and posting. The "not set" state and the code kept for it go; the built-in
+   machines and the sample projects' machines say `m6_tool_table`, so their goldens keep their
+   output. A project without a machine posts as an automatic changer: the post's first of
+   `m6_tool_table`, `m6_touch_off`, `pause`, else `one_file_per_tool`. With concrete styles a
+   second tool on a post without a length offset is never refused, so that refusal goes.
+2. Touch plate re-probe, a machine setting (the plate belongs to the machine):
+   `tool_changer.z_probe` (`prompt`, the default, or `touch_plate`) and a `[touch_plate]` table
+   (`position`, `thickness`, `probe_feed`, `max_depth`). The post declares `probe.g38_2` and a
+   `tool_probe_cycle` block with `[PROBE_X]`, `[PROBE_Y]`, `[PROBE_DEPTH]`, `[PROBE_FEED]` and
+   `[PLATE_THICKNESS]`. The root has the block (G0 over the plate, `G91 G38.2 Z-depth F`, `G90`,
+   `G10 L20 P0 Z thickness`, `G0 Z[ZH]`) but not `g38_2`, since D18 has no probing row for the
+   other controllers; LinuxCNC and grbl set it. Without it: the `tool_probe` stop, with the
+   warning "touch plate re-probes written as stops" (capability Probe, Emulate).
+3. Park at program end, a machine setting `[park] at_end`, off by default: the pause's retract
+   and park before the footer of the last file and of each file of one file per tool, with the
+   same warnings. In the Machines window under the tool change rows; command reach through
+   **Edit machine…** as before.
+4. One file per tool writes no M6: kept.
+
+Tests first for each; goldens `linuxcnc-touch-plate.nc` and `linuxcnc-park-at-end.nc`; UAT-MCH-12,
+UAT-PST-29 and 30.

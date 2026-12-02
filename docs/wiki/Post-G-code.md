@@ -74,19 +74,21 @@ FluutCAM is early software. Before you put a tool in material:
 
 ## Tool changes and the post you choose
 
-How a program changes tools is a setting of your machine: **Tool change** in the [Machines window](Machines-and-Posts#the-machines-window). With it set:
+How a program changes tools is a setting of your machine: **Tool change** in the [Machines window](Machines-and-Posts#the-machines-window). A machine that does not set it makes one file per tool.
 
 - **One file per tool** writes a file for each tool. Each file starts with comments that name its tool and the tool before it, then the header, the Setup's work offset and the toolpaths of that tool, and ends with `M30`. Fit the tool and zero Z before you run each file.
-- **One file with pauses** writes one file that stops at each change: the spindle stops, the tool rises (`G53 G0 Z0`), the machine parks (`G91 G30 X0 Y0`, then `G90`), and `M0 (Change to T2: 5 mm drill)` waits for you. Then `M0 (Set Z zero for T2: 5 mm drill)` waits while you set Z zero for the new tool, unless you turned the re-probe off. The first tool gets only a comment, `(Tool T1: 6 mm flat)`: fit it and zero Z before you start.
+- **One file with pauses** writes one file that stops at each change: the spindle stops, the tool rises (`G53 G0 Z0`), the machine parks (`G91 G30 X0 Y0`, then `G90`), and `M0 (Change to T2: 5 mm drill)` waits for you. Then `M0 (Set Z zero for T2: 5 mm drill)` waits while you set Z zero for the new tool, unless you turned the re-probe off. With a touch plate, the program probes it instead: `G38.2` down to the plate, `G10 L20 P0` with the plate's thickness, then up. The first tool gets only a comment, `(Tool T1: 6 mm flat)`: fit it and zero Z before you start.
 - **M6, semi-automatic with touch off** and **M6, automatic with a tool table** write the post's tool change (`T2 M6`). The second applies the tool table's length (`G43 H2`); the first writes `G43 H2` only where the controller keeps your touch off in its tool table (LinuxCNC).
 
-A post that cannot write your machine's choice stops the post with a message that names the style and the choices the post offers: Grbl, for example, has no `M6`. A machine without the setting posts as below, the post's own tool change:
+A post that cannot write your machine's choice stops the post with a message that names the style and the choices the post offers: Grbl, for example, has no `M6`. With **Park at program end** on, each program ends with the safe retract and the park.
+
+A Setup without a machine posts as an automatic changer would:
 
 - **LinuxCNC** writes `T1 M6` and a tool length offset (`G43 H1`) at each tool change, so the length in LinuxCNC's tool table is used. Set each tool's length there.
-- **Grbl** has no tool changer, so it writes a stop that tells you which tool to fit: `M0 (Change to T1: 12 mm flat)`. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.
-- **Generic G-code** (`fluut/gcode`) is the plain RS-274 core the other two are built on. It writes no tool length offset: touch off each tool before you run it.
+- **Grbl** has no `M6`, so it pauses at each change: it parks, stops with `M0 (Change to T2: 5 mm drill)`, then asks you to set Z zero. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.
+- **Generic G-code** (`fluut/gcode`) is the plain RS-274 core the other two are built on. It writes `T1 M6` but no tool length offset: touch off each tool before you run it.
 
-Grbl, and controllers with no tool length offset at all, cannot take a stored length for each tool. A post for a controller with no offset (`tool_length.method = "none"`) refuses a program with a second tool, and names the toolpath where it changes ([Machines and posts](Machines-and-Posts#tool-length)).
+Grbl, and controllers with no tool length offset at all, cannot take a stored length for each tool: choose one file per tool, or a pause with a Z re-probe ([Machines and posts](Machines-and-Posts#tool-length)).
 
 ## Rotary and indexed Setups
 
