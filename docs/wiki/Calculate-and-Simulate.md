@@ -62,7 +62,7 @@ Where one of these would touch the model or the stock, the cutting moves there a
 
 The toolpath then has a warning, `cam.collision.trimmed`, one per part, with what it would touch (the model, the stock, or both), the places left out, and the stick-out or flute length that would clear them all, for example:
 
-> the holder would touch the model and the stock in 6 places: 762.5 mm of cutting moves were left out and linked round above the part, the first at (40.095, 21.736, -11.000); it may touch the stock in 6 more places: 1290.6 mm of cutting moves were kept, the first at (40.484, 22.526, -9.000); a stick-out (overall length) of at least 29.0 mm would clear it. The stock does not yet count this toolpath's own earlier passes or the finishing toolpaths before it, so check these places with Simulate
+> the holder would touch the model and the stock in 44 places: 2053.2 mm of cutting moves were left out and linked round above the part, the first at (40.484, 22.526, -9.000); a stick-out (overall length) of at least 27.0 mm would clear it
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
 
