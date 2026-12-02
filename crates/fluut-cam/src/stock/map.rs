@@ -20,7 +20,6 @@
 //!   cell edge lies on the stock's edge, and the outer ring of cells holds
 //!   no material.
 
-use super::clip_y;
 use crate::region::{Loop2, Region2, Vertex};
 use fluut_geom::{Point2, Point3};
 use fluut_model::tools::{Tool, ToolShape};
@@ -683,9 +682,23 @@ impl TopMap {
         // Samples at most half a cell apart at the top radius.
         let step = 0.5 * self.dx.min(top.max(1e-3) * self.dy);
         let mut dirty: Option<Dirty> = None;
-        let mut low = self.low;
-        let mut positions = Vec::new();
+        // Runs along X at one A, runs round A at one X, and positions
+        // sampled along the other moves. A cell is lowered by one real
+        // position of a run: the one nearest its middle.
+        let mut positions: Vec<Run> = Vec::new();
         for_rotary_pieces(segs, |a, b, e| {
+            let same = |u: f64, v: f64| (u - v).abs() <= 1e-9;
+            if same(a.1, b.1) && same(a.2, b.2) && (same(a.3, b.3) || same(a.0, b.0)) {
+                let (aa, ab) = (a.3.to_radians(), b.3.to_radians());
+                positions.push(Run {
+                    x: (a.0.min(b.0), a.0.max(b.0)),
+                    y: a.1,
+                    z: a.2,
+                    a: (aa.min(ab), aa.max(ab)),
+                    e,
+                });
+                return;
+            }
             let da = (b.3 - a.3).to_radians().abs() * a.2.max(b.2).max(top);
             let len = (b.0 - a.0)
                 .abs()
@@ -695,80 +708,141 @@ impl TopMap {
             let n = ((len / step).ceil() as usize).clamp(1, 1 << 20);
             for k in 0..=n {
                 let f = k as f64 / n as f64;
-                positions.push((
-                    a.0 + (b.0 - a.0) * f,
-                    a.1 + (b.1 - a.1) * f,
-                    a.2 + (b.2 - a.2) * f,
-                    (a.3 + (b.3 - a.3) * f).to_radians(),
+                let x = a.0 + (b.0 - a.0) * f;
+                let at = (a.3 + (b.3 - a.3) * f).to_radians();
+                positions.push(Run {
+                    x: (x, x),
+                    y: a.1 + (b.1 - a.1) * f,
+                    z: a.2 + (b.2 - a.2) * f,
+                    a: (at, at),
                     e,
-                ));
+                });
             }
         });
         let (nx, ny) = (self.nx, self.ny);
         let (x0, y0, dx, dy) = (self.x0, self.y0, self.dx, self.dy);
-        let levels = Arc::make_mut(&mut self.levels);
-        let cells = &mut levels[0];
-        for (xt, yt, zt, at, e) in positions {
+        // Each run's columns and (wrapping) rows, and the runs by band of
+        // rows, so that the bands are carved in parallel.
+        let reach_of = |p: &Run| {
+            let (yt, zt, e) = (p.y, p.z, p.e);
             if e >= r || zt <= 0.0 {
-                continue;
+                return None;
             }
             let reach = r - e;
-            let i0 = ((xt - reach - x0) / dx).floor().max(0.0) as usize;
-            let i1 = ((((xt + reach - x0) / dx).floor() + 1.0).max(0.0) as usize).min(nx);
+            let i0 = ((p.x.0 - reach - x0) / dx).floor().max(0.0) as usize;
+            let i1 = ((((p.x.1 + reach - x0) / dx).floor() + 1.0).max(0.0) as usize).min(nx);
             if i0 >= i1 {
-                continue;
+                return None;
             }
             let w = if zt > reach + yt.abs() {
                 libm::asin((reach + yt.abs()) / zt)
             } else {
                 FRAC_PI_2
             };
-            let j0 = ((at - w - y0) / dy).floor() as i64 - 1;
-            let j1 = ((at + w - y0) / dy).floor() as i64 + 1;
-            let span = ((j1 - j0 + 1) as usize).min(ny);
-            for jj in 0..span {
-                let j = (j0 + jj as i64).rem_euclid(ny as i64) as usize;
-                let t0 = y0 + j as f64 * dy;
-                let (p0, p1) = phi_range(t0 - at, t0 + dy - at);
-                let amax = p0.abs().max(p1.abs());
-                if amax >= FRAC_PI_2 {
-                    continue;
-                }
-                let (s0, s1) = (libm::sin(p0), libm::sin(p1));
-                let c = libm::cos(amax);
-                for i in i0..i1 {
-                    let cell = &mut cells[j * nx + i];
-                    if !cell.is_finite() {
-                        continue;
-                    }
-                    let rho = f64::from(*cell);
-                    let cx0 = x0 + i as f64 * dx;
-                    let dxm = (cx0 - xt).abs().max((cx0 + dx - xt).abs());
-                    let (ylo, yhi) = (
-                        0.0f64.min(rho * s0).min(rho * s1),
-                        0.0f64.max(rho * s0).max(rho * s1),
-                    );
-                    let lat = (ylo - yt).abs().max((yhi - yt).abs());
-                    let d = (dxm * dxm + lat * lat).sqrt() + e;
-                    if d > r {
-                        continue;
-                    }
-                    let v = (zt + tool.h(d)) / c;
-                    if v < rho {
-                        *cell = up(v);
-                        low = low.min(*cell);
-                        let cd = Dirty {
-                            i0: i,
-                            i1: i + 1,
-                            j0: j,
-                            j1: j + 1,
-                        };
-                        dirty = Some(dirty.map_or(cd, |o| o.join(cd)));
-                    }
-                }
+            let j0 = ((p.a.0 - w - y0) / dy).floor() as i64 - 1;
+            let j1 = ((p.a.1 + w - y0) / dy).floor() as i64 + 1;
+            let span = ((j1 - j0 + 1).max(0) as usize).min(ny);
+            Some((i0, i1, j0.rem_euclid(ny as i64) as usize, span))
+        };
+        let spans: Vec<_> = positions.par_iter().map(reach_of).collect();
+        let bands = ny.div_ceil(BAND);
+        let mut by_band: Vec<Vec<u32>> = vec![Vec::new(); bands];
+        for (k, sp) in spans.iter().enumerate() {
+            let Some((i0, i1, j0, span)) = *sp else {
+                continue;
+            };
+            let mut j = j0;
+            let mut left = span;
+            while left > 0 {
+                let b = j / BAND;
+                by_band[b].push(k as u32);
+                let run = ((b + 1) * BAND).min(ny) - j;
+                left = left.saturating_sub(run);
+                j = (j + run) % ny;
             }
+            let d = if j0 + span <= ny {
+                Dirty {
+                    i0,
+                    i1,
+                    j0,
+                    j1: j0 + span,
+                }
+            } else {
+                Dirty {
+                    i0,
+                    i1,
+                    j0: 0,
+                    j1: ny,
+                }
+            };
+            dirty = Some(dirty.map_or(d, |o| o.join(d)));
         }
-        self.low = low;
+        let levels = Arc::make_mut(&mut self.levels);
+        let lowest = levels[0]
+            .par_chunks_mut(BAND * nx)
+            .zip(by_band.par_iter())
+            .enumerate()
+            .map(|(bi, (rows, list))| {
+                let mut low = f32::INFINITY;
+                let band_rows = rows.len() / nx;
+                for &k in list {
+                    let p = &positions[k as usize];
+                    let (yt, zt, e) = (p.y, p.z, p.e);
+                    let Some((i0, i1, j0, span)) = spans[k as usize] else {
+                        continue;
+                    };
+                    let mid = 0.5 * (p.a.0 + p.a.1);
+                    let half = 0.5 * (p.a.1 - p.a.0);
+                    for jr in 0..band_rows {
+                        let j = bi * BAND + jr;
+                        if (j + ny - j0) % ny >= span {
+                            continue;
+                        }
+                        let t0 = y0 + j as f64 * dy;
+                        // The A of the run nearest the row's middle.
+                        let off = t0 + 0.5 * dy - mid;
+                        let off = off - TAU * ((off + PI) / TAU).floor();
+                        let at = mid + off.clamp(-half, half);
+                        let (p0, p1) = phi_range(t0 - at, t0 + dy - at);
+                        let amax = p0.abs().max(p1.abs());
+                        if amax >= FRAC_PI_2 {
+                            continue;
+                        }
+                        let (s0, s1) = (libm::sin(p0), libm::sin(p1));
+                        let c = libm::cos(amax);
+                        let row = &mut rows[jr * nx..(jr + 1) * nx];
+                        for (i, cell) in row.iter_mut().enumerate().take(i1).skip(i0) {
+                            if !cell.is_finite() {
+                                continue;
+                            }
+                            let rho = f64::from(*cell);
+                            if rho <= zt {
+                                continue;
+                            }
+                            let cx0 = x0 + i as f64 * dx;
+                            let xt = (cx0 + 0.5 * dx).clamp(p.x.0, p.x.1);
+                            let dxm = (cx0 - xt).abs().max((cx0 + dx - xt).abs());
+                            let (ylo, yhi) = (
+                                0.0f64.min(rho * s0).min(rho * s1),
+                                0.0f64.max(rho * s0).max(rho * s1),
+                            );
+                            let lat = (ylo - yt).abs().max((yhi - yt).abs());
+                            let d = (dxm * dxm + lat * lat).sqrt() + e;
+                            if d > r {
+                                continue;
+                            }
+                            let v = (zt + tool.h(d)) / c;
+                            if v < rho {
+                                *cell = up(v);
+                                low = low.min(*cell);
+                            }
+                        }
+                    }
+                }
+                low
+            })
+            .reduce(|| f32::INFINITY, f32::min);
+        self.low = self.low.min(lowest);
         dirty
     }
 
@@ -784,7 +858,7 @@ impl TopMap {
         let rot = |y: f64, z: f64| (y * c - z * s, y * s + z * c);
         let (nx, ny) = (self.nx, self.ny);
         // Per column, the turned polygons.
-        let polys: Vec<Vec<Vec<(f64, f64)>>> = (0..nx)
+        let polys: Vec<Vec<[(f64, f64); 4]>> = (0..nx)
             .into_par_iter()
             .map(|i| {
                 let mut out = Vec::new();
@@ -798,12 +872,12 @@ impl TopMap {
                         self.y0 + j as f64 * self.dy,
                         self.y0 + (j + 1) as f64 * self.dy,
                     );
-                    let pts: Vec<(f64, f64)> = match self.kind {
+                    let pts: [(f64, f64); 4] = match self.kind {
                         MapKind::Planar => {
                             if v <= floor {
                                 continue;
                             }
-                            vec![rot(a, floor), rot(b, floor), rot(b, v), rot(a, v)]
+                            [rot(a, floor), rot(b, floor), rot(b, v), rot(a, v)]
                         }
                         MapKind::Cylindrical => {
                             if v <= 0.0 {
@@ -816,7 +890,7 @@ impl TopMap {
                                 rot(r * st, r * ct)
                             };
                             let mid = v / libm::cos(0.5 * self.dy);
-                            vec![(0.0, 0.0), at(a, v), at(0.5 * (a + b), mid), at(b, v)]
+                            [(0.0, 0.0), at(a, v), at(0.5 * (a + b), mid), at(b, v)]
                         }
                     };
                     out.push(pts);
@@ -857,8 +931,7 @@ impl TopMap {
                     let j1 = ((((b - oy) / g).floor() + 1.0).max(0.0) as usize).min(cy);
                     for (j, v) in col.iter_mut().enumerate().take(j1).skip(j0) {
                         let (c0, c1) = (oy + j as f64 * g, oy + (j + 1) as f64 * g);
-                        let q = clip_y(p, c0, c1);
-                        let z = q.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max);
+                        let z = top_in_slab(p, c0, c1);
                         if z.is_finite() {
                             *v = v.max(up(z));
                         }
@@ -877,6 +950,26 @@ impl TopMap {
         m.holes = true;
         m
     }
+}
+
+/// The highest point of the convex polygon `p` between `y0` and `y1`
+/// (`-∞` when they do not meet): its corners in the slab and where its
+/// edges cross the slab's sides.
+fn top_in_slab(p: &[(f64, f64); 4], y0: f64, y1: f64) -> f64 {
+    let mut m = f64::NEG_INFINITY;
+    for i in 0..4 {
+        let (a, b) = (p[i], p[(i + 1) % 4]);
+        if a.0 >= y0 && a.0 <= y1 {
+            m = m.max(a.1);
+        }
+        for edge in [y0, y1] {
+            if (a.0 < edge) != (b.0 < edge) {
+                let t = (edge - a.0) / (b.0 - a.0);
+                m = m.max(a.1 + t * (b.1 - a.1));
+            }
+        }
+    }
+    m
 }
 
 /// A straight piece of a cutting move: tip from `a` to `b`, standing off
@@ -965,6 +1058,18 @@ fn for_pieces<'s>(
             }
         }
     }
+}
+
+/// A tool position, or a run of them along X at one A or round A at one
+/// X, in machine coordinates: X range, Y, Z, A range (radians) and the
+/// chord tolerance.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    x: (f64, f64),
+    y: f64,
+    z: f64,
+    a: (f64, f64),
+    e: f64,
 }
 
 /// The cutting moves of a rotary toolpath as straight machine moves
