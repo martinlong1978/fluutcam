@@ -235,10 +235,19 @@ limits_deg  = []
 [tool_changer]
 kind   = "atc"                                 # none | manual | atc
 slots  = 8
+style  = "m6_tool_table"                       # one_file_per_tool | pause | m6_touch_off
+                                               # | m6_tool_table (#80); absent: the post's
+                                               # own tool change, as before
+reprobe_z = true                               # pause: a Z re-probe after each change
+                                               # (default true; always where the post has
+                                               # no length offset)
 
 [post_overrides]                               # machine-specific post tweaks (05 §5.2.3)
 "words.F.decimals" = 0
 ```
+
+The tool change style must be one the post offers (05 §5.6); a new machine made in the Machines
+window is `one_file_per_tool`. The top of the Z travel is where a pause's `G53` retract goes.
 
 Travel limits and the rotary `centre` are machine coordinates of the **spindle gauge line**, the
 point where a tool of zero length would have its tip, as the soft limits of most controls. Tool

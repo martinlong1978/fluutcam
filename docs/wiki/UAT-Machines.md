@@ -104,3 +104,26 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 09). Part of 
   4. Set **Max cutting feed** to `3000` and click **Save**. Look at the Messages tab.
 - **Expected:** Step 2: without calculating, the toolpaths warn that their feed is above the machine's maximum (`param.tool_params.feed.machine_max`, 2000 mm/min against 1500). Step 3: the Machines window opens at "Generic 3-axis router (copy)", with "Used by: Top", and the **Machine id** greyed out with "Setups use this machine, so its id cannot change.". Step 4: the warnings go away.
 - [ ] Pass
+
+### UAT-MCH-10 How tools are changed
+
+- **Preconditions:** A copy of `flipside` in a work folder, open, with the Machines window open and "Router with rotary axis" selected.
+- **Steps:**
+  1. Look at **Tool change** under **Tool changer**.
+  2. Open the list.
+  3. Choose **M6, automatic with a tool table**.
+  4. Choose **One file with pauses**. Clear **Re-probe Z after each change**, then click **Save** and open `machines/router-4x.machine.toml` in a text editor.
+  5. Click **Undo change** twice, then **Save**, and look at the file again.
+  6. Close the window. Select the Setup "Top" and look at the bottom of its inspector, then click **Edit machine…** in the inspector's row of buttons.
+- **Expected:** Step 1: it shows "Not set: as before (the post's own tool change)". Step 2: four choices: **One file per tool**, **One file with pauses**, **M6, semi-automatic with touch off** and **M6, automatic with a tool table** (the machine's post extends LinuxCNC). Step 3: under the list, a note says LinuxCNC runs `M6` only with a tool change set up in its INI and HAL files. Step 4: **Re-probe Z after each change** appears, ticked, under the list; the file's `[tool_changer]` table has `style = "pause"` and `reprobe_z = false`, and its comments are kept. Step 5: the list shows **M6, automatic with a tool table** again and the file has `style = "m6_tool_table"` and no `reprobe_z`. Step 6: the inspector's last rows include **Tool change** with "M6, automatic with a tool table"; **Edit machine…** opens the Machines window at "Router with rotary axis".
+- [ ] Pass
+
+### UAT-MCH-11 Only the choices the post can write
+
+- **Preconditions:** UAT-MCH-01 done.
+- **Steps:**
+  1. Select "Generic 3-axis router" and click **Make a copy to edit**. Look at **Tool change**.
+  2. Choose `fluut/grbl@1` in **Default post**, then open the **Tool change** list.
+  3. Set **Default post** back to `fluut/gcode@1`, choose **M6, automatic with a tool table**, then choose `fluut/grbl@1` again.
+- **Expected:** Step 1: a new machine starts with **One file per tool**, and its file has `style = "one_file_per_tool"` under `[tool_changer]`. Step 2: only **One file per tool** and **One file with pauses** (Grbl has no `M6` and no tool table). Step 3: an amber note says the post `fluut/grbl@1` cannot write "M6, automatic with a tool table" and that posting with it is refused; the list still shows the choice until you change it.
+- [ ] Pass

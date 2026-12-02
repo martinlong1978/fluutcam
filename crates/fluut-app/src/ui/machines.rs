@@ -15,11 +15,11 @@ use crate::posts::PostChoice;
 use crate::text::{data, tr, tr_args};
 use crate::vm::machines::{
     AxisField, Errors, Field, MachineEditor, MachineForm, MachineRow, SaveError, new_from, rows,
-    unit_label,
+    style_label_id, unit_label,
 };
 use eframe::egui::{self, RichText};
 use fluut_model::FieldKind;
-use fluut_model::machine::{ChangerKind, Direction};
+use fluut_model::machine::{ChangerKind, Direction, ToolChangeStyle};
 use std::path::Path;
 
 /// Width of a number entry.
@@ -310,11 +310,80 @@ fn form(
         if e.form.changer == ChangerKind::Atc {
             single(ui, e, parent, Field::Slots, NUMBER, "", errors);
         }
+        tool_change_rows(ui, e, posts);
     });
+    tool_change_notes(ui, e, posts);
 
     heading(ui, "machines-group-axes");
     axes(ui, e, errors);
     copy
+}
+
+/// A check box row for `field`, named by its label.
+fn check(ui: &mut egui::Ui, e: &mut MachineEditor, field: Field, on: bool, enabled: bool) {
+    let named = label(ui, field);
+    let mut v = on;
+    let r = ui
+        .add_enabled(enabled, egui::Checkbox::without_text(&mut v))
+        .labelled_by(named)
+        .on_hover_text(tr(field.help_id()));
+    // Screen readers name the box by its row.
+    r.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, v, tr(field.label_id()))
+    });
+    if r.changed() {
+        e.edit(field, |f| {
+            if field == Field::Reprobe {
+                f.reprobe_z = v;
+            }
+        });
+    }
+    ui.label("");
+    ui.end_row();
+}
+
+/// The tool change style (#80): only the choices the machine's default
+/// post can write, and the re-probe of a pause. Rows of the Tool changer
+/// grid.
+fn tool_change_rows(ui: &mut egui::Ui, e: &mut MachineEditor, posts: &[PostChoice]) {
+    let choices = e.form.style_choices(posts);
+    let current = e.form.style;
+    let mut options: Vec<(Option<ToolChangeStyle>, String)> = Vec::new();
+    if current.is_none() {
+        options.push((None, tr(style_label_id(None))));
+    }
+    for s in &choices.offered {
+        options.push((Some(*s), tr(style_label_id(Some(*s)))));
+    }
+    if let Some(s) = current
+        && !choices.offered.contains(&s)
+    {
+        options.push((Some(s), tr(style_label_id(Some(s)))));
+    }
+    choice(ui, e, Field::Style, current, &options, |f, v| f.style = v);
+    if e.form.style == Some(ToolChangeStyle::Pause) {
+        let forced = !choices.length_offset;
+        let on = e.form.reprobe_z || forced;
+        check(ui, e, Field::Reprobe, on, !e.read_only() && !forced);
+    }
+}
+
+/// Under the Tool changer grid: a style the post cannot write, why the
+/// re-probe is locked, and the post's M6 note.
+fn tool_change_notes(ui: &mut egui::Ui, e: &MachineEditor, posts: &[PostChoice]) {
+    let choices = e.form.style_choices(posts);
+    let wrapped = |ui: &mut egui::Ui, text: RichText| {
+        ui.add(egui::Label::new(text).wrap());
+    };
+    if let Some(p) = e.form.style_problem(posts) {
+        wrapped(ui, RichText::new(p).color(c(brand::AMBER)));
+    }
+    if e.form.style == Some(ToolChangeStyle::Pause) && !choices.length_offset {
+        wrapped(ui, RichText::new(tr("machines-reprobe-always")).weak());
+    }
+    if e.form.style.is_some_and(ToolChangeStyle::is_m6) && !choices.m6_note.is_empty() {
+        wrapped(ui, RichText::new(data(&choices.m6_note)).weak());
+    }
 }
 
 fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {

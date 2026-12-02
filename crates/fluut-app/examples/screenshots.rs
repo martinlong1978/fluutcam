@@ -509,6 +509,24 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "machines-tool-change",
+        shows: "The tool change style of a machine: the choices its default post can write, here One file with pauses with the Z re-probe after each change",
+        crop: Some((190, 120, 900, 620)),
+        run: |r| {
+            let combo = egui::accesskit::Role::ComboBox;
+            r.h.get_by_role_and_label(combo, "Tool change")
+                .scroll_to_me();
+            r.h.run_steps(3);
+            r.h.get_by_role_and_label(combo, "Tool change").click();
+            r.h.run_steps(3);
+            r.h.get_by_label("One file with pauses").click();
+            r.h.run_steps(3);
+            r.h.get_by_role_and_label(combo, "Tool change")
+                .scroll_to_me();
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "settings",
         shows: "Settings: the update check, which is off until you turn it on",
         crop: Some((400, 355, 480, 170)),

@@ -26,7 +26,7 @@ warning: post: arcs written as lines: 85 moves in 3 toolpaths
   ...
 ```
 
-The program covers every enabled toolpath of every Setup, in order, as one file. A post can ask for more than one file; FluutCAM then names the extra files `name.2.ngc`, `name.3.ngc` and lists them all in the status bar.
+The program covers every enabled toolpath of every Setup, in order, as one file. A post can ask for more than one file, and a machine whose tool change is **One file per tool** gets one file for each tool ([Machines and posts](Machines-and-Posts#the-machines-window)); FluutCAM then names the extra files `name.2.ngc`, `name.3.ngc` and lists them all in the status bar.
 
 ## What the program looks like
 
@@ -36,7 +36,7 @@ Open the file in a text editor. A LinuxCNC program starts like this:
 (FluutCAM 0.1.0)
 (Project: Block)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.1, fluut/linuxcnc@1.1)
+(Layers: fluut/gcode@1.2, fluut/linuxcnc@1.2)
 (Post hash: sha256:...)
 G21
 G17 G40 G49 G80 G90 G94
@@ -73,6 +73,14 @@ FluutCAM is early software. Before you put a tool in material:
 5. **Remember what FluutCAM does not know:** your clamps, your vise, your machine's limits and anything on the table. The [simulation](Calculate-and-Simulate) checks the tool and holder against the stock and part only.
 
 ## Tool changes and the post you choose
+
+How a program changes tools is a setting of your machine: **Tool change** in the [Machines window](Machines-and-Posts#the-machines-window). With it set:
+
+- **One file per tool** writes a file for each tool. Each file starts with comments that name its tool and the tool before it, then the header, the Setup's work offset and the toolpaths of that tool, and ends with `M30`. Fit the tool and zero Z before you run each file.
+- **One file with pauses** writes one file that stops at each change: the spindle stops, the tool rises (`G53 G0 Z0`), the machine parks (`G91 G30 X0 Y0`, then `G90`), and `M0 (Change to T2: 5 mm drill)` waits for you. Then `M0 (Set Z zero for T2: 5 mm drill)` waits while you set Z zero for the new tool, unless you turned the re-probe off. The first tool gets only a comment, `(Tool T1: 6 mm flat)`: fit it and zero Z before you start.
+- **M6, semi-automatic with touch off** and **M6, automatic with a tool table** write the post's tool change (`T2 M6`). The second applies the tool table's length (`G43 H2`); the first writes `G43 H2` only where the controller keeps your touch off in its tool table (LinuxCNC).
+
+A post that cannot write your machine's choice stops the post with a message that names the style and the choices the post offers: Grbl, for example, has no `M6`. A machine without the setting posts as below, the post's own tool change:
 
 - **LinuxCNC** writes `T1 M6` and a tool length offset (`G43 H1`) at each tool change, so the length in LinuxCNC's tool table is used. Set each tool's length there.
 - **Grbl** has no tool changer, so it writes a stop that tells you which tool to fit: `M0 (Change to T1: 12 mm flat)`. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.

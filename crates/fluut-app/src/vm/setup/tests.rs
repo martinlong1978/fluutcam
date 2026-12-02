@@ -1134,6 +1134,7 @@ fn a_machine_with_only_a_rotary_axis_along_y_says_it_is_not_supported() {
             name: "B".into(),
             parallel_to: "Y".into(),
         }],
+        tool_change: None,
     });
     Arc::make_mut(&mut b.project.setups[0]).machine = Some("shop/router-b@1".into());
     let v = vm(&b, &id);
@@ -1406,4 +1407,41 @@ fn taking_the_parents_kind_is_one_undo_step() {
     undo(&mut j);
     let s = undo(&mut j);
     assert_eq!(s.project, before.project);
+}
+
+/// The Setup's inspector shows how its machine changes tools (#80), and
+/// **Edit machine…** to change it.
+#[test]
+fn the_inspector_shows_the_machines_tool_change_style() {
+    use fluut_model::machine::ToolChangeStyle;
+    let j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    let id = s.project.setups[0].id.clone();
+    let info = |s: &Snapshot| {
+        vm(s, &id)
+            .info
+            .into_iter()
+            .find(|(k, _)| k == "Tool change")
+            .map(|(_, v)| v)
+    };
+    assert_eq!(
+        info(&s).as_deref(),
+        Some("Not set: as before (the post's own tool change)")
+    );
+    let mut b = Snapshot::clone(&s);
+    for m in &mut b.machines {
+        m.tool_change = Some(ToolChangeStyle::Pause);
+    }
+    assert_eq!(info(&b).as_deref(), Some("One file with pauses"));
+    // A Setup without a machine has no row.
+    Arc::make_mut(&mut b.project.setups[0]).machine = None;
+    let mut b2 = b.clone();
+    for st in &mut b2.project.setups {
+        Arc::make_mut(st).machine = None;
+    }
+    assert_eq!(info(&b2), None);
+    assert!(
+        crate::vm::ribbon::RibbonVm::inspector_commands(crate::vm::ribbon::Target::Setup)
+            .contains(&crate::vm::ribbon::Command::EditMachine)
+    );
 }

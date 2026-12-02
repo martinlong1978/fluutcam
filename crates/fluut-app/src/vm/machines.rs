@@ -19,6 +19,7 @@
 
 use super::fmt_num;
 use super::inspector::num_text;
+use crate::posts::PostChoice;
 use crate::text::{data, tr, tr_args};
 use crate::vm::entry::{EntryUnit, evaluate};
 use fluut_model::FieldKind;
@@ -162,6 +163,10 @@ pub enum Field {
     MaxRapid,
     Changer,
     Slots,
+    /// The tool change style (#80).
+    Style,
+    /// The Z re-probe of a pause.
+    Reprobe,
     Axis(usize, AxisField),
     /// Adding or removing an axis.
     Axes,
@@ -175,6 +180,8 @@ impl Field {
             self,
             Field::Post
                 | Field::Changer
+                | Field::Style
+                | Field::Reprobe
                 | Field::Axes
                 | Field::Axis(
                     _,
@@ -197,6 +204,8 @@ impl Field {
             Field::MaxRapid => "machines-field-max-rapid",
             Field::Changer => "machines-field-changer",
             Field::Slots => "machines-field-slots",
+            Field::Style => "machines-field-style",
+            Field::Reprobe => "machines-field-reprobe",
             Field::Axes => "machines-field-axes",
             Field::Axis(_, a) => match a {
                 AxisField::Name => "machines-field-axis-name",
@@ -223,6 +232,8 @@ impl Field {
             Field::MaxRapid => "machines-help-max-rapid",
             Field::Changer => "machines-help-changer",
             Field::Slots => "machines-help-slots",
+            Field::Style => "machines-help-style",
+            Field::Reprobe => "machines-help-reprobe",
             Field::Axes => "machines-help-axes",
             Field::Axis(_, a) => match a {
                 AxisField::Name => "machines-help-axis-name",
@@ -273,6 +284,34 @@ pub struct MachineForm {
 
 /// Errors by field, for display under each.
 pub type Errors = BTreeMap<Field, String>;
+
+/// The message of a tool change style's name; `None` is a machine without
+/// the setting, which posts as before (#80).
+pub fn style_label_id(s: Option<ToolChangeStyle>) -> &'static str {
+    match s {
+        None => "machines-style-unset",
+        Some(ToolChangeStyle::OneFilePerTool) => "machines-style-one-file-per-tool",
+        Some(ToolChangeStyle::Pause) => "machines-style-pause",
+        Some(ToolChangeStyle::M6TouchOff) => "machines-style-m6-touch-off",
+        Some(ToolChangeStyle::M6ToolTable) => "machines-style-m6-tool-table",
+    }
+}
+
+/// What the machine's default post says about the tool change setting.
+#[derive(Clone, PartialEq, Debug)]
+pub struct StyleChoices {
+    /// The styles to offer.
+    pub offered: Vec<ToolChangeStyle>,
+    /// Shown beside the setting with an M6 style.
+    pub m6_note: String,
+    /// The post has a tool length offset: the re-probe of a pause can be
+    /// turned off.
+    pub length_offset: bool,
+    /// The post is in the library. Without one (no post, or one that is
+    /// gone), every style is offered: the post is chosen when posting,
+    /// which refuses a style it cannot write.
+    pub known: bool,
+}
 
 fn unit_of(kind: FieldKind, unit: DisplayUnit) -> EntryUnit {
     EntryUnit::of(kind, unit)
@@ -411,6 +450,41 @@ impl MachineForm {
             reprobe_z: spec.reprobe_z,
             axes: spec.rotary.iter().map(|a| AxisForm::of(a, unit)).collect(),
         }
+    }
+
+    /// The tool change styles the machine's default post can write.
+    pub fn style_choices(&self, posts: &[PostChoice]) -> StyleChoices {
+        let id = self.post.split('@').next().unwrap_or_default();
+        match posts.iter().find(|p| !id.is_empty() && p.id == id) {
+            Some(p) => StyleChoices {
+                offered: p.styles.clone(),
+                m6_note: p.m6_note.clone(),
+                length_offset: p.length_offset,
+                known: true,
+            },
+            None => StyleChoices {
+                offered: ToolChangeStyle::ALL.to_vec(),
+                m6_note: String::new(),
+                length_offset: true,
+                known: false,
+            },
+        }
+    }
+
+    /// Why the chosen style will not post with the machine's default post,
+    /// if it will not.
+    pub fn style_problem(&self, posts: &[PostChoice]) -> Option<String> {
+        let s = self.style?;
+        let c = self.style_choices(posts);
+        (c.known && !c.offered.contains(&s)).then(|| {
+            tr_args(
+                "machines-style-not-offered",
+                &[
+                    ("post", &self.post),
+                    ("style", &tr(style_label_id(Some(s)))),
+                ],
+            )
+        })
     }
 
     /// The text of a text field; `None` for a choice or a missing axis.

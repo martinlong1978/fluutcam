@@ -164,8 +164,10 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 | `header` | program start | `HEADER` |
 | `footer` | program end, before `program_end` | `FOOTER` |
 | `program_end` | the controller's end code, last before the closing `%`; required, may be a no-op (#79) | — |
-| `tool_change` | tool differs from previous | `TOOLCHANGE` |
-| `tool_length` | after `tool_change`, and after the header of each later file of a split program, when the controller applies the stored length (`tool_length.method = "g43_h"`, #81) | — |
+| `tool_change` | tool differs from previous, with an M6 tool change style or none set (#80) | `TOOLCHANGE` |
+| `tool_length` | after the tool change, and after the header of each later file of a split program, when the controller applies the stored length (§5.6; `tool_length.method = "g43_h"`, #81) | — |
+| `tool_pause` | the stop that names the next tool, with the "pause" style, after the engine's safe retract and park (#80); not a no-op | — |
+| `tool_probe` | the Z re-probe after `tool_pause`, when the machine asks for it or the post has no length offset (#80); not a no-op | — |
 | `setup_start` | each Setup | — |
 | `rotary_index` | indexed Setup start: move rotary axis to the index angle, after the turn retract (§5.6) | — |
 | `rotary_clamp` / `rotary_unclamp` | after indexing / before rotary motion or re-index; lines default to machine `clamp`/`unclamp` codes | — |
@@ -243,7 +245,8 @@ sum      = term , { ( "+" | "-" ) , term } ;
 term     = unary , { ( "*" | "/" ) , unary } ;
 unary    = [ "-" ] , atom ;
 atom     = number | string | "true" | "false" | path | call | "(" , expr , ")" ;
-path     = ident , { "." , ident } ;           (* roots: tool machine setup toolpath state *)
+path     = ident , { "." , ident } ;           (* roots: tool machine setup toolpath state;
+                                                  machine.tool_change is the style id, #80 *)
 call     = ( "abs" | "round" | "min" | "max" ) , "(" , expr , { "," , expr } , ")" ;
 string   = "'" , { char - "'" } , "'" ;
 ```
@@ -282,6 +285,23 @@ supported = ["drill", "spot", "peck", "chip_break", "tap", "ream", "bore"]
 [tool_length]                              # #81
 method = "g43_h"                           # g43_h | g43_1 | none; default g43_h
                                            # none: a second tool in one file is refused
+                                           # (with no tool change style set)
+touch_off_g43     = false                  # m6_touch_off: G43 applies a touch off (#80)
+m6_applies_length = false                  # m6_tool_table without G43: M6 applies it (Masso)
+
+[tool_change]                              # #80: the machine's style must be one of these
+styles  = ["one_file_per_tool", "pause", "m6_touch_off", "m6_tool_table"]
+                                           # undeclared: ["one_file_per_tool"]
+m6_note = ""                               # shown beside the machine setting with an M6 style
+
+[machine_moves]                            # #80
+g53 = true                                 # G53 G0 in machine coordinates
+
+[park]                                     # #80, D18 "Park and home"
+g28      = "stored"                        # stored | homing | none
+g30      = "stored"                        # stored | none
+method   = "g30"                           # g28 | g30 | g53 | none: how a pause parks
+position = [0, 0]                          # g53: machine X and Y, mm
 
 [program]
 percent = false                            # `%` first and last in every file (#79)
@@ -350,9 +370,17 @@ for setup in setups:                                          // machining order
     if setup.kind == rotary and rotary clamped: emit block rotary_unclamp
     for tp in setup.toolpaths:
         if tp.tool != prev_tool:
-            if prev_tool and tool_length.method == none: refuse     // #81
-            emit block tool_change
-            if tool_length.method == g43_h: emit block tool_length
+            if machine.tool_change not in post.tool_change.styles: refuse   // #80
+            if style unset and prev_tool and tool_length.method == none: refuse  // #81
+            emit spindle and coolant off
+            match machine.tool_change:                                // #80
+                unset | m6_touch_off | m6_tool_table: emit block tool_change
+                one_file_per_tool: if prev_tool: footer, program_end, new file
+                                   (frame, provenance, tool comments), header, setup_start
+                pause: if prev_tool: safe retract (G53 G0 Z top, else rapid to [ZH]
+                       with a warning), park (by park.method), block tool_pause,
+                       block tool_probe if re-probing; else a comment naming the tool
+            if length_at_change == offset: emit block tool_length
         emit block toolpath_start
         for pass in tp.result.passes:
             for seg in pass.segments:
@@ -368,6 +396,26 @@ emit block footer
 emit block program_end, then % (program.percent)
 split file if output.max_file_size exceeded                   // each file: the whole frame, next O number
 ```
+
+**Tool change style (#80).** The machine's `tool_changer.style` (02 §2.3) chooses how tools
+change; the post lists the styles its controller can do in `tool_change.styles`, and a style it
+does not list is refused at the first tool. The tool's length (`length_at_change`):
+
+| Style | Length written |
+|---|---|
+| not set | by `tool_length.method`, as before #80 |
+| `one_file_per_tool` | none: the operator zeroes each tool |
+| `pause` | none when re-probing (`reprobe_z`, always where the method is `none`); else `tool_length` with `g43_h` |
+| `m6_touch_off` | `tool_length` only with `touch_off_g43` |
+| `m6_tool_table` | `tool_length` with `g43_h`; none with `m6_applies_length` |
+
+An M6 style needs the `tool_change` block, `pause` the `tool_pause` and `tool_probe` blocks, and
+`m6_tool_table` a tool table (`g43_h`) or `m6_applies_length`; a post that lists `m6_tool_table`
+without either does not offer it, with a definition warning. Each file of one file per tool
+starts, after the provenance comments, with `(Tool k of n: T<t> <name>)` and `(Follows T<t>:
+<name>)`, `(First tool)` or, for a file split for size, `(Same tool as the file before)`. Each
+later file of a split program, for size or for a tool, repeats the Setup's `setup_start` (its
+work offset) after the header. `machine.tool_change` in conditions is the style id, or `""`.
 
 Setups that share a machine are posted into one program, in machining order. Setups on
 different machines produce separate programs. The user MAY also post a single Setup or a single

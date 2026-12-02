@@ -1406,3 +1406,110 @@ fn the_tool_length_method_decides_the_length_code() {
     .unwrap_err();
     assert!(e.contains("blocks.tool_length writes a length code"), "{e}");
 }
+
+/// `holes` (two tools) on a machine whose tool change is `style`, posted
+/// with `post`. Returns the files written (`out.nc`, `out.2.nc`, …) and
+/// the error stream (#80).
+fn holes_on_machine(name: &str, style: &str, post: &str) -> (Vec<String>, String) {
+    let d = tmp(name);
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    for f in ["holes.step", "tools/shop.toml"] {
+        std::fs::copy(here(&format!("projects/holes/{f}")), d.join(f)).unwrap();
+    }
+    let project = std::fs::read_to_string(here("projects/holes/holes.fluut"))
+        .unwrap()
+        .replace(
+            "material = \"MDF\"",
+            "material = \"MDF\"\nmachine  = \"shop/router@1\"",
+        );
+    std::fs::write(d.join("holes.fluut"), project).unwrap();
+    std::fs::write(
+        d.join("machines/router.machine.toml"),
+        format!(
+            "format = 'fluut.machine/1'\nid = 'shop/router'\nversion = '1.0'\n\
+             name = 'Router'\nextends = 'fluut/generic-3axis-router@1'\n\
+             [tool_changer]\n{style}\n"
+        ),
+    )
+    .unwrap();
+    let out = d.join("out.nc");
+    let o = fluut(&[
+        "post",
+        d.join("holes.fluut").to_str().unwrap(),
+        "--post",
+        post,
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let files = ["out.nc", "out.2.nc", "out.3.nc"]
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(d.join(f)).ok())
+        .collect();
+    (files, String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+/// UAT-PST-25: one file per tool.
+#[test]
+fn one_file_per_tool_writes_a_program_for_each_tool() {
+    let (files, err) = holes_on_machine(
+        "style-files",
+        "style = 'one_file_per_tool'",
+        "fluut/linuxcnc",
+    );
+    assert_eq!(files.len(), 2, "{err}");
+    assert!(files[0].contains("(Tool 1 of 2: T1 "), "{}", files[0]);
+    assert!(files[0].contains("(First tool)"));
+    assert!(files[1].contains("(Tool 2 of 2: T2 "), "{}", files[1]);
+    assert!(files[1].contains("(Follows T1: "));
+    for f in &files {
+        assert!(!f.contains("M6") && !f.contains("G43"), "{f}");
+        assert!(f.trim_end().ends_with("M30"), "{f}");
+        assert!(f.contains("G54"), "each file has the work offset: {f}");
+    }
+}
+
+/// UAT-PST-26: one file with pauses, with and without the Z re-probe.
+#[test]
+fn a_pause_parks_stops_and_asks_for_a_re_probe() {
+    let (files, err) = holes_on_machine("style-pause", "style = 'pause'", "fluut/grbl");
+    assert_eq!(files.len(), 1, "{err}");
+    let l: Vec<&str> = files[0].lines().collect();
+    let i = l.iter().position(|x| x.starts_with("G53 G0 Z")).unwrap();
+    assert_eq!(l[i - 1], "M5");
+    assert_eq!(l[i + 1], "G91 G30 X0 Y0");
+    assert_eq!(l[i + 2], "G90");
+    assert!(l[i + 3].starts_with("M0 (Change to T2: "), "{}", l[i + 3]);
+    assert!(
+        l[i + 4].starts_with("M0 (Set Z zero for T2: "),
+        "{}",
+        l[i + 4]
+    );
+    // Without the re-probe, LinuxCNC applies the stored length instead.
+    let (files, _) = holes_on_machine(
+        "style-pause-table",
+        "style = 'pause'\nreprobe_z = false",
+        "fluut/linuxcnc",
+    );
+    let l: Vec<&str> = files[0].lines().collect();
+    let i = l
+        .iter()
+        .position(|x| x.starts_with("M0 (Change to T2"))
+        .unwrap();
+    assert_eq!(l[i + 1], "G43 H2");
+    assert!(!files[0].contains("Set Z zero"));
+}
+
+/// UAT-PST-27: M6 styles, and a style the post cannot write.
+#[test]
+fn m6_styles_and_a_style_the_post_cannot_write() {
+    let (files, _) = holes_on_machine("style-m6", "style = 'm6_touch_off'", "fluut/gcode");
+    assert!(files[0].contains("T2 M6") && !files[0].contains("G43"));
+    let (files, err) = holes_on_machine("style-refused", "style = 'm6_tool_table'", "fluut/grbl");
+    assert!(files.is_empty(), "nothing is written");
+    assert!(
+        err.contains("toolpath \"Bore 22 mm\": cannot post: the machine's tool change style \"m6_tool_table\""),
+        "{err}"
+    );
+    assert!(err.contains("one_file_per_tool, pause"), "{err}");
+}

@@ -1181,6 +1181,7 @@ impl RibbonVm {
                 C::CalculateSelected,
                 C::Simulate,
                 C::NewSetupBasedOn,
+                C::EditMachine,
                 C::Rename,
                 C::Delete,
             ],

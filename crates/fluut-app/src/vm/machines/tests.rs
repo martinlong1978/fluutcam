@@ -473,6 +473,8 @@ fn every_field_has_help_text() {
         Field::MaxRapid,
         Field::Changer,
         Field::Slots,
+        Field::Style,
+        Field::Reprobe,
     ];
     for a in [
         AxisField::Name,
@@ -574,4 +576,108 @@ fn the_form_keeps_the_unit_it_was_typed_in() {
     e.save(&d, &[]).unwrap();
     let text = std::fs::read_to_string(dir.join("machines/router-4x.machine.toml")).unwrap();
     assert!(text.contains("max_cut   = 8000"), "{text}");
+}
+
+// ---- Tool change style (#80) ----
+
+fn with_post(post: &str) -> MachineForm {
+    let mut f = editor_for(
+        &folder("style-form", &[]),
+        "fluut/generic-3axis-router",
+        &project(&[]),
+    )
+    .form;
+    f.post = post.to_owned();
+    f
+}
+
+#[test]
+fn the_tool_change_choices_come_from_the_machines_post() {
+    use ToolChangeStyle as S;
+    let posts = crate::posts::choices();
+    let grbl = with_post("fluut/grbl@1").style_choices(posts);
+    assert_eq!(grbl.offered, [S::OneFilePerTool, S::Pause]);
+    assert!(grbl.known && grbl.length_offset && grbl.m6_note.is_empty());
+    let lcnc = with_post("fluut/linuxcnc@1").style_choices(posts);
+    assert_eq!(lcnc.offered, S::ALL);
+    assert!(
+        lcnc.m6_note.contains("hal_manualtoolchange"),
+        "{}",
+        lcnc.m6_note
+    );
+    // No post, or one the library does not have: every choice, since the
+    // post is chosen when posting.
+    for p in ["", "shop/gone@1"] {
+        let c = with_post(p).style_choices(posts);
+        assert_eq!(c.offered, S::ALL, "{p}");
+        assert!(!c.known, "{p}");
+    }
+}
+
+#[test]
+fn a_style_the_post_cannot_write_is_flagged() {
+    let posts = crate::posts::choices();
+    let mut f = with_post("fluut/grbl@1");
+    assert_eq!(f.style_problem(posts), None, "unset is fine");
+    f.style = Some(ToolChangeStyle::M6ToolTable);
+    let p = f.style_problem(posts).unwrap();
+    assert!(p.contains("fluut/grbl@1"), "{p}");
+    f.style = Some(ToolChangeStyle::Pause);
+    assert_eq!(f.style_problem(posts), None);
+    f.post = "shop/gone@1".into();
+    f.style = Some(ToolChangeStyle::M6ToolTable);
+    assert_eq!(
+        f.style_problem(posts),
+        None,
+        "an unknown post is not judged"
+    );
+}
+
+#[test]
+fn every_style_has_a_label_and_unset_says_as_before() {
+    let unset = crate::text::tr(style_label_id(None));
+    assert!(unset.contains("as before"), "{unset}");
+    let mut seen = vec![unset];
+    for s in ToolChangeStyle::ALL {
+        let l = crate::text::tr(style_label_id(Some(s)));
+        assert!(!l.contains("machines-"), "{l}");
+        assert!(!seen.contains(&l), "{l}");
+        seen.push(l);
+    }
+}
+
+#[test]
+fn the_style_and_re_probe_are_undo_steps_and_saved() {
+    let dir = folder("style-save", &[("router-4x.machine.toml", SHOP)]);
+    let file = dir.join("machines/router-4x.machine.toml");
+    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    assert_eq!(e.form.style, None, "a machine from before #80 is unset");
+    assert!(e.form.reprobe_z);
+    e.edit(Field::Style, |f| f.style = Some(ToolChangeStyle::Pause));
+    e.edit(Field::Reprobe, |f| f.reprobe_z = false);
+    e.undo();
+    assert!(e.form.reprobe_z);
+    e.redo();
+    e.save(&defs(&dir), &[]).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("style = \"pause\""), "{text}");
+    assert!(text.contains("reprobe_z = false"), "{text}");
+    assert!(text.contains("kind = \"manual\""), "{text}");
+    let rows = rows(&defs(&dir), &project(&[]));
+    let again =
+        MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
+    assert_eq!(again.form.style, Some(ToolChangeStyle::Pause));
+    assert!(!again.form.reprobe_z);
+}
+
+#[test]
+fn a_new_machine_starts_with_one_file_per_tool() {
+    let dir = folder("style-new", &[]);
+    let d = defs(&dir);
+    let rows = rows(&d, &project(&[]));
+    let made = new_from(row(&rows, "fluut/generic-3axis-router"), &rows, &dir).unwrap();
+    let d = defs(&dir);
+    let rows = super::rows(&d, &project(&[]));
+    let e = MachineEditor::open(row(&rows, &made.id), &d, DisplayUnit::Mm).unwrap();
+    assert_eq!(e.form.style, Some(ToolChangeStyle::OneFilePerTool));
 }
