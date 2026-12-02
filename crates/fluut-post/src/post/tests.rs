@@ -354,8 +354,13 @@ fn each_style_needs_what_it_writes() {
         "[machine_moves]\ng53 = true\n[park]\nmethod = 'g53'",
         "park.position",
     );
+    // A probing cycle needs its lines.
+    has(
+        "[probe]\ng38_2 = true\n[blocks.tool_probe_cycle]\nmode = 'remove'",
+        "probe.g38_2 is set, so blocks.tool_probe_cycle needs lines",
+    );
     // A stop and a re-probe that write nothing would skip the change.
-    for b in ["tool_pause", "tool_probe"] {
+    for b in ["tool_pause", "tool_probe", "tool_probe_cycle"] {
         has(&format!("[blocks.{b}]\nmode = 'noop'"), "cannot be a no-op");
     }
     // Masso: no G43, but M6 applies the stored length.

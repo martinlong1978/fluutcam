@@ -25,7 +25,9 @@ use crate::vm::entry::{EntryUnit, evaluate};
 use fluut_model::FieldKind;
 use fluut_model::defs::{DefRef, MemStore, Version, VersionReq};
 use fluut_model::library::{Entry, LayerKind};
-use fluut_model::machine::{ChangerKind, Direction, Machine, RotaryAxis, ToolChangeStyle};
+use fluut_model::machine::{
+    ChangerKind, Direction, Machine, RotaryAxis, ToolChangeStyle, TouchPlate, ZProbe,
+};
 use fluut_model::machine_file::{self, MachineSpec};
 use fluut_model::project::{DisplayUnit, Project};
 use fluut_model::setup::resolve_all;
@@ -167,6 +169,12 @@ pub enum Field {
     Style,
     /// The Z re-probe of a pause.
     Reprobe,
+    /// How the re-probe sets Z: a stop or the touch plate.
+    ZProbe,
+    /// The touch plate: X, Y, thickness, probe feed, maximum depth.
+    Plate(usize),
+    /// Retract and park at the end of each program.
+    ParkAtEnd,
     Axis(usize, AxisField),
     /// Adding or removing an axis.
     Axes,
@@ -182,6 +190,8 @@ impl Field {
                 | Field::Changer
                 | Field::Style
                 | Field::Reprobe
+                | Field::ZProbe
+                | Field::ParkAtEnd
                 | Field::Axes
                 | Field::Axis(
                     _,
@@ -206,6 +216,12 @@ impl Field {
             Field::Slots => "machines-field-slots",
             Field::Style => "machines-field-style",
             Field::Reprobe => "machines-field-reprobe",
+            Field::ZProbe => "machines-field-z-probe",
+            Field::Plate(0 | 1) => "machines-field-plate-position",
+            Field::Plate(2) => "machines-field-plate-thickness",
+            Field::Plate(3) => "machines-field-probe-feed",
+            Field::Plate(_) => "machines-field-probe-depth",
+            Field::ParkAtEnd => "machines-field-park-at-end",
             Field::Axes => "machines-field-axes",
             Field::Axis(_, a) => match a {
                 AxisField::Name => "machines-field-axis-name",
@@ -234,6 +250,12 @@ impl Field {
             Field::Slots => "machines-help-slots",
             Field::Style => "machines-help-style",
             Field::Reprobe => "machines-help-reprobe",
+            Field::ZProbe => "machines-help-z-probe",
+            Field::Plate(0 | 1) => "machines-help-plate-position",
+            Field::Plate(2) => "machines-help-plate-thickness",
+            Field::Plate(3) => "machines-help-probe-feed",
+            Field::Plate(_) => "machines-help-probe-depth",
+            Field::ParkAtEnd => "machines-help-park-at-end",
             Field::Axes => "machines-help-axes",
             Field::Axis(_, a) => match a {
                 AxisField::Name => "machines-help-axis-name",
@@ -276,26 +298,46 @@ pub struct MachineForm {
     pub max_rapid: String,
     pub changer: ChangerKind,
     pub slots: String,
-    /// `None`: not set, the post's own tool change, as before (#80).
-    pub style: Option<ToolChangeStyle>,
+    /// How tools are changed (#80).
+    pub style: ToolChangeStyle,
     pub reprobe_z: bool,
+    pub z_probe: ZProbe,
+    /// The touch plate as typed: X, Y, thickness, probe feed, maximum
+    /// depth.
+    pub plate: [String; 5],
+    pub park_at_end: bool,
     pub axes: Vec<AxisForm>,
 }
 
 /// Errors by field, for display under each.
 pub type Errors = BTreeMap<Field, String>;
 
-/// The message of a tool change style's name; `None` is a machine without
-/// the setting, which posts as before (#80).
-pub fn style_label_id(s: Option<ToolChangeStyle>) -> &'static str {
+/// The message of a tool change style's name (#80).
+pub fn style_label_id(s: ToolChangeStyle) -> &'static str {
     match s {
-        None => "machines-style-unset",
-        Some(ToolChangeStyle::OneFilePerTool) => "machines-style-one-file-per-tool",
-        Some(ToolChangeStyle::Pause) => "machines-style-pause",
-        Some(ToolChangeStyle::M6TouchOff) => "machines-style-m6-touch-off",
-        Some(ToolChangeStyle::M6ToolTable) => "machines-style-m6-tool-table",
+        ToolChangeStyle::OneFilePerTool => "machines-style-one-file-per-tool",
+        ToolChangeStyle::Pause => "machines-style-pause",
+        ToolChangeStyle::M6TouchOff => "machines-style-m6-touch-off",
+        ToolChangeStyle::M6ToolTable => "machines-style-m6-tool-table",
     }
 }
+
+/// The message of a re-probe's name.
+pub fn z_probe_label_id(z: ZProbe) -> &'static str {
+    match z {
+        ZProbe::Prompt => "machines-z-probe-prompt",
+        ZProbe::TouchPlate => "machines-z-probe-touch-plate",
+    }
+}
+
+/// The unit of each touch plate value.
+const PLATE_KINDS: [FieldKind; 5] = [
+    FieldKind::Length,
+    FieldKind::Length,
+    FieldKind::Length,
+    FieldKind::Feed,
+    FieldKind::Length,
+];
 
 /// What the machine's default post says about the tool change setting.
 #[derive(Clone, PartialEq, Debug)]
@@ -307,6 +349,8 @@ pub struct StyleChoices {
     /// The post has a tool length offset: the re-probe of a pause can be
     /// turned off.
     pub length_offset: bool,
+    /// The post has a probing cycle for the touch plate.
+    pub probe: bool,
     /// The post is in the library. Without one (no post, or one that is
     /// gone), every style is offered: the post is chosen when posting,
     /// which refuses a style it cannot write.
@@ -448,6 +492,19 @@ impl MachineForm {
             slots: spec.slots.map_or_else(String::new, |n| n.to_string()),
             style: spec.style,
             reprobe_z: spec.reprobe_z,
+            z_probe: spec.z_probe,
+            plate: {
+                let p = spec.touch_plate;
+                let v = [
+                    p.map(|p| p.position[0]),
+                    p.map(|p| p.position[1]),
+                    p.map(|p| p.thickness),
+                    p.map(|p| p.probe_feed),
+                    p.map(|p| p.max_depth),
+                ];
+                std::array::from_fn(|i| shown(v[i], PLATE_KINDS[i], unit))
+            },
+            park_at_end: spec.park_at_end,
             axes: spec.rotary.iter().map(|a| AxisForm::of(a, unit)).collect(),
         }
     }
@@ -460,12 +517,14 @@ impl MachineForm {
                 offered: p.styles.clone(),
                 m6_note: p.m6_note.clone(),
                 length_offset: p.length_offset,
+                probe: p.probe,
                 known: true,
             },
             None => StyleChoices {
                 offered: ToolChangeStyle::ALL.to_vec(),
                 m6_note: String::new(),
                 length_offset: true,
+                probe: true,
                 known: false,
             },
         }
@@ -474,15 +533,12 @@ impl MachineForm {
     /// Why the chosen style will not post with the machine's default post,
     /// if it will not.
     pub fn style_problem(&self, posts: &[PostChoice]) -> Option<String> {
-        let s = self.style?;
+        let s = self.style;
         let c = self.style_choices(posts);
         (c.known && !c.offered.contains(&s)).then(|| {
             tr_args(
                 "machines-style-not-offered",
-                &[
-                    ("post", &self.post),
-                    ("style", &tr(style_label_id(Some(s)))),
-                ],
+                &[("post", &self.post), ("style", &tr(style_label_id(s)))],
             )
         })
     }
@@ -498,6 +554,7 @@ impl MachineForm {
             Field::MaxCut => &self.max_cut,
             Field::MaxRapid => &self.max_rapid,
             Field::Slots => &self.slots,
+            Field::Plate(i) => self.plate.get(i)?,
             Field::Axis(i, AxisField::Name) => &a(i)?.name,
             Field::Axis(i, AxisField::Centre(k)) => a(i)?.centre.get(k)?,
             Field::Axis(i, AxisField::Limit(k)) => a(i)?.limits.get(k)?,
@@ -517,6 +574,7 @@ impl MachineForm {
             Field::MaxCut => &mut self.max_cut,
             Field::MaxRapid => &mut self.max_rapid,
             Field::Slots => &mut self.slots,
+            Field::Plate(i) => self.plate.get_mut(i)?,
             Field::Axis(i, x) => {
                 let a = self.axes.get_mut(i)?;
                 match x {
@@ -583,6 +641,7 @@ impl MachineForm {
         } else {
             None
         };
+        let touch_plate = self.touch_plate(unit, &mut errs);
         let rotary = self.axes(unit, &mut errs);
         if !errs.is_empty() {
             return Err(errs);
@@ -599,7 +658,54 @@ impl MachineForm {
             slots,
             style: self.style,
             reprobe_z: self.reprobe_z,
+            z_probe: self.z_probe,
+            touch_plate,
+            park_at_end: self.park_at_end,
             rotary,
+        })
+    }
+
+    /// The re-probe uses the touch plate: a pause that re-probes with it.
+    pub fn uses_plate(&self, length_offset: bool) -> bool {
+        self.style == ToolChangeStyle::Pause
+            && (self.reprobe_z || !length_offset)
+            && self.z_probe == ZProbe::TouchPlate
+    }
+
+    /// The touch plate. With the touch plate chosen, every value is needed
+    /// (thickness 0 or more, feed and depth above 0); otherwise the plate
+    /// is kept only when all its values read.
+    fn touch_plate(&self, unit: DisplayUnit, errs: &mut Errors) -> Option<TouchPlate> {
+        let needed = self.z_probe == ZProbe::TouchPlate;
+        let mut own = Errors::new();
+        let mut v = [0.0; 5];
+        for (i, text) in self.plate.iter().enumerate() {
+            let f = Field::Plate(i);
+            match read(text, PLATE_KINDS[i], unit, f, &mut own) {
+                Some(x) if i == 2 && x < 0.0 => {
+                    own.insert(f, tr("machines-error-negative"));
+                }
+                Some(x) if i > 2 && x <= 0.0 => {
+                    own.insert(f, tr("machines-error-positive"));
+                }
+                Some(x) => v[i] = x,
+                None if !own.contains_key(&f) => {
+                    own.insert(f, tr("machines-error-plate-needed"));
+                }
+                None => {}
+            }
+        }
+        if !own.is_empty() {
+            if needed {
+                errs.extend(own);
+            }
+            return None;
+        }
+        Some(TouchPlate {
+            position: [v[0], v[1]],
+            thickness: v[2],
+            probe_feed: v[3],
+            max_depth: v[4],
         })
     }
 

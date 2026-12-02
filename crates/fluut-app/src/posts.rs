@@ -27,6 +27,8 @@ pub struct PostChoice {
     /// The controller has a tool length offset: a pause may leave out the
     /// Z re-probe.
     pub length_offset: bool,
+    /// The post has a probing cycle for a touch plate re-probe.
+    pub probe: bool,
 }
 
 /// The built-in posts, ordered by id.
@@ -63,6 +65,7 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
                 styles: p.tool_change.styles,
                 m6_note: p.tool_change.m6_note,
                 length_offset: p.tool_length.method != LengthMethod::None,
+                probe: p.probe.g38_2,
             })
         })
         .collect();

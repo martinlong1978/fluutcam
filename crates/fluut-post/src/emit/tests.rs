@@ -34,6 +34,8 @@ lines = ["%", "G21 G90"]
 lines = ["M30", "%"]
 [blocks.program_end]
 mode = "noop"
+[tool_change]
+styles = ["one_file_per_tool", "m6_tool_table"]
 [blocks.tool_change]
 lines = ["T[T] M6", { when = "machine.tool_changer == 'manual'", line = "M0 ([TOOLNAME])" }]
 [blocks.spindle_on]
@@ -1289,32 +1291,33 @@ fn g43_h_writes_the_tool_length_block_after_each_tool_change() {
 
 #[test]
 fn g43_1_writes_no_length_code_and_posts_several_tools() {
-    let out = post(&two_tools(), &compiled("[tool_length]\nmethod = 'g43_1'")).unwrap();
+    let c = compiled(
+        "[tool_length]\nmethod = 'g43_1'\n\
+         [tool_change]\nstyles = ['one_file_per_tool', 'm6_touch_off']",
+    );
+    let out = post(&two_tools(), &c).unwrap();
     assert!(out.files[0].contains("T2 M6"));
     assert!(!out.files[0].contains("G43"));
 }
 
 #[test]
-fn no_length_offset_refuses_a_second_tool_and_names_it() {
-    let c = compiled("[tool_length]\nmethod = 'none'");
-    match post(&two_tools(), &c) {
-        Err(EmitError::Refused {
-            setup,
-            toolpath,
-            capability,
-            what,
-        }) => {
-            assert_eq!((setup.as_str(), toolpath.as_str()), ("Top", "C"));
-            assert_eq!(capability, Capability::ToolLength);
-            assert!(what.contains("one file per tool"), "{what}");
-            assert!(what.contains("Z re-probe"), "{what}");
+fn no_length_offset_posts_a_second_tool_with_a_touch_off() {
+    let c = compiled(
+        "[tool_length]\nmethod = 'none'\n\
+         [tool_change]\nstyles = ['one_file_per_tool', 'm6_touch_off']",
+    );
+    let out = post(&two_tools(), &c).unwrap();
+    assert_eq!(lines(&out).iter().filter(|x| x.ends_with("M6")).count(), 2);
+    assert!(!out.files[0].contains("G43"));
+    // M6 with the tool table is not offered without one: refused.
+    let mut j = two_tools();
+    j.machine.tool_change = Some(Style::M6ToolTable);
+    match post(&j, &c) {
+        Err(EmitError::Refused { capability, .. }) => {
+            assert_eq!(capability, Capability::ToolChange);
         }
         other => panic!("{other:?}"),
     }
-    // One tool, even in several toolpaths, is fine.
-    let one = job(vec![toolpath("A", 1, pocket()), toolpath("B", 1, pocket())]);
-    let out = post(&one, &c).unwrap();
-    assert_eq!(lines(&out).iter().filter(|x| x.ends_with("M6")).count(), 1);
 }
 
 #[test]
@@ -1389,13 +1392,15 @@ fn from_line<'a>(l: &[&'a str], from: &str, n: usize) -> Vec<&'a str> {
 }
 
 #[test]
-fn unset_style_writes_the_posts_own_tool_change() {
+fn with_no_machine_linuxcnc_writes_m6_and_grbl_pauses() {
     let out = post(&styled(None), &builtin("fluut/linuxcnc", "")).unwrap();
     assert_eq!(out.files.len(), 1);
     let l = lines(&out);
     assert_eq!(from_line(&l, "T2 M6", 2), ["T2 M6", "G43 H2"]);
     let out = post(&styled(None), &builtin("fluut/grbl", "")).unwrap();
-    assert!(lines(&out).contains(&"M0 (Change to T2: flat 2)"));
+    let l = lines(&out);
+    assert!(l.contains(&"M0 (Change to T2: flat 2)"), "{l:#?}");
+    assert!(!l.iter().any(|x| x.contains("M6")), "{l:#?}");
 }
 
 #[test]
@@ -1635,14 +1640,145 @@ fn a_style_the_post_cannot_write_is_refused() {
 #[test]
 fn conditions_see_the_tool_change_style() {
     let c = compiled(
-        "[tool_change]\nstyles = ['one_file_per_tool']\n\
-         [blocks.header]\nmode = 'append'\n\
+        "[blocks.header]\nmode = 'append'\n\
          lines = [{ when = \"machine.tool_change == 'one_file_per_tool'\", line = '(ONE)' }, \
-                  { when = \"machine.tool_change == ''\", line = '(UNSET)' }]",
+                  { when = \"machine.tool_change == 'm6_tool_table'\", line = '(TABLE)' }]",
     );
+    // With no machine: M6 with the tool table, which the post offers.
     let j = job(vec![toolpath("A", 1, pocket())]);
-    assert!(lines(&post(&j, &c).unwrap()).contains(&"(UNSET)"));
+    assert!(lines(&post(&j, &c).unwrap()).contains(&"(TABLE)"));
     let mut j = j;
     j.machine.tool_change = Some(Style::OneFilePerTool);
     assert!(lines(&post(&j, &c).unwrap()).contains(&"(ONE)"));
+}
+
+#[test]
+fn with_no_machine_the_style_is_the_posts_m6_else_a_pause() {
+    use crate::post::Post;
+    let styles = |list: &str| {
+        let mut p = Post::default();
+        p.tool_change.styles = list
+            .split(',')
+            .filter_map(|s| Style::from_id(s.trim()))
+            .collect();
+        no_machine_style(&p)
+    };
+    assert_eq!(
+        styles("one_file_per_tool, m6_tool_table, m6_touch_off"),
+        Style::M6ToolTable
+    );
+    assert_eq!(
+        styles("one_file_per_tool, pause, m6_touch_off"),
+        Style::M6TouchOff
+    );
+    assert_eq!(styles("one_file_per_tool, pause"), Style::Pause);
+    assert_eq!(styles("one_file_per_tool"), Style::OneFilePerTool);
+}
+
+fn plate() -> fluut_model::machine::TouchPlate {
+    fluut_model::machine::TouchPlate {
+        position: [10.0, 20.0],
+        thickness: 15.0,
+        probe_feed: 50.0,
+        max_depth: 40.0,
+    }
+}
+
+#[test]
+fn a_touch_plate_re_probes_with_a_probing_cycle() {
+    let mut j = styled(Some(Style::Pause));
+    j.machine.touch_plate = Some(plate());
+    for id in ["fluut/linuxcnc", "fluut/grbl"] {
+        let out = post(&j, &builtin(id, "")).unwrap();
+        assert!(out.warnings.is_empty(), "{id}: {:?}", out.warnings);
+        let l = lines(&out);
+        assert!(!l.iter().any(|x| x.contains("Set Z zero")), "{id}: {l:#?}");
+        assert_eq!(
+            from_line(&l, "M0 (Change to T2: flat 2)", 6),
+            [
+                "M0 (Change to T2: flat 2)",
+                "G0 X10 Y20",
+                "G91 G38.2 Z-40 F50",
+                "G90",
+                "G10 L20 P0 Z15",
+                "G0 Z5",
+            ],
+            "{id}"
+        );
+        // After the cycle every axis is written again.
+        assert_eq!(from_line(&l, "(C)", 2)[1], "G0 X0 Y0 Z10", "{id}");
+    }
+    // In inches, the plate's values are converted.
+    let out = post(&j, &builtin("fluut/linuxcnc", "[output]\nunits = 'inch'")).unwrap();
+    let l = lines(&out);
+    assert!(l.contains(&"G91 G38.2 Z-1.575 F1.969"), "{l:#?}");
+    assert!(l.contains(&"G10 L20 P0 Z0.591"), "{l:#?}");
+}
+
+#[test]
+fn without_a_probing_cycle_the_touch_plate_re_probe_is_a_stop_with_a_warning() {
+    let mut j = styled(Some(Style::Pause));
+    j.machine.touch_plate = Some(plate());
+    let out = post(&j, &builtin("fluut/gcode", "")).unwrap();
+    let l = lines(&out);
+    assert!(l.contains(&"M0 (Set Z zero for T2: flat 2)"), "{l:#?}");
+    assert!(!l.iter().any(|x| x.contains("G38.2")), "{l:#?}");
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert_eq!(out.warnings[0].kind, WarningKind::ProbesAsPrompts);
+    assert!(
+        out.warnings[0].details[0].contains("probe.g38_2"),
+        "{:?}",
+        out.warnings[0]
+    );
+    // Without the re-probe the plate is not used.
+    j.machine.reprobe_z = false;
+    let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+    assert!(!out.files[0].contains("G38.2"));
+}
+
+#[test]
+fn a_machine_can_park_at_the_end_of_each_program() {
+    let mut j = styled(Some(Style::M6ToolTable));
+    j.machine.z_top = Some(0.0);
+    let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+    assert!(!out.files[0].contains("G30"), "off by default");
+    j.machine.park_at_end = true;
+    let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let l = lines(&out);
+    let end = l.iter().rposition(|x| *x == "M5").unwrap();
+    assert_eq!(
+        &l[end..],
+        ["M5", "G53 G0 Z0", "G91 G30 X0 Y0", "G90", "M30"]
+    );
+    // One file per tool parks at the end of each file.
+    j.machine.tool_change = Some(Style::OneFilePerTool);
+    let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+    assert_eq!(out.files.len(), 2);
+    for f in &out.files {
+        let l: Vec<&str> = f.lines().collect();
+        let end = l.iter().rposition(|x| *x == "M5").unwrap();
+        assert_eq!(
+            &l[end..],
+            ["M5", "G53 G0 Z0", "G91 G30 X0 Y0", "G90", "M30"]
+        );
+    }
+    // The same warnings as a pause where the post cannot retract or park.
+    let out = post(
+        &j,
+        &builtin(
+            "fluut/linuxcnc",
+            "[machine_moves]\ng53 = false\n[park]\nmethod = 'none'",
+        ),
+    )
+    .unwrap();
+    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            WarningKind::RetractsInWorkCoordinates,
+            WarningKind::ParksDropped
+        ]
+    );
+    assert!(out.warnings[1].details[0].contains("end of the program"));
 }

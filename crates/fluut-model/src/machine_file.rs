@@ -15,7 +15,8 @@
 
 use crate::defs::Def;
 use crate::machine::{
-    ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis, ToolChangeStyle,
+    ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis, ToolChangeStyle, TouchPlate,
+    ZProbe,
 };
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 
@@ -37,10 +38,15 @@ pub struct MachineSpec {
     pub max_rapid: Option<f64>,
     pub changer: ChangerKind,
     pub slots: Option<u32>,
-    /// `None`: not set, the post's own tool change (issue #80).
-    pub style: Option<ToolChangeStyle>,
+    /// How tools are changed (issue #80).
+    pub style: ToolChangeStyle,
     /// A Z re-probe after each change with the pause style.
     pub reprobe_z: bool,
+    /// How the re-probe sets Z.
+    pub z_probe: ZProbe,
+    pub touch_plate: Option<TouchPlate>,
+    /// Retract and park at the end of each program.
+    pub park_at_end: bool,
     pub rotary: Vec<RotaryAxis>,
 }
 
@@ -58,7 +64,10 @@ impl MachineSpec {
             changer: f.tool_changer.kind,
             slots: f.tool_changer.slots,
             style: f.tool_changer.style,
-            reprobe_z: f.tool_changer.reprobe_z(),
+            reprobe_z: f.tool_changer.reprobe_z,
+            z_probe: f.tool_changer.z_probe,
+            touch_plate: f.touch_plate,
+            park_at_end: f.park.at_end,
             rotary: f.axis.rotary.clone(),
         }
     }
@@ -69,8 +78,7 @@ fn parse(src: &str) -> Result<DocumentMut, String> {
 }
 
 /// The text of a new machine `id` that extends `parent` (`id@major`) and
-/// has its own name: every other value comes from the parent, except the
-/// tool change style, which is one file per tool for a new machine (#80).
+/// has its own name: every other value comes from the parent.
 pub fn new_extending(id: &str, name: &str, parent: &str) -> String {
     let q = |s: &str| Value::from(s).to_string();
     format!(
@@ -80,15 +88,11 @@ pub fn new_extending(id: &str, name: &str, parent: &str) -> String {
          id      = {}\n\
          version = \"1.0\"\n\
          name    = {}\n\
-         extends = {}\n\
-         \n\
-         [tool_changer]\n\
-         style = {}\n",
+         extends = {}\n",
         q(MACHINE_FORMAT),
         q(id),
         q(name),
-        q(parent),
-        q(ToolChangeStyle::OneFilePerTool.as_str())
+        q(parent)
     )
 }
 
@@ -164,23 +168,61 @@ pub fn write(
         spec.slots.map(|n| Value::from(i64::from(n))),
         same(&|p| p.slots == spec.slots),
     );
+    // A default is written only to change a key the file has, or to
+    // differ from the parent: a file without the key has the default.
+    let default_or = |v: Value, is_default: bool| (parent.is_some() || !is_default).then_some(v);
     put(
         root,
         &["tool_changer", "style"],
-        spec.style.map(|s| Value::from(s.as_str())),
+        default_or(
+            Value::from(spec.style.as_str()),
+            spec.style == ToolChangeStyle::default(),
+        ),
         same(&|p| p.style == spec.style),
     );
-    // On is the default: a file without a parent has the key only to turn
-    // the re-probe off.
-    let reprobe = match parent {
-        None if spec.reprobe_z => None,
-        _ => Some(Value::from(spec.reprobe_z)),
-    };
     put(
         root,
         &["tool_changer", "reprobe_z"],
-        reprobe,
+        default_or(Value::from(spec.reprobe_z), spec.reprobe_z),
         same(&|p| p.reprobe_z == spec.reprobe_z),
+    );
+    put(
+        root,
+        &["tool_changer", "z_probe"],
+        default_or(
+            Value::from(spec.z_probe.as_str()),
+            spec.z_probe == ZProbe::default(),
+        ),
+        same(&|p| p.z_probe == spec.z_probe),
+    );
+    let plate = spec.touch_plate;
+    let same_plate = same(&|p| p.touch_plate == plate);
+    put(
+        root,
+        &["touch_plate", "position"],
+        plate.map(|p| numbers(&p.position)),
+        same_plate,
+    );
+    for (key, v) in [
+        ("thickness", plate.map(|p| p.thickness)),
+        ("probe_feed", plate.map(|p| p.probe_feed)),
+        ("max_depth", plate.map(|p| p.max_depth)),
+    ] {
+        put(root, &["touch_plate", key], v.map(number), same_plate);
+    }
+    // A plate without its values does not read; none at all is no plate.
+    if root
+        .get("touch_plate")
+        .and_then(Item::as_table_like)
+        .is_some_and(|t| t.is_empty())
+    {
+        root.remove("touch_plate");
+    }
+    put(
+        root,
+        &["park", "at_end"],
+        default_or(Value::from(spec.park_at_end), !spec.park_at_end),
+        same(&|p| p.park_at_end == spec.park_at_end),
     );
     put_rotary(root, spec, parent);
     Ok(doc.to_string())

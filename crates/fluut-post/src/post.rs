@@ -38,6 +38,8 @@ pub struct Post {
     pub machine_moves: MachineMoves,
     /// What G28 and G30 do, and how a pause parks (issue #80).
     pub park: Park,
+    /// A probing cycle for the re-probe of a pause (issue #80).
+    pub probe: Probe,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
 }
@@ -406,6 +408,16 @@ pub struct MachineMoves {
     pub g53: bool,
 }
 
+/// A probing cycle to a touch plate: the re-probe of a pause, where the
+/// machine has a touch plate.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Probe {
+    /// The controller has `G38.2` and a way to set the work offset from
+    /// the probed position: the `tool_probe_cycle` block writes them.
+    pub g38_2: bool,
+}
+
 /// What G28 does on the controller (D18 "Park and home").
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -472,7 +484,7 @@ pub struct Park {
 pub const O_NUMBER: &str = "o_number";
 
 /// Block names (spec 05 §5.4.1).
-pub const EVENTS: [&str; 38] = [
+pub const EVENTS: [&str; 39] = [
     "program_start",
     "header",
     "footer",
@@ -481,6 +493,7 @@ pub const EVENTS: [&str; 38] = [
     "tool_length",
     "tool_pause",
     "tool_probe",
+    "tool_probe_cycle",
     "setup_start",
     "rotary_index",
     "rotary_clamp",
@@ -536,9 +549,10 @@ pub const REQUIRED_BLOCKS: [&str; 3] = ["rapid", "feed", "program_end"];
 /// asked for or the stop and re-probe of a tool change, so the machine
 /// would cut something else without a word.
 pub fn noop_forbidden(name: &str) -> bool {
-    const BLOCKS: [&str; 10] = [
+    const BLOCKS: [&str; 11] = [
         "tool_pause",
         "tool_probe",
+        "tool_probe_cycle",
         "spline",
         "cycle_start",
         "cycle_point",
@@ -840,6 +854,9 @@ impl Post {
                     ));
                 }
             }
+        }
+        if self.probe.g38_2 && !lines("tool_probe_cycle") {
+            e.push("probe.g38_2 is set, so blocks.tool_probe_cycle needs lines".to_owned());
         }
         let tl = &self.tool_length;
         // `load` drops it with a warning; a post validated directly says so.

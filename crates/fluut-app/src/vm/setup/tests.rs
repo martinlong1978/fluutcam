@@ -1134,7 +1134,7 @@ fn a_machine_with_only_a_rotary_axis_along_y_says_it_is_not_supported() {
             name: "B".into(),
             parallel_to: "Y".into(),
         }],
-        tool_change: None,
+        tool_change: fluut_model::machine::ToolChangeStyle::OneFilePerTool,
     });
     Arc::make_mut(&mut b.project.setups[0]).machine = Some("shop/router-b@1".into());
     let v = vm(&b, &id);
@@ -1424,13 +1424,10 @@ fn the_inspector_shows_the_machines_tool_change_style() {
             .find(|(k, _)| k == "Tool change")
             .map(|(_, v)| v)
     };
-    assert_eq!(
-        info(&s).as_deref(),
-        Some("Not set: as before (the post's own tool change)")
-    );
+    assert_eq!(info(&s).as_deref(), Some("M6, automatic with a tool table"));
     let mut b = Snapshot::clone(&s);
     for m in &mut b.machines {
-        m.tool_change = Some(ToolChangeStyle::Pause);
+        m.tool_change = ToolChangeStyle::Pause;
     }
     assert_eq!(info(&b).as_deref(), Some("One file with pauses"));
     // A Setup without a machine has no row.

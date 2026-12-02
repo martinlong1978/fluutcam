@@ -110,6 +110,9 @@ planes = ["XY"]
 [cycles]
 enabled = false
 
+[tool_change]
+styles = ["one_file_per_tool", "m6_touch_off"]
+
 [blocks.arc_ccw]
 lines = [
   "[N] G3 [X] [Y] [I] [J]",

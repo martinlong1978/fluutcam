@@ -618,14 +618,15 @@ fn the_tool_change_choices_come_from_the_machines_post() {
 fn a_style_the_post_cannot_write_is_flagged() {
     let posts = crate::posts::choices();
     let mut f = with_post("fluut/grbl@1");
-    assert_eq!(f.style_problem(posts), None, "unset is fine");
-    f.style = Some(ToolChangeStyle::M6ToolTable);
+    f.style = ToolChangeStyle::OneFilePerTool;
+    assert_eq!(f.style_problem(posts), None, "the default is fine");
+    f.style = ToolChangeStyle::M6ToolTable;
     let p = f.style_problem(posts).unwrap();
     assert!(p.contains("fluut/grbl@1"), "{p}");
-    f.style = Some(ToolChangeStyle::Pause);
+    f.style = ToolChangeStyle::Pause;
     assert_eq!(f.style_problem(posts), None);
     f.post = "shop/gone@1".into();
-    f.style = Some(ToolChangeStyle::M6ToolTable);
+    f.style = ToolChangeStyle::M6ToolTable;
     assert_eq!(
         f.style_problem(posts),
         None,
@@ -634,12 +635,16 @@ fn a_style_the_post_cannot_write_is_flagged() {
 }
 
 #[test]
-fn every_style_has_a_label_and_unset_says_as_before() {
-    let unset = crate::text::tr(style_label_id(None));
-    assert!(unset.contains("as before"), "{unset}");
-    let mut seen = vec![unset];
+fn every_style_and_re_probe_has_a_label() {
+    let mut seen = Vec::new();
     for s in ToolChangeStyle::ALL {
-        let l = crate::text::tr(style_label_id(Some(s)));
+        let l = crate::text::tr(style_label_id(s));
+        assert!(!l.contains("machines-"), "{l}");
+        assert!(!seen.contains(&l), "{l}");
+        seen.push(l);
+    }
+    for z in ZProbe::ALL {
+        let l = crate::text::tr(z_probe_label_id(z));
         assert!(!l.contains("machines-"), "{l}");
         assert!(!seen.contains(&l), "{l}");
         seen.push(l);
@@ -651,9 +656,13 @@ fn the_style_and_re_probe_are_undo_steps_and_saved() {
     let dir = folder("style-save", &[("router-4x.machine.toml", SHOP)]);
     let file = dir.join("machines/router-4x.machine.toml");
     let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
-    assert_eq!(e.form.style, None, "a machine from before #80 is unset");
+    assert_eq!(
+        e.form.style,
+        ToolChangeStyle::OneFilePerTool,
+        "a machine without the key makes one file per tool"
+    );
     assert!(e.form.reprobe_z);
-    e.edit(Field::Style, |f| f.style = Some(ToolChangeStyle::Pause));
+    e.edit(Field::Style, |f| f.style = ToolChangeStyle::Pause);
     e.edit(Field::Reprobe, |f| f.reprobe_z = false);
     e.undo();
     assert!(e.form.reprobe_z);
@@ -666,12 +675,71 @@ fn the_style_and_re_probe_are_undo_steps_and_saved() {
     let rows = rows(&defs(&dir), &project(&[]));
     let again =
         MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
-    assert_eq!(again.form.style, Some(ToolChangeStyle::Pause));
+    assert_eq!(again.form.style, ToolChangeStyle::Pause);
     assert!(!again.form.reprobe_z);
 }
 
 #[test]
-fn a_new_machine_starts_with_one_file_per_tool() {
+fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
+    let dir = folder("plate-save", &[("router-4x.machine.toml", SHOP)]);
+    let file = dir.join("machines/router-4x.machine.toml");
+    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    e.edit(Field::Style, |f| f.style = ToolChangeStyle::Pause);
+    assert!(!e.form.uses_plate(true), "a stop by default");
+    // Partly typed while the stop is chosen: not an error, and not kept.
+    e.form.plate[2] = "15".into();
+    assert!(e.errors(&[]).is_empty(), "{:?}", e.errors(&[]));
+    e.edit(Field::ZProbe, |f| f.z_probe = ZProbe::TouchPlate);
+    assert!(e.form.uses_plate(true));
+    let errs = e.errors(&[]);
+    for i in [0, 1, 3, 4] {
+        assert!(errs.contains_key(&Field::Plate(i)), "{i}: {errs:?}");
+    }
+    for (i, v) in ["10", "-20", "15", "0", "40"].into_iter().enumerate() {
+        e.form.plate[i] = v.into();
+    }
+    let errs = e.errors(&[]);
+    assert_eq!(
+        errs.keys().collect::<Vec<_>>(),
+        [&Field::Plate(3)],
+        "{errs:?}"
+    );
+    e.form.plate[3] = "50".into();
+    e.edit(Field::ParkAtEnd, |f| f.park_at_end = true);
+    e.save(&defs(&dir), &[]).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    for want in [
+        "z_probe = \"touch_plate\"",
+        "position = [10, -20]",
+        "thickness = 15",
+        "probe_feed = 50",
+        "max_depth = 40",
+        "at_end = true",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    let rows = rows(&defs(&dir), &project(&[]));
+    let again =
+        MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
+    assert_eq!(again.form.z_probe, ZProbe::TouchPlate);
+    assert_eq!(again.form.plate[1], "-20");
+    assert!(again.form.park_at_end);
+    // In inches the plate is shown and read in inches.
+    let inch =
+        MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Inch).unwrap();
+    assert_eq!(inch.form.plate[4], "1.5748");
+}
+
+#[test]
+fn the_post_says_whether_it_can_probe_a_touch_plate() {
+    let posts = crate::posts::choices();
+    assert!(with_post("fluut/linuxcnc@1").style_choices(posts).probe);
+    assert!(with_post("fluut/grbl@1").style_choices(posts).probe);
+    assert!(!with_post("fluut/gcode@1").style_choices(posts).probe);
+}
+
+#[test]
+fn a_new_machine_takes_its_parents_style() {
     let dir = folder("style-new", &[]);
     let d = defs(&dir);
     let rows = rows(&d, &project(&[]));
@@ -679,5 +747,5 @@ fn a_new_machine_starts_with_one_file_per_tool() {
     let d = defs(&dir);
     let rows = super::rows(&d, &project(&[]));
     let e = MachineEditor::open(row(&rows, &made.id), &d, DisplayUnit::Mm).unwrap();
-    assert_eq!(e.form.style, Some(ToolChangeStyle::OneFilePerTool));
+    assert_eq!(e.form.style, ToolChangeStyle::M6ToolTable);
 }

@@ -1394,11 +1394,9 @@ fn the_tool_length_method_decides_the_length_code() {
     }
     let t = holes_with_gcode_child("length-g431", "[tool_length]\nmethod = 'g43_1'").unwrap();
     assert!(t.contains("T2 M6") && !t.contains("G43"), "{t}");
-    let e = holes_with_gcode_child("length-none", "[tool_length]\nmethod = 'none'").unwrap_err();
-    assert!(
-        e.contains("toolpath \"Drill 5 mm\": cannot post: the post has no tool length offset"),
-        "{e}"
-    );
+    // No length offset: with no machine, M6 with a touch off.
+    let t = holes_with_gcode_child("length-none", "[tool_length]\nmethod = 'none'").unwrap();
+    assert!(t.contains("T2 M6") && !t.contains("G43"), "{t}");
     let e = holes_with_gcode_child(
         "length-none-g43",
         "[tool_length]\nmethod = 'none'\n[blocks.tool_length]\nlines = ['G43 H[T]']",
@@ -1512,4 +1510,59 @@ fn m6_styles_and_a_style_the_post_cannot_write() {
         "{err}"
     );
     assert!(err.contains("one_file_per_tool, pause"), "{err}");
+}
+
+/// UAT-PST-29: a pause that re-probes Z with a touch plate, and a post
+/// without a probing cycle.
+#[test]
+fn a_touch_plate_re_probes_with_g38_2() {
+    let plate = "style = 'pause'\nz_probe = 'touch_plate'\n[touch_plate]\n\
+                 position = [-20, -20]\nthickness = 12.7\nprobe_feed = 60\nmax_depth = 50";
+    let (files, err) = holes_on_machine("plate-lcnc", plate, "fluut/linuxcnc");
+    assert_eq!(files.len(), 1, "{err}");
+    let l: Vec<&str> = files[0].lines().collect();
+    let i = l
+        .iter()
+        .position(|x| x.starts_with("M0 (Change to T2"))
+        .unwrap();
+    assert_eq!(
+        l[i + 1..i + 6],
+        [
+            "G0 X-20 Y-20",
+            "G91 G38.2 Z-50 F60",
+            "G90",
+            "G10 L20 P0 Z12.7",
+            "G0 Z10"
+        ][..],
+        "{}",
+        files[0]
+    );
+    assert!(!files[0].contains("Set Z zero"));
+    // The root post has no probing cycle: the stop, with a warning.
+    let (files, err) = holes_on_machine("plate-root", plate, "fluut/gcode");
+    assert!(files[0].contains("M0 (Set Z zero for T2"), "{err}");
+    assert!(!files[0].contains("G38.2"));
+    assert!(
+        err.contains("touch plate re-probes written as stops: 1 re-probe"),
+        "{err}"
+    );
+}
+
+/// UAT-PST-30: park at the end of the program, off by default.
+#[test]
+fn a_machine_parks_at_the_end_of_the_program() {
+    let (files, err) = holes_on_machine("park-off", "style = 'm6_tool_table'", "fluut/linuxcnc");
+    assert!(!files[0].contains("G30"), "{err}");
+    let (files, err) = holes_on_machine(
+        "park-on",
+        "style = 'm6_tool_table'\n[park]\nat_end = true",
+        "fluut/linuxcnc",
+    );
+    let l: Vec<&str> = files[0].lines().collect();
+    let end = l.iter().rposition(|x| *x == "M5").unwrap();
+    assert_eq!(
+        l[end..],
+        ["M5", "G53 G0 Z0", "G91 G30 X0 Y0", "G90", "M30"][..],
+        "{err}"
+    );
 }

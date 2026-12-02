@@ -20,3 +20,5 @@ continuous  = true
 
 [tool_changer]
 kind = "manual"
+# M6, with the length from the controller's tool table (#80).
+style = "m6_tool_table"

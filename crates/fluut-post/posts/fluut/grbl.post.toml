@@ -26,10 +26,14 @@ styles = ["one_file_per_tool", "pause"]
 mode         = "patch"
 replace_line = { modes = "G17 G90 G94" }
 
-# Grbl does not accept M6: pause for a manual change instead. A machine with
-# no tool change style set posts this, as before #80.
+# Grbl does not accept M6.
 [blocks.tool_change]
-lines = ["M0 (Change to T[T]: [TOOLNAME])"]
+mode = "remove"
+
+# Grbl 1.1 has G38.2 and G10 L20 (P0 is the active work offset): a machine
+# with a touch plate re-probes with the root's tool_probe_cycle (#80).
+[probe]
+g38_2 = true
 
 [blocks.cycle_start]
 mode = "remove"

@@ -17,7 +17,7 @@ use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
 use fluut_model::journal::{Journal, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
-use fluut_model::machine::{BUILTIN_MACHINES, Machine};
+use fluut_model::machine::{BUILTIN_MACHINES, Machine, ZProbe};
 use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, read};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
@@ -1695,10 +1695,13 @@ impl Session {
                     },
                     tool_changer: m.fields.tool_changer.kind.as_str().into(),
                     has_rotary: m.has_rotary(),
-                    // Unset in a machine made before #80: posts as before.
-                    tool_change: m.fields.tool_changer.style,
-                    reprobe_z: m.fields.tool_changer.reprobe_z(),
+                    tool_change: Some(m.fields.tool_changer.style),
+                    reprobe_z: m.fields.tool_changer.reprobe_z,
                     z_top: m.fields.travel.z.map(|[_, top]| top),
+                    touch_plate: (m.fields.tool_changer.z_probe == ZProbe::TouchPlate)
+                        .then_some(m.fields.touch_plate)
+                        .flatten(),
+                    park_at_end: m.fields.park.at_end,
                 },
                 None => MachineInfo {
                     name: setups_r

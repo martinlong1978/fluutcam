@@ -24,3 +24,8 @@ lines = [{ id = "length", line = "G43 H[T]" }]
 # What M6 does is set up in the INI and HAL files (#80, D18).
 [tool_change]
 m6_note = "LinuxCNC runs M6 only with a tool change set up in its INI and HAL files, for example hal_manualtoolchange for a change by hand."
+
+# LinuxCNC has G38.2 and G10 L20 P0 (the active work offset): a machine with
+# a touch plate re-probes with the root's tool_probe_cycle (#80).
+[probe]
+g38_2 = true

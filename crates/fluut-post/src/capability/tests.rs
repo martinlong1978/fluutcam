@@ -91,6 +91,13 @@ fn tool_change_park_and_machine_moves_follow_d18() {
     // Without a park, the tool stops where it is.
     assert_eq!(Capability::Park.fallback(), Fallback::Drop);
     assert_eq!(Capability::Park.warning(), Some(WarningKind::ParksDropped));
+    // Without G38.2 a touch plate re-probe is the stop that asks for Z.
+    assert_eq!(Capability::Probe.fallback(), Fallback::Emulate);
+    assert_eq!(
+        Capability::Probe.warning(),
+        Some(WarningKind::ProbesAsPrompts)
+    );
+    assert!(Capability::Probe.declared_by().contains(&"probe.g38_2"));
     assert!(
         Capability::ToolLength
             .declared_by()
