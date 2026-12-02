@@ -82,3 +82,18 @@ rough3d optimised-load 3-D 1742 → 1755, pocket 3-D 202.5 → 200.9). With the 
 → 76.8, plate contour 22.9 → 28.7, dome steep and shallow 70.4 → 69.4); rotary spiral 13.4 →
 48.5 ms, where the stock cylinder now trims the whole 1 m spiral. The dense dome parallel: 114 ms
 without the check, 260 ms with the short holder, 182 ms with the 14 mm stick-out.
+
+**Addendum: the stock only warns (2026-12-02, maintainer decision).** Until #47 the stock does not
+trim. `TRIM_STOCK` in `collision.rs` (false) selects this: the trimming pass checks the model and
+records the stock only at places that already meet the model (so the reported minimum includes the
+stock there); a second, cheap pass over the kept cutting moves with the stock alone finds the places
+that meet only the stock. Both go into the one warning per part: "would touch … left out …; it may
+touch the stock in … more places: … kept …; … would clear it. The stock does not yet count this
+toolpath's own earlier passes or the finishing toolpaths before it, so check these places with
+Simulate". Setting `TRIM_STOCK` to true restores trimming at the stock (the stock-only pass is then
+skipped); the holder tests that expect kept moves then need updating.
+
+*Timing with the stock warning only* (same method): within noise of the trimming version for every
+sample (for example dome contour with the short holder 59.3 → 57.1 ms, block contour 76.8 → 73.9,
+the dense dome parallel 260 → 245 ms with the short holder and 182 → 197 ms with 14 mm); the rotary
+spiral with the short holder goes back to 12.8 ms, as the stock no longer trims the whole spiral.

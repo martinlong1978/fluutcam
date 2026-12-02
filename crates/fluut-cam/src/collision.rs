@@ -107,6 +107,13 @@ const INSIDE: f64 = 0.05;
 const ROTARY_SHIFT: f64 = 0.05;
 /// The shortest piece the bound search makes, mm.
 const MIN_STEP: f64 = 0.05;
+/// Whether the parts meeting the stock are trimmed like the parts meeting
+/// the model. Until the stock follows the toolpath's own cuts and the
+/// earlier finishing toolpaths (#47), the uncut stock would trim moves
+/// whose material is already gone, so a place that meets only the stock
+/// keeps its moves and is reported as a warning. Set this to `true` when
+/// #47 lands (and update the tests that expect the moves to be kept).
+const TRIM_STOCK: bool = false;
 
 /// The parts of `tool` that calculation avoids.
 pub fn parts(tool: &Tool) -> Vec<Part> {
@@ -225,16 +232,24 @@ impl<'a> Check<'a> {
         if world.model.is_none() && world.stock.is_none() {
             return Ok(g);
         }
+        let stock_only = world.stock_only();
         let passes = g.result.passes();
         let checked: Vec<PassOut> = passes
             .par_iter()
             .map(|p| {
-                let out = world.pass(p, steps);
+                let mut out = world.pass(p, steps);
+                if let Some(w) = &stock_only {
+                    out.kept = w.kept(p, &out.items, steps);
+                }
                 steps.add(p.segments.len() as u64);
                 out
             })
             .collect();
         if checked.iter().all(|c| !c.changed) {
+            let kept: Vec<Zone> = checked.into_iter().flat_map(|c| c.kept).collect();
+            let mut g = g;
+            g.diagnostics
+                .extend(report(&parts, &[], &kept, self.rotary));
             return Ok(g);
         }
         // The type rapids down to its plunges: the highest place it starts
@@ -247,8 +262,10 @@ impl<'a> Check<'a> {
             .fold(f64::NEG_INFINITY, f64::max);
         let mut b = Builder::new(top, floor);
         let mut zones = Vec::new();
+        let mut kept = Vec::new();
         for (p, c) in passes.iter().zip(checked) {
             zones.extend(c.zones);
+            kept.extend(c.kept);
             for item in c.items {
                 match item {
                     Item::Seg(s) => b.push(s, p.kind, p.comp),
@@ -260,7 +277,7 @@ impl<'a> Check<'a> {
         b.finish();
         let result = ToolpathResult::new(b.passes)?;
         let mut diagnostics = g.diagnostics;
-        diagnostics.extend(report(&parts, &zones, self.rotary));
+        diagnostics.extend(report(&parts, &zones, &kept, self.rotary));
         Ok(Generated {
             result,
             diagnostics,
@@ -327,9 +344,8 @@ impl Monitor for Tail<'_> {
 #[derive(Copy, Clone, PartialEq, Debug)]
 struct Eval {
     bad: u8,
-    /// Of `bad`, the parts that met the model.
-    model: u8,
-    /// Of `bad`, the parts that met the stock (a part can meet both).
+    /// The parts that met the stock; while [`TRIM_STOCK`] is off, noted
+    /// only where a part is bad for meeting the model.
     stock: u8,
     need: [f64; 2],
 }
@@ -337,7 +353,6 @@ struct Eval {
 impl Eval {
     const CLEAR: Eval = Eval {
         bad: 0,
-        model: 0,
         stock: 0,
         need: [f64::NEG_INFINITY; 2],
     };
@@ -346,14 +361,8 @@ impl Eval {
         self.bad != 0
     }
 
-    /// The parts that met the model.
-    fn model_bits(&self) -> u8 {
-        self.model
-    }
-
     fn merge(&mut self, o: &Eval) {
         self.bad |= o.bad;
-        self.model |= o.model;
         self.stock |= o.stock;
         for k in 0..2 {
             self.need[k] = self.need[k].max(o.need[k]);
@@ -554,6 +563,11 @@ struct World<'g> {
     /// `None` when the Setup has no body to query.
     model: Option<Model<'g>>,
     stock: Option<Stock<'g>>,
+    /// The stock trims like the model ([`TRIM_STOCK`]); otherwise it only
+    /// adds to what a trimmed place met and needs.
+    stock_trims: bool,
+    /// A rotary Setup: a turn of A counts in a move's length.
+    rotary: bool,
     /// Pieces of a move are halved down to this length, mm.
     step: f64,
 }
@@ -569,13 +583,33 @@ impl<'g> World<'g> {
             parts: parts.to_vec(),
             model: Model::new(g, parts, rotary),
             stock,
-            step: parts
-                .iter()
-                .map(|p| 0.5 * p.radius)
-                .fold(f64::INFINITY, f64::min)
-                .max(MIN_STEP),
+            stock_trims: TRIM_STOCK,
+            rotary,
+            step: step_of(parts),
         }
     }
+
+    /// The stock alone, every place that meets it bad: where the places
+    /// that only meet the stock are found while [`TRIM_STOCK`] is off.
+    fn stock_only(&self) -> Option<World<'g>> {
+        (!self.stock_trims && self.stock.is_some()).then(|| World {
+            parts: self.parts.clone(),
+            model: None,
+            stock: self.stock,
+            stock_trims: true,
+            rotary: self.rotary,
+            step: self.step,
+        })
+    }
+}
+
+/// Pieces of a move are halved down to half the smallest part radius.
+fn step_of(parts: &[Part]) -> f64 {
+    parts
+        .iter()
+        .map(|p| 0.5 * p.radius)
+        .fold(f64::INFINITY, f64::min)
+        .max(MIN_STEP)
 }
 
 impl<'g> Model<'g> {
@@ -640,13 +674,16 @@ impl World<'_> {
                 None => Eval::CLEAR,
             },
         };
-        e.model = e.bad;
-        if let Some(s) = &self.stock {
+        if let Some(s) = &self.stock
+            && (self.stock_trims || e.is_bad())
+        {
             for (k, part) in self.parts.iter().enumerate() {
                 if let Some(t) = s.top_at(x, y, part.radius)
                     && t > z + part.bottom + EPS
                 {
-                    e.bad |= 1 << k;
+                    if self.stock_trims {
+                        e.bad |= 1 << k;
+                    }
                     e.stock |= 1 << k;
                     e.need[k] = e.need[k].max(t - z);
                 }
@@ -672,19 +709,20 @@ impl World<'_> {
             }),
         };
         model
-            && self.stock.as_ref().is_none_or(|s| {
-                self.parts
-                    .iter()
-                    .all(|p| s.bound(a, b, p.radius) <= low + p.bottom + EPS)
-            })
+            && (!self.stock_trims
+                || self.stock.as_ref().is_none_or(|s| {
+                    self.parts
+                        .iter()
+                        .all(|p| s.bound(a, b, p.radius) <= low + p.bottom + EPS)
+                }))
     }
 
     /// Length of the move from `a` to `b` as the tool sees it: in a rotary
     /// Setup the turn of A counts at the larger radius.
     fn length(&self, a: &AxisPos, b: &AxisPos) -> f64 {
         let d = a.xyz.distance(b.xyz);
-        match (&self.model, a.a, b.a) {
-            (Some(Model::Rotary(_)), Some(x), Some(y)) if x != y => {
+        match (self.rotary, a.a, b.a) {
+            (true, Some(x), Some(y)) if x != y => {
                 let arc = (y - x).to_radians().abs() * a.xyz.z().abs().max(b.xyz.z().abs());
                 (d * d + arc * arc).sqrt()
             }
@@ -833,6 +871,35 @@ impl World<'_> {
         (if from_bad { hi } else { lo }, what)
     }
 
+    /// The places where the moves `items` that the check of `p` kept
+    /// meet the stock (a world from [`World::stock_only`]). Cutting passes
+    /// only; a left-out piece ends a place.
+    fn kept(&self, p: &Pass, items: &[Item], steps: &Progress) -> Vec<Zone> {
+        if !matches!(p.kind, PassKind::Cut | PassKind::Lead | PassKind::Ramp) {
+            return Vec::new();
+        }
+        let mut zones = Vec::new();
+        for run in items.split(|i| matches!(i, Item::Gap)) {
+            let segments: Vec<Segment> = run
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Seg(s) => Some(s.clone()),
+                    Item::Gap => None,
+                })
+                .collect();
+            if segments.is_empty() {
+                continue;
+            }
+            let run = Pass {
+                kind: p.kind,
+                segments,
+                comp: p.comp,
+            };
+            zones.extend(self.pass(&run, steps).zones);
+        }
+        zones
+    }
+
     /// Checks one pass.
     fn pass(&self, p: &Pass, steps: &Progress) -> PassOut {
         let cutting = matches!(p.kind, PassKind::Cut | PassKind::Lead | PassKind::Ramp);
@@ -977,6 +1044,9 @@ enum Item {
 struct PassOut {
     items: Vec<Item>,
     zones: Vec<Zone>,
+    /// Places where a part meets only the stock; their moves are kept
+    /// (see [`TRIM_STOCK`]).
+    kept: Vec<Zone>,
     /// Something was left out.
     changed: bool,
     /// A link or retract was left out whole.
@@ -1155,36 +1225,14 @@ impl Builder {
     }
 }
 
-/// One warning per part kind that met the model.
-fn report(parts: &[Part], zones: &[Zone], rotary: bool) -> Vec<Diagnostic> {
+/// One warning per part: the places where its moves were left out (`zones`,
+/// they met the model) and the places where it meets only the stock and its
+/// moves were kept (`kept`), with the stick-out or flute length that would
+/// clear them all.
+fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    for (k, p) in parts.iter().enumerate() {
-        let mine: Vec<&Zone> = zones
-            .iter()
-            .filter(|z| z.what.bad & (1 << k) != 0)
-            .collect();
-        let Some(first) = mine.first() else {
-            continue;
-        };
-        let n = mine.len();
-        let length: f64 = mine.iter().map(|z| z.length).sum();
-        let need = mine
-            .iter()
-            .map(|z| z.what.need[k])
-            .fold(f64::NEG_INFINITY, f64::max);
-        // Up to 0.1 mm; a part within EPS of the model clears it.
-        let need = libm::ceil((need - EPS) * 10.0) / 10.0;
-        let part = p.kind.words();
-        let stock = mine.iter().any(|z| z.what.stock & (1 << k) != 0);
-        let model = mine.iter().any(|z| z.what.model_bits() & (1 << k) != 0);
-        let what = match (model, stock) {
-            (true, true) => "the model and the stock",
-            (false, true) => "the stock",
-            _ => "the model",
-        };
-        let places = if n == 1 { "place" } else { "places" };
-        let at = first.at;
-        let at = if rotary {
+    let at_text = |at: AxisPos| {
+        if rotary {
             format!(
                 "X {:.3}, A {:.1}° at radius {:.3}",
                 at.xyz.x(),
@@ -1193,18 +1241,67 @@ fn report(parts: &[Part], zones: &[Zone], rotary: bool) -> Vec<Diagnostic> {
             )
         } else {
             format!("({:.3}, {:.3}, {:.3})", at.xyz.x(), at.xyz.y(), at.xyz.z())
-        };
+        }
+    };
+    let places = |n: usize| if n == 1 { "place" } else { "places" };
+    for (k, p) in parts.iter().enumerate() {
+        let mine: Vec<&Zone> = zones
+            .iter()
+            .filter(|z| z.what.bad & (1 << k) != 0)
+            .collect();
+        let only: Vec<&Zone> = kept.iter().filter(|z| z.what.bad & (1 << k) != 0).collect();
+        if mine.is_empty() && only.is_empty() {
+            continue;
+        }
+        let need = mine
+            .iter()
+            .chain(&only)
+            .map(|z| z.what.need[k])
+            .fold(f64::NEG_INFINITY, f64::max);
+        // Up to 0.1 mm; a part within EPS of the model clears it.
+        let need = libm::ceil((need - EPS) * 10.0) / 10.0;
+        let part = p.kind.words();
+        let mut found = Vec::new();
+        if let Some(first) = mine.first() {
+            let n = mine.len();
+            let length: f64 = mine.iter().map(|z| z.length).sum();
+            let stock = mine.iter().any(|z| z.what.stock & (1 << k) != 0);
+            let what = if stock {
+                "the model and the stock"
+            } else {
+                "the model"
+            };
+            found.push(format!(
+                "would touch {what} in {n} {}: {length:.1} mm of cutting moves were left out and linked round above the part, the first at {}",
+                places(n),
+                at_text(first.at)
+            ));
+        }
+        if let Some(first) = only.first() {
+            let n = only.len();
+            let length: f64 = only.iter().map(|z| z.length).sum();
+            let more = if mine.is_empty() { "" } else { "more " };
+            found.push(format!(
+                "may touch the stock in {n} {more}{}: {length:.1} mm of cutting moves were kept, the first at {}",
+                places(n),
+                at_text(first.at)
+            ));
+        }
+        let found = found.join("; it ");
         let fix = match p.kind {
             PartKind::Holder => format!("a stick-out (overall length) of at least {need:.1} mm"),
             PartKind::Flute | PartKind::Shank => {
                 format!("a flute length of at least {need:.1} mm")
             }
         };
+        let caveat = if only.is_empty() {
+            ""
+        } else {
+            ". The stock does not yet count this toolpath's own earlier passes or the finishing toolpaths before it, so check these places with Simulate"
+        };
         out.push(Diagnostic::warning(
             "cam.collision.trimmed",
-            format!(
-                "the {part} would touch {what} in {n} {places}: {length:.1} mm of cutting moves were left out and linked round above the part, the first at {at}; {fix} would clear it"
-            ),
+            format!("the {part} {found}; {fix} would clear it{caveat}"),
         ));
     }
     out

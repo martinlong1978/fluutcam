@@ -171,9 +171,11 @@ The parts are checked against the Setup's stock too (D07 §6 as built): the tool
 stock where it is given one (a child Setup's carried stock), else the stock box, or in a rotary
 Setup the stock cylinder. Body stock counts as its box. The in-process stock is the one D08 §7 already
 keeps (roughing and 2-D types take material out of it; 3-D finishing types do not); the rotary
-cylinder is never updated, and no stock is cut by the toolpath being checked (#47). So a holder
-that clears the model is still trimmed where it would enter stock that is left; the warning names
-the model, the stock or both.
+cylinder is never updated, and no stock is cut by the toolpath being checked (#47). Until then a
+place where a part meets only the stock keeps its moves and is reported in the same warning (moves
+kept, the stick-out or flute length that clears it, and a note to confirm with Simulate); only
+model places are trimmed, and their reported minimum includes the stock there. One constant,
+`collision::TRIM_STOCK`, makes the stock trim like the model once #47 lands.
 
 ## 5. Segment fitting [S 04 §4.3.3]
 

@@ -31,7 +31,7 @@ A tool has an `id`, a `name`, a tool `number` (the T number on the machine) and 
 
 Other settings, all in millimetres: `diameter`, `corner_radius`, `flute_length`, `overall_length`, `shank_diameter`, `pitch` (taps), `holder = { diameter = 20, length = 40 }`. `centre_cutting = false` says the tool cannot plunge straight down (FluutCAM then warns about plunge ramps).
 
-`overall_length` is how far the tool sticks out of the holder: the holder starts there. Calculation keeps the holder, a shank wider than the cutter (`shank_diameter`) and the cutter above its `flute_length` off the model and the Setup's uncut stock, and Simulate checks them against the stock as it is cut ([Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). Give a tool these sizes to have it checked; a tool without them is checked at its cutting part only.
+`overall_length` is how far the tool sticks out of the holder: the holder starts there. Calculation keeps the holder, a shank wider than the cutter (`shank_diameter`) and the cutter above its `flute_length` off the model and warns where they would meet the stock, and Simulate checks them against the stock as it is cut ([Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). Give a tool these sizes to have it checked; a tool without them is checked at its cutting part only.
 
 **Cutting data** is a `[[tool.preset]]` table per material:
 

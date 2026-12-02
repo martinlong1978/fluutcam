@@ -300,7 +300,10 @@ block (`StrategyInput::stock`), the rotary cylinder (`RotaryInput::stock_radius`
 same at any A), or the planar in-process stock the toolpath is given (`StrategyInput::in_process`: the stock
 after the earlier stock-updating toolpaths, from the carried stock of a child Setup), through
 `LayeredStock::top_near` and `top_along`. A part meets the stock where the stock top within its
-radius is above its bottom; no pin filter applies. The toolpath's own cuts are not taken out (#47).
+radius is above its bottom; no pin filter applies. The toolpath's own cuts are not taken out (#47),
+so while `TRIM_STOCK` is off the stock only warns: a second pass over the kept moves, with the
+stock alone, finds the places to report, and the stock is evaluated in the trimming pass only
+where the model is already met.
 
 ## 7. Push queries for waterline
 
