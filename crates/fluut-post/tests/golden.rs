@@ -4,38 +4,57 @@
 //! §5.11, D10 §9). Run with `FLUUT_BLESS=1` to rewrite the files after a
 //! deliberate change, then review the diff by eye.
 
+use fluut_model::machine::{ToolChangeStyle, TouchPlate};
 use fluut_model::{DefRef, MemStore};
 use fluut_post::builtin::builtin_store;
 use fluut_post::reference::{SuiteOptions, reference_job};
-use fluut_post::{CompiledPost, Post, Provenance, post, resolve_post};
+use fluut_post::{CompiledPost, MachineInfo, Post, Provenance, post, resolve_post};
 use std::path::PathBuf;
 
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
 
+/// The reference program posted with no machine: M6 where the post has it,
+/// else a pause (#80).
 fn golden(name: &str, store: &MemStore, id: &str) {
+    golden_machine(name, store, id, |_| {});
+}
+
+/// As [`golden`], with the machine's tool change style (#80).
+fn golden_styled(name: &str, store: &MemStore, id: &str, style: ToolChangeStyle) {
+    golden_machine(name, store, id, |m| m.tool_change = Some(style));
+}
+
+/// As [`golden`], with the machine set by `set`. A program of several
+/// files is compared file by file, as `name.1.nc`, `name.2.nc`, ….
+fn golden_machine(name: &str, store: &MemStore, id: &str, set: impl Fn(&mut MachineInfo)) {
     let r = resolve_post(store, &DefRef::parse(id).unwrap(), None).unwrap();
     let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
-    let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
+    let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
+    set(&mut job.machine);
     let out = post(&job, &cp).unwrap();
     assert!(out.warnings.is_empty(), "{name}: {:?}", out.warnings);
-    assert_eq!(out.files.len(), 1);
-    let text = &out.files[0];
-    let path: PathBuf = [
-        env!("CARGO_MANIFEST_DIR"),
-        "tests",
-        "golden",
-        &format!("{name}.nc"),
-    ]
-    .iter()
-    .collect();
+    if out.files.len() == 1 {
+        compare(&format!("{name}.nc"), &out.files[0]);
+    } else {
+        for (k, text) in out.files.iter().enumerate() {
+            compare(&format!("{name}.{}.nc", k + 1), text);
+        }
+    }
+}
+
+fn compare(file: &str, text: &str) {
+    let name = file;
+    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "golden", file]
+        .iter()
+        .collect();
     if std::env::var_os("FLUUT_BLESS").is_some() {
         std::fs::write(&path, text).unwrap();
         return;
     }
     let want = std::fs::read_to_string(&path)
         .unwrap_or_else(|_| panic!("{} missing: run with FLUUT_BLESS=1", path.display()));
-    if *text != want {
+    if text != want {
         let line = text
             .lines()
             .zip(want.lines())
@@ -133,18 +152,26 @@ fn end_unset_is_refused() {
 }
 
 /// Masso-, Marlin- or RepRapFirmware-like: no tool length offset. The
-/// reference program has two tools, so it is refused at the second (#81).
+/// reference program has two tools: with no machine it pauses, and the
+/// pause always re-probes Z (#80, #81).
 #[test]
-fn length_none_refuses_the_second_tool() {
-    let s = leaf("test/length-none", "[tool_length]\nmethod = 'none'");
+fn length_none_re_probes_at_each_pause() {
+    let s = leaf(
+        "test/length-none",
+        "[tool_length]\nmethod = 'none'\n\
+         [tool_change]\nstyles = ['one_file_per_tool', 'pause']",
+    );
     let r = resolve_post(&s, &DefRef::parse("test/length-none").unwrap(), None).unwrap();
     let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
     let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, "x"));
-    let e = post(&job, &cp).unwrap_err().to_string();
+    let out = post(&job, &cp).unwrap();
+    assert_eq!(out.files.len(), 1);
     assert!(
-        e.contains("cannot post: the post has no tool length offset"),
-        "{e}"
+        out.files[0].contains("M0 (Set Z zero for T"),
+        "{:?}",
+        out.files
     );
+    assert!(!out.files[0].contains("G43"));
 }
 
 /// The built-in posts declare their method; LinuxCNC writes `G43 H` from its
@@ -163,5 +190,109 @@ fn builtin_length_methods() {
         let p = Post::load(&r).unwrap().post;
         assert_eq!(p.tool_length.method, want, "{id}");
         assert_eq!(p.declares_block("tool_length"), block, "{id}");
+    }
+}
+
+/// One file per tool (#80): the reference program has three tool runs, so
+/// three files, each starting with its tool and the tool it follows.
+#[test]
+fn gcode_one_file_per_tool() {
+    golden_styled(
+        "gcode-file-per-tool",
+        &builtin_store(),
+        "fluut/gcode",
+        ToolChangeStyle::OneFilePerTool,
+    );
+}
+
+/// One file with pauses (#80): retract with G53, park at G30, the stop and
+/// the Z re-probe prompt.
+#[test]
+fn gcode_pause() {
+    golden_styled(
+        "gcode-pause",
+        &builtin_store(),
+        "fluut/gcode",
+        ToolChangeStyle::Pause,
+    );
+}
+
+#[test]
+fn grbl_pause() {
+    golden_styled(
+        "grbl-pause",
+        &builtin_store(),
+        "fluut/grbl",
+        ToolChangeStyle::Pause,
+    );
+}
+
+/// "M6, automatic with a tool table" is what LinuxCNC writes with no
+/// machine: the same file.
+#[test]
+fn linuxcnc_m6_tool_table_is_the_output_with_no_machine() {
+    golden_styled(
+        "linuxcnc",
+        &builtin_store(),
+        "fluut/linuxcnc",
+        ToolChangeStyle::M6ToolTable,
+    );
+}
+
+/// A pause that re-probes Z with a touch plate (#80): G38.2 down to the
+/// plate, the work Z set from its thickness with G10 L20, then up.
+#[test]
+fn linuxcnc_touch_plate() {
+    golden_machine(
+        "linuxcnc-touch-plate",
+        &builtin_store(),
+        "fluut/linuxcnc",
+        |m| {
+            m.tool_change = Some(ToolChangeStyle::Pause);
+            m.z_top = Some(0.0);
+            m.touch_plate = Some(TouchPlate {
+                position: [-20.0, -20.0],
+                thickness: 12.7,
+                probe_feed: 60.0,
+                max_depth: 50.0,
+            });
+        },
+    );
+}
+
+/// Park at the end of the program (#80), with the post's park method.
+#[test]
+fn linuxcnc_park_at_end() {
+    golden_machine(
+        "linuxcnc-park-at-end",
+        &builtin_store(),
+        "fluut/linuxcnc",
+        |m| {
+            m.tool_change = Some(ToolChangeStyle::M6ToolTable);
+            m.z_top = Some(0.0);
+            m.park_at_end = true;
+        },
+    );
+}
+
+/// The choices each built-in post offers (#80, from D18).
+#[test]
+fn builtin_tool_change_styles() {
+    use ToolChangeStyle as S;
+    let s = builtin_store();
+    for (id, want, note) in [
+        ("fluut/gcode", &S::ALL[..], false),
+        ("fluut/linuxcnc", &S::ALL[..], true),
+        ("fluut/linuxcnc-4x", &S::ALL[..], true),
+        ("fluut/grbl", &[S::OneFilePerTool, S::Pause][..], false),
+    ] {
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        let p = Post::load(&r).unwrap().post;
+        assert_eq!(p.tool_change.styles, want, "{id}");
+        assert_eq!(!p.tool_change.m6_note.is_empty(), note, "{id}");
+        assert!(p.machine_moves.g53, "{id}");
+        // A probing cycle for a touch plate: LinuxCNC and grbl have G38.2
+        // and G10 L20; the root does not assume them.
+        assert_eq!(p.probe.g38_2, id != "fluut/gcode", "{id}");
     }
 }

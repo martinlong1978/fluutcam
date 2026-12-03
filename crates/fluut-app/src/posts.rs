@@ -4,8 +4,10 @@
 //! (mixins do not), with the extension of the files each writes.
 
 use fluut_model::library::{DefKind, Library};
+use fluut_model::machine::ToolChangeStyle;
 use fluut_model::{DefRef, DefStore, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
+use fluut_post::post::LengthMethod;
 use fluut_post::{Post, resolve_post};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -18,6 +20,15 @@ pub struct PostChoice {
     pub major: u32,
     /// File extension without the dot.
     pub extension: String,
+    /// The tool change styles the post can write (#80).
+    pub styles: Vec<ToolChangeStyle>,
+    /// Shown beside the Machines window's setting with an M6 style.
+    pub m6_note: String,
+    /// The controller has a tool length offset: a pause may leave out the
+    /// Z re-probe.
+    pub length_offset: bool,
+    /// The post has a probing cycle for a touch plate re-probe.
+    pub probe: bool,
 }
 
 /// The built-in posts, ordered by id.
@@ -46,10 +57,15 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
             let major = store.lookup(&r).ok()?.version.major;
             let resolved = resolve_post(store, &r, None).ok()?;
             let loaded = Post::load(&resolved).ok()?;
+            let p = loaded.post;
             Some(PostChoice {
                 id: id.to_owned(),
                 major,
-                extension: loaded.post.output.extension,
+                extension: p.output.extension,
+                styles: p.tool_change.styles,
+                m6_note: p.tool_change.m6_note,
+                length_offset: p.tool_length.method != LengthMethod::None,
+                probe: p.probe.g38_2,
             })
         })
         .collect();

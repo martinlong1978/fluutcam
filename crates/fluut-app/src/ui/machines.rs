@@ -15,11 +15,11 @@ use crate::posts::PostChoice;
 use crate::text::{data, tr, tr_args};
 use crate::vm::machines::{
     AxisField, Errors, Field, MachineEditor, MachineForm, MachineRow, SaveError, new_from, rows,
-    unit_label,
+    style_label_id, unit_label, z_probe_label_id,
 };
 use eframe::egui::{self, RichText};
 use fluut_model::FieldKind;
-use fluut_model::machine::{ChangerKind, Direction};
+use fluut_model::machine::{ChangerKind, Direction, ToolChangeStyle, ZProbe};
 use std::path::Path;
 
 /// Width of a number entry.
@@ -310,11 +310,134 @@ fn form(
         if e.form.changer == ChangerKind::Atc {
             single(ui, e, parent, Field::Slots, NUMBER, "", errors);
         }
+        tool_change_rows(ui, e, parent, posts, errors);
     });
+    tool_change_notes(ui, e, posts);
 
     heading(ui, "machines-group-axes");
     axes(ui, e, errors);
     copy
+}
+
+/// A check box row for `field`, named by its label.
+fn check(ui: &mut egui::Ui, e: &mut MachineEditor, field: Field, on: bool, enabled: bool) {
+    let named = label(ui, field);
+    let mut v = on;
+    let r = ui
+        .add_enabled(enabled, egui::Checkbox::without_text(&mut v))
+        .labelled_by(named)
+        .on_hover_text(tr(field.help_id()));
+    // Screen readers name the box by its row.
+    r.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, v, tr(field.label_id()))
+    });
+    if r.changed() {
+        e.edit(field, |f| match field {
+            Field::Reprobe => f.reprobe_z = v,
+            Field::ParkAtEnd => f.park_at_end = v,
+            _ => {}
+        });
+    }
+    ui.label("");
+    ui.end_row();
+}
+
+/// The tool change style (#80): only the choices the machine's default
+/// post can write; for a pause, the re-probe and how it sets Z, with the
+/// touch plate; then the park at the end of each program. Rows of the Tool
+/// changer grid.
+fn tool_change_rows(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    parent: Option<&MachineForm>,
+    posts: &[PostChoice],
+    errors: &Errors,
+) {
+    let choices = e.form.style_choices(posts);
+    let current = e.form.style;
+    let mut options: Vec<(ToolChangeStyle, String)> = choices
+        .offered
+        .iter()
+        .map(|s| (*s, tr(style_label_id(*s))))
+        .collect();
+    if !choices.offered.contains(&current) {
+        options.push((current, tr(style_label_id(current))));
+    }
+    choice(ui, e, Field::Style, current, &options, |f, v| f.style = v);
+    if e.form.style == ToolChangeStyle::Pause {
+        let forced = !choices.length_offset;
+        let on = e.form.reprobe_z || forced;
+        check(ui, e, Field::Reprobe, on, !e.read_only() && !forced);
+        if on {
+            let probes = ZProbe::ALL.map(|z| (z, tr(z_probe_label_id(z))));
+            let current = e.form.z_probe;
+            choice(ui, e, Field::ZProbe, current, &probes, |f, v| f.z_probe = v);
+        }
+        if e.form.uses_plate(choices.length_offset) {
+            plate_rows(ui, e, parent, errors);
+        }
+    }
+    let on = e.form.park_at_end;
+    check(ui, e, Field::ParkAtEnd, on, !e.read_only());
+}
+
+/// The touch plate: its X and Y, thickness, probe feed and depth.
+fn plate_rows(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    parent: Option<&MachineForm>,
+    errors: &Errors,
+) {
+    let unit = e.unit;
+    let len = unit_label(FieldKind::Length, unit);
+    let feed = unit_label(FieldKind::Feed, unit);
+    let named = label(ui, Field::Plate(0));
+    ui.horizontal(|ui| {
+        for k in 0..2 {
+            ui.label(["X", "Y"][k]);
+            let hint = parent
+                .and_then(|p| p.text(Field::Plate(k)))
+                .map(str::to_owned);
+            entry(
+                ui,
+                e,
+                Field::Plate(k),
+                NUMBER,
+                hint.as_deref(),
+                named,
+                errors,
+            );
+        }
+        ui.label(len);
+    });
+    error(ui, errors, &[Field::Plate(0), Field::Plate(1)]);
+    ui.end_row();
+    single(ui, e, parent, Field::Plate(2), NUMBER, len, errors);
+    single(ui, e, parent, Field::Plate(3), NUMBER, feed, errors);
+    single(ui, e, parent, Field::Plate(4), NUMBER, len, errors);
+}
+
+/// Under the Tool changer grid: a style the post cannot write, why the
+/// re-probe is locked, a touch plate the post cannot probe, and the post's
+/// M6 note.
+fn tool_change_notes(ui: &mut egui::Ui, e: &MachineEditor, posts: &[PostChoice]) {
+    let choices = e.form.style_choices(posts);
+    let wrapped = |ui: &mut egui::Ui, text: RichText| {
+        ui.add(egui::Label::new(text).wrap());
+    };
+    if let Some(p) = e.form.style_problem(posts) {
+        wrapped(ui, RichText::new(p).color(c(brand::AMBER)));
+    }
+    if e.form.style == ToolChangeStyle::Pause && !choices.length_offset {
+        wrapped(ui, RichText::new(tr("machines-reprobe-always")).weak());
+    }
+    if e.form.uses_plate(choices.length_offset) && !choices.probe {
+        let text = tr_args("machines-plate-no-probe", &[("post", &e.form.post)]);
+        wrapped(ui, RichText::new(text).color(c(brand::AMBER)));
+    }
+    if e.form.style.is_m6() && !choices.m6_note.is_empty() {
+        wrapped(ui, RichText::new(data(&choices.m6_note)).weak());
+    }
 }
 
 fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {

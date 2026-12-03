@@ -17,7 +17,7 @@ use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
 use fluut_model::journal::{Journal, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
-use fluut_model::machine::{BUILTIN_MACHINES, Machine};
+use fluut_model::machine::{BUILTIN_MACHINES, Machine, ZProbe};
 use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, read};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
@@ -1695,6 +1695,13 @@ impl Session {
                     },
                     tool_changer: m.fields.tool_changer.kind.as_str().into(),
                     has_rotary: m.has_rotary(),
+                    tool_change: Some(m.fields.tool_changer.style),
+                    reprobe_z: m.fields.tool_changer.reprobe_z,
+                    z_top: m.fields.travel.z.map(|[_, top]| top),
+                    touch_plate: (m.fields.tool_changer.z_probe == ZProbe::TouchPlate)
+                        .then_some(m.fields.touch_plate)
+                        .flatten(),
+                    park_at_end: m.fields.park.at_end,
                 },
                 None => MachineInfo {
                     name: setups_r
@@ -1702,7 +1709,7 @@ impl Session {
                         .find_map(|s| s.as_ref().ok().and_then(|s| s.machine.clone()))
                         .unwrap_or_default(),
                     tool_changer: "atc".into(),
-                    has_rotary: false,
+                    ..MachineInfo::default()
                 },
             },
             setups,

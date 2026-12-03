@@ -1,13 +1,13 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Holes)
 (Post: fluut/grbl)
-(Layers: fluut/gcode@1.1, fluut/grbl@1.1)
-(Post hash: sha256:37383303b9fde1e3c749fb224d2853a8b88c163f61d665a23df5fa5ea4299431)
+(Layers: fluut/gcode@1.2, fluut/grbl@1.2)
+(Post hash: sha256:90368225bcc9dd4fc615c7957097c689be0abb75f44e47fcd678a1789ee158f9)
 G21
 G17 G90 G94
 (Top)
 G54
-M0 (Change to T1: 12 mm flat)
+(Tool T1: 12 mm flat)
 S16000 M3
 (Bore 22 mm)
 G0 X62 Y25 Z10
@@ -28,7 +28,11 @@ G3 X67 Y25 I-5 J0
 G3 X62 Y25 I-2.5 J0
 G0 Z10
 M5
+G53 G0 Z0
+G91 G30 X0 Y0
+G90
 M0 (Change to T2: 5 mm drill)
+M0 (Set Z zero for T2: 5 mm drill)
 S3000 M3
 (Drill 5 mm)
 G0 X15 Y15 Z10

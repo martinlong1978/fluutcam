@@ -97,11 +97,134 @@ impl ChangerKind {
     }
 }
 
-#[derive(Clone, PartialEq, Debug, Deserialize, Default)]
+/// How tools are changed in a program (issue #80; design "Tool change
+/// default"). The post says which of them its controller can do.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Deserialize, PartialOrd, Ord, Hash, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolChangeStyle {
+    /// One file per tool; each starts with its tool's name and the tool it
+    /// follows, and the operator zeroes each tool. The default.
+    #[default]
+    OneFilePerTool,
+    /// One file: spindle off, safe retract, park, a stop naming the next
+    /// tool and a Z re-probe at each change.
+    Pause,
+    /// One file with M6; the operator changes the tool and touches it off.
+    M6TouchOff,
+    /// One file with M6; the controller applies the length stored in its
+    /// tool table.
+    M6ToolTable,
+}
+
+impl ToolChangeStyle {
+    pub const ALL: [ToolChangeStyle; 4] = [
+        ToolChangeStyle::OneFilePerTool,
+        ToolChangeStyle::Pause,
+        ToolChangeStyle::M6TouchOff,
+        ToolChangeStyle::M6ToolTable,
+    ];
+
+    /// The id in machine and post files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolChangeStyle::OneFilePerTool => "one_file_per_tool",
+            ToolChangeStyle::Pause => "pause",
+            ToolChangeStyle::M6TouchOff => "m6_touch_off",
+            ToolChangeStyle::M6ToolTable => "m6_tool_table",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<ToolChangeStyle> {
+        ToolChangeStyle::ALL.into_iter().find(|s| s.as_str() == id)
+    }
+
+    /// The program changes tools with M6.
+    pub fn is_m6(self) -> bool {
+        matches!(
+            self,
+            ToolChangeStyle::M6TouchOff | ToolChangeStyle::M6ToolTable
+        )
+    }
+}
+
+/// How Z is set again after a tool change in a pause.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ZProbe {
+    /// A stop that asks the operator to set Z zero.
+    #[default]
+    Prompt,
+    /// A probing cycle down to the machine's touch plate.
+    TouchPlate,
+}
+
+impl ZProbe {
+    pub const ALL: [ZProbe; 2] = [ZProbe::Prompt, ZProbe::TouchPlate];
+
+    /// The id in machine files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ZProbe::Prompt => "prompt",
+            ZProbe::TouchPlate => "touch_plate",
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, PartialEq, Debug, Deserialize)]
 pub struct ToolChanger {
     #[serde(default)]
     pub kind: ChangerKind,
     pub slots: Option<u32>,
+    /// How tools are changed in a program (#80).
+    #[serde(default)]
+    pub style: ToolChangeStyle,
+    /// For [`ToolChangeStyle::Pause`]: a Z re-probe after each change.
+    /// Always made where the post has no tool length offset.
+    #[serde(default = "yes")]
+    pub reprobe_z: bool,
+    /// How the re-probe sets Z.
+    #[serde(default)]
+    pub z_probe: ZProbe,
+}
+
+impl Default for ToolChanger {
+    fn default() -> ToolChanger {
+        ToolChanger {
+            kind: ChangerKind::default(),
+            slots: None,
+            style: ToolChangeStyle::default(),
+            reprobe_z: true,
+            z_probe: ZProbe::default(),
+        }
+    }
+}
+
+/// The touch plate of a re-probe cycle (#80), in mm and mm/min.
+#[derive(Copy, Clone, PartialEq, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TouchPlate {
+    /// X and Y over the plate, in work coordinates.
+    pub position: [f64; 2],
+    /// From the bottom of the plate (where Z is zero) to its top.
+    pub thickness: f64,
+    /// Feed of the probing move.
+    pub probe_feed: f64,
+    /// How far down the probing move may go before it fails.
+    pub max_depth: f64,
+}
+
+/// What the machine does when a program ends.
+#[derive(Clone, PartialEq, Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Park {
+    /// Retract and park with the post's park method at the end of each
+    /// program.
+    #[serde(default)]
+    pub at_end: bool,
 }
 
 /// The fields of a resolved machine definition.
@@ -121,6 +244,9 @@ pub struct MachineFields {
     pub axis: Axes,
     #[serde(default)]
     pub tool_changer: ToolChanger,
+    pub touch_plate: Option<TouchPlate>,
+    #[serde(default)]
+    pub park: Park,
     /// Dotted post paths and values (spec 05 §5.2.3).
     #[serde(default)]
     pub post_overrides: Table,
@@ -155,6 +281,18 @@ impl Machine {
                 path: String::new(),
                 msg: e.to_string(),
             })?;
+        if fields.tool_changer.z_probe == ZProbe::TouchPlate && fields.touch_plate.is_none() {
+            return Err(DefError::Merge {
+                layer: resolved
+                    .layers
+                    .last()
+                    .cloned()
+                    .unwrap_or(LayerId(r.id.clone())),
+                path: "tool_changer.z_probe".to_owned(),
+                msg: "z_probe = \"touch_plate\" needs a [touch_plate] table with position, thickness, probe_feed and max_depth"
+                    .to_owned(),
+            });
+        }
         Ok(Machine {
             id: r.id.clone(),
             fields,

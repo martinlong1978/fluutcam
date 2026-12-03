@@ -788,5 +788,5 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Select a toolpath and look again.
   3. Click a face in the viewport and look again.
   4. In the toolpath's inspector click **Disable**, then **Duplicate**, then **Delete**. Undo each.
-- **Expected:** Step 1: a row of buttons: **Add toolpath**, **Calculate selected**, **Simulate**, **New Setup based on selected**, **Rename**, **Delete**. Step 2: **Calculate selected**, **Simulate**, **Duplicate**, **Disable**, **Rename**, **Delete**. Step 3: **Add toolpath**, **Calculate selected**, **Simulate**. Step 4: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
+- **Expected:** Step 1: a row of buttons: **Add toolpath**, **Calculate selected**, **Simulate**, **New Setup based on selected**, **Edit machine…**, **Rename**, **Delete**. Step 2: **Calculate selected**, **Simulate**, **Duplicate**, **Disable**, **Rename**, **Delete**. Step 3: **Add toolpath**, **Calculate selected**, **Simulate**. Step 4: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
 - [ ] Pass

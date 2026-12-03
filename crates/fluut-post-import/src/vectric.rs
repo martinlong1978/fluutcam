@@ -1321,6 +1321,12 @@ impl Conv {
         let _ = writeln!(o, "planes = [\"XY\"]");
         let _ = writeln!(o, "\n[cycles]");
         let _ = writeln!(o, "enabled = false");
+        if blocks.get("tool_change").is_some_and(|l| !l.is_empty()) {
+            // The post's own tool change runs at each change (#80): a
+            // machine chooses it as "M6 with a touch off".
+            let _ = writeln!(o, "\n[tool_change]");
+            let _ = writeln!(o, "styles = [\"one_file_per_tool\", \"m6_touch_off\"]");
+        }
         if wrap.is_some() {
             let _ = writeln!(o, "\n[rotary]");
             let _ = writeln!(o, "enabled = true");

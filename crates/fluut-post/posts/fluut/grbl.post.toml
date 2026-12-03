@@ -3,7 +3,7 @@
 # controller compensation cannot be posted.
 format  = "fluut.post/1"
 id      = "fluut/grbl"
-version = "1.1"
+version = "1.2"
 name    = "Grbl 1.1"
 extends = "fluut/gcode@1"
 
@@ -18,13 +18,22 @@ enabled = false
 [tool_length]
 method = "g43_1"
 
+# No M6 and no tool table (#80): one file per tool, or one file with pauses.
+[tool_change]
+styles = ["one_file_per_tool", "pause"]
+
 [blocks.header]
 mode         = "patch"
 replace_line = { modes = "G17 G90 G94" }
 
-# Grbl does not accept M6: pause for a manual change instead.
+# Grbl does not accept M6.
 [blocks.tool_change]
-lines = ["M0 (Change to T[T]: [TOOLNAME])"]
+mode = "remove"
+
+# Grbl 1.1 has G38.2 and G10 L20 (P0 is the active work offset): a machine
+# with a touch plate re-probes with the root's tool_probe_cycle (#80).
+[probe]
+g38_2 = true
 
 [blocks.cycle_start]
 mode = "remove"

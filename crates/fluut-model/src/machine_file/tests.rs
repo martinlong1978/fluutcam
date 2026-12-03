@@ -275,3 +275,117 @@ fn numbers_are_written_as_integers_when_they_are_whole() {
     set(doc.as_table_mut(), "x", number(10000.0));
     assert_eq!(doc.to_string(), text, "an equal value is left as written");
 }
+
+#[test]
+fn a_machine_without_a_style_makes_one_file_per_tool() {
+    use crate::machine::{ToolChangeStyle as S, ZProbe};
+    let s = spec_of(COMMENTED, "shop/router@1");
+    assert_eq!(s.style, S::OneFilePerTool);
+    assert!(
+        s.reprobe_z,
+        "the re-probe is on unless the file turns it off"
+    );
+    assert_eq!(s.z_probe, ZProbe::Prompt);
+    assert_eq!(s.touch_plate, None);
+    assert!(!s.park_at_end);
+    // The built-in machines post M6 with the tool table, as their posts
+    // did before the setting.
+    for (id, _) in BUILTIN_MACHINES {
+        let m = machine(&[], &format!("{id}@1"));
+        assert_eq!(m.fields.tool_changer.style, S::M6ToolTable, "{id}");
+    }
+}
+
+#[test]
+fn the_tool_change_style_is_read_and_written() {
+    use crate::machine::ToolChangeStyle as S;
+    let mut s = spec_of(COMMENTED, "shop/router@1");
+    s.style = S::Pause;
+    s.reprobe_z = false;
+    let out = write(COMMENTED, &s, None).unwrap();
+    assert!(out.contains("style = \"pause\""), "{out}");
+    assert!(out.contains("reprobe_z = false"), "{out}");
+    assert_eq!(spec_of(&out, "shop/router@1"), s);
+    // Back to the defaults: the keys go.
+    s.reprobe_z = true;
+    s.style = S::OneFilePerTool;
+    let back = write(&out, &s, None).unwrap();
+    assert!(!back.contains("style"), "{back}");
+    assert!(!back.contains("reprobe_z"), "{back}");
+    for (style, id) in [
+        (S::OneFilePerTool, "one_file_per_tool"),
+        (S::Pause, "pause"),
+        (S::M6TouchOff, "m6_touch_off"),
+        (S::M6ToolTable, "m6_tool_table"),
+    ] {
+        assert_eq!(style.as_str(), id);
+        assert_eq!(S::from_id(id), Some(style));
+        s.style = style;
+        let out = write(COMMENTED, &s, None).unwrap();
+        assert_eq!(spec_of(&out, "shop/router@1").style, style);
+    }
+    assert_eq!(S::ALL.len(), 4);
+}
+
+#[test]
+fn the_touch_plate_and_park_at_end_are_read_and_written() {
+    use crate::machine::{TouchPlate, ZProbe};
+    let mut s = spec_of(COMMENTED, "shop/router@1");
+    s.z_probe = ZProbe::TouchPlate;
+    s.touch_plate = Some(TouchPlate {
+        position: [10.0, 20.5],
+        thickness: 15.0,
+        probe_feed: 50.0,
+        max_depth: 40.0,
+    });
+    s.park_at_end = true;
+    let out = write(COMMENTED, &s, None).unwrap();
+    for want in [
+        "z_probe = \"touch_plate\"",
+        "[touch_plate]",
+        "position = [10, 20.5]",
+        "thickness = 15",
+        "probe_feed = 50",
+        "max_depth = 40",
+        "[park]",
+        "at_end = true",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert_eq!(spec_of(&out, "shop/router@1"), s);
+    // Back to the defaults: no plate table, no keys.
+    s.z_probe = ZProbe::Prompt;
+    s.touch_plate = None;
+    s.park_at_end = false;
+    let back = write(&out, &s, None).unwrap();
+    for gone in ["z_probe", "touch_plate", "at_end"] {
+        assert!(!back.contains(gone), "{gone}: {back}");
+    }
+    assert_eq!(spec_of(&back, "shop/router@1"), s);
+    // A plate without all its values is an error.
+    let half = format!("{COMMENTED}\n[touch_plate]\nthickness = 15\n");
+    let r = Machine::resolve(&store(&[&half]), &DefRef::parse("shop/router@1").unwrap());
+    assert!(r.is_err(), "{r:?}");
+}
+
+#[test]
+fn a_new_machine_takes_its_parents_style() {
+    let parent = machine(&[], "fluut/generic-3axis-router@1");
+    let parent = MachineSpec::from_fields(&parent.id, &parent.fields);
+    let text = new_extending("user/mine", "Mine", "fluut/generic-3axis-router@1");
+    assert!(!text.contains("style"), "{text}");
+    let s = spec_of(&text, "user/mine@1");
+    assert_eq!(s.style, parent.style);
+    assert_eq!(s.changer, parent.changer, "the rest comes from the parent");
+    assert_eq!(write(&text, &s, Some(&parent)).unwrap(), text);
+}
+
+#[test]
+fn an_unknown_style_is_an_error() {
+    let text = COMMENTED.replace(
+        "[tool_changer]\nkind = \"manual\"",
+        "[tool_changer]\nkind = \"manual\"\nstyle = \"teleport\"",
+    );
+    let r = Machine::resolve(&store(&[&text]), &DefRef::parse("shop/router@1").unwrap());
+    assert!(r.is_err(), "{r:?}");
+}

@@ -1394,15 +1394,187 @@ fn the_tool_length_method_decides_the_length_code() {
     }
     let t = holes_with_gcode_child("length-g431", "[tool_length]\nmethod = 'g43_1'").unwrap();
     assert!(t.contains("T2 M6") && !t.contains("G43"), "{t}");
-    let e = holes_with_gcode_child("length-none", "[tool_length]\nmethod = 'none'").unwrap_err();
-    assert!(
-        e.contains("toolpath \"Drill 5 mm\": cannot post: the post has no tool length offset"),
-        "{e}"
-    );
+    // No length offset: with no machine, M6 with a touch off.
+    let t = holes_with_gcode_child("length-none", "[tool_length]\nmethod = 'none'").unwrap();
+    assert!(t.contains("T2 M6") && !t.contains("G43"), "{t}");
     let e = holes_with_gcode_child(
         "length-none-g43",
         "[tool_length]\nmethod = 'none'\n[blocks.tool_length]\nlines = ['G43 H[T]']",
     )
     .unwrap_err();
     assert!(e.contains("blocks.tool_length writes a length code"), "{e}");
+}
+
+/// `holes` (two tools) on a machine whose tool change is `style`, posted
+/// with `post`. Returns the files written (`out.nc`, `out.2.nc`, …) and
+/// the error stream (#80).
+fn holes_on_machine(name: &str, style: &str, post: &str) -> (Vec<String>, String) {
+    let d = tmp(name);
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    for f in ["holes.step", "tools/shop.toml"] {
+        std::fs::copy(here(&format!("projects/holes/{f}")), d.join(f)).unwrap();
+    }
+    let project = std::fs::read_to_string(here("projects/holes/holes.fluut"))
+        .unwrap()
+        .replace(
+            "material = \"MDF\"",
+            "material = \"MDF\"\nmachine  = \"shop/router@1\"",
+        );
+    std::fs::write(d.join("holes.fluut"), project).unwrap();
+    std::fs::write(
+        d.join("machines/router.machine.toml"),
+        format!(
+            "format = 'fluut.machine/1'\nid = 'shop/router'\nversion = '1.0'\n\
+             name = 'Router'\nextends = 'fluut/generic-3axis-router@1'\n\
+             [tool_changer]\n{style}\n"
+        ),
+    )
+    .unwrap();
+    let out = d.join("out.nc");
+    let o = fluut(&[
+        "post",
+        d.join("holes.fluut").to_str().unwrap(),
+        "--post",
+        post,
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let files = ["out.nc", "out.2.nc", "out.3.nc"]
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(d.join(f)).ok())
+        .collect();
+    (files, String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+/// UAT-PST-25: one file per tool.
+#[test]
+fn one_file_per_tool_writes_a_program_for_each_tool() {
+    let (files, err) = holes_on_machine(
+        "style-files",
+        "style = 'one_file_per_tool'",
+        "fluut/linuxcnc",
+    );
+    assert_eq!(files.len(), 2, "{err}");
+    assert!(files[0].contains("(Tool 1 of 2: T1 "), "{}", files[0]);
+    assert!(files[0].contains("(First tool)"));
+    assert!(files[1].contains("(Tool 2 of 2: T2 "), "{}", files[1]);
+    assert!(files[1].contains("(Follows T1: "));
+    for f in &files {
+        assert!(!f.contains("M6") && !f.contains("G43"), "{f}");
+        assert!(f.trim_end().ends_with("M30"), "{f}");
+        assert!(f.contains("G54"), "each file has the work offset: {f}");
+    }
+}
+
+/// UAT-PST-26: one file with pauses, with and without the Z re-probe.
+#[test]
+fn a_pause_parks_stops_and_asks_for_a_re_probe() {
+    let (files, err) = holes_on_machine("style-pause", "style = 'pause'", "fluut/grbl");
+    assert_eq!(files.len(), 1, "{err}");
+    let l: Vec<&str> = files[0].lines().collect();
+    let i = l.iter().position(|x| x.starts_with("G53 G0 Z")).unwrap();
+    assert_eq!(l[i - 1], "M5");
+    assert_eq!(l[i + 1], "G91 G30 X0 Y0");
+    assert_eq!(l[i + 2], "G90");
+    assert!(l[i + 3].starts_with("M0 (Change to T2: "), "{}", l[i + 3]);
+    assert!(
+        l[i + 4].starts_with("M0 (Set Z zero for T2: "),
+        "{}",
+        l[i + 4]
+    );
+    // Without the re-probe, LinuxCNC applies the stored length instead.
+    let (files, _) = holes_on_machine(
+        "style-pause-table",
+        "style = 'pause'\nreprobe_z = false",
+        "fluut/linuxcnc",
+    );
+    let l: Vec<&str> = files[0].lines().collect();
+    let i = l
+        .iter()
+        .position(|x| x.starts_with("M0 (Change to T2"))
+        .unwrap();
+    assert_eq!(l[i + 1], "G43 H2");
+    assert!(!files[0].contains("Set Z zero"));
+}
+
+/// UAT-PST-27: M6 styles, and a style the post cannot write.
+#[test]
+fn m6_styles_and_a_style_the_post_cannot_write() {
+    let (files, _) = holes_on_machine("style-m6", "style = 'm6_touch_off'", "fluut/gcode");
+    assert!(files[0].contains("T2 M6") && !files[0].contains("G43"));
+    let (files, err) = holes_on_machine("style-refused", "style = 'm6_tool_table'", "fluut/grbl");
+    assert!(files.is_empty(), "nothing is written");
+    assert!(
+        err.contains("toolpath \"Bore 22 mm\": cannot post: the machine's tool change style \"m6_tool_table\""),
+        "{err}"
+    );
+    assert!(err.contains("one_file_per_tool, pause"), "{err}");
+}
+
+/// UAT-PST-29: a pause that re-probes Z with a touch plate, and a post
+/// without a probing cycle.
+#[test]
+fn a_touch_plate_re_probes_with_g38_2() {
+    let plate = "style = 'pause'\nz_probe = 'touch_plate'\n[touch_plate]\n\
+                 position = [-20, -20]\nthickness = 12.7\nprobe_feed = 60\nmax_depth = 50";
+    let (files, err) = holes_on_machine("plate-lcnc", plate, "fluut/linuxcnc");
+    assert_eq!(files.len(), 1, "{err}");
+    let l: Vec<&str> = files[0].lines().collect();
+    let i = l
+        .iter()
+        .position(|x| x.starts_with("M0 (Change to T2"))
+        .unwrap();
+    assert_eq!(
+        l[i + 1..i + 6],
+        [
+            "G0 X-20 Y-20",
+            "G91 G38.2 Z-50 F60",
+            "G90",
+            "G10 L20 P0 Z12.7",
+            "G0 Z10"
+        ][..],
+        "{}",
+        files[0]
+    );
+    assert!(!files[0].contains("Set Z zero"));
+    // The root post has no probing cycle: the stop, with a warning.
+    let (files, err) = holes_on_machine("plate-root", plate, "fluut/gcode");
+    assert!(files[0].contains("M0 (Set Z zero for T2"), "{err}");
+    assert!(!files[0].contains("G38.2"));
+    assert!(
+        err.contains("touch plate re-probes written as stops: 1 re-probe"),
+        "{err}"
+    );
+    // The touch plate needs its table: the machine cannot be read, which
+    // warns, and the program is posted as with no machine.
+    let (files, err) = holes_on_machine(
+        "plate-missing",
+        "style = 'pause'\nz_probe = 'touch_plate'",
+        "fluut/linuxcnc",
+    );
+    assert!(
+        err.contains("setup.machine.missing") && err.contains("needs a [touch_plate] table"),
+        "{err}"
+    );
+    assert!(files[0].contains("T2 M6"), "{}", files[0]);
+}
+
+/// UAT-PST-30: park at the end of the program, off by default.
+#[test]
+fn a_machine_parks_at_the_end_of_the_program() {
+    let (files, err) = holes_on_machine("park-off", "style = 'm6_tool_table'", "fluut/linuxcnc");
+    assert!(!files[0].contains("G30"), "{err}");
+    let (files, err) = holes_on_machine(
+        "park-on",
+        "style = 'm6_tool_table'\n[park]\nat_end = true",
+        "fluut/linuxcnc",
+    );
+    let l: Vec<&str> = files[0].lines().collect();
+    let end = l.iter().rposition(|x| *x == "M5").unwrap();
+    assert_eq!(
+        l[end..],
+        ["M5", "G53 G0 Z0", "G91 G30 X0 Y0", "G90", "M30"][..],
+        "{err}"
+    );
 }

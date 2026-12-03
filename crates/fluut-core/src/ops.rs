@@ -55,6 +55,8 @@ pub struct MachineChoice {
     pub rotary: bool,
     /// Its rotary axes, in the order of the machine file.
     pub rotary_axes: Vec<RotaryAxisName>,
+    /// How it changes tools (#80).
+    pub tool_change: fluut_model::machine::ToolChangeStyle,
 }
 
 /// A rotary axis of a machine as a Setup names it (spec 02 §2.3).
@@ -194,6 +196,7 @@ impl Session {
                             parallel_to: a.parallel_to.to_ascii_uppercase(),
                         })
                         .collect(),
+                    tool_change: m.fields.tool_changer.style,
                     reference,
                 })
             })

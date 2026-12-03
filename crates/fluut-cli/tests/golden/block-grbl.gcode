@@ -1,13 +1,13 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Block)
 (Post: fluut/grbl)
-(Layers: fluut/gcode@1.1, fluut/grbl@1.1)
-(Post hash: sha256:37383303b9fde1e3c749fb224d2853a8b88c163f61d665a23df5fa5ea4299431)
+(Layers: fluut/gcode@1.2, fluut/grbl@1.2)
+(Post hash: sha256:90368225bcc9dd4fc615c7957097c689be0abb75f44e47fcd678a1789ee158f9)
 G21
 G17 G90 G94
 (Top)
 G54
-M0 (Change to T1: 6 mm flat)
+(Tool T1: 6 mm flat)
 S18000 M3
 M8
 (Pocket)

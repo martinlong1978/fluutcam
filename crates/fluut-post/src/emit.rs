@@ -24,10 +24,12 @@ use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
 use crate::post::{
-    ArcPlane, CentreMode, CycleName, LengthMethod, O_NUMBER, RotaryMethod, Units, When, WordFmt,
+    ArcPlane, CentreMode, CycleName, G28Meaning, LengthMethod, O_NUMBER, ParkMethod, RotaryMethod,
+    Units, When, WordFmt,
 };
 use crate::template::{CompiledPost, Tok};
 use fluut_geom::{Aabb3, Point3};
+use fluut_model::machine::ToolChangeStyle;
 use fluut_path::{
     AxisPos, CompSide, CycleKind, CycleParams, MarkerKind, Motion, MotionInfo, Segment, linearize,
 };
@@ -104,12 +106,9 @@ enum LengthAtChange {
     /// The engine writes the `tool_length` block (`G43 H`) after the
     /// change: the controller applies the length stored in its tool table.
     Offset,
-    /// Nothing is written: the operator's touch off or the controller's own
-    /// probing sets it (G43.1 controllers).
+    /// Nothing is written: the operator's touch off, a re-probe or the
+    /// controller itself sets it.
     Operator,
-    /// The controller has no length offset: a second tool cannot be cut in
-    /// the same file without one file per tool or a pause with a Z re-probe.
-    Missing,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -175,6 +174,19 @@ struct Emitter<'a> {
     files: Vec<String>,
     /// Bytes in the current file.
     bytes: u64,
+    /// How tools are changed (#80): the machine's style, or with no
+    /// machine, [`no_machine_style`].
+    style: ToolChangeStyle,
+    /// Name of the tool in the spindle.
+    tool_name: String,
+    /// The tool before it, for the start of a file of its own.
+    prev_tool: Option<(u32, String)>,
+    /// Which tool of the program is in the spindle, from 1, and how many
+    /// tool runs the program has.
+    tool_no: usize,
+    tool_runs: usize,
+    /// The next file continues with the same tool (a split for size).
+    same_tool_file: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -215,6 +227,15 @@ impl<'a> Emitter<'a> {
             comp: None,
             files: Vec::new(),
             bytes: 0,
+            style: job
+                .machine
+                .tool_change
+                .unwrap_or_else(|| no_machine_style(&cp.post)),
+            tool_name: String::new(),
+            prev_tool: None,
+            tool_no: 1,
+            tool_runs: tool_runs(job),
+            same_tool_file: false,
         };
         e.init_program_values();
         e
@@ -269,6 +290,10 @@ impl<'a> Emitter<'a> {
         cx.insert(
             "machine.has_rotary".into(),
             Value::Bool(j.machine.has_rotary),
+        );
+        cx.insert(
+            "machine.tool_change".into(),
+            Value::Str(self.style.as_str().into()),
         );
         for (name, v) in &self.cp.options {
             let v = match v {
@@ -333,6 +358,7 @@ impl<'a> Emitter<'a> {
             self.block("setup_end");
         }
         self.stop_spindle_and_coolant();
+        self.park_at_end();
         self.block("footer");
         self.file_end();
         Ok(())
@@ -362,6 +388,40 @@ impl<'a> Emitter<'a> {
         }
         self.block("program_start");
         self.provenance();
+        if self.style == ToolChangeStyle::OneFilePerTool {
+            self.tool_file_comments();
+        }
+    }
+
+    /// With one file per tool, each file starts with its tool and the tool
+    /// it follows (#80), after the provenance comments.
+    fn tool_file_comments(&mut self) {
+        let (Some(Val::Num(t)), Some(Val::Text(name))) = (
+            self.base.get("T").cloned(),
+            self.base.get("TOOLNAME").cloned(),
+        ) else {
+            return;
+        };
+        let name = self.user_text("TOOLNAME", &name);
+        let first = format!("Tool {} of {}: T{t} {name}", self.tool_no, self.tool_runs);
+        let second = if self.same_tool_file {
+            "Same tool as the file before".to_owned()
+        } else {
+            match &self.prev_tool {
+                Some((n, prev)) => format!("Follows T{n}: {}", self.user_text("TOOLNAME", prev)),
+                None => "First tool".to_owned(),
+            }
+        };
+        for text in [first, second] {
+            let line = self.comment_text(&text);
+            self.push_line(line, false, false);
+        }
+    }
+
+    /// `text` as a comment in the post's comment form.
+    fn comment_text(&self, text: &str) -> String {
+        let o = &self.cp.post.output;
+        format!("{}{text}{}", o.comment_start, o.comment_end)
     }
 
     /// The end of every file: the `program_end` block (the controller's end
@@ -393,14 +453,19 @@ impl<'a> Emitter<'a> {
 
     /// Ends the current file and starts the next (spec 05 §5.5
     /// `max_file_size`). Each file is a whole program: its frame (`%`, the
-    /// next program number, `program_start`), provenance, header, spindle
-    /// and coolant restored, …, footer, `program_end`. The tool stays loaded.
+    /// next program number, `program_start`), provenance, header, the
+    /// Setup's `setup_start` (its work offset), spindle and coolant
+    /// restored, …, footer, `program_end`. The tool stays loaded.
     fn split_file(&mut self) {
         self.block("footer");
         self.file_end();
         self.close_file();
+        self.same_tool_file = true;
         self.file_start();
+        self.same_tool_file = false;
         self.block("header");
+        // A program of its own: its Setup's work offset again (#80).
+        self.block("setup_start");
         // The header may cancel the length offset (`G49`) while the tool
         // stays loaded: apply it again.
         if self.tool.is_some() && self.length_at_change() == LengthAtChange::Offset {
@@ -414,22 +479,195 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// How the length of a newly loaded tool is set.
+    /// How the length of a newly loaded tool is set, by the machine's tool
+    /// change style (#80):
     ///
-    /// Hook for the tool change style (#80): `G43 H` belongs to "M6,
-    /// automatic with a tool table" only; with "semi-automatic with touch
-    /// off" it is written only where the controller needs G43 to apply the
-    /// touch off; Masso (`none`, automatic) applies the stored length on M6
-    /// itself and is trusted; "one file per tool" and "one file with pauses"
-    /// (with a Z re-probe where the method is `none`) make `Missing` safe.
-    /// Until the style exists this follows the method alone, which is the
-    /// output the built-in posts have always written.
+    /// - one file per tool: the operator zeroes each tool;
+    /// - pause: the re-probe sets it; without one, `G43 H` where the
+    ///   controller has a tool table (a re-probe is always made on `none`);
+    /// - M6 with touch off: `G43 H` only where the controller keeps the
+    ///   touch off in its tool table (`touch_off_g43`);
+    /// - M6 with a tool table: `G43 H`, or nothing where M6 applies the
+    ///   stored length itself (Masso, `m6_applies_length`).
     fn length_at_change(&self) -> LengthAtChange {
-        match self.cp.post.tool_length.method {
-            LengthMethod::G43H => LengthAtChange::Offset,
-            LengthMethod::G431 => LengthAtChange::Operator,
-            LengthMethod::None => LengthAtChange::Missing,
+        let tl = &self.cp.post.tool_length;
+        let offset_if = |yes: bool| {
+            if yes {
+                LengthAtChange::Offset
+            } else {
+                LengthAtChange::Operator
+            }
+        };
+        match self.style {
+            ToolChangeStyle::OneFilePerTool => LengthAtChange::Operator,
+            ToolChangeStyle::Pause => offset_if(!self.reprobe() && tl.method == LengthMethod::G43H),
+            ToolChangeStyle::M6TouchOff => offset_if(tl.touch_off_g43),
+            ToolChangeStyle::M6ToolTable => offset_if(tl.method == LengthMethod::G43H),
         }
+    }
+
+    /// The pause re-probes Z: the machine asks for it, or the post has no
+    /// length offset to apply instead.
+    fn reprobe(&self) -> bool {
+        self.job.machine.reprobe_z || self.cp.post.tool_length.method == LengthMethod::None
+    }
+
+    /// The machine's style, if the post cannot write it.
+    fn unwritable_style(&self) -> Option<String> {
+        let s = self.style;
+        let offers = &self.cp.post.tool_change.styles;
+        if offers.contains(&s) {
+            return None;
+        }
+        let list: Vec<&str> = offers.iter().map(|s| s.as_str()).collect();
+        Some(format!(
+            "the machine's tool change style \"{}\" is not one this post can write \
+             (it offers: {}); choose another in the Machines window",
+            s.as_str(),
+            list.join(", ")
+        ))
+    }
+
+    /// Ends the file and starts the next for the next tool (one file per
+    /// tool). The tool in the spindle is `tool`, named `name`.
+    fn new_tool_file(&mut self, tool: u32) {
+        self.park_at_end();
+        self.block("footer");
+        self.file_end();
+        self.close_file();
+        self.prev_tool = Some((tool, std::mem::take(&mut self.tool_name)));
+        self.tool_no += 1;
+        self.file_start();
+        self.block("header");
+        // A program of its own: its Setup's work offset again.
+        self.block("setup_start");
+    }
+
+    /// The pause before the next tool (#80): safe retract, park, the stop
+    /// that names the tool, and the Z re-probe. The spindle and coolant are
+    /// off already.
+    fn pause_for_tool(&mut self) {
+        self.retract_and_park(
+            "the post has no G53 (machine_moves.g53), so the retract before the tool \
+             change goes to the highest safe Z in work coordinates",
+            "the post has no park position (park.method = \"none\"), so the tool \
+             stops for the change where it is",
+        );
+        self.block("tool_pause");
+        if self.reprobe() {
+            self.reprobe_z();
+        }
+    }
+
+    /// The re-probe after a pause: a probing cycle to the machine's touch
+    /// plate where the post has one, else the stop that asks for Z zero.
+    fn reprobe_z(&mut self) {
+        let Some(plate) = self.job.machine.touch_plate else {
+            self.block("tool_probe");
+            return;
+        };
+        if !self.cp.post.probe.g38_2 {
+            self.fall_back(
+                WarningKind::ProbesAsPrompts,
+                "the machine has a touch plate, but the post has no probing cycle \
+                 (probe.g38_2), so the re-probe is a stop that asks for Z zero",
+            );
+            self.block("tool_probe");
+            return;
+        }
+        let u = self.unit;
+        for (k, v) in [
+            ("PROBE_X", plate.position[0] * u),
+            ("PROBE_Y", plate.position[1] * u),
+            ("PROBE_DEPTH", plate.max_depth * u),
+            ("PROBE_FEED", plate.probe_feed * u),
+            ("PLATE_THICKNESS", plate.thickness * u),
+        ] {
+            self.event.insert(k, Val::Num(v));
+        }
+        self.block("tool_probe_cycle");
+        self.event.clear();
+    }
+
+    /// The end of a program when the machine parks there: the safe retract
+    /// and the park of a pause. The spindle and coolant are off already.
+    fn park_at_end(&mut self) {
+        if self.job.machine.park_at_end {
+            self.retract_and_park(
+                "the post has no G53 (machine_moves.g53), so the retract at the end of \
+                 the program goes to the highest safe Z in work coordinates",
+                "the post has no park position (park.method = \"none\"), so the machine \
+                 does not park at the end of the program",
+            );
+        }
+    }
+
+    /// The safe retract (G53 Z to the top of the machine's travel) and the
+    /// park by the post's park method, with a warning where the post has
+    /// neither. `no_g53` and `no_park` are the reasons.
+    fn retract_and_park(&mut self, no_g53: &str, no_park: &str) {
+        if self.cp.post.machine_moves.g53 {
+            let z = self.job.machine.z_top.unwrap_or(0.0) * self.unit;
+            let z = self.word_text("Z", z);
+            self.engine_line(format!("G53 G0 {z}"));
+        } else {
+            // In work coordinates, to the highest safe Z of the program.
+            let zh = match self.base.get("ZH") {
+                Some(Val::Num(z)) => *z,
+                _ => 0.0,
+            };
+            self.event.clear();
+            self.event.insert("Z", Val::Num(zh));
+            self.last_word.remove("Z");
+            self.render("rapid", true);
+            self.event.clear();
+            self.after_block();
+            self.fall_back(WarningKind::RetractsInWorkCoordinates, no_g53);
+        }
+        let cp = self.cp;
+        let park = &cp.post.park;
+        let (x0, y0) = (self.word_text("X", 0.0), self.word_text("Y", 0.0));
+        let lines = match (park.method, park.g28) {
+            (ParkMethod::G28, G28Meaning::Homing) => vec!["G28 X Y".to_owned()],
+            (ParkMethod::G28, _) => vec![format!("G91 G28 {x0} {y0}"), "G90".to_owned()],
+            (ParkMethod::G30, _) => vec![format!("G91 G30 {x0} {y0}"), "G90".to_owned()],
+            (ParkMethod::G53, _) => {
+                let [x, y] = park.position.unwrap_or([0.0, 0.0]);
+                let (x, y) = (
+                    self.word_text("X", x * self.unit),
+                    self.word_text("Y", y * self.unit),
+                );
+                vec![format!("G53 G0 {x} {y}")]
+            }
+            (ParkMethod::None, _) => {
+                self.fall_back(WarningKind::ParksDropped, no_park);
+                Vec::new()
+            }
+        };
+        for l in lines {
+            self.engine_line(l);
+        }
+    }
+
+    /// `v` formatted as the post's word `key` (its prefix and decimals), or
+    /// as `key` and the number where the post has no such word.
+    fn word_text(&self, key: &str, v: f64) -> String {
+        let dc = &self.cp.post.output.decimal_char;
+        match self.cp.post.words.get(key) {
+            Some(f) => format!("{}{}", f.prefix, format_number(v, f, dc)),
+            None => format!("{key}{}", format_number(v, &WordFmt::default(), dc)),
+        }
+    }
+
+    /// A line the engine writes itself (the safe retract and the park of a
+    /// pause): numbered and substituted like a block line, and followed by
+    /// the safety rule, since it moves the machine.
+    fn engine_line(&mut self, mut text: String) {
+        for (from, to) in &self.cp.post.output.substitute {
+            text = text.replace(from.as_str(), to);
+        }
+        self.push_line(text, false, true);
+        self.after_block();
     }
 
     /// Rotary state at a Setup start (spec 05 §5.6). A turns here (an
@@ -591,20 +829,34 @@ impl<'a> Emitter<'a> {
             what: r.what.to_owned(),
         };
         if self.tool != Some(tp.tool.number) {
-            let length = self.length_at_change();
-            if self.tool.is_some() && length == LengthAtChange::Missing {
-                return Err(err(refuse(
-                    Capability::ToolLength,
-                    "the post has no tool length offset (tool_length.method = \"none\"), \
-                     so a second tool needs one file per tool or a pause with a Z re-probe",
-                )));
+            if let Some(what) = self.unwritable_style() {
+                return Err(EmitError::Refused {
+                    setup: setup_name.to_owned(),
+                    toolpath: tp.name.clone(),
+                    capability: Capability::ToolChange,
+                    what,
+                });
             }
+            let length = self.length_at_change();
             self.stop_spindle_and_coolant();
-            self.block("tool_change");
+            match (self.style, self.tool) {
+                (ToolChangeStyle::OneFilePerTool, None) => {}
+                (ToolChangeStyle::OneFilePerTool, Some(prev)) => self.new_tool_file(prev),
+                (ToolChangeStyle::Pause, None) => {
+                    let name = self.user_text("TOOLNAME", &tp.tool.name);
+                    let line = self.comment_text(&format!("Tool T{}: {name}", tp.tool.number));
+                    self.engine_line(line);
+                }
+                (ToolChangeStyle::Pause, Some(_)) => self.pause_for_tool(),
+                (ToolChangeStyle::M6TouchOff | ToolChangeStyle::M6ToolTable, _) => {
+                    self.block("tool_change");
+                }
+            }
             if length == LengthAtChange::Offset {
                 self.block("tool_length");
             }
             self.tool = Some(tp.tool.number);
+            self.tool_name = tp.tool.name.clone();
         }
         if self.spindle != Some(tp.spindle_rpm) {
             self.spindle = Some(tp.spindle_rpm);
@@ -1229,13 +1481,18 @@ impl<'a> Emitter<'a> {
     /// Fires a non-motion block, then applies the safety rule.
     fn block(&mut self, name: &str) {
         if self.render(name, false) > 0 {
-            for w in POSITION_WORDS {
-                self.last_word.remove(w);
-                self.emitted.remove(w);
-            }
-            self.motion_code = None;
-            self.prev_event = None;
+            self.after_block();
         }
+    }
+
+    /// The safety rule (see module docs): the next move writes every axis.
+    fn after_block(&mut self) {
+        for w in POSITION_WORDS {
+            self.last_word.remove(w);
+            self.emitted.remove(w);
+        }
+        self.motion_code = None;
+        self.prev_event = None;
     }
 
     fn value(&self, key: &str) -> Option<&Val> {
@@ -1416,6 +1673,31 @@ impl<'a> Emitter<'a> {
         self.bytes += (text.len() + self.eol.len()) as u64;
         self.lines.push(text);
     }
+}
+
+/// How many runs of one tool the program has: the files of one file per
+/// tool. Toolpaths of markers only change no tool.
+/// The style with no machine: the session takes the changer as automatic,
+/// so M6 with the tool table where the post offers it, else M6 with a touch
+/// off, else a pause, else one file per tool.
+fn no_machine_style(post: &crate::post::Post) -> ToolChangeStyle {
+    use ToolChangeStyle as S;
+    [S::M6ToolTable, S::M6TouchOff, S::Pause]
+        .into_iter()
+        .find(|s| post.tool_change.styles.contains(s))
+        .unwrap_or(S::OneFilePerTool)
+}
+
+fn tool_runs(job: &PostJob) -> usize {
+    let mut runs = 0;
+    let mut tool = None;
+    for t in job.setups.iter().flat_map(|s| &s.toolpaths) {
+        if t.result.segments().any(|g| g.start().is_some()) && tool != Some(t.tool.number) {
+            runs += 1;
+            tool = Some(t.tool.number);
+        }
+    }
+    runs
 }
 
 fn lerp(a: &AxisPos, b: &AxisPos, f: f64) -> AxisPos {

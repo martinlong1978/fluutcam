@@ -97,6 +97,7 @@ impl Schema {
             ("machine.name", Str),
             ("machine.tool_changer", Str),
             ("machine.has_rotary", Bool),
+            ("machine.tool_change", Str),
             ("setup.name", Str),
             ("setup.kind", Str),
             ("setup.index", Num),

@@ -235,10 +235,30 @@ limits_deg  = []
 [tool_changer]
 kind   = "atc"                                 # none | manual | atc
 slots  = 8
+style  = "m6_tool_table"                       # one_file_per_tool | pause | m6_touch_off
+                                               # | m6_tool_table (#80); default
+                                               # one_file_per_tool
+reprobe_z = true                               # pause: a Z re-probe after each change
+                                               # (default true; always where the post has
+                                               # no length offset)
+z_probe = "touch_plate"                        # prompt | touch_plate; default prompt
+
+[touch_plate]                                  # needed with z_probe = "touch_plate"
+position   = [-20, -20]                        # X, Y over the plate, work coordinates, mm
+thickness  = 12.7                              # mm; the work Z where the tool touches it
+probe_feed = 60                                # mm/min
+max_depth  = 50                                # mm the probing move may go down
+
+[park]
+at_end = false                                 # retract and park at each program end
 
 [post_overrides]                               # machine-specific post tweaks (05 §5.2.3)
 "words.F.decimals" = 0
 ```
+
+The tool change style must be one the post offers (05 §5.6). The built-in machines are
+`m6_tool_table`; a machine made from another in the Machines window inherits its style. A
+`z_probe = "touch_plate"` without a `[touch_plate]` table is an error. The top of the Z travel is where a pause's `G53` retract goes.
 
 Travel limits and the rotary `centre` are machine coordinates of the **spindle gauge line**, the
 point where a tool of zero length would have its tip, as the soft limits of most controls. Tool
