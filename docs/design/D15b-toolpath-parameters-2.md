@@ -140,7 +140,9 @@ Types that need a tool shape report `param.<type>.tool_shape`. Shapes come from 
 ### 1.10 In-process stock, all types
 
 Extends D15 §1.9. Updating follows D08 §7: 2-D, hole and roughing types subtract their swept
-region at each level; 3-D and rotary finishing types do not (CH-14).
+region at each level; since #47 every type that cuts, 3-D and rotary finishing too, also lowers
+the stock's top map, which the toolpaths after it read through their links, rest roughing and the
+holder check.
 
 | Type | Updates in-process stock | Reads it |
 |---|---|---|
@@ -153,9 +155,9 @@ region at each level; 3-D and rotary finishing types do not (CH-14).
 | `drill` | yes (a disc of tool radius at each level down to the hole bottom) | no |
 | `optimised_load_3d` | yes | always (§4) |
 | `pocket_3d` | yes | always (§4) |
-| `contour`, `horizontal`, `spiral`, `scallop`, `steep_and_shallow` | no (CH-14) | no |
-| `rotary_rough` | yes (cylindrical layers) | always (§6.1) |
-| `rotary_along_x`, `rotary_around_a`, `rotary_spiral` | no | no |
+| `contour`, `horizontal`, `spiral`, `scallop`, `steep_and_shallow` | yes (top map, #47) | for links (D08 §8.2) |
+| `rotary_rough` | yes (cylindrical layers and top map) | always (§6.1) |
+| `rotary_along_x`, `rotary_around_a`, `rotary_spiral` | yes (top map, #47) | for the holder check |
 | `manual_nc` | no | no |
 
 **Starting stock of 3-D and rotary roughing.** These types always need a starting stock, to know
@@ -825,7 +827,7 @@ says.
 `heights.bottom = { ref = "model_bottom" }`, `lead_in.kind = "none"` †. CL points below
 `bottom` are raised to `bottom`; portions above `top` are not cut and are linked over.
 
-**In-process stock (all five):** do not update (CH-14); do not read.
+**In-process stock (all five):** update its top map (#47); read it for their links (D08 §8.2).
 
 ### 5.1 `contour`
 
@@ -1249,7 +1251,7 @@ Also uses `pass_layout` (A positions over a partial range). **Not used:** `rest_
     direction      = "zigzag"
 ```
 
-**In-process stock:** does not update; does not read.
+**In-process stock:** updates its top map (#47); reads it for the holder check when the tool has a holder, a flute length or a wider shank.
 
 ### 6.3 `rotary_around_a`
 
@@ -1300,7 +1302,7 @@ Also uses `pass_layout` (X positions). **Not used:** `rest_from`, `ramp`.
     ring_link  = "helical"
 ```
 
-**In-process stock:** does not update; does not read.
+**In-process stock:** updates its top map (#47); reads it for the holder check when the tool has a holder, a flute length or a wider shank.
 
 ### 6.4 `rotary_spiral`
 
@@ -1346,7 +1348,7 @@ On a coaxial cylinder the whole spiral is one RotarySegment. Finishing type.
     direction = "climb"
 ```
 
-**In-process stock:** does not update; does not read.
+**In-process stock:** updates its top map (#47); reads it for the holder check when the tool has a holder, a flute length or a wider shank.
 
 ## 7. `manual_nc`
 

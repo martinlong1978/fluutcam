@@ -25,11 +25,14 @@
 //!   the bodies turned by A ([`turn_x`]) are queried the same way. Turned
 //!   queries are built when needed on a grid of A; the parts are widened and
 //!   lowered by the most a grid step moves the model at its largest radius.
-//! - **The stock.** Each part is also checked against the stock the
-//!   toolpath starts from ([`Stock`]): the in-process stock it is given,
-//!   else the stock box, or the stock cylinder of a rotary Setup. Box and
-//!   cylinder are analytic. The toolpath's own cuts are not taken out of
-//!   the stock (#47), and the pin filter above does not apply to it.
+//! - **The stock.** Each part is also checked against the stock: the
+//!   in-process stock the toolpath is given (its layers and its top map),
+//!   else the stock box, or the stock cylinder of a rotary Setup, as a top
+//!   map ([`Stock`]). The model is checked first, in parallel over the
+//!   passes; the stock then in order, a piece of at most [`PIECE`] mm of
+//!   cutting at a time, each piece against the stock left by the pieces
+//!   before it: the toolpath's own earlier passes count (#47). The pin
+//!   filter above does not apply to the stock.
 //! - **Trim and link.** Cut, lead and ramp passes keep their clear pieces
 //!   (an arc or helix that is cut becomes lines within its tolerance). A
 //!   link or retract that collides is left out. Wherever the moves no
@@ -45,7 +48,7 @@ use crate::cutter::Cutter;
 use crate::geometry::{BodyGeom, SetupGeometry};
 use crate::monitor::{Cancelled, Monitor, Steps};
 use crate::radial::turn_x;
-use crate::stock::{LayeredStock, StockFrame};
+use crate::stock::{LayeredStock, MapKind, Profile, StockFrame, TopMap};
 use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::{Generated, StrategyInput};
 use fluut_geom::{Aabb3, Point2, Point3};
@@ -108,12 +111,13 @@ const ROTARY_SHIFT: f64 = 0.05;
 /// The shortest piece the bound search makes, mm.
 const MIN_STEP: f64 = 0.05;
 /// Whether the parts meeting the stock are trimmed like the parts meeting
-/// the model. Until the stock follows the toolpath's own cuts and the
-/// earlier finishing toolpaths (#47), the uncut stock would trim moves
-/// whose material is already gone, so a place that meets only the stock
-/// keeps its moves and is reported as a warning. Set this to `true` when
-/// #47 lands (and update the tests that expect the moves to be kept).
-const TRIM_STOCK: bool = false;
+/// the model. The stock follows every earlier toolpath and the toolpath's
+/// own earlier pieces (#47), so it is. With `false` a place that meets the
+/// stock keeps its moves and is only reported.
+const TRIM_STOCK: bool = true;
+/// The most cutting a piece of the stock check holds, mm: the stock a
+/// piece is checked against includes every piece before it.
+const PIECE: f64 = 20.0;
 
 /// The parts of `tool` that calculation avoids.
 pub fn parts(tool: &Tool) -> Vec<Part> {
@@ -153,7 +157,9 @@ pub struct Check<'a> {
     geometry: &'a SetupGeometry,
     parts: Vec<Part>,
     rotary: bool,
-    stock: Option<Stock<'a>>,
+    stock: Option<StockStart<'a>>,
+    /// The tool's cutting profile, to carve each piece into the stock.
+    profile: Profile,
 }
 
 impl<'a> Check<'a> {
@@ -165,12 +171,13 @@ impl<'a> Check<'a> {
             .iter()
             .any(|b| matches!(b.geom, BodyGeom::Brep(_)));
         let rotary = input.setup_kind == SetupKind::Rotary;
-        let stock = Stock::of(input, rotary);
+        let stock = StockStart::of(input, rotary);
         (!parts.is_empty() && (breps || stock.is_some())).then_some(Check {
             geometry: input.geometry,
             parts,
             rotary,
             stock,
+            profile: Profile::of(input.tool),
         })
     }
 
@@ -183,7 +190,9 @@ impl<'a> Check<'a> {
     ) -> Result<Generated, PathError> {
         let tail = monitor.map(Tail);
         let m = tail.as_ref().map(|t| t as &dyn Monitor);
-        let total = g.result.segments().count().max(1) as u64;
+        // The model, then the stock.
+        let phases = if self.stock.is_some() { 2 } else { 1 };
+        let total = (phases * g.result.segments().count()).max(1) as u64;
         let steps = Progress {
             steps: Steps::new(m, 0, total),
             m,
@@ -216,8 +225,9 @@ impl<'a> Check<'a> {
         // The bounds of `SetupGeometry::bounds` sample curved edges 0.1 mm
         // apart; a margin keeps the cut-off on the safe side.
         reach += 0.25 + if self.rotary { ROTARY_SHIFT } else { 0.0 };
-        if let Some(s) = &self.stock {
-            reach = reach.max(s.top() + EPS);
+        let map = self.stock.as_ref().and_then(StockStart::map);
+        if let Some(m) = &map {
+            reach = reach.max(m.high().unwrap_or(f64::NEG_INFINITY) + EPS);
         }
         let parts: Vec<Part> = self
             .parts
@@ -228,23 +238,32 @@ impl<'a> Check<'a> {
         if parts.is_empty() {
             return Ok(g);
         }
-        let world = World::new(self.geometry, &parts, self.rotary, self.stock);
-        if world.model.is_none() && world.stock.is_none() {
+        let world = World::new(self.geometry, &parts, self.rotary, None);
+        if world.model.is_none() && map.is_none() {
             return Ok(g);
         }
-        let stock_only = world.stock_only();
         let passes = g.result.passes();
-        let checked: Vec<PassOut> = passes
-            .par_iter()
-            .map(|p| {
-                let mut out = world.pass(p, steps);
-                if let Some(w) = &stock_only {
-                    out.kept = w.kept(p, &out.items, steps);
-                }
+        // The model, in parallel over the passes.
+        let mut checked: Vec<PassOut> = if world.model.is_some() {
+            passes
+                .par_iter()
+                .map(|p| {
+                    let out = world.pass(p, steps);
+                    steps.add(p.segments.len() as u64);
+                    out
+                })
+                .collect()
+        } else {
+            passes.iter().map(PassOut::kept_whole).collect()
+        };
+        // The stock, in order, each piece against what the pieces before
+        // it left.
+        if let (Some(mut map), Some(start)) = (map, &self.stock) {
+            for (p, out) in passes.iter().zip(checked.iter_mut()) {
+                self.stock_pass(p, out, &parts, start, &mut map, steps);
                 steps.add(p.segments.len() as u64);
-                out
-            })
-            .collect();
+            }
+        }
         if checked.iter().all(|c| !c.changed) {
             let kept: Vec<Zone> = checked.into_iter().flat_map(|c| c.kept).collect();
             let mut g = g;
@@ -282,6 +301,90 @@ impl<'a> Check<'a> {
             result,
             diagnostics,
         })
+    }
+}
+
+impl Check<'_> {
+    /// Checks what the model check of pass `p` kept (`out`) against the
+    /// stock in `map`, a piece at a time, carving each piece's kept cutting
+    /// moves into `map` after it.
+    fn stock_pass(
+        &self,
+        p: &Pass,
+        out: &mut PassOut,
+        parts: &[Part],
+        start: &StockStart,
+        map: &mut TopMap,
+        steps: &Progress,
+    ) {
+        let items = std::mem::take(&mut out.items);
+        let mut next: Vec<Item> = Vec::with_capacity(items.len());
+        let mut run: Vec<Segment> = Vec::new();
+        let mut piece_len = 0.0;
+        let mut flush = |run: &mut Vec<Segment>, next: &mut Vec<Item>, out: &mut PassOut| {
+            if run.is_empty() {
+                return;
+            }
+            steps.check();
+            let piece = Pass {
+                kind: p.kind,
+                segments: std::mem::take(run),
+                comp: p.comp,
+            };
+            let world = World {
+                parts: parts.to_vec(),
+                model: None,
+                stock: Some(Stock {
+                    layers: start.layers(),
+                    map,
+                    rotary: self.rotary,
+                }),
+                rotary: self.rotary,
+                step: step_of(parts),
+            };
+            let checked = world.pass(&piece, steps);
+            drop(world);
+            let kept: Vec<Item> = if TRIM_STOCK {
+                out.changed |= checked.changed;
+                out.zones.extend(checked.zones);
+                checked.items
+            } else {
+                out.kept.extend(checked.zones);
+                piece.segments.into_iter().map(Item::Seg).collect()
+            };
+            map.carve(
+                kept.iter().filter_map(|i| match i {
+                    Item::Seg(s) => Some(s),
+                    Item::Gap => None,
+                }),
+                &self.profile,
+            );
+            next.extend(kept);
+        };
+        for item in items {
+            match item {
+                Item::Gap => {
+                    flush(&mut run, &mut next, out);
+                    piece_len = 0.0;
+                    next.push(Item::Gap);
+                }
+                Item::Seg(seg) => {
+                    let len = if seg.motion().is_some_and(|m| m.motion != Motion::Rapid) {
+                        seg.length()
+                    } else {
+                        0.0
+                    };
+                    if piece_len > 0.0 && piece_len + len > PIECE {
+                        flush(&mut run, &mut next, out);
+                        piece_len = 0.0;
+                    }
+                    piece_len += len;
+                    run.push(seg);
+                }
+            }
+        }
+        flush(&mut run, &mut next, out);
+        out.items = next;
     }
 }
 
@@ -344,8 +447,7 @@ impl Monitor for Tail<'_> {
 #[derive(Copy, Clone, PartialEq, Debug)]
 struct Eval {
     bad: u8,
-    /// The parts that met the stock; while [`TRIM_STOCK`] is off, noted
-    /// only where a part is bad for meeting the model.
+    /// The parts that met the stock.
     stock: u8,
     need: [f64; 2],
 }
@@ -468,23 +570,28 @@ impl Rotary<'_> {
     }
 }
 
-/// The Setup's stock as the parts see it: the uncut block, the rotary
-/// cylinder, or the stock a toolpath that reads it is given (a child
-/// Setup's carried stock, D08 §7). All in the machine frame: the cylinder
-/// about X looks the same at any A.
+/// The stock a toolpath starts from: the in-process stock it is given,
+/// else the Setup's stock block or, in a rotary Setup, the stock cylinder
+/// (D08 §7).
 #[derive(Copy, Clone, Debug)]
-pub enum Stock<'a> {
+enum StockStart<'a> {
     Block(Aabb3),
     Cylinder { radius: f64, x0: f64, x1: f64 },
     Layered(&'a LayeredStock),
 }
 
-impl<'a> Stock<'a> {
-    fn of(input: &StrategyInput<'a>, rotary: bool) -> Option<Stock<'a>> {
+impl<'a> StockStart<'a> {
+    fn of(input: &StrategyInput<'a>, rotary: bool) -> Option<StockStart<'a>> {
+        if let Some(s) = input.in_process
+            && s.map().is_some()
+            && (s.frame == StockFrame::Cylindrical) == rotary
+        {
+            return Some(StockStart::Layered(s));
+        }
         if rotary {
             let r = input.rotary?;
             let (x0, x1) = r.stock_x;
-            return (r.stock_radius > 0.0 && x0 < x1).then_some(Stock::Cylinder {
+            return (r.stock_radius > 0.0 && x0 < x1).then_some(StockStart::Cylinder {
                 radius: r.stock_radius,
                 x0,
                 x1,
@@ -493,41 +600,70 @@ impl<'a> Stock<'a> {
         if let Some(s) = input.in_process
             && s.frame == StockFrame::Planar
         {
-            return Some(Stock::Layered(s));
+            return Some(StockStart::Layered(s));
         }
-        input.stock.filter(|b| !b.is_empty()).map(Stock::Block)
+        input.stock.filter(|b| !b.is_empty()).map(StockStart::Block)
     }
 
-    /// The highest stock anywhere.
-    fn top(&self) -> f64 {
-        match self {
-            Stock::Block(b) => b.max.z(),
-            Stock::Cylinder { radius, .. } => *radius,
-            Stock::Layered(s) => s.top(),
-        }
-    }
-
-    /// The highest stock less than `r` from the vertical axis through
-    /// `(x, y)`; `None` when there is none.
-    fn top_at(&self, x: f64, y: f64, r: f64) -> Option<f64> {
+    /// A top map of the material to carve the toolpath's pieces into.
+    fn map(&self) -> Option<TopMap> {
         match *self {
-            Stock::Block(b) => {
-                let dx = (b.min.x() - x).max(x - b.max.x()).max(0.0);
-                let dy = (b.min.y() - y).max(y - b.max.y()).max(0.0);
-                (dx * dx + dy * dy < {
-                    let q = (r - EPS).max(0.0);
-                    q * q
-                })
-                .then_some(b.max.z())
-            }
-            Stock::Cylinder { radius, x0, x1 } => {
-                if x + r <= x0 + EPS || x - r >= x1 - EPS {
-                    return None;
+            StockStart::Block(b) => Some(TopMap::planar(
+                b.min.x(),
+                b.min.y(),
+                b.max.x(),
+                b.max.y(),
+                b.max.z(),
+            )),
+            StockStart::Cylinder { radius, x0, x1 } => Some(TopMap::cylindrical(radius, x0, x1)),
+            StockStart::Layered(s) => match s.map() {
+                Some(m) => Some(m.clone()),
+                // Layers alone: their top over their box.
+                None => {
+                    let r = s.above(f64::NEG_INFINITY);
+                    if r.is_empty() {
+                        return None;
+                    }
+                    let (a, b) = r.bbox();
+                    Some(TopMap::planar(a.x(), a.y(), b.x(), b.y(), s.top()))
                 }
-                let d = (y.abs() - r).max(0.0);
-                (d < radius).then(|| (radius * radius - d * d).sqrt())
-            }
-            Stock::Layered(s) => s.top_near(Point2::new(x, y), (r - EPS).max(0.0)),
+            },
+        }
+    }
+
+    /// The layers that bound the material besides the map (planar only).
+    fn layers(&self) -> Option<&'a LayeredStock> {
+        match *self {
+            StockStart::Layered(s) if s.frame == StockFrame::Planar => Some(s),
+            _ => None,
+        }
+    }
+}
+
+/// The stock as the parts see it: a top map, lowered by the pieces of the
+/// toolpath checked so far, and the layers of the in-process stock. In a
+/// rotary Setup the map's radii are turned by each position's A.
+#[derive(Copy, Clone, Debug)]
+pub struct Stock<'a> {
+    layers: Option<&'a LayeredStock>,
+    map: &'a TopMap,
+    rotary: bool,
+}
+
+impl Stock<'_> {
+    /// The highest stock less than `r` from the tool axis at `p`; `None`
+    /// when there is none.
+    fn top_at(&self, p: &AxisPos, r: f64) -> Option<f64> {
+        let r = (r - EPS).max(0.0);
+        let (x, y) = (p.xyz.x(), p.xyz.y());
+        if self.rotary || self.map.kind == MapKind::Cylindrical {
+            return self.map.machine_top(x, y, r, p.a.unwrap_or(0.0));
+        }
+        let q = Point2::new(x, y);
+        let m = self.map.top_near(q, r)?;
+        match self.layers {
+            Some(l) => l.layers_top_near(q, r).map(|t| t.min(m)),
+            None => Some(m),
         }
     }
 
@@ -535,25 +671,18 @@ impl<'a> Stock<'a> {
     /// (−∞ when no stock is near).
     fn bound(&self, a: &AxisPos, b: &AxisPos, r: f64) -> f64 {
         let (ax, ay, bx, by) = (a.xyz.x(), a.xyz.y(), b.xyz.x(), b.xyz.y());
-        match *self {
-            Stock::Block(bb) => {
-                let near = ax.min(bx) - r < bb.max.x()
-                    && ax.max(bx) + r > bb.min.x()
-                    && ay.min(by) - r < bb.max.y()
-                    && ay.max(by) + r > bb.min.y();
-                if near { bb.max.z() } else { f64::NEG_INFINITY }
-            }
-            Stock::Cylinder { radius, x0, x1 } => {
-                if ax.max(bx) + r <= x0 || ax.min(bx) - r >= x1 {
-                    f64::NEG_INFINITY
-                } else {
-                    radius
-                }
-            }
-            Stock::Layered(s) => s
-                .top_along(Point2::new(ax, ay), Point2::new(bx, by), r)
-                .unwrap_or(f64::NEG_INFINITY),
-        }
+        let v = if self.rotary || self.map.kind == MapKind::Cylindrical {
+            self.map.radius_near(ax, bx, r)
+        } else {
+            let (pa, pb) = (Point2::new(ax, ay), Point2::new(bx, by));
+            self.map
+                .top_along(pa, pb, r)
+                .and_then(|m| match self.layers {
+                    Some(l) => l.layers_top_along(pa, pb, r).map(|t| t.min(m)),
+                    None => Some(m),
+                })
+        };
+        v.unwrap_or(f64::NEG_INFINITY)
     }
 }
 
@@ -562,10 +691,9 @@ struct World<'g> {
     parts: Vec<Part>,
     /// `None` when the Setup has no body to query.
     model: Option<Model<'g>>,
+    /// The stock, in the check of the stock: every place that meets it is
+    /// bad.
     stock: Option<Stock<'g>>,
-    /// The stock trims like the model ([`TRIM_STOCK`]); otherwise it only
-    /// adds to what a trimmed place met and needs.
-    stock_trims: bool,
     /// A rotary Setup: a turn of A counts in a move's length.
     rotary: bool,
     /// Pieces of a move are halved down to this length, mm.
@@ -583,23 +711,9 @@ impl<'g> World<'g> {
             parts: parts.to_vec(),
             model: Model::new(g, parts, rotary),
             stock,
-            stock_trims: TRIM_STOCK,
             rotary,
             step: step_of(parts),
         }
-    }
-
-    /// The stock alone, every place that meets it bad: where the places
-    /// that only meet the stock are found while [`TRIM_STOCK`] is off.
-    fn stock_only(&self) -> Option<World<'g>> {
-        (!self.stock_trims && self.stock.is_some()).then(|| World {
-            parts: self.parts.clone(),
-            model: None,
-            stock: self.stock,
-            stock_trims: true,
-            rotary: self.rotary,
-            step: self.step,
-        })
     }
 }
 
@@ -674,16 +788,12 @@ impl World<'_> {
                 None => Eval::CLEAR,
             },
         };
-        if let Some(s) = &self.stock
-            && (self.stock_trims || e.is_bad())
-        {
+        if let Some(s) = &self.stock {
             for (k, part) in self.parts.iter().enumerate() {
-                if let Some(t) = s.top_at(x, y, part.radius)
+                if let Some(t) = s.top_at(p, part.radius)
                     && t > z + part.bottom + EPS
                 {
-                    if self.stock_trims {
-                        e.bad |= 1 << k;
-                    }
+                    e.bad |= 1 << k;
                     e.stock |= 1 << k;
                     e.need[k] = e.need[k].max(t - z);
                 }
@@ -709,12 +819,11 @@ impl World<'_> {
             }),
         };
         model
-            && (!self.stock_trims
-                || self.stock.as_ref().is_none_or(|s| {
-                    self.parts
-                        .iter()
-                        .all(|p| s.bound(a, b, p.radius) <= low + p.bottom + EPS)
-                }))
+            && self.stock.as_ref().is_none_or(|s| {
+                self.parts
+                    .iter()
+                    .all(|p| s.bound(a, b, p.radius) <= low + p.bottom + EPS)
+            })
     }
 
     /// Length of the move from `a` to `b` as the tool sees it: in a rotary
@@ -871,35 +980,6 @@ impl World<'_> {
         (if from_bad { hi } else { lo }, what)
     }
 
-    /// The places where the moves `items` that the check of `p` kept
-    /// meet the stock (a world from [`World::stock_only`]). Cutting passes
-    /// only; a left-out piece ends a place.
-    fn kept(&self, p: &Pass, items: &[Item], steps: &Progress) -> Vec<Zone> {
-        if !matches!(p.kind, PassKind::Cut | PassKind::Lead | PassKind::Ramp) {
-            return Vec::new();
-        }
-        let mut zones = Vec::new();
-        for run in items.split(|i| matches!(i, Item::Gap)) {
-            let segments: Vec<Segment> = run
-                .iter()
-                .filter_map(|i| match i {
-                    Item::Seg(s) => Some(s.clone()),
-                    Item::Gap => None,
-                })
-                .collect();
-            if segments.is_empty() {
-                continue;
-            }
-            let run = Pass {
-                kind: p.kind,
-                segments,
-                comp: p.comp,
-            };
-            zones.extend(self.pass(&run, steps).zones);
-        }
-        zones
-    }
-
     /// Checks one pass.
     fn pass(&self, p: &Pass, steps: &Progress) -> PassOut {
         let cutting = matches!(p.kind, PassKind::Cut | PassKind::Lead | PassKind::Ramp);
@@ -1044,13 +1124,23 @@ enum Item {
 struct PassOut {
     items: Vec<Item>,
     zones: Vec<Zone>,
-    /// Places where a part meets only the stock; their moves are kept
-    /// (see [`TRIM_STOCK`]).
+    /// Places where a part meets the stock whose moves were kept (with
+    /// [`TRIM_STOCK`] off).
     kept: Vec<Zone>,
     /// Something was left out.
     changed: bool,
     /// A link or retract was left out whole.
     raised: bool,
+}
+
+impl PassOut {
+    /// The pass as it is.
+    fn kept_whole(p: &Pass) -> PassOut {
+        PassOut {
+            items: p.segments.iter().cloned().map(Item::Seg).collect(),
+            ..PassOut::default()
+        }
+    }
 }
 
 fn xy(p: &AxisPos) -> Point2 {
@@ -1226,9 +1316,9 @@ impl Builder {
 }
 
 /// One warning per part: the places where its moves were left out (`zones`,
-/// they met the model) and the places where it meets only the stock and its
-/// moves were kept (`kept`), with the stick-out or flute length that would
-/// clear them all.
+/// they met the model or the stock) and the places where it meets the stock
+/// and its moves were kept (`kept`, with [`TRIM_STOCK`] off), with the
+/// stick-out or flute length that would clear them all.
 fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let at_text = |at: AxisPos| {
@@ -1266,10 +1356,11 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
             let n = mine.len();
             let length: f64 = mine.iter().map(|z| z.length).sum();
             let stock = mine.iter().any(|z| z.what.stock & (1 << k) != 0);
-            let what = if stock {
-                "the model and the stock"
-            } else {
-                "the model"
+            let model = mine.iter().any(|z| z.what.stock & (1 << k) == 0);
+            let what = match (model, stock) {
+                (true, true) => "the model and the stock",
+                (false, true) => "the stock",
+                _ => "the model",
             };
             found.push(format!(
                 "would touch {what} in {n} {}: {length:.1} mm of cutting moves were left out and linked round above the part, the first at {}",
@@ -1297,7 +1388,7 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
         let caveat = if only.is_empty() {
             ""
         } else {
-            ". The stock does not yet count this toolpath's own earlier passes or the finishing toolpaths before it, so check these places with Simulate"
+            ". Check the places where it may touch the stock with Simulate"
         };
         out.push(Diagnostic::warning(
             "cam.collision.trimmed",

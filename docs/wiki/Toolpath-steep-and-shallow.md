@@ -6,9 +6,9 @@ Type id `steep_and_shallow` · category: 3-D finishing · runs in Setups of kind
 
 Splits the model by slope: level-by-level passes on the steep parts and parallel or scallop passes on the shallow parts. A finishing type.
 
-- Takes the material it cuts out of the stock for the toolpaths after it: no.
+- Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Follows the surface of the model: stock to leave is measured along the surface normal.
-- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model: moves where they would touch it are left out and reported, and places where they would touch only the stock are reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
+- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
 See [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).
 

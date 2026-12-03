@@ -190,3 +190,41 @@ fn a_floor_pass_rapids_down_over_cleared_stock() {
     }
     assert_eq!(cuts(&r).len(), cuts(&plain).len());
 }
+
+#[test]
+fn a_rest_pocket_after_a_finishing_pass_cuts_less() {
+    // After the big pocket, a 6 mm parallel finish of the floor clears the
+    // gaps beside the island; it takes that material out of the stock's
+    // top map (#47), so a rest pocket after it cuts only what the finish
+    // left (the band along the walls between its passes and the walls).
+    use fluut_cam::stock::Profile;
+    let g = load(&step::pocket_block([0.0; 3]));
+    let (st, _) = after_big(&g);
+    let rest = tp(
+        "pocket_2d",
+        "f6",
+        &format!(
+            "{}rest_from = \"previous\"\n[passes]\nstep_down = 8\n",
+            floor(&g)
+        ),
+    );
+    let before = run_rest(&g, &rest, stock(), &st);
+    let finish = tp(
+        "parallel",
+        "f6",
+        &format!("{}[passes]\nstepover = 2\n", floor(&g)),
+    );
+    let fin = run(&g, &finish, stock());
+    let mut st2 = st.clone();
+    st2.carve(&fin.result, &Profile::of(&tool("f6")));
+    let after = run_rest(&g, &rest, stock(), &st2);
+    assert!(
+        cut_length(&after) < 0.75 * cut_length(&before),
+        "{} {}",
+        cut_length(&after),
+        cut_length(&before)
+    );
+    // The gap beside the island is no longer cut.
+    assert!(nearest_cut(&before, Point2::new(40.0, 17.5)) < 1.0);
+    assert!(nearest_cut(&after, Point2::new(40.0, 17.5)) > 1.0);
+}

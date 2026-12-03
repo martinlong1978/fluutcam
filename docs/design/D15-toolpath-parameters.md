@@ -123,7 +123,7 @@ The `ToolpathResult` node hash covers R fields only, so P fields keep the cache 
 |---|---|---|
 | `contour_2d` | yes (2-D types update stock) | no |
 | `pocket_2d` | yes | when `rest_from` is set |
-| `parallel` | no (CH-14) | no |
+| `parallel` | yes (top map, #47) | no |
 
 ## 2. Common parameters
 
@@ -331,7 +331,7 @@ Every type's result is checked against the parts of the tool that do not cut (S 
 
 | Code | Sev | Rule |
 |---|---|---|
-| `cam.collision.trimmed` | W | the cutter above its flute length, a wider shank or the holder would meet the model (those cutting moves were left out and linked round) or the stock (kept and reported until #47) |
+| `cam.collision.trimmed` | W | the cutter above its flute length, a wider shank or the holder would meet the model (those cutting moves were left out and linked round) or the stock (left out and linked round the same way; the stock follows every earlier toolpath and the toolpath's own earlier passes, #47) |
 
 ## 3. `contour_2d`
 
@@ -576,8 +576,8 @@ are raised to `bottom`; pass portions whose CL is above `top` are not cut and ar
 - **Stock to leave** is a uniform offset of the drive faces, computed as a drop with the cutter
   profile grown by `stock_to_leave` (D07 §1).
 
-All `parallel` fields are class **R**. `parallel` does not update in-process stock (CH-14), so a
-change does not affect later toolpaths.
+All `parallel` fields are class **R**. `parallel` lowers the in-process stock's top map (#47), so a
+change recalculates the later toolpaths that read the stock.
 
 ### 5.2 Validation
 

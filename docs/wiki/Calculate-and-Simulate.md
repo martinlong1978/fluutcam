@@ -56,15 +56,13 @@ Only the cutting part of a tool may touch the model or the stock. While it calcu
 - a **shank** wider than the cutter, from the flute length up;
 - the **cutter above its flute length**.
 
-Each is checked against the model, and against the stock the toolpath starts from. In a 3-axis or indexed Setup that is the stock left by the Setup's earlier roughing and 2-D toolpaths (3-D finishing toolpaths do not take material out of it), starting from the stock block or the stock carried on from the Setup it is based on. In a rotary Setup it is the uncut stock cylinder. Where the stock is above the model, a holder that clears the model can still meet the stock.
+Each is checked against the model and against the stock: the stock block, cylinder or carried-on stock of the Setup, less what every earlier toolpath of the Setup cut (roughing, 2-D, finishing and rotary toolpaths alike) and what the toolpath's own earlier passes cut. Where the stock is above the model, a holder that clears the model can still meet the stock; once an earlier toolpath, or the toolpath's own upper levels, have cut that stock away, the holder can go down past it.
 
-Where one of these would touch the model, the cutting moves there are left out. The tool goes up to the toolpath's clearance height, across, and plunges back down where the path is clear again; in a rotary Setup it goes out to the clearance radius and turns A there. A link that would touch the model is raised the same way.
+Where one of these would touch the model or the stock, the cutting moves there are left out. The tool goes up to the toolpath's clearance height, across, and plunges back down where the path is clear again; in a rotary Setup it goes out to the clearance radius and turns A there. A link that would touch them is raised the same way.
 
-Where a part would touch only the stock, the moves are kept: that stock does not yet count the toolpath's own earlier passes or the finishing toolpaths before it, so the material may be gone by then. Those places are named in the warning so that you can check them with **Simulate**.
+The toolpath then has a warning, `cam.collision.trimmed`, one per part, with what it would touch (the model, the stock, or both), the places left out, and the stick-out or flute length that would clear them all, for example:
 
-The toolpath then has a warning, `cam.collision.trimmed`, one per part, with the places left out, the places kept, and the stick-out or flute length that would clear them all, for example:
-
-> the holder would touch the model and the stock in 6 places: 762.5 mm of cutting moves were left out and linked round above the part, the first at (40.095, 21.736, -11.000); it may touch the stock in 6 more places: 1290.6 mm of cutting moves were kept, the first at (40.484, 22.526, -9.000); a stick-out (overall length) of at least 29.0 mm would clear it. The stock does not yet count this toolpath's own earlier passes or the finishing toolpaths before it, so check these places with Simulate
+> the holder would touch the model and the stock in 44 places: 2053.2 mm of cutting moves were left out and linked round above the part, the first at (40.484, 22.526, -9.000); a stick-out (overall length) of at least 27.0 mm would clear it
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
 

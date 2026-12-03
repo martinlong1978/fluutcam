@@ -503,3 +503,40 @@ fn a_cylindrical_stock_reframes_as_its_revolved_outline() {
     assert!(!inside(&f.at(20.0), 50.0, 0.0), "the groove");
     assert!(inside(&f.at(10.0), 50.0, 0.0));
 }
+
+#[test]
+fn the_top_map_counts_in_every_query() {
+    use crate::stock::map::Profile;
+    let mut s = block();
+    // A flat 6 mm pass at Z 8 along Y = 25, from X 10 to 90.
+    let r = result(vec![line(
+        p(10.0, 25.0, 8.0),
+        p(90.0, 25.0, 8.0),
+        Motion::Cut,
+    )]);
+    s.carve(&r, &Profile::flat(3.0));
+    // The layers are untouched; the queries take the lower of the two.
+    assert_eq!(s.keys(), vec![20.0]);
+    assert_eq!(s.layers_top_near(Point2::new(50.0, 25.0), 0.5), Some(20.0));
+    assert_eq!(s.top_near(Point2::new(50.0, 25.0), 0.5), Some(8.0));
+    assert_eq!(s.top_near(Point2::new(50.0, 40.0), 0.5), Some(20.0));
+    assert_eq!(
+        s.top_along(Point2::new(20.0, 25.0), Point2::new(80.0, 25.0), 1.0),
+        Some(8.0)
+    );
+    // Above Z 10 the stadium is gone; below Z 8 nothing is.
+    let a = s.above(10.0);
+    assert!(!inside(&a, 50.0, 25.0));
+    assert!(inside(&a, 50.0, 40.0));
+    assert!(inside(&s.above(7.0), 50.0, 25.0));
+    assert!(!inside(&s.between(10.0, f64::INFINITY), 50.0, 25.0));
+    assert!(!inside(&s.at(15.0), 50.0, 25.0));
+    // Carried at the same angle the map stays; at a quarter turn the child
+    // gets a map of its own, which never lies below the turned block
+    // (z' = y, up to 50).
+    assert_eq!(s.reframed(0.0), s);
+    let q = s.reframed(90.0);
+    let top = q.top_near(Point2::new(50.0, -10.0), 0.5).unwrap();
+    assert!((50.0 - 1e-6..50.5).contains(&top), "{top}");
+    assert!(q.map().is_some());
+}

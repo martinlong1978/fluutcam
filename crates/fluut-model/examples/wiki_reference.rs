@@ -511,7 +511,7 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
         s.push_str("- Follows the surface of the model: stock to leave is measured along the surface normal.\n");
     }
     if t != ToolpathTypeId::ManualNc {
-        s.push_str("- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model: moves where they would touch it are left out and reported, and places where they would touch only the stock are reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).\n");
+        s.push_str("- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).\n");
     }
     s.push_str("\nSee [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).\n\n");
     s.push_str("In the project file a setting is written as `group.key`, for example `passes.stepover`. In the app the inspector shows each group on its own tab. Lengths are in millimetres in the file whatever unit the project shows.\n");
