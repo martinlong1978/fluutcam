@@ -195,9 +195,11 @@ fn endpoints(text: &str, r: Read) -> Vec<[f64; 4]> {
                 _ => {}
             }
         }
+        // Dwells, cycles and moves in machine coordinates (the retract of
+        // a built-in post's tool change pause) are not points of the path.
         let skip = w
             .iter()
-            .any(|(c, n)| *c == 'G' && matches!(number(n, r) as i64, 4 | 80..=89));
+            .any(|(c, n)| *c == 'G' && matches!(number(n, r) as i64, 4 | 53 | 80..=89));
         if moved
             && !skip
             && (motion || !w.iter().any(|(c, _)| *c == 'G'))

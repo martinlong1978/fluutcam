@@ -20,7 +20,7 @@ What the machine is used for today: FluutCAM warns when a spindle speed or feed 
 
 ## The Machines window
 
-Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…** (the window then opens at that Setup's machine). A project must be open: your machines live in its `machines/` folder.
+Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…**, or select a Setup and click **Edit machine…** among the buttons under its name in the inspector (the window then opens at that Setup's machine). A project must be open: your machines live in its `machines/` folder.
 
 ![The Machines window](images/machines-window.png)
 
@@ -48,6 +48,11 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | Spindle and feed | **Spindle speed** | Min and max, in rev/min. |
 | | **Max cutting feed**, **Max rapid feed** | In mm/min or in/min, as the project. |
 | Tool changer | **Kind** | None, Manual or Automatic (ATC). With ATC, **Slots** is the number of tool places. |
+| | **Tool change** | How a program changes tools (below). The list has only the choices the machine's **Default post** can write. |
+| | **Re-probe Z after each change** | With **One file with pauses**: after each change Z zero is set again for the new tool. Always on where the post has no tool length offset. |
+| | **Re-probe with** | With the re-probe: **A stop: you set Z zero**, or **A probing cycle to the touch plate** (below). |
+| | **Touch plate at**, **Plate thickness**, **Probe feed**, **Max probe depth** | With the probing cycle: where the plate lies (X and Y in work coordinates), how thick it is, how fast the tool goes down to it, and how far it may go. |
+| | **Park at program end** | Off by default. On: at the end of each program, Z rises to the top of its travel and the machine parks, as for a pause. |
 | Rotary axes | **Axis letter** | A, B or C. |
 | | **Turns about** | Parallel to X or parallel to Y. Rotary and indexed Setups use the axis that turns about X. |
 | | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
@@ -56,6 +61,25 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | | **Clamp code**, **Unclamp code** | Optional codes such as `M10` and `M11`. |
 
 Use **Add rotary axis** and **Remove axis** to add and remove axes.
+
+**How tools are changed.** **Tool change** has four choices:
+
+| Choice | What the program does at a tool change | Where the tool's length comes from |
+|---|---|---|
+| **One file per tool** | Ends, and the next tool gets a file of its own (`my-part.ngc`, `my-part.2.ngc`, …). Each file starts with its tool and the tool it follows, for example `(Tool 2 of 3: T2 5 mm drill)` and `(Follows T1: 6 mm flat)`. No tool change code is written. | You fit the tool and zero Z before you run its file. |
+| **One file with pauses** | Stops the spindle and coolant, rises in machine coordinates (`G53 G0 Z0`, the top of the machine's Z travel), parks (`G91 G30 X0 Y0` on the built-in posts), and stops with a message: `M0 (Change to T2: 5 mm drill)`. With the re-probe it stops again, `M0 (Set Z zero for T2: 5 mm drill)`, or probes the touch plate. | The re-probe. Without it, the tool table (`G43 H2`) where the post has one, or you. |
+| **M6, semi-automatic with touch off** | The post's tool change (`T2 M6`): the controller stops for the change and you touch the tool off. | The touch off. FluutCAM writes `G43 H2` only where the controller needs it to use the touch off (LinuxCNC keeps it in its tool table). |
+| **M6, automatic with a tool table** | The post's tool change (`T2 M6`): the controller changes the tool. | The tool table: `G43 H2` after the change where the controller needs it. |
+
+A machine file without the setting makes **One file per tool**, the choice every controller can run. The built-in machines choose **M6, automatic with a tool table**, and a machine made from one with **New machine from…** or **Make a copy to edit** starts with its choice. A project without a machine posts as an automatic changer: `M6` with the tool table where the post has it (`T2 M6` and `G43 H2` on LinuxCNC), else `M6` with a touch off, else a pause (Grbl).
+
+**The touch plate.** With **Re-probe with** set to **A probing cycle to the touch plate**, the re-probe after a pause goes over the plate (`G0 X-20 Y-20`), probes down to it (`G91 G38.2 Z-50 F60`, then `G90`), sets the work Z where the tool touches to the plate's thickness (`G10 L20 P0 Z12.7`), and rises to the program's safe Z (`G0 Z25`). Set the plate where it lies when you change tools: the position is in work coordinates, and Z zero becomes the surface the plate lies on. All four values are needed. LinuxCNC and Grbl have the probing cycle; where a post has none (`fluut/gcode`), the re-probe is the stop that asks you to set Z zero, with the warning "touch plate re-probes written as stops", and the window says so under the list.
+
+**Park at program end.** With **Park at program end** on, each program ends with the safe retract and the park of a pause (`G53 G0 Z0`, `G91 G30 X0 Y0`, `G90` on the built-in posts) before the end code, so the spindle is out of the way to unload the part. With one file per tool, every file ends so. A post without `G53` or a park gives the same warnings as a pause.
+
+The list offers only what the machine's **Default post** can write: Grbl has no `M6` and no tool table, so it offers one file per tool and one file with pauses. Without a default post, all four are offered. The post you choose on the Post stage decides in the end: if it cannot write the machine's choice, posting stops with a message that names the style and the choices it offers. Where `M6` needs a macro or a setting on the controller, the window shows the post's note under the list (LinuxCNC: a tool change set up in its INI and HAL files). The Setup's inspector shows its machine's choice in the row **Tool change**, and **Edit machine…** there opens this window.
+
+![How tools are changed](images/machines-tool-change.png)
 
 Lengths and feeds are shown in the project's unit (the badge in the title bar), and are stored in millimetres. You can type a unit or a sum, as in the inspector: `48in`, `1220`, `2*3000`.
 
@@ -73,9 +97,9 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 
 | Id | For | Notes |
 |---|---|---|
-| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30` (the `program_end` block). |
-| `fluut/linuxcnc` | LinuxCNC | Adds path blending (`G64`) and a tool length offset after each tool change (`G43 H1`). |
-| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation. |
+| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30` (the `program_end` block). Offers all four tool change styles; parks a pause at the `G30` position. |
+| `fluut/linuxcnc` | LinuxCNC | Adds path blending (`G64`) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
+| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation. Tool change styles: one file per tool, or one file with pauses. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary A axis along X | For rotary and indexed Setups. |
 
 The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
@@ -120,6 +144,18 @@ continuous  = true
 
 [tool_changer]
 kind = "manual"
+style = "pause"      # one_file_per_tool, pause, m6_touch_off or m6_tool_table
+reprobe_z = true     # with pause: set Z zero again after each change
+z_probe = "prompt"   # prompt (a stop) or touch_plate (a probing cycle)
+
+[touch_plate]        # needed with z_probe = "touch_plate"; mm and mm/min
+position   = [-20, -20]   # X and Y over the plate, work coordinates
+thickness  = 12.7
+probe_feed = 60
+max_depth  = 50
+
+[park]
+at_end = false       # retract and park at the end of each program
 ```
 
 The `id` is what a Setup names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
@@ -150,6 +186,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 `fluut/grbl` is 1.1 too: it now declares `[tool_length] method = "g43_1"`.
 
+**Version 1.2** adds the tool change declarations (below) to `fluut/gcode`, `fluut/linuxcnc` and `fluut/grbl`; their G-code does not change for a machine without a tool change style.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -173,7 +211,11 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Dwell | the `dwell` block | Left out | "dwells left out" |
 | Manual NC items | the `manual_nc` block | Left out | "manual NC items left out" |
 | Program end | the `program_end` block | Refused: every post must say how its program ends | |
-| Tool length offset | `tool_length.method`, the `tool_length` block | Refused for a second tool when the method is `none` | |
+| Tool length offset | `tool_length.method`, `tool_length.touch_off_g43`, `tool_length.m6_applies_length`, the `tool_length` block | `G43 H` is written only where the controller has it | |
+| Tool change style | `tool_change.styles`, `tool_change.m6_note`, the `tool_change`, `tool_pause` and `tool_probe` blocks | Refused: a machine style the post cannot write | |
+| Machine moves | `machine_moves.g53` | The retract before a pause goes to the highest safe Z in work coordinates | "safe retracts in work coordinates" |
+| Park and home | `park.g28`, `park.g30`, `park.method`, `park.position` | Left out: the tool stops for the change, or the program ends, where it is | "parks left out" |
+| Probing cycle | `probe.g38_2`, the `tool_probe_cycle` block | The touch plate re-probe is the stop that asks you to set Z zero | "touch plate re-probes written as stops" |
 | `%` lines and program number | `program.percent`, the `o_number` option, the `program_start` block | Not written | none |
 
 An arc that no controller can write as `G2` or `G3` (one in a tilted plane) is always written as lines, without a warning.
@@ -242,11 +284,55 @@ lines = ["G43 H[T]"] # written after each tool change
 
 - `g43_h`: the controller has a tool table and `G43 H` applies a tool's stored length (LinuxCNC, Mach3, Centroid). This is the default. FluutCAM writes the `tool_length` block right after the tool change, and again at the start of each file of a split program, since its header cancels the offset with `G49`. `fluut/gcode` has no `tool_length` block, so it writes no length code; `fluut/linuxcnc` writes `G43 H1`.
 - `g43_1`: the controller has only a dynamic offset, `G43.1` (grbl, FluidNC). FluutCAM writes no length code: it does not write `G43.1` from its own tool library, so you set Z for each tool, or your controller's probing does.
-- `none`: the controller has no length offset (Masso, Marlin, RepRapFirmware). A program with one tool posts as usual. A program with a second tool is refused, and the message names the Setup and the toolpath where the tool changes: that needs one file per tool, or a pause with a Z re-probe.
+- `none`: the controller has no length offset (Masso, Marlin, RepRapFirmware). Each new tool is zeroed: one file per tool, a pause with a Z re-probe (always on there), or `M6` with a touch off.
 
 A `tool_length` block with lines is an error with `g43_1` or `none`: some controllers skip a line they do not know without a word. A post that writes `G43` on its tool change line itself can make the block a no-op (`mode = "noop"`).
 
-The tool change style, a machine setting coming later, will refine this: `G43 H` then belongs to the style "M6, automatic with a tool table", one file per tool and pauses with a re-probe make `none` safe for several tools, and a Masso machine applies the stored length on `M6` by itself.
+The machine's tool change style (above) refines this: `G43 H` belongs to "M6, automatic with a tool table", and to "M6, semi-automatic with touch off" only where the post says the controller needs it (`touch_off_g43 = true`, as LinuxCNC); one file per tool and a pause with a re-probe write no length code. A controller whose `M6` applies the stored length by itself (Masso) declares `m6_applies_length = true` and offers "M6, automatic with a tool table" without `G43`.
+
+### Tool change styles
+
+A post lists the tool change styles its controller can do, and the parts each needs:
+
+```toml
+[tool_change]
+styles  = ["one_file_per_tool", "pause", "m6_touch_off", "m6_tool_table"]
+m6_note = ""          # shown in the Machines window with an M6 style
+
+[machine_moves]
+g53 = true            # G53 G0 moves in machine coordinates
+
+[park]
+g28      = "stored"   # stored (a stored position), homing (the homing cycle) or none
+g30      = "stored"   # stored or none
+method   = "g30"      # how a pause parks: g28, g30, g53 or none
+position = [0, 0]     # with g53: machine X and Y
+
+[blocks.tool_pause]   # the stop that names the next tool
+lines = ["M0 (Change to T[T]: [TOOLNAME])"]
+
+[blocks.tool_probe]   # the Z re-probe as a stop
+lines = ["M0 (Set Z zero for T[T]: [TOOLNAME])"]
+
+[probe]
+g38_2 = true          # the controller has G38.2 and can set the work Z from it
+
+[blocks.tool_probe_cycle]   # the touch plate re-probe, with probe.g38_2
+lines = [
+  "G0 X[PROBE_X] Y[PROBE_Y]",
+  "G91 G38.2 Z-[PROBE_DEPTH] F[PROBE_FEED]",
+  "G90",
+  "G10 L20 P0 Z[PLATE_THICKNESS]",
+  "G0 Z[ZH]",
+]
+```
+
+- `fluut/gcode` declares all of this, so a post that extends it offers all four styles. A post for a controller without `M6` lists fewer: `fluut/grbl` has `styles = ["one_file_per_tool", "pause"]`. A post that declares nothing offers one file per tool only, the style that writes no tool change code. An imported post with a tool change block offers one file per tool and "M6, semi-automatic with touch off", which writes that block.
+- `fluut/gcode` has the `tool_probe_cycle` block but not `probe.g38_2`, since not every RS-274/NGC controller has `G38.2` and `G10 L20`; `fluut/linuxcnc` and `fluut/grbl` set it. `probe.g38_2` needs the block, and the block cannot be a no-op. Its values come from the machine's touch plate, converted to the post's unit: `[PROBE_X]`, `[PROBE_Y]`, `[PROBE_DEPTH]`, `[PROBE_FEED]` and `[PLATE_THICKNESS]`.
+- An `M6` style needs a `tool_change` block, and `pause` needs `tool_pause` and `tool_probe` blocks; neither of those two can be a no-op. "M6, automatic with a tool table" needs a tool table (`tool_length.method = "g43_h"`), or `m6_applies_length`: a post whose controller has neither does not offer it, and says so in a "post definition" warning.
+- The pause, and a machine that parks at the program end, write their own safe retract: `G53 G0 Z` to the top of the machine's Z travel (0 when the machine does not give it). Without `G53` it rises to the highest safe Z of the program in work coordinates, with the warning "safe retracts in work coordinates".
+- Then it parks, as the controller reads the codes. `g28` and `g30` with a stored position write `G91 G28 X0 Y0` (or `G30`) and `G90`, so only X and Y move; `g28` where `G28` is homing (RepRapFirmware, Marlin) writes `G28 X Y`; `g53` writes `G53 G0 X Y` to `position`. A `method` the codes do not allow is an error, for example `g30` where `G30` probes. With `method = "none"` the tool stops where it is, with the warning "parks left out".
+- A condition can test the style as `machine.tool_change` (`"pause"` and so on).
 
 ### Post options
 
@@ -279,6 +365,8 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 - Importing machines from other CAM programs. Vectric posts import with **Import post…** or `fluut posts import` ([Import posts](Import-Posts)) and Fusion tool libraries with **Import tools…** or `fluut tools import` ([Import tools](Import-Tools)).
 - Making an imported post extend the closest built-in one (it is written as a standalone post).
 - Showing and changing post options in the Machines window: set them in the post or machine file.
+- A probing cycle on `fluut/gcode` and on controllers without `G38.2` (Mach3 uses `G31`): there the touch plate re-probe is a stop. A post of your own can set `probe.g38_2` and write its controller's probing in `tool_probe_cycle`.
+- Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
 - Remembering the post you chose in the project: the Post stage's list is a choice for this window, and the project file does not store it.
 - A user folder of definitions shared between projects.
 - More built-in posts (Fanuc, Mach3, Marlin and so on).

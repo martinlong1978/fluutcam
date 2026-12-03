@@ -615,7 +615,22 @@ impl SetupVm {
                 }
                 groups
             },
-            info: vec![(tr("setup-toolpaths"), toolpaths.to_string())],
+            info: {
+                let mut info = vec![(tr("setup-toolpaths"), toolpaths.to_string())];
+                // How the Setup's machine changes tools (#80); Edit
+                // machine… changes it.
+                if let Some(m) = r
+                    .machine
+                    .as_deref()
+                    .and_then(|m| s.machines.iter().find(|c| c.reference == m))
+                {
+                    info.push((
+                        tr("setup-tool-change"),
+                        tr(crate::vm::machines::style_label_id(m.tool_change)),
+                    ));
+                }
+                info
+            },
             diagnostics: unsupported_axis_note(s, r)
                 .into_iter()
                 .chain(r.diagnostics.iter().map(DiagVm::of))

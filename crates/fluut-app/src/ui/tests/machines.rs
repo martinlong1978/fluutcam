@@ -202,7 +202,10 @@ fn edit_machine_on_a_setup_opens_its_machine() {
         .unwrap()
         .click_secondary();
     h.run_steps(3);
-    h.get_by_label("Edit machine…").click();
+    // The menu's entry; the inspector of the Setup the right-click
+    // selected has one too (#80), and the menu comes last.
+    assert_eq!(h.get_all_by_label("Edit machine…").count(), 2);
+    h.get_all_by_label("Edit machine…").last().unwrap().click();
     h.run_steps(4);
     let w = &app(&mut h).ui.machines;
     assert!(w.open);
@@ -307,6 +310,11 @@ fn the_form_uses_the_shared_help_mark_for_every_field() {
     assert!(h.get_all_by_label("About this setting").count() >= 5);
     assert!(h.query_by_label("(i)").is_none());
     // The form comes last in the tree, after the inspector's marks.
+    h.get_all_by_label("About this setting")
+        .last()
+        .unwrap()
+        .scroll_to_me();
+    h.run_steps(3);
     let last = h.get_all_by_label("About this setting").last().unwrap();
     last.click();
     h.input_mut().events.push(egui::Event::PointerGone);
@@ -318,4 +326,130 @@ fn the_form_uses_the_shared_help_mark_for_every_field() {
         .filter_map(|l| l.split_once(" = "))
         .any(|(_, t)| h.query_by_label_contains(&t[..t.len().min(30)]).is_some());
     assert!(shown, "the last mark opens its help text");
+}
+
+/// The choice the "Tool change" list shows.
+fn style_shown(h: &Harness<'static, State>) -> Option<String> {
+    h.get_by_role_and_label(Role::ComboBox, "Tool change")
+        .value()
+}
+
+/// Opens the "Tool change" list and picks `option` (#80).
+fn pick_style(h: &mut Harness<'static, State>, option: &str) {
+    h.get_by_role_and_label(Role::ComboBox, "Tool change")
+        .scroll_to_me();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::ComboBox, "Tool change")
+        .click();
+    h.run_steps(3);
+    h.get_by_label(option).click();
+    h.run_steps(3);
+}
+
+#[test]
+fn the_tool_change_style_offers_the_posts_choices_and_is_saved() {
+    let (mut h, dir) = opened("style");
+    open_window(&mut h);
+    h.get_by_label("Router with rotary axis").click();
+    h.run_steps(3);
+    // The project's machine chooses M6 with the tool table.
+    assert_eq!(
+        style_shown(&h).as_deref(),
+        Some("M6, automatic with a tool table")
+    );
+    // Its post extends LinuxCNC: all four choices.
+    h.get_by_role_and_label(Role::ComboBox, "Tool change")
+        .click();
+    h.run_steps(3);
+    for o in [
+        "One file per tool",
+        "One file with pauses",
+        "M6, semi-automatic with touch off",
+        "M6, automatic with a tool table",
+    ] {
+        assert!(h.get_all_by_label(o).count() >= 1, "{o}");
+    }
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    pick_style(&mut h, "M6, semi-automatic with touch off");
+    h.get_by_label_contains("LinuxCNC runs M6 only with a tool change set up");
+    pick_style(&mut h, "One file with pauses");
+    // The re-probe with the touch plate, and park at the end.
+    h.get_by_role_and_label(Role::ComboBox, "Re-probe with")
+        .click();
+    h.run_steps(3);
+    h.get_by_label("A probing cycle to the touch plate").click();
+    h.run_steps(3);
+    {
+        let e = app(&mut h).ui.machines.editor.as_mut().unwrap();
+        e.edit(crate::vm::machines::Field::Plate(0), |f| {
+            f.plate[0] = "-20".into();
+            f.plate[1] = "-20".into();
+        });
+    }
+    h.run_steps(3);
+    enter(&mut h, "Plate thickness", "12.7");
+    enter(&mut h, "Probe feed", "60");
+    enter(&mut h, "Max probe depth", "50");
+    let park = h.get_by_role_and_label(Role::CheckBox, "Park at program end");
+    assert!(!park.accesskit_node().is_disabled());
+    park.click();
+    h.run_steps(3);
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    let text = std::fs::read_to_string(dir.join("machines/router-4x.machine.toml")).unwrap();
+    for want in [
+        "style = \"pause\"",
+        "z_probe = \"touch_plate\"",
+        "position = [-20, -20]",
+        "thickness = 12.7",
+        "probe_feed = 60",
+        "max_depth = 50",
+        "at_end = true",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    // Without the re-probe, the plate's rows go.
+    let reprobe = h.get_by_role_and_label(Role::CheckBox, "Re-probe Z after each change");
+    assert!(!reprobe.accesskit_node().is_disabled());
+    reprobe.click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Plate thickness").is_none());
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    let text = std::fs::read_to_string(dir.join("machines/router-4x.machine.toml")).unwrap();
+    assert!(text.contains("reprobe_z = false"), "{text}");
+    // Undo in the window steps back through the choices.
+    let e = app(&mut h).ui.machines.editor.clone().unwrap();
+    assert!(e.can_undo());
+}
+
+#[test]
+fn a_grbl_machine_offers_no_m6_choice() {
+    let (mut h, _) = opened("style-grbl");
+    open_window(&mut h);
+    copy_selected(&mut h);
+    {
+        let w = &mut app(&mut h).ui.machines;
+        let e = w.editor.as_mut().unwrap();
+        e.edit(crate::vm::machines::Field::Post, |f| {
+            f.post = "fluut/grbl@1".into()
+        });
+    }
+    h.run_steps(3);
+    // The copy keeps the built-in machine's M6, which Grbl cannot write.
+    assert_eq!(
+        style_shown(&h).as_deref(),
+        Some("M6, automatic with a tool table")
+    );
+    h.get_by_label_contains("cannot write");
+    h.get_by_role_and_label(Role::ComboBox, "Tool change")
+        .click();
+    h.run_steps(3);
+    h.get_by_label("One file per tool");
+    h.get_by_label("One file with pauses");
+    assert!(
+        h.query_by_label("M6, semi-automatic with touch off")
+            .is_none()
+    );
 }

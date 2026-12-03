@@ -4,6 +4,7 @@
 //! from the project; tests build it directly.
 
 use fluut_model::Resolved;
+use fluut_model::machine::{ToolChangeStyle, TouchPlate};
 use fluut_path::{FeedRef, ToolpathResult};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -45,12 +46,41 @@ impl Provenance {
     }
 }
 
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct MachineInfo {
     pub name: String,
     /// `none`, `manual` or `atc`.
     pub tool_changer: String,
     pub has_rotary: bool,
+    /// How tools are changed (#80); `None` with no machine: M6 where the
+    /// post has it, else a pause, else one file per tool.
+    pub tool_change: Option<ToolChangeStyle>,
+    /// With the pause style: a Z re-probe after each change. Always on
+    /// where the post has no tool length offset.
+    pub reprobe_z: bool,
+    /// The top of the machine's Z travel (machine coordinates, mm): where
+    /// the safe retract before a pause goes with G53. 0 when unknown.
+    pub z_top: Option<f64>,
+    /// The touch plate the re-probe of a pause goes down to, if the machine
+    /// re-probes with one.
+    pub touch_plate: Option<TouchPlate>,
+    /// Retract and park at the end of each program.
+    pub park_at_end: bool,
+}
+
+impl Default for MachineInfo {
+    fn default() -> MachineInfo {
+        MachineInfo {
+            name: String::new(),
+            tool_changer: String::new(),
+            has_rotary: false,
+            tool_change: None,
+            reprobe_z: true,
+            z_top: None,
+            touch_plate: None,
+            park_at_end: false,
+        }
+    }
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]

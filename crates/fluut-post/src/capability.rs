@@ -61,13 +61,24 @@ pub enum Capability {
     /// `%` lines, a program number and a start block: written where the
     /// post declares them, left out where it does not (#79).
     ProgramForm,
-    /// The tool length offset method; without one, a second tool in the
-    /// same file is refused (#81).
+    /// The tool length offset method: whether `G43 H` follows a tool
+    /// change (#81, #80).
     ToolLength,
+    /// The tool change styles the controller can do; the machine's style
+    /// must be one of them (#80).
+    ToolChange,
+    /// `G53` machine-coordinate moves, for the safe retract before a pause
+    /// (#80).
+    MachineMoves,
+    /// What G28 and G30 do, and how a pause parks (#80).
+    Park,
+    /// A `G38.2` probing cycle to a touch plate for the re-probe of a
+    /// pause (#80).
+    Probe,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 13] = [
+    pub const ALL: [Capability; 17] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -81,6 +92,10 @@ impl Capability {
         Capability::ProgramEnd,
         Capability::ProgramForm,
         Capability::ToolLength,
+        Capability::ToolChange,
+        Capability::MachineMoves,
+        Capability::Park,
+        Capability::Probe,
     ];
 
     pub fn id(self) -> &'static str {
@@ -98,6 +113,10 @@ impl Capability {
             Capability::ProgramEnd => "program_end",
             Capability::ProgramForm => "program_form",
             Capability::ToolLength => "tool_length",
+            Capability::ToolChange => "tool_change",
+            Capability::MachineMoves => "machine_moves",
+            Capability::Park => "park",
+            Capability::Probe => "probe",
         }
     }
 
@@ -129,7 +148,22 @@ impl Capability {
                 "options.o_number",
                 "blocks.program_start",
             ],
-            Capability::ToolLength => &["tool_length.method", "blocks.tool_length"],
+            Capability::ToolLength => &[
+                "tool_length.method",
+                "tool_length.touch_off_g43",
+                "tool_length.m6_applies_length",
+                "blocks.tool_length",
+            ],
+            Capability::ToolChange => &[
+                "tool_change.styles",
+                "tool_change.m6_note",
+                "blocks.tool_change",
+                "blocks.tool_pause",
+                "blocks.tool_probe",
+            ],
+            Capability::MachineMoves => &["machine_moves.g53"],
+            Capability::Park => &["park.g28", "park.g30", "park.method", "park.position"],
+            Capability::Probe => &["probe.g38_2", "blocks.tool_probe_cycle"],
         }
     }
 
@@ -141,13 +175,16 @@ impl Capability {
             | Capability::Helix
             | Capability::Cycles
             | Capability::RotaryIndex
-            | Capability::ProgramForm => Fallback::Emulate,
+            | Capability::ProgramForm
+            | Capability::MachineMoves
+            | Capability::Probe => Fallback::Emulate,
             Capability::Tapping
             | Capability::CutterComp
             | Capability::Rotary
             | Capability::ProgramEnd
-            | Capability::ToolLength => Fallback::Refuse,
-            Capability::Dwell | Capability::ManualNc => Fallback::Drop,
+            | Capability::ToolLength
+            | Capability::ToolChange => Fallback::Refuse,
+            Capability::Dwell | Capability::ManualNc | Capability::Park => Fallback::Drop,
         }
     }
 
@@ -160,6 +197,9 @@ impl Capability {
             Capability::Helix => Some(WarningKind::HelixesAsLines),
             Capability::Dwell => Some(WarningKind::DwellsDropped),
             Capability::ManualNc => Some(WarningKind::ManualNcDropped),
+            Capability::MachineMoves => Some(WarningKind::RetractsInWorkCoordinates),
+            Capability::Park => Some(WarningKind::ParksDropped),
+            Capability::Probe => Some(WarningKind::ProbesAsPrompts),
             _ => None,
         }
     }
@@ -181,15 +221,26 @@ pub enum WarningKind {
     HelixesAsLines,
     DwellsDropped,
     ManualNcDropped,
+    /// The retract before a pause went to the safe Z in work coordinates:
+    /// the post has no G53.
+    RetractsInWorkCoordinates,
+    /// A pause did not park: the post has no park position.
+    ParksDropped,
+    /// The machine's touch plate re-probe was written as a stop: the post
+    /// has no probing cycle.
+    ProbesAsPrompts,
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 5] = [
+    pub const ALL: [WarningKind; 8] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
         WarningKind::DwellsDropped,
         WarningKind::ManualNcDropped,
+        WarningKind::RetractsInWorkCoordinates,
+        WarningKind::ParksDropped,
+        WarningKind::ProbesAsPrompts,
     ];
 
     pub fn id(self) -> &'static str {
@@ -199,6 +250,9 @@ impl WarningKind {
             WarningKind::HelixesAsLines => "helixes_as_lines",
             WarningKind::DwellsDropped => "dwells_dropped",
             WarningKind::ManualNcDropped => "manual_nc_dropped",
+            WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
+            WarningKind::ParksDropped => "parks_dropped",
+            WarningKind::ProbesAsPrompts => "probes_as_prompts",
         }
     }
 
@@ -210,6 +264,9 @@ impl WarningKind {
             WarningKind::HelixesAsLines => "helixes written as lines",
             WarningKind::DwellsDropped => "dwells left out",
             WarningKind::ManualNcDropped => "manual NC items left out",
+            WarningKind::RetractsInWorkCoordinates => "safe retracts in work coordinates",
+            WarningKind::ParksDropped => "parks left out",
+            WarningKind::ProbesAsPrompts => "touch plate re-probes written as stops",
         }
     }
 
@@ -220,6 +277,9 @@ impl WarningKind {
             WarningKind::ArcsAsLines | WarningKind::HelixesAsLines => ("move", "moves"),
             WarningKind::DwellsDropped => ("dwell", "dwells"),
             WarningKind::ManualNcDropped => ("item", "items"),
+            WarningKind::RetractsInWorkCoordinates => ("retract", "retracts"),
+            WarningKind::ParksDropped => ("park", "parks"),
+            WarningKind::ProbesAsPrompts => ("re-probe", "re-probes"),
         };
         if n == 1 { one } else { many }
     }

@@ -640,3 +640,48 @@ fn a_child_setup_starts_from_the_parent_stock() {
     s.calculate(&Targets::All);
     assert_eq!(low(&s), 1.0);
 }
+
+/// The machine's tool change style reaches the post (#80): a pause names
+/// the first tool instead of stopping for it, and a style the post cannot
+/// write stops posting.
+#[test]
+fn the_machines_tool_change_style_is_posted() {
+    let (dir, id) = workspace("tool-change-style");
+    std::fs::create_dir_all(dir.join("machines")).unwrap();
+    let machine = |style: &str| {
+        std::fs::write(
+            dir.join("machines/router.machine.toml"),
+            format!(
+                "format = \"fluut.machine/1\"\nid = \"project/router\"\nversion = \"1.0\"\n\
+                 name = \"Shop router\"\nextends = \"fluut/generic-3axis-router@1\"\n\
+                 [tool_changer]\nstyle = \"{style}\"\n"
+            ),
+        )
+        .unwrap();
+    };
+    let text = project(&id).replace(
+        "material = \"MDF\"",
+        "machine  = \"project/router@1\"\nmaterial = \"MDF\"",
+    );
+    std::fs::write(dir.join("p.fluut"), text).unwrap();
+    let popts = PostOptions {
+        date: "2026-11-01".into(),
+        time: "12:00:00".into(),
+        notes: String::new(),
+    };
+    machine("pause");
+    let mut s = Session::open(&dir.join("p.fluut"), &[]).unwrap();
+    let posts = s.library.mem_store(fluut_model::library::DefKind::Post);
+    let (out, _) = s.post("fluut/grbl", &posts, &popts).unwrap();
+    let g = &out.files[0];
+    assert!(g.contains("(Tool T1: "), "{g}");
+    assert!(!g.contains("M0 (Change to T1"), "{g}");
+    machine("m6_tool_table");
+    let mut s = Session::open(&dir.join("p.fluut"), &[]).unwrap();
+    let e = s.post("fluut/grbl", &posts, &popts).unwrap_err();
+    assert_eq!(e[0].code, "post.emit");
+    assert!(e[0].message.contains("tool change style"), "{:?}", e[0]);
+    // The same machine with LinuxCNC: M6 and the stored length.
+    let (out, _) = s.post("fluut/linuxcnc", &posts, &popts).unwrap();
+    assert!(out.files[0].contains("G43 H"), "{}", out.files[0]);
+}
