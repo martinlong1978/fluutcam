@@ -181,6 +181,21 @@ earlier passes count, so a roughing or waterline toolpath does not see its own u
 uncut. The warning names the model, the stock, or both. With `TRIM_STOCK` false the stock places
 keep their moves and are only reported.
 
+*Bridges at the lowest safe height (2026-12-03, #92).* A gap is no longer crossed at the
+toolpath's top. The tool lifts to the lowest tip height from which every non-cutting part and the
+cutter itself (0.02 mm narrower, its own flat, ball or bull shape; other shapes as a cylinder)
+clear the model and the stock along the straight move across, plus the toolpath's
+`safety_distance`, and never below either end; the top stays the fallback. Planar model: a branch
+and bound along the move, the primitive boxes bounding each piece and drops at most 0.2 mm apart,
+each part widened from ρ to √(ρ² + 0.2²) so the drops at the ends of a piece cover every position
+between them (a ball or bull by its corner, about the same centre). The stock: a copy of the top
+map the check started from, into which the builder carves every kept pass before each bridge, with
+the in-process layers sampled 0.04 mm apart. Rotary: the move turns A, so the model's largest
+primitive-box radius and the stock map's largest radius near the move's X range count. After the
+move across the tool rapids down to `safety_distance` above the highest model and stock within its
+radius at the re-entry point, then plunges. The model's share is worked out in parallel before
+the builder runs; the stock's in order.
+
 ## 5. Segment fitting [S 04 §4.3.3]
 
 Input: CL point sequence with flags (exact endpoints, transitions). Output: segments within
