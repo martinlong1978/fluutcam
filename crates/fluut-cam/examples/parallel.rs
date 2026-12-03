@@ -117,7 +117,7 @@ fn main() {
     println!("drop: {per_drop:.1} µs mean over a {nx} × {ny} raster");
     for angle in [0.0, 45.0] {
         let src = format!(
-            "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\nid = \"t\"\n\
+            "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\nid = \"t\"\n\
              type = \"parallel\"\ntool = \"lib#b6\"\n[setup.toolpath.passes]\npass_angle_deg = {angle}\n"
         );
         let tp = read(&src).unwrap().project.setups[0].toolpaths[0].clone();

@@ -62,7 +62,7 @@ fn defs(dir: &Path) -> Vec<Entry> {
 }
 
 fn project(machines: &[(&str, Option<&str>)]) -> Project {
-    let mut p = Project::new("P");
+    let mut p = Project::new("P", "fluut/generic-3axis-router@1");
     for (i, (name, m)) in machines.iter().enumerate() {
         let mut s = Setup::new(&format!("s{i}"), name);
         s.kind = Some(SetupKind::ThreeAxis);
@@ -115,8 +115,15 @@ fn rows_list_the_built_in_machines_then_the_project_ones_with_their_setups() {
     );
     let generic = row(&rows, "fluut/generic-3axis-router");
     assert!(generic.builtin && generic.file.is_none());
-    assert_eq!(generic.used_by, ["Flat"]);
+    // The project's machine (#95), then the Setups.
+    assert_eq!(generic.used_by, ["The project", "Flat"]);
     assert!(row(&rows, "fluut/generic-4axis-router").used_by.is_empty());
+    // The project's machine alone keeps its id locked.
+    let mut p = project(&[]);
+    p.machine = "shop/router-4x@1".into();
+    let only = super::rows(&defs(&dir), &p);
+    assert_eq!(row(&only, "shop/router-4x").used_by, ["The project"]);
+    assert!(row(&only, "fluut/generic-3axis-router").used_by.is_empty());
     assert!(rows.iter().all(|r| r.problem.is_none()));
 }
 

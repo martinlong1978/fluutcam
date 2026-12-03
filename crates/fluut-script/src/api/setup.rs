@@ -56,7 +56,7 @@ pub struct SetupH {
 
 /// The file form of Setup `s`'s keys, read through the project writer.
 pub(crate) fn setup_table(s: &Setup) -> toml::Table {
-    let mut p = Project::new("");
+    let mut p = Project::new("", "");
     let mut s = s.clone();
     s.toolpaths.clear();
     p.setups.push(Arc::new(s));

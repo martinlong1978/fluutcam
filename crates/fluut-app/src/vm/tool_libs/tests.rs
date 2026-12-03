@@ -9,7 +9,7 @@ fn dir() -> PathBuf {
 }
 
 fn project(refs: &[&str]) -> Project {
-    let mut p = Project::new("P");
+    let mut p = Project::new("P", "fluut/generic-3axis-router@1");
     p.tool_libraries = refs.iter().map(|s| (*s).to_owned()).collect();
     p
 }

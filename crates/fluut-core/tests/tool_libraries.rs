@@ -36,7 +36,7 @@ fn workspace(name: &str, refs: &str) -> (PathBuf, PathBuf) {
     };
     std::fs::write(
         &p,
-        format!("format = \"fluut.project/1.1\"\nname = \"P\"\nunits = \"mm\"\n{key}"),
+        format!("format = \"fluut.project/1.1\"\nmachine = \"fluut/generic-3axis-router@1\"\nname = \"P\"\nunits = \"mm\"\n{key}"),
     )
     .unwrap();
     (dir, p)
@@ -180,7 +180,10 @@ fn saving_writes_the_key_and_a_reopen_keeps_it() {
     s.apply(Edit::SetToolLibraries(vec![])).unwrap();
     s.save().unwrap();
     let text = std::fs::read_to_string(&p).unwrap();
-    assert!(text.starts_with("format = \"fluut.project/1\"\n"), "{text}");
+    assert!(
+        text.starts_with("format  = \"fluut.project/1\"\n"),
+        "{text}"
+    );
     assert!(!text.contains("tool_libraries"));
 }
 

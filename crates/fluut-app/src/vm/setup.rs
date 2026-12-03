@@ -524,8 +524,8 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
         plain(
             "machine",
             "setup-machine",
-            options(machines, r.machine.as_deref(), true),
-            r.machine.clone().unwrap_or_default(),
+            options(machines, Some(&r.machine), false),
+            r.machine.clone(),
         ),
         plain(
             "work_offset",
@@ -619,11 +619,7 @@ impl SetupVm {
                 let mut info = vec![(tr("setup-toolpaths"), toolpaths.to_string())];
                 // How the Setup's machine changes tools (#80); Edit
                 // machine… changes it.
-                if let Some(m) = r
-                    .machine
-                    .as_deref()
-                    .and_then(|m| s.machines.iter().find(|c| c.reference == m))
-                {
+                if let Some(m) = s.machines.iter().find(|c| c.reference == r.machine) {
                     info.push((
                         tr("setup-tool-change"),
                         tr(crate::vm::machines::style_label_id(m.tool_change)),
@@ -915,6 +911,16 @@ fn a_zero_for(
         .or(current)
 }
 
+/// The machine Setup `id` has without one of its own: its parent's, else
+/// the project's (#95).
+fn inherited_machine(snap: &Snapshot, id: &str) -> String {
+    snap.project
+        .setup(id)
+        .and_then(|s| s.based_on.as_deref())
+        .and_then(|p| fluut_model::setup::resolve_setup(&snap.project, p).ok())
+        .map_or_else(|| snap.project.machine.clone(), |p| p.machine)
+}
+
 /// The machine's rotary axis as a Setup sees it.
 #[derive(Clone, PartialEq, Debug)]
 enum MachineRotary<'a> {
@@ -922,16 +928,13 @@ enum MachineRotary<'a> {
     AlongX(&'a RotaryAxisName),
     /// The machine has rotary axes, none of them parallel to X.
     Unsupported(&'a RotaryAxisName),
-    /// No machine, or one that is not in the library.
+    /// A machine without a rotary axis, or one that is no longer in the
+    /// library.
     Unknown,
 }
 
 fn machine_rotary<'a>(s: &'a Snapshot, r: &ResolvedSetup) -> MachineRotary<'a> {
-    let Some(m) = r
-        .machine
-        .as_deref()
-        .and_then(|m| s.machines.iter().find(|c| c.reference == m))
-    else {
+    let Some(m) = s.machines.iter().find(|c| c.reference == r.machine) else {
         return MachineRotary::Unknown;
     };
     if let Some(a) = m.rotary_axes.iter().find(|a| a.parallel_to == "X") {
@@ -1442,8 +1445,13 @@ pub fn setup_edit(snap: &Snapshot, setup: &str, key: &str, text: &str) -> Result
             "name"
         }
         // An empty choice goes back to inherited or unset.
-        k @ ("material" | "machine") if text.is_empty() => {
-            return Ok(Edit::set_setup_field(setup, k, None));
+        "material" if text.is_empty() => {
+            return Ok(Edit::set_setup_field(setup, "material", None));
+        }
+        // Every Setup has a machine (#95): the one it would inherit is
+        // chosen by removing its own.
+        "machine" if text.is_empty() || text == inherited_machine(snap, setup) => {
+            return Ok(Edit::set_setup_field(setup, "machine", None));
         }
         "material" => {
             t.material = Some(text.to_owned());
@@ -1533,10 +1541,7 @@ fn kind_edit(snap: &Snapshot, r: &ResolvedSetup, text: &str) -> Result<Edit, Str
         .find(|k| k.as_str() == text)
         .ok_or(NO_FIELD)?;
     if kind.is_rotary()
-        && let Some(m) = r
-            .machine
-            .as_deref()
-            .and_then(|m| snap.machines.iter().find(|c| c.reference == m))
+        && let Some(m) = snap.machines.iter().find(|c| c.reference == r.machine)
         && !m.rotary
     {
         return Err(tr_args("setup-kind-needs-rotary", &[("machine", &m.name)]));

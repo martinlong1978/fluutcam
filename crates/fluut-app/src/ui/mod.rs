@@ -99,9 +99,8 @@ pub struct UiState {
     pub renaming: Option<browser::Renaming>,
     /// The selection field being picked on the model.
     pub pick: Option<PickMode>,
-    /// A new project waiting for its unit: its file, and the unit offered
-    /// first.
-    pub new_project: Option<(PathBuf, DisplayUnit)>,
+    /// A new project waiting for its unit and machine (#95).
+    pub new_project: Option<project::NewProject>,
     /// A close, Open or New waiting for the answer to the unsaved-changes
     /// question (issue #31).
     pub pending: Option<crate::vm::unsaved::Guard>,
@@ -580,6 +579,13 @@ impl FluutApp {
                                 other.as_str().to_owned(),
                             )));
                     }
+                }
+                // The project's machine, beside its unit (#95).
+                if let Some(s) = self.jobs.snapshot.clone()
+                    && let Some(m) = project::machine_choice(ui, &s.project.machine, &s.machines)
+                {
+                    self.jobs
+                        .edit(Edit::Model(fluut_model::edit::Edit::SetMachine(m)));
                 }
             });
         });

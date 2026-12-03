@@ -584,7 +584,7 @@ pub(super) fn run(
                 // The machine the Setup uses, inherited or its own.
                 let machine = fluut_model::setup::resolve_setup(&s.project, id)
                     .ok()
-                    .and_then(|r| r.machine);
+                    .map(|r| r.machine);
                 super::machines::edit_for(state, machine.as_deref());
             }
         }

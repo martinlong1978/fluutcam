@@ -86,7 +86,7 @@ fn r(s: &str) -> DefRef {
 }
 
 fn project() -> Project {
-    let mut p = Project::new("T");
+    let mut p = Project::new("T", "fluut/generic-3axis-router@1");
     p.setups.push(Arc::new(Setup::new("s1", "Top")));
     p
 }

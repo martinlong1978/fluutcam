@@ -39,13 +39,13 @@ fn workspace(name: &str, refs: Option<&str>) -> (PathBuf, PathBuf) {
     let mut p = std::fs::read_to_string(here("projects/block/block.fluut")).unwrap();
     if let Some(r) = refs {
         p = p.replacen(
-            "format = \"fluut.project/1\"",
-            "format = \"fluut.project/1.1\"",
+            "format  = \"fluut.project/1\"",
+            "format  = \"fluut.project/1.1\"",
             1,
         );
         p = p.replacen(
-            "units  = \"mm\"\n",
-            &format!("units  = \"mm\"\ntool_libraries = [{r}]\n"),
+            "machine = \"fluut/generic-3axis-router@1\"\n",
+            &format!("machine = \"fluut/generic-3axis-router@1\"\ntool_libraries = [{r}]\n"),
             1,
         );
     }

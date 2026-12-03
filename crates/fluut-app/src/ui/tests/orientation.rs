@@ -15,7 +15,13 @@ use fluut_model::project::{AxisDir, AxisPick, Orientation};
 fn setup_of(h: &mut Harness<'static, State>, project_name: &str, edits: &[(&str, &str)]) {
     open(h, project(project_name));
     stage(h, "SETUP");
-    for (key, text) in edits {
+    // A rotary or indexed kind needs a machine with a rotary axis (#95).
+    let rotary = edits
+        .iter()
+        .any(|(k, t)| *k == "kind" && (*t == "rotary" || *t == "indexed"));
+    let machine = [("machine", "fluut/generic-4axis-router@1")];
+    let first: &[(&str, &str)] = if rotary { &machine } else { &[] };
+    for (key, text) in first.iter().chain(edits) {
         let s = snapshot(h);
         let e = crate::vm::setup::setup_edit(&s, "s1", key, text).unwrap();
         let r = s.revision;

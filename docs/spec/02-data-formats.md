@@ -30,9 +30,10 @@ The project holds the Model (imported geometry) and an ordered list of Setups, e
 ordered list of Toolpaths (03 §3.1, §3.9). Geometry placement and transforms are Setup fields.
 
 ```toml
-format = "fluut.project/1"
-name   = "Shaft"
-units  = "mm"                                  # display/entry units; internal is always mm
+format  = "fluut.project/1"
+name    = "Shaft"
+units   = "mm"                                 # display/entry units; internal is always mm
+machine = "user/my-router@2"                   # REQUIRED: latest 2.x; a Setup may name its own
 # tool_libraries = ["../shared/fusion-mill.toml"]   # optional; see below (format is then fluut.project/1.1)
 
 [[geometry]]                                   # Model: one per imported file  
@@ -53,7 +54,6 @@ unit = "mm"                                    # REQUIRED for stl, dxf (no unit 
 id          = "s1"
 name        = "Turn profile"
 kind        = "rotary"                         # three_axis | rotary | indexed   (03 §3.9.2)
-machine     = "user/my-router@2"               # latest 2.x  
 material    = "MDF"                            # selects tool cutting-data presets (2.4)
 work_offset = "G54"
 geometry    = { bodies = ["b-7f3a…"], scale = [1, 1, 1], mirror = [false, false, false] }

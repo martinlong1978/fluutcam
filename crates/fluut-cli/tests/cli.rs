@@ -110,10 +110,53 @@ fn projects_are_canonical() {
 /// Posts `project` and compares with the golden file. `warnings` are the
 /// codes the run must report, in order.
 fn golden(project: &str, post: &str, name: &str, warnings: &[&str]) {
+    golden_at(&here(project), post, name, warnings);
+}
+
+/// Copies the project folder of `project` and puts the copy on a Grbl
+/// router: the project's machine with Grbl's post and one file with pauses,
+/// a style Grbl can write (#80, #95). Returns the copy's project file.
+fn on_grbl_machine(project: &str) -> PathBuf {
+    let from = here(project);
+    let stem = from.file_name().unwrap().to_owned();
+    let d = tmp(&format!("grbl-{}", stem.to_string_lossy()));
+    copy_dir(from.parent().unwrap(), &d);
+    let text = std::fs::read_to_string(&from).unwrap();
+    let line = text.lines().find(|l| l.starts_with("machine ")).unwrap();
+    let machine = line.split('"').nth(1).unwrap();
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    std::fs::write(
+        d.join("machines/grbl.machine.toml"),
+        format!(
+            "format = 'fluut.machine/1'\nid = 'shop/grbl-router'\nversion = '1.0'\n\
+             name = 'Grbl router'\nextends = '{machine}'\npost = 'fluut/grbl@1'\n\
+             [tool_changer]\nstyle = 'pause'\n"
+        ),
+    )
+    .unwrap();
+    let text = text.replacen(line, "machine = \"shop/grbl-router@1\"", 1);
+    std::fs::write(d.join(&stem), text).unwrap();
+    d.join(stem)
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+/// [`golden`] for a project file anywhere.
+fn golden_at(project: &Path, post: &str, name: &str, warnings: &[&str]) {
     let out = tmp(&format!("golden-{name}")).join("out.nc");
     let o = fluut(&[
         "post",
-        here(project).to_str().unwrap(),
+        project.to_str().unwrap(),
         "--post",
         post,
         "-o",
@@ -159,8 +202,9 @@ fn golden_pocket_2d_and_cut_out() {
         "block-linuxcnc.ngc",
         &w,
     );
-    golden(
-        "projects/block/block.fluut",
+    // Grbl cannot write M6: the same project on a Grbl router.
+    golden_at(
+        &on_grbl_machine("projects/block/block.fluut"),
         "fluut/grbl",
         "block-grbl.gcode",
         &w,
@@ -235,8 +279,8 @@ fn golden_hole_types() {
         "holes-linuxcnc.ngc",
         &[],
     );
-    golden(
-        "projects/holes/holes.fluut",
+    golden_at(
+        &on_grbl_machine("projects/holes/holes.fluut"),
         "fluut/grbl",
         "holes-grbl.gcode",
         &["param.drill.cycle.expanded"],
@@ -565,8 +609,7 @@ lines = [{ when = "cycle.kind == 'tap'", line = "G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_
 #[test]
 fn taps_feed_at_rpm_times_pitch() {
     let d = tmp("tap");
-    std::fs::create_dir_all(d.join("tools")).unwrap();
-    std::fs::copy(here("projects/holes/holes.step"), d.join("holes.step")).unwrap();
+    copy_dir(&here("projects/holes"), &d);
     let tools = std::fs::read_to_string(here("projects/holes/tools/shop.toml"))
         .unwrap()
         .replace(
@@ -826,6 +869,11 @@ fn shifted(r: &Reference, dir: &Path, shift: [f64; 3], point: bool) -> PathBuf {
         dir.join("tools/shop.toml"),
     )
     .unwrap();
+    // The project's own machines, as `holes` has.
+    let machines = here(&format!("projects/{n}/machines"));
+    if machines.is_dir() {
+        copy_dir(&machines, &dir.join("machines"));
+    }
     let mut p = std::fs::read_to_string(here(&format!("projects/{n}/{n}.fluut"))).unwrap();
     if point {
         p = p.replace(
@@ -1168,13 +1216,11 @@ fn the_post_definition_warnings_come_once() {
 /// `holes` with a dwell drilling cycle, posted with a Grbl post whose
 /// `dwell` block is `mode`; returns the program and the error stream.
 fn holes_dwell(name: &str, mode: &str) -> (String, String) {
+    let p = on_grbl_machine("projects/holes/holes.fluut");
     let d = tmp(name);
-    std::fs::create_dir_all(d.join("tools")).unwrap();
+    copy_dir(p.parent().unwrap(), &d);
     std::fs::create_dir_all(d.join("posts")).unwrap();
-    for f in ["holes.step", "tools/shop.toml"] {
-        std::fs::copy(here(&format!("projects/holes/{f}")), d.join(f)).unwrap();
-    }
-    let p = std::fs::read_to_string(here("projects/holes/holes.fluut"))
+    let p = std::fs::read_to_string(&p)
         .unwrap()
         .replace("cycle        = \"peck\"", "cycle        = \"dwell\"");
     std::fs::write(d.join("holes.fluut"), p).unwrap();
@@ -1349,14 +1395,18 @@ fn percent_lines_and_a_program_number_frame_the_program() {
 }
 
 /// `holes` (two tools) posted with a post over `fluut/gcode` that adds
-/// `body`; returns the program, or the error stream when posting fails.
-fn holes_with_gcode_child(name: &str, body: &str) -> Result<String, String> {
+/// `body`, on a machine that changes tools by `style`; returns the program,
+/// or the error stream when posting fails.
+fn holes_with_gcode_child(name: &str, body: &str, style: &str) -> Result<String, String> {
     let d = tmp(name);
-    std::fs::create_dir_all(d.join("tools")).unwrap();
+    copy_dir(&here("projects/holes"), &d);
     std::fs::create_dir_all(d.join("posts")).unwrap();
-    for f in ["holes.fluut", "holes.step", "tools/shop.toml"] {
-        std::fs::copy(here(&format!("projects/holes/{f}")), d.join(f)).unwrap();
-    }
+    let m = std::fs::read_to_string(d.join("machines/router.machine.toml")).unwrap();
+    std::fs::write(
+        d.join("machines/router.machine.toml"),
+        format!("{m}\n[tool_changer]\nstyle = '{style}'\n"),
+    )
+    .unwrap();
     std::fs::write(
         d.join("posts/mine.post.toml"),
         format!(
@@ -1385,21 +1435,36 @@ fn holes_with_gcode_child(name: &str, body: &str) -> Result<String, String> {
 /// UAT-PST-24: the tool length method of a post.
 #[test]
 fn the_tool_length_method_decides_the_length_code() {
-    let t = holes_with_gcode_child("length-g43h", "[blocks.tool_length]\nlines = ['G43 H[T]']")
-        .unwrap();
+    let t = holes_with_gcode_child(
+        "length-g43h",
+        "[blocks.tool_length]\nlines = ['G43 H[T]']",
+        "m6_tool_table",
+    )
+    .unwrap();
     let l: Vec<&str> = t.lines().collect();
     for n in [1, 2] {
         let i = l.iter().position(|x| *x == format!("T{n} M6")).unwrap();
         assert_eq!(l[i + 1], format!("G43 H{n}"), "{t}");
     }
-    let t = holes_with_gcode_child("length-g431", "[tool_length]\nmethod = 'g43_1'").unwrap();
+    let t = holes_with_gcode_child(
+        "length-g431",
+        "[tool_length]\nmethod = 'g43_1'",
+        "m6_touch_off",
+    )
+    .unwrap();
     assert!(t.contains("T2 M6") && !t.contains("G43"), "{t}");
-    // No length offset: with no machine, M6 with a touch off.
-    let t = holes_with_gcode_child("length-none", "[tool_length]\nmethod = 'none'").unwrap();
+    // No length offset: M6 with a touch off.
+    let t = holes_with_gcode_child(
+        "length-none",
+        "[tool_length]\nmethod = 'none'",
+        "m6_touch_off",
+    )
+    .unwrap();
     assert!(t.contains("T2 M6") && !t.contains("G43"), "{t}");
     let e = holes_with_gcode_child(
         "length-none-g43",
         "[tool_length]\nmethod = 'none'\n[blocks.tool_length]\nlines = ['G43 H[T]']",
+        "m6_touch_off",
     )
     .unwrap_err();
     assert!(e.contains("blocks.tool_length writes a length code"), "{e}");
@@ -1410,24 +1475,14 @@ fn the_tool_length_method_decides_the_length_code() {
 /// the error stream (#80).
 fn holes_on_machine(name: &str, style: &str, post: &str) -> (Vec<String>, String) {
     let d = tmp(name);
-    std::fs::create_dir_all(d.join("tools")).unwrap();
-    std::fs::create_dir_all(d.join("machines")).unwrap();
-    for f in ["holes.step", "tools/shop.toml"] {
-        std::fs::copy(here(&format!("projects/holes/{f}")), d.join(f)).unwrap();
-    }
-    let project = std::fs::read_to_string(here("projects/holes/holes.fluut"))
-        .unwrap()
-        .replace(
-            "material = \"MDF\"",
-            "material = \"MDF\"\nmachine  = \"shop/router@1\"",
-        );
-    std::fs::write(d.join("holes.fluut"), project).unwrap();
+    copy_dir(&here("projects/holes"), &d);
+    // The sample's own machine, `shop/router`, with `style`.
     std::fs::write(
         d.join("machines/router.machine.toml"),
         format!(
             "format = 'fluut.machine/1'\nid = 'shop/router'\nversion = '1.0'\n\
              name = 'Router'\nextends = 'fluut/generic-3axis-router@1'\n\
-             [tool_changer]\n{style}\n"
+             [spindle]\nrpm = [1000, 24000]\n[tool_changer]\n{style}\n"
         ),
     )
     .unwrap();
@@ -1546,18 +1601,18 @@ fn a_touch_plate_re_probes_with_g38_2() {
         err.contains("touch plate re-probes written as stops: 1 re-probe"),
         "{err}"
     );
-    // The touch plate needs its table: the machine cannot be read, which
-    // warns, and the program is posted as with no machine.
+    // The touch plate needs its table: the machine cannot be read, so the
+    // project cannot be opened and nothing is posted (#95).
     let (files, err) = holes_on_machine(
         "plate-missing",
         "style = 'pause'\nz_probe = 'touch_plate'",
         "fluut/linuxcnc",
     );
     assert!(
-        err.contains("setup.machine.missing") && err.contains("needs a [touch_plate] table"),
+        err.contains("setup.machine.project") && err.contains("needs a [touch_plate] table"),
         "{err}"
     );
-    assert!(files[0].contains("T2 M6"), "{}", files[0]);
+    assert!(files.is_empty(), "{files:?}");
 }
 
 /// UAT-PST-30: park at the end of the program, off by default.

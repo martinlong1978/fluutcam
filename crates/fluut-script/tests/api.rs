@@ -391,6 +391,15 @@ fn new_project_open_and_csv() {
         print(rows);
         let p = fluut.new_project("inch");
         print(p.units); print(p.setups.len); print(p.path);
+        print(p.machine);
+        p.machine = "fluut/generic-4axis-router@1";
+        print(p.machine);
+        try {{ p.machine = "user/none@1" }} catch (e) {{ print("unknown machine") }}
+        try {{ p.machine = "" }} catch (e) {{ print("no machine") }}
+        let r = fluut.new_project("mm", "fluut/generic-4axis-router@1");
+        print(r.machine);
+        try {{ fluut.new_project("mm", "user/none@1") }} catch (e) {{ print(e) }}
+        let p = fluut.new_project("inch");
         try {{ p.model.import_file("x.step") }} catch (e) {{ print("save first") }}
         let q = fluut.open({:?});
         print(q.name);
@@ -414,6 +423,14 @@ fn new_project_open_and_csv() {
             "inch",
             "0",
             "",
+            "fluut/generic-3axis-router@1",
+            "fluut/generic-4axis-router@1",
+            "unknown machine",
+            "no machine",
+            "fluut/generic-4axis-router@1",
+            "the project's machine `user/none@1` cannot be loaded: definition not found: \
+             user/none@1. Add its file to the project's `machines` folder, or name a \
+             machine FluutCAM has, such as `fluut/generic-3axis-router@1`",
             "save first",
             "Block",
             "closed",
@@ -498,9 +515,12 @@ mod step;
 fn reimport_of_a_linked_model_returns_the_outcomes() {
     let d = tmp("linked_reimport");
     std::fs::write(d.join("model.craftx"), craftx::rev1().bytes()).unwrap();
-    let mut s =
-        fluut_core::Session::new_project(&d.join("p.fluut"), fluut_model::project::DisplayUnit::Mm)
-            .unwrap();
+    let mut s = fluut_core::Session::new_project(
+        &d.join("p.fluut"),
+        fluut_model::project::DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     s.import_model(&d.join("model.craftx")).unwrap();
     let b = s.project.geometry[0].bodies[0].id.clone();
     let st = b.strip_prefix("b-").unwrap().to_owned();

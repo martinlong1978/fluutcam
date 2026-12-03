@@ -12,9 +12,9 @@ The first start of FluutCAM also shows the [Getting started card](Getting-Starte
 
 ## 1. Start a new project
 
-In the **Model** stage click **New project** (or press Ctrl+N). A file dialog opens. Pick your folder and type a name, for example `my-part`. Then a small window asks which unit the project uses. Click **Millimetres** or **Inches**. (**Cancel** stops: no project is made.) FluutCAM adds `.fluut` and saves the empty project at once.
+In the **Model** stage click **New project** (or press Ctrl+N). A file dialog opens. Pick your folder and type a name, for example `my-part`. Then a small window asks which machine the project is for and which unit it uses. The **Machine** list starts at **Generic 3-axis router**; keep it for this walk, or pick your own machine if its file is in the folder's `machines/` folder. Click **Millimetres** or **Inches**. (**Cancel** stops: no project is made.) FluutCAM adds `.fluut` and saves the empty project at once. Every project has a machine; you can change it later with the **Project machine** list on the title bar ([Machines and posts](Machines-and-Posts#the-projects-machine)).
 
-![The unit question](images/unit-prompt.png)
+![The machine and unit question](images/unit-prompt.png)
 
 The unit only changes what the window shows and what you type. The project file always stores millimetres. You can change the unit later by clicking the unit badge in the title bar.
 
@@ -38,7 +38,7 @@ A Setup says how the part sits on the machine. Open the **Setup** stage and clic
 
 ![The Setup stage](images/ribbon-setup.png)
 
-A Setup called "Setup 1" appears in the Browser and is selected. The inspector shows what FluutCAM chose for it: the material (MDF), the machine, a block of stock a little bigger than the part, and the work zero at the top front-left corner of the stock. The coloured arrows in the viewport mark the work zero.
+A Setup called "Setup 1" appears in the Browser and is selected. The inspector shows what FluutCAM chose for it: the material (MDF), the machine (the project's), a block of stock a little bigger than the part, and the work zero at the top front-left corner of the stock. The coloured arrows in the viewport mark the work zero.
 
 ![A 3-axis Setup added](images/setup-added.png)
 

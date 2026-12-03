@@ -59,12 +59,76 @@ pub fn ask(jobs: &Jobs, state: &UiState, dialogs: &mut Dialogs, kind: DialogKind
     dialogs.request(kind, dir_of(jobs), &name);
 }
 
-/// The unit of a new project: the native dialog cannot ask, so a small
-/// window does, after it. The unit asked for comes first.
+/// The project's machine on the title bar, beside the unit badge (#95):
+/// a list of the machines the project can be on, with no "None". Returns
+/// the machine chosen. The title bar lays out right to left, so the list
+/// comes first and its label lands to its left.
+pub(super) fn machine_choice(
+    ui: &mut egui::Ui,
+    current: &str,
+    machines: &[fluut_core::ops::MachineChoice],
+) -> Option<String> {
+    let mut chosen = current.to_owned();
+    let name = machines
+        .iter()
+        .find(|m| m.reference == current)
+        .map_or_else(|| current.to_owned(), |m| m.name.clone());
+    let list = egui::ComboBox::from_id_salt("project-machine")
+        .selected_text(name)
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for m in machines {
+                ui.selectable_value(&mut chosen, m.reference.clone(), &m.name);
+            }
+        })
+        .response;
+    let label = ui.label(tr("title-machine"));
+    list.labelled_by(label.id)
+        .on_hover_text(tr("title-machine-help"));
+    (chosen != current).then_some(chosen)
+}
+
+/// A new project the native dialog has a file for, waiting for its unit
+/// and its machine (#95).
+#[derive(Clone, Debug)]
+pub struct NewProject {
+    pub path: PathBuf,
+    /// The unit offered first.
+    pub first: DisplayUnit,
+    /// The machines it can be on: built-in, and those beside the file.
+    pub machines: Vec<fluut_core::ops::MachineChoice>,
+    /// The machine chosen, `id@major`: the generic 3-axis router at first.
+    pub machine: String,
+}
+
+impl NewProject {
+    pub fn new(path: PathBuf, first: DisplayUnit) -> NewProject {
+        let machines = fluut_core::Session::new_project_machines(&path);
+        let default = fluut_core::ops::MACHINE_THREE_AXIS;
+        let machine = if machines.iter().any(|m| m.reference == default) {
+            default.to_owned()
+        } else {
+            machines
+                .first()
+                .map_or_else(|| default.to_owned(), |m| m.reference.clone())
+        };
+        NewProject {
+            path,
+            first,
+            machines,
+            machine,
+        }
+    }
+}
+
+/// The unit and machine of a new project: the native dialog cannot ask, so
+/// a small window does, after it. The unit asked for comes first; the
+/// machine list starts at the generic 3-axis router (#95).
 pub fn units_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
-    let Some((path, first)) = state.new_project.clone() else {
+    let Some(n) = state.new_project.as_mut() else {
         return;
     };
+    let (path, first) = (n.path.clone(), n.first);
     let units = if first == DisplayUnit::Inch {
         [DisplayUnit::Inch, DisplayUnit::Mm]
     } else {
@@ -77,6 +141,24 @@ pub fn units_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let label = ui.label(tr("units-machine"));
+                let name = n
+                    .machines
+                    .iter()
+                    .find(|m| m.reference == n.machine)
+                    .map_or_else(|| n.machine.clone(), |m| m.name.clone());
+                egui::ComboBox::from_id_salt("new-project-machine")
+                    .selected_text(name)
+                    .show_ui(ui, |ui| {
+                        for m in &n.machines {
+                            ui.selectable_value(&mut n.machine, m.reference.clone(), &m.name);
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id)
+                    .on_hover_text(tr("units-machine-help"));
+            });
             ui.label(tr("units-text"));
             ui.horizontal(|ui| {
                 for u in units {
@@ -91,11 +173,12 @@ pub fn units_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 cancelled = ui.button(tr("units-cancel")).clicked();
             });
         });
+    let machine = n.machine.clone();
     if cancelled {
         state.new_project = None;
     } else if let Some(u) = answer {
         state.new_project = None;
-        request(ctx, jobs, state, Next::New(path, u));
+        request(ctx, jobs, state, Next::New(path, u, machine));
     }
 }
 
@@ -115,7 +198,7 @@ pub fn request(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: 
 fn run(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: Next) {
     match next {
         Next::Open(path) => jobs.open(path),
-        Next::New(path, units) => jobs.new_project(path, units),
+        Next::New(path, units, machine) => jobs.new_project(path, units, &machine),
         Next::Close => {
             // The next close request is the one sent here: let it through.
             state.closing = true;
@@ -317,7 +400,7 @@ pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Pick
         _ => None,
     };
     match (p.kind, replace) {
-        (K::New(u), _) => state.new_project = Some((p.path, u)),
+        (K::New(u), _) => state.new_project = Some(NewProject::new(p.path, u)),
         (_, Some(r)) => request(ctx, jobs, state, r),
         // The Save as of a Save that the question asked for.
         (K::SaveAs, None) if state.pending.as_ref().is_some_and(Guard::awaits_path) => {

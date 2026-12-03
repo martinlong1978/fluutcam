@@ -14,7 +14,24 @@ FluutCAM ships a few of each. You can add your own machines in the **Machines** 
 | `fluut/generic-3axis-router` | A router with 1000 x 1000 mm of X and Y travel and 150 mm of Z, a 6000 to 24000 rev/min spindle, a manual tool changer. A starting point for your own. Its post is `fluut/gcode`. |
 | `fluut/generic-4axis-router` | The same, with a rotary axis A along X that can turn without limit. Its post is `fluut/linuxcnc-4x`. |
 
-A new 3-axis Setup uses the first, and a new rotary or indexed Setup the second. To use another machine, choose it from the **Machine** list in the Setup's inspector ([Add a Setup](Add-a-Setup)). Built-in machines cannot be changed: make a copy in the Machines window (below) and change the copy.
+Built-in machines cannot be changed: make a copy in the Machines window (below) and change the copy.
+
+## The project's machine
+
+Every project has a machine. **New project** asks for it: the list starts at **Generic 3-axis router** and also has the generic router with a rotary axis and the machines in the `machines/` folder of the folder you chose. To change it later, choose another machine in the **Project machine** list on the title bar, beside the unit badge. That is one undo step.
+
+Every Setup uses the project's machine unless it names its own. To give one Setup another machine, choose it from the **Machine** list in the Setup's inspector ([Add a Setup](Add-a-Setup)); choosing the project's machine there again (or the parent's, for a Setup based on another) takes the Setup's own away. A Setup based on another uses that Setup's machine. A new rotary or indexed Setup on a project whose machine has no rotary axis names `fluut/generic-4axis-router@1` itself.
+
+In the project file the machine is the line after `units`:
+
+```toml
+format  = "fluut.project/1"
+name    = "my-part"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
+```
+
+A project file without this line is not opened. The status bar (or the command line) says: "the project has no machine: add a line such as `machine = "fluut/generic-3axis-router@1"` after `units`, naming a built-in machine or one in the project's `machines` folder". A project whose machine, or a Setup's own machine, cannot be loaded (its file is not in the `machines/` folder, or has an error) is not opened either: the error `setup.machine.project` or `setup.machine.unknown` names the machine, the Setup and what is wrong ([Diagnostics](Diagnostics)). A machine file removed while the project is open stops **Calculate**, **Simulate** and **Post** with the same error.
 
 What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and enough travel, and checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip). The machine does not choose the post for the window or the command line; you do (see below).
 
@@ -24,7 +41,7 @@ Click **Machines** on the Library tab, or click **Edit machine…** on the Libra
 
 ![The Machines window](images/machines-window.png)
 
-The list on the left has the built-in machines, then the project's own. Under each name are its id (with the major version a Setup names, such as `shop/router-4x@1`), where it comes from (**Built-in** or **Project**), and which Setups use it. Click a machine to see it on the right.
+The list on the left has the built-in machines, then the project's own. Under each name are its id (with the major version a Setup names, such as `shop/router-4x@1`), where it comes from (**Built-in** or **Project**), and what uses it: "The project" for the project's machine, then the Setups. Click a machine to see it on the right.
 
 **Make your own machine.**
 
@@ -42,7 +59,7 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | Group | Field | What it is |
 |---|---|---|
 | General | **Machine name** | The name in the lists, such as the Setup's **Machine** list. |
-| | **Machine id** | What a Setup names, such as `user/my-router`: letters, digits and `- _ . /`. The `fluut/` prefix is kept for built-in machines. While a Setup uses the machine, its id cannot change. |
+| | **Machine id** | What the project or a Setup names, such as `user/my-router`: letters, digits and `- _ . /`. The `fluut/` prefix is kept for built-in machines. While the project or a Setup uses the machine, its id cannot change. |
 | | **Default post** | The post the machine is meant for, from the posts FluutCAM knows. It is stored in the file; you still choose the post on the Post stage. |
 | Travel | **X travel**, **Y travel**, **Z travel** | Min and max of the spindle's gauge line on each axis, in the project's unit. Leave both empty if you do not know: then that travel is not checked. |
 | Spindle and feed | **Spindle speed** | Min and max, in rev/min. |
@@ -71,7 +88,7 @@ Use **Add rotary axis** and **Remove axis** to add and remove axes.
 | **M6, semi-automatic with touch off** | The post's tool change (`T2 M6`): the controller stops for the change and you touch the tool off. | The touch off. FluutCAM writes `G43 H2` only where the controller needs it to use the touch off (LinuxCNC keeps it in its tool table). |
 | **M6, automatic with a tool table** | The post's tool change (`T2 M6`): the controller changes the tool. | The tool table: `G43 H2` after the change where the controller needs it. |
 
-A machine file without the setting makes **One file per tool**, the choice every controller can run. The built-in machines choose **M6, automatic with a tool table**, and a machine made from one with **New machine from…** or **Make a copy to edit** starts with its choice. A project without a machine posts as an automatic changer: `M6` with the tool table where the post has it (`T2 M6` and `G43 H2` on LinuxCNC), else `M6` with a touch off, else a pause (Grbl).
+A machine file without the setting makes **One file per tool**, the choice every controller can run. The built-in machines choose **M6, automatic with a tool table**, and a machine made from one with **New machine from…** or **Make a copy to edit** starts with its choice. Every project has a machine, so a program always changes tools as its machine says. Grbl cannot write `M6`: to post for Grbl, use a machine whose tool change is **One file per tool** or **One file with pauses** (make a copy of the generic router and change it).
 
 **The touch plate.** With **Re-probe with** set to **A probing cycle to the touch plate**, the re-probe after a pause goes over the plate (`G0 X-20 Y-20`), probes down to it (`G91 G38.2 Z-50 F60`, then `G90`), sets the work Z where the tool touches to the plate's thickness (`G10 L20 P0 Z12.7`), and rises to the program's safe Z (`G0 Z25`). Set the plate where it lies when you change tools: the position is in work coordinates, and Z zero becomes the surface the plate lies on. All four values are needed. LinuxCNC and Grbl have the probing cycle; where a post has none (`fluut/gcode`), the re-probe is the stop that asks you to set Z zero, with the warning "touch plate re-probes written as stops", and the window says so under the list.
 
@@ -158,7 +175,7 @@ max_depth  = 50
 at_end = false       # retract and park at the end of each program
 ```
 
-The `id` is what a Setup names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
+The `id` is what the project, or a Setup with a machine of its own, names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
 
 ### A post
 

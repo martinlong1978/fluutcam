@@ -104,7 +104,7 @@ fn main() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(20.0);
-    let src = "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+    let src = "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
                id = \"t\"\ntype = \"contour\"\ntool = \"lib#b6\"\n[setup.toolpath.passes]\n\
                machining_tolerance = 0.01\nstep_down = 20\n";
     let p = read(src).unwrap().project;

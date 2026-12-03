@@ -1,6 +1,7 @@
-format = "fluut.project/1"
-name   = "Flip side"
-units  = "mm"
+format  = "fluut.project/1"
+name    = "Flip side"
+units   = "mm"
+machine = "shop/router-4x@1"
 
 [[geometry]]
 id   = "g1"
@@ -15,7 +16,6 @@ kind = "step"
 id          = "s1"
 name        = "Top"
 kind        = "indexed"
-machine     = "shop/router-4x@1"
 material    = "MDF"
 orientation = { rotary_axis = "+X" }
 index_angle = { mode = "absolute", value = 0 }

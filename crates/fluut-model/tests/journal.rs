@@ -45,7 +45,7 @@ fn edits() -> Vec<Record> {
 fn session(name: &str) -> (PathBuf, Vec<u8>, Project) {
     let d = dir(name);
     let path = d.join("p.fluut");
-    let base = Project::new("Base");
+    let base = Project::new("Base", "fluut/generic-3axis-router@1");
     let saved = save(&path, &base).unwrap();
     let hash = file_hash(&saved.bytes);
     let mut doc = Document::new(base.clone())
@@ -58,7 +58,7 @@ fn session(name: &str) -> (PathBuf, Vec<u8>, Project) {
 
 /// The document after replaying `records` onto the base project.
 fn replayed(records: &[Record]) -> Project {
-    let mut d = Document::new(Project::new("Base"));
+    let mut d = Document::new(Project::new("Base", "fluut/generic-3axis-router@1"));
     assert_eq!(d.replay(records), records.len());
     d.project().clone()
 }

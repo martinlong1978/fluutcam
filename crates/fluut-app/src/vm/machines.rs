@@ -49,7 +49,8 @@ pub struct MachineRow {
     pub builtin: bool,
     /// The file, for a project machine.
     pub file: Option<PathBuf>,
-    /// The names of the Setups that use it.
+    /// "The project" when it is the project's machine (#95), then the names
+    /// of the Setups that use it.
     pub used_by: Vec<String>,
     pub rotary: bool,
     /// Why the machine does not resolve, if it does not.
@@ -97,12 +98,14 @@ pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
         .map(|(st, r)| {
             let m = r
                 .ok()
-                .and_then(|r| r.machine)
-                .and_then(|m| DefRef::parse(&m).ok())
+                .and_then(|r| DefRef::parse(&r.machine).ok())
                 .and_then(|m| find(defs, &m));
             (st.name.clone(), m)
         })
         .collect();
+    let of_project = DefRef::parse(&project.machine)
+        .ok()
+        .and_then(|m| find(defs, &m));
     let mut v: Vec<&Entry> = defs.iter().collect();
     v.sort_by(|a, b| (a.layer, &a.def.id, a.def.version).cmp(&(b.layer, &b.def.id, b.def.version)));
     v.into_iter()
@@ -121,10 +124,16 @@ pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
                 name: data(name),
                 builtin,
                 file: (!builtin).then(|| PathBuf::from(&e.source)),
-                used_by: setups
-                    .iter()
-                    .filter(|(_, m)| m.is_some_and(|m| m.source == e.source))
-                    .map(|(n, _)| data(n.clone()))
+                used_by: of_project
+                    .filter(|m| m.source == e.source)
+                    .map(|_| tr("machines-used-by-project"))
+                    .into_iter()
+                    .chain(
+                        setups
+                            .iter()
+                            .filter(|(_, m)| m.is_some_and(|m| m.source == e.source))
+                            .map(|(n, _)| data(n.clone())),
+                    )
                     .collect(),
                 rotary: resolved.as_ref().is_ok_and(Machine::has_rotary),
                 problem: resolved

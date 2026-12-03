@@ -239,6 +239,7 @@ mod tests {
         let p = fluut_model::project::read(
             r#"format = "fluut.project/1.2"
 name = "x"
+machine = "m@1"
 units = "mm"
 
 [[geometry]]

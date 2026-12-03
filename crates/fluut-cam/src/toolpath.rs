@@ -67,9 +67,9 @@ pub struct RotaryInfo {
     pub stock_x: (f64, f64),
     /// X extent of the Setup's bodies.
     pub model_x: (f64, f64),
-    /// The machine's rotary axis: `None` when the Setup names no machine,
-    /// `Some(None)` when its machine has no rotary axis.
-    pub machine_axis: Option<Option<RotaryAxisInfo>>,
+    /// The rotary axis of the Setup's machine; `None` when the machine has
+    /// none, which rotary types refuse.
+    pub machine_axis: Option<RotaryAxisInfo>,
 }
 
 /// The machine's A axis (spec 02 §2.3).

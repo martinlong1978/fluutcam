@@ -21,6 +21,7 @@ pub enum FieldOrigin {
     Local,
     /// From this Setup (the nearest ancestor that sets it).
     Inherited(String),
+    /// The default for the Setup kind; for `machine`, the project's machine.
     Default,
 }
 
@@ -47,7 +48,9 @@ pub struct ResolvedSetup {
     pub name: String,
     pub based_on: Option<String>,
     pub kind: SetupKind,
-    pub machine: Option<String>,
+    /// `id@major`: the Setup's own, else its parent's, else the project's
+    /// machine (#95).
+    pub machine: String,
     pub material: Option<String>,
     pub work_offset: String,
     pub geometry: GeometrySel,
@@ -80,7 +83,7 @@ impl ResolvedSetup {
     pub fn to_setup(&self) -> Setup {
         let mut s = Setup::new(&self.id, &self.name);
         s.kind = Some(self.kind);
-        s.machine = self.machine.clone();
+        s.machine = Some(self.machine.clone());
         s.material = self.material.clone();
         s.work_offset = Some(self.work_offset.clone());
         s.geometry = Some(self.geometry.clone());
@@ -186,7 +189,7 @@ fn resolve_one(p: &Project, id: &str, memo: &mut Memo) -> Result<ResolvedSetup, 
             })?)
         }
     };
-    Ok(merge(s, parent.as_ref()))
+    Ok(merge(s, parent.as_ref(), &p.machine))
 }
 
 /// Picks the local value, else the parent's, recording the origin.
@@ -218,7 +221,7 @@ impl Pick<'_> {
     }
 }
 
-fn merge(s: &Setup, parent: Option<&ResolvedSetup>) -> ResolvedSetup {
+fn merge(s: &Setup, parent: Option<&ResolvedSetup>, project_machine: &str) -> ResolvedSetup {
     let mut pk = Pick {
         parent,
         origins: BTreeMap::new(),
@@ -226,7 +229,9 @@ fn merge(s: &Setup, parent: Option<&ResolvedSetup>) -> ResolvedSetup {
     let kind = pk
         .take("kind", &s.kind, |p| Some(p.kind))
         .unwrap_or(SetupKind::ThreeAxis);
-    let machine = pk.take("machine", &s.machine, |p| p.machine.clone());
+    let machine = pk
+        .take("machine", &s.machine, |p| Some(p.machine.clone()))
+        .unwrap_or_else(|| project_machine.to_owned());
     let material = pk.take("material", &s.material, |p| p.material.clone());
     let work_offset = pk
         .take("work_offset", &s.work_offset, |p| {

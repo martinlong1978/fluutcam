@@ -80,7 +80,7 @@ pub fn tp(kind: &str, tool: &str, groups: &str) -> Toolpath {
         None => groups,
     };
     let src = format!(
-        "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
          id = \"t\"\ntype = \"{kind}\"\ntool = \"lib#{tool}\"\n{groups}"
     );
     read(&src)

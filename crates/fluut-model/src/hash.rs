@@ -103,7 +103,7 @@ pub fn setup_text(s: &ResolvedSetup) -> String {
     let mut s = s.to_setup();
     // The name is display only (class N).
     s.name.clear();
-    let mut p = Project::new("");
+    let mut p = Project::new("", "");
     p.setups.push(std::sync::Arc::new(s));
     write(&p)
 }

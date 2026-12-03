@@ -4,9 +4,10 @@ use super::*;
 use crate::params::{Num, PValue};
 use std::sync::Arc;
 
-const HEADER: &str = "format = \"fluut.project/1\"
-name   = \"D15 examples\"
-units  = \"mm\"
+const HEADER: &str = "format  = \"fluut.project/1\"
+name    = \"D15 examples\"
+units   = \"mm\"
+machine = \"fluut/generic-3axis-router@1\"
 
 [[setup]]
 id   = \"s1\"
@@ -131,9 +132,10 @@ fn every_d15b_example_round_trips() {
     );
 }
 
-const FULL: &str = r#"format = "fluut.project/1"
-name   = "Bracket"
-units  = "inch"
+const FULL: &str = r#"format  = "fluut.project/1"
+name    = "Bracket"
+units   = "inch"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id   = "g1"
@@ -203,7 +205,7 @@ fn full_project_round_trips() {
 
 #[test]
 fn edits_write_canonically() {
-    let mut p = Project::new("New");
+    let mut p = Project::new("New", "fluut/generic-3axis-router@1");
     let mut s = Setup::new("s1", "Top");
     let mut t = Toolpath::new("t1", "Profile", ToolpathTypeId::Contour2d, "lib#flat-6");
     t.params
@@ -228,16 +230,24 @@ fn edits_write_canonically() {
 fn format_versions() {
     let body = "name = \"x\"\n";
     assert!(
-        read(&format!("format = \"fluut.project/1\"\n{body}"))
-            .unwrap()
-            .warnings
-            .is_empty()
+        read(&format!(
+            "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
+        ))
+        .unwrap()
+        .warnings
+        .is_empty()
     );
-    let l = read(&format!("format = \"fluut.project/1.0\"\n{body}")).unwrap();
+    let l = read(&format!(
+        "format = \"fluut.project/1.0\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
+    ))
+    .unwrap();
     assert!(l.warnings.is_empty(), "{:?}", l.warnings);
     // The writer writes the current format, whatever was read.
-    assert!(write(&l.project).starts_with("format = \"fluut.project/1\"\n"));
-    let l = read(&format!("format = \"fluut.project/1.3\"\n{body}")).unwrap();
+    assert!(write(&l.project).starts_with("format  = \"fluut.project/1\"\n"));
+    let l = read(&format!(
+        "format = \"fluut.project/1.3\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
+    ))
+    .unwrap();
     assert!(l.warnings[0].contains("newer"), "{:?}", l.warnings);
     assert!(
         l.warnings[0].contains("will not be saved"),
@@ -253,7 +263,7 @@ fn format_versions() {
 
 #[test]
 fn load_errors_and_warnings() {
-    let base = "format = \"fluut.project/1\"\n";
+    let base = "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n";
     for (src, want) in [
         (
             "[[setup]]\nid = \"s\"\nkind = \"five_axis\"",
@@ -330,6 +340,47 @@ fn load_errors_and_warnings() {
         assert!(!text.contains(k), "{text}");
     }
     assert!(read(&text).unwrap().warnings.is_empty());
+}
+
+#[test]
+fn a_project_without_a_machine_is_not_read() {
+    // #95: no compatibility path; the message says what to add.
+    let e = read("format = \"fluut.project/1\"\nname = \"x\"\nunits = \"mm\"\n").unwrap_err();
+    assert!(e.0.starts_with("the project has no machine"), "{e}");
+    assert!(
+        e.0.contains("`machine = \"fluut/generic-3axis-router@1\"` after `units`"),
+        "{e}"
+    );
+    let e = read("format = \"fluut.project/1\"\nmachine = \" \"\n").unwrap_err();
+    assert!(e.0.starts_with("`machine` is empty"), "{e}");
+    let e = read(
+        "format = \"fluut.project/1\"\nmachine = \"m@1\"\n[[setup]]\nid = \"s\"\nmachine = \"\"\n",
+    )
+    .unwrap_err();
+    assert!(e.0.starts_with("`setup[0].machine` is empty"), "{e}");
+    let e = read("format = \"fluut.project/1\"\nmachine = 3\n").unwrap_err();
+    assert!(e.0.contains("`machine`"), "{e}");
+}
+
+#[test]
+fn the_project_machine_is_written_after_the_unit() {
+    let p = Project::new("P", "shop/router@2");
+    assert_eq!(
+        write(&p),
+        "format  = \"fluut.project/1\"\nname    = \"P\"\nunits   = \"mm\"\nmachine = \"shop/router@2\"\n"
+    );
+    assert_eq!(read(&write(&p)).unwrap().project, p);
+    // An edit changes it, but never to nothing.
+    let (q, changed) =
+        crate::edit::apply(&p, &crate::edit::Edit::SetMachine("user/mill@1".into())).unwrap();
+    assert_eq!(q.machine, "user/mill@1");
+    assert!(changed.contains("project"));
+    for bad in ["", "  ", "not a ref@"] {
+        assert!(
+            crate::edit::apply(&p, &crate::edit::Edit::SetMachine(bad.into())).is_err(),
+            "{bad:?}"
+        );
+    }
 }
 
 #[test]
@@ -484,9 +535,10 @@ fn every_reference_project_round_trips() {
     assert!(n >= 4, "{n} reference projects");
 }
 
-const FORMS: &str = r#"format = "fluut.project/1"
-name   = "Forms"
-units  = "mm"
+const FORMS: &str = r#"format  = "fluut.project/1"
+name    = "Forms"
+units   = "mm"
+machine = "fluut/generic-4axis-router@1"
 
 [[setup]]
 id          = "s1"
@@ -632,6 +684,7 @@ fn bad_fixtures_are_load_errors() {
     ] {
         let src = format!(
             "format = \"fluut.project/1\"
+machine = \"fluut/generic-3axis-router@1\"
 [[setup]]
 id = \"s\"
 fixtures = {value}
@@ -659,9 +712,10 @@ fn old_adaptive_type_ids_are_unknown() {
     assert!(ToolpathTypeId::parse("optimised_load_2d").is_some());
 }
 
-const LINKED: &str = r#"format = "fluut.project/1.2"
-name   = "Linked"
-units  = "mm"
+const LINKED: &str = r#"format  = "fluut.project/1.2"
+name    = "Linked"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id        = "g1"
@@ -712,7 +766,7 @@ fn linked_sources_and_named_picks_round_trip() {
     let mut q = p.clone();
     q.geometry[0].kind = SourceKind::Step;
     q.geometry[0].link = None;
-    assert!(write(&q).starts_with("format = \"fluut.project/1.2\""));
+    assert!(write(&q).starts_with("format  = \"fluut.project/1.2\""));
     let t = q.toolpath_mut("t1").unwrap();
     let v: toml::Value = toml::from_str::<toml::Table>("v = [{ face = \"f-x1-0.10\" }]")
         .unwrap()
@@ -724,7 +778,7 @@ fn linked_sources_and_named_picks_round_trip() {
     // Cleared, the name goes with it.
     t.params.set_toml("geometry.drive_faces", None).unwrap();
     assert!(!t.params.has_pick_names());
-    assert!(write(&q).starts_with("format = \"fluut.project/1\"\n"));
+    assert!(write(&q).starts_with("format  = \"fluut.project/1\"\n"));
 }
 
 #[test]
@@ -757,5 +811,5 @@ fn pick_names_follow_remapped_ids_and_bad_names_are_refused() {
         assert!(read(&text).is_err(), "{bad}");
     }
     p.geometry.clear();
-    assert!(write(&p).starts_with("format = \"fluut.project/1.2\""));
+    assert!(write(&p).starts_with("format  = \"fluut.project/1.2\""));
 }

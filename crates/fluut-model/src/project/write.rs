@@ -261,6 +261,7 @@ pub fn write(p: &Project) -> String {
     b.put("format", quote(&format!("{PROJECT_FORMAT}/{version}")));
     b.put("name", quote(&p.name));
     b.put("units", quote(p.units.as_str()));
+    b.put("machine", quote(&p.machine));
     if !p.tool_libraries.is_empty() {
         let items: Vec<String> = p.tool_libraries.iter().map(|s| quote(s)).collect();
         b.put("tool_libraries", format!("[{}]", items.join(", ")));

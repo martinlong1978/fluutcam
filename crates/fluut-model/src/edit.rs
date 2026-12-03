@@ -26,6 +26,8 @@ pub enum Edit {
     SetName(String),
     /// `mm` or `inch`.
     SetUnits(String),
+    /// The project's machine, `id@major` (#95): never empty.
+    SetMachine(String),
     /// Replaces the tool library references (D06 §7.2.1).
     SetToolLibraries(Vec<String>),
     /// A `[[geometry]]` table.
@@ -153,6 +155,7 @@ impl Edit {
         match self {
             Edit::SetName(_) => "Rename project".into(),
             Edit::SetUnits(_) => "Change units".into(),
+            Edit::SetMachine(_) => "Change project machine".into(),
             Edit::SetToolLibraries(_) => "Change tool libraries".into(),
             Edit::AddGeometry { .. } => "Add geometry".into(),
             Edit::SetGeometry { id, .. } => format!("Update geometry {id}"),
@@ -230,7 +233,8 @@ fn value(text: &str) -> R<Value> {
         .ok_or_else(|| EditError("no value".into()))
 }
 
-const HEADER: &str = "format = \"fluut.project/1\"\n";
+/// A fragment is read as a project; its machine is not used.
+const HEADER: &str = "format = \"fluut.project/1\"\nmachine = \"fragment@1\"\n";
 
 /// Reads a fragment through the project reader. Unknown keys are errors
 /// in an edit.
@@ -272,6 +276,14 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
         Edit::SetUnits(u) => {
             p.units = DisplayUnit::parse(u)
                 .ok_or_else(|| EditError(format!("`{u}` is not mm or inch")))?;
+            ch.insert("project".into());
+        }
+        Edit::SetMachine(m) => {
+            if m.trim().is_empty() {
+                return e("a project always has a machine: name one");
+            }
+            crate::defs::DefRef::parse(m).map_err(|x| EditError(format!("`{m}`: {x}")))?;
+            p.machine = m.clone();
             ch.insert("project".into());
         }
         Edit::SetToolLibraries(refs) => {

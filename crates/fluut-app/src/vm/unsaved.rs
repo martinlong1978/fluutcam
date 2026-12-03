@@ -14,7 +14,8 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Next {
     Open(PathBuf),
-    New(PathBuf, DisplayUnit),
+    /// A new project: its file, unit and machine (`id@major`, #95).
+    New(PathBuf, DisplayUnit, String),
     /// Close the window.
     Close,
 }

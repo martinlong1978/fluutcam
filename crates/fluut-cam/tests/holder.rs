@@ -55,7 +55,7 @@ fn tool(id: &str) -> Tool {
 
 fn tp(kind: &str, tool: &str, groups: &str) -> Toolpath {
     let src = format!(
-        "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
          id = \"t\"\ntype = \"{kind}\"\ntool = \"lib#{tool}\"\n{}",
         groups.replace('[', "[setup.toolpath.")
     );
@@ -286,10 +286,10 @@ fn rotary(tool_id: &str, stock: f64) -> Generated {
             stock_radius: stock,
             stock_x: (-1.0, 81.0),
             model_x: (0.0, 80.0),
-            machine_axis: Some(Some(RotaryAxisInfo {
+            machine_axis: Some(RotaryAxisInfo {
                 continuous: true,
                 limits_deg: None,
-            })),
+            }),
         }),
         ..input(&g, &t, &tl, None)
     };
@@ -528,10 +528,10 @@ fn rotary_after_rough(tool_id: &str) -> Generated {
         stock_radius: 17.0,
         stock_x: (-1.0, 81.0),
         model_x: (0.0, 80.0),
-        machine_axis: Some(Some(RotaryAxisInfo {
+        machine_axis: Some(RotaryAxisInfo {
             continuous: true,
             limits_deg: None,
-        })),
+        }),
     };
     let env = HeightEnv {
         setup_clearance: 25.0,

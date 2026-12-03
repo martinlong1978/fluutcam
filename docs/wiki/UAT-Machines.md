@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 12). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (a project machine, `shop/router-4x`, used by both Setups) and the `block` reference project (no machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 14). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, is used by both Setups) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -12,7 +12,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 12). Part of 
   2. Open `flipside.fluut`. Click **Machines** on the Library tab.
   3. Look at the list on the left.
   4. Click **Generic 3-axis router**. Click in its **Max cutting feed** box and try to type.
-- **Expected:** Step 1: **Machines** is greyed out. Step 2: the **Machines** window opens. Step 3: the list has "Generic 3-axis router" and "Generic router with rotary axis", each marked `· Built-in` and "Not used by a Setup", then "Router with rotary axis" with `shop/router-4x@1 · Project` and "Used by: Top, Bottom". Step 4: the form shows "Built-in machines cannot be changed. Make a copy to change it." and a **Make a copy to edit** button; the fields are greyed out and cannot be typed in. **Save** is greyed out.
+- **Expected:** Step 1: **Machines** is greyed out. Step 2: the **Machines** window opens. Step 3: the list has "Generic 3-axis router" and "Generic router with rotary axis", each marked `· Built-in` and "Not used by a Setup", then "Router with rotary axis" with `shop/router-4x@1 · Project` and "Used by: The project, Top, Bottom". Step 4: the form shows "Built-in machines cannot be changed. Make a copy to change it." and a **Make a copy to edit** button; the fields are greyed out and cannot be typed in. **Save** is greyed out.
 - [ ] Pass
 
 ### UAT-MCH-02 Make a copy of a built-in machine
@@ -102,7 +102,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 12). Part of 
   2. Select the Setup "Top" and choose "Generic 3-axis router (copy)" in its **Machine** list. Look at the Messages tab.
   3. Right-click "Top" in the Browser and choose **Edit machine…**.
   4. Set **Max cutting feed** to `3000` and click **Save**. Look at the Messages tab.
-- **Expected:** Step 2: without calculating, the toolpaths warn that their feed is above the machine's maximum (`param.tool_params.feed.machine_max`, 2000 mm/min against 1500). Step 3: the Machines window opens at "Generic 3-axis router (copy)", with "Used by: Top", and the **Machine id** greyed out with "Setups use this machine, so its id cannot change.". Step 4: the warnings go away.
+- **Expected:** Step 2: without calculating, the toolpaths warn that their feed is above the machine's maximum (`param.tool_params.feed.machine_max`, 2000 mm/min against 1500). Step 3: the Machines window opens at "Generic 3-axis router (copy)", with "Used by: Top", and the **Machine id** greyed out with "The project or its Setups use this machine, so its id cannot change.". Step 4: the warnings go away.
 - [ ] Pass
 
 ### UAT-MCH-10 How tools are changed
@@ -138,4 +138,26 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 12). Part of 
   4. Choose `fluut/gcode@1` in **Default post**.
   5. Clear **Re-probe Z after each change**.
 - **Expected:** Step 1: two choices, **A stop: you set Z zero** (shown) and **A probing cycle to the touch plate**. Step 2: the rows **Touch plate at** (X and Y), **Plate thickness**, **Probe feed** and **Max probe depth** appear; the save fails and each empty row says "Needed for the touch plate." Step 3: the file has `z_probe = "touch_plate"` under `[tool_changer]`, a `[touch_plate]` table with `position = [-20, -20]`, `thickness = 12.7`, `probe_feed = 60` and `max_depth = 50`, and `[park]` with `at_end = true`; its comments are kept. Step 4: an amber note says `fluut/gcode@1` has no probing cycle, so the re-probe will be a stop with a warning. Step 5: **Re-probe with** and the plate's rows go; **Park at program end** stays.
+- [ ] Pass
+
+### UAT-MCH-13 The project's machine on the title bar
+
+- **Preconditions:** A new project in an empty folder on **Generic 3-axis router** (UAT-PRJ-02), with `block.step` imported and a 3-axis Setup added.
+- **Steps:**
+  1. Look at the title bar beside the unit badge. Hover the **Project machine** list. Click each stage tab.
+  2. Choose **Generic router with rotary axis** in **Project machine**.
+  3. Select Setup 1 and look at its inspector's **Machine** row.
+  4. Click **Undo**.
+- **Expected:** Step 1: **Project machine** shows **Generic 3-axis router** on every stage; the hover text says every Setup uses it unless it names its own. Step 2: the title bar shows `*`; the undo step is "Change project machine". Step 3: **Machine** shows **Generic router with rotary axis**: the Setup uses the project's machine. Step 4: both go back to **Generic 3-axis router**.
+- [ ] Pass
+
+### UAT-MCH-14 A Setup's own machine, never none
+
+- **Preconditions:** UAT-MCH-13 done; the project's machine is **Generic 3-axis router**.
+- **Steps:**
+  1. Select Setup 1 and open the **Machine** list in its inspector.
+  2. Choose **Generic router with rotary axis**. Save, and open the project file in a text editor.
+  3. Choose **Generic 3-axis router** in the list again. Save, and look at the file again.
+  4. Choose **Generic router with rotary axis** in **Project machine** on the title bar.
+- **Expected:** Step 1: the list has the machines only; there is no "None". Step 2: the Setup has `machine = "fluut/generic-4axis-router@1"` of its own. Step 3: the Setup's `machine` line is gone: it uses the project's machine again. Step 4: Setup 1's **Machine** row follows the project's machine.
 - [ ] Pass

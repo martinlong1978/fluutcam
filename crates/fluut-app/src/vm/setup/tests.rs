@@ -145,12 +145,12 @@ fn entries_take_expressions_and_refuse_nonsense() {
 fn name_machine_material_and_offset() {
     let mut j = opened("block");
     apply(&mut j, "name", "Flip");
-    apply(&mut j, "machine", "fluut/generic-3axis-router@1");
+    apply(&mut j, "machine", "fluut/generic-4axis-router@1");
     apply(&mut j, "work_offset", "G55");
     let s = apply(&mut j, "material", "");
     let st = s.project.setup("s1").unwrap();
     assert_eq!(st.name, "Flip");
-    assert_eq!(st.machine.as_deref(), Some("fluut/generic-3axis-router@1"));
+    assert_eq!(st.machine.as_deref(), Some("fluut/generic-4axis-router@1"));
     assert_eq!(st.work_offset.as_deref(), Some("G55"));
     assert_eq!(st.material, None);
     // Each was one undo step.
@@ -250,6 +250,7 @@ fn a_kind_change_within_the_rotary_class_writes_only_the_kind() {
 #[test]
 fn a_kind_change_across_classes_is_one_undo_step_and_keeps_the_scene() {
     let mut j = opened("block");
+    apply(&mut j, "machine", "fluut/generic-4axis-router@1");
     let before = j.snapshot.clone().unwrap();
     let s = apply(&mut j, "kind", "rotary");
     let st = s.project.setup("s1").unwrap();
@@ -583,7 +584,7 @@ fn scale_entries_are_checked_and_bodies_keep_them() {
 #[test]
 fn a_rotary_setup_takes_a_body_as_its_stock() {
     let mut j = opened("plate");
-    apply(&mut j, "machine", "shop/router-4x@1");
+    apply(&mut j, "machine", "fluut/generic-4axis-router@1");
     apply(&mut j, "kind", "rotary");
     apply(&mut j, "bodies.b-2", "false");
     let s = j.snapshot.clone().unwrap();
@@ -958,14 +959,8 @@ fn the_rotary_axis_row_names_the_machine_axis_it_is_laid_along() {
     );
     let a0 = v.row("orientation.a_zero_toward").unwrap();
     assert!(a0.help.as_deref().unwrap().contains("points up"));
-    // Without a machine, the work frame's X is still the A axis.
-    let mut bare = Snapshot::clone(&s);
-    Arc::make_mut(&mut bare.project.setups[0]).machine = None;
-    let v = vm(&bare, &id);
-    assert_eq!(
-        v.row("orientation.rotary_axis").unwrap().label,
-        "Model axis along A\u{a0}(X)"
-    );
+    // The Setup names no machine: the axis is the project's machine's (#95).
+    assert_eq!(s.project.setups[0].machine, None);
 }
 
 #[test]
@@ -1430,13 +1425,9 @@ fn the_inspector_shows_the_machines_tool_change_style() {
         m.tool_change = ToolChangeStyle::Pause;
     }
     assert_eq!(info(&b).as_deref(), Some("One file with pauses"));
-    // A Setup without a machine has no row.
-    Arc::make_mut(&mut b.project.setups[0]).machine = None;
-    let mut b2 = b.clone();
-    for st in &mut b2.project.setups {
-        Arc::make_mut(st).machine = None;
-    }
-    assert_eq!(info(&b2), None);
+    // Every Setup has a machine (#95): one without its own shows the
+    // project's.
+    assert!(b.project.setups.iter().all(|s| s.machine.is_none()));
     assert!(
         crate::vm::ribbon::RibbonVm::inspector_commands(crate::vm::ribbon::Target::Setup)
             .contains(&crate::vm::ribbon::Command::EditMachine)

@@ -33,10 +33,11 @@ pub const DEFAULT_STOCK_MARGIN: [i64; 3] = [2, 2, 1];
 /// Material of a new Setup: the one the starter tools have cutting data for.
 pub const DEFAULT_MATERIAL: &str = "MDF";
 
-/// Machine of a new three_axis Setup.
-pub const MACHINE_THREE_AXIS: &str = "fluut/generic-3axis-router@1";
+/// Machine of a new project (#95): the generic 3-axis router.
+pub const MACHINE_THREE_AXIS: &str = fluut_model::machine::DEFAULT_MACHINE;
 
-/// Machine of a new rotary or indexed Setup.
+/// Machine of a new rotary or indexed Setup when the project's machine has
+/// no rotary axis.
 pub const MACHINE_ROTARY: &str = "fluut/generic-4axis-router@1";
 
 /// Extra radius and length of a new cylinder stock around the model, mm.
@@ -203,10 +204,24 @@ impl Session {
             .collect()
     }
 
+    /// The machines a new project at `path` can be on: the built-in ones
+    /// and those in the `machines` folder beside it, in id order.
+    pub fn new_project_machines(path: &Path) -> Vec<MachineChoice> {
+        let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
+        let mut library = builtin_library();
+        let _ = library.load_dir(&dir, LayerKind::Project);
+        Session::new(Project::new("", ""), dir, ModelStore::new(), library).machine_choices()
+    }
+
     /// Starts a project at `path` (`.fluut` is added when there is no
-    /// extension) and writes it, so the file exists and is valid. The name
-    /// is the file name; definitions beside the file are loaded.
-    pub fn new_project(path: &Path, units: DisplayUnit) -> Result<Session, Vec<Diagnostic>> {
+    /// extension) on `machine` (`id@major`, #95) and writes it, so the file
+    /// exists and is valid. The name is the file name; definitions beside
+    /// the file are loaded. A machine they do not have is an error.
+    pub fn new_project(
+        path: &Path,
+        units: DisplayUnit,
+        machine: &str,
+    ) -> Result<Session, Vec<Diagnostic>> {
         let mut path = path.to_path_buf();
         if path.extension().is_none() {
             path.set_extension("fluut");
@@ -217,12 +232,16 @@ impl Session {
                 format!("{} is not a file name", path.display()),
             );
         };
-        let mut project = Project::new(&stem);
+        let mut project = Project::new(&stem, machine);
         project.units = units;
         let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
         let mut library = builtin_library();
         let warnings = library.load_dir(&dir, LayerKind::Project);
         let mut s = Session::new(project, dir, ModelStore::new(), library);
+        let unknown = s.machine_errors();
+        if !unknown.is_empty() {
+            return Err(unknown);
+        }
         s.warnings = warnings;
         s.path = Some(path);
         s.save().map_err(|d| vec![d])?;
@@ -541,11 +560,17 @@ impl Session {
             None => {
                 s.kind = Some(kind);
                 s.material = Some(DEFAULT_MATERIAL.to_owned());
+                // The project's machine, unless the Setup needs a rotary
+                // axis that machine does not have (#95).
                 if kind.is_rotary() {
-                    s.machine = Some(MACHINE_ROTARY.to_owned());
+                    let rotary = self
+                        .resolve_machine(&self.project.machine)
+                        .is_ok_and(|m| m.has_rotary());
+                    if !rotary {
+                        s.machine = Some(MACHINE_ROTARY.to_owned());
+                    }
                     self.rotary_defaults(&mut s)?;
                 } else {
-                    s.machine = Some(MACHINE_THREE_AXIS.to_owned());
                     s.stock = Some(StockSpec::Block {
                         margin: Some(DEFAULT_STOCK_MARGIN.map(Num::int)),
                         size: None,

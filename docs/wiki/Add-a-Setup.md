@@ -19,17 +19,19 @@ This page shows how to add the three kinds of Setup. [Setups, stock and work zer
 
 ![The Setup stage of the ribbon](images/ribbon-setup.png)
 
+On the title bar, beside the unit badge, **Project machine** shows the project's machine, which every Setup uses unless it names its own. Choose another machine there to change it for the whole project ([Machines and posts](Machines-and-Posts#the-projects-machine)).
+
 The new Setup is named "Setup 1", "Setup 2" and so on, added at the end of the list, and selected. It is one undo step. The viewport shows its stock outline and work zero, and the inspector shows what FluutCAM chose.
 
 ## What each kind starts with
 
 All three start with the material **MDF**, because the built-in starter tools have cutting data for MDF. The work offset is G54.
 
-**3-axis.** The machine is `fluut/generic-3axis-router@1`. The stock is a block: the model plus 2 mm on each side in X and Y, and 1 mm on top. The work zero is the top front-left corner of the stock.
+**3-axis.** The machine is the project's ([Machines and posts](Machines-and-Posts#the-projects-machine)). The stock is a block: the model plus 2 mm on each side in X and Y, and 1 mm on top. The work zero is the top front-left corner of the stock.
 
 ![A 3-axis Setup](images/setup-added.png)
 
-**Rotary and indexed.** The machine is `fluut/generic-4axis-router@1`, a router with a rotary axis along X. The stock is a cylinder around the X axis through the model's origin, 1 mm bigger in radius than the model and 2 mm longer. The work zero is on the axis at the left end of the stock. The clearance is a cylinder 10 mm outside the stock.
+**Rotary and indexed.** The machine is the project's when it has a rotary axis; otherwise the Setup names `fluut/generic-4axis-router@1`, a router with a rotary axis along X. The stock is a cylinder around the X axis through the model's origin, 1 mm bigger in radius than the model and 2 mm longer. The work zero is on the axis at the left end of the stock. The clearance is a cylinder 10 mm outside the stock.
 
 FluutCAM assumes your part lies along the X axis through the model origin. If it does not, set the rotary axis in the **Orientation** group of the inspector (see below).
 
@@ -76,7 +78,7 @@ Each group of values starts with a heading and a line across the panel. The **Bo
 | **Name** | Type in the box and press Enter. A Setup needs a name. |
 | **Kind** | Choose 3-axis, Rotary or Indexed from the list. See "Change the kind" below. |
 | **Material** | Choose one from the list. It picks the cutting data of the tools. |
-| **Machine** | Choose one from the machine list. |
+| **Machine** | Choose one from the machine list. A Setup uses the project's machine (or its parent's) until you choose another; choosing that machine again takes the Setup's own away. There is no "None": every Setup has a machine. |
 | **Work offset** | A list, G54 to G59. |
 | **Stock** | Choose the type, then type its sizes. A 3-axis Setup offers a block by margin or a block of a fixed size. A rotary or indexed Setup offers a cylinder. A Setup based on another also offers "Material left by Setup 1": the material the parent Setup's toolpaths left, which is a kind of stock of its own, not the parent's stock value. Every kind also offers "Body" when the model has a body (see below). |
 | **Bodies** | Choose which bodies of the model this Setup machines. See "Choose the bodies" below. |

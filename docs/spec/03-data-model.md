@@ -7,13 +7,14 @@ Toolpath**.
 
 ```
 Project
+├─ machine               MachineDefinition ref, REQUIRED: every Setup's unless it names its own
 ├─ Model                 imported geometry, not part of the machining tree
 │  └─ GeometrySource[]   one per imported file (STEP, STL, DXF/SVG, bitmap)
 │       └─ Body[]        model coordinates, see §3.2                        
 └─ Setup[]               ordered = machining order                          
    ├─ basedOn            optional earlier Setup; unset fields inherited (§3.9.4)
    ├─ kind               three_axis | rotary | indexed                       (§3.9.2)
-   ├─ machine            MachineDefinition ref                              
+   ├─ machine            MachineDefinition ref; unset: the parent's, else the project's
    ├─ geometry           bodies machined + scaling/mirror                    (§3.9.3)
    ├─ orientation        model axes → machine axes                           (§3.9.3)
    ├─ indexAngle         rotary position for kind = indexed                  (§3.9.5)
@@ -351,6 +352,9 @@ A Setup MAY name an earlier Setup as `basedOn`. Then:
 3. Toolpaths are never inherited. Each Setup has its own list.
 4. The parent MUST come earlier in machining order. Cycles are impossible as a result.
 5. Chains may be any length: Setup C based on B based on A.
+6. A `machine` set by no Setup of the chain is the project's machine. Every Setup therefore
+   resolves to a machine; a project without one, or naming a machine the library cannot load, is
+   an error when it is opened (#95).
 
 Validation rule: when `stock = from_previous`, the Setup MUST keep the parent's machine,
 geometry, scaling, rotary axis line and work zero. Only `kind`, `indexAngle`, region and

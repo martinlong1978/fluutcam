@@ -65,7 +65,7 @@ fn stock(v: u8) -> StockSpec {
 }
 
 fn build(specs: &[Spec]) -> Project {
-    let mut p = Project::new("chain");
+    let mut p = Project::new("chain", "fluut/generic-3axis-router@1");
     for (i, s) in specs.iter().enumerate() {
         let mut x = Setup::new(&format!("s{i}"), "");
         x.based_on = s.parent.map(|j| format!("s{j}"));
@@ -110,7 +110,8 @@ proptest! {
             let r = r.unwrap();
             prop_assert_eq!(&r, &resolve_setup(&p, &format!("s{i}")).unwrap());
             let (m, o) = walk(&specs, i, |s| s.machine.map(|v| format!("m{v}")));
-            prop_assert_eq!(&r.machine, &m);
+            // A Setup that names no machine has the project's (#95).
+            prop_assert_eq!(&r.machine, &m.unwrap_or_else(|| p.machine.clone()));
             prop_assert_eq!(r.origin("machine"), &o);
             let (m, o) = walk(&specs, i, |s| s.material.map(|v| format!("mat{v}")));
             prop_assert_eq!(&r.material, &m);
@@ -148,6 +149,7 @@ proptest! {
 const SPEC: &str = r#"format = "fluut.project/1"
 name = "Shaft"
 units = "mm"
+machine = "fluut/generic-4axis-router@1"
 
 [[setup]]
 id = "s1"
@@ -181,6 +183,27 @@ name = "Same angle"
 based_on = "s3"
 stock = { kind = "from_previous" }
 "#;
+
+#[test]
+fn every_setup_resolves_to_a_machine() {
+    // #95: the Setup's own, else its parent's, else the project's.
+    let mut p = read(SPEC).unwrap().project;
+    let s1 = resolve_setup(&p, "s1").unwrap();
+    assert_eq!(s1.machine, "user/my-router@2");
+    assert_eq!(s1.origin("machine"), &FieldOrigin::Local);
+    p.setup_mut("s1").unwrap().machine = None;
+    for id in ["s1", "s2", "s3", "s4"] {
+        let r = resolve_setup(&p, id).unwrap();
+        assert_eq!(r.machine, "fluut/generic-4axis-router@1", "{id}");
+        assert_eq!(r.origin("machine"), &FieldOrigin::Default, "{id}");
+    }
+    // The resolved form names the machine, so a change of the project's
+    // machine changes every Setup's hash.
+    let before = fluut_model::hash::setup_text(&resolve_setup(&p, "s3").unwrap());
+    p.machine = "user/other@1".into();
+    let after = fluut_model::hash::setup_text(&resolve_setup(&p, "s3").unwrap());
+    assert_ne!(before, after);
+}
 
 #[test]
 fn spec_example_resolves() {
@@ -323,6 +346,7 @@ fn kind_rules() {
 #[test]
 fn fixtures_in_a_three_axis_setup_are_ignored_with_a_warning() {
     let src = "format = \"fluut.project/1\"
+machine = \"fluut/generic-3axis-router@1\"
 [[setup]]
 id = \"s1\"
 kind = \"three_axis\"

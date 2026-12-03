@@ -154,7 +154,7 @@ impl<'a> Cx<'a> {
             ));
             return Err(fail(diags));
         };
-        if let Some(None) = info.machine_axis {
+        if info.machine_axis.is_none() {
             diags.push(
                 Diagnostic::error(
                     "param.rotary.machine_axis",
@@ -322,7 +322,7 @@ impl<'a> Cx<'a> {
     /// `param.rotary.limits` (and, for one-sense types, the unwind rule)
     /// for A from `lo` to `hi` degrees.
     fn check_limits(&self, lo: f64, hi: f64) -> Result<(), Vec<Diagnostic>> {
-        let Some(Some(axis)) = self.info.machine_axis else {
+        let Some(axis) = self.info.machine_axis else {
             return Ok(());
         };
         if axis.continuous {
@@ -426,7 +426,7 @@ fn around_a(cx: &Cx) -> Out {
     let xs = cx.layout(cx.x0, cx.x1, s);
     let one_sense = t.direction != ParallelDirection::Zigzag;
     if one_sense
-        && let Some(Some(axis)) = cx.info.machine_axis
+        && let Some(axis) = cx.info.machine_axis
         && !axis.continuous
     {
         return Err(vec![

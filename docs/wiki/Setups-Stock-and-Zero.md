@@ -43,7 +43,7 @@ Lengths follow the project unit. Each change is one undo step.
 
 ## Machine and material
 
-- `machine = "fluut/generic-3axis-router@1"` names the machine definition and its version. See [Machines and posts](Machines-and-Posts). The machine says what your machine can do: its travel limits, spindle range, rotary axis and tool changer.
+- `machine = "fluut/generic-3axis-router@1"` names the machine definition and its version. See [Machines and posts](Machines-and-Posts). The machine says what your machine can do: its travel limits, spindle range, rotary axis and tool changer. A Setup without the key uses its parent's machine, or else the project's, which the project file names after `units`; every Setup has a machine. An empty value (`machine = ""`) is an error.
 - `material = "MDF"` picks the cutting data (feeds, speeds, stepover, step-down) of the tools: a tool's preset for that material. A toolpath whose tool has no preset for the material cannot find its feeds and reports "has no value and the tool has no preset for the Setup's material". See [Tools](Tools).
 - `work_offset = "G54"` is the work coordinate system the program selects.
 

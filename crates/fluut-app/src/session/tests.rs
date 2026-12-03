@@ -4,6 +4,28 @@ use super::*;
 use crate::jobs::{CalcTargets, Edit, Jobs, Outcome};
 use fluut_model::{Num, PValue};
 
+/// Puts the project file `file` on a machine of its folder that extends the
+/// generic 3-axis router and changes tools by `style` (#80, #95), as a post
+/// without M6 (Grbl) needs.
+pub(crate) fn on_machine(file: &Path, style: &str) {
+    let d = file.parent().unwrap();
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    std::fs::write(
+        d.join("machines/test.machine.toml"),
+        format!(
+            "format = 'fluut.machine/1'\nid = 'test/router'\nversion = '1.0'\n\
+             extends = 'fluut/generic-3axis-router@1'\n[tool_changer]\nstyle = '{style}'\n"
+        ),
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(file).unwrap().replacen(
+        "machine = \"fluut/generic-3axis-router@1\"",
+        "machine = \"test/router@1\"",
+        1,
+    );
+    std::fs::write(file, text).unwrap();
+}
+
 pub(crate) fn project(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fluut-cli/tests/projects")
@@ -340,7 +362,11 @@ fn boss_step() -> PathBuf {
 fn fresh(name: &str) -> (Jobs, PathBuf) {
     let d = temp(name);
     let mut j = Jobs::start(|| {});
-    j.new_project(d.join("np"), DisplayUnit::Mm);
+    j.new_project(
+        d.join("np"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     assert_eq!(
         j.wait(),
         Some(Outcome::Created {
@@ -460,7 +486,11 @@ fn undo_restores_each_snapshot() {
     let (mut e, _d2) = {
         let d = temp("undo-empty");
         let mut e = Jobs::start(|| {});
-        e.new_project(d.join("x.fluut"), DisplayUnit::Inch);
+        e.new_project(
+            d.join("x.fluut"),
+            DisplayUnit::Inch,
+            fluut_core::ops::MACHINE_THREE_AXIS,
+        );
         e.wait();
         (e, d)
     };
@@ -565,7 +595,11 @@ pub(crate) fn linked(name: &str) -> (Jobs, PathBuf) {
     std::fs::create_dir_all(d.join("cam")).unwrap();
     std::fs::write(d.join("design/block.craftx"), crate::craftx::rev1().bytes()).unwrap();
     let mut j = Jobs::start(|| {});
-    j.new_project(d.join("cam/p"), DisplayUnit::Mm);
+    j.new_project(
+        d.join("cam/p"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     assert!(matches!(j.wait(), Some(Outcome::Created { .. })));
     j.import_model(d.join("design/block.craftx"));
     assert!(

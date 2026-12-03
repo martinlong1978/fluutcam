@@ -78,7 +78,8 @@ A setting reads and writes the same value the project file holds, in the same un
 | `fluut.project` | The current project (an error when none is open) |
 | `fluut.has_project` | True when a project is open |
 | `fluut.open(path)` | Opens a project file and makes it current (headless only) |
-| `fluut.new_project("mm")` | A new project in memory, `"mm"` or `"inch"`; it has no folder until `save_as` |
+| `fluut.new_project("mm")` | A new project in memory, `"mm"` or `"inch"`, on the generic 3-axis router; it has no folder until `save_as` |
+| `fluut.new_project("mm", "fluut/generic-4axis-router@1")` | The same, on that machine. A machine FluutCAM does not have is an error |
 | `fluut.log(x)`, `fluut.warn(x)` | Print a line (`print(x)` works too) |
 | `fluut.args` | The arguments after `--` |
 | `fluut.exit(code)` | Ends the run with that exit code (0 to 255); the edits are kept |
@@ -90,6 +91,7 @@ A setting reads and writes the same value the project file holds, in the same un
 | Member | What it does |
 |---|---|
 | `name`, `units` | Read or set. `units` is `"mm"` or `"inch"` and is for display only |
+| `machine` | The project's machine, such as `"fluut/generic-3axis-router@1"`. Read or set; it cannot be empty, and a machine FluutCAM does not have is an error |
 | `path` | The project file |
 | `setups`, `setup(name_or_id)` | The Setups, in order, and one by id or name |
 | `toolpaths`, `toolpath(name_or_id)` | Every toolpath, and one by id or name |

@@ -12,7 +12,11 @@ fn dirty(name: &str) -> (Harness<'static, State>, PathBuf) {
     let d = temp(name);
     let mut h = harness();
     h.step();
-    app(&mut h).jobs.new_project(d.join(name), DisplayUnit::Mm);
+    app(&mut h).jobs.new_project(
+        d.join(name),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     settle(&mut h);
     app(&mut h).jobs.import_model(boss_step());
     settle(&mut h);

@@ -344,7 +344,7 @@ impl ProjectH {
     }
 }
 
-/// The post of the machine of the first chosen Setup that names one.
+/// The post of the machine of the first chosen Setup whose machine has one.
 fn machine_post(g: &State, setups: Option<&[String]>) -> Res<String> {
     let s = g.session()?;
     for st in &s.project.setups {
@@ -354,15 +354,14 @@ fn machine_post(g: &State, setups: Option<&[String]>) -> Res<String> {
         let Ok(rs) = resolve_setup(&s.project, &st.id) else {
             continue;
         };
-        if let Some(m) = rs.machine
-            && let Ok(r) = DefRef::parse(&m)
+        if let Ok(r) = DefRef::parse(&rs.machine)
             && let Ok(mach) = s.library.machine(&r)
             && let Some(p) = mach.fields.post
         {
             return Ok(p);
         }
     }
-    fail("no post: give `#{ post: \"…\" }` or a Setup machine with a post")
+    fail("no post: give `#{ post: \"…\" }` or use a machine with a post")
 }
 
 /// `out.ngc` → `out.2.ngc` for the files after the first.
@@ -390,6 +389,12 @@ pub(super) fn register(e: &mut Engine) {
     });
     e.register_set("units", |h: &mut ProjectH, v: &str| -> Res<()> {
         h.with(|g| g.apply(Edit::SetUnits(v.into())))
+    });
+    e.register_get("machine", |h: &mut ProjectH| -> Res<String> {
+        h.with(|g| Ok(g.session()?.project.machine.clone()))
+    });
+    e.register_set("machine", |h: &mut ProjectH, v: &str| -> Res<()> {
+        h.with(|g| g.apply(Edit::SetMachine(v.into())))
     });
     e.register_get("path", |h: &mut ProjectH| -> Res<Dynamic> {
         h.with(|g| {

@@ -55,6 +55,10 @@ pub(crate) const SETUP_KEYS: [&str; 15] = [
     "fixtures",
 ];
 
+/// How to fix a project without a machine (#95).
+const NO_MACHINE_FIX: &str = "add a line such as `machine = \"fluut/generic-3axis-router@1\"` \
+     after `units`, naming a built-in machine or one in the project's `machines` folder";
+
 /// Toolpath item keys, before the parameter groups (D15 §2.1).
 pub(crate) const TOOLPATH_KEYS: [&str; 6] = ["id", "name", "type", "tool", "enabled", "template"];
 
@@ -78,6 +82,7 @@ pub fn read(src: &str) -> R<Loaded> {
             "format",
             "name",
             "units",
+            "machine",
             "tool_libraries",
             "geometry",
             "setup",
@@ -89,6 +94,11 @@ pub fn read(src: &str) -> R<Loaded> {
         None => DisplayUnit::Mm,
         Some(u) => DisplayUnit::parse(&u)
             .ok_or_else(|| LoadError(format!("`units`: `{u}` is not mm or inch")))?,
+    };
+    let machine = match cx.opt_str(&t, "machine")? {
+        Some(m) if !m.trim().is_empty() => m,
+        Some(_) => return err(format!("`machine` is empty: {}", NO_MACHINE_FIX)),
+        None => return err(format!("the project has no machine: {}", NO_MACHINE_FIX)),
     };
     let tool_libraries = cx.opt_strs(&t, "tool_libraries")?.unwrap_or_default();
     let geometry = cx
@@ -107,6 +117,7 @@ pub fn read(src: &str) -> R<Loaded> {
     let project = Project {
         name,
         units,
+        machine,
         tool_libraries,
         geometry,
         setups,
@@ -431,7 +442,17 @@ impl<'a> Cx<'a> {
                 let x = self.str_of(k, v)?;
                 s.kind = Some(self.pick(k, &x, &SetupKind::ALL, SetupKind::as_str)?);
             }
-            "machine" => s.machine = Some(self.str_of(k, v)?),
+            "machine" => {
+                let m = self.str_of(k, v)?;
+                if m.trim().is_empty() {
+                    return err(format!(
+                        "`{}` is empty: name a machine, or leave the key out to use the \
+                         project's machine",
+                        self.key(k)
+                    ));
+                }
+                s.machine = Some(m);
+            }
             "material" => s.material = Some(self.str_of(k, v)?),
             "work_offset" => s.work_offset = Some(self.str_of(k, v)?),
             "geometry" => s.geometry = Some(self.geometry_sel(self.table_of(k, v)?)?),

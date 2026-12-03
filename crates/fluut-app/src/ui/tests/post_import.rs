@@ -246,6 +246,8 @@ fn a_post_in_the_project_posts_folder_is_found_and_chosen_without_restarting() {
     copy_dir(project("block").parent().unwrap(), &d);
     std::fs::create_dir_all(d.join("posts")).unwrap();
     let proj = d.join("block.fluut");
+    // A tool change the imported post can write: it has no tool table.
+    crate::session::tests::on_machine(&proj, "m6_touch_off");
     let mut h = harness();
     h.step();
     open(&mut h, proj);
