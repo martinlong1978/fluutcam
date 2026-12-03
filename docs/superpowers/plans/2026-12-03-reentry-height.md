@@ -76,6 +76,10 @@ with a short holder, calculation time and estimated machining time before and af
   usual reach of a quarter radius past the tool lifted bridges beside walls.
 - Rotary: the model's largest radius near the move comes from the primitives' own X ranges, not
   the 512 X bins of the check, whose width reached past a shoulder the cutter only touches.
+- The session test asks Simulate for no gouge and no rapid in the stock anywhere, and no finding
+  on a move across a gap. Simulate does report holder touches where trimmed cuts end on a flat
+  level with the stock's top: the check lets the holder come within 1 µm of the stock there (its
+  `EPS`), Simulate counts any touch. That was so before this change and is not about the bridges.
 
 **Timing (release build, best of 3, whole `fluut calc` per project, one machine).** The sample
 projects as shipped (no holders) are unchanged within noise (for example dome 171 → 166 ms,
