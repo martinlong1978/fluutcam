@@ -583,7 +583,7 @@ impl TopMap {
         let mut pieces = Vec::new();
         for_pieces(segs, |a, b, e| pieces.push(Piece::new(a, b, e)));
         let r = tool.radius;
-        slabs(&mut pieces, r, self.dx.hypot(self.dy));
+        slabs(&mut pieces, r, libm::hypot(self.dx, self.dy));
         let (nx, ny) = (self.nx, self.ny);
         // Pieces by band of rows.
         let bands = ny.div_ceil(BAND);
@@ -994,7 +994,7 @@ impl Piece {
     /// is (nearly) vertical.
     fn dir(&self) -> Option<(f64, f64, f64)> {
         let (ux, uy) = (self.b.x() - self.a.x(), self.b.y() - self.a.y());
-        let l = ux.hypot(uy);
+        let l = libm::hypot(ux, uy);
         (l > 1e-6).then(|| (ux / l, uy / l, l))
     }
 
