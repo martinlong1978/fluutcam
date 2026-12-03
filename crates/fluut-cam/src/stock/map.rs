@@ -583,6 +583,7 @@ impl TopMap {
         let mut pieces = Vec::new();
         for_pieces(segs, |a, b, e| pieces.push(Piece::new(a, b, e)));
         let r = tool.radius;
+        slabs(&mut pieces, r, self.dx.hypot(self.dy));
         let (nx, ny) = (self.nx, self.ny);
         // Pieces by band of rows.
         let bands = ny.div_ceil(BAND);
@@ -592,13 +593,8 @@ impl TopMap {
             if p.e >= r {
                 continue;
             }
-            let reach = r - p.e;
-            let Some(d) = self.cells_of(
-                p.a.x().min(p.b.x()) - reach,
-                p.a.x().max(p.b.x()) + reach,
-                p.a.y().min(p.b.y()) - reach,
-                p.a.y().max(p.b.y()) + reach,
-            ) else {
+            let (bx0, bx1, by0, by1) = p.bbox(r - p.e);
+            let Some(d) = self.cells_of(bx0, bx1, by0, by1) else {
                 continue;
             };
             dirty = Some(dirty.map_or(d, |o| o.join(d)));
@@ -621,16 +617,11 @@ impl TopMap {
                 let mut low = f32::INFINITY;
                 for &k in list {
                     let p = &pieces[k as usize];
-                    let reach = r - p.e;
-                    let i0 = (((p.a.x().min(p.b.x()) - reach - x0) / dx).floor().max(0.0) as usize)
-                        .min(nx);
-                    let i1 = ((((p.a.x().max(p.b.x()) + reach - x0) / dx).floor() + 1.0).max(0.0)
-                        as usize)
-                        .min(nx);
-                    let j0 = (((p.a.y().min(p.b.y()) - reach - y0) / dy).floor().max(0.0) as usize)
-                        .max(bi * BAND);
-                    let j1 = ((((p.a.y().max(p.b.y()) + reach - y0) / dy).floor() + 1.0).max(0.0)
-                        as usize)
+                    let (bx0, bx1, by0, by1) = p.bbox(r - p.e);
+                    let i0 = (((bx0 - x0) / dx).floor().max(0.0) as usize).min(nx);
+                    let i1 = ((((bx1 - x0) / dx).floor() + 1.0).max(0.0) as usize).min(nx);
+                    let j0 = (((by0 - y0) / dy).floor().max(0.0) as usize).max(bi * BAND);
+                    let j1 = ((((by1 - y0) / dy).floor() + 1.0).max(0.0) as usize)
                         .min(((bi + 1) * BAND).min(ny));
                     for j in j0..j1 {
                         let cy0 = y0 + j as f64 * dy;
@@ -640,6 +631,9 @@ impl TopMap {
                                 continue;
                             }
                             let cx0 = x0 + i as f64 * dx;
+                            if !p.in_slab(cx0 + 0.5 * dx, cy0 + 0.5 * dy) {
+                                continue;
+                            }
                             if let Some(v) = p.clears(cx0, cy0, dx, dy, tool)
                                 && v < f64::from(*cell)
                             {
@@ -979,11 +973,78 @@ struct Piece {
     a: Point3,
     b: Point3,
     e: f64,
+    /// How far before `a` and past `b`, along the piece in XY, it carves:
+    /// infinite (the whole round end) unless a piece joins it there.
+    m0: f64,
+    m1: f64,
 }
 
 impl Piece {
     fn new(a: Point3, b: Point3, e: f64) -> Piece {
-        Piece { a, b, e }
+        Piece {
+            a,
+            b,
+            e,
+            m0: f64::INFINITY,
+            m1: f64::INFINITY,
+        }
+    }
+
+    /// The unit direction and length of the piece in XY, `None` when it
+    /// is (nearly) vertical.
+    fn dir(&self) -> Option<(f64, f64, f64)> {
+        let (ux, uy) = (self.b.x() - self.a.x(), self.b.y() - self.a.y());
+        let l = ux.hypot(uy);
+        (l > 1e-6).then(|| (ux / l, uy / l, l))
+    }
+
+    /// The box of the cells the piece carves, `reach` round it.
+    fn bbox(&self, reach: f64) -> (f64, f64, f64, f64) {
+        let full = (
+            self.a.x().min(self.b.x()) - reach,
+            self.a.x().max(self.b.x()) + reach,
+            self.a.y().min(self.b.y()) - reach,
+            self.a.y().max(self.b.y()) + reach,
+        );
+        let Some((ux, uy, l)) = self.dir() else {
+            return full;
+        };
+        let (m0, m1) = (self.m0.min(reach), self.m1.min(reach));
+        let (s0, s1) = (-m0, l + m1);
+        let mut b = (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        );
+        for s in [s0, s1] {
+            for w in [-reach, reach] {
+                let x = self.a.x() + s * ux - w * uy;
+                let y = self.a.y() + s * uy + w * ux;
+                b = (b.0.min(x), b.1.max(x), b.2.min(y), b.3.max(y));
+            }
+        }
+        (
+            b.0.max(full.0),
+            b.1.min(full.1),
+            b.2.max(full.2),
+            b.3.min(full.3),
+        )
+    }
+
+    /// Whether the piece carves the cell centred at `(cx, cy)`: past its
+    /// ends only as far as its margins there. A neighbour that joins it
+    /// carves the rest; leaving a cell to the neighbour only ever leaves
+    /// more material, never less.
+    fn in_slab(&self, cx: f64, cy: f64) -> bool {
+        if self.m0.is_infinite() && self.m1.is_infinite() {
+            return true;
+        }
+        let Some((ux, uy, l)) = self.dir() else {
+            return true;
+        };
+        let s = (cx - self.a.x()) * ux + (cy - self.a.y()) * uy;
+        s >= -self.m0 && s <= l + self.m1
     }
 
     fn at(&self, t: f64) -> Point3 {
@@ -1027,6 +1088,30 @@ impl Piece {
             v = Some(v.map_or(w, |v| v.min(w)));
         }
         v
+    }
+}
+
+/// Sets the margins of pieces that join end to end with a turn of less
+/// than a right angle in XY: a cell beyond the joint is carved by the
+/// piece whose span holds it, and the margin, `reach · sin(turn)` and a
+/// cell's diagonal, covers the wedge outside the turn. This leaves out
+/// the many overlapping round ends of a path of short pieces.
+fn slabs(pieces: &mut [Piece], reach: f64, diag: f64) {
+    for k in 1..pieces.len() {
+        let (p, q) = (pieces[k - 1], pieces[k]);
+        if p.b.distance(q.a) > 1e-9 || p.e != q.e {
+            continue;
+        }
+        let (Some(u), Some(v)) = (p.dir(), q.dir()) else {
+            continue;
+        };
+        let dot = u.0 * v.0 + u.1 * v.1;
+        if dot <= 0.0 {
+            continue;
+        }
+        let m = reach * (u.0 * v.1 - u.1 * v.0).abs() + diag;
+        pieces[k - 1].m1 = m;
+        pieces[k].m0 = m;
     }
 }
 

@@ -251,9 +251,14 @@ impl LayeredStock {
   tool's footprint, to the height one real tool position clears over the whole cell (the
   position nearest the cell's centre, or the piece's lower end, at the distance of the cell's
   farthest corner, widened by the chord tolerance for arcs); the profile is an upper bound of the
-  tool's (flat, ball and bull exact; V, taper and drill as cones). Rotary positions are sampled at
-  most half a cell apart; a cell is lowered to the radius from which every point of it, out to its
-  current radius, lies inside the tool. Values are `f32` rounded up, so the map never lies below
+  tool's (flat, ball and bull exact; V, taper and drill as cones). Pieces that join end to end
+  with a turn of less than a right angle carve past the joint only by `reach · sin(turn)` and a
+  cell's diagonal, so a path of short pieces does not carve its many round ends again; leaving a
+  cell to the neighbour only ever leaves more material. Planar carving runs in parallel bands of
+  rows. Rotary moves along X at one A, or round A at one X, are carved whole (each cell from the
+  position of the run nearest its middle); other rotary positions are sampled at most half a cell
+  apart; a cell is lowered to the radius from which every point of it, out to its current radius,
+  lies inside the tool. Values are `f32` rounded up, so the map never lies below
   the material. A max pyramid answers the highest material within a radius of a point or a
   segment, and in a rotary Setup within a radius of a vertical line at any A.
 - Queries take the lower of the layers and the map: `top_near` and `top_along` (links, rapid

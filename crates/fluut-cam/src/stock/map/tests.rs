@@ -46,7 +46,7 @@ fn block() -> TopMap {
 fn envelope(pts: &[(Point3, Point3)], tool: &Profile, q: Point2) -> f64 {
     let mut best = f64::INFINITY;
     for (a, b) in pts {
-        let n = 400;
+        let n = ((a.distance(*b) / 0.05).ceil() as usize).clamp(8, 400);
         for k in 0..=n {
             let c = a.lerp(*b, k as f64 / n as f64);
             let d = ((q.x() - c.x()).powi(2) + (q.y() - c.y()).powi(2)).sqrt();
@@ -140,6 +140,48 @@ fn a_flat_line_clears_its_stadium() {
         &tool,
     );
     assert_eq!(r, block());
+}
+
+#[test]
+fn a_chain_of_short_pieces_carves_like_one_line() {
+    // A gentle curve as 0.25 mm pieces: each carves only its own span
+    // (and a margin), not its round ends, yet the cut is the same as the
+    // curve's, round at the chain's two ends.
+    let tool = Profile::ball(3.0);
+    let at = |t: f64| Point3::new(5.0 + 30.0 * t, 12.0 + 6.0 * t * t, 12.0 + 2.0 * t);
+    let n = 120;
+    let pts: Vec<(Point3, Point3)> = (0..n)
+        .map(|k| (at(k as f64 / n as f64), at((k + 1) as f64 / n as f64)))
+        .collect();
+    let segs: Vec<Segment> = pts
+        .iter()
+        .map(|(a, b)| line(p(a.x(), a.y(), a.z()), p(b.x(), b.y(), b.z())))
+        .collect();
+    let mut chain = block();
+    chain.carve(&segs, &tool);
+    assert!(never_below(&chain, 20.0, &pts, &tool) > 100);
+    // Every piece carving its whole stadium gives the same map.
+    let mut whole = block();
+    for s in &segs {
+        whole.carve(std::slice::from_ref(s), &tool);
+    }
+    for j in 0..whole.ny {
+        for i in 0..whole.nx {
+            let (a, b) = (
+                chain.levels[0][j * chain.nx + i],
+                whole.levels[0][j * whole.nx + i],
+            );
+            if !b.is_finite() {
+                assert_eq!(a, b);
+                continue;
+            }
+            assert!(a >= b, "{i} {j}: {a} {b}");
+            assert!(a - b < 0.02, "{i} {j}: {a} {b}");
+        }
+    }
+    // The chain's round ends are carved.
+    assert!(chain.value_at(3.0, 12.0).unwrap() < 20.0);
+    assert!(chain.value_at(37.0, 18.0).unwrap() < 20.0);
 }
 
 #[test]
