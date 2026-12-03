@@ -61,3 +61,36 @@ UAT cases whose cut lengths change.
 
 **Timing.** The sample projects and the dense dome parallel (0.1 mm stepover, 0.005 mm tolerance)
 with a short holder, calculation time and estimated machining time before and after.
+
+**As built (2026-12-03).** As planned, with these refinements:
+
+- The drops along a bridge are at most 0.2 mm apart and each part is widened from ρ to
+  √(ρ² + 0.2²) (a ball or bull by its corner), which covers every position between two drops;
+  widening by half a piece lifted every bridge that starts beside a wall over the wall.
+- The model's share of every bridge is worked out in parallel before the builder runs (the gaps
+  are found the way the builder finds them); the stock's share in order.
+- After the move across, the tool rapids down to the safety distance above the highest model and
+  stock within its radius at the re-entry point, then plunges (it plunged from the type's highest
+  plunge start before).
+- The in-process layers are sampled 0.04 mm apart for bridges (`layers_top_along_within`); their
+  usual reach of a quarter radius past the tool lifted bridges beside walls.
+- Rotary: the model's largest radius near the move comes from the primitives' own X ranges, not
+  the 512 X bins of the check, whose width reached past a shoulder the cutter only touches.
+
+**Timing (release build, best of 3, whole `fluut calc` per project, one machine).** The sample
+projects as shipped (no holders) are unchanged within noise (for example dome 171 → 166 ms,
+rough3d 1937 → 1858 ms, plate2d 404 → 402 ms, shaft 130 → 130 ms). With a short holder on every
+tool (UAT-TP-43 and 45): dome 246 → 271 ms, shaft 479 → 511 ms.
+
+**The dense dome.** Parallel finishing over the `dome` sample after its waterline and flats, 0.1 mm
+stepover, 0.005 mm tolerance, the 6 mm ball 8 mm out of a Ø30 holder (3096 places trimmed):
+
+| | estimated machining time | `fluut calc` for the project |
+|---|---|---|
+| no holder | 21:38 | 0.24 s |
+| holder, gaps crossed at the clearance height | 53:59 | 0.99 s |
+| holder, gaps crossed at the lowest safe height | 19:26 | 1.29 s |
+
+At 0.5 mm stepover (the session test): 10:54 → 3:57 (4:24 without the holder). With the short
+holder on every tool of the `dome` sample, Flats 0:20 → 0:17, Spiral dome 0:21 → 0:19, Steep and
+shallow 0:21 → 0:16.
