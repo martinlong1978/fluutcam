@@ -193,7 +193,8 @@ map the check started from, into which the builder carves every kept pass before
 the in-process layers sampled 0.04 mm apart. Rotary: the move turns A, so the model's largest
 primitive-box radius and the stock map's largest radius near the move's X range count. After the
 move across the tool rapids down to `safety_distance` above the highest model and stock within its
-radius at the re-entry point, then plunges. The model's share is worked out in parallel before
+radius at the re-entry point (but not above the type's highest plunge start, and never below that
+material), then plunges. The model's share is worked out in parallel before
 the builder runs; the stock's in order.
 
 ## 5. Segment fitting [S 04 §4.3.3]

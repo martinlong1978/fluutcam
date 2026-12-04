@@ -71,7 +71,12 @@ with a short holder, calculation time and estimated machining time before and af
   are found the way the builder finds them); the stock's share in order.
 - After the move across, the tool rapids down to the safety distance above the highest model and
   stock within its radius at the re-entry point, then plunges (it plunged from the type's highest
-  plunge start before).
+  plunge start before). It goes no higher than that plunge start, though, where the type itself
+  rapids lower: rotary types rapid down to the stock's radius and feed from there. Without that
+  limit, `Square finish` in UAT-TP-48 step 1 (against the uncut Ø34 cylinder) got 1 s longer
+  although its rapids were shorter: 12 of its bridges plunged from radius 18 instead of 17, 12 mm
+  more at the 500 mm/min plunge feed (+1.44 s), against 0.33 s saved on the rapids at 15 m/min
+  (estimate 37.26 s before #92, 38.38 s, now 36.99 s).
 - The in-process layers are sampled 0.04 mm apart for bridges (`layers_top_along_within`); their
   usual reach of a quarter radius past the tool lifted bridges beside walls.
 - Rotary: the model's largest radius near the move comes from the primitives' own X ranges, not

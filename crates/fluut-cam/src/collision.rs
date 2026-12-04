@@ -854,10 +854,11 @@ impl<'w> Bridges<'w> {
 
     /// The bridge from `a` to `b`: the height of the move across, never
     /// below either end, and how low the tool may rapid down to `b` after
-    /// it (the safety distance above the highest model and stock within the
-    /// cutter's radius there, never below `b`; the parts that do not cut
-    /// clear at `b`, so they clear higher up too).
-    fn next(&mut self, a: &AxisPos, b: &AxisPos) -> (f64, f64) {
+    /// it: the type's own rapid floor `floor`, but no more than the safety
+    /// distance above the highest model and stock within the cutter's
+    /// radius there and never below them, nor below `b`. (The parts that do
+    /// not cut clear at `b`, so they clear higher up too.)
+    fn next(&mut self, a: &AxisPos, b: &AxisPos, floor: f64) -> (f64, f64) {
         let (across, at) = match self.pre.get(self.used) {
             Some((to, need, at)) if to.same_bits(b) => (*need, *at),
             _ => {
@@ -870,7 +871,7 @@ impl<'w> Bridges<'w> {
         let at = at.max(self.stock_at(b));
         (
             (across + self.safety).max(a.xyz.z()).max(b.xyz.z()),
-            (at + self.safety).max(b.xyz.z()),
+            floor.min(at + self.safety).max(at).max(b.xyz.z()),
         )
     }
 
@@ -1644,7 +1645,7 @@ impl<'w> Builder<'w> {
             (Some(c), Some(br)) if br.usable() => {
                 br.carve(&self.passes[self.carved..]);
                 self.carved = self.passes.len();
-                let (h, entry) = br.next(&c, &to);
+                let (h, entry) = br.next(&c, &to, self.floor);
                 (h.min(self.top), entry)
             }
             _ => (self.top, self.floor),

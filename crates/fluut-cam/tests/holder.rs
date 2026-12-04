@@ -922,3 +922,24 @@ fn rotary_gaps_are_bridged_below_the_clearance_radius() {
         assert!(shaft_radius_near(a.xyz.x(), b.xyz.x(), 10.0) <= z + 5.0 + 1e-3);
     }
 }
+
+/// The highest place a plunge starts.
+fn highest_plunge(r: &Generated) -> f64 {
+    r.result
+        .segments()
+        .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Plunge))
+        .map(|s| s.start().unwrap().xyz.z())
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+#[test]
+fn after_a_bridge_the_tool_plunges_no_higher_than_the_type_does() {
+    // Against the uncut Ø34 cylinder the type rapids down to the stock's
+    // radius and feeds from there; after a bridge the tool rapids down as
+    // far, not only to the safety distance above the stock.
+    let plain = rotary("f6", 17.0);
+    let r = rotary("f6-short", 17.0);
+    assert!(!trimmed(&r).is_empty());
+    let (p, q) = (highest_plunge(&plain), highest_plunge(&r));
+    assert!(q <= p + 1e-6, "{q} above {p}");
+}
