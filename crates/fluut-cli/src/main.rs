@@ -36,7 +36,8 @@
 //! `--channel` says otherwise (D17).
 //!
 //! Exit status: 0 on success, 1 when a diagnostic is an error, 2 on bad
-//! arguments.
+//! arguments. A reader that closes the output pipe early (`| head`) ends the
+//! command quietly with status 0 (`quiet_on_closed_stdout`).
 
 mod model_cmd;
 mod posts_cmd;
@@ -123,7 +124,51 @@ fn crash_reports() {
     );
 }
 
+/// True when a panic message says that writing to stdout failed because the
+/// reader closed the pipe. `println!` panics with "failed printing to
+/// stdout: <error>" on any write error; the error text is "Broken pipe (os
+/// error 32)" on Linux and macOS, and "The pipe is being closed. (os error
+/// 232)" or "(os error 109)" on Windows.
+fn is_closed_stdout(message: &str) -> bool {
+    message.starts_with("failed printing to stdout")
+        && ["os error 32)", "os error 232)", "os error 109)"]
+            .iter()
+            .any(|code| message.ends_with(code))
+}
+
+/// Ends the program quietly when stdout is a pipe that the reader closed
+/// (`fluut calc p.fluut | head`). Rust ignores SIGPIPE, so `println!` panics
+/// instead; this one hook, set before anything prints, covers every command.
+///
+/// The exit status is 0: the reader ended the output, which is a normal end
+/// (ripgrep and fd do the same). A tool killed by SIGPIPE reports 141 on
+/// Linux and macOS, but Windows has no such signal, and a status that
+/// differs by platform would make scripts harder to write. Only a closed
+/// stdout is handled; a failed write to stderr or to a file still panics
+/// and still writes a crash report.
+///
+/// It must be installed before the crash-report hook: that hook runs the
+/// previous hook first, so this one exits before any report is written.
+fn quiet_on_closed_stdout() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = match info.payload().downcast_ref::<&str>() {
+            Some(s) => (*s).to_owned(),
+            None => info
+                .payload()
+                .downcast_ref::<String>()
+                .cloned()
+                .unwrap_or_default(),
+        };
+        if is_closed_stdout(&message) {
+            std::process::exit(0);
+        }
+        previous(info);
+    }));
+}
+
 fn main() -> ExitCode {
+    quiet_on_closed_stdout();
     let mut args = std::env::args().skip(1).peekable();
     match args.peek().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => {
@@ -574,6 +619,24 @@ fn now_utc() -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closed_stdout_is_recognised() {
+        for m in [
+            "failed printing to stdout: Broken pipe (os error 32)",
+            "failed printing to stdout: The pipe is being closed. (os error 232)",
+            "failed printing to stdout: The pipe has been ended. (os error 109)",
+        ] {
+            assert!(is_closed_stdout(m), "{m}");
+        }
+        for m in [
+            "failed printing to stderr: Broken pipe (os error 32)",
+            "failed printing to stdout: No space left on device (os error 28)",
+            "index out of bounds",
+        ] {
+            assert!(!is_closed_stdout(m), "{m}");
+        }
+    }
 
     #[test]
     fn arguments() {
