@@ -15,9 +15,10 @@ use fluut_model::resolve::{
 use fluut_model::tools::{Tool, ToolLibrary};
 use fluut_model::validate::{ValidateCx, validate};
 
-const HEADER: &str = "format = \"fluut.project/1\"
-name   = \"D15b examples\"
-units  = \"mm\"
+const HEADER: &str = "format  = \"fluut.project/1\"
+name    = \"D15b examples\"
+units   = \"mm\"
+machine = \"fluut/generic-3axis-router@1\"
 
 [[setup]]
 id   = \"s1\"
@@ -99,7 +100,7 @@ fn tool(id: &str) -> Tool {
 /// A toolpath of `kind` with the given `[passes]` keys.
 fn tp(kind: &str, passes: &str) -> Toolpath {
     let src = format!(
-        "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
          id = \"t\"\ntype = \"{kind}\"\ntool = \"lib#ball-6\"\n\
          [setup.toolpath.passes]\n{passes}\n"
     );
@@ -459,7 +460,7 @@ fn stock_to_leave_follows_the_3d_rule() {
 fn ramp_is_not_a_field() {
     for k in KINDS {
         let src = format!(
-            "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+            "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
              id = \"t\"\ntype = \"{k}\"\ntool = \"lib#ball-6\"\n\
              [setup.toolpath.linking]\nramp = {{ kind = \"helix\" }}\n"
         );

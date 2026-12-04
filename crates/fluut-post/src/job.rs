@@ -52,9 +52,9 @@ pub struct MachineInfo {
     /// `none`, `manual` or `atc`.
     pub tool_changer: String,
     pub has_rotary: bool,
-    /// How tools are changed (#80); `None` with no machine: M6 where the
-    /// post has it, else a pause, else one file per tool.
-    pub tool_change: Option<ToolChangeStyle>,
+    /// How tools are changed (#80). Every project has a machine (#95), so
+    /// this is always the machine's choice.
+    pub tool_change: ToolChangeStyle,
     /// With the pause style: a Z re-probe after each change. Always on
     /// where the post has no tool length offset.
     pub reprobe_z: bool,
@@ -68,13 +68,14 @@ pub struct MachineInfo {
     pub park_at_end: bool,
 }
 
+/// A machine file with no settings: one file per tool, with a re-probe.
 impl Default for MachineInfo {
     fn default() -> MachineInfo {
         MachineInfo {
             name: String::new(),
             tool_changer: String::new(),
             has_rotary: false,
-            tool_change: None,
+            tool_change: ToolChangeStyle::default(),
             reprobe_z: true,
             z_top: None,
             touch_plate: None,

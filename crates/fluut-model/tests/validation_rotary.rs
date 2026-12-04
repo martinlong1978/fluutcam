@@ -69,7 +69,7 @@ fn tp(kind: &str, groups: &str) -> Toolpath {
         None => groups,
     };
     let src = format!(
-        "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
          id = \"t\"\ntype = \"{kind}\"\ntool = \"lib#x\"\n{groups}"
     );
     read(&src)
@@ -283,6 +283,6 @@ fn x_range_references() {
     let (a, b) = d.geometry.x_range.unwrap();
     assert_eq!((env.resolve(&a), env.resolve(&b)), (0.0, 100.0));
     // An unknown X reference is a load error.
-    let src = "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\nid = \"t\"\ntype = \"rotary_spiral\"\ntool = \"lib#x\"\n[setup.toolpath.geometry]\nx_start = { ref = \"stock_top\" }\n";
+    let src = "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\nid = \"t\"\ntype = \"rotary_spiral\"\ntool = \"lib#x\"\n[setup.toolpath.geometry]\nx_start = { ref = \"stock_top\" }\n";
     assert!(read(src).is_err());
 }

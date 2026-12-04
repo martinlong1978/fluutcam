@@ -580,12 +580,9 @@ pub(super) fn run(
             }
         }
         Command::EditMachine => {
-            if let (Some(s), Some(id)) = (&jobs.snapshot, &vm.setup) {
-                // The machine the Setup uses, inherited or its own.
-                let machine = fluut_model::setup::resolve_setup(&s.project, id)
-                    .ok()
-                    .and_then(|r| r.machine);
-                super::machines::edit_for(state, machine.as_deref());
+            if let (Some(s), Some(_)) = (&jobs.snapshot, &vm.setup) {
+                // The project's machine, which every Setup uses (#95).
+                super::machines::edit_for(state, Some(&s.project.machine));
             }
         }
         Command::UpdateLinked => {

@@ -1,0 +1,10 @@
+# A router whose spindle turns slowly enough to bore 22 mm (3000 rev/min):
+# the generic router turns no slower than 6000.
+format  = "fluut.machine/1"
+id      = "shop/router"
+version = "1.0"
+name    = "Router with a slow spindle"
+extends = "fluut/generic-3axis-router@1"
+
+[spindle]
+rpm = [1000, 24000]

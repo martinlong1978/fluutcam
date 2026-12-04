@@ -442,7 +442,7 @@ fn main() {
                     continue;
                 }
                 let src = format!(
-                    "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+                    "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
                      id = \"t\"\ntype = \"{ty}\"\ntool = \"lib#{tid}\"\n\
                      [setup.toolpath.passes]\nmachining_tolerance = {tol}\n{passes}\n"
                 );

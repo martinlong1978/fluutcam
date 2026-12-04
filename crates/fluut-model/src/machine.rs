@@ -11,6 +11,9 @@ use toml::Table;
 /// Format id of a machine file.
 pub const MACHINE_FORMAT: &str = "fluut.machine/1";
 
+/// The machine of a new project (#95): the generic 3-axis router.
+pub const DEFAULT_MACHINE: &str = "fluut/generic-3axis-router@1";
+
 /// `(id, file text)` of every built-in machine.
 pub const BUILTIN_MACHINES: [(&str, &str); 2] = [
     (

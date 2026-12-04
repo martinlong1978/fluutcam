@@ -233,9 +233,10 @@ fn workspace(name: &str) -> PathBuf {
         .unwrap()
         .to_owned();
     let project = format!(
-        r#"format = "fluut.project/1"
-name   = "Boss"
-units  = "mm"
+        r#"format  = "fluut.project/1"
+name    = "Boss"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id   = "g1"
@@ -385,7 +386,7 @@ fn save_collects_garbage_and_resets_the_journal() {
     // Saved: nothing to recover; the file has the edit.
     assert_eq!(Session::pending_recovery(&path), None);
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("name   = \"Saved\""), "{text}");
+    assert!(text.contains("name    = \"Saved\""), "{text}");
     assert!(fluut_model::persist::backup_path(&path).exists());
 }
 

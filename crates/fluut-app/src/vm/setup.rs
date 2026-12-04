@@ -112,7 +112,6 @@ fn field_of(key: &str) -> Option<&'static str> {
     Some(match parts.as_slice() {
         ["kind"] => "kind",
         ["material"] => "material",
-        ["machine"] => "machine",
         ["work_offset"] => "work_offset",
         ["index_angle"] => "index_angle",
         ["orientation", ..] => "orientation",
@@ -192,7 +191,7 @@ fn inheritance(s: &Snapshot, r: &ResolvedSetup, groups: &mut [GroupVm]) {
         let from = name(&source);
         if let RowWidget::Choice(o) = &mut row.widget {
             // An empty choice would be "inherit" again.
-            if matches!(row.key.as_str(), "material" | "machine") {
+            if row.key == "material" {
                 o.retain(|(v, _)| !v.is_empty());
             }
             let label = match theirs.get(&row.key) {
@@ -480,11 +479,6 @@ fn options(
 }
 
 fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
-    let machines = s
-        .machines
-        .iter()
-        .filter(|m| !r.kind.is_rotary() || m.rotary)
-        .map(|m| (m.reference.clone(), data(&m.name)));
     let materials = s.tools.materials().into_iter().map(|m| (m.clone(), m));
     let offsets = WORK_OFFSETS.iter().map(|o| ((*o).to_owned(), data(*o)));
     let plain = |key: &str, id: &str, widget, value: String| RowVm {
@@ -520,12 +514,6 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
             "setup-material",
             options(materials, r.material.as_deref(), true),
             r.material.clone().unwrap_or_default(),
-        ),
-        plain(
-            "machine",
-            "setup-machine",
-            options(machines, r.machine.as_deref(), true),
-            r.machine.clone().unwrap_or_default(),
         ),
         plain(
             "work_offset",
@@ -617,13 +605,9 @@ impl SetupVm {
             },
             info: {
                 let mut info = vec![(tr("setup-toolpaths"), toolpaths.to_string())];
-                // How the Setup's machine changes tools (#80); Edit
+                // How the project's machine changes tools (#80); Edit
                 // machine… changes it.
-                if let Some(m) = r
-                    .machine
-                    .as_deref()
-                    .and_then(|m| s.machines.iter().find(|c| c.reference == m))
-                {
+                if let Some(m) = s.machines.iter().find(|c| c.reference == r.machine) {
                     info.push((
                         tr("setup-tool-change"),
                         tr(crate::vm::machines::style_label_id(m.tool_change)),
@@ -648,7 +632,6 @@ fn row_help(key: &str, rotary: bool) -> Option<&'static str> {
         ["name"] => "help-setup-name",
         ["kind"] => "help-setup-kind",
         ["material"] => "help-setup-material",
-        ["machine"] => "help-setup-machine",
         ["work_offset"] => "help-setup-work_offset",
         ["index_angle"] => "help-setup-index_angle",
         ["bodies", "all"] => "help-setup-bodies-all",
@@ -922,16 +905,13 @@ enum MachineRotary<'a> {
     AlongX(&'a RotaryAxisName),
     /// The machine has rotary axes, none of them parallel to X.
     Unsupported(&'a RotaryAxisName),
-    /// No machine, or one that is not in the library.
+    /// A machine without a rotary axis, or one that is no longer in the
+    /// library.
     Unknown,
 }
 
 fn machine_rotary<'a>(s: &'a Snapshot, r: &ResolvedSetup) -> MachineRotary<'a> {
-    let Some(m) = r
-        .machine
-        .as_deref()
-        .and_then(|m| s.machines.iter().find(|c| c.reference == m))
-    else {
+    let Some(m) = s.machines.iter().find(|c| c.reference == r.machine) else {
         return MachineRotary::Unknown;
     };
     if let Some(a) = m.rotary_axes.iter().find(|a| a.parallel_to == "X") {
@@ -1442,16 +1422,12 @@ pub fn setup_edit(snap: &Snapshot, setup: &str, key: &str, text: &str) -> Result
             "name"
         }
         // An empty choice goes back to inherited or unset.
-        k @ ("material" | "machine") if text.is_empty() => {
-            return Ok(Edit::set_setup_field(setup, k, None));
+        "material" if text.is_empty() => {
+            return Ok(Edit::set_setup_field(setup, "material", None));
         }
         "material" => {
             t.material = Some(text.to_owned());
             "material"
-        }
-        "machine" => {
-            t.machine = Some(text.to_owned());
-            "machine"
         }
         "work_offset" => {
             t.work_offset = Some(text.to_owned());
@@ -1533,10 +1509,7 @@ fn kind_edit(snap: &Snapshot, r: &ResolvedSetup, text: &str) -> Result<Edit, Str
         .find(|k| k.as_str() == text)
         .ok_or(NO_FIELD)?;
     if kind.is_rotary()
-        && let Some(m) = r
-            .machine
-            .as_deref()
-            .and_then(|m| snap.machines.iter().find(|c| c.reference == m))
+        && let Some(m) = snap.machines.iter().find(|c| c.reference == r.machine)
         && !m.rotary
     {
         return Err(tr_args("setup-kind-needs-rotary", &[("machine", &m.name)]));

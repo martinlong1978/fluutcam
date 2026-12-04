@@ -88,7 +88,11 @@ fn the_steps_tick_as_the_project_grows() {
     let mut j = Jobs::start(|| {});
     let mut state = GuideState::default();
 
-    j.new_project(dir.join("job.fluut"), DisplayUnit::Mm);
+    j.new_project(
+        dir.join("job.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     j.wait();
     let v = vm(&j, &state);
     assert_eq!(marks(&v), "x......");

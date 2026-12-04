@@ -83,9 +83,9 @@ fn machines_is_enabled_with_a_project_and_lists_every_machine() {
     h.get_all_by_label("Generic 3-axis router").next().unwrap();
     h.get_by_label("Generic router with rotary axis");
     h.get_by_label("Router with rotary axis");
-    // Both Setups use the project's machine; the built-ins are not used.
-    h.get_by_label("Used by: Top, Bottom");
-    assert_eq!(h.query_all_by_label("Not used by a Setup").count(), 2);
+    // The project uses its machine; the built-ins are not used.
+    h.get_by_label("Used by: The project");
+    assert_eq!(h.query_all_by_label("Not used by the project").count(), 2);
     // The first is selected: a built-in machine is read-only.
     h.get_by_label("Built-in machines cannot be changed. Make a copy to change it.");
     assert!(
@@ -213,7 +213,7 @@ fn edit_machine_on_a_setup_opens_its_machine() {
     assert_eq!(e.form.id, "shop/router-4x");
     // Setups use it, so the id is locked.
     assert!(e.id_locked);
-    h.get_by_label("Setups use this machine, so its id cannot change.");
+    h.get_by_label("The project uses this machine, so its id cannot change.");
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn has(s: &crate::session::Snapshot, code: &str) -> bool {
 
 #[test]
 fn a_saved_machine_is_in_the_machine_list_and_its_limits_are_checked_at_once() {
-    // `block` has no machine; its tool cuts at 2000 mm/min.
+    // `block` is on the generic router; its tool cuts at 2000 mm/min.
     let from = project("block");
     let to = std::env::temp_dir()
         .join("fluut-app-machines-ui")
@@ -288,11 +288,11 @@ fn a_saved_machine_is_in_the_machine_list_and_its_limits_are_checked_at_once() {
     enter(&mut h, "Max cutting feed", "1500");
     h.get_by_label("Save").click();
     h.run_steps(3);
-    // The Setup's Machine list offers it; choose it as the inspector does.
+    // The Project machine list offers it; choose it as the title bar does.
     let s = snapshot(&mut h);
     let copy = "user/generic-3axis-router-copy@1";
     assert!(s.machines.iter().any(|m| m.reference == copy));
-    let e = crate::vm::setup::setup_edit(&s, "s1", "machine", copy).unwrap();
+    let e = fluut_model::edit::Edit::SetMachine(copy.into());
     app(&mut h).jobs.edit(crate::jobs::Edit::Model(e));
     until(&mut h, |s| has(s, "param.tool_params.feed.machine_max"));
     // A faster machine: the warning goes once it is saved.

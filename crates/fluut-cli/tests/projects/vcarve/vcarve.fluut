@@ -1,6 +1,7 @@
-format = "fluut.project/1"
-name   = "V-carve"
-units  = "mm"
+format  = "fluut.project/1"
+name    = "V-carve"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id   = "g1"

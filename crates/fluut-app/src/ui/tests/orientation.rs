@@ -15,9 +15,20 @@ use fluut_model::project::{AxisDir, AxisPick, Orientation};
 fn setup_of(h: &mut Harness<'static, State>, project_name: &str, edits: &[(&str, &str)]) {
     open(h, project(project_name));
     stage(h, "SETUP");
-    for (key, text) in edits {
+    // A rotary or indexed kind needs a machine with a rotary axis (#95).
+    let rotary = edits
+        .iter()
+        .any(|(k, t)| *k == "kind" && (*t == "rotary" || *t == "indexed"));
+    let machine = [("machine", "fluut/generic-4axis-router@1")];
+    let first: &[(&str, &str)] = if rotary { &machine } else { &[] };
+    for (key, text) in first.iter().chain(edits) {
         let s = snapshot(h);
-        let e = crate::vm::setup::setup_edit(&s, "s1", key, text).unwrap();
+        let e = if *key == "machine" {
+            // The project's machine, as the title bar sets it.
+            fluut_model::edit::Edit::SetMachine((*text).into())
+        } else {
+            crate::vm::setup::setup_edit(&s, "s1", key, text).unwrap()
+        };
         let r = s.revision;
         app(h).jobs.edit(crate::jobs::Edit::Model(e));
         newer(h, r);
@@ -80,11 +91,7 @@ fn pick_sits_beside_each_direction_combo() {
     // The rotary kind: the rotary axis and A = 0.
     let mut h = harness();
     h.step();
-    setup_of(
-        &mut h,
-        "plate",
-        &[("machine", "shop/router-4x@1"), ("kind", "rotary")],
-    );
+    setup_of(&mut h, "plate", &[("kind", "rotary")]);
     h.get_by_role_and_label(Role::Heading, "Orientation");
     let rotary = combo(&h, "Model axis along A\u{a0}(X)");
     let zero = combo(&h, "A = 0 toward");

@@ -31,7 +31,11 @@ fn crashed(name: &str) -> (PathBuf, PathBuf) {
     let file = d.join(format!("{name}.fluut"));
     let mut h = journalled();
     h.step();
-    app(&mut h).jobs.new_project(file.clone(), DisplayUnit::Mm);
+    app(&mut h).jobs.new_project(
+        file.clone(),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     settle(&mut h);
     app(&mut h)
         .jobs

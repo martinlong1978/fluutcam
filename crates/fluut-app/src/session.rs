@@ -101,7 +101,7 @@ pub struct Snapshot {
     pub path: PathBuf,
     pub project: Project,
     pub tools: ToolStore,
-    /// The machines a Setup can name.
+    /// The machines the project can be on.
     pub machines: Vec<MachineChoice>,
     /// Every machine definition of the library, built-in and the
     /// project's own, with where it came from (the Machines window).
@@ -436,8 +436,8 @@ impl Worker {
         }
         match r {
             Request::Open(cx, path, recovery) => self.open(&cx, path, recovery),
-            Request::New(cx, path, units) => {
-                let outcome = self.new_project(&path, units);
+            Request::New(cx, path, units, machine) => {
+                let outcome = self.new_project(&path, units, &machine);
                 self.finish(&cx, outcome);
             }
             Request::Save(cx, path) => {
@@ -716,9 +716,9 @@ impl Worker {
         }
     }
 
-    /// Starts an empty project and makes it the open one.
-    fn new_project(&mut self, path: &Path, units: DisplayUnit) -> Outcome {
-        match Session::new_project(path, units) {
+    /// Starts an empty project on `machine` and makes it the open one.
+    fn new_project(&mut self, path: &Path, units: DisplayUnit, machine: &str) -> Outcome {
+        match Session::new_project(path, units, machine) {
             Ok(mut session) => {
                 if self.journal
                     && let Err(d) = session.start_journal()
@@ -1190,7 +1190,7 @@ impl State {
             .into_iter()
             .flatten()
             .filter_map(|r| {
-                let m = by_ref.get(r.machine.as_deref()?)?.as_ref().ok()?;
+                let m = by_ref.get(&r.machine)?.as_ref().ok()?;
                 Some((r.id, m.limits()?))
             })
             .collect();

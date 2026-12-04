@@ -58,9 +58,10 @@ fn workspace(name: &str) -> (PathBuf, String) {
     std::fs::write(d.join("boss.step"), &text).unwrap();
     let b = body_id(&text);
     let project = format!(
-        r#"format = "fluut.project/1"
-name   = "Boss"
-units  = "mm"
+        r#"format  = "fluut.project/1"
+name    = "Boss"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id   = "g1"

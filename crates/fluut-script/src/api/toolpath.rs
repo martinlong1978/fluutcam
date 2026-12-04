@@ -28,7 +28,7 @@ pub struct GroupH {
 
 /// The file form of a toolpath's group tables.
 fn toolpath_table(setup: &Setup, t: &Toolpath) -> toml::Table {
-    let mut p = Project::new("");
+    let mut p = Project::new("", "");
     let mut s = Setup::new(&setup.id, "");
     s.toolpaths.push(t.clone());
     p.setups.push(Arc::new(s));

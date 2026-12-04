@@ -10,6 +10,7 @@ use crate::job::{
 };
 use crate::template::CompiledPost;
 use fluut_geom::{Point3, UnitVec3, Vec3};
+use fluut_model::machine::ToolChangeStyle;
 use fluut_path::{
     AxisPos, CompSide, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, Pass,
     PassKind, Segment, ToolpathResult,
@@ -24,6 +25,8 @@ pub struct SuiteOptions {
     pub rotary: bool,
     /// A pass with controller cutter compensation.
     pub comp: bool,
+    /// How the reference machine changes tools (#80).
+    pub tool_change: ToolChangeStyle,
 }
 
 impl SuiteOptions {
@@ -32,8 +35,20 @@ impl SuiteOptions {
         SuiteOptions {
             rotary: cp.post.rotary.enabled,
             comp: has("cutter_comp_left") && has("cutter_comp_off"),
+            tool_change: reference_style(cp),
         }
     }
+}
+
+/// The reference machine is an automatic changer where the post can be
+/// one: M6 with a tool table, else M6 with a touch off, else a pause, else
+/// one file per tool. The golden files of the built-in posts are made so.
+fn reference_style(cp: &CompiledPost) -> ToolChangeStyle {
+    use ToolChangeStyle as S;
+    [S::M6ToolTable, S::M6TouchOff, S::Pause]
+        .into_iter()
+        .find(|s| cp.post.tool_change.styles.contains(s))
+        .unwrap_or(S::OneFilePerTool)
 }
 
 /// Machining tolerance of every reference segment, mm.
@@ -425,6 +440,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
             name: "Reference machine".into(),
             tool_changer: "atc".into(),
             has_rotary: opts.rotary,
+            tool_change: opts.tool_change,
             ..MachineInfo::default()
         },
         setups,

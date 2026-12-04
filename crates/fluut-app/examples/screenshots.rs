@@ -78,8 +78,8 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "unit-prompt",
-        shows: "New project asks for the unit after the file dialog",
-        crop: Some((440, 380, 400, 130)),
+        shows: "New project asks for the machine and the unit after the file dialog",
+        crop: Some((420, 360, 440, 170)),
         run: |r| {
             r.ask(DialogKind::New(DisplayUnit::Mm), "my-part");
             r.click("New project");

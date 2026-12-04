@@ -37,7 +37,7 @@ fn every_reference_project_saves_byte_identically() {
 fn save_keeps_the_previous_file_as_bak() {
     let d = dir("save-bak");
     let path = d.join("p.fluut");
-    let p0 = fluut_model::project::Project::new("First");
+    let p0 = fluut_model::project::Project::new("First", "fluut/generic-3axis-router@1");
     save(&path, &p0).unwrap();
     assert!(!backup_path(&path).exists());
     let first = std::fs::read(&path).unwrap();

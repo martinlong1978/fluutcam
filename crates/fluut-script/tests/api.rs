@@ -81,6 +81,46 @@ fn spec_example() {
     assert_eq!(o.undo.unwrap().label, "Script test.rhai");
 }
 
+/// #95: a script meets the same refusal as the window: no rotary Setup on
+/// a machine without a rotary axis, by adding one or by changing a kind,
+/// and no change to such a machine while rotary Setups exist.
+#[test]
+fn scripts_cannot_put_a_rotary_setup_on_a_three_axis_machine() {
+    let (s, _dir, perm) = open("block", "rotary_refused");
+    let (o, c) = on(
+        r#"
+        let p = fluut.project;
+        try { p.add_setup(#{ name: "Turn", kind: "rotary" }) } catch (e) { print(e) }
+        let top = p.setup("s1");
+        try { top.kind = "indexed" } catch (e) { print(e) }
+        print(p.setups.len);
+        p.machine = "fluut/generic-4axis-router@1";
+        top.kind = "indexed";
+        try { p.machine = "fluut/generic-3axis-router@1" } catch (e) { print(e) }
+        print(p.machine);
+        "#,
+        s,
+        perm,
+    );
+    ok(&o, &c);
+    let l: Vec<String> = c.lines().into_iter().map(|(_, l)| l).collect();
+    assert_eq!(l.len(), 5, "{l:?}");
+    for m in &l[..2] {
+        assert!(
+            m.contains("`fluut/generic-3axis-router@1` has no rotary axis")
+                && m.contains("change the project machine first"),
+            "{m}"
+        );
+    }
+    assert_eq!(l[2], "1");
+    assert!(
+        l[3].contains("`Top`") && l[3].contains("change their kind or delete them first"),
+        "{}",
+        l[3]
+    );
+    assert_eq!(l[4], "fluut/generic-4axis-router@1");
+}
+
 #[test]
 fn project_members() {
     let (s, dir, perm) = open("block", "project_members");
@@ -391,6 +431,15 @@ fn new_project_open_and_csv() {
         print(rows);
         let p = fluut.new_project("inch");
         print(p.units); print(p.setups.len); print(p.path);
+        print(p.machine);
+        p.machine = "fluut/generic-4axis-router@1";
+        print(p.machine);
+        try {{ p.machine = "user/none@1" }} catch (e) {{ print("unknown machine") }}
+        try {{ p.machine = "" }} catch (e) {{ print("no machine") }}
+        let r = fluut.new_project("mm", "fluut/generic-4axis-router@1");
+        print(r.machine);
+        try {{ fluut.new_project("mm", "user/none@1") }} catch (e) {{ print(e) }}
+        let p = fluut.new_project("inch");
         try {{ p.model.import_file("x.step") }} catch (e) {{ print("save first") }}
         let q = fluut.open({:?});
         print(q.name);
@@ -414,6 +463,14 @@ fn new_project_open_and_csv() {
             "inch",
             "0",
             "",
+            "fluut/generic-3axis-router@1",
+            "fluut/generic-4axis-router@1",
+            "unknown machine",
+            "no machine",
+            "fluut/generic-4axis-router@1",
+            "the project's machine `user/none@1` cannot be loaded: definition not found: \
+             user/none@1. Add its file to the project's `machines` folder, or name a \
+             machine FluutCAM has, such as `fluut/generic-3axis-router@1`",
             "save first",
             "Block",
             "closed",
@@ -498,9 +555,12 @@ mod step;
 fn reimport_of_a_linked_model_returns_the_outcomes() {
     let d = tmp("linked_reimport");
     std::fs::write(d.join("model.craftx"), craftx::rev1().bytes()).unwrap();
-    let mut s =
-        fluut_core::Session::new_project(&d.join("p.fluut"), fluut_model::project::DisplayUnit::Mm)
-            .unwrap();
+    let mut s = fluut_core::Session::new_project(
+        &d.join("p.fluut"),
+        fluut_model::project::DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     s.import_model(&d.join("model.craftx")).unwrap();
     let b = s.project.geometry[0].bodies[0].id.clone();
     let st = b.strip_prefix("b-").unwrap().to_owned();

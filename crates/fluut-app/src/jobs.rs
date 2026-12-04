@@ -180,7 +180,7 @@ pub enum Request {
     /// Opens a project; `Recovery` says what to do with the unsaved
     /// changes a crash left.
     Open(JobCx, PathBuf, Recovery),
-    New(JobCx, PathBuf, DisplayUnit),
+    New(JobCx, PathBuf, DisplayUnit, String),
     /// Saves to the project's file, or as the path.
     Save(JobCx, Option<PathBuf>),
     /// Imports a model file; the unit applies to STL and DXF files.
@@ -455,14 +455,18 @@ impl Jobs {
     }
 
     /// Starts a new empty project at `path` (`.fluut` is added when there
-    /// is no extension), written at once. Ignored while a job runs. The UI
-    /// asks about unsaved changes before it calls this.
-    pub fn new_project(&mut self, path: PathBuf, units: DisplayUnit) {
+    /// is no extension) on `machine` (`id@major`, #95), written at once.
+    /// Ignored while a job runs. The UI asks about unsaved changes before it
+    /// calls this.
+    pub fn new_project(&mut self, path: PathBuf, units: DisplayUnit, machine: &str) {
         if self.is_busy() {
             return;
         }
         let name = file_label(&path);
-        self.start_job(JobKind::New, name, |cx| Request::New(cx, path, units));
+        let machine = machine.to_owned();
+        self.start_job(JobKind::New, name, |cx| {
+            Request::New(cx, path, units, machine)
+        });
     }
 
     /// Saves the project to its file. Ignored while a job runs or with no

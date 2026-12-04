@@ -11,7 +11,7 @@ use fluut_model::validate::{ValidateCx, validate};
 
 fn tp(passes: &str) -> Toolpath {
     let src = format!(
-        "format = \"fluut.project/1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\n\
          id = \"t\"\ntype = \"manual_nc\"\n[setup.toolpath.passes]\n{passes}"
     );
     read(&src)

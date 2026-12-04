@@ -130,9 +130,10 @@ fn the_based_on_row_detaches_in_one_undo_step() {
     click_last(&mut h, "None");
     newer(&mut h, r);
     assert_eq!(based_on(&mut h, "s2"), None);
-    // The values stay: the machine is now Bottom's own, not "From Top".
+    // The values stay: the orientation is now Bottom's own, not "From
+    // Top".
     let s = snapshot(&mut h);
-    assert!(s.project.setup("s2").unwrap().machine.is_some());
+    assert!(s.project.setup("s2").unwrap().orientation.is_some());
     h.get_by_label("Undo").click();
     settle(&mut h);
     assert_eq!(snapshot(&mut h).project, before);

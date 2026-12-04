@@ -61,15 +61,19 @@ fn defs(dir: &Path) -> Vec<Entry> {
         .collect()
 }
 
-fn project(machines: &[(&str, Option<&str>)]) -> Project {
-    let mut p = Project::new("P");
-    for (i, (name, m)) in machines.iter().enumerate() {
+/// A project on `machine` with two Setups, which use it (#95).
+fn on(machine: &str) -> Project {
+    let mut p = Project::new("P", machine);
+    for (i, name) in ["Top", "Bottom"].iter().enumerate() {
         let mut s = Setup::new(&format!("s{i}"), name);
         s.kind = Some(SetupKind::ThreeAxis);
-        s.machine = m.map(str::to_owned);
         p.setups.push(s.into());
     }
     p
+}
+
+fn project() -> Project {
+    on("fluut/generic-3axis-router@1")
 }
 
 fn row<'a>(rows: &'a [MachineRow], id: &str) -> &'a MachineRow {
@@ -83,14 +87,9 @@ fn editor_for(dir: &Path, id: &str, p: &Project) -> MachineEditor {
 }
 
 #[test]
-fn rows_list_the_built_in_machines_then_the_project_ones_with_their_setups() {
+fn rows_list_the_built_in_machines_then_the_project_ones_and_the_projects() {
     let dir = folder("rows", &[("router-4x.machine.toml", SHOP)]);
-    let p = project(&[
-        ("Top", Some("shop/router-4x@1")),
-        ("Bottom", Some("shop/router-4x@1")),
-        ("Flat", Some("fluut/generic-3axis-router@1")),
-        ("Lost", Some("shop/gone@1")),
-    ]);
+    let p = on("shop/router-4x@1");
     let rows = rows(&defs(&dir), &p);
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(
@@ -105,7 +104,8 @@ fn rows_list_the_built_in_machines_then_the_project_ones_with_their_setups() {
     assert!(!shop.builtin);
     assert_eq!(shop.reference, "shop/router-4x@1");
     assert_eq!(shop.name, "Router with rotary axis");
-    assert_eq!(shop.used_by, ["Top", "Bottom"]);
+    // The project's machine, which every Setup uses (#95).
+    assert_eq!(shop.used_by, ["The project"]);
     assert!(shop.rotary);
     assert!(
         shop.file
@@ -115,7 +115,7 @@ fn rows_list_the_built_in_machines_then_the_project_ones_with_their_setups() {
     );
     let generic = row(&rows, "fluut/generic-3axis-router");
     assert!(generic.builtin && generic.file.is_none());
-    assert_eq!(generic.used_by, ["Flat"]);
+    assert!(generic.used_by.is_empty());
     assert!(row(&rows, "fluut/generic-4axis-router").used_by.is_empty());
     assert!(rows.iter().all(|r| r.problem.is_none()));
 }
@@ -124,7 +124,7 @@ fn rows_list_the_built_in_machines_then_the_project_ones_with_their_setups() {
 fn a_machine_whose_parent_is_missing_says_so() {
     let bad = "format = \"fluut.machine/1\"\nid = \"user/bad\"\nversion = \"1.0\"\nname = \"Bad\"\nextends = \"user/nothing@1\"\n";
     let dir = folder("problem", &[("bad.machine.toml", bad)]);
-    let rows = rows(&defs(&dir), &project(&[]));
+    let rows = rows(&defs(&dir), &project());
     let r = row(&rows, "user/bad");
     assert!(r.problem.as_deref().unwrap().contains("user/nothing@1"));
     assert!(MachineEditor::open(r, &defs(&dir), DisplayUnit::Mm).is_none());
@@ -133,14 +133,14 @@ fn a_machine_whose_parent_is_missing_says_so() {
 #[test]
 fn the_form_shows_the_machine_in_the_project_unit() {
     let dir = folder("form", &[]);
-    let e = editor_for(&dir, "fluut/generic-3axis-router", &project(&[]));
+    let e = editor_for(&dir, "fluut/generic-3axis-router", &project());
     assert!(e.read_only());
     assert_eq!(e.form.name, "Generic 3-axis router");
     assert_eq!(e.form.travel[0], ["0".to_owned(), "1000".to_owned()]);
     assert_eq!(e.form.max_cut, "10000");
     assert_eq!(e.form.post, "fluut/gcode@1");
     let d = defs(&dir);
-    let rows = rows(&d, &project(&[]));
+    let rows = rows(&d, &project());
     let row = row(&rows, "fluut/generic-3axis-router");
     let inch = MachineEditor::open(row, &d, DisplayUnit::Inch).unwrap();
     assert_eq!(inch.form.travel[2], ["-5.9055".to_owned(), "0".to_owned()]);
@@ -152,7 +152,7 @@ fn the_form_shows_the_machine_in_the_project_unit() {
 #[test]
 fn a_built_in_machine_cannot_be_edited() {
     let dir = folder("ro", &[]);
-    let mut e = editor_for(&dir, "fluut/generic-3axis-router", &project(&[]));
+    let mut e = editor_for(&dir, "fluut/generic-3axis-router", &project());
     e.edit(Field::Name, |f| f.name = "Mine".into());
     assert_eq!(e.form.name, "Generic 3-axis router");
     assert!(!e.can_undo() && !e.is_dirty());
@@ -162,7 +162,7 @@ fn a_built_in_machine_cannot_be_edited() {
 #[test]
 fn typing_in_one_field_is_one_undo_step_and_redo_brings_it_back() {
     let dir = folder("undo", &[("router-4x.machine.toml", SHOP)]);
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     for t in ["R", "Ro", "Rou"] {
         e.edit(Field::Name, |f| f.name = t.into());
     }
@@ -191,7 +191,7 @@ fn typing_in_one_field_is_one_undo_step_and_redo_brings_it_back() {
 #[test]
 fn choices_and_axes_are_one_step_each() {
     let dir = folder("steps", &[("router-4x.machine.toml", SHOP)]);
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     e.edit(Field::Changer, |f| f.changer = ChangerKind::Atc);
     e.edit(Field::Changer, |f| f.changer = ChangerKind::None);
     e.add_axis();
@@ -212,7 +212,7 @@ fn choices_and_axes_are_one_step_each() {
 #[test]
 fn each_field_is_checked_with_its_own_message() {
     let dir = folder("check", &[("router-4x.machine.toml", SHOP)]);
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     let taken = [
         "fluut/generic-3axis-router".to_owned(),
         "user/other".to_owned(),
@@ -258,7 +258,7 @@ fn each_field_is_checked_with_its_own_message() {
 #[test]
 fn rotary_axes_are_checked() {
     let dir = folder("axes", &[("router-4x.machine.toml", SHOP)]);
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     e.add_axis();
     e.edit(Field::Axis(1, AxisField::Name), |f| {
         f.axes[1].name = "A".into()
@@ -313,7 +313,7 @@ fn rotary_axes_are_checked() {
 #[test]
 fn entries_take_units_and_arithmetic() {
     let dir = folder("units", &[("router-4x.machine.toml", SHOP)]);
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     e.edit(Field::Travel(0, 1), |f| {
         f.travel[0] = ["0".into(), "48in".into()]
     });
@@ -331,7 +331,7 @@ fn save_writes_the_file_keeps_its_comments_and_undo_stays_in_the_window() {
     let dir = folder("save", &[("router-4x.machine.toml", SHOP)]);
     let file = dir.join("machines/router-4x.machine.toml");
     let d = defs(&dir);
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     e.edit(Field::MaxCut, |f| f.max_cut = "8000".into());
     e.edit(Field::Travel(2, 0), |f| {
         f.travel[2] = ["-200".into(), "0".into()]
@@ -348,7 +348,7 @@ fn save_writes_the_file_keeps_its_comments_and_undo_stays_in_the_window() {
     assert!(text.starts_with("# The shop's router."), "{text}");
     assert!(!e.is_dirty());
     // The library reads it back with the new values.
-    let rows = rows(&defs(&dir), &project(&[]));
+    let rows = rows(&defs(&dir), &project());
     let again =
         MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
     assert_eq!(again.form, e.form);
@@ -362,7 +362,7 @@ fn save_writes_the_file_keeps_its_comments_and_undo_stays_in_the_window() {
 fn save_refuses_a_form_with_errors_and_leaves_the_file() {
     let dir = folder("refuse", &[("router-4x.machine.toml", SHOP)]);
     let file = dir.join("machines/router-4x.machine.toml");
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     e.edit(Field::MaxCut, |f| f.max_cut = "fast".into());
     assert!(matches!(
         e.save(&defs(&dir), &[]),
@@ -373,15 +373,11 @@ fn save_refuses_a_form_with_errors_and_leaves_the_file() {
 }
 
 #[test]
-fn the_id_of_a_machine_a_setup_uses_is_locked() {
+fn the_id_of_the_project_machine_is_locked() {
     let dir = folder("locked", &[("router-4x.machine.toml", SHOP)]);
-    let used = editor_for(
-        &dir,
-        "shop/router-4x",
-        &project(&[("Top", Some("shop/router-4x@1"))]),
-    );
+    let used = editor_for(&dir, "shop/router-4x", &on("shop/router-4x@1"));
     assert!(used.id_locked);
-    let free = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let free = editor_for(&dir, "shop/router-4x", &project());
     assert!(!free.id_locked);
     let mut used = used;
     used.edit(Field::Id, |f| f.id = "shop/other".into());
@@ -392,7 +388,7 @@ fn the_id_of_a_machine_a_setup_uses_is_locked() {
 fn new_from_a_built_in_machine_extends_it() {
     let dir = folder("new-builtin", &[]);
     let d = defs(&dir);
-    let rows = rows(&d, &project(&[]));
+    let rows = rows(&d, &project());
     let made = new_from(row(&rows, "fluut/generic-4axis-router"), &rows, &dir).unwrap();
     assert_eq!(made.id, "user/generic-4axis-router-copy");
     assert_eq!(
@@ -411,7 +407,7 @@ fn new_from_a_built_in_machine_extends_it() {
     );
     // It loads, has the parent's axis, and is not read-only.
     let d = defs(&dir);
-    let rows = super::rows(&d, &project(&[]));
+    let rows = super::rows(&d, &project());
     let r = row(&rows, "user/generic-4axis-router-copy");
     assert!(r.rotary && !r.builtin);
     let mut e = MachineEditor::open(r, &d, DisplayUnit::Mm).unwrap();
@@ -426,7 +422,7 @@ fn new_from_a_built_in_machine_extends_it() {
     assert!(!after.contains("max_cut"), "{after}");
     // A second copy gets the next free id and file.
     let d = defs(&dir);
-    let rows = super::rows(&d, &project(&[]));
+    let rows = super::rows(&d, &project());
     let next = new_from(row(&rows, "fluut/generic-4axis-router"), &rows, &dir).unwrap();
     assert_eq!(next.id, "user/generic-4axis-router-copy-2");
     assert!(
@@ -439,7 +435,7 @@ fn new_from_a_built_in_machine_extends_it() {
 fn new_from_a_project_machine_copies_its_file() {
     let dir = folder("new-project", &[("router-4x.machine.toml", SHOP)]);
     let d = defs(&dir);
-    let rows = rows(&d, &project(&[]));
+    let rows = rows(&d, &project());
     let made = new_from(row(&rows, "shop/router-4x"), &rows, &dir).unwrap();
     assert_eq!(made.id, "user/router-4x-copy");
     let text = std::fs::read_to_string(&made.file).unwrap();
@@ -456,7 +452,7 @@ fn new_from_makes_the_machines_folder() {
     let dir = folder("no-folder", &[]);
     std::fs::remove_dir_all(dir.join("machines")).unwrap();
     let d = defs(&dir);
-    let rows = rows(&d, &project(&[]));
+    let rows = rows(&d, &project());
     let made = new_from(row(&rows, "fluut/generic-3axis-router"), &rows, &dir).unwrap();
     assert!(made.file.is_file());
 }
@@ -500,7 +496,7 @@ fn every_field_has_help_text() {
 fn the_window_asks_before_it_drops_changes() {
     let dir = folder("window", &[("router-4x.machine.toml", SHOP)]);
     let d = defs(&dir);
-    let p = project(&[("Top", Some("shop/router-4x@1"))]);
+    let p = on("shop/router-4x@1");
     let rows = rows(&d, &p);
     let mut w = MachinesWindow::default();
     w.show_for(Some("shop/router-4x@1"));
@@ -541,7 +537,7 @@ fn the_window_asks_before_it_drops_changes() {
 #[test]
 fn text_fields_are_read_and_set_by_field() {
     let dir = folder("text", &[("router-4x.machine.toml", SHOP)]);
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     assert_eq!(e.form.text(Field::Rpm(1)), Some("24000"));
     assert_eq!(e.form.text(Field::Axis(0, AxisField::Name)), Some("A"));
     assert_eq!(e.form.text(Field::Changer), None);
@@ -558,7 +554,7 @@ fn text_fields_are_read_and_set_by_field() {
 fn the_form_keeps_the_unit_it_was_typed_in() {
     let dir = folder("unit-change", &[("router-4x.machine.toml", SHOP)]);
     let d = defs(&dir);
-    let p = project(&[]);
+    let p = project();
     let rows = rows(&d, &p);
     let mut w = MachinesWindow::default();
     w.show_for(Some("shop/router-4x@1"));
@@ -584,7 +580,7 @@ fn with_post(post: &str) -> MachineForm {
     let mut f = editor_for(
         &folder("style-form", &[]),
         "fluut/generic-3axis-router",
-        &project(&[]),
+        &project(),
     )
     .form;
     f.post = post.to_owned();
@@ -655,7 +651,7 @@ fn every_style_and_re_probe_has_a_label() {
 fn the_style_and_re_probe_are_undo_steps_and_saved() {
     let dir = folder("style-save", &[("router-4x.machine.toml", SHOP)]);
     let file = dir.join("machines/router-4x.machine.toml");
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     assert_eq!(
         e.form.style,
         ToolChangeStyle::OneFilePerTool,
@@ -672,7 +668,7 @@ fn the_style_and_re_probe_are_undo_steps_and_saved() {
     assert!(text.contains("style = \"pause\""), "{text}");
     assert!(text.contains("reprobe_z = false"), "{text}");
     assert!(text.contains("kind = \"manual\""), "{text}");
-    let rows = rows(&defs(&dir), &project(&[]));
+    let rows = rows(&defs(&dir), &project());
     let again =
         MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
     assert_eq!(again.form.style, ToolChangeStyle::Pause);
@@ -683,7 +679,7 @@ fn the_style_and_re_probe_are_undo_steps_and_saved() {
 fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
     let dir = folder("plate-save", &[("router-4x.machine.toml", SHOP)]);
     let file = dir.join("machines/router-4x.machine.toml");
-    let mut e = editor_for(&dir, "shop/router-4x", &project(&[]));
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
     e.edit(Field::Style, |f| f.style = ToolChangeStyle::Pause);
     assert!(!e.form.uses_plate(true), "a stop by default");
     // Partly typed while the stop is chosen: not an error, and not kept.
@@ -718,7 +714,7 @@ fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }
-    let rows = rows(&defs(&dir), &project(&[]));
+    let rows = rows(&defs(&dir), &project());
     let again =
         MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
     assert_eq!(again.form.z_probe, ZProbe::TouchPlate);
@@ -742,10 +738,10 @@ fn the_post_says_whether_it_can_probe_a_touch_plate() {
 fn a_new_machine_takes_its_parents_style() {
     let dir = folder("style-new", &[]);
     let d = defs(&dir);
-    let rows = rows(&d, &project(&[]));
+    let rows = rows(&d, &project());
     let made = new_from(row(&rows, "fluut/generic-3axis-router"), &rows, &dir).unwrap();
     let d = defs(&dir);
-    let rows = super::rows(&d, &project(&[]));
+    let rows = super::rows(&d, &project());
     let e = MachineEditor::open(row(&rows, &made.id), &d, DisplayUnit::Mm).unwrap();
     assert_eq!(e.form.style, ToolChangeStyle::M6ToolTable);
 }

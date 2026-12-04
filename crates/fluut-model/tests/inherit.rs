@@ -16,7 +16,6 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 struct Spec {
     parent: Option<usize>,
-    machine: Option<u8>,
     material: Option<u8>,
     work_offset: Option<u8>,
     zero: Option<u8>,
@@ -31,10 +30,9 @@ fn spec(i: usize) -> impl Strategy<Value = Spec> {
         prop_oneof![Just(None), (0..i).prop_map(Some)].boxed()
     };
     let f = || prop::option::of(0u8..3);
-    (parent, f(), f(), f(), f(), f(), f()).prop_map(
-        |(parent, machine, material, work_offset, zero, margin, floor)| Spec {
+    (parent, f(), f(), f(), f(), f()).prop_map(
+        |(parent, material, work_offset, zero, margin, floor)| Spec {
             parent,
-            machine,
             material,
             work_offset,
             zero,
@@ -65,11 +63,10 @@ fn stock(v: u8) -> StockSpec {
 }
 
 fn build(specs: &[Spec]) -> Project {
-    let mut p = Project::new("chain");
+    let mut p = Project::new("chain", "fluut/generic-3axis-router@1");
     for (i, s) in specs.iter().enumerate() {
         let mut x = Setup::new(&format!("s{i}"), "");
         x.based_on = s.parent.map(|j| format!("s{j}"));
-        x.machine = s.machine.map(|v| format!("m{v}"));
         x.material = s.material.map(|v| format!("mat{v}"));
         x.work_offset = s.work_offset.map(|v| format!("G5{}", 4 + v));
         x.zero = s.zero.map(zero);
@@ -109,9 +106,9 @@ proptest! {
         for (i, r) in all.into_iter().enumerate() {
             let r = r.unwrap();
             prop_assert_eq!(&r, &resolve_setup(&p, &format!("s{i}")).unwrap());
-            let (m, o) = walk(&specs, i, |s| s.machine.map(|v| format!("m{v}")));
-            prop_assert_eq!(&r.machine, &m);
-            prop_assert_eq!(r.origin("machine"), &o);
+            // Every Setup has the project's machine (#95).
+            prop_assert_eq!(&r.machine, &p.machine);
+            prop_assert!(!r.origins.contains_key("machine"));
             let (m, o) = walk(&specs, i, |s| s.material.map(|v| format!("mat{v}")));
             prop_assert_eq!(&r.material, &m);
             prop_assert_eq!(r.origin("material"), &o);
@@ -139,7 +136,6 @@ proptest! {
         let q = read(&text).unwrap().project;
         prop_assert_eq!(&q, &p);
         for (s, sp) in q.setups.iter().zip(&specs) {
-            prop_assert_eq!(s.machine.is_some(), sp.machine.is_some());
             prop_assert_eq!(s.zero.is_some(), sp.zero.is_some());
         }
     }
@@ -148,12 +144,12 @@ proptest! {
 const SPEC: &str = r#"format = "fluut.project/1"
 name = "Shaft"
 units = "mm"
+machine = "fluut/generic-4axis-router@1"
 
 [[setup]]
 id = "s1"
 name = "Turn profile"
 kind = "rotary"
-machine = "user/my-router@2"
 material = "MDF"
 orientation = { rotary_axis = { face = "f-12" }, a_zero_toward = "+Z" }
 stock = { kind = "cylinder", radius = 26, length = 120 }
@@ -183,6 +179,23 @@ stock = { kind = "from_previous" }
 "#;
 
 #[test]
+fn every_setup_has_the_project_machine() {
+    // #95: one machine per project; a Setup has none of its own.
+    let mut p = read(SPEC).unwrap().project;
+    for id in ["s1", "s2", "s3", "s4"] {
+        let r = resolve_setup(&p, id).unwrap();
+        assert_eq!(r.machine, "fluut/generic-4axis-router@1", "{id}");
+        assert!(!r.origins.contains_key("machine"), "{id}");
+    }
+    // The resolved form names the machine, so a change of the project's
+    // machine changes every Setup's hash.
+    let before = fluut_model::hash::setup_text(&resolve_setup(&p, "s3").unwrap());
+    p.machine = "user/other@1".into();
+    let after = fluut_model::hash::setup_text(&resolve_setup(&p, "s3").unwrap());
+    assert_ne!(before, after);
+}
+
+#[test]
 fn spec_example_resolves() {
     // Spec 03 §3.9.7: rotary, then two indexed sides.
     let p = read(SPEC).unwrap().project;
@@ -190,7 +203,7 @@ fn spec_example_resolves() {
     assert!(s3.diagnostics.is_empty(), "{:?}", s3.diagnostics);
     assert_eq!(s3.kind, SetupKind::Indexed);
     assert_eq!(s3.origin("kind"), &FieldOrigin::Inherited("s2".into()));
-    assert_eq!(s3.origin("machine"), &FieldOrigin::Inherited("s1".into()));
+    assert_eq!(s3.origin("material"), &FieldOrigin::Inherited("s1".into()));
     assert_eq!(s3.origin("stock"), &FieldOrigin::Local);
     assert_eq!(s3.origin("region"), &FieldOrigin::Default);
     assert_eq!(s3.index_angle, 90.0);
@@ -270,9 +283,8 @@ fn from_previous_rules() {
         radius: Num::int(40),
     });
     assert!(codes(&q, "s3").is_empty());
-    // Machine, geometry, rotary axis and zero may not.
+    // Geometry, rotary axis and zero may not.
     for change in [
-        |s: &mut Setup| s.machine = Some("user/other@1".into()),
         |s: &mut Setup| {
             s.geometry = Some(fluut_model::project::GeometrySel {
                 bodies: Some(vec!["b-1".into()]),
@@ -297,7 +309,9 @@ fn from_previous_rules() {
     }
     // Setting a value equal to the parent's is allowed.
     let mut q = p.clone();
-    q.setup_mut("s3").unwrap().machine = Some("user/my-router@2".into());
+    q.setup_mut("s3").unwrap().zero = Some(ZeroSpec::OnAxis {
+        x: fluut_model::project::AxisX::StockLeft,
+    });
     assert!(codes(&q, "s3").is_empty());
     let mut q = p.clone();
     q.setup_mut("s2").unwrap().based_on = None;
@@ -323,6 +337,7 @@ fn kind_rules() {
 #[test]
 fn fixtures_in_a_three_axis_setup_are_ignored_with_a_warning() {
     let src = "format = \"fluut.project/1\"
+machine = \"fluut/generic-3axis-router@1\"
 [[setup]]
 id = \"s1\"
 kind = \"three_axis\"

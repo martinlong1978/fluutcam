@@ -37,6 +37,10 @@ fn the_kind_is_chosen_in_the_inspector_and_undone() {
     stage(&mut h, "SETUP");
     app(&mut h).ui.selection = Selection::Setup("s1".into());
     h.run_steps(3);
+    // A rotary kind needs a project machine with a rotary axis (#95).
+    let r = snapshot(&mut h).revision;
+    choose(&mut h, "Project machine", "Generic router with rotary axis");
+    newer(&mut h, r);
     let r = snapshot(&mut h).revision;
     choose(&mut h, "Kind", "Rotary");
     newer(&mut h, r);
@@ -166,7 +170,11 @@ fn reimport_keeps_body_stock_and_orientation_picks() {
     let d = temp("setup_reimport");
     let mut h = harness();
     h.step();
-    app(&mut h).jobs.new_project(d.join("re"), DisplayUnit::Mm);
+    app(&mut h).jobs.new_project(
+        d.join("re"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     settle(&mut h);
     app(&mut h)
         .jobs
@@ -391,12 +399,17 @@ fn a_rotary_setup_takes_a_body_as_stock_in_the_inspector() {
     open(&mut h, project("plate"));
     stage(&mut h, "SETUP");
     for (key, text) in [
-        ("machine", "shop/router-4x@1"),
+        ("machine", "fluut/generic-4axis-router@1"),
         ("kind", "rotary"),
         ("bodies.b-2", "false"),
     ] {
         let s = snapshot(&mut h);
-        let e = crate::vm::setup::setup_edit(&s, "s1", key, text).unwrap();
+        let e = if key == "machine" {
+            // The project's machine, as the title bar sets it (#95).
+            fluut_model::edit::Edit::SetMachine(text.into())
+        } else {
+            crate::vm::setup::setup_edit(&s, "s1", key, text).unwrap()
+        };
         let r = s.revision;
         app(&mut h).jobs.edit(crate::jobs::Edit::Model(e));
         newer(&mut h, r);

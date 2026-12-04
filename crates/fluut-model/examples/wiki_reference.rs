@@ -676,14 +676,17 @@ fn is_code(s: &str) -> bool {
     let first = parts.next().unwrap_or("");
     // `import.craftx.*`: the exchange file reader. The post and tool
     // importers' `import.*` codes are not diagnostics of a project.
-    if !["param", "cam", "setup", "model", "sim", "post"].contains(&first)
+    if !["param", "cam", "setup", "project", "model", "sim", "post"].contains(&first)
         && !s.starts_with("import.craftx.")
     {
         return false;
     }
     s.contains('.')
+        && !s.ends_with('.')
         && s != "post.all"
         && s != "sim.{}"
+        // A file name, not a code.
+        && s != "project.fluut"
         && s.chars().all(|c| {
             c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '{' | '}')
         })
@@ -906,6 +909,10 @@ fn diagnostics_page(cat: &BTreeMap<String, String>, tx: &Texts) -> String {
         ("param", "Settings (`param`)"),
         ("cam", "Calculation (`cam`)"),
         ("setup", "Setups (`setup`)"),
+        (
+            "project",
+            "The project: its machine and tool libraries (`project`)",
+        ),
         ("model", "Project and model files (`model`)"),
         ("sim", "Simulation (`sim`)"),
         ("post", "Posting (`post`)"),

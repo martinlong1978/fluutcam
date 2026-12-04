@@ -62,6 +62,21 @@ fn imports_a_post_and_the_result_posts_a_project() {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/plate"),
         &d,
     );
+    // On a machine whose tool change the imported post can write: it has
+    // no tool table (#80, #95).
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    std::fs::write(
+        d.join("machines/router.machine.toml"),
+        "format = 'fluut.machine/1'\nid = 'shop/router'\nversion = '1.0'\n\
+         extends = 'fluut/generic-3axis-router@1'\n[tool_changer]\nstyle = 'm6_touch_off'\n",
+    )
+    .unwrap();
+    let p = std::fs::read_to_string(d.join("plate.fluut")).unwrap();
+    std::fs::write(
+        d.join("plate.fluut"),
+        p.replace("fluut/generic-3axis-router@1", "shop/router@1"),
+    )
+    .unwrap();
     let nc = d.join("plate.gcode");
     let o = fluut(&[
         "post",

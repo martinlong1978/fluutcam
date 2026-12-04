@@ -109,15 +109,13 @@ pub fn feeds(params: &fluut_model::Params, tool: &ModelTool, material: Option<&s
 }
 
 /// What the time estimate takes from a machine definition.
-pub fn kinematics(m: Option<&Machine>) -> Kinematics {
+pub fn kinematics(m: &Machine) -> Kinematics {
     let mut k = Kinematics::default();
-    if let Some(m) = m {
-        if let Some(f) = m.fields.feed.max_cut.filter(|f| *f > 0.0) {
-            k.max_feed = [f; 3];
-        }
-        if let Some(f) = m.fields.feed.max_rapid.filter(|f| *f > 0.0) {
-            k.rapid = [f; 3];
-        }
+    if let Some(f) = m.fields.feed.max_cut.filter(|f| *f > 0.0) {
+        k.max_feed = [f; 3];
+    }
+    if let Some(f) = m.fields.feed.max_rapid.filter(|f| *f > 0.0) {
+        k.rapid = [f; 3];
     }
     k
 }

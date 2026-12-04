@@ -254,7 +254,7 @@ impl Session {
                     format!("{}: {e}", journal_path(path).display()),
                 )]
             })?;
-            let doc = std::mem::replace(&mut s.doc, Document::new(Project::new("")));
+            let doc = std::mem::replace(&mut s.doc, Document::new(Project::new("", "")));
             s.doc = doc.with_journal(j);
         }
         if let Some(records) = records {
@@ -271,13 +271,9 @@ impl Session {
                 format!("recovered {n} of {} unsaved changes", records.len()),
             ));
         }
-        for (m, e) in s.machines() {
-            if let Err(e) = e {
-                warnings.push(Diagnostic::warning(
-                    "setup.machine.missing",
-                    format!("machine `{m}`: {e}"),
-                ));
-            }
+        let unknown = s.machine_errors();
+        if !unknown.is_empty() {
+            return Err(unknown);
         }
         s.warnings = warnings;
         Ok(s)
@@ -316,7 +312,7 @@ impl Session {
         let bytes = std::fs::read(&path).map_err(|e| fail(&e))?;
         let j = Journal::create(&target, &file_hash(&bytes)).map_err(|e| fail(&e))?;
         self.sync_doc();
-        let doc = std::mem::replace(&mut self.doc, Document::new(Project::new("")));
+        let doc = std::mem::replace(&mut self.doc, Document::new(Project::new("", "")));
         self.doc = doc.with_journal(j);
         Ok(())
     }
@@ -352,8 +348,10 @@ impl Session {
     /// (D01 §5: every mutation goes through here). Results whose inputs
     /// changed become stale through their hashes.
     /// Face and edge picks on a named model get their names in the same
-    /// step (spec 02 §2.1).
+    /// step (spec 02 §2.1). An edit that names a machine the library cannot
+    /// load is refused (#95).
     pub fn apply(&mut self, edit: Edit) -> Result<Outcome, EditError> {
+        self.check_machines(&edit)?;
         let edit = self.with_pick_names(edit);
         self.apply_as_is(edit)
     }
@@ -492,7 +490,7 @@ impl Session {
     }
 
     fn doc_journal_take(&mut self) -> Option<Journal> {
-        let doc = std::mem::replace(&mut self.doc, Document::new(Project::new("")));
+        let doc = std::mem::replace(&mut self.doc, Document::new(Project::new("", "")));
         doc.into_journal()
     }
 
@@ -680,30 +678,97 @@ impl Session {
         })
     }
 
-    /// Every machine the Setups name, resolved, by reference.
+    /// The project's machine, resolved, by reference (#95: one machine per
+    /// project).
     pub fn machines(&self) -> BTreeMap<String, Result<Machine, String>> {
-        resolve_all(&self.project)
-            .into_iter()
-            .filter_map(|r| r.ok()?.machine)
-            .map(|m| {
-                let r = DefRef::parse(&m)
-                    .map_err(|e| e.to_string())
-                    .and_then(|r| self.library.machine(&r).map_err(|e| e.to_string()));
-                (m, r)
-            })
-            .collect()
+        let m = self.project.machine.clone();
+        let r = self.resolve_machine(&m);
+        BTreeMap::from([(m, r)])
     }
 
-    fn first_machine(&self) -> Option<Machine> {
-        let r = resolve_all(&self.project)
-            .into_iter()
-            .find_map(|r| r.ok()?.machine)?;
-        self.machine(Some(&r))
+    /// The machine `r` (`id@major`) from the library.
+    pub fn resolve_machine(&self, r: &str) -> Result<Machine, String> {
+        DefRef::parse(r)
+            .map_err(|e| e.to_string())
+            .and_then(|r| self.library.machine(&r).map_err(|e| e.to_string()))
     }
 
-    fn machine(&self, r: Option<&str>) -> Option<Machine> {
-        let r = DefRef::parse(r?).ok()?;
-        self.library.machine(&r).ok()
+    /// The project's machine, which every Setup uses (#95). The error
+    /// `project.machine.unknown` when the library cannot load it, as when
+    /// its file was removed while the project is open.
+    pub fn project_machine(&self) -> Result<Machine, Diagnostic> {
+        self.resolve_machine(&self.project.machine).map_err(|e| {
+            Diagnostic::error(
+                "project.machine.unknown",
+                format!(
+                    "the project's machine `{}` cannot be loaded: {e}. {}",
+                    self.project.machine, MACHINE_FIX
+                ),
+            )
+        })
+    }
+
+    /// Why the project cannot be used as it is: a machine the library
+    /// cannot load (#95).
+    pub fn machine_errors(&self) -> Vec<Diagnostic> {
+        self.project_machine().err().into_iter().collect()
+    }
+
+    /// Refuses an edit that names a machine the library cannot load, or
+    /// that leaves a rotary or indexed Setup on a machine without a rotary
+    /// axis (#95). Only what the edit changes is checked: a file read with
+    /// such a Setup still opens, and its other edits go through.
+    fn check_machines(&self, edit: &Edit) -> Result<(), EditError> {
+        fn touches(e: &Edit) -> bool {
+            match e {
+                Edit::SetMachine(_) | Edit::AddSetup { .. } | Edit::MoveSetup { .. } => true,
+                Edit::SetSetupField { key, .. } => key == "kind" || key == "based_on",
+                Edit::Group { edits, .. } => edits.iter().any(touches),
+                _ => false,
+            }
+        }
+        if !touches(edit) {
+            return Ok(());
+        }
+        let (q, _) = fluut_model::edit::apply(&self.project, edit)?;
+        let changed = q.machine != self.project.machine;
+        let machine = if changed {
+            self.resolve_machine(&q.machine).map_err(|e| {
+                EditError(format!("the machine `{}` cannot be loaded: {e}", q.machine))
+            })?
+        } else {
+            match self.resolve_machine(&q.machine) {
+                Ok(m) => m,
+                // Reported as `project.machine.unknown`.
+                Err(_) => return Ok(()),
+            }
+        };
+        if machine.has_rotary() {
+            return Ok(());
+        }
+        let before = rotary_setups(&self.project);
+        let new: Vec<String> = rotary_setups(&q)
+            .into_iter()
+            .filter(|s| changed || !before.contains(s))
+            .map(|(_, name)| format!("`{name}`"))
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let list = new.join(", ");
+        Err(EditError(if changed {
+            format!(
+                "the machine `{}` has no rotary axis, but the rotary or indexed Setups {list} \
+                 need one: change their kind or delete them first",
+                q.machine
+            )
+        } else {
+            format!(
+                "the project's machine `{}` has no rotary axis, so it cannot hold the rotary or \
+                 indexed Setup {list}: change the project machine first",
+                q.machine
+            )
+        }))
     }
 
     pub fn graph(&self) -> Graph {
@@ -722,26 +787,25 @@ impl Session {
     }
 
     /// Estimated machining time of a toolpath's current result, s (D11 §6),
-    /// with its feeds and its Setup's machine.
+    /// with its feeds and the project's machine.
     pub fn time_estimate(&self, toolpath: &str) -> Option<f64> {
         let result = self.result(toolpath)?;
         let (s, t) = self.project.toolpath(toolpath)?;
         let rs = fluut_model::setup::resolve_setup(&self.project, &s.id).ok()?;
         let tool = self.tools.get(t.tool_ref())?;
         let f = feeds(&t.params, tool, rs.material.as_deref());
-        let k = kinematics(self.machine(rs.machine.as_deref()).as_ref());
+        let k = kinematics(&self.project_machine().ok()?);
         Some(fluut_sim::time::estimate(result.segments(), &f, &k))
     }
 
     fn sim_key(&self, setup: &str, settings: &SimSettings) -> Option<String> {
         let g = self.graph();
         let h = g.hash(&NodeId::Simulation(setup.to_owned()))?;
-        let rs = fluut_model::setup::resolve_setup(&self.project, setup).ok()?;
-        let machine = self.machine(rs.machine.as_deref());
+        let machine = self.project_machine().ok()?;
         Some(format!(
             "{h}\n{}machine = {:?}\n",
             settings.text(),
-            machine.map(|m| m.fields)
+            machine.fields
         ))
     }
 
@@ -776,6 +840,7 @@ impl Session {
             })?
             .clone();
         let rs = fluut_model::setup::resolve_setup(&self.project, setup).map_err(|d| vec![d])?;
+        let machine = self.project_machine().map_err(|d| vec![d])?;
         let rotary = rs.kind == SetupKind::Rotary;
         let fr = self
             .setup_bodies(&rs)
@@ -855,7 +920,7 @@ impl Session {
         let run = fluut_sim::Settings {
             res: fluut_sim::resolution(&stock, settings.error, settings.budget),
             rotary,
-            kinematics: kinematics(self.machine(rs.machine.as_deref()).as_ref()),
+            kinematics: kinematics(&machine),
             tol,
         };
         if rs.kind == SetupKind::Indexed
@@ -1164,6 +1229,13 @@ impl Session {
                         continue;
                     }
                 };
+                let machine = match self.project_machine() {
+                    Ok(m) => m,
+                    Err(d) => {
+                        reports.push(report(JobState::Failed, vec![d.on(&t.id)], None));
+                        continue;
+                    }
+                };
                 // `manual_nc` has no tool and no geometry (D15b §7).
                 if t.kind() == fluut_model::params::ToolpathTypeId::ManualNc {
                     match fluut_cam::strategy::manual_nc(t, rs.kind) {
@@ -1218,14 +1290,11 @@ impl Session {
                     env: fr.height_env(),
                     stock: Some(fr.stock),
                     to_work: fr.to_work,
-                    machine: self.machine(rs.machine.as_deref()).and_then(|m| m.limits()),
+                    machine: machine.limits(),
                     post,
                     in_process,
                     rotary: fr.rotary_info().map(|i| RotaryInfo {
-                        machine_axis: rs
-                            .machine
-                            .as_deref()
-                            .map(|m| self.machine(Some(m)).and_then(|m| rotary_axis(&m))),
+                        machine_axis: rotary_axis(&machine),
                         ..i
                     }),
                     monitor: Some(monitor),
@@ -1353,12 +1422,12 @@ impl Session {
         let chosen = |id: &str| setups.is_none_or(|ids| ids.iter().any(|x| x == id));
         let err = |code: &str, m: String| vec![Diagnostic::error(code, m)];
         let r = DefRef::parse(post_id).map_err(|e| err("post.load", format!("{post_id}: {e}")))?;
-        // The machine of the first Setup that names one: its post overrides
-        // apply (spec 05 §5.2.3) and its name goes into the output.
-        let machine = self.first_machine();
+        // The project's machine: its post overrides apply (spec 05 §5.2.3)
+        // and its name and tool change go into the output.
+        let machine = self.project_machine().map_err(|d| vec![d])?;
         let overrides = machine
-            .as_ref()
-            .and_then(|m| Some((&m.fields.post_overrides, m.layer()?)))
+            .layer()
+            .map(|l| (&machine.fields.post_overrides, l))
             .filter(|(t, _)| !t.is_empty());
         let resolved = resolve_post(posts, &r, overrides)
             .map_err(|e| err("post.load", format!("{post_id}: {e}")))?;
@@ -1462,7 +1531,7 @@ impl Session {
         if !errors.is_empty() {
             return Err(errors);
         }
-        let mut job = self.post_job(&resolved, post_id, opts, machine.as_ref(), &turns);
+        let mut job = self.post_job(&resolved, post_id, opts, &machine, &turns);
         if setups.is_some() {
             let names: Vec<&str> = project
                 .setups
@@ -1529,7 +1598,7 @@ impl Session {
             heights.push(h);
             // W's zero lies on the axis: Z in W is machine Z − the axis's.
             let Some(h) = h else { continue };
-            let Some(m) = self.machine(r.machine.as_deref()) else {
+            let Ok(m) = self.project_machine() else {
                 continue;
             };
             if let (Some([_, top]), Some(axis)) = (m.fields.travel.z, m.fields.axis.rotary.first())
@@ -1586,7 +1655,7 @@ impl Session {
         resolved: &fluut_model::Resolved,
         post_id: &str,
         opts: &PostOptions,
-        machine: Option<&Machine>,
+        m: &Machine,
         turns: &[Option<f64>],
     ) -> PostJob {
         let mut setups = Vec::new();
@@ -1686,35 +1755,42 @@ impl Session {
             date: opts.date.clone(),
             time: opts.time.clone(),
             provenance: Provenance::of(resolved, post_id),
-            machine: match machine {
-                Some(m) => MachineInfo {
-                    name: if m.fields.name.is_empty() {
-                        m.id.clone()
-                    } else {
-                        m.fields.name.clone()
-                    },
-                    tool_changer: m.fields.tool_changer.kind.as_str().into(),
-                    has_rotary: m.has_rotary(),
-                    tool_change: Some(m.fields.tool_changer.style),
-                    reprobe_z: m.fields.tool_changer.reprobe_z,
-                    z_top: m.fields.travel.z.map(|[_, top]| top),
-                    touch_plate: (m.fields.tool_changer.z_probe == ZProbe::TouchPlate)
-                        .then_some(m.fields.touch_plate)
-                        .flatten(),
-                    park_at_end: m.fields.park.at_end,
+            machine: MachineInfo {
+                name: if m.fields.name.is_empty() {
+                    m.id.clone()
+                } else {
+                    m.fields.name.clone()
                 },
-                None => MachineInfo {
-                    name: setups_r
-                        .iter()
-                        .find_map(|s| s.as_ref().ok().and_then(|s| s.machine.clone()))
-                        .unwrap_or_default(),
-                    tool_changer: "atc".into(),
-                    ..MachineInfo::default()
-                },
+                tool_changer: m.fields.tool_changer.kind.as_str().into(),
+                has_rotary: m.has_rotary(),
+                tool_change: m.fields.tool_changer.style,
+                reprobe_z: m.fields.tool_changer.reprobe_z,
+                z_top: m.fields.travel.z.map(|[_, top]| top),
+                touch_plate: (m.fields.tool_changer.z_probe == ZProbe::TouchPlate)
+                    .then_some(m.fields.touch_plate)
+                    .flatten(),
+                park_at_end: m.fields.park.at_end,
             },
             setups,
         }
     }
+}
+
+/// How to fix a machine the library cannot load (#95).
+const MACHINE_FIX: &str = "Add its file to the project's `machines` folder, or name a machine \
+     FluutCAM has, such as `fluut/generic-3axis-router@1`";
+
+/// The rotary and indexed Setups of `p`, as (id, name).
+fn rotary_setups(p: &Project) -> Vec<(String, String)> {
+    p.setups
+        .iter()
+        .zip(resolve_all(p))
+        .filter(|(_, r)| r.as_ref().is_ok_and(|r| r.kind.is_rotary()))
+        .map(|(s, _)| {
+            let name = if s.name.is_empty() { &s.id } else { &s.name };
+            (s.id.clone(), name.clone())
+        })
+        .collect()
 }
 
 /// The machine's A axis (parallel to X), or `None` when it has none.

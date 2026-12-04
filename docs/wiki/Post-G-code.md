@@ -82,10 +82,10 @@ How a program changes tools is a setting of your machine: **Tool change** in the
 
 A post that cannot write your machine's choice stops the post with a message that names the style and the choices the post offers: Grbl, for example, has no `M6`. With **Park at program end** on, each program ends with the safe retract and the park.
 
-A Setup without a machine posts as an automatic changer would:
+Every Setup has a machine, so the program changes tools as that machine says. The built-in machines change tools with `M6` and the tool table:
 
 - **LinuxCNC** writes `T1 M6` and a tool length offset (`G43 H1`) at each tool change, so the length in LinuxCNC's tool table is used. Set each tool's length there.
-- **Grbl** has no `M6`, so it pauses at each change: it parks, stops with `M0 (Change to T2: 5 mm drill)`, then asks you to set Z zero. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.
+- **Grbl** has no `M6`, so it needs a machine whose tool change is **One file per tool** or **One file with pauses** ([Machines and posts](Machines-and-Posts#tool-change-styles)). With pauses it stops at each change: it parks, stops with `M0 (Change to T2: 5 mm drill)`, then asks you to set Z zero. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.
 - **Generic G-code** (`fluut/gcode`) is the plain RS-274 core the other two are built on. It writes `T1 M6` but no tool length offset: touch off each tool before you run it.
 
 Grbl, and controllers with no tool length offset at all, cannot take a stored length for each tool: choose one file per tool, or a pause with a Z re-probe ([Machines and posts](Machines-and-Posts#tool-length)).

@@ -16,7 +16,7 @@ fn frame(name: &str, setup: &str) -> Result<SetupFrame, fluut_model::Diagnostic>
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("shaft.step"), step::shaft([2.0, -1.0, 5.0])).unwrap();
     let text = format!(
-        "format = \"fluut.project/1\"\n[[geometry]]\nid = \"g1\"\npath = \"shaft.step\"\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-4axis-router@1\"\n[[geometry]]\nid = \"g1\"\npath = \"shaft.step\"\n\
          kind = \"step\"\n[[setup]]\nid = \"s1\"\nkind = \"rotary\"\n{setup}"
     );
     std::fs::write(dir.join("p.fluut"), text).unwrap();
@@ -83,6 +83,7 @@ fn indexed(name: &str, angle: f64, stock: &str) -> SetupFrame {
     std::fs::write(dir.join("p.step"), step::two_sided([0.0; 3])).unwrap();
     let text = format!(
         "format = \"fluut.project/1\"
+machine = \"fluut/generic-4axis-router@1\"
 [[geometry]]
 id = \"g1\"
 path = \"p.step\"
@@ -255,7 +256,7 @@ fn with_blank(
     )
     .unwrap();
     let text = format!(
-        "format = \"fluut.project/1\"\n[[geometry]]\nid = \"g1\"\npath = \"shaft.step\"\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[geometry]]\nid = \"g1\"\npath = \"shaft.step\"\n\
          kind = \"step\"\n[[geometry]]\nid = \"g2\"\npath = \"blank.stl\"\nkind = \"stl\"\nunit = \"mm\"\n\
          [[setup]]\nid = \"s1\"\nkind = \"{kind}\"\n\
          geometry = {{ bodies = [\"STEPBODY\"] }}\n{orientation}\n\

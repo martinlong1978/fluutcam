@@ -118,7 +118,7 @@ fn failed_calculations_and_post_errors() {
         print(t.state);
         t.enabled = false;
         print(fluut.project.calculate_all()[0].state);
-        let r = fluut.project.post(fluut.project.setups[0], "one.ngc", #{ post: "fluut/grbl", date: "d", time: "t" });
+        let r = fluut.project.post(fluut.project.setups[0], "one.ngc", #{ post: "fluut/gcode", date: "d", time: "t" });
         print(r.files.len);
         "#,
         s,
