@@ -386,12 +386,18 @@ impl LayeredStock {
     /// plus its distance to the farthest point it stands for, so the answer
     /// is never below the exact one.
     pub fn layers_top_along(&self, a: Point2, b: Point2, r: f64) -> Option<f64> {
+        self.layers_top_along_within(a, b, r, 0.25 * r)
+    }
+
+    /// As [`LayeredStock::layers_top_along`], reaching at most `tol` past
+    /// `r`: the segment is sampled at most `2 tol` apart.
+    pub fn layers_top_along_within(&self, a: Point2, b: Point2, r: f64, tol: f64) -> Option<f64> {
         if self.frame != StockFrame::Planar {
             return None;
         }
         let len = (b - a).length();
-        let n = if r > 0.0 {
-            ((2.0 * len / r).ceil() as usize).clamp(1, 100_000)
+        let n = if tol > 0.0 {
+            ((0.5 * len / tol).ceil() as usize).clamp(1, 100_000)
         } else {
             1
         };

@@ -36,10 +36,12 @@
 //! - **Trim and link.** Cut, lead and ramp passes keep their clear pieces
 //!   (an arc or helix that is cut becomes lines within its tolerance). A
 //!   link or retract that collides is left out. Wherever the moves no
-//!   longer join, the tool goes up to the toolpath's top (its clearance),
-//!   across and plunges down: straight up and down is clear where its ends
-//!   are, because a part that clears the model at one height clears it
-//!   higher up too.
+//!   longer join, the tool goes up to the lowest height from which the
+//!   whole tool clears the model and the stock across the gap, plus the
+//!   toolpath's safety distance ([`Bridges`], #92), across, and plunges
+//!   down; to the toolpath's top (its clearance) when nothing lower clears.
+//!   Straight up and down is clear where its ends are, because a part that
+//!   clears the model at one height clears it higher up too.
 //! - **Report.** One warning per part with the number of places, the length
 //!   of cutting moves left out, the first place, and the stick-out (holder)
 //!   or flute length (flute, shank) that would clear every place.
@@ -54,7 +56,7 @@ use crate::toolpath::{Generated, StrategyInput};
 use fluut_geom::{Aabb3, Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::project::SetupKind;
-use fluut_model::tools::Tool;
+use fluut_model::tools::{Tool, ToolShape};
 use fluut_path::{
     AxisPos, CompSide, FeedRef, Motion, MotionInfo, Pass, PassKind, PathError, Segment,
     ToolpathResult, linearize,
@@ -160,6 +162,9 @@ pub struct Check<'a> {
     stock: Option<StockStart<'a>>,
     /// The tool's cutting profile, to carve each piece into the stock.
     profile: Profile,
+    tool: &'a Tool,
+    /// How far above the material the tool crosses a gap, mm.
+    safety: f64,
 }
 
 impl<'a> Check<'a> {
@@ -178,6 +183,15 @@ impl<'a> Check<'a> {
             rotary,
             stock,
             profile: Profile::of(input.tool),
+            tool: input.tool,
+            safety: fluut_model::resolve::resolve(
+                &input.toolpath.params,
+                input.tool,
+                input.material,
+            )
+            .linking
+            .safety_distance
+            .max(0.0),
         })
     }
 
@@ -242,6 +256,8 @@ impl<'a> Check<'a> {
         if world.model.is_none() && map.is_none() {
             return Ok(g);
         }
+        // The stock the bridges over the gaps start from.
+        let bridge_map = map.clone();
         let passes = g.result.passes();
         // The model, in parallel over the passes.
         let mut checked: Vec<PassOut> = if world.model.is_some() {
@@ -279,10 +295,18 @@ impl<'a> Check<'a> {
             .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Plunge))
             .filter_map(|s| s.start().map(|p| p.xyz.z()))
             .fold(f64::NEG_INFINITY, f64::max);
-        let mut b = Builder::new(top, floor);
+        let mut bridges = Bridges::new(
+            self,
+            &parts,
+            world.model.as_ref(),
+            bridge_map.map(|m| (m, self.stock.as_ref().and_then(StockStart::layers))),
+        );
+        bridges.plan(&gaps(&checked), steps);
+        let mut b = Builder::new(top, floor, Some(bridges));
         let mut zones = Vec::new();
         let mut kept = Vec::new();
         for (p, c) in passes.iter().zip(checked) {
+            steps.check();
             zones.extend(c.zones);
             kept.extend(c.kept);
             for item in c.items {
@@ -534,6 +558,8 @@ struct Rotary<'g> {
     slots: Vec<OnceLock<Option<Frame<'static>>>>,
     /// Largest model radius per X bin.
     bins: Vec<f64>,
+    /// Per primitive: its X range and its largest radius, by start.
+    prims: Vec<(f64, f64, f64)>,
     x0: f64,
     bin: f64,
 }
@@ -566,6 +592,18 @@ impl Rotary<'_> {
         self.bins[lo..=hi]
             .iter()
             .copied()
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// As [`Rotary::bound`], from the primitives themselves: the largest
+    /// radius of a primitive less than `r` along X from `xa` to `xb`.
+    fn reach(&self, xa: f64, xb: f64, r: f64) -> f64 {
+        let (lo, hi) = (xa.min(xb) - r, xa.max(xb) + r);
+        let end = self.prims.partition_point(|p| p.0 < hi);
+        self.prims[..end]
+            .iter()
+            .filter(|p| p.1 > lo)
+            .map(|p| p.2)
             .fold(f64::NEG_INFINITY, f64::max)
     }
 }
@@ -686,6 +724,296 @@ impl Stock<'_> {
     }
 }
 
+/// Drops along a bridge are at most this far apart, mm.
+const BRIDGE_STEP: f64 = 0.2;
+/// A piece of a bridge whose bound is this little above the highest need
+/// found so far is not refined, mm.
+const BRIDGE_TOL: f64 = 0.02;
+
+/// The heights at which the tool crosses the gaps the check leaves (#92):
+/// the lowest tip height from which every part of the tool, and the cutter
+/// itself, clears the model and the stock along the straight move across,
+/// plus the toolpath's safety distance. The stock is the one the check
+/// started from, lowered by every move kept before the gap.
+///
+/// In a rotary Setup the move across turns A, so the model and the stock
+/// count at every angle: their largest radius near the move's X range.
+struct Bridges<'w> {
+    /// The check's parts and, last, the cutter: from the tip up, as wide as
+    /// the tool.
+    parts: Vec<Part>,
+    /// Per part, the cutter whose drops give its need on the model, and how
+    /// far its tip is below the part's: see [`Bridges::new`].
+    cutters: Vec<(Cutter, f64)>,
+    /// The check's parts, as the turned frames of a rotary model know them.
+    checked: Vec<Part>,
+    /// What the model needs of the bridges to come ([`Bridges::plan`]):
+    /// where each ends, its need across and at its end.
+    pre: Vec<(AxisPos, f64, f64)>,
+    /// The bridges built so far.
+    used: usize,
+    model: Option<&'w Model<'w>>,
+    stock: Option<(TopMap, Option<&'w LayeredStock>)>,
+    profile: Profile,
+    rotary: bool,
+    safety: f64,
+}
+
+impl<'w> Bridges<'w> {
+    /// The drops along a bridge are [`BRIDGE_STEP`] (`s`) apart at most.
+    /// Every point of a part between two drops is within `s` along the move
+    /// of one of them, on the side away from it, so a part widened from
+    /// radius `ρ` to `√(ρ² + s²)` at the drops covers the part at every
+    /// position between them. A flat cylinder (the holder, a shank, a flat
+    /// cutter) is widened as it is; a ball or bull cutter by its corner,
+    /// about the same centre, so its tip is lower by the corner's growth.
+    fn new(
+        check: &Check<'w>,
+        parts: &[Part],
+        model: Option<&'w Model<'w>>,
+        stock: Option<(TopMap, Option<&'w LayeredStock>)>,
+    ) -> Bridges<'w> {
+        let tool = check.tool;
+        let s2 = BRIDGE_STEP * BRIDGE_STEP;
+        let wide = |rho: f64| (rho * rho + s2).sqrt();
+        let mut all = parts.to_vec();
+        let mut cutters: Vec<(Cutter, f64)> = Vec::with_capacity(parts.len() + 1);
+        for p in parts {
+            if let Some(c) = Cutter::flat(2.0 * wide(p.radius)) {
+                cutters.push((c, 0.0));
+            }
+        }
+        // The cutter, a little narrower with the same tip, so a wall the
+        // cut only touches does not lift the bridge.
+        let rn = (tool.radius() - FLUTE_GAP).max(PIN);
+        let corner = match tool.shape {
+            ToolShape::Ball | ToolShape::Bull => tool.corner_radius().clamp(0.0, rn),
+            ToolShape::Flat | ToolShape::V | ToolShape::Taper | ToolShape::Drill => 0.0,
+        };
+        let own = if corner > 0.0 {
+            let cw = wide(corner);
+            Cutter::new(2.0 * (rn - corner + cw), cw).map(|c| (c, cw - corner))
+        } else {
+            Cutter::flat(2.0 * wide(rn)).map(|c| (c, 0.0))
+        };
+        if let Some(c) = own {
+            all.push(Part {
+                // Never reported: the cutter itself is not trimmed.
+                kind: PartKind::Flute,
+                radius: rn,
+                bottom: 0.0,
+            });
+            cutters.push(c);
+        }
+        // A part whose cutter could not be made: no bridge below the top.
+        if cutters.len() != all.len() {
+            all.clear();
+        }
+        Bridges {
+            parts: all,
+            cutters,
+            checked: parts.to_vec(),
+            pre: Vec::new(),
+            used: 0,
+            model,
+            stock,
+            profile: check.profile,
+            rotary: check.rotary,
+            safety: check.safety,
+        }
+    }
+
+    /// Takes the cutting moves of `passes` out of the stock.
+    fn carve(&mut self, passes: &[Pass]) {
+        if let Some((map, _)) = &mut self.stock
+            && !passes.is_empty()
+        {
+            map.carve(passes.iter().flat_map(|p| &p.segments), &self.profile);
+        }
+    }
+
+    /// Whether the bridges can be lower than the top.
+    fn usable(&self) -> bool {
+        !self.parts.is_empty()
+    }
+
+    /// Works out, in parallel, what the model needs of the bridges over
+    /// `gaps` (from, to), in the order the builder asks for them.
+    fn plan(&mut self, gaps: &[(AxisPos, AxisPos)], steps: &Progress) {
+        let this = &*self;
+        let pre: Vec<(AxisPos, f64, f64)> = gaps
+            .par_iter()
+            .map(|(c, to)| {
+                steps.check();
+                (*to, this.model_need(c, to), this.model_at(to))
+            })
+            .collect();
+        self.pre = pre;
+        self.used = 0;
+    }
+
+    /// The bridge from `a` to `b`: the height of the move across, never
+    /// below either end, and how low the tool may rapid down to `b` after
+    /// it: the type's own rapid floor `floor`, but no more than the safety
+    /// distance above the highest model and stock within the cutter's
+    /// radius there and never below them, nor below `b`. (The parts that do
+    /// not cut clear at `b`, so they clear higher up too.)
+    fn next(&mut self, a: &AxisPos, b: &AxisPos, floor: f64) -> (f64, f64) {
+        let (across, at) = match self.pre.get(self.used) {
+            Some((to, need, at)) if to.same_bits(b) => (*need, *at),
+            _ => {
+                debug_assert!(self.pre.is_empty(), "the gaps are out of step");
+                (self.model_need(a, b), self.model_at(b))
+            }
+        };
+        self.used += 1;
+        let across = across.max(self.stock_need(a, b));
+        let at = at.max(self.stock_at(b));
+        (
+            (across + self.safety).max(a.xyz.z()).max(b.xyz.z()),
+            floor.min(at + self.safety).max(at).max(b.xyz.z()),
+        )
+    }
+
+    /// The highest model within the cutter's radius of `to`'s axis.
+    fn model_at(&self, to: &AxisPos) -> f64 {
+        let (x, y) = (to.xyz.x(), to.xyz.y());
+        let Some((cut, (c, lift))) = self.parts.last().zip(self.cutters.last()) else {
+            return f64::INFINITY;
+        };
+        match self.model {
+            None => f64::NEG_INFINITY,
+            Some(Model::Flat(f)) => {
+                f.q.top_with(c, x, y, f64::NEG_INFINITY)
+                    .map_or(f64::NEG_INFINITY, |t| t + lift)
+            }
+            Some(Model::Rotary(r)) => {
+                match (
+                    r.frame(&self.checked, to.a.unwrap_or(0.0)),
+                    Cutter::flat(2.0 * (cut.radius + r.shift)),
+                ) {
+                    (Some(f), Some(c)) => {
+                        f.q.top_with(&c, x, y, f64::NEG_INFINITY)
+                            .map_or(f64::NEG_INFINITY, |t| t + r.shift)
+                    }
+                    // No turned frame: the largest radius near `to`.
+                    _ => r.reach(x, x, cut.radius),
+                }
+            }
+        }
+    }
+
+    /// The highest stock within the cutter's radius of `to`'s axis.
+    fn stock_at(&self, to: &AxisPos) -> f64 {
+        let (Some(cut), Some((map, layers))) = (self.parts.last(), &self.stock) else {
+            return f64::NEG_INFINITY;
+        };
+        Stock {
+            layers: *layers,
+            map,
+            rotary: self.rotary,
+        }
+        .top_at(to, cut.radius + EPS)
+        .unwrap_or(f64::NEG_INFINITY)
+    }
+
+    /// The lowest tip height at which no part meets the stock along the
+    /// move (−∞ when no stock is near).
+    fn stock_need(&self, a: &AxisPos, b: &AxisPos) -> f64 {
+        let Some((map, layers)) = &self.stock else {
+            return f64::NEG_INFINITY;
+        };
+        let s = Stock {
+            layers: *layers,
+            map,
+            rotary: self.rotary,
+        };
+        let planar = !self.rotary && map.kind == MapKind::Planar;
+        let (pa, pb) = (xy(a), xy(b));
+        self.parts
+            .iter()
+            .map(|p| {
+                let top = if planar {
+                    // The layers sampled finely: their usual reach of a
+                    // quarter radius past the part would lift a bridge
+                    // beside a wall over the wall.
+                    map.top_along(pa, pb, p.radius).and_then(|m| match layers {
+                        Some(l) => l
+                            .layers_top_along_within(pa, pb, p.radius, BRIDGE_TOL)
+                            .map(|t| t.min(m)),
+                        None => Some(m),
+                    })
+                } else {
+                    Some(s.bound(a, b, p.radius))
+                };
+                top.unwrap_or(f64::NEG_INFINITY) - p.bottom
+            })
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// The lowest tip height at which no part meets the model along the
+    /// move (−∞ when the model is not near).
+    fn model_need(&self, a: &AxisPos, b: &AxisPos) -> f64 {
+        match self.model {
+            None => f64::NEG_INFINITY,
+            Some(Model::Rotary(r)) => self
+                .parts
+                .iter()
+                .map(|p| r.reach(a.xyz.x(), b.xyz.x(), p.radius) - p.bottom)
+                .fold(f64::NEG_INFINITY, f64::max),
+            Some(Model::Flat(f)) => self.flat_need(&f.q, xy(a), xy(b)),
+        }
+    }
+
+    /// Branch and bound along the XY move from `a` to `b`: the primitive
+    /// boxes bound each piece; a piece that could raise the answer is
+    /// halved, with a drop of the widened parts at its middle, until it is
+    /// no longer than [`BRIDGE_STEP`], when the drops at its ends cover it.
+    /// Never below the true need, and at most [`BRIDGE_TOL`] above it (plus
+    /// the widening) where the bound prunes.
+    fn flat_need(&self, q: &SurfaceQuery, a: Point2, b: Point2) -> f64 {
+        let d = b - a;
+        let len = d.length();
+        let at = |t: f64| a + d * t;
+        let drop = |t: f64| -> f64 {
+            let p = at(t);
+            self.parts
+                .iter()
+                .zip(&self.cutters)
+                .filter_map(|(part, (c, lift))| {
+                    q.top_with(c, p.x(), p.y(), f64::NEG_INFINITY)
+                        .map(|tip| tip + lift - part.bottom)
+                })
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let bound = |t0: f64, t1: f64| -> f64 {
+            let (p, r) = (at(t0), at(t1));
+            self.parts
+                .iter()
+                .map(|part| q.bound_within(part.radius, p, r) - part.bottom)
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let mut best = drop(0.0).max(drop(1.0));
+        let mut out = best;
+        let mut stack = vec![(0.0f64, 1.0f64)];
+        while let Some((t0, t1)) = stack.pop() {
+            if (t1 - t0) * len <= BRIDGE_STEP {
+                continue;
+            }
+            let u = bound(t0, t1);
+            if u <= best + BRIDGE_TOL {
+                out = out.max(u);
+                continue;
+            }
+            let tm = 0.5 * (t0 + t1);
+            best = best.max(drop(tm));
+            stack.push((tm, t1));
+            stack.push((t0, tm));
+        }
+        out.max(best)
+    }
+}
+
 /// What the check needs of the Setup and the tool.
 struct World<'g> {
     parts: Vec<Part>,
@@ -749,6 +1077,7 @@ impl<'g> Model<'g> {
             let n = 512usize;
             let bin = ((x1 - x0) / n as f64).max(1e-3);
             let mut bins = vec![f64::NEG_INFINITY; n];
+            let mut prims = Vec::with_capacity(boxes.len());
             for b in &boxes {
                 let i0 = (((b.min.x() - x0) / bin).floor().max(0.0) as usize).min(n - 1);
                 let i1 = (((b.max.x() - x0) / bin).floor().max(0.0) as usize).min(n - 1);
@@ -756,7 +1085,9 @@ impl<'g> Model<'g> {
                 for v in &mut bins[i0..=i1] {
                     *v = v.max(r);
                 }
+                prims.push((b.min.x(), b.max.x(), r));
             }
+            prims.sort_by(|p, q| p.0.total_cmp(&q.0));
             // Steps that move the model by at most ROTARY_SHIFT within
             // half a step, between 0.01° and 1°.
             let want = (2.0 * ROTARY_SHIFT / rmax).clamp(0.01f64.to_radians(), 1f64.to_radians());
@@ -768,6 +1099,7 @@ impl<'g> Model<'g> {
                 shift: rmax * 0.5 * step,
                 slots: (0..count).map(|_| OnceLock::new()).collect(),
                 bins,
+                prims,
                 x0,
                 bin,
             })
@@ -1083,6 +1415,31 @@ impl World<'_> {
     }
 }
 
+/// The gaps the [`Builder`] links round, in its order: where the kept moves
+/// stop and where they start again (as [`Builder::push`] finds them).
+fn gaps(checked: &[PassOut]) -> Vec<(AxisPos, AxisPos)> {
+    let mut out = Vec::new();
+    let mut cur: Option<AxisPos> = None;
+    let mut detached = false;
+    for item in checked.iter().flat_map(|c| &c.items) {
+        match item {
+            Item::Gap => detached = true,
+            Item::Seg(s) => {
+                if let Some(start) = s.start() {
+                    if let Some(c) = cur
+                        && (detached || !c.same_bits(start))
+                    {
+                        out.push((c, *start));
+                    }
+                    detached = false;
+                    cur = s.end().copied();
+                }
+            }
+        }
+    }
+    out
+}
+
 /// A piece of a move: `t0` to `t1`, clear or bad, and what it met.
 #[derive(Copy, Clone, Debug)]
 struct Span {
@@ -1191,8 +1548,8 @@ fn sub(piece: &Segment, t0: f64, t1: f64) -> Option<Segment> {
     })
 }
 
-/// Builds the trimmed passes, linking round each gap at the top.
-struct Builder {
+/// Builds the trimmed passes, linking round each gap at its bridge height.
+struct Builder<'w> {
     passes: Vec<Pass>,
     segs: Vec<Segment>,
     kind: PassKind,
@@ -1203,10 +1560,14 @@ struct Builder {
     /// The tool rapids down to here before it plunges (at most `top`).
     floor: f64,
     tol: f32,
+    /// The bridge heights; `None` crosses every gap at the top.
+    bridges: Option<Bridges<'w>>,
+    /// The passes carved into the bridges' stock so far.
+    carved: usize,
 }
 
-impl Builder {
-    fn new(top: f64, floor: f64) -> Builder {
+impl<'w> Builder<'w> {
+    fn new(top: f64, floor: f64, bridges: Option<Bridges<'w>>) -> Builder<'w> {
         Builder {
             passes: Vec::new(),
             segs: Vec::new(),
@@ -1217,6 +1578,8 @@ impl Builder {
             top,
             floor: floor.min(top),
             tol: 0.01,
+            bridges,
+            carved: 0,
         }
     }
 
@@ -1268,25 +1631,39 @@ impl Builder {
         self.segs.push(seg);
     }
 
-    /// Up to the top, across, rapid down to the floor and plunge to `to`,
-    /// as one link pass.
+    /// Up to the bridge height (the top when nothing lower clears),
+    /// across, rapid down to the entry height above `to` (the floor at the
+    /// toolpath's start) and plunge to `to`, as one link pass.
     fn link(&mut self, to: AxisPos) {
         let high = |p: AxisPos, top: f64| AxisPos {
             xyz: Point3::new(p.xyz.x(), p.xyz.y(), top.max(p.xyz.z())),
             ..p
         };
         let (kind, comp) = (self.kind, self.comp);
+        // With nothing before it, the toolpath starts above `to` at the top.
+        let (h, entry) = match (self.cur, self.bridges.as_mut()) {
+            (Some(c), Some(br)) if br.usable() => {
+                br.carve(&self.passes[self.carved..]);
+                self.carved = self.passes.len();
+                let (h, entry) = br.next(&c, &to, self.floor);
+                (h.min(self.top), entry)
+            }
+            _ => (self.top, self.floor),
+        };
         self.kind = PassKind::Link;
         self.comp = None;
-        let over = high(to, self.top);
-        // With nothing before it, the toolpath starts above `to`.
+        let over = high(to, h);
         if let Some(c) = self.cur {
-            let up = high(c, self.top);
+            let up = high(c, h);
             self.line(c, up, Motion::Retract, FeedRef::Rapid);
             self.line(up, over, Motion::Rapid, FeedRef::Rapid);
         }
         let down = AxisPos {
-            xyz: Point3::new(to.xyz.x(), to.xyz.y(), self.floor.max(to.xyz.z())),
+            xyz: Point3::new(
+                to.xyz.x(),
+                to.xyz.y(),
+                entry.max(to.xyz.z()).min(over.xyz.z()),
+            ),
             ..to
         };
         self.line(over, down, Motion::Rapid, FeedRef::Rapid);
