@@ -359,8 +359,12 @@ dwell unit) is an option with the controller's documented default.
 ### 5.5.3 Dialect (#87)
 
 Every post declares what its controller accepts that no other key covers; posting reads each
-output line against it and stops at the first line with anything else (a refusal naming the
-Setup, the toolpath, the code and the line; no file is written).
+output line against it. Lines with anything else stop the post: no file is written, and the
+error (`EmitError::Dialect`) holds every such line, grouped by reason in the order each reason
+first happened, each line with its Setup, toolpath, file and line number and text; ten lines
+are kept per reason (`DIALECT_LINES_LISTED`) and the rest counted. The session gives one
+`post.dialect` diagnostic per reason, its summary first and a line per detail. A refusal
+(§5.2.5, `Fallback::Refuse`) stops the emitter, so it is reported alone, before any line.
 
 ```toml
 [dialect]

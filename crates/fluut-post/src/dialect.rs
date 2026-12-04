@@ -418,10 +418,7 @@ impl Checker {
                     None => {
                         return Err(Fault {
                             code: rest.to_owned(),
-                            why: format!(
-                                "the comment `{rest}` is not closed with `{}`",
-                                self.comment_end
-                            ),
+                            why: format!("a comment is not closed with `{}`", self.comment_end),
                         });
                     }
                 }
@@ -432,7 +429,7 @@ impl Checker {
             }
             if !c.is_ascii_alphabetic() {
                 let what = if c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | ',') {
-                    format!("the number `{c}` stands without a word letter")
+                    "a number stands without a word letter".to_owned()
                 } else {
                     format!("the character `{c}` is not part of a word or a comment")
                 };
@@ -532,7 +529,7 @@ impl Checker {
                 if !self.letters.contains(&l) {
                     let item = Item::Letter(l);
                     return fault(if self.refused.contains_key(&item) {
-                        self.not_declared(&item, &w.text)
+                        self.not_declared(&item, &l.to_string())
                     } else if matches!(l, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') {
                         format!("the controller has no {l} axis: {l} is not in dialect.words")
                     } else {
@@ -545,16 +542,13 @@ impl Checker {
             }
         }
         if self.integer.contains(&w.letter) && w.number.contains(['.', self.decimal]) {
-            return fault(format!(
-                "{} needs a whole number, not `{}`",
-                w.letter, w.number
-            ));
+            return fault(format!("{} needs a whole number", w.letter));
         }
         if self.max_digits > 0 && digits > self.max_digits as usize {
             return fault(format!(
-                "`{}` has {digits} digits; the controller reads at most {} \
+                "a number has more than {} digits, the most the controller reads \
                  (dialect.max_digits)",
-                w.text, self.max_digits
+                self.max_digits
             ));
         }
         Ok(())

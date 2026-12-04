@@ -273,11 +273,14 @@ Comments in the post's own comment form are skipped. Each other piece of a line 
 - a decimal where the controller needs a whole number (`T1.5`), and a number with more digits than `max_digits`;
 - anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open.
 
-The message names the Setup, the toolpath (or "The program" for the header and the end), the code and the line:
+Nothing is written. FluutCAM reads the whole program and reports every line it refuses, one error per reason, with the lines below it: the Setup, the toolpath (or "The program" for the header and the end), the line number and the line. Ten lines are listed for each reason at most, then how many more there are:
 
 ```
-error post.emit: Setup "Top": cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes; line 9: G59.1
+error post.dialect: cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes (1 line)
+  Setup "Top": line 9: G59.1
 ```
+
+In the window the status bar gives the first reason and a **Cannot post** window lists them all ([Post G-code](Post-G-code)). Where the post also cannot write something else, such as the machine's tool change style, that message comes alone: the program stops there, so its later lines are not read.
 
 Text you type is checked too: a Setup's work offset, and the text of a manual NC item. If your controller accepts a code the post does not list, add it in a post of your own that extends the post. A child post adds to its parent's lists, and takes out what its controller lacks, without copying them:
 

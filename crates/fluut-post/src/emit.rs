@@ -88,20 +88,36 @@ pub enum EmitError {
         capability: Capability,
         what: String,
     },
-    /// A line holds a code, word or form the post's controller does not
-    /// accept (issue #87, `dialect.rs`). Posting stops at the first one.
+    /// Lines hold codes, words or forms the post's controller does not
+    /// accept (issue #87, `dialect.rs`): every such line, by reason.
     #[error("{0}")]
     Dialect(Box<DialectError>),
 }
 
-/// The first line the dialect check rejected, and where it is.
-#[derive(Clone, PartialEq, Debug, thiserror::Error)]
-#[error(
-    "{}: cannot post: {why}; line {}: {text}",
-    place(.setup.as_deref(), .toolpath.as_deref()),
-    line_ref(*.file, *.line)
-)]
+/// The most lines listed for one reason; the rest are counted.
+pub const DIALECT_LINES_LISTED: usize = 10;
+
+/// Every line the dialect check rejected, grouped by reason in the order
+/// each reason first happened (issue #87). No file is written.
+#[derive(Clone, PartialEq, Debug)]
 pub struct DialectError {
+    pub groups: Vec<DialectGroup>,
+}
+
+/// The lines rejected for one reason.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DialectGroup {
+    /// The reason, which names the code, word or form at fault.
+    pub why: String,
+    /// The first lines, at most [`DIALECT_LINES_LISTED`].
+    pub lines: Vec<DialectLine>,
+    /// How many lines in all.
+    pub count: usize,
+}
+
+/// One rejected line and where it is.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DialectLine {
     /// The Setup and toolpath being written, where the line is in one.
     pub setup: Option<String>,
     pub toolpath: Option<String>,
@@ -110,9 +126,91 @@ pub struct DialectError {
     pub line: usize,
     /// The line as it would have been written.
     pub text: String,
-    /// The code, word or text at fault.
-    pub code: String,
-    pub why: String,
+}
+
+impl DialectError {
+    /// How many lines were rejected.
+    pub fn line_count(&self) -> usize {
+        self.groups.iter().map(|g| g.count).sum()
+    }
+
+    /// Adds a rejected line.
+    fn add(&mut self, why: String, line: DialectLine) {
+        let i = match self.groups.iter().position(|g| g.why == why) {
+            Some(i) => i,
+            None => {
+                self.groups.push(DialectGroup {
+                    why,
+                    lines: Vec::new(),
+                    count: 0,
+                });
+                self.groups.len() - 1
+            }
+        };
+        let g = &mut self.groups[i];
+        g.count += 1;
+        if g.lines.len() < DIALECT_LINES_LISTED {
+            g.lines.push(line);
+        }
+    }
+}
+
+impl DialectGroup {
+    /// The reason and how many lines: `the controller does not accept
+    /// G59.1: … (2 lines)`.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} ({} {})",
+            self.why,
+            self.count,
+            if self.count == 1 { "line" } else { "lines" }
+        )
+    }
+
+    /// One entry per listed line, `Setup "Top", toolpath "Pocket": line 9:
+    /// G59.1`, then `and 3 more lines` when more were rejected.
+    pub fn details(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.lines.iter().map(ToString::to_string).collect();
+        let more = self.count - self.lines.len();
+        if more > 0 {
+            out.push(format!(
+                "and {more} more {}",
+                if more == 1 { "line" } else { "lines" }
+            ));
+        }
+        out
+    }
+}
+
+/// Each reason on a line of its own, `cannot post: <summary>`, with its
+/// lines below, indented.
+impl std::fmt::Display for DialectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, g) in self.groups.iter().enumerate() {
+            if i > 0 {
+                f.write_str("\n")?;
+            }
+            write!(f, "cannot post: {}", g.summary())?;
+            for d in g.details() {
+                write!(f, "\n  {d}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for DialectError {}
+
+impl std::fmt::Display for DialectLine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}: line {}: {}",
+            place(self.setup.as_deref(), self.toolpath.as_deref()),
+            line_ref(self.file, self.line),
+            self.text
+        )
+    }
 }
 
 /// Where a line is: `Setup "Top", toolpath "Pocket"`, `Setup "Top"`, or
@@ -165,13 +263,16 @@ enum Val {
 /// Posts `job` with `post`.
 pub fn post(job: &PostJob, post: &CompiledPost) -> Result<PostOutput, EmitError> {
     let mut e = Emitter::new(job, post);
-    let run = e.run();
-    // A line the controller does not accept stops posting (#87); it comes
-    // before any refusal, since the emitter stops at the first of either.
-    if let Some(f) = e.fault.take() {
-        return Err(f);
+    // A refusal stops the emitter, so the lines after it are not checked:
+    // it comes first. Otherwise every line the controller does not accept
+    // is reported (#87).
+    e.run()?;
+    if !e.rejected.groups.is_empty() {
+        return Err(EmitError::Dialect(Box::new(std::mem::replace(
+            &mut e.rejected,
+            DialectError { groups: Vec::new() },
+        ))));
     }
-    run?;
     Ok(e.finish())
 }
 
@@ -239,7 +340,8 @@ struct Emitter<'a> {
     same_tool_file: bool,
     /// The dialect check (#87) and the first line it rejected.
     checker: Checker,
-    fault: Option<EmitError>,
+    /// The lines the dialect check rejected (#87).
+    rejected: DialectError,
     /// The Setup being written, for the dialect check.
     in_setup: Option<usize>,
 }
@@ -289,7 +391,7 @@ impl<'a> Emitter<'a> {
             tool_runs: tool_runs(job),
             same_tool_file: false,
             checker: Checker::new(&cp.post),
-            fault: None,
+            rejected: DialectError { groups: Vec::new() },
             in_setup: None,
         };
         e.init_program_values();
@@ -410,9 +512,6 @@ impl<'a> Emitter<'a> {
             self.setup_rotary(setup);
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
-                if self.fault.is_some() {
-                    return Ok(());
-                }
             }
             self.block("setup_end");
             self.in_setup = None;
@@ -1731,22 +1830,21 @@ impl<'a> Emitter<'a> {
             });
         }
         self.bytes += (text.len() + self.eol.len()) as u64;
-        if self.fault.is_none()
-            && let Err(f) = self.checker.line(&text)
-        {
+        if let Err(f) = self.checker.line(&text) {
             let setup = self.in_setup.and_then(|s| self.job.setups.get(s));
             let toolpath = self
                 .in_toolpath
                 .and_then(|(s, t)| self.job.setups.get(s)?.toolpaths.get(t));
-            self.fault = Some(EmitError::Dialect(Box::new(DialectError {
-                setup: setup.map(|s| s.name.clone()),
-                toolpath: toolpath.map(|t| t.name.clone()),
-                file: self.files.len(),
-                line: self.lines.len() + 1,
-                text: text.clone(),
-                code: f.code,
-                why: f.why,
-            })));
+            self.rejected.add(
+                f.why,
+                DialectLine {
+                    setup: setup.map(|s| s.name.clone()),
+                    toolpath: toolpath.map(|t| t.name.clone()),
+                    file: self.files.len(),
+                    line: self.lines.len() + 1,
+                    text: text.clone(),
+                },
+            );
         }
         self.lines.push(text);
     }

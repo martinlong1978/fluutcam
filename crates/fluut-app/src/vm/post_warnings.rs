@@ -3,35 +3,81 @@
 //! The post warnings window (issue #78): after a post whose fallbacks
 //! changed what the machine does (arcs written as lines, dwells left out),
 //! one row per kind with its summary, which opens to the Setups and
-//! toolpaths where it happened.
+//! toolpaths where it happened. After a post that stopped on lines the
+//! controller does not accept (#87), the same window lists one row per
+//! reason, which opens to the lines.
 
-use crate::jobs::{Jobs, Outcome};
+use crate::jobs::{JobKind, Jobs, Outcome};
 use fluut_post::PostWarning;
+
+/// The code of a post that stopped on lines the controller does not
+/// accept: its message is the summary, then one line per detail.
+pub const DIALECT_CODE: &str = "post.dialect";
+
+/// One row: a summary that opens to its details.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Row {
+    pub summary: String,
+    pub details: Vec<String>,
+}
+
+/// What the window shows.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Shown {
+    /// Nothing was written: the rows say why.
+    pub failed: bool,
+    pub rows: Vec<Row>,
+}
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct PostWarnings {
     /// `Jobs::finished` when the last job was looked at.
     seen: u64,
-    /// The warnings shown, while the window is open.
-    open: Option<Vec<PostWarning>>,
+    /// The rows shown, while the window is open.
+    open: Option<Shown>,
 }
 
 impl PostWarnings {
-    /// Opens the window when a post with warnings has just finished, and
-    /// closes it when a post without warnings has.
+    /// Opens the window when a post with warnings, or a post that stopped
+    /// on lines the controller does not accept, has just finished, and
+    /// closes it when another post has.
     pub fn observe(&mut self, jobs: &Jobs) {
         if jobs.finished == self.seen {
             return;
         }
         self.seen = jobs.finished;
-        if let Some((_, Outcome::Posted { warnings, .. })) = &jobs.last {
-            self.open = (!warnings.is_empty()).then(|| warnings.clone());
+        match &jobs.last {
+            Some((_, Outcome::Posted { warnings, .. })) => {
+                self.open = (!warnings.is_empty()).then(|| Shown {
+                    failed: false,
+                    rows: warnings.iter().map(row).collect(),
+                });
+            }
+            Some((JobKind::Post, Outcome::Failed(d))) => {
+                let rows: Vec<Row> = d
+                    .iter()
+                    .filter(|x| x.code == DIALECT_CODE)
+                    .map(|x| {
+                        let mut lines = x.message.lines();
+                        let first = lines.next().unwrap_or_default();
+                        Row {
+                            summary: first
+                                .strip_prefix("cannot post: ")
+                                .unwrap_or(first)
+                                .to_owned(),
+                            details: lines.map(|l| l.trim().to_owned()).collect(),
+                        }
+                    })
+                    .collect();
+                self.open = (!rows.is_empty()).then_some(Shown { failed: true, rows });
+            }
+            _ => {}
         }
     }
 
-    /// The warnings to show, if the window is open.
-    pub fn shown(&self) -> Option<&[PostWarning]> {
-        self.open.as_deref()
+    /// What to show, if the window is open.
+    pub fn shown(&self) -> Option<&Shown> {
+        self.open.as_ref()
     }
 
     pub fn close(&mut self) {
@@ -39,10 +85,17 @@ impl PostWarnings {
     }
 }
 
+fn row(w: &PostWarning) -> Row {
+    Row {
+        summary: w.summary.clone(),
+        details: w.details.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jobs::JobKind;
+    use fluut_model::Diagnostic;
     use fluut_post::WarningKind;
 
     fn warning() -> PostWarning {
@@ -68,7 +121,13 @@ mod tests {
             },
         ));
         w.observe(&j);
-        assert_eq!(w.shown(), Some(&[warning()][..]));
+        assert_eq!(
+            w.shown(),
+            Some(&Shown {
+                failed: false,
+                rows: vec![row(&warning())]
+            })
+        );
         w.close();
         // The same finished job does not open it again.
         w.observe(&j);
@@ -76,6 +135,45 @@ mod tests {
         // Another job leaves it closed; a post without warnings closes it.
         j.finished = 2;
         j.last = Some((JobKind::Calculate, Outcome::Calculated { count: 1 }));
+        w.observe(&j);
+        assert!(w.shown().is_none());
+    }
+
+    /// A post that stopped on lines the controller does not accept (#87)
+    /// lists each reason with its lines; another failure does not open
+    /// the window.
+    #[test]
+    fn a_post_stopped_by_its_dialect_lists_the_reasons() {
+        let mut j = Jobs::start(|| {});
+        let mut w = PostWarnings::default();
+        j.finished = 1;
+        j.last = Some((
+            JobKind::Post,
+            Outcome::Failed(vec![Diagnostic::error(
+                DIALECT_CODE,
+                "cannot post: the controller does not accept G64: why (2 lines)\n  \
+                 The program: line 3: G64\n  Setup \"Top\": line 9: G64",
+            )]),
+        ));
+        w.observe(&j);
+        assert_eq!(
+            w.shown(),
+            Some(&Shown {
+                failed: true,
+                rows: vec![Row {
+                    summary: "the controller does not accept G64: why (2 lines)".into(),
+                    details: vec![
+                        "The program: line 3: G64".into(),
+                        "Setup \"Top\": line 9: G64".into()
+                    ],
+                }]
+            })
+        );
+        j.finished = 2;
+        j.last = Some((
+            JobKind::Post,
+            Outcome::Failed(vec![Diagnostic::error("post.load", "no such post")]),
+        ));
         w.observe(&j);
         assert!(w.shown().is_none());
     }

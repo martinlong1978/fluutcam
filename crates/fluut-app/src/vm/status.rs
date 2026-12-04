@@ -179,8 +179,12 @@ impl StatusVm {
                 ),
                 Outcome::Cancelled => (tr("job-cancelled"), false),
                 Outcome::Failed(d) => {
+                    // A message of several lines (a post stopped by its
+                    // dialect, #87) gives its first; the window lists the
+                    // rest.
                     let reason = d.first().map(diagnostic).unwrap_or_default();
-                    (tr_args("job-failed", &[("reason", &reason)]), true)
+                    let reason = reason.lines().next().unwrap_or_default();
+                    (tr_args("job-failed", &[("reason", reason)]), true)
                 }
             },
         };
@@ -255,7 +259,7 @@ mod tests {
         }
         let p = std::fs::read_to_string(&src).unwrap().replace(
             "kind     = \"three_axis\"",
-            "kind     = \"three_axis\"\nwork_offset = \"G59.1\"",
+            "kind     = \"three_axis\"\nwork_offset = \"G59.9\"",
         );
         std::fs::write(d.join("boss.fluut"), p).unwrap();
         let mut j = Jobs::start(|| {});
@@ -263,7 +267,7 @@ mod tests {
         j.wait();
         let out = d.join("boss.gcode");
         j.post(crate::jobs::PostRequest {
-            post: "fluut/grbl".into(),
+            post: "fluut/linuxcnc".into(),
             output: out.clone(),
             date: "2026-12-04".into(),
             time: "12:00:00".into(),
@@ -271,9 +275,13 @@ mod tests {
         j.wait();
         let s = StatusVm::new(&j);
         assert!(s.failed, "{}", s.text);
+        // The status bar has the first reason's summary; the lines are in
+        // the window (ui/tests/post_warnings.rs).
         assert!(
-            s.text
-                .contains("Setup \"Top\": cannot post: the controller does not accept G59.1"),
+            s.text.ends_with(
+                "cannot post: the controller does not accept G59.9: it is not in the post's \
+                 dialect.g_codes (1 line)"
+            ),
             "{}",
             s.text
         );

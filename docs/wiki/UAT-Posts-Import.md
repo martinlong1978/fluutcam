@@ -87,7 +87,19 @@ begin FOOTER
 
 ### UAT-PPI-03 Post a project with it
 
-- **Preconditions:** UAT-PPI-01 done; a copy of the `plate` project.
+- **Preconditions:** UAT-PPI-01 done; a copy of the `plate` project. The imported post has no tool table, so give the project a machine whose tool change it can write: make a folder `machines` beside `plate.fluut` with `router.machine.toml`:
+
+  ```toml
+  format  = "fluut.machine/1"
+  id      = "shop/router"
+  version = "1.0"
+  extends = "fluut/generic-3axis-router@1"
+
+  [tool_changer]
+  style = "m6_touch_off"
+  ```
+
+  and in `plate.fluut` change `fluut/generic-3axis-router@1` to `shop/router@1`.
 - **Steps:**
   1. Make a folder `posts` beside `plate.fluut` and copy `router.post.toml` into it.
   2. Run `fluut post plate.fluut --post vectric/router -o plate.tap`.
@@ -226,7 +238,7 @@ UAT-PPI-11 to 16 use the **Import post…** command on the Library tab. They nee
 - **Steps:**
   1. In `posts/router.post.toml`, remove `"M3", ` from `m_codes` in the `[dialect]` section, and run `fluut post plate.fluut --post vectric/router -o plate.tap`.
   2. Put `"M3"` back and run the command again.
-- **Expected:** Step 1: exit status 1, no `plate.tap`, and the error `error post.emit: The program: cannot post: the controller does not accept M3: it is not in the post's dialect.m_codes`, naming the line `N40 S18000 M3`. Step 2: exit status 0, and the program is the one of UAT-PPI-03.
+- **Expected:** Step 1: exit status 1, no `plate.tap`, and the error `error post.dialect: cannot post: the controller does not accept M3: it is not in the post's dialect.m_codes (… lines)`, listing the lines below it, the first `The program: line …: N40 S18000 M3`. Step 2: exit status 0, and the program is the one of UAT-PPI-03.
 - [ ] Pass
 
 ### UAT-PPI-18 A line the check will refuse is named at import
@@ -236,5 +248,5 @@ UAT-PPI-11 to 16 use the **Import post…** command on the Library tab. They nee
   1. Copy `router.pp` to `macro.pp`. In `macro.pp`, change `POST_NAME` to `"UAT macro (mm)"` and add the line `"SET UNITS MM"` after the line `"[N] G21 G90 G17"` in the `HEADER` block. Run `fluut posts import macro.pp -o posts/macro.post.toml`.
   2. Run `fluut post plate.fluut --post vectric/macro -o plate.tap`.
   3. In the window, click **Import post…**, choose `macro.pp` and save it as `macro2.post.toml`.
-- **Expected:** Step 1: exit status 0, `posts/macro.post.toml` is written, and among the warnings ``warning import.pp.dialect: line 24 (HEADER) `SET UNITS MM` will stop posting: the word `S` has no number``. Step 2: exit status 1, no `plate.tap`, and an error `post.dialect` that names the line `SET UNITS MM`. Step 3: the result window lists the same warning, `[import.pp.dialect]`.
+- **Expected:** Step 1: exit status 0, `posts/macro.post.toml` is written, and among the warnings ``warning import.pp.dialect: line 24 (HEADER) `SET UNITS MM` will stop posting: the word `S` has no number``. Step 2: exit status 1, no `plate.tap`, and the error `error post.dialect: cannot post: the word `S` has no number (1 line)`, with the line `SET UNITS MM` below it. Step 3: the result window lists the same warning, `[import.pp.dialect]`.
 - [ ] Pass

@@ -1548,7 +1548,23 @@ impl Session {
             });
         }
         // The post's own warnings are in `cp` and come out first, once.
-        let out = fluut_post::post(&job, &cp).map_err(|e| err("post.emit", e.to_string()))?;
+        let out = fluut_post::post(&job, &cp).map_err(|e| match e {
+            // One error per reason, the summary first and each line below
+            // (#87), as the CLI and the window show them.
+            fluut_post::EmitError::Dialect(d) => d
+                .groups
+                .iter()
+                .map(|g| {
+                    let mut m = format!("cannot post: {}", g.summary());
+                    for line in g.details() {
+                        m.push_str("\n  ");
+                        m.push_str(&line);
+                    }
+                    Diagnostic::error("post.dialect", m)
+                })
+                .collect(),
+            e => err("post.emit", e.to_string()),
+        })?;
         Ok((out, reports))
     }
 

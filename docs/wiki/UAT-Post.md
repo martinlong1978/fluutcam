@@ -399,32 +399,47 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-31 A code the controller does not accept stops the post
 
-- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `mine.post.toml`:
+- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `mine.post.toml`, a post for a LinuxCNC controller that does not take `G64`:
 
   ```toml
   format  = "fluut.post/1"
   id      = "user/mine"
   version = "1.0"
-  extends = "fluut/grbl@1"
+  extends = "fluut/linuxcnc@1"
 
-  [blocks.header]
+  [dialect]
+  remove_g_codes = ["G64"]
+
+  [blocks.toolpath_start]
   mode  = "append"
-  lines = ["G64 P0.01"]
+  lines = ["G64"]
   ```
 - **Steps:**
   1. Run `fluut post boss.fluut --post user/mine -o out.nc` and look at the exit status and the folder.
-  2. Open `boss.fluut` in the window, choose `user/mine` in the Post stage's list and click **Post**; confirm the save dialog.
-  3. Change `extends` to `"fluut/linuxcnc@1"` and run step 1 again.
-- **Expected:** Step 1: exit status 1, no `out.nc`, and the error `error post.emit: The program: cannot post: the controller does not accept G64: it is not in the post's dialect.g_codes; line 8: G64 P0.01`. Step 2: no file is written; the status bar shows the same message, as for any post that cannot be written. Step 3: exit status 0, and `out.nc` has the line `G64 P0.01`.
+  2. Open `boss.fluut` in the window, choose `user/mine` in the Post stage's list and click **Post**; confirm the save dialog. Click the row in the window that opens.
+  3. Delete the `[dialect]` section and its line, and run step 1 again.
+- **Expected:** Step 1: exit status 1, no `out.nc`, and one error, `error post.dialect: cannot post: the controller does not accept G64: it is not in the post's dialect.g_codes (N lines)`, where N is one more than the number of toolpaths. Below it, one line each: first `The program: line 8: G64 P0.01` (LinuxCNC's own header), then `Setup "Top", toolpath "…": line …: G64` for each toolpath, ten at most, then `and … more lines` if there are more. Step 2: no file is written; the status bar shows `Failed: cannot post: the controller does not accept G64: …`, and a **Cannot post** window has one row, which opens to the same lines. **Close** closes it. Step 3: exit status 0, and `out.nc` has the lines `G64 P0.01` and `G64`.
 - [ ] Pass
 
 ### UAT-PST-32 A work offset, or a code another key declares
 
-- **Preconditions:** A copy of `boss` in a work folder. In `boss.fluut`, add `work_offset = "G59.1"` under `kind     = "three_axis"`.
+- **Preconditions:** A copy of `boss` in a work folder. In `boss.fluut`, add `work_offset = "G59.1"` under `kind     = "three_axis"`. Grbl has no M6, so give the project a machine it can post for: make a folder `machines` beside it with `files.machine.toml`:
+
+  ```toml
+  format  = "fluut.machine/1"
+  id      = "shop/files"
+  version = "1.0"
+  extends = "fluut/generic-3axis-router@1"
+
+  [tool_changer]
+  style = "one_file_per_tool"
+  ```
+
+  and in `boss.fluut` change `fluut/generic-3axis-router@1` to `shop/files@1`.
 - **Steps:**
   1. Run `fluut post boss.fluut --post fluut/grbl -o out.gcode`.
   2. Run `fluut post boss.fluut --post fluut/linuxcnc -o out.ngc`.
   3. Open the project in the window, choose `fluut/grbl` and post.
   4. Make `posts/mine.post.toml` that extends `fluut/linuxcnc@1` with `[machine_moves]` `g53 = false` and `[blocks.footer]` `lines = ["G53 G0 Z0"]`, and post with `--post user/mine`.
-- **Expected:** Step 1: exit status 1, no file, and the error starts `Setup "Top": cannot post: the controller does not accept G59.1` (Grbl has `G54` to `G59` only). Step 2: exit status 0; the program has `G59.1` after `(Top)`. Step 3: the status bar shows the error of step 1 and no file is written. Step 4: exit status 1; the error says `the post does not declare machine-coordinate moves (machine_moves.g53), so the controller does not accept G53`.
+- **Expected:** Step 1: exit status 1, no file, and the error `error post.dialect: cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes (1 line)`, with `Setup "Top": line …: G59.1` below it (Grbl has `G54` to `G59` only). Step 2: exit status 0; the program has `G59.1` after `(Top)`. Step 3: no file is written; the status bar shows the error of step 1 and the **Cannot post** window lists it. Step 4: exit status 1; the error says `the post does not declare machine-coordinate moves (machine_moves.g53), so the controller does not accept G53`.
 - [ ] Pass

@@ -444,7 +444,7 @@ fn an_imported_post_accepts_only_what_its_source_writes() {
     let e = post(&reference_job(SuiteOptions::for_post(&cp), prov), &cp).unwrap_err();
     assert!(
         e.to_string()
-            .starts_with("The program: cannot post: the controller does not accept G64"),
+            .starts_with("cannot post: the controller does not accept G64"),
         "{e}"
     );
 }

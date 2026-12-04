@@ -145,7 +145,7 @@ fn a_word_with_too_many_digits_is_refused() {
     ok(&p, "G1 X123.456");
     let f = fault(&p, "G1 X1234.567");
     assert_eq!(f.code, "X1234.567");
-    assert!(f.why.contains("at most 6"), "{}", f.why);
+    assert!(f.why.contains("more than 6 digits"), "{}", f.why);
 }
 
 #[test]

@@ -75,6 +75,8 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 - The built-in posts write **millimetres** whatever unit the project shows.
 - The built-in posts are plain G-code, LinuxCNC, Grbl and LinuxCNC with a rotary axis. There is no Fanuc, Mach3 or similar post yet; you can write one that extends `fluut/gcode` ([Machines and posts](Machines-and-Posts)).
 - The check of the codes a controller accepts reads each line on its own. It does not check which codes may share a line, the longest line a controller takes, or nested comments in other comment forms (later posts add those).
+- Where a post refuses something else as well, such as the machine's tool change style, only that refusal is reported: the program stops there, so the codes in its later lines are not checked until it is fixed.
+- When a post is imported, its lines are read with sample values (a number, a word of text for a name). A line that fails only with some values, such as a tool name with brackets written outside a comment, is not named at import; posting still stops on it.
 - A rotary or indexed Setup needs `fluut/linuxcnc-4x`. The list offers it, but the window does not choose it for you.
 - A folder of machines, posts and tools shared by all projects is not wired in yet. Put copies in each project's folders.
 

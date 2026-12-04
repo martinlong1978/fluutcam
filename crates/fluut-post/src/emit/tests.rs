@@ -1753,6 +1753,23 @@ fn a_machine_can_park_at_the_end_of_each_program() {
     assert!(out.warnings[1].details[0].contains("end of the program"));
 }
 
+fn dialect_error(e: &EmitError) -> &DialectError {
+    match e {
+        EmitError::Dialect(d) => d,
+        _ => panic!("{e:?}"),
+    }
+}
+
+fn at(setup: Option<&str>, toolpath: Option<&str>, line: usize, text: &str) -> DialectLine {
+    DialectLine {
+        setup: setup.map(str::to_owned),
+        toolpath: toolpath.map(str::to_owned),
+        file: 0,
+        line,
+        text: text.to_owned(),
+    }
+}
+
 /// The dialect check (#87): a template that writes a code the post's
 /// declarations do not accept stops posting, naming the Setup, the
 /// toolpath, the code and the line.
@@ -1761,27 +1778,26 @@ fn a_code_the_declarations_forbid_stops_posting() {
     // The test post has no canned cycles: G81 is not declared.
     let c = compiled("[blocks.toolpath_start]\nlines = ['([TOOLPATH_NAME])', 'G81 X0 Y0 Z-1 R1']");
     let e = post(&job(vec![toolpath("Holes", 1, pocket())]), &c).unwrap_err();
-    let EmitError::Dialect(d) = &e else {
-        panic!("{e:?}");
-    };
-    let DialectError {
-        setup,
-        toolpath,
-        file,
-        line,
-        text,
-        code,
-        why,
-    } = d.as_ref();
-    assert_eq!(setup.as_deref(), Some("Top"));
-    assert_eq!(toolpath.as_deref(), Some("Holes"));
-    assert_eq!((*file, *line), (0, 8));
-    assert_eq!(text, "G81 X0 Y0 Z-1 R1");
-    assert_eq!(code, "G81");
-    assert!(why.contains("cycles.supported"), "{why}");
+    let d = dialect_error(&e);
+    assert_eq!(d.groups.len(), 1);
+    let g = &d.groups[0];
+    assert!(g.why.contains("cycles.supported"), "{}", g.why);
+    assert_eq!(g.count, 1);
+    assert_eq!(
+        g.lines,
+        [at(Some("Top"), Some("Holes"), 8, "G81 X0 Y0 Z-1 R1")]
+    );
+    assert_eq!(g.summary(), format!("{} (1 line)", g.why));
+    assert_eq!(
+        g.details(),
+        ["Setup \"Top\", toolpath \"Holes\": line 8: G81 X0 Y0 Z-1 R1"]
+    );
     assert_eq!(
         e.to_string(),
-        format!("Setup \"Top\", toolpath \"Holes\": cannot post: {why}; line 8: G81 X0 Y0 Z-1 R1")
+        format!(
+            "cannot post: {} (1 line)\n  Setup \"Top\", toolpath \"Holes\": line 8: G81 X0 Y0 Z-1 R1",
+            g.why
+        )
     );
 }
 
@@ -1791,31 +1807,25 @@ fn a_code_the_declarations_forbid_stops_posting() {
 fn a_fault_outside_a_toolpath_names_the_program_or_the_setup() {
     let c = compiled("[blocks.header]\nlines = ['G21 G90 G64']");
     let e = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap_err();
-    assert!(
-        e.to_string().starts_with(
-            "The program: cannot post: the controller does not accept G64: it is not in \
-             the post's dialect.g_codes; line 3: G21 G90 G64"
-        ),
-        "{e}"
+    let g = &dialect_error(&e).groups[0];
+    assert_eq!(
+        g.why,
+        "the controller does not accept G64: it is not in the post's dialect.g_codes"
     );
+    assert_eq!(g.details(), ["The program: line 3: G21 G90 G64"]);
     // Grbl has G54 to G59 only (D18).
     let mut j = job(vec![toolpath("A", 1, pocket())]);
     j.setups[0].work_offset = "G59.1".into();
+    j.machine.tool_change = Style::OneFilePerTool;
     let e = post(&j, &builtin("fluut/grbl", "")).unwrap_err();
-    let EmitError::Dialect(d) = &e else {
-        panic!("{e:?}");
-    };
-    let DialectError {
-        setup,
-        toolpath,
-        code,
-        ..
-    } = d.as_ref();
-    assert_eq!((setup.as_deref(), toolpath.as_deref()), (Some("Top"), None));
-    assert_eq!(code, "G59.1");
+    let g = &dialect_error(&e).groups[0];
+    assert!(g.why.contains("G59.1"), "{}", g.why);
+    assert_eq!(g.lines[0].setup.as_deref(), Some("Top"));
+    assert_eq!(g.lines[0].toolpath, None);
     assert!(
-        e.to_string().starts_with("Setup \"Top\": cannot post: "),
-        "{e}"
+        g.details()[0].starts_with("Setup \"Top\": line "),
+        "{:?}",
+        g.details()
     );
 }
 
@@ -1840,12 +1850,63 @@ fn user_text_passed_through_is_checked() {
         ..toolpath("Macro", 1, pocket())
     });
     let e = post(&job(tps), &c).unwrap_err();
+    let g = &dialect_error(&e).groups[0];
     assert!(
-        e.to_string().starts_with(
-            "Setup \"Top\", toolpath \"Macro\": cannot post: the controller does not accept M98"
-        ),
-        "{e}"
+        g.why.starts_with("the controller does not accept M98"),
+        "{}",
+        g.why
     );
+    assert!(
+        g.details()[0].starts_with("Setup \"Top\", toolpath \"Macro\": line "),
+        "{:?}",
+        g.details()
+    );
+}
+
+/// Every line the check rejects is reported, not only the first: one group
+/// per reason in the order each first happened, with its lines, at most
+/// ten listed and the rest counted.
+#[test]
+fn every_rejected_line_is_reported_by_reason() {
+    let c = compiled(
+        "[blocks.header]\nlines = ['G21 G90 G64']\n\
+         [blocks.toolpath_start]\nlines = ['G81 X0 Y0 Z-1 R1', 'G64']",
+    );
+    let names: Vec<String> = (1..=12).map(|i| format!("T{i}")).collect();
+    let tps = names.iter().map(|n| toolpath(n, 1, pocket())).collect();
+    let e = post(&job(tps), &c).unwrap_err();
+    let d = dialect_error(&e);
+    let whys: Vec<&str> = d.groups.iter().map(|g| g.why.as_str()).collect();
+    assert_eq!(whys.len(), 2, "{whys:?}");
+    assert!(whys[0].contains("G64"), "{whys:?}");
+    assert!(whys[1].contains("cycles.supported"), "{whys:?}");
+    // G64: the header and each toolpath.
+    assert_eq!(d.groups[0].count, 13);
+    assert_eq!(d.groups[0].lines.len(), 10);
+    assert_eq!(d.groups[0].lines[0].text, "G21 G90 G64");
+    assert_eq!(d.groups[0].lines[1].toolpath.as_deref(), Some("T1"));
+    assert_eq!(d.groups[0].summary(), format!("{} (13 lines)", whys[0]));
+    let details = d.groups[0].details();
+    assert_eq!(details.len(), 11);
+    assert_eq!(details[10], "and 3 more lines");
+    assert_eq!(d.groups[1].count, 12);
+    assert_eq!(d.groups[1].details()[10], "and 2 more lines");
+    assert_eq!(d.line_count(), 25);
+}
+
+/// A capability the post refuses still stops posting by itself: the lines
+/// after it are not written, so their check would be incomplete.
+#[test]
+fn a_refusal_comes_before_rejected_lines() {
+    let e = post(
+        &styled(Style::M6ToolTable),
+        &builtin(
+            "fluut/grbl",
+            "[blocks.header]\nmode = 'append'\nlines = ['G64']",
+        ),
+    )
+    .unwrap_err();
+    assert!(matches!(e, EmitError::Refused { .. }), "{e:?}");
 }
 
 #[test]
