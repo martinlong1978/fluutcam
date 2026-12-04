@@ -862,7 +862,8 @@ character, comment start and end, text substitutions, file size split, longest m
 else is a template block (`header`, `footer`, `tool_change`, `spindle_on` and so on) that the
 emitter calls on an event. The only warnings the emitter writes are for a dwell and a manual NC
 item that the post has no block for, plus the warnings found while compiling the post. The engine
-does not know what the controller accepts, so it cannot check output against it.
+does not know what the controller accepts, so it cannot check output against it. (Before #87;
+since #87 every post declares its dialect and posting checks each line against it.)
 
 | Capability | Engine today | Needs | Fallback |
 |---|---|---|---|
@@ -894,7 +895,7 @@ does not know what the controller accepts, so it cannot check output against it.
 | Maximum line length | None | `output.max_line_length`; grbl is 80 by default (a build option), most others 256 | Emulate: shorten or drop comments; refuse a motion line that cannot fit |
 | Comment styles | One `comment_start` and `comment_end`; a `comment` block | A set of styles (parentheses, semicolon, colon line) and which are legal; parentheses cannot nest (Mach3, Masso); Centroid has no parentheses | Emulate: reshape or strip comments |
 | Allowed characters | `output.substitute` and `substitute_values` | A per-post allowed set, applied to user text; Masso silently skips a whole line that holds an unprintable character | Emulate: replace; refuse a character with no replacement |
-| Dialect check | None | A checker generated from the declared capabilities that rejects any word, code or form the controller does not accept (design, Validation) | Refuse in tests; warn in the app |
+| Dialect check | Done in #87: every post declares `[dialect]` (`g_codes`, `m_codes`, `words`, `integer_words`, `max_digits`, `percent`, and `free_text` and `any_code` for imported posts); the checker adds the codes the other declarations cover (`dialect::governed`: arcs, cycles, cutter compensation, tool length, G53, park, probe, inverse time, M6, rotary words, O and `%`) and reads every output line. Imported posts declare what their own lines write. Before: none | A checker generated from the declared capabilities that rejects any word, code or form the controller does not accept (design, Validation) | Refuse, in the app and on the command line as in tests (the maintainer's decision): posting stops at the first such line, naming the Setup, the toolpath, the code and the line |
 
 ### Gap list for phase 2
 
@@ -915,7 +916,7 @@ controllers listed are the ones that need it.
 12. **Optional stop mapping.** Marlin, UCCNC and RepRapFirmware.
 13. **Canned cycle word variants and tapping.** G84 in every dialect, G98 and G99, G86 absent on Centroid, Masso has only G73, G81, G82 and G83.
 14. **Path control option.** G61 and G64 with P and Q on some controllers only.
-15. **Dialect check** generated from the declarations. It protects the user on controllers that silently skip a bad line (Masso) or that have no interpreter we can run in CI.
+15. **Dialect check** generated from the declarations. It protects the user on controllers that silently skip a bad line (Masso) or that have no interpreter we can run in CI. Done in #87: a later issue that adds a declaration adds the codes it covers to `dialect::governed` and takes them out of the built-in `[dialect]` lists.
 16. **The tree's other pieces:** rotary B and C mixins, axis lists, the inch mixin.
 
 ## Layer tree check

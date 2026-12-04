@@ -76,6 +76,7 @@ The Vectric `FOOTER` already writes the program's end, so the new post ends with
 | `MIN_ARC_RADIUS`, `MAX_ARC_RADIUS`, `MAXIMUM_ROTATION`, `MAXIMUM_LENGTH` | The same limits |
 | `POST_BASE` | The base file (beside the `.pp`) is read first, and the post's own settings, words and blocks replace the base's |
 | `[nn]` character codes | The character (`[34]` is `"`, `[91]` is `[`) |
+| The codes the lines write | The post's `[dialect]`: the G and M codes and the letters its lines write ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)) |
 
 Placeholders keep their names: `[X]`, `[Y]`, `[Z]`, `[F]`, `[S]`, `[T]`, `[TOOLNAME]`, `[TOOLPATH_NAME]`, `[DATE]`, `[TIME]`, `[SAFEZ]`, `[FP]`, `[FC]`, `[TDIA]` and the others in the [post processor specification](https://github.com/martinlong1978/fluutcam/blob/main/docs/spec/05-postprocessor-engine.md) (§5.4.2) work as in Vectric. Upper and lower case do not matter, as in Vectric. `[POST_NAME]` becomes the post's name.
 
@@ -114,6 +115,13 @@ FluutCAM converts the format as documented, but it has not yet been compared wit
 1. Post a small job with the new post.
 2. Compare the program with one your Vectric software wrote for that machine: the start and end of the program, the tool change, the number formats, the arcs.
 3. Run it in the air first, with the spindle clear of the work.
+
+**The codes it accepts.** The converted post ends with a `[dialect]` section that lists every G and M code and every letter its own lines write. Posting with it stops on any code it does not list, for example a Setup's work offset `G59.1` when the post's lines never write it, with a message that names the Setup, the toolpath, the code and the line. If your controller accepts that code, add it to `g_codes` or `m_codes`. Two more keys appear where they are needed:
+
+- `free_text = true` when some lines write text that is not G-code words (a `:` program number, a macro call with a name, plotter commands). That text passes; the codes and letters that do read as words are still checked.
+- `any_code = true` when a line writes a code from a value (`M[S]`, say): FluutCAM cannot list those codes, so any G or M code passes; the letters are still checked.
+
+An imported post holds no letter to whole numbers: the source's number formats are the controller's.
 
 Differences you will see, which are expected: FluutCAM's own comment lines at the top (the provenance block, written in the post's comment style), and after a tool change or other non-motion block FluutCAM writes every axis again.
 

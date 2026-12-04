@@ -1,6 +1,6 @@
 # UAT: Import posts
 
-Tests of `fluut posts import` (UAT-PPI-01 to 10) and of **Import post…** in the window (UAT-PPI-11 to 16). Part of the [user acceptance tests](UAT). Test files: you make them from the text below (they are hand-written, not from any product). Work in an empty folder with `fluut` on the path, and with a copy of the `plate` reference project for UAT-PPI-03. See [Import posts](Import-Posts).
+Tests of `fluut posts import` (UAT-PPI-01 to 10, 17) and of **Import post…** in the window (UAT-PPI-11 to 16). Part of the [user acceptance tests](UAT). Test files: you make them from the text below (they are hand-written, not from any product). Work in an empty folder with `fluut` on the path, and with a copy of the `plate` reference project for UAT-PPI-03. See [Import posts](Import-Posts).
 
 If you have Vectric software, UAT-PPI-10 also uses one of its own `.pp` files and a G-code file it wrote with that post.
 
@@ -82,7 +82,7 @@ begin FOOTER
 - **Preconditions:** UAT-PPI-01 done.
 - **Steps:**
   1. Open `router.post.toml` in a text editor.
-- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`. The file ends with `[blocks.program_end]` and `mode = "noop"`: the footer writes the end.
+- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`. Near the end, `[blocks.program_end]` with `mode = "noop"`: the footer writes the end. The file ends with a `[dialect]` section: `g_codes = ["G0", "G1", "G2", "G3", "G17", "G21", "G90"]`, `m_codes = ["M3", "M5", "M6", "M30"]` and `words = ["F", "I", "J", "N", "S", "T", "X", "Y", "Z"]`, the codes and letters the post's own lines write.
 - [ ] Pass
 
 ### UAT-PPI-03 Post a project with it
@@ -218,4 +218,13 @@ UAT-PPI-11 to 16 use the **Import post…** command on the Library tab. They nee
   1. Click **Import post…**, choose `child.pp` and save it in the `posts` folder.
   2. In the **Toolpaths** stage click **Calculate all**, and at once open the Library tab and look at **Import post…**.
 - **Expected:** 1: the result window lists ``Base files merged: 1`` and the post id `vectric/child`. 2: while the calculation runs, **Import post…** is greyed out; it works again when the calculation has finished.
+- [ ] Pass
+
+### UAT-PPI-17 The codes an imported post accepts
+
+- **Preconditions:** UAT-PPI-03 done: `plate` with `posts/router.post.toml`.
+- **Steps:**
+  1. In `posts/router.post.toml`, remove `"M3", ` from `m_codes` in the `[dialect]` section, and run `fluut post plate.fluut --post vectric/router -o plate.tap`.
+  2. Put `"M3"` back and run the command again.
+- **Expected:** Step 1: exit status 1, no `plate.tap`, and the error `error post.emit: The program: cannot post: the controller does not accept M3: it is not in the post's dialect.m_codes`, naming the line `N40 S18000 M3`. Step 2: exit status 0, and the program is the one of UAT-PPI-03.
 - [ ] Pass

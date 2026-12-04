@@ -16,6 +16,14 @@ If a toolpath has an error, nothing is written and the status bar says "Cannot p
 
 If the post cannot write something as it is, for example a post without arcs, FluutCAM writes it another way or leaves it out, and tells you: the status bar says "Wrote my-part.ngc with 1 warning", and a **Post warnings** window lists one row per kind, such as "arcs written as lines: 85 moves in 3 toolpaths". Click a row to see each Setup and toolpath, and why. **Close** closes the window. Some things a post cannot write stop the post instead, with a message that names the Setup and the toolpath: tapping without a tapping cycle, cutter compensation in the controller, rotary moves. See [Machines and posts](Machines-and-Posts) for the full list.
 
+A code your controller does not accept also stops the post. Every post lists the codes its controller accepts, and FluutCAM reads each line against that list before it writes the file. A line with anything else, such as `G59.1` as a Setup's work offset on Grbl, writes nothing, and the status bar says why, naming the Setup, the toolpath, the code and the line:
+
+```
+Setup "Top": cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes; line 9: G59.1
+```
+
+Change the work offset, the manual NC item or the post, and post again. See [Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts).
+
 ![Post warnings](images/post-warnings.png)
 
 From the command line, each kind is one line, then one indented line per toolpath:
@@ -36,7 +44,7 @@ Open the file in a text editor. A LinuxCNC program starts like this:
 (FluutCAM 0.1.0)
 (Project: Block)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.2, fluut/linuxcnc@1.2)
+(Layers: fluut/gcode@1.3, fluut/linuxcnc@1.2)
 (Post hash: sha256:...)
 G21
 G17 G40 G49 G80 G90 G94

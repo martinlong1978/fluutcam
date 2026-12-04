@@ -74,6 +74,8 @@ fluut post block.fluut --post fluut/linuxcnc -o block.ngc
 
 A wrong post id exits with 1 and says `error post.load: nope/x: definition not found: nope/x`. A missing `--post` or `-o` exits with 2.
 
+A post that cannot write the project exits with 1 and writes no file. That includes a line with a code the post's controller does not accept: `error post.emit: Setup "Top": cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes; line 9: G59.1` ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)).
+
 Rotary and indexed Setups need `fluut/linuxcnc-4x` (or a post of your own that extends it).
 
 ## `fluut run`
