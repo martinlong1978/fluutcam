@@ -6,7 +6,8 @@
 //! enough stick-out (unchanged), a shank wider than the cutter, the rotary
 //! test shaft, progress and cancel through the check, and the stock: the
 //! Setup's, the in-process stock of earlier toolpaths (finishing too), and
-//! the toolpath's own earlier levels (#47).
+//! the toolpath's own earlier levels (#47). The gaps are crossed only as
+//! high as the whole tool needs, clear of the model and the stock (#92).
 
 mod support;
 
@@ -207,7 +208,7 @@ fn a_short_stick_out_is_trimmed_and_reported() {
     let segs: Vec<&Segment> = r.result.segments().collect();
     assert_eq!(segs.first().unwrap().start().unwrap().xyz.z(), top);
     assert_eq!(segs.last().unwrap().end().unwrap().xyz.z(), top);
-    // Every gap is linked round at the top: a plunge after a rapid there.
+    // Every gap is linked round: no plunge starts above the top.
     let plunges: Vec<&Segment> = segs
         .iter()
         .copied()
@@ -687,4 +688,258 @@ fn a_toolpath_s_own_earlier_levels_count() {
     for d in trimmed(&r) {
         assert!(!d.starts_with("the holder would touch the stock"), "{d}");
     }
+}
+
+// ── Bridges over the gaps (#92) ────────────────────────────────────────
+
+/// The moves across the gaps: horizontal rapids of the link passes below
+/// `below` (the type's own links stay above the material top), with their
+/// index in `segments()`.
+fn bridges(r: &Generated, below: f64) -> Vec<(usize, fluut_path::AxisPos, fluut_path::AxisPos)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    for p in r.result.passes() {
+        for s in &p.segments {
+            if p.kind == PassKind::Link
+                && s.motion().is_some_and(|m| m.motion == Motion::Rapid)
+                && let (Some(a), Some(b)) = (s.start(), s.end())
+                && a.xyz.z() == b.xyz.z()
+                && a.xyz.z() < below
+            {
+                out.push((i, *a, *b));
+            }
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The highest point of the deep pocket within `r` of the XY segment
+/// `a`–`b` (both inside the block): the top (Z 40) when it comes within
+/// `r` of the pocket's edge, else the floor (Z 10). The distance to the
+/// edge is concave inside the pocket, so its least is at an end.
+fn pocket_top_near(a: &fluut_path::AxisPos, b: &fluut_path::AxisPos, r: f64) -> f64 {
+    let d = |p: &fluut_path::AxisPos| {
+        if in_pocket(p) {
+            to_top(p.xyz.x(), p.xyz.y())
+        } else {
+            0.0
+        }
+    };
+    if d(a).min(d(b)) < r { 40.0 } else { 10.0 }
+}
+
+/// The lowest tip of a ball of radius `rb` over the deep pocket along the
+/// XY segment `a`–`b`: over the top or the edge where it comes within
+/// `rb` of it, else on the floor.
+fn ball_over_pocket(a: &fluut_path::AxisPos, b: &fluut_path::AxisPos, rb: f64) -> f64 {
+    let d = |p: &fluut_path::AxisPos| {
+        if in_pocket(p) {
+            to_top(p.xyz.x(), p.xyz.y())
+        } else {
+            0.0
+        }
+    };
+    let d = d(a).min(d(b));
+    if d < rb {
+        40.0 - rb + (rb * rb - d * d).sqrt()
+    } else {
+        10.0
+    }
+}
+
+#[test]
+fn gaps_are_bridged_only_as_high_as_the_tool_needs() {
+    // The holder (Ø20 from 20 mm up) is trimmed near the walls; between
+    // the pieces the tool now crosses at the height the holder and the
+    // ball need over the pocket, not at the top (Z 60).
+    let r = finish("short");
+    let top = r.result.stats().bounds.max.z();
+    let low = bridges(&r, 40.0);
+    assert!(!low.is_empty(), "no bridge below the model's top");
+    for (_, a, b) in &low {
+        let z = a.xyz.z();
+        assert!(
+            pocket_top_near(a, b, 10.0) <= z + 20.0 + 1e-3,
+            "holder: {a:?} {b:?}"
+        );
+        assert!(
+            ball_over_pocket(a, b, 2.98) <= z + 1e-3,
+            "cutter: {a:?} {b:?}"
+        );
+    }
+    // Still up to the top only where nothing lower clears: the start and
+    // end are unchanged, and no plunge starts above the top.
+    let segs: Vec<&Segment> = r.result.segments().collect();
+    assert_eq!(segs.first().unwrap().start().unwrap().xyz.z(), top);
+    assert_eq!(segs.last().unwrap().end().unwrap().xyz.z(), top);
+    // Up and down to the top for each of them would be far longer.
+    let saved: f64 = low.iter().map(|(_, a, _)| 2.0 * (top - a.xyz.z())).sum();
+    assert!(saved > 100.0, "{saved}");
+}
+
+/// Checks every bridge of `r` below `below` against the stock `map` as the
+/// moves before it left it, for the cutter (radius `rc`) and the holder
+/// (radius `rh` from `bottom` up); returns how many it checked.
+fn bridges_clear_the_stock(
+    r: &Generated,
+    tool: &Tool,
+    (mut map, layers): (
+        fluut_cam::stock::TopMap,
+        Option<&fluut_cam::stock::LayeredStock>,
+    ),
+    below: f64,
+    (rc, rh, bottom): (f64, f64, f64),
+) -> usize {
+    use fluut_cam::stock::{MapKind, Profile};
+    let profile = Profile::of(tool);
+    let segs: Vec<&Segment> = r.result.segments().collect();
+    let list = bridges(r, below);
+    let mut done = 0;
+    for &(i, a, b) in &list {
+        map.carve(segs[done..i].iter().copied(), &profile);
+        done = i;
+        let z = a.xyz.z();
+        for (rad, bot) in [(rc, 0.0), (rh, bottom)] {
+            let t = if map.kind == MapKind::Cylindrical {
+                map.radius_near(a.xyz.x(), b.xyz.x(), rad - 1e-3)
+            } else {
+                let p = |q: &fluut_path::AxisPos| fluut_geom::Point2::new(q.xyz.x(), q.xyz.y());
+                let m = map.top_along(p(&a), p(&b), rad - 1e-3);
+                match layers {
+                    Some(l) => m.and_then(|m| {
+                        l.layers_top_along(p(&a), p(&b), rad - 1e-3)
+                            .map(|t| t.min(m))
+                    }),
+                    None => m,
+                }
+            };
+            if let Some(t) = t {
+                assert!(t <= z + bot + 1e-3, "{a:?} {b:?}: stock {t} radius {rad}");
+            }
+        }
+    }
+    list.len()
+}
+
+#[test]
+fn bridges_clear_the_stock_as_it_is_cut() {
+    use fluut_cam::Region2;
+    use fluut_cam::stock::{LayeredStock, TopMap};
+    // 35 mm out clears the model but not the uncut stock up to Z 50: every
+    // move across a gap is above what the passes before it left. (The
+    // Setup's heights know of that stock, so the type's own links are above
+    // it too.)
+    let g = pocket();
+    let t = tp("parallel", "over-model", "");
+    let tl = tool("over-model");
+    let b = stock_above().unwrap();
+    let r = calculate(&StrategyInput {
+        stock: Some(b),
+        env: HeightEnv {
+            setup_clearance: 70.0,
+            stock_top: 50.0,
+            ..env(&g)
+        },
+        ..input(&g, &t, &tl, None)
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(trimmed(&r).len(), 1, "{:?}", r.diagnostics);
+    let top = r.result.stats().bounds.max.z();
+    let map = TopMap::planar(b.min.x(), b.min.y(), b.max.x(), b.max.y(), b.max.z());
+    let n = bridges_clear_the_stock(&r, &tl, (map, None), top, (2.98, 10.0, 35.0));
+    assert!(n > 0, "no move across below the top");
+    for (_, a, b) in bridges(&r, top) {
+        let z = a.xyz.z();
+        assert!(pocket_top_near(&a, &b, 10.0) <= z + 35.0 + 1e-3);
+        assert!(ball_over_pocket(&a, &b, 2.98) <= z + 1e-3);
+    }
+    // 20 mm out after earlier toolpaths faced the block to the model's top
+    // and cleared the pocket: the model trims it, and the bridges in the
+    // pocket stay below its top. That stock is the pocket's own shape, so
+    // the pocket's heights check the bridges against it too.
+    let mut cut = LayeredStock::planar(&b);
+    cut.remove_swept(40.0, &Region2::rect(-2.0, -2.0, 62.0, 62.0));
+    cut.remove_swept(10.0, &Region2::rect(15.0, 15.0, 45.0, 45.0));
+    let r = finish_after("short", &cut);
+    assert_eq!(trimmed(&r).len(), 1, "{:?}", r.diagnostics);
+    let low = bridges(&r, 40.0);
+    assert!(!low.is_empty(), "no bridge below the model's top");
+    for (_, a, b) in low {
+        let z = a.xyz.z();
+        assert!(
+            pocket_top_near(&a, &b, 10.0) <= z + 20.0 + 1e-3,
+            "{a:?} {b:?}"
+        );
+        assert!(pocket_top_near(&a, &b, 2.98) <= z + 1e-3, "{a:?} {b:?}");
+    }
+}
+
+/// The largest radius of the test shaft within `r` of X `x0` to `x1`.
+fn shaft_radius_near(x0: f64, x1: f64, r: f64) -> f64 {
+    let (lo, hi) = (x0.min(x1) - r, x0.max(x1) + r);
+    let mut m = f64::NEG_INFINITY;
+    for (a, b, rad) in [
+        (0.0, 30.0, 15.0),
+        (30.0, 55.0, 200f64.sqrt()),
+        (55.0, 80.0, 8.0),
+    ] {
+        if hi >= a && lo <= b {
+            m = m.max(rad);
+        }
+    }
+    m
+}
+
+#[test]
+fn rotary_gaps_are_bridged_below_the_clearance_radius() {
+    // The 5 mm stick-out over the Ø16 part: the tool goes out only as far
+    // as the holder needs over the square's corners, A turning across.
+    // The type's own links are at radius 22.
+    let r = rotary("f6-short", 0.0);
+    let low = bridges(&r, 20.0);
+    assert!(!low.is_empty(), "no bridge below the type's links");
+    for (_, a, b) in &low {
+        let z = a.xyz.z();
+        let (x0, x1) = (a.xyz.x(), b.xyz.x());
+        assert!(
+            shaft_radius_near(x0, x1, 10.0) <= z + 5.0 + 1e-3,
+            "holder: {a:?} {b:?}"
+        );
+        assert!(
+            shaft_radius_near(x0, x1, 3.0) <= z + 1e-3,
+            "cutter: {a:?} {b:?}"
+        );
+    }
+    // Against the uncut Ø34 cylinder too, as the passes before each bridge
+    // left it.
+    let r = rotary("f6-short", 17.0);
+    let map = fluut_cam::stock::TopMap::cylindrical(17.0, -1.0, 81.0);
+    let n = bridges_clear_the_stock(&r, &tool("f6-short"), (map, None), 20.0, (2.98, 10.0, 5.0));
+    assert!(n > 0, "no bridge below the type's links");
+    for (_, a, b) in bridges(&r, 20.0) {
+        let z = a.xyz.z();
+        assert!(shaft_radius_near(a.xyz.x(), b.xyz.x(), 10.0) <= z + 5.0 + 1e-3);
+    }
+}
+
+/// The highest place a plunge starts.
+fn highest_plunge(r: &Generated) -> f64 {
+    r.result
+        .segments()
+        .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Plunge))
+        .map(|s| s.start().unwrap().xyz.z())
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+#[test]
+fn after_a_bridge_the_tool_plunges_no_higher_than_the_type_does() {
+    // Against the uncut Ø34 cylinder the type rapids down to the stock's
+    // radius and feeds from there; after a bridge the tool rapids down as
+    // far, not only to the safety distance above the stock.
+    let plain = rotary("f6", 17.0);
+    let r = rotary("f6-short", 17.0);
+    assert!(!trimmed(&r).is_empty());
+    let (p, q) = (highest_plunge(&plain), highest_plunge(&r));
+    assert!(q <= p + 1e-6, "{q} above {p}");
 }
