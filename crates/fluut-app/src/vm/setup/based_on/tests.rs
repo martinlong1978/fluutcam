@@ -133,15 +133,12 @@ fn basing_on_a_parent_inherits_the_equal_values_and_keeps_the_rest() {
     assert_eq!(st.based_on.as_deref(), Some("s1"));
     // What equals Top's is inherited again; the angle (180, not 0) stays.
     assert_eq!(st.kind, None);
-    assert_eq!(st.machine, None);
     assert_eq!(st.orientation, None);
     assert_eq!(st.zero, None);
     assert_eq!(st.stock, None);
     assert!(st.index_angle.is_some());
     let r1 = resolved(&s, "s2");
     assert_eq!(r1.to_setup(), r0.to_setup());
-    // The project's machine (#95).
-    assert_eq!(r1.origin("machine"), &FieldOrigin::Default);
     assert_eq!(r1.origin("index_angle"), &FieldOrigin::Local);
     // Undo is one step: detached again.
     j.undo();
@@ -160,11 +157,11 @@ fn a_new_root_setup_based_on_another_keeps_what_differs() {
     let s = apply(&mut j, base_on_edit(&s, &id, Some("s1")).unwrap());
     let st = s.project.setup(&id).unwrap();
     // The material and the zero are Turn's; the kind and stock are not,
-    // so they stay the Setup's own. The machine is the project's (#95).
+    // so they stay the Setup's own.
     assert_eq!(st.material, None);
     assert_eq!(st.zero, None);
     assert_eq!(st.kind, Some(SetupKind::Indexed));
-    assert!(st.machine.is_none() && st.stock.is_some());
+    assert!(st.stock.is_some());
     assert_eq!(resolved(&s, &id).to_setup(), r0.to_setup());
 }
 

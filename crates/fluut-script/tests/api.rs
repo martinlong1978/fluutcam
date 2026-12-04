@@ -81,6 +81,46 @@ fn spec_example() {
     assert_eq!(o.undo.unwrap().label, "Script test.rhai");
 }
 
+/// #95: a script meets the same refusal as the window: no rotary Setup on
+/// a machine without a rotary axis, by adding one or by changing a kind,
+/// and no change to such a machine while rotary Setups exist.
+#[test]
+fn scripts_cannot_put_a_rotary_setup_on_a_three_axis_machine() {
+    let (s, _dir, perm) = open("block", "rotary_refused");
+    let (o, c) = on(
+        r#"
+        let p = fluut.project;
+        try { p.add_setup(#{ name: "Turn", kind: "rotary" }) } catch (e) { print(e) }
+        let top = p.setup("s1");
+        try { top.kind = "indexed" } catch (e) { print(e) }
+        print(p.setups.len);
+        p.machine = "fluut/generic-4axis-router@1";
+        top.kind = "indexed";
+        try { p.machine = "fluut/generic-3axis-router@1" } catch (e) { print(e) }
+        print(p.machine);
+        "#,
+        s,
+        perm,
+    );
+    ok(&o, &c);
+    let l: Vec<String> = c.lines().into_iter().map(|(_, l)| l).collect();
+    assert_eq!(l.len(), 5, "{l:?}");
+    for m in &l[..2] {
+        assert!(
+            m.contains("`fluut/generic-3axis-router@1` has no rotary axis")
+                && m.contains("change the project machine first"),
+            "{m}"
+        );
+    }
+    assert_eq!(l[2], "1");
+    assert!(
+        l[3].contains("`Top`") && l[3].contains("change their kind or delete them first"),
+        "{}",
+        l[3]
+    );
+    assert_eq!(l[4], "fluut/generic-4axis-router@1");
+}
+
 #[test]
 fn project_members() {
     let (s, dir, perm) = open("block", "project_members");

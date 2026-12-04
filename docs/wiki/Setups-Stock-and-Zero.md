@@ -1,6 +1,6 @@
 # Setups, stock and work zero
 
-A **Setup** holds everything the toolpaths in it share: which bodies are machined, how the part is turned relative to the machine, the stock, the work zero, the machine and the material. This page explains each part. You change most of them in the window, in the inspector of the Setup (see [Add a Setup](Add-a-Setup)). The sections below also show how each one is written in the project file, which you only need if you prefer a text editor or want to script a change. If you edit the `.fluut` file in a text editor, close the project in FluutCAM first, or reopen it afterwards.
+A **Setup** holds everything the toolpaths in it share: which bodies are machined, how the part is turned relative to the machine, the stock, the work zero and the material. The machine is the project's. This page explains each part. You change most of them in the window, in the inspector of the Setup (see [Add a Setup](Add-a-Setup)). The sections below also show how each one is written in the project file, which you only need if you prefer a text editor or want to script a change. If you edit the `.fluut` file in a text editor, close the project in FluutCAM first, or reopen it afterwards.
 
 See [Add a Setup](Add-a-Setup) for adding one from the window.
 
@@ -28,7 +28,7 @@ Select a Setup in the Browser and use its inspector. The lists offer only choice
 - **Kind.** Rotary and Indexed share their values. Changing to or from 3-axis also rewrites the orientation, the work zero, the stock and the clearance to the defaults of the new kind (one undo step).
 - **Bodies.** A check box for each body, and **Pick** to choose on the model.
 - **Scale and mirror.** **Scale, all axes** takes one factor for the model (for example `25.4` for a model drawn in inches). **Mirror X**, **Mirror Y** and **Mirror Z** flip the model across the model's own planes. Both are about the model's origin, and the Setup's stock, zero and handles follow.
-- **Orientation.** The tool axis and X axis, or the model axis laid along the machine's rotary axis (**Model axis along A (X)**, named from the Setup's machine) and the A = 0 direction. A list of model directions, or **Pick** a face, an edge or an axis arrow of the model. **A = 0 toward** offers only the directions square to the rotary axis, and a new rotary axis brings a valid A = 0 direction in the same undo step.
+- **Orientation.** The tool axis and X axis, or the model axis laid along the machine's rotary axis (**Model axis along A (X)**, named from the project's machine) and the A = 0 direction. A list of model directions, or **Pick** a face, an edge or an axis arrow of the model. **A = 0 toward** offers only the directions square to the rotary axis, and a new rotary axis brings a valid A = 0 direction in the same undo step.
 - **Work zero.** A 3-axis Setup offers the four top corners, the centre of the top, the four bottom corners, and a point on the model. A rotary or indexed Setup offers the left end, the right end, or a position along the axis.
 - **Inherited values.** In a Setup based on another, each list starts with the inheritance, "From Setup 1 (value)", shown muted while the value is the parent's. Choose another entry to override it, and the first entry to take the parent's back. An inherited number or check box is muted with "from Setup 1" under it; one of the Setup's own has **Use Setup 1's value**. "Material left by Setup 1" in the **Stock** list is a kind of stock (the material the parent's toolpaths left), not the inheritance of the parent's stock.
 
@@ -43,7 +43,7 @@ Lengths follow the project unit. Each change is one undo step.
 
 ## Machine and material
 
-- `machine = "fluut/generic-3axis-router@1"` names the machine definition and its version. See [Machines and posts](Machines-and-Posts). The machine says what your machine can do: its travel limits, spindle range, rotary axis and tool changer. A Setup without the key uses its parent's machine, or else the project's, which the project file names after `units`; every Setup has a machine. An empty value (`machine = ""`) is an error.
+- A Setup has no `machine` key: every Setup uses the project's machine, which the project file names after `units` (`machine = "fluut/generic-3axis-router@1"`). See [Machines and posts](Machines-and-Posts#the-projects-machine). A `machine` line in a Setup is ignored with a warning.
 - `material = "MDF"` picks the cutting data (feeds, speeds, stepover, step-down) of the tools: a tool's preset for that material. A toolpath whose tool has no preset for the material cannot find its feeds and reports "has no value and the tool has no preset for the Setup's material". See [Tools](Tools).
 - `work_offset = "G54"` is the work coordinate system the program selects.
 
@@ -141,7 +141,7 @@ In the window, type the angle in **Index angle**, or drag the **dial** on the mo
 
 ## Based on another Setup
 
-`based_on = "s1"` names an earlier Setup. Keys the new Setup leaves out come from the parent, and follow later changes to the parent. The parent must come first in the file. Toolpaths are never inherited. When a Setup has `stock = { kind = "from_previous" }`, it keeps the parent's machine, bodies, scale, rotary axis and work zero, and may change only its kind, index angle, region and clearance. Anything else is an error, because the carried-over stock would no longer line up with the part.
+`based_on = "s1"` names an earlier Setup. Keys the new Setup leaves out come from the parent, and follow later changes to the parent. The parent must come first in the file. Toolpaths are never inherited. When a Setup has `stock = { kind = "from_previous" }`, it keeps the parent's bodies, scale, rotary axis and work zero, and may change only its kind, index angle, region and clearance. Anything else is an error, because the carried-over stock would no longer line up with the part.
 
 The reference project `flipside` is a worked example: two indexed Setups, 0 and 180 degrees, the second based on the first.
 

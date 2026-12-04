@@ -112,7 +112,6 @@ fn field_of(key: &str) -> Option<&'static str> {
     Some(match parts.as_slice() {
         ["kind"] => "kind",
         ["material"] => "material",
-        ["machine"] => "machine",
         ["work_offset"] => "work_offset",
         ["index_angle"] => "index_angle",
         ["orientation", ..] => "orientation",
@@ -192,7 +191,7 @@ fn inheritance(s: &Snapshot, r: &ResolvedSetup, groups: &mut [GroupVm]) {
         let from = name(&source);
         if let RowWidget::Choice(o) = &mut row.widget {
             // An empty choice would be "inherit" again.
-            if matches!(row.key.as_str(), "material" | "machine") {
+            if row.key == "material" {
                 o.retain(|(v, _)| !v.is_empty());
             }
             let label = match theirs.get(&row.key) {
@@ -480,11 +479,6 @@ fn options(
 }
 
 fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
-    let machines = s
-        .machines
-        .iter()
-        .filter(|m| !r.kind.is_rotary() || m.rotary)
-        .map(|m| (m.reference.clone(), data(&m.name)));
     let materials = s.tools.materials().into_iter().map(|m| (m.clone(), m));
     let offsets = WORK_OFFSETS.iter().map(|o| ((*o).to_owned(), data(*o)));
     let plain = |key: &str, id: &str, widget, value: String| RowVm {
@@ -520,12 +514,6 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
             "setup-material",
             options(materials, r.material.as_deref(), true),
             r.material.clone().unwrap_or_default(),
-        ),
-        plain(
-            "machine",
-            "setup-machine",
-            options(machines, Some(&r.machine), false),
-            r.machine.clone(),
         ),
         plain(
             "work_offset",
@@ -617,7 +605,7 @@ impl SetupVm {
             },
             info: {
                 let mut info = vec![(tr("setup-toolpaths"), toolpaths.to_string())];
-                // How the Setup's machine changes tools (#80); Edit
+                // How the project's machine changes tools (#80); Edit
                 // machine… changes it.
                 if let Some(m) = s.machines.iter().find(|c| c.reference == r.machine) {
                     info.push((
@@ -644,7 +632,6 @@ fn row_help(key: &str, rotary: bool) -> Option<&'static str> {
         ["name"] => "help-setup-name",
         ["kind"] => "help-setup-kind",
         ["material"] => "help-setup-material",
-        ["machine"] => "help-setup-machine",
         ["work_offset"] => "help-setup-work_offset",
         ["index_angle"] => "help-setup-index_angle",
         ["bodies", "all"] => "help-setup-bodies-all",
@@ -909,16 +896,6 @@ fn a_zero_for(
         .map(AxisPick::Axis)
         .find(|p| along(s, setup, axis, p) == Some(false))
         .or(current)
-}
-
-/// The machine Setup `id` has without one of its own: its parent's, else
-/// the project's (#95).
-fn inherited_machine(snap: &Snapshot, id: &str) -> String {
-    snap.project
-        .setup(id)
-        .and_then(|s| s.based_on.as_deref())
-        .and_then(|p| fluut_model::setup::resolve_setup(&snap.project, p).ok())
-        .map_or_else(|| snap.project.machine.clone(), |p| p.machine)
 }
 
 /// The machine's rotary axis as a Setup sees it.
@@ -1448,18 +1425,9 @@ pub fn setup_edit(snap: &Snapshot, setup: &str, key: &str, text: &str) -> Result
         "material" if text.is_empty() => {
             return Ok(Edit::set_setup_field(setup, "material", None));
         }
-        // Every Setup has a machine (#95): the one it would inherit is
-        // chosen by removing its own.
-        "machine" if text.is_empty() || text == inherited_machine(snap, setup) => {
-            return Ok(Edit::set_setup_field(setup, "machine", None));
-        }
         "material" => {
             t.material = Some(text.to_owned());
             "material"
-        }
-        "machine" => {
-            t.machine = Some(text.to_owned());
-            "machine"
         }
         "work_offset" => {
             t.work_offset = Some(text.to_owned());

@@ -36,8 +36,7 @@ pub const DEFAULT_MATERIAL: &str = "MDF";
 /// Machine of a new project (#95): the generic 3-axis router.
 pub const MACHINE_THREE_AXIS: &str = fluut_model::machine::DEFAULT_MACHINE;
 
-/// Machine of a new rotary or indexed Setup when the project's machine has
-/// no rotary axis.
+/// The built-in machine with a rotary axis.
 pub const MACHINE_ROTARY: &str = "fluut/generic-4axis-router@1";
 
 /// Extra radius and length of a new cylinder stock around the model, mm.
@@ -46,10 +45,10 @@ const CYLINDER_ALLOWANCE: f64 = 1.0;
 /// Clearance of a new rotary Setup beyond the stock radius, mm.
 const CYLINDER_CLEARANCE: f64 = 10.0;
 
-/// A machine a Setup can name.
+/// A machine the project can be on.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MachineChoice {
-    /// `id@major`, as a Setup's `machine` holds it.
+    /// `id@major`, as the project's `machine` holds it.
     pub reference: String,
     pub name: String,
     /// It has a rotary axis.
@@ -560,14 +559,22 @@ impl Session {
             None => {
                 s.kind = Some(kind);
                 s.material = Some(DEFAULT_MATERIAL.to_owned());
-                // The project's machine, unless the Setup needs a rotary
-                // axis that machine does not have (#95).
+                // Every Setup uses the project's machine (#95): a rotary
+                // or indexed Setup needs a rotary axis on it.
                 if kind.is_rotary() {
                     let rotary = self
                         .resolve_machine(&self.project.machine)
                         .is_ok_and(|m| m.has_rotary());
                     if !rotary {
-                        s.machine = Some(MACHINE_ROTARY.to_owned());
+                        return Err(Diagnostic::error(
+                            "setup.add.machine",
+                            format!(
+                                "a {kind} Setup needs a machine with a rotary axis, and the \
+                                 project's machine `{}` has none: change the project machine \
+                                 first",
+                                self.project.machine
+                            ),
+                        ));
                     }
                     self.rotary_defaults(&mut s)?;
                 } else {

@@ -559,9 +559,10 @@ fn a_new_project_asks_for_its_machine() {
     );
 }
 
-/// #95: the title bar changes the project's machine, one undo step; a
-/// Setup's own list has no "None", and choosing the machine it would
-/// inherit takes its own away.
+/// #95: the title bar changes the project's machine, one undo step. The
+/// Setup inspector has no machine of its own. While a Setup is rotary or
+/// indexed, a machine without a rotary axis is refused, and the status bar
+/// names the Setup.
 #[test]
 fn the_project_machine_is_chosen_on_the_title_bar() {
     let mut h = harness();
@@ -575,26 +576,36 @@ fn the_project_machine_is_chosen_on_the_title_bar() {
     let s = snapshot(&mut h);
     assert_eq!(s.project.machine, "fluut/generic-4axis-router@1");
     assert_eq!(s.undo_label.as_deref(), Some("Change project machine"));
-    // The Setup's own list: machines only.
+    // The Setup's inspector: no Machine list.
     app(&mut h).ui.selection = Selection::Setup("s1".into());
     h.run_steps(3);
-    h.get_by_role_and_label(Role::ComboBox, "Machine").click();
-    h.run_steps(2);
-    assert!(h.query_by_label("None").is_none());
-    let r = snapshot(&mut h).revision;
-    h.get_by_label("Generic 3-axis router").click();
-    h.run_steps(2);
-    newer(&mut h, r);
-    let s = snapshot(&mut h);
-    assert_eq!(
-        s.project.setups[0].machine.as_deref(),
-        Some("fluut/generic-3axis-router@1")
+    assert!(
+        h.query_by_role_and_label(Role::ComboBox, "Machine")
+            .is_none()
     );
-    // The project's machine again: the Setup's own goes.
-    let r = s.revision;
-    choose(&mut h, "Machine", "Generic router with rotary axis");
+    let r = snapshot(&mut h).revision;
+    choose(&mut h, "Kind", "Indexed");
     newer(&mut h, r);
-    assert_eq!(snapshot(&mut h).project.setups[0].machine, None);
+    let before = snapshot(&mut h).project.clone();
+    choose(&mut h, "Project machine", "Generic 3-axis router");
+    settle(&mut h);
+    assert_eq!(snapshot(&mut h).project, before);
+    h.get_by_label_contains("rotary or indexed Setups `Top` need one");
+}
+
+/// #95: New Rotary Setup on a project whose machine has no rotary axis is
+/// refused with the way out; nothing is added.
+#[test]
+fn a_rotary_setup_is_refused_on_a_three_axis_project() {
+    let mut h = harness();
+    h.step();
+    open(&mut h, project("block"));
+    stage(&mut h, "SETUP");
+    let before = snapshot(&mut h).project.clone();
+    h.get_by_label("New Rotary Setup").click();
+    settle(&mut h);
+    assert_eq!(snapshot(&mut h).project, before);
+    h.get_by_label_contains("change the project machine first");
 }
 
 #[test]

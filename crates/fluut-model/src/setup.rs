@@ -21,14 +21,13 @@ pub enum FieldOrigin {
     Local,
     /// From this Setup (the nearest ancestor that sets it).
     Inherited(String),
-    /// The default for the Setup kind; for `machine`, the project's machine.
+    /// The default for the Setup kind.
     Default,
 }
 
 /// The inheritable fields, in file order.
-pub const INHERITED_FIELDS: [&str; 12] = [
+pub const INHERITED_FIELDS: [&str; 11] = [
     "kind",
-    "machine",
     "material",
     "work_offset",
     "geometry",
@@ -48,8 +47,8 @@ pub struct ResolvedSetup {
     pub name: String,
     pub based_on: Option<String>,
     pub kind: SetupKind,
-    /// `id@major`: the Setup's own, else its parent's, else the project's
-    /// machine (#95).
+    /// The project's machine, `id@major`: every Setup uses it (#95). Not a
+    /// Setup field; it is here so the Setup's hash and its users have it.
     pub machine: String,
     pub material: Option<String>,
     pub work_offset: String,
@@ -83,7 +82,6 @@ impl ResolvedSetup {
     pub fn to_setup(&self) -> Setup {
         let mut s = Setup::new(&self.id, &self.name);
         s.kind = Some(self.kind);
-        s.machine = Some(self.machine.clone());
         s.material = self.material.clone();
         s.work_offset = Some(self.work_offset.clone());
         s.geometry = Some(self.geometry.clone());
@@ -229,9 +227,7 @@ fn merge(s: &Setup, parent: Option<&ResolvedSetup>, project_machine: &str) -> Re
     let kind = pk
         .take("kind", &s.kind, |p| Some(p.kind))
         .unwrap_or(SetupKind::ThreeAxis);
-    let machine = pk
-        .take("machine", &s.machine, |p| Some(p.machine.clone()))
-        .unwrap_or_else(|| project_machine.to_owned());
+    let machine = project_machine.to_owned();
     let material = pk.take("material", &s.material, |p| p.material.clone());
     let work_offset = pk
         .take("work_offset", &s.work_offset, |p| {
@@ -393,9 +389,6 @@ fn check(r: &ResolvedSetup, parent: Option<&ResolvedSetup>) -> Vec<Diagnostic> {
             ),
             Some(p) => {
                 let mut changed = Vec::new();
-                if r.machine != p.machine {
-                    changed.push("machine");
-                }
                 if r.geometry != p.geometry {
                     changed.push("geometry");
                 }

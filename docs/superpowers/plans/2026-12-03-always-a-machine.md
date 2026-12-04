@@ -11,24 +11,28 @@ skipped speed, feed and travel checks, the changer taken as automatic) go.
   error names the key and the fix (`add machine = "fluut/generic-3axis-router@1" after units`).
   No migration: FluutCAM has no outside users yet, so the sample projects and fixtures are
   updated instead.
-- **A Setup may still name its own machine.** Resolution: the Setup's own `machine`, else its
-  `based_on` parent's, else the project's. `ResolvedSetup::machine` becomes a `String`. A Setup
-  `machine = ""` is a read error.
-- **Unknown machines are an error when the project is opened.** `Session::open_with` fails with
-  `setup.machine.unknown` (or `setup.machine.project`) naming the reference, the Setups that use
-  it and the fix (add the file to `machines/`, or name a machine FluutCAM has). This replaces the
-  warning `setup.machine.missing`, after which the project was posted as with no machine. An edit
-  that names a machine the library does not have is refused.
+- **One machine per project** (maintainer, rework). A Setup has no `machine` field: every Setup
+  uses the project's. A `machine` key in a Setup is an unknown key (a load warning), with no
+  migration. `ResolvedSetup::machine` is the project's machine, kept there so the Setup's hash
+  changes with it.
+- **An unknown machine is an error when the project is opened.** `Session::open_with` fails with
+  `project.machine.unknown` naming the reference and the fix (add the file to `machines/`, or
+  name a machine FluutCAM has). This replaces the warning `setup.machine.missing`, after which
+  the project was posted as with no machine. An edit that names a machine the library does not
+  have is refused. The wiki-reference generator knows the `project.` prefix.
 - **Default machine:** `fluut/generic-3axis-router@1` (`fluut_core::MACHINE_THREE_AXIS`).
-- **New Setups** take the project's machine (no local key). A new rotary or indexed Setup on a
-  project machine without a rotary axis names `fluut/generic-4axis-router@1` itself, as today.
+- **Rotary and indexed Setups need a project machine with a rotary axis.** Nothing is picked
+  for them. `Session::apply` refuses any edit that would leave a new rotary or indexed Setup on a
+  machine without one (add, kind change, based_on, move, group), so the ribbon, the context
+  menu, the inspector and scripts all meet it; `add_setup` refuses first with
+  `setup.add.machine`. Changing the project machine to one without a rotary axis while such
+  Setups exist is refused too, naming the Setups. A file read with such a Setup still opens.
 - **Window:** the New project prompt (after the native file dialog) asks for the unit and the
   machine: a list of the built-in machines and those in the chosen folder, the generic 3-axis
   router first selected. The title bar has a **Project machine** list beside the unit badge
   (a project setting like the unit; in the ribbon it pushed the selection group under the pinned
-  groups at 1440 px). The Setup inspector's **Machine** list
-  has no "None": it lists the machines, and choosing the machine the Setup would inherit removes
-  the Setup's own key.
+  groups at 1440 px). The Setup inspector has no
+  **Machine** row. The Machines window's "Used by" says "The project".
 - **Command line and scripts:** `fluut` has no command that makes a project; scripts do:
   `fluut.new_project(units)` uses the default machine, `fluut.new_project(units, machine)` names
   one; `project.machine` reads and sets it.
@@ -57,7 +61,7 @@ skipped speed, feed and travel checks, the changer taken as automatic) go.
    machines, `new_project(path, units, machine)`, `add_setup` without a local machine, no
    `MachineInfo` without a machine; fixtures.
 4. fluut-script: `new_project(units, machine)`, `project.machine`.
-5. fluut-app: New project prompt with the machine list, title bar Project machine list, inspector
-   Machine list without None; fixtures; screenshots.
+5. fluut-app: New project prompt with the machine list, title bar Project machine list, no
+   Setup machine row; fixtures; screenshots.
 6. Samples, CLI goldens, wiki (Machines and posts, Your first project, Known limits, Diagnostics,
    Scripting, Command line), UAT cases, spec 02/03 notes.

@@ -156,16 +156,16 @@ match = "setup.stock.unsupported"
 text = "That stock kind cannot be calculated yet. Use a block (3-axis) or a cylinder (rotary and indexed)."
 
 [[advice]]
-match = "setup.machine.unknown"
-text = "The machine the Setup names cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. The project does not open until it is fixed. Add or correct the machine file, or edit the project file to name another machine; in the window, choose another machine in the Setup's inspector."
+match = "setup.add.machine"
+text = "Every Setup uses the project's machine, and a rotary or indexed Setup needs one with a rotary axis. Choose such a machine in the Project machine list on the title bar first, for example Generic router with rotary axis, then add the Setup."
 
 [[advice]]
-match = "setup.machine.project"
+match = "project.machine.unknown"
 text = "The project's machine cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. Every project has a machine, so the project does not open until it is fixed. Add or correct the machine file, or change the `machine` line at the top of the project file to a machine FluutCAM has, such as `fluut/generic-3axis-router@1`. In the window, choose the machine in the Project machine list on the title bar."
 
 [[advice]]
 match = "setup.machine.rotary_axis"
-text = "FluutCAM turns the part only about a rotary axis parallel to X (A). Choose a machine with such an axis for a rotary or indexed Setup. A machine whose only rotary axis is parallel to Y (B) is not supported yet."
+text = "FluutCAM turns the part only about a rotary axis parallel to X (A). Choose a project machine with such an axis for a rotary or indexed Setup. A machine whose only rotary axis is parallel to Y (B) is not supported yet."
 
 [[advice]]
 match = "project.tools.missing"

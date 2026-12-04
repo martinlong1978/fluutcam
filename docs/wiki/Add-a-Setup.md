@@ -1,6 +1,6 @@
 # Add a Setup
 
-A **Setup** is one way of holding the part on the machine. It says which bodies are machined, how the part is oriented, what the stock is, where the work zero is, and which machine and material to use. The toolpaths belong to a Setup. A part cut in one clamping needs one Setup; a part you flip, or turn on a rotary axis, needs one for each way it is held.
+A **Setup** is one way of holding the part on the machine. It says which bodies are machined, how the part is oriented, what the stock is, where the work zero is, and which material to use. The machine is the project's. The toolpaths belong to a Setup. A part cut in one clamping needs one Setup; a part you flip, or turn on a rotary axis, needs one for each way it is held.
 
 This page shows how to add the three kinds of Setup. [Setups, stock and work zero](Setups-Stock-and-Zero) explains the details.
 
@@ -19,7 +19,7 @@ This page shows how to add the three kinds of Setup. [Setups, stock and work zer
 
 ![The Setup stage of the ribbon](images/ribbon-setup.png)
 
-On the title bar, beside the unit badge, **Project machine** shows the project's machine, which every Setup uses unless it names its own. Choose another machine there to change it for the whole project ([Machines and posts](Machines-and-Posts#the-projects-machine)).
+On the title bar, beside the unit badge, **Project machine** shows the project's machine, which every Setup uses. Choose another machine there to change it for the whole project ([Machines and posts](Machines-and-Posts#the-projects-machine)).
 
 The new Setup is named "Setup 1", "Setup 2" and so on, added at the end of the list, and selected. It is one undo step. The viewport shows its stock outline and work zero, and the inspector shows what FluutCAM chose.
 
@@ -31,13 +31,13 @@ All three start with the material **MDF**, because the built-in starter tools ha
 
 ![A 3-axis Setup](images/setup-added.png)
 
-**Rotary and indexed.** The machine is the project's when it has a rotary axis; otherwise the Setup names `fluut/generic-4axis-router@1`, a router with a rotary axis along X. The stock is a cylinder around the X axis through the model's origin, 1 mm bigger in radius than the model and 2 mm longer. The work zero is on the axis at the left end of the stock. The clearance is a cylinder 10 mm outside the stock.
+**Rotary and indexed.** The machine is the project's, and it must have a rotary axis: on a project whose machine has none, the Setup is not added and the status bar says to change the project machine first, for example to **Generic router with rotary axis** (`fluut/generic-4axis-router@1`, a router with a rotary axis along X). The stock is a cylinder around the X axis through the model's origin, 1 mm bigger in radius than the model and 2 mm longer. The work zero is on the axis at the left end of the stock. The clearance is a cylinder 10 mm outside the stock.
 
 FluutCAM assumes your part lies along the X axis through the model origin. If it does not, set the rotary axis in the **Orientation** group of the inspector (see below).
 
 ## Based on another Setup
 
-A Setup can be **based on** an earlier one. It inherits that Setup's machine, material, orientation, bodies and work zero, and it starts from the material the earlier Setup left behind. Use it to flip or turn a part and carry on, and to machine the second side from the stock the first side left.
+A Setup can be **based on** an earlier one. It inherits that Setup's material, orientation, bodies and work zero, and it starts from the material the earlier Setup left behind. Use it to flip or turn a part and carry on, and to machine the second side from the stock the first side left.
 
 1. Select the Setup to build on, in the Browser.
 2. In the **Setup** stage click **New Setup based on selected**, and choose the kind from its menu. A rotary or indexed Setup offers **Rotary Setup** and **Indexed Setup**; a 3-axis Setup offers **3-axis Setup**.
@@ -78,7 +78,6 @@ Each group of values starts with a heading and a line across the panel. The **Bo
 | **Name** | Type in the box and press Enter. A Setup needs a name. |
 | **Kind** | Choose 3-axis, Rotary or Indexed from the list. See "Change the kind" below. |
 | **Material** | Choose one from the list. It picks the cutting data of the tools. |
-| **Machine** | Choose one from the machine list. A Setup uses the project's machine (or its parent's) until you choose another; choosing that machine again takes the Setup's own away. There is no "None": every Setup has a machine. |
 | **Work offset** | A list, G54 to G59. |
 | **Stock** | Choose the type, then type its sizes. A 3-axis Setup offers a block by margin or a block of a fixed size. A rotary or indexed Setup offers a cylinder. A Setup based on another also offers "Material left by Setup 1": the material the parent Setup's toolpaths left, which is a kind of stock of its own, not the parent's stock value. Every kind also offers "Body" when the model has a body (see below). |
 | **Bodies** | Choose which bodies of the model this Setup machines. See "Choose the bodies" below. |
@@ -107,7 +106,7 @@ Use the **Kind** list in the inspector to change a Setup from one kind to anothe
 
 - **Rotary and Indexed** share the same values. Changing between them writes only the kind.
 - **3-axis to Rotary or Indexed, or back,** changes more, because the two need different things. FluutCAM sets the default orientation and work zero of the new kind, a stock that fits it (a cylinder, or a block with the default margins), and the default clearance. A stock that is the material the previous Setup left stays as it is. All of this is one undo step.
-- A rotary or indexed kind needs a machine with a rotary axis. If the Setup's machine has none, the change is refused and the status bar names the machine. Choose a machine with a rotary axis first.
+- A rotary or indexed kind needs a project machine with a rotary axis. If the project's machine has none, the change is refused and the status bar names the machine. Change the project machine first ([Machines and posts](Machines-and-Posts#the-projects-machine)).
 
 The toolpaths stay where they are. If the new kind does not allow one of them, it shows its usual error in the Messages tab. Delete it or move it to another Setup.
 
@@ -137,11 +136,11 @@ The **Orientation** group says how the model sits on the machine.
 
 - A **3-axis** Setup has **Tool axis (up)** and **X axis**. The tool axis is the direction the tool points down from. To cut the underside of a part, choose the opposite direction.
 - A **Rotary or Indexed** Setup has **Model axis along A (X)** and **A = 0 toward**.
-  - **Model axis along A (X)** is the direction of the model that FluutCAM lays along the machine's rotary axis. The label names that axis and the linear axis it turns about, taken from the Setup's machine: "A (X)" is an A axis parallel to X. Hover the name for a short explanation. Choosing "+Y of the model" turns the model so its Y lies along A; the part then turns about its own Y.
+  - **Model axis along A (X)** is the direction of the model that FluutCAM lays along the machine's rotary axis. The label names that axis and the linear axis it turns about, taken from the project's machine: "A (X)" is an A axis parallel to X. Hover the name for a short explanation. Choosing "+Y of the model" turns the model so its Y lies along A; the part then turns about its own Y.
   - **A = 0 toward** is the model direction that points up (+Z) when the axis is at A = 0. It lists only the directions square to the rotary axis: with the model's +Y along A, it offers ±X and ±Z, and "Default (+Z)". A direction along the axis cannot point up, so it is not offered.
   - When you change the rotary axis and the A = 0 direction is then along it, FluutCAM chooses a valid one in the same undo step: the default (+Z) if that is square to the axis, else the first model direction that is.
   - When the rotary axis is a round face whose axis is not a model axis, the list keeps every model direction that is not within 1 degree of that axis.
-  - FluutCAM turns the part only about an axis parallel to X. If the Setup's machine has only a rotary axis parallel to Y (a B axis), the Setup says that this is not supported yet.
+  - FluutCAM turns the part only about an axis parallel to X. If the project's machine has only a rotary axis parallel to Y (a B axis), the Setup says that this is not supported yet.
 
 ![The Orientation group of a rotary Setup](images/rotary-orientation.png)
 

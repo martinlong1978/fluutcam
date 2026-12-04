@@ -1609,7 +1609,7 @@ fn a_touch_plate_re_probes_with_g38_2() {
         "fluut/linuxcnc",
     );
     assert!(
-        err.contains("setup.machine.project") && err.contains("needs a [touch_plate] table"),
+        err.contains("project.machine.unknown") && err.contains("needs a [touch_plate] table"),
         "{err}"
     );
     assert!(files.is_empty(), "{files:?}");

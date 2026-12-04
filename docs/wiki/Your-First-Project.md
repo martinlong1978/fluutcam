@@ -38,11 +38,11 @@ A Setup says how the part sits on the machine. Open the **Setup** stage and clic
 
 ![The Setup stage](images/ribbon-setup.png)
 
-A Setup called "Setup 1" appears in the Browser and is selected. The inspector shows what FluutCAM chose for it: the material (MDF), the machine (the project's), a block of stock a little bigger than the part, and the work zero at the top front-left corner of the stock. The coloured arrows in the viewport mark the work zero.
+A Setup called "Setup 1" appears in the Browser and is selected. The inspector shows what FluutCAM chose for it: the material (MDF), a block of stock a little bigger than the part, and the work zero at the top front-left corner of the stock. The coloured arrows in the viewport mark the work zero.
 
 ![A 3-axis Setup added](images/setup-added.png)
 
-You can change every one of them. With the Setup selected, the inspector shows boxes and lists for the name, the material, the machine, the work offset, the stock, the work zero and the clearance. For example, choose **Stock top, centre** under **Work zero**. Each change is one undo step. [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero) explain each value.
+You can change every one of them. With the Setup selected, the inspector shows boxes and lists for the name, the material, the work offset, the stock, the work zero and the clearance. For example, choose **Stock top, centre** under **Work zero**. Each change is one undo step. [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero) explain each value.
 
 ![The Setup inspector](images/setup-inspector.png)
 

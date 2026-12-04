@@ -33,7 +33,7 @@ ordered list of Toolpaths (03 §3.1, §3.9). Geometry placement and transforms a
 format  = "fluut.project/1"
 name    = "Shaft"
 units   = "mm"                                 # display/entry units; internal is always mm
-machine = "user/my-router@2"                   # REQUIRED: latest 2.x; a Setup may name its own
+machine = "user/my-router@2"                   # REQUIRED: latest 2.x; every Setup uses it
 # tool_libraries = ["../shared/fusion-mill.toml"]   # optional; see below (format is then fluut.project/1.1)
 
 [[geometry]]                                   # Model: one per imported file  

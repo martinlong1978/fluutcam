@@ -101,7 +101,7 @@ pub struct Snapshot {
     pub path: PathBuf,
     pub project: Project,
     pub tools: ToolStore,
-    /// The machines a Setup can name.
+    /// The machines the project can be on.
     pub machines: Vec<MachineChoice>,
     /// Every machine definition of the library, built-in and the
     /// project's own, with where it came from (the Machines window).

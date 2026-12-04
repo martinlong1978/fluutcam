@@ -30,7 +30,6 @@ use fluut_model::machine::{
 };
 use fluut_model::machine_file::{self, MachineSpec};
 use fluut_model::project::{DisplayUnit, Project};
-use fluut_model::setup::resolve_all;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,15 +41,15 @@ pub struct MachineRow {
     pub key: String,
     pub id: String,
     pub version: String,
-    /// `id@major`, as a Setup names it.
+    /// `id@major`, as the project names it.
     pub reference: String,
     /// Its name, or its id when it has none.
     pub name: String,
     pub builtin: bool,
     /// The file, for a project machine.
     pub file: Option<PathBuf>,
-    /// "The project" when it is the project's machine (#95), then the names
-    /// of the Setups that use it.
+    /// "The project" when it is the project's machine, which every Setup
+    /// uses (#95); else empty.
     pub used_by: Vec<String>,
     pub rotary: bool,
     /// Why the machine does not resolve, if it does not.
@@ -91,18 +90,6 @@ pub fn unit_label(kind: FieldKind, unit: DisplayUnit) -> &'static str {
 /// The rows: built-in machines first, then the project's, each by id.
 pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
     let s = store(defs);
-    let setups: Vec<(String, Option<&Entry>)> = project
-        .setups
-        .iter()
-        .zip(resolve_all(project))
-        .map(|(st, r)| {
-            let m = r
-                .ok()
-                .and_then(|r| DefRef::parse(&r.machine).ok())
-                .and_then(|m| find(defs, &m));
-            (st.name.clone(), m)
-        })
-        .collect();
     let of_project = DefRef::parse(&project.machine)
         .ok()
         .and_then(|m| find(defs, &m));
@@ -128,12 +115,6 @@ pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
                     .filter(|m| m.source == e.source)
                     .map(|_| tr("machines-used-by-project"))
                     .into_iter()
-                    .chain(
-                        setups
-                            .iter()
-                            .filter(|(_, m)| m.is_some_and(|m| m.source == e.source))
-                            .map(|(n, _)| data(n.clone())),
-                    )
                     .collect(),
                 rotary: resolved.as_ref().is_ok_and(Machine::has_rotary),
                 problem: resolved
@@ -1076,8 +1057,7 @@ pub struct MachinesWindow {
     /// The row shown, by key.
     pub selected: Option<String>,
     pub editor: Option<MachineEditor>,
-    /// Select the row a Setup's machine reference names, once the list has
-    /// it.
+    /// Select the row a machine reference names, once the list has it.
     pub select_reference: Option<String>,
     /// Select the row of this file, once the library has read it.
     pub select_file: Option<PathBuf>,

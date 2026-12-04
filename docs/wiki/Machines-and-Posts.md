@@ -20,7 +20,7 @@ Built-in machines cannot be changed: make a copy in the Machines window (below) 
 
 Every project has a machine. **New project** asks for it: the list starts at **Generic 3-axis router** and also has the generic router with a rotary axis and the machines in the `machines/` folder of the folder you chose. To change it later, choose another machine in the **Project machine** list on the title bar, beside the unit badge. That is one undo step.
 
-Every Setup uses the project's machine unless it names its own. To give one Setup another machine, choose it from the **Machine** list in the Setup's inspector ([Add a Setup](Add-a-Setup)); choosing the project's machine there again (or the parent's, for a Setup based on another) takes the Setup's own away. A Setup based on another uses that Setup's machine. A new rotary or indexed Setup on a project whose machine has no rotary axis names `fluut/generic-4axis-router@1` itself.
+Every Setup uses the project's machine: a Setup has no machine of its own. Rotary and indexed Setups need a project machine with a rotary axis. On a project whose machine has none, **New Rotary Setup**, **New Indexed Setup** (from the ribbon, the Browser's context menu or the inspector) and a change of **Kind** to Rotary or Indexed are refused, and the status bar says to change the project machine first. Scripts get the same refusal. While the project has rotary or indexed Setups, a machine without a rotary axis cannot be chosen as the project machine: the status bar names those Setups.
 
 In the project file the machine is the line after `units`:
 
@@ -31,7 +31,7 @@ units   = "mm"
 machine = "fluut/generic-3axis-router@1"
 ```
 
-A project file without this line is not opened. The status bar (or the command line) says: "the project has no machine: add a line such as `machine = "fluut/generic-3axis-router@1"` after `units`, naming a built-in machine or one in the project's `machines` folder". A project whose machine, or a Setup's own machine, cannot be loaded (its file is not in the `machines/` folder, or has an error) is not opened either: the error `setup.machine.project` or `setup.machine.unknown` names the machine, the Setup and what is wrong ([Diagnostics](Diagnostics)). A machine file removed while the project is open stops **Calculate**, **Simulate** and **Post** with the same error.
+A project file without this line is not opened. The status bar (or the command line) says: "the project has no machine: add a line such as `machine = "fluut/generic-3axis-router@1"` after `units`, naming a built-in machine or one in the project's `machines` folder". A project whose machine cannot be loaded (its file is not in the `machines/` folder, or has an error) is not opened either: the error `project.machine.unknown` names the machine and what is wrong ([Diagnostics](Diagnostics)). A `machine` line in a Setup is not read: FluutCAM warns "unknown key `setup[0].machine` ignored" and the Setup uses the project's machine. A machine file removed while the project is open stops **Calculate**, **Simulate** and **Post** with the same error.
 
 What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and enough travel, and checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip). The machine does not choose the post for the window or the command line; you do (see below).
 
@@ -58,8 +58,8 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 
 | Group | Field | What it is |
 |---|---|---|
-| General | **Machine name** | The name in the lists, such as the Setup's **Machine** list. |
-| | **Machine id** | What the project or a Setup names, such as `user/my-router`: letters, digits and `- _ . /`. The `fluut/` prefix is kept for built-in machines. While the project or a Setup uses the machine, its id cannot change. |
+| General | **Machine name** | The name in the lists, such as **Project machine** on the title bar. |
+| | **Machine id** | What the project names, such as `user/my-router`: letters, digits and `- _ . /`. The `fluut/` prefix is kept for built-in machines. While the project uses the machine, its id cannot change. |
 | | **Default post** | The post the machine is meant for, from the posts FluutCAM knows. It is stored in the file; you still choose the post on the Post stage. |
 | Travel | **X travel**, **Y travel**, **Z travel** | Min and max of the spindle's gauge line on each axis, in the project's unit. Leave both empty if you do not know: then that travel is not checked. |
 | Spindle and feed | **Spindle speed** | Min and max, in rev/min. |
@@ -175,7 +175,7 @@ max_depth  = 50
 at_end = false       # retract and park at the end of each program
 ```
 
-The `id` is what the project, or a Setup with a machine of its own, names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
+The `id` is what the project names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
 
 ### A post
 

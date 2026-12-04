@@ -383,7 +383,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Post with `fluut/grbl -o out.gcode`.
   3. Post with `fluut/gcode -o out.nc`.
   4. Remove the `[touch_plate]` table and post with `fluut/linuxcnc`.
-- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same five lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `setup.machine.project` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
+- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same five lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
 - [ ] Pass
 
 ### UAT-PST-30 Park at program end

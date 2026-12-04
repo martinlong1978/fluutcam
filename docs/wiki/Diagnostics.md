@@ -203,6 +203,7 @@ The messages on this page have a code. The window also writes a log file with te
 |---|---|---|---|
 | `setup.add` | error |  | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.add.kind` | error | a … Setup cannot be based on the … Setup `…`: orientation and zero could not be inherited | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
+| `setup.add.machine` | error | a … Setup needs a machine with a rotary axis, and the project's machine `…` has none: change the project machine first | Every Setup uses the project's machine, and a rotary or indexed Setup needs one with a rotary axis. Choose such a machine in the Project machine list on the title bar first, for example Generic router with rotary axis, then add the Setup. |
 | `setup.add.no_model` | error | import a model before adding a rotary or indexed Setup: its stock is sized from it | Import a model before adding a rotary or indexed Setup: its stock is sized from the model. |
 | `setup.based_on.missing` | error | Setup `…`: `based_on` names `…`, which is not in the project | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.based_on.order` | error | Setup `…`: its parent `…` must come earlier in machining order | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
@@ -214,9 +215,7 @@ The messages on this page have a code. The window also writes a log file with te
 | `setup.geometry.missing` | error | Setup `…`: body `…` is not in the model | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.geometry.scale` | error | Setup `…`: every scale factor must be a non-zero number | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.geometry.transform` | error | Setup `…`: a three_axis Setup needs a tool_axis | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
-| `setup.machine.project` | error | the project's machine `…` cannot be loaded: …. … | The project's machine cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. Every project has a machine, so the project does not open until it is fixed. Add or correct the machine file, or change the `machine` line at the top of the project file to a machine FluutCAM has, such as `fluut/generic-3axis-router@1`. In the window, choose the machine in the Project machine list on the title bar. |
-| `setup.machine.rotary_axis` | warning | the machine's rotary axis … turns about …; only an axis parallel to X is supported | FluutCAM turns the part only about a rotary axis parallel to X (A). Choose a machine with such an axis for a rotary or indexed Setup. A machine whose only rotary axis is parallel to Y (B) is not supported yet. |
-| `setup.machine.unknown` | error | Setup `…`: the machine `…` cannot be loaded: …. … | The machine the Setup names cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. The project does not open until it is fixed. Add or correct the machine file, or edit the project file to name another machine; in the window, choose another machine in the Setup's inspector. |
+| `setup.machine.rotary_axis` | warning | the machine's rotary axis … turns about …; only an axis parallel to X is supported | FluutCAM turns the part only about a rotary axis parallel to X (A). Choose a project machine with such an axis for a rotary or indexed Setup. A machine whose only rotary axis is parallel to Y (B) is not supported yet. |
 | `setup.missing` | error | Setup `…` is not in the project | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.orientation.invalid` | error | the X axis is parallel to the tool axis | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.orientation.kind` | error | Setup `…`: a three_axis Setup needs a tool_axis | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
@@ -227,6 +226,16 @@ The messages on this page have a code. The window also writes a log file with te
 | `setup.stock.missing` | error | Setup `…`: a … Setup needs a stock | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.stock.unsupported` | error | Setup `…`: … stock is not supported for calculation yet | That stock kind cannot be calculated yet. Use a block (3-axis) or a cylinder (rotary and indexed). |
 | `setup.zero.kind` | error | Setup `…`: a three_axis zero needs a `method` | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
+
+## The project: its machine and tool libraries (`project`)
+
+| Code | Kind | Message | What it means and what to do |
+|---|---|---|---|
+| `project.machine.unknown` | error | the project's machine `…` cannot be loaded: …. … | The project's machine cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. Every project has a machine, so the project does not open until it is fixed. Add or correct the machine file, or change the `machine` line at the top of the project file to a machine FluutCAM has, such as `fluut/generic-3axis-router@1`. In the window, choose the machine in the Project machine list on the title bar. |
+| `project.tools.duplicate` | warning | tool library `…` is listed twice; it is loaded once | The same tool library file is listed twice and is loaded once. Remove one of them. |
+| `project.tools.missing` | warning | tool library `…` was not found (…); its tools are not available | A tool library file the project refers to was not found. Put the file back, or remove it from the Tool libraries list in the browser. |
+| `project.tools.rejected` | warning | tool library reference `…` is not used: … | A tool library reference must be a plain file path: web addresses and network paths are not used. Remove it from the Tool libraries list, or edit `tool_libraries` in the project file. |
+| `project.tools.replaces` | warning | tool library `…` has the id and version of one already loaded for this project (`…`); it replaces that one | Two tool libraries have the same id and version; the one listed later replaces the earlier one. Give one of them another id or version, or remove one. |
 
 ## Project and model files (`model`)
 
@@ -270,7 +279,6 @@ The messages on this page have a code. The window also writes a log file with te
 | `model.project.warning` | warning |  | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.reimport.apply` | error | geometry `…`: … | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.reimport.unmatched` | warning | `…` (… of `…`) is not in the new …; the selection is kept | A file could not be read, or the project and its model disagree. The message names the file. |
-| `model.tools.` | warning |  | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.tools.load` | error |  | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.tools.warning` | warning | …: … | A file could not be read, or the project and its model disagree. The message names the file. |
 

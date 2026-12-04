@@ -17,11 +17,10 @@ use rhai::{Array, Dynamic, Engine, Map};
 use std::sync::Arc;
 
 /// String keys that hold names and references, never lengths.
-pub(crate) const IDENT_KEYS: [&str; 9] = [
+pub(crate) const IDENT_KEYS: [&str; 8] = [
     "id",
     "name",
     "based_on",
-    "machine",
     "material",
     "work_offset",
     "tool",
@@ -30,11 +29,10 @@ pub(crate) const IDENT_KEYS: [&str; 9] = [
 ];
 
 /// The Setup keys a script may set, in file order.
-const SETUP_KEYS: [&str; 14] = [
+const SETUP_KEYS: [&str; 13] = [
     "name",
     "based_on",
     "kind",
-    "machine",
     "material",
     "work_offset",
     "geometry",

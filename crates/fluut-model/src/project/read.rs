@@ -37,12 +37,11 @@ fn err<T>(msg: impl Into<String>) -> R<T> {
 }
 
 /// Setup keys in canonical (file) order.
-pub(crate) const SETUP_KEYS: [&str; 15] = [
+pub(crate) const SETUP_KEYS: [&str; 14] = [
     "id",
     "name",
     "based_on",
     "kind",
-    "machine",
     "material",
     "work_offset",
     "geometry",
@@ -420,7 +419,6 @@ impl<'a> Cx<'a> {
                 "name" => s.name.clear(),
                 "based_on" => s.based_on = None,
                 "kind" => s.kind = None,
-                "machine" => s.machine = None,
                 "material" => s.material = None,
                 "work_offset" => s.work_offset = None,
                 "geometry" => s.geometry = None,
@@ -441,17 +439,6 @@ impl<'a> Cx<'a> {
             "kind" => {
                 let x = self.str_of(k, v)?;
                 s.kind = Some(self.pick(k, &x, &SetupKind::ALL, SetupKind::as_str)?);
-            }
-            "machine" => {
-                let m = self.str_of(k, v)?;
-                if m.trim().is_empty() {
-                    return err(format!(
-                        "`{}` is empty: name a machine, or leave the key out to use the \
-                         project's machine",
-                        self.key(k)
-                    ));
-                }
-                s.machine = Some(m);
             }
             "material" => s.material = Some(self.str_of(k, v)?),
             "work_offset" => s.work_offset = Some(self.str_of(k, v)?),

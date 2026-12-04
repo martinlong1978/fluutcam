@@ -1,6 +1,6 @@
 # UAT: Setups
 
-Tests of adding and editing Setups and basing one on another. Part of the [user acceptance tests](UAT). Test files: `block/block.step`, `shaft/shaft.step`, and the `flipside` project. Each test starts from a new project (see [UAT-PRJ-02](UAT-Project-Files)) unless it says otherwise.
+Tests of adding and editing Setups and basing one on another. Part of the [user acceptance tests](UAT). Test files: `block/block.step`, `shaft/shaft.step`, and the `flipside` project. Each test starts from a new project (see [UAT-PRJ-02](UAT-Project-Files)) unless it says otherwise. A test with a rotary or indexed Setup needs a project machine with a rotary axis: make its new project on **Generic router with rotary axis** (or choose it in **Project machine** on the title bar) unless it says otherwise.
 
 ---
 
@@ -9,7 +9,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Preconditions:** A new project with `block.step` imported.
 - **Steps:**
   1. Open the **Setup** stage and click **New 3-axis Setup**.
-- **Expected:** The Browser lists "Setup 1" and selects it. The status bar says "Added Setup 1". The viewport shows a stock outline round the block and the work zero at the top front-left corner of the stock. The inspector shows kind `three_axis`, material MDF, machine `fluut/generic-3axis-router@1` and work offset G54. The stock is larger than the model by 2 mm each side in X and Y and 1 mm on top.
+- **Expected:** The Browser lists "Setup 1" and selects it. The status bar says "Added Setup 1". The viewport shows a stock outline round the block and the work zero at the top front-left corner of the stock. The inspector shows kind `three_axis`, material MDF and work offset G54, and no machine row: the Setup uses the project's machine. The stock is larger than the model by 2 mm each side in X and Y and 1 mm on top.
 
 ![A 3-axis Setup](images/setup-added.png)
 
@@ -20,28 +20,28 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Preconditions:** A new project with no model.
 - **Steps:**
   1. Open the **Setup** stage and click **New 3-axis Setup**.
-- **Expected:** "Setup 1" is added (the status bar says "Added Setup 1") with kind `three_axis`, material MDF and the 3-axis machine. A 3-axis Setup needs no model. (Rotary and indexed Setups do: see UAT-SET-05.)
+- **Expected:** "Setup 1" is added (the status bar says "Added Setup 1") with kind `three_axis` and material MDF. A 3-axis Setup needs no model. (Rotary and indexed Setups do: see UAT-SET-05.)
 - [ ] Pass
 
 ### UAT-SET-03 Add a rotary Setup
 
-- **Preconditions:** A new project with `shaft/shaft.step` imported.
+- **Preconditions:** A new project on **Generic router with rotary axis** with `shaft/shaft.step` imported.
 - **Steps:**
   1. Open the **Setup** stage and click **New Rotary Setup**.
-- **Expected:** "Setup 1" is added. The inspector shows kind `rotary`, machine `fluut/generic-4axis-router@1` and material MDF. The viewport shows a cylinder stock outline round the shaft: its radius is 1 mm larger than the shaft's and it is 2 mm longer. The work zero is on the axis at the left end.
+- **Expected:** "Setup 1" is added. The inspector shows kind `rotary` and material MDF. The viewport shows a cylinder stock outline round the shaft: its radius is 1 mm larger than the shaft's and it is 2 mm longer. The work zero is on the axis at the left end.
 - [ ] Pass
 
 ### UAT-SET-04 Add an indexed Setup
 
-- **Preconditions:** A new project with `shaft/shaft.step` imported.
+- **Preconditions:** A new project on **Generic router with rotary axis** with `shaft/shaft.step` imported.
 - **Steps:**
   1. Open the **Setup** stage and click **New Indexed Setup**.
-- **Expected:** "Setup 1" is added with kind `indexed`, the 4-axis machine and a cylinder stock, as in UAT-SET-03.
+- **Expected:** "Setup 1" is added with kind `indexed` and a cylinder stock, as in UAT-SET-03.
 - [ ] Pass
 
 ### UAT-SET-05 Rotary and indexed need a model
 
-- **Preconditions:** A new project with no model.
+- **Preconditions:** A new project on **Generic router with rotary axis** with no model.
 - **Steps:**
   1. Open the **Setup** stage and click **New Rotary Setup**.
   2. Repeat with **New Indexed Setup**.
@@ -175,7 +175,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 ### UAT-SET-20 Change the kind across classes
 
-- **Preconditions:** A project with `shaft.step` and a 3-axis "Setup 1" (the 3-axis machine is not a rotary machine: set **Machine** to `fluut/generic-4axis-router@1` first).
+- **Preconditions:** A project on **Generic router with rotary axis** with `shaft.step` and a 3-axis "Setup 1".
 - **Steps:**
   1. Choose **Rotary** in the **Kind** list.
   2. Click **Undo** once.
@@ -184,10 +184,10 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 ### UAT-SET-21 A rotary kind needs a rotary machine
 
-- **Preconditions:** A project with `shaft.step` and a 3-axis "Setup 1" that uses `fluut/generic-3axis-router@1`.
+- **Preconditions:** A project on **Generic 3-axis router** with `shaft.step` and a 3-axis "Setup 1".
 - **Steps:**
   1. Choose **Rotary** in the **Kind** list.
-- **Expected:** The status bar says "Not changed" and that the machine has no rotary axis. The kind stays 3-axis and **Undo** is unchanged.
+- **Expected:** The status bar says "Not changed" and that the project's machine Generic 3-axis router has no rotary axis: change the project machine first. The kind stays 3-axis and **Undo** is unchanged.
 - [ ] Pass
 
 ### UAT-SET-22 Toolpaths the new kind does not allow stay
@@ -627,7 +627,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** A copy of the `shaft` project. In its `machines/` folder, a copy of its machine file with a new `id`, and with the one `[[axis.rotary]]` changed to `name = "B"` and `parallel_to = "Y"`.
 - **Steps:**
-  1. In the project file, set the Setup's `machine` to that machine and open the project. Select the Setup.
+  1. In the project file, set the project's `machine` (the line after `units`) to that machine and open the project. Select the Setup.
   2. Set the `machine` back. Set `orientation = { rotary_axis = "+Z", a_zero_toward = "+Z" }` and open the project. Select the Setup.
   3. Choose "+X of the model" for **A = 0 toward**.
 - **Expected:** At step 1 the Setup shows a warning under its name: the machine's rotary axis B turns about Y, which is not supported yet. At step 2 the project shows the finding that the A = 0 direction is parallel to the rotary axis, and **A = 0 toward** still shows "+Z of the model". At step 3 the finding goes and the viewport shows the shaft.
@@ -649,7 +649,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** `flipside` open. Select Setup `s2` ("Bottom", based on `s1`, "Top").
 - **Steps:**
-  1. Look at **Kind**, **Machine**, **Model axis along A (X)**, **A = 0 toward**, **Location** and the clearance **Radius**.
+  1. Look at **Kind**, **Material**, **Model axis along A (X)**, **A = 0 toward**, **Location** and the clearance **Radius**.
   2. Choose "-Z of the model" for **A = 0 toward**.
   3. Open the **Model axis along A (X)** list and choose its first entry.
   4. Type 90 for the clearance **Radius** and press Enter. Click **Use Top's value** under it.
@@ -718,22 +718,22 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** `flipside` open. Select "Bottom".
 - **Steps:**
-  1. Look at the **Based on** row at the top of the inspector, and at **Machine**, **Model axis along A (X)** and the stock.
+  1. Look at the **Based on** row at the top of the inspector, and at **Material**, **Model axis along A (X)** and the stock.
   2. Open the **Based on** list and choose **None**.
   3. Look at the same rows again, and at the viewport.
   4. Undo.
-- **Expected:** Step 1: **Based on** shows "Top", its list has **None** and **Top**, and the other rows show "From Top (…)". Step 3: **Based on** shows **None**. Machine, orientation, work zero and index angle have the same values as before, now in normal text with no "From Top" and no **Use Top's value**. The stock is the block Top had, as its own stock, not "Material left by Top". The viewport does not move. Step 4: one undo brings back "Top" and the inherited rows.
+- **Expected:** Step 1: **Based on** shows "Top", its list has **None** and **Top**, and the other rows show "From Top (…)". Step 3: **Based on** shows **None**. Material, orientation, work zero and index angle have the same values as before, now in normal text with no "From Top" and no **Use Top's value**. The stock is the block Top had, as its own stock, not "Material left by Top". The viewport does not move. Step 4: one undo brings back "Top" and the inherited rows.
 - [ ] Pass
 
 ### UAT-SET-72 Base a Setup on an earlier one
 
-- **Preconditions:** `shaft.step` imported, with **New Rotary Setup** clicked twice: "Setup 1" and "Setup 2", neither based on the other.
+- **Preconditions:** A project on **Generic router with rotary axis** with `shaft.step` imported, and **New Rotary Setup** clicked twice: "Setup 1" and "Setup 2", neither based on the other.
 - **Steps:**
   1. Look at the status bar, just after adding "Setup 2".
   2. Select "Setup 2". Open the **Based on** list.
   3. Choose "Setup 1".
-  4. Change **Machine** of "Setup 1".
-- **Expected:** Step 1: the status bar says "Added Setup 2. To share the frame of Setup 1, choose Setup 1 in Based on, at the top of the inspector." Step 2: the list has **None** and "Setup 1". Step 3: **Based on** shows "Setup 1"; each row whose value is the same as Setup 1's now shows "From Setup 1 (…)" muted, and the rest keep their values in normal text. Nothing in the viewport moves. It is one undo step. Step 4: the machine of "Setup 2" follows.
+  4. Change **Material** of "Setup 1".
+- **Expected:** Step 1: the status bar says "Added Setup 2. To share the frame of Setup 1, choose Setup 1 in Based on, at the top of the inspector." Step 2: the list has **None** and "Setup 1". Step 3: **Based on** shows "Setup 1"; each row whose value is the same as Setup 1's now shows "From Setup 1 (…)" muted, and the rest keep their values in normal text. Nothing in the viewport moves. It is one undo step. Step 4: the material of "Setup 2" follows.
 - [ ] Pass
 
 ### UAT-SET-73 Base on and Detach from the ribbon and the context menu

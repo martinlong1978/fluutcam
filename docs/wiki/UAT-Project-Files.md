@@ -345,5 +345,5 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
   1. Rename the `machines` folder of the copy to `machines-off`.
   2. Open `shaft.fluut` in FluutCAM, and run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o out.ngc`.
   3. Rename the folder back and open the project again.
-- **Expected:** Step 2: nothing opens and nothing is written; the error `setup.machine.project` says "the project's machine `shop/router-4x@1` cannot be loaded: …. Add its file to the project's `machines` folder, or name a machine FluutCAM has, such as `fluut/generic-3axis-router@1`". The project is not posted with a guessed machine. Step 3: the project opens.
+- **Expected:** Step 2: nothing opens and nothing is written; the error `project.machine.unknown` says "the project's machine `shop/router-4x@1` cannot be loaded: …. Add its file to the project's `machines` folder, or name a machine FluutCAM has, such as `fluut/generic-3axis-router@1`". The project is not posted with a guessed machine. Step 3: the project opens.
 - [ ] Pass

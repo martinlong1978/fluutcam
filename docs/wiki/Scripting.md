@@ -91,7 +91,7 @@ A setting reads and writes the same value the project file holds, in the same un
 | Member | What it does |
 |---|---|
 | `name`, `units` | Read or set. `units` is `"mm"` or `"inch"` and is for display only |
-| `machine` | The project's machine, such as `"fluut/generic-3axis-router@1"`. Read or set; it cannot be empty, and a machine FluutCAM does not have is an error |
+| `machine` | The project's machine, such as `"fluut/generic-3axis-router@1"`, which every Setup uses. Read or set; it cannot be empty, a machine FluutCAM does not have is an error, and so is a machine without a rotary axis while the project has rotary or indexed Setups. Adding a rotary or indexed Setup, or setting a Setup's `kind` to one, on a machine without a rotary axis is an error too |
 | `path` | The project file |
 | `setups`, `setup(name_or_id)` | The Setups, in order, and one by id or name |
 | `toolpaths`, `toolpath(name_or_id)` | Every toolpath, and one by id or name |
@@ -104,7 +104,7 @@ A setting reads and writes the same value the project file holds, in the same un
 
 ### Setup
 
-Its keys are properties: `id` (read only), `name`, `based_on`, `kind`, `machine`, `material`, `work_offset`, `geometry`, `orientation`, `index_angle`, `stock`, `zero`, `region`, `clearance`. Reading gives the value the Setup really uses (its own, the parent's, or the default). Writing makes the value the Setup's own. Writing `()` goes back to inheriting.
+Its keys are properties: `id` (read only), `name`, `based_on`, `kind`, `material`, `work_offset`, `geometry`, `orientation`, `index_angle`, `stock`, `zero`, `region`, `clearance`. Reading gives the value the Setup really uses (its own, the parent's, or the default). Writing makes the value the Setup's own. Writing `()` goes back to inheriting.
 
 Also: `is_inherited(key)`, `origin(key)` (`"local"`, `"default"` or the Setup it comes from), `reset(key)`, `toolpaths`, `toolpath(name)`, `add_toolpath(type, map)`, `apply_template(ref)`, `calculate()`, `remove()`.
 

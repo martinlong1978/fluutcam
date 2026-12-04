@@ -154,7 +154,6 @@ hash = "sha256:00ff"
 id          = "s1"
 name        = "Top"
 kind        = "three_axis"
-machine     = "user/my-router@2"
 material    = "MDF"
 work_offset = "G55"
 geometry    = { bodies = ["b-17"] }
@@ -353,11 +352,12 @@ fn a_project_without_a_machine_is_not_read() {
     );
     let e = read("format = \"fluut.project/1\"\nmachine = \" \"\n").unwrap_err();
     assert!(e.0.starts_with("`machine` is empty"), "{e}");
-    let e = read(
-        "format = \"fluut.project/1\"\nmachine = \"m@1\"\n[[setup]]\nid = \"s\"\nmachine = \"\"\n",
+    // A Setup has no machine of its own (#95): the key is unknown.
+    let l = read(
+        "format = \"fluut.project/1\"\nmachine = \"m@1\"\n[[setup]]\nid = \"s\"\nmachine = \"x@1\"\n",
     )
-    .unwrap_err();
-    assert!(e.0.starts_with("`setup[0].machine` is empty"), "{e}");
+    .unwrap();
+    assert_eq!(l.warnings, ["unknown key `setup[0].machine` ignored"]);
     let e = read("format = \"fluut.project/1\"\nmachine = 3\n").unwrap_err();
     assert!(e.0.contains("`machine`"), "{e}");
 }
