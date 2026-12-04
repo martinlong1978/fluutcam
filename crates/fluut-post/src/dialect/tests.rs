@@ -335,7 +335,6 @@ lines = ["M05", "M30", "[COMMENT] [LBRACKET]"]
     assert_eq!(d.words, ["F", "H", "P", "T", "X", "Z"]);
     assert!(d.integer_words.is_empty());
     assert!(d.percent);
-    assert!(!d.free_text && !d.any_code);
     assert!(declaration_errors(&d).is_empty());
 }
 
@@ -348,30 +347,30 @@ fn blanks_may_stand_between_a_letter_and_its_number() {
     assert_eq!(f.code, "T 1.5");
 }
 
-/// A post whose lines write text that is not words (an imported one, say)
-/// declares `free_text`: that text passes, the codes and letters that read
-/// are still checked.
-#[test]
-fn free_text_passes_but_codes_are_still_checked() {
-    let p = post_over("fluut/gcode", "[dialect]\nfree_text = true");
-    ok(&p, ":1234");
-    ok(&p, "SET ZSHIFT = ?");
-    ok(&p, "(open comment");
-    let f = fault(&p, "M98 PSTART");
-    assert_eq!(f.code, "M98");
-    let f = fault(&p, ":1234 G59.9");
-    assert_eq!(f.code, "G59.9");
-    let f = fault(&p, "G0 A1");
-    assert_eq!(f.code, "A1");
+/// The imported-style post the template checks read.
+fn imported(body: &str) -> Post {
+    let mut s = MemStore::new();
+    s.insert_toml(&format!("id = 'imp'\nversion = '1.0'\n{body}"))
+        .unwrap();
+    let r = resolve_post(&s, &DefRef::parse("imp").unwrap(), None).unwrap();
+    let mut p = Post::read(&r).unwrap().0;
+    p.dialect = Some(of_templates(&p));
+    p
 }
 
+fn faults(p: &Post) -> Vec<(String, String, String)> {
+    template_faults(p)
+        .into_iter()
+        .map(|f| (f.block, f.line, f.why))
+        .collect()
+}
+
+/// Text that is not words is not taken into the dialect: the post's own
+/// check refuses the line, and the template check says so before posting.
 #[test]
-fn a_post_whose_lines_are_not_words_gets_free_text() {
-    let mut s = MemStore::new();
-    s.insert_toml(
-        r#"id = "imp"
-version = "1.0"
-[words.D]
+fn a_line_that_is_not_words_is_a_template_fault() {
+    let p = imported(
+        r#"[words.D]
 prefix = "D"
 decimals = 2
 [blocks.header]
@@ -381,24 +380,27 @@ lines = ["G0 X[X]"]
 [blocks.feed]
 lines = ["G1 X[X]"]
 "#,
-    )
-    .unwrap();
-    let r = resolve_post(&s, &DefRef::parse("imp").unwrap(), None).unwrap();
-    let d = of_templates(&Post::read(&r).unwrap().0);
-    assert!(d.free_text);
+    );
+    let d = p.dialect.clone().unwrap();
     assert_eq!(d.g_codes, ["G0", "G1", "G43"]);
-    assert!(!d.any_code);
+    assert_eq!(
+        faults(&p),
+        [(
+            "header".to_owned(),
+            ":1234".to_owned(),
+            "the character `:` is not part of a word or a comment".to_owned()
+        )]
+    );
+    let f = fault(&p, ":1234");
+    assert_eq!(f.code, ":");
 }
 
-/// A value that makes a code's number cannot be listed: any code passes,
-/// the letters are still checked.
+/// A value that makes a code's number cannot be listed: the dialect leaves
+/// it out and the template check names the line.
 #[test]
-fn codes_written_from_values_take_any_code() {
-    let mut s = MemStore::new();
-    s.insert_toml(
-        r#"id = "imp"
-version = "1.0"
-[words.S]
+fn codes_written_from_values_are_template_faults() {
+    let p = imported(
+        r#"[words.S]
 prefix = "M"
 decimals = 0
 [blocks.header]
@@ -410,24 +412,68 @@ lines = ["G0 X[X]"]
 [blocks.feed]
 lines = ["G1 X[X]"]
 "#,
-    )
-    .unwrap();
-    let r = resolve_post(&s, &DefRef::parse("imp").unwrap(), None).unwrap();
-    let d = of_templates(&Post::read(&r).unwrap().0);
-    assert!(d.any_code);
-    let p = post_over("fluut/gcode", "[dialect]\nany_code = true");
-    ok(&p, "M18000 G025");
-    let f = fault(&p, "G0 A1");
-    assert_eq!(f.code, "A1");
+    );
+    let d = p.dialect.clone().unwrap();
+    assert_eq!(d.g_codes, ["G0", "G1"]);
+    assert!(d.m_codes.is_empty(), "{:?}", d.m_codes);
+    let value = |letter: char| {
+        format!(
+            "a value makes the number of the {letter} code, so the post's dialect cannot list it"
+        )
+    };
+    assert_eq!(
+        faults(&p),
+        [
+            ("header".to_owned(), "G0[T]".to_owned(), value('G')),
+            (
+                "header".to_owned(),
+                "PROGRAM [X]".to_owned(),
+                "the word `P` has no number".to_owned()
+            ),
+            ("spindle_on".to_owned(), "[S]".to_owned(), value('M')),
+        ]
+    );
 }
 
-/// In free text, a letter run with a number at its end (`RPM18000`) is a
-/// text word, not a code.
+/// A letter run with a number at its end (`RPM18000`) is text: its last
+/// letter is not taken as a code, and the line is a template fault.
 #[test]
-fn free_text_words_are_not_codes() {
-    let p = post_over("fluut/gcode", "[dialect]\nfree_text = true");
-    ok(&p, "SPINDLE RPM18000");
-    ok(&p, "VS20;ZM0,0,100;");
-    let f = fault(&p, "SPINDLE M18000");
-    assert_eq!(f.code, "M18000");
+fn text_words_are_not_codes() {
+    let p = imported(
+        r#"[words.S]
+prefix = ""
+[blocks.spindle_on]
+lines = ["SPINDLE RPM[S]"]
+[blocks.rapid]
+lines = ["G0 X[X]"]
+[blocks.feed]
+lines = ["G1 X[X]"]
+"#,
+    );
+    assert!(p.dialect.clone().unwrap().m_codes.is_empty());
+    assert_eq!(
+        faults(&p),
+        [(
+            "spindle_on".to_owned(),
+            "SPINDLE RPM[S]".to_owned(),
+            "the word `S` has no number".to_owned()
+        )]
+    );
+}
+
+/// A post whose lines are all words has no template fault.
+#[test]
+fn a_post_of_words_has_no_template_fault() {
+    let p = imported(
+        r#"[blocks.header]
+lines = ["%", "(G99 is in a comment)", "G17 G21 G90"]
+[blocks.rapid]
+lines = ["G0 X[X]"]
+[blocks.feed]
+lines = ["G1 X[X] F[F]"]
+[blocks.footer]
+lines = ["M30"]
+"#,
+    );
+    assert!(faults(&p).is_empty(), "{:?}", faults(&p));
 }

@@ -370,8 +370,6 @@ words         = ["X", "Y", "Z", "I", "J", "F", "S", "T", "P", "N"]  # letters be
 integer_words = ["N", "T"]                 # a decimal is refused
 max_digits    = 0                          # most digits in one number; 0 = no limit
 percent       = false                      # a `%` line the post's own blocks write
-free_text     = false                      # text that is not words passes (imported posts)
-any_code      = false                      # any G or M code passes (imported posts)
 ```
 
 The codes another declaration covers are accepted only where it declares them, and are not
@@ -554,7 +552,7 @@ Declarative. Full static conversion. Built (2026-11-11): `fluut_post_import::vec
 | `SPINDLE_SPEED_RANGE` | refused (speed steps instead of a speed) |
 | `DIRECT_OUTPUT`, `PRINT_DIRECT`, `LASER_SUPPORT`, `RAPID_PLUNGE_TO_STARTZ`, `JET_TOOL_*` blocks | reported unsupported |
 | script sections | refused: nothing is run |
-| the codes the lines write | `[dialect]` (§5.5.3): every G and M code and letter of the block lines; `free_text` where a line is not words, `any_code` where a value makes a code |
+| the codes the lines write | `[dialect]` (§5.5.3): every G and M code and letter of the block lines. A line the post's check refuses whatever the values (text that is not words, a code whose number a value makes; `dialect::template_faults`, read with sample values) is a warning, `import.pp.dialect`, naming its `.pp` line; posting stops there |
 
 **Rebasing.** After converting, the importer SHOULD find the closest built-in dialect and offer a
 minimal layer that `extends` it and holds only the differences. The rebased post is accepted

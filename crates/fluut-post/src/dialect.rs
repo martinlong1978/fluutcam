@@ -296,10 +296,6 @@ pub struct Checker {
     integer: BTreeSet<char>,
     max_digits: u32,
     percent: bool,
-    /// Text that does not read as words passes (`dialect.free_text`).
-    free_text: bool,
-    /// Any G or M code passes (`dialect.any_code`).
-    any_code: bool,
     /// `G28 X Y`: G28 homes the axes named with no number (RepRapFirmware
     /// and Marlin), as the engine writes it for `park.g28 = "homing"`.
     bare_axes_on_g28: bool,
@@ -329,8 +325,6 @@ impl Checker {
             integer: letters(&d.integer_words),
             max_digits: d.max_digits,
             percent: d.percent,
-            free_text: d.free_text,
-            any_code: d.any_code,
             bare_axes_on_g28: post.park.g28 == G28Meaning::Homing,
             refused: BTreeMap::new(),
             comment_start: post.output.comment_start.clone(),
@@ -388,7 +382,7 @@ impl Checker {
                 })
             };
         }
-        let words = self.words(text, !self.free_text)?;
+        let words = self.words(text, true)?;
         let homing = self.bare_axes_on_g28
             && words
                 .iter()
@@ -498,12 +492,9 @@ impl Checker {
                 why,
             })
         };
-        if self.free_text && w.joined {
-            return Ok(());
-        }
         let digits = w.number.chars().filter(char::is_ascii_digit).count();
         if digits == 0 {
-            if (homing && matches!(w.letter, 'X' | 'Y' | 'Z' | 'A' | 'B')) || self.free_text {
+            if homing && matches!(w.letter, 'X' | 'Y' | 'Z' | 'A' | 'B') {
                 return Ok(());
             }
             return fault(format!("the word `{}` has no number", w.text));
@@ -517,7 +508,7 @@ impl Checker {
                     (&self.m, "m_codes")
                 };
                 match code {
-                    Some(c) if set.contains(&c) || self.any_code => {}
+                    Some(c) if set.contains(&c) => {}
                     Some(c) => {
                         let item = if w.letter == 'G' {
                             Item::G(c.clone())
@@ -601,7 +592,7 @@ struct Word {
     /// Where the word ends in the line, in bytes.
     end: usize,
     /// It follows a letter with no number and no blank (`RPM18000`): part
-    /// of a text word, for `free_text`.
+    /// of a text word, not a code.
     joined: bool,
     letter: char,
     text: String,
@@ -609,20 +600,71 @@ struct Word {
     number: String,
 }
 
-/// The `[dialect]` a post's own templates make: every G and M code and word
-/// letter its block lines write, with `%` where a line writes it. Where a
-/// line writes text that does not read as words, the dialect takes
-/// `free_text`; where a value makes a code's number (`M[S]`), `any_code`.
-/// No letter is held to whole numbers: the source's number formats are the
-/// controller's. The post importer declares an imported post's dialect with
-/// it: an imported post accepts what its source writes.
-pub fn of_templates(post: &Post) -> Dialect {
+/// One block line written with sample values (see [`sample`]).
+struct SampleLine<'a> {
+    block: &'a str,
+    template: &'a str,
+    text: String,
+    /// Where a value makes a code's number (`M[S]`): the byte offset of the
+    /// value in `text`, and the code letter.
+    value_codes: Vec<(usize, char)>,
+}
+
+/// Every block line of `post`, written with sample values.
+fn sample_lines(post: &Post) -> Vec<SampleLine<'_>> {
     let names = word_names(post);
     let options: BTreeMap<String, OptionType> = post
         .options
         .iter()
         .filter_map(|(k, o)| o.ty.map(|t| (k.clone(), t)))
         .collect();
+    let mut out = Vec::new();
+    for (block, b) in &post.blocks {
+        for l in &b.lines {
+            let Ok(toks) = tokenize_with(&l.line, &names, &options) else {
+                continue;
+            };
+            let mut text = String::new();
+            let mut value_codes = Vec::new();
+            for t in toks {
+                let value = match t {
+                    Tok::Lit(s) => {
+                        text.push_str(&s);
+                        continue;
+                    }
+                    Tok::Word(k) => {
+                        text.push_str(post.words.get(&k).map_or("", |w| w.prefix.as_str()));
+                        "1"
+                    }
+                    Tok::Placeholder(p) => sample(&p),
+                    Tok::Option(_) => continue,
+                };
+                if !value.is_empty()
+                    && let Some(letter) = code_letter_before(&text)
+                {
+                    value_codes.push((text.len(), letter));
+                }
+                text.push_str(value);
+            }
+            out.push(SampleLine {
+                block,
+                template: &l.line,
+                text,
+                value_codes,
+            });
+        }
+    }
+    out
+}
+
+/// The `[dialect]` a post's own templates make: every G and M code and word
+/// letter its block lines write, with `%` where a line writes it. A code
+/// whose number a value makes (`M[S]`) is not listed, nor is text that does
+/// not read as words: [`template_faults`] names those lines. No letter is
+/// held to whole numbers: the source's number formats are the
+/// controller's. The post importer declares an imported post's dialect with
+/// it: an imported post accepts what its source writes.
+pub fn of_templates(post: &Post) -> Dialect {
     let mut scan = Checker::new(&Post {
         dialect: None,
         ..Post::default()
@@ -631,41 +673,23 @@ pub fn of_templates(post: &Post) -> Dialect {
     scan.comment_end = post.output.comment_end.clone();
     scan.decimal = post.output.decimal_char.chars().next().unwrap_or('.');
     let (mut g, mut m, mut letters) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    let (mut percent, mut free_text, mut any_code) = (false, false, false);
-    for block in post.blocks.values() {
-        for l in &block.lines {
-            let Ok(toks) = tokenize_with(&l.line, &names, &options) else {
-                continue;
-            };
-            let mut text = String::new();
-            for t in toks {
-                match t {
-                    Tok::Lit(s) => text.push_str(&s),
-                    Tok::Word(k) => {
-                        text.push_str(post.words.get(&k).map_or("", |w| w.prefix.as_str()));
-                        any_code |= ends_in_code_letter(&text);
-                        text.push('1');
-                    }
-                    Tok::Placeholder(p) => {
-                        let v = sample(&p);
-                        any_code |= !v.is_empty() && ends_in_code_letter(&text);
-                        text.push_str(v);
-                    }
-                    Tok::Option(_) => {}
-                }
-            }
-            if text.trim() == "%" {
-                percent = true;
-                continue;
-            }
-            free_text |= scan.words(&text, true).is_err()
-                || scan.words(&text, true).is_ok_and(|ws| {
-                    ws.iter()
-                        .any(|w| w.number.chars().all(|c| !c.is_ascii_digit()))
-                });
-            if let Ok(ws) = scan.words(&text, false) {
-                collect(&ws, &mut g, &mut m, &mut letters);
-            }
+    let mut percent = false;
+    for l in sample_lines(post) {
+        if l.text.trim() == "%" {
+            percent = true;
+            continue;
+        }
+        if let Ok(ws) = scan.words(&l.text, false) {
+            let ws: Vec<Word> = ws
+                .into_iter()
+                .filter(|w| {
+                    let start = w.end - w.text.len();
+                    !l.value_codes
+                        .iter()
+                        .any(|(at, _)| start < *at && *at <= w.end)
+                })
+                .collect();
+            collect(&ws, &mut g, &mut m, &mut letters);
         }
     }
     Dialect {
@@ -675,17 +699,53 @@ pub fn of_templates(post: &Post) -> Dialect {
         integer_words: Vec::new(),
         max_digits: 0,
         percent,
-        free_text,
-        any_code,
     }
 }
 
-/// `text` ends with a G or M and perhaps digits, so the value written next
-/// makes the code's number (`M[S]`, a `G0` prefix).
-fn ends_in_code_letter(text: &str) -> bool {
+/// A block line the post's own check refuses whatever the values: text that
+/// does not read as words, or a code whose number a value makes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TemplateFault {
+    /// The block, such as `header`.
+    pub block: String,
+    /// The line as the post writes it, with its placeholders.
+    pub line: String,
+    pub why: String,
+}
+
+/// The block lines of `post` that its dialect check refuses, read with
+/// sample values. The post importer warns of them: posting with such a post
+/// stops at the line.
+pub fn template_faults(post: &Post) -> Vec<TemplateFault> {
+    let check = Checker::new(post);
+    let mut out = Vec::new();
+    for l in sample_lines(post) {
+        let why = if let Some((_, letter)) = l.value_codes.first() {
+            format!(
+                "a value makes the number of the {letter} code, so the post's dialect cannot list it"
+            )
+        } else {
+            match check.line(&l.text) {
+                Ok(()) => continue,
+                Err(f) => f.why,
+            }
+        };
+        out.push(TemplateFault {
+            block: l.block.to_owned(),
+            line: l.template.to_owned(),
+            why,
+        });
+    }
+    out
+}
+
+/// The code letter `text` ends with, perhaps with digits after it, so the
+/// value written next makes the code's number (`M[S]`, a `G0` prefix).
+fn code_letter_before(text: &str) -> Option<char> {
     let t = text.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ' || c == '.');
-    t.ends_with(['G', 'M', 'g', 'm'])
-        && !t[..t.len() - 1].ends_with(|c: char| c.is_ascii_alphabetic())
+    let letter = t.chars().last()?.to_ascii_uppercase();
+    (matches!(letter, 'G' | 'M') && !t[..t.len() - 1].ends_with(|c: char| c.is_ascii_alphabetic()))
+        .then_some(letter)
 }
 
 /// Normalised codes in number order: `G2`, `G3`, `G17`, `G38.2`.
@@ -705,7 +765,10 @@ fn collect(
     m: &mut BTreeSet<String>,
     letters: &mut BTreeSet<char>,
 ) {
-    for w in ws.iter().filter(|w| !w.joined) {
+    for w in ws
+        .iter()
+        .filter(|w| !w.joined && w.number.chars().any(|c| c.is_ascii_digit()))
+    {
         match (w.letter, normalise_code(&w.code)) {
             ('G', Some(c)) => {
                 g.insert(c);
@@ -721,14 +784,18 @@ fn collect(
     }
 }
 
-/// A sample of what a placeholder writes, for [`of_templates`]: a number,
-/// the plane codes, or nothing for text.
+/// A sample of what a placeholder writes, for [`of_templates`] and
+/// [`template_faults`]: a number, the plane codes, the brackets the engine
+/// writes, a word of text for a name or a note, and nothing for the work
+/// offset (the Setup's text, checked when it is posted).
 fn sample(p: &str) -> &'static str {
     match p {
         "PLANE" => "G17 G18 G19",
+        "LBRACKET" => "[",
+        "RBRACKET" => "]",
+        "WORK_OFFSET" => "",
         "DATE" | "TIME" | "FILE_NOTES" | "MACHINE_NAME" | "POST_ID" | "FLUUT_VERSION"
-        | "LBRACKET" | "RBRACKET" | "SETUP_NAME" | "WORK_OFFSET" | "TOOLNAME" | "TOOLPATH_NAME"
-        | "COMMENT" => "",
+        | "SETUP_NAME" | "TOOLNAME" | "TOOLPATH_NAME" | "COMMENT" => "Text",
         _ => "1",
     }
 }

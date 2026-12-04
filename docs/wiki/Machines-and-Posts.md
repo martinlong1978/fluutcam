@@ -263,7 +263,6 @@ integer_words = ["N", "T"]
 - `integer_words`: letters that take only a whole number, such as `T1` (`T1.5` stops the post).
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
-- `free_text` and `any_code`: for imported posts (below).
 
 The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G81` to `G86`) and `G98` and `G99` with `cycles.supported`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
 

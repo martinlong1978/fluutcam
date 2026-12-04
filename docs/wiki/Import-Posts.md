@@ -116,10 +116,15 @@ FluutCAM converts the format as documented, but it has not yet been compared wit
 2. Compare the program with one your Vectric software wrote for that machine: the start and end of the program, the tool change, the number formats, the arcs.
 3. Run it in the air first, with the spindle clear of the work.
 
-**The codes it accepts.** The converted post ends with a `[dialect]` section that lists every G and M code and every letter its own lines write. Posting with it stops on any code it does not list, for example a Setup's work offset `G59.1` when the post's lines never write it, with a message that names the Setup, the toolpath, the code and the line. If your controller accepts that code, add it to `g_codes` or `m_codes`. Two more keys appear where they are needed:
+**The codes it accepts.** The converted post ends with a `[dialect]` section that lists every G and M code and every letter its own lines write. Posting with it stops on any code it does not list, for example a Setup's work offset `G59.1` when the post's lines never write it, with a message that names the Setup, the toolpath, the code and the line. If your controller accepts that code, add it to `g_codes` or `m_codes`.
 
-- `free_text = true` when some lines write text that is not G-code words (a `:` program number, a macro call with a name, plotter commands). That text passes; the codes and letters that do read as words are still checked.
-- `any_code = true` when a line writes a code from a value (`M[S]`, say): FluutCAM cannot list those codes, so any G or M code passes; the letters are still checked.
+The check is as strict as for FluutCAM's own posts. A line of the source post that the check will refuse is a warning at import, `import.pp.dialect`, which names the line in the `.pp` file and why:
+
+```
+warning import.pp.dialect: line 22 (HEADER) `SET UNITS MM` will stop posting: the word `S` has no number
+```
+
+Such a line writes text that is not G-code words (a `:` program number, a macro, plotter commands), or a G or M code whose number comes from a value (`M[S]`), which the `[dialect]` cannot list. The post is written, but posting with it stops at that line and writes no file. Change the line in the `.pp` file and import it again, or change the converted post.
 
 An imported post holds no letter to whole numbers: the source's number formats are the controller's.
 
@@ -154,5 +159,6 @@ Warnings (the post is written):
 | `import.pp.arcs_linearized` | The arc blocks write no centre FluutCAM supplies; arcs are written as line moves |
 | `import.pp.rotary_wrap` | Wrapped output: what it means for your machine |
 | `import.pp.comment_syntax` | The post writes no comments and does not look like G-code; check FluutCAM's `( … )` provenance lines suit the controller |
+| `import.pp.dialect` | A line the post's own `[dialect]` check refuses: text that is not G-code words, or a code made from a value. Posting stops at that line |
 
 Errors are in the table above, plus `import.file.unreadable`, `import.format.unsupported` (not a `.pp` file), `import.post.bad_id`, `import.output.exists`, `import.output.unwritable`, and `import.pp.internal` (the converted post would not load: please report it).

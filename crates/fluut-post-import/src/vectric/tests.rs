@@ -619,3 +619,74 @@ fn a_post_imported_before_the_end_block_posts_with_a_warning() {
     assert_eq!(w.kind, fluut_post::WarningKind::PostDefinition);
     assert!(w.details[0].contains("import the post again"), "{w:?}");
 }
+
+/// Posts `c` with the reference suite.
+fn post_suite(c: &Converted) -> Result<fluut_post::emit::PostOutput, fluut_post::EmitError> {
+    use fluut_post::reference::{SuiteOptions, reference_job};
+    use fluut_post::{CompiledPost, Provenance};
+    let mut s = MemStore::new();
+    s.insert_toml(&c.post).unwrap();
+    let r = resolve_post(&s, &DefRef::parse("test/pp").unwrap(), None).unwrap();
+    let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
+    let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, "test/pp"));
+    fluut_post::post(&job, &cp)
+}
+
+fn dialect_warnings(c: &Converted) -> Vec<&str> {
+    c.diagnostics
+        .iter()
+        .filter(|d| d.code == "import.pp.dialect")
+        .map(|d| {
+            assert_eq!(d.severity, Severity::Warning);
+            d.message.as_str()
+        })
+        .collect()
+}
+
+/// The converted post accepts only what its own lines write (#87). A line
+/// that its check refuses whatever the values, such as text that is not
+/// G-code words or a code made from a value, is named at import, with its
+/// line in the `.pp` file; posting with the post then stops.
+#[test]
+fn lines_the_dialect_refuses_are_named_at_import() {
+    let src = format!(
+        "{}begin SPINDLE_ON\n\"[S] M3\"\nbegin TOOLCHANGE\n\"SET TOOL [T]\"\n\"T[T] M6\"\n",
+        pp("VAR SPINDLE = [S|A|M|1.0]")
+    );
+    let c = ok(&src);
+    assert_eq!(
+        dialect_warnings(&c),
+        [
+            "line 20 (SPINDLE_ON) `[S] M3` will stop posting: a value makes the number of \
+             the M code, so the post's dialect cannot list it",
+            "line 22 (TOOLCHANGE) `SET TOOL [T]` will stop posting: the word `S` has no number",
+        ]
+    );
+    let e = post_suite(&c).unwrap_err().to_string();
+    assert!(e.contains("cannot post"), "{e}");
+    // A post without such lines has no such warning and posts.
+    let c = ok(&pp(""));
+    assert!(dialect_warnings(&c).is_empty());
+    post_suite(&c).unwrap();
+}
+
+/// A line from a `POST_BASE` file names that file.
+#[test]
+fn a_refused_line_in_a_base_file_names_the_file() {
+    let base = format!(
+        "{}begin SPINDLE_ON\n\"[S] M3\"\n",
+        pp("VAR SPINDLE = [S|A|M|1.0]")
+    );
+    let child = "POST_NAME = \"Child\"\nPOST_BASE = \"base.pp\"\n";
+    let c = import_with_base(child.as_bytes(), &opts(), &mut |_| {
+        Some(base.clone().into_bytes())
+    })
+    .unwrap();
+    assert_eq!(
+        dialect_warnings(&c),
+        [
+            "line 20 of base.pp (SPINDLE_ON) `[S] M3` will stop posting: a value makes the \
+          number of the M code, so the post's dialect cannot list it"
+        ]
+    );
+}

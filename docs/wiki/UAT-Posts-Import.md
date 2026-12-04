@@ -1,6 +1,6 @@
 # UAT: Import posts
 
-Tests of `fluut posts import` (UAT-PPI-01 to 10, 17) and of **Import post…** in the window (UAT-PPI-11 to 16). Part of the [user acceptance tests](UAT). Test files: you make them from the text below (they are hand-written, not from any product). Work in an empty folder with `fluut` on the path, and with a copy of the `plate` reference project for UAT-PPI-03. See [Import posts](Import-Posts).
+Tests of `fluut posts import` (UAT-PPI-01 to 10, 17, 18) and of **Import post…** in the window (UAT-PPI-11 to 16). Part of the [user acceptance tests](UAT). Test files: you make them from the text below (they are hand-written, not from any product). Work in an empty folder with `fluut` on the path, and with a copy of the `plate` reference project for UAT-PPI-03. See [Import posts](Import-Posts).
 
 If you have Vectric software, UAT-PPI-10 also uses one of its own `.pp` files and a G-code file it wrote with that post.
 
@@ -227,4 +227,14 @@ UAT-PPI-11 to 16 use the **Import post…** command on the Library tab. They nee
   1. In `posts/router.post.toml`, remove `"M3", ` from `m_codes` in the `[dialect]` section, and run `fluut post plate.fluut --post vectric/router -o plate.tap`.
   2. Put `"M3"` back and run the command again.
 - **Expected:** Step 1: exit status 1, no `plate.tap`, and the error `error post.emit: The program: cannot post: the controller does not accept M3: it is not in the post's dialect.m_codes`, naming the line `N40 S18000 M3`. Step 2: exit status 0, and the program is the one of UAT-PPI-03.
+- [ ] Pass
+
+### UAT-PPI-18 A line the check will refuse is named at import
+
+- **Preconditions:** UAT-PPI-03 done: `plate` with its `posts` folder.
+- **Steps:**
+  1. Copy `router.pp` to `macro.pp`. In `macro.pp`, change `POST_NAME` to `"UAT macro (mm)"` and add the line `"SET UNITS MM"` after the line `"[N] G21 G90 G17"` in the `HEADER` block. Run `fluut posts import macro.pp -o posts/macro.post.toml`.
+  2. Run `fluut post plate.fluut --post vectric/macro -o plate.tap`.
+  3. In the window, click **Import post…**, choose `macro.pp` and save it as `macro2.post.toml`.
+- **Expected:** Step 1: exit status 0, `posts/macro.post.toml` is written, and among the warnings ``warning import.pp.dialect: line 24 (HEADER) `SET UNITS MM` will stop posting: the word `S` has no number``. Step 2: exit status 1, no `plate.tap`, and an error `post.dialect` that names the line `SET UNITS MM`. Step 3: the result window lists the same warning, `[import.pp.dialect]`.
 - [ ] Pass

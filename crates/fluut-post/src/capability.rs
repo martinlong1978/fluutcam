@@ -180,8 +180,6 @@ impl Capability {
                 "dialect.integer_words",
                 "dialect.max_digits",
                 "dialect.percent",
-                "dialect.free_text",
-                "dialect.any_code",
             ],
         }
     }

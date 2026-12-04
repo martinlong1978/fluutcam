@@ -506,15 +506,6 @@ pub struct Dialect {
     /// A line of `%` alone, for a post that writes it from its own blocks
     /// (`program.percent` declares it where the engine writes it).
     pub percent: bool,
-    /// Text that does not read as words (a `:` program number, a macro
-    /// call with a name, plotter commands) passes unchecked; the codes and
-    /// letters that do read are still checked. The post importer sets it
-    /// for a post whose own lines write such text.
-    pub free_text: bool,
-    /// Any G or M code passes: the post writes codes whose number is a
-    /// value (`M[S]`), so the check cannot list them. The letters are still
-    /// checked. The post importer sets it for such a post.
-    pub any_code: bool,
 }
 
 /// The option a post declares when its controller reads a program number:
