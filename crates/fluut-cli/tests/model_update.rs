@@ -42,9 +42,10 @@ fn workspace(name: &str) -> PathBuf {
     std::fs::write(d.join("model.craftx"), c.bytes()).unwrap();
     let st = stem(&c);
     let project = format!(
-        r#"format = "fluut.project/1.2"
-name   = "Linked"
-units  = "mm"
+        r#"format  = "fluut.project/1.2"
+name    = "Linked"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id        = "g1"
@@ -179,7 +180,7 @@ fn errors_exit_2() {
     let plain = d.join("plain.fluut");
     std::fs::write(
         &plain,
-        "format = \"fluut.project/1\"\nname = \"x\"\nunits = \"mm\"\n",
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\nname = \"x\"\nunits = \"mm\"\n",
     )
     .unwrap();
     let (code, _, err) = fluut(&["model", "update", &plain.to_string_lossy()]);

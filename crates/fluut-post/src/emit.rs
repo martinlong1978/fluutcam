@@ -225,8 +225,7 @@ struct Emitter<'a> {
     files: Vec<String>,
     /// Bytes in the current file.
     bytes: u64,
-    /// How tools are changed (#80): the machine's style, or with no
-    /// machine, [`no_machine_style`].
+    /// How tools are changed (#80): the machine's style.
     style: ToolChangeStyle,
     /// Name of the tool in the spindle.
     tool_name: String,
@@ -283,10 +282,7 @@ impl<'a> Emitter<'a> {
             comp: None,
             files: Vec::new(),
             bytes: 0,
-            style: job
-                .machine
-                .tool_change
-                .unwrap_or_else(|| no_machine_style(&cp.post)),
+            style: job.machine.tool_change,
             tool_name: String::new(),
             prev_tool: None,
             tool_no: 1,
@@ -1758,17 +1754,6 @@ impl<'a> Emitter<'a> {
 
 /// How many runs of one tool the program has: the files of one file per
 /// tool. Toolpaths of markers only change no tool.
-/// The style with no machine: the session takes the changer as automatic,
-/// so M6 with the tool table where the post offers it, else M6 with a touch
-/// off, else a pause, else one file per tool.
-fn no_machine_style(post: &crate::post::Post) -> ToolChangeStyle {
-    use ToolChangeStyle as S;
-    [S::M6ToolTable, S::M6TouchOff, S::Pause]
-        .into_iter()
-        .find(|s| post.tool_change.styles.contains(s))
-        .unwrap_or(S::OneFilePerTool)
-}
-
 fn tool_runs(job: &PostJob) -> usize {
     let mut runs = 0;
     let mut tool = None;

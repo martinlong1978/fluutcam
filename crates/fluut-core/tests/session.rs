@@ -34,9 +34,10 @@ flute_length = 25
 
 fn project(body: &str) -> String {
     format!(
-        r#"format = "fluut.project/1"
-name   = "Boss"
-units  = "mm"
+        r#"format  = "fluut.project/1"
+name    = "Boss"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id   = "g1"
@@ -351,8 +352,8 @@ fn machines_and_posts_come_from_the_library() {
     )
     .unwrap();
     let text = project(&id).replace(
-        "material = \"MDF\"",
-        "machine  = \"project/router@1\"\nmaterial = \"MDF\"",
+        "machine = \"fluut/generic-3axis-router@1\"",
+        "machine = \"project/router@1\"",
     );
     std::fs::write(dir.join("p.fluut"), text).unwrap();
     let opts = fluut_core::OpenOptions {
@@ -379,15 +380,43 @@ fn machines_and_posts_come_from_the_library() {
     // the dialect check refuses it, #87).
     assert!(g.contains(" F2000.0"), "{g}");
     assert!(g.contains("project/router@1.0"), "{g}");
-    // A machine that is not in the library is a warning at open.
+    // A machine that is not in the library is an error at open (#95),
+    // which says what is missing and how to fix it.
+    let text = project(&id).replace(
+        "machine = \"fluut/generic-3axis-router@1\"",
+        "machine = \"user/gone@2\"",
+    );
+    std::fs::write(dir.join("p.fluut"), text).unwrap();
+    let e = Session::open_with(&dir.join("p.fluut"), &opts).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(e[0].code, "project.machine.unknown");
+    assert!(e[0].is_error());
+    assert!(
+        e[0].message
+            .starts_with("the project's machine `user/gone@2` cannot be loaded"),
+        "{}",
+        e[0].message
+    );
+    assert!(
+        e[0].message.contains("`machines` folder"),
+        "{}",
+        e[0].message
+    );
+    // A Setup's `machine` line is a key FluutCAM does not know: a warning,
+    // and the Setup uses the project's machine.
     let text = project(&id).replace(
         "material = \"MDF\"",
         "machine  = \"user/gone@1\"\nmaterial = \"MDF\"",
     );
     std::fs::write(dir.join("p.fluut"), text).unwrap();
     let s = Session::open_with(&dir.join("p.fluut"), &opts).unwrap();
-    assert_eq!(s.warnings[0].code, "setup.machine.missing");
-    assert!(!s.warnings[0].is_error());
+    assert!(
+        s.warnings
+            .iter()
+            .any(|w| w.message.contains("unknown key `setup[0].machine` ignored")),
+        "{:?}",
+        s.warnings
+    );
 }
 
 #[test]
@@ -676,8 +705,8 @@ fn the_machines_tool_change_style_is_posted() {
         .unwrap();
     };
     let text = project(&id).replace(
-        "material = \"MDF\"",
-        "machine  = \"project/router@1\"\nmaterial = \"MDF\"",
+        "machine = \"fluut/generic-3axis-router@1\"",
+        "machine = \"project/router@1\"",
     );
     std::fs::write(dir.join("p.fluut"), text).unwrap();
     let popts = PostOptions {

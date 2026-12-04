@@ -28,9 +28,10 @@ fn workspace(name: &str, c: &Craftx) -> (PathBuf, String) {
     std::fs::write(d.join("model.craftx"), c.bytes()).unwrap();
     let b = craftx_body_id(&c.source_id, 0, 0);
     let project = format!(
-        r#"format = "fluut.project/1.2"
-name   = "Linked"
-units  = "mm"
+        r#"format  = "fluut.project/1.2"
+name    = "Linked"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id        = "g1"
@@ -145,7 +146,10 @@ fn picks_store_names_and_round_trip() {
     );
     s.save().unwrap();
     let text = std::fs::read_to_string(d.join("p.fluut")).unwrap();
-    assert!(text.starts_with("format = \"fluut.project/1.2\""), "{text}");
+    assert!(
+        text.starts_with("format  = \"fluut.project/1.2\""),
+        "{text}"
+    );
     assert!(text.contains("name = \"F2:floor\""), "{text}");
     assert!(text.contains("source_id = \"3f6c0d4e-design\""), "{text}");
     let again = Session::open(&d.join("p.fluut"), &[]).unwrap();
@@ -396,8 +400,12 @@ fn import_model_links_a_craftx_file() {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("block.craftx"), craftx::rev1().bytes()).unwrap();
-    let mut s =
-        Session::new_project(&d.join("p.fluut"), fluut_model::project::DisplayUnit::Mm).unwrap();
+    let mut s = Session::new_project(
+        &d.join("p.fluut"),
+        fluut_model::project::DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     s.import_model(&d.join("block.craftx")).unwrap();
     let g = &s.project.geometry[0];
     assert_eq!(g.kind, fluut_model::project::SourceKind::Craftx);
@@ -549,6 +557,7 @@ fn a_linked_file_is_referenced_where_it_is_and_never_copied() {
     let mut s = Session::new_project(
         &root.join("cam/p.fluut"),
         fluut_model::project::DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
     )
     .unwrap();
     let r = s.import_model(&root.join("design/block.craftx")).unwrap();

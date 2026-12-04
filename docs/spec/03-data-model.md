@@ -7,13 +7,13 @@ Toolpath**.
 
 ```
 Project
+├─ machine               MachineDefinition ref, REQUIRED: the machine of every Setup
 ├─ Model                 imported geometry, not part of the machining tree
 │  └─ GeometrySource[]   one per imported file (STEP, STL, DXF/SVG, bitmap)
 │       └─ Body[]        model coordinates, see §3.2                        
 └─ Setup[]               ordered = machining order                          
    ├─ basedOn            optional earlier Setup; unset fields inherited (§3.9.4)
    ├─ kind               three_axis | rotary | indexed                       (§3.9.2)
-   ├─ machine            MachineDefinition ref                              
    ├─ geometry           bodies machined + scaling/mirror                    (§3.9.3)
    ├─ orientation        model axes → machine axes                           (§3.9.3)
    ├─ indexAngle         rotary position for kind = indexed                  (§3.9.5)
@@ -295,7 +295,9 @@ Toolpaths hold only what differs per cut: tool, toolpath type, parameters, face 
 | `rotary` | moves (simultaneous 4-axis) | rotary strategies (04 §4.7) | X Y Z A (Y usually constant) |
 | `indexed` | locked at `indexAngle` | 3-axis strategies, in the rotated frame | retract to the turn clearance (§3.9.5), A once at setup start, then X Y Z |
 
-`rotary` and `indexed` need a machine with a rotary axis (02 §2.3). A 5-axis machine's second
+`rotary` and `indexed` need a project machine with a rotary axis (02 §2.3). An edit that adds
+such a Setup, or changes a kind to one, on a project whose machine has none is refused; so is a
+change of the project machine to one without a rotary axis while such Setups exist (#95). A 5-axis machine's second
 rotary axis (B) follows the same pattern as `indexed` with two angles (3+2 machining). Full
 5-axis setup kinds **[DECIDED — OQ-16]**: v1 has `three_axis`, `rotary` and `indexed` (one rotary
 axis, A). Indexed with two angles (A + B, 3+2) follows in the next release. Simultaneous 5-axis
@@ -351,10 +353,12 @@ A Setup MAY name an earlier Setup as `basedOn`. Then:
 3. Toolpaths are never inherited. Each Setup has its own list.
 4. The parent MUST come earlier in machining order. Cycles are impossible as a result.
 5. Chains may be any length: Setup C based on B based on A.
+6. The machine is not a Setup field: every Setup uses the project's machine. A project without
+   one, or naming a machine the library cannot load, is an error when it is opened (#95).
 
-Validation rule: when `stock = from_previous`, the Setup MUST keep the parent's machine,
-geometry, scaling, rotary axis line and work zero. Only `kind`, `indexAngle`, region and
-clearance may change. Otherwise the carried-over stock would not line up with the part. This is
+Validation rule: when `stock = from_previous`, the Setup MUST keep the parent's geometry,
+scaling, rotary axis line and work zero. Only `kind`, `indexAngle`, region and clearance may
+change. Otherwise the carried-over stock would not line up with the part. This is
 a validation error, not a warning.
 
 ### 3.9.5 Index angle

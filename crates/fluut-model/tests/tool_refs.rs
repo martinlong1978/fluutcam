@@ -24,7 +24,8 @@ fn lib(id: &str, version: &str, tool: &str) -> String {
     )
 }
 
-const BASE: &str = "format = \"fluut.project/1\"\nname   = \"P\"\nunits  = \"mm\"\n";
+const BASE: &str = "format  = \"fluut.project/1\"\nname    = \"P\"\nunits   = \"mm\"\n\
+                    machine = \"fluut/generic-3axis-router@1\"\n";
 
 #[test]
 fn a_project_without_references_is_written_as_before() {
@@ -39,6 +40,7 @@ fn references_round_trip_byte_for_byte_as_minor_one() {
     let text = "format         = \"fluut.project/1.1\"\n\
                 name           = \"P\"\n\
                 units          = \"mm\"\n\
+                machine        = \"fluut/generic-3axis-router@1\"\n\
                 tool_libraries = [\"../shared/fusion.toml\", \"C:/shop/tools.toml\"]\n";
     let l = read(text).unwrap();
     assert!(l.warnings.is_empty(), "{:?}", l.warnings);
@@ -60,7 +62,7 @@ fn the_key_is_read_from_a_file_that_says_minor_zero() {
 
 #[test]
 fn a_newer_minor_still_warns() {
-    let l = read("format = \"fluut.project/1.3\"\nname = \"P\"\n").unwrap();
+    let l = read("format = \"fluut.project/1.3\"\nmachine = \"fluut/generic-3axis-router@1\"\nname = \"P\"\n").unwrap();
     assert_eq!(l.warnings.len(), 1);
 }
 
@@ -250,7 +252,7 @@ fn remove_tool_libs_drops_only_that_layer() {
 
 #[test]
 fn the_edit_sets_the_list_is_one_undo_step_and_checks_it() {
-    let mut doc = Document::new(Project::new("P"));
+    let mut doc = Document::new(Project::new("P", "fluut/generic-3axis-router@1"));
     doc.apply(Edit::SetToolLibraries(vec![
         "a.toml".into(),
         "b.toml".into(),

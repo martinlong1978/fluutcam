@@ -28,6 +28,7 @@ fn indexed(name: &str, angle: f64, fixtures: &str) -> SetupFrame {
     };
     let text = format!(
         "format = \"fluut.project/1\"
+machine = \"fluut/generic-4axis-router@1\"
 [[geometry]]
 id = \"g1\"
 path = \"p.step\"
@@ -155,7 +156,7 @@ fn rotary(name: &str, extra: &str) -> Result<SetupFrame, fluut_model::Diagnostic
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("shaft.step"), step::shaft([2.0, -1.0, 5.0])).unwrap();
     let text = format!(
-        "format = \"fluut.project/1\"\n[[geometry]]\nid = \"g1\"\npath = \"shaft.step\"\n\
+        "format = \"fluut.project/1\"\nmachine = \"fluut/generic-4axis-router@1\"\n[[geometry]]\nid = \"g1\"\npath = \"shaft.step\"\n\
          kind = \"step\"\n[[setup]]\nid = \"s1\"\nkind = \"rotary\"\n\
          orientation = {{ rotary_axis = {{ face = \"f-354.0\" }}, a_zero_toward = \"+X\" }}\n\
          stock = {{ kind = \"cylinder\", radius = 17, length = 82 }}\n\

@@ -15,15 +15,15 @@ use std::path::PathBuf;
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
 
-/// The reference program posted with no machine: M6 where the post has it,
-/// else a pause (#80).
+/// The reference program on the reference machine: M6 where the post has
+/// it, else a pause (#80).
 fn golden(name: &str, store: &MemStore, id: &str) {
     golden_machine(name, store, id, |_| {});
 }
 
 /// As [`golden`], with the machine's tool change style (#80).
 fn golden_styled(name: &str, store: &MemStore, id: &str, style: ToolChangeStyle) {
-    golden_machine(name, store, id, |m| m.tool_change = Some(style));
+    golden_machine(name, store, id, |m| m.tool_change = style);
 }
 
 /// As [`golden`], with the machine set by `set`. A program of several
@@ -167,7 +167,7 @@ fn end_unset_is_refused() {
 }
 
 /// Masso-, Marlin- or RepRapFirmware-like: no tool length offset. The
-/// reference program has two tools: with no machine it pauses, and the
+/// reference program has two tools: the reference machine pauses, and the
 /// pause always re-probes Z (#80, #81).
 #[test]
 fn length_none_re_probes_at_each_pause() {
@@ -242,10 +242,10 @@ fn grbl_pause() {
     );
 }
 
-/// "M6, automatic with a tool table" is what LinuxCNC writes with no
-/// machine: the same file.
+/// "M6, automatic with a tool table" is the reference machine's style on
+/// LinuxCNC: the same file.
 #[test]
-fn linuxcnc_m6_tool_table_is_the_output_with_no_machine() {
+fn linuxcnc_m6_tool_table_is_the_reference_machine() {
     golden_styled(
         "linuxcnc",
         &builtin_store(),
@@ -263,7 +263,7 @@ fn linuxcnc_touch_plate() {
         &builtin_store(),
         "fluut/linuxcnc",
         |m| {
-            m.tool_change = Some(ToolChangeStyle::Pause);
+            m.tool_change = ToolChangeStyle::Pause;
             m.z_top = Some(0.0);
             m.touch_plate = Some(TouchPlate {
                 position: [-20.0, -20.0],
@@ -283,7 +283,7 @@ fn linuxcnc_park_at_end() {
         &builtin_store(),
         "fluut/linuxcnc",
         |m| {
-            m.tool_change = Some(ToolChangeStyle::M6ToolTable);
+            m.tool_change = ToolChangeStyle::M6ToolTable;
             m.z_top = Some(0.0);
             m.park_at_end = true;
         },
@@ -325,7 +325,7 @@ fn every_builtin_posts_within_its_dialect() {
         let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
         for style in cp.post.tool_change.styles.clone() {
             let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
-            job.machine.tool_change = Some(style);
+            job.machine.tool_change = style;
             let out = post(&job, &cp).unwrap_or_else(|e| panic!("{id}, {style:?}: {e}"));
             for text in &out.files {
                 passes_its_dialect(id, &cp, text);

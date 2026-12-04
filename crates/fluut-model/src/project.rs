@@ -41,6 +41,9 @@ pub struct Project {
     pub name: String,
     /// Display and entry unit; the file always holds mm (D15 §1.2).
     pub units: DisplayUnit,
+    /// The machine of every Setup that names none, `id@major` (#95). Never
+    /// empty: a file without it is not read.
+    pub machine: String,
     /// Tool library files the project uses besides its `tools/` folder
     /// (D06 §7.2.1), as written: relative to the project file with `/`,
     /// or absolute. In load order; empty is not written.
@@ -53,10 +56,12 @@ pub struct Project {
 }
 
 impl Project {
-    pub fn new(name: &str) -> Project {
+    /// An empty project on `machine` (`id@major`).
+    pub fn new(name: &str, machine: &str) -> Project {
         Project {
             name: name.to_owned(),
             units: DisplayUnit::Mm,
+            machine: machine.to_owned(),
             tool_libraries: Vec::new(),
             geometry: Vec::new(),
             setups: Vec::new(),
@@ -537,7 +542,6 @@ pub struct Setup {
     pub name: String,
     pub based_on: Option<String>,
     pub kind: Option<SetupKind>,
-    pub machine: Option<String>,
     pub material: Option<String>,
     pub work_offset: Option<String>,
     pub geometry: Option<GeometrySel>,
@@ -559,7 +563,6 @@ impl Setup {
             name: name.to_owned(),
             based_on: None,
             kind: None,
-            machine: None,
             material: None,
             work_offset: None,
             geometry: None,

@@ -13,7 +13,6 @@ use fluut_model::DefRef;
 use fluut_model::edit::Edit;
 use fluut_model::library::DefKind;
 use fluut_model::project::{GeometrySource, Project};
-use fluut_model::setup::resolve_setup;
 use fluut_model::template::Target;
 use rhai::{Array, Dynamic, Engine, Map};
 use std::path::{Component, Path, PathBuf};
@@ -298,7 +297,7 @@ impl ProjectH {
             };
             let post_id = match opts.get("post") {
                 Some(v) => v.to_string(),
-                None => machine_post(g, setups.as_deref())?,
+                None => machine_post(g)?,
             };
             let s = g.session_mut()?;
             let store = s.library.mem_store(DefKind::Post);
@@ -344,25 +343,16 @@ impl ProjectH {
     }
 }
 
-/// The post of the machine of the first chosen Setup that names one.
-fn machine_post(g: &State, setups: Option<&[String]>) -> Res<String> {
+/// The post of the project's machine (#95: every Setup uses it).
+fn machine_post(g: &State) -> Res<String> {
     let s = g.session()?;
-    for st in &s.project.setups {
-        if setups.is_some_and(|ids| !ids.contains(&st.id)) {
-            continue;
-        }
-        let Ok(rs) = resolve_setup(&s.project, &st.id) else {
-            continue;
-        };
-        if let Some(m) = rs.machine
-            && let Ok(r) = DefRef::parse(&m)
-            && let Ok(mach) = s.library.machine(&r)
-            && let Some(p) = mach.fields.post
-        {
-            return Ok(p);
-        }
+    if let Ok(r) = DefRef::parse(&s.project.machine)
+        && let Ok(mach) = s.library.machine(&r)
+        && let Some(p) = mach.fields.post
+    {
+        return Ok(p);
     }
-    fail("no post: give `#{ post: \"…\" }` or a Setup machine with a post")
+    fail("no post: give `#{ post: \"…\" }` or use a machine with a post")
 }
 
 /// `out.ngc` → `out.2.ngc` for the files after the first.
@@ -390,6 +380,12 @@ pub(super) fn register(e: &mut Engine) {
     });
     e.register_set("units", |h: &mut ProjectH, v: &str| -> Res<()> {
         h.with(|g| g.apply(Edit::SetUnits(v.into())))
+    });
+    e.register_get("machine", |h: &mut ProjectH| -> Res<String> {
+        h.with(|g| Ok(g.session()?.project.machine.clone()))
+    });
+    e.register_set("machine", |h: &mut ProjectH, v: &str| -> Res<()> {
+        h.with(|g| g.apply(Edit::SetMachine(v.into())))
     });
     e.register_get("path", |h: &mut ProjectH| -> Res<Dynamic> {
         h.with(|g| {

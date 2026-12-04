@@ -671,7 +671,11 @@ fn reimport_runs_from_the_ribbon() {
     let d = temp("reimport");
     let mut h = harness();
     h.step();
-    app(&mut h).jobs.new_project(d.join("re"), DisplayUnit::Mm);
+    app(&mut h).jobs.new_project(
+        d.join("re"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     settle(&mut h);
     assert!(!enabled(&h, "Re-import"));
     app(&mut h).jobs.import_model(boss_step());
@@ -739,7 +743,11 @@ fn a_dirty_project_asks_before_it_is_replaced() {
     let d = temp("discard");
     let mut h = harness();
     h.step();
-    app(&mut h).jobs.new_project(d.join("one"), DisplayUnit::Mm);
+    app(&mut h).jobs.new_project(
+        d.join("one"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    );
     settle(&mut h);
     app(&mut h).jobs.import_model(boss_step());
     settle(&mut h);
@@ -767,9 +775,17 @@ fn a_dirty_project_asks_before_it_is_replaced() {
 #[test]
 fn the_post_dropdown_lists_the_store_and_posting_asks_for_a_file() {
     let d = temp("post");
+    // On a machine Grbl can post for: one file with pauses (#80, #95).
+    let src = project("block");
+    let copy = d.join("block-project");
+    std::fs::create_dir_all(copy.join("tools")).unwrap();
+    for f in ["block.fluut", "block.step", "tools/shop.toml"] {
+        std::fs::copy(src.parent().unwrap().join(f), copy.join(f)).unwrap();
+    }
+    crate::session::tests::on_machine(&copy.join("block.fluut"), "pause");
     let mut h = harness();
     h.step();
-    open(&mut h, project("block"));
+    open(&mut h, copy.join("block.fluut"));
     app(&mut h).ui.clock = fixed_clock;
     stage(&mut h, "POST");
     h.query_all_by_role(egui::accesskit::Role::ComboBox)

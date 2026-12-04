@@ -99,11 +99,12 @@ pub fn toolpath_p_text(tp: &Toolpath, tool: Option<&Tool>, material: Option<&str
 
 /// Every resolved Setup field (all class R), without its toolpaths. The
 /// resolved form makes a parent edit change every child's hash.
-pub fn setup_text(s: &ResolvedSetup) -> String {
-    let mut s = s.to_setup();
+pub fn setup_text(r: &ResolvedSetup) -> String {
+    let mut s = r.to_setup();
     // The name is display only (class N).
     s.name.clear();
-    let mut p = Project::new("");
+    // The machine is the project's (#95): it changes the Setup's hash.
+    let mut p = Project::new("", &r.machine);
     p.setups.push(std::sync::Arc::new(s));
     write(&p)
 }

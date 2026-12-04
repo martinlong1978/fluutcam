@@ -29,7 +29,8 @@ fn journalled() -> OpenOptions {
 
 /// A saved new project with its journal on, as the window starts one.
 fn started(path: &Path) -> Session {
-    let mut s = Session::new_project(path, DisplayUnit::Mm).unwrap();
+    let mut s =
+        Session::new_project(path, DisplayUnit::Mm, fluut_core::ops::MACHINE_THREE_AXIS).unwrap();
     s.start_journal().unwrap();
     s
 }

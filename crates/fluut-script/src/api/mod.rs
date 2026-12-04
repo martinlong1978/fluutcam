@@ -325,11 +325,12 @@ impl FluutH {
         Ok(ProjectH::new(self.rt.clone(), g.generation))
     }
 
-    fn new_project(&mut self, units: &str) -> Res<ProjectH> {
+    /// A new project on `machine` (#95: every project has one).
+    fn new_project_on(&mut self, units: &str, machine: &str) -> Res<ProjectH> {
         let Some(u) = fluut_model::project::DisplayUnit::parse(units) else {
             return fail(format!("`{units}` is not mm or inch"));
         };
-        let mut p = fluut_model::project::Project::new("");
+        let mut p = fluut_model::project::Project::new("", machine);
         p.units = u;
         let s = Session::new(
             p,
@@ -337,6 +338,9 @@ impl FluutH {
             fluut_core::ModelStore::new(),
             fluut_core::builtin_library(),
         );
+        if let Some(e) = s.machine_errors().first() {
+            return fail(e.message.clone());
+        }
         let mut g = self.rt.lock()?;
         g.replace_session(s);
         Ok(ProjectH::new(self.rt.clone(), g.generation))
@@ -422,7 +426,10 @@ pub fn register(e: &mut Engine, rt: &Rt) {
         Ok(h.rt.lock()?.session.is_some())
     });
     e.register_fn("open", FluutH::open);
-    e.register_fn("new_project", FluutH::new_project);
+    e.register_fn("new_project", |h: &mut FluutH, units: &str| {
+        h.new_project_on(units, fluut_core::ops::MACHINE_THREE_AXIS)
+    });
+    e.register_fn("new_project", FluutH::new_project_on);
     e.register_fn("log", |h: &mut FluutH, m: Dynamic| {
         h.rt.log(Level::Info, &to_text(&m))
     });

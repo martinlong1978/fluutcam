@@ -69,7 +69,12 @@ fn bumpy_block(w: usize, d: usize, base: f64, bump: f64, r: f64) -> Vec<[[f64; 3
 
 fn session(name: &str, text: &str) -> (Session, PathBuf) {
     let d = dir(name);
-    let mut s = Session::new_project(&d.join("np.fluut"), DisplayUnit::Mm).unwrap();
+    let mut s = Session::new_project(
+        &d.join("np.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     let f = d.join("part.stl");
     std::fs::write(&f, text).unwrap();
     s.import_model(&f).unwrap();
@@ -148,7 +153,12 @@ fn separate_shells_are_separate_bodies() {
 fn bad_meshes_import_with_warnings_or_fail_cleanly() {
     // One lone triangle: open, but a body.
     let d = dir("bad");
-    let mut s = Session::new_project(&d.join("np.fluut"), DisplayUnit::Mm).unwrap();
+    let mut s = Session::new_project(
+        &d.join("np.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     let f = d.join("one.stl");
     std::fs::write(
         &f,

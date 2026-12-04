@@ -113,7 +113,6 @@ pub(crate) fn setup_value(s: &Setup, k: &str) -> Option<String> {
         "name" => Some(quote(&s.name)),
         "based_on" => s.based_on.as_deref().map(quote),
         "kind" => s.kind.map(|k| quote(k.as_str())),
-        "machine" => s.machine.as_deref().map(quote),
         "material" => s.material.as_deref().map(quote),
         "work_offset" => s.work_offset.as_deref().map(quote),
         "geometry" => s.geometry.as_ref().map(|g| {
@@ -261,6 +260,7 @@ pub fn write(p: &Project) -> String {
     b.put("format", quote(&format!("{PROJECT_FORMAT}/{version}")));
     b.put("name", quote(&p.name));
     b.put("units", quote(p.units.as_str()));
+    b.put("machine", quote(&p.machine));
     if !p.tool_libraries.is_empty() {
         let items: Vec<String> = p.tool_libraries.iter().map(|s| quote(s)).collect();
         b.put("tool_libraries", format!("[{}]", items.join(", ")));

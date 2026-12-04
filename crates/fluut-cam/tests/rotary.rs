@@ -33,7 +33,7 @@ fn shaft(dx: f64) -> SetupGeometry {
     .unwrap()
 }
 
-fn info(dx: f64, axis: Option<Option<RotaryAxisInfo>>) -> RotaryInfo {
+fn info(dx: f64, axis: Option<RotaryAxisInfo>) -> RotaryInfo {
     RotaryInfo {
         stock_radius: 17.0,
         stock_x: (dx - 1.0, dx + 81.0),
@@ -54,15 +54,15 @@ fn env() -> HeightEnv {
     }
 }
 
-const CONTINUOUS: Option<Option<RotaryAxisInfo>> = Some(Some(RotaryAxisInfo {
+const CONTINUOUS: Option<RotaryAxisInfo> = Some(RotaryAxisInfo {
     continuous: true,
     limits_deg: None,
-}));
+});
 
 fn try_run(
     t: &Toolpath,
     dx: f64,
-    axis: Option<Option<RotaryAxisInfo>>,
+    axis: Option<RotaryAxisInfo>,
     kind: SetupKind,
     stock: Option<&LayeredStock>,
 ) -> Result<Generated, Vec<String>> {
@@ -90,7 +90,7 @@ fn run(t: &Toolpath) -> Generated {
     try_run(t, 0.0, CONTINUOUS, SetupKind::Rotary, None).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-fn err(t: &Toolpath, axis: Option<Option<RotaryAxisInfo>>) -> Vec<String> {
+fn err(t: &Toolpath, axis: Option<RotaryAxisInfo>) -> Vec<String> {
     match try_run(t, 0.0, axis, SetupKind::Rotary, None) {
         Ok(r) => panic!("expected an error, got {:?}", codes(&r)),
         Err(e) => e,
@@ -365,15 +365,15 @@ fn moving_the_part_along_x_moves_the_path() {
 fn calculation_codes() {
     let t = tp("rotary_around_a", "f6", "[passes]\nstepover_x = 3\n");
     // A machine without a rotary axis.
-    assert!(err(&t, Some(None)).contains(&"param.rotary.machine_axis".into()));
+    assert!(err(&t, None).contains(&"param.rotary.machine_axis".into()));
     // Not a rotary Setup.
     let e = try_run(&t, 0.0, CONTINUOUS, SetupKind::ThreeAxis, None).unwrap_err();
     assert!(e.contains(&"param.type.setup_kind".into()), "{e:?}");
     // Climb on a limited axis needs unwinding; zigzag does not.
-    let limited = Some(Some(RotaryAxisInfo {
+    let limited = Some(RotaryAxisInfo {
         continuous: false,
         limits_deg: Some((-360.0, 360.0)),
-    }));
+    });
     assert!(err(&t, limited).contains(&"param.rotary_around_a.direction.unwind".into()));
     let z = tp(
         "rotary_around_a",
@@ -382,10 +382,10 @@ fn calculation_codes() {
     );
     assert!(try_run(&z, 0.0, limited, SetupKind::Rotary, None).is_ok());
     // A full turn does not fit in ±90°.
-    let narrow = Some(Some(RotaryAxisInfo {
+    let narrow = Some(RotaryAxisInfo {
         continuous: false,
         limits_deg: Some((-90.0, 90.0)),
-    }));
+    });
     assert!(err(&z, narrow).contains(&"param.rotary.limits".into()));
     let s = tp("rotary_spiral", "f6", "[passes]\nadvance = 3\n");
     assert!(err(&s, limited).contains(&"param.rotary.limits".into()));
@@ -409,8 +409,9 @@ fn calculation_codes() {
         "[geometry]\nx_start = { ref = \"stock_left\" }\n",
     );
     assert!(!codes(&run(&ok)).contains(&"param.geometry.x_range.stock".into()));
-    // Without a machine the axis rules are not checked.
-    assert!(try_run(&t, 0.0, None, SetupKind::Rotary, None).is_ok());
+    // A machine without a rotary axis cannot turn the part (#95: every
+    // Setup has a machine, so the rule is always checked).
+    assert!(try_run(&t, 0.0, None, SetupKind::Rotary, None).is_err());
 }
 
 /// Records progress and cancels at the `after`-th report.

@@ -22,7 +22,7 @@ fn workspace(name: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("posts")).unwrap();
     std::fs::write(
         dir.join("p.fluut"),
-        "format = \"fluut.project/1.1\"\nname = \"P\"\nunits = \"mm\"\n",
+        "format = \"fluut.project/1.1\"\nmachine = \"fluut/generic-3axis-router@1\"\nname = \"P\"\nunits = \"mm\"\n",
     )
     .unwrap();
     dir

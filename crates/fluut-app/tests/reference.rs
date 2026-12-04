@@ -53,8 +53,46 @@ fn same_as_golden(out: &Path, golden: &str) {
 
 /// Through the job layer: open, calculate all with progress, post.
 fn through_jobs(project: &str, post: &str, golden: &str) {
+    through_jobs_at(
+        &cli(&format!("projects/{project}/{project}.fluut")),
+        project,
+        post,
+        golden,
+    );
+}
+
+/// A copy of the reference project on a Grbl router: the generic router
+/// with one file with pauses, which Grbl can write (#80, #95).
+fn on_grbl(project: &str) -> PathBuf {
+    let d = out_dir(&format!("grbl-{project}"));
+    let from = cli(&format!("projects/{project}"));
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    for f in [format!("{project}.step"), "tools/shop.toml".into()] {
+        std::fs::copy(from.join(&f), d.join(&f)).unwrap();
+    }
+    std::fs::write(
+        d.join("machines/grbl.machine.toml"),
+        "format = 'fluut.machine/1'\nid = 'shop/grbl-router'\nversion = '1.0'\n\
+         extends = 'fluut/generic-3axis-router@1'\npost = 'fluut/grbl@1'\n\
+         [tool_changer]\nstyle = 'pause'\n",
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(from.join(format!("{project}.fluut")))
+        .unwrap()
+        .replacen(
+            "machine = \"fluut/generic-3axis-router@1\"",
+            "machine = \"shop/grbl-router@1\"",
+            1,
+        );
+    let file = d.join(format!("{project}.fluut"));
+    std::fs::write(&file, text).unwrap();
+    file
+}
+
+fn through_jobs_at(file: &Path, project: &str, post: &str, golden: &str) {
     let mut j = Jobs::start(|| {});
-    j.open(cli(&format!("projects/{project}/{project}.fluut")));
+    j.open(file.to_path_buf());
     assert!(matches!(j.wait(), Some(Outcome::Opened { .. })));
 
     j.calculate(CalcTargets::All);
@@ -100,7 +138,7 @@ fn through_jobs(project: &str, post: &str, golden: &str) {
 #[test]
 fn block_posts_like_the_cli() {
     through_jobs("block", "fluut/linuxcnc", "block-linuxcnc.ngc");
-    through_jobs("block", "fluut/grbl", "block-grbl.gcode");
+    through_jobs_at(&on_grbl("block"), "block", "fluut/grbl", "block-grbl.gcode");
 }
 
 #[test]

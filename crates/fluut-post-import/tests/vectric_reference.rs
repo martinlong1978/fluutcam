@@ -77,6 +77,12 @@ fn post_builtin(base: &str, c: &Converted, opts: SuiteOptions) -> String {
     ))
     .unwrap();
     let (cp, prov) = compiled(&s, "test/builtin");
+    // Each post on a machine whose tool change it can write (#80, #95):
+    // Grbl has no M6, so its reference machine pauses.
+    let opts = SuiteOptions {
+        tool_change: SuiteOptions::for_post(&cp).tool_change,
+        ..opts
+    };
     post(&reference_job(opts, prov), &cp)
         .unwrap()
         .files

@@ -21,6 +21,14 @@ fn apply(j: &mut Jobs, key: &str, text: &str) -> Arc<Snapshot> {
     j.wait_snapshot().unwrap()
 }
 
+/// Puts the project on `machine` (#95: every Setup uses it).
+fn on_machine(j: &mut Jobs, machine: &str) -> Arc<Snapshot> {
+    j.edit(JobEdit::Model(fluut_model::edit::Edit::SetMachine(
+        machine.into(),
+    )));
+    j.wait_snapshot().unwrap()
+}
+
 fn undo(j: &mut Jobs) -> Arc<Snapshot> {
     j.undo();
     j.wait();
@@ -60,27 +68,20 @@ fn rows_show_the_setup_in_the_project_unit() {
 }
 
 #[test]
-fn the_machine_list_comes_from_the_library_and_follows_the_kind() {
+fn the_machine_list_comes_from_the_library() {
     let j = opened("block");
     let s = j.snapshot.clone().unwrap();
     assert!(s.machines.iter().any(|m| !m.rotary));
-    let v = vm(&s, "s1");
-    let RowWidget::Choice(o) = &v.row("machine").unwrap().widget else {
-        panic!()
-    };
     assert!(
-        o.iter()
-            .any(|(v, l)| v == "fluut/generic-3axis-router@1" && l == "Generic 3-axis router"),
-        "{o:?}"
+        s.machines
+            .iter()
+            .any(|m| m.reference == "fluut/generic-3axis-router@1"
+                && m.name == "Generic 3-axis router"),
+        "{:?}",
+        s.machines
     );
-    let j = opened("shaft");
-    let s = j.snapshot.clone().unwrap();
-    let id = s.project.setups[0].id.clone();
-    let v = vm(&s, &id);
-    let RowWidget::Choice(o) = &v.row("machine").unwrap().widget else {
-        panic!()
-    };
-    assert!(o.iter().all(|(v, _)| !v.contains("3axis")), "{o:?}");
+    // The Setup has no machine row: it uses the project's (#95).
+    assert!(vm(&s, "s1").row("machine").is_none());
 }
 
 #[test]
@@ -142,15 +143,20 @@ fn entries_take_expressions_and_refuse_nonsense() {
 }
 
 #[test]
-fn name_machine_material_and_offset() {
+fn name_material_and_offset() {
     let mut j = opened("block");
     apply(&mut j, "name", "Flip");
-    apply(&mut j, "machine", "fluut/generic-3axis-router@1");
+    // One machine per project (#95): a Setup has no machine row.
+    assert!(
+        vm(j.snapshot.as_ref().unwrap(), "s1")
+            .row("machine")
+            .is_none()
+    );
+    assert!(setup_edit(j.snapshot.as_ref().unwrap(), "s1", "machine", "x@1").is_err());
     apply(&mut j, "work_offset", "G55");
     let s = apply(&mut j, "material", "");
     let st = s.project.setup("s1").unwrap();
     assert_eq!(st.name, "Flip");
-    assert_eq!(st.machine.as_deref(), Some("fluut/generic-3axis-router@1"));
     assert_eq!(st.work_offset.as_deref(), Some("G55"));
     assert_eq!(st.material, None);
     // Each was one undo step.
@@ -250,6 +256,7 @@ fn a_kind_change_within_the_rotary_class_writes_only_the_kind() {
 #[test]
 fn a_kind_change_across_classes_is_one_undo_step_and_keeps_the_scene() {
     let mut j = opened("block");
+    on_machine(&mut j, "fluut/generic-4axis-router@1");
     let before = j.snapshot.clone().unwrap();
     let s = apply(&mut j, "kind", "rotary");
     let st = s.project.setup("s1").unwrap();
@@ -286,12 +293,11 @@ fn a_kind_change_across_classes_is_one_undo_step_and_keeps_the_scene() {
 
 #[test]
 fn a_rotary_kind_is_refused_for_a_machine_without_a_rotary_axis() {
-    let mut j = opened("block");
-    apply(&mut j, "machine", "fluut/generic-3axis-router@1");
+    let j = opened("block");
     let s = j.snapshot.clone().unwrap();
     let e = setup_edit(&s, "s1", "kind", "rotary").unwrap_err();
     assert!(
-        e.contains("Generic 3-axis router") && e.contains("rotary"),
+        e.contains("Generic 3-axis router") && e.contains("change the project machine first"),
         "{e}"
     );
     assert!(setup_edit(&s, "s1", "kind", "nonsense").is_err());
@@ -583,7 +589,7 @@ fn scale_entries_are_checked_and_bodies_keep_them() {
 #[test]
 fn a_rotary_setup_takes_a_body_as_its_stock() {
     let mut j = opened("plate");
-    apply(&mut j, "machine", "shop/router-4x@1");
+    on_machine(&mut j, "fluut/generic-4axis-router@1");
     apply(&mut j, "kind", "rotary");
     apply(&mut j, "bodies.b-2", "false");
     let s = j.snapshot.clone().unwrap();
@@ -958,14 +964,6 @@ fn the_rotary_axis_row_names_the_machine_axis_it_is_laid_along() {
     );
     let a0 = v.row("orientation.a_zero_toward").unwrap();
     assert!(a0.help.as_deref().unwrap().contains("points up"));
-    // Without a machine, the work frame's X is still the A axis.
-    let mut bare = Snapshot::clone(&s);
-    Arc::make_mut(&mut bare.project.setups[0]).machine = None;
-    let v = vm(&bare, &id);
-    assert_eq!(
-        v.row("orientation.rotary_axis").unwrap().label,
-        "Model axis along A\u{a0}(X)"
-    );
 }
 
 #[test]
@@ -1136,7 +1134,7 @@ fn a_machine_with_only_a_rotary_axis_along_y_says_it_is_not_supported() {
         }],
         tool_change: fluut_model::machine::ToolChangeStyle::OneFilePerTool,
     });
-    Arc::make_mut(&mut b.project.setups[0]).machine = Some("shop/router-b@1".into());
+    b.project.machine = "shop/router-b@1".into();
     let v = vm(&b, &id);
     let d = v
         .diagnostics
@@ -1268,7 +1266,7 @@ fn an_inherited_list_value_is_its_first_entry_and_choosing_it_resets() {
     let before = j.snapshot.clone().unwrap();
     let v = vm(&before, "s2");
     // Every inherited list shows "From Top (…)" as its value, first.
-    for key in ["kind", "machine", "material", "work_offset", "zero.choice"] {
+    for key in ["kind", "material", "work_offset", "zero.choice"] {
         let r = v.row(key).unwrap();
         assert_eq!(r.value, INHERIT, "{key}");
         assert!(r.origin.inherited, "{key}");
@@ -1278,15 +1276,6 @@ fn an_inherited_list_value_is_its_first_entry_and_choosing_it_resets() {
         assert_eq!(o[0].0, INHERIT, "{key}");
         assert!(shown_label(&v, key).starts_with("From Top ("), "{key}");
     }
-    assert_eq!(
-        shown_label(&v, "machine"),
-        "From Top (Router with rotary axis)"
-    );
-    // A child's machine has no "none": leaving it empty is inheriting.
-    let RowWidget::Choice(o) = &v.row("machine").unwrap().widget else {
-        panic!()
-    };
-    assert!(o.iter().all(|(x, _)| !x.is_empty()), "{o:?}");
     // Another entry overrides, in one undo step; the first entry still
     // says what the parent gives.
     let s = apply_to(&mut j, "s2", "work_offset", "G55");
@@ -1430,13 +1419,6 @@ fn the_inspector_shows_the_machines_tool_change_style() {
         m.tool_change = ToolChangeStyle::Pause;
     }
     assert_eq!(info(&b).as_deref(), Some("One file with pauses"));
-    // A Setup without a machine has no row.
-    Arc::make_mut(&mut b.project.setups[0]).machine = None;
-    let mut b2 = b.clone();
-    for st in &mut b2.project.setups {
-        Arc::make_mut(st).machine = None;
-    }
-    assert_eq!(info(&b2), None);
     assert!(
         crate::vm::ribbon::RibbonVm::inspector_commands(crate::vm::ribbon::Target::Setup)
             .contains(&crate::vm::ribbon::Command::EditMachine)

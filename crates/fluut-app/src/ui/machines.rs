@@ -786,7 +786,7 @@ pub fn undo_key(state: &mut UiState, redo: bool) -> bool {
     true
 }
 
-/// The Setup's machine, for **Edit machine…**.
+/// The project's machine, for **Edit machine…**.
 pub fn edit_for(state: &mut UiState, reference: Option<&str>) {
     state.machines.show_for(reference);
 }

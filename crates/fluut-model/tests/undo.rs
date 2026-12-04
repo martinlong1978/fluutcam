@@ -10,9 +10,10 @@ use fluut_model::project::{Project, Toolpath, read, write};
 use proptest::prelude::*;
 use std::sync::Arc;
 
-const BASE: &str = r#"format = "fluut.project/1"
-name   = "Undo"
-units  = "mm"
+const BASE: &str = r#"format  = "fluut.project/1"
+name    = "Undo"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
 
 [[geometry]]
 id   = "g1"

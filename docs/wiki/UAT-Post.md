@@ -303,27 +303,20 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   1. Run `fluut post holes.fluut --post user/mine -o out.nc` and look at the lines after `T1 M6` and `T2 M6`.
   2. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc` and compare.
   3. Replace the `[blocks.tool_length]` table with `[tool_length]` and `method = "g43_1"`, and post with `user/mine` again.
-  4. Change `"g43_1"` to `"none"` and post again.
-  5. Add back the `[blocks.tool_length]` table from the preconditions and post again.
-- **Expected:** Step 1: `G43 H1` follows `T1 M6`, and `G43 H2` follows `T2 M6`. Step 2: the same two lines. Step 3: the program is written with `T2 M6` and no `G43` line, with the warning `post definition: 1 warning` saying that `m6_tool_table` is not offered, since the controller has no tool table. Step 4: the same warning; the program is written with `T2 M6` and no `G43` line (with no machine, a post without a tool table writes `M6` with a touch off). Step 5: the command fails, and the error says `blocks.tool_length writes a length code, but tool_length.method = "none"`.
+  4. Add to the end of the project's machine file, `machines/router.machine.toml`, a `[tool_changer]` table with `style = "m6_touch_off"`, and post again.
+  5. Change `"g43_1"` to `"none"` and post again.
+  6. Add back the `[blocks.tool_length]` table from the preconditions and post again.
+- **Expected:** Step 1: `G43 H1` follows `T1 M6`, and `G43 H2` follows `T2 M6`. Step 2: the same two lines. Step 3: the warning `post definition: 1 warning` says that `m6_tool_table` is not offered, since the controller has no tool table; the machine changes tools with `m6_tool_table` (from the generic router it extends), so the command fails and writes nothing: the error says the post cannot write `m6_tool_table` and lists `one_file_per_tool, pause, m6_touch_off`. Step 4: the same warning; the program is written with `T2 M6` and no `G43` line. Step 5: the same as step 4. Step 6: the command fails, and the error says `blocks.tool_length writes a length code, but tool_length.method = "none"`.
 - [ ] Pass
 
 ### UAT-PST-25 One file per tool
 
-- **Preconditions:** A copy of `holes` in a work folder (two tools). Make a folder `machines` beside it with `router.machine.toml`:
+- **Preconditions:** A copy of `holes` in a work folder (two tools). Its project machine is `shop/router@1`, from `machines/router.machine.toml`: the generic 3-axis router with a spindle that turns down to 1000 rev/min. Add to the end of that file:
 
   ```toml
-  format  = "fluut.machine/1"
-  id      = "shop/router"
-  version = "1.0"
-  name    = "Router"
-  extends = "fluut/generic-3axis-router@1"
-
   [tool_changer]
   style = "one_file_per_tool"
   ```
-
-  In `holes.fluut`, add `machine  = "shop/router@1"` under `material = "MDF"`.
 - **Steps:**
   1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
   2. Open `out.ngc` and `out.2.ngc`.
@@ -346,7 +339,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Preconditions:** The work folder of UAT-PST-25.
 - **Steps:**
   1. Set `style = "m6_touch_off"` and post with `fluut/gcode`, then with `fluut/linuxcnc`.
-  2. Set `style = "m6_tool_table"` and post with `fluut/linuxcnc`. Compare with the golden `crates/fluut-cli/tests/golden/holes-linuxcnc.ngc` (the program posted with no machine).
+  2. Set `style = "m6_tool_table"` and post with `fluut/linuxcnc`. Compare with the golden `crates/fluut-cli/tests/golden/holes-linuxcnc.ngc` (the program posted on the sample's own machine, which takes `m6_tool_table` from the generic router).
   3. Post with `fluut/grbl`.
   4. Remove the `style` line and post with `fluut/linuxcnc`.
 - **Expected:** Step 1: both write `T2 M6`; `fluut/gcode` writes no `G43`, `fluut/linuxcnc` writes `G43 H2` after it (LinuxCNC keeps the touch off in its tool table). Step 2: the moves and codes are the same as the golden file; only the provenance comments differ. Step 3: the command fails and writes nothing; the error names Setup "Top", toolpath "Bore 22 mm", the style `m6_tool_table` and the post's choices `one_file_per_tool, pause`. Step 4: the machine takes `m6_tool_table` from the built-in machine it extends, so the program is the one of step 2.
@@ -390,7 +383,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Post with `fluut/grbl -o out.gcode`.
   3. Post with `fluut/gcode -o out.nc`.
   4. Remove the `[touch_plate]` table and post with `fluut/linuxcnc`.
-- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same five lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the warning `setup.machine.missing` says `z_probe = "touch_plate"` needs a `[touch_plate]` table, and the program is posted as for a Setup without a machine (`T2 M6` and `G43 H2`).
+- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same five lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
 - [ ] Pass
 
 ### UAT-PST-30 Park at program end

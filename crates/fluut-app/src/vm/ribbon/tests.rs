@@ -332,6 +332,7 @@ fn reimport_needs_geometry_and_a_setup_needs_a_selection_to_be_based_on() {
     j.new_project(
         std::env::temp_dir().join(format!("fluut-vm-ribbon-{}", std::process::id())),
         fluut_model::project::DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
     );
     j.wait();
     let r = vm(&j, Stage::Model);

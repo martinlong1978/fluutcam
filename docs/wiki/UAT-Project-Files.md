@@ -23,7 +23,7 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
   1. In the Model stage click **New project** (or press Ctrl+N).
   2. In the dialog, go to the work folder, type `my-part`, and confirm.
   3. In the window that asks "Which unit does this project use?", click **Millimetres**.
-- **Expected:** The status bar says "Created my-part.fluut". The title bar shows `my-part.fluut` with no `*`. The unit badge says **mm**. The file `my-part.fluut` exists in the work folder. The Browser lists no Setups.
+- **Expected:** The status bar says "Created my-part.fluut". The title bar shows `my-part.fluut` with no `*`. The unit badge says **mm**. The file `my-part.fluut` exists in the work folder and has the line `machine = "fluut/generic-3axis-router@1"` after `units`. The Browser lists no Setups.
 - [ ] Pass
 
 ### UAT-PRJ-03 A new project in inches
@@ -34,7 +34,7 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
   2. In the unit window, look at the order of the buttons. Click **Inches**.
 - **Expected:** The unit window lists **Millimetres** first, because the open project is in millimetres. The window does not ask about unsaved changes (there are none). The title bar shows `my-part-inch.fluut`. The unit badge says **inch**. The file stores `units = "inch"`.
 
-![The unit question](images/unit-prompt.png)
+![The machine and unit question](images/unit-prompt.png)
 
 - [ ] Pass
 
@@ -314,4 +314,36 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
   3. In the recovery question, click **Recover**.
   4. Close the window.
 - **Expected:** Step 1 shows "Unsaved changes" first, about the project that is open. Step 2 saves it, and then the recovery question appears. Step 3 opens `crash-test.fluut` with its changes, shown as unsaved. Step 4 asks "Unsaved changes" for it, and **Save** saves the recovered changes.
+- [ ] Pass
+
+### UAT-PRJ-33 A new project asks for its machine
+
+- **Preconditions:** An empty work folder. Copy the `machines` folder of the `shaft` reference project into it.
+- **Steps:**
+  1. Click **New project**, go to the work folder, type `on-4x` and confirm.
+  2. In the window that asks for the machine and the unit, open the **Machine** list.
+  3. Choose **Router with rotary axis** and click **Millimetres**.
+  4. Look at **Project machine** on the title bar. Open `on-4x.fluut` in a text editor.
+- **Expected:** Step 2: the list starts at **Generic 3-axis router** (shown before you open it) and has **Generic router with rotary axis** and **Router with rotary axis** (the folder's own machine). Step 3: the project is made. Step 4: **Project machine** shows **Router with rotary axis**, and the file has `machine = "shop/router-4x@1"` after `units`. There is no way to make a project without a machine.
+- [ ] Pass
+
+### UAT-PRJ-34 A project file without a machine does not open
+
+- **Preconditions:** A copy of the `block` reference project in the work folder.
+- **Steps:**
+  1. Open `block.fluut` in a text editor, delete the line `machine = "fluut/generic-3axis-router@1"` and save it.
+  2. In FluutCAM click **Open** and choose `block.fluut`.
+  3. On the command line, run `fluut calc block.fluut`.
+  4. Put the line back and open the project again.
+- **Expected:** Steps 2 and 3: the project does not open, and the message says "the project has no machine: add a line such as `machine = "fluut/generic-3axis-router@1"` after `units`, naming a built-in machine or one in the project's `machines` folder". The command exits with an error. Step 4: the project opens.
+- [ ] Pass
+
+### UAT-PRJ-35 A project whose machine cannot be loaded does not open
+
+- **Preconditions:** A copy of the `shaft` reference project in the work folder.
+- **Steps:**
+  1. Rename the `machines` folder of the copy to `machines-off`.
+  2. Open `shaft.fluut` in FluutCAM, and run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o out.ngc`.
+  3. Rename the folder back and open the project again.
+- **Expected:** Step 2: nothing opens and nothing is written; the error `project.machine.unknown` says "the project's machine `shop/router-4x@1` cannot be loaded: …. Add its file to the project's `machines` folder, or name a machine FluutCAM has, such as `fluut/generic-3axis-router@1`". The project is not posted with a guessed machine. Step 3: the project opens.
 - [ ] Pass

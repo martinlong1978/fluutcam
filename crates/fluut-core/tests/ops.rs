@@ -26,7 +26,12 @@ fn sample(project: &str, file: &str) -> PathBuf {
 
 fn new(name: &str) -> (Session, PathBuf) {
     let d = dir(name);
-    let s = Session::new_project(&d.join("np.fluut"), DisplayUnit::Mm).unwrap();
+    let s = Session::new_project(
+        &d.join("np.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     (s, d)
 }
 
@@ -39,7 +44,12 @@ fn boss(name: &str) -> (Session, PathBuf) {
 #[test]
 fn new_project_is_a_valid_file() {
     let d = dir("new");
-    let s = Session::new_project(&d.join("Widget"), DisplayUnit::Inch).unwrap();
+    let s = Session::new_project(
+        &d.join("Widget"),
+        DisplayUnit::Inch,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     assert_eq!(s.path.as_deref(), Some(d.join("Widget.fluut").as_path()));
     assert!(!s.is_dirty());
     let o = Session::open(&d.join("Widget.fluut"), &[]).unwrap();
@@ -48,7 +58,12 @@ fn new_project_is_a_valid_file() {
     assert!(o.project.setups.is_empty() && o.project.geometry.is_empty());
     assert!(o.warnings.is_empty(), "{:?}", o.warnings);
     // A missing folder is a diagnostic.
-    let e = Session::new_project(&d.join("no/such/x.fluut"), DisplayUnit::Mm).unwrap_err();
+    let e = Session::new_project(
+        &d.join("no/such/x.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap_err();
     assert_eq!(e[0].code, "model.project.save");
 }
 
@@ -111,9 +126,9 @@ fn a_new_three_axis_setup_has_the_documented_defaults() {
     assert_eq!(id, "s1");
     let st = s.project.setup("s1").unwrap();
     assert_eq!(st.name, "Setup 1");
-    assert_eq!(st.machine.as_deref(), Some("fluut/generic-3axis-router@1"));
     assert_eq!(st.zero, Some(ZeroSpec::default()));
     let r = resolve_setup(&s.project, "s1").unwrap();
+    assert_eq!(r.machine, s.project.machine);
     assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
     // The machine and its post resolve.
     assert!(
@@ -143,10 +158,10 @@ fn based_on_inherits_and_checks_the_kind() {
     let c = s.project.setup(&id).unwrap();
     assert_eq!(c.based_on.as_deref(), Some("s1"));
     assert_eq!(c.stock, Some(StockSpec::FromPrevious));
-    assert!(c.kind.is_none() && c.machine.is_none() && c.zero.is_none());
+    assert!(c.kind.is_none() && c.zero.is_none());
     assert!(c.toolpaths.is_empty());
     let r = resolve_setup(&s.project, &id).unwrap();
-    assert_eq!(r.machine.as_deref(), Some("fluut/generic-3axis-router@1"));
+    assert_eq!(r.machine, "fluut/generic-3axis-router@1");
     assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
     let e = s
         .add_setup(SetupKind::Indexed, Some("s1"), "Setup 3")
@@ -158,9 +173,37 @@ fn based_on_inherits_and_checks_the_kind() {
     assert_eq!(e.code, "setup.missing");
 }
 
+/// #95: every Setup uses the project's machine, so a rotary or indexed
+/// Setup needs a project machine with a rotary axis; nothing is picked for
+/// it.
+#[test]
+fn a_rotary_setup_is_refused_on_a_machine_without_a_rotary_axis() {
+    let (mut s, _d) = new("rotary-3x");
+    s.import_model(&sample("shaft", "shaft.step")).unwrap();
+    let before = s.project.clone();
+    for kind in [SetupKind::Rotary, SetupKind::Indexed] {
+        let e = s.add_setup(kind, None, "Setup 1").unwrap_err();
+        assert_eq!(e.code, "setup.add.machine");
+        assert!(
+            e.message
+                .contains("`fluut/generic-3axis-router@1` has none")
+                && e.message.contains("change the project machine first"),
+            "{}",
+            e.message
+        );
+    }
+    assert_eq!(s.project, before);
+}
+
 #[test]
 fn rotary_and_indexed_setups_get_a_cylinder_stock() {
-    let (mut s, _d) = new("rotary");
+    let d = dir("rotary");
+    let mut s = Session::new_project(
+        &d.join("np.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_ROTARY,
+    )
+    .unwrap();
     let e = s.add_setup(SetupKind::Rotary, None, "Setup 1").unwrap_err();
     assert_eq!(e.code, "setup.add.no_model");
     s.import_model(&sample("shaft", "shaft.step")).unwrap();
@@ -176,6 +219,163 @@ fn rotary_and_indexed_setups_get_a_cylinder_stock() {
         s.machines().values().all(Result::is_ok),
         "{:?}",
         s.machines()
+    );
+    let r = resolve_setup(&s.project, "s1").unwrap();
+    assert_eq!(r.machine, fluut_core::ops::MACHINE_ROTARY);
+}
+
+/// #95: the refusal is in the session, so every way to a rotary Setup
+/// meets it: a kind change (inspector), a Setup added as text (scripts),
+/// a group of edits. A machine without a rotary axis is refused while
+/// rotary Setups exist, naming them.
+#[test]
+fn edits_never_leave_a_rotary_setup_on_a_machine_without_a_rotary_axis() {
+    use fluut_model::edit::Edit;
+    let (mut s, _d) = boss("rotary-edits");
+    s.add_setup(SetupKind::ThreeAxis, None, "Setup 1").unwrap();
+    let before = s.project.clone();
+    let kind = Edit::set_setup_field("s1", "kind", Some("\"rotary\""));
+    for e in [
+        kind.clone(),
+        Edit::set_setup_field("s1", "kind", Some("\"indexed\"")),
+        Edit::AddSetup {
+            at: None,
+            text: "[[setup]]\nid = \"s9\"\nname = \"Turn\"\nkind = \"rotary\"\n".into(),
+        },
+        Edit::Group {
+            label: "Two".into(),
+            edits: vec![Edit::SetName("x".into()), kind.clone()],
+        },
+    ] {
+        let m = s.apply(e.clone()).unwrap_err().0;
+        assert!(
+            m.contains("`fluut/generic-3axis-router@1` has no rotary axis")
+                && m.contains("change the project machine first"),
+            "{e:?}: {m}"
+        );
+        assert_eq!(s.project, before, "{e:?}");
+    }
+    // On a rotary machine the kind changes; back on the 3-axis router it
+    // is refused, naming the Setup.
+    s.apply(Edit::SetMachine(fluut_core::ops::MACHINE_ROTARY.into()))
+        .unwrap();
+    s.apply(kind).unwrap();
+    let with_rotary = s.project.clone();
+    let m = s
+        .apply(Edit::SetMachine(fluut_core::ops::MACHINE_THREE_AXIS.into()))
+        .unwrap_err()
+        .0;
+    assert!(
+        m.contains("the machine `fluut/generic-3axis-router@1` has no rotary axis")
+            && m.contains("`Setup 1`")
+            && m.contains("change their kind or delete them first"),
+        "{m}"
+    );
+    assert_eq!(s.project, with_rotary);
+    // Other edits of the project are not checked.
+    s.apply(Edit::SetName("y".into())).unwrap();
+}
+
+/// #95: a new project is on a machine from the start.
+#[test]
+fn a_new_project_names_its_machine() {
+    let d = dir("new-machine");
+    let s = Session::new_project(
+        &d.join("p.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_ROTARY,
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(d.join("p.fluut")).unwrap();
+    assert!(
+        text.contains("\nmachine = \"fluut/generic-4axis-router@1\"\n"),
+        "{text}"
+    );
+    assert_eq!(s.project.machine, fluut_core::ops::MACHINE_ROTARY);
+    // The default is the generic 3-axis router.
+    assert_eq!(
+        fluut_core::ops::MACHINE_THREE_AXIS,
+        "fluut/generic-3axis-router@1"
+    );
+    // A machine the library does not have: nothing is made.
+    let e = Session::new_project(&d.join("q.fluut"), DisplayUnit::Mm, "user/none@1").unwrap_err();
+    assert_eq!(e[0].code, "project.machine.unknown");
+    assert!(!d.join("q.fluut").exists());
+    // The choices: the built-in machines, and those beside the file.
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    std::fs::write(
+        d.join("machines/mill.machine.toml"),
+        "format = 'fluut.machine/1'\nid = 'shop/mill'\nversion = '1.0'\nname = 'Mill'\n",
+    )
+    .unwrap();
+    let refs: Vec<String> = Session::new_project_machines(&d.join("r.fluut"))
+        .into_iter()
+        .map(|m| m.reference)
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            "fluut/generic-3axis-router@1",
+            "fluut/generic-4axis-router@1",
+            "shop/mill@1"
+        ]
+    );
+    let s = Session::new_project(&d.join("r.fluut"), DisplayUnit::Mm, "shop/mill@1").unwrap();
+    assert_eq!(s.project.machine, "shop/mill@1");
+}
+
+/// #95: an edit cannot leave the project with a machine it cannot load.
+#[test]
+fn the_project_machine_changes_by_an_edit_and_never_to_an_unknown_one() {
+    use fluut_model::edit::Edit;
+    let (mut s, _d) = boss("set-machine");
+    s.add_setup(SetupKind::ThreeAxis, None, "Setup 1").unwrap();
+    s.apply(Edit::SetMachine(fluut_core::ops::MACHINE_ROTARY.into()))
+        .unwrap();
+    let r = resolve_setup(&s.project, "s1").unwrap();
+    assert_eq!(r.machine, fluut_core::ops::MACHINE_ROTARY);
+    assert_eq!(s.undo_label().as_deref(), Some("Change project machine"));
+    let before = s.project.clone();
+    for e in [
+        Edit::SetMachine("user/none@1".into()),
+        Edit::SetMachine(String::new()),
+        // A Setup has no machine of its own.
+        Edit::set_setup_field("s1", "machine", Some("\"user/none@1\"")),
+    ] {
+        assert!(s.apply(e.clone()).is_err(), "{e:?}");
+        assert_eq!(s.project, before, "{e:?}");
+    }
+}
+
+/// #95: a machine file removed while the project is open stops the
+/// calculation with the error that names it, not a guess.
+#[test]
+fn a_machine_removed_while_open_fails_its_toolpaths() {
+    let (mut s, d) = boss("machine-gone");
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    std::fs::write(
+        d.join("machines/mill.machine.toml"),
+        "format = 'fluut.machine/1'\nid = 'shop/mill'\nversion = '1.0'\n",
+    )
+    .unwrap();
+    s.reload_definitions();
+    s.apply(fluut_model::edit::Edit::SetMachine("shop/mill@1".into()))
+        .unwrap();
+    s.add_setup(SetupKind::ThreeAxis, None, "Setup 1").unwrap();
+    s.add_toolpath("s1", ToolpathTypeId::Parallel, "Parallel 1")
+        .unwrap();
+    std::fs::remove_file(d.join("machines/mill.machine.toml")).unwrap();
+    s.reload_definitions();
+    let r = s.calculate(&Targets::All);
+    assert_eq!(r[0].state, JobState::Failed);
+    assert_eq!(r[0].diagnostics[0].code, "project.machine.unknown");
+    let posts = s.library.mem_store(fluut_model::library::DefKind::Post);
+    let e = s
+        .post("fluut/linuxcnc", &posts, &PostOptions::default())
+        .unwrap_err();
+    assert!(
+        e.iter().any(|d| d.code == "project.machine.unknown"),
+        "{e:?}"
     );
 }
 

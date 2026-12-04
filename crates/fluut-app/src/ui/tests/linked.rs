@@ -18,7 +18,12 @@ fn workspace(name: &str) -> PathBuf {
     std::fs::create_dir_all(d.join("design")).unwrap();
     std::fs::create_dir_all(d.join("cam")).unwrap();
     std::fs::write(d.join("design/block.craftx"), crate::craftx::rev1().bytes()).unwrap();
-    let mut s = fluut_core::Session::new_project(&d.join("cam/p.fluut"), DisplayUnit::Mm).unwrap();
+    let mut s = fluut_core::Session::new_project(
+        &d.join("cam/p.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
     s.import_model(&d.join("design/block.craftx")).unwrap();
     let setup = s
         .add_setup(fluut_model::project::SetupKind::ThreeAxis, None, "Top")
