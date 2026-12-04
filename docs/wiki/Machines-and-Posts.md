@@ -280,9 +280,17 @@ The message names the Setup, the toolpath (or "The program" for the header and t
 error post.emit: Setup "Top": cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes; line 9: G59.1
 ```
 
-Text you type is checked too: a Setup's work offset, and the text of a manual NC item. If your controller accepts a code the post does not list, add it to the post's `[dialect]` in a post of your own. A list replaces the parent's list, so copy the parent's list and add to it.
+Text you type is checked too: a Setup's work offset, and the text of a manual NC item. If your controller accepts a code the post does not list, add it in a post of your own that extends the post. A child post adds to its parent's lists, and takes out what its controller lacks, without copying them:
 
-`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` lists Grbl 1.1's parser: no `G59.1` to `G59.3`, no `G64`, and no `H`, `D`, `Q` or `O` words. Grbl accepts `M7` only when it is built with mist coolant; the list keeps `M7` until posts declare their coolant kinds.
+```toml
+[dialect]
+add_g_codes    = ["G64"]          # added to the parent's g_codes
+remove_m_codes = ["M7"]           # taken out of the parent's m_codes
+```
+
+There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G64"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
+
+`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G59.1` to `G59.3`, `G64` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant; the list keeps `M7` until posts declare their coolant kinds.
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
 

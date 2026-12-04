@@ -385,6 +385,14 @@ in the post's comment form are skipped; the rest must be words (a letter, option
 number). G28 with bare axis letters is accepted where `park.g28 = "homing"`. An imported post
 declares the codes and letters its own lines write (§5.10.1).
 
+A layer changes its parent's lists without copying them: `add_<list>` and `remove_<list>`
+for `g_codes`, `m_codes`, `words` and `integer_words` (the `PostMerger` merges `[dialect]`
+layer by layer). A layer's own keys replace the parent's values first, then its removals
+and its additions apply. Codes compare by value (`G00` is `G0`); an added code already listed
+is kept once. Removing a code the list does not have, naming a code in both keys, or an
+`add_`/`remove_` key for another list is a merge error. Machine post overrides take the same
+keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
+
 ## 5.6 Emission algorithm
 
 ```
