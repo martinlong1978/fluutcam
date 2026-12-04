@@ -1578,3 +1578,106 @@ fn a_machine_parks_at_the_end_of_the_program() {
         "{err}"
     );
 }
+
+/// Posts `boss` with `post` (id `user/mine`); the exit code, the error
+/// stream and the program if one was written.
+fn post_boss(name: &str, post: &str) -> (Option<i32>, String, Option<String>) {
+    let d = boss_with_post(name, post);
+    let out = d.join("out.nc");
+    let o = fluut(&[
+        "post",
+        d.join("boss.fluut").to_str().unwrap(),
+        "--post",
+        "user/mine",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    (
+        o.status.code(),
+        String::from_utf8_lossy(&o.stderr).into_owned(),
+        std::fs::read_to_string(&out).ok(),
+    )
+}
+
+/// UAT-PST-31: a code the post's controller does not accept stops posting
+/// (#87): exit status 1, no file, and the error names where and what.
+#[test]
+fn a_code_the_controller_does_not_accept_stops_posting() {
+    let post = |parent: &str| {
+        format!(
+            "format = 'fluut.post/1'\nid = 'user/mine'\nversion = '1.0'\n\
+             extends = '{parent}@1'\n[blocks.header]\nmode = 'append'\nlines = ['G64 P0.01']\n"
+        )
+    };
+    let (code, err, text) = post_boss("dialect-grbl", &post("fluut/grbl"));
+    assert_eq!(code, Some(1), "{err}");
+    assert!(text.is_none(), "nothing is written");
+    assert!(
+        err.contains(
+            "error post.emit: The program: cannot post: the controller does not accept G64: \
+             it is not in the post's dialect.g_codes; line 8: G64 P0.01"
+        ),
+        "{err}"
+    );
+    // LinuxCNC accepts G64.
+    let (code, err, text) = post_boss("dialect-linuxcnc", &post("fluut/linuxcnc"));
+    assert_eq!(code, Some(0), "{err}");
+    assert!(text.unwrap().contains("\nG64 P0.01\n"));
+}
+
+/// UAT-PST-32: a Setup's work offset the controller lacks stops posting,
+/// naming the Setup; a code another declaration covers names it.
+#[test]
+fn a_work_offset_or_a_feature_the_post_lacks_stops_posting() {
+    let d = boss_with_post(
+        "dialect-offset",
+        "format = 'fluut.post/1'\nid = 'user/mine'\nversion = '1.0'\nextends = 'fluut/gcode@1'\n",
+    );
+    let p = std::fs::read_to_string(d.join("boss.fluut"))
+        .unwrap()
+        .replace(
+            "kind     = \"three_axis\"",
+            "kind     = \"three_axis\"\nwork_offset = \"G59.1\"",
+        );
+    std::fs::write(d.join("boss.fluut"), p).unwrap();
+    let run = |post: &str| {
+        let out = d.join("out.gcode");
+        let _ = std::fs::remove_file(&out);
+        let o = fluut(&[
+            "post",
+            d.join("boss.fluut").to_str().unwrap(),
+            "--post",
+            post,
+            "-o",
+            out.to_str().unwrap(),
+        ]);
+        (
+            o.status.code(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+            out.exists(),
+        )
+    };
+    let (code, err, written) = run("fluut/grbl");
+    assert_eq!(code, Some(1), "{err}");
+    assert!(!written);
+    assert!(
+        err.contains("Setup \"Top\": cannot post: the controller does not accept G59.1"),
+        "{err}"
+    );
+    let (code, err, written) = run("fluut/linuxcnc");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(written);
+    // A post that turns G53 off cannot write a pause's machine retract.
+    let (code, err, text) = post_boss(
+        "dialect-g53",
+        "format = 'fluut.post/1'\nid = 'user/mine'\nversion = '1.0'\n\
+         extends = 'fluut/linuxcnc@1'\n[blocks.footer]\nlines = ['G53 G0 Z0']\n\
+         [machine_moves]\ng53 = false\n",
+    );
+    assert_eq!(code, Some(1), "{err}");
+    assert!(text.is_none());
+    assert!(
+        err.contains("the post does not declare machine-coordinate moves (machine_moves.g53)"),
+        "{err}"
+    );
+}

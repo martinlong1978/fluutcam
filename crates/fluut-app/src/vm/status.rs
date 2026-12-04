@@ -240,6 +240,47 @@ mod tests {
         assert_eq!(StatusVm::new(&j).text, "Added Setup 2");
     }
 
+    /// UAT-PST-31 and 32: a code the post's controller does not accept
+    /// stops posting in the window as on the command line (#87): the status
+    /// bar shows the error, and no file is written.
+    #[test]
+    fn a_code_the_controller_does_not_accept_fails_the_post() {
+        let src = crate::session::tests::project("boss");
+        let from = src.parent().unwrap();
+        let d = std::env::temp_dir().join(format!("fluut-app-dialect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("tools")).unwrap();
+        for f in ["boss.step", "tools/shop.toml"] {
+            std::fs::copy(from.join(f), d.join(f)).unwrap();
+        }
+        let p = std::fs::read_to_string(&src).unwrap().replace(
+            "kind     = \"three_axis\"",
+            "kind     = \"three_axis\"\nwork_offset = \"G59.1\"",
+        );
+        std::fs::write(d.join("boss.fluut"), p).unwrap();
+        let mut j = Jobs::start(|| {});
+        j.open(d.join("boss.fluut"));
+        j.wait();
+        let out = d.join("boss.gcode");
+        j.post(crate::jobs::PostRequest {
+            post: "fluut/grbl".into(),
+            output: out.clone(),
+            date: "2026-12-04".into(),
+            time: "12:00:00".into(),
+        });
+        j.wait();
+        let s = StatusVm::new(&j);
+        assert!(s.failed, "{}", s.text);
+        assert!(
+            s.text
+                .contains("Setup \"Top\": cannot post: the controller does not accept G59.1"),
+            "{}",
+            s.text
+        );
+        assert!(!out.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn idle_open_and_failed() {
         let j = Jobs::start(|| {});
