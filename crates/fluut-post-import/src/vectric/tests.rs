@@ -690,3 +690,20 @@ fn a_refused_line_in_a_base_file_names_the_file() {
         ]
     );
 }
+
+/// The same refused line in two blocks is named at each.
+#[test]
+fn a_refused_line_written_twice_is_named_twice() {
+    let src = format!(
+        "{}begin TOOLCHANGE\n\"SET TOOL [T]\"\nbegin NEW_SEGMENT\n\"SET TOOL [T]\"\n",
+        pp("")
+    );
+    let c = ok(&src);
+    assert_eq!(
+        dialect_warnings(&c),
+        [
+            "line 20 (TOOLCHANGE) `SET TOOL [T]` will stop posting: the word `S` has no number",
+            "line 22 (NEW_SEGMENT) `SET TOOL [T]` will stop posting: the word `S` has no number",
+        ]
+    );
+}

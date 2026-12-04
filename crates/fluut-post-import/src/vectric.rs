@@ -214,22 +214,28 @@ fn dialect_warnings(faults: &[TemplateFault], src: &Source, origins: &[Origin]) 
     let mut found: BTreeMap<(Option<String>, usize, String), (String, String)> = BTreeMap::new();
     let mut unplaced = Vec::new();
     for f in faults {
-        let place = origins.iter().find(|o| o.out == f.line).and_then(|o| {
-            let (no, file) = src.places.get(&o.block)?.get(o.index)?.clone();
-            let raw = src.block(&o.block)?.get(o.index)?.clone();
-            Some(((file, no, o.block.clone()), (raw, f.why.clone())))
-        });
-        match place {
-            Some((k, v)) => {
+        // Every source line that converts to the refused line fails alike.
+        let places: Vec<_> = origins
+            .iter()
+            .filter(|o| o.out == f.line)
+            .filter_map(|o| {
+                let (no, file) = src.places.get(&o.block)?.get(o.index)?.clone();
+                let raw = src.block(&o.block)?.get(o.index)?.clone();
+                Some(((file, no, o.block.clone()), (raw, f.why.clone())))
+            })
+            .collect();
+        if !places.is_empty() {
+            for (k, v) in places {
                 found.entry(k).or_insert(v);
             }
-            None => unplaced.push(warn(
+        } else {
+            unplaced.push(warn(
                 "import.pp.dialect",
                 format!(
                     "blocks.{} `{}` will stop posting: {}",
                     f.block, f.line, f.why
                 ),
-            )),
+            ));
         }
     }
     let mut out: Vec<Diagnostic> = found
