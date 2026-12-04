@@ -142,6 +142,7 @@ pub fn import_with_base(
         return Err(c.errors);
     }
     let (post, name) = out.expect("no errors means a post");
+    let post = with_dialect(post, &opts.post_id)?;
     check_loads(&post, &opts.post_id, &mut c.diags)?;
     Ok(Converted {
         post,
@@ -157,6 +158,56 @@ fn err(code: &str, msg: impl Into<String>) -> Diagnostic {
 
 fn warn(code: &str, msg: impl Into<String>) -> Diagnostic {
     Diagnostic::warning(code, msg)
+}
+
+/// `post` with its `[dialect]` (#87): every G and M code and word letter
+/// its own lines write, so posting accepts what the source post wrote and
+/// stops on anything else (user text, a Setup's work offset).
+fn with_dialect(mut post: String, id: &str) -> Result<String, Vec<Diagnostic>> {
+    let internal = |m: String| {
+        vec![err(
+            "import.pp.internal",
+            format!("the converted post does not read ({m}); please report this"),
+        )]
+    };
+    let mut s = MemStore::new();
+    s.insert_toml(&post).map_err(|e| internal(e.to_string()))?;
+    let r = resolve_post(
+        &s,
+        &DefRef::parse(id).map_err(|e| internal(e.to_string()))?,
+        None,
+    )
+    .map_err(|e| internal(e.to_string()))?;
+    let (p, _) = Post::read(&r).map_err(|e| internal(e.to_string()))?;
+    let d = fluut_post::dialect::of_templates(&p);
+    let list = |v: &[String]| v.iter().map(|x| string(x)).collect::<Vec<_>>().join(", ");
+    let _ = writeln!(
+        post,
+        "\n# What the controller accepts: the codes and words this post writes.\n\
+         # Posting stops on any other; add a code here if the controller takes it."
+    );
+    let _ = writeln!(post, "[dialect]");
+    let _ = writeln!(post, "g_codes = [{}]", list(&d.g_codes));
+    let _ = writeln!(post, "m_codes = [{}]", list(&d.m_codes));
+    let _ = writeln!(post, "words = [{}]", list(&d.words));
+    if d.percent {
+        let _ = writeln!(post, "percent = true");
+    }
+    if d.free_text {
+        let _ = writeln!(
+            post,
+            "# Some lines write text that is not G-code words; it passes unchecked.\n\
+             free_text = true"
+        );
+    }
+    if d.any_code {
+        let _ = writeln!(
+            post,
+            "# Some lines write a G or M code from a value, so any code passes.\n\
+             any_code = true"
+        );
+    }
+    Ok(post)
 }
 
 /// The converted post must load and compile; anything else is a bug here.

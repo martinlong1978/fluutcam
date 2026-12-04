@@ -1,0 +1,734 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The dialect check (issue #87, D18 gap 15): posting stops on any code,
+//! word or form the post's controller does not accept.
+//!
+//! What the controller accepts comes from the post's declarations, never
+//! from a list kept here:
+//!
+//! - the `[dialect]` section lists the G and M codes and the word letters
+//!   that no other section covers (`post::Dialect`);
+//! - every other section that declares a controller feature adds the codes
+//!   it covers, when it declares the feature: `arcs` G2 and G3,
+//!   `cycles.supported` the cycle codes, `tool_change.styles` M6,
+//!   `machine_moves.g53` G53, `rotary` the A and B words, and so on
+//!   ([`governed`]).
+//!
+//! A later issue that adds a declaration adds its codes to [`governed`] and
+//! takes them out of the built-in posts' `[dialect]` lists; a test keeps the
+//! two apart, so each code has one declaration.
+//!
+//! The check reads each output line as the controller would: comments in the
+//! post's own comment form are skipped, and the rest must be words, a letter
+//! and a number each. It rejects a code or a letter the controller does not
+//! accept, a decimal where it needs a whole number, a number with more digits
+//! than it reads, and anything that is not a word (a stray bracket, a letter
+//! with no number, a comment left open).
+
+use crate::capability::Capability;
+use crate::options::OptionType;
+use crate::post::{
+    CycleName, Dialect, G28Meaning, G30Meaning, LengthMethod, O_NUMBER, Post, RotaryMethod,
+};
+use crate::template::{Tok, tokenize_with, word_names};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+#[cfg(test)]
+mod tests;
+
+/// Something a declaration other than `[dialect]` covers.
+#[derive(Clone, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub enum Item {
+    /// A G code, normalised (`G0`, `G38.2`).
+    G(String),
+    /// An M code, normalised.
+    M(String),
+    /// A word letter.
+    Letter(char),
+    /// A line of `%` alone.
+    Percent,
+}
+
+impl fmt::Display for Item {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Item::G(c) | Item::M(c) => f.write_str(c),
+            Item::Letter(c) => write!(f, "{c}"),
+            Item::Percent => f.write_str("%"),
+        }
+    }
+}
+
+/// A code, word or form a declaration covers, and whether this post's
+/// declaration says the controller has it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Governed {
+    pub item: Item,
+    pub capability: Capability,
+    /// The declaration, as a post key (one of the capability's
+    /// `declared_by` keys).
+    pub by: &'static str,
+    pub accepted: bool,
+}
+
+/// What each declaration says about the codes it covers, for `post`.
+pub fn governed(post: &Post) -> Vec<Governed> {
+    let mut out = Vec::new();
+    let mut add = |item: Item, capability: Capability, by: &'static str, accepted: bool| {
+        out.push(Governed {
+            item,
+            capability,
+            by,
+            accepted,
+        });
+    };
+    let g = |c: &str| Item::G(c.to_owned());
+    let m = |c: &str| Item::M(c.to_owned());
+    let arcs = post.arcs.enabled || post.helix.enabled;
+    for c in ["G2", "G3"] {
+        add(g(c), Capability::Arcs, "arcs.enabled", arcs);
+    }
+    let cy = &post.cycles;
+    for (kind, code) in [
+        (CycleName::Drill, "G81"),
+        (CycleName::Spot, "G82"),
+        (CycleName::Peck, "G83"),
+        (CycleName::ChipBreak, "G73"),
+        (CycleName::Tap, "G84"),
+        (CycleName::Ream, "G85"),
+        (CycleName::Bore, "G86"),
+    ] {
+        let cap = if kind == CycleName::Tap {
+            Capability::Tapping
+        } else {
+            Capability::Cycles
+        };
+        add(
+            g(code),
+            cap,
+            "cycles.supported",
+            cy.enabled && cy.supported.contains(&kind),
+        );
+    }
+    for c in ["G98", "G99"] {
+        add(
+            g(c),
+            Capability::Cycles,
+            "cycles.supported",
+            cy.enabled && !cy.supported.is_empty(),
+        );
+    }
+    for (c, block) in [
+        ("G41", "blocks.cutter_comp_left"),
+        ("G42", "blocks.cutter_comp_right"),
+    ] {
+        let name = block.trim_start_matches("blocks.");
+        add(
+            g(c),
+            Capability::CutterComp,
+            block,
+            post.declares_block(name),
+        );
+    }
+    let method = post.tool_length.method;
+    add(
+        g("G43"),
+        Capability::ToolLength,
+        "tool_length.method",
+        method == LengthMethod::G43H,
+    );
+    add(
+        g("G43.1"),
+        Capability::ToolLength,
+        "tool_length.method",
+        method == LengthMethod::G431,
+    );
+    add(
+        g("G53"),
+        Capability::MachineMoves,
+        "machine_moves.g53",
+        post.machine_moves.g53,
+    );
+    add(
+        g("G28"),
+        Capability::Park,
+        "park.g28",
+        post.park.g28 != G28Meaning::None,
+    );
+    add(
+        g("G30"),
+        Capability::Park,
+        "park.g30",
+        post.park.g30 == G30Meaning::Stored,
+    );
+    add(
+        g("G38.2"),
+        Capability::Probe,
+        "probe.g38_2",
+        post.probe.g38_2,
+    );
+    add(
+        g("G93"),
+        Capability::Rotary,
+        "feed.rotary_method",
+        post.feed.rotary_method == RotaryMethod::InverseTime,
+    );
+    add(
+        m("M6"),
+        Capability::ToolChange,
+        "tool_change.styles",
+        post.tool_change.styles.iter().any(|s| s.is_m6()),
+    );
+    // An axis word: a rotary post's word for it, or an index block that
+    // turns it.
+    for (a, index) in [('A', "[INDEX_A]"), ('B', "[INDEX_B]")] {
+        add(
+            Item::Letter(a),
+            Capability::Rotary,
+            "rotary.enabled",
+            post.rotary.enabled && post.words.contains_key(&a.to_string()),
+        );
+        let turns = post
+            .blocks
+            .get("rotary_index")
+            .is_some_and(|b| b.lines.iter().any(|l| l.line.contains(index)));
+        add(
+            Item::Letter(a),
+            Capability::RotaryIndex,
+            "blocks.rotary_index",
+            turns,
+        );
+    }
+    add(
+        Item::Letter('O'),
+        Capability::ProgramForm,
+        "options.o_number",
+        post.options.contains_key(O_NUMBER),
+    );
+    add(
+        Item::Percent,
+        Capability::ProgramForm,
+        "program.percent",
+        post.program.percent,
+    );
+    out
+}
+
+/// `G00` → `G0`, `g38.20` → `G38.2`; `None` when `s` is not a letter and
+/// an unsigned number. The decimal separator may be `.` or `,`.
+pub fn normalise_code(s: &str) -> Option<String> {
+    let mut chars = s.chars();
+    let letter = chars.next()?.to_ascii_uppercase();
+    if !letter.is_ascii_alphabetic() {
+        return None;
+    }
+    let num: String = chars.collect();
+    let (int, frac) = match num.find(['.', ',']) {
+        Some(i) => (&num[..i], &num[i + 1..]),
+        None => (num.as_str(), ""),
+    };
+    if int.is_empty() && frac.is_empty()
+        || !int.chars().chain(frac.chars()).all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let int = int.trim_start_matches('0');
+    let int = if int.is_empty() { "0" } else { int };
+    let frac = frac.trim_end_matches('0');
+    Some(if frac.is_empty() {
+        format!("{letter}{int}")
+    } else {
+        format!("{letter}{int}.{frac}")
+    })
+}
+
+/// What is wrong with a `[dialect]` declaration.
+pub fn declaration_errors(d: &Dialect) -> Vec<String> {
+    let mut e = Vec::new();
+    for (key, letter, list) in [("g_codes", 'G', &d.g_codes), ("m_codes", 'M', &d.m_codes)] {
+        for c in list {
+            let ok =
+                normalise_code(c).is_some_and(|n| n.starts_with(letter) && c.starts_with([letter]));
+            if !ok {
+                e.push(format!(
+                    "dialect.{key}: `{c}` is not a code: write it as `{letter}` and a number, \
+                     such as `{letter}1`"
+                ));
+            }
+        }
+    }
+    for (key, list) in [("words", &d.words), ("integer_words", &d.integer_words)] {
+        for w in list {
+            let mut cs = w.chars();
+            let ok = matches!((cs.next(), cs.next()), (Some(c), None) if c.is_ascii_uppercase());
+            if !ok {
+                e.push(format!(
+                    "dialect.{key}: `{w}` is not a word letter: write one capital letter, \
+                     such as `X`"
+                ));
+            } else if key == "words" && (w == "G" || w == "M") {
+                e.push(format!(
+                    "dialect.words: `{w}` is not listed: G and M codes go in \
+                     dialect.{}_codes",
+                    w.to_ascii_lowercase()
+                ));
+            }
+        }
+    }
+    e
+}
+
+/// Why a line cannot be posted: the code, word or text at fault and the
+/// reason, which names it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Fault {
+    pub code: String,
+    pub why: String,
+}
+
+/// The dialect check of one post.
+#[derive(Clone, Debug)]
+pub struct Checker {
+    g: BTreeSet<String>,
+    m: BTreeSet<String>,
+    letters: BTreeSet<char>,
+    integer: BTreeSet<char>,
+    max_digits: u32,
+    percent: bool,
+    /// Text that does not read as words passes (`dialect.free_text`).
+    free_text: bool,
+    /// Any G or M code passes (`dialect.any_code`).
+    any_code: bool,
+    /// `G28 X Y`: G28 homes the axes named with no number (RepRapFirmware
+    /// and Marlin), as the engine writes it for `park.g28 = "homing"`.
+    bare_axes_on_g28: bool,
+    /// Governed items the post does not declare, with their declaration.
+    refused: BTreeMap<Item, &'static str>,
+    comment_start: String,
+    comment_end: String,
+    decimal: char,
+}
+
+impl Checker {
+    /// The check for `post`, from its `[dialect]` and its other
+    /// declarations. A post without `[dialect]` accepts only what the other
+    /// declarations cover (it does not load: `Post::validate`).
+    pub fn new(post: &Post) -> Checker {
+        let d = post.dialect.clone().unwrap_or_default();
+        let codes = |list: &[String]| -> BTreeSet<String> {
+            list.iter().filter_map(|c| normalise_code(c)).collect()
+        };
+        let letters = |list: &[String]| -> BTreeSet<char> {
+            list.iter().filter_map(|w| w.chars().next()).collect()
+        };
+        let mut c = Checker {
+            g: codes(&d.g_codes),
+            m: codes(&d.m_codes),
+            letters: letters(&d.words),
+            integer: letters(&d.integer_words),
+            max_digits: d.max_digits,
+            percent: d.percent,
+            free_text: d.free_text,
+            any_code: d.any_code,
+            bare_axes_on_g28: post.park.g28 == G28Meaning::Homing,
+            refused: BTreeMap::new(),
+            comment_start: post.output.comment_start.clone(),
+            comment_end: post.output.comment_end.clone(),
+            decimal: post.output.decimal_char.chars().next().unwrap_or('.'),
+        };
+        for gv in governed(post) {
+            let listed = match &gv.item {
+                Item::G(x) => c.g.contains(x),
+                Item::M(x) => c.m.contains(x),
+                Item::Letter(l) => c.letters.contains(l),
+                Item::Percent => c.percent,
+            };
+            if listed {
+                continue;
+            }
+            if gv.accepted {
+                match gv.item {
+                    Item::G(x) => {
+                        c.g.insert(x);
+                    }
+                    Item::M(x) => {
+                        c.m.insert(x);
+                    }
+                    Item::Letter(l) => {
+                        c.letters.insert(l);
+                    }
+                    Item::Percent => c.percent = true,
+                }
+            } else {
+                c.refused.entry(gv.item).or_insert(gv.by);
+            }
+        }
+        // An item two declarations cover is refused only when neither
+        // accepts it.
+        let (g, m, letters, percent) = (&c.g, &c.m, &c.letters, c.percent);
+        c.refused.retain(|item, _| match item {
+            Item::G(x) => !g.contains(x),
+            Item::M(x) => !m.contains(x),
+            Item::Letter(l) => !letters.contains(l),
+            Item::Percent => !percent,
+        });
+        c
+    }
+
+    /// Checks one output line.
+    pub fn line(&self, text: &str) -> Result<(), Fault> {
+        if text.trim() == "%" {
+            return if self.percent {
+                Ok(())
+            } else {
+                Err(Fault {
+                    code: "%".into(),
+                    why: self.not_declared(&Item::Percent, "a line of `%` alone"),
+                })
+            };
+        }
+        let words = self.words(text, !self.free_text)?;
+        let homing = self.bare_axes_on_g28
+            && words
+                .iter()
+                .any(|w| w.letter == 'G' && normalise_code(&w.code).as_deref() == Some("G28"));
+        for w in &words {
+            self.word(w, homing)?;
+        }
+        Ok(())
+    }
+
+    /// Splits a line into words, skipping comments and blanks. Not
+    /// `strict`, it skips what is not a word and stops at a comment left
+    /// open.
+    fn words(&self, text: &str, strict: bool) -> Result<Vec<Word>, Fault> {
+        let mut out = Vec::new();
+        let mut rest = text;
+        while let Some(c) = rest.chars().next() {
+            if c.is_whitespace() {
+                rest = &rest[c.len_utf8()..];
+                continue;
+            }
+            if !self.comment_start.is_empty() && rest.starts_with(&self.comment_start) {
+                let after = &rest[self.comment_start.len()..];
+                if self.comment_end.is_empty() {
+                    break;
+                }
+                match after.find(&self.comment_end) {
+                    Some(i) => {
+                        rest = &after[i + self.comment_end.len()..];
+                        continue;
+                    }
+                    None if !strict => break,
+                    None => {
+                        return Err(Fault {
+                            code: rest.to_owned(),
+                            why: format!(
+                                "the comment `{rest}` is not closed with `{}`",
+                                self.comment_end
+                            ),
+                        });
+                    }
+                }
+            }
+            if !c.is_ascii_alphabetic() && !strict {
+                rest = &rest[c.len_utf8()..];
+                continue;
+            }
+            if !c.is_ascii_alphabetic() {
+                let what = if c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | ',') {
+                    format!("the number `{c}` stands without a word letter")
+                } else {
+                    format!("the character `{c}` is not part of a word or a comment")
+                };
+                return Err(Fault {
+                    code: c.to_string(),
+                    why: what,
+                });
+            }
+            // Blanks may stand between a letter and its number (`H 1`), as
+            // the controllers that document it allow.
+            let after = &rest[1..];
+            let gap = after.len() - after.trim_start().len();
+            let len = self.number_len(&after[gap..]);
+            let gap = if len == 0 { 0 } else { gap };
+            let letter = c.to_ascii_uppercase();
+            let number = after[gap..gap + len].to_owned();
+            let joined = out
+                .last()
+                .is_some_and(|p: &Word| p.number.is_empty() && p.end == text.len() - rest.len());
+            out.push(Word {
+                end: text.len() - rest.len() + 1 + gap + len,
+                joined,
+                letter,
+                text: rest[..1 + gap + len].to_owned(),
+                code: format!("{letter}{number}"),
+                number,
+            });
+            rest = &after[gap + len..];
+        }
+        Ok(out)
+    }
+
+    /// The length of the number at the start of `s`: a sign, digits and one
+    /// decimal separator.
+    fn number_len(&self, s: &str) -> usize {
+        let mut n = 0;
+        let mut point = false;
+        for (i, c) in s.char_indices() {
+            let ok = c.is_ascii_digit()
+                || (i == 0 && matches!(c, '+' | '-'))
+                || (!point && (c == '.' || c == self.decimal) && {
+                    point = true;
+                    true
+                });
+            if !ok {
+                break;
+            }
+            n = i + c.len_utf8();
+        }
+        n
+    }
+
+    fn word(&self, w: &Word, homing: bool) -> Result<(), Fault> {
+        let fault = |why: String| {
+            Err(Fault {
+                code: w.text.clone(),
+                why,
+            })
+        };
+        if self.free_text && w.joined {
+            return Ok(());
+        }
+        let digits = w.number.chars().filter(char::is_ascii_digit).count();
+        if digits == 0 {
+            if (homing && matches!(w.letter, 'X' | 'Y' | 'Z' | 'A' | 'B')) || self.free_text {
+                return Ok(());
+            }
+            return fault(format!("the word `{}` has no number", w.text));
+        }
+        match w.letter {
+            'G' | 'M' => {
+                let code = normalise_code(&w.code);
+                let (set, key) = if w.letter == 'G' {
+                    (&self.g, "g_codes")
+                } else {
+                    (&self.m, "m_codes")
+                };
+                match code {
+                    Some(c) if set.contains(&c) || self.any_code => {}
+                    Some(c) => {
+                        let item = if w.letter == 'G' {
+                            Item::G(c.clone())
+                        } else {
+                            Item::M(c.clone())
+                        };
+                        return fault(match self.refused.get(&item) {
+                            Some(_) => self.not_declared(&item, &c),
+                            None => format!(
+                                "the controller does not accept {c}: it is not in the \
+                                 post's dialect.{key}"
+                            ),
+                        });
+                    }
+                    None => {
+                        return fault(format!("`{}` is not a {} code", w.text, w.letter));
+                    }
+                }
+            }
+            l => {
+                if !self.letters.contains(&l) {
+                    let item = Item::Letter(l);
+                    return fault(if self.refused.contains_key(&item) {
+                        self.not_declared(&item, &w.text)
+                    } else if matches!(l, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') {
+                        format!("the controller has no {l} axis: {l} is not in dialect.words")
+                    } else {
+                        format!(
+                            "the controller does not accept the word {l}: it is not in the \
+                             post's dialect.words"
+                        )
+                    });
+                }
+            }
+        }
+        if self.integer.contains(&w.letter) && w.number.contains(['.', self.decimal]) {
+            return fault(format!(
+                "{} needs a whole number, not `{}`",
+                w.letter, w.number
+            ));
+        }
+        if self.max_digits > 0 && digits > self.max_digits as usize {
+            return fault(format!(
+                "`{}` has {digits} digits; the controller reads at most {} \
+                 (dialect.max_digits)",
+                w.text, self.max_digits
+            ));
+        }
+        Ok(())
+    }
+
+    /// The reason for an item whose declaration this post does not make.
+    fn not_declared(&self, item: &Item, what: &str) -> String {
+        let by = self.refused.get(item).copied().unwrap_or("dialect");
+        let how = match by {
+            "arcs.enabled" => "arcs (arcs.enabled or helix.enabled)",
+            "cycles.supported" => "that canned cycle (cycles.supported)",
+            "blocks.cutter_comp_left" | "blocks.cutter_comp_right" => {
+                "cutter compensation (the cutter_comp blocks)"
+            }
+            "tool_length.method" => "that tool length offset (tool_length.method)",
+            "machine_moves.g53" => "machine-coordinate moves (machine_moves.g53)",
+            "park.g28" | "park.g30" => "that park (park.g28, park.g30)",
+            "probe.g38_2" => "a probing cycle (probe.g38_2)",
+            "feed.rotary_method" => "inverse time feed (feed.rotary_method)",
+            "tool_change.styles" => "an M6 tool change (tool_change.styles)",
+            "rotary.enabled" | "blocks.rotary_index" => {
+                "that rotary axis (rotary.enabled and its word, or blocks.rotary_index)"
+            }
+            "options.o_number" => "a program number (options.o_number)",
+            "program.percent" => "`%` lines (program.percent or dialect.percent)",
+            _ => "it",
+        };
+        format!("the post does not declare {how}, so the controller does not accept {what}")
+    }
+}
+
+/// One word of a line: its letter (upper case), the text as written, the
+/// letter and number without blanks, and the number.
+struct Word {
+    /// Where the word ends in the line, in bytes.
+    end: usize,
+    /// It follows a letter with no number and no blank (`RPM18000`): part
+    /// of a text word, for `free_text`.
+    joined: bool,
+    letter: char,
+    text: String,
+    code: String,
+    number: String,
+}
+
+/// The `[dialect]` a post's own templates make: every G and M code and word
+/// letter its block lines write, with `%` where a line writes it. Where a
+/// line writes text that does not read as words, the dialect takes
+/// `free_text`; where a value makes a code's number (`M[S]`), `any_code`.
+/// No letter is held to whole numbers: the source's number formats are the
+/// controller's. The post importer declares an imported post's dialect with
+/// it: an imported post accepts what its source writes.
+pub fn of_templates(post: &Post) -> Dialect {
+    let names = word_names(post);
+    let options: BTreeMap<String, OptionType> = post
+        .options
+        .iter()
+        .filter_map(|(k, o)| o.ty.map(|t| (k.clone(), t)))
+        .collect();
+    let mut scan = Checker::new(&Post {
+        dialect: None,
+        ..Post::default()
+    });
+    scan.comment_start = post.output.comment_start.clone();
+    scan.comment_end = post.output.comment_end.clone();
+    scan.decimal = post.output.decimal_char.chars().next().unwrap_or('.');
+    let (mut g, mut m, mut letters) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let (mut percent, mut free_text, mut any_code) = (false, false, false);
+    for block in post.blocks.values() {
+        for l in &block.lines {
+            let Ok(toks) = tokenize_with(&l.line, &names, &options) else {
+                continue;
+            };
+            let mut text = String::new();
+            for t in toks {
+                match t {
+                    Tok::Lit(s) => text.push_str(&s),
+                    Tok::Word(k) => {
+                        text.push_str(post.words.get(&k).map_or("", |w| w.prefix.as_str()));
+                        any_code |= ends_in_code_letter(&text);
+                        text.push('1');
+                    }
+                    Tok::Placeholder(p) => {
+                        let v = sample(&p);
+                        any_code |= !v.is_empty() && ends_in_code_letter(&text);
+                        text.push_str(v);
+                    }
+                    Tok::Option(_) => {}
+                }
+            }
+            if text.trim() == "%" {
+                percent = true;
+                continue;
+            }
+            free_text |= scan.words(&text, true).is_err()
+                || scan.words(&text, true).is_ok_and(|ws| {
+                    ws.iter()
+                        .any(|w| w.number.chars().all(|c| !c.is_ascii_digit()))
+                });
+            if let Ok(ws) = scan.words(&text, false) {
+                collect(&ws, &mut g, &mut m, &mut letters);
+            }
+        }
+    }
+    Dialect {
+        g_codes: by_number(g),
+        m_codes: by_number(m),
+        words: letters.into_iter().map(String::from).collect(),
+        integer_words: Vec::new(),
+        max_digits: 0,
+        percent,
+        free_text,
+        any_code,
+    }
+}
+
+/// `text` ends with a G or M and perhaps digits, so the value written next
+/// makes the code's number (`M[S]`, a `G0` prefix).
+fn ends_in_code_letter(text: &str) -> bool {
+    let t = text.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ' || c == '.');
+    t.ends_with(['G', 'M', 'g', 'm'])
+        && !t[..t.len() - 1].ends_with(|c: char| c.is_ascii_alphabetic())
+}
+
+/// Normalised codes in number order: `G2`, `G3`, `G17`, `G38.2`.
+fn by_number(codes: BTreeSet<String>) -> Vec<String> {
+    let key = |c: &String| {
+        let (int, frac) = c[1..].split_once('.').unwrap_or((&c[1..], ""));
+        (int.len(), int.to_owned(), frac.to_owned())
+    };
+    let mut v: Vec<String> = codes.into_iter().collect();
+    v.sort_by_key(key);
+    v
+}
+
+fn collect(
+    ws: &[Word],
+    g: &mut BTreeSet<String>,
+    m: &mut BTreeSet<String>,
+    letters: &mut BTreeSet<char>,
+) {
+    for w in ws.iter().filter(|w| !w.joined) {
+        match (w.letter, normalise_code(&w.code)) {
+            ('G', Some(c)) => {
+                g.insert(c);
+            }
+            ('M', Some(c)) => {
+                m.insert(c);
+            }
+            ('G' | 'M', None) => {}
+            (l, _) => {
+                letters.insert(l);
+            }
+        }
+    }
+}
+
+/// A sample of what a placeholder writes, for [`of_templates`]: a number,
+/// the plane codes, or nothing for text.
+fn sample(p: &str) -> &'static str {
+    match p {
+        "PLANE" => "G17 G18 G19",
+        "DATE" | "TIME" | "FILE_NOTES" | "MACHINE_NAME" | "POST_ID" | "FLUUT_VERSION"
+        | "LBRACKET" | "RBRACKET" | "SETUP_NAME" | "WORK_OFFSET" | "TOOLNAME" | "TOOLPATH_NAME"
+        | "COMMENT" => "",
+        _ => "1",
+    }
+}

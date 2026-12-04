@@ -48,6 +48,12 @@ lines = ["([TOOLPATH_NAME])"]
 lines = ["G0 [X] [Y] [Z]"]
 [blocks.feed]
 lines = ["G1 [X] [Y] [Z] F[F]"]
+[dialect]
+g_codes = ["G0", "G1", "G4", "G10", "G17", "G18", "G19", "G20", "G21", "G40", "G49", "G54", "G55", "G80", "G90", "G91", "G94"]
+m_codes = ["M0", "M1", "M2", "M3", "M4", "M5", "M7", "M8", "M9", "M10", "M11", "M30"]
+words = ["X", "Y", "Z", "I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
+integer_words = ["N", "T"]
+percent = true
 "#;
 
 fn compiled(extra: &str) -> CompiledPost {
@@ -886,7 +892,7 @@ fn files_split_after_a_retract() {
 
 #[test]
 fn header_sees_the_first_toolpath_and_home_z_is_the_highest_safe_z() {
-    let mut b = toolpath("B (rough)", 2, pocket());
+    let mut b = toolpath("B rough", 2, pocket());
     b.safe_z = 12.5;
     let j = job(vec![toolpath("A", 1, pocket()), b]);
     let c = compiled(
@@ -919,10 +925,10 @@ fn line_number_placeholder_counts_its_own_lines() {
 fn substitute_values_changes_only_user_text() {
     let c = compiled(
         "[output.substitute_values]\n'(' = '{'\n')' = '}'\n\
-         [blocks.toolpath_start]\nlines = ['([TOOLPATH_NAME]) [LBRACKET]x[RBRACKET]']",
+         [blocks.toolpath_start]\nlines = ['([TOOLPATH_NAME] [LBRACKET]x[RBRACKET])']",
     );
     let out = post(&job(vec![toolpath("Rough (6 mm)", 1, pocket())]), &c).unwrap();
-    assert!(lines(&out).contains(&"(Rough {6 mm}) [x]"));
+    assert!(lines(&out).contains(&"(Rough {6 mm} [x])"));
 }
 
 #[test]
@@ -1630,7 +1636,10 @@ fn a_style_the_post_cannot_write_is_refused() {
         toolpath,
         capability,
         what,
-    } = &e;
+    } = &e
+    else {
+        panic!("{e:?}");
+    };
     assert_eq!((setup.as_str(), toolpath.as_str()), ("Top", "A"));
     assert_eq!(*capability, Capability::ToolChange);
     assert!(what.contains("\"m6_tool_table\""), "{what}");
@@ -1781,4 +1790,105 @@ fn a_machine_can_park_at_the_end_of_each_program() {
         ]
     );
     assert!(out.warnings[1].details[0].contains("end of the program"));
+}
+
+/// The dialect check (#87): a template that writes a code the post's
+/// declarations do not accept stops posting, naming the Setup, the
+/// toolpath, the code and the line.
+#[test]
+fn a_code_the_declarations_forbid_stops_posting() {
+    // The test post has no canned cycles: G81 is not declared.
+    let c = compiled("[blocks.toolpath_start]\nlines = ['([TOOLPATH_NAME])', 'G81 X0 Y0 Z-1 R1']");
+    let e = post(&job(vec![toolpath("Holes", 1, pocket())]), &c).unwrap_err();
+    let EmitError::Dialect(d) = &e else {
+        panic!("{e:?}");
+    };
+    let DialectError {
+        setup,
+        toolpath,
+        file,
+        line,
+        text,
+        code,
+        why,
+    } = d.as_ref();
+    assert_eq!(setup.as_deref(), Some("Top"));
+    assert_eq!(toolpath.as_deref(), Some("Holes"));
+    assert_eq!((*file, *line), (0, 8));
+    assert_eq!(text, "G81 X0 Y0 Z-1 R1");
+    assert_eq!(code, "G81");
+    assert!(why.contains("cycles.supported"), "{why}");
+    assert_eq!(
+        e.to_string(),
+        format!("Setup \"Top\", toolpath \"Holes\": cannot post: {why}; line 8: G81 X0 Y0 Z-1 R1")
+    );
+}
+
+/// A line of the program's own (the header) and a Setup's line (its work
+/// offset) are named by where they are.
+#[test]
+fn a_fault_outside_a_toolpath_names_the_program_or_the_setup() {
+    let c = compiled("[blocks.header]\nlines = ['G21 G90 G64']");
+    let e = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap_err();
+    assert!(
+        e.to_string().starts_with(
+            "The program: cannot post: the controller does not accept G64: it is not in \
+             the post's dialect.g_codes; line 3: G21 G90 G64"
+        ),
+        "{e}"
+    );
+    // Grbl has G54 to G59 only (D18).
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.setups[0].work_offset = "G59.1".into();
+    let e = post(&j, &builtin("fluut/grbl", "")).unwrap_err();
+    let EmitError::Dialect(d) = &e else {
+        panic!("{e:?}");
+    };
+    let DialectError {
+        setup,
+        toolpath,
+        code,
+        ..
+    } = d.as_ref();
+    assert_eq!((setup.as_deref(), toolpath.as_deref()), (Some("Top"), None));
+    assert_eq!(code, "G59.1");
+    assert!(
+        e.to_string().starts_with("Setup \"Top\": cannot post: "),
+        "{e}"
+    );
+}
+
+/// Text a user puts in a manual NC item is checked like any other line.
+#[test]
+fn user_text_passed_through_is_checked() {
+    let c = compiled(
+        "[blocks.manual_nc]\nlines = [{ when = \"marker.kind == 'pass_through'\", line = '[COMMENT]' }]",
+    );
+    let mut tps = vec![toolpath("A", 1, pocket())];
+    tps.push(ToolpathJob {
+        name: "Macro".into(),
+        result: Arc::new(
+            ToolpathResult::new(vec![Pass::new(
+                PassKind::Cut,
+                vec![Segment::Marker {
+                    kind: MarkerKind::PassThrough("M98 P100".into()),
+                }],
+            )])
+            .unwrap(),
+        ),
+        ..toolpath("Macro", 1, pocket())
+    });
+    let e = post(&job(tps), &c).unwrap_err();
+    assert!(
+        e.to_string().starts_with(
+            "Setup \"Top\", toolpath \"Macro\": cannot post: the controller does not accept M98"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_line_after_the_first_file_names_its_file() {
+    assert_eq!(super::line_ref(0, 14), "14");
+    assert_eq!(super::line_ref(1, 14), "14 of file 2");
 }

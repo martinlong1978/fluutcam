@@ -170,3 +170,10 @@ lines = [
 # The imported footer ends the program, so no end code is added.
 [blocks.program_end]
 mode = "noop"
+
+# What the controller accepts: the codes and words this post writes.
+# Posting stops on any other; add a code here if the controller takes it.
+[dialect]
+g_codes = ["G0", "G1", "G2", "G3", "G20", "G90"]
+m_codes = ["M2", "M3", "M5", "M6"]
+words = ["F", "N", "R", "S", "T", "X", "Y", "Z"]

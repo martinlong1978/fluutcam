@@ -42,6 +42,10 @@ pub struct Post {
     pub probe: Probe,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
+    /// What the controller accepts beyond what the sections above declare
+    /// (issue #87). Required: posting stops on any code, word or form the
+    /// controller does not accept (`dialect.rs`).
+    pub dialect: Option<Dialect>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
@@ -479,6 +483,40 @@ pub struct Park {
     pub position: Option<[f64; 2]>,
 }
 
+/// The codes, words and forms the controller accepts that no other section
+/// declares (issue #87). A code another section covers is not listed here:
+/// `arcs` declares G2 and G3, `cycles.supported` the cycle codes,
+/// `tool_change.styles` M6, `machine_moves.g53` G53 and so on (the list is
+/// [`crate::dialect::governed`]). The dialect check accepts the union of
+/// both and rejects everything else.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Dialect {
+    /// G codes, such as `"G0"` or `"G59.1"`.
+    pub g_codes: Vec<String>,
+    /// M codes, such as `"M3"`.
+    pub m_codes: Vec<String>,
+    /// Word letters other than G and M: the axes and the parameters, such
+    /// as `"X"`, `"F"` or `"P"`.
+    pub words: Vec<String>,
+    /// Letters whose number must be whole, such as `"T"` or `"N"`.
+    pub integer_words: Vec<String>,
+    /// The most digits one number may have; 0 for no limit.
+    pub max_digits: u32,
+    /// A line of `%` alone, for a post that writes it from its own blocks
+    /// (`program.percent` declares it where the engine writes it).
+    pub percent: bool,
+    /// Text that does not read as words (a `:` program number, a macro
+    /// call with a name, plotter commands) passes unchecked; the codes and
+    /// letters that do read are still checked. The post importer sets it
+    /// for a post whose own lines write such text.
+    pub free_text: bool,
+    /// Any G or M code passes: the post writes codes whose number is a
+    /// value (`M[S]`), so the check cannot list them. The letters are still
+    /// checked. The post importer sets it for such a post.
+    pub any_code: bool,
+}
+
 /// The option a post declares when its controller reads a program number:
 /// the engine writes `O<n>` at the start of each file, and none for 0.
 pub const O_NUMBER: &str = "o_number";
@@ -631,15 +669,23 @@ impl Post {
             .is_some_and(|b| b.noop || !b.lines.is_empty())
     }
 
-    /// Reads and validates a resolved post. Unknown keys are warnings (spec
-    /// 02 §2.0); validation failures are errors (spec 05 §5.2.5).
-    pub fn load(resolved: &Resolved) -> Result<LoadedPost, PostError> {
+    /// Reads a resolved post without validating it, with a warning per
+    /// unknown key. The post importer uses it to find what a converted
+    /// post writes before it declares the post's dialect.
+    pub fn read(resolved: &Resolved) -> Result<(Post, Vec<String>), PostError> {
         let mut warnings = Vec::new();
-        let mut post: Post =
+        let post: Post =
             serde_ignored::deserialize(toml::Value::Table(resolved.table.clone()), |path| {
                 warnings.push(format!("unknown key `{path}`"))
             })
             .map_err(|e| PostError::Read(e.to_string()))?;
+        Ok((post, warnings))
+    }
+
+    /// Reads and validates a resolved post. Unknown keys are warnings (spec
+    /// 02 §2.0); validation failures are errors (spec 05 §5.2.5).
+    pub fn load(resolved: &Resolved) -> Result<LoadedPost, PostError> {
+        let (mut post, mut warnings) = Post::read(resolved)?;
         // A machine may set an option of the post it was made for and then
         // be used with another post: ignore the value, do not fail.
         post.options.retain(|name, o| {
@@ -802,6 +848,15 @@ impl Post {
             e.extend(o_number_errors(o));
         }
         e.extend(self.tool_change_errors());
+        match &self.dialect {
+            None => e.push(
+                "section `dialect` is required: every post says which G and M codes and \
+                 word letters its controller accepts, so that posting stops on any other \
+                 (the built-in `fluut/gcode` declares one to extend)"
+                    .to_owned(),
+            ),
+            Some(d) => e.extend(crate::dialect::declaration_errors(d)),
+        }
         e
     }
 

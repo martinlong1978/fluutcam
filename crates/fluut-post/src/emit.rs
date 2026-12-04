@@ -19,6 +19,7 @@
 
 use crate::arcs::{self, Plane, corrected_centre, principal_plane, radius_error, split};
 use crate::capability::{Capability, Fallbacks, PostWarning, WarningKind};
+use crate::dialect::Checker;
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
@@ -87,6 +88,50 @@ pub enum EmitError {
         capability: Capability,
         what: String,
     },
+    /// A line holds a code, word or form the post's controller does not
+    /// accept (issue #87, `dialect.rs`). Posting stops at the first one.
+    #[error("{0}")]
+    Dialect(Box<DialectError>),
+}
+
+/// The first line the dialect check rejected, and where it is.
+#[derive(Clone, PartialEq, Debug, thiserror::Error)]
+#[error(
+    "{}: cannot post: {why}; line {}: {text}",
+    place(.setup.as_deref(), .toolpath.as_deref()),
+    line_ref(*.file, *.line)
+)]
+pub struct DialectError {
+    /// The Setup and toolpath being written, where the line is in one.
+    pub setup: Option<String>,
+    pub toolpath: Option<String>,
+    /// The file of the program, from 0, and the line in it, from 1.
+    pub file: usize,
+    pub line: usize,
+    /// The line as it would have been written.
+    pub text: String,
+    /// The code, word or text at fault.
+    pub code: String,
+    pub why: String,
+}
+
+/// Where a line is: `Setup "Top", toolpath "Pocket"`, `Setup "Top"`, or
+/// the program's own lines (header, footer).
+fn place(setup: Option<&str>, toolpath: Option<&str>) -> String {
+    match (setup, toolpath) {
+        (Some(s), Some(t)) => format!("Setup \"{s}\", toolpath \"{t}\""),
+        (Some(s), None) => format!("Setup \"{s}\""),
+        _ => "The program".to_owned(),
+    }
+}
+
+/// `14`, or `14 of file 2` after the first file.
+fn line_ref(file: usize, line: usize) -> String {
+    if file == 0 {
+        line.to_string()
+    } else {
+        format!("{line} of file {}", file + 1)
+    }
 }
 
 /// Why a segment cannot be posted.
@@ -120,7 +165,13 @@ enum Val {
 /// Posts `job` with `post`.
 pub fn post(job: &PostJob, post: &CompiledPost) -> Result<PostOutput, EmitError> {
     let mut e = Emitter::new(job, post);
-    e.run()?;
+    let run = e.run();
+    // A line the controller does not accept stops posting (#87); it comes
+    // before any refusal, since the emitter stops at the first of either.
+    if let Some(f) = e.fault.take() {
+        return Err(f);
+    }
+    run?;
     Ok(e.finish())
 }
 
@@ -187,6 +238,11 @@ struct Emitter<'a> {
     tool_runs: usize,
     /// The next file continues with the same tool (a split for size).
     same_tool_file: bool,
+    /// The dialect check (#87) and the first line it rejected.
+    checker: Checker,
+    fault: Option<EmitError>,
+    /// The Setup being written, for the dialect check.
+    in_setup: Option<usize>,
 }
 
 impl<'a> Emitter<'a> {
@@ -236,6 +292,9 @@ impl<'a> Emitter<'a> {
             tool_no: 1,
             tool_runs: tool_runs(job),
             same_tool_file: false,
+            checker: Checker::new(&cp.post),
+            fault: None,
+            in_setup: None,
         };
         e.init_program_values();
         e
@@ -349,13 +408,18 @@ impl<'a> Emitter<'a> {
         self.file_start();
         self.block("header");
         for (si, setup) in self.job.setups.iter().enumerate() {
+            self.in_setup = Some(si);
             self.setup_values(si, setup);
             self.block("setup_start");
             self.setup_rotary(setup);
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
+                if self.fault.is_some() {
+                    return Ok(());
+                }
             }
             self.block("setup_end");
+            self.in_setup = None;
         }
         self.stop_spindle_and_coolant();
         self.park_at_end();
@@ -1671,6 +1735,23 @@ impl<'a> Emitter<'a> {
             });
         }
         self.bytes += (text.len() + self.eol.len()) as u64;
+        if self.fault.is_none()
+            && let Err(f) = self.checker.line(&text)
+        {
+            let setup = self.in_setup.and_then(|s| self.job.setups.get(s));
+            let toolpath = self
+                .in_toolpath
+                .and_then(|(s, t)| self.job.setups.get(s)?.toolpaths.get(t));
+            self.fault = Some(EmitError::Dialect(Box::new(DialectError {
+                setup: setup.map(|s| s.name.clone()),
+                toolpath: toolpath.map(|t| t.name.clone()),
+                file: self.files.len(),
+                line: self.lines.len() + 1,
+                text: text.clone(),
+                code: f.code,
+                why: f.why,
+            })));
+        }
         self.lines.push(text);
     }
 }

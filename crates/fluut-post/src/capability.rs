@@ -13,7 +13,10 @@
 //! [`Fallbacks::group`] turns them into one [`PostWarning`] per kind.
 //!
 //! Phase 2 issues add their capabilities here (#79 to #88): a variant, its
-//! declaration keys, its fallback and, when it warns, a warning kind.
+//! declaration keys, its fallback and, when it warns, a warning kind. A
+//! capability that covers G or M codes or word letters also adds them to
+//! `dialect::governed`, so the dialect check (#87) accepts them only where
+//! the post declares it.
 
 use crate::job::PostJob;
 use std::fmt;
@@ -75,10 +78,14 @@ pub enum Capability {
     /// A `G38.2` probing cycle to a touch plate for the re-probe of a
     /// pause (#80).
     Probe,
+    /// The codes, words and forms the controller accepts that no other
+    /// declaration covers (#87). Output with any code, word or form the
+    /// post's declarations do not accept is refused (`dialect.rs`).
+    Dialect,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 17] = [
+    pub const ALL: [Capability; 18] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -96,6 +103,7 @@ impl Capability {
         Capability::MachineMoves,
         Capability::Park,
         Capability::Probe,
+        Capability::Dialect,
     ];
 
     pub fn id(self) -> &'static str {
@@ -117,6 +125,7 @@ impl Capability {
             Capability::MachineMoves => "machine_moves",
             Capability::Park => "park",
             Capability::Probe => "probe",
+            Capability::Dialect => "dialect",
         }
     }
 
@@ -138,7 +147,7 @@ impl Capability {
                 "blocks.cutter_comp_right",
                 "blocks.cutter_comp_off",
             ],
-            Capability::Rotary => &["rotary.enabled"],
+            Capability::Rotary => &["rotary.enabled", "feed.rotary_method"],
             Capability::RotaryIndex => &["blocks.rotary_index"],
             Capability::Dwell => &["blocks.dwell"],
             Capability::ManualNc => &["blocks.manual_nc"],
@@ -164,6 +173,16 @@ impl Capability {
             Capability::MachineMoves => &["machine_moves.g53"],
             Capability::Park => &["park.g28", "park.g30", "park.method", "park.position"],
             Capability::Probe => &["probe.g38_2", "blocks.tool_probe_cycle"],
+            Capability::Dialect => &[
+                "dialect.g_codes",
+                "dialect.m_codes",
+                "dialect.words",
+                "dialect.integer_words",
+                "dialect.max_digits",
+                "dialect.percent",
+                "dialect.free_text",
+                "dialect.any_code",
+            ],
         }
     }
 
@@ -183,7 +202,8 @@ impl Capability {
             | Capability::Rotary
             | Capability::ProgramEnd
             | Capability::ToolLength
-            | Capability::ToolChange => Fallback::Refuse,
+            | Capability::ToolChange
+            | Capability::Dialect => Fallback::Refuse,
             Capability::Dwell | Capability::ManualNc | Capability::Park => Fallback::Drop,
         }
     }
