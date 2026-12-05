@@ -2,13 +2,17 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.2"
+version = "1.3"
 name    = "RS-274/NGC G-code"
 
 [output]
 extension     = "nc"
 comment_start = "("
 comment_end   = ")"
+# A parenthesis in a tool, toolpath or Setup name would end its comment
+# early, and the rest of the line would not be G-code (#87): it becomes a
+# square bracket.
+substitute_values = { "(" = "[", ")" = "]" }
 
 [words.X]
 prefix = "X"
@@ -75,6 +79,24 @@ g53 = true
 g28    = "stored"
 g30    = "stored"
 method = "g30"
+
+# What the controller accepts (#87): posting stops on any other code, word
+# or form. The RS-274/NGC core set. Codes that another section declares are
+# not listed here: G2 and G3 (arcs), the cycle codes, G98 and G99
+# (cycles.supported), G41 and G42 (the cutter_comp blocks), G43 and G43.1
+# (tool_length.method), G53 (machine_moves.g53), G28 and G30 (park),
+# G38.2 (probe.g38_2), G93 (feed.rotary_method), M6 (tool_change.styles),
+# the A and B words (rotary), O (options.o_number) and `%` (program.percent).
+[dialect]
+g_codes = [
+  "G0", "G1", "G4", "G10", "G17", "G18", "G19", "G20", "G21", "G40", "G49",
+  "G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3",
+  "G61", "G61.1", "G64", "G80", "G87", "G88", "G89", "G90", "G91",
+  "G92", "G92.1", "G92.2", "G92.3", "G94",
+]
+m_codes       = ["M0", "M1", "M2", "M3", "M4", "M5", "M7", "M8", "M9", "M30", "M48", "M49", "M60"]
+words         = ["X", "Y", "Z", "I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
+integer_words = ["D", "H", "L", "N", "O", "T"]
 
 [blocks.header]
 lines = [

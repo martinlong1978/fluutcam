@@ -4,8 +4,8 @@ O1001
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/tape)
-(Layers: fluut/gcode@1.2, test/tape@1.0)
-(Post hash: sha256:3f2780fb8b88dbcd84615db5e367134304179dbd6689c1a853bfcddb12acb2a7)
+(Layers: fluut/gcode@1.3, test/tape@1.0)
+(Post hash: sha256:ce9020dbc6c5942d30b92f687a66697601c8dc7085880a1cc8a1742f918d9004)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)

@@ -336,5 +336,9 @@ match = "post.load"
 text = "The post id is wrong or its file is missing. Choose one from the list (see Machines and posts)."
 
 [[advice]]
+match = "post.dialect"
+text = "Lines of the program hold a code, word or form the post's controller does not accept, so nothing was written. Each error gives one reason and the lines it stopped, with their Setup and toolpath. Change the Setup's work offset or the manual NC item, choose a post for your controller, or, if the controller does accept the code, add it to a post of your own (see Machines and posts, Codes the controller accepts)."
+
+[[advice]]
 match = "cam.cancelled"
 text = "You clicked Cancel while the toolpath was calculated. It has no path; calculate it again to finish it."

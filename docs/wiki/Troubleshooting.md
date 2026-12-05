@@ -77,6 +77,8 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **Posting my rotary part fails with "rotary moves need a post with rotary.enabled".** The post does not know the rotary axis. Choose `fluut/linuxcnc-4x` in the Post stage's list, or use it from the command line ([Post G-code](Post-G-code)).
 
+**Posting fails with "cannot post: the controller does not accept …".** Lines hold a code the post says its controller does not take, for example a Setup's work offset `G59.1` on Grbl, or a code in a manual NC item. The **Cannot post** window (or the command line's errors) lists each reason with its lines. Change the work offset or the item, choose a post for your controller, or, if your controller does accept the code, add it with `add_g_codes` in a post of your own ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)).
+
 **The G-code has `M0 (Change to T1: ...)` lines.** That is the Grbl post: it has no tool changer, so it stops and asks you to fit the tool. This is by design.
 
 **My controller does not understand the program.** Check the post. `fluut/gcode` is plain RS-274; LinuxCNC and Grbl add their own words. For another controller, extend `fluut/gcode` with your own post ([Machines and posts](Machines-and-Posts)). The built-in posts write millimetres only.

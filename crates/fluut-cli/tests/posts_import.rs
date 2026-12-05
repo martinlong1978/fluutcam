@@ -208,3 +208,34 @@ fn refusals_and_bad_arguments() {
         assert!(err(&o).contains("usage:"));
     }
 }
+
+/// A line the converted post's dialect refuses is a warning at import that
+/// names the `.pp` line (#87): the post is written, and posting with it
+/// stops there.
+#[test]
+fn a_line_the_dialect_refuses_is_named_at_import() {
+    let d = tmp("posts-import-dialect");
+    let text = std::fs::read_to_string(fixture("grbl-like.pp"))
+        .unwrap()
+        .replace("\"G21 G90 G17\"", "\"G21 G90 G17\"\n\"SET UNITS MM\"");
+    let source = d.join("macro.pp");
+    std::fs::write(&source, text).unwrap();
+    let target = d.join("macro.post.toml");
+    let o = fluut(&[
+        "posts",
+        "import",
+        source.to_str().unwrap(),
+        "-o",
+        target.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(
+        err(&o).contains(
+            "warning import.pp.dialect: line 22 (HEADER) `SET UNITS MM` will stop posting: \
+             the word `S` has no number"
+        ),
+        "{}",
+        err(&o)
+    );
+    assert!(target.is_file());
+}

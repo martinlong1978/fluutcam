@@ -673,3 +673,5 @@ why-not-rotary = Only the toolpaths of a rotary Setup have a machine-axes drawin
 post-warnings-title = Post warnings
 post-warnings-intro = The program was written, but the post cannot write everything as it is. Open a row to see where.
 post-warnings-close = Close
+post-failed-title = Cannot post
+post-failed-intro = Nothing was written: the controller does not accept these lines. Open a row to see where each is.

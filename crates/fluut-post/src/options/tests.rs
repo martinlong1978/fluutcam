@@ -17,6 +17,16 @@ lines = ["G0 [X][Y][Z]"]
 lines = ["G1 [X][Y][Z] F[F]"]
 [blocks.program_end]
 lines = ["M30"]
+[dialect]
+g_codes = ["G0", "G1", "G4"]
+m_codes = ["M3", "M30", "M98"]
+words = ["X", "Y", "Z", "F", "P", "S"]
+[words.X]
+prefix = "X"
+[words.Y]
+prefix = "Y"
+[words.Z]
+prefix = "Z"
 [options.spindle_start_delay]
 type    = "number"
 default = 0

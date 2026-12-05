@@ -93,3 +93,36 @@ fn no_window_without_warnings() {
     h.get_by_label(&format!("Wrote {}", out.display()));
     assert!(h.query_by_label("Post warnings").is_none());
 }
+
+/// Lines the controller does not accept (#87): nothing is written, the
+/// status bar gives the first reason, and the same window lists every
+/// reason, each opening to its lines.
+#[test]
+fn lines_the_controller_does_not_accept_show_in_the_window() {
+    let d = block_without_arcs("dialect_window");
+    std::fs::write(
+        d.join("posts/blend.post.toml"),
+        "format = 'fluut.post/1'\nid = 'user/blend'\nversion = '1.0'\n\
+         extends = 'fluut/linuxcnc@1'\n[dialect]\nremove_g_codes = ['G64']\n",
+    )
+    .unwrap();
+    let mut h = harness();
+    h.step();
+    open(&mut h, d.join("block.fluut"));
+    let out = d.join("out.ngc");
+    post_with(&mut h, "user/blend", out.clone());
+    assert!(!out.exists());
+    let why = "the controller does not accept G64: it is not in the post's dialect.g_codes";
+    let status = crate::vm::status::StatusVm::new(&app(&mut h).jobs).text;
+    assert_eq!(status, format!("Failed: cannot post: {why} (1 line)"));
+    h.get_by_label("Cannot post");
+    let summary = format!("{why} (1 line)");
+    assert!(label_starting(&h, "The program: ").is_none());
+    h.get_by_label(&summary).click();
+    h.run_steps(30);
+    let detail = label_starting(&h, "The program: ").expect("a detail line");
+    assert!(detail.ends_with(": G64 P0.01"), "{detail}");
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Cannot post").is_none());
+}
