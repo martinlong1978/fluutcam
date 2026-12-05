@@ -137,7 +137,7 @@ pub fn run(a: &ImportArgs) -> ExitCode {
             format!("{}: {e}", a.output.display()),
         );
     }
-    println!(
+    outln!(
         "{}: {} of {} tools imported as library {} ({} skipped)",
         a.output.display(),
         r.report.tools_written,

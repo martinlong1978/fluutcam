@@ -202,10 +202,10 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 
 ### UAT-CLI-25 A closed output pipe ends the command quietly
 
-- **Preconditions:** A project `my-part.fluut` and a script `long.rhai` that prints many lines (`for i in 0..300000 { print(`line ${i}`); }`). The crash folder has no unseen report.
+- **Preconditions:** A script `long.rhai` that prints many lines (`for i in 0..300000 { print(`line ${i}`); }`). The crash folder has no unseen report.
 - **Steps:**
   1. Run `fluut run long.rhai | head -n 1` (in PowerShell: `fluut run long.rhai | Select-Object -First 1`).
-  2. Run `fluut calc my-part.fluut | head -n 1` and look at the exit status of `fluut` itself (bash: `${PIPESTATUS[0]}`).
+  2. Look at the exit status of `fluut` itself (bash: `${PIPESTATUS[0]}`).
   3. Look in the crash folder, then run `fluut --version`.
-- **Expected:** Each command prints its first line and ends with no panic text and no message about a crash report. The status of `fluut` is 0. The crash folder holds no new report, and `fluut --version` does not say that the last run crashed.
+- **Expected:** The command prints its first line and ends with no panic text and no message about a crash report. The status of `fluut` is 0. The crash folder holds no new report, and `fluut --version` does not say that the last run crashed.
 - [ ] Pass

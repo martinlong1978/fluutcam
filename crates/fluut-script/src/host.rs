@@ -74,26 +74,16 @@ pub trait ScriptHost: Send + Sync {
     }
 }
 
-/// A host without UI that keeps the console lines, optionally echoing
-/// them to stderr (`fluut run`).
+/// A host without UI that keeps the console lines.
 #[derive(Debug, Default)]
 pub struct Console {
     lines: Mutex<Vec<(Level, String)>>,
-    echo: bool,
     cancel: AtomicBool,
 }
 
 impl Console {
     pub fn new() -> Console {
         Console::default()
-    }
-
-    /// Prints each line as it comes: info to stdout, others to stderr.
-    pub fn echo() -> Console {
-        Console {
-            echo: true,
-            ..Console::default()
-        }
     }
 
     pub fn lines(&self) -> Vec<(Level, String)> {
@@ -112,12 +102,6 @@ impl Console {
 
 impl ScriptHost for Console {
     fn log(&self, level: Level, msg: &str) {
-        if self.echo {
-            match level {
-                Level::Info => println!("{msg}"),
-                _ => eprintln!("{}: {msg}", level.as_str()),
-            }
-        }
         if let Ok(mut l) = self.lines.lock() {
             l.push((level, msg.to_owned()));
         }

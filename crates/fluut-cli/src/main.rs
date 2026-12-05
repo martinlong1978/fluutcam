@@ -37,8 +37,12 @@
 //!
 //! Exit status: 0 on success, 1 when a diagnostic is an error, 2 on bad
 //! arguments. A reader that closes the output pipe early (`| head`) ends the
-//! command quietly with status 0 (`quiet_on_closed_stdout`).
+//! command quietly with status 0 (`out`).
 
+#![deny(clippy::print_stdout)]
+
+#[macro_use]
+mod out;
 mod model_cmd;
 mod posts_cmd;
 mod recover_cmd;
@@ -124,59 +128,15 @@ fn crash_reports() {
     );
 }
 
-/// True when a panic message says that writing to stdout failed because the
-/// reader closed the pipe. `println!` panics with "failed printing to
-/// stdout: <error>" on any write error; the error text is "Broken pipe (os
-/// error 32)" on Linux and macOS, and "The pipe is being closed. (os error
-/// 232)" or "(os error 109)" on Windows.
-fn is_closed_stdout(message: &str) -> bool {
-    message.starts_with("failed printing to stdout")
-        && ["os error 32)", "os error 232)", "os error 109)"]
-            .iter()
-            .any(|code| message.ends_with(code))
-}
-
-/// Ends the program quietly when stdout is a pipe that the reader closed
-/// (`fluut calc p.fluut | head`). Rust ignores SIGPIPE, so `println!` panics
-/// instead; this one hook, set before anything prints, covers every command.
-///
-/// The exit status is 0: the reader ended the output, which is a normal end
-/// (ripgrep and fd do the same). A tool killed by SIGPIPE reports 141 on
-/// Linux and macOS, but Windows has no such signal, and a status that
-/// differs by platform would make scripts harder to write. Only a closed
-/// stdout is handled; a failed write to stderr or to a file still panics
-/// and still writes a crash report.
-///
-/// It must be installed before the crash-report hook: that hook runs the
-/// previous hook first, so this one exits before any report is written.
-fn quiet_on_closed_stdout() {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let message = match info.payload().downcast_ref::<&str>() {
-            Some(s) => (*s).to_owned(),
-            None => info
-                .payload()
-                .downcast_ref::<String>()
-                .cloned()
-                .unwrap_or_default(),
-        };
-        if is_closed_stdout(&message) {
-            std::process::exit(0);
-        }
-        previous(info);
-    }));
-}
-
 fn main() -> ExitCode {
-    quiet_on_closed_stdout();
     let mut args = std::env::args().skip(1).peekable();
     match args.peek().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => {
-            println!("{USAGE}");
+            outln!("{USAGE}");
             return ExitCode::SUCCESS;
         }
         Some("-V" | "--version") => {
-            println!("fluut {}", fluut_core::build_info::version_string());
+            outln!("fluut {}", fluut_core::build_info::version_string());
             return ExitCode::SUCCESS;
         }
         _ => {}
@@ -191,13 +151,7 @@ fn main() -> ExitCode {
             .update
             .channel;
         let check = |c| update::check(&update::UreqFetch::default(), c);
-        let code = update_check(
-            args,
-            saved,
-            check,
-            &mut std::io::stdout(),
-            &mut std::io::stderr(),
-        );
+        let code = update_check(args, saved, check, &mut out::Out, &mut std::io::stderr());
         return ExitCode::from(code);
     }
     if args.peek().map(String::as_str) == Some("tools") {
@@ -386,7 +340,7 @@ fn run_script(a: &RunArgs) -> ExitCode {
         time: a.time.clone().unwrap_or(time),
         ..fluut_script::RunOptions::default()
     };
-    let host = std::sync::Arc::new(fluut_script::Console::echo());
+    let host = std::sync::Arc::new(ScriptConsole);
     let out = fluut_script::run(&source, session, opts, host);
     // The run ended: what it did not save is not for a recovery.
     if let Some(s) = out.session {
@@ -399,6 +353,20 @@ fn run_script(a: &RunArgs) -> ExitCode {
         }
     }
     ExitCode::from(out.exit_code.clamp(0, 255) as u8)
+}
+
+/// The console of `fluut run`: information lines to stdout (through `out`),
+/// the others to stderr.
+#[derive(Debug)]
+struct ScriptConsole;
+
+impl fluut_script::ScriptHost for ScriptConsole {
+    fn log(&self, level: fluut_script::Level, msg: &str) {
+        match level {
+            fluut_script::Level::Info => outln!("{msg}"),
+            _ => eprintln!("{}: {msg}", level.as_str()),
+        }
+    }
 }
 
 fn absolute(p: &std::path::Path) -> PathBuf {
@@ -444,11 +412,13 @@ fn report(s: &Session, r: &JobReport) {
         .time_estimate(&r.toolpath)
         .map_or_else(String::new, |t| format!(", time {}", clock(t)));
     match &r.stats {
-        Some(st) => println!(
+        Some(st) => outln!(
             "{} \"{name}\": {state}; cut {:.1} mm, rapid {:.1} mm{time}",
-            r.toolpath, st.cut_length, st.rapid_length
+            r.toolpath,
+            st.cut_length,
+            st.rapid_length
         ),
-        None => println!("{} \"{name}\": {state}", r.toolpath),
+        None => outln!("{} \"{name}\": {state}", r.toolpath),
     }
 }
 
@@ -509,7 +479,7 @@ fn sim(a: &Args) -> ExitCode {
             Ok(r) => {
                 let sim = &r.sim;
                 let rest = sim.rest.unwrap_or_default();
-                println!(
+                outln!(
                     "{id} \"{name}\": simulated at {} mm in {:.2} s; {} toolpaths, time {}; rest {:.1} mm³ on the part (up to {:.3} mm), {:.1} mm³ off it",
                     sim.res,
                     t.elapsed().as_secs_f64(),
@@ -571,7 +541,7 @@ fn post(a: &Args) -> ExitCode {
                     eprintln!("fluut: cannot write {}: {e}", path.display());
                     return ExitCode::from(1);
                 }
-                println!("wrote {}", path.display());
+                outln!("wrote {}", path.display());
             }
             ExitCode::SUCCESS
         }
@@ -619,24 +589,6 @@ fn now_utc() -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn closed_stdout_is_recognised() {
-        for m in [
-            "failed printing to stdout: Broken pipe (os error 32)",
-            "failed printing to stdout: The pipe is being closed. (os error 232)",
-            "failed printing to stdout: The pipe has been ended. (os error 109)",
-        ] {
-            assert!(is_closed_stdout(m), "{m}");
-        }
-        for m in [
-            "failed printing to stderr: Broken pipe (os error 32)",
-            "failed printing to stdout: No space left on device (os error 28)",
-            "index out of bounds",
-        ] {
-            assert!(!is_closed_stdout(m), "{m}");
-        }
-    }
 
     #[test]
     fn arguments() {
