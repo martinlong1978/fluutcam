@@ -395,3 +395,108 @@ fn without_a_tool_table_m6_with_a_tool_table_is_not_offered() {
         );
     }
 }
+
+/// The offsets a post can write (#82): a post that declares none runs in
+/// the controller's default, G54.
+#[test]
+fn work_offsets_default_to_g54() {
+    let p = load("").unwrap().post;
+    assert_eq!(p.work_offsets.list(), ["G54"]);
+    assert_eq!(p.work_offsets.find("G54").as_deref(), Some("G54"));
+    assert_eq!(p.work_offsets.find("G55"), None);
+}
+
+/// Named codes and numbered forms (D18): `G54.1 P`, `G59 P`, `E`.
+#[test]
+fn work_offsets_list_codes_and_numbered_forms() {
+    let p = load(
+        "[blocks.setup_start]\nlines = ['[WORK_OFFSET]']\n\
+         [work_offsets]\ncodes = ['G54', 'G55']\n\
+         numbered = [{ prefix = 'G54.1 P', first = 1, last = 3 }, { prefix = 'E', first = 1, last = 2 }]\n\
+         [dialect]\nadd_words = ['P', 'E']",
+    )
+    .unwrap()
+    .post;
+    let w = &p.work_offsets;
+    assert_eq!(
+        w.list(),
+        ["G54", "G55", "G54.1 P1", "G54.1 P2", "G54.1 P3", "E1", "E2"]
+    );
+    // A Setup's text is matched as words and written in the post's form.
+    assert_eq!(w.find("g055").as_deref(), Some("G55"));
+    assert_eq!(w.find(" G54.1P2 ").as_deref(), Some("G54.1 P2"));
+    assert_eq!(w.find("G54.1 P02").as_deref(), Some("G54.1 P2"));
+    assert_eq!(w.find("e2").as_deref(), Some("E2"));
+    for no in [
+        "G56",
+        "G54.1 P4",
+        "G54.1 P0",
+        "G54.1",
+        "E3",
+        "G54.1 P1.5",
+        "",
+        "nonsense",
+    ] {
+        assert_eq!(w.find(no), None, "{no}");
+    }
+    assert_eq!(w.describe(), "G54, G55, G54.1 P1 to G54.1 P3, E1 to E2");
+}
+
+#[test]
+fn work_offset_declarations_are_checked() {
+    let has = |extra: &str, want: &str| {
+        let e = errors(extra);
+        assert!(e.iter().any(|x| x.contains(want)), "{want}: {e:?}");
+    };
+    has(
+        "[work_offsets]\ncodes = []",
+        "work_offsets offers no work offset",
+    );
+    has(
+        "[blocks.setup_start]\nlines = ['[WORK_OFFSET]']\n[work_offsets]\ncodes = ['G54', 'X']",
+        "work_offsets.codes: `X` is not a code",
+    );
+    has(
+        "[blocks.setup_start]\nlines = ['[WORK_OFFSET]']\n\
+         [work_offsets]\nnumbered = [{ prefix = 'G54.1 P1', first = 1, last = 9 }]",
+        "must end with the letter of the number",
+    );
+    has(
+        "[blocks.setup_start]\nlines = ['[WORK_OFFSET]']\n\
+         [work_offsets]\nnumbered = [{ prefix = 'G54.1 P', first = 5, last = 4 }]",
+        "first must be at least 1 and at most last",
+    );
+    has(
+        "[blocks.setup_start]\nlines = ['[WORK_OFFSET]']\n\
+         [work_offsets]\nnumbered = [{ prefix = 'G54.1 P', first = 1, last = 4000000000 }]",
+        "at most 1000 offsets in one form",
+    );
+    // The letter of a numbered form is a word the dialect lists.
+    has(
+        "[blocks.setup_start]\nlines = ['[WORK_OFFSET]']\n\
+         [work_offsets]\nnumbered = [{ prefix = 'E', first = 1, last = 18 }]",
+        "work_offsets writes the word E, which dialect.words does not list",
+    );
+    // More than one offset, but no block writes the Setup's choice.
+    has(
+        "[work_offsets]\ncodes = ['G54', 'G55']",
+        "no block writes [WORK_OFFSET]",
+    );
+}
+
+#[test]
+fn the_builtin_posts_declare_their_controllers_offsets() {
+    let load_builtin = |id: &str| {
+        let s = crate::builtin::builtin_store();
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        Post::load(&r).unwrap().post
+    };
+    let nine = [
+        "G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3",
+    ];
+    for id in ["fluut/gcode", "fluut/linuxcnc", "fluut/linuxcnc-4x"] {
+        assert_eq!(load_builtin(id).work_offsets.list(), nine, "{id}");
+    }
+    // Grbl 1.1 has six (D18).
+    assert_eq!(load_builtin("fluut/grbl").work_offsets.list(), nine[..6]);
+}

@@ -207,6 +207,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.3** of `fluut/gcode` and `fluut/grbl` adds the `[dialect]` section ([Codes the controller accepts](#codes-the-controller-accepts)). `fluut/gcode` also turns a parenthesis in a tool, toolpath or Setup name into a square bracket, so a name such as `Pocket (rough)` cannot end its comment early. Otherwise their G-code does not change.
 
+**Version 1.4** of `fluut/gcode` and `fluut/grbl` adds the `[work_offsets]` section ([Work offsets](#work-offsets)) and takes `G54` to `G59.3` out of `[dialect]`. Their G-code does not change.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -236,6 +238,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Park and home | `park.g28`, `park.g30`, `park.method`, `park.position` | Left out: the tool stops for the change, or the program ends, where it is | "parks left out" |
 | Probing cycle | `probe.g38_2`, the `tool_probe_cycle` block | The touch plate re-probe is the stop that asks you to set Z zero | "touch plate re-probes written as stops" |
 | `%` lines and program number | `program.percent`, the `o_number` option, the `program_start` block | Not written | none |
+| Work offsets | `work_offsets.codes`, `work_offsets.numbered` | Refused: a Setup's work offset the post cannot write | |
 | Codes the controller accepts | `[dialect]`, and the keys above for the codes they cover | Refused: a line with a code, word or form the controller does not accept stops the post | |
 
 An arc that no controller can write as `G2` or `G3` (one in a tilted plane) is always written as lines, without a warning.
@@ -252,7 +255,7 @@ The `[dialect]` section lists what no other key covers:
 
 ```toml
 [dialect]
-g_codes       = ["G0", "G1", "G4", "G17", "G21", "G54", "G90", "G94"]
+g_codes       = ["G0", "G1", "G4", "G17", "G21", "G90", "G94"]
 m_codes       = ["M0", "M3", "M5", "M8", "M9", "M30"]
 words         = ["X", "Y", "Z", "I", "J", "F", "S", "T", "P", "N"]
 integer_words = ["N", "T"]
@@ -264,11 +267,11 @@ integer_words = ["N", "T"]
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
 
-The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G81` to `G86`) and `G98` and `G99` with `cycles.supported`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
+The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G81` to `G86`) and `G98` and `G99` with `cycles.supported`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
 
 Comments in the post's own comment form are skipped. Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
 
-- a G or M code the controller does not accept, such as `G59.1` on Grbl, which has only `G54` to `G59`, or `G81` on a post without drilling cycles;
+- a G or M code the controller does not accept, such as `G64` on Grbl, or `G81` on a post without drilling cycles;
 - a word the controller has no letter for, such as `A90` on a post without a rotary axis;
 - a decimal where the controller needs a whole number (`T1.5`), and a number with more digits than `max_digits`;
 - anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open.
@@ -276,13 +279,13 @@ Comments in the post's own comment form are skipped. Each other piece of a line 
 Nothing is written. FluutCAM reads the whole program and reports every line it refuses, one error per reason, with the lines below it: the Setup, the toolpath (or "The program" for the header and the end), the line number and the line. Ten lines are listed for each reason at most, then how many more there are:
 
 ```
-error post.dialect: cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes (1 line)
-  Setup "Top": line 9: G59.1
+error post.dialect: cannot post: the controller does not accept G64: it is not in the post's dialect.g_codes (1 line)
+  The program: line 8: G21 G90 G64
 ```
 
 In the window the status bar gives the first reason and a **Cannot post** window lists them all ([Post G-code](Post-G-code)). Where the post also cannot write something else, such as the machine's tool change style, that message comes alone: the program stops there, so its later lines are not read.
 
-Text you type is checked too: a Setup's work offset, and the text of a manual NC item. If your controller accepts a code the post does not list, add it in a post of your own that extends the post. A child post adds to its parent's lists, and takes out what its controller lacks, without copying them:
+Text you type is checked too: the text of a manual NC item. A Setup's work offset is checked against the post's offsets first ([Work offsets](#work-offsets)). If your controller accepts a code the post does not list, add it in a post of your own that extends the post. A child post adds to its parent's lists, and takes out what its controller lacks, without copying them:
 
 ```toml
 [dialect]
@@ -292,9 +295,33 @@ remove_m_codes = ["M7"]           # taken out of the parent's m_codes
 
 There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G64"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
 
-`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G59.1` to `G59.3`, `G64` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant; the list keeps `M7` until posts declare their coolant kinds.
+`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G64` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant; the list keeps `M7` until posts declare their coolant kinds.
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
+
+### Work offsets
+
+A post lists the work offsets its controller has. A Setup's work offset must be one of them: posting with any other stops, nothing is written, and the message names the Setup and the offsets the post has:
+
+```
+error post.emit: Setup "Top": cannot post: the work offset "G59.1" is not one this post can write (it offers: G54, G55, G56, G57, G58, G59); choose one of them for the Setup
+```
+
+```toml
+[work_offsets]
+codes    = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"]
+numbered = [{ prefix = "G54.1 P", first = 1, last = 500 }]
+```
+
+- `codes`: offsets written as they stand.
+- `numbered`: offsets written as a prefix and a whole number from `first` to `last`, such as `G54.1 P1` to `G54.1 P500`. The prefix ends with the letter of the number, which `dialect.words` must list. Controllers write these in different ways: `G54.1 P` (Mach4, Masso, PathPilot), `G59 P` (Mach3), or `E` alone (Centroid's `E1` to `E18`).
+- The program writes the offset in the post's form: `g55` in a Setup is written `G55`, and `G54.1P7` is written `G54.1 P7`.
+- A post with more than one offset must write `[WORK_OFFSET]` in a block; `fluut/gcode` writes it in `setup_start`.
+- A child post that gives `codes` replaces the parent's list, and one that gives only `numbered` keeps the parent's codes.
+
+`fluut/gcode` and `fluut/linuxcnc` have RS-274/NGC's nine, `G54` to `G59.3`. `fluut/grbl` has six, `G54` to `G59`. A post that declares none, such as an imported one, has `G54` only, the controller's default: it writes no offset of its own.
+
+In the window, a Setup's **Work offset** list holds the offsets of the post chosen in the Post stage. When the Setup's offset is not one of them, the inspector says so ([Setups, stock and zero](Setups-Stock-and-Zero#machine-and-material)).
 
 ### Leave a block out, or make it write nothing
 

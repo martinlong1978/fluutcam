@@ -11,7 +11,8 @@
 //! - every other section that declares a controller feature adds the codes
 //!   it covers, when it declares the feature: `arcs` G2 and G3,
 //!   `cycles.supported` the cycle codes, `tool_change.styles` M6,
-//!   `machine_moves.g53` G53, `rotary` the A and B words, and so on
+//!   `machine_moves.g53` G53, `rotary` the A and B words, `work_offsets`
+//!   G54 to G59.3 and G54.1, and so on
 //!   ([`governed`]).
 //!
 //! A later issue that adds a declaration adds its codes to [`governed`] and
@@ -199,6 +200,24 @@ pub fn governed(post: &Post) -> Vec<Governed> {
             "blocks.rotary_index",
             turns,
         );
+    }
+    // Work offsets (#82): the codes RS-274/NGC and its extensions use for
+    // them, accepted where the post offers them, and any other G code its
+    // offsets write. The letter of a numbered form (`P`, `E`) is a word
+    // like any other, listed in `dialect.words`.
+    let offsets = post.work_offsets.g_codes();
+    for c in [
+        "G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3", "G54.1",
+    ] {
+        add(
+            g(c),
+            Capability::WorkOffsets,
+            "work_offsets.codes",
+            offsets.iter().any(|w| w == c),
+        );
+    }
+    for c in &offsets {
+        add(g(c), Capability::WorkOffsets, "work_offsets.codes", true);
     }
     add(
         Item::Letter('O'),
@@ -574,6 +593,7 @@ impl Checker {
             }
             "options.o_number" => "a program number (options.o_number)",
             "program.percent" => "`%` lines (program.percent or dialect.percent)",
+            "work_offsets.codes" | "work_offsets.numbered" => "that work offset (work_offsets)",
             _ => "it",
         };
         format!("the post does not declare {how}, so the controller does not accept {what}")

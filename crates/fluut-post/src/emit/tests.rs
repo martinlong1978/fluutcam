@@ -1614,7 +1614,7 @@ fn a_style_the_post_cannot_write_is_refused() {
     else {
         panic!("{e:?}");
     };
-    assert_eq!((setup.as_str(), toolpath.as_str()), ("Top", "A"));
+    assert_eq!((setup.as_str(), toolpath.as_deref()), ("Top", Some("A")));
     assert_eq!(*capability, Capability::ToolChange);
     assert!(what.contains("\"m6_tool_table\""), "{what}");
     assert!(what.contains("one_file_per_tool, pause"), "{what}");
@@ -1801,8 +1801,8 @@ fn a_code_the_declarations_forbid_stops_posting() {
     );
 }
 
-/// A line of the program's own (the header) and a Setup's line (its work
-/// offset) are named by where they are.
+/// A line of the program's own (the header) and a Setup's line (its
+/// `setup_start` block) are named by where they are.
 #[test]
 fn a_fault_outside_a_toolpath_names_the_program_or_the_setup() {
     let c = compiled("[blocks.header]\nlines = ['G21 G90 G64']");
@@ -1813,13 +1813,17 @@ fn a_fault_outside_a_toolpath_names_the_program_or_the_setup() {
         "the controller does not accept G64: it is not in the post's dialect.g_codes"
     );
     assert_eq!(g.details(), ["The program: line 3: G21 G90 G64"]);
-    // Grbl has G54 to G59 only (D18).
+    // Grbl has no G64 (D18).
     let mut j = job(vec![toolpath("A", 1, pocket())]);
-    j.setups[0].work_offset = "G59.1".into();
     j.machine.tool_change = Style::OneFilePerTool;
-    let e = post(&j, &builtin("fluut/grbl", "")).unwrap_err();
+    let c = builtin(
+        "fluut/grbl",
+        "[blocks.setup_start]
+lines = ['[WORK_OFFSET] G64']",
+    );
+    let e = post(&j, &c).unwrap_err();
     let g = &dialect_error(&e).groups[0];
-    assert!(g.why.contains("G59.1"), "{}", g.why);
+    assert!(g.why.contains("G64"), "{}", g.why);
     assert_eq!(g.lines[0].setup.as_deref(), Some("Top"));
     assert_eq!(g.lines[0].toolpath, None);
     assert!(
@@ -1913,4 +1917,74 @@ fn a_refusal_comes_before_rejected_lines() {
 fn a_line_after_the_first_file_names_its_file() {
     assert_eq!(super::line_ref(0, 14), "14");
     assert_eq!(super::line_ref(1, 14), "14 of file 2");
+}
+
+/// A Setup's work offset the post cannot write stops posting before any
+/// line is written, naming the Setup and the offsets the post offers (#82).
+#[test]
+fn a_work_offset_the_post_cannot_write_is_refused() {
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.setups[0].work_offset = "G59.1".into();
+    j.machine.tool_change = Style::OneFilePerTool;
+    let e = post(&j, &builtin("fluut/grbl", "")).unwrap_err();
+    let EmitError::Refused {
+        setup,
+        toolpath,
+        capability,
+        what,
+    } = &e
+    else {
+        panic!("{e:?}");
+    };
+    assert_eq!((setup.as_str(), toolpath.as_deref()), ("Top", None));
+    assert_eq!(*capability, Capability::WorkOffsets);
+    assert_eq!(
+        what,
+        "the work offset \"G59.1\" is not one this post can write (it offers: G54, G55, G56, \
+         G57, G58, G59); choose one of them for the Setup"
+    );
+    assert!(
+        e.to_string()
+            .starts_with("Setup \"Top\": cannot post: the work offset"),
+        "{e}"
+    );
+    // LinuxCNC has G59.1 (D18).
+    let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+    assert!(lines(&out).contains(&"G59.1"));
+}
+
+/// The offset is written in the post's own form, and numbered forms are
+/// accepted by the dialect check because the post declares them.
+#[test]
+fn a_work_offset_is_written_in_the_posts_form() {
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.machine.tool_change = Style::OneFilePerTool;
+    j.setups[0].work_offset = "g055".into();
+    let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+    assert!(lines(&out).contains(&"G55"), "{:#?}", lines(&out));
+    let extended = "[work_offsets]\nnumbered = [{ prefix = 'G54.1 P', first = 1, last = 500 }]";
+    j.setups[0].work_offset = "G54.1P7".into();
+    let out = post(&j, &builtin("fluut/linuxcnc", extended)).unwrap();
+    assert!(lines(&out).contains(&"G54.1 P7"), "{:#?}", lines(&out));
+    // Without the declaration the same offset is refused.
+    let e = post(&j, &builtin("fluut/linuxcnc", "")).unwrap_err();
+    assert!(matches!(
+        e,
+        EmitError::Refused {
+            capability: Capability::WorkOffsets,
+            ..
+        }
+    ));
+    // A letter form such as Centroid's E1 to E18.
+    let e_form = "[work_offsets]\nnumbered = [{ prefix = 'E', first = 1, last = 18 }]\n\
+                  [dialect]\nadd_words = ['E']";
+    j.setups[0].work_offset = "E18".into();
+    let out = post(&j, &builtin("fluut/linuxcnc", e_form)).unwrap();
+    assert!(lines(&out).contains(&"E18"), "{:#?}", lines(&out));
+}
+
+/// A Setup with no offset given posts in G54, the controller's default.
+#[test]
+fn a_setup_job_defaults_to_g54() {
+    assert_eq!(SetupJob::default().work_offset, "G54");
 }

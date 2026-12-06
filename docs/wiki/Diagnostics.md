@@ -225,6 +225,7 @@ The messages on this page have a code. The window also writes a log file with te
 | `setup.stock.from_previous.parent` | error | Setup `…`: stock = from_previous needs `based_on` | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.stock.missing` | error | Setup `…`: a … Setup needs a stock | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.stock.unsupported` | error | Setup `…`: … stock is not supported for calculation yet | That stock kind cannot be calculated yet. Use a block (3-axis) or a cylinder (rotary and indexed). |
+| `setup.work_offset.post` | warning | the post … cannot write the work offset …; posting with it is refused | The post chosen in the Post stage cannot write the Setup's work offset, so posting with it stops. Choose an offset from the Setup's Work offset list, which holds the post's offsets, or choose a post for a controller that has this offset (see Machines and posts, Work offsets). |
 | `setup.zero.kind` | error | Setup `…`: a three_axis zero needs a `method` | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 
 ## The project: its machine and tool libraries (`project`)
@@ -301,7 +302,7 @@ The messages on this page have a code. The window also writes a log file with te
 | Code | Kind | Message | What it means and what to do |
 |---|---|---|---|
 | `post.compile` | error | …: … | The post processor could not be loaded or could not write the program. The message says why. |
-| `post.dialect` | error |  | Lines of the program hold a code, word or form the post's controller does not accept, so nothing was written. Each error gives one reason and the lines it stopped, with their Setup and toolpath. Change the Setup's work offset or the manual NC item, choose a post for your controller, or, if the controller does accept the code, add it to a post of your own (see Machines and posts, Codes the controller accepts). |
+| `post.dialect` | error |  | Lines of the program hold a code, word or form the post's controller does not accept, so nothing was written. Each error gives one reason and the lines it stopped, with their Setup and toolpath. Change the manual NC item, choose a post for your controller, or, if the controller does accept the code, add it to a post of your own (see Machines and posts, Codes the controller accepts). |
 | `post.emit` | error |  | The post processor could not be loaded or could not write the program. The message says why. |
 | `post.load` | error | …: … | The post id is wrong or its file is missing. Choose one from the list (see Machines and posts). |
 | `post.setup.missing` | error | Setup `…` is not in the project | The post processor could not be loaded or could not write the program. The message says why. |

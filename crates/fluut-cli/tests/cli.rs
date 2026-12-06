@@ -1692,8 +1692,9 @@ fn a_code_the_controller_does_not_accept_stops_posting() {
     assert!(text.unwrap().contains("\nG64 P0.01\n"));
 }
 
-/// UAT-PST-32: a Setup's work offset the controller lacks stops posting,
-/// naming the Setup; a code another declaration covers names it.
+/// UAT-PST-32: a Setup's work offset the post cannot write stops posting,
+/// naming the Setup and the offsets it offers (#82); a code another
+/// declaration covers names it.
 #[test]
 fn a_work_offset_or_a_feature_the_post_lacks_stops_posting() {
     let d = boss_with_post(
@@ -1736,10 +1737,12 @@ fn a_work_offset_or_a_feature_the_post_lacks_stops_posting() {
     let (code, err, written) = run("fluut/grbl");
     assert_eq!(code, Some(1), "{err}");
     assert!(!written);
+    // Grbl has G54 to G59 only (#82, D18).
     assert!(
         err.contains(
-            "error post.dialect: cannot post: the controller does not accept G59.1: it is \
-             not in the post's dialect.g_codes (1 line)\n  Setup \"Top\": line "
+            "error post.emit: Setup \"Top\": cannot post: the work offset \"G59.1\" is not \
+             one this post can write (it offers: G54, G55, G56, G57, G58, G59); choose one \
+             of them for the Setup"
         ),
         "{err}"
     );

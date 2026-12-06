@@ -350,7 +350,9 @@ impl Cx<'_> {
 }
 
 impl InspectorVm {
-    pub fn new(snap: Option<&Snapshot>, sel: &Selection) -> InspectorVm {
+    /// The inspector of `sel`. `post` is the post chosen for Post: a
+    /// Setup offers the work offsets it can write (#82).
+    pub fn new(snap: Option<&Snapshot>, sel: &Selection, post: &str) -> InspectorVm {
         let empty = || InspectorVm::Empty(tr("inspector-empty"));
         let Some(s) = snap else {
             return empty();
@@ -376,7 +378,7 @@ impl InspectorVm {
             },
             Selection::Setup(id) | Selection::Face { setup: id, .. } => {
                 match fluut_model::setup::resolve_setup(&s.project, id) {
-                    Ok(st) => InspectorVm::Setup(SetupVm::new(s, &st)),
+                    Ok(st) => InspectorVm::Setup(SetupVm::new(s, &st, post)),
                     Err(_) => empty(),
                 }
             }

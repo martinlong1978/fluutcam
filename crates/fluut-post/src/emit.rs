@@ -80,11 +80,12 @@ pub struct PostOutput {
 
 #[derive(Clone, PartialEq, Debug, thiserror::Error)]
 pub enum EmitError {
-    /// A capability whose fallback is to refuse (`capability.rs`).
-    #[error("Setup \"{setup}\", toolpath \"{toolpath}\": cannot post: {what}")]
+    /// A capability whose fallback is to refuse (`capability.rs`). A
+    /// refusal of the Setup itself (its work offset) names no toolpath.
+    #[error("{}: cannot post: {what}", place(Some(setup), toolpath.as_deref()))]
     Refused {
         setup: String,
-        toolpath: String,
+        toolpath: Option<String>,
         capability: Capability,
         what: String,
     },
@@ -496,7 +497,8 @@ impl<'a> Emitter<'a> {
                 .map(|(ti, t)| (si, s, ti, t))
         });
         if let Some((si, s, ti, tp)) = first {
-            self.setup_values(si, s);
+            // A work offset the post cannot write is refused at the Setup.
+            let _ = self.setup_values(si, s);
             self.toolpath_values(ti, tp);
         }
     }
@@ -507,7 +509,7 @@ impl<'a> Emitter<'a> {
         self.block("header");
         for (si, setup) in self.job.setups.iter().enumerate() {
             self.in_setup = Some(si);
-            self.setup_values(si, setup);
+            self.setup_values(si, setup)?;
             self.block("setup_start");
             self.setup_rotary(setup);
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
@@ -899,10 +901,26 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn setup_values(&mut self, si: usize, s: &SetupJob) {
+    /// The Setup's values; refused when the post cannot write its work
+    /// offset (#82). The offset is written in the post's form.
+    fn setup_values(&mut self, si: usize, s: &SetupJob) -> Result<(), EmitError> {
+        let offsets = &self.cp.post.work_offsets;
+        let Some(offset) = offsets.find(&s.work_offset) else {
+            return Err(EmitError::Refused {
+                setup: s.name.clone(),
+                toolpath: None,
+                capability: Capability::WorkOffsets,
+                what: format!(
+                    "the work offset \"{}\" is not one this post can write (it offers: {}); \
+                     choose one of them for the Setup",
+                    s.work_offset,
+                    offsets.describe()
+                ),
+            });
+        };
         let text = |v: &str| Val::Text(v.to_owned());
         self.base.insert("SETUP_NAME", text(&s.name));
-        self.base.insert("WORK_OFFSET", text(&s.work_offset));
+        self.base.insert("WORK_OFFSET", text(&offset));
         for (k, v) in [("INDEX_A", s.index_a), ("INDEX_B", s.index_b)] {
             match v {
                 Some(a) => self.base.insert(k, Val::Num(a)),
@@ -915,10 +933,8 @@ impl<'a> Emitter<'a> {
         cx.insert("setup.index".into(), Value::Num(si as f64 + 1.0));
         cx.insert("setup.index_a".into(), Value::Num(s.index_a.unwrap_or(0.0)));
         cx.insert("setup.index_b".into(), Value::Num(s.index_b.unwrap_or(0.0)));
-        cx.insert(
-            "setup.work_offset".into(),
-            Value::Str(s.work_offset.clone()),
-        );
+        cx.insert("setup.work_offset".into(), Value::Str(offset));
+        Ok(())
     }
 
     fn toolpath_values(&mut self, ti: usize, tp: &ToolpathJob) {
@@ -983,7 +999,7 @@ impl<'a> Emitter<'a> {
         let setup_name = self.job.setups.get(si).map_or("", |s| s.name.as_str());
         let err = |r: Refusal| EmitError::Refused {
             setup: setup_name.to_owned(),
-            toolpath: tp.name.clone(),
+            toolpath: Some(tp.name.clone()),
             capability: r.capability,
             what: r.what.to_owned(),
         };
@@ -991,7 +1007,7 @@ impl<'a> Emitter<'a> {
             if let Some(what) = self.unwritable_style() {
                 return Err(EmitError::Refused {
                     setup: setup_name.to_owned(),
-                    toolpath: tp.name.clone(),
+                    toolpath: Some(tp.name.clone()),
                     capability: Capability::ToolChange,
                     what,
                 });

@@ -10,7 +10,7 @@ use fluut_model::project::SetupKind;
 use std::sync::Arc;
 
 fn vm(s: &Snapshot, id: &str) -> SetupVm {
-    match InspectorVm::new(Some(s), &Selection::Setup(id.into())) {
+    match InspectorVm::new(Some(s), &Selection::Setup(id.into()), "fluut/linuxcnc") {
         InspectorVm::Setup(v) => v,
         other => panic!("{other:?}"),
     }

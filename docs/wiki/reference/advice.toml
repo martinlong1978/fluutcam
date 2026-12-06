@@ -164,6 +164,10 @@ match = "project.machine.unknown"
 text = "The project's machine cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. Every project has a machine, so the project does not open until it is fixed. Add or correct the machine file, or change the `machine` line at the top of the project file to a machine FluutCAM has, such as `fluut/generic-3axis-router@1`. In the window, choose the machine in the Project machine list on the title bar."
 
 [[advice]]
+match = "setup.work_offset.post"
+text = "The post chosen in the Post stage cannot write the Setup's work offset, so posting with it stops. Choose an offset from the Setup's Work offset list, which holds the post's offsets, or choose a post for a controller that has this offset (see Machines and posts, Work offsets)."
+
+[[advice]]
 match = "setup.machine.rotary_axis"
 text = "FluutCAM turns the part only about a rotary axis parallel to X (A). Choose a project machine with such an axis for a rotary or indexed Setup. A machine whose only rotary axis is parallel to Y (B) is not supported yet."
 
@@ -337,7 +341,7 @@ text = "The post id is wrong or its file is missing. Choose one from the list (s
 
 [[advice]]
 match = "post.dialect"
-text = "Lines of the program hold a code, word or form the post's controller does not accept, so nothing was written. Each error gives one reason and the lines it stopped, with their Setup and toolpath. Change the Setup's work offset or the manual NC item, choose a post for your controller, or, if the controller does accept the code, add it to a post of your own (see Machines and posts, Codes the controller accepts)."
+text = "Lines of the program hold a code, word or form the post's controller does not accept, so nothing was written. Each error gives one reason and the lines it stopped, with their Setup and toolpath. Change the manual NC item, choose a post for your controller, or, if the controller does accept the code, add it to a post of your own (see Machines and posts, Codes the controller accepts)."
 
 [[advice]]
 match = "cam.cancelled"

@@ -7,7 +7,7 @@ use fluut_model::library::{DefKind, Library};
 use fluut_model::machine::ToolChangeStyle;
 use fluut_model::{DefRef, DefStore, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
-use fluut_post::post::LengthMethod;
+use fluut_post::post::{LengthMethod, WorkOffsets};
 use fluut_post::{Post, resolve_post};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -29,6 +29,8 @@ pub struct PostChoice {
     pub length_offset: bool,
     /// The post has a probing cycle for a touch plate re-probe.
     pub probe: bool,
+    /// The work offsets the post can write: a Setup offers them (#82).
+    pub work_offsets: WorkOffsets,
 }
 
 /// The built-in posts, ordered by id.
@@ -66,6 +68,7 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
                 m6_note: p.tool_change.m6_note,
                 length_offset: p.tool_length.method != LengthMethod::None,
                 probe: p.probe.g38_2,
+                work_offsets: p.work_offsets,
             })
         })
         .collect();

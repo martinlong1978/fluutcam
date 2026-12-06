@@ -78,6 +78,9 @@ pub enum Capability {
     /// A `G38.2` probing cycle to a touch plate for the re-probe of a
     /// pause (#80).
     Probe,
+    /// The work offsets the controller has and their code form; a Setup
+    /// whose offset the post cannot write is refused (#82).
+    WorkOffsets,
     /// The codes, words and forms the controller accepts that no other
     /// declaration covers (#87). Output with any code, word or form the
     /// post's declarations do not accept is refused (`dialect.rs`).
@@ -85,7 +88,7 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Capability; 18] = [
+    pub const ALL: [Capability; 19] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -103,6 +106,7 @@ impl Capability {
         Capability::MachineMoves,
         Capability::Park,
         Capability::Probe,
+        Capability::WorkOffsets,
         Capability::Dialect,
     ];
 
@@ -125,6 +129,7 @@ impl Capability {
             Capability::MachineMoves => "machine_moves",
             Capability::Park => "park",
             Capability::Probe => "probe",
+            Capability::WorkOffsets => "work_offsets",
             Capability::Dialect => "dialect",
         }
     }
@@ -173,6 +178,7 @@ impl Capability {
             Capability::MachineMoves => &["machine_moves.g53"],
             Capability::Park => &["park.g28", "park.g30", "park.method", "park.position"],
             Capability::Probe => &["probe.g38_2", "blocks.tool_probe_cycle"],
+            Capability::WorkOffsets => &["work_offsets.codes", "work_offsets.numbered"],
             Capability::Dialect => &[
                 "dialect.g_codes",
                 "dialect.m_codes",
@@ -201,6 +207,7 @@ impl Capability {
             | Capability::ProgramEnd
             | Capability::ToolLength
             | Capability::ToolChange
+            | Capability::WorkOffsets
             | Capability::Dialect => Fallback::Refuse,
             Capability::Dwell | Capability::ManualNc | Capability::Park => Fallback::Drop,
         }

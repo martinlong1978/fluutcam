@@ -40,6 +40,9 @@ pub struct Post {
     pub park: Park,
     /// A probing cycle for the re-probe of a pause (issue #80).
     pub probe: Probe,
+    /// The work offsets the controller has, and how each is written
+    /// (issue #82).
+    pub work_offsets: WorkOffsets,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
     /// What the controller accepts beyond what the sections above declare
@@ -420,6 +423,219 @@ pub struct Probe {
     /// The controller has `G38.2` and a way to set the work offset from
     /// the probed position: the `tool_probe_cycle` block writes them.
     pub g38_2: bool,
+}
+
+/// The work offsets a controller has (issue #82, D18 "Work offsets
+/// available"): codes written as they stand, such as `G54` or `G59.1`, and
+/// numbered forms, such as `G54.1 P1` to `G54.1 P500`. A Setup's work
+/// offset must be one of them: posting refuses any other, and writes the
+/// offset in the post's form. A post that declares none (an imported one)
+/// runs in the controller's default, G54.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(default)]
+pub struct WorkOffsets {
+    /// Offsets written as they stand.
+    pub codes: Vec<String>,
+    /// Offsets written as a prefix and a number.
+    pub numbered: Vec<NumberedOffsets>,
+}
+
+impl Default for WorkOffsets {
+    fn default() -> WorkOffsets {
+        WorkOffsets {
+            codes: vec!["G54".to_owned()],
+            numbered: Vec::new(),
+        }
+    }
+}
+
+/// A numbered form of work offsets: `prefix` and a whole number from
+/// `first` to `last`, such as `G54.1 P` 1 to 500 (Mach4, Masso, PathPilot),
+/// `G59 P` (Mach3) or `E` (Centroid).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct NumberedOffsets {
+    /// The words before the number; the last is the number's letter alone.
+    pub prefix: String,
+    pub first: u32,
+    pub last: u32,
+}
+
+/// The words of `text`, each a letter and a number (perhaps none), with
+/// codes normalised (`g055` → `G55`, `P07` → `P7`); `None` for text that is
+/// not words.
+fn offset_words(text: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut rest = text.trim_start();
+    while let Some(c) = rest.chars().next() {
+        if !c.is_ascii_alphabetic() {
+            return None;
+        }
+        let after = rest[1..].trim_start();
+        let len = after
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(after.len());
+        let letter = c.to_ascii_uppercase();
+        out.push(if len == 0 {
+            letter.to_string()
+        } else {
+            crate::dialect::normalise_code(&format!("{letter}{}", &after[..len]))?
+        });
+        rest = after[len..].trim_start();
+    }
+    Some(out)
+}
+
+impl NumberedOffsets {
+    /// The prefix's words, the last being the number's letter alone.
+    fn words(&self) -> Option<Vec<String>> {
+        offset_words(&self.prefix).filter(|w| w.last().is_some_and(|l| l.len() == 1))
+    }
+
+    fn text(&self, n: u32) -> String {
+        format!("{}{n}", self.prefix)
+    }
+
+    /// The number of `words` in this form, if they are one.
+    fn number_of(&self, words: &[String]) -> Option<u32> {
+        let own = self.words()?;
+        let (letter, head) = own.split_last()?;
+        let (last, rest) = words.split_last()?;
+        if rest != head || !last.starts_with(letter.as_str()) {
+            return None;
+        }
+        let n: u32 = last[letter.len()..].parse().ok()?;
+        (self.first..=self.last).contains(&n).then_some(n)
+    }
+}
+
+/// The most offsets one numbered form may have; controllers have at most
+/// a few hundred (D18).
+const MAX_NUMBERED: u32 = 1000;
+
+impl WorkOffsets {
+    /// How many offsets the post can write.
+    pub fn count(&self) -> usize {
+        self.codes.len()
+            + self
+                .numbered
+                .iter()
+                .map(|f| (f.last.saturating_sub(f.first) as usize) + 1)
+                .sum::<usize>()
+    }
+
+    /// Every offset the post can write, in the post's form: the codes, then
+    /// each numbered form in order.
+    pub fn list(&self) -> Vec<String> {
+        let mut out = self.codes.clone();
+        for f in &self.numbered {
+            out.extend((f.first..=f.last).map(|n| f.text(n)));
+        }
+        out
+    }
+
+    /// The offset `text` names, in the post's form, if the post can write
+    /// it. Words compare by value: `g055` is `G55`, `G54.1P07` is
+    /// `G54.1 P7`.
+    pub fn find(&self, text: &str) -> Option<String> {
+        let words = offset_words(text).filter(|w| !w.is_empty())?;
+        if let Some(c) = self
+            .codes
+            .iter()
+            .find(|c| offset_words(c).as_ref() == Some(&words))
+        {
+            return Some(c.clone());
+        }
+        self.numbered
+            .iter()
+            .find_map(|f| f.number_of(&words).map(|n| f.text(n)))
+    }
+
+    /// The offsets in short: `G54, G55, G54.1 P1 to G54.1 P500`.
+    pub fn describe(&self) -> String {
+        let mut parts = self.codes.clone();
+        for f in &self.numbered {
+            parts.push(if f.first == f.last {
+                f.text(f.first)
+            } else {
+                format!("{} to {}", f.text(f.first), f.text(f.last))
+            });
+        }
+        parts.join(", ")
+    }
+
+    /// The G codes the offsets write, normalised, for the dialect check.
+    pub fn g_codes(&self) -> Vec<String> {
+        self.words(|w| w.len() > 1 && w.starts_with('G'))
+    }
+
+    /// The word letters the offsets write besides G, such as the `P` of
+    /// `G54.1 P`; `dialect.words` must list them.
+    pub fn letters(&self) -> Vec<String> {
+        self.words(|w| !w.starts_with('G'))
+            .into_iter()
+            .map(|w| w[..1].to_owned())
+            .fold(Vec::new(), |mut v, l| {
+                if !v.contains(&l) {
+                    v.push(l);
+                }
+                v
+            })
+    }
+
+    fn words(&self, keep: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let forms = self
+            .codes
+            .iter()
+            .filter_map(|c| offset_words(c))
+            .chain(self.numbered.iter().filter_map(NumberedOffsets::words));
+        for w in forms.flatten() {
+            if keep(&w) && !out.contains(&w) {
+                out.push(w);
+            }
+        }
+        out
+    }
+
+    /// What is wrong with the declaration.
+    fn errors(&self) -> Vec<String> {
+        let mut e = Vec::new();
+        if self.codes.is_empty() && self.numbered.is_empty() {
+            e.push("work_offsets offers no work offset: list at least \"G54\"".to_owned());
+        }
+        for c in &self.codes {
+            let ok =
+                offset_words(c).is_some_and(|w| !w.is_empty() && w.iter().all(|x| x.len() > 1));
+            if !ok {
+                e.push(format!(
+                    "work_offsets.codes: `{c}` is not a code: write words of a letter and a \
+                     number each, such as `G54` or `G59 P1`"
+                ));
+            }
+        }
+        for f in &self.numbered {
+            if f.words().is_none() {
+                e.push(format!(
+                    "work_offsets.numbered: the prefix `{}` must end with the letter of the \
+                     number, such as `G54.1 P` or `E`",
+                    f.prefix
+                ));
+            }
+            if f.first < 1 || f.first > f.last {
+                e.push(format!(
+                    "work_offsets.numbered `{}`: first must be at least 1 and at most last",
+                    f.prefix
+                ));
+            } else if f.last - f.first >= MAX_NUMBERED {
+                e.push(format!(
+                    "work_offsets.numbered `{}`: at most {MAX_NUMBERED} offsets in one form",
+                    f.prefix
+                ));
+            }
+        }
+        e
+    }
 }
 
 /// What G28 does on the controller (D18 "Park and home").
@@ -839,6 +1055,20 @@ impl Post {
             e.extend(o_number_errors(o));
         }
         e.extend(self.tool_change_errors());
+        e.extend(self.work_offsets.errors());
+        // A post that offers a choice must write it.
+        let writes_offset = self
+            .blocks
+            .values()
+            .flat_map(|b| &b.lines)
+            .any(|l| l.line.contains("[WORK_OFFSET]"));
+        if self.work_offsets.count() > 1 && !writes_offset {
+            e.push(
+                "work_offsets offers more than one work offset, but no block writes \
+                 [WORK_OFFSET] (the root writes it in setup_start)"
+                    .to_owned(),
+            );
+        }
         match &self.dialect {
             None => e.push(
                 "section `dialect` is required: every post says which G and M codes and \
@@ -846,7 +1076,17 @@ impl Post {
                  (the built-in `fluut/gcode` declares one to extend)"
                     .to_owned(),
             ),
-            Some(d) => e.extend(crate::dialect::declaration_errors(d)),
+            Some(d) => {
+                e.extend(crate::dialect::declaration_errors(d));
+                for l in self.work_offsets.letters() {
+                    if !d.words.contains(&l) {
+                        e.push(format!(
+                            "work_offsets writes the word {l}, which dialect.words does not \
+                             list"
+                        ));
+                    }
+                }
+            }
         }
         e
     }

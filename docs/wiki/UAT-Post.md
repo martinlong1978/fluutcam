@@ -441,5 +441,28 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Run `fluut post boss.fluut --post fluut/linuxcnc -o out.ngc`.
   3. Open the project in the window, choose `fluut/grbl` and post.
   4. Make `posts/mine.post.toml` that extends `fluut/linuxcnc@1` with `[machine_moves]` `g53 = false` and `[blocks.footer]` `lines = ["G53 G0 Z0"]`, and post with `--post user/mine`.
-- **Expected:** Step 1: exit status 1, no file, and the error `error post.dialect: cannot post: the controller does not accept G59.1: it is not in the post's dialect.g_codes (1 line)`, with `Setup "Top": line …: G59.1` below it (Grbl has `G54` to `G59` only). Step 2: exit status 0; the program has `G59.1` after `(Top)`. Step 3: no file is written; the status bar shows the error of step 1 and the **Cannot post** window lists it. Step 4: exit status 1; the error says `the post does not declare machine-coordinate moves (machine_moves.g53), so the controller does not accept G53`.
+- **Expected:** Step 1: exit status 1, no file, and the error `error post.emit: Setup "Top": cannot post: the work offset "G59.1" is not one this post can write (it offers: G54, G55, G56, G57, G58, G59); choose one of them for the Setup` (Grbl has `G54` to `G59` only). Step 2: exit status 0; the program has `G59.1` after `(Top)`. Step 3: no file is written; the status bar shows the error of step 1. Step 4: exit status 1; the error says `the post does not declare machine-coordinate moves (machine_moves.g53), so the controller does not accept G53`.
+- [ ] Pass
+
+### UAT-PST-33 Numbered work offsets in a post of your own
+
+- **Preconditions:** A copy of `boss` in a work folder, with `posts/mine.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/mine"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [work_offsets]
+  numbered = [{ prefix = "G54.1 P", first = 1, last = 20 }]
+  ```
+
+  In `boss.fluut`, add `work_offset = "g54.1p7"` under `kind     = "three_axis"`.
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/mine -o out.ngc`.
+  2. Run `fluut post boss.fluut --post fluut/linuxcnc -o out2.ngc`.
+  3. Change the offset to `"G54.1 P21"` and run step 1 again.
+  4. Open the project in the window, choose `user/mine` in the Post stage's list, select the Setup and open its **Work offset** list.
+- **Expected:** Step 1: exit status 0; the program has `G54.1 P7`, in the post's form, after `(Top)`. Step 2: exit status 1, no file, and the error says `the work offset "g54.1p7" is not one this post can write (it offers: G54, G55, G56, G57, G58, G59, G59.1, G59.2, G59.3)`. Step 3: exit status 1; the error lists `… G59.3, G54.1 P1 to G54.1 P20`. Step 4: the list holds `G54` to `G59.3`, then `G54.1 P1` to `G54.1 P20`.
 - [ ] Pass

@@ -790,3 +790,15 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. In the toolpath's inspector click **Disable**, then **Duplicate**, then **Delete**. Undo each.
 - **Expected:** Step 1: a row of buttons: **Add toolpath**, **Calculate selected**, **Simulate**, **New Setup based on selected**, **Edit machine…**, **Rename**, **Delete**. Step 2: **Calculate selected**, **Simulate**, **Duplicate**, **Disable**, **Rename**, **Delete**. Step 3: **Add toolpath**, **Calculate selected**, **Simulate**. Step 4: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
 - [ ] Pass
+
+### UAT-SET-78 The work offset list follows the post
+
+- **Preconditions:** `block` open.
+- **Steps:**
+  1. In the Post stage, choose `fluut/linuxcnc`. Select "Top" and open its **Work offset** list.
+  2. Choose `G59.1`.
+  3. In the Post stage, choose `fluut/grbl`. Select "Top" again and look at the inspector, then open the **Work offset** list.
+  4. Click **Post**.
+  5. Choose `G55` in the list.
+- **Expected:** Step 1: the list holds `G54` to `G59` and `G59.1` to `G59.3`. Step 2: the row shows `G59.1`, and there is no note about it. Step 3: the inspector shows the warning "The post fluut/grbl cannot write the work offset G59.1: posting with it is refused. Choose one of the post's offsets: G54, G55, G56, G57, G58, G59."; the list holds `G54` to `G59`, then `G59.1`, the Setup's own value. Step 4: no file is written, and the status bar says the work offset "G59.1" is not one this post can write. Step 5: the warning goes, and posting writes `G55` after `(Top)`.
+- [ ] Pass

@@ -45,7 +45,7 @@ Lengths follow the project unit. Each change is one undo step.
 
 - A Setup has no `machine` key: every Setup uses the project's machine, which the project file names after `units` (`machine = "fluut/generic-3axis-router@1"`). See [Machines and posts](Machines-and-Posts#the-projects-machine). A `machine` line in a Setup is ignored with a warning.
 - `material = "MDF"` picks the cutting data (feeds, speeds, stepover, step-down) of the tools: a tool's preset for that material. A toolpath whose tool has no preset for the material cannot find its feeds and reports "has no value and the tool has no preset for the Setup's material". See [Tools](Tools).
-- `work_offset = "G54"` is the work coordinate system the program selects.
+- `work_offset = "G54"` is the work coordinate system the program selects. It must be one the post can write: `fluut/gcode` and `fluut/linuxcnc` have `G54` to `G59.3`, `fluut/grbl` has `G54` to `G59` ([Work offsets](Machines-and-Posts#work-offsets)). In the window, the **Work offset** list holds the offsets of the post chosen in the Post stage. If the Setup's offset is not one of them, the inspector shows "The post … cannot write the work offset …", and posting with that post stops.
 
 ## Bodies
 

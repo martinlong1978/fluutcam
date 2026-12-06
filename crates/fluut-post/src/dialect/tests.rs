@@ -77,9 +77,9 @@ fn the_root_accepts_its_own_lines() {
 
 #[test]
 fn a_code_the_controller_lacks_is_refused_with_its_list() {
-    let f = fault(&builtin("fluut/grbl"), "G59.1");
-    assert_eq!(f.code, "G59.1");
-    assert!(f.why.contains("does not accept G59.1"), "{}", f.why);
+    let f = fault(&builtin("fluut/grbl"), "G64");
+    assert_eq!(f.code, "G64");
+    assert!(f.why.contains("does not accept G64"), "{}", f.why);
     assert!(f.why.contains("dialect.g_codes"), "{}", f.why);
     let f = fault(&builtin("fluut/gcode"), "M98 P100");
     assert_eq!(f.code, "M98");
@@ -476,4 +476,38 @@ lines = ["M30"]
 "#,
     );
     assert!(faults(&p).is_empty(), "{:?}", faults(&p));
+}
+
+/// Work offsets are declared by `[work_offsets]` (#82): the dialect check
+/// accepts the codes and the numbered forms the post offers, and no other.
+#[test]
+fn work_offsets_are_accepted_as_the_post_declares_them() {
+    let grbl = builtin("fluut/grbl");
+    ok(&grbl, "G59");
+    let f = fault(&grbl, "G59.1");
+    assert_eq!(f.code, "G59.1");
+    assert!(
+        f.why
+            .contains("the post does not declare that work offset (work_offsets)"),
+        "{}",
+        f.why
+    );
+    let root = builtin("fluut/gcode");
+    ok(&root, "G59.3");
+    let f = fault(&root, "G54.1 P7");
+    assert!(f.why.contains("work_offsets"), "{}", f.why);
+    let p = post_over(
+        "fluut/gcode",
+        "[work_offsets]
+numbered = [{ prefix = 'G54.1 P', first = 1, last = 500 }]",
+    );
+    ok(&p, "G54.1 P7");
+    let p = post_over(
+        "fluut/gcode",
+        "[work_offsets]\nnumbered = [{ prefix = 'E', first = 1, last = 18 }]\n\
+         [dialect]\nadd_words = ['E']",
+    );
+    ok(&p, "E3");
+    let f = fault(&root, "E3");
+    assert_eq!(f.code, "E3");
 }
