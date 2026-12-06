@@ -199,3 +199,13 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   2. Look in the project folder, then run `fluut recover my-part.fluut`.
 - **Expected:** The run ends normally and the project file is unchanged. There is no `.fluut-autosave` file, and `fluut recover` says there is nothing to recover.
 - [ ] Pass
+
+### UAT-CLI-25 A closed output pipe ends the command quietly
+
+- **Preconditions:** A script `long.rhai` that prints many lines (`for i in 0..300000 { print(`line ${i}`); }`). The crash folder has no unseen report.
+- **Steps:**
+  1. Run `fluut run long.rhai | head -n 1` (in PowerShell: `fluut run long.rhai | Select-Object -First 1`).
+  2. Look at the exit status of `fluut` itself (bash: `${PIPESTATUS[0]}`).
+  3. Look in the crash folder, then run `fluut --version`.
+- **Expected:** The command prints its first line and ends with no panic text and no message about a crash report. The status of `fluut` is 0. The crash folder holds no new report, and `fluut --version` does not say that the last run crashed.
+- [ ] Pass

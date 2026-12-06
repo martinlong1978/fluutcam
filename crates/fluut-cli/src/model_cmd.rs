@@ -111,7 +111,7 @@ fn update(s: &mut Session, a: &UpdateArgs) -> ExitCode {
     for id in &ids {
         match s.reimport(id) {
             Ok(r) => {
-                print!("{}", r.text());
+                out!("{}", r.text());
                 print(&r.other_diagnostics());
                 missing |= !r.broken().is_empty();
             }
@@ -125,7 +125,7 @@ fn update(s: &mut Session, a: &UpdateArgs) -> ExitCode {
         print(&[d]);
         return ExitCode::from(2);
     }
-    println!("saved {}", a.project.display());
+    outln!("saved {}", a.project.display());
     if missing {
         ExitCode::from(1)
     } else {
