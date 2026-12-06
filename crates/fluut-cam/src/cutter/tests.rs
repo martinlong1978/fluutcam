@@ -753,3 +753,118 @@ fn tiles_rim_and_corner_contacts() {
         );
     }
 }
+
+/// Two faces of one surface kind that share an edge along x = 40 (#75): a
+/// sphere cut along a meridian, and a roof whose two planes meet at a
+/// ridge.
+fn two_faces_sharing_an_edge() -> [BrepBody; 2] {
+    use super::synth::{iso_u, iso_v, line};
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let sphere = {
+        let s = Surface::sphere(
+            frame((40.0, 30.0, 16.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+            12.0,
+        )
+        .unwrap();
+        let mut b = Builder::new("split sphere");
+        let (v0, v1) = (0.0, 1.3);
+        let mut e = |c: Option<(Curve3, Interval)>| {
+            let (c, r) = c.unwrap();
+            let p = c.eval(r.lo);
+            b.edge(Some(c), r, p)
+        };
+        let bot_a = e(iso_v(&s, v0, iv(0.0, FRAC_PI_2)));
+        let bot_b = e(iso_v(&s, v0, iv(FRAC_PI_2, PI)));
+        let top_a = e(iso_v(&s, v1, iv(0.0, FRAC_PI_2)));
+        let top_b = e(iso_v(&s, v1, iv(FRAC_PI_2, PI)));
+        let left = e(iso_u(&s, 0.0, iv(v0, v1)));
+        let mid = e(iso_u(&s, FRAC_PI_2, iv(v0, v1)));
+        let right = e(iso_u(&s, PI, iv(v0, v1)));
+        let loop_a = vec![(bot_a, true), (mid, true), (top_a, false), (left, false)];
+        let loop_b = vec![(bot_b, true), (right, true), (top_b, false), (mid, false)];
+        b.face(s.clone(), true, &[loop_a]);
+        b.face(s, true, &[loop_b]);
+        b.build()
+    };
+    let roof = {
+        let mut b = Builder::new("roof");
+        let p = |x: f64, y: f64| Point3::new(x, y, 20.0 - 0.5 * (x - 40.0).abs());
+        let mut e = |a: Point3, c: Point3| {
+            let (curve, r) = line(a, c).unwrap();
+            b.edge(Some(curve), r, a)
+        };
+        let ridge = e(p(40.0, 20.0), p(40.0, 40.0));
+        let quads = [
+            [p(30.0, 20.0), p(40.0, 20.0), p(40.0, 40.0), p(30.0, 40.0)],
+            [p(40.0, 20.0), p(50.0, 20.0), p(50.0, 40.0), p(40.0, 40.0)],
+        ];
+        let mut loops = Vec::new();
+        for (k, q) in quads.iter().enumerate() {
+            let mut lp = Vec::new();
+            for i in 0..4 {
+                let (a, c) = (q[i], q[(i + 1) % 4]);
+                let shared = (k == 0 && i == 1) || (k == 1 && i == 3);
+                if shared {
+                    lp.push((ridge, k == 0));
+                } else {
+                    lp.push((e(a, c), true));
+                }
+            }
+            loops.push(lp);
+        }
+        for (q, lp) in quads.iter().zip(loops) {
+            let n = (q[1] - q[0]).cross(q[2] - q[1]);
+            let f = Frame::new(q[0], n, q[1] - q[0]).unwrap();
+            b.face(Surface::plane(f), true, &[lp]);
+        }
+        b.build()
+    };
+    [sphere, roof]
+}
+
+/// A tool that touches only on its rim (a flat tool on a convex face)
+/// finds the face along and beside the edge two faces share (#75). The
+/// tool is the simulation's 0.001 mm needle, whose rim is far nearer its
+/// axis than rounding at the part's coordinates.
+#[test]
+fn rim_contacts_along_a_shared_edge_are_not_missed() {
+    let c = Cutter::flat(1e-3).unwrap();
+    let rf = c.radius();
+    let [sphere, roof] = two_faces_sharing_an_edge();
+    let sphere_z = |x: f64, y: f64| {
+        let d = ((x - 40.0) * (x - 40.0) + (y - 30.0) * (y - 30.0)).sqrt();
+        let e = (d - rf).max(0.0);
+        16.0 + (144.0 - e * e).sqrt()
+    };
+    let roof_z = |x: f64, _: f64| 20.0 - 0.5 * ((x - 40.0).abs() - rf).max(0.0);
+    type Height<'a> = &'a dyn Fn(f64, f64) -> f64;
+    let cases: [(&BrepBody, Height, (f64, f64)); 2] = [
+        (&sphere, &sphere_z, (34.0, 41.0)),
+        (&roof, &roof_z, (21.0, 39.0)),
+    ];
+    for (body, want, (y0, y1)) in cases {
+        let g = QueryGeometry::new(body, &BuildOptions::default());
+        assert!(g.issues.is_empty(), "{:?}", g.issues);
+        let mut misses = Vec::new();
+        for x in [40.0 - 0.37, 40.0 - 1e-3, 40.0, 40.0 + 1e-3, 40.0 + 0.37] {
+            for i in 0..=200 {
+                let y = y0 + (y1 - y0) * i as f64 / 200.0;
+                let mut st = SolveStats::default();
+                let got = drop(&g, &c, x, y, &DropOptions::default(), &mut st);
+                match got {
+                    Some(r) if (r.tau - want(x, y)).abs() < 1e-9 => {
+                        assert_real(&g, &c, Axis { x, y }, &r);
+                    }
+                    other => misses.push((x, y, other.map(|r| r.tau))),
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "{}: {} misses, first {:?}",
+            body.name,
+            misses.len(),
+            &misses[..misses.len().min(5)]
+        );
+    }
+}
