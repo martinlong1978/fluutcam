@@ -179,8 +179,12 @@ impl StatusVm {
                 ),
                 Outcome::Cancelled => (tr("job-cancelled"), false),
                 Outcome::Failed(d) => {
+                    // A message of several lines (a post stopped by its
+                    // dialect, #87) gives its first; the window lists the
+                    // rest.
                     let reason = d.first().map(diagnostic).unwrap_or_default();
-                    (tr_args("job-failed", &[("reason", &reason)]), true)
+                    let reason = reason.lines().next().unwrap_or_default();
+                    (tr_args("job-failed", &[("reason", reason)]), true)
                 }
             },
         };
@@ -238,6 +242,51 @@ mod tests {
         j.add_setup(SetupKind::ThreeAxis, None);
         j.wait();
         assert_eq!(StatusVm::new(&j).text, "Added Setup 2");
+    }
+
+    /// UAT-PST-31 and 32: a code the post's controller does not accept
+    /// stops posting in the window as on the command line (#87): the status
+    /// bar shows the error, and no file is written.
+    #[test]
+    fn a_code_the_controller_does_not_accept_fails_the_post() {
+        let src = crate::session::tests::project("boss");
+        let from = src.parent().unwrap();
+        let d = std::env::temp_dir().join(format!("fluut-app-dialect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("tools")).unwrap();
+        for f in ["boss.step", "tools/shop.toml"] {
+            std::fs::copy(from.join(f), d.join(f)).unwrap();
+        }
+        let p = std::fs::read_to_string(&src).unwrap().replace(
+            "kind     = \"three_axis\"",
+            "kind     = \"three_axis\"\nwork_offset = \"G59.9\"",
+        );
+        std::fs::write(d.join("boss.fluut"), p).unwrap();
+        let mut j = Jobs::start(|| {});
+        j.open(d.join("boss.fluut"));
+        j.wait();
+        let out = d.join("boss.gcode");
+        j.post(crate::jobs::PostRequest {
+            post: "fluut/linuxcnc".into(),
+            output: out.clone(),
+            date: "2026-12-04".into(),
+            time: "12:00:00".into(),
+        });
+        j.wait();
+        let s = StatusVm::new(&j);
+        assert!(s.failed, "{}", s.text);
+        // The status bar has the first reason's summary; the lines are in
+        // the window (ui/tests/post_warnings.rs).
+        assert!(
+            s.text.ends_with(
+                "cannot post: the controller does not accept G59.9: it is not in the post's \
+                 dialect.g_codes (1 line)"
+            ),
+            "{}",
+            s.text
+        );
+        assert!(!out.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

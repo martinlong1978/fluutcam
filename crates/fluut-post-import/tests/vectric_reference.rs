@@ -426,3 +426,25 @@ fn vectric_output_pairs() {
     eprintln!("Vectric output pairs checked: {checked}");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
+
+/// Imported posts are checked too (#87): an imported post accepts the codes
+/// its source writes, and a code the source never writes stops posting.
+#[test]
+fn an_imported_post_accepts_only_what_its_source_writes() {
+    let c = convert("grbl-like");
+    assert!(c.post.contains("\n[dialect]\n"), "{}", c.post);
+    let mut s = MemStore::new();
+    s.insert_toml(&c.post).unwrap();
+    s.insert_toml(
+        "id = 'test/grbl-like-blend'\nversion = '1.0'\nextends = 'test/grbl-like@1'\n\
+         [blocks.header]\nmode = 'append'\nlines = ['G64 P0.01']",
+    )
+    .unwrap();
+    let (cp, prov) = compiled(&s, "test/grbl-like-blend");
+    let e = post(&reference_job(SuiteOptions::for_post(&cp), prov), &cp).unwrap_err();
+    assert!(
+        e.to_string()
+            .starts_with("cannot post: the controller does not accept G64"),
+        "{e}"
+    );
+}

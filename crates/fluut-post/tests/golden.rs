@@ -6,7 +6,8 @@
 
 use fluut_model::machine::{ToolChangeStyle, TouchPlate};
 use fluut_model::{DefRef, MemStore};
-use fluut_post::builtin::builtin_store;
+use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
+use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{CompiledPost, MachineInfo, Post, Provenance, post, resolve_post};
 use std::path::PathBuf;
@@ -34,11 +35,25 @@ fn golden_machine(name: &str, store: &MemStore, id: &str, set: impl Fn(&mut Mach
     set(&mut job.machine);
     let out = post(&job, &cp).unwrap();
     assert!(out.warnings.is_empty(), "{name}: {:?}", out.warnings);
+    for text in &out.files {
+        passes_its_dialect(name, &cp, text);
+    }
     if out.files.len() == 1 {
         compare(&format!("{name}.nc"), &out.files[0]);
     } else {
         for (k, text) in out.files.iter().enumerate() {
             compare(&format!("{name}.{}.nc", k + 1), text);
+        }
+    }
+}
+
+/// Every line of `text` passes the post's own dialect check (#87). Posting
+/// checks each line already; this reads the program as it is written.
+fn passes_its_dialect(name: &str, cp: &CompiledPost, text: &str) {
+    let check = Checker::new(&cp.post);
+    for (i, l) in text.lines().enumerate() {
+        if let Err(f) = check.line(l) {
+            panic!("{name}: line {}: {l:?}: {f:?}", i + 1);
         }
     }
 }
@@ -294,5 +309,27 @@ fn builtin_tool_change_styles() {
         // A probing cycle for a touch plate: LinuxCNC and grbl have G38.2
         // and G10 L20; the root does not assume them.
         assert_eq!(p.probe.g38_2, id != "fluut/gcode", "{id}");
+    }
+}
+
+/// Every built-in post posts the reference program within its own dialect
+/// (#87), with each tool change style it offers.
+#[test]
+fn every_builtin_posts_within_its_dialect() {
+    let s = builtin_store();
+    for (id, _) in BUILTIN_POSTS {
+        if id.contains("/mixin/") {
+            continue;
+        }
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
+        for style in cp.post.tool_change.styles.clone() {
+            let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
+            job.machine.tool_change = style;
+            let out = post(&job, &cp).unwrap_or_else(|e| panic!("{id}, {style:?}: {e}"));
+            for text in &out.files {
+                passes_its_dialect(id, &cp, text);
+            }
+        }
     }
 }

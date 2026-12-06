@@ -35,7 +35,7 @@ fn is_block_path(path: &str) -> bool {
 
 impl ModeMerger for PostMerger {
     fn handles(&self, path: &str) -> bool {
-        is_block_path(path)
+        is_block_path(path) || path == "dialect"
     }
 
     fn merge_mode(
@@ -50,6 +50,17 @@ impl ModeMerger for PostMerger {
             path: path.to_owned(),
             msg,
         };
+        if path == "dialect" {
+            if child.contains_key("mode") {
+                return Err(err("`mode` is not allowed on `dialect`".into()));
+            }
+            let mut out = match parent {
+                Some(Value::Table(t)) => t.clone(),
+                _ => Table::new(),
+            };
+            change_dialect(&mut out, child).map_err(err)?;
+            return Ok(Value::Table(out));
+        }
         if !is_block_path(path) {
             return Err(err("`mode` is only allowed on `blocks.<name>`".into()));
         }
@@ -113,6 +124,119 @@ impl ModeMerger for PostMerger {
         }
         Ok(Value::Table(out))
     }
+}
+
+/// The `[dialect]` lists a layer may add to or remove from, with the
+/// letter their codes start with (none for word letters).
+const DIALECT_LISTS: [(&str, Option<char>); 4] = [
+    ("g_codes", Some('G')),
+    ("m_codes", Some('M')),
+    ("words", None),
+    ("integer_words", None),
+];
+
+/// Applies one layer's `[dialect]` table to the dialect so far: a key the
+/// layer gives replaces the parent's value, then `remove_<list>` and
+/// `add_<list>` change the parent's lists (spec 05 §5.5.3). Codes compare
+/// by value (`G00` is `G0`); a code added that is listed already is kept
+/// once.
+fn change_dialect(dialect: &mut Table, layer: &Table) -> Result<(), String> {
+    for (k, v) in layer {
+        match k.strip_prefix("add_").or_else(|| k.strip_prefix("remove_")) {
+            None => {
+                dialect.insert(k.clone(), v.clone());
+            }
+            Some(list) if DIALECT_LISTS.iter().any(|(l, _)| *l == list) => {}
+            Some(_) => {
+                return Err(format!(
+                    "unknown key `{k}`: `add_` and `remove_` go with g_codes, m_codes, \
+                     words or integer_words"
+                ));
+            }
+        }
+    }
+    for (list, letter) in DIALECT_LISTS {
+        let add = dialect_items(layer, &format!("add_{list}"), letter)?;
+        let remove = dialect_items(layer, &format!("remove_{list}"), letter)?;
+        if add.is_empty() && remove.is_empty() {
+            continue;
+        }
+        if let Some((_, c)) = add.iter().find(|(_, a)| remove.iter().any(|(_, r)| r == a)) {
+            return Err(format!("{c} is in both `add_{list}` and `remove_{list}`"));
+        }
+        let mut items = match dialect.get(list) {
+            None => Vec::new(),
+            Some(_) => dialect_items(dialect, list, letter)?,
+        };
+        for (text, key) in remove {
+            let Some(i) = items.iter().position(|(_, k)| *k == key) else {
+                return Err(format!(
+                    "`remove_{list}` names {text}, which the list does not have"
+                ));
+            };
+            items.remove(i);
+        }
+        for (text, key) in add {
+            if !items.iter().any(|(_, k)| *k == key) {
+                items.push((text, key));
+            }
+        }
+        dialect.insert(
+            list.to_owned(),
+            Value::Array(items.into_iter().map(|(t, _)| Value::String(t)).collect()),
+        );
+    }
+    Ok(())
+}
+
+/// The strings of list `key`, each with the value it compares by.
+fn dialect_items(
+    t: &Table,
+    key: &str,
+    letter: Option<char>,
+) -> Result<Vec<(String, String)>, String> {
+    let Some(v) = t.get(key) else {
+        return Ok(Vec::new());
+    };
+    let bad = || format!("`{key}` must be a list of strings");
+    let mut out = Vec::new();
+    for item in v.as_array().ok_or_else(bad)? {
+        let text = item.as_str().ok_or_else(bad)?;
+        let compare = match letter {
+            Some(l) => crate::dialect::normalise_code(text)
+                .filter(|c| c.starts_with(l))
+                .ok_or_else(|| format!("`{key}` names `{text}`, which is not a {l} code"))?,
+            None => {
+                let mut chars = text.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if c.is_ascii_alphabetic() => {
+                        c.to_ascii_uppercase().to_string()
+                    }
+                    _ => return Err(format!("`{key}` names `{text}`, which is not one letter")),
+                }
+            }
+        };
+        out.push((text.to_owned(), compare));
+    }
+    Ok(out)
+}
+
+/// Applies the `add_<list>` and `remove_<list>` keys a machine's post
+/// overrides left in `[dialect]` (spec 05 §5.2.3), then drops them.
+fn settle_dialect(resolved: &mut Resolved) -> Result<(), String> {
+    let Some(Value::Table(d)) = resolved.table.get_mut("dialect") else {
+        return Ok(());
+    };
+    let changes: Table = d
+        .iter()
+        .filter(|(k, _)| k.starts_with("add_") || k.starts_with("remove_"))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    d.retain(|k, _| !changes.contains_key(k));
+    change_dialect(d, &changes)
 }
 
 /// Normalises one line to a table. `layer`, if given, replaces any recorded
@@ -218,6 +342,11 @@ pub fn resolve_post(
     let mut out = resolve(store, r, &PostMerger)?;
     if let Some((ov, layer)) = overrides {
         fluut_model::apply_overrides(&mut out, ov, layer)?;
+        settle_dialect(&mut out).map_err(|msg| DefError::Merge {
+            layer: layer.clone(),
+            path: "dialect".to_owned(),
+            msg,
+        })?;
     }
     Ok(out)
 }

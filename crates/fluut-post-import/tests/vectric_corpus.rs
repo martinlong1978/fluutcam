@@ -12,7 +12,9 @@
 //! for local diagnosis only). It
 //! fails when a conversion panics, when a
 //! converted post does not load (`import.pp.internal`), or when posting the
-//! reference suite fails.
+//! reference suite fails with a post whose import did not warn that its
+//! dialect refuses one of its lines (`import.pp.dialect`, #87). A post with
+//! that warning may stop posting: it is counted, not failed.
 //!
 //! ```text
 //! FLUUT_VECTRIC_PP_DIR="C:\ProgramData\Vectric\Aspire\V10.5\PostP" \
@@ -67,7 +69,7 @@ fn corpus() {
     let mut warn_codes: BTreeMap<String, usize> = BTreeMap::new();
     let mut err_codes: BTreeMap<String, usize> = BTreeMap::new();
     let mut failures = Vec::new();
-    let mut posted = 0;
+    let (mut posted, mut dialect_warned, mut dialect_stopped) = (0, 0, 0);
     let verbose = std::env::var_os("FLUUT_VECTRIC_PP_VERBOSE").is_some();
     // Local inspection: converted posts and their reference output.
     let out_dir = std::env::var_os("FLUUT_VECTRIC_PP_OUT").map(PathBuf::from);
@@ -108,6 +110,8 @@ fn corpus() {
                         "file #{i}: converted post reports internal warnings"
                     ));
                 }
+                let warned_dialect = codes.contains("import.pp.dialect");
+                dialect_warned += usize::from(warned_dialect);
                 match post_reference(&c.post, &id) {
                     Ok(nc) => {
                         posted += 1;
@@ -118,6 +122,7 @@ fn corpus() {
                             std::fs::write(d.join(format!("{stem}.nc")), nc).unwrap();
                         }
                     }
+                    Err(e) if warned_dialect && e.contains("cannot post") => dialect_stopped += 1,
                     Err(e) => failures.push(format!("file #{i}: posting failed: {e}")),
                 }
             }
@@ -137,6 +142,7 @@ fn corpus() {
         "  converted clean: {clean}\n  converted with warnings: {warned}\n  refused: {refused}"
     );
     eprintln!("  reference suite posted: {posted}");
+    eprintln!("  with dialect warnings: {dialect_warned} (posting stopped: {dialect_stopped})");
     eprintln!("  warning codes (files): {warn_codes:?}");
     eprintln!("  refusal codes (files): {err_codes:?}");
     assert!(failures.is_empty(), "{}", failures.join("\n"));

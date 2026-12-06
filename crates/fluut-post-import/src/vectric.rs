@@ -15,6 +15,7 @@
 use crate::toml_out::string;
 use crate::{limits, slug};
 use fluut_model::{DefRef, Diagnostic, MemStore};
+use fluut_post::dialect::TemplateFault;
 use fluut_post::{CompiledPost, Post, resolve_post};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -125,7 +126,10 @@ pub fn import_with_base(
                 ),
             )]);
         };
-        let parent = read(&b, &mut diags)?;
+        let mut parent = read(&b, &mut diags)?;
+        for p in parent.places.values_mut().flatten() {
+            p.1 = Some(name.clone());
+        }
         src = parent.overlay(src);
         base_files += 1;
     }
@@ -136,13 +140,16 @@ pub fn import_with_base(
             ..Report::default()
         },
         errors: Vec::new(),
+        origins: Vec::new(),
     };
     let out = c.convert(&src, opts);
     if !c.errors.is_empty() {
         return Err(c.errors);
     }
     let (post, name) = out.expect("no errors means a post");
+    let (post, faults) = with_dialect(post, &opts.post_id)?;
     check_loads(&post, &opts.post_id, &mut c.diags)?;
+    c.diags.extend(dialect_warnings(&faults, &src, &c.origins));
     Ok(Converted {
         post,
         name,
@@ -157,6 +164,95 @@ fn err(code: &str, msg: impl Into<String>) -> Diagnostic {
 
 fn warn(code: &str, msg: impl Into<String>) -> Diagnostic {
     Diagnostic::warning(code, msg)
+}
+
+/// `post` with its `[dialect]` (#87): every G and M code and word letter
+/// its own lines write, so posting accepts what the source post wrote and
+/// stops on anything else (user text, a Setup's work offset). The faults
+/// are the post's lines that its dialect refuses whatever the values.
+fn with_dialect(
+    mut post: String,
+    id: &str,
+) -> Result<(String, Vec<TemplateFault>), Vec<Diagnostic>> {
+    let internal = |m: String| {
+        vec![err(
+            "import.pp.internal",
+            format!("the converted post does not read ({m}); please report this"),
+        )]
+    };
+    let mut s = MemStore::new();
+    s.insert_toml(&post).map_err(|e| internal(e.to_string()))?;
+    let r = resolve_post(
+        &s,
+        &DefRef::parse(id).map_err(|e| internal(e.to_string()))?,
+        None,
+    )
+    .map_err(|e| internal(e.to_string()))?;
+    let (mut p, _) = Post::read(&r).map_err(|e| internal(e.to_string()))?;
+    let d = fluut_post::dialect::of_templates(&p);
+    p.dialect = Some(d.clone());
+    let faults = fluut_post::dialect::template_faults(&p);
+    let list = |v: &[String]| v.iter().map(|x| string(x)).collect::<Vec<_>>().join(", ");
+    let _ = writeln!(
+        post,
+        "\n# What the controller accepts: the codes and words this post writes.\n\
+         # Posting stops on any other; add a code here if the controller takes it."
+    );
+    let _ = writeln!(post, "[dialect]");
+    let _ = writeln!(post, "g_codes = [{}]", list(&d.g_codes));
+    let _ = writeln!(post, "m_codes = [{}]", list(&d.m_codes));
+    let _ = writeln!(post, "words = [{}]", list(&d.words));
+    if d.percent {
+        let _ = writeln!(post, "percent = true");
+    }
+    Ok((post, faults))
+}
+
+/// One warning per `.pp` line whose converted line the post's dialect
+/// refuses (#87), in file order: posting with the post stops there.
+fn dialect_warnings(faults: &[TemplateFault], src: &Source, origins: &[Origin]) -> Vec<Diagnostic> {
+    let mut found: BTreeMap<(Option<String>, usize, String), (String, String)> = BTreeMap::new();
+    let mut unplaced = Vec::new();
+    for f in faults {
+        // Every source line that converts to the refused line fails alike.
+        let places: Vec<_> = origins
+            .iter()
+            .filter(|o| o.out == f.line)
+            .filter_map(|o| {
+                let (no, file) = src.places.get(&o.block)?.get(o.index)?.clone();
+                let raw = src.block(&o.block)?.get(o.index)?.clone();
+                Some(((file, no, o.block.clone()), (raw, f.why.clone())))
+            })
+            .collect();
+        if !places.is_empty() {
+            for (k, v) in places {
+                found.entry(k).or_insert(v);
+            }
+        } else {
+            unplaced.push(warn(
+                "import.pp.dialect",
+                format!(
+                    "blocks.{} `{}` will stop posting: {}",
+                    f.block, f.line, f.why
+                ),
+            ));
+        }
+    }
+    let mut out: Vec<Diagnostic> = found
+        .into_iter()
+        .map(|((file, no, block), (raw, why))| {
+            let at = match file {
+                Some(f) => format!("line {no} of {f}"),
+                None => format!("line {no}"),
+            };
+            warn(
+                "import.pp.dialect",
+                format!("{at} ({block}) `{raw}` will stop posting: {why}"),
+            )
+        })
+        .collect();
+    out.extend(unplaced);
+    out
 }
 
 /// The converted post must load and compile; anything else is a bug here.
@@ -211,6 +307,9 @@ struct Source {
     vars: Vec<Var>,
     /// `(NAME in upper case, raw quoted lines)`.
     blocks: Vec<(String, Vec<String>)>,
+    /// Where each block line is: its line number, and the `POST_BASE` file
+    /// it is in (none for the imported file).
+    places: BTreeMap<String, Vec<(usize, Option<String>)>>,
     /// The comment lines before the first setting, without the marker.
     head_comment: Vec<String>,
     /// Line numbers of lines that are none of the above.
@@ -257,6 +356,9 @@ impl Source {
         for v in child.vars {
             self.vars.retain(|b| b.vo != v.vo);
             self.vars.push(v);
+        }
+        for (n, p) in child.places {
+            self.places.insert(n, p);
         }
         for (n, l) in child.blocks {
             match self.blocks.iter_mut().find(|(b, _)| *b == n) {
@@ -372,6 +474,8 @@ fn read(bytes: &[u8], diags: &mut Vec<Diagnostic>) -> Result<Source, Vec<Diagnos
                         )]);
                     }
                     src.blocks[b].1.push(rest[..end].to_owned());
+                    let name = src.blocks[b].0.clone();
+                    src.places.entry(name).or_default().push((no, None));
                 }
                 None => src.stray_lines += 1,
             }
@@ -399,6 +503,7 @@ fn read(bytes: &[u8], diags: &mut Vec<Diagnostic>) -> Result<Source, Vec<Diagnos
                 src.duplicate_blocks.insert(name.clone());
                 src.blocks.retain(|(n, _)| *n != name);
             }
+            src.places.insert(name.clone(), Vec::new());
             src.blocks.push((name, Vec::new()));
             block = Some(src.blocks.len() - 1);
             continue;
@@ -718,6 +823,17 @@ struct Conv {
     diags: Vec<Diagnostic>,
     errors: Vec<Diagnostic>,
     report: Report,
+    /// Where each converted line came from.
+    origins: Vec<Origin>,
+}
+
+/// A converted template line and the `.pp` block line it came from.
+struct Origin {
+    /// The Vectric block.
+    block: String,
+    /// The line's index in the block.
+    index: usize,
+    out: String,
 }
 
 /// Placeholder use, for the summary warnings.
@@ -1712,7 +1828,7 @@ impl Conv {
             .iter()
             .any(|m| block.contains(m));
         let mut out = Vec::new();
-        for raw in lines {
+        for (index, raw) in lines.iter().enumerate() {
             match render(raw, words, wrap.filter(|_| motion), post_name, uses) {
                 Rendered::Lines(ls) => {
                     for l in ls {
@@ -1724,6 +1840,11 @@ impl Conv {
                         if t.len() != l.len() {
                             uses.whitespace += 1;
                         }
+                        self.origins.push(Origin {
+                            block: block.to_owned(),
+                            index,
+                            out: t.to_owned(),
+                        });
                         out.push(t.to_owned());
                     }
                 }

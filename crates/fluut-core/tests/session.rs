@@ -348,7 +348,7 @@ fn machines_and_posts_come_from_the_library() {
         dir.join("machines/router.machine.toml"),
         "format = \"fluut.machine/1\"\nid = \"project/router\"\nversion = \"1.0\"\n\
          name = \"Shop router\"\nextends = \"fluut/generic-3axis-router@1\"\n\
-         [post_overrides]\n\"words.F.prefix\" = \"F=\"\n",
+         [post_overrides]\n\"words.F.trailing_zeros\" = true\n",
     )
     .unwrap();
     let text = project(&id).replace(
@@ -376,7 +376,9 @@ fn machines_and_posts_come_from_the_library() {
     };
     let (out, _) = s.post("user/mine", &posts, &popts).unwrap();
     let g = &out.files[0];
-    assert!(g.contains(" F=2000"), "{g}");
+    // A machine sets one word's format (`F=2000` would not be G-code:
+    // the dialect check refuses it, #87).
+    assert!(g.contains(" F2000.0"), "{g}");
     assert!(g.contains("project/router@1.0"), "{g}");
     // A machine that is not in the library is an error at open (#95),
     // which says what is missing and how to fix it.

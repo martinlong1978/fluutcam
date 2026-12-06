@@ -15,6 +15,10 @@ lines = ["G0 [X][Y][Z]"]
 lines = ["G1 [X][Y][Z] F[F]"]
 [blocks.program_end]
 lines = ["M30"]
+[dialect]
+g_codes = ["G0", "G1"]
+m_codes = ["M30"]
+words = ["X", "Y", "Z", "F"]
 "#;
 
 fn load(extra: &str) -> Result<LoadedPost, PostError> {
@@ -107,7 +111,9 @@ fn missing_motion_blocks() {
         .unwrap();
     let r = resolve_post(&s, &DefRef::parse("e").unwrap(), None).unwrap();
     match Post::load(&r) {
-        Err(PostError::Invalid(e)) => assert_eq!(e.len(), 3, "rapid, feed, program_end: {e:?}"),
+        Err(PostError::Invalid(e)) => {
+            assert_eq!(e.len(), 4, "rapid, feed, program_end, dialect: {e:?}")
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -244,7 +250,8 @@ fn standalone(extra: &str) -> Result<LoadedPost, PostError> {
     s.insert_toml(&format!(
         "id = 'v'\nversion = '1.0'\n{extra}\n[arcs]\nenabled = false\n\
          [blocks.rapid]\nlines = ['G0 [X]']\n[blocks.feed]\nlines = ['G1 [X]']\n\
-         [blocks.footer]\nlines = ['M30']"
+         [blocks.footer]\nlines = ['M30']\n\
+         [dialect]\ng_codes = ['G0', 'G1']\nm_codes = ['M30']\nwords = ['X']"
     ))
     .unwrap();
     Post::load(&resolve_post(&s, &DefRef::parse("v").unwrap(), None).unwrap())

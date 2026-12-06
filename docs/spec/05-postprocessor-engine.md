@@ -122,8 +122,9 @@ feature invites, and the rules that address them:
 
 The resolved post MUST be checked for: undefined placeholders, blocks required by enabled
 capabilities (e.g. `arc_cw` when `arcs.enabled`), a `program_end` block (lines or a no-op: every
-post declares how its program ends, #79), inconsistent limits (e.g. `centre_mode = "R"`
-with `max_sweep_deg > 180`), and unknown keys. Errors block posting. Warnings are shown.
+post declares how its program ends, #79), a `[dialect]` section (§5.5.3, #87), inconsistent
+limits (e.g. `centre_mode = "R"` with `max_sweep_deg > 180`), and unknown keys. Errors block
+posting. Warnings are shown.
 
 ## 5.3 Words
 
@@ -355,6 +356,45 @@ range or not among the choices are validation errors (§5.2.5). A value for an o
 declares is a warning and is ignored. Settings-dependent controller behaviour (for example Mach3's
 dwell unit) is an option with the controller's documented default.
 
+### 5.5.3 Dialect (#87)
+
+Every post declares what its controller accepts that no other key covers; posting reads each
+output line against it. Lines with anything else stop the post: no file is written, and the
+error (`EmitError::Dialect`) holds every such line, grouped by reason in the order each reason
+first happened, each line with its Setup, toolpath, file and line number and text; ten lines
+are kept per reason (`DIALECT_LINES_LISTED`) and the rest counted. The session gives one
+`post.dialect` diagnostic per reason, its summary first and a line per detail. A refusal
+(§5.2.5, `Fallback::Refuse`) stops the emitter, so it is reported alone, before any line.
+
+```toml
+[dialect]
+g_codes       = ["G0", "G1", "G4", "G17", "G21", "G54", "G90", "G94"]
+m_codes       = ["M0", "M3", "M5", "M30"]
+words         = ["X", "Y", "Z", "I", "J", "F", "S", "T", "P", "N"]  # letters besides G and M
+integer_words = ["N", "T"]                 # a decimal is refused
+max_digits    = 0                          # most digits in one number; 0 = no limit
+percent       = false                      # a `%` line the post's own blocks write
+```
+
+The codes another declaration covers are accepted only where it declares them, and are not
+listed in `[dialect]` (`dialect::governed`): G2 and G3 (`arcs.enabled` or `helix.enabled`), the
+cycle codes, G98 and G99 (`cycles.supported`), G41 and G42 (the cutter compensation blocks), G43
+and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
+(`probe.g38_2`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), the A and B words
+(`rotary.enabled` with the word, or a `rotary_index` block that turns the axis), O (the
+`o_number` option) and `%` (`program.percent`). A line is read as the controller would: comments
+in the post's comment form are skipped; the rest must be words (a letter, optional blanks, a
+number). G28 with bare axis letters is accepted where `park.g28 = "homing"`. An imported post
+declares the codes and letters its own lines write (§5.10.1).
+
+A layer changes its parent's lists without copying them: `add_<list>` and `remove_<list>`
+for `g_codes`, `m_codes`, `words` and `integer_words` (the `PostMerger` merges `[dialect]`
+layer by layer). A layer's own keys replace the parent's values first, then its removals
+and its additions apply. Codes compare by value (`G00` is `G0`); an added code already listed
+is kept once. Removing a code the list does not have, naming a code in both keys, or an
+`add_`/`remove_` key for another list is a merge error. Machine post overrides take the same
+keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
+
 ## 5.6 Emission algorithm
 
 ```
@@ -516,6 +556,7 @@ Declarative. Full static conversion. Built (2026-11-11): `fluut_post_import::vec
 | `SPINDLE_SPEED_RANGE` | refused (speed steps instead of a speed) |
 | `DIRECT_OUTPUT`, `PRINT_DIRECT`, `LASER_SUPPORT`, `RAPID_PLUNGE_TO_STARTZ`, `JET_TOOL_*` blocks | reported unsupported |
 | script sections | refused: nothing is run |
+| the codes the lines write | `[dialect]` (§5.5.3): every G and M code and letter of the block lines. A line the post's check refuses whatever the values (text that is not words, a code whose number a value makes; `dialect::template_faults`, read with sample values) is a warning, `import.pp.dialect`, naming its `.pp` line; posting stops there |
 
 **Rebasing.** After converting, the importer SHOULD find the closest built-in dialect and offer a
 minimal layer that `extends` it and holds only the differences. The rebased post is accepted

@@ -122,6 +122,26 @@ fn a_file_with_warnings_lists_each_with_its_severity_and_code() {
     assert!(h.query_by_label("No warnings.").is_none());
 }
 
+/// A line the converted post's dialect refuses is listed like any other
+/// warning, naming the `.pp` line (#87).
+#[test]
+fn a_line_the_dialect_refuses_is_listed_with_its_line() {
+    let d = temp("ui-dialect");
+    let text = std::fs::read_to_string(fixture())
+        .unwrap()
+        .replace("\"G21 G90 G17\"", "\"G21 G90 G17\"\n\"SET UNITS MM\"");
+    let source = d.join("macro.pp");
+    std::fs::write(&source, text).unwrap();
+    let mut h = harness();
+    h.step();
+    scripted(&mut h).answer(DialogKind::ImportPostSource, source);
+    scripted(&mut h).answer(DialogKind::ImportPostTarget, d.join("out.post.toml"));
+    start(&mut h);
+    h.get_by_label("Warnings: 1");
+    h.get_by_label("[import.pp.dialect]");
+    h.get_by_label_contains("line 22 (HEADER) `SET UNITS MM` will stop posting");
+}
+
 #[test]
 fn cancelling_the_file_dialog_does_nothing() {
     let mut h = harness();
