@@ -54,13 +54,13 @@ pub fn refuse_pending(project: &Path) -> Option<ExitCode> {
 
 pub fn run(a: &RecoverArgs) -> ExitCode {
     let Some(n) = Session::pending_recovery(&a.project) else {
-        println!("nothing to recover for {}", a.project.display());
+        outln!("nothing to recover for {}", a.project.display());
         return ExitCode::SUCCESS;
     };
     if a.discard {
         return match Session::discard_recovery(&a.project) {
             Ok(()) => {
-                println!("discarded {n} unsaved changes of {}", a.project.display());
+                outln!("discarded {n} unsaved changes of {}", a.project.display());
                 ExitCode::SUCCESS
             }
             Err(e) => {
@@ -88,7 +88,7 @@ pub fn run(a: &RecoverArgs) -> ExitCode {
         return ExitCode::from(2);
     }
     s.close();
-    println!(
+    outln!(
         "recovered {n} unsaved change{} and saved {}",
         if n == 1 { "" } else { "s" },
         a.project.display()

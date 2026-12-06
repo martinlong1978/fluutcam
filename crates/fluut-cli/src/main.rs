@@ -36,8 +36,13 @@
 //! `--channel` says otherwise (D17).
 //!
 //! Exit status: 0 on success, 1 when a diagnostic is an error, 2 on bad
-//! arguments.
+//! arguments. A reader that closes the output pipe early (`| head`) ends the
+//! command quietly with status 0 (`out`).
 
+#![deny(clippy::print_stdout)]
+
+#[macro_use]
+mod out;
 mod model_cmd;
 mod posts_cmd;
 mod recover_cmd;
@@ -127,11 +132,11 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).peekable();
     match args.peek().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => {
-            println!("{USAGE}");
+            outln!("{USAGE}");
             return ExitCode::SUCCESS;
         }
         Some("-V" | "--version") => {
-            println!("fluut {}", fluut_core::build_info::version_string());
+            outln!("fluut {}", fluut_core::build_info::version_string());
             return ExitCode::SUCCESS;
         }
         _ => {}
@@ -146,13 +151,7 @@ fn main() -> ExitCode {
             .update
             .channel;
         let check = |c| update::check(&update::UreqFetch::default(), c);
-        let code = update_check(
-            args,
-            saved,
-            check,
-            &mut std::io::stdout(),
-            &mut std::io::stderr(),
-        );
+        let code = update_check(args, saved, check, &mut out::Out, &mut std::io::stderr());
         return ExitCode::from(code);
     }
     if args.peek().map(String::as_str) == Some("tools") {
@@ -341,7 +340,7 @@ fn run_script(a: &RunArgs) -> ExitCode {
         time: a.time.clone().unwrap_or(time),
         ..fluut_script::RunOptions::default()
     };
-    let host = std::sync::Arc::new(fluut_script::Console::echo());
+    let host = std::sync::Arc::new(ScriptConsole);
     let out = fluut_script::run(&source, session, opts, host);
     // The run ended: what it did not save is not for a recovery.
     if let Some(s) = out.session {
@@ -354,6 +353,20 @@ fn run_script(a: &RunArgs) -> ExitCode {
         }
     }
     ExitCode::from(out.exit_code.clamp(0, 255) as u8)
+}
+
+/// The console of `fluut run`: information lines to stdout (through `out`),
+/// the others to stderr.
+#[derive(Debug)]
+struct ScriptConsole;
+
+impl fluut_script::ScriptHost for ScriptConsole {
+    fn log(&self, level: fluut_script::Level, msg: &str) {
+        match level {
+            fluut_script::Level::Info => outln!("{msg}"),
+            _ => eprintln!("{}: {msg}", level.as_str()),
+        }
+    }
 }
 
 fn absolute(p: &std::path::Path) -> PathBuf {
@@ -399,11 +412,13 @@ fn report(s: &Session, r: &JobReport) {
         .time_estimate(&r.toolpath)
         .map_or_else(String::new, |t| format!(", time {}", clock(t)));
     match &r.stats {
-        Some(st) => println!(
+        Some(st) => outln!(
             "{} \"{name}\": {state}; cut {:.1} mm, rapid {:.1} mm{time}",
-            r.toolpath, st.cut_length, st.rapid_length
+            r.toolpath,
+            st.cut_length,
+            st.rapid_length
         ),
-        None => println!("{} \"{name}\": {state}", r.toolpath),
+        None => outln!("{} \"{name}\": {state}", r.toolpath),
     }
 }
 
@@ -464,7 +479,7 @@ fn sim(a: &Args) -> ExitCode {
             Ok(r) => {
                 let sim = &r.sim;
                 let rest = sim.rest.unwrap_or_default();
-                println!(
+                outln!(
                     "{id} \"{name}\": simulated at {} mm in {:.2} s; {} toolpaths, time {}; rest {:.1} mm³ on the part (up to {:.3} mm), {:.1} mm³ off it",
                     sim.res,
                     t.elapsed().as_secs_f64(),
@@ -526,7 +541,7 @@ fn post(a: &Args) -> ExitCode {
                     eprintln!("fluut: cannot write {}: {e}", path.display());
                     return ExitCode::from(1);
                 }
-                println!("wrote {}", path.display());
+                outln!("wrote {}", path.display());
             }
             ExitCode::SUCCESS
         }

@@ -144,7 +144,7 @@ pub fn run(a: &ImportArgs) -> ExitCode {
         .iter()
         .filter(|d| d.severity == Severity::Warning)
         .count();
-    println!(
+    outln!(
         "{}: converted `{}` as post {} ({} of {} blocks mapped, {} words, {} warnings)",
         a.output.display(),
         r.name,

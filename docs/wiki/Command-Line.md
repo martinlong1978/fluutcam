@@ -31,6 +31,8 @@ fluut --help
 
 A script (`fluut run`) sets its own status with `fluut.exit(n)`.
 
+When the program reading the output closes the pipe early, as in `fluut calc my-part.fluut | head`, the command stops quietly with status 0: no error message and no crash report. The reader ended the output, so this is a normal end (`ripgrep` and `fd` do the same). Status 0 holds on Windows, Linux and macOS alike; Linux tools that a closed pipe kills report 141, but Windows has no such signal. Any other failed write still counts as an error.
+
 Warnings and errors print on the error stream as `warning [t3] code: message` or `error [t3] code: message`, where `t3` is the toolpath's id. [Diagnostics](Diagnostics) lists every code. `fluut post` also prints the post's own warnings, one line per kind (`warning: post: arcs written as lines: 85 moves in 3 toolpaths`) followed by an indented line for each Setup and toolpath ([Post G-code](Post-G-code)).
 
 ## `fluut calc`
