@@ -85,12 +85,23 @@ impl Axis {
         libm::hypot(p.x() - self.x, p.y() - self.y)
     }
 
+    /// How far from the axis a point counts as in the footprint: the tool
+    /// radius, plus the rounding of [`Axis::lateral`]. That rounding comes
+    /// from the coordinates, not from the tool: a contact on the rim of a
+    /// 0.001 mm tool at x = 45 is judged up to about 1e-14 mm outside it,
+    /// far more than the tool radius's own rounding (#75). Every test of
+    /// the footprint uses this reach, so that the bounds never prune a
+    /// contact that [`Axis::tau`] accepts.
+    pub fn reach(&self, c: &Cutter) -> f64 {
+        let r = c.radius();
+        r + 1e-12 * (r + self.x.abs().max(self.y.abs()))
+    }
+
     /// `τ` for touching `p`, if `p` is in the footprint (rounding on the
-    /// rim forgiven).
+    /// rim forgiven, see [`Axis::reach`]).
     pub fn tau(&self, c: &Cutter, p: Point3) -> Option<f64> {
         let d = self.lateral(p);
-        let r = c.radius();
-        (d <= r * (1.0 + 1e-12)).then(|| p.z() - c.h(d.min(r)))
+        (d <= self.reach(c)).then(|| p.z() - c.h(d.min(c.radius())))
     }
 }
 
@@ -180,7 +191,7 @@ pub fn vertex(g: &QueryGeometry, i: u32, ax: Axis, c: &Cutter) -> Option<Contact
 
 /// Parameter intervals of `curve` over `range` inside the footprint.
 fn footprint_runs(curve: &Curve3, range: Interval, ax: Axis, c: &Cutter) -> Vec<Vec<f64>> {
-    let rad = c.radius();
+    let rad = ax.reach(c);
     let d = |t: f64| ax.lateral(curve.eval(t));
     let inside = |t: f64| d(t) <= rad;
     if let Curve3::Line { origin, dir } = curve {
@@ -337,7 +348,7 @@ fn footprint_runs(curve: &Curve3, range: Interval, ax: Axis, c: &Cutter) -> Vec<
 pub fn edge_split(g: &QueryGeometry, i: u32, ax: Axis, c: &Cutter) -> Option<Contact> {
     let e = &g.body.edges[i as usize];
     let curve = &g.body.curves[e.curve? as usize];
-    let rad = c.radius();
+    let rad = ax.reach(c);
     let mut best: Option<Contact> = None;
     let mut stack = vec![(e.range, 0u32)];
     while let Some((r, depth)) = stack.pop() {
@@ -1400,7 +1411,7 @@ pub fn face_trimmed(
 pub fn rim(g: &QueryGeometry, face: u32, ax: Axis, c: &Cutter, above: f64) -> Option<Contact> {
     let q = g.faces[face as usize].as_ref()?;
     let s = &g.body.surfaces[g.body.faces[face as usize].surface as usize];
-    let rad = c.radius();
+    let rad = ax.reach(c);
     let mut best: Option<Contact> = None;
     let mut floor = above;
     for lp in &q.rim {
@@ -1462,7 +1473,7 @@ pub fn rim(g: &QueryGeometry, face: u32, ax: Axis, c: &Cutter, above: f64) -> Op
                     continue;
                 }
                 let zmax = 0.5 * (p0.z() + p1.z() + len);
-                if zmax - c.h(dmin) <= floor {
+                if zmax - c.h(dmin.min(c.radius())) <= floor {
                     continue;
                 }
                 let (a, b) = (k as f64, (k + 1) as f64);
