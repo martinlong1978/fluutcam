@@ -342,6 +342,11 @@ warning (the same motion); tapping, controller compensation and rotary moves are
 and manual NC items without a block are dropped with a warning. The capability table and the
 phase 2 additions are in D18.
 
+Every move written differently from the toolpath is a warning (#91): splines as lines; arcs and
+helixes as lines when in a tilted plane, rapid, failing the radius check after rounding or too
+short for the decimals; a link between holes that a native canned cycle makes at its R plane
+although the toolpath goes higher; and an index turn left out by a post with no rotary axis.
+
 ### 5.5.2 Post options
 
 ```toml

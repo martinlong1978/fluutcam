@@ -865,6 +865,13 @@ impl<'a> Emitter<'a> {
                     self.render("rapid", true);
                     self.prev_event = Some("rapid".to_owned());
                     self.event.clear();
+                } else if let Some(si) = self.in_setup {
+                    self.fallbacks.record_setup(
+                        WarningKind::IndexTurnsDropped,
+                        si,
+                        "the post has no rotary axis (rotary.enabled) and no `rotary_index` \
+                         block, so nothing turns the part",
+                    );
                 }
                 self.rotary_clamped = self.has("rotary_clamp");
                 self.block("rotary_clamp");
@@ -1131,7 +1138,13 @@ impl<'a> Emitter<'a> {
                 Ok(())
             }
             Segment::Arc { .. } | Segment::Helix { .. } => self.arc(tp, seg),
-            Segment::Spline { .. } => self.linear(tp, seg),
+            Segment::Spline { .. } => {
+                self.fall_back(
+                    WarningKind::SplinesAsLines,
+                    "FluutCAM writes no spline codes",
+                );
+                self.linear(tp, seg)
+            }
             Segment::Rotary { a, b, radius, m } => self.rotary(tp, seg, a, b, *radius, m),
             Segment::Cycle { at, cycle, m } => self.cycle(tp, at, cycle, m),
             Segment::Marker { kind } => {
@@ -1256,6 +1269,19 @@ impl<'a> Emitter<'a> {
             extra.push(("CYCLE_F", Val::Num(f * u)));
         }
         let event = if self.cycle_open == Some(*c) {
+            // The controller goes to this hole at the R plane: a link above
+            // it is not what the machine does.
+            if self
+                .pending_links
+                .iter()
+                .any(|p| p.xyz.z() > c.retract_z + 1e-9)
+            {
+                self.fall_back(
+                    WarningKind::CycleLinksLowered,
+                    "the canned cycle moves to the next hole at its R plane, not at the \
+                     toolpath's higher link",
+                );
+            }
             self.pending_links.clear();
             "cycle_point"
         } else {
@@ -1407,7 +1433,16 @@ impl<'a> Emitter<'a> {
         let post = &self.cp.post;
         let cfg = &post.arcs;
         let feed = tp.feeds.get(m.feed);
+        let (kind, what, one, key) = if helix {
+            (WarningKind::HelixesAsLines, "helixes", "helix", "helix")
+        } else {
+            (WarningKind::ArcsAsLines, "arcs", "arc", "arcs")
+        };
         let Some((plane, axis_positive)) = principal_plane(normal) else {
+            self.fall_back(
+                kind,
+                &format!("the {one} is in a tilted plane, which G2 and G3 cannot write"),
+            );
             return self.linear(tp, seg);
         };
         let allowed = |planes: &[ArcPlane]| {
@@ -1423,6 +1458,10 @@ impl<'a> Emitter<'a> {
         };
         // A rapid arc is always written as lines: no controller has one.
         if feed.is_none() {
+            self.fall_back(
+                kind,
+                "it is a rapid move, and G2 and G3 move only at a feed",
+            );
             return self.linear(tp, seg);
         }
         let plane_name = match plane {
@@ -1431,11 +1470,6 @@ impl<'a> Emitter<'a> {
             Plane::YZ => "YZ",
         };
         let r = arcs::radius(a, centre, normal);
-        let (kind, what, key) = if helix {
-            (WarningKind::HelixesAsLines, "helixes", "helix")
-        } else {
-            (WarningKind::ArcsAsLines, "arcs", "arcs")
-        };
         let (enabled, planes) = if helix {
             (post.helix.enabled, &post.helix.planes)
         } else {
@@ -1461,8 +1495,14 @@ impl<'a> Emitter<'a> {
         let max = cfg.max_sweep_deg * std::f64::consts::PI / 180.0;
         let n = ((sweep.abs() / max) - 1e-9).ceil().max(1.0) as usize;
         let ccw = (sweep > 0.0) == axis_positive;
+        // One move of the toolpath is counted once, however many pieces fail.
+        let mut counted = false;
         for (pa, pb, sw) in split(a, b, centre, normal, sweep, n) {
-            if !self.arc_piece(plane, ccw, helix, &pa, &pb, centre, sw, r, feed) {
+            if let Err(why) = self.arc_piece(plane, ccw, helix, &pa, &pb, centre, sw, r, feed) {
+                if !counted {
+                    self.fall_back(kind, why);
+                    counted = true;
+                }
                 let piece = if helix {
                     Segment::Helix {
                         a: pa,
@@ -1492,9 +1532,10 @@ impl<'a> Emitter<'a> {
         self.cp.post.words.get(key).map_or(3, |w| w.decimals)
     }
 
-    /// Writes one arc piece with centre correction (D10 §4.4). Returns false
-    /// if the rounded arc fails the radius check even with 6 decimals, or
-    /// its rounded chord vanishes; the caller then linearizes it.
+    /// Writes one arc piece with centre correction (D10 §4.4). Fails with
+    /// the reason if the rounded arc fails the radius check even with 6
+    /// decimals, or its rounded chord vanishes; the caller then linearizes
+    /// it.
     #[allow(clippy::too_many_arguments)]
     fn arc_piece(
         &mut self,
@@ -1507,7 +1548,7 @@ impl<'a> Emitter<'a> {
         sweep: f64,
         radius: f64,
         feed: Option<f64>,
-    ) -> bool {
+    ) -> Result<(), &'static str> {
         const AXES: [&str; 3] = ["X", "Y", "Z"];
         const INC: [&str; 3] = ["I", "J", "K"];
         const ABS: [&str; 3] = ["IA", "JA", "KA"];
@@ -1529,7 +1570,7 @@ impl<'a> Emitter<'a> {
         for d in d0..=d0.max(6) {
             let e2 = [round_dec(e[iu], d), round_dec(e[iv], d)];
             if !full && e2 == s2 {
-                return false;
+                return Err("it is too short for the post's decimals");
             }
             let c2 = corrected_centre(s2, e2, [c[iu], c[iv]], d);
             if radius_error(s2, e2, c2) <= tol {
@@ -1538,7 +1579,8 @@ impl<'a> Emitter<'a> {
             }
         }
         let Some((d, e2, c2)) = chosen else {
-            return false;
+            return Err("rounded to the post's decimals, it fails the radius check \
+                        (arcs.radius_tolerance)");
         };
         let mut extra = Vec::new();
         for (k, idx) in [(0, iu), (1, iv)] {
@@ -1576,7 +1618,7 @@ impl<'a> Emitter<'a> {
         };
         self.motion(event, b, feed, extra);
         self.dec_override.clear();
-        true
+        Ok(())
     }
 
     /// Whether the post has block `block` with at least one line. A block

@@ -10,7 +10,8 @@ fn every_drop_warns_and_every_refusal_does_not() {
             Fallback::Refuse => assert!(c.warning().is_none(), "{c}"),
             Fallback::Emulate => {}
         }
-        assert!(!c.declared_by().is_empty(), "{c}");
+        // Splines alone have no key: no post can declare them (OQ-07).
+        assert_eq!(c.declared_by().is_empty(), c == Capability::Splines, "{c}");
     }
 }
 
