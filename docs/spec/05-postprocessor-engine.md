@@ -344,8 +344,14 @@ phase 2 additions are in D18.
 
 Every move written differently from the toolpath is a warning (#91): splines as lines; arcs and
 helixes as lines when in a tilted plane, rapid, failing the radius check after rounding or too
-short for the decimals; a link between holes that a native canned cycle makes at its R plane
-although the toolpath goes higher; and an index turn left out by a post with no rotary axis.
+short for the decimals.
+
+A native canned cycle goes from hole to hole in a straight line at its R plane. It is used for
+that move only where the toolpath makes the same move; where the toolpath goes higher or round
+something, the cycle ends, the toolpath's links are written as they are and the cycle starts
+again (#99). The posted program never moves lower than the toolpath. An indexed Setup turned to
+an angle other than a whole number of turns is refused, naming the Setup, by a post with no
+rotary axis and no `rotary_index` block (#100); a Setup at 0 degrees posts with any post.
 
 ### 5.5.2 Post options
 

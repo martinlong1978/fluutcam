@@ -181,8 +181,11 @@ definition's own warnings first. The window shows them after posting; the CLI pr
 Phase 2 issues (#79 to #88) add their capabilities to the registry.
 
 Every move written differently from the toolpath is counted (#91), once per toolpath move: a
-helix split into several arcs that fail counts once. A fallback of a Setup itself (an index turn
-left out) names the Setup alone (`Fallbacks::record_setup`).
+helix split into several arcs that fail counts once.
+
+An indexed Setup whose `index_a` or `index_b` is not a whole number of turns needs a turn. On a
+post with neither `rotary.enabled` nor a `rotary_index` block it is `EmitError::Refused` with no
+toolpath and capability `rotary` (#100).
 
 ### 4.9 Post options (#78)
 
@@ -226,6 +229,13 @@ and make `Missing` safe with one file per tool or a pause with a Z re-probe.
 
 Codes live in the post's `cycle_start` / `cycle_point` blocks, not in the engine. The engine
 supplies `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]`, `[CYCLE_P]`, `[CYCLE_F]` placeholders.
+
+While a cycle is in effect, rapids at or above the R plane are held back. At the next hole with
+equal parameters they are dropped for `cycle_point` only if every point lies on the straight move
+at the R plane from the last hole to this one, with the rotary axes still: the move the
+controller makes with G99. Any other link (higher, as with `retract_mode = "retract"`, or round
+something) writes `cycle_end`, the links as they are, and `cycle_start` again (#99). The posted
+program never moves lower than the toolpath.
 
 ## 6. Importers (`fluut-post-import`)
 

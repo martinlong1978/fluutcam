@@ -467,20 +467,22 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Expected:** Step 1: exit status 0; the program has `G54.1 P7`, in the post's form, after `(Top)`. Step 2: exit status 1, no file, and the error says `the work offset "g54.1p7" is not one this post can write (it offers: G54, G55, G56, G57, G58, G59, G59.1, G59.2, G59.3)`. Step 3: exit status 1; the error lists `… G59.3, G54.1 P1 to G54.1 P20`. Step 4: the list holds `G54` to `G59.3`, then `G54.1 P1` to `G54.1 P20`.
 - [ ] Pass
 
-### UAT-PST-34 A canned cycle lowers the links between holes
+### UAT-PST-34 A canned cycle keeps the toolpath's links between holes
 
-- **Preconditions:** A copy of `holes` in a work folder. Its drill toolpath has `retract_mode = "feed"`.
+- **Preconditions:** A copy of `holes` in a work folder. Its drill toolpath "Drill 5 mm" has `retract_mode = "feed"`.
 - **Steps:**
   1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
   2. In `holes.fluut`, change `retract_mode = "feed"` to `retract_mode = "retract"` and run step 1 again.
-- **Expected:** Step 1: no post warning. Step 2: the command succeeds, and the error stream has `warning: post: links between holes lowered to the R plane: 1 link in 1 toolpath`, followed by an indented line for the toolpath "Drill 5 mm".
+- **Expected:** Both steps: exit status 0 and no post warning. Step 1: after `(Drill 5 mm)` the first `G99 G83` line is followed by `Y35`: the cycle goes to the second hole at its R plane, as the toolpath does. Step 2: the first `G99 G83` line is followed by `G80`, `G0 X15 Y15 Z5`, `G0 Y35`, `G0 Z2` and a second `G99 G83` line: the tool rises to the retract height between the holes, as the toolpath does.
 - [ ] Pass
 
-### UAT-PST-35 An index turn the post cannot make
+### UAT-PST-35 An index turn the post cannot make stops the post
 
-- **Preconditions:** A copy of `flipside` in a work folder. Its two Setups are indexed, at 0 and 180 degrees.
+- **Preconditions:** A copy of `flipside` in a work folder. Its Setups "Top" and "Bottom" are indexed, at 0 and 180 degrees.
 - **Steps:**
   1. Run `fluut post flipside.fluut --post fluut/linuxcnc -o out.ngc`.
   2. Run `fluut post flipside.fluut --post fluut/linuxcnc-4x -o out4.ngc`.
-- **Expected:** Step 1: the command succeeds. The error stream has `warning: post: index turns left out: 2 turns` and one indented line each for Setup "Top" and Setup "Bottom". `out.ngc` has no `A` word. Step 2: no such warning, and `out4.ngc` has `G0 A0` and `G0 A180`.
+  3. In `flipside.fluut`, change the Setup "Bottom"'s `value = 180` to `value = 0` and run step 1 again.
+  4. Undo step 3. Open the project in the window, choose `fluut/linuxcnc` in the Post stage's list and post.
+- **Expected:** Step 1: exit status 1, no `out.ngc`, and the error says `Setup "Bottom": cannot post: the Setup is turned to A180, and the post has no rotary axis (rotary.enabled) or `rotary_index` block to turn the part; choose a post with a rotary axis`. Step 2: exit status 0, and `out4.ngc` has `G0 A0` and `G0 A180`. Step 3: exit status 0: no Setup needs a turn. Step 4: the status bar shows the error of step 1, and no file is written.
 - [ ] Pass
