@@ -104,13 +104,13 @@ fn dragging_the_cube_orbits() {
 /// Skips when the machine has no `wgpu` adapter.
 #[test]
 fn a_click_on_the_cube_does_not_pick_in_the_drawn_viewport() {
-    use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
+    use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
     if crate::viewport::render::headless().is_none() {
         eprintln!("no wgpu adapter: skipped");
         return;
     }
     let render = create_render_state(
-        default_wgpu_setup(),
+        test_wgpu_setup(),
         eframe::egui_wgpu::RendererOptions::PREDICTABLE,
     );
     let shared = render.clone();
