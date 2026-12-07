@@ -588,9 +588,12 @@ fn the_project_machine_is_chosen_on_the_title_bar() {
     newer(&mut h, r);
     let before = snapshot(&mut h).project.clone();
     choose(&mut h, "Project machine", "Generic 3-axis router");
-    settle(&mut h);
+    // The refusal comes back from the session worker, so wait for it (#101).
+    super::wait_for(&mut h, "the refusal", |h| {
+        h.query_by_label_contains("rotary or indexed Setups `Top` need one")
+            .is_some()
+    });
     assert_eq!(snapshot(&mut h).project, before);
-    h.get_by_label_contains("rotary or indexed Setups `Top` need one");
 }
 
 /// #95: New Rotary Setup on a project whose machine has no rotary axis is
