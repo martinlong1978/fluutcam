@@ -68,7 +68,11 @@ The toolpath then has a warning, `cam.collision.trimmed`, one per part, with wha
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
 
-The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check (see [Tools](Tools)). **Simulate** checks the holder and shank against the stock as it is cut. See [Known limits](Known-Limits) for what else it does not do.
+The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check (see [Tools](Tools)). **Simulate** checks the holder and shank against the stock as it is cut.
+
+A touch is not a collision. Calculation and **Simulate** use the same tolerance, 0.001 mm: the holder, the shank or the cutter above its flutes may be level with the stock, or reach into it by no more than that. So where a trimmed cut ends with the holder level with the stock top, Simulate reports nothing. Anything deeper is reported.
+
+See [Known limits](Known-Limits) for what else it does not do.
 
 ### Cancel
 
@@ -103,8 +107,8 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 |---|---|
 | Gouge | The tool cuts into the part by the stated depth |
 | Rapid through stock | A fast, non-cutting move goes through material |
-| Holder touches the stock | The tool holder reaches the material |
-| Shank touches the stock | The part of the tool above the flutes reaches the material |
+| Holder touches the stock | The tool holder reaches into the material by more than 0.001 mm |
+| Shank touches the stock | The part of the tool above the flutes reaches into the material by more than 0.001 mm |
 | Cuts above the flute length | The cut is deeper than the flutes |
 
 "No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your vise or your machine's limits. In rotary and indexed Setups it does check the chuck, tailstock and clamps of the Setup's **Fixtures** group ("The tool meets the clamp at ...").

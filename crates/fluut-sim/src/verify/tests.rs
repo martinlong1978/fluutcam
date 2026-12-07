@@ -184,6 +184,31 @@ fn holder_and_shank_contact() {
     assert_eq!(of(&s, Check::Shank).len(), 1);
 }
 
+/// As the collision check of calculation: a part of the tool up to
+/// `fluut_path::TOUCH` into the stock only touches it (#96).
+#[test]
+fn a_touch_within_the_tolerance_is_no_finding() {
+    let holder = with(|a| a.holder = Some((5.0, 4.0, 20.0)));
+    let shank = with(|a| {
+        a.flute_length = Some(4.0);
+        a.shank = Some(3.0);
+    });
+    for (tool, check) in [(holder, Check::Holder), (shank, Check::Shank)] {
+        // The part's bottom is `depth` below the stock top at z = 10.
+        let findings = |depth: f64| {
+            let r = slot(6.0 - depth);
+            let p = Program {
+                tool,
+                ..program("t1", &r, Tool::flat(2.0))
+            };
+            of(&run_with(&[p], &settings(0.1), None), check).len()
+        };
+        assert_eq!(findings(0.0), 0, "{check:?}");
+        assert_eq!(findings(0.8 * fluut_path::TOUCH), 0, "{check:?}");
+        assert_eq!(findings(2.0 * fluut_path::TOUCH), 1, "{check:?}");
+    }
+}
+
 #[test]
 fn flute_length_is_a_warning() {
     let r = slot(7.0);
