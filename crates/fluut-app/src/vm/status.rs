@@ -288,6 +288,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// UAT-PST-35: an indexed Setup that needs a turn stops posting in the
+    /// window, as on the command line, with a post that cannot turn the
+    /// part (#100).
+    #[test]
+    fn an_index_turn_the_post_cannot_make_fails_the_post() {
+        let mut j = opened("flipside");
+        let d = std::env::temp_dir().join(format!("fluut-app-no-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let out = d.join("flipside.ngc");
+        j.post(crate::jobs::PostRequest {
+            post: "fluut/linuxcnc".into(),
+            output: out.clone(),
+            date: "2026-12-07".into(),
+            time: "12:00:00".into(),
+        });
+        j.wait();
+        let s = StatusVm::new(&j);
+        assert!(s.failed, "{}", s.text);
+        assert!(
+            s.text.ends_with(
+                "Setup \"Bottom\": cannot post: the Setup is turned to A180, and the post has \
+                 no rotary axis (rotary.enabled) or `rotary_index` block to turn the part; \
+                 choose a post with a rotary axis"
+            ),
+            "{}",
+            s.text
+        );
+        assert!(!out.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn idle_open_and_failed() {
         let j = Jobs::start(|| {});

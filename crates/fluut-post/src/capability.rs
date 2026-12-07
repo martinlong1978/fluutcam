@@ -229,8 +229,6 @@ impl Capability {
             Capability::Arcs => Some(WarningKind::ArcsAsLines),
             Capability::Helix => Some(WarningKind::HelixesAsLines),
             Capability::Splines => Some(WarningKind::SplinesAsLines),
-            Capability::Cycles => Some(WarningKind::CycleLinksLowered),
-            Capability::RotaryIndex => Some(WarningKind::IndexTurnsDropped),
             Capability::Dwell => Some(WarningKind::DwellsDropped),
             Capability::ManualNc => Some(WarningKind::ManualNcDropped),
             Capability::MachineMoves => Some(WarningKind::RetractsInWorkCoordinates),
@@ -256,11 +254,6 @@ pub enum WarningKind {
     ArcsAsLines,
     HelixesAsLines,
     SplinesAsLines,
-    /// A native canned cycle goes from hole to hole at its R plane, below
-    /// the link the toolpath makes.
-    CycleLinksLowered,
-    /// An indexed Setup's turn was not written: the post can turn nothing.
-    IndexTurnsDropped,
     DwellsDropped,
     ManualNcDropped,
     /// The retract before a pause went to the safe Z in work coordinates:
@@ -274,13 +267,11 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 11] = [
+    pub const ALL: [WarningKind; 9] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
         WarningKind::SplinesAsLines,
-        WarningKind::CycleLinksLowered,
-        WarningKind::IndexTurnsDropped,
         WarningKind::DwellsDropped,
         WarningKind::ManualNcDropped,
         WarningKind::RetractsInWorkCoordinates,
@@ -294,8 +285,6 @@ impl WarningKind {
             WarningKind::ArcsAsLines => "arcs_as_lines",
             WarningKind::HelixesAsLines => "helixes_as_lines",
             WarningKind::SplinesAsLines => "splines_as_lines",
-            WarningKind::CycleLinksLowered => "cycle_links_lowered",
-            WarningKind::IndexTurnsDropped => "index_turns_dropped",
             WarningKind::DwellsDropped => "dwells_dropped",
             WarningKind::ManualNcDropped => "manual_nc_dropped",
             WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
@@ -311,8 +300,6 @@ impl WarningKind {
             WarningKind::ArcsAsLines => "arcs written as lines",
             WarningKind::HelixesAsLines => "helixes written as lines",
             WarningKind::SplinesAsLines => "splines written as lines",
-            WarningKind::CycleLinksLowered => "links between holes lowered to the R plane",
-            WarningKind::IndexTurnsDropped => "index turns left out",
             WarningKind::DwellsDropped => "dwells left out",
             WarningKind::ManualNcDropped => "manual NC items left out",
             WarningKind::RetractsInWorkCoordinates => "safe retracts in work coordinates",
@@ -328,8 +315,6 @@ impl WarningKind {
             WarningKind::ArcsAsLines
             | WarningKind::HelixesAsLines
             | WarningKind::SplinesAsLines => ("move", "moves"),
-            WarningKind::CycleLinksLowered => ("link", "links"),
-            WarningKind::IndexTurnsDropped => ("turn", "turns"),
             WarningKind::DwellsDropped => ("dwell", "dwells"),
             WarningKind::ManualNcDropped => ("item", "items"),
             WarningKind::RetractsInWorkCoordinates => ("retract", "retracts"),
@@ -363,15 +348,11 @@ impl fmt::Display for PostWarning {
     }
 }
 
-/// Where a fallback happened: a Setup and, unless it is the Setup's own, a
-/// toolpath, both by index.
-type At = Option<(usize, Option<usize>)>;
-
-/// One fallback count: kind, place, reason.
+/// One fallback count: kind, (Setup, toolpath) by index, reason.
 #[derive(Clone, PartialEq, Debug)]
 struct Record {
     kind: WarningKind,
-    at: At,
+    at: Option<(usize, usize)>,
     reason: String,
     count: usize,
 }
@@ -390,15 +371,6 @@ impl Fallbacks {
     /// Counts one fallback of `kind` in toolpath `at` (Setup and toolpath
     /// index), for `reason`.
     pub fn record(&mut self, kind: WarningKind, at: Option<(usize, usize)>, reason: &str) {
-        self.add(kind, at.map(|(s, t)| (s, Some(t))), reason);
-    }
-
-    /// As [`Self::record`], for a fallback of Setup `setup` itself.
-    pub fn record_setup(&mut self, kind: WarningKind, setup: usize, reason: &str) {
-        self.add(kind, Some((setup, None)), reason);
-    }
-
-    fn add(&mut self, kind: WarningKind, at: At, reason: &str) {
         match self
             .records
             .iter_mut()
@@ -446,10 +418,7 @@ impl Fallbacks {
             let recs: Vec<&Record> = self.records.iter().filter(|r| r.kind == k).collect();
             let n: usize = recs.iter().map(|r| r.count).sum();
             let mut paths: Vec<(usize, usize)> = Vec::new();
-            for at in recs
-                .iter()
-                .filter_map(|r| r.at.and_then(|(s, t)| Some((s, t?))))
-            {
+            for at in recs.iter().filter_map(|r| r.at) {
                 if !paths.contains(&at) {
                     paths.push(at);
                 }
@@ -469,9 +438,6 @@ impl Fallbacks {
                         |(s, t)| {
                             let setup = job.setups.get(s);
                             let sname = setup.map_or("", |x| x.name.as_str());
-                            let Some(t) = t else {
-                                return format!("Setup \"{sname}\"");
-                            };
                             let tname = setup
                                 .and_then(|x| x.toolpaths.get(t))
                                 .map_or("", |x| x.name.as_str());

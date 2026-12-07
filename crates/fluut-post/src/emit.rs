@@ -317,10 +317,12 @@ struct Emitter<'a> {
     moved: bool,
     /// G93 in effect (spec 05 §5.7).
     inverse_time: bool,
-    /// Parameters of the canned cycle in effect.
+    /// Parameters of the canned cycle in effect, and its last hole.
     cycle_open: Option<CycleParams>,
-    /// Rapid links between holes held back while a cycle is in effect: the
-    /// next `cycle_point` makes them unnecessary; anything else writes them.
+    cycle_hole: Option<AxisPos>,
+    /// Rapid links between holes held back while a cycle is in effect. The
+    /// next `cycle_point` makes them unnecessary when they run straight at
+    /// the R plane, as the controller moves (#99); else they are written.
     pending_links: Vec<AxisPos>,
     comp: Option<CompSide>,
     /// Finished files, when output is split.
@@ -381,6 +383,7 @@ impl<'a> Emitter<'a> {
             moved: false,
             inverse_time: false,
             cycle_open: None,
+            cycle_hole: None,
             pending_links: Vec::new(),
             comp: None,
             files: Vec::new(),
@@ -511,7 +514,7 @@ impl<'a> Emitter<'a> {
             self.in_setup = Some(si);
             self.setup_values(si, setup)?;
             self.block("setup_start");
-            self.setup_rotary(setup);
+            self.setup_rotary(setup)?;
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
             }
@@ -835,7 +838,7 @@ impl<'a> Emitter<'a> {
     /// index) or on the first move (a rotary Setup): once the tool has
     /// moved, it first rises to the Setup's turn height, clear of
     /// everything that turns.
-    fn setup_rotary(&mut self, s: &SetupJob) {
+    fn setup_rotary(&mut self, s: &SetupJob) -> Result<(), EmitError> {
         if let Some(z) = s.turn_z
             && self.moved
             && s.kind != SetupKind::ThreeAxis
@@ -865,13 +868,19 @@ impl<'a> Emitter<'a> {
                     self.render("rapid", true);
                     self.prev_event = Some("rapid".to_owned());
                     self.event.clear();
-                } else if let Some(si) = self.in_setup {
-                    self.fallbacks.record_setup(
-                        WarningKind::IndexTurnsDropped,
-                        si,
-                        "the post has no rotary axis (rotary.enabled) and no `rotary_index` \
-                         block, so nothing turns the part",
-                    );
+                } else if let Some(turn) = index_turn(s) {
+                    // Nothing can turn the part: cutting the Setup as it
+                    // is mounted would cut the wrong side (#100).
+                    return Err(EmitError::Refused {
+                        setup: s.name.clone(),
+                        toolpath: None,
+                        capability: Capability::Rotary,
+                        what: format!(
+                            "the Setup is turned to {turn}, and the post has no rotary axis \
+                             (rotary.enabled) or `rotary_index` block to turn the part; choose \
+                             a post with a rotary axis"
+                        ),
+                    });
                 }
                 self.rotary_clamped = self.has("rotary_clamp");
                 self.block("rotary_clamp");
@@ -883,6 +892,7 @@ impl<'a> Emitter<'a> {
             _ => {}
         }
         self.update_state_cx();
+        Ok(())
     }
 
     fn provenance(&mut self) {
@@ -1268,20 +1278,14 @@ impl<'a> Emitter<'a> {
         if let Some(f) = feed {
             extra.push(("CYCLE_F", Val::Num(f * u)));
         }
-        let event = if self.cycle_open == Some(*c) {
-            // The controller goes to this hole at the R plane: a link above
-            // it is not what the machine does.
-            if self
-                .pending_links
-                .iter()
-                .any(|p| p.xyz.z() > c.retract_z + 1e-9)
-            {
-                self.fall_back(
-                    WarningKind::CycleLinksLowered,
-                    "the canned cycle moves to the next hole at its R plane, not at the \
-                     toolpath's higher link",
-                );
-            }
+        // The controller goes to the next hole straight, at the R plane
+        // (G99). A link the toolpath makes any other way, higher or round
+        // something, ends the cycle and is written as it is (#99).
+        let event = if self.cycle_open == Some(*c)
+            && self
+                .cycle_hole
+                .is_some_and(|from| on_r_plane(&from, at, c.retract_z, &self.pending_links))
+        {
             self.pending_links.clear();
             "cycle_point"
         } else {
@@ -1289,6 +1293,7 @@ impl<'a> Emitter<'a> {
             self.cycle_open = Some(*c);
             "cycle_start"
         };
+        self.cycle_hole = Some(*at);
         self.cx
             .insert("cycle.kind".into(), Value::Str(cycle_str(c.kind).into()));
         self.motion(event, &at_z(at, c.depth_z), feed, extra);
@@ -1296,6 +1301,7 @@ impl<'a> Emitter<'a> {
     }
 
     fn close_cycle(&mut self) {
+        self.cycle_hole = None;
         if self.cycle_open.take().is_some() {
             self.block("cycle_end");
             for p in std::mem::take(&mut self.pending_links) {
@@ -1932,6 +1938,46 @@ fn lerp(a: &AxisPos, b: &AxisPos, f: f64) -> AxisPos {
         a: mix(a.a, b.a),
         b: mix(a.b, b.b),
     }
+}
+
+/// The turn an indexed Setup needs from the part as mounted, such as
+/// `A90` or `A180 B45`; `None` when every index angle is a whole number of
+/// turns (#100).
+fn index_turn(s: &SetupJob) -> Option<String> {
+    let words: Vec<String> = [("A", s.index_a), ("B", s.index_b)]
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let v = v?;
+            let r = v.rem_euclid(360.0);
+            (r > 1e-9 && r < 360.0 - 1e-9).then(|| format!("{k}{v}"))
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// Whether every point of `links` lies on the straight move at height `r`
+/// from hole `from` to hole `to`, with the rotary axes still: the move a
+/// canned cycle makes between holes at its R plane (#99).
+fn on_r_plane(from: &AxisPos, to: &AxisPos, r: f64, links: &[AxisPos]) -> bool {
+    const TOL: f64 = 1e-6;
+    let (fx, fy) = (from.xyz.x(), from.xyz.y());
+    let (dx, dy) = (to.xyz.x() - fx, to.xyz.y() - fy);
+    let len2 = dx * dx + dy * dy;
+    links.iter().all(|p| {
+        let (px, py) = (p.xyz.x() - fx, p.xyz.y() - fy);
+        let along = if len2 > 0.0 {
+            ((px * dx + py * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (ex, ey) = (px - along * dx, py - along * dy);
+        (p.xyz.z() - r).abs() <= TOL
+            && (ex * ex + ey * ey).sqrt() <= TOL
+            && p.a == to.a
+            && p.b == to.b
+            && from.a == to.a
+            && from.b == to.b
+    })
 }
 
 fn at_z(p: &AxisPos, z: f64) -> AxisPos {

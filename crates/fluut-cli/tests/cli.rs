@@ -339,6 +339,33 @@ fn golden_two_sided() {
     );
 }
 
+/// UAT-PST-35: an indexed Setup that needs a turn is refused by a post
+/// that cannot turn the part (#100); a Setup at 0° needs none.
+#[test]
+fn two_sided_with_a_post_that_cannot_turn_fails() {
+    let out = tmp("flip-no-rotary").join("out.ngc");
+    let o = fluut(&[
+        "post",
+        here("projects/flipside/flipside.fluut").to_str().unwrap(),
+        "--post",
+        "fluut/linuxcnc",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(!out.exists());
+    assert!(
+        err.contains(
+            "error post.emit: Setup \"Bottom\": cannot post: the Setup is turned to A180, and \
+             the post has no rotary axis (rotary.enabled) or `rotary_index` block to turn the \
+             part; choose a post with a rotary axis"
+        ),
+        "{err}"
+    );
+    assert!(!err.contains("Setup \"Top\""), "{err}");
+}
+
 #[test]
 fn two_sided_turn_above_the_z_travel_fails() {
     let d = tmp("flip-travel");

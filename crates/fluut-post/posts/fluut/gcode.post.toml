@@ -185,8 +185,9 @@ lines = ["[PLANE] G2 [X] [Y] [Z] [I] [J] [F]"]
 [blocks.helix_ccw]
 lines = ["[PLANE] G3 [X] [Y] [Z] [I] [J] [F]"]
 
-# Canned cycles return to the R plane (G99); the engine holds back rapid
-# links between holes while a cycle is in effect.
+# Canned cycles return to the R plane (G99). The engine leaves out a link
+# between holes only where the toolpath also goes straight at the R plane;
+# any other link ends the cycle and is written as it is (#99).
 [blocks.cycle_start]
 lines = [
   { when = "cycle.kind == 'drill'", line = "G99 G81 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" },

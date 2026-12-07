@@ -224,12 +224,12 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Arcs | `arcs.enabled`, `arcs.planes`, `arcs.min_radius`, `arcs.max_radius` | Written as short lines within the toolpath's tolerance | "arcs written as lines" |
 | Arc form | `arcs.centre_mode`, `arcs.max_sweep_deg` | Long arcs are split into shorter ones (the same arc) | none |
 | Helixes | `helix.enabled`, `helix.planes` | Written as short lines | "helixes written as lines" |
-| Drilling cycles | `cycles.enabled`, `cycles.supported` | Written as moves and dwells (the same motion) | none; see below for cycles the post does write |
+| Drilling cycles | `cycles.enabled`, `cycles.supported` | Written as moves and dwells (the same motion) | none |
 | Tapping | `tap` in `cycles.supported` | Refused | |
 | Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
 | Rotary moves | `rotary.enabled` | Refused | |
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
-| Index turn on a post with no rotary axis | `rotary.enabled`, the `rotary_index` block | Left out: nothing turns the part | "index turns left out" |
+| Index turn on a post with no rotary axis | `rotary.enabled`, the `rotary_index` block | Refused: nothing can turn the part | |
 | Splines | nothing: no post writes them | Written as short lines | "splines written as lines" |
 | Dwell | the `dwell` block | Left out | "dwells left out" |
 | Manual NC items | the `manual_nc` block | Left out | "manual NC items left out" |
@@ -250,9 +250,9 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 - an arc that fails the radius check (`arcs.radius_tolerance`) after rounding to the post's decimals,
 - an arc too short for the post's decimals.
 
-**Links between holes.** A canned cycle moves from one hole to the next at its R plane. If the toolpath goes higher between them (the drill setting **Retract mode** `retract`, or a way round something), the post does not write that higher move, and warns "links between holes lowered to the R plane". Check that nothing, such as a clamp, stands between the holes. To keep the higher moves, use a post without canned cycles.
+**Links between holes.** A canned cycle moves from one hole to the next in a straight line at its R plane. FluutCAM uses that move only where the toolpath makes the same move. Where the toolpath goes higher between two holes (the drill setting **Retract mode** `retract`, or a rise over something in the way), or goes round something, the post ends the cycle (`G80`), writes the toolpath's moves as they are, and starts the cycle again at the next hole. The tool never goes lower than the toolpath.
 
-**Index turns.** An indexed Setup posted with a post that has no rotary axis, such as `fluut/linuxcnc`, is written without the turn, with "index turns left out". Use a rotary post, or turn the part by hand before the program reaches that Setup.
+**Index turns.** An indexed Setup turned to an angle needs a post that can turn the part: one with a rotary axis (`rotary.enabled`) or a `rotary_index` block. With any other post, such as `fluut/linuxcnc`, posting stops with an error that names the Setup, for example `Setup "Bottom": cannot post: the Setup is turned to A180, …`. Nothing is written. Choose a rotary post, such as `fluut/linuxcnc-4x`. An indexed Setup at 0 degrees needs no turn, so it posts with any post.
 
 **Warnings after posting.** The warnings are grouped by kind, for example "arcs written as lines: 85 moves in 3 toolpaths". In the window, a **Post warnings** window opens after posting, and the status bar says how many warnings there are; click a row to see each Setup and toolpath and the reason. The command line prints the same row, then one indented line for each toolpath ([Post G-code](Post-G-code)). Problems in the post file itself, such as a misspelt key, come first, as "post definition: 1 warning".
 
