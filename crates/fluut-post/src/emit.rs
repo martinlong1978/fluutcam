@@ -1963,21 +1963,18 @@ fn on_r_plane(from: &AxisPos, to: &AxisPos, r: f64, links: &[AxisPos]) -> bool {
     let (fx, fy) = (from.xyz.x(), from.xyz.y());
     let (dx, dy) = (to.xyz.x() - fx, to.xyz.y() - fy);
     let len2 = dx * dx + dy * dy;
-    links.iter().all(|p| {
-        let (px, py) = (p.xyz.x() - fx, p.xyz.y() - fy);
-        let along = if len2 > 0.0 {
-            ((px * dx + py * dy) / len2).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let (ex, ey) = (px - along * dx, py - along * dy);
-        (p.xyz.z() - r).abs() <= TOL
-            && (ex * ex + ey * ey).sqrt() <= TOL
-            && p.a == to.a
-            && p.b == to.b
-            && from.a == to.a
-            && from.b == to.b
-    })
+    let still = |p: &AxisPos| p.a == to.a && p.b == to.b;
+    still(from)
+        && links.iter().all(|p| {
+            let (px, py) = (p.xyz.x() - fx, p.xyz.y() - fy);
+            let along = if len2 > 0.0 {
+                ((px * dx + py * dy) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (ex, ey) = (px - along * dx, py - along * dy);
+            (p.xyz.z() - r).abs() <= TOL && (ex * ex + ey * ey).sqrt() <= TOL && still(p)
+        })
 }
 
 fn at_z(p: &AxisPos, z: f64) -> AxisPos {
