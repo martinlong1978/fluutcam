@@ -884,3 +884,23 @@ fn a_contour_of_wire_curves_from_a_picked_loop() {
     let s = snapshot(&mut h);
     assert!(s.paths.contains_key(&id), "{:?}", s.diagnostics(&id));
 }
+
+#[test]
+fn the_setup_menu_duplicates_the_setup_and_selects_the_copy() {
+    let mut h = harness();
+    h.step();
+    open(&mut h, project("block"));
+    let first = snapshot(&mut h).project.setups[0].clone();
+    for expected in ["copy", "copy 2"] {
+        row_menu(&mut h, &first.name);
+        click_menu(&mut h, "Duplicate");
+        h.run_steps(2);
+        settle(&mut h);
+        let p = snapshot(&mut h).project.clone();
+        // Right after the original, selected, with a name of its own.
+        let copy = &p.setups[1];
+        assert_eq!(copy.name, format!("{} {expected}", first.name));
+        assert_eq!(app(&mut h).ui.selection, Selection::Setup(copy.id.clone()));
+        assert_eq!(copy.toolpaths.len(), first.toolpaths.len());
+    }
+}

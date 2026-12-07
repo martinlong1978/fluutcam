@@ -683,6 +683,36 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Copies Setup `id` and its toolpaths to just after itself, named
+    /// `name`, one undo step. The copy has the same parent; Setups based
+    /// on the original stay with it. Returns the copy's id.
+    pub fn duplicate_setup(&mut self, id: &str, name: &str) -> Result<String, Diagnostic> {
+        let Some(at) = self.project.setup_index(id) else {
+            return Err(Diagnostic::error(
+                "setup.missing",
+                format!("Setup `{id}` is not in the project"),
+            ));
+        };
+        let mut copy: Setup = (*self.project.setups[at]).clone();
+        copy.id = free_id(&self.project, "s");
+        copy.name = name.to_owned();
+        let free = (1..)
+            .map(|n| format!("t{n}"))
+            .filter(|t| !self.project.ids().any(|x| x == t));
+        for (t, new_id) in copy.toolpaths.iter_mut().zip(free) {
+            t.id = new_id;
+        }
+        let edit = Edit::Group {
+            label: format!("Duplicate {id}"),
+            edits: vec![Edit::add_setup(Some(at + 1), &copy)],
+        };
+        self.apply(edit)
+            .map_err(|e| Diagnostic::error("setup.duplicate", e.to_string()))?;
+        Ok(copy.id)
+    }
+}
+
 /// A file name for a copy of `from` in `dir` that nothing uses.
 fn unique_name(dir: &Path, from: &Path) -> PathBuf {
     let stem = from

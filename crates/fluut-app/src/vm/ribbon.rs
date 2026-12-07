@@ -207,7 +207,7 @@ pub enum Command {
     Rename,
     MoveUp,
     MoveDown,
-    /// Copy the selected toolpath to just after itself.
+    /// Copy the selected Setup or toolpath to just after itself.
     Duplicate,
     /// Turn the selected toolpath off, or on again.
     ToggleEnabled,
@@ -320,10 +320,12 @@ impl Command {
             | Command::Detach
             | Command::EditMachine => &[T::Setup],
             Command::Stock | Command::WorkZero => &[T::Setup, T::Face, T::Background],
-            Command::Rename | Command::MoveUp | Command::MoveDown | Command::Delete => {
-                &[T::Setup, T::Toolpath]
-            }
-            Command::Duplicate | Command::ToggleEnabled => &[T::Toolpath],
+            Command::Rename
+            | Command::Duplicate
+            | Command::MoveUp
+            | Command::MoveDown
+            | Command::Delete => &[T::Setup, T::Toolpath],
+            Command::ToggleEnabled => &[T::Toolpath],
             Command::AddToolpath(_) | Command::AddToolpathMenu => {
                 &[T::Setup, T::Face, T::Background]
             }
@@ -415,7 +417,7 @@ impl Command {
             Command::Rename => "selection.rename",
             Command::MoveUp => "selection.move_up",
             Command::MoveDown => "selection.move_down",
-            Command::Duplicate => "toolpath.duplicate",
+            Command::Duplicate => "selection.duplicate",
             Command::ToggleEnabled => "toolpath.toggle_enabled",
             Command::Delete => "selection.delete",
             Command::EditMachine => "setup.edit_machine",
@@ -1051,10 +1053,16 @@ impl RibbonVm {
             Command::PlayPause | Command::StepBack | Command::StepForward if !self.can_play => {
                 Some("why-no-simulation")
             }
-            Command::Rename | Command::MoveUp | Command::MoveDown | Command::Delete if !row => {
+            Command::Rename
+            | Command::Duplicate
+            | Command::MoveUp
+            | Command::MoveDown
+            | Command::Delete
+                if !row =>
+            {
                 Some("why-no-row")
             }
-            Command::Duplicate | Command::ToggleEnabled if !toolpath => Some("why-no-toolpath"),
+            Command::ToggleEnabled if !toolpath => Some("why-no-toolpath"),
             Command::MoveUp if self.place.is_some_and(|(i, _)| i == 0) => Some("why-first"),
             Command::MoveDown if self.place.is_some_and(|(i, n)| i + 1 >= n) => Some("why-last"),
             Command::MoveUp | Command::MoveDown if !self.busy => Some("why-move-based-on"),
@@ -1183,6 +1191,7 @@ impl RibbonVm {
                 C::NewSetupBasedOn,
                 C::EditMachine,
                 C::Rename,
+                C::Duplicate,
                 C::Delete,
             ],
             Target::Toolpath => &[
@@ -1220,7 +1229,7 @@ impl RibbonVm {
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
                 vec![C::Stock, C::WorkZero, C::EditMachine],
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
-                vec![C::Rename, C::MoveUp, C::MoveDown],
+                vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
                 vec![C::Delete],
             ],
             Target::Toolpath => vec![
@@ -1309,7 +1318,7 @@ impl RibbonVm {
                 Command::MoveDown => self.open && self.can_move_down,
                 Command::Delete => self.open && self.can_delete,
                 Command::ToggleEnabled => self.open && self.toolpath_on.is_some(),
-                Command::Duplicate => ready && self.toolpath_on.is_some(),
+                Command::Duplicate => ready && self.place.is_some(),
                 Command::EditMachine => self.open && self.setup.is_some(),
                 Command::UpdateLinked => ready && self.has_links,
                 Command::AddToolpathMenu => ready && self.setup.is_some(),

@@ -57,6 +57,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 | Rename | Setup | - | Browser | - | F2, double-click | gap, filled (§5) ribbon, inspector |
 | Move up, Move down | Setup | - | Browser | - | drag | gap, filled (§5) ribbon, inspector |
 | Delete | Setup | - | Browser | - | Del | gap, filled (§5) ribbon, inspector |
+| Duplicate | Setup | Setup and Toolpaths / Selected | Browser | Y | - | none (#72) |
 | Add toolpath (22 types) | Setup | Toolpaths / galleries | - | - | - | gap, filled (§5) Setup menu, viewport menu, inspector |
 | Calculate selected | Setup | Toolpaths / Calculate | - | - | - | gap, filled (§5) menus, inspector |
 | Simulate | Setup | Simulate | - | - | - | gap, filled (§5) menus, inspector |
@@ -144,7 +145,6 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 - Tool libraries, tools and posts as selectable objects with their own menus and inspectors.
 - Fixtures: there is no fixture object in the project yet.
 - A Library stage that lists Tools and Posts (greyed out in the ribbon today).
-- Duplicate Setup.
 
 ## 5. What changed
 
@@ -155,6 +155,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 - **Greyed out.** `RibbonVm::why_not` gives the reason, which ends the tooltip of the ribbon button, the menu entry and the inspector button.
 - **View navigation is exempt from the ribbon.** The roll glyphs under the view cube (always drawn), the cube and Home are navigation, not ribbon commands. Roll stays on the viewport menu and runs through `ribbon::run_view`. The test that every selection command is on its menu skips them when checking the ribbon.
 - **Edit machine… in the inspector (#80).** The machine's tool change style is a field of the Machines window. The Setup inspector shows the style of its machine (an info row, **Tool change**) and has **Edit machine…** in its row of buttons, so the setting is reached from the ribbon (Library: Machines, Setup stage: Edit machine…), the Setup's context menu and the inspector, all through `Command::EditMachine`.
+- **Duplicate Setup (#72).** `Command::Duplicate` (`selection.duplicate`) acts on a Setup as well as a toolpath. `Session::duplicate_setup` adds a copy with new ids after the original, with the same `based_on`; Setups based on the original stay with it.
 - **Tests.** `every_command_acting_on_a_selection_is_on_its_context_menu` (vm) checks every command against the menu of every target, that every menu entry is in the ribbon, and that the inspector's commands are on the menu.
 
-Left as follow-ups (features, not wiring): add a toolpath from a picked face; selectable edges; tools, posts and tool libraries as selectable objects; the model as a selectable object with an inspector; fixtures (no such object); Duplicate Setup; Move up and down and Detach in the inspector.
+Left as follow-ups (features, not wiring): add a toolpath from a picked face; selectable edges; tools, posts and tool libraries as selectable objects; the model as a selectable object with an inspector; fixtures (no such object); Move up and down and Detach in the inspector.

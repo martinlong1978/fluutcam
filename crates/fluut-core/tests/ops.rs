@@ -563,3 +563,46 @@ fn duplicate_copies_a_toolpath_after_itself_in_one_undo_step() {
     assert!(s.project.toolpath(&copy).is_none());
     assert!(s.duplicate_toolpath("nope", "x").is_err());
 }
+
+#[test]
+fn duplicate_copies_a_setup_with_its_toolpaths_in_one_undo_step() {
+    let (mut s, _d) = boss("duplicate-setup");
+    let top = s.add_setup(SetupKind::ThreeAxis, None, "Top").unwrap();
+    let mid = s
+        .add_setup(SetupKind::ThreeAxis, Some(&top), "Mid")
+        .unwrap();
+    let a = s
+        .add_toolpath(&mid, ToolpathTypeId::Parallel, "Finish")
+        .unwrap();
+    let b = s
+        .add_toolpath(&mid, ToolpathTypeId::Contour, "Edge")
+        .unwrap();
+    let child = s
+        .add_setup(SetupKind::ThreeAxis, Some(&mid), "Child")
+        .unwrap();
+    let before = s.project.clone();
+    let copy = s.duplicate_setup(&mid, "Mid copy").unwrap();
+    let order: Vec<&str> = s.project.setups.iter().map(|x| x.id.as_str()).collect();
+    assert_eq!(
+        order,
+        [top.as_str(), mid.as_str(), copy.as_str(), child.as_str()]
+    );
+    let (old, new) = (before.setup(&mid).unwrap(), s.project.setup(&copy).unwrap());
+    assert_eq!(new.name, "Mid copy");
+    // Every other setting, with the same parent and stock chaining.
+    let mut expected = old.clone();
+    expected.id = copy.clone();
+    expected.name = "Mid copy".to_owned();
+    for (t, n) in expected.toolpaths.iter_mut().zip(&new.toolpaths) {
+        assert!(![&a, &b].contains(&&n.id), "{} is not new", n.id);
+        t.id = n.id.clone();
+    }
+    assert_eq!(*new, expected);
+    assert_ne!(new.toolpaths[0].id, new.toolpaths[1].id);
+    // The original and what is based on it are untouched.
+    assert_eq!(s.project.setup(&mid), before.setup(&mid));
+    assert_eq!(s.project.setup(&child), before.setup(&child));
+    s.undo().unwrap();
+    assert_eq!(s.project, before);
+    assert!(s.duplicate_setup("nope", "x").is_err());
+}

@@ -109,6 +109,9 @@ impl StatusVm {
                     false,
                 ),
                 Outcome::SetupAdded { id, name } => (setup_added(jobs, id, name), false),
+                Outcome::SetupDuplicated { name, .. } => {
+                    (tr_args("job-setup-added", &[("name", name)]), false)
+                }
                 Outcome::ToolpathAdded { name, .. } => {
                     (tr_args("job-toolpath-added", &[("name", name)]), false)
                 }
