@@ -788,7 +788,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Select a toolpath and look again.
   3. Click a face in the viewport and look again.
   4. In the toolpath's inspector click **Disable**, then **Duplicate**, then **Delete**. Undo each.
-- **Expected:** Step 1: a row of buttons: **Add toolpath**, **Calculate selected**, **Simulate**, **New Setup based on selected**, **Edit machine…**, **Rename**, **Delete**. Step 2: **Calculate selected**, **Simulate**, **Duplicate**, **Disable**, **Rename**, **Delete**. Step 3: **Add toolpath**, **Calculate selected**, **Simulate**. Step 4: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
+- **Expected:** Step 1: a row of buttons: **Add toolpath**, **Calculate selected**, **Simulate**, **New Setup based on selected**, **Edit machine…**, **Rename**, **Duplicate**, **Delete**. Step 2: **Calculate selected**, **Simulate**, **Duplicate**, **Disable**, **Rename**, **Delete**. Step 3: **Add toolpath**, **Calculate selected**, **Simulate**. Step 4: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
 - [ ] Pass
 
 ### UAT-SET-78 The work offset list follows the post
@@ -801,4 +801,15 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. Click **Post**.
   5. Choose `G55` in the list.
 - **Expected:** Step 1: the list holds `G54` to `G59` and `G59.1` to `G59.3`. Step 2: the row shows `G59.1`, and there is no note about it. Step 3: the inspector shows the warning "The post fluut/grbl cannot write the work offset G59.1: posting with it is refused. Choose one of the post's offsets: G54, G55, G56, G57, G58, G59."; the list holds `G54` to `G59`, then `G59.1`, the Setup's own value. Step 4: no file is written, and the status bar says the work offset "G59.1" is not one this post can write. Step 5: the warning goes, and posting writes `G55` after `(Top)`.
+- [ ] Pass
+
+### UAT-SET-79 Duplicate a Setup
+
+- **Preconditions:** `block` open and calculated.
+- **Steps:**
+  1. Right-click "Top" and choose **New Setup based on selected**, then **3-axis**.
+  2. Right-click "Top" and choose **Duplicate**.
+  3. Select "Top" and click **Duplicate** in the inspector.
+  4. Press **Ctrl+Z** once.
+- **Expected:** Step 2: "Top copy" is right after "Top", selected, with the same settings and toolpaths in the same order. The Setup from step 1 is still based on "Top", and the toolpaths of "Top" stay calculated. Step 3: the new copy is "Top copy 2". Step 4: "Top copy 2" goes.
 - [ ] Pass

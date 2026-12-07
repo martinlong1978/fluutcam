@@ -62,13 +62,13 @@ Hover over a toolpath to see its type, tool and status.
 
 **Disable and enable.** Right-click a toolpath and choose **Disable**. A disabled toolpath shows the grey slashed circle and the calculation skips it. The same menu item says **Enable** to turn it on again.
 
-**Duplicate.** Right-click a toolpath and choose **Duplicate**. The copy is named "<name> copy", goes right after the original and is selected.
+**Duplicate.** Right-click a toolpath or a Setup and choose **Duplicate**. The copy is named "<name> copy", goes right after the original and is selected. A Setup is copied with its settings and toolpaths: see [Add a Setup](Add-a-Setup#duplicate-a-setup).
 
 **Context menus.** Right-click a row to select it and open its menu; the menu lists the same commands as the ribbon, with the same names and keys. A command that does not apply now is greyed out, and its tooltip says why.
 
 | Right-click | Commands |
 |---|---|
-| A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Move up**, **Move down**; **Delete** |
+| A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Duplicate**, **Move up**, **Move down**; **Delete** |
 | A toolpath | **Calculate selected**, **Simulate**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
 | The Model or a body | **Import model**, **Re-import**, **Update linked model** |
 

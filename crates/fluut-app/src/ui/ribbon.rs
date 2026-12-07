@@ -569,11 +569,11 @@ pub(super) fn run(
                 jobs.edit(Edit::Model(e));
             }
         }
-        Command::Duplicate => {
-            if let Selection::Toolpath(id) = &vm.selection {
-                jobs.duplicate_toolpath(id);
-            }
-        }
+        Command::Duplicate => match &vm.selection {
+            Selection::Setup(id) => jobs.duplicate_setup(id),
+            Selection::Toolpath(id) => jobs.duplicate_toolpath(id),
+            _ => {}
+        },
         Command::ToggleEnabled => {
             if let (Selection::Toolpath(id), Some(on)) = (&vm.selection, vm.toolpath_on) {
                 jobs.edit(Edit::Model(tree::enable_edit(id, !on)));

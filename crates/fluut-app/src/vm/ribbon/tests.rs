@@ -101,7 +101,7 @@ fn ids_are_pinned_and_unique() {
         (Command::Rename, "selection.rename"),
         (Command::MoveUp, "selection.move_up"),
         (Command::MoveDown, "selection.move_down"),
-        (Command::Duplicate, "toolpath.duplicate"),
+        (Command::Duplicate, "selection.duplicate"),
         (Command::ToggleEnabled, "toolpath.toggle_enabled"),
         (Command::Delete, "selection.delete"),
         (Command::EditMachine, "setup.edit_machine"),
@@ -162,7 +162,7 @@ fn stages_hold_their_commands() {
             "setup.stock",
             "setup.work_zero",
             "selection.rename",
-            "toolpath.duplicate",
+            "selection.duplicate",
             "toolpath.toggle_enabled",
             "selection.move_up",
             "selection.move_down",
@@ -744,9 +744,16 @@ fn toggling_a_toolpath_says_what_it_will_do() {
     let r = vm_with(&j, Stage::Toolpaths, &sel);
     assert_eq!(r.item(Command::ToggleEnabled).label, "Enable");
     assert!(r.item(Command::ToggleEnabled).enabled);
-    // No toolpath selected: greyed out, and it says why.
+    // Duplicate copies a Setup too; Disable is for a toolpath only.
     let r = vm_with(&j, Stage::Toolpaths, &Selection::Setup("s1".into()));
-    let t = r.item(Command::Duplicate);
+    assert!(r.item(Command::Duplicate).enabled);
+    assert!(
+        r.context_commands(Target::Setup, false)
+            .contains(&Command::Duplicate)
+    );
+    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::Duplicate));
+    // No toolpath selected: greyed out, and it says why.
+    let t = r.item(Command::ToggleEnabled);
     assert!(!t.enabled);
     assert!(
         t.tooltip.ends_with("Select a toolpath first."),
@@ -770,7 +777,12 @@ fn a_greyed_out_command_says_why() {
             .contains("last in its list")
     );
     let none = vm_with(&j, Stage::Setup, &Selection::None);
-    for c in [Command::Rename, Command::Delete, Command::MoveUp] {
+    for c in [
+        Command::Rename,
+        Command::Duplicate,
+        Command::Delete,
+        Command::MoveUp,
+    ] {
         let i = none.item(c);
         assert!(!i.enabled && i.tooltip.contains("Select a Setup or toolpath"));
     }

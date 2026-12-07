@@ -215,6 +215,12 @@ pub enum Request {
         toolpath: String,
         name: String,
     },
+    /// Copies a Setup with its toolpaths, under the name, just after itself.
+    DuplicateSetup {
+        cx: JobCx,
+        setup: String,
+        name: String,
+    },
     Undo(JobCx),
     Redo(JobCx),
     Calculate(JobCx, CalcTargets),
@@ -289,6 +295,10 @@ pub enum Outcome {
         name: String,
     },
     ToolpathAdded {
+        id: String,
+        name: String,
+    },
+    SetupDuplicated {
         id: String,
         name: String,
     },
@@ -606,6 +616,33 @@ impl Jobs {
         });
     }
 
+    /// Copies Setup `id` to just after itself, as "name copy", numbered
+    /// if a Setup already has that name. Ignored while a job runs or with
+    /// no project.
+    pub fn duplicate_setup(&mut self, id: &str) {
+        if self.is_busy() {
+            return;
+        }
+        let Some(project) = self.snapshot.as_ref().map(|s| &s.project) else {
+            return;
+        };
+        let Some(s) = project.setup(id) else {
+            return;
+        };
+        let of = if s.name.is_empty() { &s.id } else { &s.name };
+        let base = tr_args("name-copy", &[("name", of)]);
+        let mut name = base.clone();
+        let mut n = 2;
+        while project.setups.iter().any(|s| s.name == name) {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        let setup = id.to_owned();
+        self.start_job(JobKind::Duplicate, name.clone(), |cx| {
+            Request::DuplicateSetup { cx, setup, name }
+        });
+    }
+
     /// Undoes the last edit. Ignored while a job runs or when there is
     /// nothing to undo.
     pub fn undo(&mut self) {
@@ -712,7 +749,7 @@ impl Jobs {
             }
             Event::Finished { job, outcome } => {
                 match &outcome {
-                    Outcome::SetupAdded { id, .. } => {
+                    Outcome::SetupAdded { id, .. } | Outcome::SetupDuplicated { id, .. } => {
                         self.created = Some(Created::Setup(id.clone()));
                     }
                     Outcome::ToolpathAdded { id, .. } => {

@@ -491,6 +491,13 @@ impl Worker {
                 });
                 self.finish(&cx, outcome);
             }
+            Request::DuplicateSetup { cx, setup, name } => {
+                let outcome = self.change(|s| {
+                    s.duplicate_setup(&setup, &name)
+                        .map(|id| Outcome::SetupDuplicated { id, name })
+                });
+                self.finish(&cx, outcome);
+            }
             Request::Undo(cx) => {
                 let outcome = self.change(|s| {
                     Ok(s.undo()

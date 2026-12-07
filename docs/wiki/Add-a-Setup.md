@@ -100,6 +100,19 @@ Every change is one undo step. If the model refuses a change, the status bar say
 
 You can also rename, reorder, and delete a Setup in the Browser: see the [Interface tour](Interface-Tour).
 
+## Duplicate a Setup
+
+Select a Setup and click **Duplicate** in the ribbon, in the inspector or on its right-click menu.
+
+- The copy has the same settings and toolpaths. It goes right after the original and is selected.
+- It is named "<name> copy". If that name is taken, a number is added.
+- It is based on the same Setup as the original.
+- Setups based on the original stay with the original.
+- Calculate the copy's toolpaths before you post them.
+- The copy uses the same work offset. Change it if the part is clamped somewhere else.
+
+One **Undo** removes the copy.
+
 ## Change the kind
 
 Use the **Kind** list in the inspector to change a Setup from one kind to another.
