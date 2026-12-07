@@ -400,6 +400,7 @@ orientation-rotary-axis-help = The direction of the model that is laid along the
 orientation-a-zero = A = 0 toward
 orientation-a-zero-help = The direction of the model that points up (+Z) when { $axis } is at 0. Directions along the rotary axis cannot point up, so they are not offered.
 orientation-a-zero-along = That direction lies along the rotary axis, so it cannot point up at A = 0. Pick one square to the axis.
+setup-work-offset-not-offered = The post { $post } cannot write the work offset { $offset }: posting with it is refused. Choose one of the post's offsets: { $offsets }.
 setup-machine-rotary-unsupported = The machine's rotary axis { $axis } turns about { $linear }. That is not supported yet: FluutCAM turns the part only about an axis parallel to X.
 orientation-default-z = Default (+Z)
 orientation-axis = { $axis } of the model
@@ -614,7 +615,7 @@ help-setup-based_on = The earlier Setup this one takes its values from: what it 
 help-setup-name = The name of the Setup, shown in the Browser.
 help-setup-kind = How the part is held: 3-axis, rotary (cut while the rotary axis turns the part) or indexed (turned to an angle and locked, then cut as 3-axis). Changing to or from 3-axis also resets the orientation, stock, work zero and clearance.
 help-setup-material = The material of the stock. It picks the cutting data (feeds, speeds, stepover and step-down) from each tool's presets for that material.
-help-setup-work_offset = The work coordinate system the program selects, such as G54. Set the same work zero in it on the machine.
+help-setup-work_offset = The work coordinate system the program selects, such as G54. The list holds the offsets that the post chosen for Post can write. Set the same work zero in it on the machine.
 help-setup-index_angle = The angle the rotary axis turns the part to before this Setup's toolpaths cut. You can also drag the dial on the model.
 help-setup-bodies-all = Machine every body of the model. Clear it to choose bodies one by one, or click Pick and click bodies on the model.
 help-setup-bodies-one = Whether this Setup machines this body.

@@ -7,7 +7,11 @@ use crate::text::{Lang, set_lang};
 use std::sync::Arc;
 
 fn tp_vm(snap: &Snapshot, id: &str) -> ToolpathVm {
-    match InspectorVm::new(Some(snap), &Selection::Toolpath(id.into())) {
+    match InspectorVm::new(
+        Some(snap),
+        &Selection::Toolpath(id.into()),
+        "fluut/linuxcnc",
+    ) {
         InspectorVm::Toolpath(t) => t,
         other => panic!("{other:?}"),
     }
@@ -29,12 +33,14 @@ fn apply(j: &mut Jobs, e: Edit) -> Arc<Snapshot> {
 #[test]
 fn empty_and_setup() {
     assert!(matches!(
-        InspectorVm::new(None, &Selection::None),
+        InspectorVm::new(None, &Selection::None, "fluut/linuxcnc"),
         InspectorVm::Empty(_)
     ));
     let j = opened("block");
     let s = j.snapshot.clone().unwrap();
-    let InspectorVm::Setup(vm) = InspectorVm::new(Some(&s), &Selection::Setup("s1".into())) else {
+    let InspectorVm::Setup(vm) =
+        InspectorVm::new(Some(&s), &Selection::Setup("s1".into()), "fluut/linuxcnc")
+    else {
         panic!()
     };
     assert_eq!(vm.title, "Top");

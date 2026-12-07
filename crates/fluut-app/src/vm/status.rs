@@ -244,11 +244,11 @@ mod tests {
         assert_eq!(StatusVm::new(&j).text, "Added Setup 2");
     }
 
-    /// UAT-PST-31 and 32: a code the post's controller does not accept
-    /// stops posting in the window as on the command line (#87): the status
+    /// UAT-PST-32 and UAT-SET-78: a work offset the post cannot write
+    /// stops posting in the window as on the command line (#82): the status
     /// bar shows the error, and no file is written.
     #[test]
-    fn a_code_the_controller_does_not_accept_fails_the_post() {
+    fn a_work_offset_the_post_cannot_write_fails_the_post() {
         let src = crate::session::tests::project("boss");
         let from = src.parent().unwrap();
         let d = std::env::temp_dir().join(format!("fluut-app-dialect-{}", std::process::id()));
@@ -275,12 +275,11 @@ mod tests {
         j.wait();
         let s = StatusVm::new(&j);
         assert!(s.failed, "{}", s.text);
-        // The status bar has the first reason's summary; the lines are in
-        // the window (ui/tests/post_warnings.rs).
         assert!(
             s.text.ends_with(
-                "cannot post: the controller does not accept G59.9: it is not in the post's \
-                 dialect.g_codes (1 line)"
+                "Setup \"Top\": cannot post: the work offset \"G59.9\" is not one this post \
+                 can write (it offers: G54, G55, G56, G57, G58, G59, G59.1, G59.2, G59.3); \
+                 choose one of them for the Setup"
             ),
             "{}",
             s.text

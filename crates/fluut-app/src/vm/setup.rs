@@ -21,9 +21,7 @@ use fluut_model::setup::{
     FieldOrigin, ResolvedSetup, default_orientation, default_zero, resolve_setup,
 };
 use fluut_model::{Diagnostic, FieldKind, Sel};
-
-/// Work offsets of the dropdown.
-const WORK_OFFSETS: [&str; 6] = ["G54", "G55", "G56", "G57", "G58", "G59"];
+use fluut_post::post::WorkOffsets;
 
 /// How a Setup field is edited.
 #[derive(Clone, PartialEq, Debug)]
@@ -151,7 +149,7 @@ fn shown(r: &RowVm) -> String {
 /// "From Setup 1 (+Y of the model)", and is selected while the value is
 /// inherited; any other row shows an inherited value muted with "from
 /// Setup 1", and a local one has a button that takes the parent's back.
-fn inheritance(s: &Snapshot, r: &ResolvedSetup, groups: &mut [GroupVm]) {
+fn inheritance(s: &Snapshot, r: &ResolvedSetup, post: &str, groups: &mut [GroupVm]) {
     let Some(p) = r
         .based_on
         .as_deref()
@@ -160,7 +158,7 @@ fn inheritance(s: &Snapshot, r: &ResolvedSetup, groups: &mut [GroupVm]) {
         return;
     };
     // What the parent shows on each row: what a reset gives.
-    let theirs: std::collections::BTreeMap<String, String> = plain_groups(s, &p)
+    let theirs: std::collections::BTreeMap<String, String> = plain_groups(s, &p, post)
         .iter()
         .flat_map(|g| &g.rows)
         .map(|row| (row.key.clone(), shown(row)))
@@ -478,9 +476,30 @@ fn options(
     RowWidget::Choice(o)
 }
 
-fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
+/// The work offsets `post` can write (#82); none for a post Post does
+/// not know.
+fn post_offsets<'a>(s: &'a Snapshot, post: &str) -> Option<&'a WorkOffsets> {
+    s.posts
+        .iter()
+        .find(|p| p.id == post)
+        .map(|p| &p.work_offsets)
+}
+
+fn general_group(s: &Snapshot, r: &ResolvedSetup, post: &str) -> GroupVm {
     let materials = s.tools.materials().into_iter().map(|m| (m.clone(), m));
-    let offsets = WORK_OFFSETS.iter().map(|o| ((*o).to_owned(), data(*o)));
+    // The Setup's offset as the post writes it (`g55` is `G55`), so the
+    // list shows it chosen.
+    let offset = post_offsets(s, post)
+        .and_then(|o| o.find(&r.work_offset))
+        .unwrap_or_else(|| r.work_offset.clone());
+    let offsets = post_offsets(s, post)
+        .map(WorkOffsets::list)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|o| {
+            let label = data(&o);
+            (o, label)
+        });
     let plain = |key: &str, id: &str, widget, value: String| RowVm {
         key: key.to_owned(),
         label: tr(id),
@@ -518,8 +537,8 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup) -> GroupVm {
         plain(
             "work_offset",
             "setup-work-offset",
-            options(offsets, Some(&r.work_offset), false),
-            data(&r.work_offset),
+            options(offsets, Some(&offset), false),
+            data(&offset),
         ),
     ];
     if r.kind == SetupKind::Indexed {
@@ -563,10 +582,10 @@ fn based_on_row(s: &Snapshot, r: &ResolvedSetup) -> RowVm {
 }
 
 /// The groups of a Setup's rows, without where their values come from.
-fn plain_groups(s: &Snapshot, r: &ResolvedSetup) -> Vec<GroupVm> {
+fn plain_groups(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Vec<GroupVm> {
     let unit = s.project.units;
     let mut groups = vec![
-        general_group(s, r),
+        general_group(s, r, post),
         bodies_group(s, r),
         orientation_group(s, r),
         stock_group(s, r, unit),
@@ -583,14 +602,15 @@ fn plain_groups(s: &Snapshot, r: &ResolvedSetup) -> Vec<GroupVm> {
 }
 
 impl SetupVm {
-    pub fn new(s: &Snapshot, r: &ResolvedSetup) -> SetupVm {
+    /// The inspector of Setup `r`; `post` is the post chosen for Post.
+    pub fn new(s: &Snapshot, r: &ResolvedSetup, post: &str) -> SetupVm {
         let toolpaths = s.project.setup(&r.id).map_or(0, |x| x.toolpaths.len());
         SetupVm {
             id: r.id.clone(),
             title: data(&r.name),
             groups: {
-                let mut groups = plain_groups(s, r);
-                inheritance(s, r, &mut groups);
+                let mut groups = plain_groups(s, r, post);
+                inheritance(s, r, post, &mut groups);
                 for row in groups.iter_mut().flat_map(|g| &mut g.rows) {
                     if row.help.is_none() {
                         let unit = match row.widget {
@@ -617,6 +637,7 @@ impl SetupVm {
             },
             diagnostics: unsupported_axis_note(s, r)
                 .into_iter()
+                .chain(work_offset_note(s, r, post))
                 .chain(r.diagnostics.iter().map(DiagVm::of))
                 .collect(),
         }
@@ -920,6 +941,33 @@ fn machine_rotary<'a>(s: &'a Snapshot, r: &ResolvedSetup) -> MachineRotary<'a> {
     m.rotary_axes
         .first()
         .map_or(MachineRotary::Unknown, MachineRotary::Unsupported)
+}
+
+/// A warning when the post chosen for Post cannot write the Setup's work
+/// offset (#82): posting with it is refused.
+fn work_offset_note(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Option<DiagVm> {
+    let offsets = post_offsets(s, post)?;
+    if offsets.find(&r.work_offset).is_some() {
+        return None;
+    }
+    let d = Diagnostic::warning(
+        "setup.work_offset.post",
+        format!(
+            "the post {post} cannot write the work offset {}; posting with it is refused",
+            r.work_offset
+        ),
+    );
+    Some(DiagVm {
+        text: tr_args(
+            "setup-work-offset-not-offered",
+            &[
+                ("post", post),
+                ("offset", &r.work_offset),
+                ("offsets", &offsets.describe()),
+            ],
+        ),
+        ..DiagVm::of(&d)
+    })
 }
 
 /// The note a rotary or indexed Setup shows when its machine's rotary axes

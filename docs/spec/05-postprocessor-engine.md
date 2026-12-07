@@ -307,6 +307,13 @@ position = [0, 0]                          # g53: machine X and Y, mm
 [probe]                                    # #80
 g38_2 = false                              # G38.2 and setting the work Z: tool_probe_cycle
 
+[work_offsets]                             # #82: a Setup's offset must be one of these
+codes    = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"]
+                                           # undeclared: ["G54"]
+numbered = [{ prefix = "G54.1 P", first = 1, last = 500 }]
+                                           # prefix + whole number; the prefix's last word
+                                           # is the number's letter, listed in dialect.words
+
 [program]
 percent = false                            # `%` first and last in every file (#79)
 
@@ -368,7 +375,7 @@ are kept per reason (`DIALECT_LINES_LISTED`) and the rest counted. The session g
 
 ```toml
 [dialect]
-g_codes       = ["G0", "G1", "G4", "G17", "G21", "G54", "G90", "G94"]
+g_codes       = ["G0", "G1", "G4", "G17", "G21", "G90", "G94"]
 m_codes       = ["M0", "M3", "M5", "M30"]
 words         = ["X", "Y", "Z", "I", "J", "F", "S", "T", "P", "N"]  # letters besides G and M
 integer_words = ["N", "T"]                 # a decimal is refused
@@ -380,7 +387,8 @@ The codes another declaration covers are accepted only where it declares them, a
 listed in `[dialect]` (`dialect::governed`): G2 and G3 (`arcs.enabled` or `helix.enabled`), the
 cycle codes, G98 and G99 (`cycles.supported`), G41 and G42 (the cutter compensation blocks), G43
 and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
-(`probe.g38_2`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), the A and B words
+(`probe.g38_2`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
+G54.1 (`work_offsets`), the A and B words
 (`rotary.enabled` with the word, or a `rotary_index` block that turns the axis), O (the
 `o_number` option) and `%` (`program.percent`). A line is read as the controller would: comments
 in the post's comment form are skipped; the rest must be words (a letter, optional blanks, a
@@ -403,7 +411,8 @@ validate(post)                                                // §5.2.5
 emit % (program.percent), O<n> (option o_number > 0), block program_start, provenance
 emit block header
 for setup in setups:                                          // machining order (03 §3.9)
-    emit block setup_start                                    // work offset, comments
+    if post.work_offsets has no setup.work_offset: refuse      // #82, names the Setup
+    emit block setup_start                                    // work offset in the post's form
     if setup.kind in (indexed, rotary) and setup.turn_z and the tool has moved:
         emit block rapid with only [Z] = setup.turn_z          // turn clearance (03 §3.9.5)
     if setup.kind == indexed:

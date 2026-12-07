@@ -102,7 +102,7 @@ impl SetupKind {
     }
 }
 
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct SetupJob {
     pub name: String,
     pub kind: SetupKind,
@@ -115,6 +115,21 @@ pub struct SetupJob {
     /// A at the Setup start, once the tool has moved.
     pub turn_z: Option<f64>,
     pub toolpaths: Vec<ToolpathJob>,
+}
+
+impl Default for SetupJob {
+    /// Work offset G54: the controller's default, and the Setup's.
+    fn default() -> SetupJob {
+        SetupJob {
+            name: String::new(),
+            kind: SetupKind::default(),
+            work_offset: "G54".to_owned(),
+            index_a: None,
+            index_b: None,
+            turn_z: None,
+            toolpaths: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
