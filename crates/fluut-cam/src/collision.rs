@@ -100,9 +100,10 @@ pub struct Part {
 /// cutter only touches (within the toolpath's tolerance) is not a
 /// collision.
 const FLUTE_GAP: f64 = 0.02;
-/// A part this little above its bottom does not count, mm; also the
-/// length to which a change between clear and colliding is bisected.
-const EPS: f64 = 1e-3;
+/// A part this little above its bottom does not count, mm (the tolerance
+/// Simulate allows too); also the length to which a change between clear
+/// and colliding is bisected.
+const EPS: f64 = fluut_path::TOUCH;
 /// Radius of the pin that finds the model above the tip, mm.
 const PIN: f64 = 1e-3;
 /// A tip this far below the model straight above it cuts the model on

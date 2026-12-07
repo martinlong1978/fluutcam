@@ -11,13 +11,13 @@ use fluut_core::{JobState, Session, SimSettings, Targets};
 use fluut_path::{Motion, PassKind};
 use std::path::{Path, PathBuf};
 
-/// The `dome` sample, in a folder of its own, with a third tool (`ball-6h`,
+/// The `dome` sample, in a folder `name` of its own, with a third tool (`ball-6h`,
 /// the 6 mm ball 8 mm out of a Ø30 holder) and a parallel finishing toolpath
-/// with it at 0.5 mm stepover after the waterline and the flats; the other
-/// finishing toolpaths are left out.
-fn dome_dense() -> Session {
+/// with it at the given tolerance and stepover after the waterline and the
+/// flats; the other finishing toolpaths are left out.
+fn dome_dense(name: &str, tolerance: f64, stepover: f64) -> Session {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/dome");
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("holder-bridges");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     copy_dir(&src, &dir);
     let lib = dir.join("tools/shop.toml");
@@ -35,7 +35,7 @@ fn dome_dense() -> Session {
     let text = format!(
         "{}  [[setup.toolpath]]\n  id   = \"d1\"\n  name = \"Dense parallel\"\n  \
          type = \"parallel\"\n  tool = \"shop#ball-6h\"\n\n    [setup.toolpath.passes]\n    \
-         machining_tolerance = 0.02\n    stepover            = 0.5\n",
+         machining_tolerance = {tolerance}\n    stepover            = {stepover}\n",
         &text[..cut]
     );
     std::fs::write(&file, text).unwrap();
@@ -57,7 +57,7 @@ fn copy_dir(src: &Path, dst: &Path) {
 
 #[test]
 fn a_dense_trimmed_toolpath_crosses_its_gaps_low() {
-    let mut s = dome_dense();
+    let mut s = dome_dense("holder-bridges", 0.02, 0.5);
     let reports = s.calculate(&Targets::All);
     assert!(
         reports
@@ -103,10 +103,7 @@ fn a_dense_trimmed_toolpath_crosses_its_gaps_low() {
     let t = s.time_estimate("d1").unwrap();
     assert!(t < 300.0, "{t} s");
     // Simulate: no move across a gap meets anything, and nothing in the
-    // Setup gouges or rapids through material. (The holder is flush with
-    // the stock's top, within the check's 1 µm, where the trimmed moves
-    // end on the flat round the dome; Simulate reports those touches as it
-    // did with every gap crossed at the top.)
+    // Setup gouges or rapids through material.
     let sim = s
         .simulate(
             "s1",
@@ -128,4 +125,34 @@ fn a_dense_trimmed_toolpath_crosses_its_gaps_low() {
         })
         .collect();
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// The dense toolpath of UAT-TP-50. Where its trimmed cuts end on the flat
+/// round the dome the holder is level with the stock's top, within the
+/// tolerance of the collision check: no finding in Simulate (#96).
+#[test]
+fn simulate_accepts_the_holder_touches_the_collision_check_accepts() {
+    let mut s = dome_dense("holder-touches", 0.005, 0.1);
+    let reports = s.calculate(&Targets::All);
+    assert!(
+        reports
+            .iter()
+            .all(|r| matches!(r.state, JobState::Done { .. })),
+        "{reports:?}"
+    );
+    let sim = s
+        .simulate("s1", &SimSettings::default(), &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let holder: Vec<_> = sim
+        .sim
+        .findings
+        .iter()
+        .filter(|f| f.check == Check::Holder)
+        .collect();
+    assert!(
+        holder.is_empty(),
+        "{} holder findings, the first {:?}",
+        holder.len(),
+        holder.first()
+    );
 }

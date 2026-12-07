@@ -7,6 +7,13 @@
 //! between passes are passes too. Segment endpoints are exact `f64` values and
 //! consecutive segments share endpoints bitwise.
 
+/// How far a part of the tool that does not cut (the holder, a shank, the
+/// cutter above its flute length) may reach into the model or the stock and
+/// still only touch it, mm. The collision check of calculation and the
+/// checks of Simulate both allow this much, so Simulate does not report
+/// what calculation accepted (#96).
+pub const TOUCH: f64 = 1e-3;
+
 pub mod linearize;
 pub mod pass;
 pub mod segment;
