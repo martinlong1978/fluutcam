@@ -17,7 +17,7 @@ use crate::sweep::Sweep;
 use crate::time::{Feeds, Kinematics, segment_times};
 use crate::tool::{Pose, Tool};
 use crate::verify::{self, Part, PartHeights, RadialHeights, Rest};
-use fluut_path::{Motion, ToolpathResult};
+use fluut_path::{Motion, TOUCH, ToolpathResult};
 use glam::DVec3;
 
 /// Bytes per ray of the stock, with room for spilled spans (S5: +20 %) and
@@ -286,8 +286,10 @@ pub struct Simulation {
 }
 
 /// A part of the tool between heights `h0` and `h1` as a flat cylinder of
-/// radius `r` over the chord.
+/// radius `r` over the chord, smaller by [`TOUCH`] at its bottom and round
+/// its side: material it only touches is not met, as in calculation (#96).
 fn band(s: &Sweep, r: f64, h0: f64, h1: f64) -> Option<Sweep> {
+    let (r, h0) = ((r - TOUCH).max(0.0), h0 + TOUCH);
     if h1 <= h0 {
         return None;
     }
