@@ -9,7 +9,12 @@ use fluut_model::Sel;
 use std::sync::Arc;
 
 fn vm(s: &Snapshot, id: &str) -> SetupVm {
-    match InspectorVm::new(Some(s), &Selection::Setup(id.into())) {
+    vm_for(s, id, "fluut/linuxcnc")
+}
+
+/// The Setup's inspector with `post` chosen for Post.
+fn vm_for(s: &Snapshot, id: &str, post: &str) -> SetupVm {
+    match InspectorVm::new(Some(s), &Selection::Setup(id.into()), post) {
         InspectorVm::Setup(v) => v,
         other => panic!("{other:?}"),
     }
@@ -167,6 +172,43 @@ fn name_material_and_offset() {
     );
     let s = undo(&mut j);
     assert_eq!(s.project.setup("s1").unwrap().work_offset, None);
+}
+
+/// The work offset list holds the offsets the post chosen for Post can
+/// write (#82), and the Setup warns of one it cannot.
+#[test]
+fn the_work_offsets_come_from_the_chosen_post() {
+    let mut j = opened("block");
+    let choices = |v: &SetupVm| -> Vec<String> {
+        let RowWidget::Choice(o) = &v.row("work_offset").unwrap().widget else {
+            panic!()
+        };
+        o.iter().map(|(v, _)| v.clone()).collect()
+    };
+    let s = j.snapshot.clone().unwrap();
+    let six = ["G54", "G55", "G56", "G57", "G58", "G59"];
+    assert_eq!(choices(&vm_for(&s, "s1", "fluut/grbl")), six);
+    let nine = [&six[..], &["G59.1", "G59.2", "G59.3"]].concat();
+    assert_eq!(choices(&vm_for(&s, "s1", "fluut/linuxcnc")), nine);
+    let note = |v: &SetupVm| {
+        v.diagnostics
+            .iter()
+            .find(|d| d.code == "setup.work_offset.post")
+            .cloned()
+    };
+    assert_eq!(note(&vm_for(&s, "s1", "fluut/grbl")), None);
+    let s = apply(&mut j, "work_offset", "G59.1");
+    assert_eq!(note(&vm_for(&s, "s1", "fluut/linuxcnc")), None);
+    let v = vm_for(&s, "s1", "fluut/grbl");
+    // The value stays shown, after the post's own.
+    assert_eq!(choices(&v), [&six[..], &["G59.1"]].concat());
+    let d = note(&v).expect("a note");
+    assert!(!d.error);
+    assert_eq!(
+        d.text,
+        "The post fluut/grbl cannot write the work offset G59.1: posting with it is refused. \
+         Choose one of the post's offsets: G54, G55, G56, G57, G58, G59."
+    );
 }
 
 #[test]

@@ -27,6 +27,9 @@ pub struct SuiteOptions {
     pub comp: bool,
     /// How the reference machine changes tools (#80).
     pub tool_change: ToolChangeStyle,
+    /// The Setups use G54, G55 and G56; else all use G54, for a post that
+    /// writes no other offset (#82).
+    pub several_offsets: bool,
 }
 
 impl SuiteOptions {
@@ -36,6 +39,9 @@ impl SuiteOptions {
             rotary: cp.post.rotary.enabled,
             comp: has("cutter_comp_left") && has("cutter_comp_off"),
             tool_change: reference_style(cp),
+            several_offsets: ["G55", "G56"]
+                .iter()
+                .all(|o| cp.post.work_offsets.find(o).is_some()),
         }
     }
 }
@@ -357,6 +363,7 @@ fn toolpath(
 
 /// The reference program. `provenance` comes from the post being tested.
 pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
+    let offset = |o: &str| if opts.several_offsets { o } else { "G54" }.to_owned();
     let mut setups = vec![SetupJob {
         name: "Top".into(),
         kind: SetupKind::ThreeAxis,
@@ -398,7 +405,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
         setups.push(SetupJob {
             name: "Side".into(),
             kind: SetupKind::Indexed,
-            work_offset: "G55".into(),
+            work_offset: offset("G55"),
             index_a: Some(90.0),
             index_b: None,
             turn_z: Some(30.0),
@@ -415,7 +422,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
         setups.push(SetupJob {
             name: "Wrap".into(),
             kind: SetupKind::Rotary,
-            work_offset: "G56".into(),
+            work_offset: offset("G56"),
             index_a: None,
             index_b: None,
             turn_z: Some(30.0),

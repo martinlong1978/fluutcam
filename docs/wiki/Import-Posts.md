@@ -116,7 +116,7 @@ FluutCAM converts the format as documented, but it has not yet been compared wit
 2. Compare the program with one your Vectric software wrote for that machine: the start and end of the program, the tool change, the number formats, the arcs.
 3. Run it in the air first, with the spindle clear of the work.
 
-**The codes it accepts.** The converted post ends with a `[dialect]` section that lists every G and M code and every letter its own lines write. Posting with it stops on any code it does not list, for example a Setup's work offset `G59.1` when the post's lines never write it, with a message that names the Setup, the toolpath, the code and the line. If your controller accepts that code, add it to `g_codes` or `m_codes`.
+**The codes it accepts.** The converted post ends with a `[dialect]` section that lists every G and M code and every letter its own lines write. Posting with it stops on any code it does not list, for example `G64` in a manual NC item, with a message that names the Setup, the toolpath, the code and the line. If your controller accepts that code, add it to `g_codes` or `m_codes`. An imported post has one work offset, `G54`, since it writes none of its own: a Setup with another offset stops the post ([Work offsets](Machines-and-Posts#work-offsets)).
 
 The check is as strict as for FluutCAM's own posts. A line of the source post that the check will refuse is a warning at import, `import.pp.dialect`, which names the line in the `.pp` file and why:
 
