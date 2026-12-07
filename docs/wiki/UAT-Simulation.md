@@ -213,3 +213,12 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
   2. Simulate it again and let it finish.
 - **Expected:** In step 1 the status bar says "Cancelled" within about a second and the window stays responsive. In step 2 the simulation runs to the end with the bar moving, and the stock shows.
 - [ ] Pass
+
+### UAT-SIM-22 Rest on a curved part
+
+- **Preconditions:** `dome` open. Click **Calculate all**.
+- **Steps:**
+  1. Select the Setup "Top" and click **Simulate**.
+  2. In the Simulation tab, set **Colour** to **Rest material** and look at the dome from above.
+- **Expected:** Step 1: the rest on the part is about 300 mm³, and the largest is under 3 mm, not the dome's full height (about 28 mm). Step 2: the dome is within tolerance or a little above it where the passes leave scallops. No stripe of "no part below" or deep rest runs across the dome, for example along its centre line at X 45.
+- [ ] Pass

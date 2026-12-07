@@ -37,15 +37,16 @@ impl Default for DropOptions {
     }
 }
 
-/// Upper bound of `p.z − h(d(p))` over a box; −∞ outside the footprint.
+/// Upper bound of `p.z − h(d(p))` over a box; −∞ outside the footprint
+/// (as far as [`Axis::reach`]).
 pub fn bound(b: &Aabb3, ax: Axis, c: &Cutter) -> f64 {
     let dx = (b.min.x() - ax.x).max(ax.x - b.max.x()).max(0.0);
     let dy = (b.min.y() - ax.y).max(ax.y - b.max.y()).max(0.0);
     let d = libm::hypot(dx, dy);
-    if d > c.radius() {
+    if d > ax.reach(c) {
         f64::NEG_INFINITY
     } else {
-        b.max.z() - c.h(d)
+        b.max.z() - c.h(d.min(c.radius()))
     }
 }
 
@@ -72,12 +73,13 @@ fn cell_bound(b: &SubBox, ax: Axis, c: &Cutter) -> f64 {
         .max(ax.y - f64::from(b.max_y))
         .max(0.0);
     // `hypot` is at least the larger side: such a cell is out of reach.
-    if dx.max(dy) > c.radius() {
+    let reach = ax.reach(c);
+    if dx.max(dy) > reach {
         return f64::NEG_INFINITY;
     }
     let d = libm::hypot(dx, dy);
-    if d <= c.radius() {
-        f64::from(b.max_z) - c.h(d)
+    if d <= reach {
+        f64::from(b.max_z) - c.h(d.min(c.radius()))
     } else {
         f64::NEG_INFINITY
     }
