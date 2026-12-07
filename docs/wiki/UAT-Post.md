@@ -466,3 +466,21 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   4. Open the project in the window, choose `user/mine` in the Post stage's list, select the Setup and open its **Work offset** list.
 - **Expected:** Step 1: exit status 0; the program has `G54.1 P7`, in the post's form, after `(Top)`. Step 2: exit status 1, no file, and the error says `the work offset "g54.1p7" is not one this post can write (it offers: G54, G55, G56, G57, G58, G59, G59.1, G59.2, G59.3)`. Step 3: exit status 1; the error lists `… G59.3, G54.1 P1 to G54.1 P20`. Step 4: the list holds `G54` to `G59.3`, then `G54.1 P1` to `G54.1 P20`.
 - [ ] Pass
+
+### UAT-PST-34 A canned cycle lowers the links between holes
+
+- **Preconditions:** A copy of `holes` in a work folder. Its drill toolpath has `retract_mode = "feed"`.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
+  2. In `holes.fluut`, change `retract_mode = "feed"` to `retract_mode = "retract"` and run step 1 again.
+- **Expected:** Step 1: no post warning. Step 2: the command succeeds, and the error stream has `warning: post: links between holes lowered to the R plane: 1 link in 1 toolpath`, followed by an indented line for the toolpath "Drill 5 mm".
+- [ ] Pass
+
+### UAT-PST-35 An index turn the post cannot make
+
+- **Preconditions:** A copy of `flipside` in a work folder. Its two Setups are indexed, at 0 and 180 degrees.
+- **Steps:**
+  1. Run `fluut post flipside.fluut --post fluut/linuxcnc -o out.ngc`.
+  2. Run `fluut post flipside.fluut --post fluut/linuxcnc-4x -o out4.ngc`.
+- **Expected:** Step 1: the command succeeds. The error stream has `warning: post: index turns left out: 2 turns` and one indented line each for Setup "Top" and Setup "Bottom". `out.ngc` has no `A` word. Step 2: no such warning, and `out4.ngc` has `G0 A0` and `G0 A180`.
+- [ ] Pass

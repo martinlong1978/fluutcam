@@ -224,11 +224,13 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Arcs | `arcs.enabled`, `arcs.planes`, `arcs.min_radius`, `arcs.max_radius` | Written as short lines within the toolpath's tolerance | "arcs written as lines" |
 | Arc form | `arcs.centre_mode`, `arcs.max_sweep_deg` | Long arcs are split into shorter ones (the same arc) | none |
 | Helixes | `helix.enabled`, `helix.planes` | Written as short lines | "helixes written as lines" |
-| Drilling cycles | `cycles.enabled`, `cycles.supported` | Written as moves and dwells (the same motion) | none |
+| Drilling cycles | `cycles.enabled`, `cycles.supported` | Written as moves and dwells (the same motion) | none; see below for cycles the post does write |
 | Tapping | `tap` in `cycles.supported` | Refused | |
 | Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
 | Rotary moves | `rotary.enabled` | Refused | |
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
+| Index turn on a post with no rotary axis | `rotary.enabled`, the `rotary_index` block | Left out: nothing turns the part | "index turns left out" |
+| Splines | nothing: no post writes them | Written as short lines | "splines written as lines" |
 | Dwell | the `dwell` block | Left out | "dwells left out" |
 | Manual NC items | the `manual_nc` block | Left out | "manual NC items left out" |
 | Program end | the `program_end` block | Refused: every post must say how its program ends | |
@@ -241,7 +243,16 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Work offsets | `work_offsets.codes`, `work_offsets.numbered` | Refused: a Setup's work offset the post cannot write | |
 | Codes the controller accepts | `[dialect]`, and the keys above for the codes they cover | Refused: a line with a code, word or form the controller does not accept stops the post | |
 
-An arc that no controller can write as `G2` or `G3` (one in a tilted plane) is always written as lines, without a warning.
+**Moves written differently.** Every move that is not written as the toolpath has it gives a warning, whatever the post declares. These arcs and helixes are always written as short lines, with "arcs written as lines" or "helixes written as lines":
+
+- an arc in a tilted plane,
+- a rapid arc,
+- an arc that fails the radius check (`arcs.radius_tolerance`) after rounding to the post's decimals,
+- an arc too short for the post's decimals.
+
+**Links between holes.** A canned cycle moves from one hole to the next at its R plane. If the toolpath goes higher between them (the drill setting **Retract mode** `retract`, or a way round something), the post does not write that higher move, and warns "links between holes lowered to the R plane". Check that nothing, such as a clamp, stands between the holes. To keep the higher moves, use a post without canned cycles.
+
+**Index turns.** An indexed Setup posted with a post that has no rotary axis, such as `fluut/linuxcnc`, is written without the turn, with "index turns left out". Use a rotary post, or turn the part by hand before the program reaches that Setup.
 
 **Warnings after posting.** The warnings are grouped by kind, for example "arcs written as lines: 85 moves in 3 toolpaths". In the window, a **Post warnings** window opens after posting, and the status bar says how many warnings there are; click a row to see each Setup and toolpath and the reason. The command line prints the same row, then one indented line for each toolpath ([Post G-code](Post-G-code)). Problems in the post file itself, such as a misspelt key, come first, as "post definition: 1 warning".
 

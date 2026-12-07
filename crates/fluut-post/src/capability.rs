@@ -85,10 +85,13 @@ pub enum Capability {
     /// declaration covers (#87). Output with any code, word or form the
     /// post's declarations do not accept is refused (`dialect.rs`).
     Dialect,
+    /// Spline moves. No post key declares them: spline output is out of
+    /// scope (spec 05 OQ-07), so every spline is written as lines (#91).
+    Splines,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 19] = [
+    pub const ALL: [Capability; 20] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -108,6 +111,7 @@ impl Capability {
         Capability::Probe,
         Capability::WorkOffsets,
         Capability::Dialect,
+        Capability::Splines,
     ];
 
     pub fn id(self) -> &'static str {
@@ -131,6 +135,7 @@ impl Capability {
             Capability::Probe => "probe",
             Capability::WorkOffsets => "work_offsets",
             Capability::Dialect => "dialect",
+            Capability::Splines => "splines",
         }
     }
 
@@ -187,6 +192,7 @@ impl Capability {
                 "dialect.max_digits",
                 "dialect.percent",
             ],
+            Capability::Splines => &[],
         }
     }
 
@@ -200,7 +206,8 @@ impl Capability {
             | Capability::RotaryIndex
             | Capability::ProgramForm
             | Capability::MachineMoves
-            | Capability::Probe => Fallback::Emulate,
+            | Capability::Probe
+            | Capability::Splines => Fallback::Emulate,
             Capability::Tapping
             | Capability::CutterComp
             | Capability::Rotary
@@ -213,13 +220,17 @@ impl Capability {
         }
     }
 
-    /// The warning its fallback gives, if the fallback changes what the
-    /// machine does. Splitting sweeps, expanding cycles and turning with a
-    /// rapid make the same motion, so they do not warn.
+    /// The warning it gives when a move is written differently from the
+    /// toolpath, or something is left out (#91). Splitting lines and sweeps,
+    /// expanding cycles and turning with a rapid make the same motion, so
+    /// they do not warn.
     pub fn warning(self) -> Option<WarningKind> {
         match self {
             Capability::Arcs => Some(WarningKind::ArcsAsLines),
             Capability::Helix => Some(WarningKind::HelixesAsLines),
+            Capability::Splines => Some(WarningKind::SplinesAsLines),
+            Capability::Cycles => Some(WarningKind::CycleLinksLowered),
+            Capability::RotaryIndex => Some(WarningKind::IndexTurnsDropped),
             Capability::Dwell => Some(WarningKind::DwellsDropped),
             Capability::ManualNc => Some(WarningKind::ManualNcDropped),
             Capability::MachineMoves => Some(WarningKind::RetractsInWorkCoordinates),
@@ -244,6 +255,12 @@ pub enum WarningKind {
     PostDefinition,
     ArcsAsLines,
     HelixesAsLines,
+    SplinesAsLines,
+    /// A native canned cycle goes from hole to hole at its R plane, below
+    /// the link the toolpath makes.
+    CycleLinksLowered,
+    /// An indexed Setup's turn was not written: the post can turn nothing.
+    IndexTurnsDropped,
     DwellsDropped,
     ManualNcDropped,
     /// The retract before a pause went to the safe Z in work coordinates:
@@ -257,10 +274,13 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 8] = [
+    pub const ALL: [WarningKind; 11] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
+        WarningKind::SplinesAsLines,
+        WarningKind::CycleLinksLowered,
+        WarningKind::IndexTurnsDropped,
         WarningKind::DwellsDropped,
         WarningKind::ManualNcDropped,
         WarningKind::RetractsInWorkCoordinates,
@@ -273,6 +293,9 @@ impl WarningKind {
             WarningKind::PostDefinition => "post_definition",
             WarningKind::ArcsAsLines => "arcs_as_lines",
             WarningKind::HelixesAsLines => "helixes_as_lines",
+            WarningKind::SplinesAsLines => "splines_as_lines",
+            WarningKind::CycleLinksLowered => "cycle_links_lowered",
+            WarningKind::IndexTurnsDropped => "index_turns_dropped",
             WarningKind::DwellsDropped => "dwells_dropped",
             WarningKind::ManualNcDropped => "manual_nc_dropped",
             WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
@@ -287,6 +310,9 @@ impl WarningKind {
             WarningKind::PostDefinition => "post definition",
             WarningKind::ArcsAsLines => "arcs written as lines",
             WarningKind::HelixesAsLines => "helixes written as lines",
+            WarningKind::SplinesAsLines => "splines written as lines",
+            WarningKind::CycleLinksLowered => "links between holes lowered to the R plane",
+            WarningKind::IndexTurnsDropped => "index turns left out",
             WarningKind::DwellsDropped => "dwells left out",
             WarningKind::ManualNcDropped => "manual NC items left out",
             WarningKind::RetractsInWorkCoordinates => "safe retracts in work coordinates",
@@ -299,7 +325,11 @@ impl WarningKind {
     fn unit(self, n: usize) -> &'static str {
         let (one, many) = match self {
             WarningKind::PostDefinition => ("warning", "warnings"),
-            WarningKind::ArcsAsLines | WarningKind::HelixesAsLines => ("move", "moves"),
+            WarningKind::ArcsAsLines
+            | WarningKind::HelixesAsLines
+            | WarningKind::SplinesAsLines => ("move", "moves"),
+            WarningKind::CycleLinksLowered => ("link", "links"),
+            WarningKind::IndexTurnsDropped => ("turn", "turns"),
             WarningKind::DwellsDropped => ("dwell", "dwells"),
             WarningKind::ManualNcDropped => ("item", "items"),
             WarningKind::RetractsInWorkCoordinates => ("retract", "retracts"),
@@ -333,11 +363,15 @@ impl fmt::Display for PostWarning {
     }
 }
 
-/// One fallback count: kind, (Setup, toolpath) by index, reason.
+/// Where a fallback happened: a Setup and, unless it is the Setup's own, a
+/// toolpath, both by index.
+type At = Option<(usize, Option<usize>)>;
+
+/// One fallback count: kind, place, reason.
 #[derive(Clone, PartialEq, Debug)]
 struct Record {
     kind: WarningKind,
-    at: Option<(usize, usize)>,
+    at: At,
     reason: String,
     count: usize,
 }
@@ -356,6 +390,15 @@ impl Fallbacks {
     /// Counts one fallback of `kind` in toolpath `at` (Setup and toolpath
     /// index), for `reason`.
     pub fn record(&mut self, kind: WarningKind, at: Option<(usize, usize)>, reason: &str) {
+        self.add(kind, at.map(|(s, t)| (s, Some(t))), reason);
+    }
+
+    /// As [`Self::record`], for a fallback of Setup `setup` itself.
+    pub fn record_setup(&mut self, kind: WarningKind, setup: usize, reason: &str) {
+        self.add(kind, Some((setup, None)), reason);
+    }
+
+    fn add(&mut self, kind: WarningKind, at: At, reason: &str) {
         match self
             .records
             .iter_mut()
@@ -403,7 +446,10 @@ impl Fallbacks {
             let recs: Vec<&Record> = self.records.iter().filter(|r| r.kind == k).collect();
             let n: usize = recs.iter().map(|r| r.count).sum();
             let mut paths: Vec<(usize, usize)> = Vec::new();
-            for at in recs.iter().filter_map(|r| r.at) {
+            for at in recs
+                .iter()
+                .filter_map(|r| r.at.and_then(|(s, t)| Some((s, t?))))
+            {
                 if !paths.contains(&at) {
                     paths.push(at);
                 }
@@ -423,6 +469,9 @@ impl Fallbacks {
                         |(s, t)| {
                             let setup = job.setups.get(s);
                             let sname = setup.map_or("", |x| x.name.as_str());
+                            let Some(t) = t else {
+                                return format!("Setup \"{sname}\"");
+                            };
                             let tname = setup
                                 .and_then(|x| x.toolpaths.get(t))
                                 .map_or("", |x| x.name.as_str());

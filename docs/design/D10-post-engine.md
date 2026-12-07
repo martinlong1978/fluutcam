@@ -180,6 +180,10 @@ refusal is `EmitError::Refused` naming the Setup, the toolpath and the capabilit
 definition's own warnings first. The window shows them after posting; the CLI prints them.
 Phase 2 issues (#79 to #88) add their capabilities to the registry.
 
+Every move written differently from the toolpath is counted (#91), once per toolpath move: a
+helix split into several arcs that fail counts once. A fallback of a Setup itself (an index turn
+left out) names the Setup alone (`Fallbacks::record_setup`).
+
 ### 4.9 Post options (#78)
 
 `[options.NAME]` declares a typed option (`number`, `text`, `choice`, `bool`) with a default and
