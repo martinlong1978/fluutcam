@@ -45,6 +45,26 @@ pub(crate) fn harness() -> Harness<'static, State> {
         )
 }
 
+/// `egui_kittest`'s `wgpu` setup without the GL backend; every test that
+/// draws uses it. On Windows a GL instance starts wgpu-hal's WGL thread,
+/// whose fixed 256 KiB stack overflows in a debug build and stops the
+/// whole test binary (#94). The app's own backends are in `gpu`.
+pub(crate) fn test_wgpu_setup() -> eframe::egui_wgpu::WgpuSetup {
+    let mut setup = egui_kittest::wgpu::default_wgpu_setup();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(c) = &mut setup {
+        c.instance_descriptor.backends &= wgpu::Backends::PRIMARY;
+    }
+    setup
+}
+
+#[test]
+fn drawing_tests_do_not_start_gl() {
+    let eframe::egui_wgpu::WgpuSetup::CreateNew(c) = test_wgpu_setup() else {
+        panic!("a new instance");
+    };
+    assert!(!c.instance_descriptor.backends.contains(wgpu::Backends::GL));
+}
+
 pub(crate) fn app<'a>(h: &'a mut Harness<'static, State>) -> &'a mut FluutApp {
     h.state_mut().as_mut().expect("built on the first frame")
 }
@@ -61,6 +81,23 @@ pub(crate) fn settle(h: &mut Harness<'static, State>) {
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("job did not finish");
+}
+
+/// Steps the window until `done`: what a click opens or changes need not be
+/// there after a fixed number of frames (#94).
+fn wait_for(
+    h: &mut Harness<'static, State>,
+    what: &str,
+    done: impl Fn(&mut Harness<'static, State>) -> bool,
+) {
+    for _ in 0..2000 {
+        if done(h) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        h.step();
+    }
+    panic!("never saw {what}");
 }
 
 /// Clicks Open with the dialog answering `path`.
@@ -398,7 +435,9 @@ fn shots_at(dir: &std::path::Path, scale: f32) {
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .with_pixels_per_point(scale)
-        .wgpu()
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_setup(
+            test_wgpu_setup(),
+        ))
         .build_ui_state(
             |ui, app: &mut State| {
                 app.get_or_insert_with(|| FluutApp::new(ui.ctx(), None, None, Instant::now()))
@@ -788,17 +827,21 @@ fn the_post_dropdown_lists_the_store_and_posting_asks_for_a_file() {
     open(&mut h, copy.join("block.fluut"));
     app(&mut h).ui.clock = fixed_clock;
     stage(&mut h, "POST");
-    h.query_all_by_role(egui::accesskit::Role::ComboBox)
-        .find(|n| n.value().as_deref() == Some("fluut/linuxcnc"))
-        .unwrap()
-        .click();
-    h.run_steps(2);
-    for id in ["fluut/gcode", "fluut/linuxcnc-4x"] {
-        h.get_by_label(id);
+    fn dropdown<'a>(h: &'a Harness<'static, State>) -> Option<egui_kittest::Node<'a>> {
+        h.query_all_by_role(egui::accesskit::Role::ComboBox)
+            .find(|n| n.value().as_deref() == Some("fluut/linuxcnc"))
     }
+    wait_for(&mut h, "the post dropdown", |h| dropdown(h).is_some());
+    dropdown(&h).unwrap().click();
+    wait_for(&mut h, "the posts of the store", |h| {
+        ["fluut/gcode", "fluut/grbl", "fluut/linuxcnc-4x"]
+            .iter()
+            .all(|id| h.query_by_label(id).is_some())
+    });
+    // One more frame: a popup's first frame only measures it.
+    h.step();
     h.get_by_label("fluut/grbl").click();
-    h.run_steps(2);
-    assert_eq!(app(&mut h).ui.post_id, "fluut/grbl");
+    wait_for(&mut h, "Grbl chosen", |h| app(h).ui.post_id == "fluut/grbl");
     // The dialog offers the project name and the post's extension.
     let out = d.join("chosen.gcode");
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());

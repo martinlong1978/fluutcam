@@ -45,6 +45,19 @@ fn workspace(name: &str) -> PathBuf {
     d
 }
 
+/// Steps the window until the worker's snapshot satisfies `done`.
+fn until(h: &mut Harness<'static, State>, done: impl Fn(&crate::session::Snapshot) -> bool) {
+    for _ in 0..2000 {
+        h.step();
+        if app(h).jobs.snapshot.as_deref().is_some_and(&done) {
+            h.run_steps(3);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the snapshot did not change");
+}
+
 /// Checks the linked files at once, as gaining focus does.
 fn check(h: &mut Harness<'static, State>) {
     let files = app(h).jobs.snapshot.as_ref().unwrap().linked_files.clone();
@@ -128,18 +141,8 @@ fn a_changed_file_raises_a_notice_and_update_shows_every_outcome() {
     h.get_by_label("This toolpath is broken");
     // Pick again takes the lost pick out and picks the field on the model.
     h.get_by_label("Pick again").click();
-    for _ in 0..400 {
-        h.step();
-        if app(&mut h)
-            .jobs
-            .snapshot
-            .as_ref()
-            .is_some_and(|s| s.broken.is_empty())
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    // An edit is not a job, so `settle` does not wait for it.
+    until(&mut h, |s| s.broken.is_empty());
     let pick = app(&mut h).ui.pick.clone().unwrap();
     assert_eq!(
         (pick.toolpath.as_str(), pick.path.as_str()),
