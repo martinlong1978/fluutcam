@@ -18,7 +18,7 @@ pub mod locale;
 pub mod num;
 pub mod units;
 
-pub use catalog::{Catalog, english_ids, message_ids};
+pub use catalog::{Catalog, english_ids, message_ids, shared_english};
 pub use locale::{Locale, LocaleError};
 pub use num::{NumberError, format_number, parse_number, scan_number};
 pub use units::{

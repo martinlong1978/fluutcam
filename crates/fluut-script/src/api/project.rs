@@ -326,7 +326,7 @@ impl ProjectH {
                 output
                     .warnings
                     .iter()
-                    .map(|w| Dynamic::from(w.summary.clone()))
+                    .map(|w| Dynamic::from(w.summary()))
                     .collect::<Array>()
                     .into(),
             );

@@ -1236,8 +1236,8 @@ fn the_post_definition_warnings_come_once() {
     };
     let (out, _) = s.post("user/typo", &store, &opts).unwrap();
     assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
-    assert_eq!(out.warnings[0].summary, "post definition: 1 warning");
-    assert_eq!(out.warnings[0].details, ["unknown key `arcs.enabeld`"]);
+    assert_eq!(out.warnings[0].summary(), "post definition: 1 warning");
+    assert_eq!(out.warnings[0].details(), ["unknown key `arcs.enabeld`"]);
 }
 
 /// `holes` with a dwell drilling cycle, posted with a Grbl post whose
@@ -1315,21 +1315,22 @@ fn a_machine_sets_a_post_option_and_another_post_ignores_it() {
     let post = std::fs::read_to_string(here("projects/flipside/posts/linuxcnc-4x.post.toml"))
         .unwrap()
         + "
-[options.spindle_start_delay]
+[options.blend_tolerance]
 type = 'number'
-default = 0
+default = 0.01
 min = 0
-max = 60
-           help = 'Seconds to wait after the spindle starts.'
-           [blocks.spindle_on]
-mode = 'append'
-           lines = [{ when = 'option.spindle_start_delay > 0',            line = 'G4 P[option.spindle_start_delay]' }]
+max = 1
+help = 'Path blending tolerance, mm.'
+[blocks.header]
+mode = 'patch'
+replace_line = { blend = 'G64 P[option.blend_tolerance]' }
 ";
     std::fs::write(d.join("posts/linuxcnc-4x.post.toml"), post).unwrap();
     let m = std::fs::read_to_string(here("projects/flipside/machines/router-4x.machine.toml"))
         .unwrap()
         + "
 [post_overrides]
+\"options.blend_tolerance.value\" = 0.1
 \"options.spindle_start_delay.value\" = 3
 ";
     std::fs::write(d.join("machines/router-4x.machine.toml"), m).unwrap();
@@ -1343,15 +1344,19 @@ mode = 'append'
     let (out, _) = s.post("shop/linuxcnc-4x", &store, &opts).unwrap();
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
     let l: Vec<&str> = out.files[0].lines().collect();
+    assert!(l.contains(&"G64 P0.1"), "{l:?}");
+    // The built-in spindle start delay (#83): a dwell after each start.
     let i = l.iter().position(|x| x.ends_with(" M3")).unwrap();
     assert_eq!(l[i + 1], "G4 P3");
-    // Another post does not have the option: the value is ignored.
+    // Another post does not have the blend option: the value is ignored.
+    // It has the start delay.
     let (out, _) = s.post("fluut/linuxcnc-4x", &store, &opts).unwrap();
-    assert!(!out.files[0].contains("G4 P3"));
-    assert_eq!(out.warnings[0].summary, "post definition: 1 warning");
+    assert!(!out.files[0].contains("G64 P0.1"));
+    assert!(out.files[0].contains("G4 P3"));
+    assert_eq!(out.warnings[0].summary(), "post definition: 1 warning");
     assert!(
-        out.warnings[0].details[0]
-            .starts_with("option `spindle_start_delay` is set by shop/router-4x@1.0,"),
+        out.warnings[0].details()[0]
+            .starts_with("option `blend_tolerance` is set by shop/router-4x@1.0,"),
         "{:?}",
         out.warnings
     );

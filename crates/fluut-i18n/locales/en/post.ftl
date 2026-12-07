@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Post warnings (issues #78, #91, #83): what fluut-post reports after posting
+# when it wrote something differently from the toolpath, or left it out.
+# One row per kind: `post-warning-<kind>` is its label, `-one` and `-many`
+# count what it counts. The status bar counts the kinds, not the moves.
+
+post-warning-summary = { $label }: { $amount }
+post-warning-summary-one-toolpath = { $label }: { $amount } in 1 toolpath
+post-warning-summary-toolpaths = { $label }: { $amount } in { $toolpaths } toolpaths
+post-warning-at-toolpath = Setup "{ $setup }", toolpath "{ $toolpath }": { $amount }; { $reason }
+post-warning-at-program = In the program: { $amount }; { $reason }
+
+post-warning-post_definition = post definition
+post-warning-post_definition-one = 1 warning
+post-warning-post_definition-many = { $count } warnings
+post-warning-arcs_as_lines = arcs written as lines
+post-warning-arcs_as_lines-one = 1 move
+post-warning-arcs_as_lines-many = { $count } moves
+post-warning-helixes_as_lines = helixes written as lines
+post-warning-helixes_as_lines-one = 1 move
+post-warning-helixes_as_lines-many = { $count } moves
+post-warning-splines_as_lines = splines written as lines
+post-warning-splines_as_lines-one = 1 move
+post-warning-splines_as_lines-many = { $count } moves
+post-warning-dwells_dropped = dwells left out
+post-warning-dwells_dropped-one = 1 dwell
+post-warning-dwells_dropped-many = { $count } dwells
+post-warning-dwells_clamped = dwells clamped
+post-warning-dwells_clamped-one = 1 dwell
+post-warning-dwells_clamped-many = { $count } dwells
+post-warning-manual_nc_dropped = manual NC items left out
+post-warning-manual_nc_dropped-one = 1 item
+post-warning-manual_nc_dropped-many = { $count } items
+post-warning-optional_stops_as_stops = optional stops written as stops
+post-warning-optional_stops_as_stops-one = 1 stop
+post-warning-optional_stops_as_stops-many = { $count } stops
+post-warning-optional_stops_dropped = optional stops left out
+post-warning-optional_stops_dropped-one = 1 stop
+post-warning-optional_stops_dropped-many = { $count } stops
+post-warning-spindle_speeds_clamped = spindle speeds clamped
+post-warning-spindle_speeds_clamped-one = 1 speed
+post-warning-spindle_speeds_clamped-many = { $count } speeds
+post-warning-spindle_codes_dropped = spindle starts and stops left out
+post-warning-spindle_codes_dropped-one = 1 start or stop
+post-warning-spindle_codes_dropped-many = { $count } starts and stops
+post-warning-coolant_dropped = coolant left out
+post-warning-coolant_dropped-one = 1 time
+post-warning-coolant_dropped-many = { $count } times
+post-warning-feeds_clamped = feeds clamped
+post-warning-feeds_clamped-one = 1 move
+post-warning-feeds_clamped-many = { $count } moves
+post-warning-retracts_in_work_coordinates = safe retracts in work coordinates
+post-warning-retracts_in_work_coordinates-one = 1 retract
+post-warning-retracts_in_work_coordinates-many = { $count } retracts
+post-warning-parks_dropped = parks left out
+post-warning-parks_dropped-one = 1 park
+post-warning-parks_dropped-many = { $count } parks
+post-warning-probes_as_prompts = touch plate re-probes written as stops
+post-warning-probes_as_prompts-one = 1 re-probe
+post-warning-probes_as_prompts-many = { $count } re-probes
+
+# Why: the reason after each Setup and toolpath.
+post-reason-arc-tilted = the arc is in a tilted plane, which G2 and G3 cannot write
+post-reason-helix-tilted = the helix is in a tilted plane, which G2 and G3 cannot write
+post-reason-arc-rapid = it is a rapid move, and G2 and G3 move only at a feed
+post-reason-arcs-off = the post writes no arcs (arcs.enabled = false)
+post-reason-helixes-off = the post writes no helixes (helix.enabled = false)
+post-reason-arcs-plane = the post writes no arcs in the { $plane } plane (arcs.planes)
+post-reason-helixes-plane = the post writes no helixes in the { $plane } plane (helix.planes)
+post-reason-arc-radius-small = the radius is below arcs.min_radius
+post-reason-arc-radius-large = the radius is above arcs.max_radius
+post-reason-arc-too-short = it is too short for the post's decimals
+post-reason-arc-radius-check = rounded to the post's decimals, it fails the radius check (arcs.radius_tolerance)
+post-reason-splines = FluutCAM writes no spline codes
+post-reason-no-dwell-block = the post has no `dwell` block
+post-reason-start-delay-no-dwell = the post has no `dwell` block, so the spindle start delay is left out
+post-reason-dwell-min = the controller's shortest dwell is { $min } s (dwell.min), so the dwell is longer than asked
+post-reason-dwell-max = the controller's longest dwell is { $max } s (dwell.max), so the dwell is shorter than asked
+post-reason-no-manual-nc-block = the post has no `manual_nc` block
+post-reason-optional-stop-as-stop = the controller has no optional stop, so the machine stops here every time (optional_stop.method = "stop")
+post-reason-optional-stop-dropped = the controller has no optional stop, so the machine does not stop here (optional_stop.method = "drop")
+post-reason-spindle-min = the controller's lowest spindle speed is { $min } rev/min (spindle.min_rpm)
+post-reason-spindle-max = the controller's highest spindle speed is { $max } rev/min (spindle.max_rpm)
+post-reason-spindle-not-controlled = the controller does not switch the spindle (spindle.controlled = false), and the post has no `spindle_prompt` block to ask you
+post-reason-no-spindle-on-block = the post has no `spindle_on` block
+post-reason-no-spindle-off-block = the post has no `spindle_off` block
+post-reason-coolant-flood = the controller has no flood coolant (coolant.kinds)
+post-reason-coolant-mist = the controller has no mist coolant (coolant.kinds)
+post-reason-no-coolant-block = the post has no `coolant_on` block
+post-reason-feed-max = the controller's highest feed is { $max } mm/min (feed.max)
+post-reason-probe-as-prompt = the machine has a touch plate, but the post has no probing cycle (probe.g38_2), so the re-probe is a stop that asks for Z zero
+post-reason-retract-pause = the post has no G53 (machine_moves.g53), so the retract before the tool change goes to the highest safe Z in work coordinates
+post-reason-retract-end = the post has no G53 (machine_moves.g53), so the retract at the end of the program goes to the highest safe Z in work coordinates
+post-reason-park-pause = the post has no park position (park.method = "none"), so the tool stops for the change where it is
+post-reason-park-end = the post has no park position (park.method = "none"), so the machine does not park at the end of the program

@@ -19,6 +19,7 @@
 //! the post declares it.
 
 use crate::job::PostJob;
+use fluut_i18n::{Catalog, shared_english};
 use std::fmt;
 
 #[cfg(test)]
@@ -56,6 +57,9 @@ pub enum Capability {
     /// A block that turns the rotary axis to a Setup's index angle.
     RotaryIndex,
     Dwell,
+    /// The shortest and longest dwell the controller takes (#83): a dwell
+    /// outside is written at the limit, with a warning.
+    DwellRange,
     /// Manual NC items: stops, comments, dwells, text passed through.
     ManualNc,
     /// The program's end code (M30, M2, or nothing on purpose). A post that
@@ -88,10 +92,27 @@ pub enum Capability {
     /// Spline moves. No post key declares them: spline output is out of
     /// scope (spec 05 OQ-07), so every spline is written as lines (#91).
     Splines,
+    /// Whether the controller's M1 is an optional stop (#83). Where it is
+    /// not, an optional stop is written as a stop or left out, with a
+    /// warning.
+    OptionalStop,
+    /// The spindle speeds the controller takes (#83): a speed outside is
+    /// written at the limit, with a warning.
+    SpindleRange,
+    /// Whether the controller switches the spindle, and the codes that do
+    /// (#83). Without them a start or stop is a prompt (the `spindle_prompt`
+    /// block), or left out with a warning.
+    SpindleControl,
+    /// The coolant kinds the controller switches (#83); another kind is
+    /// left out, with a warning.
+    Coolant,
+    /// The highest feed the controller takes (#83): a feed above it is
+    /// written at it, with a warning.
+    FeedLimit,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 20] = [
+    pub const ALL: [Capability; 26] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -112,6 +133,12 @@ impl Capability {
         Capability::WorkOffsets,
         Capability::Dialect,
         Capability::Splines,
+        Capability::DwellRange,
+        Capability::OptionalStop,
+        Capability::SpindleRange,
+        Capability::SpindleControl,
+        Capability::Coolant,
+        Capability::FeedLimit,
     ];
 
     pub fn id(self) -> &'static str {
@@ -136,6 +163,12 @@ impl Capability {
             Capability::WorkOffsets => "work_offsets",
             Capability::Dialect => "dialect",
             Capability::Splines => "splines",
+            Capability::DwellRange => "dwell_range",
+            Capability::OptionalStop => "optional_stop",
+            Capability::SpindleRange => "spindle_range",
+            Capability::SpindleControl => "spindle_control",
+            Capability::Coolant => "coolant",
+            Capability::FeedLimit => "feed_limit",
         }
     }
 
@@ -193,6 +226,17 @@ impl Capability {
                 "dialect.percent",
             ],
             Capability::Splines => &[],
+            Capability::DwellRange => &["dwell.min", "dwell.max"],
+            Capability::OptionalStop => &["optional_stop.method"],
+            Capability::SpindleRange => &["spindle.min_rpm", "spindle.max_rpm"],
+            Capability::SpindleControl => &[
+                "spindle.controlled",
+                "blocks.spindle_on",
+                "blocks.spindle_off",
+                "blocks.spindle_prompt",
+            ],
+            Capability::Coolant => &["coolant.kinds", "blocks.coolant_on"],
+            Capability::FeedLimit => &["feed.max"],
         }
     }
 
@@ -207,7 +251,11 @@ impl Capability {
             | Capability::ProgramForm
             | Capability::MachineMoves
             | Capability::Probe
-            | Capability::Splines => Fallback::Emulate,
+            | Capability::Splines
+            | Capability::DwellRange
+            | Capability::OptionalStop
+            | Capability::SpindleRange
+            | Capability::FeedLimit => Fallback::Emulate,
             Capability::Tapping
             | Capability::CutterComp
             | Capability::Rotary
@@ -216,25 +264,39 @@ impl Capability {
             | Capability::ToolChange
             | Capability::WorkOffsets
             | Capability::Dialect => Fallback::Refuse,
-            Capability::Dwell | Capability::ManualNc | Capability::Park => Fallback::Drop,
+            Capability::Dwell
+            | Capability::ManualNc
+            | Capability::Park
+            | Capability::SpindleControl
+            | Capability::Coolant => Fallback::Drop,
         }
     }
 
-    /// The warning it gives when a move is written differently from the
-    /// toolpath, or something is left out (#91). Splitting lines and sweeps,
-    /// expanding cycles and turning with a rapid make the same motion, so
-    /// they do not warn.
-    pub fn warning(self) -> Option<WarningKind> {
+    /// The warnings it gives when a move is written differently from the
+    /// toolpath, or something is left out or clamped (#91, #83). Splitting
+    /// lines and sweeps, expanding cycles and turning with a rapid make the
+    /// same motion, so they do not warn. An optional stop has two: the post
+    /// chooses whether it becomes a stop or is left out.
+    pub fn warnings(self) -> &'static [WarningKind] {
         match self {
-            Capability::Arcs => Some(WarningKind::ArcsAsLines),
-            Capability::Helix => Some(WarningKind::HelixesAsLines),
-            Capability::Splines => Some(WarningKind::SplinesAsLines),
-            Capability::Dwell => Some(WarningKind::DwellsDropped),
-            Capability::ManualNc => Some(WarningKind::ManualNcDropped),
-            Capability::MachineMoves => Some(WarningKind::RetractsInWorkCoordinates),
-            Capability::Park => Some(WarningKind::ParksDropped),
-            Capability::Probe => Some(WarningKind::ProbesAsPrompts),
-            _ => None,
+            Capability::Arcs => &[WarningKind::ArcsAsLines],
+            Capability::Helix => &[WarningKind::HelixesAsLines],
+            Capability::Splines => &[WarningKind::SplinesAsLines],
+            Capability::Dwell => &[WarningKind::DwellsDropped],
+            Capability::DwellRange => &[WarningKind::DwellsClamped],
+            Capability::ManualNc => &[WarningKind::ManualNcDropped],
+            Capability::OptionalStop => &[
+                WarningKind::OptionalStopsAsStops,
+                WarningKind::OptionalStopsDropped,
+            ],
+            Capability::SpindleRange => &[WarningKind::SpindleSpeedsClamped],
+            Capability::SpindleControl => &[WarningKind::SpindleCodesDropped],
+            Capability::Coolant => &[WarningKind::CoolantDropped],
+            Capability::FeedLimit => &[WarningKind::FeedsClamped],
+            Capability::MachineMoves => &[WarningKind::RetractsInWorkCoordinates],
+            Capability::Park => &[WarningKind::ParksDropped],
+            Capability::Probe => &[WarningKind::ProbesAsPrompts],
+            _ => &[],
         }
     }
 }
@@ -255,7 +317,26 @@ pub enum WarningKind {
     HelixesAsLines,
     SplinesAsLines,
     DwellsDropped,
+    /// A dwell outside the controller's range was written at its limit
+    /// (#83).
+    DwellsClamped,
     ManualNcDropped,
+    /// An optional stop was written as a stop: the controller's M1 is not
+    /// one (#83).
+    OptionalStopsAsStops,
+    /// An optional stop was left out (#83).
+    OptionalStopsDropped,
+    /// A spindle speed outside the controller's range was written at its
+    /// limit (#83).
+    SpindleSpeedsClamped,
+    /// A spindle start or stop was left out: the post has no code for it,
+    /// or the controller does not switch the spindle and the post has no
+    /// prompt (#83).
+    SpindleCodesDropped,
+    /// Coolant the post cannot switch on was left out (#83).
+    CoolantDropped,
+    /// A feed above the controller's highest was written at it (#83).
+    FeedsClamped,
     /// The retract before a pause went to the safe Z in work coordinates:
     /// the post has no G53.
     RetractsInWorkCoordinates,
@@ -267,18 +348,27 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 9] = [
+    pub const ALL: [WarningKind; 16] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
         WarningKind::SplinesAsLines,
         WarningKind::DwellsDropped,
+        WarningKind::DwellsClamped,
         WarningKind::ManualNcDropped,
+        WarningKind::OptionalStopsAsStops,
+        WarningKind::OptionalStopsDropped,
+        WarningKind::SpindleSpeedsClamped,
+        WarningKind::SpindleCodesDropped,
+        WarningKind::CoolantDropped,
+        WarningKind::FeedsClamped,
         WarningKind::RetractsInWorkCoordinates,
         WarningKind::ParksDropped,
         WarningKind::ProbesAsPrompts,
     ];
 
+    /// Also the catalog id's tail: `post-warning-<id>` is the label, and
+    /// `post-warning-<id>-one` and `-many` count what it counts.
     pub fn id(self) -> &'static str {
         match self {
             WarningKind::PostDefinition => "post_definition",
@@ -286,65 +376,170 @@ impl WarningKind {
             WarningKind::HelixesAsLines => "helixes_as_lines",
             WarningKind::SplinesAsLines => "splines_as_lines",
             WarningKind::DwellsDropped => "dwells_dropped",
+            WarningKind::DwellsClamped => "dwells_clamped",
             WarningKind::ManualNcDropped => "manual_nc_dropped",
+            WarningKind::OptionalStopsAsStops => "optional_stops_as_stops",
+            WarningKind::OptionalStopsDropped => "optional_stops_dropped",
+            WarningKind::SpindleSpeedsClamped => "spindle_speeds_clamped",
+            WarningKind::SpindleCodesDropped => "spindle_codes_dropped",
+            WarningKind::CoolantDropped => "coolant_dropped",
+            WarningKind::FeedsClamped => "feeds_clamped",
             WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
             WarningKind::ParksDropped => "parks_dropped",
             WarningKind::ProbesAsPrompts => "probes_as_prompts",
         }
     }
 
-    /// The start of the summary.
-    pub fn label(self) -> &'static str {
-        match self {
-            WarningKind::PostDefinition => "post definition",
-            WarningKind::ArcsAsLines => "arcs written as lines",
-            WarningKind::HelixesAsLines => "helixes written as lines",
-            WarningKind::SplinesAsLines => "splines written as lines",
-            WarningKind::DwellsDropped => "dwells left out",
-            WarningKind::ManualNcDropped => "manual NC items left out",
-            WarningKind::RetractsInWorkCoordinates => "safe retracts in work coordinates",
-            WarningKind::ParksDropped => "parks left out",
-            WarningKind::ProbesAsPrompts => "touch plate re-probes written as stops",
-        }
+    /// The start of the summary, such as "arcs written as lines".
+    pub fn label_in(self, c: &Catalog) -> String {
+        c.get(&format!("post-warning-{}", self.id()))
     }
 
-    /// What is counted, singular and plural.
-    fn unit(self, n: usize) -> &'static str {
-        let (one, many) = match self {
-            WarningKind::PostDefinition => ("warning", "warnings"),
-            WarningKind::ArcsAsLines
-            | WarningKind::HelixesAsLines
-            | WarningKind::SplinesAsLines => ("move", "moves"),
-            WarningKind::DwellsDropped => ("dwell", "dwells"),
-            WarningKind::ManualNcDropped => ("item", "items"),
-            WarningKind::RetractsInWorkCoordinates => ("retract", "retracts"),
-            WarningKind::ParksDropped => ("park", "parks"),
-            WarningKind::ProbesAsPrompts => ("re-probe", "re-probes"),
-        };
-        if n == 1 { one } else { many }
+    /// What is counted, with the count: "1 move", "214 moves".
+    fn amount(self, c: &Catalog, n: usize) -> String {
+        let form = if n == 1 { "one" } else { "many" };
+        c.format(
+            &format!("post-warning-{}-{form}", self.id()),
+            &[("count", &n.to_string())],
+        )
     }
 
     /// The capability whose fallback gives it.
     pub fn capability(self) -> Option<Capability> {
         Capability::ALL
             .into_iter()
-            .find(|c| c.warning() == Some(self))
+            .find(|c| c.warnings().contains(&self))
     }
+}
+
+/// Why a fallback happened: a message of the text catalogue
+/// (`fluut-i18n`, `post.ftl`) and its values, or, for the post
+/// definition's own warnings, text as it is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Reason {
+    Message {
+        id: &'static str,
+        args: Vec<(&'static str, String)>,
+    },
+    Text(String),
+}
+
+impl Reason {
+    /// The message `id`, with no values.
+    pub fn msg(id: &'static str) -> Reason {
+        Reason::Message {
+            id,
+            args: Vec::new(),
+        }
+    }
+
+    /// The message `id` with one value.
+    pub fn with(id: &'static str, name: &'static str, value: String) -> Reason {
+        Reason::Message {
+            id,
+            args: vec![(name, value)],
+        }
+    }
+
+    pub fn text_in(&self, c: &Catalog) -> String {
+        match self {
+            Reason::Message { id, args } => {
+                let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                c.format(id, &args)
+            }
+            // Not in the catalogue: shown as it is.
+            Reason::Text(t) => t.clone(),
+        }
+    }
+}
+
+/// Where one count of a warning happened, how many, and why.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct WarningItem {
+    /// The Setup and toolpath, or `None` for the program's own lines.
+    pub place: Option<(String, String)>,
+    pub count: usize,
+    pub reason: Reason,
 }
 
 /// The warnings of one kind after posting: a summary such as "arcs written
 /// as lines: 214 moves in 3 toolpaths", and one detail line per Setup,
-/// toolpath and reason, in program order.
+/// toolpath and reason, in program order. The text comes from the text
+/// catalogue: [`PostWarning::summary_in`] and [`PostWarning::details_in`]
+/// for the user's language, [`PostWarning::summary`] and
+/// [`PostWarning::details`] for English.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PostWarning {
     pub kind: WarningKind,
-    pub summary: String,
-    pub details: Vec<String>,
+    /// How many in all: moves, dwells, items.
+    pub count: usize,
+    /// In how many toolpaths; 0 when none is named.
+    pub toolpaths: usize,
+    pub items: Vec<WarningItem>,
+}
+
+impl PostWarning {
+    pub fn summary_in(&self, c: &Catalog) -> String {
+        let label = self.kind.label_in(c);
+        let amount = self.kind.amount(c, self.count);
+        let toolpaths = self.toolpaths.to_string();
+        let (id, args): (&str, Vec<(&str, &str)>) = match self.toolpaths {
+            0 => ("post-warning-summary", vec![]),
+            1 => ("post-warning-summary-one-toolpath", vec![]),
+            _ => (
+                "post-warning-summary-toolpaths",
+                vec![("toolpaths", toolpaths.as_str())],
+            ),
+        };
+        let mut args = args;
+        args.extend([("label", label.as_str()), ("amount", amount.as_str())]);
+        c.format(id, &args)
+    }
+
+    /// One line per item: `Setup "Top", toolpath "Pocket": 3 moves; why`,
+    /// or the post definition's warning as it is.
+    pub fn details_in(&self, c: &Catalog) -> Vec<String> {
+        self.items
+            .iter()
+            .map(|i| {
+                let reason = i.reason.text_in(c);
+                if self.kind == WarningKind::PostDefinition {
+                    return reason;
+                }
+                let amount = self.kind.amount(c, i.count);
+                match &i.place {
+                    Some((setup, toolpath)) => c.format(
+                        "post-warning-at-toolpath",
+                        &[
+                            ("setup", setup),
+                            ("toolpath", toolpath),
+                            ("amount", &amount),
+                            ("reason", &reason),
+                        ],
+                    ),
+                    None => c.format(
+                        "post-warning-at-program",
+                        &[("amount", &amount), ("reason", &reason)],
+                    ),
+                }
+            })
+            .collect()
+    }
+
+    /// The summary in English.
+    pub fn summary(&self) -> String {
+        self.summary_in(shared_english())
+    }
+
+    /// The detail lines in English.
+    pub fn details(&self) -> Vec<String> {
+        self.details_in(shared_english())
+    }
 }
 
 impl fmt::Display for PostWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.summary)
+        f.write_str(&self.summary())
     }
 }
 
@@ -353,7 +548,7 @@ impl fmt::Display for PostWarning {
 struct Record {
     kind: WarningKind,
     at: Option<(usize, usize)>,
-    reason: String,
+    reason: Reason,
     count: usize,
 }
 
@@ -363,14 +558,10 @@ pub struct Fallbacks {
     records: Vec<Record>,
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 impl Fallbacks {
     /// Counts one fallback of `kind` in toolpath `at` (Setup and toolpath
     /// index), for `reason`.
-    pub fn record(&mut self, kind: WarningKind, at: Option<(usize, usize)>, reason: &str) {
+    pub fn record(&mut self, kind: WarningKind, at: Option<(usize, usize)>, reason: Reason) {
         match self
             .records
             .iter_mut()
@@ -380,7 +571,7 @@ impl Fallbacks {
             None => self.records.push(Record {
                 kind,
                 at,
-                reason: reason.to_owned(),
+                reason,
                 count: 1,
             }),
         }
@@ -396,16 +587,18 @@ impl Fallbacks {
     pub fn group(&self, job: &PostJob, definition: &[String]) -> Vec<PostWarning> {
         let mut out = Vec::new();
         if !definition.is_empty() {
-            let k = WarningKind::PostDefinition;
             out.push(PostWarning {
-                kind: k,
-                summary: format!(
-                    "{}: {} {}",
-                    k.label(),
-                    definition.len(),
-                    k.unit(definition.len())
-                ),
-                details: definition.to_vec(),
+                kind: WarningKind::PostDefinition,
+                count: definition.len(),
+                toolpaths: 0,
+                items: definition
+                    .iter()
+                    .map(|d| WarningItem {
+                        place: None,
+                        count: 1,
+                        reason: Reason::Text(d.clone()),
+                    })
+                    .collect(),
             });
         }
         let mut kinds: Vec<WarningKind> = Vec::new();
@@ -416,41 +609,32 @@ impl Fallbacks {
         }
         for k in kinds {
             let recs: Vec<&Record> = self.records.iter().filter(|r| r.kind == k).collect();
-            let n: usize = recs.iter().map(|r| r.count).sum();
             let mut paths: Vec<(usize, usize)> = Vec::new();
             for at in recs.iter().filter_map(|r| r.at) {
                 if !paths.contains(&at) {
                     paths.push(at);
                 }
             }
-            let mut summary = format!("{}: {n} {}", k.label(), k.unit(n));
-            if !paths.is_empty() {
-                summary.push_str(&format!(
-                    " in {}",
-                    plural(paths.len(), "toolpath", "toolpaths")
-                ));
-            }
-            let details = recs
+            let items = recs
                 .iter()
-                .map(|r| {
-                    let place = r.at.map_or_else(
-                        || "In the program".to_owned(),
-                        |(s, t)| {
-                            let setup = job.setups.get(s);
-                            let sname = setup.map_or("", |x| x.name.as_str());
-                            let tname = setup
-                                .and_then(|x| x.toolpaths.get(t))
-                                .map_or("", |x| x.name.as_str());
-                            format!("Setup \"{sname}\", toolpath \"{tname}\"")
-                        },
-                    );
-                    format!("{place}: {} {}; {}", r.count, k.unit(r.count), r.reason)
+                .map(|r| WarningItem {
+                    place: r.at.map(|(s, t)| {
+                        let setup = job.setups.get(s);
+                        let sname = setup.map_or("", |x| x.name.as_str());
+                        let tname = setup
+                            .and_then(|x| x.toolpaths.get(t))
+                            .map_or("", |x| x.name.as_str());
+                        (sname.to_owned(), tname.to_owned())
+                    }),
+                    count: r.count,
+                    reason: r.reason.clone(),
                 })
                 .collect();
             out.push(PostWarning {
                 kind: k,
-                summary,
-                details,
+                count: recs.iter().map(|r| r.count).sum(),
+                toolpaths: paths.len(),
+                items,
             });
         }
         out

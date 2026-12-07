@@ -20,7 +20,7 @@ pub mod post;
 pub mod reference;
 pub mod template;
 
-pub use capability::{Capability, Fallback, PostWarning, WarningKind};
+pub use capability::{Capability, Fallback, PostWarning, Reason, WarningItem, WarningKind};
 pub use emit::{
     DialectError, DialectGroup, DialectLine, EmitError, LineMapEntry, PostOutput, post,
 };

@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Holes)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.4, fluut/linuxcnc@1.2)
-(Post hash: sha256:2d0e4e2d922bbf59d29c3d50405670969eaca8f528dfd6c4c41097da35314f92)
+(Layers: fluut/gcode@1.5, fluut/linuxcnc@1.2)
+(Post hash: sha256:6c387afe7ad9c8837c0f759f4bc8ba79ab90c6eadfeb59c0cd3e0d084af944cb)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01

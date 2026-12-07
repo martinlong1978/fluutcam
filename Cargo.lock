@@ -1706,6 +1706,7 @@ name = "fluut-post"
 version = "0.2.0-beta.2"
 dependencies = [
  "fluut-geom",
+ "fluut-i18n",
  "fluut-model",
  "fluut-path",
  "libm",

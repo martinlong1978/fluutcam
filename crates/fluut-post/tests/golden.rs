@@ -9,7 +9,7 @@ use fluut_model::{DefRef, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
-use fluut_post::{CompiledPost, MachineInfo, Post, Provenance, post, resolve_post};
+use fluut_post::{CompiledPost, MachineInfo, Post, Provenance, WarningKind, post, resolve_post};
 use std::path::PathBuf;
 
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
@@ -34,7 +34,8 @@ fn golden_machine(name: &str, store: &MemStore, id: &str, set: impl Fn(&mut Mach
     let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
     set(&mut job.machine);
     let out = post(&job, &cp).unwrap();
-    assert!(out.warnings.is_empty(), "{name}: {:?}", out.warnings);
+    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    assert_eq!(kinds, fallbacks(id), "{name}: {:?}", out.warnings);
     for text in &out.files {
         passes_its_dialect(name, &cp, text);
     }
@@ -44,6 +45,19 @@ fn golden_machine(name: &str, store: &MemStore, id: &str, set: impl Fn(&mut Mach
         for (k, text) in out.files.iter().enumerate() {
             compare(&format!("{name}.{}.nc", k + 1), text);
         }
+    }
+}
+
+/// The warnings each post gives on the reference program: none, except
+/// grbl, which has no mist coolant and whose M1 is ignored (#83).
+fn fallbacks(id: &str) -> Vec<WarningKind> {
+    if id == "fluut/grbl" {
+        vec![
+            WarningKind::CoolantDropped,
+            WarningKind::OptionalStopsAsStops,
+        ]
+    } else {
+        Vec::new()
     }
 }
 
@@ -331,5 +345,37 @@ fn every_builtin_posts_within_its_dialect() {
                 passes_its_dialect(id, &cp, text);
             }
         }
+    }
+}
+
+/// What each built-in post declares of its controller's codes (#83, D18):
+/// grbl has flood coolant only (M7 is a build option, off by default), and
+/// accepts M1 but ignores it, so an optional stop is a stop there.
+#[test]
+fn builtin_controller_codes() {
+    use fluut_post::post::{CoolantKind as C, OptionalStopMethod as M};
+    let s = builtin_store();
+    for (id, kinds, stop) in [
+        ("fluut/gcode", &[C::Flood, C::Mist][..], M::Native),
+        ("fluut/linuxcnc", &[C::Flood, C::Mist][..], M::Native),
+        ("fluut/linuxcnc-4x", &[C::Flood, C::Mist][..], M::Native),
+        ("fluut/grbl", &[C::Flood][..], M::Stop),
+    ] {
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        let p = Post::load(&r).unwrap().post;
+        assert_eq!(p.coolant.kinds, kinds, "{id}");
+        assert_eq!(p.optional_stop.method, stop, "{id}");
+        assert!(p.spindle.controlled, "{id}");
+        assert_eq!(p.dwell.max, 0.0, "{id}");
+        assert!(p.options.contains_key("spindle_start_delay"), "{id}");
+        assert_eq!(
+            p.dialect
+                .as_ref()
+                .unwrap()
+                .m_codes
+                .contains(&"M7".to_owned()),
+            kinds.contains(&C::Mist),
+            "{id}"
+        );
     }
 }

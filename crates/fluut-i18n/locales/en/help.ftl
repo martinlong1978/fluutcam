@@ -14,7 +14,7 @@ help-tool_params-feed-ramp = Feed while the tool ramps into the material. Left e
 help-tool_params-feed-lead_in = Feed on the lead-in move. Left empty, it is the cut feed.
 help-tool_params-feed-lead_out = Feed on the lead-out move. Left empty, it is the lead-in feed.
 help-tool_params-feed-transition = Feed on the short moves that link one pass to the next while the tool stays down. Left empty, it is the cut feed.
-help-tool_params-coolant = Coolant to switch on for this toolpath. The post must have a coolant block, or you get a warning.
+help-tool_params-coolant = Coolant to switch on for this toolpath. A post that cannot switch this kind on (Grbl has no mist) leaves it out, with a warning.
 
 # Geometry group
 help-geometry-drive_faces = The faces this toolpath machines. 3-D types machine every face of the Setup's bodies when this is empty; 2-D types need something selected. In the app, click Pick, then click faces on the model.
