@@ -154,11 +154,15 @@ fn the_reference_suite_is_written_as_it_is() {
         let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
         let w = post(&job, &cp).map(|o| o.warnings);
         if let Ok(w) = w {
-            // A post without arcs or cycles warns for those alone.
+            // A post without arcs or cycles warns for those alone, and grbl
+            // for the mist coolant and the optional stop it has not (#83).
             assert!(
                 w.iter().all(|w| matches!(
                     w.kind,
-                    WarningKind::ArcsAsLines | WarningKind::HelixesAsLines
+                    WarningKind::ArcsAsLines
+                        | WarningKind::HelixesAsLines
+                        | WarningKind::CoolantDropped
+                        | WarningKind::OptionalStopsAsStops
                 )),
                 "{id}: {w:?}"
             );
@@ -179,20 +183,20 @@ fn splines_tilted_arcs_and_rapid_arcs_warn_grouped_per_kind() {
     assert_eq!(w.len(), 3, "{w:?}");
     let s = of(&w, WarningKind::SplinesAsLines);
     assert_eq!(
-        s.summary,
+        s.summary(),
         "splines written as lines: 3 moves in 2 toolpaths"
     );
     assert_eq!(
-        s.details[0],
+        s.details()[0],
         "Setup \"Top\", toolpath \"Curves\": 2 moves; FluutCAM writes no spline codes"
     );
     let arcs = of(&w, WarningKind::ArcsAsLines);
     assert_eq!(
-        arcs.summary,
+        arcs.summary(),
         "arcs written as lines: 2 moves in 2 toolpaths"
     );
     assert_eq!(
-        arcs.details,
+        arcs.details(),
         [
             "Setup \"Top\", toolpath \"Tilted\": 1 move; \
              the arc is in a tilted plane, which G2 and G3 cannot write",
@@ -202,7 +206,7 @@ fn splines_tilted_arcs_and_rapid_arcs_warn_grouped_per_kind() {
     );
     let helix = of(&w, WarningKind::HelixesAsLines);
     assert_eq!(
-        helix.summary,
+        helix.summary(),
         "helixes written as lines: 1 move in 1 toolpath"
     );
 }
@@ -217,7 +221,7 @@ fn arcs_that_fail_the_radius_check_after_rounding_warn_once_per_move() {
     let w = post(&job, &cp).unwrap().warnings;
     let arcs = of(&w, WarningKind::ArcsAsLines);
     assert!(
-        arcs.details.iter().any(|d| d.ends_with(
+        arcs.details().iter().any(|d| d.ends_with(
             "rounded to the post's decimals, it fails the radius check \
              (arcs.radius_tolerance)"
         )),
@@ -225,7 +229,10 @@ fn arcs_that_fail_the_radius_check_after_rounding_warn_once_per_move() {
     );
     // The two-turn helix is split into several arcs but is one move.
     if let Some(h) = w.iter().find(|w| w.kind == WarningKind::HelixesAsLines) {
-        assert_eq!(h.summary, "helixes written as lines: 1 move in 1 toolpath");
+        assert_eq!(
+            h.summary(),
+            "helixes written as lines: 1 move in 1 toolpath"
+        );
     }
 }
 
@@ -246,7 +253,7 @@ fn an_arc_too_short_for_the_decimals_warns() {
     job.setups[0].toolpaths.push(t);
     let w = post(&job, &cp).unwrap().warnings;
     assert_eq!(
-        of(&w, WarningKind::ArcsAsLines).details,
+        of(&w, WarningKind::ArcsAsLines).details(),
         ["Setup \"Top\", toolpath \"Tiny\": 1 move; it is too short for the post's decimals"]
     );
 }

@@ -617,7 +617,7 @@ fn a_post_imported_before_the_end_block_posts_with_a_warning() {
     assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
     let w = &out.warnings[0];
     assert_eq!(w.kind, fluut_post::WarningKind::PostDefinition);
-    assert!(w.details[0].contains("import the post again"), "{w:?}");
+    assert!(w.details()[0].contains("import the post again"), "{w:?}");
 }
 
 /// Posts `c` with the reference suite.

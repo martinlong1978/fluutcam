@@ -685,8 +685,9 @@ fn is_code(s: &str) -> bool {
         && !s.ends_with('.')
         && s != "post.all"
         && s != "sim.{}"
-        // A file name, not a code.
+        // File names, not codes.
         && s != "project.fluut"
+        && s != "post.ftl"
         && s.chars().all(|c| {
             c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '{' | '}')
         })

@@ -45,7 +45,8 @@ pub fn locale() -> Locale {
     LOCALE.with(|c| c.borrow().clone())
 }
 
-fn catalog() -> &'static Catalog {
+/// The catalog of the window's language.
+pub fn catalog() -> &'static Catalog {
     static ENGLISH: OnceLock<Catalog> = OnceLock::new();
     static PSEUDO: OnceLock<Catalog> = OnceLock::new();
     match lang() {

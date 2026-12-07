@@ -6,8 +6,8 @@ use super::*;
 fn every_drop_warns_and_every_refusal_does_not() {
     for c in Capability::ALL {
         match c.fallback() {
-            Fallback::Drop => assert!(c.warning().is_some(), "{c}"),
-            Fallback::Refuse => assert!(c.warning().is_none(), "{c}"),
+            Fallback::Drop => assert!(!c.warnings().is_empty(), "{c}"),
+            Fallback::Refuse => assert!(c.warnings().is_empty(), "{c}"),
             Fallback::Emulate => {}
         }
         // Splines alone have no key: no post can declare them (OQ-07).
@@ -20,7 +20,7 @@ fn every_fallback_kind_belongs_to_one_capability() {
     for k in WarningKind::ALL {
         let owners = Capability::ALL
             .into_iter()
-            .filter(|c| c.warning() == Some(k))
+            .filter(|c| c.warnings().contains(&k))
             .count();
         let want = usize::from(k != WarningKind::PostDefinition);
         assert_eq!(owners, want, "{k:?}");
@@ -45,8 +45,8 @@ fn ids_are_unique() {
 fn definition_warnings_are_one_group() {
     let w = Fallbacks::default().group(&PostJob::default(), &["unknown key `x`".into()]);
     assert_eq!(w.len(), 1);
-    assert_eq!(w[0].summary, "post definition: 1 warning");
-    assert_eq!(w[0].details, ["unknown key `x`"]);
+    assert_eq!(w[0].summary(), "post definition: 1 warning");
+    assert_eq!(w[0].details(), ["unknown key `x`"]);
     assert!(
         Fallbacks::default()
             .group(&PostJob::default(), &[])
@@ -63,14 +63,14 @@ fn the_program_end_is_required_and_refused_when_unset() {
         assert!(crate::post::REQUIRED_BLOCKS.contains(&block), "{key}");
     }
     assert_eq!(Capability::ProgramForm.fallback(), Fallback::Emulate);
-    assert!(Capability::ProgramForm.warning().is_none());
+    assert!(Capability::ProgramForm.warnings().is_empty());
 }
 
 #[test]
 fn tool_length_is_refused_without_a_warning() {
     let c = Capability::ToolLength;
     assert_eq!(c.fallback(), Fallback::Refuse);
-    assert!(c.warning().is_none());
+    assert!(c.warnings().is_empty());
     assert!(c.declared_by().contains(&"tool_length.method"));
 }
 
@@ -86,22 +86,101 @@ fn tool_change_park_and_machine_moves_follow_d18() {
     // Without G53 the retract goes to the safe Z in work coordinates.
     assert_eq!(Capability::MachineMoves.fallback(), Fallback::Emulate);
     assert_eq!(
-        Capability::MachineMoves.warning(),
-        Some(WarningKind::RetractsInWorkCoordinates)
+        Capability::MachineMoves.warnings(),
+        [WarningKind::RetractsInWorkCoordinates]
     );
     // Without a park, the tool stops where it is.
     assert_eq!(Capability::Park.fallback(), Fallback::Drop);
-    assert_eq!(Capability::Park.warning(), Some(WarningKind::ParksDropped));
+    assert_eq!(Capability::Park.warnings(), [WarningKind::ParksDropped]);
     // Without G38.2 a touch plate re-probe is the stop that asks for Z.
     assert_eq!(Capability::Probe.fallback(), Fallback::Emulate);
-    assert_eq!(
-        Capability::Probe.warning(),
-        Some(WarningKind::ProbesAsPrompts)
-    );
+    assert_eq!(Capability::Probe.warnings(), [WarningKind::ProbesAsPrompts]);
     assert!(Capability::Probe.declared_by().contains(&"probe.g38_2"));
     assert!(
         Capability::ToolLength
             .declared_by()
             .contains(&"tool_length.touch_off_g43")
     );
+}
+
+/// Every warning kind has its label and its counts in the text catalogue
+/// (#83), so no warning text bypasses it.
+#[test]
+fn every_warning_kind_is_in_the_catalogue() {
+    let c = fluut_i18n::shared_english();
+    for k in WarningKind::ALL {
+        for id in [
+            format!("post-warning-{}", k.id()),
+            format!("post-warning-{}-one", k.id()),
+            format!("post-warning-{}-many", k.id()),
+        ] {
+            assert!(c.has(&id), "{id}");
+        }
+    }
+    for id in [
+        "post-warning-summary",
+        "post-warning-summary-one-toolpath",
+        "post-warning-summary-toolpaths",
+        "post-warning-at-toolpath",
+        "post-warning-at-program",
+    ] {
+        assert!(c.has(id), "{id}");
+    }
+}
+
+/// Every reason the emitter gives is a catalogue message.
+#[test]
+fn every_reason_the_emitter_gives_is_in_the_catalogue() {
+    let c = fluut_i18n::shared_english();
+    let src = include_str!("../emit.rs");
+    let src = src.split("#[cfg(test)]\nmod tests;").collect::<String>();
+    let mut n = 0;
+    for lit in src.split('"').skip(1).step_by(2) {
+        if lit.starts_with("post-reason-") || lit.starts_with("post-warning-") {
+            n += 1;
+            assert!(c.has(lit), "{lit}");
+        }
+    }
+    assert!(n >= 20, "only {n} reasons found");
+}
+
+/// The summary and the details read in the user's language: in the
+/// pseudo-locale every piece is the catalogue's.
+#[test]
+fn warnings_read_in_the_catalogue_language() {
+    let mut f = Fallbacks::default();
+    let job = PostJob {
+        setups: vec![crate::job::SetupJob {
+            name: "Top".into(),
+            toolpaths: Vec::new(),
+            ..Default::default()
+        }],
+        ..PostJob::default()
+    };
+    f.record(
+        WarningKind::DwellsClamped,
+        None,
+        Reason::with("post-reason-dwell-max", "max", "327.67".into()),
+    );
+    f.record(
+        WarningKind::DwellsClamped,
+        None,
+        Reason::with("post-reason-dwell-max", "max", "327.67".into()),
+    );
+    let w = f.group(&job, &[]);
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].count, 2);
+    assert_eq!(w[0].summary(), "dwells clamped: 2 dwells");
+    assert_eq!(
+        w[0].details(),
+        [
+            "In the program: 2 dwells; the controller's longest dwell is 327.67 s (dwell.max), \
+          so the dwell is shorter than asked"
+        ]
+    );
+    let p = fluut_i18n::Catalog::pseudo();
+    let s = w[0].summary_in(&p);
+    assert!(s.starts_with('⟦') && !s.contains("dwells clamped"), "{s}");
+    let d = &w[0].details_in(&p)[0];
+    assert!(d.contains("327.67") && !d.contains("longest"), "{d}");
 }

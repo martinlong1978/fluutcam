@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/grbl)
-(Layers: fluut/gcode@1.4, fluut/grbl@1.4)
-(Post hash: sha256:c4b3240105bd7bb9be476477517af13b3ff2a4388a5740038a8d91d09e27bee9)
+(Layers: fluut/gcode@1.5, fluut/grbl@1.5)
+(Post hash: sha256:4a0a4ab6cad9fe0011027700f71338856981aca88b3ac1b2b7d14bbe3c11be9f)
 G21
 G17 G90 G94
 (Top)
@@ -95,17 +95,15 @@ G90
 M0 (Change to T1: 6 mm flat)
 M0 (Set Z zero for T1: 6 mm flat)
 S20000 M3
-M7
 (Finish)
 G0 X0 Y0 Z25
 (Check clamps)
-M1
+M0
 G0 X0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2
 G0 X20 Y20 Z25
 M0
-M9
 M5
 M30

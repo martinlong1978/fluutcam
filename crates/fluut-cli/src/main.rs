@@ -526,8 +526,8 @@ fn post(a: &Args) -> ExitCode {
             }
             // One line per kind, then where it happened (issue #78).
             for w in &output.warnings {
-                eprintln!("warning: post: {}", w.summary);
-                for d in &w.details {
+                eprintln!("warning: post: {}", w.summary());
+                for d in w.details() {
                     eprintln!("  {d}");
                 }
             }

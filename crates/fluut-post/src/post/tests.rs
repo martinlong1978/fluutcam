@@ -500,3 +500,74 @@ fn the_builtin_posts_declare_their_controllers_offsets() {
     // Grbl 1.1 has six (D18).
     assert_eq!(load_builtin("fluut/grbl").work_offsets.list(), nine[..6]);
 }
+
+/// The controller's limits and codes (#83): what a post that declares
+/// nothing gets, and what is wrong with a declaration.
+#[test]
+fn controller_limits_default_to_none_and_are_checked() {
+    let p = load("").unwrap().post;
+    assert_eq!(p.dwell, Dwell::default());
+    assert!(p.spindle.controlled);
+    assert_eq!(
+        (p.spindle.min_rpm, p.spindle.max_rpm, p.feed.max),
+        (0.0, 0.0, 0.0)
+    );
+    assert_eq!(p.coolant.kinds, [CoolantKind::Flood, CoolantKind::Mist]);
+    assert_eq!(p.optional_stop.method, OptionalStopMethod::Native);
+    let p = load(
+        "[dwell]\nmin = 0.01\nmax = 327.67\n[spindle]\ncontrolled = false\nmax_rpm = 24000\n\
+         [coolant]\nkinds = []\n[optional_stop]\nmethod = 'drop'\n[feed]\nmax = 5000",
+    )
+    .unwrap()
+    .post;
+    assert_eq!((p.dwell.min, p.dwell.max), (0.01, 327.67));
+    assert!(!p.spindle.controlled);
+    assert!(p.coolant.kinds.is_empty());
+    assert_eq!(p.optional_stop.method, OptionalStopMethod::Drop);
+    assert_eq!(p.feed.max, 5000.0);
+    let e = errors("[dwell]\nmin = 2\nmax = 1\n[spindle]\nmin_rpm = -1\n[feed]\nmax = -5");
+    for want in [
+        "dwell.min must not be above dwell.max",
+        "spindle.min_rpm must be 0 (no limit) or more",
+        "feed.max must be 0 (no limit) or more",
+    ] {
+        assert!(e.iter().any(|x| x == want), "{want}: {e:?}");
+    }
+}
+
+/// The prompt asks the operator only where the program cannot switch the
+/// spindle, and it cannot be a no-op: the operator must be asked.
+#[test]
+fn the_spindle_prompt_is_for_a_spindle_the_program_cannot_switch() {
+    let prompt = "[blocks.spindle_prompt]\nlines = ['M0']";
+    let e = errors(prompt);
+    assert!(
+        e.iter().any(|x| x.contains("spindle.controlled = true")),
+        "{e:?}"
+    );
+    assert!(load(&format!("{prompt}\n[spindle]\ncontrolled = false")).is_ok());
+    let e = errors("[spindle]\ncontrolled = false\n[blocks.spindle_prompt]\nmode = 'noop'");
+    assert!(
+        e.iter()
+            .any(|x| x.contains("spindle_prompt cannot be a no-op")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn the_spindle_start_delay_is_seconds() {
+    let opt = |v: &str| {
+        format!(
+            "[options.spindle_start_delay]\ntype = 'number'\ndefault = 0\nhelp = 'h'\nvalue = {v}"
+        )
+    };
+    assert!(load(&opt("1.5")).is_ok());
+    let e = errors(&opt("-1"));
+    assert!(
+        e.iter()
+            .any(|x| x.contains("spindle_start_delay must be >= 0")),
+        "{e:?}"
+    );
+    let e = errors("[options.spindle_start_delay]\ntype = 'text'\ndefault = 'x'\nhelp = 'h'");
+    assert!(e.iter().any(|x| x.contains("must be a number")), "{e:?}");
+}

@@ -209,6 +209,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.4** of `fluut/gcode` and `fluut/grbl` adds the `[work_offsets]` section ([Work offsets](#work-offsets)) and takes `G54` to `G59.3` out of `[dialect]`. Their G-code does not change.
 
+**Version 1.5** of `fluut/gcode` and `fluut/grbl` adds the controller's dwell, spindle, coolant, optional stop and feed declarations, and the options `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). The G-code of `fluut/gcode` and `fluut/linuxcnc` does not change. `fluut/grbl` now leaves mist coolant out (`M7`), and writes an optional stop as `M0`, each with a warning.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -232,7 +234,13 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Index turn on a post with no rotary axis | `rotary.enabled`, the `rotary_index` block | Refused: nothing can turn the part | |
 | Splines | nothing: no post writes them | Written as short lines | "splines written as lines" |
 | Dwell | the `dwell` block | Left out | "dwells left out" |
+| Dwell range | `dwell.min`, `dwell.max` | Written at the limit | "dwells clamped" |
 | Manual NC items | the `manual_nc` block | Left out | "manual NC items left out" |
+| Optional stop | `optional_stop.method` | Written as a stop (`M0`), or left out, as the post says | "optional stops written as stops", "optional stops left out" |
+| Spindle range | `spindle.min_rpm`, `spindle.max_rpm` | Written at the limit | "spindle speeds clamped" |
+| Spindle codes | `spindle.controlled`, the `spindle_on`, `spindle_off` and `spindle_prompt` blocks | A stop that asks you to switch the spindle (`spindle_prompt`), or left out | "spindle starts and stops left out" |
+| Coolant | `coolant.kinds`, the `coolant_on` block | Left out | "coolant left out" |
+| Highest feed | `feed.max` | Written at the limit | "feeds clamped" |
 | Program end | the `program_end` block | Refused: every post must say how its program ends | |
 | Tool length offset | `tool_length.method`, `tool_length.touch_off_g43`, `tool_length.m6_applies_length`, the `tool_length` block | `G43 H` is written only where the controller has it | |
 | Tool change style | `tool_change.styles`, `tool_change.m6_note`, the `tool_change`, `tool_pause` and `tool_probe` blocks | Refused: a machine style the post cannot write | |
@@ -306,7 +314,7 @@ remove_m_codes = ["M7"]           # taken out of the parent's m_codes
 
 There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G64"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
 
-`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G64` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant; the list keeps `M7` until posts declare their coolant kinds.
+`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G64`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
 
@@ -380,6 +388,40 @@ help    = "Program number, written as O<n> at the start of the program."
 
 Each file then starts with `%`, `O1234` (when the option is more than 0), the `program_start` lines and the FluutCAM comments, and ends with the footer, the end code and `%`. The `%` and `O` lines never get a line number. A post with `[words.O]` formats the number with it, for example `pad_width = 4` writes `O0012`. When a post splits a long program into several files, each file is a whole program with its own frame, and each next file gets the next program number. The built-in posts write no `%` and no program number: LinuxCNC and grbl read an `O` word as the start of a subroutine.
 
+### Dwell, spindle, coolant, stops and feed
+
+A post says what its controller does with dwells, the spindle, coolant and optional stops, and how fast it can feed. `fluut/gcode` declares:
+
+```toml
+[dwell]
+min = 0                # seconds; 0 is no limit
+max = 0
+
+[spindle]
+controlled = true      # the program switches the spindle
+min_rpm    = 0         # rev/min; 0 is no limit
+max_rpm    = 0
+
+[coolant]
+kinds = ["flood", "mist"]
+
+[optional_stop]
+method = "native"      # native, stop or drop
+
+[feed]
+max = 0                # mm/min; 0 is no limit
+```
+
+- **Dwell.** A dwell is in seconds inside FluutCAM. A block writes `[DWELL]` in seconds or `[DWELL_MS]` in milliseconds, whichever its controller reads (`G4 P[DWELL_MS]` for UCCNC or Masso); a drilling cycle's dwell is `[CYCLE_P]` and `[CYCLE_P_MS]`. A dwell outside `min` and `max` is written at the limit, with the warning "dwells clamped" (Centroid takes 0.01 to 327.67 seconds).
+- **Spindle speed.** A speed outside `min_rpm` and `max_rpm` is written at the limit, with the warning "spindle speeds clamped". The machine's own spindle range is checked when the toolpath is calculated.
+- **Spindle start delay.** The option `spindle_start_delay` (seconds, 0 by default) writes a dwell after each spindle start or change of speed, with the post's `dwell` block. Set it for your machine in its post overrides: `"options.spindle_start_delay.value" = 3`.
+- **A spindle you switch by hand.** With `controlled = false` the program does not switch the spindle: the `spindle_on` and `spindle_off` blocks are not used. The `spindle_prompt` block asks you instead, for example `{ when = "state.spindle_on", line = "M0 (Start the spindle: [S])" }` and `{ when = "!state.spindle_on", line = "M0 (Stop the spindle)" }`. Without it, each start and stop is left out, with the warning "spindle starts and stops left out". A post without a `spindle_on` or `spindle_off` block gets the same warning. `spindle_prompt` cannot be a no-op, and it is an error with `controlled = true`.
+- **Coolant.** `kinds` lists the coolant the controller switches. A toolpath's coolant of another kind is left out, with the warning "coolant left out", and so is coolant on a post without a `coolant_on` block. The code of each kind is an option, since controllers do not agree on it: `coolant_flood_code` (`M8`) and `coolant_mist_code` (`M7`).
+- **Optional stop.** `native`: the `manual_nc` block writes `M1`, which stops only when the controller's optional stop switch is on. Where the controller's `M1` always stops, is ignored or does something else, `stop` writes the optional stop as a stop (`M0`), with the warning "optional stops written as stops", and `drop` leaves it out, with the warning "optional stops left out".
+- **Feed.** A feed above `feed.max` is written at it, with the warning "feeds clamped", one for each move. Rotary feeds (degrees per minute and inverse time) are not checked.
+
+`fluut/linuxcnc` keeps all of this. `fluut/grbl` has flood coolant only, since mist (`M7`) is a build option of Grbl 1.1 that is off by default; a machine whose Grbl has it sets `"coolant.kinds" = ["flood", "mist"]` and `"dialect.add_m_codes" = ["M7"]` in its post overrides. Grbl accepts `M1` and ignores it, so an optional stop would never stop: `fluut/grbl` writes it as `M0`.
+
 ### Tool length
 
 A post says how its controller takes the length of each tool:
@@ -449,22 +491,24 @@ lines = [
 A post can have options: settings that depend on how your controller is set up, or on your shop. Each has a type, a default and a help text:
 
 ```toml
-[options.spindle_start_delay]
+[options.blend_tolerance]
 type    = "number"       # number, text, choice or bool
-default = 0
+default = 0.01
 min     = 0              # numbers only, optional
-max     = 60
-help    = "Seconds to wait after the spindle starts."
+max     = 1
+help    = "Path blending tolerance, mm (G64 P)."
 
-[blocks.spindle_on]
-mode  = "append"
-lines = [{ when = "option.spindle_start_delay > 0", line = "G4 P[option.spindle_start_delay]" }]
+[blocks.header]          # in a post that extends fluut/linuxcnc
+mode         = "patch"
+replace_line = { blend = "G64 P[option.blend_tolerance]" }
 ```
 
 A `choice` option lists its `choices`, for example `choices = ["seconds", "milliseconds"]`. To change an option, set its `value`, without repeating the rest:
 
-- in a post that extends it: `[options.spindle_start_delay]` then `value = 2`;
-- for one machine, in the machine file: `[post_overrides]` then `"options.spindle_start_delay.value" = 2`.
+- in a post that extends it: `[options.blend_tolerance]` then `value = 0.05`;
+- for one machine, in the machine file: `[post_overrides]` then `"options.blend_tolerance.value" = 0.05`.
+
+The built-in posts have three options: `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post. The Machines window does not show options yet: set them in the files.
 
@@ -477,6 +521,8 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 - Showing and changing post options in the Machines window: set them in the post or machine file.
 - A probing cycle on `fluut/gcode` and on controllers without `G38.2` (Mach3 uses `G31`): there the touch plate re-probe is a stop. A post of your own can set `probe.g38_2` and write its controller's probing in `tool_probe_cycle`.
 - Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
+- A counter-clockwise spindle (`M4`): toolpaths always turn the spindle clockwise, so posts do not declare `M4` yet. Air as a coolant kind.
+- A check of rotary feeds (degrees per minute and inverse time) against `feed.max`.
 - Remembering the post you chose in the project: the Post stage's list is a choice for this window, and the project file does not store it.
 - A user folder of definitions shared between projects.
 - More built-in posts (Fanuc, Mach3, Marlin and so on).

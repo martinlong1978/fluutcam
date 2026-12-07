@@ -201,44 +201,44 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-20 A post option, changed by a post and by a machine
 
-- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `delay.post.toml`:
+- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `blend.post.toml`:
 
   ```toml
   format  = "fluut.post/1"
-  id      = "user/delay"
+  id      = "user/blend"
   version = "1.0"
   extends = "fluut/linuxcnc@1"
 
-  [options.spindle_start_delay]
+  [options.blend_tolerance]
   type    = "number"
-  default = 0
+  default = 0.01
   min     = 0
-  max     = 60
-  help    = "Seconds to wait after the spindle starts."
+  max     = 1
+  help    = "Path blending tolerance, mm (G64 P)."
 
-  [blocks.spindle_on]
-  mode  = "append"
-  lines = [{ when = "option.spindle_start_delay > 0", line = "G4 P[option.spindle_start_delay]" }]
+  [blocks.header]
+  mode         = "patch"
+  replace_line = { blend = "G64 P[option.blend_tolerance]" }
   ```
 - **Steps:**
-  1. Run `fluut post boss.fluut --post user/delay -o out.ngc` and look at the lines after `M3`.
-  2. Add `value = 2.5` under `help` in the post and run it again.
-  3. Change `value = 2.5` to `value = 90` and run it again.
-- **Expected:** Step 1: no `G4` after `S… M3` (the default is 0). Step 2: the line after `S… M3` is `G4 P2.5`. Step 3: the command fails, and the error says `options.spindle_start_delay.value must be at most 60`.
+  1. Run `fluut post boss.fluut --post user/blend -o out.ngc` and look at the header.
+  2. Add `value = 0.05` under `help` in the post and run it again.
+  3. Change `value = 0.05` to `value = 2` and run it again.
+- **Expected:** Step 1: the header has `G64 P0.01` (the default). Step 2: it has `G64 P0.05`. Step 3: the command fails, and the error says `options.blend_tolerance.value must be at most 1`.
 - [ ] Pass
 
 ### UAT-PST-21 A machine sets a post option
 
-- **Preconditions:** The `flipside` project copied with its `posts`, `machines` and `tools` folders. Add to `posts/linuxcnc-4x.post.toml` the option and the `spindle_on` block from UAT-PST-20 (without a `value`). In `machines/router-4x.machine.toml` add at the end:
+- **Preconditions:** The `flipside` project copied with its `posts`, `machines` and `tools` folders. Add to `posts/linuxcnc-4x.post.toml` the option and the `header` block from UAT-PST-20 (without a `value`). In `machines/router-4x.machine.toml` add at the end:
 
   ```toml
   [post_overrides]
-  "options.spindle_start_delay.value" = 3
+  "options.blend_tolerance.value" = 0.1
   ```
 - **Steps:**
   1. Run `fluut post flipside.fluut --post shop/linuxcnc-4x -o out.ngc`.
   2. Post the same project with `--post fluut/linuxcnc-4x`.
-- **Expected:** Step 1: `G4 P3` follows each spindle start. Step 2: the post is written, with no `G4` after the spindle start, and a warning `warning: post: post definition: 1 warning` whose next line says the option `spindle_start_delay` is set by the machine but the post does not declare it, so it is ignored.
+- **Expected:** Step 1: the header has `G64 P0.1`. Step 2: the post is written with `G64 P0.01`, and a warning `warning: post: post definition: 1 warning` whose next line says the option `blend_tolerance` is set by the machine but the post does not declare it, so it is ignored.
 - [ ] Pass
 
 ### UAT-PST-22 How a program ends
@@ -485,4 +485,91 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   3. In `flipside.fluut`, change the Setup "Bottom"'s `value = 180` to `value = 0` and run step 1 again.
   4. Undo step 3. Open the project in the window, choose `fluut/linuxcnc` in the Post stage's list and post.
 - **Expected:** Step 1: exit status 1, no `out.ngc`, and the error says `Setup "Bottom": cannot post: the Setup is turned to A180, and the post has no rotary axis (rotary.enabled) or `rotary_index` block to turn the part; choose a post with a rotary axis`. Step 2: exit status 0, and `out4.ngc` has `G0 A0` and `G0 A180`. Step 3: exit status 0: no Setup needs a turn. Step 4: the status bar shows the error of step 1, and no file is written.
+- [ ] Pass
+
+### UAT-PST-36 Mist coolant and an optional stop on Grbl
+
+- **Preconditions:** A copy of `block` in a work folder, with the `machines` folder and `shop/files` machine of UAT-PST-32 (Grbl has no M6). In `block.fluut`, change `fluut/generic-3axis-router@1` to `shop/files@1` and `coolant = "flood"` to `coolant = "mist"`, and add at the end of the file:
+
+  ```toml
+  [[setup.toolpath]]
+  id   = "t9"
+  name = "Look"
+  type = "manual_nc"
+
+    [setup.toolpath.passes]
+    kind = "optional_stop"
+  ```
+- **Steps:**
+  1. Run `fluut post block.fluut --post fluut/linuxcnc -o out.ngc`.
+  2. Run `fluut post block.fluut --post fluut/grbl -o out.gcode`.
+  3. Open the project in the window, choose `fluut/grbl` in the Post stage's list and post.
+- **Expected:** Step 1: exit status 0 and no post warning; `out.ngc` has `M7` after the spindle start of "Pocket", and `M1` near the end. Step 2: exit status 0; `out.gcode` has no `M7` and no `M1`, and has `M0` where `out.ngc` has `M1`. The command prints `warning: post: coolant left out: 1 time in 1 toolpath`, then `Setup "Top", toolpath "Pocket": 1 time; the controller has no mist coolant (coolant.kinds)`, and `warning: post: optional stops written as stops: 1 stop in 1 toolpath`, then a line for "Look" that ends `(optional_stop.method = "stop")`. Step 3: the status bar says `with 2 warnings` (two kinds), and the **Post warnings** window has those two rows.
+- [ ] Pass
+
+### UAT-PST-37 A spindle start delay for one machine
+
+- **Preconditions:** The `flipside` project copied with its `posts`, `machines` and `tools` folders. In `machines/router-4x.machine.toml` add at the end:
+
+  ```toml
+  [post_overrides]
+  "options.spindle_start_delay.value" = 3
+  ```
+- **Steps:**
+  1. Run `fluut post flipside.fluut --post fluut/linuxcnc-4x -o out.ngc`.
+  2. Change `3` to `-1` and run step 1 again.
+- **Expected:** Step 1: exit status 0 and no post warning; the line after each `S… M3` is `G4 P3`. Step 2: the command fails, and the error says `options.spindle_start_delay.value must be at least 0`.
+- [ ] Pass
+
+### UAT-PST-38 Controller limits in a post of your own
+
+- **Preconditions:** A copy of `shaft` in a work folder, with its folders. In `shaft.fluut`, in the toolpath "Check the part", change `kind = "stop"` to `kind = "dwell"` and its `text` line to `dwell_s = 400`. Make `posts/limits.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/limits"
+  version = "1.0"
+  extends = "fluut/linuxcnc-4x@1"
+
+  [dwell]
+  max = 327.67
+
+  [spindle]
+  max_rpm = 10000
+
+  [feed]
+  max = 500
+
+  [blocks.manual_nc]
+  mode         = "patch"
+  replace_line = { dwell = "G4 P[DWELL_MS]" }
+  ```
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post user/limits -o out.ngc`.
+- **Expected:** Exit status 0. The program has `G4 P327670` for the dwell, no `S` above `S10000`, and no `F` above `F500` on a line or arc move (rotary moves keep their feed in degrees per minute). The command prints a warning row for each kind, `warning: post: spindle speeds clamped: 4 speeds in 4 toolpaths`, `warning: post: feeds clamped: … moves in 3 toolpaths` and `warning: post: dwells clamped: 1 dwell in 1 toolpath`, each with lines that name the limit, such as `the controller's highest feed is 500 mm/min (feed.max)`.
+- [ ] Pass
+
+### UAT-PST-39 A spindle you switch by hand
+
+- **Preconditions:** A copy of `boss` in a work folder, with `posts/hand.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/hand"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [spindle]
+  controlled = false
+
+  [blocks.spindle_prompt]
+  lines = [
+    { when = "state.spindle_on", line = "M0 (Start the spindle: [S])" },
+    { when = "!state.spindle_on", line = "M0 (Stop the spindle)" },
+  ]
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/hand -o out.ngc`.
+  2. Delete the `[blocks.spindle_prompt]` table and run step 1 again.
+- **Expected:** Step 1: exit status 0 and no post warning; no `M3` and no `M5`; `M0 (Start the spindle: S18000)` before the first move of the toolpath and `M0 (Stop the spindle)` before the end. Step 2: exit status 0; no `M3`, no `M5` and no spindle stop; the command prints `warning: post: spindle starts and stops left out: 2 starts and stops in 1 toolpath`.
 - [ ] Pass

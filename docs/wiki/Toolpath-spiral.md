@@ -26,7 +26,7 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 | Lead in | `tool_params.feed.lead_in` | mm/min | calculated from feed.cut | Feed on the lead-in move. Left empty, it is the cut feed. Allowed: > 0. Depends on: `feed.cut`. |
 | Lead out | `tool_params.feed.lead_out` | mm/min | calculated from feed.lead_in | Feed on the lead-out move. Left empty, it is the lead-in feed. Allowed: > 0. Depends on: `feed.lead_in`. |
 | Transition | `tool_params.feed.transition` | mm/min | calculated from feed.cut | Feed on the short moves that link one pass to the next while the tool stays down. Left empty, it is the cut feed. Allowed: > 0. Depends on: `feed.cut`. |
-| Coolant | `tool_params.coolant` | `off`, `flood`, `mist` | `off` | Coolant to switch on for this toolpath. The post must have a coolant block, or you get a warning. Depends on: post `coolant_on` event. |
+| Coolant | `tool_params.coolant` | `off`, `flood`, `mist` | `off` | Coolant to switch on for this toolpath. A post that cannot switch this kind on (Grbl has no mist) leaves it out, with a warning. Depends on: post `coolant_on` event. |
 
 ## Geometry
 

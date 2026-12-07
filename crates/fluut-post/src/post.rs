@@ -43,6 +43,14 @@ pub struct Post {
     /// The work offsets the controller has, and how each is written
     /// (issue #82).
     pub work_offsets: WorkOffsets,
+    /// The dwells the controller takes (issue #83).
+    pub dwell: Dwell,
+    /// How the controller runs the spindle (issue #83).
+    pub spindle: Spindle,
+    /// The coolant kinds the controller switches (issue #83).
+    pub coolant: CoolantKinds,
+    /// What the controller's M1 does (issue #83).
+    pub optional_stop: OptionalStop,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
     /// What the controller accepts beyond what the sections above declare
@@ -330,6 +338,97 @@ pub enum RotaryMethod {
 #[serde(default)]
 pub struct Feed {
     pub rotary_method: RotaryMethod,
+    /// The highest feed the controller takes, mm/min; 0 for no limit
+    /// (issue #83). A higher feed of a line, arc or cycle is written at it,
+    /// with a warning.
+    pub max: f64,
+}
+
+/// The dwells a controller takes (issue #83, D18 "Dwell G4"). A dwell is
+/// in seconds inside FluutCAM; templates get it in seconds (`[DWELL]`) and
+/// milliseconds (`[DWELL_MS]`), and each post writes the one its controller
+/// reads.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Dwell {
+    /// The shortest dwell, s; 0 for no limit. A shorter one is written at
+    /// it, with a warning.
+    pub min: f64,
+    /// The longest dwell, s; 0 for no limit. A longer one is written at
+    /// it, with a warning.
+    pub max: f64,
+}
+
+/// How the controller runs the spindle (issue #83, D18 "Spindle").
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[serde(default)]
+pub struct Spindle {
+    /// The program switches the spindle (M3, M5). Where it does not, the
+    /// `spindle_prompt` block asks the operator, or the start or stop is
+    /// left out with a warning.
+    pub controlled: bool,
+    /// The lowest and highest speed the controller takes, rev/min; 0 for
+    /// no limit. A speed outside is written at the limit, with a warning.
+    pub min_rpm: f64,
+    pub max_rpm: f64,
+}
+
+impl Default for Spindle {
+    fn default() -> Spindle {
+        Spindle {
+            controlled: true,
+            min_rpm: 0.0,
+            max_rpm: 0.0,
+        }
+    }
+}
+
+/// A kind of coolant a toolpath can ask for.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoolantKind {
+    Flood,
+    Mist,
+}
+
+/// The coolant kinds the controller switches (issue #83, D18 "Coolant").
+/// The code of each kind is in the `coolant_on` block.
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[serde(default)]
+pub struct CoolantKinds {
+    pub kinds: Vec<CoolantKind>,
+}
+
+impl Default for CoolantKinds {
+    /// RS-274/NGC's two: what a post that declares nothing (an imported
+    /// one) writes in its `coolant_on` block.
+    fn default() -> CoolantKinds {
+        CoolantKinds {
+            kinds: vec![CoolantKind::Flood, CoolantKind::Mist],
+        }
+    }
+}
+
+/// What a post writes for an optional stop (issue #83, D18 "Optional stop
+/// M1 and stop M0").
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionalStopMethod {
+    /// The controller's M1 stops only when its optional stop switch is
+    /// on: the `manual_nc` block writes it.
+    #[default]
+    Native,
+    /// M1 always stops, or does something else: the optional stop is
+    /// written as a stop, with a warning.
+    Stop,
+    /// It is left out, with a warning.
+    Drop,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct OptionalStop {
+    pub method: OptionalStopMethod,
 }
 
 /// The frame of every file (issue #79): `%` lines around it. The program
@@ -728,8 +827,12 @@ pub struct Dialect {
 /// the engine writes `O<n>` at the start of each file, and none for 0.
 pub const O_NUMBER: &str = "o_number";
 
+/// The option that gives the seconds to wait after the spindle starts or
+/// changes speed (issue #83): the engine writes a dwell after `spindle_on`.
+pub const SPINDLE_START_DELAY: &str = "spindle_start_delay";
+
 /// Block names (spec 05 §5.4.1).
-pub const EVENTS: [&str; 39] = [
+pub const EVENTS: [&str; 40] = [
     "program_start",
     "header",
     "footer",
@@ -748,6 +851,7 @@ pub const EVENTS: [&str; 39] = [
     "toolpath_end",
     "spindle_on",
     "spindle_off",
+    "spindle_prompt",
     "coolant_on",
     "coolant_off",
     "rapid",
@@ -794,8 +898,9 @@ pub const REQUIRED_BLOCKS: [&str; 3] = ["rapid", "feed", "program_end"];
 /// asked for or the stop and re-probe of a tool change, so the machine
 /// would cut something else without a word.
 pub fn noop_forbidden(name: &str) -> bool {
-    const BLOCKS: [&str; 11] = [
+    const BLOCKS: [&str; 12] = [
         "tool_pause",
+        "spindle_prompt",
         "tool_probe",
         "tool_probe_cycle",
         "spline",
@@ -812,6 +917,32 @@ pub fn noop_forbidden(name: &str) -> bool {
         || name
             .strip_prefix("first_")
             .is_some_and(|e| FIRST_EVENTS.contains(&e))
+}
+
+/// The engine reads `spindle_start_delay` as seconds: a number, 0 or more.
+fn start_delay_errors(o: &PostOption) -> Vec<String> {
+    use crate::options::OptionType;
+    if o.ty != Some(OptionType::Number) {
+        return vec![format!(
+            "options.{SPINDLE_START_DELAY} must be a number: the seconds to wait after the \
+             spindle starts"
+        )];
+    }
+    // A `min` of 0 or more reports a negative value itself.
+    if o.min.is_some_and(|m| m >= 0.0) {
+        return Vec::new();
+    }
+    let ok = |v: &toml::Value| match v {
+        toml::Value::Integer(i) => *i >= 0,
+        toml::Value::Float(f) => *f >= 0.0,
+        _ => true, // a wrong type is reported by the option itself
+    };
+    [&o.default, &o.value]
+        .into_iter()
+        .flatten()
+        .filter(|v| !ok(v))
+        .map(|v| format!("options.{SPINDLE_START_DELAY} must be >= 0, not {v}"))
+        .collect()
 }
 
 /// The engine writes `o_number` as a program number: a whole number, 0 for
@@ -1054,6 +1185,10 @@ impl Post {
         if let Some(o) = self.options.get(O_NUMBER) {
             e.extend(o_number_errors(o));
         }
+        if let Some(o) = self.options.get(SPINDLE_START_DELAY) {
+            e.extend(start_delay_errors(o));
+        }
+        e.extend(self.limit_errors());
         e.extend(self.tool_change_errors());
         e.extend(self.work_offsets.errors());
         // A post that offers a choice must write it.
@@ -1087,6 +1222,47 @@ impl Post {
                     }
                 }
             }
+        }
+        e
+    }
+
+    /// The controller's limits (#83): each 0 or more, and a lowest no
+    /// higher than a highest.
+    fn limit_errors(&self) -> Vec<String> {
+        let mut e = Vec::new();
+        let pairs = [
+            ("dwell.min", self.dwell.min, "dwell.max", self.dwell.max),
+            (
+                "spindle.min_rpm",
+                self.spindle.min_rpm,
+                "spindle.max_rpm",
+                self.spindle.max_rpm,
+            ),
+        ];
+        for (lo_key, lo, hi_key, hi) in pairs {
+            for (k, v) in [(lo_key, lo), (hi_key, hi)] {
+                if !(v.is_finite() && v >= 0.0) {
+                    e.push(format!("{k} must be 0 (no limit) or more"));
+                }
+            }
+            if lo > 0.0 && hi > 0.0 && lo > hi {
+                e.push(format!("{lo_key} must not be above {hi_key}"));
+            }
+        }
+        if !(self.feed.max.is_finite() && self.feed.max >= 0.0) {
+            e.push("feed.max must be 0 (no limit) or more".to_owned());
+        }
+        if self.spindle.controlled
+            && self
+                .blocks
+                .get("spindle_prompt")
+                .is_some_and(|b| !b.lines.is_empty())
+        {
+            e.push(
+                "blocks.spindle_prompt asks the operator to switch the spindle, but \
+                 spindle.controlled = true: the program switches it"
+                    .to_owned(),
+            );
         }
         e
     }

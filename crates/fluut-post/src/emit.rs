@@ -18,15 +18,15 @@
 //! writes every axis in full.
 
 use crate::arcs::{self, Plane, corrected_centre, principal_plane, radius_error, split};
-use crate::capability::{Capability, Fallbacks, PostWarning, WarningKind};
+use crate::capability::{Capability, Fallbacks, PostWarning, Reason, WarningKind};
 use crate::dialect::Checker;
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
 use crate::post::{
-    ArcPlane, CentreMode, CycleName, G28Meaning, LengthMethod, O_NUMBER, ParkMethod, RotaryMethod,
-    Units, When, WordFmt,
+    ArcPlane, CentreMode, CoolantKind, CycleName, G28Meaning, LengthMethod, O_NUMBER,
+    OptionalStopMethod, ParkMethod, RotaryMethod, SPINDLE_START_DELAY, Units, When, WordFmt,
 };
 use crate::template::{CompiledPost, Tok};
 use fluut_geom::{Aabb3, Point3};
@@ -636,7 +636,7 @@ impl<'a> Emitter<'a> {
             self.block("tool_length");
         }
         if self.spindle.is_some() {
-            self.block("spindle_on");
+            self.start_spindle();
         }
         if self.coolant != Coolant::Off {
             self.block("coolant_on");
@@ -711,12 +711,7 @@ impl<'a> Emitter<'a> {
     /// that names the tool, and the Z re-probe. The spindle and coolant are
     /// off already.
     fn pause_for_tool(&mut self) {
-        self.retract_and_park(
-            "the post has no G53 (machine_moves.g53), so the retract before the tool \
-             change goes to the highest safe Z in work coordinates",
-            "the post has no park position (park.method = \"none\"), so the tool \
-             stops for the change where it is",
-        );
+        self.retract_and_park("post-reason-retract-pause", "post-reason-park-pause");
         self.block("tool_pause");
         if self.reprobe() {
             self.reprobe_z();
@@ -733,8 +728,7 @@ impl<'a> Emitter<'a> {
         if !self.cp.post.probe.g38_2 {
             self.fall_back(
                 WarningKind::ProbesAsPrompts,
-                "the machine has a touch plate, but the post has no probing cycle \
-                 (probe.g38_2), so the re-probe is a stop that asks for Z zero",
+                Reason::msg("post-reason-probe-as-prompt"),
             );
             self.block("tool_probe");
             return;
@@ -757,19 +751,14 @@ impl<'a> Emitter<'a> {
     /// and the park of a pause. The spindle and coolant are off already.
     fn park_at_end(&mut self) {
         if self.job.machine.park_at_end {
-            self.retract_and_park(
-                "the post has no G53 (machine_moves.g53), so the retract at the end of \
-                 the program goes to the highest safe Z in work coordinates",
-                "the post has no park position (park.method = \"none\"), so the machine \
-                 does not park at the end of the program",
-            );
+            self.retract_and_park("post-reason-retract-end", "post-reason-park-end");
         }
     }
 
     /// The safe retract (G53 Z to the top of the machine's travel) and the
     /// park by the post's park method, with a warning where the post has
-    /// neither. `no_g53` and `no_park` are the reasons.
-    fn retract_and_park(&mut self, no_g53: &str, no_park: &str) {
+    /// neither. `no_g53` and `no_park` are the reasons' catalogue ids.
+    fn retract_and_park(&mut self, no_g53: &'static str, no_park: &'static str) {
         if self.cp.post.machine_moves.g53 {
             let z = self.job.machine.z_top.unwrap_or(0.0) * self.unit;
             let z = self.word_text("Z", z);
@@ -786,7 +775,7 @@ impl<'a> Emitter<'a> {
             self.render("rapid", true);
             self.event.clear();
             self.after_block();
-            self.fall_back(WarningKind::RetractsInWorkCoordinates, no_g53);
+            self.fall_back(WarningKind::RetractsInWorkCoordinates, Reason::msg(no_g53));
         }
         let cp = self.cp;
         let park = &cp.post.park;
@@ -804,7 +793,7 @@ impl<'a> Emitter<'a> {
                 vec![format!("G53 G0 {x} {y}")]
             }
             (ParkMethod::None, _) => {
-                self.fall_back(WarningKind::ParksDropped, no_park);
+                self.fall_back(WarningKind::ParksDropped, Reason::msg(no_park));
                 Vec::new()
             }
         };
@@ -960,7 +949,8 @@ impl<'a> Emitter<'a> {
         self.base.insert("T", Val::Num(t.number as f64));
         self.base.insert("TOOLNAME", Val::Text(t.name.clone()));
         self.base.insert("TDIA", Val::Num(t.diameter * u));
-        self.base.insert("S", Val::Num(tp.spindle_rpm));
+        self.base
+            .insert("S", Val::Num(self.rpm_in_range(tp.spindle_rpm).0));
         self.base.insert("SAFEZ", Val::Num(tp.safe_z * u));
         self.base
             .insert("TOOLPATH_NAME", Val::Text(tp.name.clone()));
@@ -983,10 +973,156 @@ impl<'a> Emitter<'a> {
             self.coolant = Coolant::Off;
         }
         if self.spindle.is_some() {
-            self.block("spindle_off");
-            self.spindle = None;
+            if self.cp.post.spindle.controlled {
+                if !self.cp.post.declares_block("spindle_off") {
+                    self.fall_back(
+                        WarningKind::SpindleCodesDropped,
+                        Reason::msg("post-reason-no-spindle-off-block"),
+                    );
+                }
+                self.block("spindle_off");
+                self.spindle = None;
+            } else {
+                self.spindle = None;
+                self.update_state_cx();
+                self.spindle_prompt();
+            }
         }
         self.update_state_cx();
+    }
+
+    /// Starts the spindle at the speed in `[S]` (#83): the `spindle_on`
+    /// block, then the post's start delay as a dwell. A controller that
+    /// does not switch the spindle gets the `spindle_prompt` block instead.
+    fn start_spindle(&mut self) {
+        let post = &self.cp.post;
+        if !post.spindle.controlled {
+            self.spindle_prompt();
+            return;
+        }
+        if !post.declares_block("spindle_on") {
+            self.fall_back(
+                WarningKind::SpindleCodesDropped,
+                Reason::msg("post-reason-no-spindle-on-block"),
+            );
+            return;
+        }
+        self.block("spindle_on");
+        let delay = match self.cp.option(SPINDLE_START_DELAY) {
+            Some(OptionValue::Num(d)) => *d,
+            _ => 0.0,
+        };
+        if delay > 0.0 {
+            self.dwell(delay, "post-reason-start-delay-no-dwell");
+        }
+    }
+
+    /// The stop that asks the operator to start or stop the spindle, where
+    /// the program cannot (`state.spindle_on` says which); without one, the
+    /// start or stop is left out, with a warning.
+    fn spindle_prompt(&mut self) {
+        if self.has("spindle_prompt") {
+            self.block("spindle_prompt");
+        } else {
+            self.fall_back(
+                WarningKind::SpindleCodesDropped,
+                Reason::msg("post-reason-spindle-not-controlled"),
+            );
+        }
+    }
+
+    /// `rpm` within the post's spindle range, and why it changed, if it
+    /// did. A speed of 0 is left alone: it starts nothing.
+    fn rpm_in_range(&self, rpm: f64) -> (f64, Option<Reason>) {
+        let sp = &self.cp.post.spindle;
+        if sp.max_rpm > 0.0 && rpm > sp.max_rpm {
+            let max = self.plain(sp.max_rpm);
+            (
+                sp.max_rpm,
+                Some(Reason::with("post-reason-spindle-max", "max", max)),
+            )
+        } else if sp.min_rpm > 0.0 && rpm > 0.0 && rpm < sp.min_rpm {
+            let min = self.plain(sp.min_rpm);
+            (
+                sp.min_rpm,
+                Some(Reason::with("post-reason-spindle-min", "min", min)),
+            )
+        } else {
+            (rpm, None)
+        }
+    }
+
+    /// The coolant a toolpath gets (#83): its own, or off, with a warning,
+    /// where the post cannot switch that kind on.
+    fn coolant_for(&mut self, want: Coolant) -> Coolant {
+        let kind = match want {
+            Coolant::Off => return Coolant::Off,
+            Coolant::Flood => CoolantKind::Flood,
+            Coolant::Mist => CoolantKind::Mist,
+        };
+        let why = if !self.cp.post.coolant.kinds.contains(&kind) {
+            Some(match kind {
+                CoolantKind::Flood => "post-reason-coolant-flood",
+                CoolantKind::Mist => "post-reason-coolant-mist",
+            })
+        } else if !self.cp.post.declares_block("coolant_on") {
+            Some("post-reason-no-coolant-block")
+        } else {
+            None
+        };
+        match why {
+            Some(why) => {
+                self.fall_back(WarningKind::CoolantDropped, Reason::msg(why));
+                Coolant::Off
+            }
+            None => want,
+        }
+    }
+
+    /// `v` as a plain number for a message: up to three decimals, no
+    /// trailing zeros, a point for the decimal.
+    fn plain(&self, v: f64) -> String {
+        format_number(v, &WordFmt::default(), ".")
+    }
+
+    /// `seconds` within the post's dwell range, with a warning where it
+    /// changed (#83).
+    fn dwell_in_range(&mut self, seconds: f64) -> f64 {
+        let d = &self.cp.post.dwell;
+        let (max, min) = (d.max, d.min);
+        if max > 0.0 && seconds > max {
+            let m = self.plain(max);
+            self.fall_back(
+                WarningKind::DwellsClamped,
+                Reason::with("post-reason-dwell-max", "max", m),
+            );
+            max
+        } else if min > 0.0 && seconds > 0.0 && seconds < min {
+            let m = self.plain(min);
+            self.fall_back(
+                WarningKind::DwellsClamped,
+                Reason::with("post-reason-dwell-min", "min", m),
+            );
+            min
+        } else {
+            seconds
+        }
+    }
+
+    /// `feed` (mm/min) at most the post's highest feed, with a warning
+    /// where it changed (#83).
+    fn feed_in_range(&mut self, feed: f64) -> f64 {
+        let max = self.cp.post.feed.max;
+        if max > 0.0 && feed > max {
+            let m = self.plain(max);
+            self.fall_back(
+                WarningKind::FeedsClamped,
+                Reason::with("post-reason-feed-max", "max", m),
+            );
+            max
+        } else {
+            feed
+        }
     }
 
     fn toolpath(&mut self, si: usize, ti: usize, tp: &ToolpathJob) -> Result<(), EmitError> {
@@ -997,7 +1133,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// Counts a fallback of `kind` in the toolpath being written.
-    fn fall_back(&mut self, kind: WarningKind, reason: &str) {
+    fn fall_back(&mut self, kind: WarningKind, reason: Reason) {
         self.fallbacks.record(kind, self.in_toolpath, reason);
     }
 
@@ -1050,17 +1186,22 @@ impl<'a> Emitter<'a> {
             self.tool = Some(tp.tool.number);
             self.tool_name = tp.tool.name.clone();
         }
-        if self.spindle != Some(tp.spindle_rpm) {
-            self.spindle = Some(tp.spindle_rpm);
-            self.update_state_cx();
-            self.block("spindle_on");
+        let (rpm, clamped) = self.rpm_in_range(tp.spindle_rpm);
+        if let Some(why) = clamped {
+            self.fall_back(WarningKind::SpindleSpeedsClamped, why);
         }
-        if self.coolant != tp.coolant {
-            let off = tp.coolant == Coolant::Off;
+        if self.spindle != Some(rpm) {
+            self.spindle = Some(rpm);
+            self.update_state_cx();
+            self.start_spindle();
+        }
+        let coolant = self.coolant_for(tp.coolant);
+        if self.coolant != coolant {
+            let off = coolant == Coolant::Off;
             if off {
                 self.block("coolant_off");
             }
-            self.coolant = tp.coolant;
+            self.coolant = coolant;
             self.update_state_cx();
             if !off {
                 self.block("coolant_on");
@@ -1151,7 +1292,7 @@ impl<'a> Emitter<'a> {
             Segment::Spline { .. } => {
                 self.fall_back(
                     WarningKind::SplinesAsLines,
-                    "FluutCAM writes no spline codes",
+                    Reason::msg("post-reason-splines"),
                 );
                 self.linear(tp, seg)
             }
@@ -1273,9 +1414,14 @@ impl<'a> Emitter<'a> {
             extra.push(("CYCLE_Q", Val::Num(q * u)));
         }
         if let Some(d) = c.dwell_s {
+            let d = self.dwell_in_range(d);
             extra.push(("CYCLE_P", Val::Num(d)));
+            extra.push(("CYCLE_P_MS", Val::Num(d * 1000.0)));
         }
         if let Some(f) = feed {
+            // The move's own warning comes with its F word.
+            let max = self.cp.post.feed.max;
+            let f = if max > 0.0 { f.min(max) } else { f };
             extra.push(("CYCLE_F", Val::Num(f * u)));
         }
         // The controller goes to the next hole straight, at the R plane
@@ -1350,7 +1496,7 @@ impl<'a> Emitter<'a> {
             _ => cut(self, c.depth_z),
         }
         if let Some(d) = c.dwell_s {
-            self.dwell(d);
+            self.dwell(d, "post-reason-no-dwell-block");
         }
         if matches!(c.kind, CycleKind::Ream | CycleKind::Bore) {
             cut(self, c.retract_z);
@@ -1360,16 +1506,21 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn dwell(&mut self, seconds: f64) {
+    /// A dwell of `seconds`, in seconds (`[DWELL]`) and milliseconds
+    /// (`[DWELL_MS]`), within the post's range. Without a `dwell` block it
+    /// is left out, with the warning `missing` (a catalogue id).
+    fn dwell(&mut self, seconds: f64, missing: &'static str) {
         if !self.has("dwell") {
             // A no-op dwell is the post's own choice: nothing to report.
             if !self.cp.post.declares_block("dwell") {
-                self.fall_back(WarningKind::DwellsDropped, "the post has no `dwell` block");
+                self.fall_back(WarningKind::DwellsDropped, Reason::msg(missing));
             }
             return;
         }
+        let seconds = self.dwell_in_range(seconds);
         self.event.clear();
         self.event.insert("DWELL", Val::Num(seconds));
+        self.event.insert("DWELL_MS", Val::Num(seconds * 1000.0));
         self.render("dwell", false);
         self.event.clear();
     }
@@ -1380,13 +1531,29 @@ impl<'a> Emitter<'a> {
         if !self.has("manual_nc") {
             self.fall_back(
                 WarningKind::ManualNcDropped,
-                "the post has no `manual_nc` block",
+                Reason::msg("post-reason-no-manual-nc-block"),
             );
             return;
         }
         let (name, comment, dwell) = match kind {
             MarkerKind::Stop => ("stop", None, None),
-            MarkerKind::OptionalStop => ("optional_stop", None, None),
+            MarkerKind::OptionalStop => match self.cp.post.optional_stop.method {
+                OptionalStopMethod::Native => ("optional_stop", None, None),
+                OptionalStopMethod::Stop => {
+                    self.fall_back(
+                        WarningKind::OptionalStopsAsStops,
+                        Reason::msg("post-reason-optional-stop-as-stop"),
+                    );
+                    ("stop", None, None)
+                }
+                OptionalStopMethod::Drop => {
+                    self.fall_back(
+                        WarningKind::OptionalStopsDropped,
+                        Reason::msg("post-reason-optional-stop-dropped"),
+                    );
+                    return;
+                }
+            },
             MarkerKind::Comment(t) => ("comment", Some(t.clone()), None),
             MarkerKind::Dwell(d) => ("dwell", None, Some(*d)),
             MarkerKind::PassThrough(t) => ("pass_through", Some(t.clone()), None),
@@ -1398,7 +1565,9 @@ impl<'a> Emitter<'a> {
             self.event.insert("COMMENT", Val::Text(c));
         }
         if let Some(d) = dwell {
+            let d = self.dwell_in_range(d);
             self.event.insert("DWELL", Val::Num(d));
+            self.event.insert("DWELL_MS", Val::Num(d * 1000.0));
         }
         self.block("manual_nc");
         self.event.clear();
@@ -1439,16 +1608,24 @@ impl<'a> Emitter<'a> {
         let post = &self.cp.post;
         let cfg = &post.arcs;
         let feed = tp.feeds.get(m.feed);
-        let (kind, what, one, key) = if helix {
-            (WarningKind::HelixesAsLines, "helixes", "helix", "helix")
+        // The reasons' catalogue ids: tilted, off, plane.
+        let (kind, tilted, off, in_plane) = if helix {
+            (
+                WarningKind::HelixesAsLines,
+                "post-reason-helix-tilted",
+                "post-reason-helixes-off",
+                "post-reason-helixes-plane",
+            )
         } else {
-            (WarningKind::ArcsAsLines, "arcs", "arc", "arcs")
+            (
+                WarningKind::ArcsAsLines,
+                "post-reason-arc-tilted",
+                "post-reason-arcs-off",
+                "post-reason-arcs-plane",
+            )
         };
         let Some((plane, axis_positive)) = principal_plane(normal) else {
-            self.fall_back(
-                kind,
-                &format!("the {one} is in a tilted plane, which G2 and G3 cannot write"),
-            );
+            self.fall_back(kind, Reason::msg(tilted));
             return self.linear(tp, seg);
         };
         let allowed = |planes: &[ArcPlane]| {
@@ -1464,10 +1641,7 @@ impl<'a> Emitter<'a> {
         };
         // A rapid arc is always written as lines: no controller has one.
         if feed.is_none() {
-            self.fall_back(
-                kind,
-                "it is a rapid move, and G2 and G3 move only at a feed",
-            );
+            self.fall_back(kind, Reason::msg("post-reason-arc-rapid"));
             return self.linear(tp, seg);
         }
         let plane_name = match plane {
@@ -1482,20 +1656,18 @@ impl<'a> Emitter<'a> {
             (cfg.enabled, &cfg.planes)
         };
         let why = if !enabled {
-            Some(format!("the post writes no {what} ({key}.enabled = false)"))
+            Some(Reason::msg(off))
         } else if !allowed(planes) {
-            Some(format!(
-                "the post writes no {what} in the {plane_name} plane ({key}.planes)"
-            ))
+            Some(Reason::with(in_plane, "plane", plane_name.to_owned()))
         } else if r < cfg.min_radius {
-            Some("the radius is below arcs.min_radius".to_owned())
+            Some(Reason::msg("post-reason-arc-radius-small"))
         } else if r > cfg.max_radius {
-            Some("the radius is above arcs.max_radius".to_owned())
+            Some(Reason::msg("post-reason-arc-radius-large"))
         } else {
             None
         };
         if let Some(why) = why {
-            self.fall_back(kind, &why);
+            self.fall_back(kind, why);
             return self.linear(tp, seg);
         }
         let max = cfg.max_sweep_deg * std::f64::consts::PI / 180.0;
@@ -1506,7 +1678,7 @@ impl<'a> Emitter<'a> {
         for (pa, pb, sw) in split(a, b, centre, normal, sweep, n) {
             if let Err(why) = self.arc_piece(plane, ccw, helix, &pa, &pb, centre, sw, r, feed) {
                 if !counted {
-                    self.fall_back(kind, why);
+                    self.fall_back(kind, Reason::msg(why));
                     counted = true;
                 }
                 let piece = if helix {
@@ -1539,7 +1711,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// Writes one arc piece with centre correction (D10 §4.4). Fails with
-    /// the reason if the rounded arc fails the radius check even with 6
+    /// the reason's catalogue id if the rounded arc fails the radius check even with 6
     /// decimals, or its rounded chord vanishes; the caller then linearizes
     /// it.
     #[allow(clippy::too_many_arguments)]
@@ -1576,7 +1748,7 @@ impl<'a> Emitter<'a> {
         for d in d0..=d0.max(6) {
             let e2 = [round_dec(e[iu], d), round_dec(e[iv], d)];
             if !full && e2 == s2 {
-                return Err("it is too short for the post's decimals");
+                return Err("post-reason-arc-too-short");
             }
             let c2 = corrected_centre(s2, e2, [c[iu], c[iv]], d);
             if radius_error(s2, e2, c2) <= tol {
@@ -1585,8 +1757,7 @@ impl<'a> Emitter<'a> {
             }
         }
         let Some((d, e2, c2)) = chosen else {
-            return Err("rounded to the post's decimals, it fails the radius check \
-                        (arcs.radius_tolerance)");
+            return Err("post-reason-arc-radius-check");
         };
         let mut extra = Vec::new();
         for (k, idx) in [(0, iu), (1, iv)] {
@@ -1674,7 +1845,8 @@ impl<'a> Emitter<'a> {
         }
         let mut feed_changed = false;
         if let Some(f) = feed {
-            self.event.insert("F", Val::Num(f * u));
+            let written = self.feed_in_range(f);
+            self.event.insert("F", Val::Num(written * u));
             if self.feed != Some(f) {
                 feed_changed = true;
                 self.feed = Some(f);

@@ -810,7 +810,7 @@ fn markers() {
     let out = post(&job(vec![toolpath("A", 1, r)]), &compiled("")).unwrap();
     assert_eq!(out.warnings.len(), 1);
     assert_eq!(
-        out.warnings[0].summary,
+        out.warnings[0].summary(),
         "manual NC items left out: 3 items in 1 toolpath"
     );
 }
@@ -1003,24 +1003,27 @@ fn arcs_the_post_cannot_write_become_lines_with_a_warning() {
     );
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].kind, WarningKind::ArcsAsLines);
-    assert_eq!(w[0].summary, "arcs written as lines: 1 move in 1 toolpath");
     assert_eq!(
-        w[0].details,
+        w[0].summary(),
+        "arcs written as lines: 1 move in 1 toolpath"
+    );
+    assert_eq!(
+        w[0].details(),
         ["Setup \"Top\", toolpath \"A\": 1 move; the post writes no arcs (arcs.enabled = false)"]
     );
     let w = one("[arcs]\nplanes = ['XZ']");
     assert!(
-        w[0].details[0].ends_with("the post writes no arcs in the XY plane (arcs.planes)"),
+        w[0].details()[0].ends_with("the post writes no arcs in the XY plane (arcs.planes)"),
         "{w:?}"
     );
     let w = one("[arcs]\nmin_radius = 20.0");
     assert!(
-        w[0].details[0].ends_with("the radius is below arcs.min_radius"),
+        w[0].details()[0].ends_with("the radius is below arcs.min_radius"),
         "{w:?}"
     );
     let w = one("[arcs]\nmax_radius = 5.0");
     assert!(
-        w[0].details[0].ends_with("the radius is above arcs.max_radius"),
+        w[0].details()[0].ends_with("the radius is above arcs.max_radius"),
         "{w:?}"
     );
 }
@@ -1031,17 +1034,17 @@ fn helixes_the_post_cannot_write_become_lines_with_a_warning() {
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].kind, WarningKind::HelixesAsLines);
     assert_eq!(
-        w[0].summary,
+        w[0].summary(),
         "helixes written as lines: 1 move in 1 toolpath"
     );
     assert!(
-        w[0].details[0].ends_with("the post writes no helixes (helix.enabled = false)"),
+        w[0].details()[0].ends_with("the post writes no helixes (helix.enabled = false)"),
         "{w:?}"
     );
     let on = "[helix]\nenabled = true\nplanes = ['XZ']\n[blocks.helix_cw]\nlines=['G2 [X] [Y] [Z] [I] [J] F[F]']\n[blocks.helix_ccw]\nlines=['G3 [X] [Y] [Z] [I] [J] F[F]']";
     let w = warnings_of(&[ARCS, on], vec![toolpath("A", 1, quarter(true))]);
     assert!(
-        w[0].details[0].ends_with("the post writes no helixes in the XY plane (helix.planes)"),
+        w[0].details()[0].ends_with("the post writes no helixes in the XY plane (helix.planes)"),
         "{w:?}"
     );
 }
@@ -1081,11 +1084,11 @@ fn fallbacks_are_grouped_per_kind_over_setups_and_toolpaths() {
     let w = &out.warnings;
     assert_eq!(w.len(), 2, "{w:?}");
     assert_eq!(
-        w[0].summary,
+        w[0].summary(),
         "arcs written as lines: 4 moves in 3 toolpaths"
     );
     assert_eq!(
-        w[0].details,
+        w[0].details(),
         [
             "Setup \"Top\", toolpath \"A\": 1 move; the post writes no arcs (arcs.enabled = false)",
             "Setup \"Top\", toolpath \"B\": 2 moves; the post writes no arcs (arcs.enabled = false)",
@@ -1093,7 +1096,7 @@ fn fallbacks_are_grouped_per_kind_over_setups_and_toolpaths() {
         ]
     );
     assert_eq!(
-        w[1].summary,
+        w[1].summary(),
         "helixes written as lines: 1 move in 1 toolpath"
     );
     // The same job posts the same warnings every time.
@@ -1128,9 +1131,9 @@ fn an_unset_dwell_warns_and_a_noop_dwell_is_silent() {
     let w = warnings_of(&[""], spot(Some(0.5)));
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].kind, WarningKind::DwellsDropped);
-    assert_eq!(w[0].summary, "dwells left out: 3 dwells in 1 toolpath");
+    assert_eq!(w[0].summary(), "dwells left out: 3 dwells in 1 toolpath");
     assert_eq!(
-        w[0].details,
+        w[0].details(),
         ["Setup \"Top\", toolpath \"Spot\": 3 dwells; the post has no `dwell` block"]
     );
     let out = post(
@@ -1171,8 +1174,8 @@ fn post_definition_warnings_come_first_once() {
     .unwrap();
     let w = &out.warnings;
     assert_eq!(w[0].kind, WarningKind::PostDefinition);
-    assert_eq!(w[0].summary, "post definition: 1 warning");
-    assert_eq!(w[0].details, ["unknown key `words.X.decimal`"]);
+    assert_eq!(w[0].summary(), "post definition: 1 warning");
+    assert_eq!(w[0].details(), ["unknown key `words.X.decimal`"]);
     assert_eq!(w[1].kind, WarningKind::ArcsAsLines);
 }
 
@@ -1551,8 +1554,8 @@ fn a_pause_parks_as_the_controller_reads_g28_g30_and_g53() {
     assert!(lines.is_empty(), "{lines:?}");
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].kind, WarningKind::ParksDropped);
-    assert_eq!(w[0].summary, "parks left out: 1 park in 1 toolpath");
-    assert!(w[0].details[0].starts_with("Setup \"Top\", toolpath \"C\""));
+    assert_eq!(w[0].summary(), "parks left out: 1 park in 1 toolpath");
+    assert!(w[0].details()[0].starts_with("Setup \"Top\", toolpath \"C\""));
 }
 
 #[test]
@@ -1567,7 +1570,7 @@ fn without_g53_the_retract_goes_to_the_safe_z_in_work_coordinates() {
     assert_eq!(out.warnings.len(), 1);
     assert_eq!(out.warnings[0].kind, WarningKind::RetractsInWorkCoordinates);
     assert_eq!(
-        out.warnings[0].summary,
+        out.warnings[0].summary(),
         "safe retracts in work coordinates: 1 retract in 1 toolpath"
     );
 }
@@ -1696,7 +1699,7 @@ fn without_a_probing_cycle_the_touch_plate_re_probe_is_a_stop_with_a_warning() {
     assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
     assert_eq!(out.warnings[0].kind, WarningKind::ProbesAsPrompts);
     assert!(
-        out.warnings[0].details[0].contains("probe.g38_2"),
+        out.warnings[0].details()[0].contains("probe.g38_2"),
         "{:?}",
         out.warnings[0]
     );
@@ -1750,7 +1753,7 @@ fn a_machine_can_park_at_the_end_of_each_program() {
             WarningKind::ParksDropped
         ]
     );
-    assert!(out.warnings[1].details[0].contains("end of the program"));
+    assert!(out.warnings[1].details()[0].contains("end of the program"));
 }
 
 fn dialect_error(e: &EmitError) -> &DialectError {
@@ -1987,4 +1990,292 @@ fn a_work_offset_is_written_in_the_posts_form() {
 #[test]
 fn a_setup_job_defaults_to_g54() {
     assert_eq!(SetupJob::default().work_offset, "G54");
+}
+
+// ------------------------------------------------- controller codes (#83)
+
+/// `manual_nc` lines for every marker kind, and a dwell block in
+/// milliseconds.
+const NC_MS: &str = "[blocks.manual_nc]\nlines = [\
+    {when = \"marker.kind == 'stop'\", line = 'M0'}, \
+    {when = \"marker.kind == 'optional_stop'\", line = 'M1'}, \
+    {when = \"marker.kind == 'dwell'\", line = 'G4 P[DWELL_MS]'}]\n\
+    [blocks.dwell]\nlines = ['G4 P[DWELL_MS]']";
+
+fn kinds(w: &[PostWarning]) -> Vec<WarningKind> {
+    w.iter().map(|w| w.kind).collect()
+}
+
+/// Dwells are seconds inside FluutCAM; a post writes `[DWELL]` (seconds)
+/// or `[DWELL_MS]` (milliseconds), and a dwell outside the controller's
+/// range is written at the limit, with a warning.
+#[test]
+fn dwells_in_milliseconds_within_the_controller_range() {
+    let m = |kind| Segment::Marker { kind };
+    let r = one_pass(vec![
+        m(MarkerKind::Dwell(1.5)),
+        m(MarkerKind::Dwell(500.0)),
+        m(MarkerKind::Dwell(0.001)),
+    ]);
+    let l = all_lines(&[NC_MS], r.clone());
+    assert!(l.iter().any(|x| x == "G4 P1500"), "{l:?}");
+    assert!(l.iter().any(|x| x == "G4 P500000"), "{l:?}");
+    let range = "[dwell]\nmin = 0.01\nmax = 327.67";
+    let out = post(
+        &job(vec![toolpath("Waits", 1, r)]),
+        &compiled_stack(&[NC_MS, range]),
+    )
+    .unwrap();
+    let l = lines(&out);
+    let i = l.iter().position(|x| *x == "G4 P1500").unwrap();
+    assert_eq!(&l[i..i + 3], ["G4 P1500", "G4 P327670", "G4 P10"]);
+    assert_eq!(kinds(&out.warnings), [WarningKind::DwellsClamped]);
+    assert_eq!(
+        out.warnings[0].summary(),
+        "dwells clamped: 2 dwells in 1 toolpath"
+    );
+    assert_eq!(
+        out.warnings[0].details(),
+        [
+            "Setup \"Top\", toolpath \"Waits\": 1 dwell; the controller's longest dwell is \
+             327.67 s (dwell.max), so the dwell is shorter than asked",
+            "Setup \"Top\", toolpath \"Waits\": 1 dwell; the controller's shortest dwell is \
+             0.01 s (dwell.min), so the dwell is longer than asked",
+        ]
+    );
+}
+
+/// A canned cycle's dwell is clamped too, and comes in milliseconds as
+/// `[CYCLE_P_MS]`.
+#[test]
+fn cycle_dwells_come_in_both_units_and_are_clamped() {
+    let spot = "[cycles]\nenabled = true\nsupported = ['spot']\n\
+        [blocks.cycle_start]\nlines = ['G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P_MS] Q[CYCLE_P]']\n\
+        [blocks.cycle_point]\nlines = ['[X] [Y]']\n[blocks.cycle_end]\nlines = ['G80']\n\
+        [dialect]\nadd_g_codes = ['G82']\n[dwell]\nmax = 0.25";
+    let mut r = (*holes(CycleKind::Spot, None)).clone();
+    let segs = r.passes()[0]
+        .segments
+        .iter()
+        .map(|s| match s {
+            Segment::Cycle { at, cycle, m } => Segment::Cycle {
+                at: *at,
+                cycle: CycleParams {
+                    dwell_s: Some(0.5),
+                    ..*cycle
+                },
+                m: *m,
+            },
+            s => s.clone(),
+        })
+        .collect();
+    r = ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap();
+    let out = post(
+        &job(vec![toolpath("Spot", 1, Arc::new(r))]),
+        &compiled(spot),
+    )
+    .unwrap();
+    assert!(
+        lines(&out)
+            .iter()
+            .any(|l| l.starts_with("G82") && l.contains("P250 Q0.25")),
+        "{:?}",
+        lines(&out)
+    );
+    assert_eq!(kinds(&out.warnings), [WarningKind::DwellsClamped]);
+}
+
+/// A speed outside the controller's spindle range is written at the
+/// limit, with a warning; 0 is no limit.
+#[test]
+fn spindle_speeds_outside_the_controller_range_are_clamped() {
+    let w = warnings_of(&[""], vec![toolpath("A", 1, pocket())]);
+    assert!(w.is_empty());
+    let out = post(
+        &job(vec![toolpath("A", 1, pocket())]),
+        &compiled("[spindle]\nmax_rpm = 10000"),
+    )
+    .unwrap();
+    assert!(lines(&out).contains(&"M3 S10000"), "{:?}", lines(&out));
+    assert_eq!(kinds(&out.warnings), [WarningKind::SpindleSpeedsClamped]);
+    assert_eq!(
+        out.warnings[0].summary(),
+        "spindle speeds clamped: 1 speed in 1 toolpath"
+    );
+    assert!(
+        out.warnings[0].details()[0]
+            .ends_with("the controller's highest spindle speed is 10000 rev/min (spindle.max_rpm)"),
+        "{:?}",
+        out.warnings[0].details()
+    );
+    let out = post(
+        &job(vec![toolpath("A", 1, pocket())]),
+        &compiled("[spindle]\nmin_rpm = 15000"),
+    )
+    .unwrap();
+    assert!(lines(&out).contains(&"M3 S15000"), "{:?}", lines(&out));
+}
+
+/// The start delay is a dwell after each spindle start; without a dwell
+/// block it is left out, with a warning.
+#[test]
+fn the_spindle_start_delay_is_a_dwell_after_the_spindle_starts() {
+    let delay = "[options.spindle_start_delay]\ntype = 'number'\ndefault = 0\nmin = 0\n\
+        help = 'Seconds.'\nvalue = 2.5";
+    let l = all_lines(
+        &["[blocks.dwell]\nlines = ['G4 P[DWELL]']", delay],
+        pocket(),
+    );
+    let i = l.iter().position(|x| x == "M3 S12000").unwrap();
+    assert_eq!(l[i + 1], "G4 P2.5");
+    // A delay of 0 writes none.
+    let l = all_lines(&["[blocks.dwell]\nlines = ['G4 P[DWELL]']"], pocket());
+    assert!(!l.iter().any(|x| x.starts_with("G4")), "{l:?}");
+    let w = warnings_of(&[delay], vec![toolpath("A", 1, pocket())]);
+    assert_eq!(kinds(&w), [WarningKind::DwellsDropped]);
+    assert!(
+        w[0].details()[0].ends_with("so the spindle start delay is left out"),
+        "{:?}",
+        w[0].details()
+    );
+}
+
+/// A spindle the program cannot switch: the post's prompt asks the
+/// operator, or the start and stop are left out with a warning.
+#[test]
+fn a_spindle_the_controller_does_not_switch_is_a_prompt_or_left_out() {
+    let manual = "[spindle]\ncontrolled = false";
+    let prompt = "[blocks.spindle_prompt]\nlines = [\
+        {when = 'state.spindle_on', line = 'M0 (Start the spindle: [S] rev/min)'}, \
+        {when = '!state.spindle_on', line = 'M0 (Stop the spindle)'}]";
+    let l = all_lines(&[manual, prompt], pocket());
+    assert!(
+        !l.iter().any(|x| x.starts_with("M3 ") || x == "M5"),
+        "{l:?}"
+    );
+    let start = l
+        .iter()
+        .position(|x| x == "M0 (Start the spindle: 12000 rev/min)");
+    let stop = l.iter().position(|x| x == "M0 (Stop the spindle)");
+    assert!(start.is_some() && stop > start, "{l:?}");
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &compiled(manual)).unwrap();
+    assert!(
+        !lines(&out).iter().any(|x| x.starts_with("M3 ")),
+        "{:?}",
+        lines(&out)
+    );
+    assert_eq!(kinds(&out.warnings), [WarningKind::SpindleCodesDropped]);
+    assert_eq!(
+        out.warnings[0].summary(),
+        "spindle starts and stops left out: 2 starts and stops in 1 toolpath"
+    );
+    // A post without spindle codes also warns.
+    let w = warnings_of(
+        &["[blocks.spindle_on]\nmode = 'remove'\n[blocks.spindle_off]\nmode = 'remove'"],
+        vec![toolpath("A", 1, pocket())],
+    );
+    assert_eq!(kinds(&w), [WarningKind::SpindleCodesDropped]);
+    assert_eq!(w[0].count, 2);
+}
+
+/// Coolant the controller cannot switch is left out, with a warning; the
+/// code of each kind is the post's.
+#[test]
+fn coolant_the_controller_cannot_switch_is_left_out() {
+    let codes = "[blocks.coolant_on]\nlines = [\
+        {when = \"state.coolant == 'mist'\", line = 'M7'}, \
+        {when = \"state.coolant == 'flood'\", line = 'M8'}]\n\
+        [blocks.coolant_off]\nlines = ['M9']";
+    let with = |c| {
+        let mut t = toolpath("A", 1, pocket());
+        t.coolant = c;
+        vec![t]
+    };
+    let out = post(&job(with(Coolant::Mist)), &compiled(codes)).unwrap();
+    assert!(lines(&out).contains(&"M7"));
+    assert!(out.warnings.is_empty());
+    let flood_only = "[coolant]\nkinds = ['flood']";
+    let out = post(
+        &job(with(Coolant::Mist)),
+        &compiled_stack(&[codes, flood_only]),
+    )
+    .unwrap();
+    assert!(
+        !lines(&out).iter().any(|x| *x == "M7" || *x == "M9"),
+        "{:?}",
+        lines(&out)
+    );
+    assert_eq!(kinds(&out.warnings), [WarningKind::CoolantDropped]);
+    assert_eq!(
+        out.warnings[0].summary(),
+        "coolant left out: 1 time in 1 toolpath"
+    );
+    assert!(
+        out.warnings[0].details()[0]
+            .ends_with("the controller has no mist coolant (coolant.kinds)")
+    );
+    let out = post(
+        &job(with(Coolant::Flood)),
+        &compiled_stack(&[codes, flood_only]),
+    )
+    .unwrap();
+    assert!(lines(&out).contains(&"M8") && out.warnings.is_empty());
+    // A post without a coolant_on block says so.
+    let w = warnings_of(&[""], with(Coolant::Flood));
+    assert_eq!(kinds(&w), [WarningKind::CoolantDropped]);
+    assert!(w[0].details()[0].ends_with("the post has no `coolant_on` block"));
+}
+
+/// An optional stop is M1 where the controller has one; else a stop or
+/// nothing, as the post says, with a warning.
+#[test]
+fn optional_stops_follow_the_controller() {
+    let r = one_pass(vec![Segment::Marker {
+        kind: MarkerKind::OptionalStop,
+    }]);
+    let l = all_lines(&[NC_MS], r.clone());
+    assert!(l.iter().any(|x| x == "M1"), "{l:?}");
+    let out = post(
+        &job(vec![toolpath("A", 1, r.clone())]),
+        &compiled_stack(&[NC_MS, "[optional_stop]\nmethod = 'stop'"]),
+    )
+    .unwrap();
+    assert!(lines(&out).contains(&"M0") && !lines(&out).contains(&"M1"));
+    assert_eq!(kinds(&out.warnings), [WarningKind::OptionalStopsAsStops]);
+    assert_eq!(
+        out.warnings[0].summary(),
+        "optional stops written as stops: 1 stop in 1 toolpath"
+    );
+    let out = post(
+        &job(vec![toolpath("A", 1, r)]),
+        &compiled_stack(&[NC_MS, "[optional_stop]\nmethod = 'drop'"]),
+    )
+    .unwrap();
+    assert!(!lines(&out).iter().any(|x| *x == "M0" || *x == "M1"));
+    assert_eq!(kinds(&out.warnings), [WarningKind::OptionalStopsDropped]);
+}
+
+/// A feed above the controller's highest is written at it, with a warning
+/// per move.
+#[test]
+fn feeds_above_the_controller_highest_are_clamped() {
+    let out = post(
+        &job(vec![toolpath("A", 1, pocket())]),
+        &compiled("[feed]\nmax = 500"),
+    )
+    .unwrap();
+    let l = lines(&out);
+    assert!(
+        l.contains(&"G1 Z-1 F300") && l.contains(&"G1 X10 F500"),
+        "{l:?}"
+    );
+    assert_eq!(kinds(&out.warnings), [WarningKind::FeedsClamped]);
+    assert_eq!(
+        out.warnings[0].summary(),
+        "feeds clamped: 2 moves in 1 toolpath"
+    );
+    assert!(
+        out.warnings[0].details()[0]
+            .ends_with("the controller's highest feed is 500 mm/min (feed.max)")
+    );
 }

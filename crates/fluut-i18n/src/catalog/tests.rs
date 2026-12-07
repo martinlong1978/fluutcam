@@ -194,3 +194,12 @@ fn the_duplicate_check_sees_a_repeated_id() {
     let mut b: Bundle = FluentBundle::new_concurrent(vec!["en".parse().unwrap()]);
     assert!(b.add_resource(r).is_err());
 }
+
+#[test]
+fn the_shared_english_catalog_is_built_once_and_has_the_post_warnings() {
+    assert!(std::ptr::eq(shared_english(), shared_english()));
+    assert_eq!(
+        shared_english().get("post-warning-arcs_as_lines"),
+        "arcs written as lines"
+    );
+}

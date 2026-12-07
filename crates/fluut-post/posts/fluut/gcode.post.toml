@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.4"
+version = "1.5"
 name    = "RS-274/NGC G-code"
 
 [output]
@@ -88,6 +88,61 @@ method = "g30"
 [work_offsets]
 codes = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"]
 
+# Dwells (#83): seconds inside FluutCAM. A block writes [DWELL] in seconds
+# or [DWELL_MS] in milliseconds, whichever its controller reads; G4 P is in
+# seconds here. A controller that limits the dwell declares the range
+# (Centroid: min = 0.01, max = 327.67), and a dwell outside it is written at
+# the limit, with a warning. 0 is no limit.
+[dwell]
+min = 0
+max = 0
+
+# The spindle (#83). `controlled = false` is for a spindle the program
+# cannot switch: the spindle_prompt block then asks the operator, or the
+# start and stop are left out with a warning. A speed outside min_rpm and
+# max_rpm (0 for no limit) is written at the limit, with a warning. The
+# start delay is the option spindle_start_delay below.
+[spindle]
+controlled = true
+min_rpm    = 0
+max_rpm    = 0
+
+# The coolant kinds the controller switches (#83). A toolpath's coolant of
+# another kind is left out, with a warning. The code of each kind is an
+# option (below), since controllers do not agree on it.
+[coolant]
+kinds = ["flood", "mist"]
+
+# M1 stops only when the controller's optional stop switch is on (#83). A
+# controller whose M1 always stops or does something else sets "stop" (an
+# optional stop is written as M0, with a warning) or "drop" (left out, with
+# a warning).
+[optional_stop]
+method = "native"
+
+# The highest feed the controller takes, mm/min (#83); 0 for no limit. A
+# faster line, arc or cycle is written at it, with a warning.
+[feed]
+max = 0
+
+[options.spindle_start_delay]
+type    = "number"
+default = 0
+min     = 0
+help    = "Seconds to wait after the spindle starts or changes speed, before the next move: a dwell."
+
+[options.coolant_flood_code]
+type    = "choice"
+choices = ["M8", "M7"]
+default = "M8"
+help    = "The code that switches flood coolant on."
+
+[options.coolant_mist_code]
+type    = "choice"
+choices = ["M7", "M8"]
+default = "M7"
+help    = "The code that switches mist coolant on."
+
 # What the controller accepts (#87): posting stops on any other code, word
 # or form. The RS-274/NGC core set. Codes that another section declares are
 # not listed here: G2 and G3 (arcs), the cycle codes, G98 and G99
@@ -157,8 +212,8 @@ lines = ["M5"]
 
 [blocks.coolant_on]
 lines = [
-  { when = "state.coolant == 'mist'", line = "M7" },
-  { when = "state.coolant == 'flood'", line = "M8" },
+  { id = "mist", when = "state.coolant == 'mist'", line = "[option.coolant_mist_code]" },
+  { id = "flood", when = "state.coolant == 'flood'", line = "[option.coolant_flood_code]" },
 ]
 
 [blocks.coolant_off]
@@ -204,16 +259,18 @@ lines = ["[X] [Y]"]
 [blocks.cycle_end]
 lines = ["G80"]
 
+# G4 P in seconds. A controller that reads milliseconds patches the line:
+# replace_line = { dwell = "G4 P[DWELL_MS]" }, here and in manual_nc.
 [blocks.dwell]
-lines = ["G4 P[DWELL]"]
+lines = [{ id = "dwell", line = "G4 P[DWELL]" }]
 
 [blocks.manual_nc]
 lines = [
-  { when = "marker.kind == 'stop'", line = "M0" },
-  { when = "marker.kind == 'optional_stop'", line = "M1" },
-  { when = "marker.kind == 'comment'", line = "([COMMENT])" },
-  { when = "marker.kind == 'pass_through'", line = "[COMMENT]" },
-  { when = "marker.kind == 'dwell'", line = "G4 P[DWELL]" },
+  { id = "stop", when = "marker.kind == 'stop'", line = "M0" },
+  { id = "optional_stop", when = "marker.kind == 'optional_stop'", line = "M1" },
+  { id = "comment", when = "marker.kind == 'comment'", line = "([COMMENT])" },
+  { id = "pass_through", when = "marker.kind == 'pass_through'", line = "[COMMENT]" },
+  { id = "dwell", when = "marker.kind == 'dwell'", line = "G4 P[DWELL]" },
 ]
 
 [blocks.cutter_comp_left]

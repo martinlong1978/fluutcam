@@ -85,10 +85,12 @@ impl PostWarnings {
     }
 }
 
+/// The row of `w`, in the window's language (#83).
 fn row(w: &PostWarning) -> Row {
+    let c = crate::text::catalog();
     Row {
-        summary: w.summary.clone(),
-        details: w.details.clone(),
+        summary: w.summary_in(c),
+        details: w.details_in(c),
     }
 }
 
@@ -101,9 +103,35 @@ mod tests {
     fn warning() -> PostWarning {
         PostWarning {
             kind: WarningKind::DwellsDropped,
-            summary: "dwells left out: 1 dwell in 1 toolpath".into(),
-            details: vec!["Setup \"Top\", toolpath \"Spot\": 1 dwell; why".into()],
+            count: 1,
+            toolpaths: 1,
+            items: vec![fluut_post::WarningItem {
+                place: Some(("Top".into(), "Spot".into())),
+                count: 1,
+                reason: fluut_post::Reason::msg("post-reason-no-dwell-block"),
+            }],
         }
+    }
+
+    /// The rows come from the text catalogue, in the window's language
+    /// (#83).
+    #[test]
+    fn rows_read_in_the_window_language() {
+        assert_eq!(
+            row(&warning()),
+            Row {
+                summary: "dwells left out: 1 dwell in 1 toolpath".into(),
+                details: vec![
+                    "Setup \"Top\", toolpath \"Spot\": 1 dwell; the post has no `dwell` block"
+                        .into()
+                ],
+            }
+        );
+        crate::text::set_lang(crate::text::Lang::Pseudo);
+        let r = row(&warning());
+        crate::text::set_lang(crate::text::Lang::English);
+        assert!(r.summary.starts_with('⟦'), "{}", r.summary);
+        assert!(!r.details[0].contains("dwell block"), "{}", r.details[0]);
     }
 
     #[test]

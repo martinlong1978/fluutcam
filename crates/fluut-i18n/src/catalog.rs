@@ -18,7 +18,7 @@ use unic_langid::LanguageIdentifier;
 type Bundle = FluentBundle<FluentResource>;
 
 /// The shipped English resources, by file name.
-pub(crate) const EN_FILES: [(&str, &str); 5] = [
+pub(crate) const EN_FILES: [(&str, &str); 6] = [
     ("app.ftl", include_str!("../locales/en/app.ftl")),
     ("ops.ftl", include_str!("../locales/en/ops.ftl")),
     ("params.ftl", include_str!("../locales/en/params.ftl")),
@@ -27,7 +27,15 @@ pub(crate) const EN_FILES: [(&str, &str); 5] = [
         "diagnostics.ftl",
         include_str!("../locales/en/diagnostics.ftl"),
     ),
+    ("post.ftl", include_str!("../locales/en/post.ftl")),
 ];
+
+/// The English catalog, built once and shared: for text made away from
+/// the window, such as the command line's post warnings.
+pub fn shared_english() -> &'static Catalog {
+    static ENGLISH: std::sync::OnceLock<Catalog> = std::sync::OnceLock::new();
+    ENGLISH.get_or_init(Catalog::english)
+}
 
 /// The embedded resource sources of a language (`en`), if it ships.
 fn resources(lang: &str) -> Option<Vec<&'static str>> {
