@@ -2279,3 +2279,248 @@ fn feeds_above_the_controller_highest_are_clamped() {
             .ends_with("the controller's highest feed is 500 mm/min (feed.max)")
     );
 }
+
+// The program text form (#84).
+
+#[test]
+fn a_long_comment_is_shortened_or_left_out_with_a_warning() {
+    let x = "[output]\nmax_line_length = 16\n[blocks.toolpath_start]\nlines = [\
+             '([TOOLPATH_NAME])', 'G0 Z9 ([TOOLPATH_NAME])', 'G0 X10 Y20 Z9.5 ([TOOLPATH_NAME])']";
+    let out = post(
+        &job(vec![toolpath("A long toolpath name", 1, pocket())]),
+        &compiled(x),
+    )
+    .unwrap();
+    let l = lines(&out);
+    let i = l.iter().position(|x| x.starts_with("(A long")).unwrap();
+    assert_eq!(
+        &l[i..i + 3],
+        ["(A long toolpat)", "G0 Z9 (A long t)", "G0 X10 Y20 Z9.5"]
+    );
+    assert!(l.iter().all(|x| x.chars().count() <= 16), "{l:?}");
+    let w = &out.warnings;
+    assert_eq!(
+        kinds(w),
+        [WarningKind::CommentsShortened, WarningKind::CommentsDropped]
+    );
+    assert_eq!(
+        w[0].summary(),
+        "comments shortened: 2 comments in 1 toolpath"
+    );
+    assert_eq!(
+        w[1].details(),
+        [
+            "Setup \"Top\", toolpath \"A long toolpath name\": 1 comment; the line is longer \
+          than the 16 characters the controller reads (output.max_line_length)"
+        ]
+    );
+}
+
+/// The engine's own comments are wrapped, not shortened: nothing of the
+/// provenance is lost, and no warning is given for it.
+#[test]
+fn the_engines_comments_are_wrapped_to_the_longest_line() {
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.provenance.hash = format!("sha256:{}", "ab".repeat(32));
+    let out = post(&j, &compiled("[output]\nmax_line_length = 40")).unwrap();
+    let l = lines(&out);
+    let i = l.iter().position(|x| *x == "(Post hash:)").unwrap();
+    // 38 characters of text a line; the hash is split inside.
+    let hex = "ab".repeat(32);
+    assert_eq!(l[i + 1], format!("(sha256:{})", &hex[..31]));
+    assert_eq!(l[i + 2], format!("({})", &hex[31..]));
+    assert!(l.iter().all(|x| x.chars().count() <= 40), "{l:?}");
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn a_line_of_codes_longer_than_the_controller_reads_stops_the_post() {
+    let e = post(
+        &job(vec![toolpath("A", 1, pocket())]),
+        &compiled("[output]\nmax_line_length = 11"),
+    )
+    .unwrap_err();
+    let d = dialect_error(&e);
+    assert_eq!(d.groups.len(), 1);
+    let g = &d.groups[0];
+    assert!(
+        g.why.starts_with("a line is longer than the 11 characters"),
+        "{}",
+        g.why
+    );
+    // `G0 X0 Y0 Z10` and `G1 X10 F1000` are 12 characters.
+    assert_eq!(g.count, 2);
+    assert_eq!(g.lines[0].text, "G0 X0 Y0 Z10");
+    assert_eq!(g.lines[0].toolpath.as_deref(), Some("A"));
+}
+
+#[test]
+fn names_are_mapped_into_the_characters_the_controller_reads() {
+    let mut t = toolpath("Fräser – 45° (rough)", 1, pocket());
+    t.tool.name = "Ø6 flat".into();
+    let out = post(
+        &job(vec![t]),
+        &compiled("[blocks.tool_change]\nlines = ['T[T] M6 ([TOOLNAME])']"),
+    )
+    .unwrap();
+    let l = lines(&out);
+    assert!(l.contains(&"(Fraser - 45deg [rough])"), "{l:?}");
+    assert!(l.contains(&"T1 M6 (O6 flat)"), "{l:?}");
+    let w = &out.warnings;
+    assert_eq!(
+        kinds(w),
+        [
+            WarningKind::CharactersReplaced,
+            WarningKind::CommentTextReshaped
+        ]
+    );
+    assert_eq!(
+        w[0].summary(),
+        "characters replaced: 2 names and notes in 1 toolpath"
+    );
+    assert!(
+        w[0].details()[0].ends_with(
+            "the controller reads only some characters (output.characters = \"ascii\"), so \
+             the others are written with the nearest it reads"
+        ),
+        "{:?}",
+        w[0].details()
+    );
+    assert_eq!(
+        w[1].summary(),
+        "parentheses in comments written as brackets: 1 name or note in 1 toolpath"
+    );
+}
+
+#[test]
+fn a_character_with_no_replacement_stops_the_post() {
+    let e = post(&job(vec![toolpath("工具", 1, pocket())]), &compiled("")).unwrap_err();
+    let g = &dialect_error(&e).groups[0];
+    assert!(
+        g.why.starts_with("the character `工` is not one"),
+        "{}",
+        g.why
+    );
+    assert_eq!(g.lines[0].text, "(工具)");
+    // A controller that reads any character takes it.
+    let out = post(
+        &job(vec![toolpath("工具", 1, pocket())]),
+        &compiled("[output]\ncharacters = 'unicode'"),
+    )
+    .unwrap();
+    assert!(lines(&out).contains(&"(工具)"));
+}
+
+/// A note with line breaks never ends a line early.
+#[test]
+fn line_breaks_in_user_text_are_blanks() {
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.notes = "first\nsecond".into();
+    let out = post(
+        &j,
+        &compiled("[blocks.header]\nmode = 'prepend'\nlines = ['([FILE_NOTES])']"),
+    )
+    .unwrap();
+    assert!(lines(&out).contains(&"(first second)"), "{:?}", lines(&out));
+    assert_eq!(kinds(&out.warnings), [WarningKind::CharactersReplaced]);
+}
+
+#[test]
+fn the_engine_writes_its_comments_in_the_posts_first_form() {
+    let semi = post(
+        &job(vec![toolpath("A (b)", 1, pocket())]),
+        &compiled(
+            "[comments]\nstyles = ['semicolon']\n[blocks.toolpath_start]\nlines = [';[TOOLPATH_NAME]']",
+        ),
+    )
+    .unwrap();
+    let l = lines(&semi);
+    assert_eq!(
+        &l[..2],
+        [
+            format!(";FluutCAM {}", env!("CARGO_PKG_VERSION")),
+            ";Post: c".into()
+        ]
+    );
+    // In a comment to the end of the line, parentheses are only text.
+    assert!(l.contains(&";A (b)"), "{l:?}");
+    assert!(semi.warnings.is_empty(), "{:?}", semi.warnings);
+    // A colon comment line is never numbered: the colon must start it.
+    let colon = post(
+        &job(vec![toolpath("A", 1, pocket())]),
+        &compiled(
+            "[comments]\nstyles = ['colon_line']\n[line_numbering]\nenabled = true\n\
+             [blocks.toolpath_start]\nlines = [':[TOOLPATH_NAME]']",
+        ),
+    )
+    .unwrap();
+    let l = lines(&colon);
+    assert_eq!(
+        &l[..2],
+        [
+            format!(":FluutCAM {}", env!("CARGO_PKG_VERSION")),
+            ":Post: c".into()
+        ]
+    );
+    assert!(l.contains(&":A"), "{l:?}");
+    assert!(l.contains(&"N10 G21 G90"), "{l:?}");
+}
+
+#[test]
+fn parentheses_in_pairs_stay_where_the_controller_nests_comments() {
+    let out = post(
+        &job(vec![toolpath("A (b) c)", 1, pocket())]),
+        &compiled("[comments]\nnesting = true"),
+    )
+    .unwrap();
+    assert!(lines(&out).contains(&"(A (b) c])"), "{:?}", lines(&out));
+    assert_eq!(kinds(&out.warnings), [WarningKind::CommentTextReshaped]);
+    assert!(
+        out.warnings[0].details()[0].ends_with("has no partner, so it would end the comment early")
+    );
+}
+
+/// Text passed through is code the user wrote: it gets no comment
+/// reshaping and none of the post's replacements, so the dialect check
+/// reads it as written.
+#[test]
+fn text_passed_through_is_not_reshaped() {
+    let nc = "[output.substitute_values]\n'P' = 'Q'\n\
+              [blocks.manual_nc]\nlines = [\
+              { when = \"marker.kind == 'pass_through'\", line = '[COMMENT]' },\
+              { when = \"marker.kind == 'comment'\", line = '([COMMENT])' }]";
+    let m = |kind| Segment::Marker { kind };
+    let r = one_pass(vec![
+        m(MarkerKind::PassThrough("G4 P1 (wait)".into())),
+        m(MarkerKind::Comment("Check (twice)".into())),
+    ]);
+    let l = all_lines(&[nc], r);
+    assert!(l.contains(&"G4 P1 (wait)".to_owned()), "{l:?}");
+    assert!(l.contains(&"(Check [twice])".to_owned()), "{l:?}");
+}
+
+#[test]
+fn line_numbers_restart_after_the_highest_with_a_warning() {
+    let x = "[line_numbering]\nenabled = true\nstart = 1\nincrement = 1\nmaximum = 9";
+    let out = post(&job(vec![toolpath("A", 1, pocket())]), &compiled(x)).unwrap();
+    let numbers: Vec<&str> = lines(&out)
+        .iter()
+        .filter_map(|l| l.split_once(' ').map(|(n, _)| n))
+        .filter(|n| n.starts_with('N'))
+        .collect();
+    assert_eq!(
+        &numbers[..11],
+        [
+            "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9", "N1", "N2"
+        ]
+    );
+    let w = &out.warnings;
+    assert_eq!(kinds(w), [WarningKind::LineNumbersRestarted]);
+    assert_eq!(w[0].count, 1);
+    assert!(
+        w[0].details()[0]
+            .ends_with("the controller's highest line number is 9 (line_numbering.maximum)"),
+        "{:?}",
+        w[0].details()
+    );
+}
