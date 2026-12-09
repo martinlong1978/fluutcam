@@ -99,6 +99,12 @@ through GitHub, as SolidCraft does: the program opens a new GitHub issue with th
 and the user reads it and submits it from their own account. FluutCAM runs no server of its own.
 That upload is a design change of its own and still meets the gate in §2.4.
 
+**Built (issue #67):** the crash report dialog's Send… button is not an upload. It copies the
+report to the clipboard and opens a new-issue page in the user's browser, whose address holds
+only the program, version, operating system and kind of crash (D14 §6). FluutCAM itself sends
+nothing; the user reads, pastes and submits. An upload from the program stays in issue #10,
+behind the gate.
+
 ## 3. Release channels
 
 ### 3.1 The two channels
