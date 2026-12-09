@@ -14,6 +14,7 @@
 
 pub mod bench;
 pub mod brand;
+pub mod desktop;
 pub mod dialogs;
 pub mod gpu;
 pub mod icons;

@@ -9,6 +9,7 @@
 
 mod about;
 mod browser;
+mod crash;
 mod guide;
 mod handles;
 mod help;
@@ -142,6 +143,10 @@ pub struct UiState {
     /// What the last right click in the viewport hit: `Some(Background)`
     /// when nothing, so the menu is the background's; `None` otherwise (#27).
     pub viewport_menu: Option<crate::vm::ribbon::Target>,
+    /// The crash report dialog after a restart (#67).
+    pub crash: crate::vm::crash::CrashDialog,
+    /// Opens a folder or an address on the desktop; tests replace it.
+    pub open_external: fn(&std::ffi::OsStr) -> std::io::Result<()>,
 }
 
 impl Default for UiState {
@@ -184,6 +189,8 @@ impl Default for UiState {
             view_roll: 0.0,
             path_frame: crate::scene::PathFrame::Part,
             viewport_menu: None,
+            crash: Default::default(),
+            open_external: crate::desktop::open,
         }
     }
 }
@@ -278,6 +285,13 @@ impl FluutApp {
         // The "Getting started" card shows until the user has closed it.
         self.ui.guide.open = !updates.guide_dismissed();
         self.updates = updates;
+        self
+    }
+
+    /// Looks for crash reports in `dir` that the user has not been shown;
+    /// the newest opens in the crash report dialog (#67).
+    pub fn with_crash_reports(mut self, dir: &std::path::Path) -> FluutApp {
+        self.ui.crash = crate::vm::crash::CrashDialog::load(dir);
         self
     }
 
@@ -474,6 +488,7 @@ impl FluutApp {
         about::show(ui.ctx(), &mut self.ui);
         updates::settings(ui.ctx(), &mut self.ui, &mut self.updates);
         updates::prompt(ui.ctx(), &mut self.updates);
+        crash::show(ui.ctx(), &mut self.ui);
     }
 
     /// Pick mode ends with Esc, and when its toolpath is no longer the

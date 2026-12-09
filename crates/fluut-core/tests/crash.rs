@@ -1,15 +1,27 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The panic hook writes a report file, except for panics that a region
-//! retry catches. The hook is process-wide, so this file has a single test.
+//! The panic hook writes a report file, ending with the last lines of the
+//! log, except for panics that a region retry catches. The hook is
+//! process-wide, so this file has a single test.
 
 use fluut_core::crash;
+use std::path::PathBuf;
 
 #[test]
-fn a_panic_leaves_a_report_unless_a_region_retry_catches_it() {
-    let dir = std::env::temp_dir().join(format!("fluut-hook-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    crash::install_in("fluut-test", dir.clone());
+fn a_panic_leaves_a_report_with_the_log_tail_unless_a_region_retry_catches_it() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("crash-hook");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let dir = root.join("crashes");
+    let log = root.join("fluutcam.log");
+    std::fs::write(
+        &log,
+        "an early line
+the line before the panic
+",
+    )
+    .unwrap();
+    crash::install_in("fluut-test", dir.clone(), Some(log));
 
     // A panic caught inside a region operation (and retried there) is not a
     // crash: no report.

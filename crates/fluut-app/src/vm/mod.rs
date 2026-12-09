@@ -4,6 +4,7 @@
 //! [`Snapshot`](crate::session::Snapshot), the running job and the UI state.
 //! They know nothing of `egui`, so they are tested without a window.
 
+pub mod crash;
 pub mod entry;
 pub mod guide;
 pub mod handles;
