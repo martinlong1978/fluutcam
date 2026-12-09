@@ -48,7 +48,7 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
    - Add or update UAT cases in `docs/wiki/UAT-*.md`. Number them after the last case on the page, and update the summary row in `docs/wiki/UAT.md`.
    - Regenerate screenshots with `cargo xtask screenshots` when the UI changes.
    - Run `cargo xtask wiki-reference` when a toolpath setting or a diagnostic changes.
-5. Commit each finished task with a clear message, then go on to the next task without waiting. Stop and ask only for a real product decision, or for anything outward-facing that this file does not already cover.
+5. Commit each finished task with a clear message, then go on to the next task without waiting. Raise a question only for a real product decision, or for anything outward-facing that this file does not already cover. Do not stop work to wait for the answer: record the question, leave the affected work unmerged, and carry on with other tasks until the maintainer is available.
 6. When `Cargo.lock` gains or changes a crate, run `packaging/flatpak/update-cargo-sources.sh` and commit `packaging/flatpak/cargo-sources.json`. Otherwise the `flatpak-sources` CI job fails. After each push to `main`, check that CI passes.
 7. Keep files LF. On Windows, scripts that rewrite files must write `\n` line endings: in Python, use `open(..., newline='\n')`.
 
