@@ -87,7 +87,7 @@ fn copied(h: &Harness<'static, State>) -> Option<String> {
 
 #[test]
 fn an_unshown_report_opens_the_dialog_at_start() {
-    let (dir, report) = crashed("crash-dialog-open");
+    let (dir, report) = crashed("crashdialog-open");
     let h = started(dir.clone());
     h.get_by_label("FluutCAM stopped unexpectedly");
     h.get_by_label_contains("the FluutCAM window stopped suddenly: stack overflow");
@@ -103,7 +103,7 @@ fn an_unshown_report_opens_the_dialog_at_start() {
 
 #[test]
 fn dismiss_marks_the_report_shown_so_it_does_not_come_back() {
-    let (dir, report) = crashed("crash-dialog-dismiss");
+    let (dir, report) = crashed("crashdialog-dismiss");
     let mut h = started(dir.clone());
     h.get_by_label("Dismiss").click();
     h.run_steps(2);
@@ -120,7 +120,7 @@ fn dismiss_marks_the_report_shown_so_it_does_not_come_back() {
 
 #[test]
 fn escape_dismisses_too() {
-    let (dir, _) = crashed("crash-dialog-esc");
+    let (dir, _) = crashed("crashdialog-esc");
     let mut h = started(dir.clone());
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
@@ -130,7 +130,7 @@ fn escape_dismisses_too() {
 
 #[test]
 fn copy_puts_the_whole_report_on_the_clipboard() {
-    let (dir, report) = crashed("crash-dialog-copy");
+    let (dir, report) = crashed("crashdialog-copy");
     let mut h = started(dir);
     h.get_by_label("Copy report").click();
     h.step();
@@ -141,7 +141,7 @@ fn copy_puts_the_whole_report_on_the_clipboard() {
 
 #[test]
 fn open_folder_opens_the_crash_folder() {
-    let (dir, _) = crashed("crash-dialog-folder");
+    let (dir, _) = crashed("crashdialog-folder");
     let mut h = started(dir.clone());
     h.get_by_label("Open folder").click();
     h.run_steps(2);
@@ -152,7 +152,7 @@ fn open_folder_opens_the_crash_folder() {
 
 #[test]
 fn send_copies_the_report_and_opens_an_issue_without_it_in_the_address() {
-    let (dir, report) = crashed("crash-dialog-send");
+    let (dir, report) = crashed("crashdialog-send");
     let mut h = started(dir.clone());
     h.get_by_label("Send…").click();
     h.step();
@@ -176,7 +176,7 @@ fn send_copies_the_report_and_opens_an_issue_without_it_in_the_address() {
 
 #[test]
 fn no_report_no_dialog() {
-    let d = temp("crash-dialog-none").join("crashes");
+    let d = temp("crashdialog-none").join("crashes");
     let h = started(d);
     assert!(h.query_by_label("FluutCAM stopped unexpectedly").is_none());
 }
