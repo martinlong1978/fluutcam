@@ -31,9 +31,12 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use fluut_app::FluutApp;
 use fluut_app::dialogs::{DialogKind, Dialogs};
 use fluut_app::jobs::CalcTargets;
+use fluut_app::scene::FaceGeom;
 use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
+use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
+use fluut_app::vm::section::{SectionPlane, model_bounds};
 use fluut_model::ToolpathTypeId;
 use fluut_model::project::DisplayUnit;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -628,6 +631,66 @@ enabled = false
                 .expect("the summary row");
             r.click(&summary);
             r.h.run_steps(30);
+        },
+    },
+    Shot {
+        name: "measure",
+        shows: "Measure: the top of the block and the floor of its pocket picked, the depth between them on the model and in the Measure panel, with a Copy button for each value",
+        crop: None,
+        run: |r| {
+            r.app().ui.post_warnings.close();
+            r.click("MODEL");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.h.run_steps(3);
+            r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Measure")
+                .click();
+            r.h.run_steps(3);
+            let snap = r.app().jobs.snapshot.clone().expect("a project is open");
+            let scene = &snap.scenes["s1"];
+            // The faces that face up: the top and the pocket floor.
+            let mut up: Vec<(f64, u32)> = scene
+                .face_geom
+                .iter()
+                .enumerate()
+                .filter_map(|(i, g)| match g {
+                    FaceGeom::Plane { point, normal } if normal[2] > 0.99 => {
+                        Some((point[2], i as u32))
+                    }
+                    _ => None,
+                })
+                .collect();
+            up.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let (floor, top) = (up[0].1, up[up.len() - 1].1);
+            let m = r.app().ui.display.measure.as_mut().expect("Measure is on");
+            m.picks = vec![MeasurePick::Face(top), MeasurePick::Face(floor)];
+            r.app().view.camera.yaw = -0.7;
+            r.app().view.camera.pitch = 0.6;
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "section-view",
+        shows: "Section view: the block cut across X through its middle, the cut outlined and the inside of the block shown flat, with the Section view panel",
+        crop: None,
+        run: |r| {
+            r.app().ui.display.measure = None;
+            r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Section view")
+                .click();
+            r.h.run_steps(3);
+            let snap = r.app().jobs.snapshot.clone().expect("a project is open");
+            let bounds = model_bounds(&snap.scenes["s1"]);
+            let s = r
+                .app()
+                .ui
+                .display
+                .section
+                .as_mut()
+                .expect("Section view is on");
+            s.set_plane(SectionPlane::X, bounds.as_ref());
+            r.h.run_steps(3);
+            r.app().view.camera.yaw = -0.5;
+            r.app().view.camera.pitch = 0.5;
+            r.h.run_steps(4);
         },
     },
 ];

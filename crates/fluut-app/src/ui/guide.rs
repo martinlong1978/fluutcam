@@ -163,6 +163,7 @@ pub fn show(
             selection: &state.selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            display: &state.display,
         },
     );
     let p = *Palette::get(state.dark);

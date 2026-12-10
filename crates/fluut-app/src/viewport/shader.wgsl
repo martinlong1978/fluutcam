@@ -14,8 +14,14 @@ struct Uniforms {
     clips: array<vec4<f32>, 8>,   // stock by toolpath
     // x: display chord, mm; y: world size of two pixels per unit of depth
     bias: vec4<f32>,
+    // A section: the model's faces and edges with dot(xyz, p) > w are cut
+    // away (selection.z = 1).
+    section: vec4<f32>,
+    // The flat colour of the inside of the model seen through a section.
+    cap: vec4<f32>,
     // x: picked face index + 1 (0 = none)
     // y: stock colouring: 0 plain, 1 rest class, 2 toolpath
+    // z: 1 while a section is on
     selection: vec4<u32>,
 };
 
@@ -34,6 +40,9 @@ struct Draw {
 
 const FACE_LAYER: u32 = 0x10000000u;
 const EDGE_LAYER: u32 = 0x30000000u;
+// Line tags of the model's edges and wires (render.rs), which a section cuts.
+const TAG_EDGE: u32 = 4u;
+const TAG_WIRE: u32 = 5u;
 // Stock vertices: this bit, then the tag (class in bits 16-17, toolpath + 1
 // in bits 0-15).
 const STOCK_BIT: u32 = 0x80000000u;
@@ -68,9 +77,26 @@ fn vs_mesh(
     return out;
 }
 
+// Whether a section cuts the point away.
+fn cut(world: vec3<f32>) -> bool {
+    return u.selection.z == 1u && dot(u.section.xyz, world) > u.section.w;
+}
+
 @fragment
 fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
     let v = normalize(u.eye.xyz - in.world);
+    // The true facing of the triangle, toward the eye, before any branch.
+    var g = cross(dpdx(in.world), dpdy(in.world));
+    g = select(g, -g, dot(g, v) < 0.0);
+    let stock = (in.face & STOCK_BIT) != 0u;
+    if (!stock && cut(in.world)) {
+        discard;
+    }
+    // Through a section the inside of the model shows: its faces turn away
+    // from the eye. They take the flat cap colour, so the cut reads solid.
+    if (!stock && u.selection.z == 1u && dot(in.normal, g) < 0.0) {
+        return vec4<f32>(to_srgb(mix(u.cap.rgb, d.tint.rgb, d.tint.a)), 1.0);
+    }
     // Two-sided: light the side facing the eye.
     var n = normalize(in.normal);
     n = select(n, -n, dot(n, v) < 0.0);
@@ -98,6 +124,9 @@ fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_mesh_pick(in: MeshOut) -> @location(0) u32 {
+    if (cut(in.world)) {
+        discard;
+    }
     return FACE_LAYER | in.face;
 }
 
@@ -105,7 +134,14 @@ struct LineOut {
     @invariant @builtin(position) clip: vec4<f32>,
     @location(0) colour: vec3<f32>,
     @location(1) @interpolate(flat) pick: u32,
+    @location(2) world: vec3<f32>,
+    @location(3) @interpolate(flat) tag: u32,
 };
+
+// A model edge or wire that a section cuts away here.
+fn line_cut(in: LineOut) -> bool {
+    return (in.tag == TAG_EDGE || in.tag == TAG_WIRE) && cut(in.world);
+}
 
 @vertex
 fn vs_line(
@@ -125,16 +161,24 @@ fn vs_line(
     out.colour = mix(lit, d.tint.rgb, d.tint.a);
     out.clip = vec4<f32>(out.clip.xy + d.style.zw * out.clip.w, out.clip.zw);
     out.pick = pick;
+    out.world = pos;
+    out.tag = tag;
     return out;
 }
 
 @fragment
 fn fs_line(in: LineOut) -> @location(0) vec4<f32> {
+    if (line_cut(in)) {
+        discard;
+    }
     return vec4<f32>(to_srgb(in.colour), 1.0);
 }
 
 @fragment
 fn fs_line_pick(in: LineOut) -> @location(0) u32 {
+    if (line_cut(in)) {
+        discard;
+    }
     // Edges carry their own index; the stock box in their buffer has none.
     if (in.pick != 0u) {
         return EDGE_LAYER | (in.pick - 1u);

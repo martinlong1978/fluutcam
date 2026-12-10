@@ -67,11 +67,19 @@ pub struct SetupRow {
     pub toolpaths: Vec<ToolpathRow>,
 }
 
+/// A body under "Model" (#61).
+#[derive(Clone, PartialEq, Debug)]
+pub struct BodyRow {
+    pub id: String,
+    pub label: String,
+    pub selected: bool,
+}
+
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct TreeVm {
     pub setups: Vec<SetupRow>,
-    /// Body labels under "Model".
-    pub bodies: Vec<String>,
+    /// The bodies under "Model".
+    pub bodies: Vec<BodyRow>,
     /// The tool libraries the project refers to (D06 §7.2.1).
     pub tool_libraries: Vec<ToolLibRow>,
     /// Shown instead of the tree when no project is open.
@@ -135,9 +143,13 @@ impl TreeVm {
             .geometry
             .iter()
             .flat_map(|g| g.bodies.iter())
-            .map(|b| match &b.name {
-                Some(n) if !n.is_empty() => data(n),
-                _ => tr_args("browser-body", &[("id", &b.id)]),
+            .map(|b| BodyRow {
+                id: b.id.clone(),
+                label: match &b.name {
+                    Some(n) if !n.is_empty() => data(n),
+                    _ => tr_args("browser-body", &[("id", &b.id)]),
+                },
+                selected: *sel == Selection::Body(b.id.clone()),
             })
             .collect();
         let dir = s.path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -412,7 +424,16 @@ mod tests {
                 .all(|r| r.status == RowStatus::NotCalculated)
         );
         assert!(s.toolpaths[1].selected && !s.toolpaths[0].selected);
-        assert_eq!(t.bodies, ["pocket_block"]);
+        assert_eq!(
+            t.bodies,
+            [BodyRow {
+                id: "b-494".into(),
+                label: "pocket_block".into(),
+                selected: false,
+            }]
+        );
+        let body = Selection::Body("b-494".into());
+        assert!(TreeVm::new(j.snapshot.as_deref(), None, &body).bodies[0].selected);
 
         j.calculate(CalcTargets::All);
         // While running, the current toolpath shows a progress ring.

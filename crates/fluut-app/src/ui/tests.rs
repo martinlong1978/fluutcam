@@ -19,6 +19,7 @@ mod help;
 mod linked;
 mod machine_axes;
 mod machines;
+mod model_tools;
 mod orientation;
 mod post_import;
 mod post_warnings;

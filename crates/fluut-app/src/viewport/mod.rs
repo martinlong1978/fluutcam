@@ -50,6 +50,7 @@ mod tests {
             face: None,
             toolpath: None,
             stock_colour: Default::default(),
+            section: None,
         };
         r.render(&device, &queue, &f);
         let centre = r.pick(&device, &queue, &f, w / 2, h / 2);
@@ -99,6 +100,7 @@ mod tests {
             face: None,
             toolpath: None,
             stock_colour: Default::default(),
+            section: None,
         };
         r.render(&device, &queue, &f);
         let orange = |r: &Renderer| {
@@ -189,6 +191,7 @@ mod tests {
                 face: None,
                 toolpath: None,
                 stock_colour: colour,
+                section: None,
             };
             r.render(&device, &queue, &f);
             let px = r.read_pixels(&device, &queue).unwrap();
@@ -242,6 +245,7 @@ mod tests {
             face: None,
             toolpath: None,
             stock_colour: Default::default(),
+            section: None,
         };
         // The lowest point of the wrapped drawing, under the axis.
         let low = path
@@ -270,5 +274,83 @@ mod tests {
         r.set_toolpaths(&device, &[Some(path.get(PathFrame::Machine))]);
         r.render(&device, &queue, &f);
         assert!(!near(&mut r));
+    }
+
+    /// A section cuts the faces away on its side, so a pick goes through
+    /// them, and shows the inside in the cap colour with an outline; a
+    /// hidden body is neither drawn nor picked (#61). Skips without an
+    /// adapter.
+    #[test]
+    fn sections_and_hidden_bodies_are_not_drawn_or_picked() {
+        let Some((device, queue)) = render::headless() else {
+            eprintln!(
+                "no wgpu adapter: sections_and_hidden_bodies_are_not_drawn_or_picked skipped"
+            );
+            return;
+        };
+        let j = opened("block");
+        let s = j.snapshot.clone().unwrap();
+        let scene = &s.scenes["s1"];
+        let mut r = Renderer::new(&device);
+        r.set_scene(&device, &scene.mesh, &scene.edges, None);
+        let (w, h) = (320, 240);
+        r.ensure_size(&device, w, h);
+        let b = crate::scene::Bounds::of(&scene.mesh.positions);
+        let mut camera = Camera::fit(Some(&b));
+        camera.pitch = 1.5;
+        let mut f = FrameState {
+            camera,
+            dark: true,
+            face: None,
+            toolpath: None,
+            stock_colour: Default::default(),
+            section: None,
+        };
+        let top = r.pick(&device, &queue, &f, w / 2, h / 2);
+        let Pick::Face(top) = top else {
+            panic!("{top:?}");
+        };
+        // A plane just under the top: the top face is cut away, and what is
+        // under the middle is another face or nothing.
+        let z = b.max[2] - 0.5;
+        f.section = Some([0.0, 0.0, 1.0, z]);
+        r.render(&device, &queue, &f);
+        let under = r.pick(&device, &queue, &f, w / 2, h / 2);
+        assert_ne!(under, Pick::Face(top));
+        // Inside, through the cut: the flat cap colour.
+        let slate = r
+            .read_pixels(&device, &queue)
+            .unwrap()
+            .iter()
+            .filter(|p| {
+                p[0].abs_diff(0x56) < 4 && p[1].abs_diff(0x5D) < 4 && p[2].abs_diff(0x68) < 4
+            })
+            .count();
+        assert!(slate > 1000, "{slate} cap pixels");
+        let mid = crate::vm::section::outline(&scene.mesh, &[], f.section.unwrap());
+        assert!(!mid.is_empty());
+        r.set_section_lines(&device, &mid);
+        r.render(&device, &queue, &f);
+        let amber = r
+            .read_pixels(&device, &queue)
+            .unwrap()
+            .iter()
+            .filter(|p| p[0] > 200 && p[1] > 130 && p[2] < 90)
+            .count();
+        assert!(amber > 20, "{amber} outline pixels");
+        // Flipped: the top half stays.
+        f.section = Some([0.0, 0.0, -1.0, -z]);
+        assert_eq!(r.pick(&device, &queue, &f, w / 2, h / 2), Pick::Face(top));
+        // The whole body hidden: nothing to pick, nothing drawn but the
+        // background.
+        f.section = None;
+        let faces = vec![true; scene.faces.len()];
+        let edges = vec![true; scene.edge_ids.len()];
+        assert!(r.set_hidden(faces.clone(), edges.clone()));
+        assert!(!r.set_hidden(faces, edges));
+        r.set_section_lines(&device, &[]);
+        assert_eq!(r.pick(&device, &queue, &f, w / 2, h / 2), Pick::None);
+        assert!(r.set_hidden(Vec::new(), Vec::new()));
+        assert_eq!(r.pick(&device, &queue, &f, w / 2, h / 2), Pick::Face(top));
     }
 }
