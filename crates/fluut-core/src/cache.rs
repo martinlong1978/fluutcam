@@ -6,7 +6,7 @@
 //! One file per `ToolpathResult`, named by its node hash (D01 §4):
 //!
 //! ```text
-//! <hex>.tpr = "FLUT" | u16 schema (LE) | postcard(File) | u32 crc32 (LE)
+//! <hex>.tpr = "FLUT" | u16 schema (LE) | deflate(postcard(File)) | u32 crc32 (LE)
 //! File      = { fluut version, node hash, passes, diagnostics }
 //! ```
 //!
@@ -15,6 +15,10 @@
 //! or for another hash is a miss: the cache is disposable. Decoding
 //! rebuilds the result with `ToolpathResult::new`, which checks every
 //! invariant again.
+//!
+//! Deflate (fast) stores a result in about a quarter of its postcard size
+//! (the reference projects: 1.2 MB to 0.33 MB), as neighbouring segments
+//! share their end points.
 
 use fluut_geom::{Point3, UnitVec3, Vec3};
 use fluut_model::{Diagnostic, Severity};
@@ -24,15 +28,21 @@ use fluut_path::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 pub const MAGIC: &[u8; 4] = b"FLUT";
 /// Bumped when the file layout or the mirror types change.
-pub const SCHEMA: u16 = 1;
+pub const SCHEMA: u16 = 2;
 /// Unreferenced files younger than this survive garbage collection.
 pub const KEEP_UNUSED: Duration = Duration::from_secs(7 * 24 * 3600);
+/// Unreferenced files beyond this many bytes are deleted, oldest first,
+/// however recent. Files of the project's current results are always kept.
+pub const KEEP_BYTES: u64 = 256 * 1024 * 1024;
+/// A decoded file larger than this is refused (a damaged length field must
+/// not exhaust memory).
+const MAX_DECODED: u64 = 4 * 1024 * 1024 * 1024;
 
 /// The FluutCAM version stored in each file; another version is a miss.
 pub fn fluut_version() -> String {
@@ -402,7 +412,10 @@ pub fn encode(hash: &str, r: &ToolpathResult, diags: &[Diagnostic]) -> Option<Ve
     };
     let mut out = MAGIC.to_vec();
     out.extend_from_slice(&SCHEMA.to_le_bytes());
-    out.extend(postcard::to_allocvec(&f).ok()?);
+    let body = postcard::to_allocvec(&f).ok()?;
+    let mut z = flate2::write::DeflateEncoder::new(out, flate2::Compression::fast());
+    z.write_all(&body).ok()?;
+    let mut out = z.finish().ok()?;
     let crc = crc32fast::hash(&out);
     out.extend_from_slice(&crc.to_le_bytes());
     Some(out)
@@ -422,7 +435,12 @@ pub fn decode(bytes: &[u8], hash: &str) -> Option<Entry> {
     if u16::from_le_bytes([body[4], body[5]]) != SCHEMA {
         return None;
     }
-    let f: File = postcard::from_bytes(&body[6..]).ok()?;
+    let mut raw = Vec::new();
+    flate2::read::DeflateDecoder::new(&body[6..])
+        .take(MAX_DECODED)
+        .read_to_end(&mut raw)
+        .ok()?;
+    let f: File = postcard::from_bytes(&raw).ok()?;
     if f.hash != hash || f.version != fluut_version() {
         return None;
     }
@@ -487,11 +505,26 @@ impl DiskCache {
         self.dir.join(format!("{name}.tpr"))
     }
 
-    /// The cached result for `hash`; a hit marks the file as used now.
+    /// The cached result for `hash`; a hit marks the file as used now. A
+    /// file that cannot be used (damaged, from another version) is a miss,
+    /// with a log line.
     pub fn get(&self, hash: &str) -> Option<Entry> {
         let path = self.file(hash);
-        let bytes = std::fs::read(&path).ok()?;
-        let e = decode(&bytes, hash)?;
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+            Err(e) => {
+                log::info!("result cache: cannot read {}: {e}", path.display());
+                return None;
+            }
+        };
+        let Some(e) = decode(&bytes, hash) else {
+            log::info!(
+                "result cache: {} is damaged or from another FluutCAM version; it is recalculated",
+                path.display()
+            );
+            return None;
+        };
         if let Ok(f) = std::fs::File::options().append(true).open(&path) {
             let _ = f.set_modified(SystemTime::now());
         }
@@ -506,19 +539,42 @@ impl DiskCache {
         };
         std::fs::create_dir_all(&self.dir)?;
         let path = self.file(hash);
-        let tmp = path.with_extension("tmp");
-        {
+        // Unique, so two processes writing one result do not mix.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
+        let written = (|| {
             let mut f = std::fs::File::create(&tmp)?;
             f.write_all(&bytes)?;
+            drop(f);
+            std::fs::rename(&tmp, &path)
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
-        std::fs::rename(&tmp, &path)?;
-        Ok(true)
+        written.map(|()| true)
+    }
+
+    /// Whether the file of `hash` is there (not whether it is sound).
+    pub fn has(&self, hash: &str) -> bool {
+        self.file(hash).is_file()
     }
 
     /// Deletes cache files whose hash is not in `referenced` and that were
-    /// not used within [`KEEP_UNUSED`] of `now` (D06 §7.5). Returns how
-    /// many were deleted.
+    /// not used within [`KEEP_UNUSED`] of `now` (D06 §7.5), then the oldest
+    /// of the other unreferenced ones while they take more than
+    /// [`KEEP_BYTES`]. Returns how many were deleted.
     pub fn gc(&self, referenced: &BTreeSet<String>, now: SystemTime) -> io::Result<usize> {
+        self.gc_to(referenced, now, KEEP_BYTES)
+    }
+
+    /// [`DiskCache::gc`] with another size limit.
+    pub fn gc_to(
+        &self,
+        referenced: &BTreeSet<String>,
+        now: SystemTime,
+        keep_bytes: u64,
+    ) -> io::Result<usize> {
         let keep: BTreeSet<PathBuf> = referenced.iter().map(|h| self.file(h)).collect();
         let entries = match std::fs::read_dir(&self.dir) {
             Ok(e) => e,
@@ -528,17 +584,32 @@ impl DiskCache {
         let mut n = 0;
         let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
         paths.sort();
+        // The unreferenced files kept: (last use, size, path).
+        let mut kept = Vec::new();
         for p in paths {
             let ext = p.extension().and_then(|x| x.to_str());
             if !matches!(ext, Some("tpr" | "tmp")) || keep.contains(&p) {
                 continue;
             }
-            let used = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+            let meta = std::fs::metadata(&p).ok();
+            let used = meta.as_ref().and_then(|m| m.modified().ok());
             let old = used.is_none_or(|t| now.duration_since(t).is_ok_and(|d| d >= KEEP_UNUSED));
             if old {
                 std::fs::remove_file(&p)?;
                 n += 1;
+            } else if let Some(t) = used {
+                kept.push((t, meta.map_or(0, |m| m.len()), p));
             }
+        }
+        let mut total: u64 = kept.iter().map(|(_, s, _)| s).sum();
+        kept.sort();
+        for (_, size, p) in kept {
+            if total <= keep_bytes {
+                break;
+            }
+            std::fs::remove_file(&p)?;
+            total -= size;
+            n += 1;
         }
         Ok(n)
     }

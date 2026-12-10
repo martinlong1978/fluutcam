@@ -63,7 +63,10 @@ fn setup_sources<'a>(s: &ResolvedSetup, p: &'a Project, store: &ModelStore) -> V
 }
 
 impl Graph {
-    pub fn build(p: &Project, store: &ModelStore, tools: &ToolStore) -> Graph {
+    /// The graph of `p`. `machine` is the text of the project's machine as
+    /// resolved now (its limits and axes change results); it goes into
+    /// every Setup's hash.
+    pub fn build(p: &Project, store: &ModelStore, tools: &ToolStore, machine: &str) -> Graph {
         let mut nodes = BTreeMap::new();
         for g in &p.geometry {
             let hash = store
@@ -88,7 +91,7 @@ impl Graph {
                 Err(d) => (Vec::new(), format!("error = {}\n", d.code)),
             };
             let material = r.as_ref().ok().and_then(|r| r.material.clone());
-            let mut text = format!("{ALGORITHM_VERSION}\n{body}");
+            let mut text = format!("{ALGORITHM_VERSION}\n{body}machine.def = {machine}\n");
             let mut deps = Vec::new();
             for id in srcs {
                 let d = NodeId::Geometry(id.to_owned());

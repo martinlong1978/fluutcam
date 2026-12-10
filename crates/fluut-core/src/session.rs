@@ -6,6 +6,7 @@
 use crate::cache::DiskCache;
 use crate::frame::SetupFrame;
 use crate::graph::{Graph, NodeId};
+use crate::lock::{LockError, ProjectLock};
 use crate::names::Outcome as PickOutcome;
 use crate::reimport::{ReimportReport, Unmatched, belongs, match_bodies, references};
 use crate::sim::{DropPart, SimResult, SimSettings, assembly, feeds, kinematics};
@@ -88,6 +89,17 @@ pub struct OpenOptions {
     pub journal: bool,
     /// Replay a journal left for this project file by a crash.
     pub recover: bool,
+    /// Take the project's lock, `<project>.lock` (spec 01 §1.9, D06 §7.4):
+    /// opening fails with `model.project.locked` while another FluutCAM has
+    /// the project open. A stale lock is taken over.
+    pub lock: bool,
+    /// With `lock`: also take a lock that cannot be checked (another
+    /// computer, on a file system without file locks). Never a held one.
+    pub take_over: bool,
+    /// Open without the lock, for another FluutCAM has the project: no
+    /// journal, no recovery, results read from the cache but not written,
+    /// and Save refused (Save as to another file works).
+    pub read_only: bool,
 }
 
 /// The built-in layer: posts and machines embedded in the binary.
@@ -144,6 +156,13 @@ pub struct Session {
     doc: Document,
     /// Results calculated (not taken from a cache) in this session.
     pub calculated: usize,
+    /// The project's lock while the session holds it.
+    lock: Option<ProjectLock>,
+    /// Opened read-only: another FluutCAM has the project.
+    read_only: bool,
+    /// Whether Save as takes the new file's lock (sessions opened with
+    /// `lock` or `read_only`).
+    locking: bool,
     next_job: u64,
     /// The last simulation of each Setup, with the key it was made for.
     sims: BTreeMap<String, (String, Arc<SimResult>)>,
@@ -172,6 +191,9 @@ impl Session {
             path: None,
             disk: None,
             calculated: 0,
+            lock: None,
+            read_only: false,
+            locking: false,
             warnings: Vec::new(),
             cache: BTreeMap::new(),
             next_job: 1,
@@ -199,6 +221,19 @@ impl Session {
     /// Opens a project file with the definition layers of `opts`: built-in,
     /// then the user folder, then the folders beside the project.
     pub fn open_with(path: &Path, opts: &OpenOptions) -> Result<Session, Vec<Diagnostic>> {
+        // The lock comes first: the file read below is the one locked.
+        let lock = if opts.lock && !opts.read_only {
+            Some(ProjectLock::acquire(path, opts.take_over).map_err(|e| vec![locked(path, &e)])?)
+        } else {
+            None
+        };
+        if let Some(o) = lock.as_ref().and_then(|l| l.took_over.as_ref()) {
+            log::info!(
+                "took over the lock of {} left by FluutCAM: {}",
+                path.display(),
+                o.describe()
+            );
+        }
         let bytes = std::fs::read(path).map_err(|e| {
             vec![Diagnostic::error(
                 "model.project.load",
@@ -237,17 +272,21 @@ impl Session {
         let mut s = Session::new(loaded.project, dir, store, library);
         s.extra_tool_files = opts.tool_files.clone();
         s.path = Some(path.to_owned());
+        s.lock = lock;
+        s.read_only = opts.read_only;
+        s.locking = opts.lock || opts.read_only;
         if opts.cache {
             s.disk = Some(DiskCache::for_project(path));
         }
         let hash = file_hash(&bytes);
-        // Read the old journal before a new one replaces it.
-        let records = if opts.recover {
+        // Read the old journal before a new one replaces it. A read-only
+        // session leaves the journal to the project's owner.
+        let records = if opts.recover && !opts.read_only {
             recover(&journal_path(path), &hash).ok().flatten()
         } else {
             None
         };
-        if opts.journal {
+        if opts.journal && !opts.read_only {
             let j = Journal::create(&journal_path(path), &hash).map_err(|e| {
                 vec![Diagnostic::error(
                     "model.journal.create",
@@ -341,6 +380,160 @@ impl Session {
             let path = j.path().to_owned();
             drop(j);
             let _ = fluut_model::journal::discard(&path);
+        }
+        // Dropping the session releases the lock.
+    }
+
+    /// Whether the session was opened read-only, because another FluutCAM
+    /// has the project open (spec 01 §1.9).
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// The lock the session holds on its project file, if any.
+    pub fn project_lock(&self) -> Option<&ProjectLock> {
+        self.lock.as_ref()
+    }
+
+    /// Makes the session hold `lock`, the lock of its project file (taken
+    /// before a new project is written). Save as then locks the new file.
+    pub fn attach_lock(&mut self, lock: ProjectLock) {
+        self.lock = Some(lock);
+        self.read_only = false;
+        self.locking = true;
+    }
+
+    /// Takes the results of the project's toolpaths that are saved in the
+    /// result cache and still current, so a project opens with them (OQ-03).
+    /// A file that is missing, damaged, from another FluutCAM version or for
+    /// other inputs is not used: its toolpath is not calculated. One report
+    /// per toolpath taken, in project order.
+    pub fn load_results(&mut self) -> Vec<JobReport> {
+        let Some(disk) = self.disk.clone() else {
+            return Vec::new();
+        };
+        if !disk.dir().is_dir() {
+            return Vec::new();
+        }
+        let graph = self.graph();
+        let project = self.project.clone();
+        let resolved = resolve_all(&project);
+        let mut reports = Vec::new();
+        for (s, rs) in project.setups.iter().zip(&resolved) {
+            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+                let Some(hash) = graph.hash(&NodeId::Result(t.id.clone())) else {
+                    continue;
+                };
+                if !self.cache.contains_key(hash) {
+                    let Some((result, diagnostics)) = disk.get(hash) else {
+                        continue;
+                    };
+                    self.cache.insert(
+                        hash.to_owned(),
+                        Cached {
+                            result: Arc::new(result),
+                            diagnostics,
+                        },
+                    );
+                }
+                let c = &self.cache[hash];
+                self.last.insert(t.id.clone(), c.result.clone());
+                let stats = Some(*c.result.stats());
+                let mut diagnostics = c.diagnostics.clone();
+                if let Ok(rs) = rs {
+                    self.machine_checks(t, rs, &mut diagnostics);
+                }
+                let job = self.next_job;
+                self.next_job += 1;
+                reports.push(JobReport {
+                    job,
+                    toolpath: t.id.clone(),
+                    state: JobState::Done { cached: true },
+                    diagnostics,
+                    stats,
+                });
+            }
+        }
+        reports
+    }
+
+    /// Replaces the machine speed and feed checks in `diags`, a cached
+    /// result's, with checks of the toolpath as it is now: they read feeds
+    /// and speeds, which are not in the result's hash.
+    fn machine_checks(
+        &self,
+        t: &fluut_model::project::Toolpath,
+        rs: &ResolvedSetup,
+        diags: &mut Vec<Diagnostic>,
+    ) {
+        diags.retain(|d| !MACHINE_CHECKS.contains(&d.code.as_str()));
+        let Ok(m) = self.project_machine() else {
+            return;
+        };
+        let Some(limits) = m.limits() else {
+            return;
+        };
+        let cx = ValidateCx {
+            material: rs.material.as_deref(),
+            setup_kind: rs.kind,
+            machine: Some(&limits),
+            ..ValidateCx::new(self.tools.get(t.tool_ref()))
+        };
+        for d in validate(t, &cx) {
+            if MACHINE_CHECKS.contains(&d.code.as_str()) {
+                let d = if d.toolpath.is_some() { d } else { d.on(&t.id) };
+                if !diags.contains(&d) {
+                    diags.push(d);
+                }
+            }
+        }
+    }
+
+    /// The lock Save as needs for `path`: none when the session does not
+    /// lock, or already holds the lock of that file (`same`). The error
+    /// `model.project.locked` when another FluutCAM has it open.
+    pub(crate) fn lock_for_save_as(
+        &self,
+        path: &Path,
+        same: bool,
+    ) -> Result<Option<ProjectLock>, Diagnostic> {
+        if !self.locking || (same && self.lock.is_some()) {
+            return Ok(None);
+        }
+        ProjectLock::acquire(path, false)
+            .map(Some)
+            .map_err(|e| locked(path, &e))
+    }
+
+    /// After Save as to `path`: the new lock, if any, replaces the old one
+    /// (released), the session is no longer read-only, and the result
+    /// cache moves beside the new file with the current results in it.
+    pub(crate) fn saved_as(&mut self, path: &Path, lock: Option<ProjectLock>) {
+        if let Some(l) = lock {
+            self.lock = Some(l);
+        }
+        self.read_only = false;
+        if self.disk.is_some() {
+            self.disk = Some(DiskCache::for_project(path));
+            self.flush_results();
+        }
+    }
+
+    /// Writes the current results that the cache folder does not have yet,
+    /// as after Save as into another folder. Errors only cost time later.
+    fn flush_results(&self) {
+        let Some(disk) = &self.disk else {
+            return;
+        };
+        let graph = self.graph();
+        for (hash, c) in &self.cache {
+            let current = graph
+                .nodes
+                .iter()
+                .any(|(k, n)| matches!(k, NodeId::Result(_)) && n.hash == *hash);
+            if current && !disk.has(hash) {
+                put(disk, hash, &c.result, &c.diagnostics);
+            }
         }
     }
 
@@ -501,6 +694,26 @@ impl Session {
         let path = self.path.clone().ok_or_else(|| {
             Diagnostic::error("model.project.save", "the session has no project file")
         })?;
+        if self.read_only {
+            return Err(Diagnostic::error(
+                "model.project.read_only",
+                format!(
+                    "{} is open read-only, because another FluutCAM has it open: use Save as",
+                    path.display()
+                ),
+            ));
+        }
+        if let Some(l) = &self.lock
+            && !l.is_held()
+        {
+            return Err(Diagnostic::error(
+                "model.project.locked",
+                format!(
+                    "{}: another FluutCAM took over this project's lock; use Save as",
+                    path.display()
+                ),
+            ));
+        }
         let saved = fluut_model::persist::save(&path, &self.project).map_err(|e| {
             Diagnostic::error("model.project.save", format!("{}: {e}", path.display()))
         })?;
@@ -513,6 +726,7 @@ impl Session {
                 )
             })?;
         }
+        self.flush_results();
         if let Some(d) = &self.disk {
             let g = self.graph();
             let referenced = g
@@ -521,8 +735,11 @@ impl Session {
                 .filter(|(k, _)| matches!(k, NodeId::Result(_)))
                 .map(|(_, n)| n.hash.clone())
                 .collect();
-            d.gc(&referenced, std::time::SystemTime::now())
-                .map_err(|e| Diagnostic::warning("model.cache.gc", e.to_string()))?;
+            // The project is saved; a cache folder that cannot be cleaned
+            // only takes room.
+            if let Err(e) = d.gc(&referenced, std::time::SystemTime::now()) {
+                log::info!("result cache: cannot clean {}: {e}", d.dir().display());
+            }
         }
         Ok(())
     }
@@ -771,8 +988,14 @@ impl Session {
         }))
     }
 
+    /// The invalidation graph. The project's machine, as the library
+    /// resolves it now, is one of its inputs: a result calculated for
+    /// other machine limits or axes is stale.
     pub fn graph(&self) -> Graph {
-        Graph::build(&self.project, &self.store, &self.tools)
+        let machine = self
+            .project_machine()
+            .map_or_else(|_| "unknown".to_owned(), |m| format!("{:?}", m.fields));
+        Graph::build(&self.project, &self.store, &self.tools, &machine)
     }
 
     /// The cached result of a toolpath, if its inputs have not changed.
@@ -1215,9 +1438,13 @@ impl Session {
                         update_stock(st, &c.result, t, tool, rs);
                     }
                     let st = *c.result.stats();
+                    let mut diagnostics = c.diagnostics.clone();
+                    if let Ok(rs) = rs {
+                        self.machine_checks(t, rs, &mut diagnostics);
+                    }
                     reports.push(report(
                         JobState::Done { cached: true },
-                        c.diagnostics.clone(),
+                        diagnostics,
                         Some(st),
                     ));
                     continue;
@@ -1241,6 +1468,9 @@ impl Session {
                     match fluut_cam::strategy::manual_nc(t, rs.kind) {
                         Ok(g) => {
                             self.calculated += 1;
+                            if let Some(d) = self.disk.as_ref().filter(|_| !self.read_only) {
+                                put(d, &hash, &g.result, &g.diagnostics);
+                            }
                             let st = *g.result.stats();
                             let result = Arc::new(g.result);
                             self.last.insert(t.id.clone(), result.clone());
@@ -1305,9 +1535,8 @@ impl Session {
                         if feeds_stock && let Some(st) = stock.as_mut() {
                             update_stock(st, &g.result, t, tool, rs);
                         }
-                        if let Some(d) = &self.disk {
-                            // A cache that cannot be written only costs time.
-                            let _ = d.put(&hash, &g.result, &g.diagnostics);
+                        if let Some(d) = self.disk.as_ref().filter(|_| !self.read_only) {
+                            put(d, &hash, &g.result, &g.diagnostics);
                         }
                         let st = *g.result.stats();
                         let result = Arc::new(g.result);
@@ -1956,6 +2185,41 @@ fn update_stock(
     }
     stock.carve(result, &Profile::of(tool));
 }
+
+/// Stores a result in the cache folder, without the diagnostics that
+/// depend on the post or on feeds and speeds: those are checked again when
+/// it is used. A cache that cannot be written only costs time.
+fn put(disk: &DiskCache, hash: &str, r: &ToolpathResult, diags: &[Diagnostic]) {
+    let keep: Vec<Diagnostic> = diags
+        .iter()
+        .filter(|d| {
+            !POST_RULES.contains(&d.code.as_str()) && !MACHINE_CHECKS.contains(&d.code.as_str())
+        })
+        .cloned()
+        .collect();
+    if let Err(e) = disk.put(hash, r, &keep) {
+        log::info!(
+            "result cache: cannot write {}: {e}",
+            disk.file(hash).display()
+        );
+    }
+}
+
+/// The error of a lock that kept a project from opening for editing.
+fn locked(path: &Path, e: &LockError) -> Diagnostic {
+    let msg = format!("{}: {e}", path.display());
+    match e {
+        LockError::Io(_) => Diagnostic::error(crate::lock::CODE_UNAVAILABLE, msg),
+        _ => Diagnostic::error("model.project.locked", msg),
+    }
+}
+
+/// The codes of the machine's speed and feed checks: they read the feeds
+/// and speed, which are not in a result's hash.
+pub const MACHINE_CHECKS: [&str; 2] = [
+    "param.tool_params.spindle_rpm.machine_range",
+    "param.tool_params.feed.machine_max",
+];
 
 /// Validation codes that depend on the post. They are checked again at
 /// post time for toolpaths taken from the cache.
