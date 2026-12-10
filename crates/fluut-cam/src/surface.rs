@@ -531,6 +531,12 @@ impl<'a> SurfaceQuery<'a> {
         z
     }
 
+    /// The query geometry of each body, for bounds other than drops (the
+    /// model's radius about a rotary axis).
+    pub(crate) fn geometries(&self) -> impl Iterator<Item = &QueryGeometry<'a>> + '_ {
+        self.bodies.iter().map(|b| &b.q)
+    }
+
     /// The boxes of every primitive of the bodies (faces or their patches,
     /// edges, vertices): together they hold the bodies.
     pub fn boxes(&self) -> impl Iterator<Item = &Aabb3> + '_ {
