@@ -16,7 +16,7 @@ This page lists every command and where it can be reached. `Y` means reachable; 
 | Object | How it is selected | Browser row | Viewport right-click | Inspector |
 |---|---|---|---|---|
 | Model | Not selectable | "Model" header, one label per body, linked-model panel | No: a click on a face selects the face | None (empty) |
-| Body | Not selectable | A plain label under Model | Part of the model | None |
+| Body | Click its row in the Browser (#61) | A row under Model, with an eye that hides or shows it | A face's menu acts on its body | Body inspector: file, kind, faces, Setups; Hide, Isolate, Show all |
 | Face pick | Click a face in the viewport | None | Click selects; right-click does not pick | Shows the Setup it belongs to |
 | Edge pick | Edges are drawn, not selectable | None | Click on an edge selects the Setup | None |
 | Setup | Click a Browser row; click empty space in the viewport | Row | Right-click on empty space opens the viewport menu | Setup editor |
@@ -156,6 +156,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 - **View navigation is exempt from the ribbon.** The roll glyphs under the view cube (always drawn), the cube and Home are navigation, not ribbon commands. Roll stays on the viewport menu and runs through `ribbon::run_view`. The test that every selection command is on its menu skips them when checking the ribbon.
 - **Edit machine… in the inspector (#80).** The machine's tool change style is a field of the Machines window. The Setup inspector shows the style of its machine (an info row, **Tool change**) and has **Edit machine…** in its row of buttons, so the setting is reached from the ribbon (Library: Machines, Setup stage: Edit machine…), the Setup's context menu and the inspector, all through `Command::EditMachine`.
 - **Duplicate Setup (#72).** `Command::Duplicate` (`selection.duplicate`) acts on a Setup as well as a toolpath. `Session::duplicate_setup` adds a copy with new ids after the original, with the same `based_on`; Setups based on the original stay with it.
+- **Model tools (#61).** Bodies are selectable (`Selection::Body`, `Target::Body`): a Browser row with an eye, a context menu and an inspector. `Command::ToggleBody` (Hide body, or Show body for a hidden one), `IsolateBody` and `ShowAllBodies` act on the selected body or the body of the selected face; they are in the Model stage's **Body visibility** group, on the body's and the face's menus (Show all also on the Model's and the viewport background's), in the body's inspector, and the eye runs `ToggleBody` too. `Measure` and `SectionView` are view toggles in the **Inspect** group and on the viewport's menu of every object, like Machine axes; they act on no object, so no inspector offers them. All five change `UiState::display` (D13 `DisplayOptions`) only: no edit, no undo step.
 - **Tests.** `every_command_acting_on_a_selection_is_on_its_context_menu` (vm) checks every command against the menu of every target, that every menu entry is in the ribbon, and that the inspector's commands are on the menu.
 
 Left as follow-ups (features, not wiring): add a toolpath from a picked face; selectable edges; tools, posts and tool libraries as selectable objects; the model as a selectable object with an inspector; fixtures (no such object); Move up and down and Detach in the inspector.

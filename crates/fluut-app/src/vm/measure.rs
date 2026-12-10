@@ -181,7 +181,8 @@ impl Shape {
     }
 }
 
-/// The middle of face `i`'s drawn triangles.
+/// A point on face `i` near its middle: the drawn point nearest the middle
+/// of its drawn points (a face with a hole has its middle off the face).
 fn face_centre(scene: &SetupScene, i: u32) -> Option<V> {
     let [a, z] = *scene.mesh.ranges.get(i as usize)?;
     let pts = scene.mesh.positions.get(a as usize..z as usize)?;
@@ -189,7 +190,10 @@ fn face_centre(scene: &SetupScene, i: u32) -> Option<V> {
         return None;
     }
     let sum = pts.iter().fold([0.0; 3], |s, p| add(s, p.map(f64::from)));
-    Some(scale(sum, 1.0 / pts.len() as f64))
+    let middle = scale(sum, 1.0 / pts.len() as f64);
+    pts.iter()
+        .map(|p| p.map(f64::from))
+        .min_by(|p, q| len(sub(*p, middle)).total_cmp(&len(sub(*q, middle))))
 }
 
 /// The shape of a pick in `scene`; `None` when its index is not there.

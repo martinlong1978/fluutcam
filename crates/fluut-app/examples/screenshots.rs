@@ -639,7 +639,14 @@ enabled = false
         crop: None,
         run: |r| {
             r.app().ui.post_warnings.close();
+            // The block again, with no toolpaths drawn over it.
             r.click("MODEL");
+            r.ask(DialogKind::Open, "block/block.fluut");
+            r.click("Open");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+            }
+            r.settle();
             r.app().ui.selection = Selection::Setup("s1".into());
             r.h.run_steps(3);
             r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Measure")
@@ -647,24 +654,33 @@ enabled = false
             r.h.run_steps(3);
             let snap = r.app().jobs.snapshot.clone().expect("a project is open");
             let scene = &snap.scenes["s1"];
-            // The faces that face up: the top and the pocket floor.
-            let mut up: Vec<(f64, u32)> = scene
+            // The faces that face up: the lowest is the pocket floor; of the
+            // highest, the widest is the top round the pocket.
+            let size = |i: usize| {
+                let r = scene.mesh.ranges[i];
+                let xs = scene.mesh.positions[r[0] as usize..r[1] as usize].iter();
+                let (lo, hi) =
+                    xs.fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+                (hi - lo) as u32
+            };
+            let mut up: Vec<(f64, u32, u32)> = scene
                 .face_geom
                 .iter()
                 .enumerate()
                 .filter_map(|(i, g)| match g {
                     FaceGeom::Plane { point, normal } if normal[2] > 0.99 => {
-                        Some((point[2], i as u32))
+                        Some((point[2], size(i), i as u32))
                     }
                     _ => None,
                 })
                 .collect();
-            up.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let (floor, top) = (up[0].1, up[up.len() - 1].1);
+            up.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let (floor, top) = (up[0].2, up[up.len() - 1].2);
             let m = r.app().ui.display.measure.as_mut().expect("Measure is on");
             m.picks = vec![MeasurePick::Face(top), MeasurePick::Face(floor)];
             r.app().view.camera.yaw = -0.7;
             r.app().view.camera.pitch = 0.6;
+            r.app().view.camera.distance *= 1.25;
             r.h.run_steps(4);
         },
     },
