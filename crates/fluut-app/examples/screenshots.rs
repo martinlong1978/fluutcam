@@ -818,7 +818,10 @@ fn main() {
     let _ = std::fs::remove_dir_all(&work);
     if check {
         if drift.is_empty() {
-            println!("screenshots: {} pictures match the committed ones", SHOTS.len());
+            println!(
+                "screenshots: {} pictures match the committed ones",
+                SHOTS.len()
+            );
         } else {
             eprintln!(
                 "screenshots: {} of {} pictures differ from the committed ones:",
