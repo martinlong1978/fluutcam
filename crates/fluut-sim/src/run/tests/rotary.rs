@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Rotary Setups (#45, D11 §3, §5): a cylinder turned to a known profile by
-//! a ball, and the checks in the four quarter views.
+//! a ball, and the checks along the radius at every angle (#77).
 
 use super::*;
 use crate::mesh::{GOUGE, OFF, REST, WITHIN};
 use crate::run::Against;
-use crate::verify::{Part, quarter};
+use crate::verify::{Part, TurnedPart, angle_count, quarter};
 use fluut_geom::Point3;
 use fluut_path::{AxisPos, FeedRef, MotionInfo, Pass, PassKind, Segment};
 
@@ -113,6 +113,35 @@ impl Part for Turned {
     }
 }
 
+impl TurnedPart for Turned {
+    fn turned(&self, _: f64) -> Box<dyn Part + '_> {
+        Box::new(Turned)
+    }
+}
+
+/// The range of `t` where the vertical line at `y` of the part turned by
+/// `theta` (as [`TurnedPart::turned`] turns it), `y·v + t·u` in the stock
+/// frame's `(Y, Z)`, lies within every slab `min ≤ p·n ≤ max`.
+fn on_line(theta: f64, y: f64, slabs: &[((f64, f64), f64, f64)]) -> Option<(f64, f64)> {
+    let (st, ct) = libm::sincos(theta);
+    let (u, v) = ((st, ct), (ct, -st));
+    let dot = |a: (f64, f64), b: (f64, f64)| a.0 * b.0 + a.1 * b.1;
+    let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+    for &(n, min, max) in slabs {
+        let (a, b) = (y * dot(v, n), dot(u, n));
+        if b.abs() < 1e-12 {
+            if a < min || a > max {
+                return None;
+            }
+            continue;
+        }
+        let (t0, t1) = ((min - a) / b, (max - a) / b);
+        lo = lo.max(t0.min(t1));
+        hi = hi.min(t0.max(t1));
+    }
+    (lo <= hi).then_some((lo, hi))
+}
+
 fn simulate(r6: f64, part: bool) -> Simulation {
     let a = turn(BANDS[0].0, BANDS[0].1, BANDS[0].2, 0.5);
     let b = turn(BANDS[1].0, BANDS[1].1, r6, 0.5);
@@ -120,7 +149,7 @@ fn simulate(r6: f64, part: bool) -> Simulation {
         program("t1", &a, Tool::ball(BALL)),
         program("t2", &b, Tool::ball(BALL)),
     ];
-    let against = part.then_some(Against::Around([&Turned; 4]));
+    let against = part.then_some(Against::Around(&Turned));
     Simulation::run_against(STOCK, None, &progs, &rotary(0.4), against, &Quiet).unwrap()
 }
 
@@ -236,17 +265,23 @@ fn a_turn_into_the_part_is_a_gouge_at_its_place() {
     assert!(!g.is_empty(), "{:?}", s.findings);
     for f in &g {
         assert_eq!(f.toolpath, 1, "{f:?}");
-        // Measured along the radius, not down a Z ray.
-        assert!((f.depth - 0.5).abs() < 0.05, "{f:?}");
+        // On the stock the ball left: radius 5.5 over the band, its round
+        // ends beyond it. Measured along the radius against the part's 6,
+        // not down a Z ray.
         let p = f.position;
         let r = (p.y * p.y + p.z * p.z).sqrt();
         assert!(
-            (r - 5.5).abs() < 0.05 && (21.0..35.0).contains(&p.x),
+            (r - turned(p.x, &[(24.0, 32.0, 5.5)])).abs() < 0.05 && (21.0..35.0).contains(&p.x),
             "{f:?}"
         );
+        assert!((f.depth - (6.0 - r)).abs() < 0.05, "{f:?}");
     }
-    // The spiral is segment 3 of t2; every finding is on t2.
-    assert!(g.iter().any(|f| f.segment == 3), "{g:?}");
+    // The spiral is segment 3 of t2, 0.5 too deep; every finding is on t2.
+    assert!(
+        g.iter()
+            .any(|f| f.segment == 3 && (f.depth - 0.5).abs() < 0.05),
+        "{g:?}"
+    );
 }
 
 #[test]
@@ -271,7 +306,7 @@ impl Monitor for Late {
 }
 
 #[test]
-fn progress_covers_the_four_views_and_cancel_stops_them() {
+fn progress_covers_every_angle_and_cancel_stops_it() {
     let a = turn(8.0, 16.0, 8.0, 2.0);
     let progs = [program("t1", &a, Tool::ball(BALL))];
     let st = rotary(0.5);
@@ -281,23 +316,28 @@ fn progress_covers_the_four_views_and_cancel_stops_them() {
         None,
         &progs,
         &st,
-        Some(Against::Around([&Turned; 4])),
+        Some(Against::Around(&Turned)),
         &seen,
     )
     .unwrap();
     let (done, total) = *seen.0.lock().unwrap();
     assert_eq!(done, total);
-    let d = s.stock_final();
-    let rows = 2 * (d.grids[2].nv + d.grids[0].nv) as u64;
+    // Every angle, a multiple of four, no further apart than the rays at
+    // the stock's radius.
+    let rows = angle_count(s.stock_initial()) as u64;
+    assert!(
+        rows.is_multiple_of(4) && std::f64::consts::TAU * 10.0 / rows as f64 <= 0.5,
+        "{rows}"
+    );
     assert_eq!(total, s.chords.len() as u64 + rows);
-    // Cancelled part way through the views.
+    // Cancelled part way through the angles.
     let late = Late(AtomicU64::new(0), s.chords.len() as u64 + rows / 2);
     let r = Simulation::run_against(
         STOCK,
         None,
         &progs,
         &st,
-        Some(Against::Around([&Turned; 4])),
+        Some(Against::Around(&Turned)),
         &late,
     );
     assert_eq!(r.err(), Some(Cancelled));
@@ -348,29 +388,27 @@ fn the_player_paints_a_rotary_stock_by_its_radius() {
     assert!(r.iter().all(|r| (5.45..5.875).contains(r)), "{r:?}");
 }
 
-/// A plate on the far side of the axis, from z = −9 to −8, as seen in view
-/// `k`.
-struct Plate(usize);
+/// A plate on the far side of the axis, from z = −9 to −8 and y = −2 to 2,
+/// turned by `theta` about X.
+struct Plate(f64);
 
 impl Part for Plate {
     fn top(&self, x: f64, y: f64) -> Option<f64> {
-        let (lo, hi) = (
-            glam::DVec3::new(1.2, -2.0, -9.0),
-            glam::DVec3::new(38.8, 2.0, -8.0),
-        );
-        let mut a = glam::DVec3::splat(f64::INFINITY);
-        let mut b = glam::DVec3::splat(f64::NEG_INFINITY);
-        for c in 0..8 {
-            let p = glam::DVec3::new(
-                if c & 1 == 0 { lo.x } else { hi.x },
-                if c & 2 == 0 { lo.y } else { hi.y },
-                if c & 4 == 0 { lo.z } else { hi.z },
-            );
-            let q = quarter(p, self.0);
-            a = a.min(q);
-            b = b.max(q);
+        if !(1.2..=38.8).contains(&x) {
+            return None;
         }
-        (x >= a.x && x <= b.x && y >= a.y && y <= b.y).then_some(b.z)
+        on_line(
+            self.0,
+            y,
+            &[((1.0, 0.0), -2.0, 2.0), ((0.0, 1.0), -9.0, -8.0)],
+        )
+        .map(|(_, hi)| hi)
+    }
+}
+
+impl TurnedPart for Plate {
+    fn turned(&self, theta: f64) -> Box<dyn Part + '_> {
+        Box::new(Plate(self.0 + theta))
     }
 }
 
@@ -400,14 +438,12 @@ fn a_part_on_the_far_side_is_no_gouge_under_a_cut_on_this_side() {
     )])
     .unwrap();
     let progs = [program("t1", &r, Tool::ball(BALL))];
-    let parts = [&Plate(0), &Plate(1), &Plate(2), &Plate(3)];
-    let parts: [&dyn Part; 4] = parts.map(|p| p as &dyn Part);
     let s = Simulation::run_against(
         STOCK,
         None,
         &progs,
         &rotary(0.4),
-        Some(Against::Around(parts)),
+        Some(Against::Around(&Plate(0.0))),
         &Quiet,
     )
     .unwrap();
@@ -417,4 +453,153 @@ fn a_part_on_the_far_side_is_no_gouge_under_a_cut_on_this_side() {
     // The skimmed stock under the plate, 0.7 mm off it.
     assert_eq!(h.class(glam::DVec3::new(20.0, 0.1, -9.7)), REST);
     assert_eq!(h.class(glam::DVec3::new(20.0, 0.1, -8.5)), GOUGE);
+}
+
+/// A part for the checks between the quarter views (#77): the stock's own
+/// cylinder (radius 10, from x = 1.2 to 38.8) with a slot along X, 4 mm
+/// wide, its flat floor 5 mm from the axis, centred on the direction
+/// `alpha` (radians, from +Z towards +Y), seen turned by `theta` about X
+/// as [`quarter`] turns the stock. The slot is deeper than half its width,
+/// so a view more than 45° off it sees none of its floor.
+#[derive(Copy, Clone)]
+struct Slotted {
+    alpha: f64,
+    theta: f64,
+}
+
+/// The slot's half width and its floor's distance from the axis.
+const SLOT: (f64, f64) = (2.0, 5.0);
+
+impl Part for Slotted {
+    fn top(&self, x: f64, y: f64) -> Option<f64> {
+        if !(1.2..=38.8).contains(&x) || y.abs() >= 10.0 {
+            return None;
+        }
+        let c = (100.0 - y * y).sqrt();
+        let (sa, ca) = libm::sincos(self.alpha);
+        let slot = on_line(
+            self.theta,
+            y,
+            &[
+                ((ca, -sa), -SLOT.0, SLOT.0),
+                ((sa, ca), SLOT.1, f64::INFINITY),
+            ],
+        );
+        match slot {
+            // The top of the line's chord is in the slot: the line's top
+            // is where it comes into the slot.
+            Some((lo, hi)) if lo <= c && c <= hi => (lo > -c).then_some(lo),
+            _ => Some(c),
+        }
+    }
+}
+
+impl TurnedPart for Slotted {
+    fn turned(&self, theta: f64) -> Box<dyn Part + '_> {
+        Box::new(Slotted {
+            alpha: self.alpha,
+            theta: self.theta + theta,
+        })
+    }
+}
+
+/// A flat Ø4 along X through the stock at A = `deg`, its tip `r` from the
+/// axis: it cuts the slot of [`Slotted`] at `deg`, `SLOT.1 − r` too deep.
+fn slot(deg: f64, r: f64) -> ToolpathResult {
+    let segs = vec![
+        rapid(at(-5.0, 14.0, deg), at(-5.0, r, deg)),
+        Segment::Line {
+            a: at(-5.0, r, deg),
+            b: at(45.0, r, deg),
+            m: cut(),
+        },
+        rapid(at(45.0, r, deg), at(45.0, 14.0, deg)),
+    ];
+    ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap()
+}
+
+/// The slot of [`Slotted`] at `deg` cut with its tip `r` from the axis, and
+/// checked against the part.
+fn slotted(deg: f64, r: f64) -> Simulation {
+    let t = slot(deg, r);
+    let progs = [program("t1", &t, Tool::flat(SLOT.0))];
+    let part = Slotted {
+        alpha: deg.to_radians(),
+        theta: 0.0,
+    };
+    Simulation::run_against(
+        STOCK,
+        None,
+        &progs,
+        &rotary(0.4),
+        Some(Against::Around(&part)),
+        &Quiet,
+    )
+    .unwrap()
+}
+
+/// Where `p` (stock frame) is across and along the slot at `deg`.
+fn in_slot(deg: f64, p: glam::DVec3) -> (f64, f64) {
+    let (sa, ca) = libm::sincos(deg.to_radians());
+    (p.y * ca - p.z * sa, p.y * sa + p.z * ca)
+}
+
+#[test]
+fn a_gouge_in_a_slot_between_the_quarter_views_is_found() {
+    // A floor 0.3 mm too deep. Facing a quarter view squarely (0°, 90°) it
+    // was always found; at 45° and 135° the slot faces none of them.
+    for deg in [0.0, 90.0, 45.0, 135.0, 22.5] {
+        let s = slotted(deg, 4.7);
+        let g: Vec<_> = s
+            .findings
+            .iter()
+            .filter(|f| f.check == Check::Gouge)
+            .collect();
+        assert!(!g.is_empty(), "{deg}: {:?}", s.findings);
+        for f in &g {
+            assert_eq!(f.toolpath, 0, "{deg}: {f:?}");
+            // Along the radius: 0.3 at the floor's middle, and no deeper
+            // off it all round.
+            assert!((f.depth - 0.3).abs() < 0.02, "{deg}: {f:?}");
+            let (across, along) = in_slot(deg, f.position);
+            assert!(
+                across.abs() < SLOT.0 && (along - 4.7).abs() < 0.05,
+                "{deg}: {f:?}"
+            );
+        }
+        // The paint: the floor is gouged, the outside opposite within.
+        let h = s.radial.as_ref().unwrap();
+        let (sa, ca) = libm::sincos(deg.to_radians());
+        let p = |r: f64| glam::DVec3::new(20.0, r * sa, r * ca);
+        assert_eq!(h.class(p(4.7)), GOUGE, "{deg}");
+        assert_eq!(h.class(p(-10.0)), WITHIN, "{deg}");
+    }
+}
+
+#[test]
+fn rest_in_a_slot_between_the_quarter_views_is_measured() {
+    // A floor left 0.5 mm high, and one cut true: no gouge in either, and
+    // the rest is the floor's, at 45° as at 0°.
+    for deg in [0.0, 90.0, 45.0, 135.0, 22.5] {
+        let s = slotted(deg, 5.0);
+        assert!(s.findings.is_empty(), "{deg}: {:?}", s.findings);
+        let rest = s.rest.unwrap();
+        assert!(rest.max < 0.1 + 0.05, "{deg}: {rest:?}");
+        let s = slotted(deg, 5.5);
+        assert!(s.findings.is_empty(), "{deg}: {:?}", s.findings);
+        let rest = s.rest.unwrap();
+        // The floor seen from the axis: 0.5 mm at its middle, up to 0.51
+        // off it.
+        assert!((0.49..0.53).contains(&rest.max), "{deg}: {rest:?}");
+        let (across, along) = in_slot(deg, rest.at);
+        assert!(
+            across.abs() < SLOT.0 && (along - 5.5).abs() < 0.05,
+            "{deg}: {rest:?}"
+        );
+        let h = s.radial.as_ref().unwrap();
+        let (sa, ca) = libm::sincos(deg.to_radians());
+        let p = |r: f64| glam::DVec3::new(20.0, r * sa, r * ca);
+        assert_eq!(h.class(p(5.5)), REST, "{deg}");
+        assert_eq!(h.class(p(5.0)), WITHIN, "{deg}");
+    }
 }

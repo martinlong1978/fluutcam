@@ -2,7 +2,7 @@
 
 //! Simulation through the session (D11) on the `block` reference project.
 
-use fluut_core::fluut_sim::{Check, Monitor, Part, quarter};
+use fluut_core::fluut_sim::{Check, Monitor, Part, TurnedPart, quarter};
 use fluut_core::{NodeId, Session, SimSettings, Targets};
 use fluut_model::params::{HeightSpec, Num, PValue};
 use std::path::PathBuf;
@@ -249,7 +249,7 @@ fn a_rotary_setup_simulates_round_its_axis() {
 }
 
 #[test]
-fn the_quarter_views_turn_the_part_as_the_stock_turns() {
+fn the_turned_part_turns_as_the_stock_turns() {
     // The `block` part lies off the X axis of its frame, so a quarter turn
     // one way or the other puts it in different places.
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -257,7 +257,10 @@ fn the_quarter_views_turn_the_part_as_the_stock_turns() {
     let s = Session::open(&p, &[]).unwrap();
     let r = fluut_model::setup::resolve_setup(&s.project, "s1").unwrap();
     let f = fluut_core::SetupFrame::new(&r, s.store.bodies().cloned().collect()).unwrap();
-    let parts = fluut_core::sim::quarter_parts(&f.geometry).unwrap();
+    let turning = fluut_core::sim::TurningPart::new(&f.geometry).unwrap();
+    let parts: Vec<_> = (0..4)
+        .map(|k| turning.turned(k as f64 * std::f64::consts::FRAC_PI_2))
+        .collect();
     let b = f.model;
     // A point just under the part's top, turned with it, is under the top
     // of the turned part. (A point on a flat top lies in a plane the
@@ -275,14 +278,14 @@ fn the_quarter_views_turn_the_part_as_the_stock_turns() {
             let p0 = glam::DVec3::new(x, y, t - 0.05);
             // Inside the part, not under its bottom: the half turn sees the
             // bottom from above.
-            if !fits(&parts[2], quarter(p0, 2)) {
+            if !fits(parts[2].as_ref(), quarter(p0, 2)) {
                 continue;
             }
             inside += 1;
             for k in [1, 3] {
-                assert!(fits(&parts[k], quarter(p0, k)), "{k}: {p0:?}");
+                assert!(fits(parts[k].as_ref(), quarter(p0, k)), "{k}: {p0:?}");
             }
-            wrong += usize::from(fits(&parts[1], quarter(p0, 3)));
+            wrong += usize::from(fits(parts[1].as_ref(), quarter(p0, 3)));
         }
     }
     assert!(inside > 100, "{inside}");

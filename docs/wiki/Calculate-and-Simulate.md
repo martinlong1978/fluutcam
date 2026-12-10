@@ -119,7 +119,7 @@ A rotary Setup simulates like any other: select it and click **Simulate**. The s
 
 - **Playback goes round the part.** The model and the stock stay still and the tool travels round them, on the toolpath as it is drawn wrapped round the part. A turn of A moves the tool round the stock.
 - **Machine axes** moves the tool marker onto the machine-axes drawing of the path, so you can follow the X and Z travel. The stock does not turn with A in that view; turn **Machine axes** off to see the tool on the stock again.
-- **Findings and rest** are checked all round the part: a gouge is measured along the radius, and places in the Findings list are given on the part as it lies at A = 0. **Colour: Rest material** colours the stock by how far it is from the part along the radius.
+- **Findings and rest** are checked all round the part, at every angle: a gouge or rest is measured along the radius, out from the rotary axis, and places in the Findings list are given on the part as it lies at A = 0. A slot or a flat between the top and a side is checked as well as one on top. **Colour: Rest material** colours the stock by how far it is from the part along the radius.
 - **The next Setup carries on.** A Setup based on the rotary one with stock "from previous", for example an indexed Setup for flats, starts from the stock the rotary Setup left, turned to its index angle.
 - The chuck, tailstock and clamps of the Setup turn with A: a clamp that comes round under the tool during a turn is found.
 

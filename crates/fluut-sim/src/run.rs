@@ -16,7 +16,7 @@ use crate::stock::Stock;
 use crate::sweep::Sweep;
 use crate::time::{Feeds, Kinematics, segment_times};
 use crate::tool::{Pose, Tool};
-use crate::verify::{self, Part, PartHeights, RadialHeights, Rest};
+use crate::verify::{self, Part, PartHeights, RadialHeights, Rest, TurnedPart};
 use fluut_path::{Motion, TOUCH, ToolpathResult};
 use glam::DVec3;
 
@@ -44,10 +44,9 @@ pub enum Against<'a> {
     /// The part's top on vertical lines of the stock frame: three-axis and
     /// indexed Setups.
     Top(&'a dyn Part),
-    /// A rotary Setup's part in four quarter views: `[k]` is the part
-    /// turned `k` quarter turns about X ([`verify::quarter`]), seen from
-    /// above (#45).
-    Around([&'a dyn Part; 4]),
+    /// A rotary Setup's part, turned to any angle about X: checked along
+    /// the radius (#45, #77).
+    Around(&'a dyn TurnedPart),
 }
 
 impl std::fmt::Debug for Against<'_> {
@@ -279,8 +278,8 @@ pub struct Simulation {
     pub rest: Option<Rest>,
     /// The part's heights at the Z rays, when the run had a part.
     pub part: Option<PartHeights>,
-    /// A rotary Setup's part in the four quarter views, when the run had
-    /// one (#45).
+    /// A rotary Setup's part along the radius, when the run had one (#45,
+    /// #77).
     pub radial: Option<RadialHeights>,
     pub stats: Stats,
 }
@@ -427,7 +426,7 @@ impl Simulation {
         // Steps: the chords, then the verification's rows of rays.
         let rows = match against {
             Some(Against::Top(_)) => d.grids[2].nv as u64,
-            Some(Against::Around(_)) => verify::around_rows(&d),
+            Some(Against::Around(_)) => verify::angle_count(&d) as u64,
             None => 0,
         };
         let total = chords.len() as u64 + rows;
@@ -508,9 +507,9 @@ impl Simulation {
                 sim.rest = Some(rest);
                 sim.part = Some(heights);
             }
-            Some(Against::Around(parts)) => {
+            Some(Against::Around(part)) => {
                 let (g, rest, heights) =
-                    verify::gouges_and_rest_around(&sim, parts, settings.tol, &stop)
+                    verify::around::gouges_and_rest_around(&sim, part, settings.tol, &stop)
                         .ok_or(Cancelled)?;
                 findings.extend(g);
                 sim.rest = Some(rest);

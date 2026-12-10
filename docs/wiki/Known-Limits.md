@@ -64,8 +64,8 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 
 ## Simulating
 
-- **Rotary simulation is slower.** Each turn of A is cut as many short chords, and a flat or bull tool tilted by A needs a slower intersection test: the `shaft` example takes about 3 seconds at the default 0.2 mm rays and about 12 at 0.1 mm, and a bigger job proportionally longer. The progress bar moves and **Cancel** stops it at any time.
-- **Rotary checks look from four sides.** The gouge and rest checks of a rotary Setup look at the part from above, below and both sides (every 90°) and measure along the radius. Where the part has deep, narrow features that face none of these sides squarely, such as a slot cut at 45°, the rest thickness is an estimate and a small gouge there can be missed.
+- **Rotary simulation is slower.** Each turn of A is cut as many short chords, and a flat or bull tool tilted by A needs a slower intersection test: the `shaft` example takes about 4 seconds at the default 0.2 mm rays and about 15 at 0.1 mm, and a bigger job proportionally longer. The progress bar moves and **Cancel** stops it at any time.
+- **Rotary checks look out from the axis.** The gouge and rest checks of a rotary Setup measure along the radius, on lines from the rotary axis at every angle round the part, no further apart than the simulation's resolution at the stock's surface. A surface that no such line reaches is not checked: in a deep, narrow slot whose walls are parallel, only the middle of the floor can be seen from the axis, so a gouge or rest beside the walls is not found.
 - **Machine axes during a rotary simulation** shows the tool on the machine-axes drawing, but the stock does not turn with A.
 - **Machine axes** is a choice of the window, not of the project: every new window starts with toolpaths wrapped round the part. The drawing turns A the way FluutCAM calculates it; the rotary axis's direction stored in a machine does not change the drawing.
 - The simulation is an approximation at its resolution (0.2 mm by default); it does not model clamps or machine limits, or what the controller does.

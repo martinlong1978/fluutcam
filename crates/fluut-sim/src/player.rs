@@ -79,7 +79,7 @@ impl Paint for SimPaint<'_> {
     }
 
     fn vertex(&self, p: DVec3, class: u8) -> u8 {
-        // A rotary Setup: by the radius, in the view that faces the vertex.
+        // A rotary Setup: by the radius, on the nearest line from the axis.
         if let Some(r) = &self.sim.radial {
             return r.class(p);
         }

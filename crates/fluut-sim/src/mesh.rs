@@ -194,7 +194,7 @@ fn differ(a: &[(i64, i64)], b: &[(i64, i64)], out: &mut Vec<(i64, i64)>) {
 }
 
 /// The span end of `spans` in `[lo, hi]` nearest its middle.
-fn crossing(spans: &Spans, lo: f64, hi: f64) -> Option<f64> {
+pub(crate) fn crossing(spans: &Spans, lo: f64, hi: f64) -> Option<f64> {
     let mid = 0.5 * (lo + hi);
     spans
         .iter()
