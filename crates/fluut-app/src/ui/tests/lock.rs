@@ -62,7 +62,7 @@ fn ids(s: &crate::session::Snapshot) -> Vec<String> {
 
 #[test]
 fn a_project_opens_with_its_saved_results() {
-    let file = block("lock-results");
+    let file = block("lock_results");
     let mut j = Jobs::start_with(|| {}, true);
     j.open(file.clone());
     assert!(matches!(j.wait(), Some(Outcome::Opened { .. })));
@@ -100,7 +100,7 @@ fn a_project_opens_with_its_saved_results() {
 
 #[test]
 fn a_second_window_is_asked_and_opens_read_only() {
-    let file = block("lock-second");
+    let file = block("lock_second");
     // The first window, with an unsaved change in its journal.
     let mut first = Jobs::start_with(|| {}, true);
     first.open(file.clone());
@@ -158,7 +158,7 @@ fn a_second_window_is_asked_and_opens_read_only() {
 
 #[test]
 fn cancel_opens_nothing_and_a_read_only_close_keeps_the_owners_journal() {
-    let file = block("lock-cancel");
+    let file = block("lock_cancel");
     let mut first = Jobs::start_with(|| {}, true);
     first.open(file.clone());
     first.wait();
@@ -195,7 +195,7 @@ fn cancel_opens_nothing_and_a_read_only_close_keeps_the_owners_journal() {
 
 #[test]
 fn a_lock_left_by_a_crash_is_taken_over_without_asking() {
-    let file = block("lock-stale");
+    let file = block("lock_stale");
     // A lock whose owner has gone: its file stays, its OS lock does not.
     let l = ProjectLock::acquire(&file, false).unwrap();
     let text = std::fs::read_to_string(lock_path(&file)).unwrap();
@@ -211,7 +211,7 @@ fn a_lock_left_by_a_crash_is_taken_over_without_asking() {
 
 #[test]
 fn a_new_project_over_a_file_in_use_is_refused() {
-    let file = block("lock-new");
+    let file = block("lock_new");
     let _held = ProjectLock::acquire(&file, false).unwrap();
     let before = std::fs::read(&file).unwrap();
     let mut j = Jobs::start_with(|| {}, true);
