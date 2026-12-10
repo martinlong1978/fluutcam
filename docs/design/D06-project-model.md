@@ -461,6 +461,20 @@ records: [u32 length][postcard(Edit)][u32 crc32]   appended after every apply
 project sees the lock and opens read-only [S 01 §1.9]. A lock whose process no longer exists on
 the same host is treated as stale and taken over.
 
+As built (#66, `fluut_core::lock`): the file is TOML with app, user, host, pid, start time and a
+token. The owner holds an operating-system lock on it while the project is open (taken
+exclusively to write the details, then held shared so others can read them; `File::lock` in
+std, so `flock` on Unix and `LockFileEx` on Windows, which also work on SMB and NFSv4 shares).
+The OS drops it when the process ends, a crash included, so "stale" means "the file is there but
+its lock is free"; no process check is needed, and the pid is that of the process holding the
+file (the window, not a watcher that starts it). Where the file system cannot lock, the details
+decide: same host and a process that has ended (Linux `/proc`) is stale, another host cannot be
+checked and the user may take it over. The window probes the lock before the journal: a held
+lock offers **Open read-only** or Cancel (no recovery offer, the journal is the owner's); a stale
+one is taken over without asking. A read-only session writes nothing beside the project and
+refuses Save; Save as takes the new file's lock. `fluut run` (with a project), `model update` and
+`recover` hold the lock while they run and refuse to start while a window holds it.
+
 ### 7.5 Result cache (OQ-03)
 
 ```
@@ -475,8 +489,18 @@ diagnostics }` (mirror types, so `fluut-path` needs no serde) | crc32. "Used" is
 a hit refreshes it. Decoding rebuilds `ToolpathResult::new`, so a damaged file is a miss. A
 result that cannot be stored bit for bit (spline segments, or an arc normal that is not
 unchanged by `UnitVec3::new`) is not cached. The session uses the cache and the journal only
-when `OpenOptions` asks for them; the CLI does not, so it writes nothing beside a project. The
-hash stays SHA-256 (D01 §4).
+when `OpenOptions` asks for them. The hash stays SHA-256 (D01 §4).
+
+As built (#66): the window opens projects with the cache and takes every saved result that is
+still current at open (`Session::load_results`), so a project opens with its results; others are
+"not calculated". The body is deflated (schema 2). The result hash now also covers the project's
+machine as resolved (its limits and rotary axes change results). Results are written after each
+calculation (a crash keeps them) and, on Save, any current result missing from the folder (after
+Save as). Stored diagnostics leave out the post rules and the machine feed and speed checks,
+which are made again when a cached result is used. Garbage collection also deletes the oldest
+unreferenced files beyond 256 MB. A read-only session reads the cache and writes none. `fluut
+calc`, `sim` and `post` use the cache only when the folder already exists (made by the window),
+so the command line still starts nothing beside a project.
 
 ## 8. Tests
 

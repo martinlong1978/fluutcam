@@ -50,6 +50,8 @@ warning [t3] cam.linking.ramp_fallback: the chosen ramp did not fit at some entr
 
 The time is `m:ss`, or `h:mm:ss` from an hour. The word after the name is `calculated`, `up to date`, `failed` or `disabled`. Exit status 1 if any toolpath failed.
 
+**Kept toolpaths.** When the project has the folder `name.fluut-cache` that the window keeps ([Calculated toolpaths are kept](Save-Undo-Recover#calculated-toolpaths-are-kept)), `calc`, `sim` and `post` take the toolpaths in it that are still up to date (`up to date` in the list) and add the ones they calculate. A project without that folder gets none: the command line does not start one of its own. These three commands only read the project, so they also work while a window has it open.
+
 A missing project file prints `error model.project.load: cannot read nothing.fluut: ...` and exits with 1.
 
 ## `fluut sim`
@@ -121,6 +123,17 @@ When a journal with changes exists, those two commands refuse to start, print ho
 - `fluut recover <project> --discard` removes the journal and leaves the project file as it is.
 
 When there is nothing to recover, `fluut recover` says so and exits with status 0. `calc`, `sim` and `post` only read the project and ignore the journal. Exit status of `recover`: 0, or 2 when the project cannot be read or saved or the journal cannot be removed.
+
+## A project open in the window
+
+`fluut run` (with a project), `fluut model update` and `fluut recover` write the project. While a FluutCAM window has it open ([A project open twice](Save-Undo-Recover#a-project-open-twice)), they do not start: they say who has it open and exit with status 2.
+
+```
+fluut: block.fluut is open in FluutCAM: sam on WORKSHOP-PC (process 4242) since 2026-12-10 09:15 UTC.
+fluut: close it there first, then try again.
+```
+
+While they run, they hold the project's lock themselves, so a window that opens the project meanwhile opens it read-only. A lock left by a crash does not stop them.
 
 ## `--tools <file>`
 

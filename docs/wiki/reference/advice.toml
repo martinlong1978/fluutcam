@@ -304,6 +304,18 @@ match = "model.journal.recovered"
 text = "FluutCAM found changes from a session that did not end cleanly and recovered them. Check the project, then save it."
 
 [[advice]]
+match = "model.project.locked"
+text = "Another FluutCAM window, or a `fluut` command, has the project open for editing; the message says who, on which computer, and since when. Open it read-only, or close it there first. See [A project open twice](Save-Undo-Recover#a-project-open-twice)."
+
+[[advice]]
+match = "model.project.lock"
+text = "The project's lock file (`name.fluut.lock`) could not be made beside it, usually because the folder cannot be written to. The window then opens the project read-only. Copy the project to a folder you can write to."
+
+[[advice]]
+match = "model.project.read_only"
+text = "The project is open read-only, because another FluutCAM had it open when you opened it. Save asks for a new file name instead; use **Save as**."
+
+[[advice]]
 match = "sim.*"
 text = "The simulation could not run or found a problem in the program. The message says what."
 

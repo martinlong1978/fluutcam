@@ -243,7 +243,6 @@ The messages on this page have a code. The window also writes a log file with te
 
 | Code | Kind | Message | What it means and what to do |
 |---|---|---|---|
-| `model.cache.gc` | warning |  | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.geometry.body_missing` | warning | geometry `…`: body `…` is no longer in the file | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.geometry.body_skipped` | warning | geometry `…`: entity #…: … | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.geometry.changed` | warning | geometry `…`: … changed since it was imported | The model file changed on disk after you imported it. Re-import it to bring the changes in. |
@@ -277,6 +276,9 @@ The messages on this page have a code. The window also writes a log file with te
 | `model.pick.missing` | error |  | The toolpath uses a face or edge that the new revision of the linked model no longer has, so it is broken: its last result is still shown, but it will not calculate or post. Select the toolpath and click Pick again in the inspector, then click the face or edge it should use now (see Linked models). Rule: a named pick no longer answers to its name: the toolpath is broken |
 | `model.pick.split` | warning | toolpath `…` (…): the … `…` of … is now … pieces; the pick uses all of them, which may change what the toolpath cuts | A face the toolpath uses was cut into pieces in the new revision, and the toolpath now uses all of them. Check that this is still what you want to machine. Rule: the named face is now several pieces; the pick uses all of them |
 | `model.project.load` | error | cannot read …: … | A file could not be read, or the project and its model disagree. The message names the file. |
+| `model.project.lock` | error |  | The project's lock file (`name.fluut.lock`) could not be made beside it, usually because the folder cannot be written to. The window then opens the project read-only. Copy the project to a folder you can write to. |
+| `model.project.locked` | error | …: … | Another FluutCAM window, or a `fluut` command, has the project open for editing; the message says who, on which computer, and since when. Open it read-only, or close it there first. See [A project open twice](Save-Undo-Recover#a-project-open-twice). |
+| `model.project.read_only` | error | … is open read-only, because another FluutCAM has it open: use Save as | The project is open read-only, because another FluutCAM had it open when you opened it. Save asks for a new file name instead; use **Save as**. |
 | `model.project.save` | error | … is not a file name | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.project.warning` | warning |  | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.reimport.apply` | error | geometry `…`: … | A file could not be read, or the project and its model disagree. The message names the file. |
