@@ -160,10 +160,14 @@ impl ToolpathType for Pocket2d {
         // above (D15 §4); levels that meet the same stock share passes.
         let windows = match (p.geometry.rest_previous, input.in_process) {
             (true, Some(st)) => Some(
-                st.windows(&zs)
-                    .iter()
-                    .map(|w| crate::stock::rest_material(w, &clear, tol))
-                    .collect::<Vec<_>>(),
+                st.windows(
+                    &zs.iter()
+                        .map(|&z| crate::stock::rest_level(z, tol))
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .map(|w| crate::stock::rest_material(w, &clear, tol))
+                .collect::<Vec<_>>(),
             ),
             _ => None,
         };

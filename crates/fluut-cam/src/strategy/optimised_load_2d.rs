@@ -150,10 +150,14 @@ impl ToolpathType for OptimisedLoad2d {
         // share one path search.
         let windows = match (p.geometry.rest_previous, input.in_process) {
             (true, Some(st)) => Some(
-                st.windows(&zs)
-                    .iter()
-                    .map(|w| crate::stock::rest_material(w, &region, tol))
-                    .collect::<Vec<_>>(),
+                st.windows(
+                    &zs.iter()
+                        .map(|&z| crate::stock::rest_level(z, tol))
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .map(|w| crate::stock::rest_material(w, &region, tol))
+                .collect::<Vec<_>>(),
             ),
             _ => None,
         };

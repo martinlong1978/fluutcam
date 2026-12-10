@@ -32,7 +32,7 @@ use crate::path2::Path2;
 use crate::region::Region2;
 use crate::section::{Section, Sectioner};
 use crate::spike::pocket::stadium;
-use crate::stock::{LayeredStock, rest_material, union_all};
+use crate::stock::{LayeredStock, rest_level, rest_material, union_all};
 use crate::toolpath::{CamError, Generated, StrategyInput, prepare, tag};
 use fluut_geom::Surface;
 use fluut_model::Diagnostic;
@@ -213,7 +213,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         let centres = region.subtract(forbidden_at(l.z));
         steps.check();
         let reach = centres.offset(r);
-        let mut mat = rest_material(&stock.above(l.z), &reach, tol);
+        let mut mat = rest_material(&stock.above(rest_level(l.z, tol)), &reach, tol);
         if let (true, Method::OptimisedLoad { fine: Some(f), .. }) = (l.fine, &method) {
             // Only steps wider than the fine step-down (D15b §4.1).
             mat = mat.offset(-0.5 * f);
@@ -227,7 +227,10 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                 .section(l.z - sta + DELTA)
                 .map(|s| s.region.offset(stl.max(0.0)))
                 .unwrap_or_default();
-            let want = stock.above(l.z).intersect(&outline).subtract(&section);
+            let want = stock
+                .above(rest_level(l.z, tol))
+                .intersect(&outline)
+                .subtract(&section);
             // Inside corners are left by any round tool; a part that holds
             // a disc of R/4 is a gap the tool cannot enter.
             let left = want.subtract(&reach).offset(-0.25 * r);

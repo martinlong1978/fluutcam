@@ -364,6 +364,18 @@ start the simulation from the full stock (`sim.stock.full`).
 
 **2026-11-02.** The turn between Setups is safe by construction ([index clearance plan](../plan/2026-11-02-index-clearance.md)): before A turns, the post raises the tool to the turn radius (the stock and the bodies about the axis, which hold every in-process stock) + the clearance offset (D08 §7, spec 05 §5.6). The simulation checks the turn against the simulated stock (`sim.index_turn`, D11 §5). `flipside` no longer needs a hand-chosen clearance cylinder.
 
+**2026-12-10 (#55).** Checked indexed to indexed: a rest roughing a quarter turn on still cut a
+pass over the whole face the parent had roughed, because the parent's wall (a tolerance past the
+tool) fell inside a 1 mm child slab, and the turned map is conservative by a cell. Now the child's
+slabs end at the turned height of each straight wall along X of the parent's regions, and rest
+roughing reads the stock from `z + 2·tol` (D08 §7). On the two-sided sample the side Setup's rest
+roughing fell from 1151 mm of cutting to 123 mm (the half turn cuts 89 mm). A child's stock-reading
+toolpaths now also depend on the parent Setup's own hash (its angle and stock), not only on its
+toolpaths. Left: other angles keep the boxes (pockets inside a slab are filled), walls only a
+finishing type cut are known to a cell, and sloped walls to a slice. A dexel resample of the
+simulation stock was not used: fluut-cam cannot depend on fluut-sim, the simulation is not run
+by Calculate, and a grid is exact only to its cell, which is the error that made the face pass.
+
 ### CH-16 Constant-engagement clearing (optimised load): robustness and speed
 
 **Problem.** Constant-engagement clearing is the hardest v1 strategy. Published and open-source

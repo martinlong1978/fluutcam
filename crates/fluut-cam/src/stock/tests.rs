@@ -540,3 +540,38 @@ fn the_top_map_counts_in_every_query() {
     assert!((50.0 - 1e-6..50.5).contains(&top), "{top}");
     assert!(q.map().is_some());
 }
+
+/// `pocketed` with a step cut along each long side: above Z 2 the stock
+/// ends at Y ±15.37, off the 1 mm grid a re-sliced stock would use.
+fn stepped() -> LayeredStock {
+    let mut s = pocketed();
+    s.remove_swept(2.0, &Region2::rect(-5.0, 15.37, 105.0, 30.0));
+    s.remove_swept(2.0, &Region2::rect(-5.0, -30.0, 105.0, -15.37));
+    s
+}
+
+#[test]
+fn a_quarter_turn_ends_the_slabs_at_the_walls_the_parent_cut() {
+    // Turned a quarter, the parent's walls at Y ±15.37 are floors of the
+    // child. Its slabs end there, so nothing above a level there is the
+    // material under it (#55).
+    let s = stepped();
+    for deg in [90.0, -90.0, 270.0] {
+        let f = s.reframed(deg);
+        keeps_material(&s, &f, deg);
+        // The step: parent Z 2…10 is the child's Y −10…−2 at 90°, +2…+10
+        // at −90°.
+        let y = if deg == 90.0 { -6.0 } else { 6.0 };
+        let a = f.above(15.37);
+        assert!(!inside(&a, 50.0, y), "{deg}°: the step is above its floor");
+        assert!(inside(&a, 50.0, -y), "{deg}°: the full height below Z 2");
+        assert!(inside(&f.at(15.3), 50.0, y), "{deg}°: under the floor");
+        assert_eq!(f.top_near(Point2::new(50.0, y), 0.5), Some(15.37));
+        assert!(f.keys().contains(&15.37), "{deg}°: {:?}", f.keys());
+        assert!(
+            f.keys()
+                .windows(2)
+                .all(|w| w[1] - w[0] <= RESLICE_STEP + 1e-9)
+        );
+    }
+}

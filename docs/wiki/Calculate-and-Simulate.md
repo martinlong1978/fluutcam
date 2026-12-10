@@ -38,7 +38,7 @@ The choice is for the window only: it is not saved in the project and changes no
 
 An indexed Setup's toolpaths are drawn on its model turned to the index angle, as before; they have no **Machine axes** choice.
 
-A toolpath that is up to date is not calculated again. Changing a setting that alters the path marks the toolpath out of date (see [Add a toolpath](Add-a-Toolpath)).
+A toolpath that is up to date is not calculated again. Changing a setting that alters the path marks the toolpath out of date (see [Add a toolpath](Add-a-Toolpath)). A toolpath that uses the stock left by earlier toolpaths (rest roughing, and links over the stock) is also out of date when one of those earlier toolpaths changes, and in a Setup with stock "from previous" when the parent Setup or its toolpaths change, for example the parent's index angle ([The stock it carries on](Setups-Stock-and-Zero#the-stock-it-carries-on)).
 
 ### Warnings and errors
 

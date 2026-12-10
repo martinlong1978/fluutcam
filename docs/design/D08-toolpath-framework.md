@@ -285,6 +285,12 @@ impl LayeredStock {
 - The simulation's tri-dexel stock is not reused: fluut-cam cannot depend on fluut-sim (same
   layer), the strategies need tops and regions only, and a 2-D grid costs far less to update.
 - Rest roughing: at each level, the region to clear = `remaining(z) ∩ machinable(z)`.
+  `remaining` is read from `rest_level(z, tol) = z + 2·tol` (2026-12-10, #55): material less
+  than twice the toolpath's tolerance above a level is not rest, as `rest_material` drops
+  slivers that narrow beside a wall. A swept region is the tool radius less the tolerance, so a
+  wall an earlier toolpath cut lies up to a tolerance past the tool; turned a quarter into a
+  child Setup it is a floor, and without the margin the child's level on that face would see
+  that sliver and cut a pass over the whole face.
 - Reframing for an indexed child at a different angle: the parent stock is converted to a 3-D
   solid approximation (prisms between levels), rotated, and re-sliced at the child's levels.
   This is exact for prism stacks and conservative (keeps material) elsewhere (CH-15). Since #47
@@ -303,6 +309,15 @@ after the parent's last enabled stock-updating toolpath:
   region is cut to the Y range of the parallelogram of YZ points that turn into the child slab,
   and each outer loop of the cut gives a box (its X range by the turned Y range). Holes are
   ignored, so the result always holds the parent's material;
+- a quarter turn (2026-12-10, #55): as other angles, but the child's slabs also end at the
+  turned height of every straight edge along X of the parent's (baked) regions at least 0.5 mm
+  long (the longest first, at most four per millimetre of height). At a quarter turn a parent
+  slab turns into a prism along the child's Y, so a child slab between two such heights holds
+  exactly the X range of the parent's material: walls along X that the 2-D and roughing types
+  cut are exact floors of the child, and a level on them has no material above it. Sloped and
+  curved walls stay conservative within a slab, and walls known only to the map (finishing) to
+  a cell. A loop of the cut with no height in Y is an edge of the cut, not material, and gives no
+  box;
 - a cylindrical (rotary) parent under a planar child: `revolved`, each slab's outer loops as X
   ranges at the slab's radius, sliced at most 1 mm † high, with the parent's radius map turned by
   the child's index angle as its map (#47); under a rotary child: unchanged;
@@ -466,4 +481,5 @@ primitive index. Same inputs → identical result (D01 §6).
 
 - CH-13 B-spline boundaries through a lines-and-arcs offset library (deferred).
 - CH-14 3-D finishing toolpaths do not update in-process stock (resolved by the top map, #47).
-- CH-15 Reframing layered stock between indexed Setups (deferred).
+- CH-15 Reframing layered stock between indexed Setups (conservative reframe; quarter turns
+  exact at walls along X since #55).

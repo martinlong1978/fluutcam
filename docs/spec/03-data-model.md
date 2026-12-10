@@ -412,7 +412,7 @@ carried from the parent Setup, transformed into the child's frame. For an `index
 different angle, the parent's layers are re-sliced in the child's frame from the parent's
 stock boundary (method detailed in the strategy specification). The child starts from the
 parent's stock after the parent's last stock-updating toolpath, and its toolpaths that read the
-stock go stale when the parent's toolpaths change. The re-sliced stock is never smaller than the
+stock go stale when the parent Setup or its toolpaths change. The re-sliced stock is never smaller than the
 parent's material (D08 §7).
 
 ### 3.9.7 Example: rotary, then two indexed sides

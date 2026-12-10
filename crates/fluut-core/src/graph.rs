@@ -158,7 +158,17 @@ impl Graph {
                     },
                 );
             }
-            finals.insert(s.id.clone(), (stock_text, stock_deps));
+            // The stock a child starts from is this one's final stock
+            // turned by the difference of their angles: it depends on this
+            // Setup's frame and stock as well as on its toolpaths (#55).
+            stock_deps.push(setup.clone());
+            finals.insert(
+                s.id.clone(),
+                (
+                    format!("setup {} = {setup_hash}\n{stock_text}", s.id),
+                    stock_deps,
+                ),
+            );
             nodes.insert(
                 NodeId::Simulation(s.id.clone()),
                 Node {
