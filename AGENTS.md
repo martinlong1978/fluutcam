@@ -42,6 +42,8 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
    ```
 
    The full test run takes over 10 minutes. Run it in the background, then sum the `test result` lines.
+
+   For a change to the UI, also run `cargo xtask screenshots --check`. It runs every screenshot scene without writing and fails, listing the pictures, if any differs from the committed one in `docs/wiki/images/`. It is an extra check, not one of the six. If it fails, run `cargo xtask screenshots` and commit the new pictures.
 3. Clippy forbids `f64::sin`, `cos`, `acos`, `hypot`, `powf` and the other transcendental methods (D01 §6), because results must match across platforms. Use `libm`, or avoid the function: for example, `sqrt` of a sum of squares instead of `hypot`, or compare a dot product with a cosine constant instead of calling `acos`. Never let `HashMap` order reach an output.
 4. Any user-visible change also updates the wiki in the same change:
    - Update the how-to and reference pages.
