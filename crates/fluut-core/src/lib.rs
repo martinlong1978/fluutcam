@@ -14,6 +14,7 @@ pub mod fixture;
 pub mod frame;
 pub mod graph;
 mod linked;
+pub mod lock;
 pub mod names;
 pub mod ops;
 pub mod reimport;

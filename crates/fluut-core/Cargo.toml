@@ -19,8 +19,11 @@ fluut-path.workspace = true
 fluut-post.workspace = true
 fluut-sim.workspace = true
 fluut-topo.workspace = true
+flate2.workspace = true
+gethostname = "1.1"
 glam.workspace = true
 libm.workspace = true
+log = "0.4"
 minisign-verify = "0.3.0"
 postcard.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
@@ -35,7 +38,6 @@ ureq = { version = "3.5.1", default-features = false, features = ["rustls-no-pro
 [dev-dependencies]
 base64 = "0.23"
 blake2 = "0.11.0"
-flate2.workspace = true
 rayon.workspace = true
 ring = "0.17"
 
