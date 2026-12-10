@@ -122,7 +122,8 @@ fn discard_opens_the_project_as_saved_and_removes_the_journal() {
 #[test]
 fn not_now_keeps_the_journal_and_the_open_project() {
     let (_d, file) = crashed("rec-later");
-    let other = project("block");
+    // A copy: the window locks and journals what it opens.
+    let other = super::lock::block("rec-later-other");
     let mut h = journalled();
     h.step();
     open(&mut h, other.clone());
@@ -209,13 +210,14 @@ fn opening_another_project_with_dont_save_leaves_nothing_to_recover() {
     settle(&mut h);
     // Open another project: the question comes first, and Don't save
     // throws the changes away.
-    scripted(&mut h).answer(DialogKind::Open, project("block"));
+    let other = super::lock::block("rec-switch-other");
+    scripted(&mut h).answer(DialogKind::Open, other.clone());
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::O);
     settle(&mut h);
     h.run_steps(2);
     button(&mut h, "Don't save");
     settle(&mut h);
-    assert_eq!(snapshot(&mut h).path, project("block"));
+    assert_eq!(snapshot(&mut h).path, other);
     assert_eq!(fluut_core::Session::pending_recovery(&file), None);
     assert!(!journal_path(&file).exists());
 }

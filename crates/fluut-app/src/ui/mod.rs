@@ -32,7 +32,7 @@ use crate::bench::Bench;
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::{CalcTargets, Created, Edit, JobKind, Jobs, Outcome};
-use crate::text::{diagnostic, tr};
+use crate::text::{diagnostic, tr, tr_args};
 use crate::updates::Updates;
 use crate::vm::Selection;
 use crate::vm::guide::GuideState;
@@ -457,6 +457,7 @@ impl FluutApp {
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         project::recovery_prompt(ui.ctx(), &mut self.jobs, &self.ui);
+        project::lock_prompt(ui.ctx(), &mut self.jobs, &self.ui);
         linked::offer(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         linked::report(ui.ctx(), &mut self.ui);
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
@@ -528,11 +529,14 @@ impl FluutApp {
             let name = self.jobs.snapshot.as_ref().map_or_else(
                 || tr("app-untitled"),
                 |s| {
-                    if s.dirty {
-                        format!("{} *", s.file_name())
-                    } else {
-                        s.file_name()
+                    let mut name = s.file_name();
+                    if s.read_only {
+                        name = tr_args("title-read-only", &[("name", &name)]);
                     }
+                    if s.dirty {
+                        name.push_str(" *");
+                    }
+                    name
                 },
             );
             ui.label(egui::RichText::new(name).color(c(p.weak_text)));

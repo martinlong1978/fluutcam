@@ -6,7 +6,7 @@
 
 use super::UiState;
 use crate::dialogs::{DialogKind, Dialogs, Picked};
-use crate::jobs::{JobKind, Jobs, Outcome, PostRequest, Recovery};
+use crate::jobs::{JobKind, Jobs, LockChoice, Outcome, PostRequest, Recovery};
 use crate::text::{tr, tr_args};
 use crate::vm::unsaved::{Choice, Guard, Next, Saved, Seen, Step};
 use eframe::egui;
@@ -215,8 +215,9 @@ pub fn intercept_close(ctx: &egui::Context, jobs: &Jobs, state: &mut UiState) {
     }
     if state.closing || !is_dirty(jobs) {
         // The window closes: what the journal holds is saved, or the user
-        // chose to leave it, so the next start has nothing to recover.
-        if let Some(s) = &jobs.snapshot {
+        // chose to leave it, so the next start has nothing to recover. A
+        // read-only window has no journal: the one there is the owner's.
+        if let Some(s) = jobs.snapshot.as_ref().filter(|s| !s.read_only) {
             let _ = fluut_core::Session::discard_recovery(&s.path);
         }
         return;
@@ -279,8 +280,87 @@ pub fn recovery_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &UiState) {
         answer = Some(Recovery::Discard);
     }
     if let Some(r) = answer {
-        jobs.open_with(offer.path, r);
+        jobs.open_locked(offer.path, r, offer.lock);
     }
+}
+
+/// The question when another FluutCAM has the project open (spec 01
+/// §1.9): Open read-only or Cancel, and Take over when the lock cannot be
+/// checked. Keys: O, T, C and Esc. Nothing is opened until the answer.
+pub fn lock_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &UiState) {
+    if state.pending.is_some() {
+        return;
+    }
+    let Some(offer) = jobs.locked.clone() else {
+        return;
+    };
+    let name = offer
+        .path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let o = &offer.owner;
+    let mut answer = None;
+    egui::Modal::new(egui::Id::new("LockModal")).show(ctx, |ui| {
+        ui.heading(tr("lock-title"));
+        ui.label(tr_args(
+            "lock-text",
+            &[
+                ("name", &name),
+                ("user", &o.user),
+                ("host", &o.host),
+                ("pid", &o.pid.to_string()),
+                ("since", &o.since_text()),
+            ],
+        ));
+        ui.label(tr("lock-note"));
+        if offer.can_take_over {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                tr_args("lock-unknown", &[("host", &o.host)]),
+            );
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let read_only = ui.button(tr("lock-read-only"));
+            if ctx.memory(|m| m.focused().is_none()) {
+                read_only.request_focus();
+            }
+            if read_only.clicked() {
+                answer = Some(LockChoice::ReadOnly);
+            }
+            if offer.can_take_over && ui.button(tr("lock-take-over")).clicked() {
+                answer = Some(LockChoice::TakeOver);
+            }
+            if ui.button(tr("lock-cancel")).clicked() {
+                jobs.locked = None;
+            }
+        });
+        ui.weak(tr(if offer.can_take_over {
+            "lock-keys-take-over"
+        } else {
+            "lock-keys"
+        }));
+    });
+    let none = egui::Modifiers::NONE;
+    let key = |k| ctx.input_mut(|i| i.consume_key(none, k));
+    if key(egui::Key::Escape) || key(egui::Key::C) {
+        jobs.locked = None;
+    } else if key(egui::Key::O) {
+        answer = Some(LockChoice::ReadOnly);
+    } else if offer.can_take_over && key(egui::Key::T) {
+        answer = Some(LockChoice::TakeOver);
+    }
+    if let Some(l) = answer {
+        jobs.open_locked(offer.path, Recovery::Ask, l);
+    }
+}
+
+/// Whether the open project has a file that Save may write: not when it
+/// has none yet, or is open read-only (another FluutCAM has that file).
+pub fn has_own_file(jobs: &Jobs) -> bool {
+    jobs.snapshot
+        .as_ref()
+        .is_some_and(|s| !s.read_only && s.path.is_file())
 }
 
 /// How the last job ended, for the guard.
@@ -366,8 +446,7 @@ pub fn unsaved_prompt(
     if guard.is_asking()
         && let Some(c) = ask_window(ctx, jobs, &guard.next)
     {
-        let has_file = jobs.snapshot.as_ref().is_some_and(|s| s.path.is_file());
-        step = guard.choose(c, has_file);
+        step = guard.choose(c, has_own_file(jobs));
     }
     if step == Step::Wait {
         step = guard.poll(Seen {

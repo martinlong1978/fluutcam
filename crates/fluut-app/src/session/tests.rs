@@ -743,7 +743,7 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
         wake: Box::new(|| {}),
         state: None,
         revision: 0,
-        journal: false,
+        persist: false,
         clock: std::time::Instant::now(),
     };
     let cx = |id| JobCx {
@@ -755,6 +755,7 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
         cx(1),
         project("block"),
         crate::jobs::Recovery::Ask,
+        crate::jobs::LockChoice::Normal,
     ));
     let ok = cx(2);
     w.run(Request::Calculate(ok.clone(), CalcTargets::All));
