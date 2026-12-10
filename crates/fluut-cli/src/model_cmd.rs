@@ -61,6 +61,7 @@ pub fn run(a: &UpdateArgs) -> ExitCode {
     let opts = OpenOptions {
         tool_files: a.tools.clone(),
         journal: true,
+        lock: true,
         ..OpenOptions::default()
     };
     let mut s = match Session::open_with(&a.project, &opts) {
