@@ -27,7 +27,7 @@ const USAGE: &str = "usage: cargo xtask <task>
   manifest --dist D --base-url U --out F [--version V] [--date YYYY-MM-DD] [--channel stable|beta] [--previous F]
   rustflags
   repro-check
-  screenshots [<out-dir>]
+  screenshots [<out-dir> | --check]
   wiki-reference [--check]";
 
 fn run(task: &str, args: Vec<String>) -> Result<(), String> {

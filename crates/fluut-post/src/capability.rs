@@ -109,10 +109,26 @@ pub enum Capability {
     /// The highest feed the controller takes (#83): a feed above it is
     /// written at it, with a warning.
     FeedLimit,
+    /// The longest line the controller reads (#84): a longer comment is
+    /// shortened, or left out, with a warning. A longer line of codes is
+    /// refused by the dialect check.
+    LineLength,
+    /// The comment forms the controller reads, and whether it nests
+    /// parentheses (#84). User text in a comment is made to fit its form,
+    /// with a warning; a post's own comment in a form it does not declare
+    /// is refused by the dialect check.
+    CommentStyles,
+    /// The characters the controller reads (#84). User text is mapped into
+    /// them, with a warning; a character with no replacement is refused by
+    /// the dialect check.
+    Characters,
+    /// The highest line number the controller reads (#84): numbering
+    /// restarts after it, with a warning.
+    LineNumbers,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 26] = [
+    pub const ALL: [Capability; 30] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -139,6 +155,10 @@ impl Capability {
         Capability::SpindleControl,
         Capability::Coolant,
         Capability::FeedLimit,
+        Capability::LineLength,
+        Capability::CommentStyles,
+        Capability::Characters,
+        Capability::LineNumbers,
     ];
 
     pub fn id(self) -> &'static str {
@@ -169,6 +189,10 @@ impl Capability {
             Capability::SpindleControl => "spindle_control",
             Capability::Coolant => "coolant",
             Capability::FeedLimit => "feed_limit",
+            Capability::LineLength => "line_length",
+            Capability::CommentStyles => "comment_styles",
+            Capability::Characters => "characters",
+            Capability::LineNumbers => "line_numbers",
         }
     }
 
@@ -237,6 +261,10 @@ impl Capability {
             ],
             Capability::Coolant => &["coolant.kinds", "blocks.coolant_on"],
             Capability::FeedLimit => &["feed.max"],
+            Capability::LineLength => &["output.max_line_length"],
+            Capability::CommentStyles => &["comments.styles", "comments.nesting"],
+            Capability::Characters => &["output.characters", "output.substitute_values"],
+            Capability::LineNumbers => &["line_numbering.maximum"],
         }
     }
 
@@ -255,7 +283,11 @@ impl Capability {
             | Capability::DwellRange
             | Capability::OptionalStop
             | Capability::SpindleRange
-            | Capability::FeedLimit => Fallback::Emulate,
+            | Capability::FeedLimit
+            | Capability::LineLength
+            | Capability::CommentStyles
+            | Capability::Characters
+            | Capability::LineNumbers => Fallback::Emulate,
             Capability::Tapping
             | Capability::CutterComp
             | Capability::Rotary
@@ -296,6 +328,12 @@ impl Capability {
             Capability::MachineMoves => &[WarningKind::RetractsInWorkCoordinates],
             Capability::Park => &[WarningKind::ParksDropped],
             Capability::Probe => &[WarningKind::ProbesAsPrompts],
+            Capability::LineLength => {
+                &[WarningKind::CommentsShortened, WarningKind::CommentsDropped]
+            }
+            Capability::CommentStyles => &[WarningKind::CommentTextReshaped],
+            Capability::Characters => &[WarningKind::CharactersReplaced],
+            Capability::LineNumbers => &[WarningKind::LineNumbersRestarted],
             _ => &[],
         }
     }
@@ -345,10 +383,23 @@ pub enum WarningKind {
     /// The machine's touch plate re-probe was written as a stop: the post
     /// has no probing cycle.
     ProbesAsPrompts,
+    /// A comment longer than a line was shortened (#84).
+    CommentsShortened,
+    /// A comment that could not be shortened enough was left out (#84).
+    CommentsDropped,
+    /// Parentheses in user text inside a comment were written as square
+    /// brackets (#84).
+    CommentTextReshaped,
+    /// Characters of user text the controller does not read were replaced
+    /// (#84).
+    CharactersReplaced,
+    /// Line numbers passed the controller's highest and started again
+    /// (#84).
+    LineNumbersRestarted,
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 16] = [
+    pub const ALL: [WarningKind; 21] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
@@ -365,6 +416,11 @@ impl WarningKind {
         WarningKind::RetractsInWorkCoordinates,
         WarningKind::ParksDropped,
         WarningKind::ProbesAsPrompts,
+        WarningKind::CommentsShortened,
+        WarningKind::CommentsDropped,
+        WarningKind::CommentTextReshaped,
+        WarningKind::CharactersReplaced,
+        WarningKind::LineNumbersRestarted,
     ];
 
     /// Also the catalog id's tail: `post-warning-<id>` is the label, and
@@ -387,6 +443,11 @@ impl WarningKind {
             WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
             WarningKind::ParksDropped => "parks_dropped",
             WarningKind::ProbesAsPrompts => "probes_as_prompts",
+            WarningKind::CommentsShortened => "comments_shortened",
+            WarningKind::CommentsDropped => "comments_dropped",
+            WarningKind::CommentTextReshaped => "comment_text_reshaped",
+            WarningKind::CharactersReplaced => "characters_replaced",
+            WarningKind::LineNumbersRestarted => "line_numbers_restarted",
         }
     }
 

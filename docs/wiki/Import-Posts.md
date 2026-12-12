@@ -63,7 +63,7 @@ The Vectric `FOOTER` already writes the program's end, so the new post ends with
 | `POST_NAME`, `FILE_EXTENSION`, `UNITS` | The post's name, the output file's extension, millimetres or inches |
 | `LINE_ENDING` | CR LF, LF or CR (CR LF when the file does not say) |
 | `LINE_NUMBER_START`, `_INCREMENT`, `_MAXIMUM` and `[N]` in the lines | Line numbers where the post puts `[N]`, with its format |
-| `SUBSTITUTE` | The same character replacements in tool, toolpath, Setup and machine names and the file notes, so a name with brackets cannot end a comment early |
+| `SUBSTITUTE` | The same character replacements in tool, toolpath, Setup and machine names, the file notes, manual NC comments and the date, so a name with brackets cannot end a comment early |
 | `VAR` lines | One word each, with its prefix, "always" or "only when changed", decimals, sign, zero padding and multiplier (see below) |
 | `HEADER`, `FOOTER` | Start and end of the program. The header sees the first toolpath's tool, speed and names, as in Vectric |
 | `TOOLCHANGE`, `NEW_SEGMENT` | Tool change and toolpath start, from the second toolpath on (the header sets up the first) |
@@ -77,6 +77,7 @@ The Vectric `FOOTER` already writes the program's end, so the new post ends with
 | `POST_BASE` | The base file (beside the `.pp`) is read first, and the post's own settings, words and blocks replace the base's |
 | `[nn]` character codes | The character (`[34]` is `"`, `[91]` is `[`) |
 | The codes the lines write | The post's `[dialect]`: the G and M codes and the letters its lines write ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)) |
+| The comment lines | `comments.styles`: every comment form the post's lines use, `( … )`, `;` or `'`, the most used first; FluutCAM's own comment lines are written in that one ([Program text](Machines-and-Posts#program-text-lines-comments-and-characters)). An imported post has no longest line and reads plain ASCII (`output.characters = "ascii"`) |
 
 Placeholders keep their names: `[X]`, `[Y]`, `[Z]`, `[F]`, `[S]`, `[T]`, `[TOOLNAME]`, `[TOOLPATH_NAME]`, `[DATE]`, `[TIME]`, `[SAFEZ]`, `[FP]`, `[FC]`, `[TDIA]` and the others in the [post processor specification](https://github.com/martinlong1978/fluutcam/blob/main/docs/spec/05-postprocessor-engine.md) (§5.4.2) work as in Vectric. Upper and lower case do not matter, as in Vectric. `[POST_NAME]` becomes the post's name.
 

@@ -1077,10 +1077,16 @@ fn union_with_a_micrometre_strip_across_a_notch() {
         .try_subtract(&Region2::rect(15.750003, 15.750003, 19.500006, 17.500004))
         .unwrap();
     let strip = Region2::rect(15.750003, 15.750003, 29.500003999999997, 15.750003999999999);
-    // The boolean guard rejects it, and the retry without loops narrower
-    // than `TIDY` gives the U shape.
+    // The strip closes the mouth of the notch, which becomes a hole: the
+    // plain boolean gives that exactly, now that the bottom walls, which
+    // match end to end, are classified by their directions (#74). It used
+    // to come back as the U shape alone, from the retry without loops
+    // narrower than `TIDY`.
     let u = a.try_union(&strip).unwrap();
-    assert!(close(u.area(), a.area(), 1e-6), "{}", u.area());
+    let across = (19.500006 - 15.750003) * (15.750003999999999 - 15.750003);
+    assert!(close(u.area(), a.area() + across, 1e-12), "{}", u.area());
+    assert_eq!(u.loops.len(), 2);
+    ccw_outer_cw_holes(&u);
 }
 
 #[test]
@@ -1771,5 +1777,216 @@ fn booleans_where_walls_part_at_a_shallow_angle_in_each_mode() {
                 );
             }
         }
+    }
+}
+
+/// Exact areas of the union, the intersection, `a` minus `b` and `b` minus
+/// `a` of a pair of regions, and their numbers of loops in that order.
+struct Exact {
+    union: f64,
+    inter: f64,
+    a_minus_b: f64,
+    b_minus_a: f64,
+    loops: [usize; 4],
+}
+
+/// Every boolean of `a` and `b`, in both orders and in each of `modes`,
+/// has its exact area and number of loops (#74). The loops are counted
+/// too, because two loops that share an edge have the area of the one
+/// loop they should have been.
+fn booleans_are_exact(a: &Region2, b: &Region2, want: &Exact, modes: &[boolean::Mode]) {
+    let [n_union, n_inter, n_a_minus_b, n_b_minus_a] = want.loops;
+    let mut wrong = Vec::new();
+    for &mode in modes {
+        for (x, y, x_minus_y, name) in [
+            (a, b, (want.a_minus_b, n_a_minus_b), "a, b"),
+            (b, a, (want.b_minus_a, n_b_minus_a), "b, a"),
+        ] {
+            for (op, (area, loops)) in [
+                (boolean::Op::Union, (want.union, n_union)),
+                (boolean::Op::Intersect, (want.inter, n_inter)),
+                (boolean::Op::Subtract, x_minus_y),
+            ] {
+                let r = boolean::boolean(x, y, op, mode);
+                if !close(r.area(), area, 1e-9) || r.loops.len() != loops {
+                    wrong.push(format!(
+                        "{mode:?} {op:?} ({name}): {} in {} loops for {area} in {loops}",
+                        r.area(),
+                        r.loops.len()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Strip widths narrower than the old side probe (1e-5 mm). Snapped mode
+/// takes boundaries within `SNAP` (5e-6) as one, so it gets only those
+/// above it.
+const NARROW: [f64; 4] = [1e-6, 3e-6, 6e-6, 9e-6];
+
+fn modes_for(w: f64) -> &'static [boolean::Mode] {
+    if w > 5e-6 {
+        &[boolean::Mode::Plain, boolean::Mode::Snapped]
+    } else {
+        &[boolean::Mode::Plain]
+    }
+}
+
+#[test]
+fn booleans_with_a_narrow_strip_along_a_wall_with_the_same_side() {
+    // `b` lies inside the square `a` along its bottom wall (and a little
+    // beyond its left side): a strip `w` high with a stem 2 mm wide well
+    // away from the middle of the wall. The bottom walls coincide and both
+    // regions lie above them. A probe 1e-5 mm above the wall left `b`
+    // through its top wall, so the matching pieces were classed outside
+    // (snapped) or opposite (plain), the intersection lost its loop and
+    // came back empty.
+    for w in NARROW {
+        let a = Region2::rect(0.0, 0.0, 10.0, 10.0);
+        let b = Region2::polygon(&[
+            (-3.0, 0.0),
+            (10.0, 0.0),
+            (10.0, w),
+            (9.0, w),
+            (9.0, 6.0),
+            (7.0, 6.0),
+            (7.0, w),
+            (-3.0, w),
+        ]);
+        let inter = 10.0 * w + 2.0 * (6.0 - w);
+        let want = Exact {
+            union: 100.0 + 3.0 * w,
+            inter,
+            a_minus_b: 100.0 - inter,
+            b_minus_a: 3.0 * w,
+            loops: [1, 1, 1, 1],
+        };
+        booleans_are_exact(&a, &b, &want, modes_for(w));
+    }
+}
+
+#[test]
+fn booleans_with_a_narrow_strip_along_a_wall_with_opposite_sides() {
+    // As above, but `b` lies below the bottom wall of `a`: the matching
+    // pieces run in opposite directions. Probes 1e-5 mm to either side
+    // both missed `b`, so snapped mode classed the wall of `a` outside and
+    // kept it in the union, next to its twin from `b`: the union had the
+    // right area but came back as two loops sharing the wall.
+    for w in NARROW {
+        let a = Region2::rect(0.0, 0.0, 10.0, 10.0);
+        let b = Region2::polygon(&[
+            (-3.0, -w),
+            (7.0, -w),
+            (7.0, -6.0),
+            (9.0, -6.0),
+            (9.0, -w),
+            (10.0, -w),
+            (10.0, 0.0),
+            (-3.0, 0.0),
+        ]);
+        let sb = 13.0 * w + 2.0 * (6.0 - w);
+        let want = Exact {
+            union: 100.0 + sb,
+            inter: 0.0,
+            a_minus_b: 100.0,
+            b_minus_a: sb,
+            loops: [1, 0, 1, 1],
+        };
+        booleans_are_exact(&a, &b, &want, modes_for(w));
+    }
+}
+
+#[test]
+fn booleans_where_both_regions_narrow_along_a_shared_wall() {
+    // The case of #74: both regions are narrower than the probe where
+    // their walls coincide, so each side classed its matching piece
+    // outside the other, and the intersection, the strip itself, came back
+    // empty in snapped mode.
+    for w in NARROW {
+        let a = Region2::polygon(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, w),
+            (2.0, w),
+            (2.0, 6.0),
+            (0.0, 6.0),
+        ]);
+        let b = Region2::polygon(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 6.0),
+            (8.0, 6.0),
+            (8.0, w),
+            (0.0, w),
+        ]);
+        let stem = 2.0 * (6.0 - w);
+        let want = Exact {
+            union: 10.0 * w + 2.0 * stem,
+            inter: 10.0 * w,
+            a_minus_b: stem,
+            b_minus_a: stem,
+            loops: [1, 1, 1, 1],
+        };
+        booleans_are_exact(&a, &b, &want, modes_for(w));
+    }
+}
+
+#[test]
+fn booleans_with_a_narrow_ring_inside_a_circle() {
+    // Arcs: a ring `w` wide whose outside is the circle `a`. The probe
+    // into the circle from its arcs crossed the ring into its hole.
+    for w in NARROW {
+        let a = Region2::circle(0.0, 0.0, 10.0);
+        let b = Region2::circle(0.0, 0.0, 10.0).with_hole(&Region2::circle(0.0, 0.0, 10.0 - w));
+        let ring = PI * (100.0 - (10.0 - w) * (10.0 - w));
+        let want = Exact {
+            union: 100.0 * PI,
+            inter: ring,
+            a_minus_b: 100.0 * PI - ring,
+            b_minus_a: 0.0,
+            loops: [1, 2, 1, 0],
+        };
+        booleans_are_exact(&a, &b, &want, modes_for(w));
+    }
+}
+
+#[test]
+fn booleans_where_a_shared_wall_is_narrow_away_from_its_middle() {
+    // As reported in #74, plain mode right and snapped mode wrong: each
+    // region is a block with a foot `w` high along the shared bottom wall,
+    // and the blocks overlap over the middle of the wall. Plain mode probes
+    // only the midpoint, inside both blocks; snapped mode also probes the
+    // quarter points, where the other region is only its foot, and classed
+    // the matching pieces outside. The intersection (the overlap of the
+    // blocks with both feet) came back empty.
+    for w in NARROW {
+        let a = Region2::polygon(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, w),
+            (6.0, w),
+            (6.0, 6.0),
+            (0.0, 6.0),
+        ]);
+        let b = Region2::polygon(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 6.0),
+            (4.0, 6.0),
+            (4.0, w),
+            (0.0, w),
+        ]);
+        let inter = 12.0 + 8.0 * w;
+        let sa = 36.0 + 4.0 * w;
+        let want = Exact {
+            union: 2.0 * sa - inter,
+            inter,
+            a_minus_b: sa - inter,
+            b_minus_a: sa - inter,
+            loops: [1, 1, 1, 1],
+        };
+        booleans_are_exact(&a, &b, &want, modes_for(w));
     }
 }

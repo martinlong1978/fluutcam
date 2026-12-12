@@ -979,8 +979,9 @@ impl Region2 {
             }
         }
         // Last, with features narrower than `TIDY` removed from both, as
-        // offsets do: loops a micrometre wide (a strip along an edge) are
-        // narrower than the side probe that classifies coincident pieces.
+        // offsets do: where a loop a micrometre wide (a strip along an
+        // edge) runs along the other boundary without matching pieces end
+        // to end, it is narrower than the side probe that classifies them.
         let tidy = |r: &Region2| Region2 {
             loops: r.loops.iter().filter_map(Loop2::tidied).collect(),
         };
