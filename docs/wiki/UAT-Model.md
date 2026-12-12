@@ -153,5 +153,19 @@ The `block` part is 80 by 60 by 20 mm, with a pocket 8 mm deep and a 10 mm squar
   1. Turn on Section view across Z through the middle.
   2. Turn on **Measure** and click the pocket floor and the bottom of the block through the cut.
   3. Simulate the Setup, and post.
-- **Expected:** No toolpath turns out of date; the title shows no `*`; **Undo** stays as it was. Step 2 picks faces through the cut-away part, and shows **Distance along the normal** 12 mm. In step 3 Simulate's stock and the G-code are the same as without the section.
+- **Expected:** No toolpath turns out of date; the title shows no `*`; **Undo** stays as it was. Step 2 picks faces through the cut-away part, and shows **Distance along the normal** 12 mm. In step 3 Simulate's findings and the G-code are the same as without the section.
+- [ ] Pass
+
+### UAT-MDL-15 A section cuts the simulated stock
+
+- **Preconditions:** `block.fluut` open, calculated and simulated, with **Show stock** ticked on the Simulation tab.
+- **Steps:**
+  1. Turn on Section view and click **X**. Look from the front, a little above.
+  2. Drag the **Offset** slider across the stock.
+  3. Tick **Flip**.
+  4. Move the Simulation tab's playhead back to the start.
+- **Expected:** Step 1 cuts the simulated stock across X with the model, so the pocket and the cut-out show in profile; the inside of the stock seen through the cut is flat grey. The toolpaths, the stock outline and the work zero are drawn whole. In step 2 the cut moves through the stock; in step 3 the other side stays. In step 4 the uncut stock is cut by the same plane. Closing the section shows the whole stock again, and the Simulation tab's findings do not change at any step.
+
+![Section view of the simulated stock](images/section-stock.png)
+
 - [ ] Pass

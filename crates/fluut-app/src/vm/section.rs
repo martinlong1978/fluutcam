@@ -4,10 +4,11 @@
 //!
 //! The section is a view state (D13 §2, `DisplayOptions`): it is not saved
 //! in the project, and it changes no toolpath and no simulation. It cuts
-//! away the model's faces and edges on one side of the plane; the
-//! toolpaths, the stock box, the fixtures and the simulated stock are drawn
-//! whole. The cut is outlined where the plane meets the faces, and the
-//! inside of the model shows through the cut in a flat cap colour.
+//! away the model's faces and edges, and the simulated stock, on one side
+//! of the plane; the toolpaths, the stock box and the fixtures are drawn
+//! whole. The model's cut is outlined where the plane meets its faces, and
+//! the inside of the model and of the stock shows through the cut in a
+//! flat cap colour.
 
 use crate::scene::{Bounds, FaceGeom, Mesh, SetupScene};
 use crate::text::tr;

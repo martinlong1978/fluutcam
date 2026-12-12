@@ -238,7 +238,8 @@ pub struct FrameState {
     /// Index of the selected toolpath; the others are dimmed.
     pub toolpath: Option<u32>,
     pub stock_colour: StockColour,
-    /// A section (#61): the model's faces and edges with `m·p > d` are cut
+    /// A section (#61): the model's faces and edges and the simulated stock
+    /// with `m·p > d` are cut
     /// away, for `[m, d]`.
     pub section: Option<[f32; 4]>,
 }

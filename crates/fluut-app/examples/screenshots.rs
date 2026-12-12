@@ -709,6 +709,29 @@ enabled = false
             r.h.run_steps(4);
         },
     },
+    Shot {
+        name: "section-stock",
+        shows: "Section view after Simulate: the simulated stock cut across X like the model, so the pockets show in profile, the inside of the stock flat grey; the toolpaths are drawn whole",
+        crop: Some((265, 260, 680, 400)),
+        run: |r| {
+            r.app().jobs.calculate(CalcTargets::All);
+            r.settle();
+            r.app().jobs.simulate("s1");
+            r.settle();
+            for _ in 0..4000 {
+                r.h.step();
+                if r.app().jobs.frame.is_some() && !r.app().jobs.is_busy() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            r.h.run_steps(4);
+            // Look at the cut face, from the side the section takes away.
+            r.app().view.camera.yaw = 0.35;
+            r.app().view.camera.pitch = 0.35;
+            r.h.run_steps(4);
+        },
+    },
 ];
 
 const DATE: &str = "2026-11-04";

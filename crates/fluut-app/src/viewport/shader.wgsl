@@ -14,8 +14,8 @@ struct Uniforms {
     clips: array<vec4<f32>, 8>,   // stock by toolpath
     // x: display chord, mm; y: world size of two pixels per unit of depth
     bias: vec4<f32>,
-    // A section: the model's faces and edges with dot(xyz, p) > w are cut
-    // away (selection.z = 1).
+    // A section: the model's faces and edges and the simulated stock with
+    // dot(xyz, p) > w are cut away (selection.z = 1).
     section: vec4<f32>,
     // The flat colour of the inside of the model seen through a section.
     cap: vec4<f32>,
@@ -88,13 +88,14 @@ fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
     // The true facing of the triangle, toward the eye, before any branch.
     var g = cross(dpdx(in.world), dpdy(in.world));
     g = select(g, -g, dot(g, v) < 0.0);
-    let stock = (in.face & STOCK_BIT) != 0u;
-    if (!stock && cut(in.world)) {
+    // A section cuts the model and the simulated stock alike.
+    if (cut(in.world)) {
         discard;
     }
-    // Through a section the inside of the model shows: its faces turn away
-    // from the eye. They take the flat cap colour, so the cut reads solid.
-    if (!stock && u.selection.z == 1u && dot(in.normal, g) < 0.0) {
+    // Through a section the inside of the model or the stock shows: its
+    // faces turn away from the eye. They take the flat cap colour, so the
+    // cut reads solid.
+    if (u.selection.z == 1u && dot(in.normal, g) < 0.0) {
         return vec4<f32>(to_srgb(mix(u.cap.rgb, d.tint.rgb, d.tint.a)), 1.0);
     }
     // Two-sided: light the side facing the eye.

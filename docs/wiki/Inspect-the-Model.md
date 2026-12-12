@@ -70,7 +70,11 @@ Click **Section view** in the ribbon's **Inspect** group (or on the viewport's m
 
 The model is cut away on one side of the plane. Where the plane cuts the faces, the cut is outlined in amber, and the inside of the model seen through the cut is flat grey, so solid material reads as a solid section. Picking in the viewport goes through the part that is cut away, so you can measure inside the model.
 
-A section cuts the model only. The toolpaths, the stock box, the fixtures and the simulated stock are drawn whole. The section is not saved and does not change any toolpath or simulation.
+After **Simulate**, the section cuts the simulated stock in the same way, with the same plane, offset and flip, so you can see inside pockets and slots in profile. The inside of the stock seen through the cut is flat grey too; the amber outline is drawn on the model's cut only.
+
+![Section view of the simulated stock](images/section-stock.png)
+
+The toolpaths, the stock box and the fixtures are drawn whole. The section is not saved and does not change any toolpath or simulation: Simulate's findings and the G-code are the same with or without it.
 
 ## Related
 

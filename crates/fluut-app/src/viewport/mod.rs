@@ -353,4 +353,58 @@ mod tests {
         assert!(r.set_hidden(Vec::new(), Vec::new()));
         assert_eq!(r.pick(&device, &queue, &f, w / 2, h / 2), Pick::Face(top));
     }
+
+    /// A section cuts the simulated stock too, so the inside of a pocket
+    /// shows after Simulate: from above, a plane through the middle of the
+    /// stock shows its inside in the flat cap colour; flipped, the top of
+    /// the stock is whole again (#61). Skips without an adapter.
+    #[test]
+    fn sections_cut_the_simulated_stock() {
+        let Some((device, queue)) = render::headless() else {
+            eprintln!("no wgpu adapter: sections_cut_the_simulated_stock skipped");
+            return;
+        };
+        let mut j = opened("plate2d");
+        j.simulate("s1");
+        j.wait();
+        while j.frame.is_none() {
+            assert!(j.wait_event());
+        }
+        let s = j.snapshot.clone().unwrap();
+        let scene = &s.scenes["s1"];
+        let blocks = j.frame.clone().unwrap().blocks.clone().unwrap();
+        let mut r = Renderer::new(&device);
+        r.set_scene(&device, &scene.mesh, &scene.edges, None);
+        r.set_stock(&device, Some(&blocks));
+        let (w, h) = (320, 240);
+        r.ensure_size(&device, w, h);
+        let stock = scene.stock.expect("a stock box");
+        let mut camera = Camera::fit(Some(&stock));
+        camera.pitch = 1.5;
+        let z = 0.5 * (stock.min[2] + stock.max[2]);
+        let mut slate = |section| {
+            let f = FrameState {
+                camera,
+                dark: true,
+                face: None,
+                toolpath: None,
+                stock_colour: Default::default(),
+                section,
+            };
+            r.render(&device, &queue, &f);
+            r.read_pixels(&device, &queue)
+                .unwrap()
+                .iter()
+                .filter(|p| {
+                    p[0].abs_diff(0x56) < 4 && p[1].abs_diff(0x5D) < 4 && p[2].abs_diff(0x68) < 4
+                })
+                .count()
+        };
+        let whole = slate(None);
+        assert!(whole < 300, "{whole} cap pixels with no section");
+        let cut = slate(Some([0.0, 0.0, 1.0, z]));
+        assert!(cut > 2000, "{cut} cap pixels through the cut stock");
+        let flipped = slate(Some([0.0, 0.0, -1.0, -z]));
+        assert!(flipped < 300, "{flipped} cap pixels with the top kept");
+    }
 }
