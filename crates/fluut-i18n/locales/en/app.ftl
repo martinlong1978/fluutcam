@@ -541,7 +541,7 @@ severity-warning = Warning
 about-version = Version { $version }
 about-tagline = Open-source CAM for CNC milling
 about-licence = Licensed under the MIT or Apache-2.0 licence, at your option.
-about-font = UI font: Noto Sans, SIL Open Font License 1.1.
+about-font = Fonts: Noto Sans, SIL Open Font License 1.1; Hack, MIT License and Bitstream Vera License.
 about-close = Close
 
 # Settings and the update check (spec 06 §6.4)

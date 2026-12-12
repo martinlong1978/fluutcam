@@ -25,7 +25,8 @@ and a link to the release page, and you download the file yourself.
 ## What stays local
 
 - **Crash reports** are written to files in your settings folder. FluutCAM never sends
-  them. After a crash the window shows the report; its **Send…** button puts the report
+  them. Your home folder is written as `~` in them, so they do not name your user
+  account. After a crash the window shows the report; its **Send…** button puts the report
   on the clipboard and opens a new GitHub issue page in your browser, with only the
   program, version, operating system and kind of crash filled in. You read the report,
   paste it and submit the issue from your own account, or do nothing. You can also

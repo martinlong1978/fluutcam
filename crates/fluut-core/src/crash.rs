@@ -176,12 +176,57 @@ pub fn write_report(dir: &Path, unix_time: u64, text: &str) -> io::Result<PathBu
 }
 
 /// Writes `text` as a new `crash-<time>-<pid>.txt` in `dir`, for the
-/// process `pid` (the watcher writes for its child).
+/// process `pid` (the watcher writes for its child). The user's home
+/// folder in it becomes `~` ([`mask_own_home`]).
 pub fn write_report_for(dir: &Path, unix_time: u64, pid: u32, text: &str) -> io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("crash-{unix_time}-{pid}.txt"));
-    std::fs::write(&path, text)?;
+    std::fs::write(&path, mask_own_home(text))?;
     Ok(path)
+}
+
+/// [`mask_home`] with this user's home folder and this platform's rules;
+/// the text unchanged when the home folder is unknown.
+pub fn mask_own_home(text: &str) -> String {
+    match std::env::home_dir() {
+        Some(h) => mask_home(text, &h.to_string_lossy(), cfg!(windows)),
+        None => text.to_owned(),
+    }
+}
+
+/// Replaces every `home` (the user's home folder) in `text` with `~`, so a
+/// report names no user (issue #67): in panic messages, log lines and
+/// anywhere else. On Windows (`windows`) the match ignores case and takes
+/// `/` and `\` as the same. A match must end the folder name, so the home
+/// `C:\Users\ann` leaves `C:\Users\anne` alone. A home of fewer than three
+/// characters (`/`, `C:\`) is not masked.
+pub fn mask_home(text: &str, home: &str, windows: bool) -> String {
+    let home: Vec<char> = home.trim_end_matches(['/', '\\']).chars().collect();
+    if home.len() < 3 {
+        return text.to_owned();
+    }
+    let sep = |c: char| c == '/' || c == '\\';
+    let same = |a: char, b: char| {
+        a == b || (windows && ((sep(a) && sep(b)) || a.to_lowercase().eq(b.to_lowercase())))
+    };
+    let t: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < t.len() {
+        let end = i + home.len();
+        let hit = end <= t.len()
+            && t[i..end].iter().zip(&home).all(|(a, b)| same(*a, *b))
+            && t.get(end)
+                .is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '-')));
+        if hit {
+            out.push('~');
+            i = end;
+        } else {
+            out.push(t[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// The unseen report that process `pid` wrote, if any.
@@ -546,6 +591,60 @@ a longer line 19999
         );
         let all = log_tail(&log, usize::MAX).unwrap();
         assert!(all.lines.starts_with("a longer line "), "no cut line");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_home_folder_becomes_a_tilde() {
+        let t = "panic: cannot read /home/ann/part.fluut\nlog: /home/ann\n/home/anne/x /home/ann";
+        assert_eq!(
+            mask_home(t, "/home/ann/", false),
+            "panic: cannot read ~/part.fluut\nlog: ~\n/home/anne/x ~"
+        );
+        // Unix paths keep their case.
+        assert_eq!(mask_home("/HOME/ANN/x", "/home/ann", false), "/HOME/ANN/x");
+    }
+
+    #[test]
+    fn on_windows_the_home_folder_matches_in_any_case_and_with_either_slash() {
+        let home = r"C:\Users\Ann";
+        let t = r"C:\Users\Ann\a.fluut c:\users\ann\b C:/Users/ANN/c C:\Users\Anne\d";
+        assert_eq!(
+            mask_home(t, home, true),
+            r"~\a.fluut ~\b ~/c C:\Users\Anne\d"
+        );
+        assert_eq!(
+            mask_home(t, home, false),
+            t.replace(r"C:\Users\Ann\a", r"~\a")
+        );
+    }
+
+    #[test]
+    fn a_tiny_home_masks_nothing() {
+        assert_eq!(mask_home("/a/b", "/", false), "/a/b");
+        assert_eq!(mask_home(r"C:\x", r"C:\", true), r"C:\x");
+    }
+
+    #[test]
+    fn a_written_report_names_no_home_folder() {
+        let Some(home) = std::env::home_dir() else {
+            return;
+        };
+        let home = home.to_string_lossy().into_owned();
+        let dir = temp("masked");
+        let text = format!(
+            "Panic: cannot read {home}{}part.fluut\n",
+            std::path::MAIN_SEPARATOR
+        );
+        let p = write_report_for(&dir, 1, 1, &text).unwrap();
+        let written = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(
+            written,
+            format!(
+                "Panic: cannot read ~{}part.fluut\n",
+                std::path::MAIN_SEPARATOR
+            )
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

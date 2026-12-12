@@ -214,13 +214,17 @@ has none unless `FLUUT_GIT_COMMIT` is set, so it differs.
 ## 6. Crash reporting [S 06 §6.4]
 
 Panic hook and native crash handler write a minidump-free report (backtrace, versions, OS, last
-log lines; no project data) to the data dir. On next start the user is asked whether to view
-and send it. Sending goes to a project-run endpoint over HTTPS. Off by default.
+log lines; no project data, and the user's home folder masked) to the data dir. On next start the
+user is shown it and may send it. Sending is the user's own GitHub issue, filed from the browser
+with the report on the clipboard (D17 §2.5); FluutCAM runs no endpoint and sends nothing itself.
 
 Built so far (`fluut_core::crash`, issue #67): both programs install a panic hook that writes
 `crash-<time>-<pid>.txt` (program, version with commit, OS and architecture, a `Crash:` line
 with the kind of crash, panic message and location, thread, backtrace, and the last 60 lines
-of the log) to `<data dir>/crashes`. The data dir is `%LOCALAPPDATA%\FluutCAM`,
+of the log) to `<data dir>/crashes`. Before a report is written, the user's home folder
+(`std::env::home_dir`) becomes `~` everywhere in it, in the panic message and the log lines too;
+on Windows the match ignores case and takes `/` and `\` as the same, and it must end a folder
+name. The data dir is `%LOCALAPPDATA%\FluutCAM`,
 `~/Library/Application Support/FluutCAM` or `$XDG_DATA_HOME/fluutcam`; `FLUUT_DATA_DIR`
 overrides it. The log tail is read from the end of the window's `logs/fluutcam.log`; `fluut`
 keeps no log, so its reports say so.

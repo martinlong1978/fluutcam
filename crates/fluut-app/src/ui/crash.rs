@@ -41,17 +41,26 @@ pub fn show(ctx: &egui::Context, state: &mut UiState) {
         ui.label(tr("crash-recover"));
         ui.add_space(6.0);
         ui.label(tr("crash-report-intro"));
-        egui::ScrollArea::vertical()
-            .max_height(300.0)
-            .id_salt("crash_report_text")
+        // The report in a framed box, in the monospace font.
+        egui::Frame::new()
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .fill(ui.visuals().extreme_bg_color)
+            .corner_radius(4.0)
+            .inner_margin(6.0)
             .show(ui, |ui| {
-                // Read-only, but the text can be selected and copied.
-                let mut text = s.text.as_str();
-                ui.add(
-                    egui::TextEdit::multiline(&mut text)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY),
-                );
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .id_salt("crash_report_text")
+                    .show(ui, |ui| {
+                        // Read-only, but the text can be selected and copied.
+                        let mut text = s.text.as_str();
+                        ui.add(
+                            egui::TextEdit::multiline(&mut text)
+                                .font(egui::TextStyle::Monospace)
+                                .frame(egui::Frame::NONE)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
             });
         if s.earlier > 0 {
             ui.label(tr_args(

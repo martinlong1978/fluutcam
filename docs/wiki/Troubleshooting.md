@@ -114,7 +114,7 @@ The log holds the version, the operating system, the graphics adapter and its dr
 
 ## Crash reports
 
-When FluutCAM crashes, it writes a crash report: a text file in the folder `crashes` in FluutCAM's data folder (the same folder as the [log file](#the-log-file)'s `logs`). The report holds the program, the version, your operating system, the kind of crash, the error and where it happened (with a backtrace when FluutCAM caught the error itself), and the last 60 lines of the log. It holds no project data. It stays on your computer: FluutCAM sends nothing.
+When FluutCAM crashes, it writes a crash report: a text file in the folder `crashes` in FluutCAM's data folder (the same folder as the [log file](#the-log-file)'s `logs`). The report holds the program, the version, your operating system, the kind of crash, the error and where it happened (with a backtrace when FluutCAM caught the error itself), and the last 60 lines of the log. It holds no project data. Your home folder is written as `~` everywhere in it (for example `~\Documents\part.fluut` instead of the full path), so the report does not name your user account; other folder names can still be in it, so read it before you send it. It stays on your computer: FluutCAM sends nothing.
 
 **After a crash.** The next time you start the window, it shows **FluutCAM stopped unexpectedly**:
 
