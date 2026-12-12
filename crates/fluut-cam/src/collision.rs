@@ -38,7 +38,8 @@
 //!   link or retract that collides is left out. Wherever the moves no
 //!   longer join, the tool goes up to the lowest height from which the
 //!   whole tool clears the model and the stock across the gap, plus the
-//!   toolpath's safety distance ([`Bridges`], #92), across, and plunges
+//!   toolpath's safety distance ([`Bridges`], #92; in a rotary Setup at
+//!   the A the move turns through, [`Radii`], #97), across, and plunges
 //!   down; to the toolpath's top (its clearance) when nothing lower clears.
 //!   Straight up and down is clear where its ends are, because a part that
 //!   clears the model at one height clears it higher up too.
@@ -61,6 +62,7 @@ use fluut_path::{
     AxisPos, CompSide, FeedRef, Motion, MotionInfo, Pass, PassKind, PathError, Segment,
     ToolpathResult, linearize,
 };
+use radii::Radii;
 use rayon::prelude::*;
 use std::f64::consts::TAU;
 use std::sync::OnceLock;
@@ -547,8 +549,8 @@ enum Model<'g> {
     Rotary(Rotary<'g>),
 }
 
-/// Rotary Setups: turned frames on a grid of A, and a bound on the
-/// model's radius along X.
+/// Rotary Setups: turned frames on a grid of A, a bound on the model's
+/// radius along X, and the bounds the bridges use ([`Radii`]).
 struct Rotary<'g> {
     base: &'g SetupGeometry,
     /// Grid step, radians.
@@ -559,10 +561,12 @@ struct Rotary<'g> {
     slots: Vec<OnceLock<Option<Frame<'static>>>>,
     /// Largest model radius per X bin.
     bins: Vec<f64>,
-    /// Per primitive: its X range and its largest radius, by start.
-    prims: Vec<(f64, f64, f64)>,
     x0: f64,
     bin: f64,
+    /// The model as the drops see it, unturned.
+    query: SurfaceQuery<'g>,
+    /// Made for the first bridge.
+    radii: OnceLock<Radii>,
 }
 
 impl Rotary<'_> {
@@ -596,16 +600,9 @@ impl Rotary<'_> {
             .fold(f64::NEG_INFINITY, f64::max)
     }
 
-    /// As [`Rotary::bound`], from the primitives themselves: the largest
-    /// radius of a primitive less than `r` along X from `xa` to `xb`.
-    fn reach(&self, xa: f64, xb: f64, r: f64) -> f64 {
-        let (lo, hi) = (xa.min(xb) - r, xa.max(xb) + r);
-        let end = self.prims.partition_point(|p| p.0 < hi);
-        self.prims[..end]
-            .iter()
-            .filter(|p| p.1 > lo)
-            .map(|p| p.2)
-            .fold(f64::NEG_INFINITY, f64::max)
+    /// The model's height under the tool as A turns, for the bridges.
+    fn radii(&self) -> &Radii {
+        self.radii.get_or_init(|| Radii::new(&self.query))
     }
 }
 
@@ -737,8 +734,10 @@ const BRIDGE_TOL: f64 = 0.02;
 /// plus the toolpath's safety distance. The stock is the one the check
 /// started from, lowered by every move kept before the gap.
 ///
-/// In a rotary Setup the move across turns A, so the model and the stock
-/// count at every angle: their largest radius near the move's X range.
+/// In a rotary Setup the move across turns A. The model counts at the A it
+/// turns through while it is in reach, at its true radius ([`Radii`], #97);
+/// the stock at every angle, its map's largest radius near the move's X
+/// range.
 struct Bridges<'w> {
     /// The check's parts and, last, the cutter: from the tip up, as wide as
     /// the tool.
@@ -897,8 +896,8 @@ impl<'w> Bridges<'w> {
                         f.q.top_with(&c, x, y, f64::NEG_INFINITY)
                             .map_or(f64::NEG_INFINITY, |t| t + r.shift)
                     }
-                    // No turned frame: the largest radius near `to`.
-                    _ => r.reach(x, x, cut.radius),
+                    // No turned frame: the bound the bridges use.
+                    _ => r.radii().need(to, to, &[(cut.radius, 0.0)]),
                 }
             }
         }
@@ -957,11 +956,11 @@ impl<'w> Bridges<'w> {
     fn model_need(&self, a: &AxisPos, b: &AxisPos) -> f64 {
         match self.model {
             None => f64::NEG_INFINITY,
-            Some(Model::Rotary(r)) => self
-                .parts
-                .iter()
-                .map(|p| r.reach(a.xyz.x(), b.xyz.x(), p.radius) - p.bottom)
-                .fold(f64::NEG_INFINITY, f64::max),
+            Some(Model::Rotary(r)) => {
+                let parts: Vec<(f64, f64)> =
+                    self.parts.iter().map(|p| (p.radius, p.bottom)).collect();
+                r.radii().need(a, b, &parts)
+            }
             Some(Model::Flat(f)) => self.flat_need(&f.q, xy(a), xy(b)),
         }
     }
@@ -1078,7 +1077,6 @@ impl<'g> Model<'g> {
             let n = 512usize;
             let bin = ((x1 - x0) / n as f64).max(1e-3);
             let mut bins = vec![f64::NEG_INFINITY; n];
-            let mut prims = Vec::with_capacity(boxes.len());
             for b in &boxes {
                 let i0 = (((b.min.x() - x0) / bin).floor().max(0.0) as usize).min(n - 1);
                 let i1 = (((b.max.x() - x0) / bin).floor().max(0.0) as usize).min(n - 1);
@@ -1086,9 +1084,7 @@ impl<'g> Model<'g> {
                 for v in &mut bins[i0..=i1] {
                     *v = v.max(r);
                 }
-                prims.push((b.min.x(), b.max.x(), r));
             }
-            prims.sort_by(|p, q| p.0.total_cmp(&q.0));
             // Steps that move the model by at most ROTARY_SHIFT within
             // half a step, between 0.01° and 1°.
             let want = (2.0 * ROTARY_SHIFT / rmax).clamp(0.01f64.to_radians(), 1f64.to_radians());
@@ -1100,9 +1096,10 @@ impl<'g> Model<'g> {
                 shift: rmax * 0.5 * step,
                 slots: (0..count).map(|_| OnceLock::new()).collect(),
                 bins,
-                prims,
                 x0,
                 bin,
+                query: q,
+                radii: OnceLock::new(),
             })
         } else {
             Model::Flat(Frame::new(g, parts, 0.0)?)
@@ -1776,5 +1773,6 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
     out
 }
 
+mod radii;
 #[cfg(test)]
 mod tests;

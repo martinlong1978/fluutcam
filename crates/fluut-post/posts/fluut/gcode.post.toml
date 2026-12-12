@@ -2,17 +2,34 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.5"
+version = "1.6"
 name    = "RS-274/NGC G-code"
 
+# The program text form (#84, D18 gap 7). Lines of at most 256 characters
+# (LinuxCNC, Mach3, grblHAL, FluidNC): a longer comment is shortened, or left
+# out, with a warning, and a longer line of codes stops the post. Printable
+# ASCII only: a name with other characters is written with the nearest
+# ASCII ones, with a warning, and posting stops on a character with none
+# (Masso skips a whole line that holds one).
 [output]
-extension     = "nc"
-comment_start = "("
-comment_end   = ")"
-# A parenthesis in a tool, toolpath or Setup name would end its comment
-# early, and the rest of the line would not be G-code (#87): it becomes a
-# square bracket.
-substitute_values = { "(" = "[", ")" = "]" }
+extension       = "nc"
+max_line_length = 256
+characters      = "ascii"
+
+# Comments in parentheses, the RS-274/NGC form; FluutCAM writes its own
+# comments in the first form listed. They do not nest: a parenthesis in a
+# tool, toolpath or Setup name inside a comment would end it early (#87), so
+# it is written as a square bracket, with a warning. A child adds the forms
+# its controller also reads: "semicolon" (to the end of the line),
+# "colon_line" (a line that starts with `:`, Centroid) or "apostrophe".
+[comments]
+styles  = ["parentheses"]
+nesting = false
+
+# RS-274/NGC numbers lines up to N99999. Numbering is off; where a post or a
+# machine turns it on, it starts again after the highest, with a warning.
+[line_numbering]
+maximum = 99999
 
 [words.X]
 prefix = "X"

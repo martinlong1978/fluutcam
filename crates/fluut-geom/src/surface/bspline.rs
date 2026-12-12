@@ -589,6 +589,27 @@ impl BSplineSurface {
     /// grown by 1e-13 relative for rounding. `None` without a Bézier form
     /// (degrees above 7).
     pub fn cell_bounds(&self, uv: UvBox, n: usize) -> Option<Vec<Aabb3>> {
+        let mut out = vec![Aabb3::empty(); n * n];
+        self.cell_points(uv, n, |k, q| out[k] = out[k].with_point(q))?;
+        for bx in &mut out {
+            let e = 1e-13 * (1.0 + bx.min.0.abs().max(bx.max.0.abs()).max_element());
+            *bx = bx.expand(e);
+        }
+        Some(out)
+    }
+
+    /// As [`BSplineSurface::cell_bounds`], the Bézier points themselves:
+    /// cell `k` lies in the convex hull of `out[k]` (positive weights), up
+    /// to rounding of a few units in the last place.
+    pub fn cell_hulls(&self, uv: UvBox, n: usize) -> Option<Vec<Vec<Point3>>> {
+        let mut out = vec![Vec::new(); n * n];
+        self.cell_points(uv, n, |k, q| out[k].push(q))?;
+        Some(out)
+    }
+
+    /// Calls `f(k, q)` for every Bézier point `q` of cell `k` of the `n × n`
+    /// cells of `uv` (in one Bézier patch). `None` without a Bézier form.
+    fn cell_points(&self, uv: UvBox, n: usize, mut f: impl FnMut(usize, Point3)) -> Option<()> {
         let bz = self.bezier.as_ref()?;
         let (pu, pv) = (self.deg_u as usize, self.deg_v as usize);
         let (cu, cv) = uv.centre();
@@ -615,24 +636,22 @@ impl BSplineSurface {
                 }
             }
         }
-        let mut out = Vec::with_capacity(n * n);
+        let mut k = 0;
         for strip in &strips {
             for m in &mv {
-                let mut bx = Aabb3::empty();
                 for row in strip.iter().take(pu + 1) {
                     for mrow in m.iter().take(pv + 1) {
                         let mut q = DVec4::ZERO;
                         for (x, &c) in row.iter().zip(mrow.iter()).take(pv + 1) {
                             q += *x * c;
                         }
-                        bx = bx.with_point(Point3(q.truncate() / q.w));
+                        f(k, Point3(q.truncate() / q.w));
                     }
                 }
-                let e = 1e-13 * (1.0 + bx.min.0.abs().max(bx.max.0.abs()).max_element());
-                out.push(bx.expand(e));
+                k += 1;
             }
         }
-        Some(out)
+        Some(())
     }
 
     fn compute_patches(&self) -> Vec<(UvBox, Aabb3)> {

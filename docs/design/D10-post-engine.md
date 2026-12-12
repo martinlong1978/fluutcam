@@ -313,9 +313,10 @@ dropped (`import.pp.line_dropped`). `[XMIN]`…`[ZMAX]` are toolpath extents
 letter, `scale = -1` for `-`) written after `[X]` or `[Y]` in motion blocks, `rotary.enabled`,
 `feed.rotary_method = "linear_only"` (`import.pp.rotary_wrap`).
 
-Output settings: `comment_start`/`comment_end` from the post's own comment lines (`( … )`, `;` or
-`'`); a post with none that does not look like G-code is warned (`import.pp.comment_syntax`),
-because the provenance block (S 05 §5.9) is written in that style. No `LINE_ENDING` → CR LF.
+Output settings: `comments.styles` from the post's own comment lines (`( … )`, `;` or `'`, every
+form found, the most used first); a post with none that does not look like G-code is warned
+(`import.pp.comment_syntax`), because the provenance block (S 05 §5.9) is written in the first
+form. No `LINE_ENDING` → CR LF.
 `cycles.enabled = false` (Vectric posts have no cycle blocks; cycles are expanded).
 
 Refused (no file): `import.file.invalid` (NUL bytes; no `POST_NAME` and no blocks),

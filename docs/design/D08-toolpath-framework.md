@@ -197,6 +197,21 @@ radius at the re-entry point (but not above the type's highest plunge start, and
 material), then plunges. The model's share is worked out in parallel before
 the builder runs; the stock's in order.
 
+*Rotary bridges over round faces (2026-12-10, #97).* The rotary model's share no longer takes the
+largest primitive-box radius at every A (a round face's box reaches √2 times its radius). The
+query's primitives are covered by pieces (`collision/radii.rs`): faces about the rotary axis
+(cylinder, cone, sphere, torus, circle edges, coaxial surfaces of revolution) by their meridian in
+the (X, radius) half plane and their angle range, exact over any X range; everything else by a
+few points whose hull, grown by a known amount, holds the piece (line ends, three points round an
+arc of at most 90°, Bézier points of B-spline pieces, corners of analytic cells with the bilinear
+interpolation bound, boxes where the drop query itself has nothing better), each made to within
+0.01 mm. Plane faces count by their trim loops and edges: within an X slab a plane region's
+highest point at any A is on its boundary. A piece counts only while the move is within a part's
+radius of its X range, at the A of that stretch of the move; the height `y·sin A + z·cos A` is
+linear, so a hull's bound is exact. Moves that turn A while moving along X are searched by branch
+and bound down to 0.2 mm (and 0.2 mm of arc at the model's largest radius). The tool's Y offset is
+not used (a point beside a part counts as under it). The stock still counts at every angle.
+
 ## 5. Segment fitting [S 04 §4.3.3]
 
 Input: CL point sequence with flags (exact endpoints, transitions). Output: segments within

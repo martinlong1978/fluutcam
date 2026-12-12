@@ -339,7 +339,7 @@ pub fn curve_box(curve: &Curve3, range: Interval) -> Aabb3 {
 }
 
 /// Bounds on `|Suu|` and `|Svv|` over `uv`, if known in closed form.
-fn second_derivative_bounds(s: &Surface, uv: UvBox) -> Option<(f64, f64)> {
+pub(crate) fn second_derivative_bounds(s: &Surface, uv: UvBox) -> Option<(f64, f64)> {
     Some(match s {
         Surface::Plane { .. } => (0.0, 0.0),
         Surface::Cylinder { r, .. } => (*r, 0.0),

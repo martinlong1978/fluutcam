@@ -20,16 +20,21 @@
 //! two apart, so each code has one declaration.
 //!
 //! The check reads each output line as the controller would: comments in the
-//! post's own comment form are skipped, and the rest must be words, a letter
-//! and a number each. It rejects a code or a letter the controller does not
-//! accept, a decimal where it needs a whole number, a number with more digits
-//! than it reads, and anything that is not a word (a stray bracket, a letter
-//! with no number, a comment left open).
+//! forms the post declares (`comments.styles`) are skipped, and the rest must
+//! be words, a letter and a number each. It rejects a code or a letter the
+//! controller does not accept, a decimal where it needs a whole number, a
+//! number with more digits than it reads, and anything that is not a word (a
+//! stray bracket, a letter with no number, a comment left open). It also
+//! holds the program text form (#84): a comment in a form the post does not
+//! declare, a parenthesis nested in a comment where the controller does not
+//! nest them, a character the controller does not read
+//! (`output.characters`) and a line longer than `output.max_line_length`.
 
 use crate::capability::Capability;
 use crate::options::OptionType;
 use crate::post::{
-    CycleName, Dialect, G28Meaning, G30Meaning, LengthMethod, O_NUMBER, Post, RotaryMethod,
+    Characters, CommentStyle, Comments, CycleName, Dialect, G28Meaning, G30Meaning, LengthMethod,
+    O_NUMBER, Post, RotaryMethod,
 };
 use crate::template::{Tok, tokenize_with, word_names};
 use std::collections::{BTreeMap, BTreeSet};
@@ -320,8 +325,10 @@ pub struct Checker {
     bare_axes_on_g28: bool,
     /// Governed items the post does not declare, with their declaration.
     refused: BTreeMap<Item, &'static str>,
-    comment_start: String,
-    comment_end: String,
+    comments: Comments,
+    characters: Characters,
+    /// The longest line, in characters; 0 for no limit.
+    max_line_length: usize,
     decimal: char,
 }
 
@@ -346,8 +353,9 @@ impl Checker {
             percent: d.percent,
             bare_axes_on_g28: post.park.g28 == G28Meaning::Homing,
             refused: BTreeMap::new(),
-            comment_start: post.output.comment_start.clone(),
-            comment_end: post.output.comment_end.clone(),
+            comments: post.comments.clone(),
+            characters: post.output.characters,
+            max_line_length: post.output.max_line_length,
             decimal: post.output.decimal_char.chars().next().unwrap_or('.'),
         };
         for gv in governed(post) {
@@ -391,6 +399,38 @@ impl Checker {
 
     /// Checks one output line.
     pub fn line(&self, text: &str) -> Result<(), Fault> {
+        if let Some(c) = text.chars().find(|c| !self.characters.allows(*c)) {
+            let what = if c.is_control() {
+                format!("the control character U+{:04X}", u32::from(c))
+            } else {
+                format!("the character `{c}`")
+            };
+            return Err(Fault {
+                code: c.to_string(),
+                why: format!(
+                    "{what} is not one the controller reads (output.characters = \"{}\"): \
+                     rename what holds it, or give it a replacement in \
+                     output.substitute_values",
+                    self.characters.as_str()
+                ),
+            });
+        }
+        self.form(text)?;
+        if self.max_line_length > 0 && text.chars().count() > self.max_line_length {
+            return Err(Fault {
+                code: text.to_owned(),
+                why: format!(
+                    "a line is longer than the {} characters the controller reads \
+                     (output.max_line_length), with its comments shortened or left out",
+                    self.max_line_length
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// The codes, words and comment forms of a line.
+    fn form(&self, text: &str) -> Result<(), Fault> {
         if text.trim() == "%" {
             return if self.percent {
                 Ok(())
@@ -418,28 +458,19 @@ impl Checker {
     fn words(&self, text: &str, strict: bool) -> Result<Vec<Word>, Fault> {
         let mut out = Vec::new();
         let mut rest = text;
+        let first = text.len() - text.trim_start().len();
         while let Some(c) = rest.chars().next() {
             if c.is_whitespace() {
                 rest = &rest[c.len_utf8()..];
                 continue;
             }
-            if !self.comment_start.is_empty() && rest.starts_with(&self.comment_start) {
-                let after = &rest[self.comment_start.len()..];
-                if self.comment_end.is_empty() {
-                    break;
-                }
-                match after.find(&self.comment_end) {
-                    Some(i) => {
-                        rest = &after[i + self.comment_end.len()..];
-                        continue;
-                    }
-                    None if !strict => break,
-                    None => {
-                        return Err(Fault {
-                            code: rest.to_owned(),
-                            why: format!("a comment is not closed with `{}`", self.comment_end),
-                        });
-                    }
+            let at_start = text.len() - rest.len() == first;
+            match self.comment(rest, c, at_start, strict)? {
+                Comment::None => {}
+                Comment::ToEnd => break,
+                Comment::Closed(len) => {
+                    rest = &rest[len..];
+                    continue;
                 }
             }
             if !c.is_ascii_alphabetic() && !strict {
@@ -479,6 +510,71 @@ impl Checker {
             rest = &after[gap + len..];
         }
         Ok(out)
+    }
+
+    /// Whether `rest`, which starts with `c`, starts a comment in a form the
+    /// post declares. Strict, a comment form the post does not declare, a
+    /// parenthesis nested where the controller does not nest them and a
+    /// comment left open are faults; not strict, they are not comments.
+    fn comment(&self, rest: &str, c: char, at_start: bool, strict: bool) -> Result<Comment, Fault> {
+        let style = match c {
+            '(' => CommentStyle::Parentheses,
+            ';' => CommentStyle::Semicolon,
+            '\'' => CommentStyle::Apostrophe,
+            ':' if at_start => CommentStyle::ColonLine,
+            _ => return Ok(Comment::None),
+        };
+        if !self.comments.styles.contains(&style) {
+            if !strict {
+                return Ok(Comment::None);
+            }
+            let form = match style {
+                CommentStyle::Parentheses => "in parentheses",
+                CommentStyle::Semicolon => "after a semicolon",
+                CommentStyle::ColonLine => "on a line that starts with a colon",
+                CommentStyle::Apostrophe => "after an apostrophe",
+            };
+            return Err(Fault {
+                code: c.to_string(),
+                why: format!(
+                    "the controller does not take comments {form}: comments.styles does not \
+                     list \"{}\"",
+                    style.as_str()
+                ),
+            });
+        }
+        if style.close().is_none() {
+            return Ok(Comment::ToEnd);
+        }
+        let mut depth = 1;
+        for (i, ch) in rest.char_indices().skip(1) {
+            match ch {
+                '(' if self.comments.nesting => depth += 1,
+                '(' if strict => {
+                    return Err(Fault {
+                        code: rest.to_owned(),
+                        why: "a comment holds a parenthesis: the controller does not nest \
+                              comments (comments.nesting = false)"
+                            .to_owned(),
+                    });
+                }
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(Comment::Closed(i + 1));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if strict {
+            Err(Fault {
+                code: rest.to_owned(),
+                why: "a comment is not closed with `)`".to_owned(),
+            })
+        } else {
+            Ok(Comment::ToEnd)
+        }
     }
 
     /// The length of the number at the start of `s`: a sign, digits and one
@@ -600,6 +696,16 @@ impl Checker {
     }
 }
 
+/// What starts at a point of a line.
+enum Comment {
+    /// Not a comment.
+    None,
+    /// A comment to the end of the line.
+    ToEnd,
+    /// A comment of this many bytes.
+    Closed(usize),
+}
+
 /// One word of a line: its letter (upper case), the text as written, the
 /// letter and number without blanks, and the number.
 struct Word {
@@ -683,8 +789,7 @@ pub fn of_templates(post: &Post) -> Dialect {
         dialect: None,
         ..Post::default()
     });
-    scan.comment_start = post.output.comment_start.clone();
-    scan.comment_end = post.output.comment_end.clone();
+    scan.comments = post.comments.clone();
     scan.decimal = post.output.decimal_char.chars().next().unwrap_or('.');
     let (mut g, mut m, mut letters) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let mut percent = false;

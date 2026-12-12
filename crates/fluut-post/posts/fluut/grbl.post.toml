@@ -3,12 +3,22 @@
 # controller compensation cannot be posted.
 format  = "fluut.post/1"
 id      = "fluut/grbl"
-version = "1.5"
+version = "1.6"
 name    = "Grbl 1.1"
 extends = "fluut/gcode@1"
 
+# Grbl 1.1 reads lines of 80 characters (LINE_BUFFER_SIZE, a build option;
+# D18), and comments in parentheses or after a semicolon (#84).
 [output]
-extension = "gcode"
+extension       = "gcode"
+max_line_length = 80
+
+[comments]
+styles = ["parentheses", "semicolon"]
+
+# N up to 9999999 (error 27 above it; D18).
+[line_numbering]
+maximum = 9999999
 
 [cycles]
 enabled = false

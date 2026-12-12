@@ -116,7 +116,7 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 |---|---|---|
 | `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30` (the `program_end` block). Offers all four tool change styles; parks a pause at the `G30` position. |
 | `fluut/linuxcnc` | LinuxCNC | Adds path blending (`G64`) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
-| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation. Tool change styles: one file per tool, or one file with pauses. |
+| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary A axis along X | For rotary and indexed Setups. |
 
 The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
@@ -211,6 +211,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.5** of `fluut/gcode` and `fluut/grbl` adds the controller's dwell, spindle, coolant, optional stop and feed declarations, and the options `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). The G-code of `fluut/gcode` and `fluut/linuxcnc` does not change. `fluut/grbl` now leaves mist coolant out (`M7`), and writes an optional stop as `M0`, each with a warning.
 
+**Version 1.6** of `fluut/gcode` and `fluut/grbl`, and **1.3** of `fluut/linuxcnc`, add the program text form: the longest line, the comment forms, the characters and the highest line number ([Program text](#program-text-lines-comments-and-characters)). `fluut/gcode` no longer has `substitute_values`: its comment form writes a parenthesis in a name as a square bracket, now with a warning. The G-code does not change, except that `fluut/grbl` writes the post hash on two comment lines, to keep within 80 characters.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -241,6 +243,10 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Spindle codes | `spindle.controlled`, the `spindle_on`, `spindle_off` and `spindle_prompt` blocks | A stop that asks you to switch the spindle (`spindle_prompt`), or left out | "spindle starts and stops left out" |
 | Coolant | `coolant.kinds`, the `coolant_on` block | Left out | "coolant left out" |
 | Highest feed | `feed.max` | Written at the limit | "feeds clamped" |
+| Longest line | `output.max_line_length` | A longer comment is shortened, or left out; a longer line of codes stops the post | "comments shortened", "comments left out" |
+| Comment forms | `comments.styles`, `comments.nesting` | A parenthesis in a name inside a comment is written as a square bracket; a post line with a comment in another form stops the post | "parentheses in comments written as brackets" |
+| Characters | `output.characters`, `output.substitute_values` | Names and notes are written with the nearest characters the controller reads; a character with no replacement stops the post | "characters replaced" |
+| Line numbers | `line_numbering.maximum` | Numbering starts again after the highest | "line numbers restarted" |
 | Program end | the `program_end` block | Refused: every post must say how its program ends | |
 | Tool length offset | `tool_length.method`, `tool_length.touch_off_g43`, `tool_length.m6_applies_length`, the `tool_length` block | `G43 H` is written only where the controller has it | |
 | Tool change style | `tool_change.styles`, `tool_change.m6_note`, the `tool_change`, `tool_pause` and `tool_probe` blocks | Refused: a machine style the post cannot write | |
@@ -288,12 +294,14 @@ integer_words = ["N", "T"]
 
 The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G81` to `G86`) and `G98` and `G99` with `cycles.supported`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
 
-Comments in the post's own comment form are skipped. Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
+Comments in the forms the post lists in `comments.styles` are skipped ([Program text](#program-text-lines-comments-and-characters)). Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
 
 - a G or M code the controller does not accept, such as `G64` on Grbl, or `G81` on a post without drilling cycles;
 - a word the controller has no letter for, such as `A90` on a post without a rotary axis;
 - a decimal where the controller needs a whole number (`T1.5`), and a number with more digits than `max_digits`;
-- anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open.
+- anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open;
+- a comment in a form the post does not list, such as `;note` on `fluut/gcode`, and a parenthesis inside a comment in parentheses where the controller does not nest them;
+- a character the controller does not read (`output.characters`), and a line longer than `output.max_line_length` once its comments are shortened.
 
 Nothing is written. FluutCAM reads the whole program and reports every line it refuses, one error per reason, with the lines below it: the Setup, the toolpath (or "The program" for the header and the end), the line number and the line. Ten lines are listed for each reason at most, then how many more there are:
 
@@ -421,6 +429,33 @@ max = 0                # mm/min; 0 is no limit
 - **Feed.** A feed above `feed.max` is written at it, with the warning "feeds clamped", one for each move. Rotary feeds (degrees per minute and inverse time) are not checked.
 
 `fluut/linuxcnc` keeps all of this. `fluut/grbl` has flood coolant only, since mist (`M7`) is a build option of Grbl 1.1 that is off by default; a machine whose Grbl has it sets `"coolant.kinds" = ["flood", "mist"]` and `"dialect.add_m_codes" = ["M7"]` in its post overrides. Grbl accepts `M1` and ignores it, so an optional stop would never stop: `fluut/grbl` writes it as `M0`.
+
+### Program text: lines, comments and characters
+
+A post says how long a line its controller reads, which comment forms it takes, which characters it reads and its highest line number. `fluut/gcode` declares:
+
+```toml
+[output]
+max_line_length = 256        # characters a line, without the line end; 0 is no limit
+characters      = "ascii"    # ascii or unicode
+
+[comments]
+styles  = ["parentheses"]    # the forms the controller reads; FluutCAM writes its own in the first
+nesting = false              # parentheses inside parentheses
+
+[line_numbering]
+maximum = 99999              # the highest line number the controller reads
+```
+
+- **Comment forms.** `parentheses` is `(text)`. `semicolon` is `;text` to the end of the line. `colon_line` is a line that starts with `:`, which Centroid shows on its screen; such a line never gets a line number, so the colon stays first. `apostrophe` is `'text` to the end of the line, which some imported posts use. FluutCAM writes its own comments (the lines at the top that name the project and the post, and the tool of each file) in the first form listed. The check of the codes a controller accepts skips comments only in the listed forms: a post line with a comment in another form stops the post, for example `(Top)` on a post that lists only `semicolon` ([Codes the controller accepts](#codes-the-controller-accepts)). A post of your own that drops `parentheses` must change the lines that write them, such as `([SETUP_NAME])` in `setup_start`.
+- **Names in comments.** A parenthesis in a tool, toolpath or Setup name would end a comment in parentheses early. Where the controller does not nest parentheses (`nesting = false`, all the built-in posts; Mach3 and Masso do not), it is written as a square bracket: a toolpath `Pocket (rough)` gives `(Pocket [rough])`, with the warning "parentheses in comments written as brackets". With `nesting = true`, parentheses in pairs stay and a lone one becomes a bracket. In a comment after `;`, `'` or `:` they stay as they are.
+- **Characters.** `ascii` is printable ASCII: letters, digits, the space and the usual signs. Masso skips a whole line with any other character, without a word, so every built-in post declares `ascii`. Names and notes you type are written with the nearest ASCII characters: `Fräser Ø6 – 45°` becomes `Fraser O6 - 45deg`, a line break or a tab becomes a space, with the warning "characters replaced". A character FluutCAM has no replacement for, such as `輪`, stops the post, with a message that names it and the line: rename what holds it, or give it a replacement in `output.substitute_values`, such as `"輪" = "R"`. `unicode` takes any character except control characters.
+- **Longest line.** A line longer than `max_line_length` has its comments shortened from the end, with the warning "comments shortened"; a comment that cannot keep even one character is left out, with the warning "comments left out". FluutCAM's own comment lines are not shortened: they go on as many comment lines as they need, so the post hash on Grbl is two lines. A line of codes that is still too long stops the post, and every such line is listed, as for a code the controller does not accept.
+- **Line numbers.** With line numbers on (`line_numbering.enabled`, or `[N]` in a block), numbering starts again at `start` after `maximum`, with the warning "line numbers restarted". `start` must not be higher than `maximum`.
+
+**What user text is.** These rules apply to text FluutCAM did not make: the names of tools, toolpaths, Setups and the machine, the file notes, the text of a manual NC comment, the date and time, and the project's name in the lines at the top. The text of a manual NC item passed through as code is written as you typed it, with its characters mapped, and the check of the codes reads it. `output.substitute_values` applies first, then the character set, then the comment form.
+
+`fluut/linuxcnc` and `fluut/grbl` add `semicolon` to the forms. `fluut/grbl` reads lines of 80 characters (a build option of Grbl 1.1) and numbers up to `9999999`. Mach3's `//` comments are not a form FluutCAM writes or reads yet.
 
 ### Tool length
 

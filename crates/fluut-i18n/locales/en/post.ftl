@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Post warnings (issues #78, #91, #83): what fluut-post reports after posting
+# Post warnings (issues #78, #91, #83, #84): what fluut-post reports after posting
 # when it wrote something differently from the toolpath, or left it out.
 # One row per kind: `post-warning-<kind>` is its label, `-one` and `-many`
 # count what it counts. The status bar counts the kinds, not the moves.
@@ -58,6 +58,21 @@ post-warning-parks_dropped-many = { $count } parks
 post-warning-probes_as_prompts = touch plate re-probes written as stops
 post-warning-probes_as_prompts-one = 1 re-probe
 post-warning-probes_as_prompts-many = { $count } re-probes
+post-warning-comments_shortened = comments shortened
+post-warning-comments_shortened-one = 1 comment
+post-warning-comments_shortened-many = { $count } comments
+post-warning-comments_dropped = comments left out
+post-warning-comments_dropped-one = 1 comment
+post-warning-comments_dropped-many = { $count } comments
+post-warning-comment_text_reshaped = parentheses in comments written as brackets
+post-warning-comment_text_reshaped-one = 1 name or note
+post-warning-comment_text_reshaped-many = { $count } names and notes
+post-warning-characters_replaced = characters replaced
+post-warning-characters_replaced-one = 1 name or note
+post-warning-characters_replaced-many = { $count } names and notes
+post-warning-line_numbers_restarted = line numbers restarted
+post-warning-line_numbers_restarted-one = 1 time
+post-warning-line_numbers_restarted-many = { $count } times
 
 # Why: the reason after each Setup and toolpath.
 post-reason-arc-tilted = the arc is in a tilted plane, which G2 and G3 cannot write
@@ -93,3 +108,8 @@ post-reason-retract-pause = the post has no G53 (machine_moves.g53), so the retr
 post-reason-retract-end = the post has no G53 (machine_moves.g53), so the retract at the end of the program goes to the highest safe Z in work coordinates
 post-reason-park-pause = the post has no park position (park.method = "none"), so the tool stops for the change where it is
 post-reason-park-end = the post has no park position (park.method = "none"), so the machine does not park at the end of the program
+post-reason-line-length = the line is longer than the { $max } characters the controller reads (output.max_line_length)
+post-reason-comment-nesting = the controller does not nest comments (comments.nesting = false), so a parenthesis in the text would end the comment early
+post-reason-comment-unpaired = a parenthesis in the text has no partner, so it would end the comment early
+post-reason-characters = the controller reads only some characters (output.characters = "{ $characters }"), so the others are written with the nearest it reads
+post-reason-line-number-max = the controller's highest line number is { $max } (line_numbering.maximum)
