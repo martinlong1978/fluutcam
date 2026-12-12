@@ -16,8 +16,9 @@ units = "mm"
 decimal_char = "."
 extension = "nc"
 line_ending = "lf"
-comment_start = "("
-comment_end = ")"
+
+[comments]
+styles = ["parentheses"]
 
 [words.A]
 prefix = "A"

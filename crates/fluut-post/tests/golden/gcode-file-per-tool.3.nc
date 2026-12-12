@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/gcode)
-(Layers: fluut/gcode@1.5)
-(Post hash: sha256:bf136e5ebe20e06e3585402a845b1c4294abca8f1fd30198a48672947050ce0f)
+(Layers: fluut/gcode@1.6)
+(Post hash: sha256:ddd7baff98a163595cf55eac1422d5e406f612bbac3919ab08efbe835454f632)
 (Tool 3 of 3: T1 6 mm flat)
 (Follows T2: 5 mm drill)
 G21

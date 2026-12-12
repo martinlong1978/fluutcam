@@ -479,7 +479,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Turn off "Rotary rough", save, and run `fluut calc shaft.fluut` in the work folder.
   2. Turn "Rotary rough" on again, save, and run `fluut calc shaft.fluut` again.
   3. Click **Calculate all** in the window and select "Square finish".
-- **Expected:** In step 1 "Square finish" has the warning "the holder would touch the stock in 40 places: 391.6 mm of cutting moves were left out and linked round above the part, the first at X 34.006, A 0.0° at radius 10.999; ..." and a cut length of 861.2 mm, and "Small diameter" is left out entirely ("... in 1 place: 1005.5 mm of cutting moves were left out ..., a stick-out (overall length) of at least 9.0 mm would clear it"; cut 0.0 mm): the holder meets the uncut Ø34 cylinder. In step 2 "Square finish" has no warning and cuts 1261.1 mm, as in the original project, and "Small diameter" cuts 1081.0 mm with the warning "the holder would touch the stock in 8 places: 34.3 mm of cutting moves were left out ...": the rough has taken the cylinder away and only the stock left near the square's corners still meets the holder. In step 3 the window shows the same messages as step 2.
+- **Expected:** In step 1 "Square finish" has the warning "the holder would touch the stock in 40 places: 391.6 mm of cutting moves were left out and linked round above the part, the first at X 34.006, A 0.0° at radius 10.999; ..." and a cut length of 809.8 mm, and "Small diameter" is left out entirely ("... in 1 place: 1005.5 mm of cutting moves were left out ..., a stick-out (overall length) of at least 9.0 mm would clear it"; cut 0.0 mm): the holder meets the uncut Ø34 cylinder. In step 2 "Square finish" has no warning and cuts 1261.1 mm, as in the original project, and "Small diameter" cuts 1072.8 mm with the warning "the holder would touch the stock in 8 places: 34.3 mm of cutting moves were left out ...": the rough has taken the cylinder away and only the stock left near the square's corners still meets the holder. In step 3 the window shows the same messages as step 2.
 - [ ] Pass
 
 ### UAT-TP-49 An indexed Setup after a rotary one starts from its finishing
@@ -531,4 +531,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Open the project in the window, click **Calculate all**, select "Dense parallel" and look at it in the viewport.
   3. Simulate the Setup.
 - **Expected:** In step 1 "Dense parallel" has the warning "the holder would touch the model and the stock in 3096 places: 32048.4 mm of cutting moves were left out ..." and an estimated time of 19:26 (it was 53:59 when every gap went up to the clearance height; without the holder the toolpath takes 21:38). In step 2 the links over the gaps stay low over the dome, just above the holder's reach, not up at the clearance height. In step 3 there is no gouge and no rapid in the stock, and and no holder finding: where trimmed cuts end on the flat round the dome the holder is only level with the stock's top, within the 0.001 mm that calculation and Simulate both allow.
+- [ ] Pass
+
+### UAT-TP-51 Rotary gaps are crossed just above round faces
+
+- **Preconditions:** UAT-TP-45 done: a copy of the `shaft` project whose two tools have `overall_length = 5` and `holder = { diameter = 30, length = 40 }`.
+- **Steps:**
+  1. Run `fluut calc shaft.fluut` in the work folder.
+  2. Open the project in the window, click **Calculate all**, select "Square finish" and look at it wrapped round the part.
+  3. Simulate the Setup.
+- **Expected:** In step 1 "Rotary rough" cuts 4802.4 mm with 3089.8 mm of rapids, "Square finish" 1215.8 mm with 506.7 mm and "Small diameter" 382.3 mm with 33.2 mm. (When the gaps counted the box round each face at every angle they were 4803.8 and 3092.8 mm, 1287.6 and 578.4 mm, and 382.7 and 34.3 mm; the warnings are the same as in UAT-TP-45.) In step 2 the links over the gaps keep close to the part: over a round part 1 mm (the safety distance) above it, not out at the corner of the box round it, and over the square no higher than its corners come as A turns on the way across. In step 3 there is no gouge and no rapid in the stock.
 - [ ] Pass

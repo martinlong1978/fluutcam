@@ -93,7 +93,9 @@ same pull request:
   it, and the test steps in the `UAT-*` pages;
 - run `cargo xtask screenshots` and commit the new pictures in `docs/wiki/images/` when the
   window looks different (each shot is one row in
-  `crates/fluut-app/examples/screenshots.rs`; add a row for a new window);
+  `crates/fluut-app/examples/screenshots.rs`; add a row for a new window). Before you send
+  a change that touches the window, run `cargo xtask screenshots --check`: it fails and lists
+  any picture that no longer matches the committed one;
 - run `cargo xtask wiki-reference` when a toolpath setting or a diagnostic changes, and commit
   the result (`cargo xtask wiki-reference --check` fails in CI when a generated page is out of
   date). A new setting needs a help text in `crates/fluut-i18n/locales/en/help.ftl` (the

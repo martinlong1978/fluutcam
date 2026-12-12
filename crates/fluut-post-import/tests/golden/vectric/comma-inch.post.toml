@@ -17,8 +17,9 @@ units = "inch"
 decimal_char = ","
 extension = "cnc"
 line_ending = "crlf"
-comment_start = ";"
-comment_end = ""
+
+[comments]
+styles = ["semicolon"]
 
 [line_numbering]
 enabled = false   # `[N]` in the lines numbers them

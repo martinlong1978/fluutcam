@@ -291,17 +291,43 @@ impl BSplineCurve3 {
     /// rounding. `None` without a Bézier form (degrees above 7) or for a
     /// range outside the domain.
     pub fn segment_bounds(&self, range: Interval, n: usize) -> Option<Vec<Aabb3>> {
+        let mut out = vec![Aabb3::empty(); n];
+        self.segment_points(range, n, |k, q| out[k] = out[k].with_point(q))?;
+        for bx in &mut out {
+            let e = 1e-13 * (1.0 + bx.min.0.abs().max(bx.max.0.abs()).max_element());
+            *bx = bx.expand(e);
+        }
+        Some(out)
+    }
+
+    /// As [`BSplineCurve3::segment_bounds`], the Bézier points themselves:
+    /// segment `k` lies in the convex hull of `out[k]` (positive weights),
+    /// up to rounding of a few units in the last place.
+    pub fn segment_hulls(&self, range: Interval, n: usize) -> Option<Vec<Vec<Point3>>> {
+        let mut out = vec![Vec::new(); n];
+        self.segment_points(range, n, |k, q| out[k].push(q))?;
+        Some(out)
+    }
+
+    /// Calls `f(k, q)` for every Bézier point `q` of segment `k` of the
+    /// curve over the `n` equal parts of `range` (each part's pieces of the
+    /// spans it crosses). `None` without a Bézier form or for a range
+    /// outside the domain.
+    fn segment_points(
+        &self,
+        range: Interval,
+        n: usize,
+        mut f: impl FnMut(usize, Point3),
+    ) -> Option<()> {
         let bz = self.bezier.as_ref()?;
         let p = self.degree as usize;
         let m = bz.brk.len() - 1;
         if n == 0 || !(range.lo >= bz.brk[0] && range.hi <= bz.brk[m] && range.lo <= range.hi) {
             return None;
         }
-        let mut out = Vec::with_capacity(n);
         for k in 0..n {
             let a = range.at(k as f64 / n as f64);
             let b = range.at((k + 1) as f64 / n as f64);
-            let mut bx = Aabb3::empty();
             // The spans that meet [a, b] (a span starts at its break).
             let first = bz.brk[1..m].partition_point(|&x| x <= a);
             for s in first..m {
@@ -325,16 +351,14 @@ impl BSplineCurve3 {
                             d[i] = d[i - 1] * (1.0 - t) + d[i] * t;
                         }
                     }
-                    bx = bx.with_point(Point3(d[p].truncate() / d[p].w));
+                    f(k, Point3(d[p].truncate() / d[p].w));
                 }
                 if hi >= b {
                     break;
                 }
             }
-            let e = 1e-13 * (1.0 + bx.min.0.abs().max(bx.max.0.abs()).max_element());
-            out.push(bx.expand(e));
         }
-        Some(out)
+        Some(())
     }
 
     /// Point at `t`. `t` outside the domain is clamped to it.
