@@ -19,6 +19,7 @@ pub mod options;
 pub mod post;
 pub mod reference;
 pub mod template;
+pub mod text;
 
 pub use capability::{Capability, Fallback, PostWarning, Reason, WarningItem, WarningKind};
 pub use emit::{

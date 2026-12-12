@@ -509,7 +509,21 @@ fn wrapped_output_adds_the_rotary_word() {
 #[test]
 fn comment_style_is_learned() {
     let c = ok(&pp("").replace("\"G21 G90\"", "\"; start\"\n\"G21 G90\""));
-    assert_eq!(table(&c)["output"]["comment_start"].as_str(), Some(";"));
+    let styles = |c: &Converted| -> Vec<String> {
+        table(c)["comments"]["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(styles(&c), ["semicolon"]);
+    // Every form its lines use, the most used first (#84).
+    let c = ok(&pp("").replace(
+        "\"G21 G90\"",
+        "\"; start\"\n\"; units\"\n\"( [TOOLNAME] )\"\n\"G21 G90\"",
+    ));
+    assert_eq!(styles(&c), ["semicolon", "parentheses"]);
     let c = ok(&pp("")
         .replace("\"G21 G90\"", "\"PA;\"")
         .replace("\"G0 ", "\"PU")

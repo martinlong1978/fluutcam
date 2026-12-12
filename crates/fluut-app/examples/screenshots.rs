@@ -6,7 +6,14 @@
 //! ```text
 //! cargo xtask screenshots              # or:
 //! cargo run -p fluut-app --example screenshots -- [<out-dir>] [--list]
+//! cargo xtask screenshots --check      # writes nothing; fails on drift
 //! ```
+//!
+//! `--check` runs every shot and compares the picture with the committed one
+//! in `docs/wiki/images/` byte for byte. It lists the pictures that differ (or
+//! are missing) and exits with an error. Run it for a change to the UI: a
+//! picture that drifts means the committed image is stale, or a shot is not
+//! deterministic.
 //!
 //! The real window runs under `egui_kittest` with its `wgpu` snapshot
 //! renderer, so the 3-D viewport is in the picture. The size, the theme (dark
@@ -699,7 +706,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn save_png(img: &RgbaImage, crop: Option<(u32, u32, u32, u32)>, path: &Path) {
+fn encode_png(img: &RgbaImage, crop: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
     let view;
     let img = match crop {
         Some((x, y, w, h)) => {
@@ -724,12 +731,17 @@ fn save_png(img: &RgbaImage, crop: Option<(u32, u32, u32, u32)>, path: &Path) {
             ExtendedColorType::Rgba8,
         )
         .expect("encode png");
-    std::fs::write(path, bytes).expect("write png");
+    bytes
 }
 
 fn main() {
     let mut out: Option<PathBuf> = None;
+    let mut check = false;
     for a in std::env::args().skip(1) {
+        if a == "--check" {
+            check = true;
+            continue;
+        }
         if a == "--list" {
             println!("| File | Shows |\n|---|---|");
             for s in SHOTS {
@@ -742,7 +754,9 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = std::path::absolute(out.unwrap_or_else(|| root.join("docs/wiki/images")))
         .expect("absolute out dir");
-    std::fs::create_dir_all(&out).expect("create out dir");
+    if !check {
+        std::fs::create_dir_all(&out).expect("create out dir");
+    }
     let samples = std::path::absolute(root.join("crates/fluut-cli/tests/projects"))
         .expect("absolute samples dir");
 
@@ -778,6 +792,7 @@ fn main() {
             None,
         );
     let mut rig = Rig { h, samples };
+    let mut drift: Vec<String> = Vec::new();
     rig.h.step();
     for s in SHOTS {
         (s.run)(&mut rig);
@@ -786,11 +801,38 @@ fn main() {
         rig.h.run_steps(2);
         let img = rig.h.render().expect("render the window");
         let path = out.join(format!("{}.png", s.name));
-        save_png(&img, s.crop, &path);
-        println!("{}", path.display());
+        let bytes = encode_png(&img, s.crop);
+        if check {
+            // A missing file counts as drift as well.
+            if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+                drift.push(format!("{}.png", s.name));
+            }
+        } else {
+            std::fs::write(&path, bytes).expect("write png");
+            println!("{}", path.display());
+        }
         rig.h.key_press(Key::Escape);
         rig.h.run_steps(3);
     }
     let _ = std::env::set_current_dir(&out);
     let _ = std::fs::remove_dir_all(&work);
+    if check {
+        if drift.is_empty() {
+            println!(
+                "screenshots: {} pictures match the committed ones",
+                SHOTS.len()
+            );
+        } else {
+            eprintln!(
+                "screenshots: {} of {} pictures differ from the committed ones:",
+                drift.len(),
+                SHOTS.len()
+            );
+            for d in &drift {
+                eprintln!("  {d}");
+            }
+            eprintln!("run `cargo xtask screenshots` and commit the new pictures");
+            std::process::exit(1);
+        }
+    }
 }

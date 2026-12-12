@@ -146,8 +146,22 @@ pad_width   = 0
 Global number settings: `output.decimal_char`, `output.line_ending`
 (Vectric `LINE_ENDING`), `output.substitute` (replacements in every output line),
 `output.substitute_values` (replacements only in user text put into a line: tool, toolpath,
-Setup and machine names and the file notes; Vectric `SUBSTITUTE`, which keeps such a name from
-ending a comment early).
+Setup and machine names, the file notes, a manual NC comment, the date and time; Vectric
+`SUBSTITUTE`).
+
+The program text form (#84, D18 gap 7): `output.characters` (`ascii`, printable ASCII, by default;
+or `unicode`) is what the controller reads. User text is mapped into it after
+`substitute_values`, from a built-in table (a letter with a mark becomes the letter, typographic
+punctuation its plain form, a line break or tab a space), with a warning; a character with no
+replacement stops the post. `comments.styles` lists the comment forms the controller reads
+(`parentheses`, `semicolon` to the end of the line, `colon_line` for a line that starts with
+`:`, `apostrophe`), the engine's own comments in the first; `comments.nesting` says whether
+parentheses nest, and where they do not, a parenthesis in user text inside a comment in
+parentheses is written as a square bracket, with a warning. `output.max_line_length` (0 for no
+limit) is the longest line: a longer comment is shortened or left out, with a warning, the
+engine's own comment lines are wrapped, and a line of codes that is still too long stops the
+post. `line_numbering.maximum` is the controller's highest line number: numbering starts again
+after it, with a warning.
 
 ### 5.3.1 Modal state
 
@@ -325,6 +339,15 @@ help = "Program number, written as O<n> at the start of the program."
 [output]
 max_file_size = 0                          # 0 = no split; Vectric TAPE_SPLITTING
 max_segment_length = 0                     # Vectric MAXIMUM_LENGTH
+max_line_length = 256                      # #84: characters a line; 0 = no limit (grbl 80)
+characters = "ascii"                       # #84: ascii | unicode
+
+[comments]                                 # #84: the forms the controller reads
+styles  = ["parentheses"]                  # parentheses | semicolon | colon_line | apostrophe
+nesting = false                            # parentheses in parentheses
+
+[line_numbering]
+maximum = 99999                            # #84: the controller's highest N (grbl 9999999)
 ```
 
 A segment type or geometry the post cannot accept is linearized to the segment's own machining

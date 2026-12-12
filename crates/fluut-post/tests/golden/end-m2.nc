@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/end-m2)
-(Layers: fluut/gcode@1.5, test/end-m2@1.0)
-(Post hash: sha256:ddcccd80a1084319aac267d974e60d94c048dc281c9d966c90bcbfd20fd33e9b)
+(Layers: fluut/gcode@1.6, test/end-m2@1.0)
+(Post hash: sha256:0cdf43ff317ba28621807671ad25a232a23089667842f0a4fb55eac63b8a7ef6)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)

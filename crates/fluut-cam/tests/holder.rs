@@ -875,20 +875,100 @@ fn bridges_clear_the_stock_as_it_is_cut() {
     }
 }
 
-/// The largest radius of the test shaft within `r` of X `x0` to `x1`.
-fn shaft_radius_near(x0: f64, x1: f64, r: f64) -> f64 {
+/// The highest point of the test shaft in the machine frame that a part
+/// of radius `rho` comes within reach of along X on the move from `a` to
+/// `b`, at the A the move has there (sampled finely along the move): the
+/// Ø30 and Ø16 parts at their radius, the square at the height of its
+/// corner nearest the top, `10·(|cos A| + |sin A|)`. A point beside the
+/// part counts as under it, as the bridges count it.
+fn shaft_top_along(a: &fluut_path::AxisPos, b: &fluut_path::AxisPos, rho: f64) -> f64 {
+    let n = 4000;
+    let mut m = f64::NEG_INFINITY;
+    for k in 0..=n {
+        let t = k as f64 / n as f64;
+        let x = a.xyz.x() + t * (b.xyz.x() - a.xyz.x());
+        let deg = a.a.unwrap() + t * (b.a.unwrap() - a.a.unwrap());
+        let (s, c) = libm::sincos(deg.to_radians());
+        for (x0, x1, top) in [
+            (0.0, 30.0, 15.0),
+            (30.0, 55.0, 10.0 * (s.abs() + c.abs())),
+            (55.0, 80.0, 8.0),
+        ] {
+            if x + rho >= x0 && x - rho <= x1 {
+                m = m.max(top);
+            }
+        }
+    }
+    m
+}
+
+/// What the bridges counted before #97: the largest radius of the box of
+/// each face and edge of the test shaft within `r` of X `x0` to `x1`, at
+/// every angle: a round face's box reaches √2 times its radius.
+fn shaft_box_radius_near(x0: f64, x1: f64, r: f64) -> f64 {
     let (lo, hi) = (x0.min(x1) - r, x0.max(x1) + r);
     let mut m = f64::NEG_INFINITY;
     for (a, b, rad) in [
-        (0.0, 30.0, 15.0),
+        (0.0, 30.0, 450f64.sqrt()),
         (30.0, 55.0, 200f64.sqrt()),
-        (55.0, 80.0, 8.0),
+        (55.0, 80.0, 128f64.sqrt()),
     ] {
         if hi >= a && lo <= b {
             m = m.max(rad);
         }
     }
     m
+}
+
+/// The move across the gap at `i` in `segs` (see [`bridges`]): the heights
+/// of the gap's ends, where the tool goes up from and plunges back to.
+fn gap_ends(segs: &[&Segment], i: usize) -> (f64, f64) {
+    let up = segs[i].start().unwrap();
+    let from = match segs[i - 1].motion() {
+        Some(m) if m.motion == Motion::Retract && segs[i - 1].end().unwrap().same_bits(up) => {
+            segs[i - 1].start().unwrap().xyz.z()
+        }
+        _ => up.xyz.z(),
+    };
+    let to = segs[i + 1..]
+        .iter()
+        .find(|s| s.motion().is_some_and(|m| m.motion != Motion::Rapid))
+        .map_or(up.xyz.z(), |s| s.end().unwrap().xyz.z());
+    (from, to)
+}
+
+#[test]
+fn rotary_bridges_come_down_to_the_true_need() {
+    // The 5 mm stick-out (Ø20 holder) over the shaft, model only. Every
+    // move across a gap is the safety distance (1 mm) above what the
+    // cutter (radius 3, less 0.02) and the holder (radius 10, from 5 mm up)
+    // need along it at the A it turns through, within 0.05 mm, unless an
+    // end of the gap is higher; never below it. Over the round parts that
+    // is their true radius, not the √2 times as much their boxes reach.
+    let r = rotary("f6-short", 0.0);
+    let segs: Vec<&Segment> = r.result.segments().collect();
+    let low = bridges(&r, 20.0);
+    assert!(!low.is_empty(), "no bridge below the type's links");
+    let mut lower = 0;
+    for &(i, a, b) in &low {
+        let z = a.xyz.z();
+        let need = shaft_top_along(&a, &b, 2.98).max(shaft_top_along(&a, &b, 10.0) - 5.0);
+        assert!(z >= need + 1.0 - 1e-9, "below the need {need}: {a:?} {b:?}");
+        let (from, to) = gap_ends(&segs, i);
+        assert!(
+            z <= (need + 1.0).max(from).max(to) + 0.05,
+            "above the need {need} (ends {from}, {to}): {a:?} {b:?}"
+        );
+        let (x0, x1) = (a.xyz.x(), b.xyz.x());
+        let before = shaft_box_radius_near(x0, x1, 2.98)
+            .max(shaft_box_radius_near(x0, x1, 10.0) - 5.0)
+            + 1.0;
+        assert!(z <= before + 1e-9, "{a:?} {b:?}");
+        if z < before - 1.0 {
+            lower += 1;
+        }
+    }
+    assert!(lower * 2 > low.len(), "{lower} of {} lower", low.len());
 }
 
 #[test]
@@ -901,13 +981,12 @@ fn rotary_gaps_are_bridged_below_the_clearance_radius() {
     assert!(!low.is_empty(), "no bridge below the type's links");
     for (_, a, b) in &low {
         let z = a.xyz.z();
-        let (x0, x1) = (a.xyz.x(), b.xyz.x());
         assert!(
-            shaft_radius_near(x0, x1, 10.0) <= z + 5.0 + 1e-3,
+            shaft_top_along(a, b, 10.0) <= z + 5.0 + 1e-3,
             "holder: {a:?} {b:?}"
         );
         assert!(
-            shaft_radius_near(x0, x1, 3.0) <= z + 1e-3,
+            shaft_top_along(a, b, 3.0) <= z + 1e-3,
             "cutter: {a:?} {b:?}"
         );
     }
@@ -919,7 +998,7 @@ fn rotary_gaps_are_bridged_below_the_clearance_radius() {
     assert!(n > 0, "no bridge below the type's links");
     for (_, a, b) in bridges(&r, 20.0) {
         let z = a.xyz.z();
-        assert!(shaft_radius_near(a.xyz.x(), b.xyz.x(), 10.0) <= z + 5.0 + 1e-3);
+        assert!(shaft_top_along(&a, &b, 10.0) <= z + 5.0 + 1e-3);
     }
 }
 

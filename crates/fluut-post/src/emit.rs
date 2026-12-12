@@ -25,10 +25,11 @@ use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
 use crate::post::{
-    ArcPlane, CentreMode, CoolantKind, CycleName, G28Meaning, LengthMethod, O_NUMBER,
+    ArcPlane, CentreMode, CommentStyle, CoolantKind, CycleName, G28Meaning, LengthMethod, O_NUMBER,
     OptionalStopMethod, ParkMethod, RotaryMethod, SPINDLE_START_DELAY, Units, When, WordFmt,
 };
 use crate::template::{CompiledPost, Tok};
+use crate::text::{self, Context as Place, USER_TEXT};
 use fluut_geom::{Aabb3, Point3};
 use fluut_model::machine::ToolChangeStyle;
 use fluut_path::{
@@ -45,16 +46,6 @@ const PECK_GAP: f64 = 0.5;
 
 /// Words forgotten after a non-motion block (see module docs).
 const POSITION_WORDS: [&str; 8] = ["X", "Y", "Z", "A", "B", "I", "J", "K"];
-
-/// Text values typed by the user, which `output.substitute_values` applies
-/// to.
-const USER_TEXT: [&str; 5] = [
-    "TOOLNAME",
-    "TOOLPATH_NAME",
-    "SETUP_NAME",
-    "MACHINE_NAME",
-    "FILE_NOTES",
-];
 
 /// One output line that came from a segment (D10 §4.7), for the Post-tab
 /// preview.
@@ -347,6 +338,9 @@ struct Emitter<'a> {
     rejected: DialectError,
     /// The Setup being written, for the dialect check.
     in_setup: Option<usize>,
+    /// A manual NC item's text passed through as code is being written: it
+    /// is not reshaped for a comment, nor given the post's replacements.
+    pass_through: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -397,6 +391,7 @@ impl<'a> Emitter<'a> {
             checker: Checker::new(&cp.post),
             rejected: DialectError { groups: Vec::new() },
             in_setup: None,
+            pass_through: false,
         };
         e.init_program_values();
         e
@@ -577,15 +572,71 @@ impl<'a> Emitter<'a> {
             }
         };
         for text in [first, second] {
-            let line = self.comment_text(&text);
-            self.push_line(line, false, false);
+            for line in self.comment_lines(&text, false) {
+                self.push_line(line, false, false);
+            }
         }
     }
 
-    /// `text` as a comment in the post's comment form.
-    fn comment_text(&self, text: &str) -> String {
-        let o = &self.cp.post.output;
-        format!("{}{text}{}", o.comment_start, o.comment_end)
+    /// `text` as the engine's own comment lines (#84): in the post's first
+    /// comment form, its characters and parentheses made safe as user text
+    /// is, and wrapped onto more lines where it is longer than a line.
+    /// `numbered`: the lines get line numbers, which take room.
+    fn comment_lines(&mut self, text: &str, numbered: bool) -> Vec<String> {
+        let post = &self.cp.post;
+        let style = post.comments.styles[0];
+        let ctx = match style.close() {
+            Some(_) => Place::Parentheses,
+            None => Place::ToEnd,
+        };
+        let body = self.safe_text(text, ctx);
+        let max = post.output.max_line_length;
+        let ln = &post.line_numbering;
+        let number = if numbered && ln.enabled && style != CommentStyle::ColonLine {
+            ln.prefix.chars().count() + ln.maximum.to_string().len() + 1
+        } else {
+            0
+        };
+        let room = if max == 0 {
+            0
+        } else {
+            max.saturating_sub(number).max(1)
+        };
+        text::wrap(&body, style, room)
+    }
+
+    /// User text made safe for where it goes (#84): its characters mapped
+    /// into those the controller reads, and, inside a comment in
+    /// parentheses, the parentheses that would end or nest it made
+    /// brackets. Each change is a warning.
+    fn safe_text(&mut self, s: &str, ctx: Place) -> String {
+        let post = &self.cp.post;
+        let (mut out, mapped) = text::map_chars(s, post.output.characters);
+        if mapped {
+            self.fall_back(
+                WarningKind::CharactersReplaced,
+                Reason::with(
+                    "post-reason-characters",
+                    "characters",
+                    post.output.characters.as_str().to_owned(),
+                ),
+            );
+        }
+        if ctx == Place::Parentheses && !self.pass_through {
+            let (r, changed) = text::in_parentheses(&out, post.comments.nesting);
+            if changed {
+                self.fall_back(
+                    WarningKind::CommentTextReshaped,
+                    Reason::msg(if post.comments.nesting {
+                        "post-reason-comment-unpaired"
+                    } else {
+                        "post-reason-comment-nesting"
+                    }),
+                );
+            }
+            out = r;
+        }
+        out
     }
 
     /// The end of every file: the `program_end` block (the controller's end
@@ -885,7 +936,6 @@ impl<'a> Emitter<'a> {
     }
 
     fn provenance(&mut self) {
-        let o = &self.cp.post.output;
         let p = &self.job.provenance;
         let mut body = vec![format!("FluutCAM {}", env!("CARGO_PKG_VERSION"))];
         if !self.job.project_name.is_empty() {
@@ -898,12 +948,10 @@ impl<'a> Emitter<'a> {
         if !p.hash.is_empty() {
             body.push(format!("Post hash: {}", p.hash));
         }
-        let body: Vec<String> = body
-            .into_iter()
-            .map(|b| format!("{}{}{}", o.comment_start, b, o.comment_end))
-            .collect();
-        for line in body {
-            self.push_line(line, false, false);
+        for b in body {
+            for line in self.comment_lines(&b, false) {
+                self.push_line(line, false, false);
+            }
         }
     }
 
@@ -1172,8 +1220,10 @@ impl<'a> Emitter<'a> {
                 (ToolChangeStyle::OneFilePerTool, Some(prev)) => self.new_tool_file(prev),
                 (ToolChangeStyle::Pause, None) => {
                     let name = self.user_text("TOOLNAME", &tp.tool.name);
-                    let line = self.comment_text(&format!("Tool T{}: {name}", tp.tool.number));
-                    self.engine_line(line);
+                    let text = format!("Tool T{}: {name}", tp.tool.number);
+                    for line in self.comment_lines(&text, true) {
+                        self.engine_line(line);
+                    }
                 }
                 (ToolChangeStyle::Pause, Some(_)) => self.pause_for_tool(),
                 (ToolChangeStyle::M6TouchOff | ToolChangeStyle::M6ToolTable, _) => {
@@ -1569,7 +1619,9 @@ impl<'a> Emitter<'a> {
             self.event.insert("DWELL", Val::Num(d));
             self.event.insert("DWELL_MS", Val::Num(d * 1000.0));
         }
+        self.pass_through = name == "pass_through";
         self.block("manual_nc");
+        self.pass_through = false;
         self.event.clear();
         self.cx.remove("marker.kind");
     }
@@ -1936,14 +1988,17 @@ impl<'a> Emitter<'a> {
                             ..post.words[key].clone()
                         });
                         let f = over.as_ref().unwrap_or(&post.words[key]);
-                        let Some(v) = self.value(key) else {
+                        let Some(v) = self.value(key).cloned() else {
                             strip_attached(&mut text);
                             strip_attached(&mut lit);
                             continue;
                         };
-                        let s = match v {
+                        let s = match &v {
                             Val::Num(n) => format!("{}{}", f.prefix, format_number(*n, f, dc)),
-                            Val::Text(s) => format!("{}{}", f.prefix, self.user_text(key, s)),
+                            Val::Text(s) => {
+                                let at = format!("{text}{}", f.prefix);
+                                format!("{}{}", f.prefix, self.text_value(key, s, &at))
+                            }
                         };
                         if f.when == When::Changed && self.last_word.get(key) == Some(&s) {
                             strip_attached(&mut text);
@@ -1951,7 +2006,7 @@ impl<'a> Emitter<'a> {
                             continue;
                         }
                         shown += usize::from(counts);
-                        let rounded = match v {
+                        let rounded = match &v {
                             Val::Num(n) => Some(round_dec(n * f.scale, f.decimals) / f.scale),
                             Val::Text(_) => None,
                         };
@@ -1972,14 +2027,15 @@ impl<'a> Emitter<'a> {
                     },
                     Tok::Placeholder(p) => {
                         let counts = p != "N";
-                        match self.value(p) {
+                        match self.value(p).cloned() {
                             Some(Val::Num(n)) => {
                                 shown += usize::from(counts);
-                                text.push_str(&format_number(*n, &default_fmt, dc));
+                                text.push_str(&format_number(n, &default_fmt, dc));
                             }
                             Some(Val::Text(s)) => {
                                 shown += 1;
-                                text.push_str(&self.user_text(p, s));
+                                let v = self.text_value(p, &s, &text);
+                                text.push_str(&v);
                             }
                             None => {}
                         }
@@ -2027,10 +2083,11 @@ impl<'a> Emitter<'a> {
         written
     }
 
-    /// `s` with `output.substitute_values` applied when `name` is user text.
+    /// `s` with `output.substitute_values` applied when `name` is user text
+    /// (not to a manual NC item's text passed through as code).
     fn user_text(&self, name: &str, s: &str) -> String {
         let mut s = s.to_owned();
-        if USER_TEXT.contains(&name) {
+        if USER_TEXT.contains(&name) && !self.pass_through {
             for (from, to) in &self.cp.post.output.substitute_values {
                 s = s.replace(from.as_str(), to);
             }
@@ -2038,23 +2095,68 @@ impl<'a> Emitter<'a> {
         s
     }
 
+    /// The text value `s` of placeholder `name`, written after `before` in
+    /// its line: user text gets the post's replacements, then is made safe
+    /// for its place (#84); other text is written as it is.
+    fn text_value(&mut self, name: &str, s: &str, before: &str) -> String {
+        if !USER_TEXT.contains(&name) {
+            return s.to_owned();
+        }
+        let s = self.user_text(name, s);
+        let ctx = text::context_after(before, self.cp.post.comments.nesting);
+        self.safe_text(&s, ctx)
+    }
+
     fn next_line_number(&mut self) {
         let ln = &self.cp.post.line_numbering;
         self.line_no += ln.increment;
         if self.line_no > ln.maximum {
             self.line_no = ln.start;
+            let max = ln.maximum.to_string();
+            self.fall_back(
+                WarningKind::LineNumbersRestarted,
+                Reason::with("post-reason-line-number-max", "max", max),
+            );
         }
     }
 
-    /// Appends a line: line number (if enabled and `numbered`), line map
-    /// entry (if `is_motion`), byte count.
-    fn push_line(&mut self, mut text: String, is_motion: bool, numbered: bool) {
-        self.moved |= is_motion;
-        let ln = &self.cp.post.line_numbering;
-        if numbered && ln.enabled && !text.starts_with('%') {
-            text = format!("{}{} {}", ln.prefix, self.line_no, text);
-            self.next_line_number();
+    /// Appends a line: within the longest line (comments shortened or left
+    /// out, #84), line number (if enabled and `numbered`), line map entry
+    /// (if `is_motion`), byte count. A line of comments alone that cannot
+    /// fit is not written.
+    fn push_line(&mut self, text: String, is_motion: bool, numbered: bool) {
+        let post = &self.cp.post;
+        let ln = &post.line_numbering;
+        let number = numbered && ln.enabled && !text.starts_with(['%', ':']);
+        let prefix = if number {
+            format!("{}{} ", ln.prefix, self.line_no)
+        } else {
+            String::new()
+        };
+        let max = post.output.max_line_length;
+        let room = if max == 0 {
+            0
+        } else {
+            max.saturating_sub(prefix.chars().count()).max(1)
+        };
+        let fit = text::fit(&text, room, &post.comments);
+        let reason = || Reason::with("post-reason-line-length", "max", max.to_string());
+        for _ in 0..fit.shortened {
+            self.fall_back(WarningKind::CommentsShortened, reason());
         }
+        for _ in 0..fit.dropped {
+            self.fall_back(WarningKind::CommentsDropped, reason());
+        }
+        let Some(text) = fit.text else {
+            return;
+        };
+        self.moved |= is_motion;
+        let text = if number {
+            self.next_line_number();
+            format!("{prefix}{text}")
+        } else {
+            text
+        };
         if is_motion && let Some((setup, toolpath, pass, segment)) = self.at {
             self.line_map.push(LineMapEntry {
                 file: self.files.len(),

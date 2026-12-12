@@ -19,8 +19,9 @@ decimal_char = "."
 extension = "ngc"
 line_ending = "crlf"
 substitute_values = { "(" = "[", ")" = "]" }
-comment_start = "("
-comment_end = ")"
+
+[comments]
+styles = ["parentheses"]
 
 [line_numbering]
 enabled = false   # `[N]` in the lines numbers them

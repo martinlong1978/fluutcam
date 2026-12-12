@@ -6,9 +6,12 @@
 //! several outer loops and holes are combined here by split and classify:
 //! every segment of each region is split where it meets the other region,
 //! each piece is kept or dropped by where its midpoint lies, and the kept
-//! pieces are stitched into loops. Orientation carries through: pieces keep
-//! their direction (or are reversed for the subtracted region), so outer
-//! loops stay counter-clockwise and holes clockwise.
+//! pieces are stitched into loops. A piece that matches a piece of the
+//! other region end to end lies on both boundaries; it is classified by
+//! whether the two run the same way or opposite ways, not by where its
+//! midpoint lies. Orientation carries through: pieces keep their direction
+//! (or are reversed for the subtracted region), so outer loops stay
+//! counter-clockwise and holes clockwise.
 //!
 //! Segment pairs and point queries go through a bounding-box index of each
 //! region, so the work grows as (n + m) log(n + m) plus the number of pairs
@@ -35,8 +38,9 @@ const LOOSE: f64 = 1e-6;
 /// ([`super::TIDY`]), far above rounding.
 const SNAP: f64 = 5e-6;
 /// Distance of the side probes used to classify pieces near the other
-/// boundary. Larger than [`SNAP`], so that two boundaries that run together
-/// within it are coincident seen from either side.
+/// boundary that have no matching piece there. Larger than [`SNAP`], so
+/// that two boundaries that run together within it are coincident seen from
+/// either side.
 const PROBE: f64 = 1e-5;
 /// Directions closer than this (radians) are the same when stitching.
 const ANGLE: f64 = 1e-9;
@@ -56,9 +60,10 @@ pub(super) enum Mode {
     /// and right unless boundaries run together a little farther apart.
     Plain,
     /// Vertices and crossings within [`SNAP`] are snapped together, and
-    /// pieces near the other boundary are classified by probes on both
-    /// sides (docs/plan/2026-11-04-region-touching-booleans.md). The
-    /// retry when a plain boolean gives an impossible area.
+    /// pieces near the other boundary that match none of its pieces are
+    /// classified by probes on both sides
+    /// (docs/plan/2026-11-04-region-touching-booleans.md). The retry when a
+    /// plain boolean gives an impossible area.
     Snapped,
 }
 
@@ -116,15 +121,41 @@ pub(super) fn boolean(a: &Region2, b: &Region2, op: Op, mode: Mode) -> Region2 {
             }
         }
     }
-    let classified = |ix: &Indexed, cuts: &[Vec<Point2>], other: &Indexed| -> Vec<(Seg2, Class)> {
+    let pieces = |ix: &Indexed, cuts: &[Vec<Point2>], other: &Indexed| -> Vec<(Seg2, bool)> {
         ix.segs
             .iter()
             .zip(cuts)
             .flat_map(|(s, c)| split(s, c))
-            .map(|piece| (piece, classify(&piece, other, mode)))
+            .map(|piece| {
+                // Only a piece whose midpoint is this near the other boundary
+                // can match one of its pieces.
+                let near = other.near_boundary(piece.point_at(0.5), snap);
+                (piece, near)
+            })
             .collect()
     };
-    let (pa, pb) = (classified(&ia, &cut_a, &ib), classified(&ib, &cut_b, &ia));
+    let (sa, sb) = (pieces(&ia, &cut_a, &ib), pieces(&ib, &cut_b, &ia));
+    let near = |s: &[(Seg2, bool)]| {
+        Indexed::from_segs(s.iter().filter(|(_, n)| *n).map(|(p, _)| *p).collect())
+    };
+    // A piece with a matching piece in the other region (#74) is classified
+    // by their directions; any other by where it lies.
+    let classified =
+        |own: &[(Seg2, bool)], twins: &Indexed, other: &Indexed| -> Vec<(Seg2, Class)> {
+            own.iter()
+                .map(|&(piece, near)| {
+                    let class = near
+                        .then(|| matched(&piece, twins, snap))
+                        .flatten()
+                        .unwrap_or_else(|| classify(&piece, other, mode, near));
+                    (piece, class)
+                })
+                .collect()
+        };
+    let (pa, pb) = (
+        classified(&sa, &near(&sb), &ib),
+        classified(&sb, &near(&sa), &ia),
+    );
     // Coincident pieces are kept from one side only, so a piece taken as
     // coincident must have a coincident twin on the other side. Where two
     // boundaries part at a shallow angle, one side's piece can lie within
@@ -156,6 +187,49 @@ pub(super) fn boolean(a: &Region2, b: &Region2, op: Op, mode: Mode) -> Region2 {
         }
     }
     stitch(kept, if snapped { SNAP } else { LOOSE })
+}
+
+/// [`Class::Same`] or [`Class::Opposite`] when the piece matches pieces of
+/// the other region, all running the same way as it or all the opposite
+/// way; `None` when it matches none, or pieces running both ways.
+///
+/// Two pieces match when each end of one lies within `tol` of an end of the
+/// other, the ends pair up one way round only, and their midpoints lie
+/// within `tol` of each other. Both regions were cut where their boundaries
+/// meet, so wherever the boundaries run together each has a piece there,
+/// with the same ends up to the snapping. Each region has its interior on
+/// the left of its pieces, so two matching pieces that run the same way
+/// have both interiors on the same side. This is decided without looking
+/// beside the pieces: side probes a fixed distance away cross a region
+/// narrower than that distance, so both matching pieces of a narrow strip
+/// were classed outside and the loop through them was lost (#74). The test
+/// is symmetric, so the pieces of both regions get the same answer.
+fn matched(piece: &Seg2, twins: &Indexed, tol: f64) -> Option<Class> {
+    let m = piece.point_at(0.5);
+    let near = |p: Point2, q: Point2| p.distance(q) <= tol;
+    let mut found = None;
+    for t in twins.query_segs(&(m.x() - tol, m.y() - tol, m.x() + tol, m.y() + tol)) {
+        if !near(m, t.point_at(0.5)) {
+            continue;
+        }
+        let same = near(piece.a, t.a) && near(piece.b, t.b);
+        let opposite = near(piece.a, t.b) && near(piece.b, t.a);
+        let class = match (same, opposite) {
+            (true, false) => Class::Same,
+            (false, true) => Class::Opposite,
+            (false, false) => continue,
+            // Pieces no longer than about `2 tol` match both ways round:
+            // their direction says nothing.
+            (true, true) => return None,
+        };
+        if found.is_some_and(|c| c != class) {
+            // The other region lies on both sides (two of its loops share
+            // this edge): leave it to the side probes.
+            return None;
+        }
+        found = Some(class);
+    }
+    found
 }
 
 /// The classified `pieces`, with each coincident one that has no coincident
@@ -330,13 +404,16 @@ enum Class {
     Opposite,
 }
 
-fn classify(piece: &Seg2, other: &Indexed, mode: Mode) -> Class {
+/// `near` says whether the piece's midpoint lies within the coincidence
+/// distance of the other boundary ([`JOIN`] in plain mode, [`SNAP`] in
+/// snapped mode), as found when looking for a matching piece.
+fn classify(piece: &Seg2, other: &Indexed, mode: Mode, near: bool) -> Class {
     let side = |p: Point2| match other.contains(p) {
         Inside::In => Class::In,
         _ => Class::Out,
     };
     if mode == Mode::Plain {
-        return classify_plain(piece, other);
+        return classify_plain(piece, other, near);
     }
     // A piece can lie on the other boundary only when its ends do too
     // (within SNAP); then the other region was cut at both ends and has a
@@ -353,7 +430,10 @@ fn classify(piece: &Seg2, other: &Indexed, mode: Mode) -> Class {
     // neither, or on one side only (it runs along the other boundary). The test is
     // the same seen from either region, so where two boundaries run
     // together both take them as coincident, whichever lies inside the
-    // other by a rounding error. When both probes agree the point itself
+    // other by a rounding error. Pieces that match a piece of the other
+    // region end to end were classified already ([`matched`]), so this
+    // takes those that run together with the other boundary over part of
+    // their length only. When both probes agree the point itself
     // decides (a piece in a slot narrower than the probes is in it). A
     // piece coincident at its midpoint but not at a quarter point only
     // comes close (nearly collinear edges, or a corner of the other region
@@ -378,15 +458,16 @@ fn classify(piece: &Seg2, other: &Indexed, mode: Mode) -> Class {
 }
 
 /// [`classify`] in [`Mode::Plain`].
-fn classify_plain(piece: &Seg2, other: &Indexed) -> Class {
+fn classify_plain(piece: &Seg2, other: &Indexed, near: bool) -> Class {
     let m = piece.point_at(0.5);
     // A piece lies on the other boundary only when its ends do too; then
     // the other region was cut at both ends and has a matching piece. A
     // piece that only comes close (nearly collinear edges) is classified at
     // a point away from the boundary instead.
-    let on = [m, piece.a, piece.b]
-        .iter()
-        .all(|&p| other.near_boundary(p, JOIN));
+    let on = near
+        && [piece.a, piece.b]
+            .iter()
+            .all(|&p| other.near_boundary(p, JOIN));
     if !on {
         return side_of(piece, other);
     }

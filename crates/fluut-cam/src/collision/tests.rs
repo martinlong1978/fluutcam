@@ -176,3 +176,373 @@ fn progress_of_the_type_and_the_check_share_the_bar() {
 }
 
 use std::sync::Mutex;
+
+// ── Rotary bridges over round faces (#97) ──────────────────────────────
+
+mod rotary_bridges {
+    use super::super::radii::Radii;
+    use super::*;
+    use crate::cutter::synth::{Builder, bspline_square, cuboid};
+    use crate::geometry::SetupBody;
+    use fluut_geom::{Frame, Interval, Surface, UvBox, Vec3};
+    use std::f64::consts::{PI, TAU};
+
+    /// The parts of a short tool: a flat cutter of radius 3 (bottom 0) and
+    /// a Ø20 holder 5 mm up.
+    const PARTS: [(f64, f64); 2] = [(3.0, 0.0), (10.0, 5.0)];
+
+    fn iv(lo: f64, hi: f64) -> Interval {
+        Interval { lo, hi }
+    }
+
+    /// A frame at `o` whose axis is `z`.
+    fn frame(o: [f64; 3], z: [f64; 3], x: [f64; 3]) -> Frame {
+        Frame::new(
+            Point3::new(o[0], o[1], o[2]),
+            Vec3::new(z[0], z[1], z[2]),
+            Vec3::new(x[0], x[1], x[2]),
+        )
+        .unwrap()
+    }
+
+    /// A surface patch over `uv` in two halves along u (a whole turn as one
+    /// patch would have its seam edges on top of each other).
+    fn halves(b: &mut Builder, s: Surface, u: Interval, v: Interval) {
+        let m = 0.5 * (u.lo + u.hi);
+        b.patch(s.clone(), UvBox::new(iv(u.lo, m), v));
+        b.patch(s, UvBox::new(iv(m, u.hi), v));
+    }
+
+    fn geometry(bodies: Vec<fluut_topo::BrepBody>) -> SetupGeometry {
+        SetupGeometry {
+            bodies: bodies
+                .into_iter()
+                .enumerate()
+                .map(|(i, b)| SetupBody {
+                    id: format!("b{i}"),
+                    geom: BodyGeom::Brep(b),
+                })
+                .collect(),
+        }
+    }
+
+    /// A Ø16 shaft along X from 0 to 80 (a cylinder turned about the
+    /// rotary axis), with a key 6 wide from X 30 to 50 standing up to
+    /// radius 13 on its top at A 0: corners (y ±3, z 13) at radius √178,
+    /// 13.0° either side of the top.
+    fn keyed_shaft() -> SetupGeometry {
+        let mut b = Builder::new("shaft");
+        let shaft = Surface::cylinder(frame([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]), 8.0);
+        halves(&mut b, shaft.unwrap(), iv(0.0, TAU), iv(0.0, 80.0));
+        let mut k = Builder::new("key");
+        cuboid(
+            &mut k,
+            Point3::new(30.0, -3.0, 0.0),
+            Point3::new(50.0, 3.0, 13.0),
+        );
+        geometry(vec![b.build(), k.build()])
+    }
+
+    fn radii(g: &SetupGeometry) -> (Radii, SurfaceQuery<'_>) {
+        let q = SurfaceQuery::new(
+            g,
+            &FaceSets::default(),
+            Cutter::flat(2.0 * PIN).unwrap(),
+            0.0,
+        )
+        .unwrap();
+        (Radii::new(&q), q)
+    }
+
+    /// The tool tip at X `x` and A `a`° (its height does not matter).
+    fn at(x: f64, a: f64) -> AxisPos {
+        AxisPos {
+            xyz: Point3::new(x, 0.0, 30.0),
+            a: Some(a),
+            b: None,
+        }
+    }
+
+    fn close(got: f64, want: f64, tol: f64) {
+        assert!((got - want).abs() <= tol, "{got} is not {want} (± {tol})");
+    }
+
+    #[test]
+    fn a_round_face_counts_at_its_true_radius() {
+        let (r, _q) = radii(&keyed_shaft());
+        // Over the plain shaft: 8 for the cutter, 8 − 5 for the holder, at
+        // every A, exactly. (Its box reaches 8·√2 = 11.3.)
+        for a in [0.0, 37.0, 90.0, 180.0, 300.0] {
+            close(r.need(&at(60.0, a), &at(75.0, a), &PARTS), 8.0, 2e-3);
+            close(
+                r.need(&at(5.0, a), &at(20.0, a + 90.0), &PARTS[..1]),
+                8.0,
+                2e-3,
+            );
+            close(r.need(&at(5.0, a), &at(15.0, a), &PARTS[1..]), 3.0, 2e-3);
+        }
+        // Beyond the ends nothing is near.
+        assert_eq!(
+            r.need(&at(90.0, 0.0), &at(95.0, 0.0), &PARTS[..1]),
+            f64::NEG_INFINITY
+        );
+    }
+
+    #[test]
+    fn a_move_that_turns_away_from_a_raised_feature_does_not_lift_for_it() {
+        let (r, _q) = radii(&keyed_shaft());
+        // The key is underneath from A 150° to 210°: only the shaft counts.
+        close(
+            r.need(&at(20.0, 150.0), &at(60.0, 210.0), &PARTS),
+            8.0,
+            2e-3,
+        );
+        close(
+            r.need(&at(40.0, 180.0), &at(40.0, 180.0), &PARTS),
+            8.0,
+            2e-3,
+        );
+        // At A 90° its side (y 3) is on top: 3 mm out, below the shaft.
+        close(r.need(&at(40.0, 90.0), &at(45.0, 90.0), &PARTS), 8.0, 2e-3);
+        // Out of reach along X.
+        close(
+            r.need(&at(56.0, 0.0), &at(70.0, 0.0), &PARTS[..1]),
+            8.0,
+            2e-3,
+        );
+        // X and A move together: from X 0 at 180° to X 80 at 0° the tool
+        // is within 3 mm of the key (X 27 to 53) only from A 119.25° down
+        // to 60.75°, where its top corner is at 3·sin A + 13·cos A.
+        let a = 180.0 * (1.0 - 53.0 / 80.0);
+        let corner = |a: f64| {
+            let t = a * PI / 180.0;
+            3.0 * libm::sin(t) + 13.0 * libm::cos(t)
+        };
+        close(
+            r.need(&at(0.0, 180.0), &at(80.0, 0.0), &PARTS[..1]),
+            corner(a),
+            1e-9,
+        );
+    }
+
+    /// The height at A `a`° of the key's highest corner: (±3, 13).
+    fn corner(a: f64) -> f64 {
+        let (s, c) = libm::sincos(a.to_radians());
+        3.0 * s.abs() + 13.0 * c
+    }
+
+    #[test]
+    fn a_move_that_turns_past_a_raised_feature_lifts_for_it() {
+        let (r, _q) = radii(&keyed_shaft());
+        let top = 178f64.sqrt();
+        // Along the key, through A 360 (the corner at −13° comes over the
+        // top at 347°).
+        close(
+            r.need(&at(35.0, 150.0), &at(45.0, 370.0), &PARTS),
+            top,
+            1e-9,
+        );
+        // From −10° to 10° the corners (at ±13°) come no nearer the top
+        // than at the ends.
+        close(
+            r.need(&at(35.0, -10.0), &at(45.0, 10.0), &PARTS[..1]),
+            corner(10.0),
+            1e-9,
+        );
+        // The holder alone, 5 mm up.
+        close(
+            r.need(&at(35.0, -10.0), &at(45.0, 10.0), &PARTS[1..]),
+            corner(10.0) - 5.0,
+            1e-9,
+        );
+        close(
+            r.need(&at(35.0, 20.0), &at(45.0, 40.0), &PARTS),
+            corner(20.0),
+            1e-9,
+        );
+        // At A 0 its top face is on top.
+        close(r.need(&at(35.0, 0.0), &at(45.0, 0.0), &PARTS), 13.0, 1e-9);
+        // From X 20 at 150° to X 60 at 370° the tool is within 3 mm of the
+        // key (X 27 to 53) from A 188.5° to 331.5° only: the corner at
+        // −13° (347°) gets no nearer the top than 15.5°.
+        close(
+            r.need(&at(20.0, 150.0), &at(60.0, 370.0), &PARTS[..1]),
+            corner(28.5),
+            1e-9,
+        );
+    }
+
+    /// Points of the model as the drops see it: each face sampled on an
+    /// `n × n` grid of its parameter box inside its trim, and its edges.
+    fn samples(q: &SurfaceQuery, n: usize) -> Vec<Point3> {
+        let mut out = Vec::new();
+        for g in q.geometries() {
+            let b = &*g.body;
+            for (fi, f) in g.faces.iter().enumerate() {
+                let Some(f) = f else { continue };
+                let s = &b.surfaces[b.faces[fi].surface as usize];
+                for i in 0..=n {
+                    for j in 0..=n {
+                        let (u, v) = (
+                            f.uv.u.at(i as f64 / n as f64),
+                            f.uv.v.at(j as f64 / n as f64),
+                        );
+                        if f.trim.contains(u, v) {
+                            out.push(s.eval(u, v));
+                        }
+                    }
+                }
+            }
+            for e in &b.edges {
+                if let Some(c) = e.curve {
+                    for i in 0..=4 * n {
+                        out.push(b.curves[c as usize].eval(e.range.at(i as f64 / (4 * n) as f64)));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The highest of `pts` that a part of radius `rho` passes within reach
+    /// of along X on the move from `a` to `b`: each point is in reach while
+    /// `|x(t) − x| ≤ ρ`, and is highest at the A then nearest its own angle.
+    fn sampled(pts: &[Point3], a: &AxisPos, b: &AxisPos, rho: f64) -> f64 {
+        let (xa, xb) = (a.xyz.x(), b.xyz.x());
+        let (aa, ab) = (a.a.unwrap().to_radians(), b.a.unwrap().to_radians());
+        let mut best = f64::NEG_INFINITY;
+        for p in pts {
+            let (t0, t1) = if xa == xb {
+                if (p.x() - xa).abs() > rho {
+                    continue;
+                }
+                (0.0, 1.0)
+            } else {
+                let (ta, tb) = (
+                    (p.x() - rho - xa) / (xb - xa),
+                    (p.x() + rho - xa) / (xb - xa),
+                );
+                (ta.min(tb).max(0.0), ta.max(tb).min(1.0))
+            };
+            if t0 > t1 {
+                continue;
+            }
+            let (p0, p1) = (aa + t0 * (ab - aa), aa + t1 * (ab - aa));
+            let (lo, hi) = (p0.min(p1), p0.max(p1));
+            let (r, g) = (
+                (p.y() * p.y() + p.z() * p.z()).sqrt(),
+                libm::atan2(p.y(), p.z()),
+            );
+            // The A nearest the point's angle, a whole number of turns away.
+            let k = ((g - lo) / TAU).floor();
+            let near = g - k * TAU;
+            let z = if near <= hi {
+                r
+            } else {
+                r * libm::cos(g - lo).max(libm::cos(g - hi))
+            };
+            best = best.max(z);
+        }
+        best
+    }
+
+    /// Shapes not turned about the axis, and turned ones of every kind.
+    fn mixed() -> SetupGeometry {
+        let mut b = Builder::new("mixed");
+        let ax = |o: f64| frame([o, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        // About the axis: a cone, a sphere, a torus.
+        let cone = Surface::cone(ax(0.0), 4.0, 0.3).unwrap();
+        halves(&mut b, cone, iv(0.0, TAU), iv(0.0, 10.0));
+        let sphere = Surface::sphere(ax(20.0), 6.0).unwrap();
+        halves(&mut b, sphere, iv(0.0, TAU), iv(-1.2, 1.4));
+        let torus = Surface::torus(ax(35.0), 5.0, 2.0).unwrap();
+        halves(&mut b, torus, iv(0.0, TAU), iv(-2.5, 2.0));
+        // Off the axis: a cross bore's cylinder, a tilted cone, a sphere
+        // beside the axis, part of a torus.
+        let bore = Surface::cylinder(
+            frame([50.0, 1.0, -9.0], [0.0, 0.3, 1.0], [1.0, 0.0, 0.0]),
+            3.0,
+        );
+        halves(&mut b, bore.unwrap(), iv(0.0, TAU), iv(0.0, 18.0));
+        let tilted = Surface::cone(
+            frame([60.0, 2.0, 1.0], [1.0, 0.2, 0.1], [0.0, 1.0, 0.0]),
+            3.0,
+            0.4,
+        );
+        b.patch(tilted.unwrap(), UvBox::new(iv(0.5, 4.0), iv(0.0, 6.0)));
+        let beside = Surface::sphere(
+            frame([72.0, 4.0, 3.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+            3.0,
+        );
+        b.patch(beside.unwrap(), UvBox::new(iv(0.3, 3.0), iv(-1.0, 1.2)));
+        let ring = Surface::torus(
+            frame([85.0, 0.0, 2.0], [0.2, 1.0, 0.0], [1.0, -0.2, 0.0]),
+            6.0,
+            1.5,
+        );
+        b.patch(ring.unwrap(), UvBox::new(iv(0.0, 2.5), iv(-1.0, 2.0)));
+        // A B-spline patch.
+        let (s, edges) = bspline_square(Point3::new(95.0, -6.0, 2.0), 12.0, 6, |i, j| {
+            3.0 + (i as f64 - 2.5) * (j as f64 - 2.5) * 0.4
+        });
+        b.bspline_patch(s, edges);
+        // A plane face round the axis.
+        let mut k = Builder::new("block");
+        cuboid(
+            &mut k,
+            Point3::new(110.0, -5.0, -7.0),
+            Point3::new(118.0, 9.0, 4.0),
+        );
+        geometry(vec![b.build(), k.build()])
+    }
+
+    #[test]
+    fn the_bound_is_never_below_the_model_and_close_above_it() {
+        // Moves along and across every shape, with A still or turning by
+        // various amounts: the bound against the highest of a fine sample of
+        // the model's points (faces inside their trims, and edges), each
+        // counted at the A the move has while it is in reach. The sample is
+        // below the true highest point by a little, so the bound may be above
+        // it by that, plus its own slack: none for turned shapes and the
+        // hulls of planes and lines, 0.01 mm for the other hulls (times the
+        // slope of a steep face at the edge of the part's reach, as the hull
+        // is cut 0.01 mm wider along X), up to 0.02 mm where the search along
+        // the move stops, and where the move turns A, what its pieces of
+        // 0.2 mm (along X, and of arc at the largest radius) add at the edge
+        // of a part's reach.
+        for g in [keyed_shaft(), mixed()] {
+            let (r, q) = radii(&g);
+            let pts = samples(&q, 200);
+            let mut lcg = crate::cutter::synth::Lcg(7);
+            let mut worst = [(0.0f64, String::new()), (0.0f64, String::new())];
+            for k in 0..400 {
+                let mut u = || lcg.uniform();
+                let x0 = -5.0 + 130.0 * u();
+                let x1 = x0 + (u() - 0.5) * 30.0;
+                let a0 = 360.0 * u() - 180.0;
+                let turning = k % 2;
+                let a1 = a0
+                    + turning as f64 * (u() - 0.5) * [30.0, 200.0, 800.0][(3.0 * u()) as usize % 3];
+                let rho = [0.5, 3.0, 10.0][(3.0 * u()) as usize % 3];
+                let (a, b) = (at(x0, a0), at(x1, a1));
+                let bound = r.need(&a, &b, &[(rho, 0.0)]);
+                let truth = sampled(&pts, &a, &b, rho);
+                if truth == f64::NEG_INFINITY {
+                    continue;
+                }
+                assert!(
+                    bound >= truth - 1e-9,
+                    "below the model: {bound} < {truth} on {a:?} {b:?} ρ {rho}"
+                );
+                if bound - truth > worst[turning].0 {
+                    worst[turning] = (
+                        bound - truth,
+                        format!("{a:?} {b:?} ρ {rho}: {bound} {truth}"),
+                    );
+                }
+            }
+            assert!(worst[0].0 < 0.1, "{:?}", worst[0]);
+            assert!(worst[1].0 < 0.3, "{:?}", worst[1]);
+        }
+    }
+}
