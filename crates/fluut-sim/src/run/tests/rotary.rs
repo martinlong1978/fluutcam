@@ -324,11 +324,14 @@ fn progress_covers_every_angle_and_cancel_stops_it() {
     assert_eq!(done, total);
     // Every angle, a multiple of four, no further apart than the rays at
     // the stock's radius.
-    let rows = angle_count(s.stock_initial()) as u64;
+    let d = s.stock_initial();
+    let angles = angle_count(d) as u64;
     assert!(
-        rows.is_multiple_of(4) && std::f64::consts::TAU * 10.0 / rows as f64 <= 0.5,
-        "{rows}"
+        angles.is_multiple_of(4) && std::f64::consts::TAU * 10.0 / angles as f64 <= 0.5,
+        "{angles}"
     );
+    // Then the rows of the four quarter views' gouge check.
+    let rows = angles + 2 * (d.grids[2].nv + d.grids[0].nv) as u64;
     assert_eq!(total, s.chords.len() as u64 + rows);
     // Cancelled part way through the angles.
     let late = Late(AtomicU64::new(0), s.chords.len() as u64 + rows / 2);
@@ -555,7 +558,8 @@ fn a_gouge_in_a_slot_between_the_quarter_views_is_found() {
             .iter()
             .filter(|f| f.check == Check::Gouge)
             .collect();
-        assert!(!g.is_empty(), "{deg}: {:?}", s.findings);
+        // Found by both checks at 0° and 90°, once.
+        assert_eq!(g.len(), 1, "{deg}: {:?}", s.findings);
         for f in &g {
             assert_eq!(f.toolpath, 0, "{deg}: {f:?}");
             // Along the radius: 0.3 at the floor's middle, and no deeper
@@ -601,5 +605,73 @@ fn rest_in_a_slot_between_the_quarter_views_is_measured() {
         let p = |r: f64| glam::DVec3::new(20.0, r * sa, r * ca);
         assert_eq!(h.class(p(5.5)), REST, "{deg}");
         assert_eq!(h.class(p(5.0)), WITHIN, "{deg}");
+    }
+}
+
+/// The slot of [`Slotted`] at `deg` cut true, then a groove 0.8 mm wide
+/// and 0.3 mm deep along its floor, `across` mm from its middle (machine Y
+/// at A = `deg`).
+fn grooved(deg: f64, across: f64) -> Simulation {
+    let t = slot(deg, SLOT.1);
+    let off = |x: f64, z: f64| AxisPos {
+        xyz: Point3::new(x, across, z),
+        a: Some(deg),
+        b: None,
+    };
+    let g = ToolpathResult::new(vec![Pass::new(
+        PassKind::Cut,
+        vec![
+            rapid(off(-5.0, 14.0), off(-5.0, 4.7)),
+            Segment::Line {
+                a: off(-5.0, 4.7),
+                b: off(45.0, 4.7),
+                m: cut(),
+            },
+            rapid(off(45.0, 4.7), off(45.0, 14.0)),
+        ],
+    )])
+    .unwrap();
+    let progs = [
+        program("t1", &t, Tool::flat(SLOT.0)),
+        program("t2", &g, Tool::flat(0.4)),
+    ];
+    let part = Slotted {
+        alpha: deg.to_radians(),
+        theta: 0.0,
+    };
+    Simulation::run_against(
+        STOCK,
+        None,
+        &progs,
+        &rotary(0.4),
+        Some(Against::Around(&part)),
+        &Quiet,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_gouge_beside_the_walls_of_a_slot_facing_a_quarter_is_found() {
+    // Lines from the axis reach only the middle 2 mm of the floor of this
+    // slot, 4 mm wide and 5 mm deep; the quarter view it faces sees all of
+    // it. A groove 1.1 to 1.9 mm off the middle is found, once.
+    for deg in [0.0, 90.0, 180.0, 270.0] {
+        for across in [1.5, -1.5] {
+            let s = grooved(deg, across);
+            let g: Vec<_> = s
+                .findings
+                .iter()
+                .filter(|f| f.check == Check::Gouge)
+                .collect();
+            assert_eq!(g.len(), 1, "{deg} {across}: {:?}", s.findings);
+            let f = g[0];
+            assert_eq!(f.toolpath, 1, "{deg} {across}: {f:?}");
+            assert!((f.depth - 0.3).abs() < 0.02, "{deg} {across}: {f:?}");
+            let (a, along) = in_slot(deg, f.position);
+            assert!(
+                (a - across).abs() < 0.4 && (along - 4.7).abs() < 0.05,
+                "{deg} {across}: {f:?}"
+            );
+        }
     }
 }

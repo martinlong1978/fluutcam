@@ -426,7 +426,7 @@ impl Simulation {
         // Steps: the chords, then the verification's rows of rays.
         let rows = match against {
             Some(Against::Top(_)) => d.grids[2].nv as u64,
-            Some(Against::Around(_)) => verify::angle_count(&d) as u64,
+            Some(Against::Around(_)) => verify::around::rows(&d),
             None => 0,
         };
         let total = chords.len() as u64 + rows;

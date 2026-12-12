@@ -36,6 +36,8 @@
 //! A part met only beyond the axis is on the other side: the line counts it
 //! as the axis. Findings are in the stock frame (the part at A = 0).
 
+mod quarters;
+
 use super::{Part, RING, Rest, SAGITTA};
 use crate::dexel::{Spans, TriDexel};
 use crate::mesh::{GOUGE, OFF, REST, WITHIN, crossing};
@@ -62,6 +64,12 @@ pub trait TurnedPart: Sync {
 pub fn angle_count(d: &TriDexel) -> usize {
     let r = d.reach().map_or(0.0, |(r, _)| r) + d.res;
     4 * ((TAU * r / (4.0 * d.res)).ceil() as usize).max(2)
+}
+
+/// The progress steps of the checks of stock `d`: one per angle, then one
+/// per row of Z rays of the four quarter views.
+pub(crate) fn rows(d: &TriDexel) -> u64 {
+    angle_count(d) as u64 + quarters::rows(d)
 }
 
 /// The distance from the X axis of the point at `(y, z)`.
@@ -387,8 +395,8 @@ impl RadialHeights {
 }
 
 /// The checks of a rotary Setup (D11 §5) against `part`, along the radius
-/// at [`angle_count`] angles of its initial stock (one progress step
-/// each).
+/// at [`angle_count`] angles of its initial stock, with the gouges of the
+/// four quarter views merged in ([`rows`] progress steps).
 pub(crate) fn gouges_and_rest_around(
     sim: &Simulation,
     part: &dyn TurnedPart,
@@ -506,7 +514,11 @@ pub(crate) fn gouges_and_rest_around(
             .map(|s| s.part.map_or(f32::NAN, |p| p as f32))
             .collect(),
     };
-    Some((attribute(sim, &gouges, n, limit), rest, heights))
+    let radial = attribute(sim, &gouges, n, limit);
+    // The quarter views as well, for slot floors that face one of them
+    // beside their walls, where no line from the axis reaches.
+    let quarter = quarters::gouges(sim, part, tol, stop)?;
+    Some((quarters::merge(radial, quarter, 2.0 * res), rest, heights))
 }
 
 /// The angles `a` (of `n`) whose lines from the axis can pass through the
