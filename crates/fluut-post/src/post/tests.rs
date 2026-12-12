@@ -571,3 +571,47 @@ fn the_spindle_start_delay_is_seconds() {
     let e = errors("[options.spindle_start_delay]\ntype = 'text'\ndefault = 'x'\nhelp = 'h'");
     assert!(e.iter().any(|x| x.contains("must be a number")), "{e:?}");
 }
+
+/// The program text form (#84): at least one comment form, each once, and
+/// line numbers that start within the controller's highest.
+#[test]
+fn text_form_declarations_are_checked() {
+    let has = |extra: &str, needle: &str| {
+        let e = errors(extra);
+        assert!(e.iter().any(|m| m.contains(needle)), "{needle}: {e:?}");
+    };
+    let p = load("").unwrap().post;
+    assert_eq!(p.comments.styles, [CommentStyle::Parentheses]);
+    assert!(!p.comments.nesting);
+    assert_eq!(p.output.characters, Characters::Ascii);
+    assert_eq!(p.output.max_line_length, 0);
+    assert_eq!(p.line_numbering.maximum, 99_999);
+    let p = load(
+        "[comments]\nstyles = ['colon_line', 'semicolon', 'apostrophe']\nnesting = true\n\
+         [output]\ncharacters = 'unicode'\nmax_line_length = 80",
+    )
+    .unwrap()
+    .post;
+    assert_eq!(
+        p.comments.styles,
+        [
+            CommentStyle::ColonLine,
+            CommentStyle::Semicolon,
+            CommentStyle::Apostrophe
+        ]
+    );
+    assert_eq!(p.output.max_line_length, 80);
+    has(
+        "[comments]\nstyles = []",
+        "comments.styles must list at least one",
+    );
+    has(
+        "[comments]\nstyles = ['semicolon', 'semicolon']",
+        "lists \"semicolon\" twice",
+    );
+    has(
+        "[line_numbering]\nstart = 10\nmaximum = 9",
+        "line_numbering.start must be <= line_numbering.maximum",
+    );
+    assert!(load("[comments]\nstyles = ['hash']").is_err());
+}

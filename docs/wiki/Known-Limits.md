@@ -74,7 +74,9 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 
 - The built-in posts write **millimetres** whatever unit the project shows.
 - The built-in posts are plain G-code, LinuxCNC, Grbl and LinuxCNC with a rotary axis. There is no Fanuc, Mach3 or similar post yet; you can write one that extends `fluut/gcode` ([Machines and posts](Machines-and-Posts)).
-- The check of the codes a controller accepts reads each line on its own. It does not check which codes may share a line, the longest line a controller takes, or nested comments in other comment forms (later posts add those).
+- The check of the codes a controller accepts reads each line on its own. It does not check which codes may share a line (later posts add that).
+- Names and notes in other characters than the controller reads are written with the nearest plain letters from a fixed table: common European letters and signs. A character outside it, such as one of Chinese or Japanese, stops the post until you rename what holds it or add a replacement in `output.substitute_values`. A Setup's name changed this way is reported "In the program", not under the Setup.
+- Mach3's `//` comments are not a comment form FluutCAM declares yet; posts for Mach3 use parentheses.
 - Toolpaths always turn the spindle clockwise (`M3`), so no post declares a counter-clockwise spindle (`M4`). There is no air coolant kind. A post's highest feed (`feed.max`) is not checked for rotary feeds in degrees per minute or inverse time.
 - Where a post refuses something else as well, such as the machine's tool change style, only that refusal is reported: the program stops there, so the codes in its later lines are not checked until it is fixed.
 - When a post is imported, its lines are read with sample values (a number, a word of text for a name). A line that fails only with some values, such as a tool name with brackets written outside a comment, is not named at import; posting still stops on it.

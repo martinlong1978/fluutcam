@@ -573,3 +573,98 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Delete the `[blocks.spindle_prompt]` table and run step 1 again.
 - **Expected:** Step 1: exit status 0 and no post warning; no `M3` and no `M5`; `M0 (Start the spindle: S18000)` before the first move of the toolpath and `M0 (Stop the spindle)` before the end. Step 2: exit status 0; no `M3`, no `M5` and no spindle stop; the command prints `warning: post: spindle starts and stops left out: 2 starts and stops in 1 toolpath`.
 - [ ] Pass
+
+### UAT-PST-40 A long name on Grbl
+
+- **Preconditions:** A copy of `boss` in a work folder, with the `machines` folder and `shop/files` machine of UAT-PST-32 (Grbl has no M6), and `fluut/generic-3axis-router@1` changed to `shop/files@1` in `boss.fluut`. In `boss.fluut`, change `name = "Profile outside"` to `name = "Profile outside of the boss, two passes down to the table and a finishing pass of half a millimetre"`.
+- **Steps:**
+  1. Run `fluut post boss.fluut --post fluut/grbl -o out.gcode` and open `out.gcode` in a text editor.
+  2. Run `fluut post boss.fluut --post fluut/linuxcnc -o out.ngc`.
+  3. Open the project in the window, choose `fluut/grbl` in the Post stage's list and post.
+- **Expected:** Step 1: exit status 0. No line of `out.gcode` is longer than 80 characters. The lines at the top have `(Post hash:)` and, on the next line, `(sha256:…)`. The toolpath's comment is `(Profile outside of the boss, two passes down to the table and a finishing pass)` cut to 80 characters with its `)` kept. The command prints `warning: post: comments shortened: 1 comment in 1 toolpath` and a line that ends `the line is longer than the 80 characters the controller reads (output.max_line_length)`. Step 2: exit status 0 and no post warning: the whole name is in the comment, and the post hash is one line. Step 3: the status bar says `with 1 warning`, and the **Post warnings** window has the row "comments shortened".
+- [ ] Pass
+
+### UAT-PST-41 A line of codes too long stops the post
+
+- **Preconditions:** A copy of `boss` in a work folder, with `posts/short.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/short"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [output]
+  max_line_length = 20
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/short -o out.ngc` and look at the folder.
+  2. Change `20` to `60` and run step 1 again.
+- **Expected:** Step 1: exit status 1, no `out.ngc`, and one error, `error post.dialect: cannot post: a line is longer than the 20 characters the controller reads (output.max_line_length), with its comments shortened or left out (2 lines)`, with the two lines below it: `The program: line 15: G17 G40 G49 G80 G90 G94` and `Setup "Top", toolpath "Profile outside": line …: G2 X48.5 Y30 I0 J-8.5`. Step 2: exit status 0 and no post warning; no line is longer than 60 characters, and the post's layers and its hash go on over more than one comment line at the top.
+- [ ] Pass
+
+### UAT-PST-42 Names with other characters and parentheses
+
+- **Preconditions:** A copy of `boss` in a work folder. In `boss.fluut`, change `name = "Top"` (the Setup) to `name = "Oberseite (Spannung prüfen)"` and `name = "Profile outside"` to `name = "Kontur außen – 2 Durchgänge"`.
+- **Steps:**
+  1. Run `fluut post boss.fluut --post fluut/linuxcnc -o out.ngc` and open `out.ngc`.
+  2. Change the toolpath's name to `Kontur 輪郭` and run step 1 again.
+  3. Open the project of step 2 in the window and post with `fluut/linuxcnc`.
+- **Expected:** Step 1: exit status 0. The program has `(Oberseite [Spannung prufen])` before `G54`, and `(Kontur aussen - 2 Durchgange)` before the toolpath's moves. The command prints `warning: post: characters replaced: 2 names and notes …`, with lines that end `the controller reads only some characters (output.characters = "ascii"), so the others are written with the nearest it reads`, and `warning: post: parentheses in comments written as brackets: 1 name or note`, with a line that ends `the controller does not nest comments (comments.nesting = false), so a parenthesis in the text would end the comment early`. Step 2: exit status 1, no file, and the error `error post.dialect: cannot post: the character `輪` is not one the controller reads (output.characters = "ascii"): rename what holds it, or give it a replacement in output.substitute_values (1 line)`, then `Setup "…", toolpath "Kontur 輪郭": line …: (Kontur 輪郭)`. Step 3: no file is written; the **Cannot post** window shows the same row.
+- [ ] Pass
+
+### UAT-PST-43 Comment forms in a post of your own
+
+- **Preconditions:** A copy of `boss` in a work folder, with `posts/semi.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/semi"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [comments]
+  styles = ["semicolon"]
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/semi -o out.ngc`.
+  2. Add to the post:
+
+     ```toml
+     [blocks.setup_start]
+     lines = [";[SETUP_NAME]", "[WORK_OFFSET]"]
+
+     [blocks.tool_change]
+     mode         = "patch"
+     replace_line = { comment = ";[TOOLNAME]" }
+
+     [blocks.toolpath_start]
+     lines = [";[TOOLPATH_NAME]"]
+     ```
+
+     and run step 1 again. Open `out.ngc`.
+  3. Change `styles = ["semicolon"]` to `styles = ["colon_line", "semicolon"]`, change `";[SETUP_NAME]"` to `":[SETUP_NAME]"`, and run step 1 again.
+- **Expected:** Step 1: exit status 1, no file, and the error says `the controller does not take comments in parentheses: comments.styles does not list "parentheses"`, listing lines such as `Setup "Top": line …: (Top)`. Step 2: exit status 0 and no post warning. The program starts `;FluutCAM …`, `;Project: Boss`, `;Post: user/semi`, and has `;Top`, `;6 mm flat` and `;Profile outside`; there is no `(` anywhere. Step 3: exit status 0; the lines at the top start with `:` (`:FluutCAM …`), and the Setup's line is `:Top`.
+- [ ] Pass
+
+### UAT-PST-44 Line numbers start again after the highest
+
+- **Preconditions:** A copy of `boss` in a work folder, with `posts/numbers.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/numbers"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [line_numbering]
+  enabled   = true
+  start     = 10
+  increment = 10
+  maximum   = 500
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/numbers -o out.ngc` and open `out.ngc`.
+  2. Change `start = 10` to `start = 600` and run step 1 again.
+- **Expected:** Step 1: exit status 0. The lines after the comments at the top are numbered `N10`, `N20`, …; after `N500` the next line is `N10`. The comment lines at the top have no number. The command prints `warning: post: line numbers restarted: … times`, with lines that end `the controller's highest line number is 500 (line_numbering.maximum)`. Step 2: the command fails, and the error says `line_numbering.start must be <= line_numbering.maximum`.
+- [ ] Pass

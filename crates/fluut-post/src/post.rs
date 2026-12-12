@@ -19,6 +19,8 @@ pub struct Post {
     /// `"imported"` until reviewed (spec 05 §5.9).
     pub origin: Option<String>,
     pub output: Output,
+    /// The comment forms the controller reads (issue #84).
+    pub comments: Comments,
     pub line_numbering: LineNumbering,
     pub words: BTreeMap<String, WordFmt>,
     pub blocks: BTreeMap<String, Block>,
@@ -95,16 +97,22 @@ pub struct Output {
     pub decimal_char: String,
     /// Text replacements applied to every output line.
     pub substitute: BTreeMap<String, String>,
-    /// Text replacements applied only to user text put into a line: tool,
-    /// toolpath, Setup and machine names and the file notes (Vectric
-    /// `SUBSTITUTE`, which keeps such names from breaking a comment).
+    /// Text replacements applied only to user text put into a line (see
+    /// [`crate::text::USER_TEXT`]): names, notes, comments and dates
+    /// (Vectric `SUBSTITUTE`). The engine's own replacements for the
+    /// controller's character set and comment form come after them.
     pub substitute_values: BTreeMap<String, String>,
     /// Bytes per file before splitting; 0 = no split.
     pub max_file_size: u64,
     /// Longest line move before splitting, mm; 0 = no limit.
     pub max_segment_length: f64,
-    pub comment_start: String,
-    pub comment_end: String,
+    /// The most characters a line may have, without its line ending; 0 for
+    /// no limit (issue #84). A longer comment is shortened or left out, with
+    /// a warning; a longer line of codes stops the post.
+    pub max_line_length: usize,
+    /// The characters the controller reads (issue #84). User text is mapped
+    /// into them; posting stops on any other character.
+    pub characters: Characters,
 }
 
 impl Default for Output {
@@ -118,8 +126,112 @@ impl Default for Output {
             substitute_values: BTreeMap::new(),
             max_file_size: 0,
             max_segment_length: 0.0,
-            comment_start: "(".into(),
-            comment_end: ")".into(),
+            max_line_length: 0,
+            characters: Characters::Ascii,
+        }
+    }
+}
+
+/// The characters a controller reads (issue #84, D18 "Allowed
+/// characters").
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Characters {
+    /// Printable ASCII, space to `~`: what every controller in D18 reads.
+    /// Masso skips a whole line that holds anything else.
+    #[default]
+    Ascii,
+    /// Any character but a control character.
+    Unicode,
+}
+
+impl Characters {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Characters::Ascii => "ascii",
+            Characters::Unicode => "unicode",
+        }
+    }
+
+    /// Whether the controller reads `c` in a line.
+    pub fn allows(self, c: char) -> bool {
+        match self {
+            Characters::Ascii => (' '..='~').contains(&c),
+            Characters::Unicode => !c.is_control(),
+        }
+    }
+}
+
+/// A comment form (issue #84, D18 "Comment styles").
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentStyle {
+    /// `(text)`: RS-274/NGC.
+    Parentheses,
+    /// `;text` to the end of the line (LinuxCNC, grbl, Marlin, Centroid's
+    /// internal comment).
+    Semicolon,
+    /// `:text` as the whole line: Centroid's comment shown on screen.
+    ColonLine,
+    /// `'text` to the end of the line: written by some imported posts.
+    Apostrophe,
+}
+
+impl CommentStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CommentStyle::Parentheses => "parentheses",
+            CommentStyle::Semicolon => "semicolon",
+            CommentStyle::ColonLine => "colon_line",
+            CommentStyle::Apostrophe => "apostrophe",
+        }
+    }
+
+    /// The character that opens it.
+    pub fn open(self) -> char {
+        match self {
+            CommentStyle::Parentheses => '(',
+            CommentStyle::Semicolon => ';',
+            CommentStyle::ColonLine => ':',
+            CommentStyle::Apostrophe => '\'',
+        }
+    }
+
+    /// The character that closes it; the others run to the end of the
+    /// line.
+    pub fn close(self) -> Option<char> {
+        (self == CommentStyle::Parentheses).then_some(')')
+    }
+
+    /// `body` as a comment of this form.
+    pub fn wrap(self, body: &str) -> String {
+        match self.close() {
+            Some(c) => format!("{}{body}{c}", self.open()),
+            None => format!("{}{body}", self.open()),
+        }
+    }
+}
+
+/// The comment forms the controller reads (issue #84). The engine writes
+/// its own comments (the program's provenance, the tool of each file, the
+/// first tool of a pause) in the first. The dialect check takes a comment
+/// only in a listed form.
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[serde(default)]
+pub struct Comments {
+    pub styles: Vec<CommentStyle>,
+    /// A comment in parentheses may hold parentheses in pairs. Without it
+    /// (Mach3, Masso, and the default), a parenthesis in a name inside a
+    /// comment is written as a square bracket, and the dialect check
+    /// refuses one in a post's own line.
+    pub nesting: bool,
+}
+
+impl Default for Comments {
+    fn default() -> Comments {
+        Comments {
+            styles: vec![CommentStyle::Parentheses],
+            nesting: false,
         }
     }
 }
@@ -130,7 +242,9 @@ pub struct LineNumbering {
     pub enabled: bool,
     pub start: u64,
     pub increment: u64,
-    /// After this, numbering restarts at `start`.
+    /// The highest number the controller reads (grbl 9999999, Mach3 and
+    /// RS-274/NGC 99999): after it, numbering restarts at `start`, with a
+    /// warning (issue #84).
     pub maximum: u64,
     pub prefix: String,
 }
@@ -1154,6 +1268,14 @@ impl Post {
         if self.line_numbering.increment == 0 {
             e.push("line_numbering.increment must be > 0".into());
         }
+        if self.line_numbering.start > self.line_numbering.maximum {
+            e.push(
+                "line_numbering.start must be <= line_numbering.maximum, the highest number \
+                 the controller reads"
+                    .into(),
+            );
+        }
+        e.extend(self.comment_errors());
         for (k, w) in &self.words {
             if w.decimals > 9 {
                 e.push(format!("words.{k}.decimals must be <= 9"));
@@ -1221,6 +1343,26 @@ impl Post {
                         ));
                     }
                 }
+            }
+        }
+        e
+    }
+
+    /// The comment forms (#84): at least one, since the engine writes its
+    /// own comments in the first, and each once.
+    fn comment_errors(&self) -> Vec<String> {
+        let styles = &self.comments.styles;
+        let mut e = Vec::new();
+        if styles.is_empty() {
+            e.push(
+                "comments.styles must list at least one comment form: FluutCAM writes its \
+                 own comments (the program's provenance) in the first"
+                    .to_owned(),
+            );
+        }
+        for (i, s) in styles.iter().enumerate() {
+            if styles[..i].contains(s) {
+                e.push(format!("comments.styles lists \"{}\" twice", s.as_str()));
             }
         }
         e

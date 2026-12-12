@@ -184,3 +184,35 @@ fn warnings_read_in_the_catalogue_language() {
     let d = &w[0].details_in(&p)[0];
     assert!(d.contains("327.67") && !d.contains("longest"), "{d}");
 }
+
+/// The program text form (#84): each part is made to fit, with a warning;
+/// what cannot be made to fit is refused by the dialect check.
+#[test]
+fn the_text_form_is_emulated_with_warnings() {
+    for (c, key, kinds) in [
+        (
+            Capability::LineLength,
+            "output.max_line_length",
+            &[WarningKind::CommentsShortened, WarningKind::CommentsDropped][..],
+        ),
+        (
+            Capability::CommentStyles,
+            "comments.styles",
+            &[WarningKind::CommentTextReshaped][..],
+        ),
+        (
+            Capability::Characters,
+            "output.characters",
+            &[WarningKind::CharactersReplaced][..],
+        ),
+        (
+            Capability::LineNumbers,
+            "line_numbering.maximum",
+            &[WarningKind::LineNumbersRestarted][..],
+        ),
+    ] {
+        assert_eq!(c.fallback(), Fallback::Emulate, "{c}");
+        assert!(c.declared_by().contains(&key), "{c}");
+        assert_eq!(c.warnings(), kinds, "{c}");
+    }
+}

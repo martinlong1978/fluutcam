@@ -1072,14 +1072,12 @@ impl Conv {
 
         // Blocks.
         let comment = comment_syntax(src);
-        if comment.2 {
+        if comment.1 {
             self.warn(
                 "import.pp.comment_syntax",
-                "the post writes no comments and does not look like G-code; FluutCAM's provenance lines are written as `( … )`: check the controller accepts them, or set `output.comment_start`",
+                "the post writes no comments and does not look like G-code; FluutCAM's provenance lines are written as `( … )`: check the controller accepts them, or set `comments.styles`",
             );
         }
-        output.push(("comment_start".into(), string(comment.0)));
-        output.push(("comment_end".into(), string(comment.1)));
 
         let mut uses = Uses::default();
         let mut blocks: BTreeMap<String, Vec<OutLine>> = BTreeMap::new();
@@ -1375,6 +1373,11 @@ impl Conv {
         for (k, v) in &output {
             let _ = writeln!(o, "{k} = {v}");
         }
+        // FluutCAM's own comment lines take the form the post's own lines
+        // use (#84).
+        let _ = writeln!(o, "\n[comments]");
+        let styles: Vec<String> = comment.0.iter().map(|s| string(s)).collect();
+        let _ = writeln!(o, "styles = [{}]", styles.join(", "));
         if ln_start.is_some() || ln_inc.is_some() || ln_max.is_some() {
             let _ = writeln!(o, "\n[line_numbering]");
             let _ = writeln!(o, "enabled = false   # `[N]` in the lines numbers them");
@@ -1985,9 +1988,10 @@ fn expand_plain(s: &str) -> String {
     out
 }
 
-/// The comment style of the post's own comment lines: `( … )`, `;` or
-/// `'`; the flag says none was found.
-fn comment_syntax(src: &Source) -> (&'static str, &'static str, bool) {
+/// The comment forms of the post's own comment lines (`comments.styles`):
+/// `( … )`, `;` and `'`, the most used first, since FluutCAM writes its own
+/// comments in it; the flag says none was found.
+fn comment_syntax(src: &Source) -> (Vec<&'static str>, bool) {
     let mut paren = 0;
     let mut semi = 0;
     let mut quote = 0;
@@ -2012,14 +2016,21 @@ fn comment_syntax(src: &Source) -> (&'static str, &'static str, bool) {
             let t = t.strip_prefix("[N]").unwrap_or(t).trim_start().as_bytes();
             t.len() > 1 && matches!(t[0], b'G' | b'g' | b'M' | b'm') && t[1].is_ascii_digit()
         });
-        ("(", ")", !gcode)
-    } else if paren >= semi && paren >= quote {
-        ("(", ")", false)
-    } else if semi >= quote {
-        (";", "", false)
-    } else {
-        ("'", "", false)
+        return (vec!["parentheses"], !gcode);
     }
+    // By use, most first; a tie keeps this order.
+    let mut forms = [
+        (paren, "parentheses"),
+        (semi, "semicolon"),
+        (quote, "apostrophe"),
+    ];
+    forms.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    let styles = forms
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(_, s)| *s)
+        .collect();
+    (styles, false)
 }
 
 /// Whether a template line is a comment: it starts (after `[N]`) with `(`,

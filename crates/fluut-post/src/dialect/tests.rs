@@ -174,13 +174,14 @@ fn what_is_not_a_word_is_refused() {
 fn the_posts_own_forms_are_read() {
     let p = post_over(
         "fluut/gcode",
-        "[output]\ncomment_start = ';'\ncomment_end = ''\ndecimal_char = ','",
+        "[comments]\nstyles = ['semicolon']\n[output]\ndecimal_char = ','",
     );
     ok(&p, "N0001;6 mm flat (anything [here]");
     ok(&p, "N0002G20 G90");
     ok(&p, "G0 X+0,5000 Y-0,25");
     let f = fault(&p, "(not a comment here)");
     assert_eq!(f.code, "(");
+    assert!(f.why.contains("comments.styles"), "{}", f.why);
     let p = post_over(
         "fluut/gcode",
         "[program]\npercent = true\n[words.O]\nprefix = 'O'\ndecimals = 0\n\
@@ -388,7 +389,9 @@ lines = ["G1 X[X]"]
         [(
             "header".to_owned(),
             ":1234".to_owned(),
-            "the character `:` is not part of a word or a comment".to_owned()
+            "the controller does not take comments on a line that starts with a colon: \
+             comments.styles does not list \"colon_line\""
+                .to_owned()
         )]
     );
     let f = fault(&p, ":1234");
@@ -510,4 +513,98 @@ numbered = [{ prefix = 'G54.1 P', first = 1, last = 500 }]",
     ok(&p, "E3");
     let f = fault(&root, "E3");
     assert_eq!(f.code, "E3");
+}
+
+/// The comment forms a post declares are the ones the check skips (#84):
+/// any other form is refused, so a post's own line cannot slip one past a
+/// controller that would read it as codes.
+#[test]
+fn only_declared_comment_forms_are_comments() {
+    let root = builtin("fluut/gcode");
+    ok(&root, "G0 X1 (move)");
+    let f = fault(&root, "G0 X1 ;move");
+    assert_eq!(f.code, ";");
+    assert!(
+        f.why.contains("after a semicolon") && f.why.contains("\"semicolon\""),
+        "{}",
+        f.why
+    );
+    let f = fault(&root, ":Setup Top");
+    assert!(f.why.contains("starts with a colon"), "{}", f.why);
+    let f = fault(&root, "'note");
+    assert!(f.why.contains("apostrophe"), "{}", f.why);
+    // LinuxCNC and grbl read both forms.
+    for id in ["fluut/linuxcnc", "fluut/grbl"] {
+        let p = builtin(id);
+        ok(&p, "G0 X1 (move)");
+        ok(&p, "G0 X1 ;move (with brackets)");
+    }
+    // Centroid-like: a colon starts a comment line, and only there.
+    let p = post_over(
+        "fluut/gcode",
+        "[comments]\nstyles = ['colon_line', 'semicolon']",
+    );
+    ok(&p, ":Setup Top");
+    ok(&p, "  :indented");
+    ok(&p, "G0 X1 ;move");
+    let f = fault(&p, "G0 X1 :move");
+    assert_eq!(f.code, ":");
+    let f = fault(&p, "(Top)");
+    assert!(f.why.contains("in parentheses"), "{}", f.why);
+    let p = post_over("fluut/gcode", "[comments]\nstyles = ['apostrophe']");
+    ok(&p, "G0 X1 'move");
+}
+
+#[test]
+fn a_nested_comment_is_refused_where_the_controller_does_not_nest() {
+    let p = builtin("fluut/gcode");
+    let f = fault(&p, "(Pocket (rough))");
+    assert!(f.why.contains("comments.nesting = false"), "{}", f.why);
+    let f = fault(&p, "(open");
+    assert!(f.why.contains("not closed"), "{}", f.why);
+    let p = post_over("fluut/gcode", "[comments]\nnesting = true");
+    ok(&p, "(Pocket (rough))");
+    let f = fault(&p, "(Pocket (rough)");
+    assert!(f.why.contains("not closed"), "{}", f.why);
+}
+
+/// Masso skips a whole line with a character it cannot read (#84, D18):
+/// posting stops on any character outside the post's set, in a comment
+/// too.
+#[test]
+fn a_character_the_controller_does_not_read_is_refused() {
+    let p = builtin("fluut/gcode");
+    assert_eq!(p.output.characters, crate::post::Characters::Ascii);
+    let f = fault(&p, "(Fräser)");
+    assert_eq!(f.code, "ä");
+    assert!(
+        f.why.contains("the character `ä`") && f.why.contains("output.characters = \"ascii\""),
+        "{}",
+        f.why
+    );
+    let f = fault(&p, "G0\tX1");
+    assert!(f.why.contains("control character U+0009"), "{}", f.why);
+    let p = post_over("fluut/gcode", "[output]\ncharacters = 'unicode'");
+    ok(&p, "(Fräser 工具)");
+    let f = fault(&p, "G0\tX1");
+    assert!(f.why.contains("U+0009"), "{}", f.why);
+}
+
+#[test]
+fn a_line_longer_than_the_controller_reads_is_refused() {
+    let p = builtin("fluut/grbl");
+    assert_eq!(p.output.max_line_length, 80);
+    let long = format!("G1 X1 Y2 Z3 F100 ({})", "c".repeat(61));
+    assert_eq!(long.chars().count(), 80);
+    ok(&p, &long);
+    let f = fault(&p, &format!("{long} "));
+    assert!(
+        f.why.contains("longer than the 80 characters") && f.why.contains("max_line_length"),
+        "{}",
+        f.why
+    );
+    // The root and LinuxCNC read 256 characters.
+    for id in ["fluut/gcode", "fluut/linuxcnc"] {
+        assert_eq!(builtin(id).output.max_line_length, 256, "{id}");
+    }
 }

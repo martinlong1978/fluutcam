@@ -9,7 +9,10 @@ use fluut_model::{DefRef, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
-use fluut_post::{CompiledPost, MachineInfo, Post, Provenance, WarningKind, post, resolve_post};
+use fluut_post::{
+    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, Provenance, WarningKind, post,
+    resolve_post,
+};
 use std::path::PathBuf;
 
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
@@ -29,13 +32,32 @@ fn golden_styled(name: &str, store: &MemStore, id: &str, style: ToolChangeStyle)
 /// As [`golden`], with the machine set by `set`. A program of several
 /// files is compared file by file, as `name.1.nc`, `name.2.nc`, ….
 fn golden_machine(name: &str, store: &MemStore, id: &str, set: impl Fn(&mut MachineInfo)) {
+    golden_job(name, store, id, |j| set(&mut j.machine), &fallbacks(id));
+}
+
+/// The post `id` compiled from `store`, and the reference program for it,
+/// changed by `edit`.
+fn reference(store: &MemStore, id: &str, edit: impl Fn(&mut PostJob)) -> (CompiledPost, PostJob) {
     let r = resolve_post(store, &DefRef::parse(id).unwrap(), None).unwrap();
     let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
     let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
-    set(&mut job.machine);
-    let out = post(&job, &cp).unwrap();
+    edit(&mut job);
+    (cp, job)
+}
+
+/// As [`golden`], with the reference program changed by `edit`, and the
+/// warnings it must give.
+fn golden_job(
+    name: &str,
+    store: &MemStore,
+    id: &str,
+    edit: impl Fn(&mut PostJob),
+    want: &[WarningKind],
+) -> PostOutput {
+    let (cp, job) = reference(store, id, edit);
+    let out = post(&job, &cp).unwrap_or_else(|e| panic!("{name}: {e}"));
     let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
-    assert_eq!(kinds, fallbacks(id), "{name}: {:?}", out.warnings);
+    assert_eq!(kinds, want, "{name}: {:?}", out.warnings);
     for text in &out.files {
         passes_its_dialect(name, &cp, text);
     }
@@ -46,6 +68,7 @@ fn golden_machine(name: &str, store: &MemStore, id: &str, set: impl Fn(&mut Mach
             compare(&format!("{name}.{}.nc", k + 1), text);
         }
     }
+    out
 }
 
 /// The warnings each post gives on the reference program: none, except
@@ -377,5 +400,201 @@ fn builtin_controller_codes() {
             kinds.contains(&C::Mist),
             "{id}"
         );
+    }
+}
+
+// The program text form (#84): one golden program per rule.
+
+/// A comment longer than the controller's line is shortened, with a
+/// warning; FluutCAM's own comments (the post hash) are wrapped onto more
+/// lines instead. The reference program's longest line of codes is 31
+/// characters.
+#[test]
+fn text_long_comment() {
+    let s = leaf("test/line-32", "[output]\nmax_line_length = 32");
+    let out = golden_job(
+        "text-long-comment",
+        &s,
+        "test/line-32",
+        |j| j.machine.tool_change = ToolChangeStyle::Pause,
+        &[WarningKind::CommentsShortened],
+    );
+    assert!(out.files[0].lines().all(|l| l.chars().count() <= 32));
+    assert_eq!(
+        out.warnings[0].summary(),
+        "comments shortened: 2 comments in 2 toolpaths"
+    );
+}
+
+/// A line of codes that cannot fit stops the post: nothing is written, and
+/// every such line is listed.
+#[test]
+fn text_long_motion_line_is_refused() {
+    let s = leaf("test/line-24", "[output]\nmax_line_length = 24");
+    let (cp, job) = reference(&s, "test/line-24", |_| {});
+    let e = post(&job, &cp).unwrap_err();
+    let EmitError::Dialect(d) = &e else {
+        panic!("{e:?}");
+    };
+    assert_eq!(d.groups.len(), 1, "{e}");
+    let g = &d.groups[0];
+    assert_eq!(
+        g.why,
+        "a line is longer than the 24 characters the controller reads \
+         (output.max_line_length), with its comments shortened or left out"
+    );
+    assert_eq!(g.lines[0].text, "G17 G3 X0.001 Y9.913 I5 J0.014");
+    assert_eq!(g.lines[0].setup.as_deref(), Some("Top"));
+    assert_eq!(g.lines[0].toolpath.as_deref(), Some("Profile"));
+}
+
+/// Comments after a semicolon only (Marlin-like): FluutCAM writes its own
+/// comments that way, and the post's lines do too. Parentheses in a name
+/// are plain text there.
+#[test]
+fn text_semicolon_comments() {
+    let s = leaf(
+        "test/semicolon",
+        r#"
+[comments]
+styles = ["semicolon"]
+[blocks.setup_start]
+lines = [";[SETUP_NAME]", "[WORK_OFFSET]"]
+[blocks.tool_change]
+lines = [{ id = "comment", line = ";[TOOLNAME]" }, { id = "change", line = "T[T] M6" }]
+[blocks.toolpath_start]
+lines = [";[TOOLPATH_NAME]"]
+[blocks.manual_nc]
+mode = "patch"
+replace_line = { comment = ";[COMMENT]" }
+"#,
+    );
+    golden_job(
+        "text-semicolon",
+        &s,
+        "test/semicolon",
+        |j| j.setups[0].toolpaths[0].name = "Profile (finish)".into(),
+        &[],
+    );
+}
+
+/// Centroid-like: a colon starts a comment line shown on screen, and a
+/// semicolon an internal comment; no parentheses. Line numbers are on, and
+/// a colon line has none, so the colon stays first.
+#[test]
+fn text_colon_line_comments() {
+    let s = leaf(
+        "test/colon",
+        r#"
+[comments]
+styles = ["colon_line", "semicolon"]
+[line_numbering]
+enabled = true
+[blocks.setup_start]
+lines = [":[SETUP_NAME]", "[WORK_OFFSET]"]
+[blocks.tool_change]
+lines = [{ id = "comment", line = ":[TOOLNAME]" }, { id = "change", line = "T[T] M6 ;change" }]
+[blocks.toolpath_start]
+lines = [":[TOOLPATH_NAME]"]
+[blocks.manual_nc]
+mode = "patch"
+replace_line = { comment = ":[COMMENT]" }
+"#,
+    );
+    golden_job("text-colon", &s, "test/colon", |_| {}, &[]);
+}
+
+/// Names with characters the controller does not read are written with
+/// the nearest ASCII, and a parenthesis in a name inside a comment as a
+/// bracket, each with a warning.
+#[test]
+fn text_characters_replaced() {
+    let out = golden_job(
+        "text-characters",
+        &builtin_store(),
+        "fluut/gcode",
+        |j| {
+            let tp = &mut j.setups[0].toolpaths[0];
+            tp.name = "Kontur außen (Schlichten)".into();
+            tp.tool.name = "Fräser Ø6 – 2 Schneiden".into();
+        },
+        &[
+            WarningKind::CharactersReplaced,
+            WarningKind::CommentTextReshaped,
+        ],
+    );
+    let text = &out.files[0];
+    assert!(text.contains("(Fraser O6 - 2 Schneiden)"), "{text}");
+    assert!(text.contains("(Kontur aussen [Schlichten])"), "{text}");
+}
+
+/// A character with no replacement stops the post, naming it.
+#[test]
+fn text_character_with_no_replacement_is_refused() {
+    let (cp, job) = reference(&builtin_store(), "fluut/gcode", |j| {
+        j.setups[0].toolpaths[0].name = "輪郭".into();
+    });
+    let e = post(&job, &cp).unwrap_err().to_string();
+    assert!(
+        e.starts_with("cannot post: the character `輪` is not one the controller reads"),
+        "{e}"
+    );
+    assert!(e.contains("toolpath \"輪郭\": line "), "{e}");
+}
+
+/// Line numbers start again after the controller's highest, with a
+/// warning.
+#[test]
+fn text_line_numbers_restart() {
+    let s = leaf(
+        "test/numbers",
+        "[line_numbering]\nenabled = true\nstart = 10\nincrement = 10\nmaximum = 300",
+    );
+    let out = golden_job(
+        "text-line-numbers",
+        &s,
+        "test/numbers",
+        |_| {},
+        &[WarningKind::LineNumbersRestarted],
+    );
+    assert!(out.files[0].contains("\nN300 "));
+    assert!(!out.files[0].contains("\nN310 "));
+}
+
+/// The text form each built-in post declares (D18).
+#[test]
+fn builtin_text_forms() {
+    use fluut_post::post::{Characters, CommentStyle as C};
+    let s = builtin_store();
+    for (id, max, styles, numbers) in [
+        ("fluut/gcode", 256, &[C::Parentheses][..], 99_999),
+        (
+            "fluut/linuxcnc",
+            256,
+            &[C::Parentheses, C::Semicolon][..],
+            99_999,
+        ),
+        (
+            "fluut/linuxcnc-4x",
+            256,
+            &[C::Parentheses, C::Semicolon][..],
+            99_999,
+        ),
+        (
+            "fluut/grbl",
+            80,
+            &[C::Parentheses, C::Semicolon][..],
+            9_999_999,
+        ),
+    ] {
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        let p = Post::load(&r).unwrap().post;
+        assert_eq!(p.output.max_line_length, max, "{id}");
+        assert_eq!(p.output.characters, Characters::Ascii, "{id}");
+        assert_eq!(p.comments.styles, styles, "{id}");
+        assert!(!p.comments.nesting, "{id}");
+        assert_eq!(p.line_numbering.maximum, numbers, "{id}");
+        // The bracket swap for names is the comment form's now (#87).
+        assert!(p.output.substitute_values.is_empty(), "{id}");
     }
 }
