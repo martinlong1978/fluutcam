@@ -72,11 +72,11 @@ Calculates what is out of date and writes the G-code.
 fluut post block.fluut --post fluut/linuxcnc -o block.ngc
 ```
 
-- `--post <id>` is any post id: a built-in (`fluut/linuxcnc`, `fluut/grbl`, `fluut/gcode`, `fluut/linuxcnc-4x`) or one from the project's `posts/` folder. See [Machines and posts](Machines-and-Posts).
+- `--post <id>` names the post. Without it, the project's post is used: the one you chose in the window, else its machine's ([Which post is used](Post-G-code#which-post-is-used)). The command then prints which: `post fluut/gcode@1 (the machine's)`. With neither, it exits with 1 and the error `post.none`. The id is any post id: a built-in (`fluut/linuxcnc`, `fluut/grbl`, `fluut/gcode`, `fluut/linuxcnc-4x`) or one from the project's `posts/` folder. See [Machines and posts](Machines-and-Posts).
 - `-o <file>` is the output. If the post asks for more than one file, the extra files get `.2`, `.3` before the extension. The program prints `wrote <file>` for each.
 - `--date` and `--time` set the date and time that the post may put in the header. Without them the current UTC time is used. Fix them to get the same output byte for byte, for example in tests.
 
-A wrong post id exits with 1 and says `error post.load: nope/x: definition not found: nope/x`. A missing `--post` or `-o` exits with 2.
+A wrong post id exits with 1 and says `error post.load: nope/x: definition not found: nope/x`. A missing `-o` exits with 2.
 
 A post that cannot write the project exits with 1 and writes no file. A Setup's work offset the post does not have stops it with one `post.emit` error that names the Setup and the post's offsets ([Work offsets](Machines-and-Posts#work-offsets)). Lines with codes the post's controller does not accept give one `post.dialect` error per reason, with the lines it stopped below it, ten at most and then how many more ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)):
 

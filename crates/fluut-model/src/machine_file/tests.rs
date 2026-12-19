@@ -167,6 +167,7 @@ fn rotary_axes_are_written_added_and_removed() {
     // One axis less, and the clamp codes of the first.
     s.rotary.truncate(1);
     s.rotary[0].clamp = Some("M10".into());
+    s.rotary[0].unclamp = Some("M11".into());
     let out = write(&out, &s, None).unwrap();
     assert_eq!(out.matches("[[axis.rotary]]").count(), 1, "{out}");
     assert_eq!(spec_of(&out, "user/m@1"), s);

@@ -244,7 +244,7 @@ fn format_versions() {
     // The writer writes the current format, whatever was read.
     assert!(write(&l.project).starts_with("format  = \"fluut.project/1\"\n"));
     let l = read(&format!(
-        "format = \"fluut.project/1.3\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
+        "format = \"fluut.project/1.4\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
     ))
     .unwrap();
     assert!(l.warnings[0].contains("newer"), "{:?}", l.warnings);
@@ -381,6 +381,42 @@ fn the_project_machine_is_written_after_the_unit() {
             "{bad:?}"
         );
     }
+}
+
+/// The post chosen for the project's programs (#69): written only when one
+/// is chosen, and dropped with the machine it was chosen on.
+#[test]
+fn the_chosen_post_belongs_to_the_machine() {
+    use crate::edit::{Edit, apply};
+    let p = Project::new("P", "shop/router@2");
+    assert_eq!(p.post, None);
+    assert!(!write(&p).contains("post"));
+    let (q, changed) = apply(&p, &Edit::SetPost(Some("fluut/grbl@1".into()))).unwrap();
+    assert!(changed.contains("project"));
+    assert_eq!(
+        write(&q),
+        "format  = \"fluut.project/1.3\"\nname    = \"P\"\nunits   = \"mm\"\n\
+         machine = \"shop/router@2\"\npost    = \"fluut/grbl@1\"\n"
+    );
+    let back = read(&write(&q)).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.project, q);
+    // The same machine again keeps it; another machine brings its own post.
+    let (same, _) = apply(&q, &Edit::SetMachine("shop/router@2".into())).unwrap();
+    assert_eq!(same.post.as_deref(), Some("fluut/grbl@1"));
+    let (other, _) = apply(&q, &Edit::SetMachine("shop/mill@1".into())).unwrap();
+    assert_eq!(other.post, None);
+    // Back to the machine's.
+    assert_eq!(apply(&q, &Edit::SetPost(None)).unwrap().0, p);
+    for bad in ["", " ", "not a ref@"] {
+        assert!(
+            apply(&p, &Edit::SetPost(Some(bad.into()))).is_err(),
+            "{bad:?}"
+        );
+    }
+    let src = write(&q).replace("fluut/grbl@1", "not a ref@");
+    let e = read(&src).unwrap_err().to_string();
+    assert!(e.contains("`post`"), "{e}");
 }
 
 #[test]

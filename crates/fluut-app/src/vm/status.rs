@@ -175,6 +175,7 @@ impl StatusVm {
                     tr_args("job-calculated", &[("count", &count.to_string())]),
                     false,
                 ),
+                Outcome::Programmed(_) => (tr("job-programmed"), false),
                 Outcome::Posted { files, warnings } => {
                     let names: Vec<String> =
                         files.iter().map(|f| f.display().to_string()).collect();
@@ -286,7 +287,7 @@ mod tests {
         let out = d.join("boss.gcode");
         j.post(crate::jobs::PostRequest {
             post: "fluut/linuxcnc".into(),
-            output: out.clone(),
+            output: Some(out.clone()),
             date: "2026-12-04".into(),
             time: "12:00:00".into(),
         });
@@ -318,7 +319,7 @@ mod tests {
         let out = d.join("flipside.ngc");
         j.post(crate::jobs::PostRequest {
             post: "fluut/linuxcnc".into(),
-            output: out.clone(),
+            output: Some(out.clone()),
             date: "2026-12-07".into(),
             time: "12:00:00".into(),
         });

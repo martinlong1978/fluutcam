@@ -78,8 +78,9 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 14). Part of 
   2. Clear **Turns without limit**.
   3. Type `-90` and `90` in **Limits**. Choose **Parallel to Y** in **Turns about**, **Left hand** in **Positive direction**, and type `M10` and `M11` in **Clamp code** and **Unclamp code**.
   4. Click **Save** and open the file in a text editor.
-  5. Click **Remove axis** and **Save**.
-- **Expected:** Step 1: "Axis A" appears with centre 0, 0, 0, parallel to X, turning without limit. Step 2: the **Limits** row appears with "Needed." beside it. Step 4: the file has one `[[axis.rotary]]` table with `name = "A"`, `parallel_to = "Y"`, `centre = [0, 0, 0]`, `continuous = false`, `direction = "left_hand"`, `clamp = "M10"`, `unclamp = "M11"` and `limits_deg = [-90, 90]`. Step 5: the table is gone from the file.
+  5. Empty **Unclamp code** and click **Save**.
+  6. Click **Remove axis** and **Save**.
+- **Expected:** Step 1: "Axis A" appears with centre 0, 0, 0, parallel to X, turning without limit. Step 2: the **Limits** row appears with "Needed." beside it. Step 4: the file has one `[[axis.rotary]]` table with `name = "A"`, `parallel_to = "Y"`, `centre = [0, 0, 0]`, `continuous = false`, `direction = "left_hand"`, `clamp = "M10"`, `unclamp = "M11"` and `limits_deg = [-90, 90]`. Step 5: "Needed: the clamp and unclamp codes go together." beside **Unclamp code**, and nothing is saved. Step 6: the table is gone from the file.
 - [ ] Pass
 
 ### UAT-MCH-08 Undo in the window

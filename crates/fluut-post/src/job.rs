@@ -52,6 +52,8 @@ pub struct MachineInfo {
     /// `none`, `manual` or `atc`.
     pub tool_changer: String,
     pub has_rotary: bool,
+    /// The A axis: its sense and clamp codes (#69).
+    pub rotary: RotaryOut,
     /// How tools are changed (#80). Every project has a machine (#95), so
     /// this is always the machine's choice.
     pub tool_change: ToolChangeStyle,
@@ -68,6 +70,18 @@ pub struct MachineInfo {
     pub park_at_end: bool,
 }
 
+/// What the machine's rotary axis needs of a program (#69).
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct RotaryOut {
+    /// A positive A turns the part left-handed about the axis. Toolpaths
+    /// and index angles turn it right-handed (spec 03 §3.9.3), so the
+    /// emitter writes their A values with the other sign.
+    pub reversed: bool,
+    /// The codes that hold the axis and let it go, where it has a clamp.
+    pub clamp: Option<String>,
+    pub unclamp: Option<String>,
+}
+
 /// A machine file with no settings: one file per tool, with a re-probe.
 impl Default for MachineInfo {
     fn default() -> MachineInfo {
@@ -75,6 +89,7 @@ impl Default for MachineInfo {
             name: String::new(),
             tool_changer: String::new(),
             has_rotary: false,
+            rotary: RotaryOut::default(),
             tool_change: ToolChangeStyle::default(),
             reprobe_z: true,
             z_top: None,

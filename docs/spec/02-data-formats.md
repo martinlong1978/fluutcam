@@ -34,6 +34,7 @@ format  = "fluut.project/1"
 name    = "Shaft"
 units   = "mm"                                 # display/entry units; internal is always mm
 machine = "user/my-router@2"                   # REQUIRED: latest 2.x; every Setup uses it
+# post  = "user/my-router@3"                   # optional: instead of the machine's post; see below (format 1.3)
 # tool_libraries = ["../shared/fusion-mill.toml"]   # optional; see below (format is then fluut.project/1.1)
 
 [[geometry]]                                   # Model: one per imported file  
@@ -128,6 +129,14 @@ stock       = { kind = "from_previous" }
 `name` is written as `fluut.project/1.2`; other projects keep the version they had. Readers
 before minor 2 refuse a selection item with a `name` key and the `craftx` kind, so the
 version tells them why. Unknown keys elsewhere stay warnings (§2.0).
+
+**The project's post.** `post` (optional, after `machine`) is the post the user chose instead of
+the machine's (§2.3). Without it the post is the machine's `post`; with neither, posting is
+refused (`post.none`) until a post is named. The window, `fluut post` and scripts share this
+rule; a post named for one run (`--post`, the script's `post` option) wins and is not saved.
+Choosing another machine removes `post` in the same undo step, because a post belongs to a
+controller. A project with the key is written as `fluut.project/1.3`; others keep the version
+they had.
 
 **Tool library references.** `tool_libraries` (optional) lists tool library files outside the project's `tools/` folder, one path each: relative to the project file (written with `/`) or absolute. They load after `tools/` and before `--tools` files; a library with the same id and version as an earlier one replaces it. A missing file is a warning, not an error. URLs and network paths are not accepted. The writer writes `fluut.project/1.1` only when the list is not empty. Design: D06 §7.2.1.
 
@@ -227,9 +236,9 @@ name        = "A"
 parallel_to = "X"
 centre      = [0, 600, -75]
 continuous  = true
-direction   = "right_hand"                     # positive A sense (03 §3.9.3)
-clamp       = "M10"                            # optional; emitted after indexing  
-unclamp     = "M11"                            # optional; emitted before rotary motion or re-index
+direction   = "right_hand"                     # or left_hand: how +A turns the part (03 §3.9.3)
+clamp       = "M10"                            # optional, with unclamp; emitted once the axis has turned (05 §5.6)
+unclamp     = "M11"                            # optional, with clamp; emitted before the axis turns
 limits_deg  = []
 
 [tool_changer]

@@ -8,7 +8,7 @@
 //! that the frame polls, and the window is woken when the dialog closes.
 //! One dialog is open at a time.
 
-use crate::text::tr;
+use crate::text::{tr, tr_args};
 use fluut_model::project::DisplayUnit;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -21,8 +21,12 @@ pub enum DialogKind {
     New(DisplayUnit),
     SaveAs,
     Import,
-    /// Where Post writes its first file.
+    /// Where Post writes a program of one file.
     PostOutput,
+    /// The folder for a program of several files.
+    PostFolder {
+        files: usize,
+    },
     /// The tool library file to import (Fusion JSON).
     ImportToolsSource,
     /// Where the imported tool library is written.
@@ -165,7 +169,11 @@ impl Dialogs {
             let _ = self.tx.send(picked);
             return;
         }
-        let mut d = rfd::AsyncFileDialog::new().set_file_name(name);
+        let mut d = rfd::AsyncFileDialog::new();
+        // A folder dialog has no file name: it would name a folder.
+        if !matches!(kind, DialogKind::PostFolder { .. }) {
+            d = d.set_file_name(name);
+        }
         if let Some(dir) = dir.filter(|d| d.is_dir()) {
             d = d.set_directory(dir);
         }
@@ -186,6 +194,10 @@ impl Dialogs {
                 .add_filter(tr("dialog-filter-model"), &MODEL_EXTENSIONS)
                 .add_filter(tr("dialog-filter-linked"), &LINKED_EXTENSIONS),
             DialogKind::PostOutput => d.set_title(tr("dialog-post-title")),
+            DialogKind::PostFolder { files } => d.set_title(tr_args(
+                "dialog-post-folder-title",
+                &[("count", &files.to_string()), ("name", name)],
+            )),
             DialogKind::ImportToolsSource => d
                 .set_title(tr("dialog-tools-source-title"))
                 .add_filter(tr("dialog-filter-tools-fusion"), &["json"])
@@ -214,6 +226,7 @@ impl Dialogs {
                         | DialogKind::ImportToolsSource
                         | DialogKind::AddToolLibrary
                         | DialogKind::ImportPostSource => d.pick_file().await,
+                        DialogKind::PostFolder { .. } => d.pick_folder().await,
                         DialogKind::New(_)
                         | DialogKind::SaveAs
                         | DialogKind::PostOutput

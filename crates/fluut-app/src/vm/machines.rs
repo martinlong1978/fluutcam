@@ -747,6 +747,15 @@ impl MachineForm {
             };
             let clamp = code(&a.clamp, AxisField::Clamp);
             let unclamp = code(&a.unclamp, AxisField::Unclamp);
+            // The axis would turn against its clamp, or never be held (#69).
+            for (one, other, empty) in [
+                (&clamp, &unclamp, AxisField::Unclamp),
+                (&unclamp, &clamp, AxisField::Clamp),
+            ] {
+                if one.is_some() && other.is_none() {
+                    errs.insert(f(empty), tr("machines-error-clamp-pair"));
+                }
+            }
             if let [Some(x), Some(y), Some(z)] = centre {
                 out.push(RotaryAxis {
                     name,

@@ -99,7 +99,7 @@ A setting reads and writes the same value the project file holds, in the same un
 | `add_setup(map)` | Adds a Setup; `map` holds Setup keys. The id and name are made up if you leave them out |
 | `apply_template(ref)` | Adds a Setup from a template |
 | `calculate_all()` | Calculates what is out of date; one report per toolpath |
-| `post(target, path, opts)` | Calculates what is out of date, then posts. `target` is `"all"` or a Setup. `opts` can hold `post`, `date`, `time`, `notes`. Returns `#{ files: [...], warnings: [...] }` |
+| `post(target, path, opts)` | Calculates what is out of date, then posts. `target` is `"all"` or a Setup. `opts` can hold `post` (without it, the project's post: the one chosen, else its machine's), `date`, `time`, `notes`. Returns `#{ files: [...], warnings: [...] }` |
 | `save()`, `save_as(path)` | Saves the project |
 
 ### Setup

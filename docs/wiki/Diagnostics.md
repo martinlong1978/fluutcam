@@ -308,6 +308,7 @@ The messages on this page have a code. The window also writes a log file with te
 | `post.dialect` | error |  | Lines of the program hold a code, word or form the post's controller does not accept, so nothing was written. Each error gives one reason and the lines it stopped, with their Setup and toolpath. Change the manual NC item, choose a post for your controller, or, if the controller does accept the code, add it to a post of your own (see Machines and posts, Codes the controller accepts). |
 | `post.emit` | error |  | The post processor could not be loaded or could not write the program. The message says why. |
 | `post.load` | error | …: … | The post id is wrong or its file is missing. Choose one from the list (see Machines and posts). |
+| `post.none` | error | Choose a post | The project has no post: you chose none, and its machine names none. Choose one in the Post stage, set the machine's Default post, or name one with --post on the command line (see Post G-code, Which post is used). |
 | `post.setup.missing` | error | Setup `…` is not in the project | The post processor could not be loaded or could not write the program. The message says why. |
 
 ## Linked model files (`import`)

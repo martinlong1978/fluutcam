@@ -289,6 +289,7 @@ fn rotary(tool_id: &str, stock: f64) -> Generated {
             model_x: (0.0, 80.0),
             machine_axis: Some(RotaryAxisInfo {
                 continuous: true,
+                reversed: false,
                 limits_deg: None,
             }),
         }),
@@ -531,6 +532,7 @@ fn rotary_after_rough(tool_id: &str) -> Generated {
         model_x: (0.0, 80.0),
         machine_axis: Some(RotaryAxisInfo {
             continuous: true,
+            reversed: false,
             limits_deg: None,
         }),
     };

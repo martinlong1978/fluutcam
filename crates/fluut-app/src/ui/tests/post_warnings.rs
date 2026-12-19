@@ -35,7 +35,7 @@ fn block_without_arcs(name: &str) -> PathBuf {
 
 fn post_with(h: &mut Harness<'static, State>, post: &str, out: PathBuf) {
     app(h).ui.clock = fixed_clock;
-    app(h).ui.post_id = post.into();
+    choose_post(h, post);
     stage(h, "POST");
     scripted(h).answer(DialogKind::PostOutput, out);
     h.get_by_label("Post").click();

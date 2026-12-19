@@ -16,7 +16,7 @@ Each step has a ring on its left. The ring turns into a green tick when the proj
 | Add a toolpath | **Add toolpath** | Adds a toolpath to the Setup. Choose the **Toolpath type** and the **Cutting tool** first. **Default tool** keeps the tool FluutCAM picks for the type. The list of types follows the kind of the Setup. The type starts as Parallel, which needs nothing picked on the model; a 2-D type such as a pocket needs faces or curves picked after it is added. |
 | Work out the tool moves | **Calculate toolpaths** | The same as **Calculate all**. |
 | Watch the cut | **Run simulation** | The same as **Simulate** in the Simulate stage. Open the Simulation tab to play it. |
-| Write the G-code | **Write G-code** | The same as **Post**: a save dialog for the file, using the post chosen in the Post stage (`fluut/linuxcnc` to start with). |
+| Write the G-code | **Write G-code** | The same as **Post**: a save dialog for the file, using the project's post (its machine's, until you choose another in the Post stage). |
 
 Every button runs the command of the ribbon, so each is one undo step where the ribbon's is, and each file is chosen in your system's file dialog. The card has no boxes for file paths.
 

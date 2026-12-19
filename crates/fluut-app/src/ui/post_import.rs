@@ -90,9 +90,10 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
     });
     if use_it {
         // The project finds the post once its `posts` folder is read again;
-        // Post then offers it and it is the chosen one.
+        // then it is chosen for the project (#69). An import writes 1.0.
         jobs.edit(Edit::ReloadDefinitions);
-        state.post_id = done.post_id.clone();
+        let post = format!("{}@1", done.post_id);
+        jobs.edit(Edit::Model(fluut_model::edit::Edit::SetPost(Some(post))));
         state.post_import.mark_used();
     }
     if close {

@@ -200,11 +200,7 @@ fn an_error_shows_under_its_field() {
 }
 
 #[test]
-fn numbered_files() {
-    assert_eq!(
-        numbered(Path::new("d/out.ngc"), 2),
-        PathBuf::from("d/out.2.ngc")
-    );
+fn the_clock_gives_a_date_and_a_time() {
     let (d, t) = now_utc();
     assert_eq!((d.len(), t.len()), (10, 8));
 }
@@ -415,7 +411,7 @@ fn new_import_setup_toolpath_calculate_post_save() {
     let out = d.join("np.ngc");
     j.post(crate::jobs::PostRequest {
         post: "fluut/linuxcnc".into(),
-        output: out.clone(),
+        output: Some(out.clone()),
         date: "2026-11-04".into(),
         time: "12:00:00".into(),
     });

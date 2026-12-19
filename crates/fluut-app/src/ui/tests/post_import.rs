@@ -285,13 +285,15 @@ fn a_post_in_the_project_posts_folder_is_found_and_chosen_without_restarting() {
     assert_eq!(second.dir, Some(d.join("posts")));
     h.get_by_label("Post id: vectric/grbl-like");
     h.get_by_label_contains("so the project finds it whenever it is opened");
-    assert_eq!(app(&mut h).ui.post_id, "fluut/linuxcnc");
+    assert_eq!(snapshot(&mut h).post_id(), "fluut/gcode");
     h.get_by_label("Use this post").click();
     until(&mut h, has_post);
     h.get_by_label("Post now uses this post.");
-    assert_eq!(app(&mut h).ui.post_id, "vectric/grbl-like");
-    // Nothing was added to the project.
-    assert!(!snapshot(&mut h).dirty);
+    // It is the project's post: one undo step (#69).
+    until(&mut h, |s| s.post_id() == "vectric/grbl-like");
+    let s = snapshot(&mut h);
+    assert!(s.dirty);
+    assert_eq!(s.undo_label.as_deref(), Some("Choose post"));
     // The Post stage offers it and posts with it, in the file type it names.
     h.get_by_label("Close").click();
     h.run_steps(3);
@@ -301,9 +303,9 @@ fn a_post_in_the_project_posts_folder_is_found_and_chosen_without_restarting() {
         .unwrap()
         .click();
     h.run_steps(2);
-    h.get_by_label("fluut/gcode");
+    h.get_by_label("fluut/gcode (the machine's)");
     h.get_by_label("fluut/grbl");
-    h.get_by_label("vectric/grbl-like").click();
+    h.key_press(egui::Key::Escape);
     h.run_steps(2);
     let out = d.join("chosen");
     scripted(&mut h).answer(DialogKind::PostOutput, out);
@@ -339,7 +341,7 @@ fn a_post_elsewhere_cannot_be_chosen_and_the_window_says_why() {
     h.get_by_label_contains("The post is outside this project's posts folder");
     assert!(h.query_by_label("Use this post").is_none());
     assert!(!has_post(&snapshot(&mut h)));
-    assert_eq!(app(&mut h).ui.post_id, "fluut/linuxcnc");
+    assert_eq!(snapshot(&mut h).post_id(), "fluut/gcode");
     // Without a posts folder the dialog starts in the project's folder.
     let second = scripted(&mut h).asked().last().cloned().unwrap();
     assert_eq!(second.dir, Some(d.join("jobs/one")));

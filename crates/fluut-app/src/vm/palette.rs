@@ -150,7 +150,7 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
     let stage_vm = |s: Stage| &vms[Stage::ALL.iter().position(|x| *x == s).unwrap_or(0)];
     let mut rows = Vec::new();
     for (c, at) in placed {
-        if c.menu_only() && c != Command::BaseOn {
+        if c.menu_only() && !matches!(c, Command::BaseOn | Command::ChoosePost) {
             continue;
         }
         let (stage, group) = at[0].clone();
@@ -212,6 +212,25 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
                     push(Entry {
                         action: m.action,
                         label: tr_args("palette-base-on", &[("name", &m.label)]),
+                        enabled: m.enabled,
+                        checked: m.checked,
+                        reason: if m.enabled { None } else { reason },
+                        keys: None,
+                        ..base.clone()
+                    });
+                }
+            }
+            // Post processor: a row for each post (#69).
+            (Command::ChoosePost, Some(menu)) if !menu.is_empty() => {
+                for m in menu {
+                    let reason = if m.checked {
+                        Some(tr("why-post-in-use"))
+                    } else {
+                        base.reason.clone()
+                    };
+                    push(Entry {
+                        action: m.action,
+                        label: tr_args("palette-choose-post", &[("name", &m.label)]),
                         enabled: m.enabled,
                         checked: m.checked,
                         reason: if m.enabled { None } else { reason },

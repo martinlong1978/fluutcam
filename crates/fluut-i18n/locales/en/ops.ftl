@@ -20,6 +20,7 @@ dialog-filter-model = Models (STEP, SolidCraft, STL, DXF, SVG)
 dialog-filter-linked = SolidCraft linked models
 dialog-filter-step = STEP files
 dialog-post-title = Post to file
+dialog-post-folder-title = Folder for the program's { $count } files, { $name } first
 dialog-filter-gcode = G-code files
 
 # Unsaved changes

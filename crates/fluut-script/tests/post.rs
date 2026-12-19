@@ -136,3 +136,20 @@ fn failed_calculations_and_post_errors() {
     assert!(l[7].contains("colour"), "{}", l[7]);
     assert_eq!(&l[8..], ["not_calculated", "disabled", "1"]);
 }
+
+/// Without a `post` option: the post chosen in the project, else its
+/// machine's (#69).
+#[test]
+fn the_default_post_is_the_projects() {
+    let post = |name: &str, chosen: Option<&str>| {
+        let (mut s, dir, perm) = open("block", name);
+        s.apply(fluut_model::edit::Edit::SetPost(chosen.map(str::to_owned)))
+            .unwrap();
+        let (o, c) = on(r#"fluut.project.post("all", "out.nc");"#, s, perm);
+        ok(&o, &c);
+        std::fs::read_to_string(dir.join("out.nc")).unwrap()
+    };
+    assert!(post("post_of_machine", None).contains("(Post: fluut/gcode)"));
+    let text = post("post_chosen", Some("fluut/linuxcnc@1"));
+    assert!(text.contains("(Post: fluut/linuxcnc)"), "{text}");
+}

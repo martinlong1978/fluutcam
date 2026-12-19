@@ -18,7 +18,7 @@ use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
 use fluut_model::journal::{Journal, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
-use fluut_model::machine::{BUILTIN_MACHINES, Machine, ZProbe};
+use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, RotaryAxis, ZProbe};
 use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, read};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
@@ -27,8 +27,8 @@ use fluut_model::validate::{CycleSet, PostCaps, ValidateCx, validate};
 use fluut_model::{DefRef, DefStore, Diagnostic, Severity};
 use fluut_path::{PathStats, ToolpathResult};
 use fluut_post::{
-    CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, SetupJob, ToolInfo,
-    ToolpathJob, resolve_post,
+    CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryOut, SetupJob,
+    ToolInfo, ToolpathJob, resolve_post,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -73,6 +73,33 @@ pub struct PostOptions {
     pub date: String,
     pub time: String,
     pub notes: String,
+}
+
+/// The post a project's programs are written with (#69).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PostInUse {
+    /// `id@major`.
+    pub reference: String,
+    /// It is the machine's own post: none is chosen in the project.
+    pub from_machine: bool,
+}
+
+/// The files of a program of `count` files whose first is `first`:
+/// `out.ngc`, `out.2.ngc`, `out.3.ngc`, ….
+pub fn post_files(first: &Path, count: usize) -> Vec<PathBuf> {
+    let stem = first
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let numbered = |n: usize| match first.extension() {
+        Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
+        None => format!("{stem}.{n}"),
+    };
+    (1..=count)
+        .map(|n| match n {
+            1 => first.to_path_buf(),
+            n => first.with_file_name(numbered(n)),
+        })
+        .collect()
 }
 
 /// Where definitions come from besides the built-in layer.
@@ -545,6 +572,7 @@ impl Session {
     /// load is refused (#95).
     pub fn apply(&mut self, edit: Edit) -> Result<Outcome, EditError> {
         self.check_machines(&edit)?;
+        self.check_post(&edit)?;
         let edit = self.with_pick_names(edit);
         self.apply_as_is(edit)
     }
@@ -929,6 +957,48 @@ impl Session {
     /// cannot load (#95).
     pub fn machine_errors(&self) -> Vec<Diagnostic> {
         self.project_machine().err().into_iter().collect()
+    }
+
+    /// The post of the project's programs when none is named (#69): the one
+    /// chosen in the project, else its machine's. The window, the command
+    /// line and scripts all use it.
+    pub fn post_in_use(&self) -> Result<PostInUse, Diagnostic> {
+        if let Some(p) = &self.project.post {
+            return Ok(PostInUse {
+                reference: p.clone(),
+                from_machine: false,
+            });
+        }
+        let machine = self.project_machine()?;
+        let reference = machine.fields.post.ok_or_else(|| {
+            Diagnostic::error(
+                "post.none",
+                format!(
+                    "no post is chosen, and the project's machine `{}` names none: choose a post",
+                    self.project.machine
+                ),
+            )
+        })?;
+        Ok(PostInUse {
+            reference,
+            from_machine: true,
+        })
+    }
+
+    /// Refuses an edit that chooses a post the library cannot load.
+    fn check_post(&self, edit: &Edit) -> Result<(), EditError> {
+        match edit {
+            Edit::SetPost(Some(p)) => {
+                let cannot = |e: String| EditError(format!("the post `{p}` cannot be loaded: {e}"));
+                let r = DefRef::parse(p).map_err(|e| cannot(e.to_string()))?;
+                let store = self.library.mem_store(DefKind::Post);
+                let resolved = resolve_post(&store, &r, None).map_err(|e| cannot(e.to_string()))?;
+                Post::load(&resolved).map_err(|e| cannot(e.to_string()))?;
+                Ok(())
+            }
+            Edit::Group { edits, .. } => edits.iter().try_for_each(|e| self.check_post(e)),
+            _ => Ok(()),
+        }
     }
 
     /// Refuses an edit that names a machine the library cannot load, or
@@ -1759,7 +1829,7 @@ impl Session {
         if !errors.is_empty() {
             return Err(errors);
         }
-        let mut job = self.post_job(&resolved, post_id, opts, &machine, &turns);
+        let mut job = self.post_job(&resolved, &r.id, opts, &machine, &turns);
         if setups.is_some() {
             let names: Vec<&str> = project
                 .setups
@@ -2007,6 +2077,7 @@ impl Session {
                 },
                 tool_changer: m.fields.tool_changer.kind.as_str().into(),
                 has_rotary: m.has_rotary(),
+                rotary: rotary_out(m),
                 tool_change: m.fields.tool_changer.style,
                 reprobe_z: m.fields.tool_changer.reprobe_z,
                 z_top: m.fields.travel.z.map(|[_, top]| top),
@@ -2038,15 +2109,38 @@ fn rotary_setups(p: &Project) -> Vec<(String, String)> {
 }
 
 /// The machine's A axis (parallel to X), or `None` when it has none.
-fn rotary_axis(m: &Machine) -> Option<RotaryAxisInfo> {
-    let a = m
-        .fields
+fn a_axis(m: &Machine) -> Option<&RotaryAxis> {
+    m.fields
         .axis
         .rotary
         .iter()
-        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))?;
+        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
+}
+
+/// What a program needs of the A axis: its sense and clamp codes (#69).
+fn rotary_out(m: &Machine) -> RotaryOut {
+    let Some(a) = a_axis(m) else {
+        return RotaryOut::default();
+    };
+    let code = |c: &Option<String>| {
+        c.as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+    };
+    RotaryOut {
+        reversed: a.direction == Direction::LeftHand,
+        clamp: code(&a.clamp),
+        unclamp: code(&a.unclamp),
+    }
+}
+
+/// What a calculation needs of the A axis.
+fn rotary_axis(m: &Machine) -> Option<RotaryAxisInfo> {
+    let a = a_axis(m)?;
     Some(RotaryAxisInfo {
         continuous: a.continuous,
+        reversed: a.direction == Direction::LeftHand,
         limits_deg: match a.limits_deg.as_slice() {
             [lo, hi] => Some((*lo, *hi)),
             _ => None,

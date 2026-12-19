@@ -149,10 +149,27 @@ pub struct PostRequest {
     /// Post id, e.g. `fluut/linuxcnc`.
     pub post: String,
     /// First output file; more files get `.2`, `.3`, … before the extension.
-    pub output: PathBuf,
+    /// `None`: make the program only ([`Outcome::Programmed`]), so the user
+    /// can be asked where its files go (#69).
+    pub output: Option<PathBuf>,
     /// Header date and time; the UI passes the current UTC time.
     pub date: String,
     pub time: String,
+}
+
+/// A program that is made and not written yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Program {
+    /// Post reference, for the status line.
+    pub post: String,
+    /// The extension of the post's files, without the dot.
+    pub extension: String,
+    /// The text of each file.
+    pub files: Vec<String>,
+    /// The post's warnings, one per kind (issue #78).
+    pub warnings: Vec<fluut_post::PostWarning>,
+    /// The project it was made from.
+    pub project: fluut_model::project::Project,
 }
 
 /// What opening a project does with the unsaved changes a crash left in
@@ -251,6 +268,8 @@ pub enum Request {
     Redo(JobCx),
     Calculate(JobCx, CalcTargets),
     Post(JobCx, PostRequest),
+    /// Writes a program to these files.
+    WriteProgram(JobCx, Program, Vec<PathBuf>),
     /// Calculates what is stale in the Setup, then simulates it.
     Simulate(JobCx, String),
     /// The stock of a simulated Setup at a program time, s. Only the
@@ -344,6 +363,8 @@ pub enum Outcome {
     Calculated {
         count: usize,
     },
+    /// The program is made; where it goes is not known yet.
+    Programmed(Box<Program>),
     Posted {
         files: Vec<PathBuf>,
         /// The post's warnings, one per kind (issue #78).
@@ -406,6 +427,8 @@ pub struct Jobs {
     pub updated: Option<Vec<fluut_core::reimport::ReimportReport>>,
     /// The last `.craftx` file read, until the UI takes it.
     pub link_read: Option<LinkRead>,
+    /// The last program made and not written, until the UI takes it.
+    pub program: Option<Program>,
     /// Unsaved changes a crash left for a project that was to be opened,
     /// until the user answers.
     pub recovery: Option<RecoveryOffer>,
@@ -477,6 +500,7 @@ impl Jobs {
             created: None,
             updated: None,
             link_read: None,
+            program: None,
             recovery: None,
             locked: None,
             finished: 0,
@@ -754,6 +778,23 @@ impl Jobs {
         self.start_job(JobKind::Post, subject, |cx| Request::Post(cx, req));
     }
 
+    /// Writes `program` to `files`, one for each of its files. Ignored while
+    /// a job runs.
+    pub fn write_program(&mut self, program: Program, files: Vec<PathBuf>) {
+        if self.is_busy() {
+            return;
+        }
+        let subject = program.post.clone();
+        self.start_job(JobKind::Post, subject, |cx| {
+            Request::WriteProgram(cx, program, files)
+        });
+    }
+
+    /// The user chose no place for the program.
+    pub fn post_cancelled(&mut self) {
+        self.last = Some((JobKind::Post, Outcome::Cancelled));
+    }
+
     /// Starts simulating a Setup. Ignored while a job runs or with no
     /// project.
     pub fn simulate(&mut self, setup: &str) {
@@ -833,6 +874,7 @@ impl Jobs {
                         self.updated = Some(reports.clone());
                     }
                     Outcome::LinkRead(l) => self.link_read = Some(l.clone()),
+                    Outcome::Programmed(p) => self.program = Some((**p).clone()),
                     Outcome::RecoveryOffered(o) => self.recovery = Some(o.clone()),
                     Outcome::LockOffered(o) => self.locked = Some(o.clone()),
                     _ => {}

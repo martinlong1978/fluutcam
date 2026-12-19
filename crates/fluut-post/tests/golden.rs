@@ -10,8 +10,8 @@ use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{
-    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, Provenance, WarningKind, post,
-    resolve_post,
+    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryOut,
+    WarningKind, post, resolve_post,
 };
 use std::path::PathBuf;
 
@@ -308,6 +308,25 @@ fn linuxcnc_touch_plate() {
                 probe_feed: 60.0,
                 max_depth: 50.0,
             });
+        },
+    );
+}
+
+/// A rotary axis with a clamp on a digital output that turns the part
+/// left-handed (#69): every A word has the other sign, and the clamp is let
+/// go before each turn.
+#[test]
+fn linuxcnc_4x_clamped_left_hand() {
+    golden_machine(
+        "linuxcnc-4x-clamped-left-hand",
+        &builtin_store(),
+        "fluut/linuxcnc-4x",
+        |m| {
+            m.rotary = RotaryOut {
+                reversed: true,
+                clamp: Some("M64 P0".into()),
+                unclamp: Some("M65 P0".into()),
+            };
         },
     );
 }

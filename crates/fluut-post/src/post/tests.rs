@@ -256,6 +256,8 @@ fn noop_on_a_block_that_moves_the_machine_is_invalid() {
         "cycle_point",
         "cutter_comp_left",
         "rotary_index",
+        "rotary_clamp",
+        "rotary_unclamp",
         "manual_nc",
     ] {
         let e = errors(&format!("[blocks.{b}]\nmode='noop'"));

@@ -165,6 +165,11 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Centroid CNC12**: partial: the manual lists the models and covers a fifth axis and rotary axis settings; the axis count depends on the model and parameters (CE1 Ch.12 (G43.3), Ch.15)
 - **PlanetCNC**: partial: axis words X to W are accepted in the syntax; the number of driven axes and rotary configuration are not stated on the G-code pages (PL1 (G02, G28))
 
+### Rotary axis clamp
+
+- **LinuxCNC**: no M10 or M11 in its list of M codes. Digital outputs switch a clamp: M64 P- (on) and M65 P- (off) act at once; M62 P- and M63 P- act with the next move, too late for an unclamp. M100 to M199 are programs of the user (LC3)
+- The others: not looked up yet. M10 (clamp) and M11 (unclamp) are the common pair; a post accepts them only where its dialect lists them
+
 ### Units words G20 / G21
 
 - **LinuxCNC**: yes: G20 inch, G21 mm; INI LINEAR_UNITS is the machine unit (LC2 §19, LC5 §2.10)
@@ -870,6 +875,7 @@ characters the controller reads.)
 | Capability | Engine today | Needs | Fallback |
 |---|---|---|---|
 | Axes, rotary A | `rotary.enabled`, `max_angle_per_line`, the `rotary-a` mixin; A words only through that mixin | A `rotary-b` mixin and an axis list per post (grbl has three axes) | Refuse a rotary Setup on a post without rotary axes |
+| Rotary clamp and direction | Done in #69: the machine's clamp and unclamp codes are written around each turn (the `rotary_clamp` and `rotary_unclamp` blocks, else the codes as they are) and checked by the dialect; `fluut/linuxcnc-4x` accepts M64 and M65; a left-hand axis gets A with the other sign. Before: stored in the machine, not written | Each controller's codes in its post's dialect | Refuse a code the dialect lacks |
 | Units G20 and G21 | `output.units` converts every value; the root `header` hard-codes `G21` | The unit word in the header comes from the post unit, not a literal (the `inch` mixin) | Convert |
 | Number format | `words.*` set decimals, trailing zeros, leading zero and sign | Nothing new; record each post's decimals as the controller allows | Convert |
 | Arcs, per plane | `arcs.enabled` and `arcs.planes`; an arc the post cannot write becomes lines silently | A warning in `PostOutput.warnings` whenever an arc becomes lines (the design says every fallback that changes the machine's work is reported) | Emulate, with a warning |

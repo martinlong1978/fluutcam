@@ -193,7 +193,7 @@ UAT-PPI-11 to 16 use the **Import post…** command on the Library tab. They nee
   2. In the result window, read the last paragraph and click **Use this post**.
   3. Close the window. Open the **Post** stage and open the post list.
   4. Click **Post** and look at the file name the dialog offers. Save it.
-- **Expected:** 2: the window says the post is in this project's posts folder, then ``Post now uses this post.`` (nothing in the project is changed: the title bar shows no unsaved changes). 3: the list shows `vectric/router` as the chosen post, below the four built-in posts. 4: the dialog offers `plate.tap`. The file starts like the output of UAT-PPI-03 and has CR LF line ends, with no restart of FluutCAM.
+- **Expected:** 2: the window says the post is in this project's posts folder, then ``Post now uses this post.`` (the title bar shows unsaved changes, and Undo says **Choose post**). 3: the list shows `vectric/router` as the chosen post, below the four built-in posts. 4: the dialog offers `plate.tap`. The file starts like the output of UAT-PPI-03 and has CR LF line ends, with no restart of FluutCAM.
 - [ ] Pass
 
 ### UAT-PPI-13 A post saved outside the posts folder

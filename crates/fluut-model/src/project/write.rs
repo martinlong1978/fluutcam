@@ -250,7 +250,9 @@ pub fn write(p: &Project) -> String {
     let mut b = Block::new();
     // A minor only when a key of that minor is used, so other files stay
     // as an older build wrote them (D06 §7.2.1).
-    let version = if uses_minor_2(p) {
+    let version = if p.post.is_some() {
+        format!("{PROJECT_MAJOR}.3")
+    } else if uses_minor_2(p) {
         format!("{PROJECT_MAJOR}.2")
     } else if p.tool_libraries.is_empty() {
         format!("{PROJECT_MAJOR}")
@@ -261,6 +263,9 @@ pub fn write(p: &Project) -> String {
     b.put("name", quote(&p.name));
     b.put("units", quote(p.units.as_str()));
     b.put("machine", quote(&p.machine));
+    if let Some(post) = &p.post {
+        b.put("post", quote(post));
+    }
     if !p.tool_libraries.is_empty() {
         let items: Vec<String> = p.tool_libraries.iter().map(|s| quote(s)).collect();
         b.put("tool_libraries", format!("[{}]", items.join(", ")));
