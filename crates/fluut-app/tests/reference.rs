@@ -121,7 +121,7 @@ fn through_jobs_at(file: &Path, project: &str, post: &str, golden: &str) {
     let out = out_dir(&format!("jobs-{golden}")).join("out.nc");
     j.post(PostRequest {
         post: post.into(),
-        output: out.clone(),
+        output: Some(out.clone()),
         date: DATE.into(),
         time: TIME.into(),
     });
@@ -165,7 +165,7 @@ fn post_calculates_what_is_stale() {
     let out = out_dir("stale").join("out.nc");
     j.post(PostRequest {
         post: "fluut/linuxcnc".into(),
-        output: out.clone(),
+        output: Some(out.clone()),
         date: DATE.into(),
         time: TIME.into(),
     });

@@ -26,6 +26,7 @@ mod orientation;
 mod palette;
 mod post_import;
 mod post_warnings;
+mod posting;
 mod reach;
 mod recovery;
 mod setup_edit;

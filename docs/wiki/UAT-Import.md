@@ -177,7 +177,7 @@ Tests of importing model files, the copy rules, units, bad files and linked mode
   3. Click **Calculate all**.
   4. Select the Setup and, in the **Simulate** stage, click **Simulate**. Look at the Simulation tab and the viewport.
   5. In the **Post** stage click **Post** and confirm the file name.
-- **Expected:** The Setup is added with stock sized from the mesh. The toolpath calculates (green tick, no error) and the viewport shows its path over the tetrahedron. The simulation finishes ("Simulated: 0 findings") with no gouge shown in the Rest material colour mode. The post writes a `.ngc` file that contains moves with `G1` and Z values that go down onto the tetrahedron.
+- **Expected:** The Setup is added with stock sized from the mesh. The toolpath calculates (green tick, no error) and the viewport shows its path over the tetrahedron. The simulation finishes ("Simulated: 0 findings") with no gouge shown in the Rest material colour mode. The post writes a `.nc` file that contains moves with `G1` and Z values that go down onto the tetrahedron.
 - [ ] Pass
 
 ### UAT-IMP-20 An STL body as the stock

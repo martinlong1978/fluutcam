@@ -597,7 +597,7 @@ pub(super) fn run(
                 _ => state.playback.step(&v, unit, c == Command::StepForward),
             }
         }
-        Command::Post => project::ask(jobs, dialogs, DialogKind::PostOutput),
+        Command::Post => super::posting::start(jobs, state),
         Command::Cancel => jobs.cancel(),
         Command::ImportTools => super::tool_import::ask(jobs, state, dialogs),
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),

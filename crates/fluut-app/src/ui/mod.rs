@@ -21,6 +21,7 @@ mod model_tools;
 mod palette;
 mod post_import;
 mod post_warnings;
+mod posting;
 mod project;
 mod ribbon;
 mod simulation;
@@ -113,6 +114,8 @@ pub struct UiState {
     pub tool_import: crate::vm::tool_import::ToolImport,
     /// The Machines window (spec 02 §2.3).
     pub machines: crate::vm::machines::MachinesWindow,
+    /// The program Post made, until it is written (#69).
+    pub posting: Option<posting::Posting>,
     /// The warnings of the last post, while their window shows (#78).
     pub post_warnings: crate::vm::post_warnings::PostWarnings,
     /// The browser's "Add tool library…" button was pressed; the frame
@@ -183,6 +186,7 @@ impl Default for UiState {
             post_import: Default::default(),
             tool_import: Default::default(),
             machines: Default::default(),
+            posting: None,
             post_warnings: Default::default(),
             add_tool_library: false,
             tool_lib_note: None,
@@ -403,6 +407,10 @@ impl FluutApp {
                     post_import::picked(ui.ctx(), &self.jobs, &mut self.ui, &mut self.dialogs, p)
                 }
                 K::AddToolLibrary => tool_libs::picked(&mut self.jobs, &mut self.ui, p),
+                K::PostOutput | K::PostFolder { .. } => {
+                    let confirmed = self.dialogs.confirms_overwrite();
+                    posting::picked(&mut self.jobs, &mut self.ui, p, confirmed);
+                }
                 _ => project::picked(ui.ctx(), &mut self.jobs, &mut self.ui, p),
             }
         }
@@ -500,6 +508,7 @@ impl FluutApp {
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         post_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         machines::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        posting::prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         self.ui.post_warnings.observe(&self.jobs);
         post_warnings::show(ui.ctx(), &mut self.ui);
         guide::show(

@@ -461,7 +461,8 @@ keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
 ## 5.6 Emission algorithm
 
 ```
-post = resolve(machine.post) with machine overrides           // §5.2
+post = resolve(project.post or machine.post)                  // 02 §2.1; one named for the run wins
+       with machine overrides                                 // §5.2
 validate(post)                                                // §5.2.5
 emit % (program.percent), O<n> (option o_number > 0), block program_start, provenance
 emit block header

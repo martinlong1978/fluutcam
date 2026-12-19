@@ -15,8 +15,8 @@
 //! the journal, this is the file that changes.
 
 use crate::jobs::{
-    CalcTargets, Edit, Event, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Recovery,
-    RecoveryOffer, Request,
+    CalcTargets, Edit, Event, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Program,
+    Recovery, RecoveryOffer, Request,
 };
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use fluut_cam::geometry::SetupBody;
@@ -538,6 +538,10 @@ impl Worker {
             }
             Request::Post(cx, req) => {
                 let outcome = self.post(&cx, &req);
+                self.finish(&cx, outcome);
+            }
+            Request::WriteProgram(cx, p, files) => {
+                let outcome = write_program(&p.files, files, p.warnings);
                 self.finish(&cx, outcome);
             }
             Request::Simulate(cx, setup) => {
@@ -1103,25 +1107,19 @@ impl Worker {
             Ok((output, _)) => output,
             Err(d) => return Outcome::Failed(d),
         };
-        let mut files = Vec::new();
-        for (i, text) in output.files.iter().enumerate() {
-            let path = if i == 0 {
-                req.output.clone()
-            } else {
-                numbered(&req.output, i + 1)
-            };
-            if let Err(e) = std::fs::write(&path, text) {
-                return Outcome::Failed(vec![Diagnostic::error(
-                    "app.post.write",
-                    format!("cannot write {}: {e}", path.display()),
-                )]);
-            }
-            files.push(path);
-        }
-        Outcome::Posted {
-            files,
-            warnings: output.warnings,
-        }
+        let Some(first) = &req.output else {
+            let id = req.post.split('@').next().unwrap_or(&req.post);
+            let posts = crate::posts::library_choices(&st.session.library);
+            return Outcome::Programmed(Box::new(Program {
+                post: req.post.clone(),
+                extension: crate::posts::extension_in(&posts, id),
+                files: output.files,
+                warnings: output.warnings,
+                project: st.session.project.clone(),
+            }));
+        };
+        let files = fluut_core::post_files(first, output.files.len());
+        write_program(&output.files, files, output.warnings)
     }
 
     /// Builds and sends a snapshot of the current state.
@@ -1163,17 +1161,21 @@ fn no_project() -> Diagnostic {
     Diagnostic::error("app.project.none", "no project is open")
 }
 
-/// `out.ngc` → `out.2.ngc` for the files after the first, as `fluut post`
-/// names them.
-pub fn numbered(p: &Path, n: usize) -> PathBuf {
-    let stem = p
-        .file_stem()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let name = match p.extension() {
-        Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
-        None => format!("{stem}.{n}"),
-    };
-    p.with_file_name(name)
+/// Writes each text of a program to its file.
+fn write_program(
+    texts: &[String],
+    files: Vec<PathBuf>,
+    warnings: Vec<fluut_post::PostWarning>,
+) -> Outcome {
+    for (path, text) in files.iter().zip(texts) {
+        if let Err(e) = std::fs::write(path, text) {
+            return Outcome::Failed(vec![Diagnostic::error(
+                "app.post.write",
+                format!("cannot write {}: {e}", path.display()),
+            )]);
+        }
+    }
+    Outcome::Posted { files, warnings }
 }
 
 fn push_unique(v: &mut Vec<Diagnostic>, d: Diagnostic) {

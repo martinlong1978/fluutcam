@@ -209,7 +209,7 @@ const SHOTS: &[Shot] = &[
         run: |r| {
             r.app().show_tab(Tab::Messages);
             r.click("POST");
-            r.ask(DialogKind::PostOutput, "my-part.ngc");
+            r.ask(DialogKind::PostOutput, "my-part.nc");
             r.click("Post");
             r.settle();
         },
@@ -588,7 +588,7 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "setup-context-menu",
         shows: "The context menu of a Setup based on another: New Setup based on this, Base on… and Detach from parent",
-        crop: Some((0, 170, 420, 400)),
+        crop: Some((0, 170, 420, 440)),
         run: |r| {
             r.h.get_all_by_label("Bottom")
                 .next()
@@ -798,6 +798,28 @@ enabled = false
             r.h.run_steps(3);
         },
     },
+    Shot {
+        name: "post-replace",
+        shows: "Posting a program of two files to a folder that has one of them: the files it will write, and which it replaces",
+        crop: Some((330, 300, 620, 260)),
+        run: |r| {
+            r.app().jobs.locked = None;
+            r.h.run_steps(3);
+            r.open_sample("holes");
+            let file = "holes/machines/router.machine.toml";
+            let machine = std::fs::read_to_string(file).expect("the project's machine");
+            let style = "\n[tool_changer]\nstyle = \"one_file_per_tool\"\n";
+            std::fs::write(file, machine + style).expect("write the machine");
+            r.app().jobs.edit(fluut_app::jobs::Edit::ReloadDefinitions);
+            std::fs::create_dir_all("holes/nc").expect("create the folder");
+            std::fs::write("holes/nc/holes.nc", "").expect("write an old program");
+            r.h.run_steps(3);
+            r.click("POST");
+            r.ask(DialogKind::PostFolder { files: 2 }, "holes/nc");
+            r.click("Post");
+            r.settle();
+        },
+    },
 ];
 
 /// The report in the crash report shot: fixed, so the picture does not
@@ -835,11 +857,12 @@ impl Rig {
             .expect("built on the first frame")
     }
 
-    /// Steps the window until no job runs; the worker has its own thread.
+    /// Steps the window until no job runs and no dialog waits; the worker has its own thread.
     fn settle(&mut self) {
         for _ in 0..4000 {
             self.h.step();
-            if !self.app().jobs.is_busy() {
+            let a = self.app();
+            if !a.jobs.is_busy() && !a.dialogs.is_open() {
                 self.h.run_steps(3);
                 return;
             }

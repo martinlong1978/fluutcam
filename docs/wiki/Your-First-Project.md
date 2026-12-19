@@ -76,11 +76,11 @@ See [Calculate and simulate](Calculate-and-Simulate).
 
 ## 7. Choose a post
 
-Open the **Post** stage. The list starts at **fluut/linuxcnc**. Pick the one that matches your controller: `fluut/linuxcnc` for LinuxCNC, `fluut/grbl` for Grbl, or `fluut/gcode` for plain G-code. (`fluut/linuxcnc-4x` is for rotary parts.)
+Open the **Post** stage. The list starts at your machine's post, `fluut/gcode (the machine's)`. Pick the one that matches your controller; the project keeps it: `fluut/linuxcnc` for LinuxCNC, `fluut/grbl` for Grbl, or `fluut/gcode` for plain G-code. (`fluut/linuxcnc-4x` is for rotary parts.)
 
 ## 8. Post the G-code
 
-Click **Post**. A save dialog opens with the name `my-part.ngc` in the project folder; confirm it or change it. If a toolpath is out of date, FluutCAM calculates it first. When it ends the status bar says "Wrote my-part.ngc".
+Click **Post**. A save dialog opens with the name `my-part.nc` in the project folder; confirm it or change it. If a toolpath is out of date, FluutCAM calculates it first. When it ends the status bar says "Wrote my-part.nc".
 
 ![G-code written](images/posted.png)
 

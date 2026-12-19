@@ -33,7 +33,7 @@ machine = "fluut/generic-3axis-router@1"
 
 A project file without this line is not opened. The status bar (or the command line) says: "the project has no machine: add a line such as `machine = "fluut/generic-3axis-router@1"` after `units`, naming a built-in machine or one in the project's `machines` folder". A project whose machine cannot be loaded (its file is not in the `machines/` folder, or has an error) is not opened either: the error `project.machine.unknown` names the machine and what is wrong ([Diagnostics](Diagnostics)). A `machine` line in a Setup is not read: FluutCAM warns "unknown key `setup[0].machine` ignored" and the Setup uses the project's machine. A machine file removed while the project is open stops **Calculate**, **Simulate** and **Post** with the same error.
 
-What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and enough travel, and checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip). The machine does not choose the post for the window or the command line; you do (see below).
+What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and enough travel, and checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip). The machine also names the post that the window, the command line and scripts use, unless you choose another ([Which post is used](Post-G-code#which-post-is-used)).
 
 ## The Machines window
 
@@ -60,7 +60,7 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 |---|---|---|
 | General | **Machine name** | The name in the lists, such as **Project machine** on the title bar. |
 | | **Machine id** | What the project names, such as `user/my-router`: letters, digits and `- _ . /`. The `fluut/` prefix is kept for built-in machines. While the project uses the machine, its id cannot change. |
-| | **Default post** | The post the machine is meant for, from the posts FluutCAM knows. It is stored in the file; you still choose the post on the Post stage. |
+| | **Default post** | The post the machine is meant for, from the posts FluutCAM knows. Projects on this machine use it, unless you choose another for the project on the Post stage ([Which post is used](Post-G-code#which-post-is-used)). |
 | Travel | **X travel**, **Y travel**, **Z travel** | Min and max of the spindle's gauge line on each axis, in the project's unit. Leave both empty if you do not know: then that travel is not checked. |
 | Spindle and feed | **Spindle speed** | Min and max, in rev/min. |
 | | **Max cutting feed**, **Max rapid feed** | In mm/min or in/min, as the project. |
@@ -649,7 +649,6 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 - Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
 - A counter-clockwise spindle (`M4`): toolpaths always turn the spindle clockwise, so posts do not declare `M4` yet. Air as a coolant kind.
 - A check of rotary feeds (degrees per minute and inverse time) against `feed.max`.
-- Remembering the post you chose in the project: the Post stage's list is a choice for this window, and the project file does not store it.
 - A user folder of definitions shared between projects.
 - More built-in posts (Fanuc, Mach3, Marlin and so on).
 

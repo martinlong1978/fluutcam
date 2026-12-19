@@ -548,6 +548,7 @@ job-opened-read-only = Opened { $file } read-only: another FluutCAM has it open
 job-lock-offered = { $file } is open in another FluutCAM
 job-calculated = Calculated { $count } toolpaths
 job-cancelled = Cancelled
+job-programmed = The program is ready: choose where it goes
 job-posted = Wrote { $files }
 job-posted-warning = Wrote { $files } with 1 warning
 job-posted-warnings = Wrote { $files } with { $count } warnings
@@ -760,6 +761,12 @@ section-note = A view only: it is not saved and does not change toolpaths or Sim
 section-close = Close section
 
 # Post warnings (issue #78)
+post-replace-title = Replace these files?
+post-replace-text = The program will be written to { $folder }:
+post-replace-old = { $name } (replaces the file there)
+post-replace-new = { $name } (new)
+post-replace-yes = Replace
+post-replace-elsewhere = Choose another place…
 post-warnings-title = Post warnings
 post-warnings-intro = The program was written, but the post cannot write everything as it is. Open a row to see where.
 post-warnings-close = Close
