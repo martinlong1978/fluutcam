@@ -31,7 +31,7 @@ const LABEL_SIZE: f32 = 12.0;
 const GROUP_LABEL_SIZE: f32 = 11.0;
 const GROUP_LABEL_HEIGHT: f32 = 15.0;
 /// Width of the post dropdown.
-const POST_WIDTH: f32 = 200.0;
+const POST_WIDTH: f32 = 230.0;
 /// The width kept for the pinned groups until they have been measured.
 const PINNED_WIDTH: f32 = 200.0;
 /// The narrowest a menu of a command is.
@@ -281,7 +281,7 @@ pub(super) fn run_based_on(a: &MenuAction, vm: &RibbonVm, jobs: &mut Jobs) -> bo
     let (command, parent) = match a {
         MenuAction::Run(c @ (Command::NewBasedOn(_) | Command::Detach)) => (*c, None),
         MenuAction::BaseOn(p) => (Command::BaseOn, Some(p.as_str())),
-        MenuAction::Run(_) | MenuAction::Submenu(_) => return false,
+        MenuAction::Run(_) | MenuAction::UsePost(_) | MenuAction::Submenu(_) => return false,
     };
     let (Some(setup), Some(snap)) = (vm.setup.as_deref(), jobs.snapshot.clone()) else {
         return true;
@@ -310,8 +310,13 @@ pub(super) fn run_action(
     if run_based_on(a, vm, jobs) {
         return;
     }
-    if let MenuAction::Run(c) = a {
-        run(*c, vm, jobs, state, dialogs);
+    match a {
+        MenuAction::Run(c) => run(*c, vm, jobs, state, dialogs),
+        MenuAction::UsePost(p) if vm.enabled(Command::ChoosePost) => {
+            let e = fluut_model::edit::Edit::SetPost(p.clone());
+            jobs.edit(Edit::Model(e));
+        }
+        _ => {}
     }
 }
 
@@ -333,6 +338,12 @@ fn commands(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<MenuAction> {
     let mut chosen = Vec::new();
     let mut i = 0;
     while i < g.items.len() {
+        if g.items[i].command == Command::ChoosePost {
+            ui.add_space(6.0);
+            chosen.extend(post_choice(ui, &g.items[i]));
+            i += 1;
+            continue;
+        }
         if g.items[i].large {
             let r = button(ui, &g.items[i], 0.0, p);
             chosen.extend(clicked(&g.items[i], &r));
@@ -360,33 +371,33 @@ fn commands(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<MenuAction> {
     chosen
 }
 
-/// What Post acts on: the post. The output file is chosen in the dialog
-/// that Post opens.
-fn post_choice(ui: &mut egui::Ui, state: &mut UiState, posts: &[crate::posts::PostChoice]) {
+/// The post that Post writes with, as a list that shows the one in use and
+/// whether it is the machine's (#69); the entry chosen.
+fn post_choice(ui: &mut egui::Ui, item: &CommandVm) -> Option<MenuAction> {
+    let items = item.menu.as_deref().unwrap_or_default();
+    let used = items
+        .iter()
+        .find(|i| i.checked)
+        .map_or_else(|| tr("post-none"), |i| i.label.clone());
+    let mut chosen = None;
     ui.allocate_ui(Vec2::new(POST_WIDTH, LARGE_HEIGHT), |ui| {
         ui.vertical(|ui| {
             ui.add_space(27.0);
-            egui::ComboBox::from_id_salt("post")
-                .selected_text(&state.post_id)
-                .width(POST_WIDTH)
-                .show_ui(ui, |ui| {
-                    for choice in posts {
-                        ui.selectable_value(&mut state.post_id, choice.id.clone(), &choice.id);
-                    }
-                })
-                .response
-                .on_hover_text(tr("ribbon-post-processor"));
+            ui.add_enabled_ui(item.enabled, |ui| {
+                egui::ComboBox::from_id_salt("post")
+                    .selected_text(used)
+                    .width(POST_WIDTH)
+                    .show_ui(ui, |ui| chosen = menu_items(ui, items))
+                    .response
+                    .on_hover_text(&item.tooltip)
+                    .on_disabled_hover_text(&item.tooltip);
+            });
         });
     });
+    chosen
 }
 
-fn group(
-    ui: &mut egui::Ui,
-    g: &GroupVm,
-    state: &mut UiState,
-    posts: &[crate::posts::PostChoice],
-    p: &Palette,
-) -> Vec<MenuAction> {
+fn group(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<MenuAction> {
     let mut clicked = Vec::new();
     group_frame(p).show(ui, |ui| {
         ui.vertical(|ui| {
@@ -395,10 +406,6 @@ fn group(
                 ui.set_min_height(LARGE_HEIGHT);
                 ui.spacing_mut().item_spacing.x = 2.0;
                 clicked = commands(ui, g, p);
-                if g.id == GroupId::Output {
-                    ui.add_space(6.0);
-                    post_choice(ui, state, posts);
-                }
             });
             let galley = ui.painter().layout_no_wrap(
                 g.label.clone(),
@@ -527,16 +534,16 @@ pub(super) fn run(
                 .snapshot
                 .as_ref()
                 .map_or(DisplayUnit::Mm, |s| s.project.units);
-            project::ask(jobs, state, dialogs, DialogKind::New(units));
+            project::ask(jobs, dialogs, DialogKind::New(units));
         }
-        Command::Open => project::ask(jobs, state, dialogs, DialogKind::Open),
+        Command::Open => project::ask(jobs, dialogs, DialogKind::Open),
         // Read-only: another FluutCAM has the file, so Save asks where.
         Command::Save if jobs.snapshot.as_ref().is_some_and(|s| s.read_only) => {
-            project::ask(jobs, state, dialogs, DialogKind::SaveAs);
+            project::ask(jobs, dialogs, DialogKind::SaveAs);
         }
         Command::Save => jobs.save(),
-        Command::SaveAs => project::ask(jobs, state, dialogs, DialogKind::SaveAs),
-        Command::ImportModel => project::ask(jobs, state, dialogs, DialogKind::Import),
+        Command::SaveAs => project::ask(jobs, dialogs, DialogKind::SaveAs),
+        Command::ImportModel => project::ask(jobs, dialogs, DialogKind::Import),
         Command::Reimport => jobs.reimport(),
         Command::Undo => jobs.undo(),
         Command::Redo => jobs.redo(),
@@ -590,7 +597,7 @@ pub(super) fn run(
                 _ => state.playback.step(&v, unit, c == Command::StepForward),
             }
         }
-        Command::Post => project::ask(jobs, state, dialogs, DialogKind::PostOutput),
+        Command::Post => project::ask(jobs, dialogs, DialogKind::PostOutput),
         Command::Cancel => jobs.cancel(),
         Command::ImportTools => super::tool_import::ask(jobs, state, dialogs),
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
@@ -722,7 +729,6 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
         },
     );
     let p = Palette::get(state.dark);
-    let posts = super::project::post_choices(jobs);
     // The palette has the keys while it is open.
     if state.palette.is_none() {
         shortcuts(ui.ctx(), &vm, jobs, state, dialogs);
@@ -748,14 +754,14 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for g in vm.groups.iter().filter(|g| !pinned(g)) {
-                        clicked.extend(group(ui, g, state, &posts, p));
+                        clicked.extend(group(ui, g, p));
                     }
                 });
             });
         let right = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for g in vm.groups.iter().filter(pinned) {
-                clicked.extend(group(ui, g, state, &posts, p));
+                clicked.extend(group(ui, g, p));
             }
         });
         ui.data_mut(|d| d.insert_temp(width_id, right.response.rect.width()));

@@ -105,6 +105,11 @@ pub struct Snapshot {
     pub machine_defs: Vec<fluut_model::library::Entry>,
     /// The posts Post can use: the built-in ones and the project's own.
     pub posts: Vec<crate::posts::PostChoice>,
+    /// The post the programs are written with (#69): the one chosen in the
+    /// project, else the machine's. `None` when the machine names none.
+    pub post: Option<fluut_core::PostInUse>,
+    /// The machine's own post, `id@major`.
+    pub machine_post: Option<String>,
     /// Load findings and Setup frame errors.
     pub warnings: Vec<Diagnostic>,
     pub status: BTreeMap<String, ToolpathStatus>,
@@ -292,6 +297,14 @@ impl Frame {
 }
 
 impl Snapshot {
+    /// The id of the post in use, without its version; empty for none.
+    pub fn post_id(&self) -> &str {
+        self.post
+            .as_ref()
+            .and_then(|p| p.reference.split('@').next())
+            .unwrap_or_default()
+    }
+
     pub fn file_name(&self) -> String {
         file_name(&self.path)
     }
@@ -1429,6 +1442,12 @@ impl State {
                 .cloned()
                 .collect(),
             posts: crate::posts::library_choices(&self.session.library),
+            post: self.session.post_in_use().ok(),
+            machine_post: self
+                .session
+                .project_machine()
+                .ok()
+                .and_then(|m| m.fields.post),
             warnings,
             status,
             diagnostics,

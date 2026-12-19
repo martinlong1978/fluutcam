@@ -37,7 +37,9 @@ fn diag(ui: &mut egui::Ui, d: &DiagVm) {
 }
 
 pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
-    let vm = InspectorVm::new(jobs.snapshot.as_deref(), &state.selection, &state.post_id);
+    let snap = jobs.snapshot.as_deref();
+    let post = snap.map_or("", |s| s.post_id());
+    let vm = InspectorVm::new(snap, &state.selection, post);
     let p = *Palette::get(state.dark);
     match vm {
         InspectorVm::Empty(text) => {

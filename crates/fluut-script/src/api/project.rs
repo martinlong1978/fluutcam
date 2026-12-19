@@ -297,7 +297,11 @@ impl ProjectH {
             };
             let post_id = match opts.get("post") {
                 Some(v) => v.to_string(),
-                None => machine_post(g)?,
+                // The one chosen in the project, else its machine's (#69).
+                None => match g.session()?.post_in_use() {
+                    Ok(p) => p.reference,
+                    Err(d) => return fail(d.message),
+                },
             };
             let s = g.session_mut()?;
             let store = s.library.mem_store(DefKind::Post);
@@ -309,13 +313,9 @@ impl ProjectH {
                 Err(d) => return fail(format!("post failed: {}", errors_text(&d))),
             };
             let mut files = Array::new();
-            for (i, text) in output.files.iter().enumerate() {
-                let f = if i == 0 {
-                    out.clone()
-                } else {
-                    numbered(&out, i + 1)
-                };
-                std::fs::write(&f, text)
+            let paths = fluut_core::post_files(&out, output.files.len());
+            for (f, text) in paths.iter().zip(&output.files) {
+                std::fs::write(f, text)
                     .or_else(|e| fail(format!("cannot write {}: {e}", f.display())))?;
                 files.push(f.to_string_lossy().into_owned().into());
             }
@@ -341,30 +341,6 @@ impl ProjectH {
             Ok(m)
         })
     }
-}
-
-/// The post of the project's machine (#95: every Setup uses it).
-fn machine_post(g: &State) -> Res<String> {
-    let s = g.session()?;
-    if let Ok(r) = DefRef::parse(&s.project.machine)
-        && let Ok(mach) = s.library.machine(&r)
-        && let Some(p) = mach.fields.post
-    {
-        return Ok(p);
-    }
-    fail("no post: give `#{ post: \"…\" }` or use a machine with a post")
-}
-
-/// `out.ngc` → `out.2.ngc` for the files after the first.
-fn numbered(p: &Path, n: usize) -> PathBuf {
-    let stem = p
-        .file_stem()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let name = match p.extension() {
-        Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
-        None => format!("{stem}.{n}"),
-    };
-    p.with_file_name(name)
 }
 
 pub(super) fn register(e: &mut Engine) {

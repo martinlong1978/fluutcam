@@ -347,6 +347,70 @@ fn the_project_machine_changes_by_an_edit_and_never_to_an_unknown_one() {
     }
 }
 
+/// #69: the post of the project's programs is the machine's until one is
+/// chosen; a change of machine goes back to the machine's, in one undo step.
+#[test]
+fn the_post_is_the_machines_until_one_is_chosen() {
+    use fluut_core::PostInUse;
+    use fluut_model::edit::Edit;
+    let (mut s, d) = boss("post-in-use");
+    let used = |s: &Session| {
+        let p: PostInUse = s.post_in_use().unwrap();
+        (p.reference, p.from_machine)
+    };
+    let machine = |r: &str| (r.to_owned(), true);
+    assert_eq!(used(&s), machine("fluut/gcode@1"));
+    s.apply(Edit::SetPost(Some("fluut/grbl@1".into()))).unwrap();
+    assert_eq!(used(&s), ("fluut/grbl@1".to_owned(), false));
+    assert_eq!(s.undo_label().as_deref(), Some("Choose post"));
+    s.apply(Edit::SetMachine(fluut_core::ops::MACHINE_ROTARY.into()))
+        .unwrap();
+    assert_eq!(used(&s), machine("fluut/linuxcnc-4x@1"));
+    // One step back: the old machine, with the post chosen on it.
+    s.undo().unwrap();
+    assert_eq!(used(&s), ("fluut/grbl@1".to_owned(), false));
+    s.undo().unwrap();
+    assert_eq!(used(&s), machine("fluut/gcode@1"));
+    // A post the library does not have, or that is no post of its own, is
+    // not chosen.
+    for bad in ["user/none@1", "fluut/mixin/rotary-a@1"] {
+        let e = s.apply(Edit::SetPost(Some(bad.into()))).unwrap_err().0;
+        assert!(e.contains(bad), "{e}");
+    }
+    assert_eq!(s.project.post, None);
+    // A machine that names no post: one has to be chosen.
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    std::fs::write(
+        d.join("machines/mill.machine.toml"),
+        "format = 'fluut.machine/1'\nid = 'shop/mill'\nversion = '1.0'\n",
+    )
+    .unwrap();
+    s.reload_definitions();
+    s.apply(Edit::SetMachine("shop/mill@1".into())).unwrap();
+    let e = s.post_in_use().unwrap_err();
+    assert_eq!(e.code, "post.none");
+    assert!(e.message.contains("shop/mill@1"), "{}", e.message);
+}
+
+/// The names of a program of several files (#69): one rule for the window,
+/// the command line and scripts.
+#[test]
+fn a_program_of_several_files_numbers_them_from_the_second() {
+    use fluut_core::post_files;
+    let names = |p: &str, n| -> Vec<String> {
+        post_files(std::path::Path::new(p), n)
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect()
+    };
+    assert_eq!(names("d/out.ngc", 1), ["d/out.ngc"]);
+    assert_eq!(
+        names("d/out.ngc", 3),
+        ["d/out.ngc", "d/out.2.ngc", "d/out.3.ngc"]
+    );
+    assert_eq!(names("out", 2), ["out", "out.2"]);
+}
+
 /// #95: a machine file removed while the project is open stops the
 /// calculation with the error that names it, not a guess.
 #[test]

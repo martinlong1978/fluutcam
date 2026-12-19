@@ -5,7 +5,7 @@
 //! ```text
 //! fluut calc <project> [--tools <file>]...
 //! fluut sim <project> [--tools <file>]... [--error <mm>]
-//! fluut post <project> --post <id> -o <file> [--tools <file>]... [--date <d>] [--time <t>]
+//! fluut post <project> [--post <id>] -o <file> [--tools <file>]... [--date <d>] [--time <t>]
 //! fluut run <script> [<project>] [--tools <file>]... [--date <d>] [--time <t>] [-- <args>...]
 //! fluut model update <project> [--model <id>] [--tools <file>]...
 //! fluut recover <project> [--discard]
@@ -59,7 +59,7 @@ mod tools_cmd;
 
 use fluut_core::settings::{Settings, settings_path};
 use fluut_core::update::{self, Channel, Outcome, UpdateError};
-use fluut_core::{JobReport, JobState, PostOptions, Session, Targets};
+use fluut_core::{JobReport, JobState, PostOptions, Session, Targets, post_files};
 use fluut_model::{Diagnostic, Severity};
 use std::io::Write;
 use std::path::PathBuf;
@@ -68,7 +68,7 @@ use std::process::ExitCode;
 const USAGE: &str = "usage:
   fluut calc <project> [--tools <file>]...
   fluut sim <project> [--tools <file>]... [--error <mm>]
-  fluut post <project> --post <id> -o <file> [--tools <file>]... [--date <yyyy-mm-dd>] [--time <hh:mm:ss>]
+  fluut post <project> [--post <id>] -o <file> [--tools <file>]... [--date <yyyy-mm-dd>] [--time <hh:mm:ss>]
   fluut run <script> [<project>] [--tools <file>]... [--date <yyyy-mm-dd>] [--time <hh:mm:ss>] [-- <args>...]
   fluut model update <project> [--model <geometry id>] [--tools <file>]...
   fluut recover <project> [--discard]
@@ -522,13 +522,33 @@ fn sim(a: &Args) -> ExitCode {
 }
 
 fn post(a: &Args) -> ExitCode {
-    let (Some(id), Some(out)) = (&a.post, &a.output) else {
-        eprintln!("fluut: post needs --post <id> and -o <file>\n{USAGE}");
+    let Some(out) = &a.output else {
+        eprintln!("fluut: post needs -o <file>\n{USAGE}");
         return ExitCode::from(2);
     };
     let mut s = match open(a) {
         Ok(s) => s,
         Err(c) => return c,
+    };
+    // Without --post, the project's post: the one chosen in it, else its
+    // machine's (#69).
+    let id = match &a.post {
+        Some(id) => id.clone(),
+        None => match s.post_in_use() {
+            Ok(p) => {
+                let whose = if p.from_machine {
+                    "the machine's"
+                } else {
+                    "chosen in the project"
+                };
+                outln!("post {} ({whose})", p.reference);
+                p.reference
+            }
+            Err(d) => {
+                print_diags(&[d]);
+                return ExitCode::from(1);
+            }
+        },
     };
     let (date, time) = now_utc();
     let opts = PostOptions {
@@ -538,7 +558,7 @@ fn post(a: &Args) -> ExitCode {
     };
     // Built-in posts, then the project's `posts/` (D06 §4.1).
     let store = s.library.mem_store(fluut_model::library::DefKind::Post);
-    match s.post(id, &store, &opts) {
+    match s.post(&id, &store, &opts) {
         Ok((output, reports)) => {
             for r in &reports {
                 report(&s, r);
@@ -551,13 +571,9 @@ fn post(a: &Args) -> ExitCode {
                     eprintln!("  {d}");
                 }
             }
-            for (i, text) in output.files.iter().enumerate() {
-                let path = if i == 0 {
-                    out.clone()
-                } else {
-                    numbered(out, i + 1)
-                };
-                if let Err(e) = std::fs::write(&path, text) {
+            let paths = post_files(out, output.files.len());
+            for (path, text) in paths.iter().zip(&output.files) {
+                if let Err(e) = std::fs::write(path, text) {
                     eprintln!("fluut: cannot write {}: {e}", path.display());
                     return ExitCode::from(1);
                 }
@@ -570,18 +586,6 @@ fn post(a: &Args) -> ExitCode {
             ExitCode::from(1)
         }
     }
-}
-
-/// `out.ngc` → `out.2.ngc` for the files after the first.
-fn numbered(p: &std::path::Path, n: usize) -> PathBuf {
-    let stem = p
-        .file_stem()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let name = match p.extension() {
-        Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
-        None => format!("{stem}.{n}"),
-    };
-    p.with_file_name(name)
 }
 
 /// The current UTC date and time, for the output header.
@@ -641,10 +645,6 @@ mod tests {
         assert!(parse(["sim", "p", "--error", "-1"].into_iter().map(String::from)).is_err());
         assert_eq!(clock(59.6), "1:00");
         assert_eq!(clock(3725.0), "1:02:05");
-        assert_eq!(
-            numbered(std::path::Path::new("d/out.ngc"), 2),
-            PathBuf::from("d/out.2.ngc")
-        );
     }
 }
 

@@ -72,8 +72,6 @@ pub struct UiState {
     pub stage: Stage,
     pub selection: Selection,
     pub dark: bool,
-    /// The post Post uses (the dropdown of the Post stage).
-    pub post_id: String,
     /// The row of the Setup inspector that Stock or Work zero pointed at:
     /// the message id of its name.
     pub inspector_focus: Option<&'static str>,
@@ -165,7 +163,6 @@ impl Default for UiState {
             stage: Stage::default(),
             selection: Selection::None,
             dark: true,
-            post_id: "fluut/linuxcnc".into(),
             inspector_focus: None,
             show_about: false,
             show_settings: false,

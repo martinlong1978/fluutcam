@@ -57,7 +57,12 @@ ribbon-work-zero = Work zero
 ribbon-calculate-selected = Calculate selected
 ribbon-calculate-all = Calculate all
 ribbon-post = Post
-ribbon-post-processor = Post processor
+ribbon-choose-post = Post processor
+post-of-machine = { $name } (the machine's)
+post-none = Choose a post
+post-tooltip-machine = The program is written for the machine's post. Choose another one to keep it with this project.
+post-tooltip-chosen = Chosen for this project. Choosing another machine goes back to that machine's post.
+post-tooltip-none = The project's machine names no post: choose one.
 ribbon-cancel = Cancel
 ribbon-simulate = Simulate
 ribbon-step-back = Step back
@@ -114,6 +119,7 @@ palette-none = No command matches.
 palette-place = { $stage } › { $group }
 palette-place-view = View
 palette-base-on = Base on { $name }
+palette-choose-post = Post processor: { $name }
 
 # Dock tabs
 tab-browser = Browser
@@ -673,6 +679,8 @@ help-setup-mirror-axis = Flips the model across its own plane square to this axi
 # Why a command is greyed out: the end of its tooltip (#27).
 why-no-project = Open a project first.
 why-already-based-on = The Setup is already based on that one.
+why-post-in-use = This is the post in use.
+why-no-post = No post: choose one beside the button, or name one in the machine.
 why-busy = Wait for the running job to finish, or cancel it.
 why-nothing-running = No job is running.
 why-nothing-to-undo = There is nothing to undo.

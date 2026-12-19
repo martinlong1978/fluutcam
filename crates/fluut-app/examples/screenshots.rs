@@ -622,7 +622,11 @@ enabled = false
                 r.click("Don't save");
             }
             r.settle();
-            r.app().ui.post_id = "user/no-arcs".into();
+            let post = Some("user/no-arcs@1".to_owned());
+            r.app().jobs.edit(fluut_app::jobs::Edit::Model(
+                fluut_model::edit::Edit::SetPost(post),
+            ));
+            r.settle();
             r.click("POST");
             r.ask(DialogKind::PostOutput, "block-no-arcs.ngc");
             r.click("Post");

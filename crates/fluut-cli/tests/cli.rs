@@ -820,6 +820,48 @@ fn reference_projects_simulate_clean() {
     assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));
 }
 
+/// Without `--post` the project's post is used: the one chosen in it, else
+/// its machine's (#69). `--post` wins.
+#[test]
+fn the_post_comes_from_the_project_then_its_machine() {
+    let d = tmp("post-default");
+    copy_dir(&here("projects/block"), &d);
+    let file = d.join("block.fluut");
+    let out = d.join("out.nc");
+    let run = |extra: &[&str]| {
+        let mut args = vec!["post", file.to_str().unwrap(), "-o", out.to_str().unwrap()];
+        args.extend(extra);
+        let o = fluut(&args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        (
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            std::fs::read_to_string(&out).unwrap(),
+        )
+    };
+    let (said, text) = run(&[]);
+    assert!(
+        said.contains("post fluut/gcode@1 (the machine's)"),
+        "{said}"
+    );
+    assert!(text.contains("(Post: fluut/gcode)"), "{text}");
+    let mut s = Session::open(&file, &[]).unwrap();
+    s.apply(fluut_model::edit::Edit::SetPost(Some(
+        "fluut/linuxcnc@1".into(),
+    )))
+    .unwrap();
+    s.save().unwrap();
+    drop(s);
+    let (said, text) = run(&[]);
+    assert!(
+        said.contains("post fluut/linuxcnc@1 (chosen in the project)"),
+        "{said}"
+    );
+    assert!(text.contains("(Post: fluut/linuxcnc)"), "{text}");
+    let (said, text) = run(&["--post", "fluut/gcode"]);
+    assert!(!said.contains("post fluut/"), "{said}");
+    assert!(text.contains("(Post: fluut/gcode)"), "{text}");
+}
+
 #[test]
 fn errors_and_usage() {
     let d = tmp("errors");

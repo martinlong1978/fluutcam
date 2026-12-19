@@ -75,6 +75,33 @@ pub struct PostOptions {
     pub notes: String,
 }
 
+/// The post a project's programs are written with (#69).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PostInUse {
+    /// `id@major`.
+    pub reference: String,
+    /// It is the machine's own post: none is chosen in the project.
+    pub from_machine: bool,
+}
+
+/// The files of a program of `count` files whose first is `first`:
+/// `out.ngc`, `out.2.ngc`, `out.3.ngc`, ….
+pub fn post_files(first: &Path, count: usize) -> Vec<PathBuf> {
+    let stem = first
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let numbered = |n: usize| match first.extension() {
+        Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
+        None => format!("{stem}.{n}"),
+    };
+    (1..=count)
+        .map(|n| match n {
+            1 => first.to_path_buf(),
+            n => first.with_file_name(numbered(n)),
+        })
+        .collect()
+}
+
 /// Where definitions come from besides the built-in layer.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct OpenOptions {
@@ -545,6 +572,7 @@ impl Session {
     /// load is refused (#95).
     pub fn apply(&mut self, edit: Edit) -> Result<Outcome, EditError> {
         self.check_machines(&edit)?;
+        self.check_post(&edit)?;
         let edit = self.with_pick_names(edit);
         self.apply_as_is(edit)
     }
@@ -929,6 +957,48 @@ impl Session {
     /// cannot load (#95).
     pub fn machine_errors(&self) -> Vec<Diagnostic> {
         self.project_machine().err().into_iter().collect()
+    }
+
+    /// The post of the project's programs when none is named (#69): the one
+    /// chosen in the project, else its machine's. The window, the command
+    /// line and scripts all use it.
+    pub fn post_in_use(&self) -> Result<PostInUse, Diagnostic> {
+        if let Some(p) = &self.project.post {
+            return Ok(PostInUse {
+                reference: p.clone(),
+                from_machine: false,
+            });
+        }
+        let machine = self.project_machine()?;
+        let reference = machine.fields.post.ok_or_else(|| {
+            Diagnostic::error(
+                "post.none",
+                format!(
+                    "no post is chosen, and the project's machine `{}` names none: choose a post",
+                    self.project.machine
+                ),
+            )
+        })?;
+        Ok(PostInUse {
+            reference,
+            from_machine: true,
+        })
+    }
+
+    /// Refuses an edit that chooses a post the library cannot load.
+    fn check_post(&self, edit: &Edit) -> Result<(), EditError> {
+        match edit {
+            Edit::SetPost(Some(p)) => {
+                let cannot = |e: String| EditError(format!("the post `{p}` cannot be loaded: {e}"));
+                let r = DefRef::parse(p).map_err(|e| cannot(e.to_string()))?;
+                let store = self.library.mem_store(DefKind::Post);
+                let resolved = resolve_post(&store, &r, None).map_err(|e| cannot(e.to_string()))?;
+                Post::load(&resolved).map_err(|e| cannot(e.to_string()))?;
+                Ok(())
+            }
+            Edit::Group { edits, .. } => edits.iter().try_for_each(|e| self.check_post(e)),
+            _ => Ok(()),
+        }
     }
 
     /// Refuses an edit that names a machine the library cannot load, or
@@ -1759,7 +1829,7 @@ impl Session {
         if !errors.is_empty() {
             return Err(errors);
         }
-        let mut job = self.post_job(&resolved, post_id, opts, &machine, &turns);
+        let mut job = self.post_job(&resolved, &r.id, opts, &machine, &turns);
         if setups.is_some() {
             let names: Vec<&str> = project
                 .setups

@@ -20,21 +20,17 @@ fn dir_of(jobs: &Jobs) -> Option<PathBuf> {
         .and_then(|s| s.path.parent().map(PathBuf::from))
 }
 
-/// The posts Post offers: the open project's (built-in and its own), else
-/// the built-in ones.
-pub fn post_choices(jobs: &Jobs) -> Vec<crate::posts::PostChoice> {
-    jobs.snapshot
-        .as_ref()
-        .map_or_else(|| crate::posts::choices().to_vec(), |s| s.posts.clone())
-}
-
-/// The extension of the files post `id` writes.
-fn post_extension(jobs: &Jobs, id: &str) -> String {
-    crate::posts::extension_in(&post_choices(jobs), id)
+/// The extension of the files the project's post writes.
+fn post_extension(jobs: &Jobs) -> String {
+    let snap = jobs.snapshot.as_ref();
+    snap.map_or_else(
+        || "nc".to_owned(),
+        |s| crate::posts::extension_in(&s.posts, s.post_id()),
+    )
 }
 
 /// The name a save dialog offers for `kind`.
-fn name_for(jobs: &Jobs, state: &UiState, kind: DialogKind) -> String {
+fn name_for(jobs: &Jobs, kind: DialogKind) -> String {
     let project = || {
         jobs.snapshot
             .as_ref()
@@ -46,7 +42,7 @@ fn name_for(jobs: &Jobs, state: &UiState, kind: DialogKind) -> String {
                 .snapshot
                 .as_ref()
                 .and_then(|s| s.path.file_stem().map(|n| n.to_string_lossy().into_owned()));
-            let ext = post_extension(jobs, &state.post_id);
+            let ext = post_extension(jobs);
             format!("{}.{ext}", stem.unwrap_or_else(|| "output".to_owned()))
         }
         _ => project(),
@@ -54,8 +50,8 @@ fn name_for(jobs: &Jobs, state: &UiState, kind: DialogKind) -> String {
 }
 
 /// Opens the dialog of `kind`, in the project's folder.
-pub fn ask(jobs: &Jobs, state: &UiState, dialogs: &mut Dialogs, kind: DialogKind) {
-    let name = name_for(jobs, state, kind);
+pub fn ask(jobs: &Jobs, dialogs: &mut Dialogs, kind: DialogKind) {
+    let name = name_for(jobs, kind);
     dialogs.request(kind, dir_of(jobs), &name);
 }
 
@@ -462,7 +458,7 @@ pub fn unsaved_prompt(
     match step {
         Step::Wait => {}
         Step::Save => jobs.save(),
-        Step::AskPath => ask(jobs, state, dialogs, DialogKind::SaveAs),
+        Step::AskPath => ask(jobs, dialogs, DialogKind::SaveAs),
         Step::SaveAs(p) => jobs.save_as(p),
         Step::Run(next) => {
             run(ctx, jobs, state, next);
@@ -496,11 +492,14 @@ pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Pick
         (K::PostOutput, None) => {
             let mut output = p.path;
             if output.extension().is_none() {
-                output.set_extension(post_extension(jobs, &state.post_id));
+                output.set_extension(post_extension(jobs));
             }
+            let Some(post) = jobs.snapshot.as_ref().and_then(|s| s.post.clone()) else {
+                return;
+            };
             let (date, time) = (state.clock)();
             jobs.post(PostRequest {
-                post: state.post_id.clone(),
+                post: post.reference,
                 output,
                 date,
                 time,

@@ -26,7 +26,8 @@ pub enum Edit {
     SetName(String),
     /// `mm` or `inch`.
     SetUnits(String),
-    /// The project's machine, `id@major` (#95): never empty.
+    /// The project's machine, `id@major` (#95): never empty. Another
+    /// machine drops the chosen post, which was chosen for the old one.
     SetMachine(String),
     /// Replaces the tool library references (D06 §7.2.1).
     SetToolLibraries(Vec<String>),
@@ -94,6 +95,9 @@ pub enum Edit {
         label: String,
         edits: Vec<Edit>,
     },
+    /// The post chosen for the project's programs, `id@major` (#69);
+    /// `None` for the machine's own.
+    SetPost(Option<String>),
 }
 
 impl Edit {
@@ -156,6 +160,7 @@ impl Edit {
             Edit::SetName(_) => "Rename project".into(),
             Edit::SetUnits(_) => "Change units".into(),
             Edit::SetMachine(_) => "Change project machine".into(),
+            Edit::SetPost(_) => "Choose post".into(),
             Edit::SetToolLibraries(_) => "Change tool libraries".into(),
             Edit::AddGeometry { .. } => "Add geometry".into(),
             Edit::SetGeometry { id, .. } => format!("Update geometry {id}"),
@@ -283,7 +288,17 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
                 return e("a project always has a machine: name one");
             }
             crate::defs::DefRef::parse(m).map_err(|x| EditError(format!("`{m}`: {x}")))?;
+            if *m != p.machine {
+                p.post = None;
+            }
             p.machine = m.clone();
+            ch.insert("project".into());
+        }
+        Edit::SetPost(post) => {
+            if let Some(r) = post {
+                crate::defs::DefRef::parse(r).map_err(|x| EditError(format!("`{r}`: {x}")))?;
+            }
+            p.post = post.clone();
             ch.insert("project".into());
         }
         Edit::SetToolLibraries(refs) => {

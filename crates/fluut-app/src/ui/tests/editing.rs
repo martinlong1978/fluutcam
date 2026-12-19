@@ -775,7 +775,7 @@ fn a_pocket_from_new_project_to_gcode_matches_a_hand_written_project() {
     let s = snapshot(&mut h);
     assert!(s.paths.contains_key("t1"), "{:?}", s.diagnostics("t1"));
     stage(&mut h, "POST");
-    let out = d.join("e2e.ngc");
+    let out = d.join("e2e.nc");
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
     button(&h, "Post").click();
     settle(&mut h);
@@ -789,10 +789,10 @@ fn a_pocket_from_new_project_to_gcode_matches_a_hand_written_project() {
     let mut j = Jobs::start(|| {});
     j.open(file);
     j.wait();
-    let ref_out = by_hand.join("e2e.ngc");
+    let ref_out = by_hand.join("e2e.nc");
     let (date, time) = fixed_clock();
     j.post(crate::jobs::PostRequest {
-        post: "fluut/linuxcnc".into(),
+        post: "fluut/gcode".into(),
         output: ref_out.clone(),
         date,
         time,

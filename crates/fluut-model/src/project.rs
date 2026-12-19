@@ -34,7 +34,7 @@ use std::sync::Arc;
 /// [`PROJECT_MINOR`] and runs the migrations of older minors.
 pub const PROJECT_FORMAT: &str = "fluut.project";
 pub const PROJECT_MAJOR: u32 = 1;
-pub const PROJECT_MINOR: u32 = 2;
+pub const PROJECT_MINOR: u32 = 3;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Project {
@@ -44,6 +44,9 @@ pub struct Project {
     /// The machine of every Setup that names none, `id@major` (#95). Never
     /// empty: a file without it is not read.
     pub machine: String,
+    /// The post chosen for the project's programs, `id@major` (#69).
+    /// `None`: the machine's own post. A change of machine drops it.
+    pub post: Option<String>,
     /// Tool library files the project uses besides its `tools/` folder
     /// (D06 §7.2.1), as written: relative to the project file with `/`,
     /// or absolute. In load order; empty is not written.
@@ -62,6 +65,7 @@ impl Project {
             name: name.to_owned(),
             units: DisplayUnit::Mm,
             machine: machine.to_owned(),
+            post: None,
             tool_libraries: Vec::new(),
             geometry: Vec::new(),
             setups: Vec::new(),
