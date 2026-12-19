@@ -723,7 +723,10 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
     );
     let p = Palette::get(state.dark);
     let posts = super::project::post_choices(jobs);
-    shortcuts(ui.ctx(), &vm, jobs, state, dialogs);
+    // The palette has the keys while it is open.
+    if state.palette.is_none() {
+        shortcuts(ui.ctx(), &vm, jobs, state, dialogs);
+    }
     stage_tabs(ui, state, p);
     ui.add_space(6.0);
     let mut clicked = Vec::new();

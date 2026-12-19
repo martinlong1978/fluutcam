@@ -241,3 +241,19 @@ fn a_toolpath_type_a_setup_cannot_hold_is_not_listed() {
         }
     }
 }
+
+#[test]
+fn the_row_stops_at_both_ends() {
+    let mut s = PaletteState::default();
+    s.step(-1, 5);
+    assert_eq!(s.selected, 0);
+    s.step(1, 5);
+    s.step(1, 5);
+    assert_eq!(s.selected, 2);
+    s.step(10, 5);
+    assert_eq!(s.selected, 4);
+    s.clamp(3);
+    assert_eq!(s.selected, 2);
+    s.clamp(0);
+    assert_eq!(s.selected, 0);
+}
