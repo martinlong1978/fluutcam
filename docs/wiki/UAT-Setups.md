@@ -835,5 +835,6 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Look at the toolpath icons of the new Setup.
   3. Click **Undo**.
   4. Change the **Stock to leave** of the 3D pocket in "Top" to `1`, then select the new Setup's toolpath and click **Calculate selected**.
-- **Expected:** Step 2: the new Setup's 3D pocket is out of date (amber), because the stock it starts from turns with "Top". Step 3: it is up to date again. Step 4: the 3D pocket in "Top" is calculated first, then the new Setup's toolpath.
+  5. Set that **Stock to leave** back to `0.5` and calculate all. Change the **Machining tolerance** of the 3D pocket in "Top" to `0.05`, look at the new Setup's toolpath icon, and calculate all.
+- **Expected:** Step 2: the new Setup's 3D pocket is out of date (amber), because the stock it starts from turns with "Top". Step 3: it is up to date again. Step 4: the 3D pocket in "Top" is calculated first, then the new Setup's toolpath. Step 5: the new Setup's toolpath goes out of date, and once calculated it still has no pass over the long side face at the level "Top" cut it to.
 - [ ] Pass

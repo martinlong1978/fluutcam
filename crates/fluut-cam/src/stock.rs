@@ -84,6 +84,9 @@ pub struct LayeredStock {
     /// The top of the material over a grid (#47); `None` for a stock made
     /// without one, whose layers alone hold the material.
     map: Option<TopMap>,
+    /// The largest tolerance of the toolpaths that shaped the stock, mm
+    /// ([`LayeredStock::shaped_to`]).
+    coarsest: f64,
     /// Regions the map has cleared, by level.
     memo: Memo,
 }
@@ -146,6 +149,7 @@ impl LayeredStock {
                 b.max.y(),
                 b.max.z(),
             )),
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -159,6 +163,7 @@ impl LayeredStock {
             levels,
             bottom: 0.0,
             map: Some(TopMap::cylindrical(radius, x0, x1)),
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -177,6 +182,21 @@ impl LayeredStock {
             m.carve(result.segments(), tool);
             self.memo = Memo::default();
         }
+    }
+
+    /// Records that a toolpath of tolerance `tol` shaped this stock. What
+    /// it cut lies up to its tolerance past its tool, and a child Setup's
+    /// stock keeps the largest (#55).
+    pub fn shaped_to(&mut self, tol: f64) {
+        self.coarsest = self.coarsest.max(tol);
+    }
+
+    /// The tolerance to which a toolpath of tolerance `tol` knows this
+    /// stock: the larger of its own and those of the toolpaths that shaped
+    /// it. Rest roughing leaves material less than twice this thick, beside
+    /// a cut ([`rest_material`]) and above a level ([`rest_level`]).
+    pub fn rest_tolerance(&self, tol: f64) -> f64 {
+        self.coarsest.max(tol)
     }
 
     /// The cells the map has cleared down to `lo`, as a region in the
@@ -425,9 +445,9 @@ impl LayeredStock {
     /// it. At a quarter turn the child's slabs also end at the parent's
     /// walls along X (`walls_along_x`), which makes those walls exact
     /// floors of the child (#55). Cylindrical stock becomes its
-    /// [`LayeredStock::revolved`] outline, which no turn changes. The layers are first cut by the
-    /// map ([`LayeredStock::baked`]), and the child gets the map turned
-    /// into its frame ([`TopMap::turned`]).
+    /// [`LayeredStock::revolved`] outline, which no turn changes. The
+    /// layers are first cut by the map ([`LayeredStock::baked`]), and the
+    /// child gets the map turned into its frame ([`TopMap::turned`]).
     pub fn reframed(&self, turn: f64) -> LayeredStock {
         let map = self.map.as_ref().map(|m| m.turned(self.bottom, turn));
         if self.frame == StockFrame::Cylindrical {
@@ -435,6 +455,7 @@ impl LayeredStock {
             if map.is_some() {
                 out.map = map;
             }
+            out.coarsest = self.coarsest;
             return out;
         }
         let (s, c) = sin_cos_deg(turn);
@@ -444,6 +465,7 @@ impl LayeredStock {
         let base = self.baked();
         let mut out = base.reframed_layers(s, c);
         out.map = map;
+        out.coarsest = self.coarsest;
         out
     }
 
@@ -479,6 +501,7 @@ impl LayeredStock {
                 levels,
                 bottom: -self.top(),
                 map: None,
+                coarsest: 0.0,
                 memo: Memo::default(),
             };
         }
@@ -509,6 +532,7 @@ impl LayeredStock {
                 levels,
                 bottom: 0.0,
                 map: None,
+                coarsest: 0.0,
                 memo: Memo::default(),
             };
         }
@@ -535,6 +559,7 @@ impl LayeredStock {
             levels,
             bottom: z_lo,
             map: None,
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -551,6 +576,7 @@ impl LayeredStock {
                 levels,
                 bottom: 0.0,
                 map: None,
+                coarsest: 0.0,
                 memo: Memo::default(),
             };
         }
@@ -580,6 +606,7 @@ impl LayeredStock {
             levels,
             bottom: -rho,
             map: Some(TopMap::revolved(pieces)),
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -620,8 +647,8 @@ pub fn rest_material(window: &Region2, region: &Region2, tol: f64) -> Region2 {
     window.intersect(region).offset(-2.0 * tol)
 }
 
-/// The height from which a level at `z` takes rest material, for a
-/// toolpath of tolerance `tol`: material less than twice the tolerance
+/// The height from which a level at `z` takes rest material, for the
+/// tolerance `tol` of [`LayeredStock::rest_tolerance`]: material less than twice the tolerance
 /// above a level is not stock to rough, as [`rest_material`] drops
 /// slivers that narrow beside a cut. A wall cut by an earlier Setup lies
 /// up to a tolerance past the tool, and turned a quarter it is a floor

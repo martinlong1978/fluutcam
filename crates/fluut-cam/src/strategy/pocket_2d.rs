@@ -11,6 +11,7 @@ use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::{Region2, Seg2};
+use crate::stock::{rest_level, rest_material};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::{Point2, Vec2};
 use fluut_model::Diagnostic;
@@ -159,16 +160,16 @@ impl ToolpathType for Pocket2d {
         // positions within R of the stock left between it and the level
         // above (D15 §4); levels that meet the same stock share passes.
         let windows = match (p.geometry.rest_previous, input.in_process) {
-            (true, Some(st)) => Some(
-                st.windows(
-                    &zs.iter()
-                        .map(|&z| crate::stock::rest_level(z, tol))
+            (true, Some(st)) => {
+                let tol = st.rest_tolerance(tol);
+                let from: Vec<f64> = zs.iter().map(|&z| rest_level(z, tol)).collect();
+                Some(
+                    st.windows(&from)
+                        .iter()
+                        .map(|w| rest_material(w, &clear, tol))
                         .collect::<Vec<_>>(),
                 )
-                .iter()
-                .map(|w| crate::stock::rest_material(w, &clear, tol))
-                .collect::<Vec<_>>(),
-            ),
+            }
             _ => None,
         };
         let mut safe: Vec<Region2> = Vec::new();

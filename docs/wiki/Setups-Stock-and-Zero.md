@@ -155,7 +155,7 @@ A Setup with stock "from previous" starts from the material its parent's toolpat
 - **Other angles:** the parent's stock in slices up to 1 mm high, each slice the boxes round its material, cut down by the parent's grid turned into the new frame ([Known limits](Known-Limits#calculating)).
 - **After a rotary Setup:** the solid of revolution the rotary toolpaths left.
 
-A rest roughing does not cut material less than twice its tolerance thick above a level: the parent's tolerance leaves that much on the faces it cut.
+A 2-D or 3-D rest roughing does not cut material thinner than twice the tolerance, above a level or beside a wall, because each toolpath can leave up to its tolerance on the faces it cut. The tolerance is the largest of its own **Machining tolerance** and those of all the toolpaths that left the stock, in this Setup and in the ones it carries on from.
 
 When the parent changes (its index angle, its stock, or a toolpath that cuts), the new Setup's toolpaths that use the stock are out of date, and **Calculate** calculates the parent's toolpaths first.
 

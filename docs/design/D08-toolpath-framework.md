@@ -301,8 +301,11 @@ impl LayeredStock {
   layer), the strategies need tops and regions only, and a 2-D grid costs far less to update.
 - Rest roughing: at each level, the region to clear = `remaining(z) ∩ machinable(z)`.
   `remaining` is read from `rest_level(z, tol) = z + 2·tol` (2026-12-10, #55): material less
-  than twice the toolpath's tolerance above a level is not rest, as `rest_material` drops
-  slivers that narrow beside a wall. A swept region is the tool radius less the tolerance, so a
+  than twice the tolerance above a level is not rest, as `rest_material` drops slivers that
+  narrow beside a wall. For both, `tol` is `LayeredStock::rest_tolerance`: the largest of the
+  toolpath's own machining tolerance and those of every stock-updating toolpath that shaped the
+  stock, which `shaped_to` records and `reframed` carries into a child Setup (2026-12-19).
+  `rotary_rough` does not use it: the radii its earlier layers leave are exact. A swept region is the tool radius less the tolerance, so a
   wall an earlier toolpath cut lies up to a tolerance past the tool; turned a quarter into a
   child Setup it is a floor, and without the margin the child's level on that face would see
   that sliver and cut a pass over the whole face.

@@ -1941,7 +1941,8 @@ fn carried_stock(
 
 /// Takes what `result` cut out of `stock` (D08 §7): out of its top map for
 /// every type that cuts, and out of its layers for the 2-D and roughing
-/// types (#47).
+/// types (#47). The stock keeps the toolpath's tolerance, for the rest
+/// roughing that reads it (#55).
 fn update_stock(
     stock: &mut LayeredStock,
     result: &ToolpathResult,
@@ -1949,9 +1950,10 @@ fn update_stock(
     tool: &fluut_model::tools::Tool,
     rs: &ResolvedSetup,
 ) {
+    let p = resolve(&t.params, tool, rs.material.as_deref());
+    let tol = p.passes.machining_tolerance.max(1e-4);
+    stock.shaped_to(tol);
     if t.kind().updates_layers() {
-        let p = resolve(&t.params, tool, rs.material.as_deref());
-        let tol = p.passes.machining_tolerance.max(1e-4);
         stock.apply(result, Sweep::of(tool), tol);
     }
     stock.carve(result, &Profile::of(tool));

@@ -575,3 +575,20 @@ fn a_quarter_turn_ends_the_slabs_at_the_walls_the_parent_cut() {
         );
     }
 }
+
+#[test]
+fn the_coarsest_tolerance_goes_with_the_stock() {
+    let mut s = stepped();
+    assert_eq!(s.rest_tolerance(0.01), 0.01);
+    s.shaped_to(0.05);
+    s.shaped_to(0.02);
+    let mut c = LayeredStock::cylindrical(25.0, 0.0, 100.0);
+    c.shaped_to(0.05);
+    for deg in [0.0, 45.0, 90.0, 180.0] {
+        for parent in [&s, &c] {
+            let f = parent.reframed(deg);
+            assert_eq!(f.rest_tolerance(0.01), 0.05, "{deg}");
+            assert_eq!(f.rest_tolerance(0.1), 0.1, "{deg}");
+        }
+    }
+}

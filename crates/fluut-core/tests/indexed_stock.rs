@@ -244,3 +244,56 @@ fn editing_the_parents_rough_makes_the_rest_of_the_child_stale() {
     let ids: Vec<&str> = r.iter().map(|r| r.toolpath.as_str()).collect();
     assert_eq!(ids, ["r1", "r2"]);
 }
+
+/// `PROJECT` at `angle` degrees, with the rough of `s1` at the machining
+/// tolerance `parent` and the rest rough of `s2` at `child`.
+fn tolerances(name: &str, angle: &str, parent: f64, child: f64) -> Session {
+    let text = PROJECT.replace("ANGLE", angle);
+    let mut parts = text.split("    stock_to_leave = 0.5\n");
+    let (a, b, c) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    let line = |t: f64| format!("    stock_to_leave = 0.5\n    machining_tolerance = {t}\n");
+    open(name, &format!("{a}{}{b}{}{c}", line(parent), line(child)))
+}
+
+#[test]
+fn a_coarser_parent_tolerance_does_not_bring_the_face_pass_back() {
+    // The rough of `s1` leaves its walls up to 0.05 mm past the tool. The
+    // rest rough at 0.01 reads the stock from twice the larger of the two
+    // tolerances above each level, so it still cuts no pass on the face.
+    let mut s = tolerances("indexed-coarse-parent", "90", 0.05, 0.01);
+    all_done(&mut s);
+    let r2 = s.result("r2").unwrap();
+    let at_face = cut_between(&r2, 25.4, 25.6);
+    assert!(at_face < 1.0, "{at_face} mm cut at the face");
+}
+
+#[test]
+fn changing_the_parents_tolerance_makes_the_rest_of_the_child_stale() {
+    use fluut_model::params::{Num, PValue};
+    let mut s = tolerances("indexed-parent-tolerance", "90", 0.05, 0.01);
+    all_done(&mut s);
+    assert!(!s.is_stale("r2"));
+    s.project
+        .toolpath_mut("r1")
+        .unwrap()
+        .params
+        .set(
+            "passes.machining_tolerance",
+            Some(PValue::Num(Num::float(0.02))),
+        )
+        .unwrap();
+    assert!(s.is_stale("r2"));
+}
+
+#[test]
+fn a_coarser_parent_tolerance_is_not_rest_beside_the_walls() {
+    // At the same angle the 0.05 mm is a sliver along every wall, not a
+    // skin on a floor. The same rough again finds nothing to cut.
+    let mut s = tolerances("indexed-coarse-walls", "0", 0.05, 0.01);
+    let (after, alone) = after_and_alone(&mut s);
+    assert!(after < 0.01 * alone, "{after} {alone}");
+}

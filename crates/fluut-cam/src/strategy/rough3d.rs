@@ -138,6 +138,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         (true, Some(s)) => s.clone(),
         _ => LayeredStock::planar(&stock_box),
     };
+    let rest_tol = stock.rest_tolerance(tol);
     let outline = Region2::rect(
         stock_box.min.x(),
         stock_box.min.y(),
@@ -213,7 +214,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         let centres = region.subtract(forbidden_at(l.z));
         steps.check();
         let reach = centres.offset(r);
-        let mut mat = rest_material(&stock.above(rest_level(l.z, tol)), &reach, tol);
+        let mut mat = rest_material(&stock.above(rest_level(l.z, rest_tol)), &reach, rest_tol);
         if let (true, Method::OptimisedLoad { fine: Some(f), .. }) = (l.fine, &method) {
             // Only steps wider than the fine step-down (D15b §4.1).
             mat = mat.offset(-0.5 * f);
@@ -228,7 +229,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                 .map(|s| s.region.offset(stl.max(0.0)))
                 .unwrap_or_default();
             let want = stock
-                .above(rest_level(l.z, tol))
+                .above(rest_level(l.z, rest_tol))
                 .intersect(&outline)
                 .subtract(&section);
             // Inside corners are left by any round tool; a part that holds
