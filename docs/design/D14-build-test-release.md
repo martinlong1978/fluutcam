@@ -214,18 +214,50 @@ has none unless `FLUUT_GIT_COMMIT` is set, so it differs.
 ## 6. Crash reporting [S 06 §6.4]
 
 Panic hook and native crash handler write a minidump-free report (backtrace, versions, OS, last
-log lines; no project data) to the data dir. On next start the user is asked whether to view
-and send it. Sending goes to a project-run endpoint over HTTPS. Off by default.
+log lines; no project data, and the user's home folder masked) to the data dir. On next start the
+user is shown it and may send it. Sending is the user's own GitHub issue, filed from the browser
+with the report on the clipboard (D17 §2.5); FluutCAM runs no endpoint and sends nothing itself.
 
-Built so far, the local part only (`fluut_core::crash`): both programs install a panic hook
-that writes `crash-<time>-<pid>.txt` (panic message and location, thread, backtrace, version
-with commit, OS and architecture) to `<data dir>/crashes`. The data dir is `%LOCALAPPDATA%\FluutCAM`,
+Built so far (`fluut_core::crash`, issue #67): both programs install a panic hook that writes
+`crash-<time>-<pid>.txt` (program, version with commit, OS and architecture, a `Crash:` line
+with the kind of crash, panic message and location, thread, backtrace, and the last 60 lines
+of the log) to `<data dir>/crashes`. Before a report is written, the user's home folder
+(`std::env::home_dir`) becomes `~` everywhere in it, in the panic message and the log lines too;
+on Windows the match ignores case and takes `/` and `\` as the same, and it must end a folder
+name. The data dir is `%LOCALAPPDATA%\FluutCAM`,
 `~/Library/Application Support/FluutCAM` or `$XDG_DATA_HOME/fluutcam`; `FLUUT_DATA_DIR`
-overrides it. On the next start `fluut` says that the last run crashed, where the report is,
-and that nothing was sent, and when run in a terminal offers to print it; `fluutcam` writes the
-same note to stderr. A report is then renamed to `….seen.txt`. **Nothing is sent**; there is no
-endpoint, no opt-in setting and no sending code. Not built yet: the last log lines (the code
-has no logging), a native crash handler, and the in-window dialog (it needs translated texts).
+overrides it. The log tail is read from the end of the window's `logs/fluutcam.log`; `fluut`
+keeps no log, so its reports say so.
+
+**Native crashes** (`crash::native`). The workspace forbids `unsafe`, and an access violation
+or a stack overflow cannot be handled safely inside the process that has it. So `fluutcam`
+watches itself from outside: the process the user starts runs the same program again as a
+child (marked by `FLUUT_CRASH_WATCH=child`) and only waits for it. When the child ends with a
+crash status (a Windows exception code with error severity other than Ctrl+C, such as
+`0xC0000005`, `0xC00000FD` or the fail-fast `0xC0000409` of `abort`; on Unix `SIGSEGV`,
+`SIGBUS`, `SIGILL`, `SIGFPE`, `SIGABRT` or `SIGTRAP`), the watcher writes the report: the
+kind, the exit status and the log tail, and no backtrace. If the child had written a panic
+report first (a panic that then aborted), the watcher adds how it ended to that report
+instead. The watcher exits with the child's status (on Unix, 128 plus the signal). Stops the
+user asks for (`kill`, Task Manager, Ctrl+C) are not crashes. `FLUUT_CRASH_WATCH=0` turns
+the watcher off; `FLUUT_TEST_CRASH` (`panic`, `abort`, `stack-overflow`) crashes the window
+just after its start, for tests and UAT. `fluut` has no watcher: a script or a CI job that
+kills it after a timeout would leave the child running, and std has no way to tie the
+child's life to its parent's without `unsafe`.
+
+**After a restart.** `fluut` says that the last run crashed, where the report is, and that
+nothing was sent, and when run in a terminal offers to print it; a report is then renamed to
+`….seen.txt`. The window shows a dialog instead (`vm::crash`): what happened in plain words,
+the whole report (selectable), Copy report, Open folder, Send… and Dismiss (or Esc), which
+renames the reports to `….seen.txt`. It shows the newest unseen report and counts the
+others. The recovery question of an opened project waits until it is closed.
+
+**Sending.** FluutCAM sends nothing and has no endpoint. Send… copies the report to the
+clipboard and opens `github.com/…/issues/new` in the browser (`crash::issue`), with the label
+`bug`, a title and a short text that hold only the program, version, OS and kind of crash,
+never the report itself, the panic message or the log lines. The user pastes the report,
+reads it and submits it from their own account (D17 §2.5). Uploading from the program stays
+in issue #10.
 
 ## 7. Open-source project setup
 

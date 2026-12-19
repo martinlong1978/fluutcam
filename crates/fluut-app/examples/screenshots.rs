@@ -637,7 +637,40 @@ enabled = false
             r.h.run_steps(30);
         },
     },
+    Shot {
+        name: "crash-report",
+        shows: "The crash report dialog at the start after a crash: what happened, the report, Copy report, Open folder, Send and Dismiss",
+        crop: None,
+        run: |r| {
+            r.app().ui.post_warnings.close();
+            std::fs::create_dir_all("crashes").expect("create crash folder");
+            std::fs::write("crashes/crash-1795000000-4242.txt", CRASH_REPORT)
+                .expect("write the report");
+            r.app().ui.crash = fluut_app::vm::crash::CrashDialog::load(Path::new("crashes"));
+            r.h.run_steps(4);
+        },
+    },
 ];
+
+/// The report in the crash report shot: fixed, so the picture does not
+/// change with the version.
+const CRASH_REPORT: &str = "FluutCAM crash report
+This file stays on your computer. Nothing in it has been sent anywhere,
+and it holds no project data.
+
+Application: fluutcam
+Version: 0.2.0
+Operating system: windows x86_64
+Time (Unix seconds): 1795000000
+Crash: stack overflow
+Exit status: Windows exception code 0xC00000FD
+
+The program stopped without a Rust panic, so there is no backtrace.
+
+Last log lines (from fluutcam.log, at most 60):
+2026-11-04T11:58:02.114Z INFO  fluutcam: FluutCAM 0.2.0 on windows x86_64
+2026-11-04T11:58:02.530Z INFO  fluutcam: graphics adapter: Example GPU (DiscreteGpu, Dx12 backend)
+";
 
 const DATE: &str = "2026-11-04";
 const TIME: &str = "12:00:00";

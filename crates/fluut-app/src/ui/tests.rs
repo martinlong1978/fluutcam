@@ -12,6 +12,7 @@ use fluut_model::project::DisplayUnit;
 use std::time::Duration;
 
 mod based_on;
+mod crash;
 mod editing;
 mod fixtures;
 mod guide;

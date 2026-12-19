@@ -72,7 +72,7 @@ The journal is tied to one version of the project file. If the file was changed 
 **If something else goes wrong.**
 
 - If a save goes wrong, the previous version is in `name.fluut.bak`. Rename it to `name.fluut` to go back.
-- Crash reports are written to a folder on your computer and sent nowhere: `%LOCALAPPDATA%\FluutCAM\crashes` on Windows, `~/Library/Application Support/FluutCAM/crashes` on macOS, `~/.local/share/fluutcam/crashes` on Linux. If FluutCAM crashes, please look at the report and send it with a description if you are willing to; it holds the error, the version and your operating system, and no project data.
+- Crash reports are written to a folder on your computer and sent nowhere: `%LOCALAPPDATA%\FluutCAM\crashes` on Windows, `~/Library/Application Support/FluutCAM/crashes` on macOS, `~/.local/share/fluutcam/crashes` on Linux. After a crash the window shows the report at its next start, before the recovery question. If you are willing to, send it with **Send…**, which opens a new GitHub issue in your browser and puts the report on the clipboard for you to read and paste. It holds the error, the version, your operating system and the last lines of the log, and no project data. See [Troubleshooting](Troubleshooting#crash-reports).
 - The journal sits beside the project and holds only your changes to the project file, not the model files; those are already in the project folder. If you keep projects in version control, leave `*.fluut-autosave` out of it.
 
 See [Known limits](Known-Limits).

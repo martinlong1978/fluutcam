@@ -541,7 +541,7 @@ severity-warning = Warning
 about-version = Version { $version }
 about-tagline = Open-source CAM for CNC milling
 about-licence = Licensed under the MIT or Apache-2.0 licence, at your option.
-about-font = UI font: Noto Sans, SIL Open Font License 1.1.
+about-font = Fonts: Noto Sans, SIL Open Font License 1.1; Hack, MIT License and Bitstream Vera License.
 about-close = Close
 
 # Settings and the update check (spec 06 §6.4)
@@ -676,3 +676,22 @@ post-warnings-intro = The program was written, but the post cannot write everyth
 post-warnings-close = Close
 post-failed-title = Cannot post
 post-failed-intro = Nothing was written: the controller does not accept these lines. Open a row to see where each is.
+
+# Crash report dialog after a restart (issue #67)
+crash-title = FluutCAM stopped unexpectedly
+crash-what-panic = Last time, { $program } found an error in its own code and stopped.
+crash-what-native = Last time, { $program } stopped suddenly: { $kind }. The fault is in FluutCAM or in a driver it uses, such as the graphics driver.
+crash-program-window = the FluutCAM window
+crash-program-cli = the fluut command line
+crash-recover = If you had unsaved changes, open the project again: FluutCAM offers to recover them.
+crash-report-intro = This report stays on this computer. It holds the error, the version, your operating system and the last lines of the log, and no project data.
+crash-earlier = Older reports not shown before: { $count }. They are in the same folder, and Dismiss marks them shown too.
+crash-send-note = Send copies the report and opens a new issue on GitHub in your browser. Nothing is sent until you paste the report there, read it and submit it from your own GitHub account.
+crash-copy = Copy report
+crash-open-folder = Open folder
+crash-send = Send…
+crash-dismiss = Dismiss
+crash-copied = The report is on the clipboard.
+crash-sent = The report is on the clipboard, and the new issue opens in your browser.
+crash-open-failed = Cannot open it: { $error }
+crash-keys = Esc dismisses. The report file stays in the folder.
