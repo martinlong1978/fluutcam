@@ -84,7 +84,11 @@ fn a_right_click_opens_the_menu_of_the_browser_row() {
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     let row = menu_of(&mut h, |h| {
-        h.get_by_label("Pocket floor raster").click_secondary();
+        // The inspector has the name too, at the right.
+        h.get_all_by_label("Pocket floor raster")
+            .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+            .unwrap()
+            .click_secondary();
     });
     let of_clip = menu_of(&mut h, |h| {
         clip(h, "Pocket floor raster").click_secondary();
@@ -247,7 +251,7 @@ fn the_strip_folds_to_one_line() {
     assert!(h.query_by_label("Timeline position").is_none());
     assert!(viewport_height(&h) > before + 20.0);
     // The totals stay.
-    h.get_by_label("–");
+    h.get_by_label("No time yet");
     h.get_by_label("Show the timeline").click();
     h.run_steps(3);
     slider(&h);
@@ -274,7 +278,15 @@ fn a_low_window_keeps_its_viewport() {
         let shown = h.query_by_label("Timeline position").is_some();
         assert_eq!(shown, full, "{size:?}");
         assert!(app(&mut h).ui.timeline.strip.open);
-        assert!(viewport_height(&h) > size.1 * 0.3, "{size:?}");
+        let height = viewport_height(&h);
+        // One line of text in a low window; else the viewport keeps more
+        // than twice the strip.
+        let strip = app(&mut h).ui.timeline.height;
+        if full {
+            assert!(height > 2.0 * strip, "{size:?}: {height} {strip}");
+        } else {
+            assert!(strip <= 28.0, "{size:?}: {strip}");
+        }
     }
 }
 

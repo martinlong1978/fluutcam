@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 /// Below this window height, points, the strip is one line: the viewport
 /// needs the room more.
-const LOW_WINDOW: f32 = 660.0;
+const LOW_WINDOW: f32 = 700.0;
 
 /// Heights of the rows of the strip: Setups, toolpaths, and the lane of
 /// the playhead.
@@ -115,7 +115,11 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
     // The two states have their own panel: a panel keeps its last height.
     let shown = egui::Panel::bottom(if full { "timeline" } else { "timeline_line" })
         .resizable(false)
-        .frame(egui::Frame::new().fill(c(p.base)).inner_margin(6.0))
+        .frame(
+            egui::Frame::new()
+                .fill(c(p.base))
+                .inner_margin(egui::Margin::symmetric(6, if full { 6 } else { 2 })),
+        )
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
             ui.horizontal_top(|ui| {

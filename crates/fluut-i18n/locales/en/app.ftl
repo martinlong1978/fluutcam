@@ -163,6 +163,7 @@ timeline-open = Show the timeline
 timeline-close = Fold the timeline to one line
 timeline-low = The window is too low for the whole timeline
 timeline-empty = Add a toolpath to see the program here.
+timeline-no-time = No time yet
 timeline-at-least = ≥ { $time }
 timeline-setup = { $name } · { $time }
 timeline-setup-indexed = { $name } · A{ $angle }° · { $time }

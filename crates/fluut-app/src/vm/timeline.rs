@@ -145,7 +145,7 @@ pub struct Program {
 fn time_text(secs: f64, missing: usize) -> String {
     match missing {
         0 => clock(secs),
-        _ if secs <= 0.0 => data("–"),
+        _ if secs <= 0.0 => tr("timeline-no-time"),
         _ => tr_args("timeline-at-least", &[("time", &clock(secs))]),
     }
 }
@@ -327,7 +327,7 @@ impl Program {
 
     /// `now / total` in program time, or the total alone.
     pub fn time_text(&self, at: Option<Spot>) -> String {
-        let Some(at) = at else {
+        let Some(at) = at.filter(|_| self.duration > 0.0) else {
             return self.total.clone();
         };
         let now = self.groups[self.clips[at.clip].group].start + at.t;

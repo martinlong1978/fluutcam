@@ -95,7 +95,8 @@ fn a_toolpath_with_no_result_has_no_time_and_the_total_says_so() {
     assert!(p.clips.iter().all(|c| c.start == c.end));
     assert!(p.clips.iter().all(|c| c.status == RowStatus::NotCalculated));
     assert_eq!((p.duration, p.missing), (0.0, 3));
-    assert_eq!(p.total, "–");
+    assert_eq!(p.total, "No time yet");
+    assert_eq!(p.time_text(Some(Spot { clip: 1, t: 0.0 })), p.total);
     // One calculated: the total is at least that.
     let mut j = opened("block");
     j.calculate(CalcTargets::Toolpaths(vec!["t1".into()]));
