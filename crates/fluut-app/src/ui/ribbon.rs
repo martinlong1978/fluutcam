@@ -270,6 +270,7 @@ pub(super) fn vm_for(jobs: &Jobs, state: &UiState, selection: &Selection) -> Rib
             playback: &state.playback,
             path_frame: state.path_frame,
             display: &state.display,
+            strip: state.timeline.strip,
         },
     )
 }
@@ -456,7 +457,8 @@ fn stage_tabs(ui: &mut egui::Ui, state: &mut UiState, p: &Palette) {
 }
 
 /// Runs a view command, if it is enabled: the ribbon, the viewport's context
-/// menu, the view cube's arrows and the toolpath inspector all come here.
+/// menu, the view cube's arrows, the toolpath inspector and the timeline's
+/// fold all come here.
 /// The viewport starts a turn, or draws the other toolpath frame, on its
 /// next frame.
 pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
@@ -471,6 +473,9 @@ pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
             PathFrame::Part => PathFrame::Machine,
             PathFrame::Machine => PathFrame::Part,
         };
+    }
+    if c == Command::Timeline {
+        state.timeline.strip.open = !state.timeline.strip.open;
     }
 }
 
@@ -603,7 +608,10 @@ pub(super) fn run(
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
         Command::LibraryMachines => super::machines::edit_for(state, None),
-        Command::RollClockwise | Command::RollAnticlockwise | Command::MachineAxes => {
+        Command::RollClockwise
+        | Command::RollAnticlockwise
+        | Command::MachineAxes
+        | Command::Timeline => {
             run_view(c, vm, state);
         }
         Command::ToggleBody
@@ -726,6 +734,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             playback: &state.playback,
             path_frame: state.path_frame,
             display: &state.display,
+            strip: state.timeline.strip,
         },
     );
     let p = Palette::get(state.dark);

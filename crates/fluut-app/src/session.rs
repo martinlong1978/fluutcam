@@ -146,6 +146,8 @@ pub struct Snapshot {
     pub linked_files: Vec<fluut_core::watch::LinkedFile>,
     /// Per toolpath: its named picks that are no longer in the model.
     pub broken: BTreeMap<String, Vec<fluut_core::BrokenPick>>,
+    /// The project's machine clamps its rotary axis after an index move.
+    pub rotary_clamp: bool,
 }
 
 /// The directions in W of the model's +X, +Y and +Z.
@@ -1468,6 +1470,10 @@ impl State {
             links: self.links(),
             linked_files: self.session.linked_files(),
             broken,
+            rotary_clamp: self
+                .session
+                .project_machine()
+                .is_ok_and(|m| m.fields.axis.rotary.iter().any(|a| a.clamp.is_some())),
         }
     }
 

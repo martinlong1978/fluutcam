@@ -53,6 +53,8 @@ ribbon-isolate-body = Isolate
 ribbon-show-all-bodies = Show all
 ribbon-measure = Measure
 ribbon-section-view = Section view
+ribbon-timeline = Timeline
+ribbon-timeline-tooltip = Show the whole program along the bottom of the window, with its times. Off: one line with the totals
 ribbon-work-zero = Work zero
 ribbon-calculate-selected = Calculate selected
 ribbon-calculate-all = Calculate all
@@ -160,6 +162,28 @@ sim-findings-rapid = Rapids through stock: { $name }, { $count } places (segment
 sim-findings-holder = Holder touches the stock: { $name }, { $count } places (segments { $segments })
 sim-findings-shank = Shank touches the stock: { $name }, { $count } places (segments { $segments })
 sim-findings-flute = Cuts above the flute length: { $name }, { $count } places (segments { $segments })
+
+# The program timeline (spec 08 section 8.7)
+timeline-title = Timeline
+timeline-open = Show the timeline
+timeline-close = Fold the timeline to one line
+timeline-low = The window is too low for the whole timeline
+timeline-empty = Add a toolpath to see the program here.
+timeline-no-time = No time yet
+timeline-at-least = { $value }+
+timeline-setup = { $name } · { $time }
+timeline-setup-indexed = { $name } · A{ $angle }° · { $time }
+timeline-clip-time = { $time }, { $length }
+timeline-clip-label = { $name } on the timeline: { $status }
+timeline-setup-label = Setup on the timeline: { $name }
+timeline-playhead = Timeline position
+timeline-total-time = Estimated time { $time }
+timeline-total-length = Cutting { $cut }, rapids { $rapid }
+timeline-missing = Not in the totals, with no current result: { $count }
+timeline-marker-tool = Tool change: { $tool }
+timeline-marker-index = Index move to A{ $angle }°
+timeline-marker-clamp = Clamp the rotary axis
+timeline-marker-unclamp = Unclamp the rotary axis
 
 # Browser
 browser-model = Model

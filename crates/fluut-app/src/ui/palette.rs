@@ -98,6 +98,7 @@ pub fn frame(
         playback: &state.playback,
         path_frame: state.path_frame,
         display: &state.display,
+        strip: state.timeline.strip,
     };
     let vm = PaletteVm::new(jobs, cx, &open.state.query);
     let len = vm.entries.len();

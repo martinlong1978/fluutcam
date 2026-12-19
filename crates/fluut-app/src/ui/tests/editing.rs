@@ -23,8 +23,12 @@ pub(crate) fn enter(h: &mut Harness<'static, State>, label: &str, text: &str) {
     h.run_steps(2);
 }
 
-/// Chooses `option` in the dropdown labelled `label`.
+/// Chooses `option` in the dropdown labelled `label`, scrolled into view
+/// first: a long inspector has it below its end.
 pub(crate) fn choose(h: &mut Harness<'static, State>, label: &str, option: &str) {
+    h.get_by_role_and_label(Role::ComboBox, label)
+        .scroll_to_me();
+    h.run_steps(10);
     h.get_by_role_and_label(Role::ComboBox, label).click();
     h.run_steps(2);
     h.get_by_label(option).click();

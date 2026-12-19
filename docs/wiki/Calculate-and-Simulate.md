@@ -95,6 +95,8 @@ Then open the **Simulation** tab beside **Messages**.
 | **Show stock** | Show the simulated stock instead of the model's faces |
 | **Colour**: Plain, Rest material, By toolpath | How the stock is coloured |
 
+The [timeline](Interface-Tour#timeline) along the bottom of the window has the same playhead. With the Simulate stage open, drag along its line to go to any moment of any Setup you have simulated; dragging into another simulated Setup shows that one. A Setup that is not simulated yet is not simulated by dragging: click **Simulate** first.
+
 The line of text says the resolution of the simulation ("Rays 0.2 mm") and the **rest**: how much material is left on the part above its surface, in mm³, and the largest amount in mm.
 
 With **Colour: Rest material** the stock shows how close each place is to the model, with a legend: above tolerance (material left to cut), within tolerance, gouge (cut into the part), no part below, and not cut. **By toolpath** gives each toolpath its own colour, so you can see what cut what.

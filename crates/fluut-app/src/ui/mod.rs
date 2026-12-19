@@ -25,6 +25,7 @@ mod posting;
 mod project;
 mod ribbon;
 mod simulation;
+mod timeline;
 mod tool_import;
 mod tool_libs;
 mod triad;
@@ -153,6 +154,8 @@ pub struct UiState {
     /// Hidden bodies, Measure and Section view: how the viewport shows the
     /// model, never saved in the project (#61).
     pub display: crate::vm::Display,
+    /// The program timeline along the bottom (#59).
+    pub timeline: timeline::Timeline,
     /// The command palette, while it shows (#60).
     pub palette: Option<palette::Open>,
     /// The widget that had the keys before the palette opened; they go back
@@ -203,6 +206,7 @@ impl Default for UiState {
             crash: Default::default(),
             open_external: crate::desktop::open,
             display: Default::default(),
+            timeline: Default::default(),
             palette: None,
             focus_back: None,
         }
@@ -298,6 +302,7 @@ impl FluutApp {
     pub fn with_updates(mut self, updates: Updates) -> FluutApp {
         // The "Getting started" card shows until the user has closed it.
         self.ui.guide.open = !updates.guide_dismissed();
+        self.ui.timeline.strip.open = !updates.timeline_folded();
         self.updates = updates;
         self
     }
@@ -483,6 +488,9 @@ impl FluutApp {
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(c(p.base)).inner_margin(6.0))
             .show(ui, |ui| self.status_bar(ui, &p));
+        timeline::show(ui, &mut self.jobs, &mut self.ui, &mut self.dialogs);
+        self.updates
+            .set_timeline_folded(!self.ui.timeline.strip.open);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(c(p.base)))
             .show(ui, |ui| {
@@ -596,6 +604,12 @@ impl FluutApp {
         if pb.setup.as_deref() != Some(&setup) || pb.duration != v.duration {
             pb.reset(&setup, v.duration);
             self.ui.focus = None;
+            // Going over to a Setup simulated before: the stock held is the
+            // other one's. A new simulation sends its own.
+            let shown = self.jobs.frame.as_ref().map(|f| &f.setup);
+            if shown != Some(&setup) && !self.jobs.is_busy() {
+                pb.sent = None;
+            }
         }
         if pb.tick(f64::from(ctx.input(|i| i.stable_dt)), v.duration) || pb.playing {
             ctx.request_repaint();

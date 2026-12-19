@@ -4,6 +4,7 @@ use super::*;
 use crate::jobs::CalcTargets;
 use crate::scene::PathFrame;
 use crate::session::tests::opened;
+use crate::vm::timeline::Strip;
 use std::collections::BTreeSet;
 
 fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
@@ -15,6 +16,7 @@ fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
+            strip: Strip::default(),
         },
     )
 }
@@ -114,6 +116,7 @@ fn ids_are_pinned_and_unique() {
         (Command::ShowAllBodies, "model.show_all_bodies"),
         (Command::Measure, "view.measure"),
         (Command::SectionView, "view.section"),
+        (Command::Timeline, "view.timeline"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -192,6 +195,7 @@ fn stages_hold_their_commands() {
             "simulation.step_back",
             "simulation.step_forward",
             "view.machine_axes",
+            "view.timeline",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -577,6 +581,7 @@ fn vm_framed(j: &Jobs, stage: Stage, selection: &Selection, frame: PathFrame) ->
             playback: &Playback::default(),
             path_frame: frame,
             display: &Display::default(),
+            strip: Strip::default(),
         },
     )
 }
@@ -642,6 +647,51 @@ fn machine_axes_is_a_toggle_for_rotary_setups() {
         PathFrame::Part,
     );
     assert!(!r.enabled(Command::MachineAxes));
+}
+
+/// The timeline toggle (#59): on the Simulate stage for every kind of
+/// Setup, pressed while the whole strip shows. It needs a project, and a
+/// window with the height; a running job does not stop it.
+#[test]
+fn the_timeline_is_a_toggle_of_the_simulate_stage() {
+    let with = |j: &Jobs, strip: Strip| {
+        RibbonVm::new(
+            j,
+            RibbonCx {
+                stage: Stage::Simulate,
+                selection: &Selection::None,
+                playback: &Playback::default(),
+                path_frame: PathFrame::Part,
+                display: &Display::default(),
+                strip,
+            },
+        )
+    };
+    let mut strip = Strip::default();
+    for name in ["block", "shaft"] {
+        let mut j = opened(name);
+        let r = with(&j, strip);
+        assert!(ids(&r).contains(&"view.timeline"), "{name}");
+        let item = r.item(Command::Timeline);
+        assert!(item.enabled && item.checked);
+        assert_eq!(item.label, "Timeline");
+        j.calculate(CalcTargets::All);
+        assert!(with(&j, strip).enabled(Command::Timeline));
+        j.wait();
+    }
+    let j = opened("block");
+    strip.open = false;
+    let item = with(&j, strip).item(Command::Timeline);
+    assert!(item.enabled && !item.checked);
+    strip = Strip {
+        open: true,
+        low: true,
+    };
+    let item = with(&j, strip).item(Command::Timeline);
+    assert!(!item.enabled && !item.checked);
+    assert!(item.tooltip.contains("too low"), "{}", item.tooltip);
+    let none = Jobs::start(|| {});
+    assert!(!with(&none, Strip::default()).enabled(Command::Timeline));
 }
 
 /// Every ribbon command that acts on a selected object is on that object's
@@ -872,6 +922,7 @@ fn vm_shown(j: &Jobs, selection: &Selection, display: &Display) -> RibbonVm {
             playback: &Playback::default(),
             path_frame: PathFrame::Part,
             display,
+            strip: Strip::default(),
         },
     )
 }

@@ -112,7 +112,7 @@ fn name_row(
 }
 
 /// The context menu of the Setup or toolpath of a row (#27).
-fn object_menu(
+pub(super) fn object_menu(
     ui: &mut egui::Ui,
     jobs: &mut Jobs,
     state: &mut UiState,
@@ -212,7 +212,13 @@ fn status_icon(ui: &mut egui::Ui, st: RowStatus, text: &str) {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     resp.on_hover_text(text);
-    let (p, o, col) = (ui.painter(), r.center(), colour(st));
+    paint_status(ui.painter(), r.center(), st);
+}
+
+/// The mark of a status, 12 points across: the Browser's icon, which the
+/// timeline's clips have too (#59).
+pub(super) fn paint_status(p: &egui::Painter, o: Pos2, st: RowStatus) {
+    let col = colour(st);
     match st {
         RowStatus::NotCalculated => {
             p.circle_stroke(o, 5.0, Stroke::new(1.5, col));

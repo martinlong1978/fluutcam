@@ -4,6 +4,7 @@ use super::*;
 use crate::session::tests::opened;
 use crate::vm::playback::Playback;
 use crate::vm::ribbon::Command;
+use crate::vm::timeline::Strip;
 use crate::vm::{Display, Selection};
 use std::collections::BTreeSet;
 
@@ -16,6 +17,7 @@ fn palette(j: &Jobs, selection: &Selection, query: &str) -> PaletteVm {
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
+            strip: Strip::default(),
         },
         query,
     )
@@ -41,6 +43,7 @@ fn ribbon(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
+            strip: Strip::default(),
         },
     )
 }

@@ -69,6 +69,8 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 - **Rotary checks look out from the axis.** The gouge and rest checks of a rotary Setup measure along the radius, on lines from the rotary axis at every angle round the part, no further apart than the simulation's resolution at the stock's surface. Gouges are also looked for from above, below and both sides (every 90°), as before. A surface that none of these reach is not checked: in a deep, narrow slot whose walls are parallel, only the middle of the floor can be seen from the axis, so where the slot lies between the top and a side, a gouge beside its walls is not found. Rest beside the walls of such a slot is not measured, whichever way it faces.
 - **Machine axes during a rotary simulation** shows the tool on the machine-axes drawing, but the stock does not turn with A.
 - **Machine axes** is a choice of the window, not of the project: every new window starts with toolpaths wrapped round the part. The drawing shows X, Y and Z only. The rotary axis's **Positive direction** changes the sign of A in the program, not the way the part turns, so the drawings and the simulation are the same for both.
+- **The times are estimates.** They use the feeds and the machine's largest feeds. They do not count tool changes, index moves, or the time the machine needs to speed up and slow down. The timeline and the Simulation tab show the same times.
+- **The timeline does not reorder toolpaths**, and it has no zoom. Use the Browser to change the order.
 - The simulation is an approximation at its resolution (0.2 mm by default); it does not model clamps or machine limits, or what the controller does.
 
 ## Posting

@@ -37,15 +37,16 @@ use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use fluut_app::FluutApp;
 use fluut_app::dialogs::{DialogKind, Dialogs};
-use fluut_app::jobs::CalcTargets;
+use fluut_app::jobs::{CalcTargets, Edit};
 use fluut_app::scene::FaceGeom;
 use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
 use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
 use fluut_app::vm::section::{SectionPlane, model_bounds};
-use fluut_model::ToolpathTypeId;
+use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::project::DisplayUnit;
+use fluut_model::{Num, PValue, ToolpathTypeId};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 use std::path::{Path, PathBuf};
@@ -146,7 +147,7 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "setup-handles",
         shows: "The handles of a selected Setup on the model: the work zero (a ring) and the block margins (orange squares)",
-        crop: Some((265, 220, 675, 440)),
+        crop: Some((265, 220, 675, 340)),
         run: |r| {
             r.app().ui.selection = Selection::Setup("s1".into());
             r.h.run_steps(4);
@@ -155,13 +156,13 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "setup-bodies-orientation",
         shows: "The Bodies and Orientation groups of the Setup inspector: a check box for each body, and a list and Pick for each direction",
-        crop: Some((950, 190, 322, 650)),
+        crop: Some((950, 190, 322, 578)),
         run: |r| r.h.run_steps(2),
     },
     Shot {
         name: "pick-direction",
         shows: "Picking the X axis of a Setup: the triad shows the axes of the model both ways (dashed is minus)",
-        crop: Some((265, 220, 675, 440)),
+        crop: Some((265, 220, 675, 340)),
         run: |r| {
             r.app().ui.pick = Some(PickMode::for_setup("s1", SetupPick::XAxis));
             r.h.run_steps(3);
@@ -420,7 +421,7 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "rotary-orientation",
         shows: "The Orientation group of a rotary Setup: the model axis laid along the machine's A axis (parallel to X), and A = 0 toward",
-        crop: Some((950, 170, 330, 700)),
+        crop: Some((950, 170, 330, 598)),
         run: |r| {
             // Back to the default drawing after the shot before.
             r.app().ui.path_frame = fluut_app::scene::PathFrame::Part;
@@ -575,7 +576,7 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "setup-inherited",
         shows: "A Setup based on another: each list shows \"From Top (…)\" muted, an inherited number is muted with \"from Top\", and the Setup's own index angle has \"Use Top's value\"",
-        crop: Some((950, 190, 330, 650)),
+        crop: Some((950, 190, 330, 578)),
         run: |r| {
             r.click("Dark theme");
             r.app().ui.selection = Selection::Setup("s2".into());
@@ -739,6 +740,8 @@ enabled = false
         shows: "Section view after Simulate: the simulated stock cut across X like the model, so the pockets show in profile, the inside of the stock flat grey; the toolpaths are drawn whole",
         crop: Some((265, 260, 680, 400)),
         run: |r| {
+            // The whole height for the cut.
+            r.app().ui.timeline.strip.open = false;
             r.app().jobs.calculate(CalcTargets::All);
             r.settle();
             r.app().jobs.simulate("s1");
@@ -762,6 +765,7 @@ enabled = false
         shows: "The command palette (Ctrl+K) typed with \"re\": each command with its keys, one greyed out with the reason",
         crop: Some((330, 70, 620, 200)),
         run: |r| {
+            r.app().ui.timeline.strip.open = true;
             r.app().ui.post_warnings.close();
             r.app().ui.display = Default::default();
             r.app().ui.selection = Selection::Toolpath("t2".into());
@@ -799,6 +803,43 @@ enabled = false
         },
     },
     Shot {
+        name: "timeline",
+        shows: "The program timeline of a job of two indexed Setups: the totals, the Setups with their times, the toolpaths with the Browser's marks (the last one out of date), the index moves and tool changes below them, and the playhead in the second toolpath",
+        crop: Some((0, 762, 1280, 118)),
+        run: |r| {
+            r.app().jobs.locked = None;
+            r.h.run_steps(3);
+            r.open_sample("flipside");
+            r.edit(Edit::Model(ModelEdit::set_setup_field(
+                "s2",
+                "material",
+                Some("\"MDF\""),
+            )));
+            r.edit(Edit::Model(ModelEdit::set_toolpath_field(
+                "t3",
+                "tool",
+                Some("\"fluut/starter#flat-12\""),
+            )));
+            r.app().jobs.calculate(CalcTargets::All);
+            r.settle();
+            r.edit(Edit::SetParam {
+                toolpath: "t4".into(),
+                path: "passes.stepover".into(),
+                value: Some(PValue::Num(Num::float(1.5))),
+            });
+            r.app().jobs.simulate("s1");
+            r.settle();
+            r.click("SIMULATE");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.h.run_steps(3);
+            let a = r.app();
+            let snap = a.jobs.snapshot.clone().expect("a project is open");
+            let clip = &snap.sims["s1"].clips[1];
+            a.ui.playback.t = (clip.start + clip.end) / 2.0;
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "post-replace",
         shows: "Posting a program of two files to a folder that has one of them: the files it will write, and which it replaces",
         crop: Some((330, 300, 620, 260)),
@@ -806,6 +847,11 @@ enabled = false
             r.app().jobs.locked = None;
             r.h.run_steps(3);
             r.open_sample("holes");
+            // The project before has changes: do not save them.
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
             let file = "holes/machines/router.machine.toml";
             let machine = std::fs::read_to_string(file).expect("the project's machine");
             let style = "\n[tool_changer]\nstyle = \"one_file_per_tool\"\n";
@@ -869,6 +915,21 @@ impl Rig {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("a job did not finish");
+    }
+
+    /// Makes an edit, and waits until the window has it.
+    fn edit(&mut self, e: Edit) {
+        let before = self.app().jobs.snapshot.clone().map(|s| s.revision);
+        self.app().jobs.edit(e);
+        for _ in 0..4000 {
+            self.h.step();
+            if self.app().jobs.snapshot.as_ref().map(|s| s.revision) != before {
+                self.h.run_steps(3);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("an edit did not arrive");
     }
 
     fn click(&mut self, label: &str) {
