@@ -164,12 +164,13 @@ pub fn show(
             playback: &state.playback,
             path_frame: state.path_frame,
             display: &state.display,
+            strip: state.timeline.strip,
         },
     );
     let p = *Palette::get(state.dark);
     let mut open = true;
     let mut clicked = Vec::new();
-    let anchor = ctx.content_rect().left_bottom() + Vec2::new(12.0, -40.0);
+    let anchor = ctx.content_rect().left_bottom() + Vec2::new(12.0, -40.0 - state.timeline.height);
     egui::Window::new(tr("guide-title"))
         .open(&mut open)
         .resizable(false)

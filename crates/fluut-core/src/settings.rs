@@ -70,12 +70,21 @@ pub struct GuideSettings {
     pub dismissed: bool,
 }
 
+/// The program timeline part of the settings (spec 08 §8.7).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimelineSettings {
+    /// The user folded the strip to one line.
+    pub folded: bool,
+}
+
 /// All settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub update: UpdateSettings,
     pub guide: GuideSettings,
+    pub timeline: TimelineSettings,
 }
 
 impl Settings {

@@ -150,6 +150,19 @@ impl Updates {
         }
     }
 
+    /// The user folded the program timeline; it stays so at the next start.
+    pub fn timeline_folded(&self) -> bool {
+        self.settings.timeline.folded
+    }
+
+    /// Remembers whether the program timeline is folded.
+    pub fn set_timeline_folded(&mut self, folded: bool) {
+        if self.settings.timeline.folded != folded {
+            self.settings.timeline.folded = folded;
+            self.save();
+        }
+    }
+
     /// The automatic-check choice as stored.
     pub fn auto_check(&self) -> bool {
         self.settings.update.auto_check

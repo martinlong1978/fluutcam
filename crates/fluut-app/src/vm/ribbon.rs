@@ -10,6 +10,7 @@
 
 use super::playback::{Playback, PlaybackVm, StockColour};
 use super::setup::based_on;
+use super::timeline::Strip;
 use super::tree;
 use super::{Display, Selection, bodies};
 use crate::jobs::Jobs;
@@ -231,6 +232,8 @@ pub enum Command {
     Measure,
     /// A clipping plane through the model; a toggle.
     SectionView,
+    /// Show the program timeline, or fold it to one line; a toggle (#59).
+    Timeline,
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -324,6 +327,7 @@ impl Command {
             Command::ShowAllBodies,
             Command::Measure,
             Command::SectionView,
+            Command::Timeline,
         ]);
         v
     }
@@ -333,7 +337,7 @@ impl Command {
     pub fn is_toggle(self) -> bool {
         matches!(
             self,
-            Command::MachineAxes | Command::Measure | Command::SectionView
+            Command::MachineAxes | Command::Measure | Command::SectionView | Command::Timeline
         )
     }
 
@@ -459,6 +463,7 @@ impl Command {
             Command::ShowAllBodies => "model.show_all_bodies",
             Command::Measure => "view.measure",
             Command::SectionView => "view.section",
+            Command::Timeline => "view.timeline",
         }
     }
 
@@ -517,6 +522,7 @@ impl Command {
             Command::ShowAllBodies => "ribbon-show-all-bodies",
             Command::Measure => "ribbon-measure",
             Command::SectionView => "ribbon-section-view",
+            Command::Timeline => "ribbon-timeline",
             Command::AddToolpath(_) => unreachable!("returned above"),
         })
     }
@@ -599,6 +605,7 @@ impl Command {
             Command::ShowAllBodies => "eye-all",
             Command::Measure => "ruler",
             Command::SectionView => "clip-plane",
+            Command::Timeline => "timeline",
         }
     }
 
@@ -686,6 +693,7 @@ impl Command {
                 | Command::StepBack
                 | Command::StepForward
                 | Command::MachineAxes
+                | Command::Timeline
                 | Command::ToggleBody
                 | Command::IsolateBody
                 | Command::ShowAllBodies
@@ -707,7 +715,7 @@ pub enum GroupId {
     Playback,
     Output,
     Library,
-    /// How the toolpaths are drawn.
+    /// How the toolpaths are drawn, and the timeline.
     Show,
     Edit,
     Job,
@@ -800,6 +808,8 @@ pub struct RibbonCx<'a> {
     pub path_frame: PathFrame,
     /// Hidden bodies, Measure and Section view.
     pub display: &'a Display,
+    /// Whether the program timeline shows.
+    pub strip: Strip,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -849,6 +859,7 @@ pub struct RibbonVm {
     others_shown: bool,
     measuring: bool,
     sectioning: bool,
+    strip: Strip,
 }
 
 /// The Setup a selection belongs to, else the first (as the viewport shows).
@@ -910,6 +921,7 @@ impl RibbonVm {
             others_shown: false,
             measuring: cx.display.measure.is_some(),
             sectioning: cx.display.section.is_some(),
+            strip: cx.strip,
         };
         if let Some(s) = &jobs.snapshot {
             let setup = current_setup(s, cx.selection);
@@ -1022,7 +1034,11 @@ impl RibbonVm {
                         vec![C::PlayPause, C::StepBack, C::StepForward],
                     ),
                 ];
-                g.extend(self.show_group());
+                // The timeline scrubs the simulation; the toolpaths' two
+                // drawings only where there are two.
+                let mut show = self.show_group().map_or_else(Vec::new, |(_, c)| c);
+                show.push(C::Timeline);
+                g.push((GroupId::Show, show));
                 g
             }
             Stage::Post => vec![(GroupId::Output, vec![C::Post])],
@@ -1074,6 +1090,7 @@ impl RibbonVm {
             Command::MachineAxes => self.machine_axes,
             Command::Measure => self.measuring,
             Command::SectionView => self.sectioning,
+            Command::Timeline => self.strip.full(),
             _ => false,
         }
     }
@@ -1128,6 +1145,9 @@ impl RibbonVm {
         if c == Command::MachineAxes {
             tooltip = tr("ribbon-machine-axes-tooltip");
         }
+        if c == Command::Timeline {
+            tooltip = tr("ribbon-timeline-tooltip");
+        }
         if !c.wired() {
             tooltip.push('\n');
             tooltip.push_str(&tr("ribbon-coming"));
@@ -1178,6 +1198,7 @@ impl RibbonVm {
             Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
             Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
             Command::MachineAxes => Some("why-not-rotary"),
+            Command::Timeline => Some("timeline-low"),
             Command::ToggleBody | Command::IsolateBody if self.body.is_none() => {
                 Some("why-no-body")
             }
@@ -1484,6 +1505,7 @@ impl RibbonVm {
                 Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,
                 Command::ShowAllBodies => self.open && self.any_hidden,
                 Command::Measure | Command::SectionView => self.open,
+                Command::Timeline => self.open && !self.strip.low,
                 _ => false,
             }
     }
