@@ -201,30 +201,30 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-20 A post option, changed by a post and by a machine
 
-- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `blend.post.toml`:
+- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `air.post.toml`:
 
   ```toml
   format  = "fluut.post/1"
-  id      = "user/blend"
+  id      = "user/air"
   version = "1.0"
   extends = "fluut/linuxcnc@1"
 
-  [options.blend_tolerance]
+  [options.air_seconds]
   type    = "number"
-  default = 0.01
+  default = 2
   min     = 0
-  max     = 1
-  help    = "Path blending tolerance, mm (G64 P)."
+  max     = 60
+  help    = "Seconds to wait at the start, for the air to build up."
 
   [blocks.header]
-  mode         = "patch"
-  replace_line = { blend = "G64 P[option.blend_tolerance]" }
+  mode  = "append"
+  lines = ["G4 P[option.air_seconds]"]
   ```
 - **Steps:**
-  1. Run `fluut post boss.fluut --post user/blend -o out.ngc` and look at the header.
-  2. Add `value = 0.05` under `help` in the post and run it again.
-  3. Change `value = 0.05` to `value = 2` and run it again.
-- **Expected:** Step 1: the header has `G64 P0.01` (the default). Step 2: it has `G64 P0.05`. Step 3: the command fails, and the error says `options.blend_tolerance.value must be at most 1`.
+  1. Run `fluut post boss.fluut --post user/air -o out.ngc` and look at the header.
+  2. Add `value = 5` under `help` in the post and run it again.
+  3. Change `value = 5` to `value = 90` and run it again.
+- **Expected:** Step 1: the header has `G4 P2` (the default). Step 2: it has `G4 P5`. Step 3: the command fails, and the error says `options.air_seconds.value must be at most 60`.
 - [ ] Pass
 
 ### UAT-PST-21 A machine sets a post option
@@ -233,12 +233,12 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
   ```toml
   [post_overrides]
-  "options.blend_tolerance.value" = 0.1
+  "options.air_seconds.value" = 7
   ```
 - **Steps:**
   1. Run `fluut post flipside.fluut --post shop/linuxcnc-4x -o out.ngc`.
   2. Post the same project with `--post fluut/linuxcnc-4x`.
-- **Expected:** Step 1: the header has `G64 P0.1`. Step 2: the post is written with `G64 P0.01`, and a warning `warning: post: post definition: 1 warning` whose next line says the option `blend_tolerance` is set by the machine but the post does not declare it, so it is ignored.
+- **Expected:** Step 1: the header has `G4 P7`. Step 2: the post is written without that line, and a warning `warning: post: post definition: 1 warning` whose next line says the option `air_seconds` is set by the machine but the post does not declare it, so it is ignored.
 - [ ] Pass
 
 ### UAT-PST-22 How a program ends
@@ -399,7 +399,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-31 A code the controller does not accept stops the post
 
-- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `mine.post.toml`, a post for a LinuxCNC controller that does not take `G64`:
+- **Preconditions:** A copy of `boss` in a work folder. Make a folder `posts` beside it with `mine.post.toml`, a post for a LinuxCNC controller that does not take `G40`:
 
   ```toml
   format  = "fluut.post/1"
@@ -408,17 +408,17 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   extends = "fluut/linuxcnc@1"
 
   [dialect]
-  remove_g_codes = ["G64"]
+  remove_g_codes = ["G40"]
 
   [blocks.toolpath_start]
   mode  = "append"
-  lines = ["G64"]
+  lines = ["G40"]
   ```
 - **Steps:**
   1. Run `fluut post boss.fluut --post user/mine -o out.nc` and look at the exit status and the folder.
   2. Open `boss.fluut` in the window, choose `user/mine` in the Post stage's list and click **Post**; confirm the save dialog. Click the row in the window that opens.
   3. Delete the `[dialect]` section and its line, and run step 1 again.
-- **Expected:** Step 1: exit status 1, no `out.nc`, and one error, `error post.dialect: cannot post: the controller does not accept G64: it is not in the post's dialect.g_codes (N lines)`, where N is one more than the number of toolpaths. Below it, one line each: first `The program: line 8: G64 P0.01` (LinuxCNC's own header), then `Setup "Top", toolpath "…": line …: G64` for each toolpath, ten at most, then `and … more lines` if there are more. Step 2: no file is written; the status bar shows `Failed: cannot post: the controller does not accept G64: …`, and a **Cannot post** window has one row, which opens to the same lines. **Close** closes it. Step 3: exit status 0, and `out.nc` has the lines `G64 P0.01` and `G64`.
+- **Expected:** Step 1: exit status 1, no `out.nc`, and one error, `error post.dialect: cannot post: the controller does not accept G40: it is not in the post's dialect.g_codes (N lines)`, where N is one more than the number of toolpaths. Below it, one line each: first `The program: line 7: G17 G40 G49 G80 G90 G94` (LinuxCNC's own header), then `Setup "Top", toolpath "…": line …: G40` for each toolpath, ten at most, then `and … more lines` if there are more. Step 2: no file is written; the status bar shows `Failed: cannot post: the controller does not accept G40: …`, and a **Cannot post** window has one row, which opens to the same lines. **Close** closes it. Step 3: exit status 0, and `out.nc` has the line `G40` at the start of each toolpath.
 - [ ] Pass
 
 ### UAT-PST-32 A work offset, or a code another key declares
@@ -667,4 +667,123 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   1. Run `fluut post boss.fluut --post user/numbers -o out.ngc` and open `out.ngc`.
   2. Change `start = 10` to `start = 600` and run step 1 again.
 - **Expected:** Step 1: exit status 0. The lines after the comments at the top are numbered `N10`, `N20`, …; after `N500` the next line is `N10`. The comment lines at the top have no number. The command prints `warning: post: line numbers restarted: … times`, with lines that end `the controller's highest line number is 500 (line_numbering.maximum)`. Step 2: the command fails, and the error says `line_numbering.start must be <= line_numbering.maximum`.
+- [ ] Pass
+
+### UAT-PST-45 A machine chooses the path control
+
+- **Preconditions:** A copy of `boss` in a work folder. Make a folder `machines` beside it with `blend.machine.toml`:
+
+  ```toml
+  format  = "fluut.machine/1"
+  id      = "shop/blend"
+  version = "1.0"
+  extends = "fluut/generic-3axis-router@1"
+
+  [tool_changer]
+  style = "one_file_per_tool"
+
+  [post_overrides]
+  "options.path_control.value" = "exact_stop"
+  ```
+
+  In `boss.fluut`, change the machine `fluut/generic-3axis-router@1` to `shop/blend@1`.
+- **Steps:**
+  1. Run `fluut post boss.fluut --post fluut/linuxcnc -o out.ngc` and open `out.ngc`.
+  2. In the machine, change `"exact_stop"` to `"blend"`, add the line `"options.blend_tolerance.value" = 0.05`, and run step 1 again.
+  3. Change `"blend"` to `"none"` and run step 1 again.
+  4. Change `"none"` to `"fast"` and run step 1 again.
+  5. Change `"fast"` back to `"blend"`. Open `boss.fluut` in the window, open the **Machines** window, change the machine's name and save it. Then look at the machine file.
+- **Expected:** Step 1: `G61.1` is on the line after `G17 G40 G49 G80 G90 G94`, and there is no `G64`. Step 2: that line is `G64 P0.05`. Step 3: the program has neither. None of these steps gives a post warning. Step 4: the command fails, and the error says `options.path_control.value must be one of none, exact_stop, blend`. Step 5: the file still has both lines under `[post_overrides]`.
+- [ ] Pass
+
+### UAT-PST-46 Path control the controller does not have
+
+- **Preconditions:** UAT-PST-45 done, with the machine's options `"blend"` and `0.05`.
+- **Steps:**
+  1. Run `fluut post boss.fluut --post fluut/grbl -o out.gcode` and open `out.gcode`.
+  2. Post the project with `fluut/grbl` in the window, and click the row in the **Post warnings** window.
+  3. Make a folder `posts` with `noblend.post.toml`, and post with `--post user/noblend`:
+
+     ```toml
+     format  = "fluut.post/1"
+     id      = "user/noblend"
+     version = "1.0"
+     extends = "fluut/linuxcnc@1"
+
+     [path_control]
+     codes     = ["G61", "G64"]
+     tolerance = "none"
+     ```
+  4. Change the machine's option to `"exact_stop"` and run step 3 again.
+- **Expected:** Step 1: exit status 0, no `G61` or `G64` in the program, and the warning `warning: post: path control left out: 1 time`, with a line that says `the controller has no blending (path_control.codes does not list G64)`. Step 2: the window has the row "path control left out: 1 time", and it opens to the same reason. Step 3: the line after `G17 G40 G49 G80 G90 G94` is `G64` alone, and the warning is `blend tolerance left out: 1 time`, with a line that names the 0.05 mm asked for. Step 4: that line is `G61`, with no post warning.
+- [ ] Pass
+
+### UAT-PST-47 Arcs with a radius, split at the controller's limit
+
+- **Preconditions:** A copy of `boss` in a work folder, with `posts/radius.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/radius"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [arcs]
+  centre_mode   = "r"
+  max_sweep_deg = { r = 90 }
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post fluut/linuxcnc -o ij.ngc`, then `fluut post boss.fluut --post user/radius -o r.ngc`. Compare the two programs, in a G-code viewer if you have one.
+  2. Change `r = 90` to `r = 270` and post with `user/radius` again.
+  3. Change it back to `r = 90`, and `"r"` to `"ijk_absolute"`, and post again.
+- **Expected:** Step 1: no post warning. Every `G2` and `G3` line of `r.ngc` has an `R` word and no `I` or `J`, none turns more than 90 degrees, and both programs draw the same path. Step 2: the command fails, and the error says `arcs.max_sweep_deg.r must be 0 to 180`. Step 3: the command fails, and the error says `arcs.centre_mode = "ijk_absolute" needs a sweep limit`.
+- [ ] Pass
+
+### UAT-PST-48 The arc form as an option
+
+- **Preconditions:** A copy of `boss` in a work folder, with `posts/absolute.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/absolute"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [arcs]
+  max_sweep_deg = { ijk_absolute = 360 }
+
+  [options.arc_form]
+  type    = "choice"
+  choices = ["ijk_incremental", "ijk_absolute"]
+  default = "ijk_incremental"
+  help    = "As the controller is set."
+
+  [blocks.header]
+  mode  = "append"
+  lines = [{ when = "option.arc_form == 'ijk_absolute'", line = "G90.1" }]
+
+  [dialect]
+  add_g_codes = ["G90.1"]
+  ```
+- **Steps:**
+  1. Run `fluut post boss.fluut --post user/absolute -o inc.ngc`.
+  2. Add `value = "ijk_absolute"` under `help` and post to `abs.ngc`.
+  3. Open `abs.ngc` in LinuxCNC's preview (AXIS), if you have it, and compare it with `inc.ngc`.
+- **Expected:** Step 1: `I` and `J` are measured from each arc's start, as with `fluut/linuxcnc`, and there is no `G90.1`. Step 2: `G90.1` is in the header, and `I` and `J` are the coordinates of each arc's centre: all the arcs about one centre have the same `I` and `J`. Step 3: both draw the same path.
+- [ ] Pass
+
+### UAT-PST-49 An arc the radius form cannot write
+
+- **Preconditions:** UAT-PST-47 done, with `centre_mode = "r"` and `r = 90`. Add to the post:
+
+  ```toml
+  [words.R]
+  decimals = 0
+  scale    = 0.01
+  ```
+
+  This writes each radius in whole hundreds, so every radius is written as 0.
+- **Steps:**
+  1. Post `boss` with `user/radius`.
+- **Expected:** Exit status 1 and no file. The error names the Setup and the toolpath, and says that an arc in the R form is further from the toolpath than its tolerance, however it is split.
 - [ ] Pass

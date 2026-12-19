@@ -185,7 +185,7 @@ decimals = 4
 
 [blocks.header]
 mode  = "append"                              # add to parent's header, don't replace it
-lines = ["(Machine: [MACHINE_NAME])", "G64 P0.005"]
+lines = ["(Machine: [MACHINE_NAME])"]
 
 [blocks.tool_change]                          # replace parent's block entirely (default mode)
 lines = [
