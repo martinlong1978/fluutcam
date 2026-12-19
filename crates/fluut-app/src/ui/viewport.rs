@@ -16,10 +16,11 @@ use crate::scene::{PathFrame, SetupScene};
 use crate::session::Snapshot;
 use crate::text::{field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
-use crate::vm::Selection;
+use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
 use crate::vm::pick::{PickMode, SetupPick, highlight};
 use crate::vm::playback::StockColour;
 use crate::vm::ribbon::{RibbonCx, RibbonVm, Target};
+use crate::vm::{Selection, bodies, section};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
 use fluut_core::fluut_sim::StockMesh;
@@ -59,10 +60,20 @@ pub struct ViewportState {
     pub(crate) triad: Triad,
     /// The view cube in the corner.
     pub(super) cube: super::view_cube::CubeState,
+    /// What the section outline was last made for: the scene, the clip
+    /// and the hidden faces.
+    outlined: Option<(usize, [u32; 4], Vec<bool>)>,
 }
 
 /// The highlight changes only with the document or these.
-type TintKey = (u64, String, Selection, Option<PickMode>);
+type TintKey = (
+    u64,
+    String,
+    Selection,
+    Option<PickMode>,
+    Option<MeasureState>,
+    Option<u32>,
+);
 
 impl std::fmt::Debug for ViewportState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -89,6 +100,7 @@ impl ViewportState {
             handle_marks: Vec::new(),
             triad: Default::default(),
             cube: Default::default(),
+            outlined: None,
         }
     }
 }
@@ -109,6 +121,103 @@ fn entity(scene: Option<&SetupScene>, p: Pick) -> Option<Sel> {
         Pick::Face(i) => s.faces.get(i as usize).cloned().map(Sel::Face),
         Pick::Edge(i) => s.edge_ids.get(i as usize).cloned().map(Sel::Edge),
         Pick::Toolpath(_) | Pick::None => None,
+    }
+}
+
+/// How near the pointer must be to a point for Measure to snap to it,
+/// points.
+const POINT_SNAP: f32 = 8.0;
+
+/// A click or hover on the model for Measure: a point within
+/// [`POINT_SNAP`] of the pointer, else the edge or face under it.
+fn measure_hit(
+    r: &mut Renderer,
+    rs: &egui_wgpu::RenderState,
+    frame: &FrameState,
+    scene: &SetupScene,
+    hidden_bodies: &[bool],
+    (rect, pos, ppp): (Rect, Pos2, f32),
+) -> Option<MeasurePick> {
+    let size = glam::Vec2::new(rect.width(), rect.height());
+    let screen = |p: [f64; 3]| {
+        let v = glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+        frame.camera.project(v, size).map(|q| [q.x, q.y])
+    };
+    let local = pos - rect.min;
+    let at = [local.x, local.y];
+    if let Some(p) = nearest_point(scene, hidden_bodies, frame.section, screen, at, POINT_SNAP) {
+        return Some(MeasurePick::Point(p));
+    }
+    let px = local * ppp;
+    let mask = PickMask {
+        faces: true,
+        edges: true,
+        toolpaths: false,
+    };
+    match r.pick_masked(&rs.device, &rs.queue, frame, px.x as u32, px.y as u32, mask) {
+        Pick::Face(i) => Some(MeasurePick::Face(i)),
+        Pick::Edge(i) => Some(MeasurePick::Edge(i)),
+        Pick::Toolpath(_) | Pick::None => None,
+    }
+}
+
+/// A face under the pointer, for a section's face pick.
+fn face_hit(
+    r: &mut Renderer,
+    rs: &egui_wgpu::RenderState,
+    frame: &FrameState,
+    local: Vec2,
+) -> Option<u32> {
+    let mask = PickMask {
+        faces: true,
+        edges: false,
+        toolpaths: false,
+    };
+    match r.pick_masked(
+        &rs.device,
+        &rs.queue,
+        frame,
+        local.x as u32,
+        local.y as u32,
+        mask,
+    ) {
+        Pick::Face(i) => Some(i),
+        _ => None,
+    }
+}
+
+/// Which bodies of `scene` are hidden, by its body index.
+fn hidden_bodies(scene: &SetupScene, state: &UiState) -> Vec<bool> {
+    scene
+        .body_ids
+        .iter()
+        .map(|b| state.display.hidden.contains(b))
+        .collect()
+}
+
+/// A banner at the top of the viewport, with the reason the last click
+/// was refused under it.
+fn banner(painter: &egui::Painter, rect: Rect, text: String, refused: Option<&str>) {
+    // It wraps clear of the view cube in the top-right corner.
+    let wrap = (rect.width() - 2.0 * (super::view_cube::SIDE + 50.0)).max(120.0);
+    let galley = painter.layout(
+        text,
+        egui::FontId::proportional(14.0),
+        c(brand::CUTTER_ORANGE),
+        wrap,
+    );
+    let at = rect.center_top() + Vec2::new(-galley.size().x / 2.0, 10.0);
+    let below = at.y + galley.size().y + 4.0;
+    painter.galley(at, galley, c(brand::CUTTER_ORANGE));
+    if let Some(why) = refused {
+        let galley = painter.layout(
+            why.to_owned(),
+            egui::FontId::proportional(13.0),
+            c(brand::RED),
+            wrap,
+        );
+        let at = egui::pos2(rect.center().x - galley.size().x / 2.0, below);
+        painter.galley(at, galley, c(brand::RED));
     }
 }
 
@@ -143,9 +252,16 @@ pub fn shown_setup(s: &Snapshot, sel: &Selection) -> Option<String> {
     let id = match sel {
         Selection::Setup(id) | Selection::Face { setup: id, .. } => Some(id.clone()),
         Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
-        Selection::None => None,
+        Selection::None | Selection::Body(_) => None,
     };
     id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))
+}
+
+/// The scene the viewport shows for a selection: its Setup's, or with no
+/// Setup the model's.
+pub(super) fn shown_scene(s: &Snapshot, sel: &Selection) -> Option<Arc<SetupScene>> {
+    let id = shown_setup(s, sel).unwrap_or_else(|| crate::session::MODEL_SCENE.to_owned());
+    scene_of(s, &id).cloned()
 }
 
 /// Uploads what the viewport shows of `setup`: its scene, its toolpaths in
@@ -225,6 +341,7 @@ fn show_cube(
                 selection: &state.selection,
                 playback: &state.playback,
                 path_frame: state.path_frame,
+                display: &state.display,
             },
         );
         super::ribbon::run_view(c, &vm, state);
@@ -247,6 +364,7 @@ fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut D
             selection: &selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            display: &state.display,
         },
     );
     super::ribbon::context_menu(ui, &vm, target, true, (jobs, state, dialogs));
@@ -280,6 +398,7 @@ pub fn show(
         if jobs.snapshot.is_some() {
             let home = Camera::fit(None);
             show_cube(ui, jobs, state, vs, rect, home);
+            super::model_tools::panels(ui, jobs, state, rect);
         }
         return;
     };
@@ -329,6 +448,14 @@ pub fn show(
     if resp.double_clicked() {
         vs.camera = Camera::fit(scene_of(&snap, &setup).and_then(|s| s.bounds.as_ref()));
     }
+    let measuring = state.pick.is_none() && state.display.measure.is_some();
+    let section_picking =
+        state.pick.is_none() && state.display.section.as_ref().is_some_and(|s| s.picking);
+    let clip = state
+        .display
+        .section
+        .as_ref()
+        .map(section::SectionState::clip);
     let selected_tp = match &state.selection {
         Selection::Toolpath(t) => vs.toolpaths.iter().position(|x| x == t).map(|i| i as u32),
         _ => None,
@@ -350,12 +477,41 @@ pub fn show(
         } else {
             StockColour::Plain
         },
+        section: clip,
     };
     let ppp = ui.ctx().pixels_per_point();
     let (w, h) = ((size.x * ppp).round() as u32, (size.y * ppp).round() as u32);
     let Some(r) = vs.renderer.as_mut() else {
         return;
     };
+    // Hidden bodies (#61); picking whole bodies shows them all.
+    let all_bodies = state.pick.as_ref().is_some_and(PickMode::picks_bodies);
+    let scene_key = scene.map_or(0, |s| Arc::as_ptr(s) as usize);
+    let (hidden_faces, hidden_edges) = match scene {
+        Some(sc) if !all_bodies => bodies::masks(sc, &state.display.hidden),
+        _ => (Vec::new(), Vec::new()),
+    };
+    let hidden_by_body = match scene {
+        Some(sc) if !all_bodies => hidden_bodies(sc, state),
+        _ => Vec::new(),
+    };
+    if r.set_hidden(hidden_faces.clone(), hidden_edges) {
+        vs.drawn = None;
+    }
+    // The outline of a section's cut, made again when it moves.
+    let outline_key = clip.map(|c| (scene_key, c.map(f32::to_bits), hidden_faces.clone()));
+    if vs.outlined != outline_key {
+        let pts = match (clip, scene) {
+            (Some(c), Some(sc)) => section::outline(&sc.mesh, &hidden_faces, c),
+            _ => Vec::new(),
+        };
+        r.set_section_lines(&rs.device, &pts);
+        vs.outlined = outline_key;
+        vs.drawn = None;
+    }
+    if let Some(m) = state.display.measure.as_mut() {
+        m.keep_scene(scene_key);
+    }
     let resized = r.ensure_size(&rs.device, w, h);
     if resized || vs.texture.is_none() {
         let view = r.view().expect("sized");
@@ -396,19 +552,64 @@ pub fn show(
                 entity(scene.map(|s| &**s), hit).filter(|e| mode.accepts(&snap, e))
             });
         }
+    } else if (measuring || section_picking)
+        && let Some(sc) = scene
+    {
+        if pointer != vs.hover_at {
+            vs.hover_at = pointer;
+            let over = pointer.filter(|q| rect.contains(*q));
+            if let Some(m) = state.display.measure.as_mut().filter(|_| measuring) {
+                m.hover = over
+                    .and_then(|q| measure_hit(r, rs, &frame, sc, &hidden_by_body, (rect, q, ppp)));
+            }
+            if let Some(sec) = state.display.section.as_mut().filter(|_| section_picking) {
+                sec.hover = over.and_then(|q| face_hit(r, rs, &frame, (q - rect.min) * ppp));
+            }
+        }
     } else {
         vs.hover_at = None;
     }
+    let tool_measure = state.display.measure.clone().filter(|_| measuring);
+    let tool_face = state
+        .display
+        .section
+        .as_ref()
+        .filter(|_| section_picking)
+        .and_then(|s| s.hover);
     let key = (
         snap.revision,
         setup.clone(),
         state.selection.clone(),
         state.pick.clone(),
+        tool_measure.clone(),
+        tool_face,
     );
     if vs.tinted.as_ref() != Some(&key) {
-        let h = scene.map_or_else(Default::default, |s| {
+        let mut h = scene.map_or_else(Default::default, |s| {
             highlight(&snap, s, &state.selection, state.pick.as_ref())
         });
+        // Measure's picks and what is under the pointer (#61).
+        if let Some(m) = &tool_measure {
+            h.faces.clear();
+            h.edges.clear();
+            for p in &m.picks {
+                match p {
+                    MeasurePick::Face(i) => h.faces.push(*i),
+                    MeasurePick::Edge(i) => h.edges.push(*i),
+                    MeasurePick::Point(_) => {}
+                }
+            }
+            h.hover_face = None;
+            h.hover_edge = None;
+            match m.hover {
+                Some(MeasurePick::Face(i)) => h.hover_face = Some(i),
+                Some(MeasurePick::Edge(i)) => h.hover_edge = Some(i),
+                _ => {}
+            }
+        }
+        if section_picking {
+            h.hover_face = tool_face;
+        }
         if r.set_tints(Tints {
             faces: h.faces,
             edges: h.edges,
@@ -441,6 +642,20 @@ pub fn show(
             let hit = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, pick_mask(mode));
             if let Some(e) = entity(scene.map(|s| &**s), hit).and_then(|s| mode.hit(&snap, &s)) {
                 jobs.edit(e);
+            }
+        } else if section_picking {
+            let hit = face_hit(r, rs, &frame, local);
+            if let (Some(sec), Some(sc)) = (state.display.section.as_mut(), scene) {
+                match hit {
+                    Some(i) => sec.pick_face(sc, i),
+                    None => sec.refused = Some(tr("section-not-flat")),
+                }
+            }
+        } else if measuring {
+            let hit = scene
+                .and_then(|sc| measure_hit(r, rs, &frame, sc, &hidden_by_body, (rect, pos, ppp)));
+            if let (Some(m), Some(p)) = (state.display.measure.as_mut(), hit) {
+                m.add(p);
             }
         } else {
             let picked = r.pick(
@@ -540,9 +755,13 @@ pub fn show(
     if let Some(q) = state.focus.and_then(|p| px(glam::Vec3::from(p))) {
         painter.circle_stroke(q, 9.0, Stroke::new(2.5, c(brand::RED)));
     }
+    // Measure's points and its dimension line (#61).
+    if let (Some(m), Some(sc)) = (&tool_measure, scene) {
+        measure_overlay(&painter, &px, m, sc, snap.project.units);
+    }
     // Handles of the selected Setup: its work zero and stock margins.
     let handled = matches!(&state.selection, Selection::Setup(id) if *id == setup);
-    if handled && state.pick.is_none() {
+    if handled && state.pick.is_none() && !measuring && !section_picking {
         super::handles::overlay(ui, jobs, vs, &snap, &setup, rect);
     } else {
         vs.handle_marks.clear();
@@ -550,7 +769,7 @@ pub fn show(
     }
     // In pick mode: what is being picked, and how to leave.
     if let Some(mode) = &state.pick {
-        let (field, banner) = match &mode.setup {
+        let (field, banner_id) = match &mode.setup {
             Some((_, role)) => (
                 tr(role.label_id()),
                 match role {
@@ -567,28 +786,17 @@ pub fn show(
                 "pick-banner",
             ),
         };
-        // It wraps clear of the view cube in the top-right corner.
-        let wrap = (rect.width() - 2.0 * (super::view_cube::SIDE + 50.0)).max(120.0);
-        let galley = painter.layout(
-            tr_args(banner, &[("field", &field)]),
-            egui::FontId::proportional(14.0),
-            c(brand::CUTTER_ORANGE),
-            wrap,
-        );
-        let at = rect.center_top() + Vec2::new(-galley.size().x / 2.0, 10.0);
-        let below = at.y + galley.size().y + 4.0;
-        painter.galley(at, galley, c(brand::CUTTER_ORANGE));
-        // Why the last click was refused, under the banner.
-        if let Some(why) = &mode.refused {
-            let galley = painter.layout(
-                why.clone(),
-                egui::FontId::proportional(13.0),
-                c(brand::RED),
-                wrap,
-            );
-            let at = egui::pos2(rect.center().x - galley.size().x / 2.0, below);
-            painter.galley(at, galley, c(brand::RED));
-        }
+        let text = tr_args(banner_id, &[("field", &field)]);
+        banner(&painter, rect, text, mode.refused.as_deref());
+    } else if section_picking {
+        let why = state
+            .display
+            .section
+            .as_ref()
+            .and_then(|s| s.refused.clone());
+        banner(&painter, rect, tr("section-banner"), why.as_deref());
+    } else if measuring {
+        banner(&painter, rect, tr("measure-banner"), None);
     }
     // What is selected in the view, and the controls.
     let picked = match &state.selection {
@@ -617,4 +825,52 @@ pub fn show(
     );
     let home = Camera::fit(scene.and_then(|s| s.bounds.as_ref()));
     show_cube(ui, jobs, state, vs, rect, home);
+    super::model_tools::panels(ui, jobs, state, rect);
+}
+
+/// Measure's picked points, the point under the pointer and the
+/// dimension line with its first value.
+fn measure_overlay(
+    painter: &egui::Painter,
+    px: &impl Fn(glam::Vec3) -> Option<Pos2>,
+    m: &MeasureState,
+    scene: &SetupScene,
+    unit: fluut_model::project::DisplayUnit,
+) {
+    let at = |p: [f64; 3]| px(glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32));
+    let ring = Stroke::new(2.0, c(brand::CUTTER_ORANGE));
+    for p in &m.picks {
+        if let MeasurePick::Point(p) = p
+            && let Some(q) = at(*p)
+        {
+            painter.circle_stroke(q, 6.0, ring);
+            painter.circle_filled(q, 2.0, c(brand::CUTTER_ORANGE));
+        }
+    }
+    if let Some(MeasurePick::Point(p)) = m.hover
+        && let Some(q) = at(p)
+    {
+        painter.circle_stroke(q, 7.0, Stroke::new(1.5, c(brand::BLUE)));
+    }
+    let vm = MeasureVm::new(Some(scene), m, unit);
+    let (Some((a, b)), Some(text)) = (vm.line, vm.headline()) else {
+        return;
+    };
+    let (Some(a), Some(b)) = (at(a), at(b)) else {
+        return;
+    };
+    let line = Stroke::new(2.0, c(brand::AMBER));
+    painter.line_segment([a, b], line);
+    for q in [a, b] {
+        painter.circle_filled(q, 3.0, c(brand::AMBER));
+    }
+    let galley = painter.layout_no_wrap(
+        text.to_owned(),
+        egui::FontId::proportional(13.0),
+        c(brand::INK),
+    );
+    let mid = a + (b - a) * 0.5;
+    let label = Rect::from_center_size(mid, galley.size() + Vec2::new(10.0, 6.0));
+    painter.rect_filled(label, 4.0, c(brand::AMBER));
+    painter.galley(label.min + Vec2::new(5.0, 3.0), galley, c(brand::INK));
 }

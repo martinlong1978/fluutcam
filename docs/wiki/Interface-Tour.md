@@ -18,7 +18,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 
 ![The Model stage of the ribbon with no project open](images/ribbon-model.png)
 
-- **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import** and **Update linked model**. Open, Save as and Import open your system's file dialog.
+- **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import** and **Update linked model**. Open, Save as and Import open your system's file dialog. The **Body visibility** group has **Hide body** (or **Show body**), **Isolate** and **Show all**; the **Inspect** group has **Measure** and **Section view**. See [Inspect the model](Inspect-the-Model).
 - **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**. For a rotary Setup the **Show** group has **Machine axes**, which draws its toolpaths as the machine moves instead of wrapped round the part ([Calculate and simulate](Calculate-and-Simulate#rotary-toolpaths)); the button looks pressed while it is on.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward), and for a rotary Setup **Machine axes**.
@@ -30,7 +30,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 
 | Panel | What it shows |
 |---|---|
-| **Browser** (left) | A tree of the project: each Setup with its toolpaths, then the **Model** with its bodies, then the **Tool libraries** the project refers to (with **Remove** and **Add library…**). Click a Setup or a toolpath to select it. You can rename, reorder, disable, duplicate and delete rows (below). |
+| **Browser** (left) | A tree of the project: each Setup with its toolpaths, then the **Model** with its bodies (each with an eye that shows or hides it), then the **Tool libraries** the project refers to (with **Remove** and **Add library…**). Click a Setup or a toolpath to select it. You can rename, reorder, disable, duplicate and delete rows (below). |
 | **Viewport** (middle) | The 3-D view of the selected Setup: the model, the stock outline, the work zero and the calculated toolpaths. |
 | **Inspector** (right) | The details of the selection, and where you change toolpath settings. |
 | **Messages** (below the viewport) | Warnings and errors from calculating, per toolpath. |
@@ -70,11 +70,12 @@ Hover over a toolpath to see its type, tool and status.
 |---|---|
 | A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Duplicate**, **Move up**, **Move down**; **Delete** |
 | A toolpath | **Calculate selected**, **Simulate**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
-| The Model or a body | **Import model**, **Re-import**, **Update linked model** |
+| The Model | **Import model**, **Re-import**, **Update linked model**; **Show all** |
+| A body | **Hide body** (or **Show body**), **Isolate**, **Show all**; **Import model**, **Re-import**, **Update linked model** |
 
 See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath or a picked face has the main ones as buttons under its title; a Setup's include **Edit machine…**, and its last rows show how its machine changes tools (**Tool change**); the Machines window sets that, the touch plate and **Park at program end**. Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
 
-The **Model** lists the bodies of the imported files. A project with no Setup shows its model in the viewport, so you can see an import straight away. **Tool libraries** below it lists the tool library files the project refers to ([Tools](Tools)); a library that could not be loaded has a warning mark and says why.
+The **Model** lists the bodies of the imported files. A project with no Setup shows its model in the viewport, so you can see an import straight away. Click a body's name to select it: it lights up in the viewport, and the inspector shows its file, kind, id, number of faces and the Setups that use it, with **Hide body**, **Isolate** and **Show all**. Click the eye in front of a body to hide it in the viewport or show it again. A hidden body is still machined; see [Inspect the model](Inspect-the-Model). **Tool libraries** below it lists the tool library files the project refers to ([Tools](Tools)); a library that could not be loaded has a warning mark and says why.
 
 ## Viewport
 
@@ -85,7 +86,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Mouse wheel | Zoom |
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
-| Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero** and the two roll commands |
+| Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero**, **Show all**, the two roll commands, **Measure** and **Section view**. A face's menu also has **Hide body**, **Isolate** and **Show all** for its body |
 | View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view; roll the view (see below) |
 
 The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. The end of each arrow has its name, X, Y or Z, in the arrow's colour. The names stay the same size when you zoom. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport. A rotary Setup's toolpaths wrap round the model where they cut; the **Machine axes** check box on the viewport's context menu (right-click without dragging) draws them as the machine moves instead. The same command is in the ribbon's **Show** group, among the toolpath's inspector buttons and on its context menu in the Browser. It is offered only for a rotary Setup.
@@ -113,6 +114,8 @@ A click on the cube does not pick or select anything in the model, also in pick 
 **Roll.** Two curved arrows are always under the cube: one turns anticlockwise, the other clockwise. Each turns the view by 90 degrees about the line of sight, with the same short movement as a click on the cube. The model stays where it is on the screen and only turns round. The viewport's context menu (right-click without dragging) has **Roll clockwise** and **Roll anticlockwise**, which do the same. The view cube, its roll arrows and the Home button are view controls, so they are not in the ribbon. Two quick clicks add up to a half turn.
 
 The roll stays while you orbit, pan and zoom: after a roll, a drag to the right still moves the near side of the model to the right on the screen. The cube, the work zero arrows and picking all follow the roll. A click on a face, an edge or a corner of the cube **keeps the roll**: the view looks at that face squarely, with the roll you had. **Home view**, and a double-click in the viewport, clear the roll.
+
+**Measure and Section view.** **Measure** measures distances, angles and radii between points, edges and faces you click; **Section view** cuts the model with a plane you can move. Both open a small panel at the top left of the viewport. Hidden bodies are not drawn and cannot be clicked. See [Inspect the model](Inspect-the-Model).
 
 **Pick mode.** When you click **Pick** in a toolpath's Geometry tab, a banner at the top of the viewport says what you are picking ("Picking Drive faces: click to add or remove, Esc or Done to finish"). The face or curve under the pointer lights up, and the picked ones are tinted. Esc or **Done** leaves. See [Add a toolpath](Add-a-Toolpath).
 

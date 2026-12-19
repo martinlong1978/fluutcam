@@ -14,6 +14,7 @@ fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             selection,
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
+            display: &Display::default(),
         },
     )
 }
@@ -107,6 +108,11 @@ fn ids_are_pinned_and_unique() {
         (Command::EditMachine, "setup.edit_machine"),
         (Command::UpdateLinked, "model.update_linked"),
         (Command::AddToolpathMenu, "toolpath.add_menu"),
+        (Command::ToggleBody, "model.toggle_body"),
+        (Command::IsolateBody, "model.isolate_body"),
+        (Command::ShowAllBodies, "model.show_all_bodies"),
+        (Command::Measure, "view.measure"),
+        (Command::SectionView, "view.section"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -145,6 +151,11 @@ fn stages_hold_their_commands() {
             "model.import",
             "model.reimport",
             "model.update_linked",
+            "model.toggle_body",
+            "model.isolate_body",
+            "model.show_all_bodies",
+            "view.measure",
+            "view.section",
             "edit.undo",
             "edit.redo",
             "job.cancel"
@@ -558,6 +569,7 @@ fn vm_framed(j: &Jobs, stage: Stage, selection: &Selection, frame: PathFrame) ->
             selection,
             playback: &Playback::default(),
             path_frame: frame,
+            display: &Display::default(),
         },
     )
 }
@@ -643,6 +655,7 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
         ),
         (Target::Background, Selection::None),
         (Target::Model, Selection::None),
+        (Target::Body, Selection::Body("b-494".into())),
     ];
     let kind = SetupKind::ThreeAxis;
     for (target, selection) in &selections {
@@ -841,4 +854,94 @@ fn the_add_toolpath_menu_groups_the_types_the_setup_can_hold() {
     };
     assert_eq!(items.len(), Category::TwoD.types().len());
     assert!(items.iter().all(|i| i.enabled));
+}
+
+fn vm_shown(j: &Jobs, selection: &Selection, display: &Display) -> RibbonVm {
+    RibbonVm::new(
+        j,
+        RibbonCx {
+            stage: Stage::Model,
+            selection,
+            playback: &Playback::default(),
+            path_frame: PathFrame::Part,
+            display,
+        },
+    )
+}
+
+/// Showing and hiding bodies (#61): Hide body needs a body (or a face of
+/// one) and turns into Show body for a hidden one; Isolate needs another
+/// body shown; Show all needs one hidden. A job does not stop them.
+#[test]
+fn body_visibility_follows_the_selection_and_what_is_hidden() {
+    let j = opened("block");
+    let none = Display::default();
+    let r = vm_shown(&j, &Selection::None, &none);
+    assert!(!r.enabled(Command::ToggleBody));
+    assert_eq!(
+        r.why_not(Command::ToggleBody).as_deref(),
+        Some("Select a body in the Browser, or a face of it in the viewport.")
+    );
+    assert!(!r.enabled(Command::ShowAllBodies));
+    let body = Selection::Body("b-494".into());
+    let r = vm_shown(&j, &body, &none);
+    assert!(r.enabled(Command::ToggleBody));
+    assert_eq!(r.label(Command::ToggleBody), "Hide body");
+    // The block has one body: nothing else to hide.
+    assert!(!r.enabled(Command::IsolateBody));
+    assert_eq!(
+        r.why_not(Command::IsolateBody).as_deref(),
+        Some("The other bodies are hidden already.")
+    );
+    let hidden = Display {
+        hidden: ["b-494".to_owned()].into(),
+        ..Display::default()
+    };
+    let r = vm_shown(&j, &body, &hidden);
+    assert_eq!(r.label(Command::ToggleBody), "Show body");
+    assert_eq!(r.item(Command::ToggleBody).label, "Show body");
+    assert!(r.enabled(Command::ShowAllBodies));
+    // A face stands for its body.
+    let face = Selection::Face {
+        setup: "s1".into(),
+        face: "f-494.1".into(),
+    };
+    let r = vm_shown(&j, &face, &hidden);
+    assert_eq!(r.body.as_deref(), Some("b-494"));
+    assert_eq!(r.label(Command::ToggleBody), "Show body");
+}
+
+/// Measure and Section view are toggles of the view: on with a project,
+/// shown pressed while on, and on the viewport's menu of every object.
+#[test]
+fn measure_and_section_are_view_toggles() {
+    let j = Jobs::start(|| {});
+    let none = Display::default();
+    let r = vm_shown(&j, &Selection::None, &none);
+    assert!(!r.enabled(Command::Measure) && !r.enabled(Command::SectionView));
+    let j = opened("block");
+    let on = Display {
+        measure: Some(Default::default()),
+        section: Some(crate::vm::section::SectionState::new(None)),
+        ..Display::default()
+    };
+    let r = vm_shown(&j, &Selection::None, &on);
+    assert!(r.enabled(Command::Measure) && r.enabled(Command::SectionView));
+    assert!(r.item(Command::Measure).checked);
+    assert!(r.item(Command::SectionView).checked);
+    assert!(
+        !vm_shown(&j, &Selection::None, &none)
+            .item(Command::Measure)
+            .checked
+    );
+    for target in Target::ALL {
+        let menu = r.context_commands(target, true);
+        assert!(menu.contains(&Command::Measure), "{target:?}");
+        assert!(menu.contains(&Command::SectionView), "{target:?}");
+        // The Browser's menus are of objects, not of the view.
+        assert!(
+            !r.context_commands(target, false)
+                .contains(&Command::Measure)
+        );
+    }
 }

@@ -7,11 +7,11 @@ use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::{Edit, Jobs};
 use crate::session::Snapshot;
-use crate::text::tr;
+use crate::text::{tr, tr_args};
 use crate::vm::Selection;
-use crate::vm::ribbon::Target;
+use crate::vm::ribbon::{Command, Target};
 use crate::vm::tool_libs::ToolLibRow;
-use crate::vm::tree::{RowStatus, TreeVm, drop_edit, name_of, rename_edit};
+use crate::vm::tree::{BodyRow, RowStatus, TreeVm, drop_edit, name_of, rename_edit};
 use eframe::egui::{self, Pos2, Sense, Shape, Stroke, Vec2};
 
 fn colour(st: RowStatus) -> egui::Color32 {
@@ -130,6 +130,82 @@ fn model_menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: 
     ribbon::context_menu(ui, &vm, Target::Model, false, (jobs, state, dialogs));
 }
 
+/// A body under Model (#61): its eye, which shows or hides it, and its
+/// name, which selects it; right click opens its menu. The eye runs the
+/// ribbon's own Hide body command.
+fn body_row(
+    ui: &mut egui::Ui,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    dialogs: &mut Dialogs,
+    b: &BodyRow,
+    p: &Palette,
+) {
+    let item = Selection::Body(b.id.clone());
+    let shown = !state.display.hidden.contains(&b.id);
+    ui.horizontal(|ui| {
+        if eye(ui, shown, &b.label, p) {
+            let vm = ribbon::vm_for(jobs, state, &item);
+            ribbon::run(Command::ToggleBody, &vm, jobs, state, dialogs);
+        }
+        let text = if shown {
+            egui::RichText::new(&b.label)
+        } else {
+            egui::RichText::new(&b.label).color(c(p.weak_text))
+        };
+        let r = ui.selectable_label(b.selected, text);
+        if r.clicked() || r.secondary_clicked() {
+            state.selection = item.clone();
+        }
+        r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, &item));
+    });
+}
+
+/// The eye of a body row: open when the body is shown, struck through when
+/// it is hidden. Screen readers hear a check box. `true` when clicked.
+fn eye(ui: &mut egui::Ui, shown: bool, body: &str, p: &Palette) -> bool {
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
+    let label = tr_args("browser-body-shown", &[("body", body)]);
+    r.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::WidgetType::Checkbox, true, &label);
+        info.selected = Some(shown);
+        info
+    });
+    let colour = if r.hovered() {
+        c(brand::CUTTER_ORANGE)
+    } else if shown {
+        c(p.text)
+    } else {
+        c(p.weak_text)
+    };
+    let o = rect.center();
+    let s = Stroke::new(1.3, colour);
+    let lid = |sign: f32| {
+        (0..=8)
+            .map(|i| {
+                let t = i as f32 / 8.0;
+                let x = -6.5 + 13.0 * t;
+                o + Vec2::new(x, sign * 4.5 * (1.0 - (2.0 * t - 1.0).powi(2)))
+            })
+            .collect::<Vec<Pos2>>()
+    };
+    let painter = ui.painter();
+    painter.add(Shape::line(lid(-1.0), s));
+    painter.add(Shape::line(lid(1.0), s));
+    if shown {
+        painter.circle_filled(o, 2.2, colour);
+    } else {
+        painter.line_segment([o + Vec2::new(-6.0, 6.0), o + Vec2::new(6.0, -6.0)], s);
+    }
+    let clicked = r.clicked();
+    r.on_hover_text(tr(if shown {
+        "browser-body-hide"
+    } else {
+        "browser-body-show"
+    }));
+    clicked
+}
+
 /// Status icon: a different shape per state, so colour is not the only
 /// signal (S 08 §8.9). Painted, since the UI font has no such glyphs.
 fn status_icon(ui: &mut egui::Ui, st: RowStatus, text: &str) {
@@ -242,9 +318,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             .default_open(true)
             .show(ui, |ui| {
                 for b in &vm.bodies {
-                    // A body is part of the model: its menu is the model's.
-                    let r = ui.add(egui::Label::new(b).sense(Sense::click()));
-                    r.context_menu(|ui| model_menu(ui, jobs, state, dialogs));
+                    body_row(ui, jobs, state, dialogs, b, p);
                 }
                 super::linked::model_panel(ui, jobs, state, p);
             });

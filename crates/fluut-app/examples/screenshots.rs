@@ -38,9 +38,12 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use fluut_app::FluutApp;
 use fluut_app::dialogs::{DialogKind, Dialogs};
 use fluut_app::jobs::CalcTargets;
+use fluut_app::scene::FaceGeom;
 use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
+use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
+use fluut_app::vm::section::{SectionPlane, model_bounds};
 use fluut_model::ToolpathTypeId;
 use fluut_model::project::DisplayUnit;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -647,6 +650,106 @@ enabled = false
             std::fs::write("crashes/crash-1795000000-4242.txt", CRASH_REPORT)
                 .expect("write the report");
             r.app().ui.crash = fluut_app::vm::crash::CrashDialog::load(Path::new("crashes"));
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "measure",
+        shows: "Measure: the top of the block and the floor of its pocket picked, the depth between them on the model and in the Measure panel, with a Copy button for each value",
+        crop: None,
+        run: |r| {
+            r.app().ui.crash = Default::default();
+            r.app().ui.post_warnings.close();
+            // The block again, with no toolpaths drawn over it.
+            r.click("MODEL");
+            r.ask(DialogKind::Open, "block/block.fluut");
+            r.click("Open");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+            }
+            r.settle();
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.h.run_steps(3);
+            r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Measure")
+                .click();
+            r.h.run_steps(3);
+            let snap = r.app().jobs.snapshot.clone().expect("a project is open");
+            let scene = &snap.scenes["s1"];
+            // The faces that face up: the lowest is the pocket floor; of the
+            // highest, the widest is the top round the pocket.
+            let size = |i: usize| {
+                let r = scene.mesh.ranges[i];
+                let xs = scene.mesh.positions[r[0] as usize..r[1] as usize].iter();
+                let (lo, hi) =
+                    xs.fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+                (hi - lo) as u32
+            };
+            let mut up: Vec<(f64, u32, u32)> = scene
+                .face_geom
+                .iter()
+                .enumerate()
+                .filter_map(|(i, g)| match g {
+                    FaceGeom::Plane { point, normal } if normal[2] > 0.99 => {
+                        Some((point[2], size(i), i as u32))
+                    }
+                    _ => None,
+                })
+                .collect();
+            up.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let (floor, top) = (up[0].2, up[up.len() - 1].2);
+            let m = r.app().ui.display.measure.as_mut().expect("Measure is on");
+            m.picks = vec![MeasurePick::Face(top), MeasurePick::Face(floor)];
+            r.app().view.camera.yaw = -0.7;
+            r.app().view.camera.pitch = 0.6;
+            r.app().view.camera.distance *= 1.25;
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "section-view",
+        shows: "Section view: the block cut across X through its middle, the cut outlined and the inside of the block shown flat, with the Section view panel",
+        crop: None,
+        run: |r| {
+            r.app().ui.display.measure = None;
+            r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Section view")
+                .click();
+            r.h.run_steps(3);
+            let snap = r.app().jobs.snapshot.clone().expect("a project is open");
+            let bounds = model_bounds(&snap.scenes["s1"]);
+            let s = r
+                .app()
+                .ui
+                .display
+                .section
+                .as_mut()
+                .expect("Section view is on");
+            s.set_plane(SectionPlane::X, bounds.as_ref());
+            r.h.run_steps(3);
+            r.app().view.camera.yaw = -0.5;
+            r.app().view.camera.pitch = 0.5;
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "section-stock",
+        shows: "Section view after Simulate: the simulated stock cut across X like the model, so the pockets show in profile, the inside of the stock flat grey; the toolpaths are drawn whole",
+        crop: Some((265, 260, 680, 400)),
+        run: |r| {
+            r.app().jobs.calculate(CalcTargets::All);
+            r.settle();
+            r.app().jobs.simulate("s1");
+            r.settle();
+            for _ in 0..4000 {
+                r.h.step();
+                if r.app().jobs.frame.is_some() && !r.app().jobs.is_busy() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            r.h.run_steps(4);
+            // Look at the cut face, from the side the section takes away.
+            r.app().view.camera.yaw = 0.35;
+            r.app().view.camera.pitch = 0.35;
             r.h.run_steps(4);
         },
     },

@@ -4,6 +4,7 @@
 //! [`Snapshot`](crate::session::Snapshot), the running job and the UI state.
 //! They know nothing of `egui`, so they are tested without a window.
 
+pub mod bodies;
 pub mod crash;
 pub mod entry;
 pub mod guide;
@@ -11,11 +12,13 @@ pub mod handles;
 pub mod inspector;
 pub mod link;
 pub mod machines;
+pub mod measure;
 pub mod pick;
 pub mod playback;
 pub mod post_import;
 pub mod post_warnings;
 pub mod ribbon;
+pub mod section;
 pub mod setup;
 pub mod status;
 pub mod tool_import;
@@ -36,6 +39,21 @@ pub enum Selection {
         setup: String,
         face: String,
     },
+    /// A body of the model, from the Browser's Model list (#61).
+    Body(String),
+}
+
+/// How the viewport shows the model, besides the camera (D13 §2
+/// `DisplayOptions`): which bodies are hidden, Measure and Section view.
+/// None of it is saved in the project or changes machining (#61).
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Display {
+    /// Ids of the bodies the viewport does not draw.
+    pub hidden: std::collections::BTreeSet<String>,
+    /// Measure, while it is on.
+    pub measure: Option<measure::MeasureState>,
+    /// Section view, while it is on.
+    pub section: Option<section::SectionState>,
 }
 
 /// Formats a number for display: no trailing zeros, at most 4 decimals, the

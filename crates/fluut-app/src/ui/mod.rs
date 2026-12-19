@@ -17,6 +17,7 @@ mod icons;
 mod inspector;
 mod linked;
 mod machines;
+mod model_tools;
 mod post_import;
 mod post_warnings;
 mod project;
@@ -147,6 +148,9 @@ pub struct UiState {
     pub crash: crate::vm::crash::CrashDialog,
     /// Opens a folder or an address on the desktop; tests replace it.
     pub open_external: fn(&std::ffi::OsStr) -> std::io::Result<()>,
+    /// Hidden bodies, Measure and Section view: how the viewport shows the
+    /// model, never saved in the project (#61).
+    pub display: crate::vm::Display,
 }
 
 impl Default for UiState {
@@ -191,6 +195,7 @@ impl Default for UiState {
             viewport_menu: None,
             crash: Default::default(),
             open_external: crate::desktop::open,
+            display: Default::default(),
         }
     }
 }
@@ -337,7 +342,11 @@ impl FluutApp {
                 s.project.setup(id).is_some()
             }
             Selection::Toolpath(id) => s.project.toolpath(id).is_some(),
+            Selection::Body(id) => crate::vm::bodies::all(&s).contains(id),
         };
+        // Bodies no longer in the model are not hidden any more.
+        let all = crate::vm::bodies::all(&s);
+        self.ui.display.hidden.retain(|b| all.contains(b));
         if !valid {
             self.ui.selection = s
                 .project
@@ -369,6 +378,7 @@ impl FluutApp {
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
         self.keep_pick(ui.ctx());
+        self.keep_display(ui.ctx());
         project::intercept_close(ui.ctx(), &self.jobs, &mut self.ui);
         if let Some(p) = self.dialogs.poll() {
             use crate::dialogs::DialogKind as K;
@@ -505,6 +515,32 @@ impl FluutApp {
         };
         if esc || p.done || elsewhere {
             self.ui.pick = None;
+        }
+    }
+
+    /// One tool on the model at a time: a field's pick ends Measure and a
+    /// section's face pick. Esc ends a section's face pick, else Measure.
+    fn keep_display(&mut self, ctx: &egui::Context) {
+        let d = &mut self.ui.display;
+        if self.ui.pick.is_some() {
+            d.measure = None;
+            if let Some(s) = &mut d.section {
+                s.picking = false;
+            }
+            return;
+        }
+        let picking = d.section.as_ref().is_some_and(|s| s.picking);
+        if (!picking && d.measure.is_none()) || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            match d.section.as_mut().filter(|s| s.picking) {
+                Some(s) => {
+                    s.picking = false;
+                    s.refused = None;
+                }
+                None => d.measure = None,
+            }
         }
     }
 

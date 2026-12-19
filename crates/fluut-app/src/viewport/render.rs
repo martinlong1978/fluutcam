@@ -39,6 +39,9 @@ pub const TAG_EDGE: u32 = 4;
 pub const TAG_WIRE: u32 = 5;
 pub const TAG_STOCK: u32 = 6;
 pub const TAG_FIXTURE: u32 = 7;
+/// The outline of a section's cut (#61): drawn in its own colour, never cut
+/// away.
+pub const TAG_SECTION: u32 = 8;
 
 /// What a pick found.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -123,7 +126,11 @@ struct Uniforms {
     clips: [[f32; 4]; 8],
     /// Line depth pull, see [`bias`].
     bias: [f32; 4],
-    /// x: picked face + 1; y: stock colouring.
+    /// The section (#61): what is cut away, `m·p > d`, as `[m, d]`.
+    section: [f32; 4],
+    /// The flat colour of the inside of the model seen through a section.
+    cap: [f32; 4],
+    /// x: picked face + 1; y: stock colouring; z: 1 with a section.
     selection: [u32; 4],
 }
 
@@ -136,8 +143,11 @@ struct Draw {
 }
 
 /// Highlight records after the toolpaths': one for faces and three for
-/// lines (shifted a pixel, so they read thicker), selected then hovered.
-const TINT_RECORDS: u64 = 8;
+/// lines (shifted a pixel, so they read thicker), selected then hovered;
+/// then one for the outline of a section.
+const TINT_RECORDS: u64 = 9;
+/// The record of the section outline, after the toolpaths'.
+const SECTION_RECORD: u64 = 8;
 /// How much of the tint a highlight takes.
 const FACE_TINT: f32 = 0.65;
 
@@ -228,6 +238,10 @@ pub struct FrameState {
     /// Index of the selected toolpath; the others are dimmed.
     pub toolpath: Option<u32>,
     pub stock_colour: StockColour,
+    /// A section (#61): the model's faces and edges and the simulated stock
+    /// with `m·p > d` are cut
+    /// away, for `[m, d]`.
+    pub section: Option<[f32; 4]>,
 }
 
 #[derive(Debug)]
@@ -252,6 +266,14 @@ pub struct Renderer {
     /// Vertex ranges of faces and edges, by pick index.
     face_ranges: Vec<[u32; 2]>,
     edge_ranges: Vec<[u32; 2]>,
+    /// Hidden faces and edges, by pick index (#61).
+    hidden_faces: Vec<bool>,
+    hidden_edges: Vec<bool>,
+    /// The vertex ranges drawn while some are hidden; `None` draws all.
+    mesh_draws: Option<Vec<[u32; 2]>>,
+    edge_draws: Option<Vec<[u32; 2]>>,
+    /// The outline of a section's cut.
+    section_lines: Option<GpuLines>,
     tints: Tints,
     /// Display chord of the scene, mm: the line depth pull's floor.
     chord: f32,
@@ -452,6 +474,11 @@ impl Renderer {
             toolpaths: Vec::new(),
             face_ranges: Vec::new(),
             edge_ranges: Vec::new(),
+            hidden_faces: Vec::new(),
+            hidden_edges: Vec::new(),
+            mesh_draws: None,
+            edge_draws: None,
+            section_lines: None,
             tints: Tints::default(),
             chord: bias::MIN_CHORD,
         }
@@ -462,6 +489,43 @@ impl Renderer {
         let changed = self.tints != t;
         self.tints = t;
         changed
+    }
+
+    /// Hides faces and edges by pick index (#61): they are neither drawn nor
+    /// picked. Returns whether it changed.
+    pub fn set_hidden(&mut self, faces: Vec<bool>, edges: Vec<bool>) -> bool {
+        if self.hidden_faces == faces && self.hidden_edges == edges {
+            return false;
+        }
+        self.hidden_faces = faces;
+        self.hidden_edges = edges;
+        self.update_draws();
+        true
+    }
+
+    /// The vertex ranges to draw for the hidden faces and edges. Lines after
+    /// the last edge (the stock box, fixtures) are always drawn.
+    fn update_draws(&mut self) {
+        self.mesh_draws = shown_ranges(&self.face_ranges, &self.hidden_faces);
+        self.edge_draws = shown_ranges(&self.edge_ranges, &self.hidden_edges).map(|mut v| {
+            let end = self.edge_ranges.iter().map(|r| r[1]).max().unwrap_or(0);
+            let count = self.edges.as_ref().map_or(0, |e| e.count);
+            if count > end {
+                v.push([end, count]);
+            }
+            v
+        });
+    }
+
+    /// Uploads the outline of a section's cut (pairs of points); empty
+    /// removes it.
+    pub fn set_section_lines(&mut self, device: &wgpu::Device, points: &[[f32; 3]]) {
+        let l = Lines {
+            points: points.to_vec(),
+            tag: vec![TAG_SECTION; points.len()],
+            ..Lines::default()
+        };
+        self.section_lines = upload_lines(device, &l, |t| t);
     }
 
     /// Uploads a Setup's faces, edges and stock box.
@@ -509,6 +573,7 @@ impl Renderer {
             crate::scene::FIXTURE_TAG => TAG_FIXTURE,
             _ => TAG_EDGE,
         });
+        self.update_draws();
     }
 
     /// Shows the simulated stock's blocks (D11 §4) instead of the faces;
@@ -672,7 +737,14 @@ impl Renderer {
                 )
             }),
             bias: bias::pull_params(self.chord, f.camera.fov_y, t.height as f32),
-            selection: [f.face.map_or(0, |i| i + 1), f.stock_colour.code(), 0, 0],
+            section: f.section.unwrap_or([0.0; 4]),
+            cap: lin4(brand::SLATE, 1.0),
+            selection: [
+                f.face.map_or(0, |i| i + 1),
+                f.stock_colour.code(),
+                u32::from(f.section.is_some()),
+                0,
+            ],
         };
         queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
     }
@@ -716,6 +788,15 @@ impl Renderer {
             .as_ref()
             .map_or((1.0, 1.0), |t| (t.width as f32, t.height as f32));
         let (px, py) = (2.0 / w, 2.0 / h);
+        let amber = lin4(brand::AMBER, 1.0);
+        put(
+            base + SECTION_RECORD,
+            Draw {
+                style: [1.0, 0.0, 0.0, 0.0],
+                id: [0; 4],
+                tint: [amber[0], amber[1], amber[2], 1.0],
+            },
+        );
         let colours = [lin4(brand::CUTTER_ORANGE, 1.0), lin4(brand::BLUE, 1.0)];
         for (k, c) in colours.into_iter().enumerate() {
             let at = base + 4 * k as u64;
@@ -768,7 +849,10 @@ impl Renderer {
                 &self.mesh_pipeline
             });
             pass.set_vertex_buffer(0, m.buffer.slice(..));
-            pass.draw(0..m.count, 0..1);
+            match &self.mesh_draws {
+                Some(rs) => rs.iter().for_each(|r| pass.draw(r[0]..r[1], 0..1)),
+                None => pass.draw(0..m.count, 0..1),
+            }
         }
         pass.set_pipeline(if picking {
             &self.line_pick
@@ -777,7 +861,10 @@ impl Renderer {
         });
         if let Some(e) = self.edges.as_ref().filter(|_| mask.edges) {
             pass.set_vertex_buffer(0, e.buffer.slice(..));
-            pass.draw(0..e.count, 0..1);
+            match &self.edge_draws {
+                Some(rs) => rs.iter().for_each(|r| pass.draw(r[0]..r[1], 0..1)),
+                None => pass.draw(0..e.count, 0..1),
+            }
         }
         for (i, tp) in self.toolpaths.iter().enumerate() {
             if let Some(l) = tp.as_ref().filter(|_| mask.toolpaths) {
@@ -789,6 +876,13 @@ impl Renderer {
         }
         if !picking && self.stock.is_none() {
             self.draw_tints(pass);
+        }
+        if let Some(l) = self.section_lines.as_ref().filter(|_| !picking) {
+            let at = 1 + self.toolpaths.len() as u64 + SECTION_RECORD;
+            pass.set_pipeline(&self.line_pipeline);
+            pass.set_bind_group(1, &self.draw_group, &[(at * DRAW_STRIDE) as u32]);
+            pass.set_vertex_buffer(0, l.buffer.slice(..));
+            pass.draw(0..l.count, 0..1);
         }
     }
 
@@ -806,6 +900,13 @@ impl Renderer {
                 pass.set_bind_group(1, &self.draw_group, &[record(at)]);
                 for r in faces
                     .iter()
+                    .filter(|f| {
+                        !self
+                            .hidden_faces
+                            .get(**f as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    })
                     .filter_map(|f| self.face_ranges.get(*f as usize))
                 {
                     pass.draw(r[0]..r[1], 0..1);
@@ -822,6 +923,13 @@ impl Renderer {
                     pass.set_bind_group(1, &self.draw_group, &[record(at + j)]);
                     for r in edges
                         .iter()
+                        .filter(|i| {
+                            !self
+                                .hidden_edges
+                                .get(**i as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        })
                         .filter_map(|i| self.edge_ranges.get(*i as usize))
                     {
                         pass.draw(r[0]..r[1], 0..1);
@@ -1048,6 +1156,25 @@ impl Renderer {
         }
         Pick::decode(if edge.1 != 0 { edge.1 } else { best.1 })
     }
+}
+
+/// The vertex ranges of the entities not `hidden`, with neighbours merged;
+/// `None` when none is hidden.
+fn shown_ranges(ranges: &[[u32; 2]], hidden: &[bool]) -> Option<Vec<[u32; 2]>> {
+    if !hidden.iter().any(|h| *h) {
+        return None;
+    }
+    let mut out: Vec<[u32; 2]> = Vec::new();
+    for (i, r) in ranges.iter().enumerate() {
+        if hidden.get(i).copied().unwrap_or(false) || r[0] == r[1] {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last[1] == r[0] => last[1] = r[1],
+            _ => out.push(*r),
+        }
+    }
+    Some(out)
 }
 
 fn upload_lines(device: &wgpu::Device, l: &Lines, tag: impl Fn(u32) -> u32) -> Option<GpuLines> {

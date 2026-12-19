@@ -125,15 +125,78 @@ pub struct ToolpathVm {
     pub general: Vec<DiagVm>,
 }
 
+/// A body of the model (#61): what it is and where it is used. Whether the
+/// viewport shows it is a view state, which the widget reads.
+#[derive(Clone, PartialEq, Debug)]
+pub struct BodyVm {
+    pub id: String,
+    pub title: String,
+    /// `(label, value)`.
+    pub info: Vec<(String, String)>,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub enum InspectorVm {
     Empty(String),
     Setup(SetupVm),
     Toolpath(ToolpathVm),
+    Body(BodyVm),
+}
+
+impl BodyVm {
+    fn new(s: &Snapshot, id: &str) -> Option<BodyVm> {
+        let (source, body) = s
+            .project
+            .geometry
+            .iter()
+            .find_map(|g| g.bodies.iter().find(|b| b.id == id).map(|b| (g, b)))?;
+        let title = match &body.name {
+            Some(n) if !n.is_empty() => data(n),
+            _ => tr_args("browser-body", &[("id", id)]),
+        };
+        let setups: Vec<String> = s
+            .project
+            .setups
+            .iter()
+            .filter(|st| {
+                fluut_model::setup::resolve_setup(&s.project, &st.id).is_ok_and(|r| {
+                    r.geometry
+                        .bodies
+                        .as_ref()
+                        .is_none_or(|b| b.iter().any(|x| x == id))
+                })
+            })
+            .map(|st| data(&st.name))
+            .collect();
+        let mut info = vec![
+            (tr("body-file"), data(&source.path)),
+            (tr("body-kind"), data(source.kind.as_str())),
+            (tr("body-id"), data(id)),
+        ];
+        if let Some(scene) = &s.all_bodies
+            && let Some(b) = scene.body_ids.iter().position(|x| x == id)
+        {
+            let n = scene.face_body.iter().filter(|x| **x as usize == b).count();
+            info.push((tr("body-faces"), n.to_string()));
+        }
+        info.push((
+            tr("body-setups"),
+            if setups.is_empty() {
+                tr("body-setups-none")
+            } else {
+                setups.join(", ")
+            },
+        ));
+        Some(BodyVm {
+            id: id.to_owned(),
+            title,
+            info,
+        })
+    }
 }
 
 /// Display unit symbol and scale of a field kind.
-pub(super) fn display(kind: FieldKind, unit: DisplayUnit) -> (Option<&'static str>, f64) {
+pub(crate) fn display(kind: FieldKind, unit: DisplayUnit) -> (Option<&'static str>, f64) {
     let (dim, unit) = (dimension(kind), length_unit(unit));
     let sym = unit_symbol(dim, unit);
     ((!sym.is_empty()).then_some(sym), display_scale(dim, unit))
@@ -382,6 +445,7 @@ impl InspectorVm {
                     Err(_) => empty(),
                 }
             }
+            Selection::Body(id) => BodyVm::new(s, id).map_or_else(empty, InspectorVm::Body),
             Selection::None => empty(),
         }
     }
