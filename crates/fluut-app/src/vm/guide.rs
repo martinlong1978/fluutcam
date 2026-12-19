@@ -145,7 +145,10 @@ impl GuideState {
             Some((_, Outcome::Posted { .. })) => self.posted = true,
             Some((
                 _,
-                Outcome::Opened { .. } | Outcome::Recovered { .. } | Outcome::Created { .. },
+                Outcome::Opened { .. }
+                | Outcome::OpenedReadOnly { .. }
+                | Outcome::Recovered { .. }
+                | Outcome::Created { .. },
             )) => self.posted = false,
             // The toolpath never came, so its tool has no home.
             Some((JobKind::AddToolpath, Outcome::Failed(_))) => self.pending_tool = None,

@@ -18,6 +18,15 @@
 //! calculates, then simulates each Setup and verifies it (D11): it prints
 //! the findings and fails when one is an error.
 //!
+//! `calc`, `sim` and `post` read the project without locking it. When the
+//! project has a result cache (`name.fluut-cache/`, which the window
+//! keeps), they take the results saved there that are still current
+//! (`up to date`) and add the ones they calculate.
+//!
+//! `run` with a project, `model update` and `recover` write the project:
+//! they refuse to start while FluutCAM has it open, and hold its lock
+//! (`name.fluut.lock`, spec 01 §1.9) while they run.
+//!
 //! `run` runs a script headless (spec 09 §9.2, D12 §4). It may read and
 //! write the project's folder and the paths given after `--`, and import
 //! modules from the project's `scripts/`. Its exit status is
@@ -295,6 +304,7 @@ fn run_script(a: &RunArgs) -> ExitCode {
     let open = fluut_core::OpenOptions {
         tool_files: a.tools.clone(),
         journal: true,
+        lock: true,
         ..fluut_core::OpenOptions::default()
     };
     let session = match &a.project {
@@ -382,8 +392,16 @@ fn print_diags(d: &[Diagnostic]) -> bool {
     d.iter().any(|x| x.severity == Severity::Error)
 }
 
+/// Opens the project to read: no lock and no journal. Results saved in its
+/// result cache (`name.fluut-cache/`, made by the window) are used and new
+/// ones added there; a project without that folder gets none.
 fn open(a: &Args) -> Result<Session, ExitCode> {
-    match Session::open(&a.project, &a.tools) {
+    let opts = fluut_core::OpenOptions {
+        tool_files: a.tools.clone(),
+        cache: fluut_core::cache::cache_dir(&a.project).is_dir(),
+        ..fluut_core::OpenOptions::default()
+    };
+    match Session::open_with(&a.project, &opts) {
         Ok(s) => {
             if print_diags(&s.warnings) {
                 return Err(ExitCode::from(1));

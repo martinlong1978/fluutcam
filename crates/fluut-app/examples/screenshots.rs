@@ -753,6 +753,30 @@ enabled = false
             r.h.run_steps(4);
         },
     },
+    Shot {
+        name: "project-in-use",
+        shows: "Opening a project that another FluutCAM has open: Open read-only or Cancel",
+        crop: Some((330, 330, 620, 220)),
+        run: |r| {
+            r.app().ui.post_warnings.close();
+            // The question as the worker asks it, for a made-up owner, so
+            // the picture shows no real user or computer.
+            r.app().jobs.locked = Some(fluut_app::jobs::LockOffer {
+                path: "block/block.fluut".into(),
+                owner: fluut_core::lock::Owner {
+                    app: "FluutCAM".into(),
+                    user: "sam".into(),
+                    host: "WORKSHOP-PC".into(),
+                    pid: 4242,
+                    // 2026-11-04 09:15 UTC.
+                    since: 1_793_783_700,
+                    token: String::new(),
+                },
+                can_take_over: false,
+            });
+            r.h.run_steps(3);
+        },
+    },
 ];
 
 /// The report in the crash report shot: fixed, so the picture does not

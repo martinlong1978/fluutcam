@@ -7,10 +7,13 @@
 //! saves the project. With `--discard` it removes the journal and leaves
 //! the project file as it is. Exit status 0, or 2 on an error.
 //!
-//! The commands that save a project (`run` with a project, `model update`)
-//! refuse to start while such a journal exists, because their save would
-//! make the changes impossible to recover; [`refuse_pending`] is that check.
+//! The commands that save a project (`run` with a project, `model update`,
+//! `recover`) refuse to start while FluutCAM has the project open (its lock,
+//! `name.fluut.lock`, spec 01 §1.9), and while such a journal exists,
+//! because their save would make the changes impossible to recover;
+//! [`refuse_pending`] is that check. They hold the lock while they run.
 
+use fluut_core::lock::{Probe, probe};
 use fluut_core::{OpenOptions, Session};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -38,9 +41,28 @@ pub fn parse(it: impl Iterator<Item = String>) -> Result<RecoverArgs, String> {
     })
 }
 
-/// `Some(exit status)` after saying why, when a crash left unsaved changes
-/// for `project`: the caller must stop.
+/// `Some(exit status)` after saying why, when another FluutCAM has
+/// `project` open: the caller must stop. A stale lock does not stop it.
+pub fn refuse_locked(project: &Path) -> Option<ExitCode> {
+    let (Probe::Held(o) | Probe::Unknown(o)) = probe(project) else {
+        return None;
+    };
+    eprintln!(
+        "fluut: {} is open in FluutCAM: {}.\n\
+         fluut: close it there first, then try again.",
+        project.display(),
+        o.describe()
+    );
+    Some(ExitCode::from(2))
+}
+
+/// `Some(exit status)` after saying why, when another FluutCAM has
+/// `project` open, or a crash left unsaved changes for it: the caller must
+/// stop.
 pub fn refuse_pending(project: &Path) -> Option<ExitCode> {
+    if let Some(code) = refuse_locked(project) {
+        return Some(code);
+    }
     let n = Session::pending_recovery(project)?;
     eprintln!(
         "fluut: {} has {n} unsaved change{} left by a session that did not end properly.\n\
@@ -53,6 +75,10 @@ pub fn refuse_pending(project: &Path) -> Option<ExitCode> {
 }
 
 pub fn run(a: &RecoverArgs) -> ExitCode {
+    // An open window's journal is its own, not a crash's.
+    if let Some(code) = refuse_locked(&a.project) {
+        return code;
+    }
     let Some(n) = Session::pending_recovery(&a.project) else {
         outln!("nothing to recover for {}", a.project.display());
         return ExitCode::SUCCESS;
@@ -72,6 +98,7 @@ pub fn run(a: &RecoverArgs) -> ExitCode {
     let opts = OpenOptions {
         journal: true,
         recover: true,
+        lock: true,
         ..OpenOptions::default()
     };
     let mut s = match Session::open_with(&a.project, &opts) {

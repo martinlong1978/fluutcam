@@ -446,3 +446,287 @@ fn every_reference_result_is_stored_exactly() {
         }
     }
 }
+
+/// Opened as the window opens a project (issue #66): locked, journalled,
+/// with the result cache.
+fn window() -> OpenOptions {
+    OpenOptions {
+        lock: true,
+        ..opts()
+    }
+}
+
+#[test]
+fn results_survive_a_save_and_reopen() {
+    let path = workspace("saved-reopen");
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    assert!(s.load_results().is_empty(), "nothing saved yet");
+    s.calculate(&Targets::All);
+    let t1 = s.result("t1").unwrap();
+    s.apply(Edit::SetName("Saved".into())).unwrap();
+    s.save().unwrap();
+    s.close();
+
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    // Not calculated until the saved results are taken.
+    assert!(s.result("t1").is_none());
+    let r = s.load_results();
+    assert_eq!(
+        r.iter().map(|r| r.toolpath.as_str()).collect::<Vec<_>>(),
+        ["t1", "t2"]
+    );
+    assert_eq!(states(&r), [JobState::Done { cached: true }; 2]);
+    assert!(r.iter().all(|r| r.stats.is_some()));
+    assert_eq!(*s.result("t1").unwrap(), *t1);
+    assert!(!s.is_stale("t2"));
+    assert_eq!(s.calculated, 0);
+}
+
+#[test]
+fn a_saved_result_for_other_inputs_is_not_used() {
+    let path = workspace("saved-stale");
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    s.calculate(&Targets::All);
+    s.save().unwrap();
+    s.close();
+    // The file changes outside: t2 steps down further. Its result, and
+    // nothing else, is no longer current.
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("step_down = 2.0", "step_down = 3.0")).unwrap();
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    let r = s.load_results();
+    assert_eq!(
+        r.iter().map(|r| r.toolpath.as_str()).collect::<Vec<_>>(),
+        ["t1"]
+    );
+    assert!(s.is_stale("t2"));
+    let r = s.calculate(&Targets::All);
+    assert_eq!(
+        states(&r),
+        [
+            JobState::Done { cached: true },
+            JobState::Done { cached: false }
+        ]
+    );
+}
+
+#[test]
+fn a_changed_machine_makes_saved_results_stale() {
+    let path = workspace("saved-machine");
+    let dir = path.parent().unwrap().to_owned();
+    // A project machine, so it can change between sessions.
+    let machine = |rpm: u32| {
+        format!(
+            "format = \"fluut.machine/1\"\nid = \"shop/router\"\nversion = \"1.0\"\n\
+             extends = \"fluut/generic-3axis-router@1\"\nname = \"Shop router\"\n\
+             [spindle]\nrpm = [6000, {rpm}]\n"
+        )
+    };
+    std::fs::create_dir_all(dir.join("machines")).unwrap();
+    std::fs::write(
+        dir.join("machines/shop-router.machine.toml"),
+        machine(24000),
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replace(
+            "machine = \"fluut/generic-3axis-router@1\"",
+            "machine = \"shop/router@1\"",
+        ),
+    )
+    .unwrap();
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    s.calculate(&Targets::All);
+    s.save().unwrap();
+    s.close();
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    assert_eq!(s.load_results().len(), 2);
+    s.close();
+    // Same machine id, other limits: not the machine the results were for.
+    std::fs::write(
+        dir.join("machines/shop-router.machine.toml"),
+        machine(30000),
+    )
+    .unwrap();
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    assert!(s.load_results().is_empty());
+    assert!(s.is_stale("t1"));
+}
+
+#[test]
+fn a_damaged_or_old_cache_opens_cleanly() {
+    let path = workspace("saved-damaged");
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    s.calculate(&Targets::All);
+    s.save().unwrap();
+    s.close();
+    let cache = DiskCache::for_project(&path);
+    let files: Vec<PathBuf> = std::fs::read_dir(cache.dir())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 2);
+    // One file cut short, the other from an older schema.
+    let bytes = std::fs::read(&files[0]).unwrap();
+    std::fs::write(&files[0], &bytes[..bytes.len() / 2]).unwrap();
+    let mut old = std::fs::read(&files[1]).unwrap();
+    old.truncate(old.len() - 4);
+    old[4..6].copy_from_slice(&1u16.to_le_bytes());
+    let crc = crc32fast::hash(&old);
+    old.extend_from_slice(&crc.to_le_bytes());
+    std::fs::write(&files[1], old).unwrap();
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert!(s.load_results().is_empty());
+    // Calculated again, and written over the bad files.
+    let r = s.calculate(&Targets::All);
+    assert_eq!(states(&r), [JobState::Done { cached: false }; 2]);
+    s.close();
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    assert_eq!(s.load_results().len(), 2);
+    s.close();
+
+    // The cache folder is a file: nothing is cached, and nothing fails.
+    std::fs::remove_dir_all(cache.dir()).unwrap();
+    std::fs::write(cache.dir(), "not a folder").unwrap();
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    assert!(s.load_results().is_empty());
+    let r = s.calculate(&Targets::All);
+    assert_eq!(states(&r), [JobState::Done { cached: false }; 2]);
+    s.apply(Edit::SetName("Still saves".into())).unwrap();
+    s.save().unwrap();
+}
+
+#[test]
+fn a_second_window_is_refused_and_a_read_only_one_writes_nothing() {
+    let path = workspace("saved-lock");
+    let mut a = Session::open_with(&path, &window()).unwrap();
+    a.calculate(&Targets::All);
+    a.apply(Edit::SetName("Owner".into())).unwrap();
+    let err = Session::open_with(&path, &window()).unwrap_err();
+    assert_eq!(err[0].code, "model.project.locked", "{err:?}");
+    assert!(err[0].message.contains("process"), "{err:?}");
+
+    let ro = OpenOptions {
+        read_only: true,
+        ..window()
+    };
+    let journal = fluut_model::journal::journal_path(&path);
+    let before = std::fs::read(&journal).unwrap();
+    let mut b = Session::open_with(&path, &ro).unwrap();
+    assert!(b.is_read_only());
+    assert!(b.project_lock().is_none());
+    // The owner's unsaved change is not offered to the reader.
+    assert_eq!(b.project.name, "Boss");
+    // It sees the owner's results, and writes none of its own.
+    assert_eq!(b.load_results().len(), 2);
+    b.apply(Edit::set_toolpath_field(
+        "t1",
+        "passes.stock_to_leave",
+        Some("0.5"),
+    ))
+    .unwrap();
+    let cache = DiskCache::for_project(&path);
+    let n = std::fs::read_dir(cache.dir()).unwrap().count();
+    b.calculate(&Targets::All);
+    assert_eq!(std::fs::read_dir(cache.dir()).unwrap().count(), n);
+    // Save is refused; the owner's journal is untouched.
+    assert_eq!(b.save().unwrap_err().code, "model.project.read_only");
+    assert_eq!(std::fs::read(&journal).unwrap(), before);
+    // Save as over the owner's file is refused too; to a new file it works,
+    // and that file is then this session's.
+    assert_eq!(b.save_as(&path).unwrap_err().code, "model.project.locked");
+    let copy = path.with_file_name("copy.fluut");
+    b.save_as(&copy).unwrap();
+    assert!(!b.is_read_only());
+    assert!(fluut_core::lock::lock_path(&copy).is_file());
+    assert!(DiskCache::for_project(&copy).dir().is_dir());
+    assert_eq!(
+        Session::open_with(&copy, &window()).unwrap_err()[0].code,
+        "model.project.locked"
+    );
+    b.close();
+    assert!(!fluut_core::lock::lock_path(&copy).exists());
+
+    // Closing the owner releases the lock: the next window edits.
+    a.close();
+    assert!(!fluut_core::lock::lock_path(&path).exists());
+    let c = Session::open_with(&path, &window()).unwrap();
+    assert!(!c.is_read_only());
+}
+
+#[test]
+fn a_crash_leaves_a_lock_that_the_next_open_takes_over() {
+    let path = workspace("saved-crash-lock");
+    let s = Session::open_with(&path, &window()).unwrap();
+    let owner = s.project_lock().unwrap().owner().clone();
+    // A crash: the process ends, the file stays, its OS lock goes. Here the
+    // lock file is written back after the session is dropped.
+    drop(s);
+    std::fs::write(fluut_core::lock::lock_path(&path), owner.to_text()).unwrap();
+    let s = Session::open_with(&path, &window()).unwrap();
+    let l = s.project_lock().unwrap();
+    assert_eq!(l.took_over.as_ref(), Some(&owner));
+    assert_ne!(l.owner(), &owner);
+}
+
+#[test]
+fn gc_keeps_the_unreferenced_files_under_a_size() {
+    let c = DiskCache::new(dir("cache-gc-size").join("p.fluut-cache"));
+    let r = sample();
+    let hashes = ["sha256:01", "sha256:02", "sha256:03", "sha256:04"];
+    for (i, h) in hashes.iter().enumerate() {
+        assert!(c.put(h, &r, &[]).unwrap());
+        // Older first.
+        std::fs::File::options()
+            .append(true)
+            .open(c.file(h))
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3600 * (10 - i as u64)))
+            .unwrap();
+    }
+    // Deflate gives files a byte or two apart.
+    let size = hashes
+        .iter()
+        .map(|h| std::fs::metadata(c.file(h)).unwrap().len())
+        .max()
+        .unwrap();
+    let keep: BTreeSet<String> = ["sha256:01".to_owned()].into();
+    // Room for two unreferenced files: the oldest unreferenced one goes.
+    assert_eq!(c.gc_to(&keep, SystemTime::now(), 2 * size).unwrap(), 1);
+    assert!(c.file("sha256:01").exists(), "referenced, however old");
+    assert!(!c.file("sha256:02").exists());
+    assert!(c.file("sha256:03").exists());
+    assert!(c.file("sha256:04").exists());
+}
+
+/// Two builds of one version may calculate differently, so a file names
+/// the commit too, and one from another build is a miss.
+#[test]
+fn files_of_another_build_are_misses() {
+    let v = fluut_core::cache::fluut_version();
+    assert!(v.contains(&fluut_core::build_info::version_string()), "{v}");
+    let bytes = encode("sha256:ab", &sample(), &[]).unwrap();
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::DeflateDecoder::new(&bytes[6..bytes.len() - 4]),
+        &mut raw,
+    )
+    .unwrap();
+    // The same file, but for the build it names.
+    let at = raw
+        .windows(v.len())
+        .position(|w| w == v.as_bytes())
+        .unwrap();
+    raw[at + "fluut ".len()] ^= 1;
+    let mut z =
+        flate2::write::DeflateEncoder::new(bytes[..6].to_vec(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut z, &raw).unwrap();
+    let mut other = z.finish().unwrap();
+    let crc = crc32fast::hash(&other);
+    other.extend_from_slice(&crc.to_le_bytes());
+    assert!(decode(&other, "sha256:ab").is_none());
+}

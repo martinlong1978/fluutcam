@@ -530,6 +530,10 @@ pub(super) fn run(
             project::ask(jobs, state, dialogs, DialogKind::New(units));
         }
         Command::Open => project::ask(jobs, state, dialogs, DialogKind::Open),
+        // Read-only: another FluutCAM has the file, so Save asks where.
+        Command::Save if jobs.snapshot.as_ref().is_some_and(|s| s.read_only) => {
+            project::ask(jobs, state, dialogs, DialogKind::SaveAs);
+        }
         Command::Save => jobs.save(),
         Command::SaveAs => project::ask(jobs, state, dialogs, DialogKind::SaveAs),
         Command::ImportModel => project::ask(jobs, state, dialogs, DialogKind::Import),

@@ -99,6 +99,21 @@ impl StatusVm {
                     ),
                     false,
                 ),
+                Outcome::OpenedReadOnly { file } => {
+                    (tr_args("job-opened-read-only", &[("file", file)]), false)
+                }
+                Outcome::LockOffered(o) => (
+                    tr_args(
+                        "job-lock-offered",
+                        &[(
+                            "file",
+                            &o.path
+                                .file_name()
+                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                        )],
+                    ),
+                    false,
+                ),
                 Outcome::Created { file } => (tr_args("job-created", &[("file", file)]), false),
                 Outcome::Saved { file } => (tr_args("job-saved", &[("file", file)]), false),
                 Outcome::Imported { file, bodies } => (

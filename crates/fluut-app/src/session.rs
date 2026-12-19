@@ -15,13 +15,17 @@
 //! the journal, this is the file that changes.
 
 use crate::jobs::{
-    CalcTargets, Edit, Event, JobCx, Outcome, PostRequest, Recovery, RecoveryOffer, Request,
+    CalcTargets, Edit, Event, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Recovery,
+    RecoveryOffer, Request,
 };
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
 use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
+use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::MachineChoice;
+// The machine's speed and feed checks (`validate` with its limits).
+use fluut_core::session::MACHINE_CHECKS;
 use fluut_core::{
     JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
@@ -45,13 +49,6 @@ use std::time::Duration;
 
 /// How long the worker waits for a request before it writes the journal out.
 const JOURNAL_IDLE: Duration = Duration::from_secs(1);
-
-/// The codes of the machine's speed and feed checks (`validate` with the
-/// machine's limits).
-const MACHINE_CHECKS: [&str; 2] = [
-    "param.tool_params.spindle_rpm.machine_range",
-    "param.tool_params.feed.machine_max",
-];
 
 /// Toolpath state shown in the browser (S 08 §8.6). "Calculating" is not
 /// here: the UI takes it from the running job.
@@ -130,6 +127,9 @@ pub struct Snapshot {
     pub sims: BTreeMap<String, Arc<SimView>>,
     /// The project differs from its file (the title shows `*`).
     pub dirty: bool,
+    /// Opened read-only: another FluutCAM has the project open, so Save
+    /// is Save as (spec 01 §1.9).
+    pub read_only: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     /// The label of the edit that undo would undo.
@@ -315,10 +315,13 @@ fn file_name(p: &Path) -> String {
     )
 }
 
-/// Starts the worker thread.
+/// Starts the worker thread. With `persist`, a project is journalled, its
+/// results are kept in its result cache, and it is locked while open
+/// (issues #65, #66); tests that open the sample projects in place do
+/// without.
 pub(crate) fn spawn(
     wake: Box<dyn Fn() + Send>,
-    journal: bool,
+    persist: bool,
 ) -> (Sender<Request>, Receiver<Event>) {
     let (req_tx, req_rx) = channel();
     let (ev_tx, ev_rx) = channel();
@@ -330,7 +333,7 @@ pub(crate) fn spawn(
                 wake,
                 state: None,
                 revision: 0,
-                journal,
+                persist,
                 clock: std::time::Instant::now(),
             };
             let mut pending = VecDeque::new();
@@ -369,6 +372,9 @@ pub(crate) fn spawn(
                     w.scrub(&setup, t, n);
                 }
             }
+            // The project goes before the event channel, so a window that
+            // waits for the channel to close finds its lock released.
+            drop(w.state.take());
         })
         .expect("cannot start the session thread");
     (req_tx, ev_rx)
@@ -407,8 +413,9 @@ struct Worker {
     wake: Box<dyn Fn() + Send>,
     state: Option<State>,
     revision: u64,
-    /// Whether edits are journalled (issue #65).
-    journal: bool,
+    /// Whether edits are journalled (issue #65), results cached and the
+    /// project locked (issue #66).
+    persist: bool,
     /// Zero of the journal's clock.
     clock: std::time::Instant,
 }
@@ -435,7 +442,7 @@ impl Worker {
             st.edit_error = None;
         }
         match r {
-            Request::Open(cx, path, recovery) => self.open(&cx, path, recovery),
+            Request::Open(cx, path, recovery, lock) => self.open(&cx, path, recovery, lock),
             Request::New(cx, path, units, machine) => {
                 let outcome = self.new_project(&path, units, &machine);
                 self.finish(&cx, outcome);
@@ -670,20 +677,48 @@ impl Worker {
         }
     }
 
-    fn open(&mut self, cx: &JobCx, path: PathBuf, recovery: Recovery) {
+    fn open(&mut self, cx: &JobCx, path: PathBuf, recovery: Recovery, lock: LockChoice) {
         cx.progress.set_total(1);
         // Opening the project that is already open starts it afresh: its
-        // own journal is not a crash's.
+        // own journal is not a crash's, and its lock is released.
         if self.state.as_ref().is_some_and(|s| s.path == path)
             && let Some(old) = self.state.take()
         {
             old.session.close();
         }
-        let found = Session::pending_recovery(&path);
+        // Another FluutCAM with the project open comes before any journal:
+        // that journal is its own, not a crash's (spec 01 §1.9).
+        let mut read_only = lock == LockChoice::ReadOnly;
+        let mut notes: Vec<Diagnostic> = Vec::new();
+        if self.persist && !read_only {
+            let offer = |owner, can_take_over| {
+                Outcome::LockOffered(LockOffer {
+                    path: path.clone(),
+                    owner,
+                    can_take_over,
+                })
+            };
+            match fluut_core::lock::probe(&path) {
+                Probe::Held(owner) => return self.finish(cx, offer(owner, false)),
+                Probe::Unknown(owner) if lock != LockChoice::TakeOver => {
+                    return self.finish(cx, offer(owner, true));
+                }
+                _ => {}
+            }
+        }
+        let found = if read_only {
+            None
+        } else {
+            Session::pending_recovery(&path)
+        };
         if let (Recovery::Ask, Some(changes)) = (recovery, found) {
             self.finish(
                 cx,
-                Outcome::RecoveryOffered(RecoveryOffer { path, changes }),
+                Outcome::RecoveryOffered(RecoveryOffer {
+                    path,
+                    changes,
+                    lock,
+                }),
             );
             return;
         }
@@ -700,18 +735,45 @@ impl Worker {
             self.finish(cx, Outcome::Failed(vec![d]));
             return;
         }
-        let opts = OpenOptions {
-            journal: self.journal,
+        let mut opts = OpenOptions {
+            journal: self.persist,
+            cache: self.persist,
+            lock: self.persist,
+            take_over: lock == LockChoice::TakeOver,
+            read_only,
             recover: recovery == Recovery::Recover,
             ..OpenOptions::default()
         };
-        match Session::open_with(&path, &opts) {
-            Ok(session) => {
-                self.replace_state(State::new(session, path.clone()));
+        let mut opened = Session::open_with(&path, &opts);
+        // A folder that cannot hold the lock file (a read-only share, say)
+        // cannot take a save either: the project opens read-only.
+        if let Err(d) = &opened
+            && let Some(why) = d
+                .iter()
+                .find(|d| d.code == fluut_core::lock::CODE_UNAVAILABLE)
+        {
+            log::warn!("{}; opening it read-only", why.message);
+            notes.push(Diagnostic::warning(
+                "app.project.read_only",
+                format!("{} is open read-only: {}", file_name(&path), why.message),
+            ));
+            read_only = true;
+            opts.read_only = true;
+            opened = Session::open_with(&path, &opts);
+        }
+        match opened {
+            Ok(mut session) => {
+                session.warnings.extend(notes);
+                let mut st = State::new(session, path.clone());
+                // Results saved in the cache that are still current
+                // (OQ-03): the project opens with them.
+                st.load_results();
+                self.replace_state(st);
                 cx.progress.advance();
                 self.snapshot();
                 let file = file_name(&path);
                 let outcome = match found {
+                    _ if read_only => Outcome::OpenedReadOnly { file },
                     Some(changes) if recovery == Recovery::Recover => {
                         Outcome::Recovered { file, changes }
                     }
@@ -725,9 +787,31 @@ impl Worker {
 
     /// Starts an empty project on `machine` and makes it the open one.
     fn new_project(&mut self, path: &Path, units: DisplayUnit, machine: &str) -> Outcome {
+        // The file's lock before the file: another FluutCAM may have a
+        // project of that name open.
+        let lock = if self.persist {
+            let mut file = path.to_path_buf();
+            if file.extension().is_none() {
+                file.set_extension("fluut");
+            }
+            match ProjectLock::acquire(&file, false) {
+                Ok(l) => Some(l),
+                Err(e) => {
+                    return Outcome::Failed(vec![Diagnostic::error(
+                        "model.project.locked",
+                        format!("{}: {e}", file.display()),
+                    )]);
+                }
+            }
+        } else {
+            None
+        };
         match Session::new_project(path, units, machine) {
             Ok(mut session) => {
-                if self.journal
+                if let Some(l) = lock {
+                    session.attach_lock(l);
+                }
+                if self.persist
                     && let Err(d) = session.start_journal()
                 {
                     session.warnings.push(d);
@@ -753,6 +837,13 @@ impl Worker {
         };
         if let Err(d) = r {
             return Outcome::Failed(vec![d]);
+        }
+        // A read-only project saved as a file of its own is journalled
+        // from now on.
+        if self.persist
+            && let Err(d) = st.session.start_journal()
+        {
+            st.session.warnings.push(d);
         }
         if let Some(p) = &st.session.path {
             st.path = p.clone();
@@ -1079,6 +1170,21 @@ fn push_unique(v: &mut Vec<Diagnostic>, d: Diagnostic) {
 }
 
 impl State {
+    /// Takes the results the cache holds for the project as it is now,
+    /// with their reports, as if calculated.
+    fn load_results(&mut self) {
+        let graph = self.session.graph();
+        for report in self.session.load_results() {
+            let hash = graph
+                .hash(&NodeId::Result(report.toolpath.clone()))
+                .unwrap_or_default()
+                .to_owned();
+            self.calculated.insert(report.toolpath.clone());
+            self.reports
+                .insert(report.toolpath.clone(), Report { hash, report });
+        }
+    }
+
     fn new(session: Session, path: PathBuf) -> State {
         State {
             session,
@@ -1334,6 +1440,7 @@ impl State {
             times,
             sims,
             dirty: self.session.is_dirty(),
+            read_only: self.session.is_read_only(),
             can_undo: self.session.can_undo(),
             can_redo: self.session.can_redo(),
             undo_label: self.session.undo_label(),

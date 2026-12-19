@@ -6,6 +6,8 @@ A project is a folder with a **project file** (`name.fluut`) in it. The file is 
 
 - the model files you imported, copied into the folder (see [Import a model](Import-a-Model));
 - `name.fluut.bak`, the previous saved version, kept every time you save;
+- `name.fluut-cache`, a folder with the calculated toolpaths (see [Calculated toolpaths are kept](#calculated-toolpaths-are-kept));
+- while the project is open, `name.fluut-autosave` ([Recover](#recover)) and `name.fluut.lock` ([A project open twice](#a-project-open-twice));
 - optionally, folders with your own definitions: `tools/`, `machines/`, `posts/` and `templates/` (see [Machines and posts](Machines-and-Posts) and [Tools](Tools)).
 
 Keep the folder together. To move or share a project, move or zip the whole folder. If the project refers to a tool library kept in another folder ([Tools](Tools)), that file is not in the project folder: take it along, or the library will be reported as missing.
@@ -21,6 +23,35 @@ FluutCAM saves safely: it writes a new file first, keeps the old file as `name.f
 A new project (**New project**, **Ctrl+N**) is saved at once, empty, so the file exists from the start.
 
 ![The saved project](images/saved.png)
+
+## Calculated toolpaths are kept
+
+FluutCAM keeps every toolpath it calculates in the folder `name.fluut-cache` beside the project file. When you open the project again, the toolpaths whose settings, tools, model and machine have not changed since are there at once: drawn, with their times and messages, and marked done in the Browser. You do not have to calculate them again.
+
+- A toolpath is written to the folder as soon as it is calculated, so a crash does not lose it. **Save** also writes any that are missing, such as after **Save as** to a new folder.
+- A kept toolpath is only used when everything it was calculated from is the same: the project's settings for it and its Setup, the tool, the model files, the project's machine definition, and the FluutCAM build. Anything else, such as a project file edited in a text editor, a changed machine or a newer FluutCAM, makes it **Not calculated**, and you calculate it as usual. An out-of-date toolpath is never shown as done.
+- The post you choose does not change a toolpath, so changing the post keeps them. The checks that depend on the post, and on the feeds and speeds, are made again every time.
+- The folder looks after its size. On **Save**, it deletes the toolpaths the project no longer uses once they have not been used for 7 days, and the oldest of those as soon as they take more than 256 MB. The toolpaths the project uses now are always kept.
+- You can delete the folder at any time: you lose only the time it takes to calculate again. A damaged or unreadable file in it is ignored (the log says so) and the toolpath is calculated again; it never stops a project from opening. Leave `*.fluut-cache` out of version control.
+
+## A project open twice
+
+A project can be changed by one FluutCAM window at a time. While a window has a project open, FluutCAM keeps a lock file, `name.fluut.lock`, beside it, which says who has it open: the user, the computer, the process number and since when. This works for two windows on one computer, and for two people opening one project on a network share.
+
+When you open a project that another window has open, FluutCAM does not open it at once. It asks **Project in use**, names who has it open, and offers the choices below. (If FluutCAM crashed the last time, its crash report shows first.)
+
+- **Open read-only** (the default button, or press **O**) opens it so you can look at it, calculate and simulate. The title bar shows **(read-only)**. You can change it, but **Save** asks for a new file name (as **Save as**), so the other window's work is never overwritten. After you save it under a new name, that file is yours, as any project.
+- **Cancel** (or press **Esc** or **C**) opens nothing.
+
+![The Project in use question](images/project-in-use.png)
+
+A read-only window uses the toolpaths the other window has calculated, writes nothing beside the project, and is not offered the other window's [unsaved changes](#recover): those belong to it.
+
+**When the lock is left behind.** The lock is removed when you close the project or the window. If FluutCAM crashed, or the computer stopped, the lock file stays, but the computer releases the lock itself, so FluutCAM sees that nobody has the project open any more. The next window that opens the project takes the lock over without asking, and offers to recover any unsaved changes as usual.
+
+On a network folder that cannot lock files, FluutCAM cannot check a lock taken on another computer. The question then says so and also offers **Take over** (press **T**). Choose it only when you are sure the project is closed on that computer.
+
+If the project's folder cannot take the lock file at all (a read-only folder, say), the project opens read-only, and the Messages panel says why.
 
 ## Unsaved changes
 
@@ -67,13 +98,13 @@ FluutCAM never deletes a journal that holds changes unless you choose **Discard 
 
 The journal is tied to one version of the project file. If the file was changed outside FluutCAM after the crash (a newer save, an edit in a text editor), the old journal no longer fits it, and FluutCAM does not offer it.
 
-**On the command line.** The journal also protects work done with `fluut run` and `fluut model update`. If a crash left changes for a project, those two commands stop with a message and do not touch the project. Use `fluut recover <project>` to apply the changes and save the project, or `fluut recover <project> --discard` to throw them away. See [Command line](Command-Line#recover-after-a-crash).
+**On the command line.** The journal also protects work done with `fluut run` and `fluut model update`. Those commands, and `fluut recover`, also refuse to start while a window has the project open; see [Command line](Command-Line#a-project-open-in-the-window). If a crash left changes for a project, those two commands stop with a message and do not touch the project. Use `fluut recover <project>` to apply the changes and save the project, or `fluut recover <project> --discard` to throw them away. See [Command line](Command-Line#recover-after-a-crash).
 
 **If something else goes wrong.**
 
 - If a save goes wrong, the previous version is in `name.fluut.bak`. Rename it to `name.fluut` to go back.
 - Crash reports are written to a folder on your computer and sent nowhere: `%LOCALAPPDATA%\FluutCAM\crashes` on Windows, `~/Library/Application Support/FluutCAM/crashes` on macOS, `~/.local/share/fluutcam/crashes` on Linux. After a crash the window shows the report at its next start, before the recovery question. If you are willing to, send it with **Send…**, which opens a new GitHub issue in your browser and puts the report on the clipboard for you to read and paste. It holds the error, the version, your operating system and the last lines of the log, and no project data. See [Troubleshooting](Troubleshooting#crash-reports).
-- The journal sits beside the project and holds only your changes to the project file, not the model files; those are already in the project folder. If you keep projects in version control, leave `*.fluut-autosave` out of it.
+- The journal sits beside the project and holds only your changes to the project file, not the model files; those are already in the project folder. If you keep projects in version control, leave `*.fluut-autosave`, `*.fluut.lock` and `*.fluut-cache` out of it.
 
 See [Known limits](Known-Limits).
 

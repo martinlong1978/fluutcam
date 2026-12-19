@@ -209,3 +209,22 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   3. Look in the crash folder, then run `fluut --version`.
 - **Expected:** The command prints its first line and ends with no panic text and no message about a crash report. The status of `fluut` is 0. The crash folder holds no new report, and `fluut --version` does not say that the last run crashed.
 - [ ] Pass
+
+### UAT-CLI-26 The command line uses the kept toolpaths
+
+- **Preconditions:** UAT-PRJ-42 done: `block.fluut` with its `block.fluut-cache` folder. A second copy of `block` in another folder, never opened in the window.
+- **Steps:**
+  1. Run `fluut calc block.fluut` in the first folder.
+  2. Run `fluut calc block.fluut` in the second folder, twice, and list that folder.
+- **Expected:** Step 1: every toolpath says `up to date`, at once. Step 2: every toolpath says `calculated` both times, and the second folder has no `block.fluut-cache` folder.
+- [ ] Pass
+
+### UAT-CLI-27 Commands that write a project wait for the window
+
+- **Preconditions:** A copy of the `block` reference project, open in FluutCAM.
+- **Steps:**
+  1. Run `fluut model update block.fluut`, `fluut recover block.fluut` and `fluut run job.rhai block.fluut` (any script).
+  2. Run `fluut calc block.fluut`.
+  3. Close the window and repeat step 1.
+- **Expected:** Step 1: each prints that `block.fluut` is open in FluutCAM, with the user, the computer, the process number and the time, says to close it there first, and exits with status 2; the project file is unchanged. Step 2 works as usual. Step 3: the commands run as usual (`recover` says there is nothing to recover).
+- [ ] Pass

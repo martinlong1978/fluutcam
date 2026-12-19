@@ -418,3 +418,60 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
   3. Start FluutCAM again.
 - **Expected:** Step 1: two `fluutcam` processes run; the older one uses very little memory. Step 2: both end. Step 3: no crash report dialog, and no new report in the crash folder.
 - [ ] Pass
+
+## Kept toolpaths and a project open twice
+
+### UAT-PRJ-42 Calculated toolpaths are there when the project opens again
+
+- **Preconditions:** A copy of the `block` reference project in the work folder.
+- **Steps:**
+  1. Open `block.fluut`, calculate every toolpath, and **Save**.
+  2. Close FluutCAM and look in the work folder.
+  3. Start FluutCAM and open `block.fluut` again.
+  4. Change the step-down of one toolpath, then undo the change.
+- **Expected:** Step 2: there is a `block.fluut-cache` folder with one `.tpr` file per toolpath, and no `block.fluut.lock`. Step 3: every toolpath is drawn and marked done in the Browser at once, with its time, without calculating. Step 4: the changed toolpath becomes out of date, and is done again after the undo.
+- [ ] Pass
+
+### UAT-PRJ-43 Kept toolpaths that no longer fit are calculated again
+
+- **Preconditions:** UAT-PRJ-42 done; FluutCAM closed.
+- **Steps:**
+  1. Open `block.fluut` in a text editor, change `step_down` of the first toolpath, and save it.
+  2. Open the project in FluutCAM.
+  3. Close it. Replace one file in `block.fluut-cache` with an empty file, and rename another to a file name of its own.
+  4. Open the project again.
+  5. Close it, delete the `block.fluut-cache` folder, and create a plain file named `block.fluut-cache` in its place. Open the project, calculate and save.
+- **Expected:** Step 2: the edited toolpath is **Not calculated**, the others are done. Steps 4 and 5: the project opens without any error; the toolpaths whose files were spoilt, or all of them in step 5, are **Not calculated** and calculate as usual; saving works.
+- [ ] Pass
+
+### UAT-PRJ-44 A project open in two windows
+
+- **Preconditions:** A copy of the `block` reference project in the work folder.
+- **Steps:**
+  1. Open `block.fluut` in FluutCAM and change its name in the inspector. Do not save.
+  2. Start a second FluutCAM and open `block.fluut` there.
+  3. Click **Open read-only**. Look at the title bar and the Browser. Change a toolpath and press **Ctrl+S**.
+  4. Choose `block-copy.fluut` in the dialog.
+  5. Close the second window, then the first one with **Don't save**. Look in the work folder.
+- **Expected:** Step 2: the question **Project in use** names your user name, this computer, a process number and the time the first window opened it; it offers **Open read-only** and **Cancel**, and no recovery question appears. Step 3: the title bar shows `block.fluut (read-only)`, the toolpaths the first window calculated are drawn, the name is the saved one, and **Ctrl+S** opens a Save as dialog. Step 4 saves `block-copy.fluut`; the title bar no longer says read-only. Step 5: the first window's change is not in `block.fluut`, and no `.fluut.lock` file is left.
+- [ ] Pass
+
+### UAT-PRJ-45 A lock left by a crash is taken over
+
+- **Preconditions:** A copy of the `block` reference project in the work folder.
+- **Steps:**
+  1. Open `block.fluut`, add a Setup, and end FluutCAM from Task Manager (Windows) or with `kill -9` (Linux, macOS).
+  2. Look in the work folder.
+  3. Start FluutCAM and open `block.fluut`. If a crash report shows first, dismiss it.
+- **Expected:** Step 2: `block.fluut.lock` and `block.fluut-autosave` are still there. Step 3: no **Project in use** question: the recovery question appears, and the project opens for editing (no "read-only" in the title bar).
+- [ ] Pass
+
+### UAT-PRJ-46 The crash report comes before the Project in use question
+
+- **Preconditions:** A copy of the `block` reference project is open in a FluutCAM window. No unseen report in the crash folder.
+- **Steps:**
+  1. Start a second FluutCAM with `FLUUT_TEST_CRASH=abort` (see [Crash reports](#crash-reports)).
+  2. Start it normally with the project: `fluutcam block.fluut`.
+  3. Click **Dismiss**.
+- **Expected:** Step 2: only the crash report dialog shows. Step 3: **Project in use** shows next, and no recovery question.
+- [ ] Pass

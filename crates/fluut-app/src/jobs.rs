@@ -167,19 +167,45 @@ pub enum Recovery {
     Discard,
 }
 
+/// What opening a project does about its lock (spec 01 §1.9, issue #66).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub enum LockChoice {
+    /// Take the lock; a stale one is taken over. When another FluutCAM
+    /// has the project open, ask, and open nothing.
+    #[default]
+    Normal,
+    /// Open without the lock: look and calculate, Save as only.
+    ReadOnly,
+    /// Take a lock that cannot be checked (another computer, on a file
+    /// system without file locks). A held lock is never taken.
+    TakeOver,
+}
+
 /// Unsaved changes found for a project, waiting for the user's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryOffer {
     pub path: PathBuf,
     /// How many journal records there are.
     pub changes: usize,
+    /// The lock choice the answer opens the project with.
+    pub lock: LockChoice,
+}
+
+/// A project another FluutCAM has open, waiting for the user's answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LockOffer {
+    pub path: PathBuf,
+    /// Who has it open.
+    pub owner: fluut_core::lock::Owner,
+    /// The lock cannot be checked: the user may take it over.
+    pub can_take_over: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Request {
     /// Opens a project; `Recovery` says what to do with the unsaved
-    /// changes a crash left.
-    Open(JobCx, PathBuf, Recovery),
+    /// changes a crash left, `LockChoice` what to do about its lock.
+    Open(JobCx, PathBuf, Recovery, LockChoice),
     New(JobCx, PathBuf, DisplayUnit, String),
     /// Saves to the project's file, or as the path.
     Save(JobCx, Option<PathBuf>),
@@ -269,6 +295,13 @@ pub enum Outcome {
     /// Not opened: a crash left changes, and the user is to say what to do
     /// with them.
     RecoveryOffered(RecoveryOffer),
+    /// Opened read-only: another FluutCAM has the project open.
+    OpenedReadOnly {
+        file: String,
+    },
+    /// Not opened: another FluutCAM has the project open, and the user is
+    /// to choose read-only or nothing.
+    LockOffered(LockOffer),
     Created {
         file: String,
     },
@@ -376,6 +409,9 @@ pub struct Jobs {
     /// Unsaved changes a crash left for a project that was to be opened,
     /// until the user answers.
     pub recovery: Option<RecoveryOffer>,
+    /// A project to open that another FluutCAM has open, until the user
+    /// answers.
+    pub locked: Option<LockOffer>,
     /// Jobs finished so far.
     pub finished: u64,
 }
@@ -385,6 +421,34 @@ pub struct Jobs {
 pub enum Created {
     Setup(String),
     Toolpath(String),
+}
+
+/// How long dropping [`Jobs`] waits for the worker to close the project.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+impl Drop for Jobs {
+    /// Stops the running job and waits a moment for the worker to end, so
+    /// the project's lock is released and its file removed before the
+    /// window's process exits. A worker that does not end in time leaves
+    /// the lock to the operating system: the next opener finds it stale.
+    fn drop(&mut self) {
+        if let Some(r) = &self.running {
+            r.cx.cancel.cancel();
+        }
+        // The worker ends when its request channel closes.
+        drop(std::mem::replace(
+            &mut self.tx,
+            std::sync::mpsc::channel().0,
+        ));
+        let until = std::time::Instant::now() + CLOSE_WAIT;
+        loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            match self.rx.recv_timeout(left) {
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    }
 }
 
 impl Jobs {
@@ -414,6 +478,7 @@ impl Jobs {
             updated: None,
             link_read: None,
             recovery: None,
+            locked: None,
             finished: 0,
         }
     }
@@ -453,15 +518,24 @@ impl Jobs {
     /// As [`Jobs::open`], saying what to do with unsaved changes a crash
     /// left for the project.
     pub fn open_with(&mut self, path: PathBuf, recovery: Recovery) {
+        self.open_locked(path, recovery, LockChoice::Normal);
+    }
+
+    /// As [`Jobs::open_with`], saying also what to do about the project's
+    /// lock.
+    pub fn open_locked(&mut self, path: PathBuf, recovery: Recovery, lock: LockChoice) {
         if self.is_busy() {
             return;
         }
         self.recovery = None;
+        self.locked = None;
         let name = path.file_name().map_or_else(
             || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        self.start_job(JobKind::Open, name, |cx| Request::Open(cx, path, recovery));
+        self.start_job(JobKind::Open, name, |cx| {
+            Request::Open(cx, path, recovery, lock)
+        });
     }
 
     /// Starts a new empty project at `path` (`.fluut` is added when there
@@ -760,6 +834,7 @@ impl Jobs {
                     }
                     Outcome::LinkRead(l) => self.link_read = Some(l.clone()),
                     Outcome::RecoveryOffered(o) => self.recovery = Some(o.clone()),
+                    Outcome::LockOffered(o) => self.locked = Some(o.clone()),
                     _ => {}
                 }
                 self.finished += 1;

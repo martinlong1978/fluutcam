@@ -266,6 +266,9 @@ impl Session {
             path.set_extension("fluut");
         }
         let new_dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
+        // Another file is another project: its lock first (spec 01 §1.9).
+        let same = self.path.as_deref().is_some_and(|p| real(p) == real(&path));
+        let new_lock = self.lock_for_save_as(&path, same)?;
         let moved = real(&new_dir) != real(&self.dir);
         if moved {
             self.copy_beside(&new_dir)?;
@@ -279,6 +282,7 @@ impl Session {
         self.path = Some(path.clone());
         self.dir = new_dir;
         self.saved = self.project.clone();
+        self.saved_as(&path, new_lock);
         // The journal follows the project file: empty, beside the new file.
         if let Some(j) = self.doc_journal_mut() {
             let target = journal_path(&path);

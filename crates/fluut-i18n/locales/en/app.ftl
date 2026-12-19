@@ -528,6 +528,8 @@ job-idle = Ready
 job-opened = Opened { $file }
 job-recovered = Opened { $file } with { $count } unsaved changes recovered
 job-recovery-offered = { $file } has unsaved changes from an earlier session
+job-opened-read-only = Opened { $file } read-only: another FluutCAM has it open
+job-lock-offered = { $file } is open in another FluutCAM
 job-calculated = Calculated { $count } toolpaths
 job-cancelled = Cancelled
 job-posted = Wrote { $files }
@@ -554,6 +556,7 @@ about-close = Close
 
 # Settings and the update check (spec 06 §6.4)
 title-settings = Settings
+title-read-only = { $name } (read-only)
 settings-updates = Updates
 settings-auto-check = Check for updates automatically
 settings-check-now = Check now
