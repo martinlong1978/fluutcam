@@ -93,7 +93,7 @@ sign = "always"
 enabled = true
 planes = ["XY"]
 centre_mode = "r"
-max_sweep_deg = 90
+max_sweep_deg = { r = 90 }
 
 [helix]
 enabled = false

@@ -42,7 +42,9 @@ pub enum Fallback {
 pub enum Capability {
     /// G2 and G3 per plane, within the radius limits.
     Arcs,
-    /// The arc centre form and the largest sweep per line.
+    /// The arc centre form and the largest sweep per line in it. An arc is
+    /// split to fit; posting stops where no split brings an arc in the R
+    /// form within its tolerance (#85).
     ArcForm,
     /// Arcs with a move along the axis.
     Helix,
@@ -125,10 +127,13 @@ pub enum Capability {
     /// The highest line number the controller reads (#84): numbering
     /// restarts after it, with a warning.
     LineNumbers,
+    /// Exact stop and blending between moves (#85): what the controller
+    /// does not have is left out, with a warning.
+    PathControl,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 30] = [
+    pub const ALL: [Capability; 31] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -159,6 +164,7 @@ impl Capability {
         Capability::CommentStyles,
         Capability::Characters,
         Capability::LineNumbers,
+        Capability::PathControl,
     ];
 
     pub fn id(self) -> &'static str {
@@ -193,6 +199,7 @@ impl Capability {
             Capability::CommentStyles => "comment_styles",
             Capability::Characters => "characters",
             Capability::LineNumbers => "line_numbers",
+            Capability::PathControl => "path_control",
         }
     }
 
@@ -205,7 +212,7 @@ impl Capability {
                 "arcs.min_radius",
                 "arcs.max_radius",
             ],
-            Capability::ArcForm => &["arcs.centre_mode", "arcs.max_sweep_deg"],
+            Capability::ArcForm => &["arcs.centre_mode", "arcs.max_sweep_deg", "options.arc_form"],
             Capability::Helix => &["helix.enabled", "helix.planes"],
             Capability::Cycles => &["cycles.enabled", "cycles.supported"],
             Capability::Tapping => &["cycles.supported"],
@@ -265,6 +272,11 @@ impl Capability {
             Capability::CommentStyles => &["comments.styles", "comments.nesting"],
             Capability::Characters => &["output.characters", "output.substitute_values"],
             Capability::LineNumbers => &["line_numbering.maximum"],
+            Capability::PathControl => &[
+                "path_control.codes",
+                "path_control.tolerance",
+                "blocks.path_control",
+            ],
         }
     }
 
@@ -300,7 +312,8 @@ impl Capability {
             | Capability::ManualNc
             | Capability::Park
             | Capability::SpindleControl
-            | Capability::Coolant => Fallback::Drop,
+            | Capability::Coolant
+            | Capability::PathControl => Fallback::Drop,
         }
     }
 
@@ -334,6 +347,10 @@ impl Capability {
             Capability::CommentStyles => &[WarningKind::CommentTextReshaped],
             Capability::Characters => &[WarningKind::CharactersReplaced],
             Capability::LineNumbers => &[WarningKind::LineNumbersRestarted],
+            Capability::PathControl => &[
+                WarningKind::PathControlDropped,
+                WarningKind::BlendToleranceDropped,
+            ],
             _ => &[],
         }
     }
@@ -396,10 +413,16 @@ pub enum WarningKind {
     /// Line numbers passed the controller's highest and started again
     /// (#84).
     LineNumbersRestarted,
+    /// The exact stop or blending asked for was left out: the controller
+    /// does not have it (#85).
+    PathControlDropped,
+    /// Blending was written without the tolerance asked for: the controller
+    /// reads none (#85).
+    BlendToleranceDropped,
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 21] = [
+    pub const ALL: [WarningKind; 23] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
@@ -421,6 +444,8 @@ impl WarningKind {
         WarningKind::CommentTextReshaped,
         WarningKind::CharactersReplaced,
         WarningKind::LineNumbersRestarted,
+        WarningKind::PathControlDropped,
+        WarningKind::BlendToleranceDropped,
     ];
 
     /// Also the catalog id's tail: `post-warning-<id>` is the label, and
@@ -448,6 +473,8 @@ impl WarningKind {
             WarningKind::CommentTextReshaped => "comment_text_reshaped",
             WarningKind::CharactersReplaced => "characters_replaced",
             WarningKind::LineNumbersRestarted => "line_numbers_restarted",
+            WarningKind::PathControlDropped => "path_control_dropped",
+            WarningKind::BlendToleranceDropped => "blend_tolerance_dropped",
         }
     }
 

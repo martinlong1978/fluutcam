@@ -1084,7 +1084,6 @@ impl Conv {
         let mut arcs_ok = true;
         let mut helix_ok = true;
         let mut r_mode = false;
-        let mut absolute = false;
         let first_tool_only: Option<&'static str> = Some("!state.first_tool");
         for (vname, event) in DIRECT {
             let Some(lines) = src.block(vname) else {
@@ -1096,7 +1095,6 @@ impl Conv {
             if arc {
                 let text: String = out.join(" ");
                 r_mode |= text.contains("[Radius]");
-                absolute |= text.contains("[IA]") || text.contains("[JA]");
                 if !has_centre(&text) {
                     arcs_ok = false;
                     continue;
@@ -1273,11 +1271,30 @@ impl Conv {
                 );
             }
         }
-        let arcs_on = arcs_ok && blocks.contains_key("arc_cw") && blocks.contains_key("arc_ccw");
+        let mut arcs_on =
+            arcs_ok && blocks.contains_key("arc_cw") && blocks.contains_key("arc_ccw");
         if arcs_ok && (blocks.contains_key("arc_cw") != blocks.contains_key("arc_ccw")) {
             self.warn(
                 "import.pp.arcs_linearized",
                 "only one arc direction has a block; arcs are written as line moves",
+            );
+        }
+        let mut helix_on =
+            helix_ok && blocks.contains_key("helix_cw") && blocks.contains_key("helix_ccw");
+        // A FluutCAM post writes one centre form (#85): the arcs decide it.
+        let form = CentreForm::of(&blocks, r_mode && arcs_on);
+        if helix_on && !form.in_all(&blocks, "helix_") {
+            helix_on = false;
+            self.warn(
+                "import.pp.arcs_linearized",
+                "the helical blocks write the arc centre in another form than the arc blocks; helices are written as line moves",
+            );
+        }
+        if arcs_on && !form.in_all(&blocks, "arc_") {
+            arcs_on = false;
+            self.warn(
+                "import.pp.arcs_linearized",
+                "the arc blocks write the arc centre in different forms; arcs are written as line moves",
             );
         }
         if !arcs_on {
@@ -1285,8 +1302,6 @@ impl Conv {
                 blocks.remove(b);
             }
         }
-        let helix_on =
-            helix_ok && blocks.contains_key("helix_cw") && blocks.contains_key("helix_ccw");
         if !helix_on {
             for b in ["helix_cw", "helix_ccw", "first_helix_cw", "first_helix_ccw"] {
                 blocks.remove(b);
@@ -1418,16 +1433,16 @@ impl Conv {
         let _ = writeln!(o, "\n[arcs]");
         let _ = writeln!(o, "enabled = {arcs_on}");
         let _ = writeln!(o, "planes = [\"XY\"]");
-        let mode = if r_mode && arcs_on {
-            "r"
-        } else if absolute {
-            "ijk_absolute"
-        } else {
-            "ijk_incremental"
+        // An arc in the R form is split at 90 degrees, far from the half turn
+        // where a rounded R moves the centre.
+        let (mode, limit) = match form {
+            CentreForm::Radius => ("r", Some("{ r = 90 }")),
+            CentreForm::Absolute => ("ijk_absolute", Some("{ ijk_absolute = 360 }")),
+            CentreForm::Incremental => ("ijk_incremental", None),
         };
         let _ = writeln!(o, "centre_mode = \"{mode}\"");
-        if mode == "r" {
-            let _ = writeln!(o, "max_sweep_deg = 90");
+        if let Some(limit) = limit {
+            let _ = writeln!(o, "max_sweep_deg = {limit}");
         }
         if let Some(r) = min_r {
             let _ = writeln!(o, "min_radius = {}", num_str(r));
@@ -1929,6 +1944,61 @@ fn canonical(name: &str) -> String {
         .iter()
         .find(|s| s.eq_ignore_ascii_case(name))
         .map_or_else(|| name.to_owned(), |s| (*s).to_owned())
+}
+
+/// The centre form of a converted post (`arcs.centre_mode`).
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum CentreForm {
+    Incremental,
+    /// Every block writes `[IA]` and `[JA]`, none `[I]` or `[J]`.
+    Absolute,
+    Radius,
+}
+
+impl CentreForm {
+    fn of(blocks: &BTreeMap<String, Vec<OutLine>>, radius: bool) -> CentreForm {
+        let writes = |names: [&str; 2]| {
+            blocks
+                .iter()
+                .filter(|(k, _)| is_arc(k, "arc_") || is_arc(k, "helix_"))
+                .flat_map(|(_, l)| l)
+                .any(|l| names.iter().any(|n| l.text.contains(n)))
+        };
+        if radius {
+            CentreForm::Radius
+        } else if writes(["[IA]", "[JA]"]) && !writes(["[I]", "[J]"]) {
+            CentreForm::Absolute
+        } else {
+            CentreForm::Incremental
+        }
+    }
+
+    /// Whether every block of `event` (`arc_` or `helix_`, and their
+    /// `first_` blocks) writes the centre in this form. `[IA]` and `[JA]`
+    /// are absolute in any post.
+    fn in_all(self, blocks: &BTreeMap<String, Vec<OutLine>>, event: &str) -> bool {
+        blocks
+            .iter()
+            .filter(|(k, _)| is_arc(k, event))
+            .all(|(_, l)| {
+                let text: Vec<&str> = l.iter().map(|l| l.text.as_str()).collect();
+                let text = text.join(" ");
+                match self {
+                    CentreForm::Radius => text.contains("[Radius]"),
+                    _ => {
+                        (text.contains("[I]") || text.contains("[IA]"))
+                            && (text.contains("[J]") || text.contains("[JA]"))
+                    }
+                }
+            })
+    }
+}
+
+/// Whether block `name` is of the events that start with `event`.
+fn is_arc(name: &str, event: &str) -> bool {
+    name.strip_prefix("first_")
+        .unwrap_or(name)
+        .starts_with(event)
 }
 
 /// Whether an arc block's text names a centre FluutCAM supplies.

@@ -115,7 +115,7 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 | Id | For | Notes |
 |---|---|---|
 | `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30` (the `program_end` block). Offers all four tool change styles; parks a pause at the `G30` position. |
-| `fluut/linuxcnc` | LinuxCNC | Adds path blending (`G64`) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
+| `fluut/linuxcnc` | LinuxCNC | Adds path blending within 0.01 mm (`G64 P0.01`, see [Path control](#path-control)), helixes in all three planes and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
 | `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary A axis along X | For rotary and indexed Setups. |
 
@@ -213,6 +213,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.6** of `fluut/gcode` and `fluut/grbl`, and **1.3** of `fluut/linuxcnc`, add the program text form: the longest line, the comment forms, the characters and the highest line number ([Program text](#program-text-lines-comments-and-characters)). `fluut/gcode` no longer has `substitute_values`: its comment form writes a parenthesis in a name as a square bracket, now with a warning. The G-code does not change, except that `fluut/grbl` writes the post hash on two comment lines, to keep within 80 characters.
 
+**Version 1.7** of `fluut/gcode` and `fluut/grbl`, and **1.4** of `fluut/linuxcnc`, add the arc forms, helix planes and path control ([Arcs and helixes](#arcs-and-helixes), [Path control](#path-control)). `arcs.max_sweep_deg` is now a table with a limit for each centre form, and the `G64 P0.01` line of `fluut/linuxcnc` is written by the `path_control` block, not the line `blend` of `header`. The G-code does not change, except that `fluut/linuxcnc` and `fluut/grbl` now write a helix in the XZ and YZ planes as a helix.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -226,7 +228,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Capability | Declared by | When the post cannot | Warning |
 |---|---|---|---|
 | Arcs | `arcs.enabled`, `arcs.planes`, `arcs.min_radius`, `arcs.max_radius` | Written as short lines within the toolpath's tolerance | "arcs written as lines" |
-| Arc form | `arcs.centre_mode`, `arcs.max_sweep_deg` | Long arcs are split into shorter ones (the same arc) | none |
+| Arc form | `arcs.centre_mode`, `arcs.max_sweep_deg`, the `arc_form` option | Long arcs are split into shorter ones (the same arc); refused where no split brings an arc with a radius within the toolpath's tolerance | none |
 | Helixes | `helix.enabled`, `helix.planes` | Written as short lines | "helixes written as lines" |
 | Drilling cycles | `cycles.enabled`, `cycles.supported` | Written as moves and dwells (the same motion) | none |
 | Tapping | `tap` in `cycles.supported` | Refused | |
@@ -255,6 +257,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Probing cycle | `probe.g38_2`, the `tool_probe_cycle` block | The touch plate re-probe is the stop that asks you to set Z zero | "touch plate re-probes written as stops" |
 | `%` lines and program number | `program.percent`, the `o_number` option, the `program_start` block | Not written | none |
 | Work offsets | `work_offsets.codes`, `work_offsets.numbered` | Refused: a Setup's work offset the post cannot write | |
+| Path control | `path_control.codes`, `path_control.tolerance`, the `path_control` block | An exact stop or a blend the controller does not have is left out; so is a blend tolerance it does not read | "path control left out", "blend tolerance left out" |
 | Codes the controller accepts | `[dialect]`, and the keys above for the codes they cover | Refused: a line with a code, word or form the controller does not accept stops the post | |
 
 **Moves written differently.** Every move that is not written as the toolpath has it gives a warning, whatever the post declares. These arcs and helixes are always written as short lines, with "arcs written as lines" or "helixes written as lines":
@@ -292,11 +295,11 @@ integer_words = ["N", "T"]
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
 
-The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G81` to `G86`) and `G98` and `G99` with `cycles.supported`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
+The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G81` to `G86`) and `G98` and `G99` with `cycles.supported`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
 
 Comments in the forms the post lists in `comments.styles` are skipped ([Program text](#program-text-lines-comments-and-characters)). Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
 
-- a G or M code the controller does not accept, such as `G64` on Grbl, or `G81` on a post without drilling cycles;
+- a G or M code the controller does not accept, such as `G90.1` on Grbl, or `G81` on a post without drilling cycles;
 - a word the controller has no letter for, such as `A90` on a post without a rotary axis;
 - a decimal where the controller needs a whole number (`T1.5`), and a number with more digits than `max_digits`;
 - anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open;
@@ -306,8 +309,8 @@ Comments in the forms the post lists in `comments.styles` are skipped ([Program 
 Nothing is written. FluutCAM reads the whole program and reports every line it refuses, one error per reason, with the lines below it: the Setup, the toolpath (or "The program" for the header and the end), the line number and the line. Ten lines are listed for each reason at most, then how many more there are:
 
 ```
-error post.dialect: cannot post: the controller does not accept G64: it is not in the post's dialect.g_codes (1 line)
-  The program: line 8: G21 G90 G64
+error post.dialect: cannot post: the controller does not accept G90.1: it is not in the post's dialect.g_codes (1 line)
+  The program: line 8: G21 G90 G90.1
 ```
 
 In the window the status bar gives the first reason and a **Cannot post** window lists them all ([Post G-code](Post-G-code)). Where the post also cannot write something else, such as the machine's tool change style, that message comes alone: the program stops there, so its later lines are not read.
@@ -316,13 +319,13 @@ Text you type is checked too: the text of a manual NC item. A Setup's work offse
 
 ```toml
 [dialect]
-add_g_codes    = ["G64"]          # added to the parent's g_codes
+add_g_codes    = ["G90.1"]        # added to the parent's g_codes
 remove_m_codes = ["M7"]           # taken out of the parent's m_codes
 ```
 
-There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G64"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
+There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G90.1"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
 
-`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G64`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
+`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G87`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
 
@@ -395,6 +398,74 @@ help    = "Program number, written as O<n> at the start of the program."
 ```
 
 Each file then starts with `%`, `O1234` (when the option is more than 0), the `program_start` lines and the FluutCAM comments, and ends with the footer, the end code and `%`. The `%` and `O` lines never get a line number. A post with `[words.O]` formats the number with it, for example `pad_width = 4` writes `O0012`. When a post splits a long program into several files, each file is a whole program with its own frame, and each next file gets the next program number. The built-in posts write no `%` and no program number: LinuxCNC and grbl read an `O` word as the start of a subroutine.
+
+### Arcs and helixes
+
+A post says in which planes its controller cuts arcs and helixes, how an arc's centre is written, and how far one line may turn. `fluut/gcode` declares:
+
+```toml
+[arcs]
+enabled       = true
+planes        = ["XY", "XZ", "YZ"]
+centre_mode   = "ijk_incremental"      # ijk_incremental, ijk_absolute or r
+max_sweep_deg = { ijk_incremental = 360, ijk_absolute = 0, r = 180 }
+
+[helix]
+enabled = true
+planes  = ["XY"]
+```
+
+- **Centre form.** `ijk_incremental` writes the centre as I, J and K from the arc's start. `ijk_absolute` writes the centre's own coordinates in I, J and K. `r` writes the radius. The arc and helix blocks list the words of each form (`[I] [J] [K] [R]`), and only those of the form in use are written.
+- **Largest sweep.** `max_sweep_deg` gives the largest arc of one line, in degrees, for each form. A longer arc is split into equal parts. `0` says that the controller does not read that form, and choosing it then stops the post. Masso, for example, reads a radius only up to 90 degrees: `max_sweep_deg = { r = 90 }`. The most for `r` is 180.
+- **Accuracy of a radius.** The controller works out the centre from the radius and the arc's ends, all rounded. Near a half turn, a rounding of 0.0005 mm can move the middle of the arc by several hundredths of a millimetre. FluutCAM works it out as the controller does, and splits the arc further until each part is within the toolpath's tolerance. If that does not help down to parts of 5 degrees, because the post writes the radius with too few decimals, posting stops with a message that names the Setup and the toolpath.
+- **A setting of the controller.** On Mach3 and Centroid, whether I and J are absolute is set on the controller. A post for such a controller offers the option `arc_form`, a choice among the forms it gives a sweep limit, and the option decides instead of `centre_mode`:
+
+```toml
+[arcs]
+max_sweep_deg = { ijk_absolute = 360 }
+
+[options.arc_form]
+type    = "choice"
+choices = ["ijk_incremental", "ijk_absolute"]
+default = "ijk_incremental"
+help    = "How the controller reads I and J. Set it as on the controller: with the wrong one, every arc is cut in the wrong place."
+```
+
+- **Helix planes.** A helix in a plane that `helix.planes` does not list is written as short lines, with the warning "helixes written as lines". `fluut/linuxcnc` and `fluut/grbl` list all three planes.
+
+A post whose arc or helix blocks leave out a centre word they need, such as `[K]` for the XZ plane, is refused when you post.
+
+### Path control
+
+Path control is how the machine goes through the corner between two moves. Two options of the built-in posts choose it:
+
+| Option | Values | Default |
+|---|---|---|
+| `path_control` | `none`: nothing is written, and the controller does what it is set to do. `exact_stop`: the machine stops at the end of each move, for sharp corners, but slower. `blend`: it rounds corners to keep its speed. | `none`; `blend` on `fluut/linuxcnc` |
+| `blend_tolerance` | With `blend`, how far the tool may leave the toolpath in a corner, in millimetres. `0` gives the controller no limit. | `0`; `0.01` on `fluut/linuxcnc` |
+
+Set them for your machine in its post overrides:
+
+```toml
+[post_overrides]
+"options.path_control.value"    = "blend"
+"options.blend_tolerance.value" = 0.05
+```
+
+The program then has `G64 P0.05` after the header of each file. An exact stop is `G61.1`, or `G61` on a controller without `G61.1`.
+
+A post says what its controller has:
+
+```toml
+[path_control]
+codes     = ["G61", "G61.1", "G64"]
+tolerance = "program"     # program, inch or none
+```
+
+- `codes`: the codes the controller has. What you ask for and the controller does not have is left out, with the warning "path control left out".
+- `tolerance`: how the controller reads the `P` of `G64`: in the program's unit (`program`, LinuxCNC), in inches whatever the program's unit (`inch`, PathPilot), or not at all (`none`, such as Mach3 and Centroid). The option stays in millimetres, and FluutCAM converts it. With `none`, `G64` is written without a tolerance, with the warning "blend tolerance left out".
+
+`fluut/grbl` has no path control: Grbl rejects `G61.1` and `G64`, and reads `G61` but does nothing with it. Its junction deviation setting (`$11`) decides how it goes through corners.
 
 ### Dwell, spindle, coolant, stops and feed
 
@@ -526,24 +597,24 @@ lines = [
 A post can have options: settings that depend on how your controller is set up, or on your shop. Each has a type, a default and a help text:
 
 ```toml
-[options.blend_tolerance]
+[options.air_seconds]
 type    = "number"       # number, text, choice or bool
-default = 0.01
+default = 0
 min     = 0              # numbers only, optional
-max     = 1
-help    = "Path blending tolerance, mm (G64 P)."
+max     = 60
+help    = "Seconds to wait at the start, for the air to build up."
 
-[blocks.header]          # in a post that extends fluut/linuxcnc
-mode         = "patch"
-replace_line = { blend = "G64 P[option.blend_tolerance]" }
+[blocks.header]
+mode  = "append"
+lines = [{ when = "option.air_seconds > 0", line = "G4 P[option.air_seconds]" }]
 ```
 
 A `choice` option lists its `choices`, for example `choices = ["seconds", "milliseconds"]`. To change an option, set its `value`, without repeating the rest:
 
-- in a post that extends it: `[options.blend_tolerance]` then `value = 0.05`;
-- for one machine, in the machine file: `[post_overrides]` then `"options.blend_tolerance.value" = 0.05`.
+- in a post that extends it: `[options.air_seconds]` then `value = 5`;
+- for one machine, in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`.
 
-The built-in posts have three options: `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
+The built-in posts have five options: `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post. The Machines window does not show options yet: set them in the files.
 

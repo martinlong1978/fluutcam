@@ -409,9 +409,44 @@ fn radius_arcs_use_r_mode() {
     ));
     let t = table(&c);
     assert_eq!(t["arcs"]["centre_mode"].as_str(), Some("r"));
-    assert_eq!(t["arcs"]["max_sweep_deg"].as_integer(), Some(90));
+    assert_eq!(t["arcs"]["max_sweep_deg"]["r"].as_integer(), Some(90));
     assert_eq!(t["words"]["R"]["placeholder"].as_str(), Some("Radius"));
     assert_eq!(lines_of(&c, "arc_cw"), ["G2 [X] [Y] [Radius]"]);
+}
+
+/// `[IA]` and `[JA]` are the centre's own coordinates: the absolute form,
+/// with its sweep limit (#85).
+#[test]
+fn absolute_centres_use_the_absolute_form() {
+    let c = ok(&format!(
+        "{}begin CW_ARC_MOVE\n\"G2 [X] [Y] [IA] [JA]\"\n\
+         begin CCW_ARC_MOVE\n\"G3 [X] [Y] [IA] [JA]\"\n",
+        pp("VAR IABS = [IA|A|I|1.3]\nVAR JABS = [JA|A|J|1.3]")
+    ));
+    let t = table(&c);
+    assert_eq!(t["arcs"]["enabled"].as_bool(), Some(true));
+    assert_eq!(t["arcs"]["centre_mode"].as_str(), Some("ijk_absolute"));
+    assert_eq!(
+        t["arcs"]["max_sweep_deg"]["ijk_absolute"].as_integer(),
+        Some(360)
+    );
+}
+
+/// One post writes one centre form (#85): helixes with I and J beside arcs
+/// with a radius are written as lines, and the import says so.
+#[test]
+fn helixes_in_another_form_than_the_arcs_are_linearized() {
+    let c = ok(&format!(
+        "{}begin CW_ARC_MOVE\n\"G2 [X] [Y] [Radius]\"\n\
+         begin CCW_ARC_MOVE\n\"G3 [X] [Y] [Radius]\"\n\
+         begin CW_HELICAL_ARC_MOVE\n\"G2 [X] [Y] [Z] [I] [J]\"\n\
+         begin CCW_HELICAL_ARC_MOVE\n\"G3 [X] [Y] [Z] [I] [J]\"\n",
+        pp("VAR RADIUS = [Radius|A|R|1.3]")
+    ));
+    let t = table(&c);
+    assert_eq!(t["arcs"]["centre_mode"].as_str(), Some("r"));
+    assert_eq!(t["helix"]["enabled"].as_bool(), Some(false));
+    assert!(codes(&c).contains(&"import.pp.arcs_linearized"));
 }
 
 #[test]

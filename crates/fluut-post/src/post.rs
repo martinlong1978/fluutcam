@@ -3,7 +3,7 @@
 //! The typed post: a resolved post table read into structs with spec 05
 //! defaults (§5.3, §5.5), plus validation (§5.2.5).
 
-use crate::options::PostOption;
+use crate::options::{OptionValue, PostOption};
 use fluut_model::Resolved;
 use fluut_model::machine::ToolChangeStyle;
 use serde::Deserialize;
@@ -53,6 +53,8 @@ pub struct Post {
     pub coolant: CoolantKinds,
     /// What the controller's M1 does (issue #83).
     pub optional_stop: OptionalStop,
+    /// How the controller runs through corners (issue #85).
+    pub path_control: PathControl,
     /// Post options by name (issue #78, `options.rs`).
     pub options: BTreeMap<String, PostOption>,
     /// What the controller accepts beyond what the sections above declare
@@ -346,10 +348,65 @@ pub enum ArcPlane {
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CentreMode {
+    /// I, J and K from the arc's start to its centre.
     #[default]
     IjkIncremental,
+    /// I, J and K are the centre's own coordinates.
     IjkAbsolute,
+    /// The radius.
     R,
+}
+
+impl CentreMode {
+    pub const ALL: [CentreMode; 3] = [
+        CentreMode::IjkIncremental,
+        CentreMode::IjkAbsolute,
+        CentreMode::R,
+    ];
+
+    /// As in a post file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CentreMode::IjkIncremental => "ijk_incremental",
+            CentreMode::IjkAbsolute => "ijk_absolute",
+            CentreMode::R => "r",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<CentreMode> {
+        CentreMode::ALL.into_iter().find(|m| m.as_str() == s)
+    }
+}
+
+/// The largest sweep of one arc line in each centre form, in degrees
+/// (issue #85): Masso reads R only up to 90 degrees, and I, J and K for any
+/// arc. A longer arc is split. 0: the controller does not read the form.
+#[derive(Copy, Clone, PartialEq, Debug, Deserialize)]
+#[serde(default)]
+pub struct MaxSweep {
+    pub ijk_incremental: f64,
+    pub ijk_absolute: f64,
+    pub r: f64,
+}
+
+impl Default for MaxSweep {
+    fn default() -> MaxSweep {
+        MaxSweep {
+            ijk_incremental: 360.0,
+            ijk_absolute: 0.0,
+            r: 0.0,
+        }
+    }
+}
+
+impl MaxSweep {
+    pub fn of(&self, form: CentreMode) -> f64 {
+        match form {
+            CentreMode::IjkIncremental => self.ijk_incremental,
+            CentreMode::IjkAbsolute => self.ijk_absolute,
+            CentreMode::R => self.r,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize)]
@@ -357,10 +414,12 @@ pub enum CentreMode {
 pub struct Arcs {
     pub enabled: bool,
     pub planes: Vec<ArcPlane>,
+    /// The form the arcs are written in. The option `arc_form`, where the
+    /// post declares it, decides instead (see [`ARC_FORM`]).
     pub centre_mode: CentreMode,
     pub min_radius: f64,
     pub max_radius: f64,
-    pub max_sweep_deg: f64,
+    pub max_sweep_deg: MaxSweep,
     /// The controller's start/end radius check (spec 05 §5.8).
     pub radius_tolerance: f64,
 }
@@ -373,7 +432,7 @@ impl Default for Arcs {
             centre_mode: CentreMode::IjkIncremental,
             min_radius: 0.0,
             max_radius: 1e5,
-            max_sweep_deg: 360.0,
+            max_sweep_deg: MaxSweep::default(),
             radius_tolerance: 0.002,
         }
     }
@@ -543,6 +602,64 @@ pub enum OptionalStopMethod {
 #[serde(default)]
 pub struct OptionalStop {
     pub method: OptionalStopMethod,
+}
+
+/// How the controller reads the tolerance of a blend, the P of `G64 P`
+/// (issue #85).
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendTolerance {
+    /// It reads none (Mach3, Mach4, Centroid).
+    #[default]
+    None,
+    /// In the program's own unit (LinuxCNC).
+    Program,
+    /// In inches, whatever the program's unit (PathPilot).
+    Inch,
+}
+
+/// Path control (issue #85, D18 gap 14): how the controller runs through
+/// the corner between two moves. The options `path_control` and
+/// `blend_tolerance` choose; the `path_control` block writes it after the
+/// header of each file.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct PathControl {
+    /// The path control codes the controller has, of [`PATH_CODES`].
+    pub codes: Vec<String>,
+    pub tolerance: BlendTolerance,
+}
+
+/// The codes `path_control.codes` may list: RS-274/NGC's.
+pub const PATH_CODES: [&str; 3] = ["G61", "G61.1", "G64"];
+
+impl PathControl {
+    pub fn has(&self, code: &str) -> bool {
+        self.codes.iter().any(|c| c == code)
+    }
+
+    /// The code that stops at the end of each move: G61.1 where the
+    /// controller has it (its G61 is then exact path), else G61.
+    pub fn exact_stop(&self) -> Option<&'static str> {
+        ["G61.1", "G61"].into_iter().find(|c| self.has(c))
+    }
+
+    pub fn blends(&self) -> bool {
+        self.has("G64")
+    }
+
+    fn errors(&self) -> Vec<String> {
+        self.codes
+            .iter()
+            .filter(|c| !PATH_CODES.contains(&c.as_str()))
+            .map(|c| {
+                format!(
+                    "path_control.codes: `{c}` is not a path control code ({})",
+                    PATH_CODES.join(", ")
+                )
+            })
+            .collect()
+    }
 }
 
 /// The frame of every file (issue #79): `%` lines around it. The program
@@ -945,10 +1062,27 @@ pub const O_NUMBER: &str = "o_number";
 /// changes speed (issue #83): the engine writes a dwell after `spindle_on`.
 pub const SPINDLE_START_DELAY: &str = "spindle_start_delay";
 
+/// The option a post declares when the arc centre form is a setting of its
+/// controller (issue #85: Mach3's IJ mode, Centroid's parameter 2): a
+/// choice among centre forms. Its value decides `arcs.centre_mode`.
+pub const ARC_FORM: &str = "arc_form";
+
+/// The option that chooses the path control (issue #85): one of
+/// [`PATH_MODES`].
+pub const PATH_CONTROL: &str = "path_control";
+
+/// The choices of the option `path_control`: leave the controller as it is,
+/// stop at the end of each move, or blend corners.
+pub const PATH_MODES: [&str; 3] = ["none", "exact_stop", "blend"];
+
+/// The option with the largest deviation of a blend, mm; 0 for none given.
+pub const BLEND_TOLERANCE: &str = "blend_tolerance";
+
 /// Block names (spec 05 §5.4.1).
-pub const EVENTS: [&str; 40] = [
+pub const EVENTS: [&str; 41] = [
     "program_start",
     "header",
+    "path_control",
     "footer",
     "program_end",
     "tool_change",
@@ -1033,14 +1167,11 @@ pub fn noop_forbidden(name: &str) -> bool {
             .is_some_and(|e| FIRST_EVENTS.contains(&e))
 }
 
-/// The engine reads `spindle_start_delay` as seconds: a number, 0 or more.
-fn start_delay_errors(o: &PostOption) -> Vec<String> {
+/// The engine reads option `name` as an amount, `what`: a number, 0 or more.
+fn amount_errors(o: &PostOption, name: &str, what: &str) -> Vec<String> {
     use crate::options::OptionType;
     if o.ty != Some(OptionType::Number) {
-        return vec![format!(
-            "options.{SPINDLE_START_DELAY} must be a number: the seconds to wait after the \
-             spindle starts"
-        )];
+        return vec![format!("options.{name} must be a number: {what}")];
     }
     // A `min` of 0 or more reports a negative value itself.
     if o.min.is_some_and(|m| m >= 0.0) {
@@ -1055,7 +1186,23 @@ fn start_delay_errors(o: &PostOption) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter(|v| !ok(v))
-        .map(|v| format!("options.{SPINDLE_START_DELAY} must be >= 0, not {v}"))
+        .map(|v| format!("options.{name} must be >= 0, not {v}"))
+        .collect()
+}
+
+/// The engine reads `path_control` as one of [`PATH_MODES`].
+fn path_control_errors(o: &PostOption) -> Vec<String> {
+    use crate::options::OptionType;
+    let list = PATH_MODES.join(", ");
+    if o.ty != Some(OptionType::Choice) {
+        return vec![format!(
+            "options.{PATH_CONTROL} must be a choice: the engine reads it ({list})"
+        )];
+    }
+    o.choices
+        .iter()
+        .filter(|c| !PATH_MODES.contains(&c.as_str()))
+        .map(|c| format!("options.{PATH_CONTROL}: `{c}` is not a path control ({list})"))
         .collect()
 }
 
@@ -1078,6 +1225,31 @@ fn o_number_errors(o: &PostOption) -> Vec<String> {
         .flatten()
         .filter(|v| !whole(v))
         .map(|v| format!("options.{O_NUMBER} must be a whole number >= 0, not {v}"))
+        .collect()
+}
+
+/// The engine reads `arc_form` as a centre form: a choice, each of which
+/// the post gives a sweep limit.
+fn arc_form_errors(o: &PostOption, limits: &MaxSweep) -> Vec<String> {
+    use crate::options::OptionType;
+    if o.ty != Some(OptionType::Choice) {
+        return vec![format!(
+            "options.{ARC_FORM} must be a choice: the engine writes arcs in the form it names"
+        )];
+    }
+    o.choices
+        .iter()
+        .filter_map(|c| match CentreMode::from_name(c) {
+            None => Some(format!(
+                "options.{ARC_FORM}: `{c}` is not a centre form (ijk_incremental, \
+                 ijk_absolute, r)"
+            )),
+            Some(m) if limits.of(m) == 0.0 => Some(format!(
+                "options.{ARC_FORM} offers `{c}`, but arcs.max_sweep_deg.{c} is 0: give the \
+                 largest sweep the controller reads in that form"
+            )),
+            Some(_) => None,
+        })
         .collect()
 }
 
@@ -1184,6 +1356,20 @@ impl Post {
                  list the styles the controller can do in tool_change.styles"
             ));
         }
+        // The centre form a setting of the controller decides (#85).
+        if let Some(OptionValue::Text(t)) =
+            post.options.get(ARC_FORM).and_then(PostOption::effective)
+            && let Some(form) = CentreMode::from_name(&t)
+        {
+            let key = std::mem::replace(&mut post.arcs.centre_mode, form);
+            if key != form && key != CentreMode::default() {
+                warnings.push(format!(
+                    "arcs.centre_mode = \"{}\" is not used: options.{ARC_FORM} says \"{t}\"; \
+                     set the option's value instead",
+                    key.as_str()
+                ));
+            }
+        }
         let errors = post.validate();
         if errors.is_empty() {
             Ok(LoadedPost { post, warnings })
@@ -1244,11 +1430,27 @@ impl Post {
             "cycles.enabled",
         );
         let a = &self.arcs;
-        if a.centre_mode == CentreMode::R && a.max_sweep_deg > 180.0 {
-            e.push("arcs.centre_mode = \"r\" needs arcs.max_sweep_deg <= 180".into());
+        for form in CentreMode::ALL {
+            // An R arc above 180 degrees has two centres.
+            let most = if form == CentreMode::R { 180.0 } else { 360.0 };
+            let sweep = a.max_sweep_deg.of(form);
+            if !(0.0..=most).contains(&sweep) {
+                e.push(format!(
+                    "arcs.max_sweep_deg.{} must be 0 to {most}",
+                    form.as_str()
+                ));
+            }
         }
-        if !(a.max_sweep_deg > 0.0 && a.max_sweep_deg <= 360.0) {
-            e.push("arcs.max_sweep_deg must be in (0, 360]".into());
+        if a.max_sweep_deg.of(a.centre_mode) == 0.0 {
+            let form = a.centre_mode.as_str();
+            e.push(format!(
+                "arcs.centre_mode = \"{form}\" needs a sweep limit: arcs.max_sweep_deg.{form} \
+                 is 0, which says that the controller does not read that form"
+            ));
+        }
+        e.extend(self.arc_word_errors());
+        if let Some(o) = self.options.get(ARC_FORM) {
+            e.extend(arc_form_errors(o, &a.max_sweep_deg));
         }
         if !(a.min_radius >= 0.0 && a.min_radius <= a.max_radius) {
             e.push("arcs.min_radius must be >= 0 and <= arcs.max_radius".into());
@@ -1308,7 +1510,22 @@ impl Post {
             e.extend(o_number_errors(o));
         }
         if let Some(o) = self.options.get(SPINDLE_START_DELAY) {
-            e.extend(start_delay_errors(o));
+            e.extend(amount_errors(
+                o,
+                SPINDLE_START_DELAY,
+                "the seconds to wait after the spindle starts",
+            ));
+        }
+        e.extend(self.path_control.errors());
+        if let Some(o) = self.options.get(PATH_CONTROL) {
+            e.extend(path_control_errors(o));
+        }
+        if let Some(o) = self.options.get(BLEND_TOLERANCE) {
+            e.extend(amount_errors(
+                o,
+                BLEND_TOLERANCE,
+                "the largest deviation of a blend, mm",
+            ));
         }
         e.extend(self.limit_errors());
         e.extend(self.tool_change_errors());
@@ -1340,6 +1557,71 @@ impl Post {
                         e.push(format!(
                             "work_offsets writes the word {l}, which dialect.words does not \
                              list"
+                        ));
+                    }
+                }
+            }
+        }
+        e
+    }
+
+    /// Arc and helix blocks that leave out a centre word of a plane they are
+    /// declared for, or of the centre form: their arcs would have no centre.
+    fn arc_word_errors(&self) -> Vec<String> {
+        let a = &self.arcs;
+        let mut e = Vec::new();
+        // R by its word's own placeholder name too (an imported `[Radius]`).
+        let radius = self.words.get("R").and_then(|w| w.placeholder.as_deref());
+        let sections = [
+            (a.enabled, &a.planes, "arc", ["arc_cw", "arc_ccw"]),
+            (
+                self.helix.enabled,
+                &self.helix.planes,
+                "helix",
+                ["helix_cw", "helix_ccw"],
+            ),
+        ];
+        for (enabled, planes, what, events) in sections {
+            if !enabled {
+                continue;
+            }
+            for name in events
+                .iter()
+                .flat_map(|e| [(*e).to_owned(), format!("first_{e}")])
+            {
+                let Some(b) = self.blocks.get(&name).filter(|b| !b.lines.is_empty()) else {
+                    continue;
+                };
+                let writes = |names: &[&str]| {
+                    names.iter().any(|n| {
+                        let w = format!("[{n}]");
+                        b.lines.iter().any(|l| l.line.contains(&w))
+                    })
+                };
+                if a.centre_mode == CentreMode::R {
+                    if !writes(&["R", "Radius", radius.unwrap_or("R")]) {
+                        e.push(format!(
+                            "blocks.{name} does not write [R], which arcs.centre_mode = \"r\" \
+                             needs"
+                        ));
+                    }
+                    continue;
+                }
+                for (plane, label, letters) in [
+                    (ArcPlane::XY, "XY", [["I", "IA"], ["J", "JA"]]),
+                    (ArcPlane::XZ, "XZ", [["I", "IA"], ["K", "KA"]]),
+                    (ArcPlane::YZ, "YZ", [["J", "JA"], ["K", "KA"]]),
+                ] {
+                    if !planes.contains(&plane) && !planes.contains(&ArcPlane::Any) {
+                        continue;
+                    }
+                    let article = if what == "arc" { "an" } else { "a" };
+                    for w in letters.iter().filter(|w| !writes(&w[..])) {
+                        e.push(format!(
+                            "blocks.{name} does not write [{}], which {article} {what} in the \
+                             {label} plane needs ({what}{}.planes)",
+                            w[0],
+                            if what == "arc" { "s" } else { "" }
                         ));
                     }
                 }

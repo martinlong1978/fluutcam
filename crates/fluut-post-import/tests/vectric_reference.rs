@@ -442,9 +442,5 @@ fn an_imported_post_accepts_only_what_its_source_writes() {
     .unwrap();
     let (cp, prov) = compiled(&s, "test/grbl-like-blend");
     let e = post(&reference_job(SuiteOptions::for_post(&cp), prov), &cp).unwrap_err();
-    assert!(
-        e.to_string()
-            .starts_with("cannot post: the controller does not accept G64"),
-        "{e}"
-    );
+    assert!(e.to_string().contains("does not accept G64"), "{e}");
 }

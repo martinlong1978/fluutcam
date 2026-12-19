@@ -124,6 +124,25 @@ pub fn radius_error(s: [f64; 2], e: [f64; 2], c: [f64; 2]) -> f64 {
     (rs - re).abs()
 }
 
+/// How far the arc a controller solves from an R word lies from the arc
+/// meant, at its middle (issue #85). Both run between the same ends, `chord`
+/// apart, and turn at most 180 degrees; `radius` is the arc's own and
+/// `written` the rounded R. Near 180 degrees a small error of R moves the
+/// centre far. `None`: no circle of radius `written` joins the ends.
+pub fn r_form_error(chord: f64, radius: f64, written: f64) -> Option<f64> {
+    let half = chord / 2.0;
+    // Ends and radius are sums of rounded decimals: allow their `f64` error.
+    if written < half * (1.0 - 1e-12) {
+        return None;
+    }
+    // The sagitta r - sqrt(r² - h²), in a form that is stable for a large r.
+    let sagitta = |r: f64| {
+        let off = (r * r - half * half).max(0.0).sqrt();
+        half * half / (r + off)
+    };
+    Some((sagitta(written) - sagitta(radius)).abs())
+}
+
 /// In-plane radius of an arc or helix start.
 pub fn radius(a: &AxisPos, centre: Point3, normal: UnitVec3) -> f64 {
     let rel: Vec3 = a.xyz - centre;

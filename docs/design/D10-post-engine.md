@@ -112,7 +112,8 @@ radius in `[min_radius, max_radius]`, `arcs.enabled`, helix allowed, rotary allo
 (never in v1, OQ-07), cycle kind in `cycles.supported`. Rejected segments are linearized
 (`fluut-path::linearize(seg, seg.tol)`) or expanded (cycles → rapid/feed/dwell moves).
 
-Splitting: arcs above `max_sweep_deg` into equal parts; rotary moves above
+Splitting: arcs above the `max_sweep_deg` of the centre form into equal parts, and arcs in the R
+form into more, as §4.4 says; rotary moves above
 `max_angle_per_line`; lines above `max_segment_length`.
 
 ### 4.3 Number formatting [S 05 §5.3, §5.8]
@@ -141,8 +142,19 @@ err = | |C″−S′| − |C″−E′| |
 if err > arcs.radius_tolerance:
     if decimals < 6: retry with decimals + 1 for this arc's words
     else: linearize this arc within its tolerance
-R mode: R = |C′ − S′| rounded; sign negative for sweeps > 180° (only if max_sweep_deg allows)
+R mode (#85): no radius check; R = |C′ − S′| rounded, never negative (a part turns at most 180°)
 ```
+
+In R mode the controller solves the centre from S′, E′ and R″ (the rounded R). With h half the chord,
+the middle of its arc is off by `|s(R″) − s(R)|`, where `s(r) = h² / (r + sqrt(r² − h²))` is the
+sagitta, and there is no solution for R″ < h. Both get worse towards 180°: there the rounding of R
+moves the middle by up to `sqrt(2·R·ΔR)`, 0.1 mm for R 10 and ΔR 0.0005. Before anything is
+written, `Emitter::r_pieces` takes the fewest equal parts, from the sweep limit's number up, whose
+error is at most the segment's tolerance (or one unit of the coordinates' last decimal, if that is
+larger). Where parts of 5° still do not fit, the toolpath is refused (`Capability::ArcForm`).
+
+The I, J and K words have the value of the centre form, and R only in the R form, so one block with
+`[I] [J] [K] [R]` writes any form.
 
 ### 4.5 Rotary feed [S 05 §5.7]
 
@@ -193,6 +205,17 @@ toolpath and capability `rotary` (#100).
 help text; layers and machine `post_overrides` set `value` (`options.rs`). The compiled post
 holds the value in use (`CompiledPost::option`); templates read `[option.NAME]` and
 `option.NAME`. A value for an undeclared option is a warning and is ignored.
+
+`arc_form` (#85) replaces `arcs.centre_mode` when the post is loaded. A `centre_mode` other than the
+default that the option overrides is a warning.
+
+### 4.9a Path control (#85)
+
+`Emitter::header` writes the `header` block and then the path control, in every file. The options
+`path_control` and `blend_tolerance` say what is asked for, `[path_control]` what the controller
+has. `state.path_control`, `state.blend_tolerance` (in the controller's unit), `[EXACT_STOP]`
+(`G61.1`, else `G61`) and `[BLEND_TOLERANCE]` (six decimals, since 0.01 mm is 0.000394 in) are set
+for the `path_control` block. What the controller lacks is dropped with one warning for the program.
 
 ### 4.10 Program frame (#79)
 
@@ -296,7 +319,7 @@ Blocks:
 | `TOOLCHANGE`, `NEW_SEGMENT` | `tool_change`, `toolpath_start`, every line `when = "!state.first_tool"` (the header sets up the first toolpath) |
 | `RAPID_MOVE`, `FEED_MOVE`, `PLUNGE_MOVE`, `RETRACT_MOVE`, `FIRST_*` of each | `rapid`, `feed`, `plunge`, `retract`, `first_*`; no `RAPID_MOVE` → the feed lines; no `FEED_MOVE` → `FIRST_FEED_MOVE`, else refused (`import.pp.block_missing`) |
 | `INITIAL_RAPID_MOVE` | `first_rapid`: its lines with `when = "!state.moved"`, then the first-rapid (or rapid) lines with `when = "state.moved"` |
-| `CW_ARC_MOVE`, `CCW_ARC_MOVE`, `FIRST_*` | `arc_cw`, `arc_ccw`, `first_*`; `arcs.planes = ["XY"]`; `[IA] [JA]` → `centre_mode = "ijk_absolute"`; `[Radius]` → `centre_mode = "r"`, `max_sweep_deg = 90`, word key `R` with `placeholder = "Radius"`; a block with no centre the engine supplies → arcs off (`import.pp.arcs_linearized`) |
+| `CW_ARC_MOVE`, `CCW_ARC_MOVE`, `FIRST_*` | `arc_cw`, `arc_ccw`, `first_*`; `arcs.planes = ["XY"]`; `[IA] [JA]` → `centre_mode = "ijk_absolute"`; `[Radius]` → `centre_mode = "r"`, `max_sweep_deg = { r = 90 }`, word key `R` with `placeholder = "Radius"`; a block with no centre the engine supplies → arcs off (`import.pp.arcs_linearized`), and so are helixes that write another form than the arcs (#85) |
 | `CW/CCW_HELICAL_ARC_MOVE`, `FIRST_*` | `helix_*`; the `…_PLUNGE_MOVE` variants stand in when the plain ones are missing, else they are reported (`import.pp.block_fallback`) |
 | `DWELL_MOVE`, `FEED_RATE_CHANGE`, `SPINDLE_ON`, `CUTTER_COMP_*` | `dwell`, `feed_change`, `spindle_on`, `cutter_comp_*` |
 | `JET_TOOL_*`, anything else | left out, `import.pp.block_unsupported` |

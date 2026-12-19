@@ -2,7 +2,7 @@
 ;Project: Reference suite
 ;Post: test/comma-inch
 ;Layers: test/comma-inch@1.0
-;Post hash: sha256:70cbedc305f84a1c50acccaf1ec28d567abd43dd4c80ca2cf715af3dea76fb46
+;Post hash: sha256:2f5d6e191b3132c7035f6f5fb3d2dca7d92c9a9709177696c01da9bd3f633f5b
 N0001;6 mm flat
 N0002G20 G90
 N0003T01 M6

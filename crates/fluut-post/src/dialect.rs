@@ -34,7 +34,7 @@ use crate::capability::Capability;
 use crate::options::OptionType;
 use crate::post::{
     Characters, CommentStyle, Comments, CycleName, Dialect, G28Meaning, G30Meaning, LengthMethod,
-    O_NUMBER, Post, RotaryMethod,
+    O_NUMBER, PATH_CODES, Post, RotaryMethod,
 };
 use crate::template::{Tok, tokenize_with, word_names};
 use std::collections::{BTreeMap, BTreeSet};
@@ -223,6 +223,15 @@ pub fn governed(post: &Post) -> Vec<Governed> {
     }
     for c in &offsets {
         add(g(c), Capability::WorkOffsets, "work_offsets.codes", true);
+    }
+    // Path control (#85).
+    for c in PATH_CODES {
+        add(
+            g(c),
+            Capability::PathControl,
+            "path_control.codes",
+            post.path_control.has(c),
+        );
     }
     add(
         Item::Letter('O'),
@@ -687,6 +696,7 @@ impl Checker {
             "rotary.enabled" | "blocks.rotary_index" => {
                 "that rotary axis (rotary.enabled and its word, or blocks.rotary_index)"
             }
+            "path_control.codes" => "that path control (path_control.codes)",
             "options.o_number" => "a program number (options.o_number)",
             "program.percent" => "`%` lines (program.percent or dialect.percent)",
             "work_offsets.codes" | "work_offsets.numbered" => "that work offset (work_offsets)",

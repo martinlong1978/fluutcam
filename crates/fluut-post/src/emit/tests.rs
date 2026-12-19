@@ -288,10 +288,12 @@ prefix = "I"
 prefix = "J"
 [words.K]
 prefix = "K"
+[words.R]
+prefix = "R"
 [blocks.arc_cw]
-lines = ["G2 [X] [Y] [Z] [I] [J] [K] F[F]"]
+lines = ["G2 [X] [Y] [Z] [I] [J] [K] [R] F[F]"]
 [blocks.arc_ccw]
-lines = ["G3 [X] [Y] [Z] [I] [J] [K] F[F]"]
+lines = ["G3 [X] [Y] [Z] [I] [J] [K] [R] F[F]"]
 "#;
 
 fn p3(c: [f64; 3]) -> AxisPos {
@@ -408,18 +410,14 @@ fn full_circle_by_max_sweep() {
     let r = || arc_result(a, a, [0.0; 3], [0.0, 0.0, 1.0], 4.0 * Q, false);
     assert_eq!(motion_lines("", r()), ["G3 X10 Y0 I-10 J0 F1000"]);
     assert_eq!(
-        motion_lines("[arcs]\nmax_sweep_deg = 180", r()),
+        motion_lines("[arcs]\nmax_sweep_deg = { ijk_incremental = 180 }", r()),
         ["G3 X-10 Y0 I-10 J0 F1000", "G3 X10 Y0 I10 J0"]
     );
 }
 
 #[test]
 fn r_mode() {
-    let cfg = "[arcs]
-centre_mode = 'r'
-max_sweep_deg = 180
-[blocks.arc_ccw]
-lines = ['G3 [X] [Y] R[R] F[F]']";
+    let cfg = "[arcs]\ncentre_mode = 'r'\nmax_sweep_deg = { r = 180 }";
     let half = arc_result(
         [10.0, 0.0, 0.0],
         [-10.0, 0.0, 0.0],
@@ -442,6 +440,163 @@ lines = ['G3 [X] [Y] R[R] F[F]']";
     assert_eq!(l.len(), 2);
     assert!(l.iter().all(|x| x.contains(" R10")), "{l:?}");
     assert!(l[1].starts_with("G3 X0 Y-10"), "{l:?}");
+}
+
+/// An arc about +Z from angle `from` through `sweep`, radians.
+fn turn(c: [f64; 2], r: f64, from: f64, sweep: f64) -> Arc<ToolpathResult> {
+    let at = |t: f64| [c[0] + r * libm::cos(t), c[1] + r * libm::sin(t), 0.0];
+    arc_result(
+        at(from),
+        at(from + sweep),
+        [c[0], c[1], 0.0],
+        [0.0, 0.0, 1.0],
+        sweep,
+        false,
+    )
+}
+
+/// The sweep limit belongs to the centre form (#85): Masso takes R only up
+/// to 90 degrees, and I and J for any arc.
+#[test]
+fn each_centre_form_has_its_own_sweep_limit() {
+    let half = || turn([0.0; 2], 10.0, 0.0, 2.0 * Q);
+    let limits = "max_sweep_deg = { ijk_incremental = 360, r = 90 }";
+    assert_eq!(
+        motion_lines(&format!("[arcs]\n{limits}"), half()),
+        ["G3 X-10 Y0 I-10 J0 F1000"]
+    );
+    assert_eq!(
+        motion_lines(&format!("[arcs]\ncentre_mode = 'r'\n{limits}"), half()),
+        ["G3 X0 Y10 R10 F1000", "G3 X-10 Y0 R10"]
+    );
+}
+
+/// The absolute form writes the centre's own coordinates in I, J and K,
+/// with the same blocks (Mach3 and Centroid, by a controller setting).
+#[test]
+fn ijk_absolute_writes_the_centre() {
+    let cfg = "[arcs]\ncentre_mode = 'ijk_absolute'\nmax_sweep_deg = { ijk_absolute = 360 }";
+    let quarter = turn([5.0, 6.0], 10.0, 0.0, Q);
+    assert_eq!(motion_lines(cfg, quarter), ["G3 X5 Y16 I5 J6 F1000"]);
+    // In the XZ plane: I and K.
+    let xz = arc_result(
+        [15.0, 2.0, -3.0],
+        [5.0, 2.0, -13.0],
+        [5.0, 2.0, -3.0],
+        [0.0, 1.0, 0.0],
+        Q,
+        false,
+    );
+    assert_eq!(motion_lines(cfg, xz), ["G3 X5 Z-13 I5 K-3 F1000"]);
+}
+
+/// The option `arc_form` chooses the form where it is a setting of the
+/// controller; a machine sets its value.
+#[test]
+fn the_arc_form_option_chooses_the_form() {
+    let declared = "[arcs]
+max_sweep_deg = { ijk_absolute = 360 }
+[options.arc_form]
+type = 'choice'
+choices = ['ijk_incremental', 'ijk_absolute']
+default = 'ijk_incremental'
+help = 'As the controller is set.'
+";
+    let quarter = || turn([5.0, 6.0], 10.0, 0.0, Q);
+    assert_eq!(
+        motion_lines(declared, quarter()),
+        ["G3 X5 Y16 I-10 J0 F1000"]
+    );
+    assert_eq!(
+        motion_lines(&format!("{declared}value = 'ijk_absolute'"), quarter()),
+        ["G3 X5 Y16 I5 J6 F1000"]
+    );
+}
+
+/// Near 180 degrees the centre a controller solves from R moves far for a
+/// rounding of R: 0.04 mm off here, or no centre at all. Such an arc is
+/// split further than the limit asks, until it is within the tolerance.
+#[test]
+fn an_r_arc_near_a_half_turn_is_split_until_it_meets_the_tolerance() {
+    let cfg = "[arcs]\ncentre_mode = 'r'\nmax_sweep_deg = { r = 180 }";
+    for (r, from) in [(10.0, 0.5 * Q), (7.123_456, 0.3), (12.000_4, 1.1)] {
+        let out = motion_lines(cfg, turn([0.0; 2], r, from, 2.0 * Q));
+        assert_eq!(out.len(), 2, "{r}: {out:?}");
+        let mut at = [r * libm::cos(from), r * libm::sin(from)];
+        for l in &out {
+            let word = |c: char| -> f64 {
+                let w = l.split(' ').find(|w| w.starts_with(c)).unwrap();
+                w[1..].parse().unwrap()
+            };
+            let (end, rad) = ([word('X'), word('Y')], word('R'));
+            // Solved as a controller does: the middle of the arc is at `r`.
+            let half = [(end[0] - at[0]) / 2.0, (end[1] - at[1]) / 2.0];
+            let h2 = half[0] * half[0] + half[1] * half[1];
+            let mid = [at[0] + half[0], at[1] + half[1]];
+            let up = (mid[0] * mid[0] + mid[1] * mid[1]).sqrt();
+            let sagitta = rad - (rad * rad - h2).sqrt();
+            assert!((up + sagitta - r).abs() < 0.01, "{r}: {l}");
+            at = end;
+        }
+    }
+    // A half turn whose ends and radius round exactly stays one arc.
+    assert_eq!(
+        motion_lines(cfg, turn([0.0; 2], 10.0, 0.0, 2.0 * Q)).len(),
+        1
+    );
+}
+
+/// Where no split meets the tolerance, posting stops and names the
+/// toolpath: an R of whole millimetres cannot say 0.4.
+#[test]
+fn an_r_arc_that_no_split_brings_within_the_tolerance_is_refused() {
+    let cfg = "[arcs]\ncentre_mode = 'r'\nmax_sweep_deg = { r = 90 }\n[words.R]\ndecimals = 0";
+    let e = post(
+        &job(vec![toolpath("A", 1, turn([0.0; 2], 0.4, 0.0, Q))]),
+        &compiled_stack(&[ARCS, cfg]),
+    )
+    .unwrap_err();
+    let EmitError::Refused {
+        toolpath,
+        capability,
+        ..
+    } = &e
+    else {
+        panic!("{e}")
+    };
+    assert_eq!(*capability, Capability::ArcForm);
+    assert!(format!("{toolpath:?}").contains('A'), "{e}");
+    assert!(e.to_string().contains("words.R.decimals"), "{e}");
+}
+
+/// Helixes in each plane the post declares: the centre words of the plane
+/// and the move along its axis. The others are lines, with a warning.
+#[test]
+fn helixes_in_the_planes_the_post_declares() {
+    const HELIX: &str = "[helix]
+enabled = true
+planes = ['XY', 'XZ']
+[blocks.helix_cw]
+lines = ['G2 [X] [Y] [Z] [I] [J] [K] [R] F[F]']
+[blocks.helix_ccw]
+lines = ['G3 [X] [Y] [Z] [I] [J] [K] [R] F[F]']";
+    let xz = || {
+        arc_result(
+            [10.0, 0.0, 0.0],
+            [0.0, 2.0, -10.0],
+            [0.0; 3],
+            [0.0, 1.0, 0.0],
+            Q,
+            true,
+        )
+    };
+    assert_eq!(motion_lines(HELIX, xz()), ["G3 X0 Y2 Z-10 I-10 K0 F1000"]);
+    let w = warnings_of(
+        &[ARCS, HELIX, "[helix]\nplanes = ['XY']"],
+        vec![toolpath("A", 1, xz())],
+    );
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].kind, WarningKind::HelixesAsLines);
 }
 
 #[test]
@@ -1041,7 +1196,7 @@ fn helixes_the_post_cannot_write_become_lines_with_a_warning() {
         w[0].details()[0].ends_with("the post writes no helixes (helix.enabled = false)"),
         "{w:?}"
     );
-    let on = "[helix]\nenabled = true\nplanes = ['XZ']\n[blocks.helix_cw]\nlines=['G2 [X] [Y] [Z] [I] [J] F[F]']\n[blocks.helix_ccw]\nlines=['G3 [X] [Y] [Z] [I] [J] F[F]']";
+    let on = "[helix]\nenabled = true\nplanes = ['XZ']\n[blocks.helix_cw]\nlines=['G2 [X] [Y] [Z] [I] [K] F[F]']\n[blocks.helix_ccw]\nlines=['G3 [X] [Y] [Z] [I] [K] F[F]']";
     let w = warnings_of(&[ARCS, on], vec![toolpath("A", 1, quarter(true))]);
     assert!(
         w[0].details()[0].ends_with("the post writes no helixes in the XY plane (helix.planes)"),
@@ -1813,7 +1968,8 @@ fn a_fault_outside_a_toolpath_names_the_program_or_the_setup() {
     let g = &dialect_error(&e).groups[0];
     assert_eq!(
         g.why,
-        "the controller does not accept G64: it is not in the post's dialect.g_codes"
+        "the post does not declare that path control (path_control.codes), so the \
+         controller does not accept G64"
     );
     assert_eq!(g.details(), ["The program: line 3: G21 G90 G64"]);
     // Grbl has no G64 (D18).
@@ -2523,4 +2679,126 @@ fn line_numbers_restart_after_the_highest_with_a_warning() {
         "{:?}",
         w[0].details()
     );
+}
+
+// ---- Path control (#85) ----
+
+/// The lines of the first file between the header and the first Setup, and
+/// the warnings, of built-in post `id` with `extra`.
+fn path_lines(id: &str, extra: &str) -> (Vec<String>, Vec<PostWarning>) {
+    let out = post(&styled(Style::OneFilePerTool), &builtin(id, extra)).unwrap();
+    let l = file_lines(&out, 0);
+    let from = l.iter().position(|x| x.starts_with("G17")).unwrap();
+    let to = l.iter().position(|x| x.starts_with("G54")).unwrap();
+    let mid = l[from + 1..to]
+        .iter()
+        .filter(|x| !x.starts_with('('))
+        .map(|x| (*x).to_owned())
+        .collect();
+    (mid, out.warnings)
+}
+
+fn path_options(mode: &str, tolerance: f64) -> String {
+    format!(
+        "[options.path_control]\nvalue = '{mode}'\n\
+         [options.blend_tolerance]\nvalue = {tolerance:?}\n"
+    )
+}
+
+#[test]
+fn path_control_is_written_after_the_header() {
+    let lines = |id: &str, extra: &str| {
+        let (l, w) = path_lines(id, extra);
+        assert!(w.is_empty(), "{w:?}");
+        l
+    };
+    // The root leaves the controller as it is; LinuxCNC blends within 0.01.
+    assert!(lines("fluut/gcode", "").is_empty());
+    assert_eq!(lines("fluut/linuxcnc", ""), ["G64 P0.01"]);
+    let with = |mode, tol| lines("fluut/linuxcnc", &path_options(mode, tol));
+    assert!(with("none", 0.01).is_empty());
+    assert_eq!(with("exact_stop", 0.01), ["G61.1"]);
+    assert_eq!(with("blend", 0.0), ["G64"]);
+    assert_eq!(with("blend", 0.05), ["G64 P0.05"]);
+}
+
+/// Every file is a program of its own: each sets the path control.
+#[test]
+fn path_control_is_in_every_file() {
+    let out = post(
+        &styled(Style::OneFilePerTool),
+        &builtin("fluut/linuxcnc", ""),
+    )
+    .unwrap();
+    assert_eq!(out.files.len(), 2);
+    for f in &out.files {
+        assert_eq!(f.matches("G64 P0.01").count(), 1);
+    }
+}
+
+/// A controller with no G61.1 (Mach3, Centroid) stops with G61.
+#[test]
+fn exact_stop_is_g61_where_there_is_no_g61_1() {
+    let mach = format!(
+        "[path_control]\ncodes = ['G61', 'G64']\n{}",
+        path_options("exact_stop", 0.0)
+    );
+    assert_eq!(path_lines("fluut/gcode", &mach).0, ["G61"]);
+}
+
+/// The tolerance option is in mm: the post says in which unit its
+/// controller reads it. PathPilot reads inches in a program in mm.
+#[test]
+fn the_blend_tolerance_is_in_the_controllers_unit() {
+    let opts = path_options("blend", 0.01);
+    let pilot = format!("[path_control]\ntolerance = 'inch'\n{opts}");
+    assert_eq!(path_lines("fluut/linuxcnc", &pilot).0, ["G64 P0.000394"]);
+    let inch = format!("[output]\nunits = 'inch'\n{opts}");
+    assert_eq!(path_lines("fluut/linuxcnc", &inch).0, ["G64 P0.000394"]);
+    let pilot_inch = format!("[path_control]\ntolerance = 'inch'\n{inch}");
+    assert_eq!(
+        path_lines("fluut/linuxcnc", &pilot_inch).0,
+        ["G64 P0.000394"]
+    );
+}
+
+/// What the controller does not have is left out, with one warning for the
+/// program, however many files it has.
+#[test]
+fn path_control_the_controller_does_not_have_is_left_out_with_a_warning() {
+    for mode in ["exact_stop", "blend"] {
+        let (l, w) = path_lines("fluut/grbl", &path_options(mode, 0.01));
+        assert!(l.is_empty(), "{l:?}");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert_eq!(w[0].kind, WarningKind::PathControlDropped);
+        assert_eq!(w[0].summary(), "path control left out: 1 time");
+        assert!(w[0].details()[0].contains("path_control.codes"), "{w:?}");
+    }
+    let (l, w) = path_lines("fluut/grbl", &path_options("none", 0.01));
+    assert!(l.is_empty() && w.is_empty(), "{l:?} {w:?}");
+    // No block to write it.
+    let (l, w) = path_lines("fluut/linuxcnc", "[blocks.path_control]\nmode = 'remove'");
+    assert!(l.is_empty(), "{l:?}");
+    assert!(w[0].details()[0].contains("`path_control` block"), "{w:?}");
+}
+
+/// Mach3 and Centroid blend, but read no tolerance: G64 is written without
+/// it, with a warning.
+#[test]
+fn a_blend_tolerance_the_controller_does_not_read_is_left_out_with_a_warning() {
+    let none = "[path_control]\ntolerance = 'none'\n";
+    let (l, w) = path_lines(
+        "fluut/linuxcnc",
+        &format!("{none}{}", path_options("blend", 0.01)),
+    );
+    assert_eq!(l, ["G64"]);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].kind, WarningKind::BlendToleranceDropped);
+    assert_eq!(w[0].summary(), "blend tolerance left out: 1 time");
+    let (l, w) = path_lines(
+        "fluut/linuxcnc",
+        &format!("{none}{}", path_options("blend", 0.0)),
+    );
+    assert_eq!(l, ["G64"]);
+    assert!(w.is_empty(), "{w:?}");
 }
