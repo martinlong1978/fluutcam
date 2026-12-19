@@ -549,8 +549,8 @@ enum Model<'g> {
     Rotary(Rotary<'g>),
 }
 
-/// Rotary Setups: turned frames on a grid of A, a bound on the model's
-/// radius along X, and the bounds the bridges use ([`Radii`]).
+/// Rotary Setups: turned frames on a grid of A, and the bounds on the
+/// model the check and the bridges use ([`Radii`]).
 struct Rotary<'g> {
     base: &'g SetupGeometry,
     /// Grid step, radians.
@@ -559,13 +559,9 @@ struct Rotary<'g> {
     /// widened and lowered by it.
     shift: f64,
     slots: Vec<OnceLock<Option<Frame<'static>>>>,
-    /// Largest model radius per X bin.
-    bins: Vec<f64>,
-    x0: f64,
-    bin: f64,
     /// The model as the drops see it, unturned.
     query: SurfaceQuery<'g>,
-    /// Made for the first bridge.
+    /// Made for the first check bound or bridge.
     radii: OnceLock<Radii>,
 }
 
@@ -584,23 +580,8 @@ impl Rotary<'_> {
             .as_ref()
     }
 
-    /// The largest model radius within `r` of X from `xa` to `xb`.
-    fn bound(&self, xa: f64, xb: f64, r: f64) -> f64 {
-        let n = self.bins.len();
-        let lo = ((xa.min(xb) - r - self.x0) / self.bin).floor();
-        let hi = ((xa.max(xb) + r - self.x0) / self.bin).floor();
-        if hi < 0.0 || lo >= n as f64 {
-            return f64::NEG_INFINITY;
-        }
-        let lo = lo.max(0.0) as usize;
-        let hi = (hi as usize).min(n - 1);
-        self.bins[lo..=hi]
-            .iter()
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max)
-    }
-
-    /// The model's height under the tool as A turns, for the bridges.
+    /// The model's height under the tool as A turns, for the check and
+    /// the bridges (#97, #105).
     fn radii(&self) -> &Radii {
         self.radii.get_or_init(|| Radii::new(&self.query))
     }
@@ -1057,33 +1038,17 @@ fn step_of(parts: &[Part]) -> f64 {
 impl<'g> Model<'g> {
     fn new(g: &'g SetupGeometry, parts: &[Part], rotary: bool) -> Option<Model<'g>> {
         Some(if rotary {
-            // The model's radius by X, from the primitive boxes.
+            // The model's largest radius, from the primitive boxes, for
+            // the A grid step.
             let q = SurfaceQuery::new(g, &FaceSets::default(), Cutter::flat(2.0 * PIN)?, 0.0)?;
-            let boxes: Vec<_> = q.boxes().copied().collect();
-            let (mut x0, mut x1, mut rmax) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
-            let radius = |b: &fluut_geom::Aabb3| {
+            let mut rmax = 0.0f64;
+            for b in q.boxes() {
                 let y = b.min.y().abs().max(b.max.y().abs());
                 let z = b.min.z().abs().max(b.max.z().abs());
-                (y * y + z * z).sqrt()
-            };
-            for b in &boxes {
-                x0 = x0.min(b.min.x());
-                x1 = x1.max(b.max.x());
-                rmax = rmax.max(radius(b));
+                rmax = rmax.max((y * y + z * z).sqrt());
             }
-            if !(x0 <= x1 && rmax > 0.0) {
+            if rmax <= 0.0 {
                 return None;
-            }
-            let n = 512usize;
-            let bin = ((x1 - x0) / n as f64).max(1e-3);
-            let mut bins = vec![f64::NEG_INFINITY; n];
-            for b in &boxes {
-                let i0 = (((b.min.x() - x0) / bin).floor().max(0.0) as usize).min(n - 1);
-                let i1 = (((b.max.x() - x0) / bin).floor().max(0.0) as usize).min(n - 1);
-                let r = radius(b);
-                for v in &mut bins[i0..=i1] {
-                    *v = v.max(r);
-                }
             }
             // Steps that move the model by at most ROTARY_SHIFT within
             // half a step, between 0.01° and 1°.
@@ -1095,9 +1060,6 @@ impl<'g> Model<'g> {
                 step,
                 shift: rmax * 0.5 * step,
                 slots: (0..count).map(|_| OnceLock::new()).collect(),
-                bins,
-                x0,
-                bin,
                 query: q,
                 radii: OnceLock::new(),
             })
@@ -1144,9 +1106,11 @@ impl World<'_> {
                     .iter()
                     .all(|p| f.q.bound_within(p.radius, pa, pb) <= low + p.bottom + EPS)
             }
-            Some(Model::Rotary(r)) => self.parts.iter().all(|p| {
-                r.bound(a.xyz.x(), b.xyz.x(), p.radius + r.shift) <= low + p.bottom - r.shift + EPS
-            }),
+            Some(Model::Rotary(r)) => {
+                let parts: Vec<(f64, f64)> =
+                    self.parts.iter().map(|p| (p.radius, p.bottom)).collect();
+                r.radii().need(a, b, &parts) <= low + EPS
+            }
         };
         model
             && self.stock.as_ref().is_none_or(|s| {

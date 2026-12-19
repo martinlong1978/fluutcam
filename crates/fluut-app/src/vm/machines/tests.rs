@@ -29,11 +29,14 @@ continuous  = true
 kind = "manual"
 "#;
 
-/// A temporary project folder with `machines/` holding `files`.
+/// A temporary project folder with `machines/` holding `files`: a new one
+/// for each call, as tests that share a name run at the same time.
 pub(crate) fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let d = std::env::temp_dir()
         .join("fluut-app-machines")
-        .join(format!("{name}-{}", std::process::id()));
+        .join(format!("{name}-{}-{call}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("machines")).unwrap();
     for (f, text) in files {

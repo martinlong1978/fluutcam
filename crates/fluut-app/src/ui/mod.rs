@@ -18,6 +18,7 @@ mod inspector;
 mod linked;
 mod machines;
 mod model_tools;
+mod palette;
 mod post_import;
 mod post_warnings;
 mod project;
@@ -151,6 +152,11 @@ pub struct UiState {
     /// Hidden bodies, Measure and Section view: how the viewport shows the
     /// model, never saved in the project (#61).
     pub display: crate::vm::Display,
+    /// The command palette, while it shows (#60).
+    pub palette: Option<palette::Open>,
+    /// The widget that had the keys before the palette opened; they go back
+    /// to it on the next frame.
+    pub focus_back: Option<(egui::Id, u8)>,
 }
 
 impl Default for UiState {
@@ -196,6 +202,8 @@ impl Default for UiState {
             crash: Default::default(),
             open_external: crate::desktop::open,
             display: Default::default(),
+            palette: None,
+            focus_back: None,
         }
     }
 }
@@ -377,6 +385,14 @@ impl FluutApp {
             None => {}
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
+        let modal = self.modal_open();
+        palette::frame(
+            ui.ctx(),
+            &mut self.jobs,
+            &mut self.ui,
+            &mut self.dialogs,
+            modal,
+        );
         self.keep_pick(ui.ctx());
         self.keep_display(ui.ctx());
         project::intercept_close(ui.ctx(), &self.jobs, &mut self.ui);
@@ -502,6 +518,19 @@ impl FluutApp {
         crash::show(ui.ctx(), &mut self.ui);
     }
 
+    /// A modal dialog or a question of the window shows: the palette does
+    /// not open over it.
+    fn modal_open(&self) -> bool {
+        let ui = &self.ui;
+        ui.pending.is_some()
+            || ui.crash.shown().is_some()
+            || ui.new_project.is_some()
+            || ui.link_offer.is_some()
+            || self.jobs.recovery.is_some()
+            || self.jobs.locked.is_some()
+            || self.updates.needs_prompt()
+    }
+
     /// Pick mode ends with Esc, and when its toolpath is no longer the
     /// selection.
     fn keep_pick(&mut self, ctx: &egui::Context) {
@@ -597,6 +626,13 @@ impl FluutApp {
                 }
                 if ui.button(tr("title-settings")).clicked() {
                     self.ui.show_settings = true;
+                }
+                let commands = ui
+                    .button(tr("title-commands"))
+                    .on_hover_text(palette::tooltip());
+                if commands.clicked() {
+                    let modal = self.modal_open();
+                    palette::toggle(ui.ctx(), &mut self.ui, modal);
                 }
                 if ui.button(tr("title-guide")).clicked() {
                     // What the user did last is what the next start shows.

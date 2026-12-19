@@ -23,6 +23,7 @@ mod machine_axes;
 mod machines;
 mod model_tools;
 mod orientation;
+mod palette;
 mod post_import;
 mod post_warnings;
 mod reach;
