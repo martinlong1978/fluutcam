@@ -756,7 +756,7 @@ enabled = false
     Shot {
         name: "command-palette",
         shows: "The command palette (Ctrl+K) typed with \"re\": each command with its keys, one greyed out with the reason",
-        crop: Some((330, 40, 620, 560)),
+        crop: Some((330, 70, 620, 200)),
         run: |r| {
             r.app().ui.post_warnings.close();
             r.app().ui.display = Default::default();

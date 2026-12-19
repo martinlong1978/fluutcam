@@ -145,12 +145,13 @@ pub fn frame(
                 .show(ui, |ui| {
                     for (i, e) in vm.entries.iter().enumerate() {
                         ui.horizontal(|ui| {
-                            let mut b = egui::Button::new(&e.label)
+                            // The right text, even empty, keeps the label at
+                            // the left: egui centres a lone label.
+                            let keys = e.keys.as_deref().unwrap_or_default();
+                            let b = egui::Button::new(&e.label)
                                 .selected(i == open.state.selected)
-                                .min_size(egui::vec2(ROW_WIDTH, 0.0));
-                            if let Some(k) = &e.keys {
-                                b = b.right_text(egui::RichText::new(k).color(c(p.weak_text)));
-                            }
+                                .min_size(egui::vec2(ROW_WIDTH, 0.0))
+                                .right_text(egui::RichText::new(keys).color(c(p.weak_text)));
                             let resp = ui.add_enabled(e.enabled || e.checked, b);
                             if i == open.state.selected && open.moved {
                                 resp.scroll_to_me(None);
