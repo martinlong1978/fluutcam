@@ -212,6 +212,14 @@ linear, so a hull's bound is exact. Moves that turn A while moving along X are s
 and bound down to 0.2 mm (and 0.2 mm of arc at the model's largest radius). The tool's Y offset is
 not used (a point beside a part counts as under it). The stock still counts at every angle.
 
+*The check's bound from the same pieces (2026-12-17, #105).* The rotary collision check's first
+bound ([`World::clear`]) is [`Radii::need`] over the parts, as the bridges use: the model at its
+true radius near the move and only at the A angles the move turns through, within 0.01 mm. It
+replaces the per-X-bin primitive-box radii, which counted every angle and a round face's box
+(√2 times its radius). On the shaft and holder cases the trimmed moves and times are unchanged
+within noise; the turned frames of the drops still decide where a move is trimmed, safe by up to
+0.05 mm.
+
 ## 5. Segment fitting [S 04 §4.3.3]
 
 Input: CL point sequence with flags (exact endpoints, transitions). Output: segments within
