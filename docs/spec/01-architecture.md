@@ -225,6 +225,6 @@ it. The UI is a client of the same crates.
 |---|---|
 | Atomic save | Save writes a temporary file and renames it over the project, so a crash during save never corrupts the project. |
 | Autosave and recovery | Every edit is appended to a journal (`<project>.fluut-autosave`). After a crash, the app offers to recover unsaved work on next start. The journal is deleted after a successful save. |
-| File locking | A project open in one FluutCAM instance is locked; a second instance opens it read-only with a notice. |
+| File locking | A project open in one FluutCAM instance is locked. A second instance opens nothing at first: it says who has the project open (user, computer, process, since when) and asks whether to open it **read-only** or not at all. Read-only, the project can be viewed, changed, calculated and simulated, but nothing is written beside it, and Save asks for a new file, which is then locked as that instance's own. A lock whose owner has ended (a crash) is taken over without asking. Where the file system cannot tell whether the owner has ended, the question also offers to take the lock over. Commands that write a project (`fluut run`, `model update`, `recover`) refuse to start while it is locked. Details: [D06 §7.4](../design/D06-project-model.md). |
 | Crash reports | Opt-in, see [06 §6.4](06-security-and-distribution.md). |
 | Help | Online documentation, opened from the app (contextual links from the inspector and ribbon). Bundled offline help is not required in v1. |
