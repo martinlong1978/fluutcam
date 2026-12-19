@@ -5,16 +5,30 @@
 ## Post from the window
 
 1. Calculate first, or let **Post** do it: if a toolpath is out of date, FluutCAM calculates it before it posts.
-2. In the **Post** stage of the ribbon, choose a post from the list. It starts at `fluut/linuxcnc`. The list offers the built-in posts: `fluut/linuxcnc`, `fluut/linuxcnc-4x`, `fluut/grbl` and `fluut/gcode`, and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)).
-3. Click **Post**. A save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.ngc` for LinuxCNC; Grbl uses `.gcode`). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
+2. In the **Post** stage of the ribbon, look at the list of posts. It starts at your machine's post, and says so: `fluut/gcode (the machine's)`. To use another, choose it ([Which post is used](#which-post-is-used)). The list offers the built-in posts: `fluut/linuxcnc`, `fluut/linuxcnc-4x`, `fluut/grbl` and `fluut/gcode`, and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)).
+3. Click **Post**. FluutCAM makes the program first. If something stops it, you see the reason now and no dialog opens. Then a save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.nc` for plain G-code, `my-part.ngc` for LinuxCNC, `my-part.gcode` for Grbl). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
 
-The status bar says "Wrote my-part.ngc".
+A program of several files opens a folder dialog instead ([Several files](#several-files)).
+
+The status bar says "Wrote my-part.nc".
 
 ![G-code written](images/posted.png)
 
+## Which post is used
+
+Your project uses its machine's post: the **Default post** in the [Machines window](Machines-and-Posts#the-machines-window). The built-in **Generic 3-axis router** names `fluut/gcode`, and the generic router with a rotary axis names `fluut/linuxcnc-4x`.
+
+Choose another post in the list and the project keeps it: it is one undo step, it is saved with the project, and the list shows its name alone. Choose the first entry, "(the machine's)", to go back to the machine's post. The same list is in the inspector of a Setup, in the context menus of a Setup and of the viewport (**Post processor**), and in the command palette (**Ctrl+K**, then type "post").
+
+When you choose another machine for the project, the post you chose is dropped and the new machine's post is used: a post is right for one controller, and another machine has its own. Undo brings back both.
+
+If the machine names no post and you chose none, **Post** is greyed out and says so. [`fluut post`](Command-Line#fluut-post) and [scripts](Scripting) use the same post unless you name one.
+
+## If it cannot be posted
+
 If a toolpath has an error, nothing is written and the status bar says "Cannot post the project" with the reason. Fix the error (see [Diagnostics](Diagnostics)) and post again. Warnings do not stop a post.
 
-If the post cannot write something as it is, for example a post without arcs, FluutCAM writes it another way or leaves it out, and tells you: the status bar says "Wrote my-part.ngc with 1 warning", and a **Post warnings** window lists one row per kind, such as "arcs written as lines: 85 moves in 3 toolpaths". Every move written differently from the toolpath is counted: arcs, helixes and splines written as lines ([Machines and posts](Machines-and-Posts#what-a-post-can-do-and-what-happens-when-it-cannot)). So is each code the controller cannot take as it is: a dwell, spindle speed or feed outside its range (written at the limit), coolant it cannot switch, an optional stop it does not have, and an exact stop or blending it does not have ([Dwell, spindle, coolant, stops and feed](Machines-and-Posts#dwell-spindle-coolant-stops-and-feed)). So is text written differently to suit the controller: a comment too long for its line (shortened or left out), a name with characters it does not read (written with the nearest ones, such as `Fraser` for `Fräser`), a parenthesis in a name inside a comment (written as `[`), and line numbers that start again after the controller's highest ([Program text](Machines-and-Posts#program-text-lines-comments-and-characters)). The status bar counts the kinds, not the moves. Click a row to see each Setup and toolpath, and why. **Close** closes the window. Some things a post cannot write stop the post instead, with a message that names the Setup and the toolpath: tapping without a tapping cycle, cutter compensation in the controller, rotary moves. An indexed Setup that must be turned stops it too when the post cannot turn the part, with a message that names the Setup. A Setup's work offset that the post does not have, such as `G59.1` on Grbl, stops it too, with a message that names the Setup and the offsets the post has. The Setup's **Work offset** list offers only those ([Work offsets](Machines-and-Posts#work-offsets)). See [Machines and posts](Machines-and-Posts) for the full list.
+If the post cannot write something as it is, for example a post without arcs, FluutCAM writes it another way or leaves it out, and tells you: the status bar says "Wrote my-part.nc with 1 warning", and a **Post warnings** window lists one row per kind, such as "arcs written as lines: 85 moves in 3 toolpaths". Every move written differently from the toolpath is counted: arcs, helixes and splines written as lines ([Machines and posts](Machines-and-Posts#what-a-post-can-do-and-what-happens-when-it-cannot)). So is each code the controller cannot take as it is: a dwell, spindle speed or feed outside its range (written at the limit), coolant it cannot switch, an optional stop it does not have, and an exact stop or blending it does not have ([Dwell, spindle, coolant, stops and feed](Machines-and-Posts#dwell-spindle-coolant-stops-and-feed)). So is text written differently to suit the controller: a comment too long for its line (shortened or left out), a name with characters it does not read (written with the nearest ones, such as `Fraser` for `Fräser`), a parenthesis in a name inside a comment (written as `[`), and line numbers that start again after the controller's highest ([Program text](Machines-and-Posts#program-text-lines-comments-and-characters)). The status bar counts the kinds, not the moves. Click a row to see each Setup and toolpath, and why. **Close** closes the window. Some things a post cannot write stop the post instead, with a message that names the Setup and the toolpath: tapping without a tapping cycle, cutter compensation in the controller, rotary moves. An indexed Setup that must be turned stops it too when the post cannot turn the part, with a message that names the Setup. A Setup's work offset that the post does not have, such as `G59.1` on Grbl, stops it too, with a message that names the Setup and the offsets the post has. The Setup's **Work offset** list offers only those ([Work offsets](Machines-and-Posts#work-offsets)). See [Machines and posts](Machines-and-Posts) for the full list.
 
 A code your controller does not accept also stops the post, and so does a line of codes longer than the controller reads, or a character in a name that FluutCAM cannot write in a form the controller reads (such as `輪`). Every post lists the codes its controller accepts, and FluutCAM reads each line against that list before it writes the file. If any line holds anything else, such as `G90.1` written by a post of your own for Grbl, nothing is written. The status bar gives the first reason, for example:
 
@@ -36,7 +50,23 @@ warning: post: arcs written as lines: 85 moves in 3 toolpaths
   ...
 ```
 
-The program covers every enabled toolpath of every Setup, in order, as one file. A post can ask for more than one file, and a machine whose tool change is **One file per tool** gets one file for each tool ([Machines and posts](Machines-and-Posts#the-machines-window)); FluutCAM then names the extra files `name.2.ngc`, `name.3.ngc` and lists them all in the status bar.
+The program covers every enabled toolpath of every Setup, in order, as one file. A post can ask for more than one file, and a machine whose tool change is **One file per tool** gets one file for each tool ([Machines and posts](Machines-and-Posts#the-machines-window)); see [Several files](#several-files).
+
+## Several files
+
+When the program is more than one file, **Post** opens a folder dialog. Its title says how many files there are and the name of the first. The first file is named after your project and the others are numbered: `my-part.nc`, `my-part.2.nc`, `my-part.3.nc`, as [`fluut post`](Command-Line#fluut-post) names them.
+
+If any of these files is in the folder already, FluutCAM writes nothing yet. It lists every file it will write, and says which of them replace a file that is there:
+
+![The files a program will replace](images/post-replace.png)
+
+- **Replace** writes them all.
+- **Choose another place…** opens the dialog again.
+- **Cancel** (or **Esc**) writes nothing.
+
+For a program of one file, the system's save dialog asks about a file that exists. FluutCAM asks only when the dialog could not: when you type a name without an extension and FluutCAM adds it.
+
+Files left over from an earlier program with more files are not removed: if `my-part.3.nc` is older than the others, it is not part of this program. The status bar lists the files that were written.
 
 ## What the program looks like
 
@@ -102,7 +132,7 @@ Grbl, and controllers with no tool length offset at all, cannot take a stored le
 
 ## Rotary and indexed Setups
 
-A program with a rotary axis needs a post that writes the A axis: **`fluut/linuxcnc-4x`**. Choose it in the Post stage's list. The window does not choose it for you when the Setup is rotary, so pick it yourself. From the command line:
+A program with a rotary axis needs a post that writes the A axis: **`fluut/linuxcnc-4x`**. The built-in router with a rotary axis names it, so it is used without choosing it. For a machine of your own, set it as the machine's **Default post**, or choose it in the Post stage's list. From the command line:
 
 ```
 fluut post my-part.fluut --post fluut/linuxcnc-4x -o my-part.ngc
@@ -112,7 +142,6 @@ See [Command line](Command-Line).
 
 ## Other things you cannot do from the window yet
 
-- Choose a post that is not built in (a post of your own, for example). The command line takes any post id.
 - Post one Setup, or one toolpath, on its own. The window posts everything. The [scripting](Scripting) function `post` can post one Setup.
 
 ## Next

@@ -82,6 +82,7 @@ pub fn read(src: &str) -> R<Loaded> {
             "name",
             "units",
             "machine",
+            "post",
             "tool_libraries",
             "geometry",
             "setup",
@@ -99,6 +100,10 @@ pub fn read(src: &str) -> R<Loaded> {
         Some(_) => return err(format!("`machine` is empty: {}", NO_MACHINE_FIX)),
         None => return err(format!("the project has no machine: {}", NO_MACHINE_FIX)),
     };
+    let post = cx.opt_str(&t, "post")?;
+    if let Some(p) = &post {
+        crate::defs::DefRef::parse(p).map_err(|e| LoadError(format!("`post`: `{p}`: {e}")))?;
+    }
     let tool_libraries = cx.opt_strs(&t, "tool_libraries")?.unwrap_or_default();
     let geometry = cx
         .tables(&t, "geometry")?
@@ -117,6 +122,7 @@ pub fn read(src: &str) -> R<Loaded> {
         name,
         units,
         machine,
+        post,
         tool_libraries,
         geometry,
         setups,

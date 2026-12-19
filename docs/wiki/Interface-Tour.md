@@ -23,7 +23,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**. For a rotary Setup the **Show** group has **Machine axes**, which draws its toolpaths as the machine moves instead of wrapped round the part ([Calculate and simulate](Calculate-and-Simulate#rotary-toolpaths)); the button looks pressed while it is on.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward), and for a rotary Setup **Machine axes**.
-- **Post**: **Post** and the list of posts.
+- **Post**: **Post** and the list of posts, which starts at the machine's ([Which post is used](Post-G-code#which-post-is-used)).
 - **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, and **Edit machine…** opens it at the selected Setup's machine; there you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). Tools and Posts are greyed out ("Coming soon"): browsing and editing those libraries is not built yet.
 - **Job**: **Cancel**, available while a job runs.
 
@@ -69,7 +69,7 @@ Hover over a toolpath to see its type, tool and status.
 
 | Right-click | Commands |
 |---|---|
-| A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Duplicate**, **Move up**, **Move down**; **Delete** |
+| A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**, **Post processor**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Duplicate**, **Move up**, **Move down**; **Delete** |
 | A toolpath | **Calculate selected**, **Simulate**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
 | The Model | **Import model**, **Re-import**, **Update linked model**; **Show all** |
 | A body | **Hide body** (or **Show body**), **Isolate**, **Show all**; **Import model**, **Re-import**, **Update linked model** |
@@ -87,7 +87,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Mouse wheel | Zoom |
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
-| Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero**, **Show all**, the two roll commands, **Measure** and **Section view**. A face's menu also has **Hide body**, **Isolate** and **Show all** for its body |
+| Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Post processor**, **Stock**, **Work zero**, **Show all**, the two roll commands, **Measure** and **Section view**. A face's menu also has **Hide body**, **Isolate** and **Show all** for its body |
 | View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view; roll the view (see below) |
 
 The small coloured arrows at one corner of the stock are the **work zero**: the red arrow is X, green is Y and blue is Z. The end of each arrow has its name, X, Y or Z, in the arrow's colour. The names stay the same size when you zoom. Toolpaths are drawn over the model. The selected toolpath is bright orange, and its name shows in the top-left corner of the viewport. A rotary Setup's toolpaths wrap round the model where they cut; the **Machine axes** check box on the viewport's context menu (right-click without dragging) draws them as the machine moves instead. The same command is in the ribbon's **Show** group, among the toolpath's inspector buttons and on its context menu in the Browser. It is offered only for a rotary Setup.

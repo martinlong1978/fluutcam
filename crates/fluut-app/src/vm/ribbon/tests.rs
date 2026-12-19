@@ -89,6 +89,7 @@ fn ids_are_pinned_and_unique() {
         (Command::PlayPause, "simulation.play_pause"),
         (Command::StepForward, "simulation.step_forward"),
         (Command::Post, "post.all"),
+        (Command::ChoosePost, "post.choose"),
         (Command::Cancel, "job.cancel"),
         (Command::ImportTools, "library.import_tools"),
         (Command::AddToolLibrary, "library.add_tool_library"),
@@ -198,7 +199,13 @@ fn stages_hold_their_commands() {
     );
     assert_eq!(
         ids(&vm(&j, Stage::Post)),
-        ["post.all", "edit.undo", "edit.redo", "job.cancel"]
+        [
+            "post.all",
+            "post.choose",
+            "edit.undo",
+            "edit.redo",
+            "job.cancel"
+        ]
     );
     assert_eq!(
         ids(&vm(&j, Stage::Library)),
@@ -944,4 +951,58 @@ fn measure_and_section_are_view_toggles() {
                 .contains(&Command::Measure)
         );
     }
+}
+
+/// The list of posts (#69): the machine's first, named as such, then the
+/// others; the one in use is ticked. Every place that shows the project's
+/// machine or Post has it.
+#[test]
+fn the_list_of_posts_starts_with_the_machines() {
+    use fluut_model::edit::Edit;
+    let mut j = opened("block");
+    let list = |j: &Jobs| -> Vec<(String, bool, MenuAction)> {
+        let item = vm(j, Stage::Post).item(Command::ChoosePost);
+        assert!(item.enabled);
+        item.menu
+            .unwrap()
+            .into_iter()
+            .map(|m| {
+                assert_eq!(m.enabled, !m.checked, "{}", m.label);
+                (m.label, m.checked, m.action)
+            })
+            .collect()
+    };
+    let l = list(&j);
+    assert_eq!(
+        l[0],
+        (
+            "fluut/gcode (the machine's)".into(),
+            true,
+            MenuAction::UsePost(None)
+        )
+    );
+    let others: Vec<&str> = l[1..].iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(
+        others,
+        ["fluut/grbl", "fluut/linuxcnc", "fluut/linuxcnc-4x"]
+    );
+    assert!(l[1..].iter().all(|(_, on, _)| !on));
+    assert_eq!(l[1].2, MenuAction::UsePost(Some("fluut/grbl@1".into())));
+    // Chosen: ticked, and the machine's stays at the top.
+    j.edit(crate::jobs::Edit::Model(Edit::SetPost(Some(
+        "fluut/grbl@1".into(),
+    ))));
+    assert!(j.wait_snapshot().unwrap().project.post.is_some());
+    let l = list(&j);
+    assert!(!l[0].1 && l[1].1, "{l:?}");
+    for t in [Target::Setup, Target::Background] {
+        let menu = vm(&j, Stage::Post).context_menu(t, false);
+        assert!(
+            menu.iter()
+                .flatten()
+                .any(|c| c.command == Command::ChoosePost),
+            "{t:?}"
+        );
+    }
+    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::ChoosePost));
 }

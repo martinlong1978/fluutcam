@@ -264,3 +264,19 @@ fn the_row_stops_at_both_ends() {
     s.clamp(0);
     assert_eq!(s.selected, 0);
 }
+
+/// The posts are rows (#69), as the Setups of Base on are; the one in use is
+/// ticked and says so.
+#[test]
+fn each_post_is_a_row() {
+    let j = opened("block");
+    let p = palette(&j, &Selection::None, "post grbl");
+    let e = find(&p, "Post processor: fluut/grbl");
+    assert!(e.enabled && !e.checked);
+    assert_eq!(e.stage, Stage::Post);
+    assert_eq!(e.action, MenuAction::UsePost(Some("fluut/grbl@1".into())));
+    let p = palette(&j, &Selection::None, "post processor");
+    let e = find(&p, "Post processor: fluut/gcode (the machine's)");
+    assert!(!e.enabled && e.checked);
+    assert_eq!(e.reason.as_deref(), Some("This is the post in use."));
+}

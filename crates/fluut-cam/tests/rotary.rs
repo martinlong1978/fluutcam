@@ -56,6 +56,7 @@ fn env() -> HeightEnv {
 
 const CONTINUOUS: Option<RotaryAxisInfo> = Some(RotaryAxisInfo {
     continuous: true,
+    reversed: false,
     limits_deg: None,
 });
 
@@ -372,6 +373,7 @@ fn calculation_codes() {
     // Climb on a limited axis needs unwinding; zigzag does not.
     let limited = Some(RotaryAxisInfo {
         continuous: false,
+        reversed: false,
         limits_deg: Some((-360.0, 360.0)),
     });
     assert!(err(&t, limited).contains(&"param.rotary_around_a.direction.unwind".into()));
@@ -384,9 +386,24 @@ fn calculation_codes() {
     // A full turn does not fit in ±90°.
     let narrow = Some(RotaryAxisInfo {
         continuous: false,
+        reversed: false,
         limits_deg: Some((-90.0, 90.0)),
     });
     assert!(err(&z, narrow).contains(&"param.rotary.limits".into()));
+    // The limits are in the machine's A values: a left-hand axis that can
+    // go from -360 to 0 makes a turn the toolpath counts from 0 to 360.
+    let one_turn = |reversed, limits| {
+        let axis = Some(RotaryAxisInfo {
+            continuous: false,
+            reversed,
+            limits_deg: Some(limits),
+        });
+        try_run(&z, 0.0, axis, SetupKind::Rotary, None)
+    };
+    assert!(one_turn(false, (0.0, 360.0)).is_ok());
+    assert!(one_turn(true, (-360.0, 0.0)).is_ok());
+    assert!(one_turn(true, (0.0, 360.0)).is_err());
+    assert!(one_turn(false, (-360.0, 0.0)).is_err());
     let s = tp("rotary_spiral", "f6", "[passes]\nadvance = 3\n");
     assert!(err(&s, limited).contains(&"param.rotary.limits".into()));
     // X range order and stock.

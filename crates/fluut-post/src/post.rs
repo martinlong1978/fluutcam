@@ -1142,11 +1142,12 @@ pub const FIRST_EVENTS: [&str; 9] = [
 pub const REQUIRED_BLOCKS: [&str; 3] = ["rapid", "feed", "program_end"];
 
 /// Blocks that may not be a no-op: writing nothing for them would drop a
-/// move, a hole, the cutter compensation, an index turn, a stop the user
-/// asked for or the stop and re-probe of a tool change, so the machine
+/// move, a hole, the cutter compensation, an index turn, the codes of the
+/// rotary axis's clamp (so the axis turns against it), a stop the user asked
+/// for or the stop and re-probe of a tool change, so the machine
 /// would cut something else without a word.
 pub fn noop_forbidden(name: &str) -> bool {
-    const BLOCKS: [&str; 12] = [
+    const BLOCKS: [&str; 14] = [
         "tool_pause",
         "spindle_prompt",
         "tool_probe",
@@ -1158,6 +1159,8 @@ pub fn noop_forbidden(name: &str) -> bool {
         "cutter_comp_right",
         "cutter_comp_off",
         "rotary_index",
+        "rotary_clamp",
+        "rotary_unclamp",
         "manual_nc",
     ];
     BLOCKS.contains(&name)

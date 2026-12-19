@@ -339,6 +339,52 @@ fn golden_two_sided() {
     );
 }
 
+/// A machine whose A axis turns the part left-handed, with a clamp on a
+/// digital output (#69): the program turns the part to the same side.
+#[test]
+fn two_sided_on_a_left_hand_axis_with_a_clamp() {
+    let d = tmp("flip-left");
+    for sub in ["tools", "posts", "machines"] {
+        std::fs::create_dir_all(d.join(sub)).unwrap();
+    }
+    for f in [
+        "flipside.fluut",
+        "flipside.step",
+        "posts/linuxcnc-4x.post.toml",
+        "tools/shop.toml",
+    ] {
+        std::fs::copy(here(&format!("projects/flipside/{f}")), d.join(f)).unwrap();
+    }
+    let m = std::fs::read_to_string(here("projects/flipside/machines/router-4x.machine.toml"))
+        .unwrap()
+        .replace(
+            "continuous  = true",
+            "continuous  = true\ndirection = \"left_hand\"\nclamp = \"M64 P0\"\nunclamp = \"M65 P0\"",
+        );
+    std::fs::write(d.join("machines/router-4x.machine.toml"), m).unwrap();
+    let out = d.join("out.ngc");
+    let o = fluut(&[
+        "post",
+        d.join("flipside.fluut").to_str().unwrap(),
+        "--post",
+        "fluut/linuxcnc-4x",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let g = std::fs::read_to_string(out).unwrap();
+    let turns: Vec<&str> = g
+        .lines()
+        .filter(|l| {
+            l.starts_with("M6") && l.contains('P') || l.contains('A') && !l.starts_with('(')
+        })
+        .collect();
+    assert_eq!(
+        turns,
+        ["M65 P0", "G0 A0", "M64 P0", "M65 P0", "G0 A-180", "M64 P0"]
+    );
+}
+
 /// UAT-PST-35: an indexed Setup that needs a turn is refused by a post
 /// that cannot turn the part (#100); a Setup at 0° needs none.
 #[test]
@@ -772,6 +818,48 @@ fn reference_projects_simulate_clean() {
         }
     }
     assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));
+}
+
+/// Without `--post` the project's post is used: the one chosen in it, else
+/// its machine's (#69). `--post` wins.
+#[test]
+fn the_post_comes_from_the_project_then_its_machine() {
+    let d = tmp("post-default");
+    copy_dir(&here("projects/block"), &d);
+    let file = d.join("block.fluut");
+    let out = d.join("out.nc");
+    let run = |extra: &[&str]| {
+        let mut args = vec!["post", file.to_str().unwrap(), "-o", out.to_str().unwrap()];
+        args.extend(extra);
+        let o = fluut(&args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        (
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            std::fs::read_to_string(&out).unwrap(),
+        )
+    };
+    let (said, text) = run(&[]);
+    assert!(
+        said.contains("post fluut/gcode@1 (the machine's)"),
+        "{said}"
+    );
+    assert!(text.contains("(Post: fluut/gcode)"), "{text}");
+    let mut s = Session::open(&file, &[]).unwrap();
+    s.apply(fluut_model::edit::Edit::SetPost(Some(
+        "fluut/linuxcnc@1".into(),
+    )))
+    .unwrap();
+    s.save().unwrap();
+    drop(s);
+    let (said, text) = run(&[]);
+    assert!(
+        said.contains("post fluut/linuxcnc@1 (chosen in the project)"),
+        "{said}"
+    );
+    assert!(text.contains("(Post: fluut/linuxcnc)"), "{text}");
+    let (said, text) = run(&["--post", "fluut/gcode"]);
+    assert!(!said.contains("post fluut/"), "{said}");
+    assert!(text.contains("(Post: fluut/gcode)"), "{text}");
 }
 
 #[test]

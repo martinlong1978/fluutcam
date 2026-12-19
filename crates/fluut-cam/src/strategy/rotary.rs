@@ -320,10 +320,17 @@ impl<'a> Cx<'a> {
     }
 
     /// `param.rotary.limits` (and, for one-sense types, the unwind rule)
-    /// for A from `lo` to `hi` degrees.
+    /// for A from `lo` to `hi` degrees. The limits are the machine's, so
+    /// they hold for A as the program writes it.
     fn check_limits(&self, lo: f64, hi: f64) -> Result<(), Vec<Diagnostic>> {
         let Some(axis) = self.info.machine_axis else {
             return Ok(());
+        };
+        // `0.0 - x`: 0, not -0, in the message.
+        let (lo, hi) = if axis.reversed {
+            (0.0 - hi, 0.0 - lo)
+        } else {
+            (lo, hi)
         };
         if axis.continuous {
             return Ok(());

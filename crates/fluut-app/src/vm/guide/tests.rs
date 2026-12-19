@@ -131,7 +131,7 @@ fn the_steps_tick_as_the_project_grows() {
     // Posting leaves no mark in the project: the guide notes the job.
     j.post(PostRequest {
         post: "fluut/linuxcnc".into(),
-        output: dir.join("job.ngc"),
+        output: Some(dir.join("job.ngc")),
         date: "2026-11-11".into(),
         time: "12:00:00".into(),
     });

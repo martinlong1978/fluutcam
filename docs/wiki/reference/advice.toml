@@ -348,6 +348,10 @@ match = "post.*"
 text = "The post processor could not be loaded or could not write the program. The message says why."
 
 [[advice]]
+match = "post.none"
+text = "The project has no post: you chose none, and its machine names none. Choose one in the Post stage, set the machine's Default post, or name one with --post on the command line (see Post G-code, Which post is used)."
+
+[[advice]]
 match = "post.load"
 text = "The post id is wrong or its file is missing. Choose one from the list (see Machines and posts)."
 

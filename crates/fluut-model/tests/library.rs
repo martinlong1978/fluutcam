@@ -290,3 +290,32 @@ fn directories_load_in_layers() {
     // A missing directory is not an error.
     assert!(l.load_dir(&root.join("none"), LayerKind::User).is_empty());
 }
+
+/// An axis with one clamp code of the two would turn against its clamp, or
+/// never be held (#69).
+#[test]
+fn a_clamp_code_needs_its_unclamp_code() {
+    let load = |codes: &str| {
+        let mut l = builtin();
+        let text = format!(
+            "format = 'fluut.machine/1'\nid = 'user/m'\nversion = '1.0'\nname = 'M'\n\
+             [[axis.rotary]]\nname = 'A'\nparallel_to = 'X'\ncentre = [0, 0, 0]\n\
+             continuous = true\n{codes}"
+        );
+        l.add(DefKind::Machine, LayerKind::User, "m", &text)
+            .unwrap();
+        l.machine(&r("user/m@1")).map_err(|e| e.to_string())
+    };
+    assert!(load("").is_ok());
+    assert!(load("clamp = 'M10'\nunclamp = 'M11'").is_ok());
+    for one in [
+        "clamp = 'M10'",
+        "unclamp = 'M11'",
+        "clamp = 'M10'\nunclamp = ' '",
+    ] {
+        let e = load(one).unwrap_err();
+        assert!(e.contains("needs an unclamp code"), "{one}: {e}");
+    }
+    let e = load("clamp = \"M10\\nM0\"\nunclamp = 'M11'").unwrap_err();
+    assert!(e.contains("one line"), "{e}");
+}

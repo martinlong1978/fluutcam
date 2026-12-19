@@ -381,6 +381,11 @@ scrubbing a value) merge into one entry.
   rename temp to `name.fluut` (`tempfile::NamedTempFile::persist`; on Windows `ReplaceFileW`
   semantics).
 
+The project's `post` (#69) is a minor change, `fluut.project/1.3`, written only when a post is
+chosen. The rule for the post in use is `Session::post_in_use` (fluut-core), shared by the window,
+the command line and scripts [S 02 §2.1]; `Edit::SetPost` chooses one, and `Edit::SetMachine` to
+another machine clears it in the same undo entry.
+
 ### 7.2.1 Tool library references (2026-11-11)
 
 Before this, tool libraries came only from `<project>/tools/*.toml` (loaded when the project

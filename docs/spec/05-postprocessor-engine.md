@@ -188,7 +188,7 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 | `path_control` | after `header` in each file, where the option `path_control` asks for an exact stop or a blend the controller has (#85); `[EXACT_STOP]`, `[BLEND_TOLERANCE]`, `state.path_control`, `state.blend_tolerance` | — |
 | `setup_start` | each Setup | — |
 | `rotary_index` | indexed Setup start: move rotary axis to the index angle, after the turn retract (§5.6) | — |
-| `rotary_clamp` / `rotary_unclamp` | after indexing / before rotary motion or re-index; lines default to machine `clamp`/`unclamp` codes | — |
+| `rotary_clamp` / `rotary_unclamp` | once the axis has turned / before it turns (§5.6, #69); `[CLAMP_CODE]`, `[UNCLAMP_CODE]`: the machine's codes, which are written as lines of their own where the block is unset; not a no-op | — |
 | `setup_end` | each Setup | — |
 | `toolpath_start` | each Toolpath | `NEW_SEGMENT` |
 | `toolpath_end` | each Toolpath | — |
@@ -225,7 +225,7 @@ Placeholder names follow Vectric so imported posts keep working: `[X] [Y] [Z] [A
 `[DATE] [TIME]`, `[TOOLPATH_NAME]`, `[FILE_NOTES]`, `[FI]` (inverse time), `[Radius]`.
 
 Additions: `[K]`, `[KA]` (third arc centre word for XZ/YZ arcs), `[R]` (only with `centre_mode = "r"`), `[PLANE]` (G17/G18/G19),
-`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[POST_ID]`, `[FLUUT_VERSION]`,
+`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[CLAMP_CODE]`, `[UNCLAMP_CODE]`, `[POST_ID]`, `[FLUUT_VERSION]`,
 `[LBRACKET]`, `[RBRACKET]` (literal `[` and `]`).
 
 Values as in Vectric:
@@ -461,7 +461,8 @@ keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
 ## 5.6 Emission algorithm
 
 ```
-post = resolve(machine.post) with machine overrides           // §5.2
+post = resolve(project.post or machine.post)                  // 02 §2.1; one named for the run wins
+       with machine overrides                                 // §5.2
 validate(post)                                                // §5.2.5
 emit % (program.percent), O<n> (option o_number > 0), block program_start, provenance
 emit block header
@@ -471,10 +472,9 @@ for setup in setups:                                          // machining order
     if setup.kind in (indexed, rotary) and setup.turn_z and the tool has moved:
         emit block rapid with only [Z] = setup.turn_z          // turn clearance (03 §3.9.5)
     if setup.kind == indexed:
-        if rotary clamped: emit block rotary_unclamp
-        emit block rotary_index                               // [INDEX_A] = resolved angle (03 §3.9.5)
+        emit block rotary_unclamp
+        emit block rotary_index                               // [INDEX_A] = resolved angle (03 §3.9.5), machine's sign
         emit block rotary_clamp
-    if setup.kind == rotary and rotary clamped: emit block rotary_unclamp
     for tp in setup.toolpaths:
         if tp.tool != prev_tool:
             if style not in post.tool_change.styles: refuse        // #80
@@ -483,7 +483,7 @@ for setup in setups:                                          // machining order
                 m6_touch_off | m6_tool_table: emit block tool_change
                 one_file_per_tool: if prev_tool: park at end, footer, program_end, new
                                    file (frame, provenance, tool comments), header,
-                                   setup_start
+                                   setup_start, turn retract and index of the Setup
                 pause: if prev_tool: retract and park, block tool_pause, then if
                        re-probing: block tool_probe_cycle with the machine's touch
                        plate where the post has probe.g38_2 (else block tool_probe,
@@ -491,6 +491,7 @@ for setup in setups:                                          // machining order
                        the tool
             if length_at_change == offset: emit block tool_length
         emit block toolpath_start
+        // rotary_unclamp and rotary_clamp around the turns of tp: see "Clamp" below
         for pass in tp.result.passes:
             for seg in pass.segments:
                 if not post.accepts(seg): seg_list = linearize(seg, seg.tolerance)
@@ -552,6 +553,27 @@ to `rotary_index`.
 
 A rotary post without a `rotary_index` block indexes with a `rapid` of the rotary axes alone (as
 the turn retract fires `rapid` with only `[Z]`), so an indexed Setup is never cut at the old angle.
+
+**Direction (#69).** Toolpaths and index angles turn the part right-handed about the axis (03
+§3.9.3). With `axis.rotary.direction = "left_hand"` the engine writes every A value with the other
+sign: the A word of each move, `[INDEX_A]` and `setup.index_a`. One function (`Emitter::a_word`)
+does it. Nothing else changes, so the drawings and the simulation hold for both. The axis's
+`limits_deg` are checked against A as it is written.
+
+**Clamp (#69).** The codes are `axis.rotary.clamp` and `unclamp` (02 §2.3), through the blocks
+`rotary_clamp` and `rotary_unclamp` where the post sets them, and go through the dialect check
+like every line. The axis is clamped except where it has to turn:
+
+- an index: `rotary_unclamp`, the turn, `rotary_clamp`, after the turn retract;
+- a toolpath in which A turns at a feed: `rotary_unclamp` before its first move, `rotary_clamp`
+  after its last, and neither in between;
+- any other toolpath: `rotary_unclamp` before each rapid that turns A (several in a row count as
+  one), `rotary_clamp` before the next move that does not. A canned cycle ends before the turn.
+
+So the axis is clamped at every tool change, pause, park and file end. Each file is a program of
+its own: the clamp's state is unknown at its start, so the first turn in it unclamps first, and a
+later file of an indexed Setup (one file per tool, or a split for size) makes the turn retract
+and the index again after its `setup_start`.
 
 ## 5.7 Rotary feed
 

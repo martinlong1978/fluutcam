@@ -189,6 +189,8 @@ pub enum Command {
     PlayPause,
     StepForward,
     Post,
+    /// The list of posts the project's programs can be written with (#69).
+    ChoosePost,
     Cancel,
     ImportTools,
     AddToolLibrary,
@@ -300,6 +302,7 @@ impl Command {
             Command::PlayPause,
             Command::StepForward,
             Command::Post,
+            Command::ChoosePost,
             Command::Cancel,
             Command::ImportTools,
             Command::AddToolLibrary,
@@ -348,6 +351,8 @@ impl Command {
             | Command::BaseOn
             | Command::Detach
             | Command::EditMachine => &[T::Setup],
+            // The project's, shown with its machine.
+            Command::ChoosePost => &[T::Setup, T::Background],
             Command::Stock | Command::WorkZero => &[T::Setup, T::Face, T::Background],
             Command::Rename
             | Command::Duplicate
@@ -435,6 +440,7 @@ impl Command {
             Command::PlayPause => "simulation.play_pause",
             Command::StepForward => "simulation.step_forward",
             Command::Post => "post.all",
+            Command::ChoosePost => "post.choose",
             Command::Cancel => "job.cancel",
             Command::ImportTools => "library.import_tools",
             Command::AddToolLibrary => "library.add_tool_library",
@@ -493,6 +499,7 @@ impl Command {
             Command::PlayPause => "ribbon-play-pause",
             Command::StepForward => "ribbon-step-forward",
             Command::Post => "ribbon-post",
+            Command::ChoosePost => "ribbon-choose-post",
             Command::Cancel => "ribbon-cancel",
             Command::ImportTools => "ribbon-import-tools",
             Command::AddToolLibrary => "ribbon-add-tool-library",
@@ -575,6 +582,7 @@ impl Command {
             Command::PlayPause => "play",
             Command::StepForward => "step-forward",
             Command::Post => "post",
+            Command::ChoosePost => "library-posts",
             Command::Cancel => "cancel",
             Command::ImportTools => "import-tools",
             Command::AddToolLibrary => "add-tool-library",
@@ -658,10 +666,13 @@ impl Command {
     }
 
     /// A command that is only a menu of other entries and does nothing by
-    /// itself: Add toolpath (its entries are the toolpath types) and Base on
-    /// (its entries are the Setups). A list of commands offers the entries.
+    /// itself: Add toolpath (its entries are the toolpath types), Base on
+    /// (its entries are the Setups) and Post processor (the posts). A list of commands offers the entries.
     pub fn menu_only(self) -> bool {
-        matches!(self, Command::AddToolpathMenu | Command::BaseOn)
+        matches!(
+            self,
+            Command::AddToolpathMenu | Command::BaseOn | Command::ChoosePost
+        )
     }
 
     /// The operation exists, so the command can run.
@@ -768,6 +779,9 @@ pub enum MenuAction {
     Run(Command),
     /// Bases the current Setup on this one (#26).
     BaseOn(String),
+    /// Writes the project's programs with this post, `id@major`; `None`
+    /// for the machine's (#69).
+    UsePost(Option<String>),
     /// A group of entries, opened as a submenu: the toolpath types of one
     /// gallery. It runs nothing itself.
     Submenu(Vec<MenuItemVm>),
@@ -849,6 +863,55 @@ pub struct RibbonVm {
     others_shown: bool,
     measuring: bool,
     sectioning: bool,
+    /// What Post processor lists (#69).
+    posts: Vec<PostEntry>,
+}
+
+/// An entry of the list of posts.
+#[derive(Clone, PartialEq, Debug)]
+struct PostEntry {
+    label: String,
+    /// `id@major`; `None` for the machine's.
+    post: Option<String>,
+    /// The post in use.
+    used: bool,
+}
+
+/// The posts a project can use: its machine's first, named as such, then
+/// the others. A chosen post stays in the list when it is the machine's, or
+/// one the library no longer has.
+fn post_entries(s: &Snapshot) -> Vec<PostEntry> {
+    let id = |r: &str| r.split('@').next().unwrap_or(r).to_owned();
+    let chosen = s.project.post.as_deref().map(id);
+    let machine = s.machine_post.as_deref().map(id);
+    let mut out = Vec::new();
+    if let Some(m) = &machine {
+        out.push(PostEntry {
+            label: tr_args("post-of-machine", &[("name", m)]),
+            post: None,
+            used: chosen.is_none(),
+        });
+    }
+    let mut found = false;
+    for p in &s.posts {
+        let used = chosen.as_deref() == Some(p.id.as_str());
+        found |= used;
+        if used || machine.as_deref() != Some(p.id.as_str()) {
+            out.push(PostEntry {
+                label: p.id.clone(),
+                post: Some(format!("{}@{}", p.id, p.major)),
+                used,
+            });
+        }
+    }
+    if let (Some(label), false) = (chosen, found) {
+        out.push(PostEntry {
+            label,
+            post: s.project.post.clone(),
+            used: true,
+        });
+    }
+    out
 }
 
 /// The Setup a selection belongs to, else the first (as the viewport shows).
@@ -910,6 +973,7 @@ impl RibbonVm {
             others_shown: false,
             measuring: cx.display.measure.is_some(),
             sectioning: cx.display.section.is_some(),
+            posts: Vec::new(),
         };
         if let Some(s) = &jobs.snapshot {
             let setup = current_setup(s, cx.selection);
@@ -917,6 +981,7 @@ impl RibbonVm {
             vm.has_geometry = !s.project.geometry.is_empty();
             vm.can_undo = s.can_undo;
             vm.can_redo = s.can_redo;
+            vm.posts = post_entries(s);
             vm.setup_kind = setup
                 .as_deref()
                 .and_then(|id| fluut_model::setup::resolve_setup(&s.project, id).ok())
@@ -1025,7 +1090,7 @@ impl RibbonVm {
                 g.extend(self.show_group());
                 g
             }
-            Stage::Post => vec![(GroupId::Output, vec![C::Post])],
+            Stage::Post => vec![(GroupId::Output, vec![C::Post, C::ChoosePost])],
             Stage::Library => vec![(
                 GroupId::Library,
                 vec![
@@ -1128,6 +1193,14 @@ impl RibbonVm {
         if c == Command::MachineAxes {
             tooltip = tr("ribbon-machine-axes-tooltip");
         }
+        if c == Command::ChoosePost && self.open {
+            tooltip.push('\n');
+            tooltip.push_str(&tr(match self.posts.iter().find(|p| p.used) {
+                Some(PostEntry { post: None, .. }) => "post-tooltip-machine",
+                Some(_) => "post-tooltip-chosen",
+                None => "post-tooltip-none",
+            }));
+        }
         if !c.wired() {
             tooltip.push('\n');
             tooltip.push_str(&tr("ribbon-coming"));
@@ -1178,6 +1251,7 @@ impl RibbonVm {
             Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
             Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
             Command::MachineAxes => Some("why-not-rotary"),
+            Command::Post if !self.has_post() => Some("why-no-post"),
             Command::ToggleBody | Command::IsolateBody if self.body.is_none() => {
                 Some("why-no-body")
             }
@@ -1224,7 +1298,7 @@ impl RibbonVm {
         Some(tr(key))
     }
 
-    /// The entries of a command that is a menu: the kinds a Setup based on
+    /// The entries of a command that is a menu: the posts, the kinds a Setup based on
     /// the current one can have (every kind, none enabled, when there is no
     /// Setup), or the Setups it can be based on, its parent ticked.
     fn menu(&self, c: Command) -> Option<Vec<MenuItemVm>> {
@@ -1259,6 +1333,17 @@ impl RibbonVm {
                     }
                 };
                 Some(self.parents.iter().map(item).collect())
+            }
+            Command::ChoosePost => {
+                let ready = self.open && !self.busy;
+                let item = |p: &PostEntry| MenuItemVm {
+                    label: p.label.clone(),
+                    tooltip: String::new(),
+                    enabled: ready && !p.used,
+                    checked: p.used,
+                    action: MenuAction::UsePost(p.post.clone()),
+                };
+                Some(self.posts.iter().map(item).collect())
             }
             Command::AddToolpathMenu => {
                 let kind = self.setup_kind;
@@ -1306,6 +1391,7 @@ impl RibbonVm {
                 C::Simulate,
                 C::NewSetupBasedOn,
                 C::EditMachine,
+                C::ChoosePost,
                 C::Rename,
                 C::Duplicate,
                 C::Delete,
@@ -1351,7 +1437,7 @@ impl RibbonVm {
             ],
             Target::Setup => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
-                vec![C::Stock, C::WorkZero, C::EditMachine],
+                vec![C::Stock, C::WorkZero, C::EditMachine, C::ChoosePost],
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
                 vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
                 vec![C::Delete],
@@ -1369,7 +1455,13 @@ impl RibbonVm {
                 vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
             ],
             Target::Background => vec![
-                vec![C::AddToolpathMenu, C::Calculate, C::Simulate, C::Post],
+                vec![
+                    C::AddToolpathMenu,
+                    C::Calculate,
+                    C::Simulate,
+                    C::Post,
+                    C::ChoosePost,
+                ],
                 vec![C::Stock, C::WorkZero],
                 vec![C::ShowAllBodies],
             ],
@@ -1467,7 +1559,8 @@ impl RibbonVm {
                 Command::AddToolpathMenu => ready && self.setup.is_some(),
                 Command::AddToolpath(_) => ready && self.setup.is_some(),
                 Command::CalculateSelected => ready && !self.selected_toolpaths.is_empty(),
-                Command::Calculate | Command::Post | Command::Simulate => ready,
+                Command::Post => ready && self.has_post(),
+                Command::Calculate | Command::Simulate | Command::ChoosePost => ready,
                 Command::PlayPause => self.can_play,
                 Command::StepBack => self.can_back,
                 Command::StepForward => self.can_forward,
@@ -1486,6 +1579,11 @@ impl RibbonVm {
                 Command::Measure | Command::SectionView => self.open,
                 _ => false,
             }
+    }
+
+    /// A post is in use: the one chosen, or the machine's.
+    fn has_post(&self) -> bool {
+        self.posts.iter().any(|p| p.used)
     }
 
     /// The commands the stage shows, in order.
@@ -1510,7 +1608,7 @@ pub(super) fn menu_commands(items: &[MenuItemVm], out: &mut Vec<Command>) {
         match &m.action {
             MenuAction::Run(x) => out.push(*x),
             MenuAction::Submenu(sub) => menu_commands(sub, out),
-            MenuAction::BaseOn(_) => {}
+            MenuAction::BaseOn(_) | MenuAction::UsePost(_) => {}
         }
     }
 }

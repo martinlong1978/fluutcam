@@ -25,8 +25,8 @@ Tests of the Getting started card: its steps, its buttons, and closing and reope
   4. Click **Add toolpath**.
   5. Click **Calculate toolpaths** and wait for it to end.
   6. Click **Run simulation** and wait for it to end.
-  7. Click **Write G-code**. In the dialog confirm `my-part.ngc` in the work folder.
-- **Expected:** After each step its ring turns into a green tick, the line above the list counts up ("1 of 7 steps done" after step 1, and so on), and the ring of the next step turns orange. The status bar says what each step did: "Created my-part.fluut", "Imported block.step (1 bodies)", "Added Setup 1", "Added Parallel 1", "Calculated 1 toolpaths", then "Wrote my-part.ngc". After the last step the card says "All steps done. Your G-code is written." and `my-part.ngc` exists in the work folder with `G1` moves in it. The dialogs were your system's file dialogs; the card has no box for a path.
+  7. Click **Write G-code**. In the dialog confirm `my-part.nc` in the work folder.
+- **Expected:** After each step its ring turns into a green tick, the line above the list counts up ("1 of 7 steps done" after step 1, and so on), and the ring of the next step turns orange. The status bar says what each step did: "Created my-part.fluut", "Imported block.step (1 bodies)", "Added Setup 1", "Added Parallel 1", "Calculated 1 toolpaths", then "Wrote my-part.nc". After the last step the card says "All steps done. Your G-code is written." and `my-part.nc` exists in the work folder with `G1` moves in it. The dialogs were your system's file dialogs; the card has no box for a path.
 - [ ] Pass
 
 ### UAT-GDE-03 The card follows the ribbon

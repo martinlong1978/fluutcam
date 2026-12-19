@@ -6,7 +6,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-01 Post with LinuxCNC
 
-- **Preconditions:** `block` open and calculated. In the **Post** stage the list shows `fluut/linuxcnc`.
+- **Preconditions:** `block` open and calculated. `fluut/linuxcnc` chosen in the **Post** stage's list.
 - **Steps:**
   1. Click **Post**.
   2. In the save dialog check the name and folder offered: `block.ngc` in the project folder. Confirm.
@@ -29,7 +29,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 - **Preconditions:** `block` open and calculated.
 - **Steps:**
-  1. Choose `fluut/gcode` and click **Post**.
+  1. Choose `fluut/gcode (the machine's)`, the first in the list, and click **Post**. The dialog offers `block.nc`. Confirm.
 - **Expected:** The file is written, with `G21` and `M30`. It is plain RS-274 without the LinuxCNC tool length offset (`G43`).
 - [ ] Pass
 
@@ -37,8 +37,8 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 - **Preconditions:** `block` open.
 - **Steps:**
-  1. Click **Post**. In the save dialog type `first-cut.ngc` and confirm.
-- **Expected:** The status bar says "Wrote first-cut.ngc" and the file is in the project folder under that name.
+  1. Click **Post**. In the save dialog type `first-cut.nc` and confirm.
+- **Expected:** The status bar says "Wrote first-cut.nc" and the file is in the project folder under that name.
 - [ ] Pass
 
 ### UAT-PST-05 Post calculates what is out of date
@@ -46,15 +46,15 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Preconditions:** `block` open, not calculated.
 - **Steps:**
   1. Click **Post** without calculating.
-- **Expected:** FluutCAM calculates the toolpaths, then writes the file. The status bar shows the calculation, then "Wrote block.ngc".
+- **Expected:** FluutCAM calculates the toolpaths, then writes the file. The status bar shows the calculation, then "Wrote block.nc".
 - [ ] Pass
 
 ### UAT-PST-06 A toolpath with an error blocks the post
 
 - **Preconditions:** A project with a toolpath that fails: add a **2D pocket** in the window (see UAT-TP-12).
 - **Steps:**
-  1. Click **Post**. Confirm the dialog.
-- **Expected:** The status bar turns red: "Cannot post the project" with the reason. No file is written (an earlier file of the same name is not changed). The Messages tab lists the error.
+  1. Click **Post**.
+- **Expected:** No dialog opens. The status bar turns red: "Cannot post the project" with the reason. No file is written (an earlier file of the same name is not changed). The Messages tab lists the error.
 - [ ] Pass
 
 ### UAT-PST-07 Warnings do not block the post
@@ -70,7 +70,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Preconditions:** A new project with a model and no Setup.
 - **Steps:**
   1. Open the **Post** stage and click **Post**. Confirm the dialog.
-- **Expected:** **Post** is available. The file is written with only the header lines, the setup lines (`G21`, `G17 G40 G49 G80 G90 G94`, `G64 P0.01`) and `M30`, and no moves. The status bar says "Wrote ...".
+- **Expected:** **Post** is available. The file is written with only the header lines, the setup lines (`G21`, `G17 G40 G49 G80 G90 G94`) and `M30`, and no moves. The status bar says "Wrote ...".
 - [ ] Pass
 
 ### UAT-PST-09 The output matches the reference program
@@ -97,7 +97,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Steps:**
   1. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o shaft.ngc`.
   2. Look for A moves in the file.
-- **Expected:** The file is written and has `A` words. Using `fluut/linuxcnc` for the same project fails with `error post.emit: setup 0, toolpath 0: rotary moves need a post with rotary.enabled` and writes no file. In the window, choose `fluut/linuxcnc-4x` in the Post stage's list (UAT-PST-13).
+- **Expected:** The file is written and has `A` words. Using `fluut/linuxcnc` for the same project fails with `error post.emit: setup 0, toolpath 0: rotary moves need a post with rotary.enabled` and writes no file. In the window, the machine's post is used (UAT-PST-13).
 - [ ] Pass
 
 ### UAT-PST-12 Cancel the save dialog
@@ -108,13 +108,13 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Expected:** Nothing is written and the status bar does not say "Wrote". Nothing else changes.
 - [ ] Pass
 
-### UAT-PST-13 Rotary post from the list
+### UAT-PST-13 Rotary post from the machine
 
 - **Preconditions:** A copy of `shaft` open and calculated.
 - **Steps:**
-  1. In the Post stage choose `fluut/linuxcnc-4x` in the list.
+  1. Open the Post stage and look at the list.
   2. Click **Post** and confirm the dialog.
-- **Expected:** The file is written and has `A` words. The list does not choose this post for you when the Setup is rotary: it starts at `fluut/linuxcnc`.
+- **Expected:** The file is written and has `A` words. Step 1: the list shows `shop/linuxcnc-4x (the machine's)`, the post in the project's `posts/` folder that its machine names.
 - [ ] Pass
 
 ### UAT-PST-14 Post the same project twice
@@ -321,7 +321,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
   2. Open `out.ngc` and `out.2.ngc`.
   3. Open the project in the window and post it with `fluut/linuxcnc` from the Post stage.
-- **Expected:** Step 1: it writes `out.ngc` and `out.2.ngc`. Step 2: after the `(FluutCAM …)` comments, `out.ngc` has `(Tool 1 of 2: T1 12 mm flat)` and `(First tool)`, and `out.2.ngc` has `(Tool 2 of 2: T2 5 mm drill)` and `(Follows T1: 12 mm flat)`. Each has the header, `(Top)` and `G54`, its own toolpaths, and ends with `M30`; neither has `M6` or `G43`. Step 3: the status bar lists both files.
+- **Expected:** Step 1: it writes `out.ngc` and `out.2.ngc`. Step 2: after the `(FluutCAM …)` comments, `out.ngc` has `(Tool 1 of 2: T1 12 mm flat)` and `(First tool)`, and `out.2.ngc` has `(Tool 2 of 2: T2 5 mm drill)` and `(Follows T1: 12 mm flat)`. Each has the header, `(Top)` and `G54`, its own toolpaths, and ends with `M30`; neither has `M6` or `G43`. Step 3: a folder dialog opens (UAT-PST-56); the status bar lists both files.
 - [ ] Pass
 
 ### UAT-PST-26 One file with pauses
@@ -786,4 +786,101 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Steps:**
   1. Post `boss` with `user/radius`.
 - **Expected:** Exit status 1 and no file. The error names the Setup and the toolpath, and says that an arc in the R form is further from the toolpath than its tolerance, however it is split.
+- [ ] Pass
+
+### UAT-PST-50 An index turn with a clamp, on a left-hand axis
+
+- **Preconditions:** A copy of the `flipside` example. In `machines/router-4x.machine.toml`, add these lines after `continuous  = true`:
+
+  ```toml
+  direction = "left_hand"
+  clamp     = "M64 P0"
+  unclamp   = "M65 P0"
+  ```
+- **Steps:**
+  1. Run `fluut post flipside.fluut --post fluut/linuxcnc-4x -o left.ngc` and open `left.ngc` in a text editor.
+  2. Change the codes to `M10` and `M11` and post again.
+- **Expected:** Step 1: the turn of Setup "Top" is `M65 P0`, `G0 A0`, `M64 P0`; that of "Bottom" is a rise (`G0 Z…`), then `M65 P0`, `G0 A-180`, `M64 P0`. Step 2: exit status 1 and no file; the errors say that the controller does not accept `M10` and `M11`, and name the Setup and the line of each.
+- [ ] Pass
+
+### UAT-PST-51 The clamp in rotary toolpaths
+
+- **Preconditions:** A copy of the `shaft` example, with the three lines of UAT-PST-50 in its machine file.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o turn.ngc` and open `turn.ngc` in a text editor.
+  2. Take out the `direction` line and post to `right.ngc`. Compare the two files.
+  3. In the window, open the project and look at "Large diameter" with **Machine axes** off and on, and simulate, with and without the `direction` line.
+- **Expected:** Step 1: "Rotary rough", "Large diameter" and "Small diameter" each have one `M65 P0` before their first move and one `M64 P0` after their last. "Square finish" has `M65 P0`, a `G0` with a new A, `M64 P0` before each cut, and no `G1` between an `M65` and an `M64`. `T2 M6` comes after an `M64 P0`. Step 2: the A values have opposite signs, and nothing else differs but the post hash. Step 3: the drawings and the simulation are the same.
+- [ ] Pass
+
+### UAT-PST-52 Files that each turn the part themselves
+
+- **Preconditions:** UAT-PST-50 done with the `M64`/`M65` codes. In the machine file, set `style = "one_file_per_tool"` in `[tool_changer]`, and let "Bottom" have toolpaths with two different tools (add one in the window if it has not).
+- **Steps:**
+  1. Post with `fluut/linuxcnc-4x` and open each file.
+  2. On the machine, with no tool fitted and the part out, run the last file on its own.
+- **Expected:** Step 1: each file of "Bottom" has, after its work offset, a rise to a `Z` above the part, then `M65 P0`, `G0 A-180`, `M64 P0`, before the spindle starts. Every file that turns A ends with the axis clamped. Step 2: the axis is let go, turns to the Setup's angle and is clamped again, and the part is turned the way the window shows "Bottom".
+- [ ] Pass
+
+### UAT-PST-53 The machine's post, and a post of the project
+
+- **Preconditions:** A copy of `block` open and calculated.
+- **Steps:**
+  1. Open the **Post** stage and look at the list of posts. Hover it.
+  2. Choose `fluut/grbl`. Look at the list, the title bar and the tooltip of **Undo**.
+  3. Save, close the project and open it again. Look at the list, and open `block.fluut` in a text editor.
+  4. Choose the first entry of the list, save, and look at the file again.
+- **Expected:** Step 1: the list shows `fluut/gcode (the machine's)`, and the tooltip says that the program is written for the machine's post. Step 2: the list shows `fluut/grbl`, the project has unsaved changes and **Undo** names "Choose post". Step 3: the list still shows `fluut/grbl`; the file has `post = "fluut/grbl@1"` after `machine` and the format `fluut.project/1.3`. Step 4: the list shows the machine's post, and the file has no `post` line and its old format.
+- [ ] Pass
+
+### UAT-PST-54 Another machine brings its own post
+
+- **Preconditions:** A copy of `block` open, with `fluut/grbl` chosen.
+- **Steps:**
+  1. In **Project machine** on the title bar, choose the generic router with a rotary axis. Look at the list of posts.
+  2. Click **Undo** once.
+- **Expected:** Step 1: the list shows `fluut/linuxcnc-4x (the machine's)`. Step 2: the old machine is back, and so is `fluut/grbl`.
+- [ ] Pass
+
+### UAT-PST-55 The command line uses the same post
+
+- **Preconditions:** Two copies of `block`: one as it is, and one saved with `fluut/grbl` chosen.
+- **Steps:**
+  1. Run `fluut post block.fluut -o a.nc` in each.
+  2. Run `fluut post block.fluut --post fluut/linuxcnc -o b.ngc` in the second.
+- **Expected:** Step 1: the first prints `post fluut/gcode@1 (the machine's)`, the second `post fluut/grbl@1 (chosen in the project)`, and the line `(Post: …)` of each program says the same. Step 2: `b.ngc` is written with `fluut/linuxcnc`, and the project file is not changed.
+- [ ] Pass
+
+### UAT-PST-56 Several files go to a folder
+
+- **Preconditions:** A copy of `holes` open, on a machine that makes one file per tool: add `[tool_changer]` with `style = "one_file_per_tool"` to its `machines/router.machine.toml` before you open it. An empty folder `programs`.
+- **Steps:**
+  1. Click **Post** on the Post stage. Read the title of the dialog.
+  2. Choose `programs`.
+  3. Click **Post** again and cancel the dialog.
+- **Expected:** Step 1: your system's folder dialog opens, not a save dialog, and its title says 2 files and `holes.nc`. Step 2: `programs` has `holes.nc` and `holes.2.nc`, and the status bar lists both. Step 3: nothing is written and the status bar says "Cancelled".
+- [ ] Pass
+
+### UAT-PST-57 Ask before files are replaced
+
+- **Preconditions:** UAT-PST-56 done. Delete `holes.2.nc`, and note the time of `holes.nc`.
+- **Steps:**
+  1. Click **Post** and choose `programs`.
+  2. Click **Cancel**. Look at the folder.
+  3. Post again, click **Choose another place…** and choose another empty folder.
+  4. Post to `programs` again and click **Replace**.
+- **Expected:** Step 1: "Replace these files?" lists `holes.nc (replaces the file there)` and `holes.2.nc (new)`. Step 2: nothing has changed. Step 3: both files are in the other folder, with no question, and `programs` has not changed. Step 4: both files are in `programs`, with a new time.
+
+![The files a program will replace](images/post-replace.png)
+
+- [ ] Pass
+
+### UAT-PST-58 The post from every place
+
+- **Preconditions:** A copy of `block` open.
+- **Steps:**
+  1. Select the Setup. In the inspector, click **Post processor** and choose `fluut/grbl`.
+  2. Right-click the Setup in the Browser, open **Post processor** and look at the entries. Do the same on empty space in the viewport.
+  3. Press **Ctrl+K**, type `post linux` and choose `fluut/linuxcnc`.
+- **Expected:** Step 1: the Post stage shows `fluut/grbl` too. Step 2: the same posts, with `fluut/grbl` marked. Step 3: the palette has one row for each post; the Post stage then shows `fluut/linuxcnc`. Each choice is one undo step.
 - [ ] Pass

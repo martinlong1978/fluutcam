@@ -76,7 +76,11 @@ pub struct RotaryInfo {
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub struct RotaryAxisInfo {
     pub continuous: bool,
-    /// `[min, max]` in degrees; `None` when unlimited.
+    /// A positive A turns the part left-handed, so the program's A values
+    /// have the other sign than the toolpath's (#69).
+    pub reversed: bool,
+    /// `[min, max]` in degrees, as the program writes A; `None` when
+    /// unlimited.
     pub limits_deg: Option<(f64, f64)>,
 }
 

@@ -26,6 +26,7 @@ mod orientation;
 mod palette;
 mod post_import;
 mod post_warnings;
+mod posting;
 mod reach;
 mod recovery;
 mod setup_edit;
@@ -644,6 +645,13 @@ fn snapshot(h: &mut Harness<'static, State>) -> std::sync::Arc<crate::session::S
     app(h).jobs.snapshot.clone().unwrap()
 }
 
+/// Chooses the project's post (#69), as the list of posts does.
+fn choose_post(h: &mut Harness<'static, State>, id: &str) {
+    let e = fluut_model::edit::Edit::SetPost(Some(format!("{id}@1")));
+    app(h).jobs.edit(crate::jobs::Edit::Model(e));
+    wait_for(h, id, |h| snapshot(h).post_id() == id);
+}
+
 #[test]
 fn ribbon_adds_setups_and_toolpaths_and_undoes() {
     let d = temp("ops");
@@ -833,19 +841,21 @@ fn the_post_dropdown_lists_the_store_and_posting_asks_for_a_file() {
     stage(&mut h, "POST");
     fn dropdown<'a>(h: &'a Harness<'static, State>) -> Option<egui_kittest::Node<'a>> {
         h.query_all_by_role(egui::accesskit::Role::ComboBox)
-            .find(|n| n.value().as_deref() == Some("fluut/linuxcnc"))
+            .find(|n| n.value().as_deref() == Some("fluut/gcode (the machine's)"))
     }
     wait_for(&mut h, "the post dropdown", |h| dropdown(h).is_some());
     dropdown(&h).unwrap().click();
     wait_for(&mut h, "the posts of the store", |h| {
-        ["fluut/gcode", "fluut/grbl", "fluut/linuxcnc-4x"]
+        ["fluut/linuxcnc", "fluut/grbl", "fluut/linuxcnc-4x"]
             .iter()
             .all(|id| h.query_by_label(id).is_some())
     });
     // One more frame: a popup's first frame only measures it.
     h.step();
     h.get_by_label("fluut/grbl").click();
-    wait_for(&mut h, "Grbl chosen", |h| app(h).ui.post_id == "fluut/grbl");
+    wait_for(&mut h, "Grbl chosen", |h| {
+        snapshot(h).project.post.as_deref() == Some("fluut/grbl@1")
+    });
     // The dialog offers the project name and the post's extension.
     let out = d.join("chosen.gcode");
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
@@ -855,6 +865,43 @@ fn the_post_dropdown_lists_the_store_and_posting_asks_for_a_file() {
     assert_eq!(asked.kind, DialogKind::PostOutput);
     assert_eq!(asked.name, "block.gcode");
     assert!(out.exists());
+}
+
+/// The chosen post is the project's (#69): one undo step, and another
+/// machine brings its own post back, which the list says.
+#[test]
+fn another_machine_brings_its_own_post() {
+    use fluut_model::edit::Edit as E;
+    let d = temp("post_machine");
+    std::fs::copy(project("block"), d.join("block.fluut")).unwrap();
+    let mut h = harness();
+    h.step();
+    open(&mut h, d.join("block.fluut"));
+    stage(&mut h, "POST");
+    let shows = |h: &Harness<'static, State>, text: &str| {
+        h.query_all_by_role(egui::accesskit::Role::ComboBox)
+            .any(|n| n.value().as_deref() == Some(text))
+    };
+    choose_post(&mut h, "fluut/grbl");
+    wait_for(&mut h, "the chosen post", |h| shows(h, "fluut/grbl"));
+    let machine = fluut_core::ops::MACHINE_ROTARY;
+    app(&mut h)
+        .jobs
+        .edit(crate::jobs::Edit::Model(E::SetMachine(machine.into())));
+    wait_for(&mut h, "the new machine's post", |h| {
+        shows(h, "fluut/linuxcnc-4x (the machine's)")
+    });
+    // One undo step goes back to the machine and the post chosen on it.
+    app(&mut h).jobs.undo();
+    wait_for(&mut h, "both back", |h| shows(h, "fluut/grbl"));
+    assert_eq!(
+        snapshot(&mut h).project.machine,
+        fluut_core::ops::MACHINE_THREE_AXIS
+    );
+    app(&mut h).jobs.undo();
+    wait_for(&mut h, "no post chosen", |h| {
+        shows(h, "fluut/gcode (the machine's)")
+    });
 }
 
 /// The prototype loop, by clicks alone: a new project, a model, a Setup, a
@@ -888,7 +935,7 @@ fn new_import_setup_toolpath_calculate_post_by_clicking() {
     let s = snapshot(&mut h);
     assert!(s.paths.contains_key("t1"), "calculated");
     stage(&mut h, "POST");
-    let out = d.join("loop.ngc");
+    let out = d.join("loop.nc");
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
     h.get_by_label("Post").click();
     settle(&mut h);
@@ -909,6 +956,6 @@ fn new_import_setup_toolpath_calculate_post_by_clicking() {
             DialogKind::PostOutput
         ]
     );
-    assert_eq!(asked[2].name, "loop.ngc");
+    assert_eq!(asked[2].name, "loop.nc");
     assert_eq!(asked[2].dir.as_deref(), Some(d.as_path()));
 }

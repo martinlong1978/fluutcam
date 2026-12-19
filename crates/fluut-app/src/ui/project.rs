@@ -6,7 +6,7 @@
 
 use super::UiState;
 use crate::dialogs::{DialogKind, Dialogs, Picked};
-use crate::jobs::{JobKind, Jobs, LockChoice, Outcome, PostRequest, Recovery};
+use crate::jobs::{JobKind, Jobs, LockChoice, Outcome, Recovery};
 use crate::text::{tr, tr_args};
 use crate::vm::unsaved::{Choice, Guard, Next, Saved, Seen, Step};
 use eframe::egui;
@@ -14,48 +14,18 @@ use fluut_model::project::DisplayUnit;
 use std::path::PathBuf;
 
 /// The folder of the open project's file.
-fn dir_of(jobs: &Jobs) -> Option<PathBuf> {
+pub(super) fn dir_of(jobs: &Jobs) -> Option<PathBuf> {
     jobs.snapshot
         .as_ref()
         .and_then(|s| s.path.parent().map(PathBuf::from))
 }
 
-/// The posts Post offers: the open project's (built-in and its own), else
-/// the built-in ones.
-pub fn post_choices(jobs: &Jobs) -> Vec<crate::posts::PostChoice> {
-    jobs.snapshot
-        .as_ref()
-        .map_or_else(|| crate::posts::choices().to_vec(), |s| s.posts.clone())
-}
-
-/// The extension of the files post `id` writes.
-fn post_extension(jobs: &Jobs, id: &str) -> String {
-    crate::posts::extension_in(&post_choices(jobs), id)
-}
-
-/// The name a save dialog offers for `kind`.
-fn name_for(jobs: &Jobs, state: &UiState, kind: DialogKind) -> String {
-    let project = || {
-        jobs.snapshot
-            .as_ref()
-            .map_or_else(|| "project.fluut".to_owned(), |s| s.file_name())
-    };
-    match kind {
-        DialogKind::PostOutput => {
-            let stem = jobs
-                .snapshot
-                .as_ref()
-                .and_then(|s| s.path.file_stem().map(|n| n.to_string_lossy().into_owned()));
-            let ext = post_extension(jobs, &state.post_id);
-            format!("{}.{ext}", stem.unwrap_or_else(|| "output".to_owned()))
-        }
-        _ => project(),
-    }
-}
-
 /// Opens the dialog of `kind`, in the project's folder.
-pub fn ask(jobs: &Jobs, state: &UiState, dialogs: &mut Dialogs, kind: DialogKind) {
-    let name = name_for(jobs, state, kind);
+pub fn ask(jobs: &Jobs, dialogs: &mut Dialogs, kind: DialogKind) {
+    let name = jobs
+        .snapshot
+        .as_ref()
+        .map_or_else(|| "project.fluut".to_owned(), |s| s.file_name());
     dialogs.request(kind, dir_of(jobs), &name);
 }
 
@@ -462,7 +432,7 @@ pub fn unsaved_prompt(
     match step {
         Step::Wait => {}
         Step::Save => jobs.save(),
-        Step::AskPath => ask(jobs, state, dialogs, DialogKind::SaveAs),
+        Step::AskPath => ask(jobs, dialogs, DialogKind::SaveAs),
         Step::SaveAs(p) => jobs.save_as(p),
         Step::Run(next) => {
             run(ctx, jobs, state, next);
@@ -493,19 +463,6 @@ pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Pick
         (K::SaveAs, None) => jobs.save_as(p.path),
         (K::Import, None) if super::linked::is_linked_file(&p.path) => jobs.read_link(p.path),
         (K::Import, None) => jobs.import_model(p.path),
-        (K::PostOutput, None) => {
-            let mut output = p.path;
-            if output.extension().is_none() {
-                output.set_extension(post_extension(jobs, &state.post_id));
-            }
-            let (date, time) = (state.clock)();
-            jobs.post(PostRequest {
-                post: state.post_id.clone(),
-                output,
-                date,
-                time,
-            });
-        }
         _ => {}
     }
 }

@@ -34,7 +34,8 @@ use crate::text::{self, Context as Place, USER_TEXT};
 use fluut_geom::{Aabb3, Point3};
 use fluut_model::machine::ToolChangeStyle;
 use fluut_path::{
-    AxisPos, CompSide, CycleKind, CycleParams, MarkerKind, Motion, MotionInfo, Segment, linearize,
+    AxisPos, CompSide, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, Segment,
+    linearize,
 };
 use std::collections::BTreeMap;
 
@@ -274,6 +275,15 @@ pub fn post(job: &PostJob, post: &CompiledPost) -> Result<PostOutput, EmitError>
     Ok(e.finish())
 }
 
+/// Whether the rotary axis is held by its clamp. Each file is a program of
+/// its own, so at its start that is not known.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Clamp {
+    Unknown,
+    On,
+    Off,
+}
+
 struct Emitter<'a> {
     cp: &'a CompiledPost,
     job: &'a PostJob,
@@ -308,7 +318,13 @@ struct Emitter<'a> {
     emitted: BTreeMap<String, f64>,
     /// Decimals raised for this event's words (arc centre correction).
     dec_override: BTreeMap<&'static str, u32>,
-    rotary_clamped: bool,
+    /// The clamp of the rotary axis (#69), as far as this file knows.
+    clamp: Clamp,
+    /// The toolpath being written cuts while the axis turns: the axis stays
+    /// free until its end.
+    cuts_turning: bool,
+    /// The rotary angles of the last move of this file, in path degrees.
+    turned_to: Option<[Option<f64>; 2]>,
     /// A motion line has been written: the tool is no longer where the
     /// program started.
     moved: bool,
@@ -379,7 +395,9 @@ impl<'a> Emitter<'a> {
             at: None,
             emitted: BTreeMap::new(),
             dec_override: BTreeMap::new(),
-            rotary_clamped: false,
+            clamp: Clamp::Unknown,
+            cuts_turning: false,
+            turned_to: None,
             moved: false,
             inverse_time: false,
             cycle_open: None,
@@ -488,7 +506,7 @@ impl<'a> Emitter<'a> {
         cx.insert("state.feed".into(), Value::Num(self.feed.unwrap_or(0.0)));
         cx.insert(
             "state.rotary_clamped".into(),
-            Value::Bool(self.rotary_clamped),
+            Value::Bool(self.clamp == Clamp::On),
         );
         cx.insert("state.moved".into(), Value::Bool(self.moved));
     }
@@ -745,14 +763,19 @@ impl<'a> Emitter<'a> {
         }
         self.files.push(text);
         self.bytes = 0;
+        // The next file is a program of its own.
+        self.clamp = Clamp::Unknown;
+        self.turned_to = None;
     }
 
     /// Ends the current file and starts the next (spec 05 §5.5
     /// `max_file_size`). Each file is a whole program: its frame (`%`, the
     /// next program number, `program_start`), provenance, header, the
-    /// Setup's `setup_start` (its work offset), spindle and coolant
-    /// restored, …, footer, `program_end`. The tool stays loaded.
-    fn split_file(&mut self) {
+    /// Setup's `setup_start` (its work offset) and index turn, spindle and
+    /// coolant restored, …, footer, `program_end`. The tool stays loaded,
+    /// and the rotary axis is clamped between the files.
+    fn split_file(&mut self, setup: &SetupJob) -> Result<(), EmitError> {
+        self.clamp_axis();
         self.block("footer");
         self.file_end();
         self.close_file();
@@ -767,12 +790,17 @@ impl<'a> Emitter<'a> {
         if self.tool.is_some() && self.length_at_change() == LengthAtChange::Offset {
             self.block("tool_length");
         }
+        self.setup_rotary(setup)?;
+        if self.cuts_turning {
+            self.unclamp_axis();
+        }
         if self.spindle.is_some() {
             self.start_spindle();
         }
         if self.coolant != Coolant::Off {
             self.block("coolant_on");
         }
+        Ok(())
     }
 
     /// How the length of a newly loaded tool is set, by the machine's tool
@@ -826,7 +854,7 @@ impl<'a> Emitter<'a> {
 
     /// Ends the file and starts the next for the next tool (one file per
     /// tool). The tool in the spindle is `tool`, named `name`.
-    fn new_tool_file(&mut self, tool: u32) {
+    fn new_tool_file(&mut self, tool: u32, setup: &SetupJob) -> Result<(), EmitError> {
         self.park_at_end();
         self.block("footer");
         self.file_end();
@@ -835,8 +863,9 @@ impl<'a> Emitter<'a> {
         self.tool_no += 1;
         self.file_start();
         self.header();
-        // A program of its own: its Setup's work offset again.
+        // A program of its own: its Setup's work offset and index again.
         self.block("setup_start");
+        self.setup_rotary(setup)
     }
 
     /// The pause before the next tool (#80): safe retract, park, the stop
@@ -955,7 +984,83 @@ impl<'a> Emitter<'a> {
         self.after_block();
     }
 
-    /// Rotary state at a Setup start (spec 05 §5.6). A turns here (an
+    /// The A word for `deg` degrees of the path: the angle that turns the
+    /// part right-handed about the axis. The only place where the machine's
+    /// direction changes a sign (#69).
+    fn a_word(&self, deg: f64) -> f64 {
+        if self.job.machine.rotary.reversed {
+            -deg
+        } else {
+            deg
+        }
+    }
+
+    /// Writes the codes that let the rotary axis go, before it turns.
+    fn unclamp_axis(&mut self) {
+        if self.clamp != Clamp::Off {
+            let code = self.job.machine.rotary.unclamp.as_deref();
+            self.clamp_codes("rotary_unclamp", "UNCLAMP_CODE", code, Clamp::Off);
+        }
+    }
+
+    /// Writes the codes that hold the rotary axis, once it has been let go.
+    fn clamp_axis(&mut self) {
+        if self.clamp == Clamp::Off {
+            let code = self.job.machine.rotary.clamp.as_deref();
+            self.clamp_codes("rotary_clamp", "CLAMP_CODE", code, Clamp::On);
+        }
+    }
+
+    /// The machine's `code` through the post's `block`, or as a line of its
+    /// own where the post has none.
+    fn clamp_codes(&mut self, block: &str, name: &'static str, code: Option<&str>, to: Clamp) {
+        if !self.has_clamp() {
+            return;
+        }
+        self.event.clear();
+        if let Some(c) = code {
+            self.event.insert(name, Val::Text(c.to_owned()));
+        }
+        if self.has(block) {
+            self.block(block);
+        } else if let Some(c) = code {
+            self.engine_line(c.to_owned());
+        }
+        self.event.clear();
+        self.clamp = to;
+        self.update_state_cx();
+    }
+
+    /// Clamp codes are written: the machine has them, or the post its own.
+    fn has_clamp(&self) -> bool {
+        let r = &self.job.machine.rotary;
+        r.clamp.is_some()
+            || r.unclamp.is_some()
+            || self.has("rotary_clamp")
+            || self.has("rotary_unclamp")
+    }
+
+    /// The clamp before a segment (#69): off before a turn; on again before
+    /// anything else, except in a toolpath that cuts while the axis turns.
+    fn clamp_for(&mut self, seg: &Segment) {
+        if self.turns(seg) {
+            self.unclamp_axis();
+        } else if !self.cuts_turning {
+            self.clamp_axis();
+        }
+        if let Some(b) = seg.end().filter(|b| b.a.is_some() || b.b.is_some()) {
+            self.turned_to = Some([b.a, b.b]);
+        }
+    }
+
+    /// `seg` turns the rotary axis from where this file left it.
+    fn turns(&self, seg: &Segment) -> bool {
+        seg.end()
+            .is_some_and(|b| (b.a.is_some() || b.b.is_some()) && self.turned_to != Some([b.a, b.b]))
+    }
+
+    /// Rotary state at a Setup start (spec 05 §5.6), and again at the start
+    /// of each later file of the Setup. A turns here (an
     /// index) or on the first move (a rotary Setup): once the tool has
     /// moved, it first rises to the Setup's turn height, clear of
     /// everything that turns.
@@ -972,18 +1077,16 @@ impl<'a> Emitter<'a> {
         }
         match s.kind {
             SetupKind::Indexed => {
-                if self.rotary_clamped {
-                    self.block("rotary_unclamp");
-                }
+                self.unclamp_axis();
                 if self.has("rotary_index") {
                     self.block("rotary_index");
                 } else if self.cp.post.rotary.enabled {
                     // No index block: turn with a rapid of the rotary axes
                     // alone, so the Setup is never cut at the old angle.
                     self.event.clear();
-                    for (k, v) in [("A", s.index_a), ("B", s.index_b)] {
-                        if let Some(v) = v {
-                            self.event.insert(k, Val::Num(v));
+                    for (k, v) in [("A", "INDEX_A"), ("B", "INDEX_B")] {
+                        if let Some(v) = self.base.get(v).cloned() {
+                            self.event.insert(k, v);
                         }
                     }
                     self.render("rapid", true);
@@ -1003,14 +1106,11 @@ impl<'a> Emitter<'a> {
                         ),
                     });
                 }
-                self.rotary_clamped = self.has("rotary_clamp");
-                self.block("rotary_clamp");
+                self.clamp_axis();
             }
-            SetupKind::Rotary if self.rotary_clamped => {
-                self.block("rotary_unclamp");
-                self.rotary_clamped = false;
-            }
-            _ => {}
+            // A rotary Setup's toolpaths turn the axis, each with its clamp
+            // codes ([`Emitter::clamp_for`]).
+            SetupKind::Rotary | SetupKind::ThreeAxis => {}
         }
         self.update_state_cx();
         Ok(())
@@ -1056,7 +1156,8 @@ impl<'a> Emitter<'a> {
         let text = |v: &str| Val::Text(v.to_owned());
         self.base.insert("SETUP_NAME", text(&s.name));
         self.base.insert("WORK_OFFSET", text(&offset));
-        for (k, v) in [("INDEX_A", s.index_a), ("INDEX_B", s.index_b)] {
+        let index_a = s.index_a.map(|a| self.a_word(a));
+        for (k, v) in [("INDEX_A", index_a), ("INDEX_B", s.index_b)] {
             match v {
                 Some(a) => self.base.insert(k, Val::Num(a)),
                 None => self.base.remove(k),
@@ -1066,7 +1167,7 @@ impl<'a> Emitter<'a> {
         cx.insert("setup.name".into(), Value::Str(s.name.clone()));
         cx.insert("setup.kind".into(), Value::Str(s.kind.as_str().into()));
         cx.insert("setup.index".into(), Value::Num(si as f64 + 1.0));
-        cx.insert("setup.index_a".into(), Value::Num(s.index_a.unwrap_or(0.0)));
+        cx.insert("setup.index_a".into(), Value::Num(index_a.unwrap_or(0.0)));
         cx.insert("setup.index_b".into(), Value::Num(s.index_b.unwrap_or(0.0)));
         cx.insert("setup.work_offset".into(), Value::Str(offset));
         Ok(())
@@ -1267,6 +1368,8 @@ impl<'a> Emitter<'a> {
     }
 
     fn toolpath_body(&mut self, si: usize, ti: usize, tp: &ToolpathJob) -> Result<(), EmitError> {
+        let job = self.job;
+        let setup = &job.setups[si];
         // A toolpath of markers only (`manual_nc`) emits its blocks and
         // nothing else: no tool change, spindle or toolpath blocks.
         if tp.result.segments().all(|s| s.start().is_none()) {
@@ -1298,7 +1401,9 @@ impl<'a> Emitter<'a> {
             self.stop_spindle_and_coolant();
             match (self.style, self.tool) {
                 (ToolChangeStyle::OneFilePerTool, None) => {}
-                (ToolChangeStyle::OneFilePerTool, Some(prev)) => self.new_tool_file(prev),
+                (ToolChangeStyle::OneFilePerTool, Some(prev)) => {
+                    self.new_tool_file(prev, setup)?;
+                }
                 (ToolChangeStyle::Pause, None) => {
                     let name = self.user_text("TOOLNAME", &tp.tool.name);
                     let text = format!("Tool T{}: {name}", tp.tool.number);
@@ -1342,7 +1447,14 @@ impl<'a> Emitter<'a> {
         // The result starts where the tool must be (D10 §4.7): rapid there
         // first, so the first move never runs from wherever the tool change
         // left the tool.
+        self.cuts_turning = tp.result.segments().any(turns_while_cutting);
         if let Some(start) = tp.result.segments().find_map(Segment::start).copied() {
+            let to_start = Segment::Line {
+                a: start,
+                b: start,
+                m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
+            };
+            self.clamp_for(&to_start);
             self.motion("rapid", &start, None, Vec::new());
         }
         for (pi, pass) in tp.result.passes().iter().enumerate() {
@@ -1353,7 +1465,7 @@ impl<'a> Emitter<'a> {
                 && self.comp.is_none()
                 && matches!(self.prev_event.as_deref(), Some("rapid" | "retract"))
             {
-                self.split_file();
+                self.split_file(setup)?;
             }
             if pass.comp != self.comp {
                 let need = match pass.comp {
@@ -1380,12 +1492,18 @@ impl<'a> Emitter<'a> {
         self.close_cycle();
         self.leave_inverse_time();
         self.at = None;
+        self.clamp_axis();
+        self.cuts_turning = false;
         self.block("toolpath_end");
         Ok(())
     }
 
     fn segment(&mut self, tp: &ToolpathJob, seg: &Segment) -> Result<(), Refusal> {
+        // A turn at a machine with a clamp ends the cycle: the axis is let go
+        // before it.
+        let lets_go = self.turns(seg) && self.has_clamp();
         if let (Some(c), Segment::Line { a, b, m }) = (&self.cycle_open, seg)
+            && !lets_go
             && m.motion == Motion::Rapid
             && a.xyz.z().min(b.xyz.z()) >= c.retract_z - 1e-9
         {
@@ -1398,6 +1516,7 @@ impl<'a> Emitter<'a> {
         if !matches!(seg, Segment::Rotary { .. } | Segment::Marker { .. }) {
             self.leave_inverse_time();
         }
+        self.clamp_for(seg);
         match seg {
             Segment::Line { a, b, m } => {
                 let event = self.classify_line(a, b, m.motion, m.feed);
@@ -2014,9 +2133,9 @@ impl<'a> Emitter<'a> {
         a: &AxisPos,
         b: &AxisPos,
         motion: Motion,
-        feed: fluut_path::FeedRef,
+        feed: FeedRef,
     ) -> &'static str {
-        if motion == Motion::Rapid || feed == fluut_path::FeedRef::Rapid {
+        if motion == Motion::Rapid || feed == FeedRef::Rapid {
             return "rapid";
         }
         let down = b.xyz.z() < a.xyz.z();
@@ -2041,7 +2160,7 @@ impl<'a> Emitter<'a> {
         self.event.insert("Y", Val::Num(b.xyz.y() * u));
         self.event.insert("Z", Val::Num(b.xyz.z() * u));
         if let Some(a) = b.a {
-            self.event.insert("A", Val::Num(a));
+            self.event.insert("A", Val::Num(self.a_word(a)));
         }
         if let Some(bb) = b.b {
             self.event.insert("B", Val::Num(bb));
@@ -2337,6 +2456,15 @@ impl<'a> Emitter<'a> {
         }
         self.lines.push(text);
     }
+}
+
+/// `seg` turns the rotary axis at a feed: the axis cannot be clamped for it.
+fn turns_while_cutting(seg: &Segment) -> bool {
+    let (Some(a), Some(b), Some(m)) = (seg.start(), seg.end(), seg.motion()) else {
+        return false;
+    };
+    let rapid = m.motion == Motion::Rapid || m.feed == FeedRef::Rapid;
+    !rapid && (a.a != b.a || a.b != b.b)
 }
 
 /// How many runs of one tool the program has: the files of one file per

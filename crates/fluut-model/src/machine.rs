@@ -68,11 +68,28 @@ pub struct RotaryAxis {
     pub continuous: bool,
     #[serde(default)]
     pub direction: Direction,
+    /// The lines that hold the axis and let it go again: both, or neither.
     pub clamp: Option<String>,
     pub unclamp: Option<String>,
     /// `[min, max]` in degrees; empty when unlimited.
     #[serde(default)]
     pub limits_deg: Vec<f64>,
+}
+
+impl RotaryAxis {
+    /// Why its clamp codes cannot be used (#69). With one code of the two,
+    /// the axis would turn against its clamp, or be cut unheld.
+    fn clamp_error(&self) -> Option<&'static str> {
+        let given = |c: &Option<String>| c.as_ref().is_some_and(|c| !c.trim().is_empty());
+        if given(&self.clamp) != given(&self.unclamp) {
+            return Some("a clamp code needs an unclamp code, and an unclamp code a clamp code");
+        }
+        [&self.clamp, &self.unclamp]
+            .into_iter()
+            .flatten()
+            .any(|c| c.contains(['\n', '\r']))
+            .then_some("a clamp or unclamp code is one line")
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Default)]
@@ -295,6 +312,19 @@ impl Machine {
                 msg: "z_probe = \"touch_plate\" needs a [touch_plate] table with position, thickness, probe_feed and max_depth"
                     .to_owned(),
             });
+        }
+        for (i, a) in fields.axis.rotary.iter().enumerate() {
+            if let Some(msg) = a.clamp_error() {
+                return Err(DefError::Merge {
+                    layer: resolved
+                        .layers
+                        .last()
+                        .cloned()
+                        .unwrap_or(LayerId(r.id.clone())),
+                    path: format!("axis.rotary[{i}]"),
+                    msg: msg.to_owned(),
+                });
+            }
         }
         Ok(Machine {
             id: r.id.clone(),

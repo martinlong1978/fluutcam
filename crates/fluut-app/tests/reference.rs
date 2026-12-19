@@ -121,7 +121,7 @@ fn through_jobs_at(file: &Path, project: &str, post: &str, golden: &str) {
     let out = out_dir(&format!("jobs-{golden}")).join("out.nc");
     j.post(PostRequest {
         post: post.into(),
-        output: out.clone(),
+        output: Some(out.clone()),
         date: DATE.into(),
         time: TIME.into(),
     });
@@ -165,7 +165,7 @@ fn post_calculates_what_is_stale() {
     let out = out_dir("stale").join("out.nc");
     j.post(PostRequest {
         post: "fluut/linuxcnc".into(),
-        output: out.clone(),
+        output: Some(out.clone()),
         date: DATE.into(),
         time: TIME.into(),
     });
@@ -243,6 +243,10 @@ fn window_opens_calculates_and_posts() {
     h.get_by_label("Calculated 3 toolpaths");
     h.get_by_label("Calculated with warnings");
 
+    // The project's post instead of its machine's (#69).
+    let post = fluut_model::edit::Edit::SetPost(Some("fluut/linuxcnc@1".into()));
+    app(&mut h).jobs.edit(fluut_app::jobs::Edit::Model(post));
+    settle(&mut h);
     app(&mut h)
         .dialogs
         .answer(DialogKind::PostOutput, out.clone());
