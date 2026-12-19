@@ -588,7 +588,7 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "setup-context-menu",
         shows: "The context menu of a Setup based on another: New Setup based on this, Base on… and Detach from parent",
-        crop: Some((0, 170, 420, 440)),
+        crop: Some((0, 170, 420, 490)),
         run: |r| {
             r.h.get_all_by_label("Bottom")
                 .next()
