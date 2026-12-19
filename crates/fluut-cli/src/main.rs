@@ -122,10 +122,12 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
 }
 
 /// Installs the crash-report hook and tells the user about reports from an
-/// earlier crash (D14 §6). Nothing is sent anywhere.
+/// earlier crash (D14 §6). Nothing is sent anywhere. The command line keeps
+/// no log, so its reports have no log lines, and it has no crash watcher
+/// (only the window does; see `fluut_core::crash::native`).
 fn crash_reports() {
     use std::io::IsTerminal;
-    let Some(dir) = fluut_core::crash::install("fluut") else {
+    let Some(dir) = fluut_core::crash::install("fluut", None) else {
         return;
     };
     let ask = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();

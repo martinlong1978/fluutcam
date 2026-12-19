@@ -237,3 +237,37 @@ fn reopening_the_open_project_does_not_offer_its_own_journal() {
     assert!(h.query_by_label("Recover unsaved changes?").is_none());
     assert!(!snapshot(&mut h).dirty);
 }
+
+#[test]
+fn the_crash_report_dialog_comes_before_the_recovery_question() {
+    let (d, file) = crashed("rec-after-report");
+    let reports = d.join("crashes");
+    fluut_core::crash::write_report_for(
+        &reports,
+        1,
+        2,
+        "FluutCAM crash report\nApplication: fluutcam\nCrash: abort\n",
+    )
+    .unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_ui_state(
+            move |ui, app: &mut State| {
+                app.get_or_insert_with(|| {
+                    FluutApp::new(ui.ctx(), None, None, Instant::now())
+                        .with_jobs(Jobs::start_with(|| {}, true))
+                        .with_crash_reports(&reports)
+                })
+                .frame(ui);
+            },
+            None,
+        );
+    h.step();
+    app(&mut h).jobs.open(file);
+    settle(&mut h);
+    h.run_steps(2);
+    h.get_by_label("FluutCAM stopped unexpectedly");
+    assert!(h.query_by_label("Recover unsaved changes?").is_none());
+    button(&mut h, "Dismiss");
+    h.get_by_label("Recover unsaved changes?");
+}

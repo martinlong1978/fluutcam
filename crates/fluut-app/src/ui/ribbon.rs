@@ -14,7 +14,7 @@ use crate::vm::Selection;
 use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
-use crate::vm::tree;
+use crate::vm::{bodies, section, tree};
 use eframe::egui::containers::menu;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Sense, Stroke, Vec2};
 use fluut_core::fluut_sim::Step;
@@ -85,7 +85,7 @@ fn button(ui: &mut egui::Ui, item: &CommandVm, width: f32, p: &Palette) -> egui:
     r.widget_info(|| {
         let mut info =
             egui::WidgetInfo::labeled(egui::WidgetType::Button, item.enabled, &item.label);
-        if item.command == Command::MachineAxes {
+        if item.command.is_toggle() {
             info.selected = Some(item.checked);
         }
         info
@@ -173,7 +173,7 @@ fn command_button(ui: &mut egui::Ui, item: &CommandVm) -> bool {
     // The keys are in the tooltip: a menu entry with keys beside it would be
     // announced with them, and named differently from the ribbon button.
     // A toggle is a check box that shows whether it is on.
-    let r = if item.command == Command::MachineAxes {
+    let r = if item.command.is_toggle() {
         let mut on = item.checked;
         ui.add_enabled(item.enabled, egui::Checkbox::new(&mut on, &item.label))
     } else {
@@ -269,6 +269,7 @@ pub(super) fn vm_for(jobs: &Jobs, state: &UiState, selection: &Selection) -> Rib
             selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            display: &state.display,
         },
     )
 }
@@ -466,6 +467,49 @@ pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
     }
 }
 
+/// Runs a command of the model's display (#61), if it is enabled: showing
+/// and hiding bodies, Measure and Section view. They change the view, never
+/// the project.
+pub(super) fn run_display(c: Command, vm: &RibbonVm, jobs: &Jobs, state: &mut UiState) {
+    if !vm.enabled(c) {
+        return;
+    }
+    let snap = jobs.snapshot.as_deref();
+    let d = &mut state.display;
+    match c {
+        Command::ToggleBody => {
+            if let Some(b) = &vm.body {
+                bodies::toggle(&mut d.hidden, b);
+            }
+        }
+        Command::IsolateBody => {
+            if let (Some(b), Some(s)) = (&vm.body, snap) {
+                bodies::isolate(&mut d.hidden, &bodies::all(s), b);
+            }
+        }
+        Command::ShowAllBodies => d.hidden.clear(),
+        Command::Measure => {
+            if d.measure.take().is_none() {
+                d.measure = Some(Default::default());
+                // One tool on the model at a time.
+                state.pick = None;
+                if let Some(sec) = &mut d.section {
+                    sec.picking = false;
+                }
+            }
+        }
+        Command::SectionView => {
+            let was_off = d.section.take().is_none();
+            if was_off {
+                let scene = snap.and_then(|s| super::viewport::shown_scene(s, &state.selection));
+                let bounds = scene.and_then(|s| section::model_bounds(&s));
+                d.section = Some(section::SectionState::new(bounds.as_ref()));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Runs a command, if it is enabled. The guide runs its steps through here.
 pub(super) fn run(
     c: Command,
@@ -555,6 +599,11 @@ pub(super) fn run(
         Command::RollClockwise | Command::RollAnticlockwise | Command::MachineAxes => {
             run_view(c, vm, state);
         }
+        Command::ToggleBody
+        | Command::IsolateBody
+        | Command::ShowAllBodies
+        | Command::Measure
+        | Command::SectionView => run_display(c, vm, jobs, state),
         Command::Rename => {
             if let Some(s) = jobs.snapshot.clone() {
                 browser::start_rename(&s, state, &vm.selection);
@@ -669,6 +718,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             selection: &state.selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            display: &state.display,
         },
     );
     let p = Palette::get(state.dark);

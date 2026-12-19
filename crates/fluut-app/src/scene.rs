@@ -169,6 +169,129 @@ pub struct SetupScene {
     /// (the most a face's triangles stand off it), which rotary toolpaths
     /// are drawn to as well.
     pub chord: f64,
+    /// The body ids of the scene, in order; `face_body` and `edge_body`
+    /// index them.
+    pub body_ids: Vec<String>,
+    /// By face pick index: its body, in [`SetupScene::body_ids`].
+    pub face_body: Vec<u32>,
+    /// By edge pick index: its body, in [`SetupScene::body_ids`].
+    pub edge_body: Vec<u32>,
+    /// By face pick index: its exact shape, for Measure (#61).
+    pub face_geom: Vec<FaceGeom>,
+    /// By edge pick index: its exact shape, for Measure (#61).
+    pub edge_geom: Vec<EdgeGeom>,
+    /// The points Measure snaps to: the vertices and circle centres of the
+    /// exact bodies, and the ends of wire curves.
+    pub points: Vec<MeasurePoint>,
+}
+
+/// The exact shape of a face, for Measure (#61), in the scene's frame, mm.
+#[derive(Copy, Clone, Debug, PartialEq, Default)]
+pub enum FaceGeom {
+    /// A point of the plane and its outward unit normal.
+    Plane {
+        point: [f64; 3],
+        normal: [f64; 3],
+    },
+    /// A point of the axis, the unit axis and the radius.
+    Cylinder {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        radius: f64,
+    },
+    Sphere {
+        centre: [f64; 3],
+        radius: f64,
+    },
+    /// Any other surface: Measure gives nothing for it.
+    #[default]
+    Other,
+}
+
+/// The exact shape of an edge or wire curve, for Measure (#61), in the
+/// scene's frame, mm.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum EdgeGeom {
+    Line {
+        a: [f64; 3],
+        b: [f64; 3],
+    },
+    /// A circle, or an arc of one, from `a` to `b`.
+    Circle {
+        centre: [f64; 3],
+        normal: [f64; 3],
+        radius: f64,
+        a: [f64; 3],
+        b: [f64; 3],
+    },
+    /// Any other curve: its ends and its length along the drawn points.
+    Curve {
+        a: [f64; 3],
+        b: [f64; 3],
+        length: f64,
+    },
+}
+
+/// A point Measure snaps to, with its body in [`SetupScene::body_ids`].
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct MeasurePoint {
+    pub at: [f64; 3],
+    pub body: u32,
+}
+
+fn arr(p: Point3) -> [f64; 3] {
+    [p.x(), p.y(), p.z()]
+}
+
+fn arr_v(v: fluut_geom::Vec3) -> [f64; 3] {
+    [v.x(), v.y(), v.z()]
+}
+
+impl FaceGeom {
+    fn of(s: &Surface, same_sense: bool) -> FaceGeom {
+        match s {
+            Surface::Plane { frame } => {
+                let sign = if same_sense { 1.0 } else { -1.0 };
+                FaceGeom::Plane {
+                    point: arr(frame.origin),
+                    normal: arr_v(frame.z.get()).map(|v| v * sign),
+                }
+            }
+            Surface::Cylinder { frame, r } => FaceGeom::Cylinder {
+                origin: arr(frame.origin),
+                axis: arr_v(frame.z.get()),
+                radius: *r,
+            },
+            Surface::Sphere { frame, r } => FaceGeom::Sphere {
+                centre: arr(frame.origin),
+                radius: *r,
+            },
+            _ => FaceGeom::Other,
+        }
+    }
+}
+
+impl EdgeGeom {
+    /// The shape of `curve`, drawn through `pts` (at least one point).
+    fn of(curve: Option<&Curve3>, pts: &[Point3]) -> EdgeGeom {
+        let a = pts.first().copied().map_or([0.0; 3], arr);
+        let b = pts.last().copied().map_or(a, arr);
+        match curve {
+            Some(Curve3::Line { .. }) => EdgeGeom::Line { a, b },
+            Some(Curve3::Circle { frame, radius }) => EdgeGeom::Circle {
+                centre: arr(frame.origin),
+                normal: arr_v(frame.z.get()),
+                radius: *radius,
+                a,
+                b,
+            },
+            _ => EdgeGeom::Curve {
+                a,
+                b,
+                length: pts.windows(2).map(|w| (w[1] - w[0]).length()).sum(),
+            },
+        }
+    }
 }
 
 /// The direction of a face as an orientation pick (spec 03 §3.9.3): the
@@ -376,6 +499,8 @@ impl SetupScene {
         };
         let (mut flat, mut other) = (Vec::new(), Vec::new());
         for body in &geometry.bodies {
+            let body_index = s.body_ids.len() as u32;
+            s.body_ids.push(body.id.clone());
             match &body.geom {
                 BodyGeom::Brep(b) => {
                     // Moving a body into W drops its p-curves; the trim
@@ -396,6 +521,8 @@ impl SetupScene {
                         let surface = &b.surfaces[face.surface as usize];
                         s.face_kinds.push(FaceKind::of(surface));
                         s.face_dirs.push(face_dir(surface, face.same_sense));
+                        s.face_body.push(body_index);
+                        s.face_geom.push(FaceGeom::of(surface, face.same_sense));
                         let start = s.mesh.positions.len() as u32;
                         face_mesh(b, i, pick, chord, &mut s.mesh);
                         s.mesh.ranges.push([start, s.mesh.positions.len() as u32]);
@@ -405,35 +532,57 @@ impl SetupScene {
                     for e in 0..b.edges.len() as u32 {
                         // A mesh draws only its creases and borders; the
                         // others keep their pick index but no line.
+                        let exact = b.edge_points(e, CHORD);
                         let pts: Vec<[f32; 3]> = if sharp.as_ref().is_none_or(|s| s[e as usize]) {
-                            b.edge_points(e, CHORD).into_iter().map(f).collect()
+                            exact.iter().copied().map(f).collect()
                         } else {
                             Vec::new()
                         };
                         s.edge_ids.push(edge_id(&body.id, e));
                         let curve = b.edges[e as usize].curve;
+                        s.edge_body.push(body_index);
+                        s.edge_geom
+                            .push(EdgeGeom::of(curve.map(|c| &b.curves[c as usize]), &exact));
                         s.edge_dirs
                             .push(curve.and_then(|c| line_dir(&b.curves[c as usize])));
                         s.edges.edge(&pts, 0);
                     }
                     brep_loops(b, base, &mut flat, &mut other);
+                    if !b.from_mesh {
+                        let mut pts: Vec<Point3> = b.vertices.iter().map(|v| v.p).collect();
+                        pts.extend(b.curves.iter().filter_map(|c| match c {
+                            Curve3::Circle { frame, .. } => Some(frame.origin),
+                            _ => None,
+                        }));
+                        add_points(&mut s.points, &pts, body_index);
+                    }
                 }
                 BodyGeom::Wire(w) => {
                     let base = s.edge_ids.len() as u32;
                     let mut ends = Vec::with_capacity(w.curves.len());
+                    let mut snap = Vec::new();
                     for (i, c) in w.curves.iter().enumerate() {
-                        let pts: Vec<[f32; 3]> = c
+                        let exact: Vec<Point3> = c
                             .curve
                             .tessellate(c.range, CHORD)
                             .into_iter()
-                            .map(|(_, p)| f(p))
+                            .map(|(_, p)| p)
                             .collect();
+                        let pts: Vec<[f32; 3]> = exact.iter().copied().map(f).collect();
+                        s.edge_body.push(body_index);
+                        s.edge_geom.push(EdgeGeom::of(Some(&c.curve), &exact));
+                        snap.extend(exact.first().copied());
+                        snap.extend(exact.last().copied());
+                        if let Curve3::Circle { frame, .. } = &c.curve {
+                            snap.push(frame.origin);
+                        }
                         s.edge_ids.push(edge_id(&body.id, i as u32));
                         s.edge_dirs.push(line_dir(&c.curve));
                         s.edges.edge(&pts, 1);
                         ends.push(pts.first().copied().zip(pts.last().copied()));
                     }
                     wire_loops(&ends, base, &mut other);
+                    add_points(&mut s.points, &snap, body_index);
                 }
             }
         }
@@ -445,6 +594,18 @@ impl SetupScene {
             .union(&s.stock.unwrap_or(Bounds::EMPTY));
         s.bounds = (!b.is_empty()).then_some(b);
         s
+    }
+}
+
+/// Adds `pts` of body `body` to the Measure points, without repeats, up to
+/// [`MAX_SNAP`] in all.
+fn add_points(out: &mut Vec<MeasurePoint>, pts: &[Point3], body: u32) {
+    let mut seen = std::collections::BTreeSet::new();
+    for p in pts {
+        let key = arr(*p).map(|v| (v * 1e4).round() as i64);
+        if out.len() < MAX_SNAP && seen.insert(key) {
+            out.push(MeasurePoint { at: arr(*p), body });
+        }
     }
 }
 

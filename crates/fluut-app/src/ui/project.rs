@@ -233,8 +233,9 @@ pub fn intercept_close(ctx: &egui::Context, jobs: &Jobs, state: &mut UiState) {
 /// journal; nothing is opened until the answer, and Not now leaves the
 /// journal where it is.
 pub fn recovery_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &UiState) {
-    // The unsaved-changes question of the project that is open comes first.
-    if state.pending.is_some() {
+    // The unsaved-changes question of the project that is open comes first,
+    // and the crash report dialog of a restart after a crash.
+    if state.pending.is_some() || state.crash.shown().is_some() {
         return;
     }
     let Some(offer) = jobs.recovery.clone() else {
@@ -288,7 +289,9 @@ pub fn recovery_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &UiState) {
 /// §1.9): Open read-only or Cancel, and Take over when the lock cannot be
 /// checked. Keys: O, T, C and Esc. Nothing is opened until the answer.
 pub fn lock_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &UiState) {
-    if state.pending.is_some() {
+    // After the unsaved-changes question and the crash report dialog, as
+    // the recovery question; an open offers one of the two, never both.
+    if state.pending.is_some() || state.crash.shown().is_some() {
         return;
     }
     let Some(offer) = jobs.locked.clone() else {

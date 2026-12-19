@@ -6,7 +6,14 @@
 //! ```text
 //! cargo xtask screenshots              # or:
 //! cargo run -p fluut-app --example screenshots -- [<out-dir>] [--list]
+//! cargo xtask screenshots --check      # writes nothing; fails on drift
 //! ```
+//!
+//! `--check` runs every shot and compares the picture with the committed one
+//! in `docs/wiki/images/` byte for byte. It lists the pictures that differ (or
+//! are missing) and exits with an error. Run it for a change to the UI: a
+//! picture that drifts means the committed image is stale, or a shot is not
+//! deterministic.
 //!
 //! The real window runs under `egui_kittest` with its `wgpu` snapshot
 //! renderer, so the 3-D viewport is in the picture. The size, the theme (dark
@@ -31,9 +38,12 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use fluut_app::FluutApp;
 use fluut_app::dialogs::{DialogKind, Dialogs};
 use fluut_app::jobs::CalcTargets;
+use fluut_app::scene::FaceGeom;
 use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
+use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
+use fluut_app::vm::section::{SectionPlane, model_bounds};
 use fluut_model::ToolpathTypeId;
 use fluut_model::project::DisplayUnit;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -631,6 +641,119 @@ enabled = false
         },
     },
     Shot {
+        name: "crash-report",
+        shows: "The crash report dialog at the start after a crash: what happened, the report, Copy report, Open folder, Send and Dismiss",
+        crop: None,
+        run: |r| {
+            r.app().ui.post_warnings.close();
+            std::fs::create_dir_all("crashes").expect("create crash folder");
+            std::fs::write("crashes/crash-1795000000-4242.txt", CRASH_REPORT)
+                .expect("write the report");
+            r.app().ui.crash = fluut_app::vm::crash::CrashDialog::load(Path::new("crashes"));
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "measure",
+        shows: "Measure: the top of the block and the floor of its pocket picked, the depth between them on the model and in the Measure panel, with a Copy button for each value",
+        crop: None,
+        run: |r| {
+            r.app().ui.crash = Default::default();
+            r.app().ui.post_warnings.close();
+            // The block again, with no toolpaths drawn over it.
+            r.click("MODEL");
+            r.ask(DialogKind::Open, "block/block.fluut");
+            r.click("Open");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+            }
+            r.settle();
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.h.run_steps(3);
+            r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Measure")
+                .click();
+            r.h.run_steps(3);
+            let snap = r.app().jobs.snapshot.clone().expect("a project is open");
+            let scene = &snap.scenes["s1"];
+            // The faces that face up: the lowest is the pocket floor; of the
+            // highest, the widest is the top round the pocket.
+            let size = |i: usize| {
+                let r = scene.mesh.ranges[i];
+                let xs = scene.mesh.positions[r[0] as usize..r[1] as usize].iter();
+                let (lo, hi) =
+                    xs.fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+                (hi - lo) as u32
+            };
+            let mut up: Vec<(f64, u32, u32)> = scene
+                .face_geom
+                .iter()
+                .enumerate()
+                .filter_map(|(i, g)| match g {
+                    FaceGeom::Plane { point, normal } if normal[2] > 0.99 => {
+                        Some((point[2], size(i), i as u32))
+                    }
+                    _ => None,
+                })
+                .collect();
+            up.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let (floor, top) = (up[0].2, up[up.len() - 1].2);
+            let m = r.app().ui.display.measure.as_mut().expect("Measure is on");
+            m.picks = vec![MeasurePick::Face(top), MeasurePick::Face(floor)];
+            r.app().view.camera.yaw = -0.7;
+            r.app().view.camera.pitch = 0.6;
+            r.app().view.camera.distance *= 1.25;
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "section-view",
+        shows: "Section view: the block cut across X through its middle, the cut outlined and the inside of the block shown flat, with the Section view panel",
+        crop: None,
+        run: |r| {
+            r.app().ui.display.measure = None;
+            r.h.get_by_role_and_label(egui::accesskit::Role::Button, "Section view")
+                .click();
+            r.h.run_steps(3);
+            let snap = r.app().jobs.snapshot.clone().expect("a project is open");
+            let bounds = model_bounds(&snap.scenes["s1"]);
+            let s = r
+                .app()
+                .ui
+                .display
+                .section
+                .as_mut()
+                .expect("Section view is on");
+            s.set_plane(SectionPlane::X, bounds.as_ref());
+            r.h.run_steps(3);
+            r.app().view.camera.yaw = -0.5;
+            r.app().view.camera.pitch = 0.5;
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "section-stock",
+        shows: "Section view after Simulate: the simulated stock cut across X like the model, so the pockets show in profile, the inside of the stock flat grey; the toolpaths are drawn whole",
+        crop: Some((265, 260, 680, 400)),
+        run: |r| {
+            r.app().jobs.calculate(CalcTargets::All);
+            r.settle();
+            r.app().jobs.simulate("s1");
+            r.settle();
+            for _ in 0..4000 {
+                r.h.step();
+                if r.app().jobs.frame.is_some() && !r.app().jobs.is_busy() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            r.h.run_steps(4);
+            // Look at the cut face, from the side the section takes away.
+            r.app().view.camera.yaw = 0.35;
+            r.app().view.camera.pitch = 0.35;
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
         name: "project-in-use",
         shows: "Opening a project that another FluutCAM has open: Open read-only or Cancel",
         crop: Some((330, 330, 620, 220)),
@@ -655,6 +778,26 @@ enabled = false
         },
     },
 ];
+
+/// The report in the crash report shot: fixed, so the picture does not
+/// change with the version.
+const CRASH_REPORT: &str = "FluutCAM crash report
+This file stays on your computer. Nothing in it has been sent anywhere,
+and it holds no project data.
+
+Application: fluutcam
+Version: 0.2.0
+Operating system: windows x86_64
+Time (Unix seconds): 1795000000
+Crash: stack overflow
+Exit status: Windows exception code 0xC00000FD
+
+The program stopped without a Rust panic, so there is no backtrace.
+
+Last log lines (from fluutcam.log, at most 60):
+2026-11-04T11:58:02.114Z INFO  fluutcam: FluutCAM 0.2.0 on windows x86_64
+2026-11-04T11:58:02.530Z INFO  fluutcam: graphics adapter: Example GPU (DiscreteGpu, Dx12 backend)
+";
 
 const DATE: &str = "2026-11-04";
 const TIME: &str = "12:00:00";
@@ -723,7 +866,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn save_png(img: &RgbaImage, crop: Option<(u32, u32, u32, u32)>, path: &Path) {
+fn encode_png(img: &RgbaImage, crop: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
     let view;
     let img = match crop {
         Some((x, y, w, h)) => {
@@ -748,12 +891,17 @@ fn save_png(img: &RgbaImage, crop: Option<(u32, u32, u32, u32)>, path: &Path) {
             ExtendedColorType::Rgba8,
         )
         .expect("encode png");
-    std::fs::write(path, bytes).expect("write png");
+    bytes
 }
 
 fn main() {
     let mut out: Option<PathBuf> = None;
+    let mut check = false;
     for a in std::env::args().skip(1) {
+        if a == "--check" {
+            check = true;
+            continue;
+        }
         if a == "--list" {
             println!("| File | Shows |\n|---|---|");
             for s in SHOTS {
@@ -766,7 +914,9 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = std::path::absolute(out.unwrap_or_else(|| root.join("docs/wiki/images")))
         .expect("absolute out dir");
-    std::fs::create_dir_all(&out).expect("create out dir");
+    if !check {
+        std::fs::create_dir_all(&out).expect("create out dir");
+    }
     let samples = std::path::absolute(root.join("crates/fluut-cli/tests/projects"))
         .expect("absolute samples dir");
 
@@ -802,6 +952,7 @@ fn main() {
             None,
         );
     let mut rig = Rig { h, samples };
+    let mut drift: Vec<String> = Vec::new();
     rig.h.step();
     for s in SHOTS {
         (s.run)(&mut rig);
@@ -810,11 +961,38 @@ fn main() {
         rig.h.run_steps(2);
         let img = rig.h.render().expect("render the window");
         let path = out.join(format!("{}.png", s.name));
-        save_png(&img, s.crop, &path);
-        println!("{}", path.display());
+        let bytes = encode_png(&img, s.crop);
+        if check {
+            // A missing file counts as drift as well.
+            if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+                drift.push(format!("{}.png", s.name));
+            }
+        } else {
+            std::fs::write(&path, bytes).expect("write png");
+            println!("{}", path.display());
+        }
         rig.h.key_press(Key::Escape);
         rig.h.run_steps(3);
     }
     let _ = std::env::set_current_dir(&out);
     let _ = std::fs::remove_dir_all(&work);
+    if check {
+        if drift.is_empty() {
+            println!(
+                "screenshots: {} pictures match the committed ones",
+                SHOTS.len()
+            );
+        } else {
+            eprintln!(
+                "screenshots: {} of {} pictures differ from the committed ones:",
+                drift.len(),
+                SHOTS.len()
+            );
+            for d in &drift {
+                eprintln!("  {d}");
+            }
+            eprintln!("run `cargo xtask screenshots` and commit the new pictures");
+            std::process::exit(1);
+        }
+    }
 }

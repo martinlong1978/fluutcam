@@ -226,3 +226,62 @@ fn a_new_project_over_a_file_in_use_is_refused() {
     }
     assert_eq!(std::fs::read(&file).unwrap(), before);
 }
+
+/// The questions at a start after a crash, one at a time: the crash
+/// report, then who has the project open (or what to recover).
+#[test]
+fn the_crash_report_comes_first_then_one_question() {
+    use fluut_core::crash::native::NativeCrash;
+    use fluut_core::crash::{Crash, format_report, write_report_for};
+    let file = block("lock_crash_order");
+    let shown = |h: &Harness<'static, State>| {
+        [
+            "FluutCAM stopped unexpectedly",
+            "Recover unsaved changes?",
+            "Project in use",
+        ]
+        .map(|l| h.query_by_label(l).is_some())
+    };
+    // An unsaved change in the journal, and the project in use.
+    let mut first = Jobs::start_with(|| {}, true);
+    first.open(file.clone());
+    first.wait();
+    first.add_setup(fluut_model::project::SetupKind::ThreeAxis, None);
+    first.wait();
+    let report = |dir: &Path| {
+        let crash = Crash::Native(NativeCrash {
+            kind: "abort",
+            status: "test".into(),
+        });
+        let text = format_report("fluutcam", 1, &crash, None);
+        write_report_for(dir, 1, 2, &text).unwrap();
+    };
+    let start = |dir: &Path| {
+        let mut h = persisting();
+        h.step();
+        app(&mut h).ui.crash = crate::vm::crash::CrashDialog::load(dir);
+        app(&mut h).jobs.open(file.clone());
+        settle(&mut h);
+        h.run_steps(2);
+        h
+    };
+    let crashes = temp("lock_crash_folder");
+    report(&crashes);
+    let mut h = start(&crashes);
+    assert_eq!(shown(&h), [true, false, false]);
+    // Esc answers the crash report only.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!(shown(&h), [false, false, true]);
+    assert!(app(&mut h).jobs.locked.is_some());
+    drop(h);
+    // The owner ends without closing the project: its journal stays, so
+    // what to recover is asked instead.
+    drop(first);
+    report(&crashes);
+    let mut h = start(&crashes);
+    assert_eq!(shown(&h), [true, false, false]);
+    h.get_by_label("Dismiss").click();
+    h.run_steps(3);
+    assert_eq!(shown(&h), [false, true, false]);
+}

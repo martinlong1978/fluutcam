@@ -29,7 +29,7 @@ A new project (**New project**, **Ctrl+N**) is saved at once, empty, so the file
 FluutCAM keeps every toolpath it calculates in the folder `name.fluut-cache` beside the project file. When you open the project again, the toolpaths whose settings, tools, model and machine have not changed since are there at once: drawn, with their times and messages, and marked done in the Browser. You do not have to calculate them again.
 
 - A toolpath is written to the folder as soon as it is calculated, so a crash does not lose it. **Save** also writes any that are missing, such as after **Save as** to a new folder.
-- A kept toolpath is only used when everything it was calculated from is the same: the project's settings for it and its Setup, the tool, the model files, the project's machine definition, and the FluutCAM version. Anything else, such as a project file edited in a text editor, a changed machine or a newer FluutCAM, makes it **Not calculated**, and you calculate it as usual. An out-of-date toolpath is never shown as done.
+- A kept toolpath is only used when everything it was calculated from is the same: the project's settings for it and its Setup, the tool, the model files, the project's machine definition, and the FluutCAM build. Anything else, such as a project file edited in a text editor, a changed machine or a newer FluutCAM, makes it **Not calculated**, and you calculate it as usual. An out-of-date toolpath is never shown as done.
 - The post you choose does not change a toolpath, so changing the post keeps them. The checks that depend on the post, and on the feeds and speeds, are made again every time.
 - The folder looks after its size. On **Save**, it deletes the toolpaths the project no longer uses once they have not been used for 7 days, and the oldest of those as soon as they take more than 256 MB. The toolpaths the project uses now are always kept.
 - You can delete the folder at any time: you lose only the time it takes to calculate again. A damaged or unreadable file in it is ignored (the log says so) and the toolpath is calculated again; it never stops a project from opening. Leave `*.fluut-cache` out of version control.
@@ -38,7 +38,7 @@ FluutCAM keeps every toolpath it calculates in the folder `name.fluut-cache` bes
 
 A project can be changed by one FluutCAM window at a time. While a window has a project open, FluutCAM keeps a lock file, `name.fluut.lock`, beside it, which says who has it open: the user, the computer, the process number and since when. This works for two windows on one computer, and for two people opening one project on a network share.
 
-When you open a project that another window has open, FluutCAM does not open it at once. It asks **Project in use**, names who has it open, and offers:
+When you open a project that another window has open, FluutCAM does not open it at once. It asks **Project in use**, names who has it open, and offers the choices below. (If FluutCAM crashed the last time, its crash report shows first.)
 
 - **Open read-only** (the default button, or press **O**) opens it so you can look at it, calculate and simulate. The title bar shows **(read-only)**. You can change it, but **Save** asks for a new file name (as **Save as**), so the other window's work is never overwritten. After you save it under a new name, that file is yours, as any project.
 - **Cancel** (or press **Esc** or **C**) opens nothing.
@@ -103,7 +103,7 @@ The journal is tied to one version of the project file. If the file was changed 
 **If something else goes wrong.**
 
 - If a save goes wrong, the previous version is in `name.fluut.bak`. Rename it to `name.fluut` to go back.
-- Crash reports are written to a folder on your computer and sent nowhere: `%LOCALAPPDATA%\FluutCAM\crashes` on Windows, `~/Library/Application Support/FluutCAM/crashes` on macOS, `~/.local/share/fluutcam/crashes` on Linux. If FluutCAM crashes, please look at the report and send it with a description if you are willing to; it holds the error, the version and your operating system, and no project data.
+- Crash reports are written to a folder on your computer and sent nowhere: `%LOCALAPPDATA%\FluutCAM\crashes` on Windows, `~/Library/Application Support/FluutCAM/crashes` on macOS, `~/.local/share/fluutcam/crashes` on Linux. After a crash the window shows the report at its next start, before the recovery question. If you are willing to, send it with **Send…**, which opens a new GitHub issue in your browser and puts the report on the clipboard for you to read and paste. It holds the error, the version, your operating system and the last lines of the log, and no project data. See [Troubleshooting](Troubleshooting#crash-reports).
 - The journal sits beside the project and holds only your changes to the project file, not the model files; those are already in the project folder. If you keep projects in version control, leave `*.fluut-autosave`, `*.fluut.lock` and `*.fluut-cache` out of it.
 
 See [Known limits](Known-Limits).

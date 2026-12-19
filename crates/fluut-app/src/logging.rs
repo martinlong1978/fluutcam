@@ -74,6 +74,12 @@ pub fn log_dir() -> Option<PathBuf> {
     ))
 }
 
+/// The log file of this user's window, or `None` when the data folder is
+/// unknown. The crash watcher reads its end after a crash.
+pub fn log_file() -> Option<PathBuf> {
+    log_dir().map(|d| d.join(FILE_NAME))
+}
+
 /// Makes `dir`, moves the last log to [`PREVIOUS_FILE_NAME`] (replacing the
 /// one before it) and opens a new [`FILE_NAME`]. When the last log cannot be
 /// moved (another FluutCAM still writes it, say), the new lines are added to

@@ -38,7 +38,7 @@ The view cube in the top-right corner of the viewport turns the view to the stan
 |---|---|
 | **F2** | Rename the selected Setup or toolpath (the ribbon's **Rename**) |
 | **Del** | Delete the selected Setup or toolpath (the ribbon's **Delete**; undo brings it back) |
-| **Esc** | In pick mode: leave it. While renaming: cancel the rename |
+| **Esc** | In pick mode: leave it. While renaming: cancel the rename. While Section view waits for a face: stop waiting. Otherwise, while Measure is on: end Measure |
 
 F2 and Del do nothing while you type in a box, while you rename, or in pick mode. Click a row of the Browser first, so the selection is the one you mean.
 

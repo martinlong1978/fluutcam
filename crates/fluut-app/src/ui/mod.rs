@@ -9,6 +9,7 @@
 
 mod about;
 mod browser;
+mod crash;
 mod guide;
 mod handles;
 mod help;
@@ -16,6 +17,7 @@ mod icons;
 mod inspector;
 mod linked;
 mod machines;
+mod model_tools;
 mod post_import;
 mod post_warnings;
 mod project;
@@ -142,6 +144,13 @@ pub struct UiState {
     /// What the last right click in the viewport hit: `Some(Background)`
     /// when nothing, so the menu is the background's; `None` otherwise (#27).
     pub viewport_menu: Option<crate::vm::ribbon::Target>,
+    /// The crash report dialog after a restart (#67).
+    pub crash: crate::vm::crash::CrashDialog,
+    /// Opens a folder or an address on the desktop; tests replace it.
+    pub open_external: fn(&std::ffi::OsStr) -> std::io::Result<()>,
+    /// Hidden bodies, Measure and Section view: how the viewport shows the
+    /// model, never saved in the project (#61).
+    pub display: crate::vm::Display,
 }
 
 impl Default for UiState {
@@ -184,6 +193,9 @@ impl Default for UiState {
             view_roll: 0.0,
             path_frame: crate::scene::PathFrame::Part,
             viewport_menu: None,
+            crash: Default::default(),
+            open_external: crate::desktop::open,
+            display: Default::default(),
         }
     }
 }
@@ -281,6 +293,13 @@ impl FluutApp {
         self
     }
 
+    /// Looks for crash reports in `dir` that the user has not been shown;
+    /// the newest opens in the crash report dialog (#67).
+    pub fn with_crash_reports(mut self, dir: &std::path::Path) -> FluutApp {
+        self.ui.crash = crate::vm::crash::CrashDialog::load(dir);
+        self
+    }
+
     /// Replaces the worker, for a test that needs its journal on or off.
     #[cfg(test)]
     pub(crate) fn with_jobs(mut self, jobs: Jobs) -> FluutApp {
@@ -323,7 +342,11 @@ impl FluutApp {
                 s.project.setup(id).is_some()
             }
             Selection::Toolpath(id) => s.project.toolpath(id).is_some(),
+            Selection::Body(id) => crate::vm::bodies::all(&s).contains(id),
         };
+        // Bodies no longer in the model are not hidden any more.
+        let all = crate::vm::bodies::all(&s);
+        self.ui.display.hidden.retain(|b| all.contains(b));
         if !valid {
             self.ui.selection = s
                 .project
@@ -355,6 +378,7 @@ impl FluutApp {
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
         self.keep_pick(ui.ctx());
+        self.keep_display(ui.ctx());
         project::intercept_close(ui.ctx(), &self.jobs, &mut self.ui);
         if let Some(p) = self.dialogs.poll() {
             use crate::dialogs::DialogKind as K;
@@ -475,6 +499,7 @@ impl FluutApp {
         about::show(ui.ctx(), &mut self.ui);
         updates::settings(ui.ctx(), &mut self.ui, &mut self.updates);
         updates::prompt(ui.ctx(), &mut self.updates);
+        crash::show(ui.ctx(), &mut self.ui);
     }
 
     /// Pick mode ends with Esc, and when its toolpath is no longer the
@@ -491,6 +516,32 @@ impl FluutApp {
         };
         if esc || p.done || elsewhere {
             self.ui.pick = None;
+        }
+    }
+
+    /// One tool on the model at a time: a field's pick ends Measure and a
+    /// section's face pick. Esc ends a section's face pick, else Measure.
+    fn keep_display(&mut self, ctx: &egui::Context) {
+        let d = &mut self.ui.display;
+        if self.ui.pick.is_some() {
+            d.measure = None;
+            if let Some(s) = &mut d.section {
+                s.picking = false;
+            }
+            return;
+        }
+        let picking = d.section.as_ref().is_some_and(|s| s.picking);
+        if (!picking && d.measure.is_none()) || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            match d.section.as_mut().filter(|s| s.picking) {
+                Some(s) => {
+                    s.picking = false;
+                    s.refused = None;
+                }
+                None => d.measure = None,
+            }
         }
     }
 

@@ -409,6 +409,9 @@ pub fn highlight(
         }
         h.hover_face = hover.faces.first().copied();
         h.hover_edge = hover.edges.first().copied();
+    } else if let Selection::Body(id) = sel {
+        // A body selected in the Browser lights up (#61).
+        indices(scene, &Sel::Body(id.clone()), &mut h);
     } else if let Selection::Toolpath(id) = sel
         && let Some((_, t)) = s.project.toolpath(id)
     {

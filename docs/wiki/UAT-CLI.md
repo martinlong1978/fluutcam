@@ -212,7 +212,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 
 ### UAT-CLI-26 The command line uses the kept toolpaths
 
-- **Preconditions:** UAT-PRJ-36 done: `block.fluut` with its `block.fluut-cache` folder. A second copy of `block` in another folder, never opened in the window.
+- **Preconditions:** UAT-PRJ-42 done: `block.fluut` with its `block.fluut-cache` folder. A second copy of `block` in another folder, never opened in the window.
 - **Steps:**
   1. Run `fluut calc block.fluut` in the first folder.
   2. Run `fluut calc block.fluut` in the second folder, twice, and list that folder.

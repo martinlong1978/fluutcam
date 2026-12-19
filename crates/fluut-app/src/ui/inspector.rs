@@ -10,8 +10,8 @@ use crate::jobs::Edit;
 use crate::jobs::Jobs;
 use crate::text::{data, tr, tr_args};
 use crate::vm::inspector::{
-    DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, height_edit, number_edit,
-    points_edit, tool_edit, value_edit,
+    BodyVm, DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, height_edit,
+    number_edit, points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
 use crate::vm::ribbon::{RibbonVm, Target};
@@ -45,7 +45,38 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
         }
         InspectorVm::Setup(s) => setup(ui, (jobs, state, dialogs), &s, &p),
         InspectorVm::Toolpath(t) => toolpath(ui, (jobs, state, dialogs), &t, &p),
+        InspectorVm::Body(b) => body(ui, (jobs, state, dialogs), &b, &p),
     }
+}
+
+/// A body of the model (#61): Hide or Show, Isolate and Show all, whether
+/// the viewport shows it, then what it is.
+fn body(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+    b: &BodyVm,
+    p: &Palette,
+) {
+    let (jobs, state, dialogs) = run_with;
+    ui.heading(&b.title);
+    inspector_commands(ui, (jobs, state, dialogs));
+    let shown = if state.display.hidden.contains(&b.id) {
+        "body-hidden"
+    } else {
+        "body-shown"
+    };
+    ui.label(egui::RichText::new(tr(shown)).color(c(p.weak_text)));
+    ui.separator();
+    egui::Grid::new(("body", &b.id))
+        .num_columns(2)
+        .spacing(GRID_SPACING)
+        .show(ui, |ui| {
+            for (k, v) in &b.info {
+                ui.label(egui::RichText::new(k).color(c(p.weak_text)));
+                ui.label(v);
+                ui.end_row();
+            }
+        });
 }
 
 /// The widths that line the Setup editor's rows up: the label column of

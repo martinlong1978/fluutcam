@@ -16,8 +16,9 @@ units = "mm"
 decimal_char = "."
 extension = "gcode"
 line_ending = "lf"
-comment_start = "("
-comment_end = ")"
+
+[comments]
+styles = ["parentheses"]
 
 [words.F]
 prefix = "F"
