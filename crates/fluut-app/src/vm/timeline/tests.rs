@@ -96,6 +96,7 @@ fn a_toolpath_with_no_result_has_no_time_and_the_total_says_so() {
     assert!(p.clips.iter().all(|c| c.status == RowStatus::NotCalculated));
     assert_eq!((p.duration, p.missing), (0.0, 3));
     assert_eq!(p.total, "No time yet");
+    assert_eq!(p.length, "");
     assert_eq!(p.time_text(Some(Spot { clip: 1, t: 0.0 })), p.total);
     // One calculated: the total is at least that.
     let mut j = opened("block");
@@ -103,7 +104,8 @@ fn a_toolpath_with_no_result_has_no_time_and_the_total_says_so() {
     j.wait();
     let p = program(&j);
     assert_eq!(p.missing, 2);
-    assert_eq!(p.total, format!("≥ {}", clock(p.duration)));
+    assert_eq!(p.total, format!("{}+", clock(p.duration)));
+    assert!(p.length.ends_with(" mm+"), "{}", p.length);
 }
 
 #[test]
@@ -174,9 +176,9 @@ fn markers_show_tool_changes_index_moves_and_clamps() {
 /// by time.
 #[test]
 fn the_layout_keeps_a_smallest_clip_and_shares_the_rest_by_time() {
-    let p = made_of(&[100.0, 0.0, 300.0]);
+    let p = made_of(&[100.0, 1.0, 300.0]);
     let l = Layout::new(&p, 822.0);
-    assert_eq!(l.width, 822.0);
+    assert!((l.width - 822.0).abs() < 0.01);
     let w: Vec<f32> = l.clips.iter().map(|c| c[1] - c[0]).collect();
     assert_eq!(w[1], MIN_CLIP);
     assert!(
@@ -185,7 +187,25 @@ fn the_layout_keeps_a_smallest_clip_and_shares_the_rest_by_time() {
     );
     // Clips touch: no gap within a Setup.
     assert_eq!(l.clips[0][1], l.clips[1][0]);
-    assert_eq!(l.clips[2][1], 822.0);
+    assert_eq!(l.clips[2][1], l.width);
+}
+
+/// A toolpath with no time has room for a name while there is some; with
+/// no times at all the toolpaths share the strip.
+#[test]
+fn toolpaths_with_no_time_are_readable() {
+    let widths = |d: &[f64], view: f32| -> Vec<f32> {
+        let l = Layout::new(&made_of(d), view);
+        assert!((l.width - view).abs() < 0.01 || l.width > view, "{l:?}");
+        l.clips.iter().map(|c| c[1] - c[0]).collect()
+    };
+    assert_eq!(widths(&[0.0; 4], 800.0), [200.0; 4]);
+    let w = widths(&[0.0, 50.0, 0.0, 50.0], 1000.0);
+    assert_eq!((w[0], w[2]), (NO_TIME, NO_TIME));
+    assert_eq!(w[1], w[3]);
+    let mut d = vec![0.0; 100];
+    d[0] = 10.0;
+    assert!(widths(&d, 900.0).iter().all(|w| *w >= MIN_CLIP));
 }
 
 #[test]

@@ -45,7 +45,7 @@ pub struct Timeline {
     pub strip: Strip,
     /// Where the playhead was put with no simulation.
     pub at: Option<At>,
-    /// Height of the strip in the last frame, points.
+    /// Height of the strip in the last frame, points, for the tests.
     pub height: f32,
     /// How often the program was built, for the tests.
     pub built: u64,
@@ -187,6 +187,9 @@ fn fold(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState, p: &Palette) {
 fn totals(ui: &mut egui::Ui, program: &Program, at: Option<Spot>, p: &Palette) {
     ui.label(program.time_text(at))
         .on_hover_text(&program.totals_tip);
+    if program.length.is_empty() {
+        return;
+    }
     ui.label(egui::RichText::new(&program.length).color(c(p.weak_text)))
         .on_hover_text(&program.totals_tip);
 }
@@ -305,14 +308,9 @@ fn setups(
             let label = tr_args("timeline-setup-label", &[("name", &g.label)]);
             egui::WidgetInfo::selected(egui::WidgetType::Button, true, false, label)
         });
-        let on = state.selection == item;
-        let fill = if on {
-            ui.visuals().selection.bg_fill
-        } else {
-            c(cx.p.raised)
-        };
-        ui.painter().rect_filled(rect, 3.0, fill);
-        if r.hovered() {
+        ui.painter().rect_filled(rect, 3.0, c(cx.p.raised));
+        // An outline only: a Setup can be as wide as the window.
+        if state.selection == item || r.hovered() {
             outline(ui, rect, c(brand::CUTTER_ORANGE));
         }
         // The name stays in view while its Setup is.

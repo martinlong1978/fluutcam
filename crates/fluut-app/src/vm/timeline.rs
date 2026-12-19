@@ -28,6 +28,8 @@ use std::ops::Range;
 pub const MIN_CLIP: f32 = 22.0;
 /// The width of a Setup with no toolpaths: room for a name.
 pub const EMPTY_GROUP: f32 = 72.0;
+/// The width of a toolpath with no time, where there is room: for a name.
+pub const NO_TIME: f32 = 96.0;
 /// The space between Setups.
 pub const GROUP_GAP: f32 = 6.0;
 /// When the smallest clips alone fill the view, the strip is this much
@@ -146,7 +148,7 @@ fn time_text(secs: f64, missing: usize) -> String {
     match missing {
         0 => clock(secs),
         _ if secs <= 0.0 => tr("timeline-no-time"),
-        _ => tr_args("timeline-at-least", &[("time", &clock(secs))]),
+        _ => tr_args("timeline-at-least", &[("value", &clock(secs))]),
     }
 }
 
@@ -269,7 +271,11 @@ impl Program {
         }
         let unit = s.project.units;
         p.total = time_text(p.duration, p.missing);
-        p.length = length_text(cut + rapid, unit);
+        p.length = match (length_text(cut + rapid, unit), p.missing) {
+            _ if cut + rapid <= 0.0 => String::new(),
+            (all, 0) => all,
+            (some, _) => tr_args("timeline-at-least", &[("value", &some)]),
+        };
         p.totals_tip = tr_args(
             "timeline-totals",
             &[
@@ -370,7 +376,9 @@ pub struct Layout {
 
 impl Layout {
     /// Fits the program to a view `view` points wide: each clip as wide as
-    /// its share of the time, but at least [`MIN_CLIP`].
+    /// its share of the time, but at least [`MIN_CLIP`]. Those with no time
+    /// are [`NO_TIME`] wide, less when they would take over half the view;
+    /// with no times at all they share it.
     pub fn new(p: &Program, view: f32) -> Layout {
         let n = p.clips.len();
         let empty = p.groups.iter().filter(|g| g.clips.is_empty()).count();
@@ -384,7 +392,16 @@ impl Layout {
         }
         // Points per second: the shortest clips are MIN_CLIP wide, the
         // others share what is left.
+        let untimed = p.clips.iter().filter(|c| c.end <= c.start).count();
+        let unknown = if untimed == n {
+            room / n.max(1) as f32
+        } else {
+            (room / (2 * untimed.max(1)) as f32).min(NO_TIME)
+        }
+        .max(MIN_CLIP);
+        room -= untimed as f32 * unknown;
         let mut d: Vec<f64> = p.clips.iter().map(|c| c.end - c.start).collect();
+        d.retain(|d| *d > 0.0);
         d.sort_by(f64::total_cmp);
         let mut time: f64 = d.iter().sum();
         let mut left = f64::from(room);
@@ -408,8 +425,12 @@ impl Layout {
             }
             let start = x;
             for c in &p.clips[g.clips.clone()] {
-                let w = ((c.end - c.start) * scale) as f32;
-                let right = x + w.max(MIN_CLIP);
+                let w = if c.end > c.start {
+                    (((c.end - c.start) * scale) as f32).max(MIN_CLIP)
+                } else {
+                    unknown
+                };
+                let right = x + w;
                 l.clips.push([x, right]);
                 x = right;
             }

@@ -1,6 +1,6 @@
 # UAT: Simulation
 
-Tests of simulating a calculated Setup, the playback controls, the colours and the findings. Part of the [user acceptance tests](UAT). Test files: the `block`, `ridge`, `dome` and `shaft` projects. These tests need the 3-D viewport; if the viewport is off, run only UAT-SIM-08 and UAT-SIM-09.
+Tests of simulating a calculated Setup, the playback controls, the colours, the findings and the timeline. Part of the [user acceptance tests](UAT). Test files: the `block`, `ridge`, `dome`, `flipside` and `shaft` projects. These tests need the 3-D viewport; if the viewport is off, run only UAT-SIM-08 and UAT-SIM-09.
 
 ---
 
@@ -231,4 +231,68 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
   2. Click the gouge row of "Square finish".
   3. Set **Colour** to **Rest material** and turn the view to look at the square section halfway between its top and its side.
 - **Expected:** Step 1: an error `sim.gouge` on "Square finish", "gouges the part by up to" about 0.3 to 0.35 mm, at places whose Y and Z are about equal. Step 2: the view moves to a place on the square section about halfway round between the top and the side (A about 45°), not on the top or on a side. Step 3: a band in the gouge colour runs along the square section there; elsewhere the square section looks as in UAT-SIM-19.
+- [ ] Pass
+
+### UAT-SIM-24 The timeline shows the program
+
+- **Preconditions:** `flipside` open, nothing calculated, the window at least 900 points high.
+- **Steps:**
+  1. Look at the strip along the bottom of the window.
+  2. Click **Calculate all** and wait for it to end.
+  3. Hover each toolpath on the strip, the round "A" markers on the line, and the totals at the left.
+  4. Change **Stepover** of "Window, top half" in the inspector. Then disable "Top pocket" from its menu in the Browser.
+  5. Switch to the light theme and back.
+- **Expected:** Step 1: two Setups, "Top · A0°" and "Bottom · A180°", with two toolpaths each, in the Browser's order and with the same marks as there; the totals say "No time yet". Step 2: the marks turn as in the Browser, the clips get widths by their times, and the totals show a time and a length in mm. Step 3: tooltips with the full name, type, tool, state, time and length; "Index move to A180°"; and cutting and rapid length. Step 4: the changed toolpath is an amber outline with the Browser's amber ring, the toolpaths after it have the same marks as in the Browser, and the totals end in "+"; the disabled one has the slashed circle. Step 5: everything on the strip is readable in both themes, and no text runs out of its clip.
+- [ ] Pass
+
+### UAT-SIM-25 Select and open menus on the timeline
+
+- **Preconditions:** `block` open.
+- **Steps:**
+  1. Click "Pocket floor raster" on the timeline.
+  2. Right-click "Cut out" on the timeline, then right-click it in the Browser.
+  3. On the timeline's menu of "Cut out" choose **Disable**, then press **Ctrl+Z**.
+  4. Right-click the Setup bar "Top".
+- **Expected:** Step 1 selects the toolpath in the Browser, the inspector and the viewport. Step 2: both menus have the same entries. Step 3: "Cut out" is disabled in both places, and one undo brings it back. Step 4: the Setup's menu, as in the Browser.
+- [ ] Pass
+
+### UAT-SIM-26 Scrub a simulation from the timeline
+
+- **Preconditions:** `flipside` open and calculated. Both Setups simulated: select "Top" and click **Simulate**, then the same for "Bottom".
+- **Steps:**
+  1. On the **Simulate** stage, open the **Simulation** tab. Drag along the line of the timeline inside "Bottom".
+  2. Drag on from "Bottom" into "Top".
+  3. Move the slider of the Simulation tab, click **Step back**, then **Play**.
+- **Expected:** Step 1: the stock and the tool in the viewport follow the drag, and the slider moves with the playhead. Step 2: the view changes to "Top" with its own stock, without a new simulation. Step 3: the playhead of the timeline moves with each of them. The time at the left of the strip counts from the start of the program, so in "Bottom" it is larger than the time in the Simulation tab by the time of "Top".
+- [ ] Pass
+
+### UAT-SIM-27 Scrub without a simulation
+
+- **Preconditions:** `block` open and calculated, not simulated.
+- **Steps:**
+  1. On the **Toolpaths** stage, drag along the line of the timeline from one end to the other.
+  2. Do the same on the **Simulate** stage.
+- **Expected:** The toolpath under the playhead is selected as you go: bright in the viewport, and marked in the Browser and on the timeline. The status bar shows no job, and no stock appears.
+- [ ] Pass
+
+### UAT-SIM-28 Fold the timeline
+
+- **Preconditions:** `block` open, a window that keeps settings between runs.
+- **Steps:**
+  1. Click the arrow beside **Timeline**. Then click the arrow again.
+  2. On the **Simulate** stage click **Timeline** in the **Show** group.
+  3. Press **Ctrl+K**, type `timeline` and press Enter. Do it once more.
+  4. Close FluutCAM and start it again with a project.
+  5. Open the timeline. Make the window very low (about 600 points), then high again.
+- **Expected:** Steps 1 to 3: the strip changes between the whole strip and one line with the time and the length, and the viewport gets the room. The ribbon button is pressed while the whole strip shows. Step 4: it is still folded. Step 5: in the low window the strip is one line, its arrow and the command are greyed out, and the tooltip says the window is too low; with the height the strip comes back.
+- [ ] Pass
+
+### UAT-SIM-29 A long program on the timeline
+
+- **Preconditions:** `block` open and calculated. Duplicate "Pocket floor raster" about 60 times (right-click, **Duplicate**) and click **Calculate all**.
+- **Steps:**
+  1. Turn the mouse wheel over the timeline.
+  2. Select the last toolpath in the Browser.
+  3. Hover some of the narrow clips. Drag along the line.
+- **Expected:** Step 1: the strip scrolls sideways; every clip shows its mark. Step 2: the strip scrolls to the selected clip. Step 3: tooltips give the full names, and the window stays smooth while you drag.
 - [ ] Pass

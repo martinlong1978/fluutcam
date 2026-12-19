@@ -55,7 +55,7 @@ pub struct UiState {
     pub panels: PanelLayout,              // per stage; persisted in settings
     pub camera: Camera,
     pub display: DisplayOptions,          // toolpath colouring mode, visibility, section view
-    pub timeline: TimelineState,          // playhead, zoom
+    pub timeline: Timeline,               // folded or not, playhead without a simulation, layout cache (§7)
     pub notifications: Vec<Notification>,
 }
 ```
@@ -194,9 +194,28 @@ variants.
 
 ## 7. Timeline (v1, OQ-20)
 
-`TimelineVM` = list of Setups → toolpath clips with start time and duration (D11 §6), markers
-(tool change, index, clamp). Scrubbing sets `timeline.playhead` and, on the Simulate tab, asks
-`fluut-sim` for the stock at that time (D11 §4). Reordering by dragging clips is not in v1.
+The strip above the status bar (#59). `vm::timeline` has no `egui` in it; `ui::timeline` paints it.
+
+- **`Program`**: the Setups as groups and every toolpath as a clip in machining order, with start
+  and end in its Setup's time, markers (tool change, index move, clamp, unclamp) and totals. It is
+  built once per snapshot. The times are those of the Setup's simulation when there is a current
+  one, else `Snapshot::times` (D11 §6), which the simulation also plays: there is no second
+  estimate. A clip's status is the Browser's `RowStatus`.
+- **`Layout`**: the place of each clip, worked out once per width. Widths follow the time, with a
+  smallest width; a clip with no time has a fixed one. When the smallest widths do not fit, the
+  strip scrolls. Hit testing, the clips in view and the playhead's place are binary searches, so a
+  frame touches only the clips in view. There is no zoom.
+- **One playhead**: in a simulated Setup it is `Playback`, which the Simulation tab and the ribbon
+  also move. Otherwise it is where the last scrub put it, or the start of the selection.
+- **Scrubbing** (`Scrub::to`): moves the simulation of a simulated Setup, and asks the worker for
+  the stock at that time (D11 §4). On the Simulate stage the selection stays, or goes to the Setup
+  scrubbed into. On other stages, and with no simulation, it selects the toolpath under the
+  playhead. It never starts a job.
+- Clicks and context menus are the Browser row's (#27). **Timeline** (`view.timeline`) folds the
+  strip to one line; the choice is in the settings (`[timeline] folded`). Below 700 points of
+  window height the strip is one line whatever the choice.
+- Clamp markers show when the machine's rotary axis has a `clamp` code. Reordering by dragging
+  clips is not in v1.
 
 ## 8. Background work display
 

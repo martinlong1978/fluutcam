@@ -135,7 +135,11 @@ The bottom strip shows the program as a sequence of clips, like a video editor t
 Setups as groups, Toolpaths as clips whose width is the estimated machining time.
 
 - Scrubbing the timeline moves the simulation to that point (Simulate tab) or highlights the
-  toolpath under the playhead (other tabs).
+  toolpath under the playhead (other tabs), by selecting it. The timeline and the playback controls
+  have one playhead, so where the Setup is simulated the simulation follows on every tab. Scrubbing
+  never starts a calculation or a simulation; with nothing simulated it highlights.
+- Clips have the status marks of the browser (§8.6). One without a current result has no time, a
+  fixed width, and is left out of the totals, which then say so.
 - Tool changes, index moves and clamp events show as markers.
 - Dragging a clip reorders toolpaths, with the same rules as the browser (after v1).
 - Total and per-setup estimated time are shown. The estimate uses machine feed limits and

@@ -22,7 +22,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import** and **Update linked model**. Open, Save as and Import open your system's file dialog. The **Body visibility** group has **Hide body** (or **Show body**), **Isolate** and **Show all**; the **Inspect** group has **Measure** and **Section view**. See [Inspect the model](Inspect-the-Model).
 - **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**. For a rotary Setup the **Show** group has **Machine axes**, which draws its toolpaths as the machine moves instead of wrapped round the part ([Calculate and simulate](Calculate-and-Simulate#rotary-toolpaths)); the button looks pressed while it is on.
-- **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward), and for a rotary Setup **Machine axes**.
+- **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward). The **Show** group has **Timeline**, which opens the [timeline](#timeline) or folds it to one line, and for a rotary Setup **Machine axes**.
 - **Post**: **Post** and the list of posts.
 - **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, and **Edit machine…** opens it at the selected Setup's machine; there you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). Tools and Posts are greyed out ("Coming soon"): browsing and editing those libraries is not built yet.
 - **Job**: **Cancel**, available while a job runs.
@@ -36,6 +36,8 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 | **Inspector** (right) | The details of the selection, and where you change toolpath settings. |
 | **Messages** (below the viewport) | Warnings and errors from calculating, per toolpath. |
 | **Simulation** (a tab beside Messages) | Playback of the cut. |
+
+**Timeline.** The strip under the panels shows the whole program in machining order, with its time and length. See [Timeline](#timeline).
 
 **Status bar.** The bottom line. It says what the program last did ("Calculated 3 toolpaths"), shows a progress bar and a **Cancel** button while a job runs, and turns red when a job fails. If you have asked for update checks, it also says when a newer version exists.
 
@@ -165,6 +167,33 @@ If a setting has a problem, the message appears right under it, in amber for a w
 ![The Simulation tab](images/simulated.png)
 
 **Simulation** is empty until you simulate a Setup. See [Calculate and simulate](Calculate-and-Simulate).
+
+## Timeline
+
+![The timeline of a job of two Setups](images/timeline.png)
+
+The strip along the bottom of the window shows the whole program from left to right. It is there as soon as a project is open.
+
+- **Setups** are the bars at the top, each with its name, its index angle if it has one, and its estimated time.
+- **Toolpaths** are the clips under them, in machining order. A clip is as wide as the toolpath's estimated time, but never too narrow for its mark. The mark at its left is the same as in the [Browser](#browser), with the same meaning. A clip with no current result is an outline: amber when its inputs have changed, red when it cannot be calculated, grey when it is disabled or not calculated yet. Those have no time, so their width says nothing.
+- The **line** under the clips has the playhead (the orange dot), a tick where each toolpath starts, and markers for what the machine does between toolpaths:
+
+| Marker | Meaning |
+|---|---|
+| Diamond | Tool change |
+| Ring with an A | Index move: the rotary axis turns to the Setup's angle |
+| Filled square | The rotary axis is clamped (only for a machine with a **Clamp** code on its rotary axis) |
+| Open square | The rotary axis is let go, for a rotary Setup after an indexed one |
+
+- At the left are the time at the playhead and the time of the whole program, and the length of all its moves. A `+` after them means some toolpaths have no current result, so the real figure is larger. Hover to see cutting and rapid length apart, and how many toolpaths are missing. Disabled toolpaths do not count.
+
+**Click** a Setup or a toolpath to select it. **Right-click** it for the same menu as in the Browser. Hover to see its full name, type, tool, state, time and length.
+
+**Drag along the line** to move the playhead. On the Simulate stage, in a Setup you have simulated, that moves the simulation: the strip, the slider of the Simulation tab and the playback buttons are one playhead ([Calculate and simulate](Calculate-and-Simulate#simulate)). On the other stages, and in a Setup that is not simulated, it selects the toolpath under the playhead, so the viewport highlights it. Dragging never starts a calculation or a simulation.
+
+When there are more toolpaths than fit, the strip scrolls sideways with the mouse wheel. It follows the playhead and the selection.
+
+The arrow beside **Timeline**, or the **Timeline** command, folds the strip to one line with the totals. FluutCAM remembers your choice for the next start. In a window less than 700 points high the strip is always one line, to leave room for the viewport. To change the order of toolpaths, use the Browser.
 
 ## Next
 
