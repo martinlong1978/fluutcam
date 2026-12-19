@@ -542,3 +542,36 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Simulate the Setup.
 - **Expected:** In step 1 "Rotary rough" cuts 4802.4 mm with 3089.8 mm of rapids, "Square finish" 1215.8 mm with 506.7 mm and "Small diameter" 382.3 mm with 33.2 mm. (When the gaps counted the box round each face at every angle they were 4803.8 and 3092.8 mm, 1287.6 and 578.4 mm, and 382.7 and 34.3 mm; the warnings are the same as in UAT-TP-45.) In step 2 the links over the gaps keep close to the part: over a round part 1 mm (the safety distance) above it, not out at the corner of the box round it, and over the square no higher than its corners come as A turns on the way across. In step 3 there is no gouge and no rapid in the stock.
 - [ ] Pass
+
+### UAT-TP-52 Open the command palette and run a command
+
+- **Preconditions:** The `block` project is open and the toolpath "Cut out" is selected in the Browser.
+- **Steps:**
+  1. Press **Ctrl+K** (**Cmd+K** on macOS).
+  2. Type `dupl`.
+  3. Press **Enter**.
+  4. Click **Commands** on the title bar, then press **Esc**.
+  5. Press **Ctrl+K**, then **Ctrl+K** again.
+- **Expected:** In step 1 the palette opens over the window with the cursor in its search box, and lists the commands with their keys (**Save** shows **Ctrl+S**, **Rename** shows **F2**, **Delete** shows **Del**). In step 2 only **Duplicate** is left. In step 3 the palette closes and "Cut out" is copied just after itself, as with the **Duplicate** button, and one **Undo** removes the copy. In step 4 the button opens the palette and **Esc** closes it. In step 5 the second press closes it.
+- [ ] Pass
+
+### UAT-TP-53 Searching and the keys of the palette
+
+- **Preconditions:** The `block` project is open.
+- **Steps:**
+  1. Open the palette and type `workpiece`, then `SIMULATE PL`, then `add par`, then `zzz`.
+  2. Clear the box and type `se`. Press **Down** twice, then **Up** once.
+  3. Press **Esc**. Open the palette again and click outside it.
+  4. Click in a number box of the inspector, open the palette, press **Esc**, and type.
+- **Expected:** In step 1 `workpiece` lists **Stock** and **Work zero**; `SIMULATE PL` lists **Play or pause**; `add par` lists the **Parallel** toolpath types, with the tab and group beside each; `zzz` says no command matches. In step 2 names that start with a word beginning `se` come before those that only have the tab or group name matching, and the highlight moves one row each press and stops at the first and last rows. In step 3 both close the palette. In step 4 the typing goes back to the number box.
+- [ ] Pass
+
+### UAT-TP-54 A command that cannot run, and the palette over a question
+
+- **Preconditions:** The `block` project is open with nothing to undo, and no toolpath selected (click the Setup in the Browser).
+- **Steps:**
+  1. Open the palette, type `undo` and press **Enter**.
+  2. Press **Ctrl+N** while the palette is open.
+  3. Close the palette. Make a change (for example **Duplicate** a toolpath), then close the window so the unsaved-changes question shows, and press **Ctrl+K**.
+- **Expected:** In step 1 **Undo** is greyed out with "There is nothing to undo.", as on the ribbon button, and **Enter** does nothing: the palette stays open. In step 2 the New project dialog does not open. In step 3 the question shows and the palette does not open; answer **Cancel**.
+- [ ] Pass

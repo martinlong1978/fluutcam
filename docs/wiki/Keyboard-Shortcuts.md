@@ -20,6 +20,19 @@ On macOS, use **Cmd** where this page says **Ctrl**.
 - While the Machines window is open, **Ctrl+Z** and **Ctrl+Y** undo and redo the changes in its form, not the project ([Machines and posts](Machines-and-Posts)).
 - A shortcut does nothing when its button is greyed out.
 
+## Command palette
+
+![The command palette typed with "re"](images/command-palette.png)
+
+**Ctrl+K** (**Cmd+K** on macOS), or the **Commands** button on the title bar, opens the command palette over the window. It lists every command of the ribbon, the context menus and the inspector, in the ribbon's order, each with its keys. Pressing **Ctrl+K** again closes it.
+
+- Type to search. The search is not case sensitive and matches the start of a word, so `dup` finds **Duplicate** and `new set` finds **New Rotary Setup**. It also matches the name of the ribbon tab and group the command is in: `workpiece` lists **Stock** and **Work zero**, and `add par` finds the **Parallel** toolpath. The best match comes first; equal matches keep the ribbon's order.
+- **Up** and **Down** move the highlighted row. **Enter**, or a click, runs it. **Esc**, or a click outside the palette, closes it, and the keys go back to where they were.
+- A command that cannot run now is greyed out, with the same reason its ribbon button gives in its tooltip. **Enter** on it does nothing and the palette stays open.
+- A command that acts on the selection acts on the selection at the moment you open the palette. It is the same command, with the same name, keys and undo step, as the ribbon button, so it does the same thing.
+- The palette does not open over a question of the window, such as the unsaved-changes question. While it is open, the other shortcuts do nothing.
+- **Base on…** is listed once for each Setup it can use: **Base on Setup 1**.
+
 ## Viewport
 
 | Mouse | Result |
@@ -49,4 +62,4 @@ F2 and Del do nothing while you type in a box, while you rename, or in pick mode
 | **Esc** | Closes an open list |
 | **Enter** | In a number box in the inspector: applies the value |
 
-The title bar's unit badge has no shortcut. There are no other shortcuts yet, and you cannot change them. The ribbon buttons show their shortcut in their tooltips.
+The title bar's unit badge has no shortcut. The **Ctrl+K** palette lists every command with its keys. There are no other shortcuts yet, and you cannot change them. The ribbon buttons show their shortcut in their tooltips.

@@ -105,6 +105,15 @@ units-machine-help = The machine this project is made for. Every Setup uses it. 
 title-theme-dark = Dark theme
 title-theme-light = Light theme
 title-about = About FluutCAM
+title-commands = Commands
+title-commands-tooltip = Command palette ({ $keys })
+palette-title = Command palette
+palette-hint = Type a command. Up and Down choose, Enter runs, Esc closes.
+palette-search = Search commands
+palette-none = No command matches.
+palette-place = { $stage } › { $group }
+palette-place-view = View
+palette-base-on = Base on { $name }
 
 # Dock tabs
 tab-browser = Browser
@@ -662,6 +671,7 @@ help-setup-mirror-axis = Flips the model across its own plane square to this axi
 
 # Why a command is greyed out: the end of its tooltip (#27).
 why-no-project = Open a project first.
+why-already-based-on = The Setup is already based on that one.
 why-busy = Wait for the running job to finish, or cancel it.
 why-nothing-running = No job is running.
 why-nothing-to-undo = There is nothing to undo.
