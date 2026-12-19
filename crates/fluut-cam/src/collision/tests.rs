@@ -545,4 +545,34 @@ mod rotary_bridges {
             assert!(worst[1].0 < 0.3, "{:?}", worst[1]);
         }
     }
+
+    /// A tool position at X `x`, tip `z` and A `a`°.
+    fn tip(x: f64, z: f64, a: f64) -> AxisPos {
+        AxisPos {
+            xyz: Point3::new(x, 0.0, z),
+            a: Some(a),
+            b: None,
+        }
+    }
+
+    #[test]
+    fn the_check_bound_counts_true_radius_and_only_the_angles_turned() {
+        // #105: the check's model bound is the #97 bound.
+        let g = keyed_shaft();
+        let parts = [Part {
+            kind: PartKind::Holder,
+            radius: 10.0,
+            bottom: 5.0,
+        }];
+        let world = World::new(&g, &parts, true, None);
+        // Key underneath (A 180°): shaft top 8, holder bottom at 4 + 5 = 9:
+        // clear. (The old any-angle box radius of the key, 13.3, said no.)
+        assert!(world.clear(&tip(35.0, 4.0, 180.0), &tip(45.0, 4.0, 180.0)));
+        // The same move turning past the top (A 0°): the key's corners
+        // stand at 13 under the holder's bottom at 9: not clear.
+        assert!(!world.clear(&tip(35.0, 4.0, 0.0), &tip(45.0, 4.0, 0.0)));
+        // Turning past the key (A 150° to 210°): the key stays below the
+        // holder: clear.
+        assert!(world.clear(&tip(35.0, 4.0, 150.0), &tip(45.0, 4.0, 210.0)));
+    }
 }
