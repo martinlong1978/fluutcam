@@ -222,3 +222,13 @@ Tests of simulating a calculated Setup, the playback controls, the colours and t
   2. In the Simulation tab, set **Colour** to **Rest material** and look at the dome from above.
 - **Expected:** Step 1: the rest on the part is about 300 mm³, and the largest is under 3 mm, not the dome's full height (about 28 mm). Step 2: the dome is within tolerance or a little above it where the passes leave scallops. No stripe of "no part below" or deep rest runs across the dome, for example along its centre line at X 45.
 - [ ] Pass
+
+### UAT-SIM-23 A gouge between the top and a side of a rotary part
+
+- **Preconditions:** A copy of `shaft`, closed in FluutCAM. In `shaft.fluut`, under `stepover_deg = 10` of "Square finish", add `a_start_deg = 40`, `a_end_deg = 50` and `stock_to_leave = -0.3`. Open it and calculate all.
+- **Steps:**
+  1. Select the Setup "Turn", click **Simulate** and open the **Findings** list.
+  2. Click the gouge row of "Square finish".
+  3. Set **Colour** to **Rest material** and turn the view to look at the square section halfway between its top and its side.
+- **Expected:** Step 1: an error `sim.gouge` on "Square finish", "gouges the part by up to" about 0.3 to 0.35 mm, at places whose Y and Z are about equal. Step 2: the view moves to a place on the square section about halfway round between the top and the side (A about 45°), not on the top or on a side. Step 3: a band in the gouge colour runs along the square section there; elsewhere the square section looks as in UAT-SIM-19.
+- [ ] Pass

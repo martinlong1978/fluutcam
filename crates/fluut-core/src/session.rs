@@ -940,17 +940,16 @@ impl Session {
                 notes.push(d.on(id));
             }
         }
-        // A rotary part is checked in four quarter views (D11 §5).
-        let (part, quarters);
+        // A rotary part is checked along the radius at every angle (D11 §5).
+        let (part, turning);
         let against = if rotary {
-            quarters = crate::sim::quarter_parts(&fr.geometry).ok_or_else(|| {
+            turning = crate::sim::TurningPart::new(&fr.geometry).ok_or_else(|| {
                 err(
                     "sim.part.turn",
                     format!("Setup `{setup}`: the bodies cannot be turned about the rotary axis"),
                 )
             })?;
-            let [a, b, c, d] = &quarters;
-            fluut_sim::Against::Around([a, b, c, d])
+            fluut_sim::Against::Around(&turning)
         } else {
             part = DropPart::new(&fr.geometry);
             fluut_sim::Against::Top(&part)

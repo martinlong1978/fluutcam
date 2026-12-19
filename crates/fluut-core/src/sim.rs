@@ -17,11 +17,14 @@
 use fluut_cam::cutter::solve::SolveStats;
 use fluut_cam::cutter::{BuildOptions, Cutter, DropOptions, QueryGeometry, Seeding, drop};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
+use fluut_cam::radial::turn_x;
 use fluut_model::Diagnostic;
 use fluut_model::machine::Machine;
 use fluut_model::resolve::resolve;
 use fluut_model::tools::{Tool as ModelTool, ToolShape};
-use fluut_sim::{Assembly, Check, Clearance, Feeds, Kinematics, Part, Simulation, Tool};
+use fluut_sim::{
+    Assembly, Check, Clearance, Feeds, Kinematics, Part, Simulation, Tool, TurnedPart,
+};
 use std::f64::consts::FRAC_PI_2;
 use std::sync::Arc;
 
@@ -144,26 +147,44 @@ impl DropPart {
             cutter: Cutter::flat(1e-3).expect("a valid cutter"),
         }
     }
+
+    /// A part with no bodies.
+    fn empty() -> DropPart {
+        DropPart {
+            bodies: Arc::from([]),
+            cutter: Cutter::flat(1e-3).expect("a valid cutter"),
+        }
+    }
 }
 
-/// A rotary Setup's part in the four quarter views of the simulation
-/// (D11 §5, #45): view `k` is the part turned `k` quarter turns about X,
-/// `(x, y, z)` to `(x, −z, y)` each, as `fluut_sim::quarter` turns the
-/// stock. `None` when the bodies cannot be moved.
-pub fn quarter_parts(g: &SetupGeometry) -> Option<[DropPart; 4]> {
-    // One quarter turn: X stays, Y goes to Z, Z to −Y.
-    let q = glam::DMat3::from_cols(glam::DVec3::X, glam::DVec3::Z, -glam::DVec3::Y);
-    let view = |k: usize| -> Option<DropPart> {
-        if k == 0 {
-            return Some(DropPart::new(g));
+/// A rotary Setup's part turned to any angle about the rotary axis, for
+/// the checks along the radius (D11 §5, #77): the Setup's bodies turned by
+/// `R_x(θ)`, each angle with its own drop query, as the rotary toolpaths
+/// turn them for their radial drops.
+#[derive(Debug)]
+pub struct TurningPart<'a> {
+    geometry: &'a SetupGeometry,
+}
+
+impl<'a> TurningPart<'a> {
+    /// `None` when the bodies cannot be turned.
+    pub fn new(g: &'a SetupGeometry) -> Option<TurningPart<'a>> {
+        SetupGeometry::transformed(&g.bodies, &turn_x(FRAC_PI_2)).ok()?;
+        Some(TurningPart { geometry: g })
+    }
+}
+
+impl TurnedPart for TurningPart<'_> {
+    fn turned(&self, theta: f64) -> Box<dyn Part + '_> {
+        if theta == 0.0 {
+            return Box::new(DropPart::new(self.geometry));
         }
-        let m = (0..k).fold(glam::DMat3::IDENTITY, |m, _| q * m);
-        let a = fluut_geom::Affine::from_mat3_translation(m, fluut_geom::Vec3::new(0.0, 0.0, 0.0));
-        SetupGeometry::transformed(&g.bodies, &a)
-            .ok()
-            .map(|t| DropPart::new(&t))
-    };
-    Some([view(0)?, view(1)?, view(2)?, view(3)?])
+        // `new` turned them once; a turn that fails now has no part.
+        Box::new(
+            SetupGeometry::transformed(&self.geometry.bodies, &turn_x(theta))
+                .map_or_else(|_| DropPart::empty(), |g| DropPart::new(&g)),
+        )
+    }
 }
 
 impl Part for DropPart {

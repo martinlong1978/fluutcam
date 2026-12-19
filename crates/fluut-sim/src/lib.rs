@@ -44,5 +44,6 @@ pub use sweep::Sweep;
 pub use time::{Feeds, Kinematics};
 pub use tool::{Pose, Tool};
 pub use verify::{
-    ClearCache, Clearance, Part, PartHeights, RadialHeights, Rest, ViewTop, index_turn, quarter,
+    ClearCache, Clearance, Part, PartHeights, RadialHeights, Rest, TurnedPart, angle_count,
+    index_turn, quarter,
 };
