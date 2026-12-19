@@ -302,7 +302,7 @@ fn setups(
         }
         let rect = rows.span(*x, 0.0, SETUPS - 2.0);
         let item = Selection::Setup(g.setup.clone());
-        let id = egui::Id::new(("timeline-setup", &g.setup));
+        let id = egui::Id::new(("timeline_setup", &g.setup));
         let r = ui.interact(rect.intersect(ui.clip_rect()), id, Sense::click());
         r.widget_info(|| {
             let label = tr_args("timeline-setup-label", &[("name", &g.label)]);
@@ -363,7 +363,7 @@ fn clip(
         _ => k.status,
     };
     let rect = rect.shrink2(Vec2::new(0.5, 1.0));
-    let id = egui::Id::new(("timeline-clip", &k.toolpath));
+    let id = egui::Id::new(("timeline_clip", &k.toolpath));
     let r = ui.interact(rect.intersect(ui.clip_rect()), id, Sense::click());
     r.widget_info(|| {
         let args = [("name", k.name.as_str()), ("status", &status.text())];
@@ -423,7 +423,7 @@ fn lane(
     let full = rows.span([-PAD, layout.width + PAD], SETUPS + CLIPS, LANE);
     let r = ui.interact(
         full.intersect(ui.clip_rect()),
-        egui::Id::new("timeline-lane"),
+        egui::Id::new("timeline_lane"),
         Sense::click_and_drag(),
     );
     r.widget_info(|| {

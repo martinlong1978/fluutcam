@@ -194,6 +194,7 @@ fn stages_hold_their_commands() {
             "simulation.step_back",
             "simulation.step_forward",
             "view.machine_axes",
+            "view.timeline",
             "edit.undo",
             "edit.redo",
             "job.cancel"
