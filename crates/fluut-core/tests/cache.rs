@@ -702,3 +702,31 @@ fn gc_keeps_the_unreferenced_files_under_a_size() {
     assert!(c.file("sha256:03").exists());
     assert!(c.file("sha256:04").exists());
 }
+
+/// Two builds of one version may calculate differently, so a file names
+/// the commit too, and one from another build is a miss.
+#[test]
+fn files_of_another_build_are_misses() {
+    let v = fluut_core::cache::fluut_version();
+    assert!(v.contains(&fluut_core::build_info::version_string()), "{v}");
+    let bytes = encode("sha256:ab", &sample(), &[]).unwrap();
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::DeflateDecoder::new(&bytes[6..bytes.len() - 4]),
+        &mut raw,
+    )
+    .unwrap();
+    // The same file, but for the build it names.
+    let at = raw
+        .windows(v.len())
+        .position(|w| w == v.as_bytes())
+        .unwrap();
+    raw[at + "fluut ".len()] ^= 1;
+    let mut z =
+        flate2::write::DeflateEncoder::new(bytes[..6].to_vec(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut z, &raw).unwrap();
+    let mut other = z.finish().unwrap();
+    let crc = crc32fast::hash(&other);
+    other.extend_from_slice(&crc.to_le_bytes());
+    assert!(decode(&other, "sha256:ab").is_none());
+}

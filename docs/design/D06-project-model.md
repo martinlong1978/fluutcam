@@ -493,7 +493,9 @@ when `OpenOptions` asks for them. The hash stays SHA-256 (D01 §4).
 
 As built (#66): the window opens projects with the cache and takes every saved result that is
 still current at open (`Session::load_results`), so a project opens with its results; others are
-"not calculated". The body is deflated (schema 2). The result hash now also covers the project's
+"not calculated". The body is deflated (schema 2), and the
+version in each file names the git commit of the build, since two builds of one version may
+calculate differently. The result hash now also covers the project's
 machine as resolved (its limits and rotary axes change results). Results are written after each
 calculation (a crash keeps them) and, on Save, any current result missing from the folder (after
 Save as). Stored diagnostics leave out the post rules and the machine feed and speed checks,

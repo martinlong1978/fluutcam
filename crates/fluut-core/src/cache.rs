@@ -44,11 +44,13 @@ pub const KEEP_BYTES: u64 = 256 * 1024 * 1024;
 /// not exhaust memory).
 const MAX_DECODED: u64 = 4 * 1024 * 1024 * 1024;
 
-/// The FluutCAM version stored in each file; another version is a miss.
+/// The FluutCAM build stored in each file; another build is a miss. It
+/// names the git commit when the build knows it: two builds of one version
+/// may calculate differently.
 pub fn fluut_version() -> String {
     format!(
         "fluut {} / {}",
-        env!("CARGO_PKG_VERSION"),
+        crate::build_info::version_string(),
         crate::ALGORITHM_VERSION
     )
 }
