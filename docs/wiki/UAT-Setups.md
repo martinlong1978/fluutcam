@@ -813,3 +813,28 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. Press **Ctrl+Z** once.
 - **Expected:** Step 2: "Top copy" is right after "Top", selected, with the same settings and toolpaths in the same order. The Setup from step 1 is still based on "Top", and the toolpaths of "Top" stay calculated. Step 3: the new copy is "Top copy 2". Step 4: "Top copy 2" goes.
 - [ ] Pass
+
+### UAT-SET-80 A Setup a quarter turn on does not rough the cut faces again
+
+- **Preconditions:** A copy of `flipside` open.
+- **Steps:**
+  1. In Setup "Top" add a **3D pocket** toolpath with the 6 mm flat tool and **Stock to leave** `0.5`.
+  2. Right-click "Top" and choose **New Setup based on selected**, then **Indexed**. Set its **Index angle** to `90` and its stock to "Material left by Top".
+  3. In the new Setup add a **3D pocket** with the 6 mm flat tool, **Rest from** `previous` and **Stock to leave** `0.5`. Click **Calculate all**.
+  4. Select the new toolpath and look at it from the side the new Setup cuts.
+  5. Set the new toolpath's **Rest from** to `off` and calculate it again, then set it back to `previous`.
+  6. Select "Top" and click **Simulate**, then select the new Setup and click **Simulate**.
+- **Expected:** Step 4: the toolpath has no pass over the long side face of the part, which the roughing in "Top" already cut to 0.5 mm; it cuts only a few short passes where material is really left. Step 5: with **Rest from** `off` it roughs the whole side, many times longer. Step 6: the new Setup's simulation starts from the stock "Top" left (no "full stock" warning), and the Findings list has no "Rapid through stock".
+- [ ] Pass
+
+### UAT-SET-81 Changing the parent puts the carried stock out of date
+
+- **Preconditions:** UAT-SET-80 done, everything calculated.
+- **Steps:**
+  1. Select "Top" and change its **Index angle** to `30`.
+  2. Look at the toolpath icons of the new Setup.
+  3. Click **Undo**.
+  4. Change the **Stock to leave** of the 3D pocket in "Top" to `1`, then select the new Setup's toolpath and click **Calculate selected**.
+  5. Set that **Stock to leave** back to `0.5` and calculate all. Change the **Machining tolerance** of the 3D pocket in "Top" to `0.05`, look at the new Setup's toolpath icon, and calculate all.
+- **Expected:** Step 2: the new Setup's 3D pocket is out of date (amber), because the stock it starts from turns with "Top". Step 3: it is up to date again. Step 4: the 3D pocket in "Top" is calculated first, then the new Setup's toolpath. Step 5: the new Setup's toolpath goes out of date, and once calculated it still has no pass over the long side face at the level "Top" cut it to.
+- [ ] Pass

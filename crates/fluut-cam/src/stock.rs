@@ -84,6 +84,9 @@ pub struct LayeredStock {
     /// The top of the material over a grid (#47); `None` for a stock made
     /// without one, whose layers alone hold the material.
     map: Option<TopMap>,
+    /// The largest tolerance of the toolpaths that shaped the stock, mm
+    /// ([`LayeredStock::shaped_to`]).
+    coarsest: f64,
     /// Regions the map has cleared, by level.
     memo: Memo,
 }
@@ -146,6 +149,7 @@ impl LayeredStock {
                 b.max.y(),
                 b.max.z(),
             )),
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -159,6 +163,7 @@ impl LayeredStock {
             levels,
             bottom: 0.0,
             map: Some(TopMap::cylindrical(radius, x0, x1)),
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -177,6 +182,21 @@ impl LayeredStock {
             m.carve(result.segments(), tool);
             self.memo = Memo::default();
         }
+    }
+
+    /// Records that a toolpath of tolerance `tol` shaped this stock. What
+    /// it cut lies up to its tolerance past its tool, and a child Setup's
+    /// stock keeps the largest (#55).
+    pub fn shaped_to(&mut self, tol: f64) {
+        self.coarsest = self.coarsest.max(tol);
+    }
+
+    /// The tolerance to which a toolpath of tolerance `tol` knows this
+    /// stock: the larger of its own and those of the toolpaths that shaped
+    /// it. Rest roughing leaves material less than twice this thick, beside
+    /// a cut ([`rest_material`]) and above a level ([`rest_level`]).
+    pub fn rest_tolerance(&self, tol: f64) -> f64 {
+        self.coarsest.max(tol)
     }
 
     /// The cells the map has cleared down to `lo`, as a region in the
@@ -422,10 +442,12 @@ impl LayeredStock {
     /// than this stock. Half turns are exact; other angles re-slice the
     /// slabs as prisms at most [`RESLICE_STEP`] high, each child slab the
     /// union of boxes round the parts of the parent's slabs that turn into
-    /// it. Cylindrical stock becomes its [`LayeredStock::revolved`]
-    /// outline, which no turn changes. The layers are first cut by the
-    /// map ([`LayeredStock::baked`]), and the child gets the map turned
-    /// into its frame ([`TopMap::turned`]).
+    /// it. At a quarter turn the child's slabs also end at the parent's
+    /// walls along X (`walls_along_x`), which makes those walls exact
+    /// floors of the child (#55). Cylindrical stock becomes its
+    /// [`LayeredStock::revolved`] outline, which no turn changes. The
+    /// layers are first cut by the map ([`LayeredStock::baked`]), and the
+    /// child gets the map turned into its frame ([`TopMap::turned`]).
     pub fn reframed(&self, turn: f64) -> LayeredStock {
         let map = self.map.as_ref().map(|m| m.turned(self.bottom, turn));
         if self.frame == StockFrame::Cylindrical {
@@ -433,6 +455,7 @@ impl LayeredStock {
             if map.is_some() {
                 out.map = map;
             }
+            out.coarsest = self.coarsest;
             return out;
         }
         let (s, c) = sin_cos_deg(turn);
@@ -442,6 +465,7 @@ impl LayeredStock {
         let base = self.baked();
         let mut out = base.reframed_layers(s, c);
         out.map = map;
+        out.coarsest = self.coarsest;
         out
     }
 
@@ -477,6 +501,7 @@ impl LayeredStock {
                 levels,
                 bottom: -self.top(),
                 map: None,
+                coarsest: 0.0,
                 memo: Memo::default(),
             };
         }
@@ -507,25 +532,34 @@ impl LayeredStock {
                 levels,
                 bottom: 0.0,
                 map: None,
+                coarsest: 0.0,
                 memo: Memo::default(),
             };
         }
-        let n = ((z_hi - z_lo) / RESLICE_STEP).ceil().max(1.0) as usize;
-        let h = (z_hi - z_lo) / n as f64;
-        for i in 1..=n {
-            let a = z_lo + (i - 1) as f64 * h;
-            let b = if i == n { z_hi } else { z_lo + i as f64 * h };
+        // At a quarter turn the parent's walls along X are floors of the
+        // child: its slabs end at them, so a level there has no material
+        // above it (#55).
+        let walls = if c == 0.0 {
+            let regions: Vec<&Region2> = slabs.iter().map(|sl| sl.2).collect();
+            walls_along_x(&regions, s, (z_lo, z_hi))
+        } else {
+            Vec::new()
+        };
+        let mut a = z_lo;
+        for b in reslice(z_lo, z_hi, &walls) {
             let mut parts = Vec::new();
             for (z0, z1, r, _) in &slabs {
                 parts.extend(turned_part(r, (*z0, *z1), (a, b), (s, c)));
             }
             levels.insert(Key(b), union_all(parts));
+            a = b;
         }
         LayeredStock {
             frame: StockFrame::Planar,
             levels,
             bottom: z_lo,
             map: None,
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -542,6 +576,7 @@ impl LayeredStock {
                 levels,
                 bottom: 0.0,
                 map: None,
+                coarsest: 0.0,
                 memo: Memo::default(),
             };
         }
@@ -571,6 +606,7 @@ impl LayeredStock {
             levels,
             bottom: -rho,
             map: Some(TopMap::revolved(pieces)),
+            coarsest: 0.0,
             memo: Memo::default(),
         }
     }
@@ -609,6 +645,16 @@ impl LayeredStock {
 /// tolerance; neither is stock to rough.
 pub fn rest_material(window: &Region2, region: &Region2, tol: f64) -> Region2 {
     window.intersect(region).offset(-2.0 * tol)
+}
+
+/// The height from which a level at `z` takes rest material, for the
+/// tolerance `tol` of [`LayeredStock::rest_tolerance`]: material less than twice the tolerance
+/// above a level is not stock to rough, as [`rest_material`] drops
+/// slivers that narrow beside a cut. A wall cut by an earlier Setup lies
+/// up to a tolerance past the tool, and turned a quarter it is a floor
+/// (#55).
+pub fn rest_level(z: f64, tol: f64) -> f64 {
+    z + 2.0 * tol
 }
 
 /// Sine and cosine of `deg` degrees, exact at multiples of 90°.
@@ -662,6 +708,65 @@ fn outer_boxes(r: &Region2) -> Vec<(Point2, Point2)> {
         .collect()
 }
 
+/// Largest change in Y along an edge that [`walls_along_x`] counts as
+/// along X, mm: the rounding of the region operations.
+const FLAT: f64 = 1e-9;
+
+/// Shortest wall along X that [`walls_along_x`] keeps, mm.
+const MIN_WALL: f64 = 0.5;
+
+/// The heights in a child Setup turned a quarter (sine `s` = ±1) of the
+/// straight edges along X of `regions`, within (`lo`, `hi`): the parent's
+/// walls there, which the turn makes floors. The longest first, at most
+/// four per [`RESLICE_STEP`] of the height, so that the staircase of a
+/// region cut by the map's cells cannot multiply the slabs.
+fn walls_along_x(regions: &[&Region2], s: f64, (lo, hi): (f64, f64)) -> Vec<f64> {
+    let mut found: Vec<(f64, f64)> = Vec::new();
+    for r in regions {
+        for l in &r.loops {
+            for e in l.segs() {
+                let len = (e.b.x() - e.a.x()).abs();
+                if e.bulge != 0.0 || (e.a.y() - e.b.y()).abs() > FLAT || len < MIN_WALL {
+                    continue;
+                }
+                // The higher end: the slab below holds the whole edge.
+                let z = (e.a.y() * s).max(e.b.y() * s);
+                if z > lo && z < hi {
+                    found.push((len, z));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.total_cmp(&b.1)));
+    let cap = 4 * (((hi - lo) / RESLICE_STEP).ceil() as usize + 1);
+    let mut zs: Vec<f64> = found.into_iter().take(cap).map(|(_, z)| z).collect();
+    zs.sort_by(f64::total_cmp);
+    zs.dedup();
+    zs
+}
+
+/// The slab tops of a stock re-sliced from `lo` to `hi`: the `walls`, and
+/// between them (and the ends) even steps of at most [`RESLICE_STEP`].
+fn reslice(lo: f64, hi: f64, walls: &[f64]) -> Vec<f64> {
+    let mut out = Vec::new();
+    let mut a = lo;
+    for &b in walls
+        .iter()
+        .filter(|&&w| w > lo && w < hi)
+        .chain([hi].iter())
+    {
+        if b <= a {
+            continue;
+        }
+        let n = ((b - a) / RESLICE_STEP).ceil().max(1.0) as usize;
+        let h = (b - a) / n as f64;
+        out.extend((1..n).map(|i| a + i as f64 * h));
+        out.push(b);
+        a = b;
+    }
+    out
+}
+
 /// Rounding margin of the boxes of a re-sliced stock, mm.
 const GROW: f64 = 1e-6;
 
@@ -694,6 +799,8 @@ fn turned_part(r: &Region2, z: (f64, f64), ab: (f64, f64), sc: (f64, f64)) -> Ve
     ));
     outer_boxes(&cut)
         .into_iter()
+        // A loop of no height is an edge of the cut, not material.
+        .filter(|(a, b)| b.y() > a.y())
         .filter_map(|(a, b)| {
             let q = clip_y(&p, a.y(), b.y());
             let q = if q.is_empty() { p.to_vec() } else { q };

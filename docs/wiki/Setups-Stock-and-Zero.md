@@ -145,6 +145,20 @@ In the window, type the angle in **Index angle**, or drag the **dial** on the mo
 
 The reference project `flipside` is a worked example: two indexed Setups, 0 and 180 degrees, the second based on the first.
 
+### The stock it carries on
+
+A Setup with stock "from previous" starts from the material its parent's toolpaths left, turned by the difference of their index angles (a 3-axis or rotary Setup counts as 0 degrees). Its toolpaths with **Rest from** set to `previous` cut only that material, and toolpaths that link over the stock keep their rapids above it. The stock is never less than the material really left, so a rapid never goes into material; where it is not exact it holds a little more, and a roughing can cut some air there:
+
+- **Same angle:** the stock as the parent left it.
+- **Half turn (180 degrees):** exact, turned over.
+- **Quarter turn (90 or 270 degrees):** the parent's walls along the rotary axis are floors of the new Setup. Walls a 2-D or roughing toolpath cut there are exact, so a rest roughing does not cut again the faces the parent cut. Walls only a finishing toolpath cut are known to a grid cell (at least 0.2 mm), and sloped or curved walls to slices up to 1 mm high.
+- **Other angles:** the parent's stock in slices up to 1 mm high, each slice the boxes round its material, cut down by the parent's grid turned into the new frame ([Known limits](Known-Limits#calculating)).
+- **After a rotary Setup:** the solid of revolution the rotary toolpaths left.
+
+A 2-D or 3-D rest roughing does not cut material thinner than twice the tolerance, above a level or beside a wall, because each toolpath can leave up to its tolerance on the faces it cut. The tolerance is the largest of its own **Machining tolerance** and those of all the toolpaths that left the stock, in this Setup and in the ones it carries on from.
+
+When the parent changes (its index angle, its stock, or a toolpath that cuts), the new Setup's toolpaths that use the stock are out of date, and **Calculate** calculates the parent's toolpaths first.
+
 ## Region
 
 `region = { floor_z = -20 }` limits the Setup to a floor height. Most projects do not need it.

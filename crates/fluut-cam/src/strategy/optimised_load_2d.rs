@@ -15,6 +15,7 @@ use crate::optimised_load::{self, Cleared, Params};
 use crate::path2::Path2;
 use crate::region::{Inside, Region2, Seg2};
 use crate::spike::pocket::{swept_loop, swept_path};
+use crate::stock::{rest_level, rest_material};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
@@ -149,12 +150,16 @@ impl ToolpathType for OptimisedLoad2d {
         // as in an open pocket (D15b §2.2). Levels that meet the same stock
         // share one path search.
         let windows = match (p.geometry.rest_previous, input.in_process) {
-            (true, Some(st)) => Some(
-                st.windows(&zs)
-                    .iter()
-                    .map(|w| crate::stock::rest_material(w, &region, tol))
-                    .collect::<Vec<_>>(),
-            ),
+            (true, Some(st)) => {
+                let tol = st.rest_tolerance(tol);
+                let from: Vec<f64> = zs.iter().map(|&z| rest_level(z, tol)).collect();
+                Some(
+                    st.windows(&from)
+                        .iter()
+                        .map(|w| rest_material(w, &region, tol))
+                        .collect::<Vec<_>>(),
+                )
+            }
             _ => None,
         };
         let mut safe: Vec<Region2> = Vec::new();
