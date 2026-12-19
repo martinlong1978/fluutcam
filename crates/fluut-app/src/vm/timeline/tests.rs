@@ -85,6 +85,9 @@ fn clips_follow_the_machining_order_with_the_time_estimates() {
         .map(|x| x.cut_length + x.rapid_length)
         .sum();
     assert_eq!(p.length, format!("{} mm", fmt_num(length.round())));
+    let lines: Vec<&str> = p.totals_tip.lines().collect();
+    assert_eq!(lines[0], format!("Estimated time {}", clock(total)));
+    assert!(lines[1].starts_with("Cutting ") && lines[1].contains("rapids "));
 }
 
 #[test]

@@ -276,14 +276,14 @@ impl Program {
             (all, 0) => all,
             (some, _) => tr_args("timeline-at-least", &[("value", &some)]),
         };
-        p.totals_tip = tr_args(
-            "timeline-totals",
-            &[
-                ("time", &clock(p.duration)),
-                ("cut", &length_text(cut, unit)),
-                ("rapid", &length_text(rapid, unit)),
-            ],
-        );
+        p.totals_tip = tr_args("timeline-total-time", &[("time", &clock(p.duration))]);
+        let lengths = [
+            ("cut", &*length_text(cut, unit)),
+            ("rapid", &length_text(rapid, unit)),
+        ];
+        p.totals_tip.push('\n');
+        p.totals_tip
+            .push_str(&tr_args("timeline-total-length", &lengths));
         if p.missing > 0 {
             p.totals_tip.push('\n');
             let n = p.missing.to_string();

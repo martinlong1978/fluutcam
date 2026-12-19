@@ -171,9 +171,8 @@ timeline-clip-time = { $time }, { $length }
 timeline-clip-label = { $name } on the timeline: { $status }
 timeline-setup-label = Setup on the timeline: { $name }
 timeline-playhead = Timeline position
-timeline-totals =
-    Estimated time { $time }
-    Cutting { $cut }, rapids { $rapid }
+timeline-total-time = Estimated time { $time }
+timeline-total-length = Cutting { $cut }, rapids { $rapid }
 timeline-missing = Not in the totals, with no current result: { $count }
 timeline-marker-tool = Tool change: { $tool }
 timeline-marker-index = Index move to A{ $angle }°
