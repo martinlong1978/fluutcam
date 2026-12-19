@@ -114,6 +114,8 @@ impl Schema {
             ("state.rotary_clamped", Bool),
             ("state.first_tool", Bool),
             ("state.moved", Bool),
+            ("state.path_control", Str),
+            ("state.blend_tolerance", Num),
             ("marker.kind", Str),
             ("cycle.kind", Str),
         ]

@@ -88,12 +88,125 @@ fn validation_errors() {
     has("[helix]\nenabled=true", "`helix_ccw`");
     has("[rotary]\nenabled=true", "`rotary`");
     has("[cycles]\nenabled=true", "`cycle_point`");
-    has("[arcs]\ncentre_mode='r'", "max_sweep_deg <= 180");
-    has("[arcs]\nmax_sweep_deg=0", "(0, 360]");
+    has(
+        "[arcs]\ncentre_mode='r'\nmax_sweep_deg={r=200}",
+        "arcs.max_sweep_deg.r must be 0 to 180",
+    );
+    has(
+        "[arcs]\nmax_sweep_deg={ijk_incremental=361}",
+        "arcs.max_sweep_deg.ijk_incremental must be 0 to 360",
+    );
     has("[arcs]\nmin_radius=10.0\nmax_radius=1.0", "min_radius");
     has("[output]\ndecimal_char=''", "decimal_char");
     has("[line_numbering]\nincrement=0", "increment");
     has("[words.X]\ndecimals=12", "words.X.decimals");
+}
+
+/// A centre form needs a sweep limit: without one the post does not say
+/// that the controller reads it (#85).
+#[test]
+fn a_centre_form_without_a_sweep_limit_is_refused() {
+    for mode in ["r", "ijk_absolute"] {
+        let e = errors(&format!("[arcs]\ncentre_mode = '{mode}'")).join("\n");
+        assert!(
+            e.contains(&format!(
+                "arcs.centre_mode = \"{mode}\" needs a sweep limit: \
+                 arcs.max_sweep_deg.{mode} is 0"
+            )),
+            "{e}"
+        );
+    }
+}
+
+/// An arc block without the centre words of a declared plane, or of the
+/// form, would write arcs with no centre.
+#[test]
+fn arc_blocks_write_the_centre_words_of_their_planes_and_form() {
+    let arcs = |planes: &str, more: &str, words: &str| {
+        format!(
+            "[arcs]\nenabled=true\nplanes=[{planes}]\n{more}\n\
+             [blocks.arc_cw]\nlines=['G2 [X] [Y] [Z] {words}']\n\
+             [blocks.arc_ccw]\nlines=['G3 [X] [Y] [Z] {words}']"
+        )
+    };
+    assert!(load(&arcs("'XY'", "", "[I] [J]")).is_ok());
+    assert!(load(&arcs("'XY'", "", "[IA] [JA]")).is_ok());
+    let e = errors(&arcs("'XY', 'XZ'", "", "[I] [J]")).join("\n");
+    assert!(
+        e.contains("blocks.arc_cw does not write [K], which an arc in the XZ plane needs"),
+        "{e}"
+    );
+    let r = "centre_mode='r'\nmax_sweep_deg={r=180}";
+    assert!(load(&arcs("'XY'", r, "[R]")).is_ok());
+    let e = errors(&arcs("'XY'", r, "[I] [J]")).join("\n");
+    assert!(e.contains("blocks.arc_ccw does not write [R]"), "{e}");
+}
+
+/// The engine option `arc_form` names centre forms the post declares.
+#[test]
+fn the_arc_form_option_is_checked() {
+    let opt = |ty: &str, choices: &str, default: &str| {
+        format!(
+            "[arcs]\nmax_sweep_deg={{r=90}}\n[options.arc_form]\ntype='{ty}'\n{choices}\n\
+             default='{default}'\nhelp='x'"
+        )
+    };
+    let p = load(&opt("choice", "choices=['ijk_incremental','r']", "r")).unwrap();
+    assert_eq!(p.post.arcs.centre_mode, CentreMode::R);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let e = errors(&opt("text", "", "r")).join("\n");
+    assert!(e.contains("options.arc_form must be a choice"), "{e}");
+    let e = errors(&opt("choice", "choices=['r','ij']", "r")).join("\n");
+    assert!(
+        e.contains("options.arc_form: `ij` is not a centre form"),
+        "{e}"
+    );
+    let e = errors(&opt("choice", "choices=['r','ijk_absolute']", "r")).join("\n");
+    assert!(e.contains("arcs.max_sweep_deg.ijk_absolute is 0"), "{e}");
+    // The option decides: a form the key asks for is not used, and said so.
+    let both = opt(
+        "choice",
+        "choices=['ijk_incremental','r']",
+        "ijk_incremental",
+    )
+    .replace("[arcs]", "[arcs]\ncentre_mode='r'");
+    let p = load(&both).unwrap();
+    assert_eq!(p.post.arcs.centre_mode, CentreMode::IjkIncremental);
+    assert!(
+        p.warnings[0].contains("options.arc_form"),
+        "{:?}",
+        p.warnings
+    );
+}
+
+/// `[path_control]` and its two engine options (#85).
+#[test]
+fn path_control_is_checked() {
+    let has = |extra: &str, needle: &str| {
+        let e = errors(extra);
+        assert!(e.iter().any(|m| m.contains(needle)), "{needle}: {e:?}");
+    };
+    has(
+        "[path_control]\ncodes = ['G64', 'G62']",
+        "path_control.codes: `G62` is not a path control code (G61, G61.1, G64)",
+    );
+    has(
+        "[options.path_control]\ntype='choice'\nchoices=['none','fast']\n\
+         default='none'\nhelp='x'",
+        "options.path_control: `fast` is not a path control (none, exact_stop, blend)",
+    );
+    has(
+        "[options.path_control]\ntype='text'\ndefault='none'\nhelp='x'",
+        "options.path_control must be a choice",
+    );
+    has(
+        "[options.blend_tolerance]\ntype='number'\ndefault=-1\nhelp='x'",
+        "options.blend_tolerance must be >= 0, not -1",
+    );
+    has(
+        "[options.blend_tolerance]\ntype='text'\ndefault='a'\nhelp='x'",
+        "options.blend_tolerance must be a number",
+    );
 }
 
 #[test]

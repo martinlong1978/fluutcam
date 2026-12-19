@@ -25,8 +25,9 @@ use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
 use crate::post::{
-    ArcPlane, CentreMode, CommentStyle, CoolantKind, CycleName, G28Meaning, LengthMethod, O_NUMBER,
-    OptionalStopMethod, ParkMethod, RotaryMethod, SPINDLE_START_DELAY, Units, When, WordFmt,
+    ArcPlane, BLEND_TOLERANCE, BlendTolerance, CentreMode, CommentStyle, CoolantKind, CycleName,
+    G28Meaning, LengthMethod, O_NUMBER, OptionalStopMethod, PATH_CONTROL, ParkMethod, RotaryMethod,
+    SPINDLE_START_DELAY, Units, When, WordFmt,
 };
 use crate::template::{CompiledPost, Tok};
 use crate::text::{self, Context as Place, USER_TEXT};
@@ -230,6 +231,11 @@ struct Refusal {
     capability: Capability,
     what: &'static str,
 }
+
+/// The smallest sweep an arc in the R form is split into: 5 degrees. Where
+/// that does not meet the tolerance, smaller parts would be no more than
+/// lines.
+const R_SMALLEST_SWEEP: f64 = std::f64::consts::PI / 36.0;
 
 fn refuse(capability: Capability, what: &'static str) -> Refusal {
     Refusal { capability, what }
@@ -451,6 +457,9 @@ impl<'a> Emitter<'a> {
             "machine.tool_change".into(),
             Value::Str(self.style.as_str().into()),
         );
+        // Until the header: nothing written yet.
+        cx.insert("state.path_control".into(), Value::Str("none".into()));
+        cx.insert("state.blend_tolerance".into(), Value::Num(0.0));
         for (name, v) in &self.cp.options {
             let v = match v {
                 OptionValue::Num(n) => Value::Num(*n),
@@ -504,7 +513,7 @@ impl<'a> Emitter<'a> {
     fn run(&mut self) -> Result<(), EmitError> {
         self.preload_first_toolpath();
         self.file_start();
-        self.block("header");
+        self.header();
         for (si, setup) in self.job.setups.iter().enumerate() {
             self.in_setup = Some(si);
             self.setup_values(si, setup)?;
@@ -521,6 +530,78 @@ impl<'a> Emitter<'a> {
         self.block("footer");
         self.file_end();
         Ok(())
+    }
+
+    /// The header of every file, then its path control (#85).
+    fn header(&mut self) {
+        self.block("header");
+        self.path_control();
+    }
+
+    /// The exact stop or the blending the post's options ask for, where the
+    /// controller has it; where it does not, one warning for the whole
+    /// program. Nothing for `none`: the controller stays as it is set.
+    fn path_control(&mut self) {
+        let cp = self.cp;
+        let pc = &cp.post.path_control;
+        let mode = match cp.option(PATH_CONTROL) {
+            Some(OptionValue::Text(t)) if t != "none" => t.as_str(),
+            _ => return,
+        };
+        let blend = mode == "blend";
+        let exact_stop = pc.exact_stop();
+        let why = if blend && !pc.blends() {
+            Some("post-reason-no-blend")
+        } else if !blend && exact_stop.is_none() {
+            Some("post-reason-no-exact-stop")
+        } else if !cp.post.declares_block("path_control") {
+            Some("post-reason-no-path-control-block")
+        } else {
+            None
+        };
+        let first_file = self.files.is_empty();
+        if let Some(why) = why {
+            if first_file {
+                self.fall_back(WarningKind::PathControlDropped, Reason::msg(why));
+            }
+            return;
+        }
+        // The option is in mm; the controller's unit for the line.
+        let mm = match cp.option(BLEND_TOLERANCE) {
+            Some(OptionValue::Num(n)) if blend => *n,
+            _ => 0.0,
+        };
+        let tolerance = match pc.tolerance {
+            BlendTolerance::None => 0.0,
+            BlendTolerance::Program => mm * self.unit,
+            BlendTolerance::Inch => mm / 25.4,
+        };
+        if first_file && mm > 0.0 && pc.tolerance == BlendTolerance::None {
+            self.fall_back(
+                WarningKind::BlendToleranceDropped,
+                Reason::with(
+                    "post-reason-no-blend-tolerance",
+                    "tolerance",
+                    mm.to_string(),
+                ),
+            );
+        }
+        self.cx
+            .insert("state.path_control".into(), Value::Str(mode.into()));
+        self.cx
+            .insert("state.blend_tolerance".into(), Value::Num(tolerance));
+        // Six decimals: a hundredth of a millimetre is 0.000394 inches.
+        let fmt = WordFmt {
+            decimals: 6,
+            ..WordFmt::default()
+        };
+        let text = format_number(tolerance, &fmt, &cp.post.output.decimal_char);
+        self.event.clear();
+        self.event.insert("BLEND_TOLERANCE", Val::Text(text));
+        self.event
+            .insert("EXACT_STOP", Val::Text(exact_stop.unwrap_or("").into()));
+        self.block("path_control");
+        self.event.clear();
     }
 
     /// The start of every file (issue #79): `%`, the program number, the
@@ -678,7 +759,7 @@ impl<'a> Emitter<'a> {
         self.same_tool_file = true;
         self.file_start();
         self.same_tool_file = false;
-        self.block("header");
+        self.header();
         // A program of its own: its Setup's work offset again (#80).
         self.block("setup_start");
         // The header may cancel the length offset (`G49`) while the tool
@@ -753,7 +834,7 @@ impl<'a> Emitter<'a> {
         self.prev_tool = Some((tool, std::mem::take(&mut self.tool_name)));
         self.tool_no += 1;
         self.file_start();
-        self.block("header");
+        self.header();
         // A program of its own: its Setup's work offset again.
         self.block("setup_start");
     }
@@ -1722,8 +1803,11 @@ impl<'a> Emitter<'a> {
             self.fall_back(kind, why);
             return self.linear(tp, seg);
         }
-        let max = cfg.max_sweep_deg * std::f64::consts::PI / 180.0;
-        let n = ((sweep.abs() / max) - 1e-9).ceil().max(1.0) as usize;
+        let max = cfg.max_sweep_deg.of(cfg.centre_mode) * std::f64::consts::PI / 180.0;
+        let mut n = ((sweep.abs() / max) - 1e-9).ceil().max(1.0) as usize;
+        if cfg.centre_mode == CentreMode::R {
+            n = self.r_pieces(plane, a, b, centre, normal, sweep, n, f64::from(m.tol))?;
+        }
         let ccw = (sweep > 0.0) == axis_positive;
         // One move of the toolpath is counted once, however many pieces fail.
         let mut counted = false;
@@ -1756,6 +1840,67 @@ impl<'a> Emitter<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Into how many equal parts, `n` or more, an arc in the R form is split
+    /// so that every part lies within `tol` as a controller solves it from
+    /// the rounded ends and R (#85). Refused where parts of
+    /// [`R_SMALLEST_SWEEP`] still do not.
+    #[allow(clippy::too_many_arguments)]
+    fn r_pieces(
+        &self,
+        plane: Plane,
+        a: &AxisPos,
+        b: &AxisPos,
+        centre: fluut_geom::Point3,
+        normal: fluut_geom::UnitVec3,
+        sweep: f64,
+        n: usize,
+        tol: f64,
+    ) -> Result<usize, Refusal> {
+        const AXES: [&str; 3] = ["X", "Y", "Z"];
+        let u = self.unit;
+        let (iu, iv, _) = plane.axes();
+        let d = self.decimals(AXES[iu]).max(self.decimals(AXES[iv]));
+        // No finer than the coordinates: line moves are no better.
+        let tol = (tol * u).max(libm::pow(10.0, -f64::from(d)));
+        let default = WordFmt::default();
+        let fmt = self.cp.post.words.get("R").unwrap_or(&default);
+        let flat = |p: fluut_geom::Point3| {
+            let c = arcs::coords(p);
+            [c[iu] * u, c[iv] * u]
+        };
+        let round = |p: [f64; 2]| [round_dec(p[0], d), round_dec(p[1], d)];
+        let c = flat(centre);
+        let start = [(iu, 0), (iv, 1)].map(|(axis, k)| {
+            self.emitted
+                .get(AXES[axis])
+                .copied()
+                .unwrap_or_else(|| round(flat(a.xyz))[k])
+        });
+        let within = |n: usize| {
+            let mut s = start;
+            split(a, b, centre, normal, sweep, n)
+                .iter()
+                .all(|(_, pb, _)| {
+                    let e = round(flat(pb.xyz));
+                    let c = corrected_centre(s, e, c, 9);
+                    let dist = |p: [f64; 2], q: [f64; 2]| libm::hypot(p[0] - q[0], p[1] - q[1]);
+                    let (chord, r) = (dist(s, e), dist(c, s));
+                    let written = round_dec(r * fmt.scale, fmt.decimals) / fmt.scale;
+                    s = e;
+                    // A part whose ends round to one point becomes a line.
+                    chord == 0.0
+                        || arcs::r_form_error(chord, r, written).is_some_and(|off| off <= tol)
+                })
+        };
+        let most = (sweep.abs() / R_SMALLEST_SWEEP).ceil() as usize;
+        (n..=most.max(n)).find(|&k| within(k)).ok_or(refuse(
+            Capability::ArcForm,
+            "an arc in the R form (arcs.centre_mode = \"r\") is further from the toolpath than \
+             its tolerance, however it is split; give R more decimals (words.R.decimals), or \
+             write arcs with I, J and K",
+        ))
     }
 
     fn decimals(&self, key: &str) -> u32 {
@@ -1795,6 +1940,7 @@ impl<'a> Emitter<'a> {
         };
         let s2 = [start(iu), start(iv)];
         let full = sweep.abs() >= 2.0 * std::f64::consts::PI - 1e-9;
+        let form = self.cp.post.arcs.centre_mode;
         let tol = self.cp.post.arcs.radius_tolerance * u;
         let mut chosen = None;
         for d in d0..=d0.max(6) {
@@ -1803,7 +1949,8 @@ impl<'a> Emitter<'a> {
                 return Err("post-reason-arc-too-short");
             }
             let c2 = corrected_centre(s2, e2, [c[iu], c[iv]], d);
-            if radius_error(s2, e2, c2) <= tol {
+            // An arc in the R form gives no centre to check: `r_pieces` did.
+            if form == CentreMode::R || radius_error(s2, e2, c2) <= tol {
                 chosen = Some((d, e2, c2));
                 break;
             }
@@ -1812,19 +1959,23 @@ impl<'a> Emitter<'a> {
             return Err("post-reason-arc-radius-check");
         };
         let mut extra = Vec::new();
+        // I, J and K, or R, in the post's centre form; the words of another
+        // form have no value, so a block that lists them all writes one form.
         for (k, idx) in [(0, iu), (1, iv)] {
-            extra.push((INC[idx], Val::Num(c2[k] - s2[k])));
+            match form {
+                CentreMode::IjkIncremental => {
+                    extra.push((INC[idx], Val::Num(c2[k] - s2[k])));
+                }
+                CentreMode::IjkAbsolute => extra.push((INC[idx], Val::Num(c2[k]))),
+                CentreMode::R => {}
+            }
             extra.push((ABS[idx], Val::Num(c2[k])));
         }
         let c1 = corrected_centre(s2, e2, [c[iu], c[iv]], 9);
         let r_out = libm::hypot(c1[0] - s2[0], c1[1] - s2[1]);
-        let sign = if sweep.abs() > std::f64::consts::PI {
-            -1.0
-        } else {
-            1.0
-        };
-        if self.cp.post.arcs.centre_mode == CentreMode::R {
-            extra.push(("R", Val::Num(sign * r_out)));
+        if form == CentreMode::R {
+            // Never negative: a part turns at most 180 degrees.
+            extra.push(("R", Val::Num(r_out)));
         }
         extra.push(("Radius", Val::Num(radius * u)));
         extra.push(("PLANE", Val::Text(plane.code().into())));

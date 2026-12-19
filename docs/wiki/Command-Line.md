@@ -81,8 +81,8 @@ A wrong post id exits with 1 and says `error post.load: nope/x: definition not f
 A post that cannot write the project exits with 1 and writes no file. A Setup's work offset the post does not have stops it with one `post.emit` error that names the Setup and the post's offsets ([Work offsets](Machines-and-Posts#work-offsets)). Lines with codes the post's controller does not accept give one `post.dialect` error per reason, with the lines it stopped below it, ten at most and then how many more ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)):
 
 ```
-error post.dialect: cannot post: the controller does not accept G64: it is not in the post's dialect.g_codes (1 line)
-  The program: line 8: G21 G90 G64
+error post.dialect: cannot post: the controller does not accept G90.1: it is not in the post's dialect.g_codes (1 line)
+  The program: line 8: G21 G90 G90.1
 ```
 
 Rotary and indexed Setups need `fluut/linuxcnc-4x` (or a post of your own that extends it).

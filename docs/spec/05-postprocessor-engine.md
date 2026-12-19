@@ -123,7 +123,8 @@ feature invites, and the rules that address them:
 The resolved post MUST be checked for: undefined placeholders, blocks required by enabled
 capabilities (e.g. `arc_cw` when `arcs.enabled`), a `program_end` block (lines or a no-op: every
 post declares how its program ends, #79), a `[dialect]` section (§5.5.3, #87), inconsistent
-limits (e.g. `centre_mode = "R"` with `max_sweep_deg > 180`), and unknown keys. Errors block
+limits (e.g. a `centre_mode` whose `max_sweep_deg` is 0, or above 180 for `r`), arc and helix
+blocks without the centre words of their planes and form (#85), and unknown keys. Errors block
 posting. Warnings are shown.
 
 ## 5.3 Words
@@ -184,6 +185,7 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 | `tool_pause` | the stop that names the next tool, with the "pause" style, after the engine's safe retract and park (#80); not a no-op | — |
 | `tool_probe` | the Z re-probe after `tool_pause` as a stop, when the machine asks for it or the post has no length offset (#80); not a no-op | — |
 | `tool_probe_cycle` | the Z re-probe as a probing cycle to the machine's touch plate, in place of `tool_probe`, where the post sets `probe.g38_2` (#80); `[PROBE_X]`, `[PROBE_Y]`, `[PROBE_DEPTH]`, `[PROBE_FEED]`, `[PLATE_THICKNESS]`; not a no-op | — |
+| `path_control` | after `header` in each file, where the option `path_control` asks for an exact stop or a blend the controller has (#85); `[EXACT_STOP]`, `[BLEND_TOLERANCE]`, `state.path_control`, `state.blend_tolerance` | — |
 | `setup_start` | each Setup | — |
 | `rotary_index` | indexed Setup start: move rotary axis to the index angle, after the turn retract (§5.6) | — |
 | `rotary_clamp` / `rotary_unclamp` | after indexing / before rotary motion or re-index; lines default to machine `clamp`/`unclamp` codes | — |
@@ -217,11 +219,12 @@ them, because modal tracking (§5.3.1) handles the common case.
 ### 5.4.2 Placeholders
 
 Placeholder names follow Vectric so imported posts keep working: `[X] [Y] [Z] [A] [B]`,
-`[I] [J]` (incremental centre), `[IA] [JA]` (absolute centre), `[F] [FP] [FC]`, `[S]`, `[T]`,
+`[I] [J]` (the centre as `arcs.centre_mode` says: incremental or absolute; no value with `r`),
+`[IA] [JA]` (absolute centre in any form), `[F] [FP] [FC]`, `[S]`, `[T]`,
 `[TP]`, `[N]`, `[TOOLNAME]`, `[TDIA]`, `[SAFEZ]`, `[XH] [YH] [ZH]`, `[XMIN] … [ZMAX]`,
 `[DATE] [TIME]`, `[TOOLPATH_NAME]`, `[FILE_NOTES]`, `[FI]` (inverse time), `[Radius]`.
 
-Additions: `[K]`, `[KA]` (third arc centre word for XZ/YZ arcs), `[R]`, `[PLANE]` (G17/G18/G19),
+Additions: `[K]`, `[KA]` (third arc centre word for XZ/YZ arcs), `[R]` (only with `centre_mode = "r"`), `[PLANE]` (G17/G18/G19),
 `[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[POST_ID]`, `[FLUUT_VERSION]`,
 `[LBRACKET]`, `[RBRACKET]` (literal `[` and `]`).
 
@@ -276,15 +279,21 @@ load (§5.2.5), as is an unknown path. Evaluation cannot fail at run time.
 [arcs]
 enabled        = true
 planes         = ["XY", "XZ", "YZ"]        # or ["ANY"]; others are linearized
-centre_mode    = "ijk_incremental"         # ijk_incremental | ijk_absolute | r
+centre_mode    = "ijk_incremental"         # ijk_incremental | ijk_absolute | r (#85); the
+                                           # option arc_form decides where the post has it
 min_radius     = 0.05                      # Vectric MIN_ARC_RADIUS
 max_radius     = 5000                      # Vectric MAX_ARC_RADIUS
-max_sweep_deg  = 360                       # ≤ 180 when centre_mode = r
+# the largest sweep of one line per centre form; 0: the controller does not read the form
+max_sweep_deg  = { ijk_incremental = 360, ijk_absolute = 0, r = 180 }    # r at most 180
 radius_tolerance = 0.002                   # controller's start/end radius check (§5.8)
 
 [helix]
 enabled = true
 planes  = ["XY"]
+
+[path_control]                             # #85: exact stop and blending between moves
+codes     = ["G61", "G61.1", "G64"]        # the ones the controller has
+tolerance = "program"                      # the unit of G64 P: program | inch | none
 
 [rotary]
 enabled            = true
@@ -376,6 +385,13 @@ again (#99). The posted program never moves lower than the toolpath. An indexed 
 an angle other than a whole number of turns is refused, naming the Setup, by a post with no
 rotary axis and no `rotary_index` block (#100); a Setup at 0 degrees posts with any post.
 
+A longer arc than `max_sweep_deg` is split into equal parts without a warning. An arc in the R form
+is split further until every part, solved as a controller does from the rounded ends and R, is
+within the toolpath's tolerance; where parts of 5 degrees are not, posting stops with the
+capability `arc_form`. An exact stop or a blend that `path_control.codes` does not cover is dropped
+with a warning, and so is a blend tolerance where `path_control.tolerance = "none"`; one warning
+for the program, however many files it has (#85).
+
 ### 5.5.2 Post options
 
 ```toml
@@ -396,6 +412,11 @@ The value in use is `value`, else `default`. A child post or mixin may set `valu
 range or not among the choices are validation errors (§5.2.5). A value for an option no layer
 declares is a warning and is ignored. Settings-dependent controller behaviour (for example Mach3's
 dwell unit) is an option with the controller's documented default.
+
+The engine reads five options itself, where the post declares them: `o_number` (#79),
+`spindle_start_delay` (#83), `arc_form` (a choice of centre forms, which decides
+`arcs.centre_mode`), `path_control` (a choice of `none`, `exact_stop` and `blend`) and
+`blend_tolerance` (mm, converted to the controller's unit) (#85).
 
 ### 5.5.3 Dialect (#87)
 
@@ -421,7 +442,7 @@ The codes another declaration covers are accepted only where it declares them, a
 listed in `[dialect]` (`dialect::governed`): G2 and G3 (`arcs.enabled` or `helix.enabled`), the
 cycle codes, G98 and G99 (`cycles.supported`), G41 and G42 (the cutter compensation blocks), G43
 and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
-(`probe.g38_2`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
+(`probe.g38_2`), G61, G61.1 and G64 (`path_control.codes`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
 G54.1 (`work_offsets`), the A and B words
 (`rotary.enabled` with the word, or a `rotary_index` block that turns the axis), O (the
 `o_number` option) and `%` (`program.percent`). A line is read as the controller would: comments
@@ -556,7 +577,9 @@ The post engine is the only place toolpath coordinates are rounded (01 §1.2a).
    `| |C′−S′| − |C′−E′| | > arcs.radius_tolerance` after rounding, the arc is emitted with one more
    decimal place if allowed, else linearized. This prevents controller errors of the kind
    "radius to end of arc differs from radius to start".
-4. `R` mode: R is computed from S′, E′ and C′, not from the exact radius.
+4. `R` mode: R is computed from S′, E′ and C′, not from the exact radius. The radius check of rule
+   3 does not apply: the controller works out its own centre, and §5.5.1 says how the arc is split
+   to keep that centre within the tolerance.
 
 ## 5.9 Provenance and safety
 

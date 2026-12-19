@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.6"
+version = "1.7"
 name    = "RS-274/NGC G-code"
 
 # The program text form (#84, D18 gap 7). Lines of at most 256 characters
@@ -46,6 +46,8 @@ prefix = "I"
 prefix = "J"
 [words.K]
 prefix = "K"
+[words.R]
+prefix = "R"
 [words.F]
 prefix   = "F"
 when     = "changed"
@@ -60,13 +62,23 @@ decimals = 0
 [words.PLANE]
 when = "changed"
 
+# Arcs (#85). The centre is written as I, J and K from the arc's start
+# ("ijk_incremental"), as the centre's own coordinates ("ijk_absolute") or
+# as the radius ("r"); the arc blocks below list the words of each form, and
+# the ones of the other forms are left out. max_sweep_deg is the largest arc
+# of one line in each form: a longer arc is split, and 0 (as ijk_absolute
+# here) says that the controller does not read the form. Where the form is a
+# setting of the controller (Mach3, Centroid), its post declares the option
+# arc_form, a choice among the forms, and that option decides.
 [arcs]
 enabled          = true
 planes           = ["XY", "XZ", "YZ"]
 centre_mode      = "ijk_incremental"
-max_sweep_deg    = 360
+max_sweep_deg    = { ijk_incremental = 360, ijk_absolute = 0, r = 180 }
 radius_tolerance = 0.002
 
+# The planes the controller cuts a helix in (#85): XY is the one every
+# controller has. A child adds the others where its controller reads them.
 [helix]
 enabled = true
 planes  = ["XY"]
@@ -142,6 +154,29 @@ method = "native"
 [feed]
 max = 0
 
+# Path control (#85): how the machine goes through the corner between two
+# moves. `codes` are the ones the controller has: G64 blends, and an exact
+# stop is G61.1, or G61 on a controller without it. `tolerance` is how the
+# controller reads the P of G64: "program" (in the program's unit), "inch"
+# (always inches, PathPilot) or "none". The options below choose, and the
+# path_control block writes the choice after each file's header. A
+# controller without a code leaves the choice out, with a warning.
+[path_control]
+codes     = ["G61", "G61.1", "G64"]
+tolerance = "program"
+
+[options.path_control]
+type    = "choice"
+choices = ["none", "exact_stop", "blend"]
+default = "none"
+help    = "Corners between moves: none (as the controller is set), exact_stop (stop at the end of each move: sharp corners, slower) or blend (round them, to keep the speed)."
+
+[options.blend_tolerance]
+type    = "number"
+default = 0
+min     = 0
+help    = "With path_control = blend: how far the tool may leave the toolpath in a corner, mm. 0 gives no limit."
+
 [options.spindle_start_delay]
 type    = "number"
 default = 0
@@ -165,13 +200,14 @@ help    = "The code that switches mist coolant on."
 # not listed here: G2 and G3 (arcs), the cycle codes, G98 and G99
 # (cycles.supported), G41 and G42 (the cutter_comp blocks), G43 and G43.1
 # (tool_length.method), G53 (machine_moves.g53), G28 and G30 (park),
-# G38.2 (probe.g38_2), G93 (feed.rotary_method), M6 (tool_change.styles),
+# G38.2 (probe.g38_2), G61, G61.1 and G64 (path_control.codes), G93
+# (feed.rotary_method), M6 (tool_change.styles),
 # G54 to G59.3 and G54.1 (work_offsets), the A and B words (rotary), O
 # (options.o_number) and `%` (program.percent).
 [dialect]
 g_codes = [
   "G0", "G1", "G4", "G10", "G17", "G18", "G19", "G20", "G21", "G40", "G49",
-  "G61", "G61.1", "G64", "G80", "G87", "G88", "G89", "G90", "G91",
+  "G80", "G87", "G88", "G89", "G90", "G91",
   "G92", "G92.1", "G92.2", "G92.3", "G94",
 ]
 m_codes       = ["M0", "M1", "M2", "M3", "M4", "M5", "M7", "M8", "M9", "M30", "M48", "M49", "M60"]
@@ -182,6 +218,14 @@ integer_words = ["D", "H", "L", "N", "O", "T"]
 lines = [
   { id = "units", line = "G21" },
   { id = "modes", line = "G17 G40 G49 G80 G90 G94" },
+]
+
+# After the header of each file, where the option path_control asks for it.
+[blocks.path_control]
+lines = [
+  { id = "exact_stop", when = "state.path_control == 'exact_stop'", line = "[EXACT_STOP]" },
+  { id = "blend", when = "state.path_control == 'blend' && state.blend_tolerance == 0", line = "G64" },
+  { id = "blend_within", when = "state.path_control == 'blend' && state.blend_tolerance > 0", line = "G64 P[BLEND_TOLERANCE]" },
 ]
 
 # Every post says how its program ends (#79). M30 deletes a file on
@@ -246,16 +290,16 @@ lines = ["G0 [X] [Y] [Z]"]
 lines = ["G1 [X] [Y] [Z] [F]"]
 
 [blocks.arc_cw]
-lines = ["[PLANE] G2 [X] [Y] [Z] [I] [J] [K] [F]"]
+lines = ["[PLANE] G2 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
 
 [blocks.arc_ccw]
-lines = ["[PLANE] G3 [X] [Y] [Z] [I] [J] [K] [F]"]
+lines = ["[PLANE] G3 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
 
 [blocks.helix_cw]
-lines = ["[PLANE] G2 [X] [Y] [Z] [I] [J] [F]"]
+lines = ["[PLANE] G2 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
 
 [blocks.helix_ccw]
-lines = ["[PLANE] G3 [X] [Y] [Z] [I] [J] [F]"]
+lines = ["[PLANE] G3 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
 
 # Canned cycles return to the R plane (G99). The engine leaves out a link
 # between holes only where the toolpath also goes straight at the R plane;

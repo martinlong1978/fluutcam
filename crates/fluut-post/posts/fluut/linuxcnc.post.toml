@@ -2,7 +2,7 @@
 # after each tool change.
 format  = "fluut.post/1"
 id      = "fluut/linuxcnc"
-version = "1.3"
+version = "1.4"
 name    = "LinuxCNC"
 extends = "fluut/gcode@1"
 
@@ -14,9 +14,18 @@ extension = "ngc"
 [comments]
 styles = ["parentheses", "semicolon"]
 
-[blocks.header]
-mode  = "patch"
-after = { modes = [{ id = "blend", line = "G64 P0.01" }] }
+# Helixes in all three planes (#85, D18).
+[helix]
+planes = ["XY", "XZ", "YZ"]
+
+# Corners are blended within 0.01 mm, G64 P0.01 (#85): G64 alone lets
+# LinuxCNC leave the toolpath as far as its speed asks for. Its G61 is
+# exact path, and G61.1 exact stop.
+[options.path_control]
+default = "blend"
+
+[options.blend_tolerance]
+default = 0.01
 
 # M6 does not apply the tool's length on LinuxCNC: G43 H does (#81). A tool
 # touch off is kept in the tool table, so G43 applies it too (#80).

@@ -1315,21 +1315,22 @@ fn a_machine_sets_a_post_option_and_another_post_ignores_it() {
     let post = std::fs::read_to_string(here("projects/flipside/posts/linuxcnc-4x.post.toml"))
         .unwrap()
         + "
-[options.blend_tolerance]
+[options.air_seconds]
 type = 'number'
-default = 0.01
+default = 0
 min = 0
-max = 1
-help = 'Path blending tolerance, mm.'
+max = 60
+help = 'Seconds to wait for the air to build up.'
 [blocks.header]
-mode = 'patch'
-replace_line = { blend = 'G64 P[option.blend_tolerance]' }
+mode = 'append'
+lines = ['G4 P[option.air_seconds]']
 ";
     std::fs::write(d.join("posts/linuxcnc-4x.post.toml"), post).unwrap();
     let m = std::fs::read_to_string(here("projects/flipside/machines/router-4x.machine.toml"))
         .unwrap()
         + "
 [post_overrides]
+\"options.air_seconds.value\" = 7
 \"options.blend_tolerance.value\" = 0.1
 \"options.spindle_start_delay.value\" = 3
 ";
@@ -1344,19 +1345,22 @@ replace_line = { blend = 'G64 P[option.blend_tolerance]' }
     let (out, _) = s.post("shop/linuxcnc-4x", &store, &opts).unwrap();
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
     let l: Vec<&str> = out.files[0].lines().collect();
+    assert!(l.contains(&"G4 P7"), "{l:?}");
+    // The built-in blend tolerance (#85), in the header.
     assert!(l.contains(&"G64 P0.1"), "{l:?}");
     // The built-in spindle start delay (#83): a dwell after each start.
     let i = l.iter().position(|x| x.ends_with(" M3")).unwrap();
     assert_eq!(l[i + 1], "G4 P3");
-    // Another post does not have the blend option: the value is ignored.
-    // It has the start delay.
+    // Another post does not have the air option: the value is ignored. It
+    // has the blend tolerance and the start delay.
     let (out, _) = s.post("fluut/linuxcnc-4x", &store, &opts).unwrap();
-    assert!(!out.files[0].contains("G64 P0.1"));
+    assert!(!out.files[0].contains("G4 P7"));
+    assert!(out.files[0].contains("G64 P0.1"));
     assert!(out.files[0].contains("G4 P3"));
     assert_eq!(out.warnings[0].summary(), "post definition: 1 warning");
     assert!(
         out.warnings[0].details()[0]
-            .starts_with("option `blend_tolerance` is set by shop/router-4x@1.0,"),
+            .starts_with("option `air_seconds` is set by shop/router-4x@1.0,"),
         "{:?}",
         out.warnings
     );
@@ -1691,37 +1695,37 @@ fn post_boss(name: &str, post: &str) -> (Option<i32>, String, Option<String>) {
 /// reason, naming where each is.
 #[test]
 fn a_code_the_controller_does_not_accept_stops_posting() {
-    // LinuxCNC's header writes G64 P0.01; the child takes G64 out of its
+    // LinuxCNC's header writes G40; the child takes G40 out of its
     // dialect and writes it again at each toolpath.
     let post = |dialect: &str| {
         format!(
             "format = 'fluut.post/1'\nid = 'user/mine'\nversion = '1.0'\n\
              extends = 'fluut/linuxcnc@1'\n{dialect}\
-             [blocks.toolpath_start]\nmode = 'append'\nlines = ['G64']\n"
+             [blocks.toolpath_start]\nmode = 'append'\nlines = ['G40']\n"
         )
     };
     let (code, err, text) = post_boss(
-        "dialect-no-g64",
-        &post("[dialect]\nremove_g_codes = ['G64']\n"),
+        "dialect-no-g40",
+        &post("[dialect]\nremove_g_codes = ['G40']\n"),
     );
     assert_eq!(code, Some(1), "{err}");
     assert!(text.is_none(), "nothing is written");
     assert!(
         err.contains(
-            "error post.dialect: cannot post: the controller does not accept G64: \
+            "error post.dialect: cannot post: the controller does not accept G40: \
              it is not in the post's dialect.g_codes ("
         ),
         "{err}"
     );
     assert!(
-        err.contains("\n  The program: line 8: G64 P0.01\n"),
+        err.contains("\n  The program: line 7: G17 G40 G49 G80 G90 G94\n"),
         "{err}"
     );
     assert!(err.contains("\n  Setup \"Top\", toolpath \""), "{err}");
-    // LinuxCNC accepts G64.
-    let (code, err, text) = post_boss("dialect-g64", &post(""));
+    // LinuxCNC accepts G40.
+    let (code, err, text) = post_boss("dialect-g40", &post(""));
     assert_eq!(code, Some(0), "{err}");
-    assert!(text.unwrap().contains("\nG64 P0.01\n"));
+    assert!(text.unwrap().contains("\nG40\n"));
 }
 
 /// UAT-PST-32: a Setup's work offset the post cannot write stops posting,
@@ -1794,4 +1798,124 @@ fn a_work_offset_or_a_feature_the_post_lacks_stops_posting() {
         err.contains("the post does not declare machine-coordinate moves (machine_moves.g53)"),
         "{err}"
     );
+}
+
+/// UAT-PST-45: the machine chooses the path control (#85). LinuxCNC writes
+/// it after the header; grbl has none, so it is left out with a warning.
+#[test]
+fn a_machine_chooses_the_path_control() {
+    let d = boss_with_post(
+        "path-control",
+        "format = 'fluut.post/1'\nid = 'user/mine'\nversion = '1.0'\nextends = 'fluut/gcode@1'\n",
+    );
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    let p = std::fs::read_to_string(d.join("boss.fluut"))
+        .unwrap()
+        .replace("fluut/generic-3axis-router@1", "shop/blend@1");
+    std::fs::write(d.join("boss.fluut"), p).unwrap();
+    let run = |post: &str, overrides: &str| {
+        std::fs::write(
+            d.join("machines/blend.machine.toml"),
+            format!(
+                "format = 'fluut.machine/1'\nid = 'shop/blend'\nversion = '1.0'\n\
+                 extends = 'fluut/generic-3axis-router@1'\n\
+                 [tool_changer]\nstyle = 'one_file_per_tool'\n\
+                 [post_overrides]\n{overrides}"
+            ),
+        )
+        .unwrap();
+        let out = d.join("out.nc");
+        let _ = std::fs::remove_file(&out);
+        let o = fluut(&[
+            "post",
+            d.join("boss.fluut").to_str().unwrap(),
+            "--post",
+            post,
+            "-o",
+            out.to_str().unwrap(),
+        ]);
+        let err = String::from_utf8_lossy(&o.stderr).replace("\r\n", "\n");
+        assert!(o.status.success(), "{err}");
+        (std::fs::read_to_string(&out).unwrap(), err)
+    };
+    let (text, err) = run(
+        "fluut/linuxcnc",
+        "\"options.path_control.value\" = 'exact_stop'\n",
+    );
+    assert!(
+        text.contains("\nG61.1\n") && !text.contains("G64"),
+        "{text}"
+    );
+    assert!(!err.contains("warning: post"), "{err}");
+    let blend = "\"options.path_control.value\" = 'blend'\n\
+                 \"options.blend_tolerance.value\" = 0.05\n";
+    let (text, err) = run("fluut/linuxcnc", blend);
+    assert!(text.contains("\nG64 P0.05\n"), "{text}");
+    assert!(!err.contains("warning: post"), "{err}");
+    let (text, err) = run("fluut/grbl", blend);
+    assert!(!text.contains("G64"), "{text}");
+    assert!(
+        err.contains("warning: post: path control left out: 1 time\n"),
+        "{err}"
+    );
+    assert!(
+        err.contains("the controller has no blending (path_control.codes does not list G64)"),
+        "{err}"
+    );
+}
+
+/// UAT-PST-47 to 49: arcs in the R form, split at 90 degrees (#85); a form
+/// the post gives no sweep limit stops posting, and so does an R that
+/// cannot say the radius; the option `arc_form` gives absolute centres.
+#[test]
+fn a_post_writes_arcs_in_the_r_form_split_at_its_limit() {
+    let t = boss_with_gcode_child(
+        "arcs-r90",
+        "[arcs]\ncentre_mode = 'r'\nmax_sweep_deg = { r = 90 }",
+    )
+    .unwrap();
+    let arcs: Vec<&str> = t
+        .lines()
+        .filter(|l| l.contains("G2 ") || l.contains("G3 "))
+        .collect();
+    assert!(!arcs.is_empty());
+    for l in arcs {
+        assert!(l.contains(" R") && !l.contains(" I"), "{l}");
+    }
+    let e = boss_with_gcode_child("arcs-abs", "[arcs]\ncentre_mode = 'ijk_absolute'").unwrap_err();
+    assert!(
+        e.contains("arcs.centre_mode = \"ijk_absolute\" needs a sweep limit"),
+        "{e}"
+    );
+    let e = boss_with_gcode_child(
+        "arcs-coarse",
+        "[arcs]\ncentre_mode = 'r'\nmax_sweep_deg = { r = 90 }\n\
+         [words.R]\ndecimals = 0\nscale = 0.01",
+    )
+    .unwrap_err();
+    assert!(e.contains("Setup \"Top\", toolpath \""), "{e}");
+    assert!(
+        e.contains("an arc in the R form (arcs.centre_mode = \"r\") is further"),
+        "{e}"
+    );
+    let t = boss_with_gcode_child(
+        "arcs-option",
+        "[arcs]\nmax_sweep_deg = { ijk_absolute = 360 }\n[options.arc_form]\ntype = 'choice'\n\
+         choices = ['ijk_incremental', 'ijk_absolute']\ndefault = 'ijk_incremental'\n\
+         help = 'As set.'\nvalue = 'ijk_absolute'\n[blocks.header]\nmode = 'append'\n\
+         lines = [{ when = \"option.arc_form == 'ijk_absolute'\", line = 'G90.1' }]\n\
+         [dialect]\nadd_g_codes = ['G90.1']",
+    )
+    .unwrap();
+    assert!(t.contains("\nG90.1\n"), "{t}");
+    // The part lies above and right of the zero, so no centre has a
+    // negative coordinate; offsets from the starts do.
+    let arcs: Vec<&str> = t.lines().filter(|l| l.contains("G2 ")).collect();
+    assert!(!arcs.is_empty());
+    for l in arcs {
+        assert!(
+            l.contains(" I") && !l.contains("I-") && !l.contains("J-"),
+            "{l}"
+        );
+    }
 }

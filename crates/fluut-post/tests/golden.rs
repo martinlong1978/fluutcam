@@ -598,3 +598,169 @@ fn builtin_text_forms() {
         assert!(p.output.substitute_values.is_empty(), "{id}");
     }
 }
+
+// Arc forms, helix planes and path control (#85): one golden program per
+// controller behaviour, on hand-written posts. The controllers' own posts
+// come with #36 to #40.
+
+/// Masso-like: R only up to 90 degrees. Each longer arc and helix is split,
+/// with no warning, since the path is the same.
+#[test]
+fn arcs_r_up_to_90_degrees() {
+    let s = leaf(
+        "test/arcs-r90",
+        "[arcs]\ncentre_mode = 'r'\nmax_sweep_deg = { r = 90 }",
+    );
+    let out = golden_job("arcs-r90", &s, "test/arcs-r90", |_| {}, &[]);
+    for l in out.files[0]
+        .lines()
+        .filter(|l| l.contains("G2 ") || l.contains("G3 "))
+    {
+        assert!(l.contains(" R") && !l.contains(" I"), "{l}");
+    }
+}
+
+/// Mach3-like: whether I and J are absolute is a setting of the controller,
+/// so the post offers it as an option, and says so in the header.
+#[test]
+fn arcs_ijk_absolute_by_an_option() {
+    let s = leaf(
+        "test/arcs-absolute",
+        r#"
+[arcs]
+max_sweep_deg = { ijk_absolute = 360 }
+[options.arc_form]
+type = "choice"
+choices = ["ijk_incremental", "ijk_absolute", "r"]
+default = "ijk_incremental"
+help = "As the IJ mode is set on the controller."
+value = "ijk_absolute"
+[blocks.header]
+mode = "append"
+lines = [
+  { when = "option.arc_form == 'ijk_absolute'", line = "G90.1" },
+  { when = "option.arc_form == 'ijk_incremental'", line = "G91.1" },
+]
+[dialect]
+add_g_codes = ["G90.1", "G91.1"]
+"#,
+    );
+    let out = golden_job("arcs-ijk-absolute", &s, "test/arcs-absolute", |_| {}, &[]);
+    assert!(out.files[0].contains("\nG90.1\n"));
+}
+
+/// A quarter helix of radius 10 and rise 3 about each axis, as a toolpath
+/// after the reference program's.
+fn add_helixes(job: &mut PostJob) {
+    use fluut_geom::{Point3, UnitVec3, Vec3};
+    use fluut_path::{
+        AxisPos, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment, ToolpathResult,
+    };
+    let at = |v: Vec3| AxisPos::xyz(Point3::new(v.x(), v.y(), v.z()));
+    let mut segs: Vec<Segment> = Vec::new();
+    for (normal, start) in [
+        ([0.0, 0.0, 1.0], [10.0, 0.0, 0.0]),
+        ([0.0, 1.0, 0.0], [10.0, 0.0, 0.0]),
+        ([1.0, 0.0, 0.0], [0.0, 10.0, 0.0]),
+    ] {
+        let normal = UnitVec3::new(Vec3::new(normal[0], normal[1], normal[2])).unwrap();
+        let r = Vec3::new(start[0], start[1], start[2]);
+        let a = at(r);
+        if let Some(from) = segs.last().and_then(Segment::end).copied() {
+            segs.push(Segment::Line {
+                a: from,
+                b: a,
+                m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.01),
+            });
+        }
+        segs.push(Segment::Helix {
+            a,
+            b: at(normal.get().cross(r) + normal.get() * 3.0),
+            centre: Point3::new(0.0, 0.0, 0.0),
+            normal,
+            sweep: std::f64::consts::FRAC_PI_2,
+            m: MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01),
+        });
+    }
+    let tps = &mut job.setups[0].toolpaths;
+    let mut tp = tps[0].clone();
+    tp.name = "Helixes".into();
+    tp.result =
+        std::sync::Arc::new(ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap());
+    tps.push(tp);
+}
+
+/// LinuxCNC and grbl cut helixes in all three planes (D18); the root only
+/// in XY, so there the other two are lines, with a warning.
+#[test]
+fn helixes_in_each_plane() {
+    let s = builtin_store();
+    let out = golden_job("helix-planes", &s, "fluut/linuxcnc", add_helixes, &[]);
+    let l: Vec<&str> = out.files[0].lines().collect();
+    let i = l.iter().position(|x| *x == "(Helixes)").unwrap();
+    let helixes: Vec<&&str> = l[i..]
+        .iter()
+        .filter(|x| x.contains("G3 "))
+        .take(3)
+        .collect();
+    assert!(helixes[1].starts_with("G18 G3 ") && helixes[1].contains(" K"));
+    assert!(helixes[2].starts_with("G19 G3 ") && helixes[2].contains(" J"));
+    let out = golden_job(
+        "helix-xy-only",
+        &s,
+        "fluut/gcode",
+        add_helixes,
+        &[WarningKind::HelixesAsLines],
+    );
+    assert_eq!(
+        out.warnings[0].summary(),
+        "helixes written as lines: 2 moves in 1 toolpath"
+    );
+}
+
+/// The path control a machine chooses: exact stop, and a blend with its
+/// tolerance in inches, in a program in mm (PathPilot-like).
+#[test]
+fn path_control_exact_stop_and_blend_in_inches() {
+    let s = leaf(
+        "test/exact-stop",
+        "[options.path_control]\nvalue = 'exact_stop'",
+    );
+    let out = golden_job("path-exact-stop", &s, "test/exact-stop", |_| {}, &[]);
+    assert!(out.files[0].contains("\nG61.1\n"));
+    let s = leaf(
+        "test/blend-inch",
+        "[path_control]\ntolerance = 'inch'\n[options.path_control]\nvalue = 'blend'\n\
+         [options.blend_tolerance]\nvalue = 0.05",
+    );
+    let out = golden_job("path-blend-inch", &s, "test/blend-inch", |_| {}, &[]);
+    assert!(out.files[0].contains("\nG64 P0.001969\n"));
+}
+
+/// The arc forms, helix planes and path control each built-in post
+/// declares (#85, D18).
+#[test]
+fn builtin_arc_forms_and_path_control() {
+    use fluut_post::post::{ArcPlane as P, BlendTolerance as T, CentreMode as M};
+    let s = builtin_store();
+    let all = &["G61", "G61.1", "G64"][..];
+    let planes = &[P::XY, P::XZ, P::YZ][..];
+    for (id, helix, codes, tolerance) in [
+        ("fluut/gcode", &[P::XY][..], all, T::Program),
+        ("fluut/linuxcnc", planes, all, T::Program),
+        ("fluut/linuxcnc-4x", planes, all, T::Program),
+        ("fluut/grbl", planes, &[][..], T::None),
+    ] {
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        let p = Post::load(&r).unwrap().post;
+        assert_eq!(p.arcs.centre_mode, M::IjkIncremental, "{id}");
+        let limits = M::ALL.map(|m| p.arcs.max_sweep_deg.of(m));
+        assert_eq!(limits, [360.0, 0.0, 180.0], "{id}");
+        assert_eq!(p.helix.planes, helix, "{id}");
+        assert_eq!(p.path_control.codes, codes, "{id}");
+        assert_eq!(p.path_control.tolerance, tolerance, "{id}");
+        for o in ["path_control", "blend_tolerance"] {
+            assert!(p.options.contains_key(o), "{id}");
+        }
+    }
+}

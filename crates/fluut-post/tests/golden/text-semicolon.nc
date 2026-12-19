@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/semicolon
-;Layers: fluut/gcode@1.6, test/semicolon@1.0
-;Post hash: sha256:c72dfb532d7db1bf314363fd9d3e9628f4c32590c34ac68dc937294a18f7a377
+;Layers: fluut/gcode@1.7, test/semicolon@1.0
+;Post hash: sha256:df7d3ab232451803a0e2ea3edd8e9527e2e9dc5773f368f4581a90b8edc00fb8
 G21
 G17 G40 G49 G80 G90 G94
 ;Top
