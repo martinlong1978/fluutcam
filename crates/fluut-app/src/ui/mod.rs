@@ -386,7 +386,13 @@ impl FluutApp {
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
         let modal = self.modal_open();
-        palette::frame(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs, modal);
+        palette::frame(
+            ui.ctx(),
+            &mut self.jobs,
+            &mut self.ui,
+            &mut self.dialogs,
+            modal,
+        );
         self.keep_pick(ui.ctx());
         self.keep_display(ui.ctx());
         project::intercept_close(ui.ctx(), &self.jobs, &mut self.ui);

@@ -75,7 +75,10 @@ impl Row {
     fn score(&self, query: &[String]) -> Option<usize> {
         let mut total = 0;
         for q in query {
-            let in_label = self.label_words.iter().position(|w| w.starts_with(q.as_str()));
+            let in_label = self
+                .label_words
+                .iter()
+                .position(|w| w.starts_with(q.as_str()));
             let score = match in_label {
                 Some(0) => 0,
                 Some(_) => 1,

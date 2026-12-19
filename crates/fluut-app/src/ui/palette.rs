@@ -186,8 +186,5 @@ pub fn frame(
 
 /// The hover text of the title bar button: the name and the keys.
 pub fn tooltip() -> String {
-    tr_args(
-        "title-commands-tooltip",
-        &[("keys", &SHORTCUT.text())],
-    )
+    tr_args("title-commands-tooltip", &[("keys", &SHORTCUT.text())])
 }

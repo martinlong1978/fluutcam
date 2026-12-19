@@ -754,10 +754,27 @@ enabled = false
         },
     },
     Shot {
+        name: "command-palette",
+        shows: "The command palette (Ctrl+K) typed with \"re\": each command with its keys, one greyed out with the reason",
+        crop: Some((330, 40, 620, 560)),
+        run: |r| {
+            r.app().ui.post_warnings.close();
+            r.app().ui.display = Default::default();
+            r.app().ui.selection = Selection::Toolpath("t2".into());
+            r.h.run_steps(3);
+            r.h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+            r.h.run_steps(3);
+            r.h.event(egui::Event::Text("re".into()));
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
         name: "project-in-use",
         shows: "Opening a project that another FluutCAM has open: Open read-only or Cancel",
         crop: Some((330, 330, 620, 220)),
         run: |r| {
+            r.h.key_press(egui::Key::Escape);
+            r.h.run_steps(4);
             r.app().ui.post_warnings.close();
             // The question as the worker asks it, for a made-up owner, so
             // the picture shows no real user or computer.

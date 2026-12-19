@@ -185,7 +185,11 @@ fn the_tab_and_group_names_match_too() {
     let p = palette(&j, &sel, "workpiece");
     assert_eq!(labels(&p), ["Stock", "Work zero"]);
     // Toolpath types are found by "add".
-    assert!(labels(&palette(&j, &sel, "add par")).iter().any(|l| l.starts_with("Parallel")));
+    assert!(
+        labels(&palette(&j, &sel, "add par"))
+            .iter()
+            .any(|l| l.starts_with("Parallel"))
+    );
 }
 
 #[test]
@@ -211,7 +215,10 @@ fn the_best_match_comes_first_and_ties_keep_the_ribbon_order() {
             || p.entries[0].label.to_lowercase().contains("setup")
     );
     // Stable: the same query gives the same order.
-    assert_eq!(labels(&palette(&j, &sel, "se")), labels(&palette(&j, &sel, "se")));
+    assert_eq!(
+        labels(&palette(&j, &sel, "se")),
+        labels(&palette(&j, &sel, "se"))
+    );
     // Empty query: the ribbon's order, the Model tab first.
     let all = palette(&j, &sel, "");
     assert_eq!(all.entries[0].label, "New project");

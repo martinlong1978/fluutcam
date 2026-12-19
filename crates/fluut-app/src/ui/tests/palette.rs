@@ -69,7 +69,10 @@ fn typing_filters_and_enter_runs_the_command_on_the_selection() {
     h.key_press(egui::Key::Enter);
     newer(&mut h, r);
     assert!(!is_open(&mut h));
-    assert_eq!(snapshot(&mut h).project.setups[0].toolpaths.len(), before + 1);
+    assert_eq!(
+        snapshot(&mut h).project.setups[0].toolpaths.len(),
+        before + 1
+    );
 }
 
 #[test]
@@ -136,7 +139,7 @@ fn other_shortcuts_do_not_fire_while_it_is_open() {
     open_palette(&mut h);
     h.key_press_modifiers(CTRL, egui::Key::N);
     h.run_steps(3);
-    assert!(app(&mut h).dialogs.is_open() == false);
+    assert!(!app(&mut h).dialogs.is_open());
     assert!(is_open(&mut h));
 }
 
