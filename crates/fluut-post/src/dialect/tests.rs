@@ -77,9 +77,9 @@ fn the_root_accepts_its_own_lines() {
 
 #[test]
 fn a_code_the_controller_lacks_is_refused_with_its_list() {
-    let f = fault(&builtin("fluut/grbl"), "G64");
-    assert_eq!(f.code, "G64");
-    assert!(f.why.contains("does not accept G64"), "{}", f.why);
+    let f = fault(&builtin("fluut/grbl"), "G87 X1");
+    assert_eq!(f.code, "G87");
+    assert!(f.why.contains("does not accept G87"), "{}", f.why);
     assert!(f.why.contains("dialect.g_codes"), "{}", f.why);
     let f = fault(&builtin("fluut/gcode"), "M98 P100");
     assert_eq!(f.code, "M98");
@@ -95,6 +95,12 @@ fn a_code_another_declaration_covers_needs_that_declaration() {
     assert!(f.why.contains("cycles.supported"), "{}", f.why);
     let f = fault(&grbl, "G81 X0");
     assert_eq!(f.code, "G81");
+    // Nor path control: it reads G61 and does nothing with it (#85).
+    for c in ["G61", "G61.1", "G64"] {
+        let f = fault(&grbl, c);
+        assert!(f.why.contains("path_control.codes"), "{}", f.why);
+        ok(&builtin("fluut/linuxcnc"), c);
+    }
     let f = fault(&grbl, "T2 M6");
     assert_eq!(f.code, "M6");
     assert!(f.why.contains("tool_change.styles"), "{}", f.why);

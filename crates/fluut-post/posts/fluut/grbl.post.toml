@@ -3,7 +3,7 @@
 # controller compensation cannot be posted.
 format  = "fluut.post/1"
 id      = "fluut/grbl"
-version = "1.6"
+version = "1.7"
 name    = "Grbl 1.1"
 extends = "fluut/gcode@1"
 
@@ -36,12 +36,23 @@ styles = ["one_file_per_tool", "pause"]
 [work_offsets]
 codes = ["G54", "G55", "G56", "G57", "G58", "G59"]
 
-# Grbl 1.1's parser (#87, D18), changed from the root's lists: no G61.1,
-# G64 or G87 to G89, no G92.2 or G92.3, no M48, M49 or M60, and no H, D, Q
+# Helixes in all three planes (#85, D18).
+[helix]
+planes = ["XY", "XZ", "YZ"]
+
+# No path control (#85, D18): grbl rejects G61.1 and G64, and reads G61 but
+# does nothing with it. Its own junction deviation ($11) decides how it goes
+# through corners.
+[path_control]
+codes     = []
+tolerance = "none"
+
+# Grbl 1.1's parser (#87, D18), changed from the root's lists: no G87 to
+# G89, no G92.2 or G92.3, no M48, M49 or M60, and no H, D, Q
 # or O words. It adds G28.1, G30.1, G38.3 to G38.5 and G91.1. M7 is a
 # build option (ENABLE_M7) that is off by default (#83, below).
 [dialect]
-remove_g_codes       = ["G61.1", "G64", "G87", "G88", "G89", "G92.2", "G92.3"]
+remove_g_codes       = ["G87", "G88", "G89", "G92.2", "G92.3"]
 add_g_codes          = ["G28.1", "G30.1", "G38.3", "G38.4", "G38.5", "G91.1"]
 remove_m_codes       = ["M7", "M48", "M49", "M60"]
 remove_words         = ["Q", "H", "D"]
