@@ -340,8 +340,9 @@ R_index  rotation by θ about the rotary axis line (through the W origin);
 Putting Y and Z on the rotary axis means every rotary and indexed Setup on the same fixture can
 share one work offset. Indexing never moves the zero.
 
-The positive rotation sense of A follows the machine definition (`axis.rotary.direction`,
-default right-hand rule about the parallel linear axis).
+Inside FluutCAM a positive A turns the part by the right-hand rule about +X. The machine's
+`axis.rotary.direction` (default `right_hand`) says which way its own positive A turns the part;
+for `left_hand` the post writes A with the other sign (05 §5.6, #69).
 
 ### 3.9.4 Inheritance ("based on")
 
@@ -374,9 +375,8 @@ resolved(setup) =
 The resolved angle MUST lie within the machine's rotary limits (02 §2.3), unless the axis is
 continuous.
 
-At the start of an indexed Setup, the post emits the rotary positioning move to the resolved
-angle, then the clamp code if the machine defines one (05 §5.4.1). At the end, or before a
-`rotary` Setup, it emits the unclamp code.
+At the start of an indexed Setup, the post emits the machine's unclamp code, if it has one, the
+rotary positioning move to the resolved angle, and the clamp code (05 §5.6, "Clamp").
 
 **Turn clearance.** A turn swings the stock's corners above a clearance plane. Before A turns at
 a Setup start (an indexed Setup, or a rotary one after another Setup), once the tool has moved,

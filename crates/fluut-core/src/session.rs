@@ -18,7 +18,7 @@ use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
 use fluut_model::journal::{Journal, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
-use fluut_model::machine::{BUILTIN_MACHINES, Machine, ZProbe};
+use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, RotaryAxis, ZProbe};
 use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, read};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
@@ -27,8 +27,8 @@ use fluut_model::validate::{CycleSet, PostCaps, ValidateCx, validate};
 use fluut_model::{DefRef, DefStore, Diagnostic, Severity};
 use fluut_path::{PathStats, ToolpathResult};
 use fluut_post::{
-    CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, SetupJob, ToolInfo,
-    ToolpathJob, resolve_post,
+    CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryOut, SetupJob,
+    ToolInfo, ToolpathJob, resolve_post,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -2007,6 +2007,7 @@ impl Session {
                 },
                 tool_changer: m.fields.tool_changer.kind.as_str().into(),
                 has_rotary: m.has_rotary(),
+                rotary: rotary_out(m),
                 tool_change: m.fields.tool_changer.style,
                 reprobe_z: m.fields.tool_changer.reprobe_z,
                 z_top: m.fields.travel.z.map(|[_, top]| top),
@@ -2038,15 +2039,38 @@ fn rotary_setups(p: &Project) -> Vec<(String, String)> {
 }
 
 /// The machine's A axis (parallel to X), or `None` when it has none.
-fn rotary_axis(m: &Machine) -> Option<RotaryAxisInfo> {
-    let a = m
-        .fields
+fn a_axis(m: &Machine) -> Option<&RotaryAxis> {
+    m.fields
         .axis
         .rotary
         .iter()
-        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))?;
+        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
+}
+
+/// What a program needs of the A axis: its sense and clamp codes (#69).
+fn rotary_out(m: &Machine) -> RotaryOut {
+    let Some(a) = a_axis(m) else {
+        return RotaryOut::default();
+    };
+    let code = |c: &Option<String>| {
+        c.as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+    };
+    RotaryOut {
+        reversed: a.direction == Direction::LeftHand,
+        clamp: code(&a.clamp),
+        unclamp: code(&a.unclamp),
+    }
+}
+
+/// What a calculation needs of the A axis.
+fn rotary_axis(m: &Machine) -> Option<RotaryAxisInfo> {
+    let a = a_axis(m)?;
     Some(RotaryAxisInfo {
         continuous: a.continuous,
+        reversed: a.direction == Direction::LeftHand,
         limits_deg: match a.limits_deg.as_slice() {
             [lo, hi] => Some((*lo, *hi)),
             _ => None,

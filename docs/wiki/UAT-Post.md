@@ -787,3 +787,37 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   1. Post `boss` with `user/radius`.
 - **Expected:** Exit status 1 and no file. The error names the Setup and the toolpath, and says that an arc in the R form is further from the toolpath than its tolerance, however it is split.
 - [ ] Pass
+
+### UAT-PST-50 An index turn with a clamp, on a left-hand axis
+
+- **Preconditions:** A copy of the `flipside` example. In `machines/router-4x.machine.toml`, add these lines after `continuous  = true`:
+
+  ```toml
+  direction = "left_hand"
+  clamp     = "M64 P0"
+  unclamp   = "M65 P0"
+  ```
+- **Steps:**
+  1. Run `fluut post flipside.fluut --post fluut/linuxcnc-4x -o left.ngc` and open `left.ngc` in a text editor.
+  2. Change the codes to `M10` and `M11` and post again.
+- **Expected:** Step 1: the turn of Setup "Top" is `M65 P0`, `G0 A0`, `M64 P0`; that of "Bottom" is a rise (`G0 Z…`), then `M65 P0`, `G0 A-180`, `M64 P0`. Step 2: exit status 1 and no file; the errors say that the controller does not accept `M10` and `M11`, and name the Setup and the line of each.
+- [ ] Pass
+
+### UAT-PST-51 The clamp in rotary toolpaths
+
+- **Preconditions:** A copy of the `shaft` example, with the three lines of UAT-PST-50 in its machine file.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o turn.ngc` and open `turn.ngc` in a text editor.
+  2. Take out the `direction` line and post to `right.ngc`. Compare the two files.
+  3. In the window, open the project and look at "Large diameter" with **Machine axes** off and on, and simulate, with and without the `direction` line.
+- **Expected:** Step 1: "Rotary rough", "Large diameter" and "Small diameter" each have one `M65 P0` before their first move and one `M64 P0` after their last. "Square finish" has `M65 P0`, a `G0` with a new A, `M64 P0` before each cut, and no `G1` between an `M65` and an `M64`. `T2 M6` comes after an `M64 P0`. Step 2: the A values have opposite signs, and nothing else differs but the post hash. Step 3: the drawings and the simulation are the same.
+- [ ] Pass
+
+### UAT-PST-52 Files that each turn the part themselves
+
+- **Preconditions:** UAT-PST-50 done with the `M64`/`M65` codes. In the machine file, set `style = "one_file_per_tool"` in `[tool_changer]`, and let "Bottom" have toolpaths with two different tools (add one in the window if it has not).
+- **Steps:**
+  1. Post with `fluut/linuxcnc-4x` and open each file.
+  2. On the machine, with no tool fitted and the part out, run the last file on its own.
+- **Expected:** Step 1: each file of "Bottom" has, after its work offset, a rise to a `Z` above the part, then `M65 P0`, `G0 A-180`, `M64 P0`, before the spindle starts. Every file that turns A ends with the axis clamped. Step 2: the axis is let go, turns to the Setup's angle and is clamped again, and the part is turned the way the window shows "Bottom".
+- [ ] Pass

@@ -301,12 +301,19 @@ fn rotary_axes_are_checked() {
         a.clamp = "M10".into();
         a.direction = Direction::LeftHand;
     });
+    // One clamp code needs the other (#69): the error is at the empty one.
+    let errs = e.form.spec(DisplayUnit::Mm, &[]).unwrap_err();
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs.contains_key(&Field::Axis(1, AxisField::Unclamp)));
+    e.edit(Field::Axis(1, AxisField::Unclamp), |f| {
+        f.axes[1].unclamp = "M11".into()
+    });
     let spec = e.form.spec(DisplayUnit::Mm, &[]).unwrap();
     let b = &spec.rotary[1];
     assert_eq!((b.name.as_str(), b.parallel_to.as_str()), ("B", "Y"));
     assert_eq!(b.limits_deg, [-90.0, 90.0]);
     assert_eq!(b.clamp.as_deref(), Some("M10"));
-    assert_eq!(b.unclamp, None);
+    assert_eq!(b.unclamp.as_deref(), Some("M11"));
     assert_eq!(b.direction, Direction::LeftHand);
 }
 

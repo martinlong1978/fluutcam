@@ -227,9 +227,9 @@ name        = "A"
 parallel_to = "X"
 centre      = [0, 600, -75]
 continuous  = true
-direction   = "right_hand"                     # positive A sense (03 §3.9.3)
-clamp       = "M10"                            # optional; emitted after indexing  
-unclamp     = "M11"                            # optional; emitted before rotary motion or re-index
+direction   = "right_hand"                     # or left_hand: how +A turns the part (03 §3.9.3)
+clamp       = "M10"                            # optional, with unclamp; emitted once the axis has turned (05 §5.6)
+unclamp     = "M11"                            # optional, with clamp; emitted before the axis turns
 limits_deg  = []
 
 [tool_changer]

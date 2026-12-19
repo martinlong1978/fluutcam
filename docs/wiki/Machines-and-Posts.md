@@ -74,10 +74,30 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | | **Turns about** | Parallel to X or parallel to Y. Rotary and indexed Setups use the axis that turns about X. |
 | | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
 | | **Turns without limit** | On for an axis that turns any number of times; off to give **Limits** in degrees. |
-| | **Positive direction** | Right hand (the default) or left hand. |
-| | **Clamp code**, **Unclamp code** | Optional codes such as `M10` and `M11`. |
+| | **Positive direction** | Right hand (the default) or left hand: which way the part turns for a positive angle (below). |
+| | **Clamp code**, **Unclamp code** | The codes that hold the axis and let it go, such as `M10` and `M11` (below). Give both, or leave both empty if the axis has no clamp. |
 
 Use **Add rotary axis** and **Remove axis** to add and remove axes.
+
+**Which way the axis turns.** FluutCAM turns the part by the right-hand rule: with your right thumb along plus X, a positive A turns the part the way your fingers curl. If your machine turns the part the other way, set **Positive direction** to **Left hand**: every A value in the program, for moves and for index angles, then has the other sign, and the part turns as FluutCAM shows it. The axis's **Limits** are the machine's own A values. To find out, move A from 0 to 90 by hand with no tool fitted, and look at the part from its plus X end, toward minus X: if it turned counter-clockwise, the axis is right hand; clockwise, left hand. Getting this wrong cuts the mirror image of the part, or the wrong side of it.
+
+**The clamp.** With clamp codes, the axis is held whenever it does not have to turn:
+
+- an index turn is written as unclamp, turn, clamp;
+- a rotary toolpath that cuts with A still and turns between the cuts (**Rotary along X**) is clamped for each cut;
+- a rotary toolpath that cuts while A turns is unclamped before its first move and clamped after its last, never in between;
+- the axis is clamped at a tool change, at a park and at the end of each file;
+- each file starts by unclamping before its first turn, because a file can be run on its own and the clamp may be on.
+
+The codes are checked like every other line ([Codes the controller accepts](#codes-the-controller-accepts)): LinuxCNC has no `M10` and `M11`, so posting for it stops on them. There a clamp is usually wired to a digital output, switched with `M64 P0` and `M65 P0`; the built-in `fluut/linuxcnc-4x` accepts those. For a code of your own, such as a LinuxCNC macro `M110`, add it in the machine file: `[post_overrides]` then `"dialect.add_m_codes" = ["M110", "M111"]`. To write more than the code, such as a wait for the clamp to close, give your post the blocks:
+
+```toml
+[blocks.rotary_clamp]
+lines = ["[CLAMP_CODE]", "G4 P0.5"]
+
+[blocks.rotary_unclamp]
+lines = ["[UNCLAMP_CODE]", "G4 P0.5"]
+```
 
 **How tools are changed.** **Tool change** has four choices:
 
@@ -235,6 +255,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
 | Rotary moves | `rotary.enabled` | Refused | |
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
+| Clamp of the rotary axis | the `rotary_clamp` and `rotary_unclamp` blocks | The machine's codes, each as a line of its own | none |
 | Index turn on a post with no rotary axis | `rotary.enabled`, the `rotary_index` block | Refused: nothing can turn the part | |
 | Splines | nothing: no post writes them | Written as short lines | "splines written as lines" |
 | Dwell | the `dwell` block | Left out | "dwells left out" |
@@ -269,7 +290,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 
 **Links between holes.** A canned cycle moves from one hole to the next in a straight line at its R plane. FluutCAM uses that move only where the toolpath makes the same move. Where the toolpath goes higher between two holes (the drill setting **Retract mode** `retract`, or a rise over something in the way), or goes round something, the post ends the cycle (`G80`), writes the toolpath's moves as they are, and starts the cycle again at the next hole. The tool never goes lower than the toolpath.
 
-**Index turns.** An indexed Setup turned to an angle needs a post that can turn the part: one with a rotary axis (`rotary.enabled`) or a `rotary_index` block. With any other post, such as `fluut/linuxcnc`, posting stops with an error that names the Setup, for example `Setup "Bottom": cannot post: the Setup is turned to A180, …`. Nothing is written. Choose a rotary post, such as `fluut/linuxcnc-4x`. An indexed Setup at 0 degrees needs no turn, so it posts with any post.
+**Index turns.** An indexed Setup turned to an angle needs a post that can turn the part: one with a rotary axis (`rotary.enabled`) or a `rotary_index` block. With any other post, such as `fluut/linuxcnc`, posting stops with an error that names the Setup, for example `Setup "Bottom": cannot post: the Setup is turned to A180, …`. Nothing is written. Choose a rotary post, such as `fluut/linuxcnc-4x`. An indexed Setup at 0 degrees needs no turn, so it posts with any post. With one file per tool, or a program split for size, each later file of an indexed Setup rises and turns the part to the Setup's angle again, so it can be run on its own.
 
 **Warnings after posting.** The warnings are grouped by kind, for example "arcs written as lines: 85 moves in 3 toolpaths". In the window, a **Post warnings** window opens after posting, and the status bar says how many warnings there are; click a row to see each Setup and toolpath and the reason. The command line prints the same row, then one indented line for each toolpath ([Post G-code](Post-G-code)). Problems in the post file itself, such as a misspelt key, come first, as "post definition: 1 warning".
 
@@ -621,7 +642,6 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 ## Not yet
 
 - A shared folder of machines for all your projects: the Machines window writes into the open project's `machines/` folder.
-- Using a rotary axis's direction and clamp codes in the built-in posts: the window and the file keep them, but the posts do not write them yet.
 - Importing machines from other CAM programs. Vectric posts import with **Import post…** or `fluut posts import` ([Import posts](Import-Posts)) and Fusion tool libraries with **Import tools…** or `fluut tools import` ([Import tools](Import-Tools)).
 - Making an imported post extend the closest built-in one (it is written as a standalone post).
 - Showing and changing post options in the Machines window: set them in the post or machine file.

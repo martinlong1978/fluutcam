@@ -11,6 +11,9 @@ use fluut_path::{
 };
 use std::sync::Arc;
 
+/// The rotary axis: its sense and its clamp (#69).
+mod rotary;
+
 const POST: &str = r#"
 id = "t"
 version = "1.0"
@@ -789,6 +792,8 @@ fn rotary_feed_methods() {
     assert!(matches!(r, Err(EmitError::Refused { .. })));
 }
 
+/// Codes that stand in the post's own blocks (the machine has none) are
+/// written in the same places as the machine's.
 #[test]
 fn indexed_setups_clamp_and_unclamp() {
     let c = compiled(
@@ -817,7 +822,7 @@ fn indexed_setups_clamp_and_unclamp() {
         .into_iter()
         .filter(|l| l.starts_with("M1") || l.starts_with("G0 A"))
         .collect();
-    assert_eq!(seq, ["G0 A0", "M10", "M11", "G0 A90", "M10", "M11"]);
+    assert_eq!(seq, ["M11", "G0 A0", "M10", "M11", "G0 A90", "M10"]);
 }
 
 #[test]
@@ -852,7 +857,11 @@ fn turns_retract_to_the_turn_height_once_the_tool_has_moved() {
     // Not before the first index: nothing has moved yet.
     assert_eq!(l.iter().filter(|x| **x == "G0 Z42.5").count(), 2, "{l:?}");
     assert!(at("G0 A0") < at("G0 Z42.5"), "{l:?}");
-    assert_eq!(l[at("G0 A180") - 1], "G0 Z42.5", "{l:?}");
+    assert_eq!(
+        l[at("G0 A180") - 2..at("G0 A180")],
+        ["G0 Z42.5", "M11"],
+        "{l:?}"
+    );
     // The rotary Setup retracts before its first move.
     let last = l.iter().rposition(|x| *x == "G0 Z42.5").unwrap();
     assert!(at("G0 A180") < last, "{l:?}");

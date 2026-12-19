@@ -339,6 +339,52 @@ fn golden_two_sided() {
     );
 }
 
+/// A machine whose A axis turns the part left-handed, with a clamp on a
+/// digital output (#69): the program turns the part to the same side.
+#[test]
+fn two_sided_on_a_left_hand_axis_with_a_clamp() {
+    let d = tmp("flip-left");
+    for sub in ["tools", "posts", "machines"] {
+        std::fs::create_dir_all(d.join(sub)).unwrap();
+    }
+    for f in [
+        "flipside.fluut",
+        "flipside.step",
+        "posts/linuxcnc-4x.post.toml",
+        "tools/shop.toml",
+    ] {
+        std::fs::copy(here(&format!("projects/flipside/{f}")), d.join(f)).unwrap();
+    }
+    let m = std::fs::read_to_string(here("projects/flipside/machines/router-4x.machine.toml"))
+        .unwrap()
+        .replace(
+            "continuous  = true",
+            "continuous  = true\ndirection = \"left_hand\"\nclamp = \"M64 P0\"\nunclamp = \"M65 P0\"",
+        );
+    std::fs::write(d.join("machines/router-4x.machine.toml"), m).unwrap();
+    let out = d.join("out.ngc");
+    let o = fluut(&[
+        "post",
+        d.join("flipside.fluut").to_str().unwrap(),
+        "--post",
+        "fluut/linuxcnc-4x",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let g = std::fs::read_to_string(out).unwrap();
+    let turns: Vec<&str> = g
+        .lines()
+        .filter(|l| {
+            l.starts_with("M6") && l.contains('P') || l.contains('A') && !l.starts_with('(')
+        })
+        .collect();
+    assert_eq!(
+        turns,
+        ["M65 P0", "G0 A0", "M64 P0", "M65 P0", "G0 A-180", "M64 P0"]
+    );
+}
+
 /// UAT-PST-35: an indexed Setup that needs a turn is refused by a post
 /// that cannot turn the part (#100); a Setup at 0° needs none.
 #[test]
