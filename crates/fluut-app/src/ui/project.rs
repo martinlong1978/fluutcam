@@ -232,8 +232,9 @@ pub fn intercept_close(ctx: &egui::Context, jobs: &Jobs, state: &mut UiState) {
 /// journal; nothing is opened until the answer, and Not now leaves the
 /// journal where it is.
 pub fn recovery_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &UiState) {
-    // The unsaved-changes question of the project that is open comes first.
-    if state.pending.is_some() {
+    // The unsaved-changes question of the project that is open comes first,
+    // and the crash report dialog of a restart after a crash.
+    if state.pending.is_some() || state.crash.shown().is_some() {
         return;
     }
     let Some(offer) = jobs.recovery.clone() else {

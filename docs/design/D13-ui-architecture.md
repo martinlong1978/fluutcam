@@ -177,7 +177,7 @@ Measured on a Radeon Pro W5700 (Vulkan, Windows 11, release build; [GPU frame ti
 | Timeline | custom painted |
 | Accessibility | AccessKit, through `egui` |
 | Theming | style tokens in `egui::Style`, using the brand colours (`assets/README.md`) |
-| Fonts | `default_fonts` off; one bundled OFL-1.1 UI font family, chosen in M5 [S 08 §8.9] |
+| Fonts | `default_fonts` off; one bundled OFL-1.1 UI font family, chosen in M5 [S 08 §8.9], and Hack (MIT and Bitstream Vera licences) for monospace text such as the crash report (#67) |
 
 - `egui` rebuilds the UI from state every frame, so the widget layer reads view models directly;
   there is no property-sync layer.

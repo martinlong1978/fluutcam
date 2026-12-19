@@ -180,15 +180,29 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
 pub const FONT: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
 const FONT_NAME: &str = "noto-sans";
 
-/// Font definitions with Noto Sans as the only family: `default_fonts` is
-/// off (D13 §6), so nothing else is loaded.
+/// The bundled monospace font, Hack (MIT and Bitstream Vera licences, in
+/// `assets/fonts/Hack-LICENSE.txt`): for text that must line up, such as
+/// the crash report (#67).
+pub const MONO_FONT: &[u8] = include_bytes!("../assets/fonts/Hack-Regular.ttf");
+const MONO_FONT_NAME: &str = "hack";
+
+/// Font definitions: Noto Sans for the UI, and Hack for monospace text
+/// with Noto Sans behind it for the characters Hack lacks.
+/// `default_fonts` is off (D13 §6), so nothing else is loaded.
 pub fn fonts() -> FontDefinitions {
     let mut f = FontDefinitions::empty();
     f.font_data
         .insert(FONT_NAME.into(), Arc::new(FontData::from_static(FONT)));
-    for fam in [FontFamily::Proportional, FontFamily::Monospace] {
-        f.families.insert(fam, vec![FONT_NAME.into()]);
-    }
+    f.font_data.insert(
+        MONO_FONT_NAME.into(),
+        Arc::new(FontData::from_static(MONO_FONT)),
+    );
+    f.families
+        .insert(FontFamily::Proportional, vec![FONT_NAME.into()]);
+    f.families.insert(
+        FontFamily::Monospace,
+        vec![MONO_FONT_NAME.into(), FONT_NAME.into()],
+    );
     f
 }
 
@@ -309,9 +323,13 @@ mod tests {
     }
 
     #[test]
-    fn only_the_bundled_font_is_loaded() {
+    fn only_the_bundled_fonts_are_loaded() {
         let f = fonts();
-        assert_eq!(f.font_data.len(), 1);
+        assert_eq!(f.font_data.len(), 2);
         assert_eq!(f.families[&FontFamily::Proportional], [FONT_NAME]);
+        assert_eq!(
+            f.families[&FontFamily::Monospace],
+            [MONO_FONT_NAME, FONT_NAME]
+        );
     }
 }

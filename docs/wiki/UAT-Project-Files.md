@@ -256,7 +256,7 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
 - **Preconditions:** A saved project `crash-test.fluut` with at least one toolpath. FluutCAM is open on it.
 - **Steps:**
   1. Add a Setup, change a toolpath setting and rename a toolpath. Do not save. The title bar shows `*`.
-  2. Wait two seconds, then stop FluutCAM without closing it: on Windows end it in Task Manager, on Linux and macOS run `kill -9` on the process.
+  2. Wait two seconds, then stop FluutCAM without closing it: on Windows end it in Task Manager, on Linux and macOS run `kill -9` on the newer of the two `fluutcam` processes (the window; the older one only watches it for crashes).
   3. Look in the project folder, then start FluutCAM and click **Open**, and choose `crash-test.fluut`.
   4. In the question that appears, click **Recover**.
 - **Expected:** Step 3: next to `crash-test.fluut` there is a file `crash-test.fluut-autosave`. The window "Recover unsaved changes?" names `crash-test.fluut` and says how many changes were kept (three or more). Nothing is open behind it. Step 4: the project opens with the new Setup, the changed setting and the new name. The title bar shows `*`, and the status bar says the project was opened with the unsaved changes recovered. **Undo** steps back through the recovered changes. The file `crash-test.fluut` itself is still as you last saved it until you save.
@@ -346,4 +346,75 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
   2. Open `shaft.fluut` in FluutCAM, and run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o out.ngc`.
   3. Rename the folder back and open the project again.
 - **Expected:** Step 2: nothing opens and nothing is written; the error `project.machine.unknown` says "the project's machine `shop/router-4x@1` cannot be loaded: …. Add its file to the project's `machines` folder, or name a machine FluutCAM has, such as `fluut/generic-3axis-router@1`". The project is not posted with a guessed machine. Step 3: the project opens.
+- [ ] Pass
+
+## Crash reports
+
+These tests crash the window on purpose with the environment variable `FLUUT_TEST_CRASH`. To start FluutCAM with it set:
+
+- Windows, in PowerShell: `$env:FLUUT_TEST_CRASH="stack-overflow"; & "$env:LOCALAPPDATA\Programs\FluutCAMluutcam.exe"; Remove-Item Env:FLUUT_TEST_CRASH`
+- macOS and Linux: `FLUUT_TEST_CRASH=stack-overflow fluutcam`
+
+Use the value the test names instead of `stack-overflow`. Start FluutCAM *without* the variable to see the dialog. The crash folder is `crashes` in FluutCAM's data folder (see [Troubleshooting](Troubleshooting#crash-reports)).
+
+### UAT-PRJ-36 A crash that is not an error in FluutCAM's code leaves a report
+
+- **Preconditions:** The crash folder holds no report without `.seen` in its name (move any away).
+- **Steps:**
+  1. Start FluutCAM with `FLUUT_TEST_CRASH=stack-overflow`.
+  2. Look in the crash folder.
+  3. Start FluutCAM normally.
+- **Expected:** Step 1: no window opens; Windows may show its own "stopped working" message. Step 2: there is one new file `crash-<number>-<number>.txt`. It says `Application: fluutcam`, `Crash: stack overflow` on Windows (`Crash: abort` on Linux and macOS, where the stack overflow ends in an abort), an `Exit status:` line, and that there is no backtrace; it ends with `Last log lines (from fluutcam.log, at most 60):` and the log lines of that start, the last saying "crashing on purpose". Step 3: the window opens with **FluutCAM stopped unexpectedly** in front. It says the FluutCAM window stopped suddenly with the same kind of crash, that unsaved changes can be recovered by opening the project again, and that the report stays on this computer. The box below shows the same text as the file.
+- [ ] Pass
+
+### UAT-PRJ-37 Copy report, Open folder and Send
+
+- **Preconditions:** UAT-PRJ-36 step 3: the crash report dialog is open. A text editor and a web browser.
+- **Steps:**
+  1. Select a few lines in the report box and copy them with Ctrl+C (Cmd+C on macOS). Paste into the editor.
+  2. Click **Copy report** and paste into the editor.
+  3. Click **Open folder**.
+  4. Click **Send…**. Do not submit the issue that opens.
+  5. Paste into the issue's text box, then close the browser tab without submitting.
+- **Expected:** Step 1 pastes the lines you selected. Step 2 pastes the whole report, and the dialog says "The report is on the clipboard." Step 3 opens the crash folder in the file manager, with the report in it; the dialog stays open. Step 4: the dialog says the report is on the clipboard and the new issue opens in your browser. The browser opens a new issue in the FluutCAM repository on GitHub (sign in first if GitHub asks). Its title is "Crash (stack overflow) in fluutcam" and the version (the kind of crash as in the report); its text asks what you were doing, says the report is on the clipboard, and lists the application, version, operating system and kind of crash. The report itself, the log lines and any folder name are not in the page or its address. The label `bug` is set if your account may set labels. Step 5 pastes the whole report. The dialog is still open in FluutCAM.
+- [ ] Pass
+
+### UAT-PRJ-38 Dismiss marks the report as shown
+
+- **Preconditions:** The crash report dialog is open (UAT-PRJ-36 step 3).
+- **Steps:**
+  1. Click **Dismiss**.
+  2. Look in the crash folder.
+  3. Close FluutCAM and start it again.
+  4. Make another crash (UAT-PRJ-36 step 1), start FluutCAM normally and press Esc in the dialog. Start it once more.
+- **Expected:** Step 1 closes the dialog. Step 2: the report is still there, renamed to end in `.seen.txt`. Step 3: no dialog. Step 4: the dialog shows the new report; Esc closes it like **Dismiss**, and the next start shows no dialog.
+- [ ] Pass
+
+### UAT-PRJ-39 A panic and an abort
+
+- **Preconditions:** No unseen report in the crash folder.
+- **Steps:**
+  1. Start FluutCAM with `FLUUT_TEST_CRASH=panic`, then start it normally.
+  2. Dismiss the dialog. Start FluutCAM with `FLUUT_TEST_CRASH=abort`, then with `FLUUT_TEST_CRASH=panic`, then start it normally.
+- **Expected:** Step 1: one new report; the dialog says the FluutCAM window found an error in its own code and stopped. The report has `Crash: panic`, a `Panic:` line naming the test crash, a backtrace, and the log lines, the last of them the panic itself. Step 2: two new reports. The dialog shows the newer one (the panic) and says that one older report has not been shown before; **Dismiss** marks both as shown, and the abort report says `Crash: abort`.
+- [ ] Pass
+
+### UAT-PRJ-40 The crash report comes before the recovery question
+
+- **Preconditions:** A crash left changes for `crash-test.fluut` (UAT-PRJ-27 steps 1 and 2). No unseen report in the crash folder.
+- **Steps:**
+  1. Start FluutCAM with `FLUUT_TEST_CRASH=abort`.
+  2. Start FluutCAM normally with the project: `fluutcam crash-test.fluut`.
+  3. Click **Dismiss**.
+- **Expected:** Step 2: only the crash report dialog shows; the question "Recover unsaved changes?" does not show behind it. Step 3: the recovery question shows next, as in UAT-PRJ-27.
+- [ ] Pass
+
+### UAT-PRJ-41 Stopping FluutCAM is not a crash
+
+- **Preconditions:** No unseen report in the crash folder.
+- **Steps:**
+  1. Start FluutCAM and look at the running processes (Task Manager's Details tab, or `ps` on macOS and Linux).
+  2. End FluutCAM with Task Manager's **End task** (Windows) or `kill` on the newer `fluutcam` process (macOS and Linux).
+  3. Start FluutCAM again.
+- **Expected:** Step 1: two `fluutcam` processes run; the older one uses very little memory. Step 2: both end. Step 3: no crash report dialog, and no new report in the crash folder.
 - [ ] Pass

@@ -8,10 +8,10 @@
 //! false, today the Library stage) shows, disabled, with a hover text
 //! saying it is coming.
 
-use super::Selection;
 use super::playback::{Playback, PlaybackVm, StockColour};
 use super::setup::based_on;
 use super::tree;
+use super::{Display, Selection, bodies};
 use crate::jobs::Jobs;
 use crate::scene::PathFrame;
 use crate::session::Snapshot;
@@ -220,13 +220,26 @@ pub enum Command {
     /// The menu of the toolpath types the current Setup can hold: what a
     /// context menu offers instead of the galleries.
     AddToolpathMenu,
+    /// Hide the selected body (or the body of the selected face), or show
+    /// it again (#61). A view state: it changes no project.
+    ToggleBody,
+    /// Show the selected body alone.
+    IsolateBody,
+    /// Show every body again.
+    ShowAllBodies,
+    /// Measure between picks on the model; a toggle.
+    Measure,
+    /// A clipping plane through the model; a toggle.
+    SectionView,
 }
 
 /// The kind of object a context menu belongs to (#27).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Target {
-    /// The model and its bodies, in the Browser.
+    /// The model, in the Browser.
     Model,
+    /// A body of the model, in the Browser (#61).
+    Body,
     Setup,
     Toolpath,
     /// A face picked in the viewport.
@@ -236,8 +249,9 @@ pub enum Target {
 }
 
 impl Target {
-    pub const ALL: [Target; 5] = [
+    pub const ALL: [Target; 6] = [
         Target::Model,
+        Target::Body,
         Target::Setup,
         Target::Toolpath,
         Target::Face,
@@ -250,6 +264,7 @@ impl Target {
             Selection::Setup(_) => Target::Setup,
             Selection::Toolpath(_) => Target::Toolpath,
             Selection::Face { .. } => Target::Face,
+            Selection::Body(_) => Target::Body,
         }
     }
 }
@@ -304,8 +319,22 @@ impl Command {
             Command::EditMachine,
             Command::UpdateLinked,
             Command::AddToolpathMenu,
+            Command::ToggleBody,
+            Command::IsolateBody,
+            Command::ShowAllBodies,
+            Command::Measure,
+            Command::SectionView,
         ]);
         v
+    }
+
+    /// A command that is on or off: shown pressed in the ribbon, as a check
+    /// box in a menu or panel.
+    pub fn is_toggle(self) -> bool {
+        matches!(
+            self,
+            Command::MachineAxes | Command::Measure | Command::SectionView
+        )
     }
 
     /// The objects whose context menu offers the command, because it acts
@@ -334,6 +363,8 @@ impl Command {
             Command::RollClockwise | Command::RollAnticlockwise => &[T::Background],
             // The viewport's menu has it as a view command too.
             Command::MachineAxes => &[T::Toolpath],
+            Command::ToggleBody | Command::IsolateBody => &[T::Body, T::Face],
+            Command::ShowAllBodies => &[T::Model, T::Body, T::Face, T::Background],
             _ => &[],
         }
     }
@@ -423,6 +454,11 @@ impl Command {
             Command::EditMachine => "setup.edit_machine",
             Command::UpdateLinked => "model.update_linked",
             Command::AddToolpathMenu => "toolpath.add_menu",
+            Command::ToggleBody => "model.toggle_body",
+            Command::IsolateBody => "model.isolate_body",
+            Command::ShowAllBodies => "model.show_all_bodies",
+            Command::Measure => "view.measure",
+            Command::SectionView => "view.section",
         }
     }
 
@@ -476,6 +512,11 @@ impl Command {
             Command::EditMachine => "ribbon-edit-machine",
             Command::UpdateLinked => "ribbon-update-linked",
             Command::AddToolpathMenu => "ribbon-add-toolpath",
+            Command::ToggleBody => "ribbon-hide-body",
+            Command::IsolateBody => "ribbon-isolate-body",
+            Command::ShowAllBodies => "ribbon-show-all-bodies",
+            Command::Measure => "ribbon-measure",
+            Command::SectionView => "ribbon-section-view",
             Command::AddToolpath(_) => unreachable!("returned above"),
         })
     }
@@ -553,6 +594,11 @@ impl Command {
             Command::EditMachine => "edit-machine",
             Command::UpdateLinked => "reload-model",
             Command::AddToolpathMenu => "add-toolpath",
+            Command::ToggleBody => "eye",
+            Command::IsolateBody => "isolate",
+            Command::ShowAllBodies => "eye-all",
+            Command::Measure => "ruler",
+            Command::SectionView => "clip-plane",
         }
     }
 
@@ -633,6 +679,9 @@ impl Command {
                 | Command::StepBack
                 | Command::StepForward
                 | Command::MachineAxes
+                | Command::ToggleBody
+                | Command::IsolateBody
+                | Command::ShowAllBodies
         )
     }
 }
@@ -657,6 +706,10 @@ pub enum GroupId {
     Job,
     /// What acts on the selected Setup or toolpath (#27).
     Selected,
+    /// Hide, Isolate and Show all bodies (#61).
+    Visibility,
+    /// Measure and Section view (#61).
+    Inspect,
 }
 
 impl GroupId {
@@ -679,6 +732,8 @@ impl GroupId {
             GroupId::Edit => "ribbon-group-edit",
             GroupId::Job => "ribbon-group-job",
             GroupId::Selected => "ribbon-group-selected",
+            GroupId::Visibility => "ribbon-group-visibility",
+            GroupId::Inspect => "ribbon-group-inspect",
             GroupId::Gallery(_) => unreachable!("returned above"),
         })
     }
@@ -736,6 +791,8 @@ pub struct RibbonCx<'a> {
     pub playback: &'a Playback,
     /// How rotary toolpaths are drawn now.
     pub path_frame: PathFrame,
+    /// Hidden bodies, Measure and Section view.
+    pub display: &'a Display,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -775,6 +832,16 @@ pub struct RibbonVm {
     can_forward: bool,
     /// Rotary toolpaths are drawn in machine space.
     machine_axes: bool,
+    /// The body the selection stands for: a body, or a face's body.
+    pub body: Option<String>,
+    /// That body is hidden.
+    body_hidden: bool,
+    /// Some body is hidden.
+    any_hidden: bool,
+    /// Some body other than [`RibbonVm::body`] is shown.
+    others_shown: bool,
+    measuring: bool,
+    sectioning: bool,
 }
 
 /// The Setup a selection belongs to, else the first (as the viewport shows).
@@ -782,7 +849,7 @@ pub(crate) fn current_setup(s: &Snapshot, selection: &Selection) -> Option<Strin
     let id = match selection {
         Selection::Setup(id) | Selection::Face { setup: id, .. } => Some(id.clone()),
         Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
-        Selection::None => None,
+        Selection::None | Selection::Body(_) => None,
     };
     id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))
 }
@@ -790,7 +857,7 @@ pub(crate) fn current_setup(s: &Snapshot, selection: &Selection) -> Option<Strin
 /// The toolpath selected, or all those of the Setup selected.
 fn selected_toolpaths(s: &Snapshot, selection: &Selection) -> Vec<String> {
     match selection {
-        Selection::None => Vec::new(),
+        Selection::None | Selection::Body(_) => Vec::new(),
         Selection::Toolpath(t) => s
             .project
             .toolpath(t)
@@ -830,6 +897,12 @@ impl RibbonVm {
             can_back: false,
             can_forward: false,
             machine_axes: cx.path_frame == PathFrame::Machine,
+            body: None,
+            body_hidden: false,
+            any_hidden: false,
+            others_shown: false,
+            measuring: cx.display.measure.is_some(),
+            sectioning: cx.display.section.is_some(),
         };
         if let Some(s) = &jobs.snapshot {
             let setup = current_setup(s, cx.selection);
@@ -844,6 +917,14 @@ impl RibbonVm {
             vm.selected_toolpaths = selected_toolpaths(s, cx.selection);
             vm.has_links = !s.links.is_empty();
             vm.place = tree::position(s, cx.selection);
+            let hidden = &cx.display.hidden;
+            let all = bodies::all(s);
+            vm.any_hidden = all.iter().any(|b| hidden.contains(b));
+            vm.body = bodies::of_selection(s, cx.selection);
+            if let Some(b) = &vm.body {
+                vm.body_hidden = hidden.contains(b);
+                vm.others_shown = bodies::others_shown(hidden, &all, b);
+            }
             vm.can_move_up = tree::step_edit(s, cx.selection, true).is_some();
             vm.can_move_down = tree::step_edit(s, cx.selection, false).is_some();
             vm.can_delete = tree::can_delete(s, cx.selection);
@@ -892,6 +973,11 @@ impl RibbonVm {
                     GroupId::Import,
                     vec![C::ImportModel, C::Reimport, C::UpdateLinked],
                 ),
+                (
+                    GroupId::Visibility,
+                    vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
+                ),
+                (GroupId::Inspect, vec![C::Measure, C::SectionView]),
             ],
             Stage::Setup => vec![
                 (
@@ -970,16 +1056,29 @@ impl RibbonVm {
             icon: c.icon(),
             large: c.large(),
             enabled: self.enabled(c),
-            checked: c == Command::MachineAxes && self.machine_axes,
+            checked: self.checked(c),
             menu: self.menu(c),
         }
     }
 
+    /// Whether toggle `c` is on.
+    fn checked(&self, c: Command) -> bool {
+        match c {
+            Command::MachineAxes => self.machine_axes,
+            Command::Measure => self.measuring,
+            Command::SectionView => self.sectioning,
+            _ => false,
+        }
+    }
+
     /// The label of `c` now: Disable turns into Enable for a toolpath that
-    /// is off.
+    /// is off, Hide body into Show body for a hidden body.
     pub fn label(&self, c: Command) -> String {
         if c == Command::ToggleEnabled && self.toolpath_on == Some(false) {
             return tr("ribbon-enable");
+        }
+        if c == Command::ToggleBody && self.body_hidden {
+            return tr("ribbon-show-body");
         }
         c.label()
     }
@@ -1072,6 +1171,11 @@ impl RibbonVm {
             Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
             Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
             Command::MachineAxes => Some("why-not-rotary"),
+            Command::ToggleBody | Command::IsolateBody if self.body.is_none() => {
+                Some("why-no-body")
+            }
+            Command::IsolateBody => Some("why-isolated"),
+            Command::ShowAllBodies => Some("why-none-hidden"),
             Command::CalculateSelected if self.selected_toolpaths.is_empty() => {
                 Some("why-no-selected-toolpaths")
             }
@@ -1103,6 +1207,11 @@ impl RibbonVm {
                 | Command::MoveDown
                 | Command::Delete
                 | Command::ToggleEnabled
+                | Command::ToggleBody
+                | Command::IsolateBody
+                | Command::ShowAllBodies
+                | Command::Measure
+                | Command::SectionView
         );
         let key = specific.or_else(|| (self.busy && idle).then_some("why-busy"))?;
         Some(tr(key))
@@ -1204,6 +1313,7 @@ impl RibbonVm {
                 C::MachineAxes,
             ],
             Target::Face => &[C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
+            Target::Body => &[C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
             Target::Model | Target::Background => &[],
         }
     }
@@ -1224,7 +1334,14 @@ impl RibbonVm {
     pub fn context_menu(&self, target: Target, viewport: bool) -> Vec<Vec<CommandVm>> {
         use Command as C;
         let mut groups: Vec<Vec<Command>> = match target {
-            Target::Model => vec![vec![C::ImportModel, C::Reimport, C::UpdateLinked]],
+            Target::Model => vec![
+                vec![C::ImportModel, C::Reimport, C::UpdateLinked],
+                vec![C::ShowAllBodies],
+            ],
+            Target::Body => vec![
+                vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
+                vec![C::ImportModel, C::Reimport, C::UpdateLinked],
+            ],
             Target::Setup => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
                 vec![C::Stock, C::WorkZero, C::EditMachine],
@@ -1242,14 +1359,22 @@ impl RibbonVm {
             Target::Face => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
                 vec![C::Stock, C::WorkZero],
+                vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
             ],
             Target::Background => vec![
                 vec![C::AddToolpathMenu, C::Calculate, C::Simulate, C::Post],
                 vec![C::Stock, C::WorkZero],
+                vec![C::ShowAllBodies],
             ],
         };
         if viewport {
-            let view = vec![C::RollClockwise, C::RollAnticlockwise, C::MachineAxes];
+            let view = vec![
+                C::RollClockwise,
+                C::RollAnticlockwise,
+                C::MachineAxes,
+                C::Measure,
+                C::SectionView,
+            ];
             // A toolpath's menu has the toggle already.
             groups.retain(|g| !(g.len() == 1 && g[0] == C::MachineAxes));
             groups.push(view);
@@ -1336,6 +1461,11 @@ impl RibbonVm {
                 Command::MachineAxes => self.open && self.setup_kind == Some(SetupKind::Rotary),
                 // Looking needs no free worker; saving sends an edit.
                 Command::LibraryMachines => self.open,
+                // View states: a job does not stop them.
+                Command::ToggleBody => self.open && self.body.is_some(),
+                Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,
+                Command::ShowAllBodies => self.open && self.any_hidden,
+                Command::Measure | Command::SectionView => self.open,
                 _ => false,
             }
     }

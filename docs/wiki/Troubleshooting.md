@@ -6,7 +6,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **The viewport is off and says "No GPU device: the viewport is off".** FluutCAM could not start the 3-D drawing, usually because the graphics driver is missing or too old. Everything else works, including calculating and posting. Update the graphics driver, or try another computer for the 3-D view.
 
-**The window does not open, or closes at once** (Windows). The graphics driver crashed FluutCAM while it was starting. FluutCAM uses DX12 on Windows, with OpenGL as the fallback; it does not use Vulkan, because some Intel Vulkan drivers crash at this point. Update the graphics driver. To try another backend, start FluutCAM from PowerShell with `$env:WGPU_BACKEND="gl"; & "$env:LOCALAPPDATA\Programs\FluutCAM\fluutcam.exe"` (or `dx12`, or `vulkan`), and say in your issue which one works. Attach the [log file](#the-log-file) of the start that failed: it names the graphics adapter and its driver.
+**The window does not open, or closes at once** (Windows). The graphics driver crashed FluutCAM while it was starting. FluutCAM uses DX12 on Windows, with OpenGL as the fallback; it does not use Vulkan, because some Intel Vulkan drivers crash at this point. Update the graphics driver. To try another backend, start FluutCAM from PowerShell with `$env:WGPU_BACKEND="gl"; & "$env:LOCALAPPDATA\Programs\FluutCAM\fluutcam.exe"` (or `dx12`, or `vulkan`), and say in your issue which one works. Attach the [log file](#the-log-file) of the start that failed: it names the graphics adapter and its driver. When the driver crashed FluutCAM, the next start shows the [crash report](#crash-reports), with the last lines of that log.
 
 **No file dialog opens** (Linux). The dialogs use the desktop portal, `xdg-desktop-portal`, with a backend for your desktop. Install it and start FluutCAM again. Meanwhile you can start the window with the project as the first argument: `fluutcam my-part.fluut`.
 
@@ -112,6 +112,31 @@ The log holds the version, the operating system, the graphics adapter and its dr
 
 `info` adds a little, `debug` adds more and `trace` adds the most. `RUST_LOG=warn,wgpu_core=info` adds detail from one part only (here the graphics library). Without `RUST_LOG`, the log holds the warnings and errors, and short notes from FluutCAM itself. A log with more detail can hold the names of your files and folders, so read it before you attach it to an issue.
 
+## Crash reports
+
+When FluutCAM crashes, it writes a crash report: a text file in the folder `crashes` in FluutCAM's data folder (the same folder as the [log file](#the-log-file)'s `logs`). The report holds the program, the version, your operating system, the kind of crash, the error and where it happened (with a backtrace when FluutCAM caught the error itself), and the last 60 lines of the log. It holds no project data. Your home folder is written as `~` everywhere in it (for example `~\Documents\part.fluut` instead of the full path), so the report does not name your user account; other folder names can still be in it, so read it before you send it. It stays on your computer: FluutCAM sends nothing.
+
+**After a crash.** The next time you start the window, it shows **FluutCAM stopped unexpectedly**:
+
+![The crash report dialog](images/crash-report.png)
+
+- The first lines say what happened in plain words: an error FluutCAM found in its own code, or a sudden stop such as a stack overflow or an access violation (a fault in FluutCAM or in a driver it uses, such as the graphics driver).
+- The box shows the whole report. You can select and copy text from it.
+- **Copy report** puts the whole report on the clipboard.
+- **Open folder** opens the `crashes` folder in your file manager.
+- **Send…** puts the whole report on the clipboard and opens a new issue for FluutCAM on GitHub in your browser. The issue's title and text name the program, the version, your operating system and the kind of crash, and ask what you were doing. Paste the report into the issue, read it, take out anything you do not want to share, and submit it from your own GitHub account if you want to. The report is never put into the address of the page, and nothing is sent until you submit the issue yourself.
+- **Dismiss** (or Esc) closes the dialog. The report file stays in the folder, renamed to end in `.seen.txt`, and the dialog does not show it again.
+
+If there are several reports you have not seen, the dialog shows the newest and says how many older ones there are; **Dismiss** marks them all as seen. A report from the command-line program `fluut` shows here too. If a crash left unsaved changes, open the project after you close the dialog: FluutCAM offers to recover them (see [Save, undo and recover](Save-Undo-Recover)).
+
+**How a crash that is not an error in FluutCAM's code is caught.** A crash such as a stack overflow or an access violation stops a program before it can write anything. So the window runs as two processes: the first one you start only starts the second, which is the window, and waits for it. When the window crashes, the first one writes the report. In Task Manager or `ps` you see two `fluutcam` processes; the older one uses almost no memory. To stop FluutCAM by force, end the newer one (Task Manager's **End task** on FluutCAM does that). A stop you asked for (**End task**, `kill`, Ctrl+C) is not a crash and leaves no report.
+
+Set `FLUUT_CRASH_WATCH=0` before you start FluutCAM to run the window as one process, for example under a debugger. A crash that is not an error in FluutCAM's own code then leaves no report.
+
+**To try it.** Set `FLUUT_TEST_CRASH` to `stack-overflow`, `abort` or `panic` and start FluutCAM: the window crashes on purpose just after it starts, before any window opens. Start it again without the variable to see the dialog. In PowerShell: `$env:FLUUT_TEST_CRASH="stack-overflow"; & "$env:LOCALAPPDATA\Programs\FluutCAM\fluutcam.exe"; Remove-Item Env:FLUUT_TEST_CRASH`. On macOS and Linux: `FLUUT_TEST_CRASH=stack-overflow fluutcam`. Windows may also show its own "stopped working" message.
+
+**The command line** (`fluut`) writes a report when it finds an error in its own code. It keeps no log, so its reports have no log lines, and it has no watcher process: a crash such as a stack overflow in `fluut` leaves no report, only the message from your terminal. At its next start `fluut` says that the last run crashed and where the report is, and in a terminal offers to print it.
+
 ## Reporting a problem
 
 Open an issue at <https://github.com/martinlong1978/fluutcam/issues>. Please include:
@@ -123,4 +148,4 @@ Open an issue at <https://github.com/martinlong1978/fluutcam/issues>. Please inc
 - the [log file](#the-log-file), `fluutcam.log` (or `fluutcam.1.log` if FluutCAM crashed and you started it again);
 - the project, if you can share it, or a small model that shows the problem.
 
-If FluutCAM crashed, there is a report in its data folder (see [Settings and updates](Settings-and-Updates)). It stays on your computer unless you send it, and holds the error, the version and your operating system, not your project.
+If FluutCAM crashed, there is a [crash report](#crash-reports) in its data folder. The window shows it at the next start, and its **Send…** button opens a new issue with the report on the clipboard. The report stays on your computer unless you send it, and holds the error, the version, your operating system and the last lines of the log, not your project.

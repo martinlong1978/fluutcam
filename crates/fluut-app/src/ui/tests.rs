@@ -12,6 +12,7 @@ use fluut_model::project::DisplayUnit;
 use std::time::Duration;
 
 mod based_on;
+mod crash;
 mod editing;
 mod fixtures;
 mod guide;
@@ -19,6 +20,7 @@ mod help;
 mod linked;
 mod machine_axes;
 mod machines;
+mod model_tools;
 mod orientation;
 mod post_import;
 mod post_warnings;

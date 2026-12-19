@@ -129,6 +129,7 @@ fn main() {
             face: None,
             toolpath: None,
             stock_colour: Default::default(),
+            section: None,
         };
         let t = Instant::now();
         r.render(&device, &queue, &f);
@@ -144,6 +145,7 @@ fn main() {
         face: None,
         toolpath: None,
         stock_colour: Default::default(),
+        section: None,
     };
     let mut picks = Vec::new();
     for i in 0..20 {
