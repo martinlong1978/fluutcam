@@ -657,6 +657,13 @@ impl Command {
         matches!(self, Command::Undo | Command::Redo)
     }
 
+    /// A command that is only a menu of other entries and does nothing by
+    /// itself: Add toolpath (its entries are the toolpath types) and Base on
+    /// (its entries are the Setups). A list of commands offers the entries.
+    pub fn menu_only(self) -> bool {
+        matches!(self, Command::AddToolpathMenu | Command::BaseOn)
+    }
+
     /// The operation exists, so the command can run.
     pub fn wired(self) -> bool {
         !matches!(self, Command::LibraryTools | Command::LibraryPosts)
@@ -1395,8 +1402,19 @@ impl RibbonVm {
     /// **Machine axes** only for a rotary Setup, whose toolpaths have two
     /// drawings (#44); every other command always, greyed out when it
     /// cannot run.
+    ///
+    /// A toolpath type only for the Setups that can hold it, as the
+    /// galleries show them.
     pub fn offered(&self, c: Command) -> bool {
-        c != Command::MachineAxes || self.setup_kind == Some(SetupKind::Rotary)
+        match c {
+            Command::MachineAxes => self.setup_kind == Some(SetupKind::Rotary),
+            Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
+                Category::ALL
+                    .into_iter()
+                    .any(|g| g.allowed_in(k) && g.types().contains(&t))
+            }),
+            _ => true,
+        }
     }
 
     /// The commands of a context menu, with those in its submenus.
@@ -1487,7 +1505,7 @@ impl RibbonVm {
 }
 
 /// The commands the entries of a menu run, those of its submenus too.
-fn menu_commands(items: &[MenuItemVm], out: &mut Vec<Command>) {
+pub(super) fn menu_commands(items: &[MenuItemVm], out: &mut Vec<Command>) {
     for m in items {
         match &m.action {
             MenuAction::Run(x) => out.push(*x),
