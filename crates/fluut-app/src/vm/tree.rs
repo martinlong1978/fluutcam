@@ -29,6 +29,18 @@ pub enum RowStatus {
 }
 
 impl RowStatus {
+    pub fn of(status: ToolpathStatus) -> RowStatus {
+        match status {
+            ToolpathStatus::NotCalculated => RowStatus::NotCalculated,
+            ToolpathStatus::Done => RowStatus::Done,
+            ToolpathStatus::Warning => RowStatus::Warning,
+            ToolpathStatus::Stale => RowStatus::Stale,
+            ToolpathStatus::Error => RowStatus::Error,
+            ToolpathStatus::Disabled => RowStatus::Disabled,
+            ToolpathStatus::Broken => RowStatus::Broken,
+        }
+    }
+
     pub fn text(self) -> String {
         match self {
             RowStatus::NotCalculated => tr("status-not-calculated"),
@@ -86,6 +98,15 @@ pub struct TreeVm {
     pub empty: Option<String>,
 }
 
+/// The toolpath that the running job calculates, and its percent.
+pub fn calculating(running: Option<&Running>) -> Option<(&str, u8)> {
+    let r = running?;
+    let calc = matches!(r.kind, JobKind::Calculate | JobKind::Post);
+    let id = r.toolpath.as_deref().filter(|_| calc)?;
+    let pct = (r.cx.progress.fraction() * 100.0).round().clamp(0.0, 100.0) as u8;
+    Some((id, pct))
+}
+
 impl TreeVm {
     pub fn new(snap: Option<&Snapshot>, running: Option<&Running>, sel: &Selection) -> TreeVm {
         let Some(s) = snap else {
@@ -94,12 +115,7 @@ impl TreeVm {
                 ..TreeVm::default()
             };
         };
-        let calculating = running.and_then(|r| {
-            let calc = matches!(r.kind, JobKind::Calculate | JobKind::Post);
-            let id = r.toolpath.clone().filter(|_| calc)?;
-            let pct = (r.cx.progress.fraction() * 100.0).round().clamp(0.0, 100.0) as u8;
-            Some((id, pct))
-        });
+        let calculating = calculating(running);
         let setups = s
             .project
             .setups
@@ -115,15 +131,7 @@ impl TreeVm {
                     .map(|t| {
                         let status = match &calculating {
                             Some((id, p)) if *id == t.id => RowStatus::Calculating(*p),
-                            _ => match s.status(&t.id) {
-                                ToolpathStatus::NotCalculated => RowStatus::NotCalculated,
-                                ToolpathStatus::Done => RowStatus::Done,
-                                ToolpathStatus::Warning => RowStatus::Warning,
-                                ToolpathStatus::Stale => RowStatus::Stale,
-                                ToolpathStatus::Error => RowStatus::Error,
-                                ToolpathStatus::Disabled => RowStatus::Disabled,
-                                ToolpathStatus::Broken => RowStatus::Broken,
-                            },
+                            _ => RowStatus::of(s.status(&t.id)),
                         };
                         ToolpathRow {
                             id: t.id.clone(),
