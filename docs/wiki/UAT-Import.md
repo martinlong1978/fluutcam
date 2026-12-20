@@ -1,12 +1,13 @@
 # UAT: Import
 
-Tests of importing model files, the copy rules, units, bad files and linked models. Part of the [user acceptance tests](UAT). Test files: `crates/fluut-cli/tests/projects/block/block.step`, `plate/plate.dxf`, `vcarve/vcarve.dxf`, `fuzz/seeds/stl/tetra.stl`, `fuzz/seeds/stl/open_binary.stl`, and four files you make yourself (below). Each test starts from a new project, `my-part`, in the work folder, as in [UAT-PRJ-02](UAT-Project-Files), unless it says otherwise.
+Tests of importing model files, the copy rules, units, bad files and linked models. Part of the [user acceptance tests](UAT). Test files: `crates/fluut-cli/tests/projects/block/block.step`, `plate/plate.dxf`, `vcarve/vcarve.dxf`, `fuzz/seeds/stl/tetra.stl`, `fuzz/seeds/stl/open_binary.stl`, and five files you make yourself (below). Each test starts from a new project, `my-part`, in the work folder, as in [UAT-PRJ-02](UAT-Project-Files), unless it says otherwise.
 
 **Files to make:**
 
 - `broken.step`: a text file containing `this is not a STEP file`.
 - `notes.txt`: any text file.
 - `two-shells.stl`: a copy of `tetra.stl` with its four facets repeated inside the same `solid ... endsolid`, the second set moved 20 units along X (add 20 to every X of its `vertex` lines). It holds two separate tetrahedra.
+- `fillet.stl`: a block with one long edge rounded (about 60 x 40 x 30 mm, radius 8 mm) and a rectangular pocket in its top, exported from your CAD program as STL with a fine angle setting (10 degrees or less).
 - `junk.stl`: a text file containing `this is not an STL file`, then 200 more lines of any text.
 
 ---
@@ -165,7 +166,7 @@ Tests of importing model files, the copy rules, units, bad files and linked mode
   1. In the **Bodies** group of the inspector click **Pick**. Click the first tetrahedron in the viewport. Press Esc.
   2. Select the Setup again, add a **Parallel** toolpath, open its **Geometry** tab and click **Pick** beside **Drive faces**.
   3. Click one face of the first tetrahedron. Press Esc.
-- **Expected:** Step 1 toggles the whole body: the first tetrahedron is tinted as one body, and the check box for `b-1` follows. Step 3 picks a single triangle: the inspector says "1 selected" and lists an id of the form `f-1.<n>`, and only that one triangle is tinted, not the whole tetrahedron.
+- **Expected:** Step 1 toggles the whole body: the first tetrahedron is tinted as one body, and the check box for `b-1` follows. Step 3 picks one face: the inspector says "1 selected" and lists an id of the form `f-1.<n>`, and only that face is tinted, not the whole tetrahedron.
 - [ ] Pass
 
 ### UAT-IMP-19 Machine an STL file
@@ -337,4 +338,36 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   2. Import `holes.step`. Zoom in on the rim of each hole.
   3. Import your own model. Zoom in on fillets, on narrow faces, and on the sharp corners where two edges meet at a small angle.
 - **Expected:** No background shows through anywhere: each face reaches its edges, including at narrow corners. The drawn edge lines sit on the borders of the shaded faces. Curved faces look round at normal zoom, with no visible flat facets on fillets and holes; facets may show only when zoomed in very close.
+- [ ] Pass
+
+### UAT-IMP-36 One click picks a whole face of a mesh
+
+- **Preconditions:** A new project in millimetres with `fillet.stl` imported and a 3-axis Setup added.
+- **Steps:**
+  1. Look at the model in the viewport.
+  2. Add a **Parallel** toolpath, open its **Geometry** tab and click **Pick** beside **Drive faces**.
+  3. Move the pointer slowly over the rounded edge, then over the top.
+  4. Click the rounded edge once. Click the top once. Press Esc.
+  5. Click **Remove** on the second id in the inspector, then **Calculate all**.
+- **Expected:** Step 1 shows lines only round the flats, the rounded edge and the pocket, with no net of triangles. In step 3 the whole rounded edge lights up as one face, and then the whole top, without the rounded edge. After step 4 the inspector says "2 selected" and lists two ids, and both faces are tinted whole. In step 5 the toolpath calculates and its passes cover only the rounded edge.
+- [ ] Pass
+
+### UAT-IMP-37 Pocket, outline and Setup direction from a mesh
+
+- **Preconditions:** UAT-IMP-36 done.
+- **Steps:**
+  1. Add a **2D pocket** with a tool that fits the pocket. In its **Geometry** tab pick the floor of the pocket as the drive face, with one click. Click **Calculate all**.
+  2. Add a **2D contour**. Click **Pick** beside **Drive curves** and click the rounded edge, then the top.
+  3. Select the Setup. Click **Pick** beside the **Tool axis** and click the rounded edge, then a flat side of the block.
+- **Expected:** In step 1 the toolpath clears the whole pocket up to its walls, with no uncut line across the floor. In step 2 the rounded edge is not taken (it does not light up) and the top is: the inspector says "1 selected". In step 3 the rounded edge is not taken; the flat side is, and the model turns so that this side is up.
+- [ ] Pass
+
+### UAT-IMP-38 Picks of a mesh after the file changes
+
+- **Preconditions:** UAT-IMP-36 done and saved, with the rounded edge picked in **Parallel** and the pocket floor picked in a **2D pocket**.
+- **Steps:**
+  1. In CAD, make the pocket longer and keep its depth. Export over the copy of `fillet.stl` in the project folder. Click **Re-import**.
+  2. Change the radius of the rounded edge, export again, and click **Re-import**. Click **Calculate all**.
+  3. Save, close the project and open it again.
+- **Expected:** Step 1 keeps both picks, and the pocket toolpath now clears the longer pocket. Step 2 reports one selection that was not found; the **Parallel** toolpath reports `param.geometry.selection.missing` and cuts nothing until you pick the edge again. Step 3 shows the same message: the pick never moves to another face.
 - [ ] Pass

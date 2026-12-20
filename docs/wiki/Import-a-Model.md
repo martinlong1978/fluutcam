@@ -10,7 +10,7 @@ A project holds one or more model files: the parts you want to machine. This pag
 | SolidCraft | `.craftx` | A [linked model](Linked-Models): solid bodies whose faces carry names from the design, so an update keeps your picks. |
 | DXF | `.dxf` | Flat curves (wire bodies), for 2-D work. |
 | SVG | `.svg` | Flat curves, for 2-D work. |
-| STL | `.stl` | A triangle mesh. Each separate piece (shell) of the mesh becomes one body, and each triangle is a flat face. 3-D toolpaths can machine it. See [Import an STL file](#import-an-stl-file). |
+| STL | `.stl` | A triangle mesh. Each separate piece (shell) of the mesh becomes one body, and its flats and round surfaces are picked as faces. 3-D toolpaths can machine it. See [Import an STL file](#import-an-stl-file). |
 
 2-D toolpaths need curves or faces picked. In the toolpath's Geometry tab, click **Pick** and click the entities on the model. The curves of a DXF or SVG import can be picked this way. See [Add a toolpath](Add-a-Toolpath).
 
@@ -28,12 +28,12 @@ The import is one undo step (the status bar says "Undid Add geometry" when you u
 
 ## Import an STL file
 
-An STL file is a mesh of triangles. FluutCAM turns every connected piece (shell) of the mesh into one body, listed in the Browser as `b-1`, `b-2` and so on. Each triangle is one flat face. In the viewport only the real creases (where neighbouring triangles bend by more than 30 degrees) and the border edges are drawn, so a smooth mesh does not look like a net.
+An STL file is a mesh of triangles. FluutCAM turns every connected piece (shell) of the mesh into one body, listed in the Browser as `b-1`, `b-2` and so on. FluutCAM groups the triangles into faces, as a STEP file has them: one click picks a whole flat, hole wall or fillet. In the viewport only the borders of these faces are drawn, so a smooth mesh does not look like a net.
 
 To import an STL file and machine it:
 
 1. Open a project and click **Import model**. Pick the `.stl` file. The status bar says how many bodies were imported. FluutCAM also warns that STL files have no unit (see below).
-2. Click the model in the viewport or the Browser to select a body. A click on the model picks the whole body. Picking a single face picks one triangle.
+2. Click the model in the viewport or the Browser to select a body. A click on the model picks the whole body. To pick one face, use **Pick** in a toolpath's Geometry tab.
 3. In the **Setup** stage click **New 3-axis Setup**. The stock is sized from the mesh. You can also use a body as the stock, as with a STEP file ([Setups, stock and zero](Setups-Stock-and-Zero)).
 4. In the **Toolpaths** stage add a 3-D toolpath, for example **Parallel** or **Optimised load 3D**. With nothing picked it machines every body.
 5. Click **Calculate all**, then **Simulate** in the Simulate stage, then **Post** ([Calculate and simulate](Calculate-and-Simulate), [Post G-code](Post-G-code)).
@@ -43,8 +43,13 @@ Things to know about meshes:
 - **Open or damaged meshes** (holes, or edges shared by more than two triangles) are still imported, with the warning `model.geometry.mesh.open`. Toolpaths follow the triangles, but results near the gaps may be wrong. Close the mesh in your modelling program if you can.
 - **A file with no usable triangles** fails with `model.import.empty`. A file that is not a real STL file gives an error. It never crashes the program.
 - **The unit.** An STL file has no unit, so FluutCAM uses the project's unit (mm or inch) and warns (`model.import.unit_assumed`). The window has no control to change this yet. If the part is the wrong size, undo the import, start a project in the other unit, and import again.
-- **Faces are triangles.** Faces are not grouped, so picking a face picks one triangle only.
-- **Re-import** keeps your picks only while the triangles of the file are in the same order as before.
+- **How faces are found.** A flat is a face of its own, also where it runs into a fillet. Curved triangles that bend by less than 25 degrees from one to the next are one face. So a ball is one face, and a round hole has one wall if it has 15 or more sides. Some things cannot be told apart:
+  - A cylinder and the fillet at its foot, or fillets that run into each other at a corner, are one face.
+  - Two flats that meet at less than 25 degrees are one face.
+  - A very narrow flat beside a coarse fillet joins the fillet.
+  - A coarse curve (fewer than 15 sides in a full turn) gives one face for each side. Export the file with a finer angle setting.
+- **What a mesh face can be used for.** Flat faces work like STEP faces: pocket floors, outlines, walls and Setup directions. A round wall can be followed by **2D contour**. A round face of a mesh has no axis, so **Drill** and **Bore** do not take it, and it gives no Setup direction.
+- **Re-import** keeps your picks. Faces that did not change are found again, whatever the order of the triangles in the file. A flat that changed is found by its plane. A curved face that changed is reported, and you pick it again.
 - A mesh is slower to machine than a STEP model (see [Known limits](Known-Limits)). Where you have a choice, STEP gives the best result.
 
 ## Where the file goes

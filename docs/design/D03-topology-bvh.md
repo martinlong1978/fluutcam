@@ -66,9 +66,52 @@ pub struct MeshBody {
 ### 1.2 Mesh selection regions
 
 A user selects "faces" on a mesh as they would on a B-rep. Selecting single triangles is useless,
-so triangles are grouped into **regions** at import: flood fill across edges whose dihedral angle
-is below 20° (configurable). Regions have `PersistId`s derived from a hash of their triangle set,
-so selections survive re-import of an identical STL.
+so triangles are grouped into **regions** at import (`fluut_topo::region`, built 2026-12-20).
+A plain flood fill across edges below a dihedral limit would join a fillet to the flats it blends
+into, so the rule has three steps:
+
+1. **Patches.** Triangles that share an edge and lie in one plane form a patch: every corner within
+   0.005 mm of the plane and the normal within 0.25°. The largest triangle left starts each patch.
+   A sliver (thinner than 0.005 mm) joins by its corners alone, as its normal means nothing.
+2. **Flats.** A patch of two or more triangles is a region of its own when the surface bends only
+   at its border. Across its smooth border edges the patch must reach at least 3 times as far as
+   the patch beyond, and the surface must turn by at least 0.5°. Up to 2 % of the border length may
+   miss this. A facet of a curved wall is about as wide as its neighbours, so it is not a flat.
+3. **The rest** is joined across every edge where the surface turns by less than 25°. The limit is
+   not 20° or 30°, because the facets of an 18-sided and a 12-sided cylinder meet at exactly those
+   angles, and rounding in the file would join some of their edges and not others.
+
+A region ends at an open edge and at an edge of more than two triangles. A T-junction (one edge
+met by two or more shorter ones, as a dropped triangle of zero area leaves) is closed first. Bodies are
+separate shells, so no region spans two bodies.
+
+The rule cannot separate:
+
+- curved surfaces that blend without a crease: a cylinder and the fillet at its foot, or two
+  fillets that meet at a corner, are one region;
+- two flats less than 25° apart that meet directly;
+- a flat narrower than about three facets of the blend beside it, or one that is a single triangle
+  with a blend on its border;
+- a flat from a blend meshed in steps finer than about 1°.
+
+A curve meshed in steps of more than 25° (fewer than 15 facets round) gives one region per facet.
+A noisy scan has sharp edges everywhere and gives many small regions.
+
+**Ids.** The face id of a mesh body is `f-<stem>.<n>`, where `n` is a 32-bit hash of the corners of
+the region's triangles. It depends neither on the order of the triangles in the file nor on the
+other regions. A stored pick therefore finds the same region or none, even if the file changed
+while the project was closed. Two regions with equal hashes take the next free numbers. No
+transcendental function and no hash map order has a part in the grouping or the ids.
+
+**Use.** `BrepBody::pick_faces`, `pick_face` and `pick_surface` give the faces a user picks, for exact
+bodies and meshes alike. A flat region has a plane; a curved one has no surface. 2-D types take
+`region::outline`, the border of the region, and not the triangles one by one.
+
+**Cost.** Grouping takes 0.4 s for a ball of 998 000 triangles and 1.3 s for a block of 1 376 000,
+which is 5 % and 8 % of the time to open the file
+(`cargo run --release -p fluut-core --example mesh_regions`).
+
+Thresholds that the user can change, and brush or lasso selection, are deferred (CH-06).
 
 ## 2. Face orientation and sense
 
@@ -288,4 +331,4 @@ Display only; never used by CAM (DC-02).
 
 - CH-03 Tangential and degenerate plane sections (also D02).
 - CH-05 Silhouette outline robustness for free-form faces (deferred).
-- CH-06 Mesh region grouping threshold and selection quality (deferred).
+- CH-06 Mesh regions: adjustable thresholds and brush or lasso selection (deferred).
