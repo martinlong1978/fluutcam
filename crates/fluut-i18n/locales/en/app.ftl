@@ -605,6 +605,8 @@ job-posted = Wrote { $files }
 job-posted-warning = Wrote { $files } with 1 warning
 job-posted-warnings = Wrote { $files } with { $count } warnings
 job-failed = Failed: { $reason }
+job-failed-more = { $text } (and { $count } more: click to list them)
+job-failed-hint = Click to list every error
 job-edit-refused = Not changed: { $reason }
 job-open-failed = Cannot open the project
 job-post-failed = Cannot post the project
@@ -822,6 +824,8 @@ post-replace-elsewhere = Choose another place…
 post-warnings-title = Post warnings
 post-warnings-intro = The program was written, but the post cannot write everything as it is. Open a row to see where.
 post-warnings-close = Close
+errors-title = Errors
+errors-intro = The last job stopped with these errors.
 post-failed-title = Cannot post
 post-failed-intro = Nothing was written: the controller does not accept these lines. Open a row to see where each is.
 

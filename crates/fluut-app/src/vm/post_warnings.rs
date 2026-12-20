@@ -8,6 +8,7 @@
 //! reason, which opens to the lines.
 
 use crate::jobs::{JobKind, Jobs, Outcome};
+use crate::vm::status::failure_lines;
 use fluut_post::PostWarning;
 
 /// The code of a post that stopped on lines the controller does not
@@ -26,6 +27,9 @@ pub struct Row {
 pub struct Shown {
     /// Nothing was written: the rows say why.
     pub failed: bool,
+    /// Every error of the last job, opened from the status bar (#117), not
+    /// the lines of a dialect refusal.
+    pub all_errors: bool,
     pub rows: Vec<Row>,
 }
 
@@ -50,6 +54,7 @@ impl PostWarnings {
             Some((_, Outcome::Posted { warnings, .. })) => {
                 self.open = (!warnings.is_empty()).then(|| Shown {
                     failed: false,
+                    all_errors: false,
                     rows: warnings.iter().map(row).collect(),
                 });
             }
@@ -69,7 +74,11 @@ impl PostWarnings {
                         }
                     })
                     .collect();
-                self.open = (!rows.is_empty()).then_some(Shown { failed: true, rows });
+                self.open = (!rows.is_empty()).then_some(Shown {
+                    failed: true,
+                    all_errors: false,
+                    rows,
+                });
             }
             _ => {}
         }
@@ -78,6 +87,32 @@ impl PostWarnings {
     /// What to show, if the window is open.
     pub fn shown(&self) -> Option<&Shown> {
         self.open.as_ref()
+    }
+
+    /// Opens the window with every error of the last job, each with its
+    /// Setup and toolpath (#117). Nothing opens after a job that did not
+    /// fail.
+    pub fn show_errors(&mut self, jobs: &Jobs) {
+        let Some((_, Outcome::Failed(d))) = &jobs.last else {
+            return;
+        };
+        let project = jobs.snapshot.as_ref().map(|s| &s.project);
+        let rows = failure_lines(d, project)
+            .into_iter()
+            .map(|l| {
+                let mut lines = l.lines();
+                let summary = lines.next().unwrap_or_default().to_owned();
+                Row {
+                    summary,
+                    details: lines.map(|l| l.trim().to_owned()).collect(),
+                }
+            })
+            .collect();
+        self.open = Some(Shown {
+            failed: true,
+            all_errors: true,
+            rows,
+        });
     }
 
     pub fn close(&mut self) {
@@ -153,6 +188,7 @@ mod tests {
             w.shown(),
             Some(&Shown {
                 failed: false,
+                all_errors: false,
                 rows: vec![row(&warning())]
             })
         );
@@ -188,6 +224,7 @@ mod tests {
             w.shown(),
             Some(&Shown {
                 failed: true,
+                all_errors: false,
                 rows: vec![Row {
                     summary: "the controller does not accept G64: why (2 lines)".into(),
                     details: vec![

@@ -713,7 +713,17 @@ impl FluutApp {
                         .show_percentage(),
                 );
             }
-            ui.label(egui::RichText::new(&vm.text).color(colour));
+            let text = egui::RichText::new(&vm.text).color(colour);
+            if vm.errors {
+                // Failed with errors the window lists (#117).
+                let hint = tr("job-failed-hint");
+                let label = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+                if label.on_hover_text(hint).clicked() {
+                    self.ui.post_warnings.show_errors(&self.jobs);
+                }
+            } else {
+                ui.label(text);
+            }
             if updates::notice(ui, &self.updates) {
                 self.ui.show_settings = true;
             }

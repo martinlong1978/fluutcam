@@ -126,3 +126,60 @@ fn lines_the_controller_does_not_accept_show_in_the_window() {
     h.run_steps(2);
     assert!(h.query_by_label("Cannot post").is_none());
 }
+
+/// `holes` with its two drill toolpaths tapping, which the post cannot
+/// write, in a temporary folder: two errors in two toolpaths (#117).
+fn two_taps(name: &str) -> PathBuf {
+    let d = temp(name);
+    copy_dir(project("holes").parent().unwrap(), &d);
+    let tools = std::fs::read_to_string(d.join("tools/shop.toml"))
+        .unwrap()
+        .replace(
+            "shape         = \"drill\"",
+            "shape         = \"drill\"\npitch         = 0.8",
+        );
+    std::fs::write(d.join("tools/shop.toml"), tools).unwrap();
+    let text = std::fs::read_to_string(d.join("holes.fluut"))
+        .unwrap()
+        .replace("cycle        = \"peck\"", "cycle        = \"tap\"")
+        .replace("type = \"bore\"", "type = \"bore\"\n  enabled = false");
+    let at = text.find("  [[setup.toolpath]]\n  id   = \"t2\"").unwrap();
+    let second = text[at..]
+        .replace("id   = \"t2\"", "id   = \"t3\"")
+        .replace("Drill 5 mm", "Drill 6 mm");
+    std::fs::write(d.join("holes.fluut"), format!("{text}\n{second}")).unwrap();
+    d
+}
+
+/// UAT-PST-65 (#117): a post that fails names the Setup and the toolpath of
+/// the error the status bar shows and says how many more there are; a
+/// click on it lists them all, each with its Setup and toolpath.
+#[test]
+fn the_status_bar_names_a_post_error_and_lists_them_all() {
+    let d = two_taps("two_errors");
+    let mut h = harness();
+    h.step();
+    open(&mut h, d.join("holes.fluut"));
+    let out = d.join("out.nc");
+    post_with(&mut h, "fluut/gcode", out.clone());
+    assert!(!out.exists());
+    let tap = "the post cannot emit a tap cycle, and taps cannot be expanded";
+    let status = crate::vm::status::StatusVm::new(&app(&mut h).jobs).text;
+    assert_eq!(
+        status,
+        format!(
+            "Failed: Setup \"Top\", toolpath \"Drill 5 mm\": {tap} \
+             (and 1 more: click to list them)"
+        )
+    );
+    assert!(h.query_by_label("Errors").is_none());
+    h.get_by_label(&status).click();
+    h.run_steps(4);
+    h.get_by_label("Errors");
+    for name in ["Drill 5 mm", "Drill 6 mm"] {
+        h.get_by_label(&format!("Setup \"Top\", toolpath \"{name}\": {tap}"));
+    }
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Errors").is_none());
+}
