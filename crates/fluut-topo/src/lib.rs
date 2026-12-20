@@ -9,6 +9,8 @@ pub mod check;
 pub mod mesh;
 pub mod names;
 pub mod pcurve;
+pub mod region;
+pub mod synth;
 pub mod trim;
 pub mod wire;
 
@@ -17,4 +19,5 @@ pub use bvh::Bvh;
 pub use check::{Issue, check};
 pub use mesh::MeshBody;
 pub use names::{EntityName, Names};
+pub use region::Regions;
 pub use wire::{WireBody, WireCurve};

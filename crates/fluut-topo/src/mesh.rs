@@ -3,10 +3,10 @@
 //! Mesh bodies (spec 03 §3.2.5, D03 §1.1) and point welding (D05 §2.3,
 //! without the union-find: see [`weld_points`]).
 //!
-//! Regions and the BVH of D03 §1.1 come with the first mesh strategy; the
-//! adjacency they need is built here.
+//! The triangles a user picks as one face are grouped in [`crate::region`].
 
 use crate::brep::{BrepBody, Coedge, Edge, Face, Loop, Shell, Vertex};
+use crate::region::Regions;
 use fluut_geom::{Curve3, Frame, Interval, Point3, Surface, UnitVec3};
 use std::collections::BTreeMap;
 
@@ -152,12 +152,14 @@ fn shell_body(m: &MeshBody, name: &str, tris: &[[u32; 3]]) -> BrepBody {
     let mut local: BTreeMap<u32, u32> = BTreeMap::new();
     let mut edges: BTreeMap<(u32, u32), u32> = BTreeMap::new();
     let mut uses: Vec<u32> = Vec::new();
+    let mut used: Vec<[u32; 3]> = Vec::with_capacity(tris.len());
     for tri in tris {
         let p = tri.map(|v| m.positions[v as usize]);
         let nrm = (p[1] - p[0]).cross(p[2] - p[0]);
         let Some(frame) = Frame::new(p[0], nrm, p[1] - p[0]) else {
             continue;
         };
+        used.push(*tri);
         for &v in tri {
             local.entry(v).or_insert_with(|| {
                 b.vertices.push(Vertex {
@@ -211,6 +213,7 @@ fn shell_body(m: &MeshBody, name: &str, tris: &[[u32; 3]]) -> BrepBody {
         faces: (0..b.faces.len() as u32).collect(),
         closed: uses.iter().all(|&u| u == 2),
     });
+    b.regions = Regions::group(&m.positions, &used);
     b
 }
 

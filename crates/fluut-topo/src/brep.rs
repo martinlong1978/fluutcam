@@ -6,6 +6,7 @@
 //! replace the slot maps of D03 §1; trim caches come later.
 
 use crate::names::Names;
+use crate::region::Regions;
 use fluut_geom::{Aabb3, Curve2, Curve3, Interval, Point3, Surface};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,6 +72,9 @@ pub struct BrepBody {
     /// Built from a triangle mesh: every face is one planar triangle, so
     /// views draw only the sharp edges.
     pub from_mesh: bool,
+    /// The groups of triangles a user picks as one face (D03 §1.2), of a
+    /// mesh body; empty for any other.
+    pub regions: Regions,
     /// Persistent face and edge names from the source file (D03 §6);
     /// empty when the file gives none.
     pub names: Names,
