@@ -272,6 +272,44 @@ pub struct MachineFields {
     pub post_overrides: Table,
 }
 
+/// A machine's change to a post option: `"options.<name>.<key>" = value` in
+/// its `post_overrides`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct OptionOverride {
+    pub name: String,
+    /// `value`, or another key of the option such as `max`.
+    pub key: String,
+    pub value: toml::Value,
+}
+
+impl MachineFields {
+    /// The post options the machine changes, in the order they are applied
+    /// (a later one wins). A path may be one quoted key, dotted keys or
+    /// tables: posting reads them all.
+    pub fn option_overrides(&self) -> Vec<OptionOverride> {
+        fn walk(t: &Table, path: &[&str], out: &mut Vec<OptionOverride>) {
+            for (k, v) in t {
+                let path: Vec<&str> = path.iter().copied().chain(k.split('.')).collect();
+                if path[0] != "options" {
+                    continue;
+                }
+                match (path.as_slice(), v) {
+                    ([_, name, key], _) => out.push(OptionOverride {
+                        name: (*name).to_owned(),
+                        key: (*key).to_owned(),
+                        value: v.clone(),
+                    }),
+                    ([_] | [_, _], toml::Value::Table(t)) => walk(t, &path, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.post_overrides, &[], &mut out);
+        out
+    }
+}
+
 /// A resolved machine with its layers.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Machine {

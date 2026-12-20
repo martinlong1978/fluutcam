@@ -390,3 +390,154 @@ fn an_unknown_style_is_an_error() {
     let r = Machine::resolve(&store(&[&text]), &DefRef::parse("shop/router@1").unwrap());
     assert!(r.is_err(), "{r:?}");
 }
+
+// ---- Post options (#111) ----
+
+const OPTIONS: &str = r#"format  = "fluut.machine/1"
+id      = "shop/router"
+version = "1.0"
+name    = "Shop router"
+post    = "fluut/linuxcnc@1"
+
+[tool_changer]
+kind = "manual"
+
+[post_overrides]
+# Our own macro.
+"dialect.add_m_codes" = ["M110"]
+
+# The spindle is slow to start.
+"options.spindle_start_delay.value" = 3   # seconds
+"options.blend_tolerance.max" = 1
+"options.path_control.value" = "blend"
+"#;
+
+fn text(s: &str) -> toml::Value {
+    toml::Value::String(s.into())
+}
+
+#[test]
+fn option_values_are_read_however_the_path_is_written() {
+    let s = spec_of(OPTIONS, "shop/router@1");
+    assert_eq!(
+        s.options.keys().collect::<Vec<_>>(),
+        ["path_control", "spindle_start_delay"]
+    );
+    assert_eq!(s.options["path_control"], text("blend"));
+    let head = OPTIONS.split("[post_overrides]").next().unwrap();
+    for body in [
+        "[post_overrides]\noptions.path_control.value = 'none'\n",
+        "[post_overrides.options.path_control]\nvalue = 'none'\n",
+        "[post_overrides]\n\"options.path_control\" = { value = 'none' }\n",
+        "[post_overrides]\noptions = { \"path_control.value\" = 'none' }\n",
+    ] {
+        let t = format!("{head}{body}");
+        let mut s = spec_of(&t, "shop/router@1");
+        assert_eq!(s.options["path_control"], text("none"), "{body}");
+        assert_eq!(write(&t, &s, None).unwrap(), t, "{body}");
+        // The entry is changed where it is.
+        s.options.insert("path_control".into(), text("blend"));
+        let new = write(&t, &s, None).unwrap();
+        assert_eq!(new, t.replace("'none'", "\"blend\""), "{body}");
+        assert_eq!(spec_of(&new, "shop/router@1"), s);
+        // And goes without a trace.
+        s.options.clear();
+        let new = write(&t, &s, None).unwrap();
+        assert!(!new.contains("path_control"), "{body}: {new}");
+        assert!(!new.contains("post_overrides"), "{body}: {new}");
+        assert_eq!(spec_of(&new, "shop/router@1"), s);
+    }
+}
+
+#[test]
+fn an_option_value_is_changed_added_and_removed_and_the_rest_stays() {
+    let mut s = spec_of(OPTIONS, "shop/router@1");
+    assert_eq!(write(OPTIONS, &s, None).unwrap(), OPTIONS);
+    s.options
+        .insert("spindle_start_delay".into(), toml::Value::Float(4.5));
+    s.options
+        .insert("blend_tolerance".into(), toml::Value::Float(2.0));
+    s.options.remove("path_control");
+    let new = write(OPTIONS, &s, None).unwrap();
+    let want = OPTIONS
+        .replace("value\" = 3   # seconds", "value\" = 4.5   # seconds")
+        .replace(
+            "\"options.path_control.value\" = \"blend\"",
+            "\"options.blend_tolerance.value\" = 2",
+        );
+    assert_eq!(new, want);
+    // Back to the default: the comment right above the entry is about it.
+    s.options.clear();
+    let new = write(OPTIONS, &s, None).unwrap();
+    assert!(
+        new.ends_with(
+            "[post_overrides]\n# Our own macro.\n\"dialect.add_m_codes\" = [\"M110\"]\n\
+             \"options.blend_tolerance.max\" = 1\n"
+        ),
+        "{new}"
+    );
+}
+
+#[test]
+fn a_comment_that_is_not_about_the_option_is_kept() {
+    let head = OPTIONS.split("[post_overrides]").next().unwrap();
+    let with = |rest: &str| {
+        format!(
+            "{head}[post_overrides]\n# Set for the shop.\n\n# Slow spindle.\n\
+             \"options.spindle_start_delay.value\" = 3\n{rest}"
+        )
+    };
+    let mut s = spec_of(&with(""), "shop/router@1");
+    s.options.clear();
+    let new = write(&with("\"words.F.decimals\" = 0\n"), &s, None).unwrap();
+    assert!(
+        new.ends_with("[post_overrides]\n# Set for the shop.\n\n\"words.F.decimals\" = 0\n"),
+        "{new}"
+    );
+    // The last entry of the table.
+    let last = format!(
+        "{head}[post_overrides]\n\"words.F.decimals\" = 0\n\n# Set for the shop.\n\n\
+         \"options.spindle_start_delay.value\" = 3\n"
+    );
+    let new = write(&last, &s, None).unwrap();
+    assert!(new.contains("# Set for the shop."), "{new}");
+    assert!(!new.contains("spindle_start_delay"), "{new}");
+    assert!(check(&new).is_ok(), "{new}");
+    // The only entry: the heading stays to hold it.
+    let new = write(&with(""), &s, None).unwrap();
+    assert!(new.contains("[post_overrides]"), "{new}");
+    assert!(new.contains("# Set for the shop."), "{new}");
+    assert!(check(&new).is_ok(), "{new}");
+}
+
+#[test]
+fn an_option_the_parent_sets_is_not_written_again() {
+    let child = new_extending("shop/second", "Second", "shop/router@1");
+    let parent = spec_of(OPTIONS, "shop/router@1");
+    let m = machine(&[OPTIONS, &child], "shop/second@1");
+    let mut s = MachineSpec::from_fields(&m.id, &m.fields);
+    assert_eq!(s.options, parent.options);
+    assert_eq!(write(&child, &s, Some(&parent)).unwrap(), child);
+    s.options.insert("path_control".into(), text("none"));
+    let new = write(&child, &s, Some(&parent)).unwrap();
+    assert!(
+        new.ends_with("[post_overrides]\n\"options.path_control.value\" = \"none\"\n"),
+        "{new}"
+    );
+    assert!(!new.contains("spindle_start_delay"), "{new}");
+    let m = machine(&[OPTIONS, &new], "shop/second@1");
+    assert_eq!(m.fields.option_overrides().len(), 3);
+    assert_eq!(MachineSpec::from_fields(&m.id, &m.fields), s);
+}
+
+/// A value no option takes is hand-written: it stays as it is.
+#[test]
+fn an_odd_option_value_is_not_touched() {
+    let head = OPTIONS.split("[post_overrides]").next().unwrap();
+    for v in ["[1, 2]", "{ a = 1 }", "2026-01-01", "10.0", "'x'"] {
+        let t = format!("{head}[post_overrides]\n\"options.x.value\" = {v}  # odd\n");
+        let s = spec_of(&t, "shop/router@1");
+        assert!(s.options.contains_key("x"));
+        assert_eq!(write(&t, &s, None).unwrap(), t);
+    }
+}

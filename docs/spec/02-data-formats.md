@@ -269,6 +269,13 @@ The tool change style must be one the post offers (05 §5.6). The built-in machi
 `m6_tool_table`; a machine made from another in the Machines window inherits its style. A
 `z_probe = "touch_plate"` without a `[touch_plate]` table is an error. The top of the Z travel is where a pause's `G53` retract goes.
 
+The Machines window edits the values of the options that the machine's `post` declares (05 §5.5.2),
+the `"options.NAME.value"` entries of `post_overrides`, whether written as one quoted key, dotted
+keys or tables. An option without an entry has the post's default; a value equal to the default is
+written when it is given. When `post` is changed in the window, entries that the new post does not
+declare and the old one did are removed, after the window names them; every other entry of
+`post_overrides` is kept as written.
+
 Travel limits and the rotary `centre` are machine coordinates of the **spindle gauge line**, the
 point where a tool of zero length would have its tip, as the soft limits of most controls. Tool
 length compensation moves the tip below the gauge line by the tool's gauge length (§2.4); it does
