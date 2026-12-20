@@ -4,12 +4,14 @@
 //! `SetupGeometry`, spec 03 §3.5).
 //!
 //! Ids: a body `b-<stem>` has faces `f-<stem>.<i>` and edges (or wire
-//! curves) `e-<stem>.<i>`, where `i` is the index in the body. Matching ids
-//! across re-import is M4.
+//! curves) `e-<stem>.<i>`, where `i` is the index in the body. A face of a
+//! mesh body is a region of its triangles (D03 §1.2), and `i` its persistent
+//! number.
 
 use crate::cutter::geom::curve_box;
 use crate::cutter::trim::Trim;
 use fluut_geom::{Aabb3, Affine, Curve3, Interval, Point3, Surface, Tol, Vec3};
+use fluut_topo::region::PickFace;
 use fluut_topo::{BrepBody, WireBody, WireCurve};
 
 // A Setup holds a few bodies for a long time, and the B-rep is read at every
@@ -43,7 +45,9 @@ fn stem(body_id: &str) -> &str {
     body_id.strip_prefix("b-").unwrap_or(body_id)
 }
 
-/// Id of face `i` of body `body_id`.
+/// Id of face `i` of body `body_id`: the number a pick has
+/// ([`BrepBody::pick_id`]), which is the face's index unless the body is a
+/// mesh.
 pub fn face_id(body_id: &str, i: u32) -> String {
     format!("f-{}.{i}", stem(body_id))
 }
@@ -98,11 +102,13 @@ impl SetupGeometry {
         self.bodies.iter().find(|b| b.id == id)
     }
 
-    pub fn face(&self, id: &str) -> Option<(&BrepBody, u32)> {
+    /// The body of face `id` and the faces of it the id stands for: one,
+    /// or the triangles of a region of a mesh.
+    pub fn face(&self, id: &str) -> Option<(&BrepBody, PickFace<'_>)> {
         let (b, i) = split_id(id, "f-")?;
         match &self.body(&b)?.geom {
-            BodyGeom::Brep(x) if (i as usize) < x.faces.len() => Some((x, i)),
-            _ => None,
+            BodyGeom::Brep(x) => Some((x, x.pick_face(i)?)),
+            BodyGeom::Wire(_) => None,
         }
     }
 

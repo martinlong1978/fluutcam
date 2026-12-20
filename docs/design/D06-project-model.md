@@ -72,7 +72,8 @@ M3 read these Setup keys; §1.2 lists the forms M4 added.
 | `clearance` | `{ kind = "plane", offset = 10 }` | Setup clearance plane `offset` above the stock top (default 10 mm) |
 
 Entity ids: body `b-<step id>`, its faces `f-<step id>.<i>` and edges `e-<step id>.<i>`, by
-index in the body. WireBody curves use the edge form. Re-import matches them across file
+index in the body. A face of a mesh body is a region of triangles, and its number is a hash of them
+(D03 §1.2). WireBody curves use the edge form. Re-import matches them across file
 versions (§5.1).
 
 ### 1.2 Setup fields added in M4

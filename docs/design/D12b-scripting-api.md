@@ -181,13 +181,14 @@ Spec 09 §9.4 names the import `Model.import`; `import` is a Rhai keyword, so th
 | `body.face(id)` | `Face` | |
 | `body.bounds` | `map` | `#{ min: [x, y, z], max: [x, y, z] }` |
 | `face.id`, `face.body` | `string` | `f-<body>.<n>` (D06 §1.1) |
-| `face.kind` | `string` | `"plane"`, `"cylinder"`, `"cone"`, `"sphere"`, `"torus"`, `"bspline"`, `"extrusion"`, `"revolution"`, `"offset"` |
+| `face.kind` | `string` | `"plane"`, `"cylinder"`, `"cone"`, `"sphere"`, `"torus"`, `"bspline"`, `"extrusion"`, `"revolution"`, `"offset"`; `"mesh"` for a curved face of a mesh, whose flat ones are `"plane"` |
 | `face.params` | `map` | by kind, below |
 | `face.bounds` | `map` | from the face's edges, as `body.bounds` |
 
 | Kind | `params` |
 |---|---|
 | plane | `normal` (outward, `[x, y, z]`), `origin`, `offset` (`normal · origin`), `normal_is_vertical` |
+| any face of a mesh | also `triangles`, the number of triangles it stands for |
 | cylinder | `axis`, `origin` (a point on the axis), `radius`, `diameter`, `axis_is_vertical`, `inside` (a hole: the face's normal points to the axis) |
 | cone | `axis`, `origin`, `radius` (at `origin`), `half_angle_deg`, `axis_is_vertical`, `inside` |
 | sphere | `centre`, `radius`, `inside` |

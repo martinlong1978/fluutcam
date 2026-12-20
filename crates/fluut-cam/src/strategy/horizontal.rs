@@ -14,7 +14,7 @@
 //! `pocket_2d`, and linked with the 2-D linker.
 
 use super::contour::waterline_grow;
-use crate::drive::{areas, floor_regions, is_horizontal_plane, nest};
+use crate::drive::{areas, flat_region, is_horizontal_plane, nest};
 use crate::follow::setup;
 use crate::layout::{layout_even, layout_fixed};
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
@@ -25,10 +25,11 @@ use crate::scallop::is_mesh;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
 use crate::waterline::Waterline;
 use fluut_geom::{Point2, Surface, Vec2};
+use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::resolve::{CutDirection, PassLayout, Pattern};
-use fluut_model::{Diagnostic, Sel};
 use fluut_path::ToolpathResult;
+use fluut_topo::BrepBody;
 
 #[derive(Debug)]
 pub struct Horizontal;
@@ -68,31 +69,44 @@ impl ToolpathType for Horizontal {
             );
         }
         // Flats: planar drive faces facing +Z within [bottom, top], grouped
-        // by Z (highest first).
+        // by Z (highest first). A region of a mesh that is not flat can
+        // still hold flat triangles, as the top of a dome.
         let ztol = g.tol_model().max(1e-6);
-        let mut flats: Vec<(f64, Vec<String>)> = Vec::new();
-        for (b, f, id) in &st.drive {
-            let face = &b.faces[*f as usize];
-            let s = &b.surfaces[face.surface as usize];
-            let Surface::Plane { frame } = s else {
-                continue;
-            };
-            let up = frame.z.get().z() * if face.same_sense { 1.0 } else { -1.0 };
-            if !is_horizontal_plane(s) || up <= 0.0 {
-                continue;
-            }
-            // The top of the flat's edges, not its plane (`flat_z`): edges
-            // a little above the plane (a model gap) would hold a flat
-            // tool up within R of them, and the walls would cover the flat.
-            let z = crate::geometry::face_z_range(b, *f, 1e-3).hi;
-            if z < h.bottom - ztol || z > h.top + ztol {
-                continue;
-            }
-            match flats.iter_mut().find(|(fz, _)| (fz - z).abs() <= ztol) {
-                Some((_, ids)) => ids.push(id.clone()),
-                None => flats.push((z, vec![id.clone()])),
+        let mut flats: Vec<(f64, Vec<Part>)> = Vec::new();
+        for pick in st
+            .drive
+            .chunk_by(|a, b| std::ptr::eq(a.0, b.0) && a.2 == b.2)
+        {
+            let b = pick[0].0;
+            let faces: Vec<u32> = pick.iter().map(|x| x.1).collect();
+            let whole = b
+                .pick_face(b.pick_id(faces[0]))
+                .and_then(|p| b.pick_surface(&p));
+            match whole {
+                Some((s, sense)) => {
+                    if !faces_up(&s, sense) {
+                        continue;
+                    }
+                    // The top of the flat's edges, not its plane (`flat_z`):
+                    // edges a little above the plane (a model gap) would hold
+                    // a flat tool up within R of them, and the walls would
+                    // cover the flat.
+                    let top = |&f: &u32| crate::geometry::face_z_range(b, f, 1e-3).hi;
+                    let z = faces.iter().map(top).fold(f64::NEG_INFINITY, f64::max);
+                    add_flat(&mut flats, z, ztol, b, &faces);
+                }
+                None => {
+                    for &f in &faces {
+                        let face = &b.faces[f as usize];
+                        if faces_up(&b.surfaces[face.surface as usize], face.same_sense) {
+                            let z = crate::geometry::face_z_range(b, f, 1e-3).hi;
+                            add_flat(&mut flats, z, ztol, b, &[f]);
+                        }
+                    }
+                }
             }
         }
+        flats.retain(|(z, _)| *z >= h.bottom - ztol && *z <= h.top + ztol);
         flats.sort_by(|a, b| b.0.total_cmp(&a.0));
         if flats.is_empty() {
             st.diags.push(Diagnostic::warning(
@@ -112,13 +126,12 @@ impl ToolpathType for Horizontal {
         let mut prev_end: Option<Point2> = None;
         let zs: Vec<f64> = flats.iter().map(|(z, _)| z + stl).collect();
         let walls = wl.levels(&zs);
-        for ((z, ids), walls) in flats.iter().zip(walls) {
+        for ((z, parts), walls) in flats.iter().zip(walls) {
             steps.check();
-            let sels: Vec<Sel> = ids.iter().map(|i| Sel::Face(i.clone())).collect();
-            let faces = floor_regions(g, &sels, &[], tol / 4.0)
-                .map_err(|d| CamError::Invalid(tag(vec![d], input.toolpath)))?;
             let mut flat = Region2::empty();
-            for (f, _) in faces {
+            for part in parts {
+                let (f, _) =
+                    flat_region(part.body, &part.faces, tol / 4.0, g.tol_model().max(1e-5));
                 flat = if flat.is_empty() { f } else { flat.union(&f) };
             }
             // Where the tool reaches the flat's height (+ stock).
@@ -192,6 +205,49 @@ impl ToolpathType for Horizontal {
             diagnostics: tag(diags, input.toolpath),
         })
     }
+}
+
+/// Faces of one body that make up a flat or a part of one: one face of an
+/// exact body, or triangles of a mesh.
+struct Part<'a> {
+    body: &'a BrepBody,
+    faces: Vec<u32>,
+}
+
+/// Adds flat `faces` of `body` to the flats at `z`. The triangles of a mesh
+/// go in one part, whose outline is taken once.
+fn add_flat<'a>(
+    flats: &mut Vec<(f64, Vec<Part<'a>>)>,
+    z: f64,
+    ztol: f64,
+    body: &'a BrepBody,
+    faces: &[u32],
+) {
+    let i = match flats.iter().position(|(fz, _)| (fz - z).abs() <= ztol) {
+        Some(i) => i,
+        None => {
+            flats.push((z, Vec::new()));
+            flats.len() - 1
+        }
+    };
+    let parts = &mut flats[i].1;
+    match parts
+        .iter_mut()
+        .find(|p| body.from_mesh && std::ptr::eq(p.body, body))
+    {
+        Some(p) => p.faces.extend(faces),
+        None => parts.push(Part {
+            body,
+            faces: faces.to_vec(),
+        }),
+    }
+}
+
+/// Whether a surface is a horizontal plane that faces +Z.
+fn faces_up(s: &Surface, same_sense: bool) -> bool {
+    let sign = if same_sense { 1.0 } else { -1.0 };
+    matches!(s, Surface::Plane { frame } if frame.z.get().z() * sign > 0.0)
+        && is_horizontal_plane(s)
 }
 
 /// A closed polyline as a loop of lines.

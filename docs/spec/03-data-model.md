@@ -126,7 +126,8 @@ Arcs in DXF become `Circle` trims, not polylines.
 ### 3.2.5 MeshBody
 
 STL triangles are held as an indexed mesh (shared vertices, welded within modelling tolerance).
-Each triangle is a planar face. Mesh
+Each triangle is a planar face. The triangles MUST be grouped at import into regions (flats and
+smooth surfaces), and a region is what the user picks as one face (design D03 §1.2). Mesh
 adjacency MUST be built at import, so mesh bodies support the same edge/face queries as B-rep
 bodies.
 

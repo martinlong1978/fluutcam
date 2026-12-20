@@ -66,14 +66,16 @@ meshes without a second code path (`fluut_topo::mesh::to_breps`):
   edges and its corners are the exact ones of D07.
 - The body's `tol_model` is 1e-6 mm, not the weld tolerance: faces are exactly planar and edges
   exactly straight, and section chains join within 1000 times it.
-- Ids: bodies `b-1`, `b-2`, … in order of their first triangle; faces `f-<n>.<i>` with `i` the
-  triangle's index within its shell in file order. A re-import of a file with the same triangle
-  order keeps every id; the matching of re-import (spec 03 §3.5) falls back on signatures.
-- The viewport draws a mesh body's creases (normals more than 30° apart) and borders, not every
-  triangle edge.
+- Ids: bodies `b-1`, `b-2`, … in order of their first triangle; the face a user
+  picks is a region of triangles, `f-<n>.<i>` with `i` a hash of the region (D03 §1.2). Re-import
+  (spec 03 §3.5) finds a region by its hash, wherever its triangles are in the file. It finds a flat
+  that changed by its plane, when one flat fits. It reports a curved region that changed.
+  Bodies that changed places in the file are matched by the regions they share.
+- The viewport draws the borders of a mesh body's regions, and creases (25° or more) that end
+  inside one, not every triangle edge.
 - Open or non-manifold meshes import with a warning (`model.geometry.mesh.open`); queries still
   follow the triangles that exist.
-- Not done yet: facet groups (D03 §1.2) as selectable faces, and a compact triangle primitive for
+- Not done yet: a compact triangle primitive for
   meshes over about a million triangles (a face costs about 1 KB here).
 
 ### 2.4 Writing

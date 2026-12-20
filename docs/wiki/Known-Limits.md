@@ -36,10 +36,10 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 - **Tool libraries.** Fusion tool-library `.json` files import from the command line (`fluut tools import`, [Import tools](Import-Tools)); in the window use **Import tools…** on the Library tab. Vectric `.vtdb` tool databases do not import yet: the layout of that file is not public. Fusion's JSON is not a published specification, so check imported tools. Tool types without a FluutCAM shape (dovetail, lollipop, thread mill, reamer and others) are left out; an import never changes an existing library.
 
 - **STL files (meshes).** They import as bodies and can be machined, with these limits:
-  - Faces are not grouped. Each triangle is its own face, so picking a face picks one triangle.
+  - Faces are found from the angles between the triangles. Curved surfaces that run into each other without a crease are one face, and a coarse curve gives one face for each side ([how faces are found](Import-a-Model#import-an-stl-file)). The limits cannot be changed, and there is no brush or lasso selection.
   - Drops on a mesh are about 100 times slower than on exact STEP faces, so 3-D toolpaths on a detailed mesh take much longer.
   - Very large meshes (about a million triangles) use a lot of memory.
-  - Re-import keeps your picks only while the triangles of the file keep their order.
+  - Re-import does not find a curved face that changed. Picked edges of a mesh are stored by their place in the file: click **Re-import** with the project open after you change the file, and check them.
   - An open or non-manifold mesh imports with the warning `model.geometry.mesh.open`; results near the gaps may be wrong.
   - STL has no unit. FluutCAM uses the project's unit and warns, and the window has no control to change it yet.
 - **Two files with the same body ids** (two DXF files, each with a `b-1`) cannot be in one project. The second import is refused.

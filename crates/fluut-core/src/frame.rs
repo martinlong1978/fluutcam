@@ -101,14 +101,15 @@ fn direction(p: &AxisPick, g: &SetupGeometry) -> Result<DVec3, Diagnostic> {
     match p {
         AxisPick::Axis(a) => Ok(DVec3::from(a.vector())),
         AxisPick::Face(id) => {
-            let (b, i) = g
+            let (b, p) = g
                 .face(id)
                 .ok_or_else(|| pick_error(id, "is not a face of the Setup's bodies"))?;
-            let f = &b.faces[i as usize];
-            let sign = if f.same_sense { 1.0 } else { -1.0 };
-            match &b.surfaces[f.surface as usize] {
-                Surface::Plane { frame } => Ok(dvec(frame.z.get()) * sign),
-                Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => {
+            let s = b.pick_surface(&p);
+            match s.as_ref().map(|(s, sense)| (&**s, *sense)) {
+                Some((Surface::Plane { frame }, sense)) => {
+                    Ok(dvec(frame.z.get()) * if sense { 1.0 } else { -1.0 })
+                }
+                Some((Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. }, _)) => {
                     Ok(dvec(frame.z.get()))
                 }
                 _ => Err(pick_error(id, "is not planar, cylindrical or conical")),
@@ -416,12 +417,11 @@ fn axis_line(p: &AxisPick, g: &SetupGeometry) -> Result<(DVec3, DVec3), Diagnost
     match p {
         AxisPick::Axis(a) => Ok((DVec3::ZERO, DVec3::from(a.vector()))),
         AxisPick::Face(id) => {
-            let (b, i) = g
+            let (b, p) = g
                 .face(id)
                 .ok_or_else(|| pick_error(id, "is not a face of the Setup's bodies"))?;
-            let f = &b.faces[i as usize];
-            match &b.surfaces[f.surface as usize] {
-                Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => {
+            match b.pick_surface(&p).map(|s| s.0).as_deref() {
+                Some(Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. }) => {
                     Ok((dvec(frame.origin - Point3::ORIGIN), dvec(frame.z.get())))
                 }
                 _ => Err(pick_error(id, "is not cylindrical or conical")),

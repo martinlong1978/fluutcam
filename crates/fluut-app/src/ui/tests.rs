@@ -21,6 +21,7 @@ mod linked;
 mod lock;
 mod machine_axes;
 mod machines;
+mod mesh_picks;
 mod model_tools;
 mod orientation;
 mod palette;

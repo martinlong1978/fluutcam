@@ -14,7 +14,7 @@ Problems found during detailed design. Each has a status:
 | CH-03 | Tangential and degenerate plane sections | D02 §5, D03 §5.1 | handled for waterlines (M6); open for plane sections |
 | CH-04 | Self-intersecting offsets of free-form surfaces | D02 §4.3 | deferred |
 | CH-05 | Silhouette outline robustness for free-form faces | D03 §5.3 | deferred |
-| CH-06 | Mesh region grouping for selection | D03 §1.2 | deferred |
+| CH-06 | Mesh region grouping for selection | D03 §1.2 | automatic grouping built; adjustment deferred |
 | CH-07 | Reference results for the STEP test corpus | D04 §10 | resolved |
 | CH-08 | P-curves on B-spline faces near seams and singularities | D04 §5.2 | resolved |
 | CH-09 | DXF reader coverage (own reader chosen; corpus check open) | D05 §3 | deferred |
@@ -194,8 +194,12 @@ back to the outline of the projected face bounds offset by the tool radius and r
 fill. A fixed 20° threshold over-merges smooth organic meshes (one region) and over-splits coarse
 cylinders (many regions).
 
-**Workaround for now.** 20° default, user-adjustable per body; selection also supports brush and
-lasso on triangles.
+**Resolution (2026-12-20).** Automatic grouping is built (#52; rule, limits and timing in D03
+§1.2). Flats are found first, by how much farther they reach than the facets beyond their border, so
+a fillet stays apart from them; the rest is joined across edges below 25°. A smooth body is one
+region, and a cylinder of 15 or more facets has one wall.
+
+**Deferred.** Thresholds the user can change per body, and brush or lasso selection on triangles.
 
 **Revisit.** Combine with mesh-to-analytic recognition when OQ-02 is implemented.
 
