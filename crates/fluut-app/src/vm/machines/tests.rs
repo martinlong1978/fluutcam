@@ -791,3 +791,129 @@ fn a_new_machine_takes_its_parents_style() {
     .unwrap();
     assert_eq!(e.form.style, ToolChangeStyle::M6ToolTable);
 }
+
+/// A machine whose values a form in inches shows rounded (#114).
+const ODD: &str = r#"format  = "fluut.machine/1"
+id      = "shop/odd"
+version = "1.0"
+name    = "Odd"
+
+[travel]
+x = [0, 1220]
+y = [-0.00013, 610.0001]
+z = [-150.1234567, 0]
+
+[spindle]
+rpm = [6000, 24000]
+
+[feed]
+max_cut   = 10000.00032
+max_rapid = 15000.5
+
+[tool_changer]
+kind = "manual"
+style = "pause"
+z_probe = "touch_plate"
+
+[touch_plate]
+position  = [10.00003, 20.00007]
+thickness = 19.05001
+probe_feed = 100.00009
+max_depth = 40.00004
+
+[[axis.rotary]]
+name        = "A"
+parallel_to = "X"
+centre      = [0.00004, 25.40003, 0]
+continuous  = false
+limits_deg  = [-90.00004, 90.00004]
+"#;
+
+fn inch_editor(dir: &Path, id: &str) -> MachineEditor {
+    let d = defs(dir);
+    let rows = rows(&d, &project());
+    MachineEditor::open(
+        row(&rows, id),
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Inch,
+    )
+    .unwrap()
+}
+
+fn saved_text(dir: &Path, name: &str) -> String {
+    std::fs::read_to_string(dir.join("machines").join(name)).unwrap()
+}
+
+#[test]
+fn saving_in_inches_changes_only_what_was_edited() {
+    let dir = folder("inch-save", &[("odd.machine.toml", ODD)]);
+    let mut e = inch_editor(&dir, "shop/odd");
+    // The form shows rounded inches, not the file's values.
+    assert_eq!(e.form.max_cut, "393.7008");
+    e.edit(Field::Name, |f| f.name = "Odd router".to_owned());
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    assert_eq!(
+        saved_text(&dir, "odd.machine.toml"),
+        ODD.replace("name    = \"Odd\"", "name    = \"Odd router\"")
+    );
+}
+
+#[test]
+fn an_edited_field_is_written_and_the_others_keep_their_values() {
+    let dir = folder("inch-edit", &[("odd.machine.toml", ODD)]);
+    let mut e = inch_editor(&dir, "shop/odd");
+    e.edit(Field::MaxRapid, |f| f.max_rapid = "600".to_owned());
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    assert_eq!(
+        saved_text(&dir, "odd.machine.toml"),
+        ODD.replace("max_rapid = 15000.5", "max_rapid = 15240")
+    );
+}
+
+#[test]
+fn typing_a_fields_text_back_keeps_its_exact_value() {
+    let dir = folder("inch-back", &[("odd.machine.toml", ODD)]);
+    let mut e = inch_editor(&dir, "shop/odd");
+    let (cut, plate) = (e.form.max_cut.clone(), e.form.plate[2].clone());
+    e.edit(Field::MaxCut, |f| f.max_cut = "1".to_owned());
+    e.edit(Field::Plate(2), |f| f.plate[2] = "2".to_owned());
+    e.end_typing();
+    e.edit(Field::MaxCut, |f| f.max_cut = cut);
+    e.edit(Field::Plate(2), |f| f.plate[2] = plate);
+    e.edit(Field::Name, |f| f.name = "Odd router".to_owned());
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    assert_eq!(
+        saved_text(&dir, "odd.machine.toml"),
+        ODD.replace("name    = \"Odd\"", "name    = \"Odd router\"")
+    );
+}
+
+#[test]
+fn a_saved_value_is_the_base_of_the_next_save() {
+    let dir = folder("inch-twice", &[("odd.machine.toml", ODD)]);
+    let mut e = inch_editor(&dir, "shop/odd");
+    e.edit(Field::MaxCut, |f| f.max_cut = "400".to_owned());
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    e.edit(Field::Name, |f| f.name = "Odd router".to_owned());
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    let text = saved_text(&dir, "odd.machine.toml");
+    assert!(text.contains("max_cut   = 10160"), "{text}");
+    assert!(text.contains("z = [-150.1234567, 0]"), "{text}");
+}
+
+#[test]
+fn a_machine_that_extends_another_keeps_the_values_it_does_not_edit() {
+    let child = "format = \"fluut.machine/1\"\nid = \"shop/child\"\nversion = \"1.0\"\nname = \"Child\"\nextends = \"shop/odd@1\"\n\n[feed]\nmax_cut = 9000.00021\n";
+    let dir = folder(
+        "inch-extends",
+        &[("odd.machine.toml", ODD), ("child.machine.toml", child)],
+    );
+    let mut e = inch_editor(&dir, "shop/child");
+    e.edit(Field::Name, |f| f.name = "Child router".to_owned());
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    assert_eq!(
+        saved_text(&dir, "child.machine.toml"),
+        child.replace("name = \"Child\"", "name = \"Child router\"")
+    );
+}
