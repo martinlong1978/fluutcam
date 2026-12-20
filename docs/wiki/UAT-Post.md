@@ -97,7 +97,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Steps:**
   1. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o shaft.ngc`.
   2. Look for A moves in the file.
-- **Expected:** The file is written and has `A` words. Using `fluut/linuxcnc` for the same project fails with `error post.emit: Setup "Turn": cannot post: the Setup turns the A axis as it cuts, and the post fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a rotary A axis` and writes no file. In the window, the machine's post is used (UAT-PST-13).
+- **Expected:** The file is written and has `A` words, and its rotary cuts are between `G93` and `G94` (UAT-PST-69). Using `fluut/linuxcnc` for the same project fails with `error post.emit: Setup "Turn": cannot post: the Setup turns the A axis as it cuts, and the post fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a rotary A axis` and writes no file. In the window, the machine's post is used (UAT-PST-13).
 - [ ] Pass
 
 ### UAT-PST-12 Cancel the save dialog
@@ -546,7 +546,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   ```
 - **Steps:**
   1. Run `fluut post shaft.fluut --post user/limits -o out.ngc`.
-- **Expected:** Exit status 0. The program has `G4 P327670` for the dwell, no `S` above `S10000`, and no `F` above `F500` on a line or arc move (rotary moves keep their feed in degrees per minute). The command prints a warning row for each kind, `warning: post: spindle speeds clamped: 4 speeds in 4 toolpaths`, `warning: post: feeds clamped: … moves in 3 toolpaths` and `warning: post: dwells clamped: 1 dwell in 1 toolpath`, each with lines that name the limit, such as `the controller's highest feed is 500 mm/min (feed.max)`.
+- **Expected:** Exit status 0. The program has `G4 P327670` for the dwell, no `S` above `S10000`, and no `F` above `F500` on a line or arc move (the cuts between `G93` and `G94` have times, not feeds). The command prints a warning row for each kind, `warning: post: spindle speeds clamped: 4 speeds in 4 toolpaths`, `warning: post: feeds clamped: … moves in 3 toolpaths` and `warning: post: dwells clamped: 1 dwell in 1 toolpath`, each with lines that name the limit, such as `the controller's highest feed is 500 mm/min (feed.max)`.
 - [ ] Pass
 
 ### UAT-PST-39 A spindle you switch by hand
@@ -1023,4 +1023,40 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Open the project in the window, choose `shop/inch` on the **Post** stage, and add a manual NC item **Pass through** with the text `G21`. Post.
   3. Load `inch.ngc` in your controller's simulator.
 - **Expected:** Step 1: `mm.ngc` has `G21` and `inch.ngc` has `G20` in its place. Both have the same moves; each X, Y, Z, I, J and F of `inch.ngc` is the one of `mm.ngc` divided by 25.4, positions with up to four decimals and feeds with two. Spindle speeds and dwells are the same. Step 2: nothing is written, and the **Cannot post** window says that `G21` sets the controller to mm, but the post writes inches. Step 3: the part has its right size.
+- [ ] Pass
+
+### UAT-PST-69 A rotary program cuts in inverse time
+
+- **Preconditions:** A copy of the `shaft` example. If you can, a controller's simulator that shows the speed of the rotary axis, or the machine with no part and no tool near.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o shaft.ngc` and open `shaft.ngc` in a text editor.
+  2. Look at the cuts with an `A` word in "Rotary rough" and in "Small diameter", and at the lines before and after them.
+  3. Open the project in the window, post it there with the same post, and compare the files.
+  4. Run the program in the simulator, or on the machine above the work, and watch the A axis in "Small diameter".
+- **Expected:** Step 1: the `Layers` line names `fluut/mixin/rotary-a@1.2` or later. Step 2: each row of `G1` lines with `A` comes after a `G93`, every one of them has its own `F`, and a `G94` follows. In "Small diameter" the lines are `G1 X… A… F119.3`. No `G1` without an `A` is between a `G93` and the next `G94`. The lines `T2 M6` and `M30` come after a `G94`. Step 3: the moves are the same. Step 4: the axis turns evenly at about 30 rev/min, and never jumps to its full speed.
+- [ ] Pass
+
+### UAT-PST-70 Degrees per minute stop the post where the axis is not alone
+
+- **Preconditions:** A copy of the `shaft` example. Copy its `posts/linuxcnc-4x.post.toml` to `posts/degrees.post.toml`, change the `id` to `"shop/degrees"`, and add these lines at the end:
+
+  ```toml
+  [feed]
+  rotary_method = "degrees"
+  ```
+
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post shop/degrees -o out.ngc`.
+  2. Open the project in the window, choose `shop/degrees` on the **Post** stage and post.
+  3. Turn off the toolpath "Small diameter" and post again.
+- **Expected:** Step 1: exit status 1 and no file. The error names the Setup "Turn" and the toolpath "Small diameter", says that a cut turns the rotary axis and moves X, Y or Z at once, and says to set `feed.rotary_method = "inverse_time"`. Step 2: the **Cannot post** window says the same. Step 3: the program is written. Its cuts with `A` have no X, Y or Z word, and an `F` in degrees per minute; there is no `G93`.
+- [ ] Pass
+
+### UAT-PST-71 A feed as it is stops the post where the axis would turn too fast
+
+- **Preconditions:** As UAT-PST-70, with the file `posts/as-is.post.toml`, the `id` `"shop/as-is"` and `rotary_method = "linear_only"`, as **Import post…** writes it for a wrapped post.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post shop/as-is -o out.ngc`.
+  2. Change `linear_only` to `inverse_time` and run it again.
+- **Expected:** Step 1: exit status 1 and no file. The error names the toolpath "Small diameter" and says that a cut would turn the axis at 1500 rev/min, where 29.84 rev/min is meant, and to set `feed.rotary_method = "inverse_time"`. Step 2: the program is written, with the moves of UAT-PST-69.
 - [ ] Pass

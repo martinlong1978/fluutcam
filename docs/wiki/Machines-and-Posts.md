@@ -256,6 +256,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.10** of `fluut/gcode`, **1.9** of `fluut/grbl`, **1.2** of `fluut/linuxcnc-4x` and **1.1** of `fluut/mixin/rotary-a` list the axes in `dialect.axes` ([Rotary axes in a post](#rotary-axes-in-a-post)): `X`, `Y` and `Z` are no longer in `dialect.words`, and a post of yours that gives the whole list there must move them. The unit word in the header comes from the post's unit, `[UNITS]` ([Programs in inches](#programs-in-inches)): `G20` and `G21` are no longer in `dialect.g_codes`. These versions and **1.6** of `fluut/linuxcnc` also say who has run the post ([Untested posts](#untested-posts)). The G-code does not change.
 
+**Version 1.3** of `fluut/linuxcnc-4x`, **1.2** of `fluut/mixin/rotary-a` and **1.1** of `fluut/mixin/rotary-b` and `-c` write rotary cuts in inverse time, `G93` ([The feed of rotary cuts](#the-feed-of-rotary-cuts)). **Post again every rotary program you made with an earlier version, and do not run the old ones**: they can turn the part at the full speed of the axis while the tool cuts.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -275,6 +277,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Tapping | the `cycle_tap` block, `cycles.tap_feed` | Refused. A dwell that the tapping cycle has no word for is left out | "dwells left out" |
 | Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
 | Rotary moves | `dialect.axes`, `rotary.enabled` | Refused: the message names the axis and the post | |
+| Feed of rotary cuts | `feed.rotary_method` | Refused, where the controller would turn the part far too fast ([The feed of rotary cuts](#the-feed-of-rotary-cuts)) | "rotary cuts faster than the toolpath" |
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
 | Clamp of the rotary axis | the `rotary_clamp` and `rotary_unclamp` blocks | The machine's codes, each as a line of its own | none |
 | Index turn on a post without the machine's rotary axis | `dialect.axes` | Refused: nothing can turn the part | |
@@ -391,8 +394,6 @@ Every position, feed and distance is converted, the header writes `G20`, positio
 
 In the lines of a post, `[UNITS]` is the unit word: `G21`, or `G20` with `output.units = "inch"`. Write it in your header and not the code itself. A line with the other code stops the post, because every move would be 25.4 times too large or too small; so does such a line in a manual NC item. An inch post with no unit word in any of its lines gives a warning.
 
-With a rotary axis, a cut that turns the part and moves along it at the same time needs `feed.rotary_method = "inverse_time"` in an inch post, and posting stops without it: the controller would read its feed in degrees per minute as inches per minute.
-
 ### Untested posts
 
 A post whose programs nothing and no one has run has the badge **untested** in every list of posts: the list on the **Post** stage, the menus and the command search, and **Default post** in the Machines window. Point at the badge for what it means. `fluut post` prints a note after such a program.
@@ -437,6 +438,37 @@ Setup "Bottom": cannot post: the Setup is turned to B180, and the post fluut/lin
 ```
 
 A post that lists a rotary axis must write it: its `rapid` and `rotary` blocks need the word (`[B]`), and its `rotary_index` block, if it has one, the angle (`[INDEX_B]`). Otherwise the post is refused, because the axis would stand still where the toolpath turns it. A post that only indexes needs the `rotary_index` block alone. Two of the mixins do not work together, since the second replaces the lines of the first; a post for both axes writes the lines itself, with both words: the letter the machine does not have is left out.
+
+### The feed of rotary cuts
+
+The feed of a toolpath is the speed of the tool over the part. On a cut that turns the part, `feed.rotary_method` says how the program tells the controller:
+
+| `feed.rotary_method` | The program | Use it |
+|---|---|---|
+| `"inverse_time"` (the default) | `G93`, and an `F` on every rotary cut that says how long the line takes: `F2` is half a minute. `G94` comes back before any other move | For every controller with `G93`. All the built-in rotary posts use it |
+| `"degrees"` | `F` in degrees per minute | Only for a controller without `G93`. A cut that turns the part and moves X, Y or Z at the same time is refused |
+| `"linear_only"` | `F` as the toolpath has it | Set by **Import post…** for wrapped posts. Change it to `"inverse_time"` if your controller has `G93` |
+
+The reason is how a controller reads `F` in `G94`. Where the rotary axis moves alone, `F` is degrees per minute. Where X, Y or Z moves too, `F` is the speed along X, Y and Z only, and the rotary axis must arrive at the same time. A cut that moves 0.004 mm and turns 3 degrees would be over at once, with the axis at its full speed.
+
+With `"degrees"`, posting stops on such a cut:
+
+```
+Setup "Turn", toolpath "Small diameter": cannot post: a cut turns the rotary axis and moves X, Y or Z at once, and the post writes its feed in degrees per minute (feed.rotary_method = "degrees"): the controller would read that as units per minute along X, Y and Z, and turn the axis far too fast; set feed.rotary_method = "inverse_time" in the post
+```
+
+With `"linear_only"`, posting stops when a cut would run more than 2 times faster than the toolpath means, and warns ("rotary cuts faster than the toolpath") when it would run more than 1 % faster. The message gives the speed the axis would turn at and the speed that is meant. To correct an imported post, change the line in its `[feed]` section:
+
+```toml
+[feed]
+rotary_method = "inverse_time"
+```
+
+`G93` and `G94` need no entry in `[dialect]` then. Each line of the post's `rotary` block must write `[F]`.
+
+In inverse time, `F` has more decimals than other feeds where a slow cut needs them, so that the speed is right within 1 %.
+
+**Programs made before this.** Until version 1.3 of `fluut/linuxcnc-4x`, rotary programs had `F` in degrees per minute on every rotary cut. Delete those programs and post the projects again. You can tell an old program by its lines: it has rotary cuts (`G1` with an `A`) and no `G93`.
 
 ### Work offsets
 
@@ -658,7 +690,7 @@ max = 0                # mm/min; 0 is no limit
 - **A spindle you switch by hand.** With `controlled = false` the program does not switch the spindle: the `spindle_on` and `spindle_off` blocks are not used. The `spindle_prompt` block asks you instead, for example `{ when = "state.spindle_on", line = "M0 (Start the spindle: [S])" }` and `{ when = "!state.spindle_on", line = "M0 (Stop the spindle)" }`. Without it, each start and stop is left out, with the warning "spindle starts and stops left out". A post without a `spindle_on` or `spindle_off` block gets the same warning. `spindle_prompt` cannot be a no-op, and it is an error with `controlled = true`.
 - **Coolant.** `kinds` lists the coolant the controller switches. A toolpath's coolant of another kind is left out, with the warning "coolant left out", and so is coolant on a post without a `coolant_on` block. The code of each kind is an option, since controllers do not agree on it: `coolant_flood_code` (`M8`) and `coolant_mist_code` (`M7`).
 - **Optional stop.** `native`: the `manual_nc` block writes `M1`, which stops only when the controller's optional stop switch is on. Where the controller's `M1` always stops, is ignored or does something else, `stop` writes the optional stop as a stop (`M0`), with the warning "optional stops written as stops", and `drop` leaves it out, with the warning "optional stops left out".
-- **Feed.** A feed above `feed.max` is written at it, with the warning "feeds clamped", one for each move. Rotary feeds (degrees per minute and inverse time) are not checked.
+- **Feed.** A feed above `feed.max` is written at it, with the warning "feeds clamped", one for each move. Rotary cuts are not checked.
 
 `fluut/linuxcnc` keeps all of this. `fluut/grbl` has flood coolant only, since mist (`M7`) is a build option of Grbl 1.1 that is off by default; a machine whose Grbl has it sets `"coolant.kinds" = ["flood", "mist"]` and `"dialect.add_m_codes" = ["M7"]` in its post overrides. Grbl accepts `M1` and ignores it, so an optional stop would never stop: `fluut/grbl` writes it as `M0`.
 
@@ -794,7 +826,7 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 - A probing cycle on `fluut/gcode` and on controllers without `G38.2` (Mach3 uses `G31`): there the touch plate re-probe is a stop. A post of your own can set `probe.g38_2` and write its controller's probing in `tool_probe_cycle`.
 - Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
 - A counter-clockwise spindle (`M4`): toolpaths always turn the spindle clockwise, so posts do not declare `M4` yet. Air as a coolant kind.
-- A check of rotary feeds (degrees per minute and inverse time) against `feed.max`.
+- A check of the feed of rotary cuts against `feed.max`.
 - A user folder of definitions shared between projects.
 - More built-in posts (Fanuc, Mach3, Marlin and so on).
 

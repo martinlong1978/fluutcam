@@ -265,9 +265,11 @@ r·(1 − cos(Δθ/2)) ≤ tol/2, then §4.3.2 refinement.
 
 ### 4.7.5 Rotary feed
 
-Feed in rotary moves depends on radius. Feed handling (degrees/min, inverse-time `G93`, or
-virtual surface speed) is chosen by the post's `feed.rotary_method`. The toolpath engine MUST supply the CL radius per RotarySegment so that the post
-can compute it. See 05 §5.7.
+The feed of a rotary move is the speed of the tool tip on the part, so the move takes the length of
+the tip's way on the part over the feed. That length follows from the ends of the move: the CL radius
+is the distance of the tip from the rotary axis, and it may change over the move. The radius stored
+on a RotarySegment is the largest one. How F says this (inverse time `G93`, or degrees per minute) is
+the post's `feed.rotary_method`. See 05 §5.7.
 
 ## 4.8 2D curve operations (vector, pocket)
 

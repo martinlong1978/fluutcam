@@ -77,6 +77,10 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **Posting my rotary part fails with "the post … has no A axis".** The post does not write the machine's rotary axis. Choose `fluut/linuxcnc-4x` in the Post stage's list, or use it from the command line ([Post G-code](Post-G-code)). When the message names B or C, use a post with that axis, or correct the axis's letter in the Machines window ([Rotary axes in a post](Machines-and-Posts#rotary-axes-in-a-post)).
 
+**Posting fails with "set feed.rotary_method = "inverse_time" in the post".** The post writes the feed of rotary cuts in a way that your controller would read as a much faster one, and the axis would turn at its full speed. Set `rotary_method = "inverse_time"` in the `[feed]` section of your post ([The feed of rotary cuts](Machines-and-Posts#the-feed-of-rotary-cuts)). Imported posts with a wrapped axis start with another setting.
+
+**My rotary program turns the part very fast.** If it has no `G93`, it was made by an old version of FluutCAM and is not safe: stop, and post the project again. If it has `G93`, the cut is near the rotary axis, where the part must turn fast to give the feed you set. Lower the cut feed.
+
 **Posting fails with "the work offset … is not one this post can write".** The Setup's work offset is not one the post's controller has, for example `G59.1` on Grbl. Choose one from the Setup's **Work offset** list, which holds the offsets of the post chosen in the Post stage, or choose another post ([Work offsets](Machines-and-Posts#work-offsets)).
 
 **Posting fails with "cannot post: the controller does not accept …".** Lines hold a code the post says its controller does not take, for example a code in a manual NC item. The **Cannot post** window (or the command line's errors) lists each reason with its lines. Change the item, choose a post for your controller, or, if your controller does accept the code, add it with `add_g_codes` in a post of your own ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)).

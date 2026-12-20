@@ -140,6 +140,10 @@ fluut post my-part.fluut --post fluut/linuxcnc-4x -o my-part.ngc
 
 See [Command line](Command-Line).
 
+> **Post your rotary programs again.** A rotary program posted before `fluut/mixin/rotary-a` 1.2 can turn the part at the full speed of the rotary axis while the tool cuts. Do not run it. Open the project and post it again. An old program has rotary cuts (`G1` with an `A`) and no `G93`.
+
+A rotary program cuts in inverse time: after `G93`, the `F` of each cut that turns the part says how long that line takes, not how fast it goes, so the numbers look unlike your feeds. `G94` goes back to mm per minute for the other moves. The header line `(Layers: …)` names `fluut/mixin/rotary-a@1.2` or later. See [The feed of rotary cuts](Machines-and-Posts#the-feed-of-rotary-cuts).
+
 ## Other things you cannot do from the window yet
 
 - Post one Setup, or one toolpath, on its own. The window posts everything. The [scripting](Scripting) function `post` can post one Setup.
