@@ -730,3 +730,107 @@ fn the_machines_tool_change_style_is_posted() {
     let (out, _) = s.post("fluut/linuxcnc", &posts, &popts).unwrap();
     assert!(out.files[0].contains("G43 H"), "{}", out.files[0]);
 }
+
+#[test]
+fn user_folder_posts_and_tools_reach_every_project() {
+    let (dir, id) = workspace("user-folder");
+    let user = dir.join("user-defs");
+    std::fs::create_dir_all(user.join("posts")).unwrap();
+    std::fs::create_dir_all(user.join("tools")).unwrap();
+    // The user folder holds a post, and a tool library the project does
+    // not have; its `shop` library has the same id as the project's own.
+    std::fs::write(
+        user.join("posts/mine.post.toml"),
+        "format = \"fluut.post/1\"\nid = \"user/mine\"\nversion = \"1.0\"\nextends = \"fluut/linuxcnc@1\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        user.join("tools/bench.toml"),
+        TOOLS.replace("id     = \"shop\"", "id     = \"bench\""),
+    )
+    .unwrap();
+    std::fs::write(
+        user.join("tools/shop.toml"),
+        TOOLS.replace("6 mm flat", "from the user folder"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("p.fluut"), project(&id)).unwrap();
+    let with = fluut_core::OpenOptions {
+        user_dir: Some(user.clone()),
+        ..Default::default()
+    };
+    let s = Session::open_with(&dir.join("p.fluut"), &with).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    // Found although the project has neither the post nor the library.
+    let r = fluut_model::defs::DefRef::parse("user/mine@1").unwrap();
+    assert!(
+        s.library
+            .find(fluut_model::library::DefKind::Post, &r)
+            .is_some()
+    );
+    assert_eq!(s.tools.get("bench#flat-6").unwrap().name, "6 mm flat");
+    // The project's own `shop` library wins over the user's.
+    assert_eq!(s.tools.get("shop#flat-6").unwrap().name, "6 mm flat");
+    // The user's library is used when the project has none of that id.
+    std::fs::remove_file(dir.join("tools/shop.toml")).unwrap();
+    let s = Session::open_with(&dir.join("p.fluut"), &with).unwrap();
+    assert_eq!(
+        s.tools.get("shop#flat-6").unwrap().name,
+        "from the user folder"
+    );
+    // Without a user folder neither is found.
+    let s = Session::open_with(&dir.join("p.fluut"), &Default::default()).unwrap();
+    assert!(s.tools.get("bench#flat-6").is_none());
+}
+
+#[test]
+fn project_machine_beats_user_machine_beats_built_in() {
+    let (dir, id) = workspace("user-machine-order");
+    let user = dir.join("user-defs");
+    std::fs::create_dir_all(user.join("machines")).unwrap();
+    std::fs::create_dir_all(dir.join("machines")).unwrap();
+    let machine = |name: &str| {
+        format!(
+            "format = \"fluut.machine/1\"\nid = \"user/router\"\nversion = \"1.0\"\n\
+             name = \"{name}\"\nextends = \"fluut/generic-3axis-router@1\"\n"
+        )
+    };
+    std::fs::write(
+        user.join("machines/router.machine.toml"),
+        machine("User one"),
+    )
+    .unwrap();
+    let text = project(&id).replace(
+        "machine = \"fluut/generic-3axis-router@1\"",
+        "machine = \"user/router@1\"",
+    );
+    std::fs::write(dir.join("p.fluut"), text).unwrap();
+    let with = fluut_core::OpenOptions {
+        user_dir: Some(user.clone()),
+        ..Default::default()
+    };
+    let mut s = Session::open_with(&dir.join("p.fluut"), &with).unwrap();
+    assert_eq!(
+        s.machines()["user/router@1"].as_ref().unwrap().fields.name,
+        "User one"
+    );
+    // The project's own machine with the same id wins, and a file added to
+    // the user folder while the project is open is found on reload.
+    std::fs::write(
+        dir.join("machines/router.machine.toml"),
+        machine("Project one"),
+    )
+    .unwrap();
+    std::fs::write(
+        user.join("machines/second.machine.toml"),
+        machine("User two").replace("user/router", "user/second"),
+    )
+    .unwrap();
+    s.reload_definitions();
+    assert_eq!(
+        s.machines()["user/router@1"].as_ref().unwrap().fields.name,
+        "Project one"
+    );
+    let r = fluut_model::defs::DefRef::parse("user/second@1").unwrap();
+    assert_eq!(s.library.machine(&r).unwrap().fields.name, "User two");
+}
