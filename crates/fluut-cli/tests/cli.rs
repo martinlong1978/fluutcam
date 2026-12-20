@@ -404,12 +404,187 @@ fn two_sided_with_a_post_that_cannot_turn_fails() {
     assert!(
         err.contains(
             "error post.emit: Setup \"Bottom\": cannot post: the Setup is turned to A180, and \
-             the post has no rotary axis (rotary.enabled) or `rotary_index` block to turn the \
-             part; choose a post with a rotary axis"
+             the post fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a \
+             rotary A axis"
         ),
         "{err}"
     );
     assert!(!err.contains("Setup \"Top\""), "{err}");
+}
+
+/// `flipside` in a work folder, on its machine with the rotary axis changed
+/// by `edit`, posted with a post over LinuxCNC with the mixin `mixin`:
+/// the error stream, and the program if there is one.
+fn flipside_with_axis(
+    name: &str,
+    mixin: &str,
+    edit: impl Fn(String) -> String,
+) -> (String, Option<String>) {
+    let d = tmp(name);
+    copy_dir(&here("projects/flipside"), &d);
+    let m = d.join("machines/router-4x.machine.toml");
+    let text = std::fs::read_to_string(&m).unwrap();
+    std::fs::write(&m, edit(text)).unwrap();
+    std::fs::write(
+        d.join("posts/mine.post.toml"),
+        format!(
+            "format = 'fluut.post/1'\nid = 'shop/mine'\nversion = '1.0'\nname = 'Mine'\n\
+             extends = 'fluut/linuxcnc@1'\nmixins = ['{mixin}@1']\n"
+        ),
+    )
+    .unwrap();
+    let out = d.join("out.ngc");
+    let o = fluut(&[
+        "post",
+        d.join("flipside.fluut").to_str().unwrap(),
+        "--post",
+        "shop/mine",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    let text = std::fs::read_to_string(out).ok();
+    assert_eq!(o.status.success(), text.is_some(), "{err}");
+    (err, text)
+}
+
+/// UAT-PST-68: a post with the inch mixin writes inches and says so (#88).
+#[test]
+fn a_post_with_the_inch_mixin_writes_inches() {
+    let d = tmp("inch");
+    copy_dir(&here("projects/block"), &d);
+    std::fs::create_dir_all(d.join("posts")).unwrap();
+    std::fs::write(
+        d.join("posts/inch.post.toml"),
+        "format = 'fluut.post/1'\nid = 'shop/inch'\nversion = '1.0'\nname = 'Inch'\n\
+         extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/inch']\n",
+    )
+    .unwrap();
+    let run = |id: &str| {
+        let out = d.join("out.ngc");
+        let o = fluut(&[
+            "post",
+            d.join("block.fluut").to_str().unwrap(),
+            "--post",
+            id,
+            "-o",
+            out.to_str().unwrap(),
+        ]);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        std::fs::read_to_string(out).unwrap()
+    };
+    let deepest = |g: &str| {
+        g.lines()
+            .flat_map(str::split_whitespace)
+            .filter_map(|w| w.strip_prefix('Z')?.parse::<f64>().ok())
+            .fold(0.0, f64::min)
+    };
+    let (mm, inch) = (run("fluut/linuxcnc"), run("shop/inch"));
+    assert!(mm.contains("\nG21\n") && !mm.contains("G20"));
+    assert!(inch.contains("\nG20\n") && !inch.contains("G21"));
+    let (a, b) = (deepest(&mm), deepest(&inch));
+    assert!(a < -1.0 && (a - b * 25.4).abs() < 0.002, "{a} mm, {b} in");
+}
+
+/// UAT-PST-67: a program of a post no one has run comes with a note that
+/// asks for a report; a post that says who ran it has none (#88).
+#[test]
+fn an_untested_post_asks_for_a_report() {
+    let d = tmp("tested");
+    copy_dir(&here("projects/block"), &d);
+    std::fs::create_dir_all(d.join("posts")).unwrap();
+    let run = |tested: &str| {
+        std::fs::write(
+            d.join("posts/mine.post.toml"),
+            format!(
+                "format = 'fluut.post/1'\nid = 'shop/mine'\nversion = '1.0'\nname = 'Mine'\n\
+                 extends = 'fluut/linuxcnc@1'\n{tested}"
+            ),
+        )
+        .unwrap();
+        let o = fluut(&[
+            "post",
+            d.join("block.fluut").to_str().unwrap(),
+            "--post",
+            "shop/mine@1",
+            "-o",
+            d.join("out.ngc").to_str().unwrap(),
+        ]);
+        let err = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert!(o.status.success(), "{err}");
+        err
+    };
+    let note = "note: the post shop/mine is untested: no one has told us yet";
+    assert!(run("").contains(note));
+    assert!(run("[tested]\nby = 'none'").contains(note));
+    let err = run("[tested]\nby = 'tester'\nwith = 'LinuxCNC 2.9'");
+    assert!(!err.contains("untested"), "{err}");
+    // A claim that does not say what ran it is none.
+    let err = run("[tested]\nby = 'tester'");
+    assert!(
+        err.contains("warning: post: tested.with: say what ran the programs") && err.contains(note),
+        "{err}"
+    );
+}
+
+/// UAT-PST-65 and 66: the program turns the axis the machine has, by its
+/// name, and a post without that axis is refused (#88).
+#[test]
+fn the_program_turns_the_axis_the_machine_names() {
+    let named = |l: &str| {
+        let l = format!("name        = \"{l}\"");
+        move |m: String| {
+            assert!(m.contains("name        = \"A\""));
+            m.replace("name        = \"A\"", &l)
+        }
+    };
+    let turns = |g: &str, l: char| -> Vec<String> {
+        g.lines()
+            .filter(|x| x.starts_with(&format!("G0 {l}")))
+            .map(str::to_owned)
+            .collect()
+    };
+    for (name, l) in [("b", 'B'), ("c", 'C')] {
+        let mixin = format!("fluut/mixin/rotary-{name}");
+        let up = l.to_string();
+        let (err, g) = flipside_with_axis(&format!("axis-{name}"), &mixin, named(&up));
+        let g = g.expect(&err);
+        assert_eq!(turns(&g, l), [format!("G0 {l}0"), format!("G0 {l}180")]);
+        assert!(turns(&g, 'A').is_empty());
+    }
+    // The machine's axis is B, the post's is A.
+    let (err, g) = flipside_with_axis("axis-b-on-a", "fluut/mixin/rotary-a", named("B"));
+    assert!(g.is_none());
+    assert!(
+        err.contains(
+            "Setup \"Bottom\": cannot post: the Setup is turned to B180, and the post \
+             shop/mine has no B axis (its axes: X, Y, Z, A); choose a post with a rotary B axis"
+        ),
+        "{err}"
+    );
+}
+
+/// A rotary axis along Y, or one whose name is no word letter, cannot cut a
+/// rotary Setup: the program would turn another axis (#88).
+#[test]
+fn a_rotary_axis_that_programs_cannot_turn_stops_posting() {
+    let along_y = |m: String| {
+        assert!(m.contains("parallel_to = \"X\""));
+        m.replace("parallel_to = \"X\"", "parallel_to = \"Y\"")
+    };
+    let (err, g) = flipside_with_axis("axis-y", "fluut/mixin/rotary-a", along_y);
+    assert!(g.is_none());
+    assert!(
+        err.contains(
+            "error setup.machine.rotary_axis: Setup \"Top\": cannot post: the rotary axis A of \
+             the machine shop/router-4x turns about Y, and rotary Setups need one parallel to X"
+        ),
+        "{err}"
+    );
+    let fourth = |m: String| m.replace("name        = \"A\"", "name        = \"Fourth\"");
+    let (err, g) = flipside_with_axis("axis-name", "fluut/mixin/rotary-a", fourth);
+    assert!(g.is_none());
+    assert!(err.contains("must be named A, B or C"), "{err}");
 }
 
 #[test]
@@ -675,9 +850,10 @@ extends = "fluut/gcode@1"
 lines = ["[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]"]
 "#;
 
-#[test]
-fn taps_feed_at_rpm_times_pitch() {
-    let d = tmp("tap");
+/// `holes` in a work folder `name`, with its drill toolpath tapping at
+/// 0.8 mm; returns the project file.
+fn holes_tapped(name: &str) -> PathBuf {
+    let d = tmp(name);
     copy_dir(&here("projects/holes"), &d);
     let tools = std::fs::read_to_string(here("projects/holes/tools/shop.toml"))
         .unwrap()
@@ -691,7 +867,72 @@ fn taps_feed_at_rpm_times_pitch() {
         .replace("cycle        = \"peck\"", "cycle        = \"tap\"")
         .replace("type = \"bore\"", "type = \"bore\"\n  enabled = false");
     std::fs::write(d.join("holes.fluut"), text).unwrap();
-    let mut s = Session::open(&d.join("holes.fluut"), &[]).unwrap();
+    d.join("holes.fluut")
+}
+
+/// UAT-PST-63: a refusal names the Setup and the toolpath, not the
+/// toolpath's id (#115).
+#[test]
+fn a_post_refusal_names_the_setup_and_the_toolpath() {
+    let p = holes_tapped("tap-names");
+    let out = p.with_file_name("out.nc");
+    let o = fluut(&[
+        "post",
+        p.to_str().unwrap(),
+        "--post",
+        "fluut/gcode",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(
+        err.lines().any(|l| l
+            == "error [Setup \"Top\", toolpath \"Drill 5 mm\"] param.drill.tap.post: the post \
+                cannot emit a tap cycle, and taps cannot be expanded"),
+        "{err}"
+    );
+    assert!(!err.contains("[t2]"), "{err}");
+    assert!(!out.exists());
+}
+
+/// UAT-PST-64: a post without canned cycles has no `cycle_return` option
+/// (#115): a machine that sets it is told so, and the value is ignored.
+#[test]
+fn a_post_without_cycles_has_no_cycle_return_option() {
+    let d = tmp("no-cycle-return");
+    copy_dir(&here("projects/holes"), &d);
+    let m = d.join("machines/router.machine.toml");
+    let text = std::fs::read_to_string(&m).unwrap()
+        + "\n[tool_changer]\nstyle = \"pause\"\n\
+           [post_overrides]\n\"options.cycle_return.value\" = \"initial\"\n";
+    std::fs::write(&m, text).unwrap();
+    let post = |id: &str| {
+        let out = d.join("out.nc");
+        let o = fluut(&[
+            "post",
+            d.join("holes.fluut").to_str().unwrap(),
+            "--post",
+            id,
+            "-o",
+            out.to_str().unwrap(),
+        ]);
+        let err = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert!(o.status.success(), "{err}");
+        err
+    };
+    let err = post("fluut/grbl");
+    assert!(
+        err.contains("option `cycle_return` is set by shop/router@1.0, but the post does not"),
+        "{err}"
+    );
+    let err = post("fluut/linuxcnc");
+    assert!(!err.contains("cycle_return"), "{err}");
+}
+
+#[test]
+fn taps_feed_at_rpm_times_pitch() {
+    let mut s = Session::open(&holes_tapped("tap"), &[]).unwrap();
     let mut store = fluut_post::builtin::builtin_store();
     store.insert_toml(TAP_POST).unwrap();
     let opts = PostOptions {
@@ -762,13 +1003,13 @@ fn calc_prints_times_and_sim_verifies() {
 const ALLOWED_FINDINGS: &[(&str, &str, &str, &str)] = &[
     (
         "plate2d",
-        "t2",
+        "Score around the pocket",
         "sim.gouge",
         "the score line is cut 0.8 mm into the model's top face by design",
     ),
     (
         "plate2d",
-        "t3",
+        "Chamfer outer edge",
         "sim.gouge",
         "the chamfer is cut into the model's sharp outer edge by design",
     ),
@@ -799,13 +1040,17 @@ fn reference_projects_simulate_clean() {
     });
     let mut unexpected = Vec::new();
     for (p, err) in outputs {
-        // `error [t2] code: message` or `error code: message`.
+        // `error [Setup "Top", toolpath "Score"] code: message` or
+        // `error code: message` (#115).
         for l in err.lines().filter(|l| l.starts_with("error ")) {
             let rest = &l["error ".len()..];
             let (tp, rest) = match rest.strip_prefix('[') {
                 Some(r) => r.split_once("] ").unwrap(),
                 None => ("", rest),
             };
+            let tp = tp
+                .split_once("toolpath \"")
+                .map_or(tp, |(_, t)| t.trim_end_matches('"'));
             let code = rest.split(':').next().unwrap();
             if !ALLOWED_FINDINGS
                 .iter()

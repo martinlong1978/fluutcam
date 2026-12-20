@@ -274,12 +274,12 @@ fn the_row_stops_at_both_ends() {
 fn each_post_is_a_row() {
     let j = opened("block");
     let p = palette(&j, &Selection::None, "post grbl");
-    let e = find(&p, "Post processor: fluut/grbl");
+    let e = find(&p, "Post processor: fluut/grbl (untested)");
     assert!(e.enabled && !e.checked);
     assert_eq!(e.stage, Stage::Post);
     assert_eq!(e.action, MenuAction::UsePost(Some("fluut/grbl@1".into())));
     let p = palette(&j, &Selection::None, "post processor");
-    let e = find(&p, "Post processor: fluut/gcode (the machine's)");
+    let e = find(&p, "Post processor: fluut/gcode (the machine's) (untested)");
     assert!(!e.enabled && e.checked);
     assert_eq!(e.reason.as_deref(), Some("This is the post in use."));
 }

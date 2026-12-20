@@ -22,6 +22,9 @@ post-warning-helixes_as_lines-many = { $count } moves
 post-warning-splines_as_lines = splines written as lines
 post-warning-splines_as_lines-one = 1 move
 post-warning-splines_as_lines-many = { $count } moves
+post-warning-rotary_cuts_faster = rotary cuts faster than the toolpath
+post-warning-rotary_cuts_faster-one = 1 cut
+post-warning-rotary_cuts_faster-many = { $count } cuts
 post-warning-dwells_dropped = dwells left out
 post-warning-dwells_dropped-one = 1 dwell
 post-warning-dwells_dropped-many = { $count } dwells
@@ -93,6 +96,7 @@ post-reason-arc-radius-large = the radius is above arcs.max_radius
 post-reason-arc-too-short = it is too short for the post's decimals
 post-reason-arc-radius-check = rounded to the post's decimals, it fails the radius check (arcs.radius_tolerance)
 post-reason-splines = FluutCAM writes no spline codes
+post-reason-rotary-linear-only = the post writes the feed of a rotary cut as it is (feed.rotary_method = "linear_only"), and the controller does not count the turn in it: a cut turns the axis at { $asked } rev/min, where { $meant } rev/min is meant. Set feed.rotary_method = "inverse_time" in the post
 post-reason-no-dwell-block = the post has no `dwell` block
 post-reason-tap-no-dwell = the post's tapping cycle has no word for a dwell (blocks.cycle_tap)
 post-reason-start-delay-no-dwell = the post has no `dwell` block, so the spindle start delay is left out

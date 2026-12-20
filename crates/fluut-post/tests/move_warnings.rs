@@ -375,9 +375,8 @@ fn an_index_turn_the_post_cannot_make_is_refused() {
     );
     assert_eq!(
         e.to_string(),
-        "Setup \"Side\": cannot post: the Setup is turned to A90, and the post has no \
-         rotary axis (rotary.enabled) or `rotary_index` block to turn the part; choose a \
-         post with a rotary axis"
+        "Setup \"Side\": cannot post: the Setup is turned to A90, and the post test/p \
+         has no A axis (its axes: X, Y, Z); choose a post with a rotary A axis"
     );
 }
 

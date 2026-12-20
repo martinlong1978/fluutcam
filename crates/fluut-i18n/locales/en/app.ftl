@@ -62,6 +62,9 @@ ribbon-post = Post
 ribbon-choose-post = Post processor
 post-of-machine = { $name } (the machine's)
 post-none = Choose a post
+post-untested = untested
+post-untested-short = { $post } is untested: please report how its programs run.
+post-untested-note = The post { $post } is untested: no one has told us yet that its programs run on a machine. Check the program in your controller's simulator and run it above the work first. Then please report how it ran, good or bad: github.com/martinlong1978/fluutcam/issues
 post-tooltip-machine = The program is written for the machine's post. Choose another one to keep it with this project.
 post-tooltip-chosen = Chosen for this project. Choosing another machine goes back to that machine's post.
 post-tooltip-none = The project's machine names no post: choose one.
@@ -122,6 +125,7 @@ palette-place = { $stage } › { $group }
 palette-place-view = View
 palette-base-on = Base on { $name }
 palette-choose-post = Post processor: { $name }
+palette-choose-post-badge = Post processor: { $name } ({ $badge })
 
 # Dock tabs
 tab-browser = Browser
@@ -234,6 +238,7 @@ machines-min = Min
 machines-max = Max
 machines-none = None
 machines-post-none = (no post)
+machines-post-badge = { $post } ({ $badge })
 machines-changer-none = None
 machines-changer-manual = Manual
 machines-changer-atc = Automatic (ATC)
@@ -471,6 +476,7 @@ orientation-a-zero = A = 0 toward
 orientation-a-zero-help = The direction of the model that points up (+Z) when { $axis } is at 0. Directions along the rotary axis cannot point up, so they are not offered.
 orientation-a-zero-along = That direction lies along the rotary axis, so it cannot point up at A = 0. Pick one square to the axis.
 setup-work-offset-not-offered = The post { $post } cannot write the work offset { $offset }: posting with it is refused. Choose one of the post's offsets: { $offsets }.
+setup-post-no-axis = The post { $post } has no { $axis } axis, the machine's rotary axis: posting with it is refused. Choose a post with a rotary { $axis } axis.
 setup-machine-rotary-unsupported = The machine's rotary axis { $axis } turns about { $linear }. That is not supported yet: FluutCAM turns the part only about an axis parallel to X.
 orientation-default-z = Default (+Z)
 orientation-axis = { $axis } of the model

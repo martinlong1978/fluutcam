@@ -163,7 +163,9 @@ pub enum Segment {
         sweep: f64,
         m: MotionInfo,
     },
-    /// Rotary-axis move at `radius` from the rotary axis (spec 04 §4.7.5).
+    /// Rotary-axis move (spec 04 §4.7.5). `radius` is the largest distance
+    /// of the tool tip from the rotary axis on it: the radius of the surface
+    /// it sweeps. The way of the tip is [`Segment::length`].
     Rotary {
         a: AxisPos,
         b: AxisPos,
@@ -224,8 +226,10 @@ impl Segment {
         }
     }
 
-    /// Tool-tip path length in mm. Rotary moves combine the arc travelled at
-    /// `radius` with the linear axis change. Cycles and markers have length 0.
+    /// Tool-tip path length in mm. For a rotary move it is the way of the
+    /// tip on the part, which turns under it ([`crate::turned_length`]): a
+    /// move takes this length over its feed (#116). A turn of a second
+    /// rotary axis counts at `radius`. Cycles and markers have length 0.
     pub fn length(&self) -> f64 {
         match self {
             Segment::Line { a, b, .. } => a.xyz.distance(b.xyz),
@@ -249,9 +253,8 @@ impl Segment {
                 libm::hypot(r * sweep, dh)
             }
             Segment::Rotary { a, b, radius, .. } => {
-                let da = (b.a.unwrap_or(0.0) - a.a.unwrap_or(0.0)).to_radians();
                 let db = (b.b.unwrap_or(0.0) - a.b.unwrap_or(0.0)).to_radians();
-                libm::hypot(radius * libm::hypot(da, db), a.xyz.distance(b.xyz))
+                libm::hypot(radius * db, crate::wrap::turned_length(a, b))
             }
             Segment::Spline { curve, m, .. } => {
                 let tol = Tol::for_machining(0.0, f64::from(m.tol));

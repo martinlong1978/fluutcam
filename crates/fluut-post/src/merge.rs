@@ -128,9 +128,10 @@ impl ModeMerger for PostMerger {
 
 /// The `[dialect]` lists a layer may add to or remove from, with the
 /// letter their codes start with (none for word letters).
-const DIALECT_LISTS: [(&str, Option<char>); 4] = [
+const DIALECT_LISTS: [(&str, Option<char>); 5] = [
     ("g_codes", Some('G')),
     ("m_codes", Some('M')),
+    ("axes", None),
     ("words", None),
     ("integer_words", None),
 ];
@@ -150,7 +151,7 @@ fn change_dialect(dialect: &mut Table, layer: &Table) -> Result<(), String> {
             Some(_) => {
                 return Err(format!(
                     "unknown key `{k}`: `add_` and `remove_` go with g_codes, m_codes, \
-                     words or integer_words"
+                     axes, words or integer_words"
                 ));
             }
         }

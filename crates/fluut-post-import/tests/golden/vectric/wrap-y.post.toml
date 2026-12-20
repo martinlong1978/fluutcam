@@ -128,6 +128,7 @@ mode = "noop"
 # What the controller accepts: the codes and words this post writes.
 # Posting stops on any other; add a code here if the controller takes it.
 [dialect]
-g_codes = ["G0", "G1", "G17", "G21", "G90"]
+g_codes = ["G0", "G1", "G17", "G90"]
 m_codes = ["M3", "M5", "M6", "M30"]
-words = ["A", "F", "S", "T", "X", "Y", "Z"]
+axes = ["X", "Y", "Z", "A"]
+words = ["F", "S", "T"]

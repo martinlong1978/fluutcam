@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 20). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -173,7 +173,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of 
   3. Choose **Exact stop** in **Path control** and type `2.5` in **Spindle start delay**. Click **Save** and open `machines/generic-3axis-router-copy.machine.toml` in a text editor.
   4. Close the window, choose "Generic 3-axis router (copy)" in **Project machine** on the title bar, and post.
   5. Open the Machines window at that machine (**Edit machine…**). Click **Use default** beside **Spindle start delay**, and choose **Default (Blend)** in **Path control**. Click **Save** and look at the file.
-- **Expected:** Step 1: five rows, greyed out: **Flood coolant code**, **Mist coolant code**, **Path control**, **Path control: blend tolerance** (mm) and **Spindle start delay** (s). The last two have their default and range at the end of the row, "Default: 0. Allowed: 0 or more."; the lists show "Default (M8)", "Default (M7)" and "Default (As the controller is set)". The help explains the three choices. Step 2: **Path control** shows "Default (Blend)", and the blend tolerance says "Default: 0.01." Step 3: the file has a `[post_overrides]` table with `"options.path_control.value" = "exact_stop"` and `"options.spindle_start_delay.value" = 2.5`, and no other option. Step 4: the program has `G61.1` after its header and no `G64`, and `G4 P2.5` after each `S… M3`. Step 5: **Use default** goes away, the empty box shows 0 in grey, and the file has no `[post_overrides]` table.
+- **Expected:** Step 1: six rows, greyed out: **Drilling cycles return to**, **Flood coolant code**, **Mist coolant code**, **Path control**, **Path control: blend tolerance** (mm) and **Spindle start delay** (s). The last two have their default and range at the end of the row, "Default: 0. Allowed: 0 or more."; the lists show "Default (M8)", "Default (M7)" and "Default (As the controller is set)". The help explains the three choices. Step 2: **Path control** shows "Default (Blend)", and the blend tolerance says "Default: 0.01." Step 3: the file has a `[post_overrides]` table with `"options.path_control.value" = "exact_stop"` and `"options.spindle_start_delay.value" = 2.5`, and no other option. Step 4: the program has `G61.1` after its header and no `G64`, and `G4 P2.5` after each `S… M3`. Step 5: **Use default** goes away, the empty box shows 0 in grey, and the file has no `[post_overrides]` table.
 - [ ] Pass
 
 ### UAT-MCH-16 Wrong option values, and inches
@@ -226,7 +226,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of 
   1. Open `block.fluut` and the Machines window. Make a copy of "Generic 3-axis router" and choose `user/air@1` in **Default post**. Look at **Post options**, and hover the (i) of **Air build-up**.
   2. Type `5` in **Air build-up**, choose **Yes** in **beep** and **Second relay** in **relay**. Click **Save** and look at the file.
   3. Choose the copy in **Project machine** and post.
-- **Expected:** Step 1: the five options of `fluut/linuxcnc` and three more: **Air build-up** (s, "Default: 2. Allowed: 0 to 60."), **beep** ("Default (No)") and **relay** ("Default (First relay)"). The help shows `<b>start</b>` as it is written. Step 2: the file has `"options.air_seconds.value" = 5`, `"options.beep.value" = true` and `"options.relay.value" = "P1"`. Step 3: the header has `G4 P5`.
+- **Expected:** Step 1: the seven options of `fluut/linuxcnc` and three more: **Air build-up** (s, "Default: 2. Allowed: 0 to 60."), **beep** ("Default (No)") and **relay** ("Default (First relay)"). The help shows `<b>start</b>` as it is written. Step 2: the file has `"options.air_seconds.value" = 5`, `"options.beep.value" = true` and `"options.relay.value" = "P1"`. Step 3: the header has `G4 P5`.
 - [ ] Pass
 
 ### UAT-MCH-18 Values written by hand
@@ -257,4 +257,14 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of 
   4. Choose `fluut/linuxcnc@1`, click **Save** and look at the file.
   5. Click **Undo change** until **Default post** shows `user/air@1`, and click **Save**.
 - **Expected:** Step 1: an amber note says that `fluut/linuxcnc@1` does not have these options, so **Save** takes their values out of the file: Air build-up (7 s). **Spindle start delay** is still 3. Step 2: the note goes, and **Air build-up** is 7. Step 3: no options, and "Choose a default post to see its options. Values in the file are kept." Step 4: the file has the delay, the `laser_power` line and the `dialect.add_m_codes` line, and no `air_seconds`; the note is gone. Step 5: **Air build-up** is 7 again, and so it is in the file.
+- [ ] Pass
+
+### UAT-MCH-20 Saving in inches changes only what you edited
+
+- **Preconditions:** A project in inches, with a machine file of your own in its `machines/` folder (a copy of "Generic 3-axis router") that has the line `max_cut = 10000.00032` in `[feed]` and `x = [0, 1220]` in `[travel]` (edit the copy in a text editor, then reopen the project).
+- **Steps:**
+  1. Open the Machines window at the copy and look at **Max cutting feed** and **X travel**.
+  2. Change **Machine name** only, and click **Save**. Look at the file.
+  3. Type `1` in **Max cutting feed**, then type its old text back. Click **Save** and look at the file.
+- **Expected:** Step 1: the feed shows 393.7008 in/min and the travel 0 and 48.0315. Step 2: the file differs from before only in the `name` line; `max_cut = 10000.00032` and `x = [0, 1220]` are as they were. Step 3: still the same lines.
 - [ ] Pass

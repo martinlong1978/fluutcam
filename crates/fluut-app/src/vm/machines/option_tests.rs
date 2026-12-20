@@ -154,6 +154,19 @@ fn the_form_is_the_option_table_of_the_default_post() {
     ];
     assert_eq!(shown(&b), want.map(|(a, b)| (a.to_owned(), b.to_owned())));
     assert!(b.row("path_control").help().contains("Exact stop"));
+    // Grbl has no drilling cycles, so nothing to return to (#115).
+    b.post("fluut/grbl@1");
+    let want = [
+        want[1],
+        want[2],
+        want[3],
+        (
+            "Path control: blend tolerance",
+            "Default: 0. Allowed: 0 or more.",
+        ),
+        want[5],
+    ];
+    assert_eq!(shown(&b), want.map(|(a, b)| (a.to_owned(), b.to_owned())));
     // Another post, with nothing new here: its options, each by its type.
     b.post("user/air@1");
     let names: Vec<String> = b.e.options(&b.posts).into_iter().map(|r| r.name).collect();

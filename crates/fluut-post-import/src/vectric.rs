@@ -201,6 +201,7 @@ fn with_dialect(
     let _ = writeln!(post, "[dialect]");
     let _ = writeln!(post, "g_codes = [{}]", list(&d.g_codes));
     let _ = writeln!(post, "m_codes = [{}]", list(&d.m_codes));
+    let _ = writeln!(post, "axes = [{}]", list(&d.axes));
     let _ = writeln!(post, "words = [{}]", list(&d.words));
     if d.percent {
         let _ = writeln!(post, "percent = true");
@@ -1613,7 +1614,7 @@ impl Conv {
         self.warn(
             "import.pp.rotary_wrap",
             format!(
-                "wrapped output: FluutCAM rotary moves write {letter} next to {axis} (in degrees{}), and feeds as given; the machine's rotary axis must lie along {}",
+                "wrapped output: FluutCAM rotary moves write {letter} next to {axis} (in degrees{}), and feeds as given; the machine's rotary axis must be named {letter} and lie along {}",
                 if negative { ", sign reversed" } else { "" },
                 if axis == "X" { "Y" } else { "X" }
             ),

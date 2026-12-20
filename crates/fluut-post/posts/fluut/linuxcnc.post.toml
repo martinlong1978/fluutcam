@@ -2,9 +2,14 @@
 # after each tool change.
 format  = "fluut.post/1"
 id      = "fluut/linuxcnc"
-version = "1.5"
+version = "1.6"
 name    = "LinuxCNC"
 extends = "fluut/gcode@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
 
 [output]
 extension = "ngc"

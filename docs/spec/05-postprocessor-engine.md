@@ -38,8 +38,9 @@ fluut/gcode                       RS-274/NGC core: words, modal groups, G0/G1/G2
 └─ …
 
 mixins (feature fragments, combinable):
-  fluut/mixin/rotary-a            A-axis words, rotary block, wrap rules
-  fluut/mixin/inverse-time-feed   G93 / F as 1/min for rotary moves
+  fluut/mixin/inch                programs in inches: G20, four decimals (#88)
+  fluut/mixin/rotary-a            a rotary axis named A: its words, rotary block, index turn, G93 feed
+  fluut/mixin/rotary-b, -c        the same for an axis the controller names B or C (#88)
   fluut/mixin/atc                 automatic tool change sequence
   fluut/mixin/no-arcs             linearize all arcs
   fluut/mixin/coolant-m7-m8
@@ -77,7 +78,7 @@ Line ids allow precise overrides without copying a whole block:
 [blocks.header]
 lines = [
   { id = "pct",   line = "%" },
-  { id = "units", line = "G21" },
+  { id = "units", line = "[UNITS]" },
   { id = "safe",  line = "G17 G40 G49 G80 G90" },
 ]
 
@@ -225,7 +226,7 @@ Placeholder names follow Vectric so imported posts keep working: `[X] [Y] [Z] [A
 `[DATE] [TIME]`, `[TOOLPATH_NAME]`, `[FILE_NOTES]`, `[FI]` (inverse time), `[Radius]`.
 
 Additions: `[K]`, `[KA]` (third arc centre word for XZ/YZ arcs), `[R]` (only with `centre_mode = "r"`), `[PLANE]` (G17/G18/G19),
-`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[CLAMP_CODE]`, `[UNCLAMP_CODE]`, `[POST_ID]`, `[FLUUT_VERSION]`,
+`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[INDEX_C]` (the index angle, for the letter of the machine's axis only; another one is left out with its letter), `[CLAMP_CODE]`, `[UNCLAMP_CODE]`, `[UNITS]` (G21 or G20, by `output.units`), `[POST_ID]`, `[FLUUT_VERSION]`,
 `[LBRACKET]`, `[RBRACKET]` (literal `[` and `]`).
 
 Values as in Vectric:
@@ -382,8 +383,8 @@ A native canned cycle goes from hole to hole in a straight line at the plane it 
 (§5.5.4). It is used for that move only where the toolpath makes the same move; where the toolpath
 goes at another height or round something, the cycle ends, the toolpath's links are written as they are and the cycle starts
 again (#99). The posted program never moves lower than the toolpath. An indexed Setup turned to
-an angle other than a whole number of turns is refused, naming the Setup, by a post with no
-rotary axis and no `rotary_index` block (#100); a Setup at 0 degrees posts with any post.
+an angle other than a whole number of turns is refused, naming the Setup, by a post without
+the machine's rotary axis (#100, #88); a Setup at 0 degrees posts with any post.
 
 A longer arc than `max_sweep_deg` is split into equal parts without a warning. An arc in the R form
 is split further until every part, solved as a controller does from the rounded ends and R, is
@@ -437,9 +438,10 @@ are kept per reason (`DIALECT_LINES_LISTED`) and the rest counted. The session g
 
 ```toml
 [dialect]
-g_codes       = ["G0", "G1", "G4", "G17", "G21", "G90", "G94"]
+g_codes       = ["G0", "G1", "G4", "G17", "G90", "G94"]
 m_codes       = ["M0", "M3", "M5", "M30"]
-words         = ["X", "Y", "Z", "I", "J", "F", "S", "T", "P", "N"]  # letters besides G and M
+axes          = ["X", "Y", "Z"]            # the axes the controller moves (#88)
+words         = ["I", "J", "F", "S", "T", "P", "N"]  # letters besides G, M and the axes
 integer_words = ["N", "T"]                 # a decimal is refused
 max_digits    = 0                          # most digits in one number; 0 = no limit
 percent       = false                      # a `%` line the post's own blocks write
@@ -451,20 +453,33 @@ cycle codes (the `cycle_<kind>` blocks that write them), G98 and G99 (`options.c
 (`cycles.tap_feed`), G41 and G42 (the cutter compensation blocks), G43
 and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
 (`probe.g38_2`), G61, G61.1 and G64 (`path_control.codes`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
-G54.1 (`work_offsets`), the A and B words
-(`rotary.enabled` with the word, or a `rotary_index` block that turns the axis), O (the
+G54.1 (`work_offsets`), G20 and G21 (`output.units`), O (the
 `o_number` option) and `%` (`program.percent`). A line is read as the controller would: comments
 in the post's comment form are skipped; the rest must be words (a letter, optional blanks, a
 number). G28 with bare axis letters is accepted where `park.g28 = "homing"`. An imported post
 declares the codes and letters its own lines write (§5.10.1).
 
 A layer changes its parent's lists without copying them: `add_<list>` and `remove_<list>`
-for `g_codes`, `m_codes`, `words` and `integer_words` (the `PostMerger` merges `[dialect]`
+for `g_codes`, `m_codes`, `axes`, `words` and `integer_words` (the `PostMerger` merges `[dialect]`
 layer by layer). A layer's own keys replace the parent's values first, then its removals
 and its additions apply. Codes compare by value (`G00` is `G0`); an added code already listed
 is kept once. Removing a code the list does not have, naming a code in both keys, or an
 `add_`/`remove_` key for another list is a merge error. Machine post overrides take the same
 keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
+
+**Units (#88).** The program's unit is `output.units`. Its word is `[UNITS]`, which the root's
+header writes; a post does not list G20 or G21. The check accepts only the post's own one, so a
+template line or a pass-through item that sets the other unit stops the post, as every later move
+would be 25.4 times too large or too small. An inch post without a unit word in its blocks loads
+with a warning. A value without a word format of its own has 3 decimals in mm and 4 in inches.
+
+**Axes (#88).** `axes` is the post's axis list: X, Y and Z always, and the rotary axes it writes, of
+A, B and C. Axis letters are not listed in `words`. A listed rotary axis must be turned by the
+blocks, else the post is invalid: with `rotary.enabled` the `rapid` and `rotary` blocks (and their
+`first_*` variants) write its word, and `rotary_index`, where it is set, its `[INDEX_A]`,
+`[INDEX_B]` or `[INDEX_C]`; without `rotary.enabled` a `rotary_index` block is needed.
+`rotary.enabled` needs a rotary axis in the list. An imported post lists the axes its lines write,
+and these are not errors for it: a Setup it cannot turn is refused.
 
 ### 5.5.4 Canned cycles (#86)
 
@@ -489,7 +504,9 @@ it is refused, naming the Setup and the toolpath.
   the engine writes the feed mode and counts on the return plane. `cycle_point` is required unless
   every kind is in `every_hole`, and `cycle_end` always.
 - **Return plane.** The option `cycle_return` is a choice of `r_plane` (G99, the default) and
-  `initial` (G98); its choices are what the controller has. The heights between holes are the
+  `initial` (G98); its choices are what the controller has. A post that declares no cycle does not
+  have the option, whichever layer declares it: loading drops it, and reports a value set for it
+  as for an undeclared option (#115). The heights between holes are the
   toolpath's in both, and the same as in expanded moves. With G98 the engine leaves the last rapid
   down to the R plane to the cycle, so that the cycle starts, and returns to, the height of the
   links; links at another height end the cycle.
@@ -606,6 +623,15 @@ sign: the A word of each move, `[INDEX_A]` and `setup.index_a`. One function (`E
 does it. Nothing else changes, so the drawings and the simulation hold for both. The axis's
 `limits_deg` are checked against A as it is written.
 
+**The axis's letter (#88).** The path's rotary angle is the turn about the machine's rotary axis
+parallel to X, and the program writes it with that axis's name in the machine file, A, B or C: the
+word of each move and the index angle. A Setup that turns the axis (a rotary one, or an indexed one
+at an angle other than a whole number of turns) is refused, naming the Setup, the axis and the post,
+when the post does not have it. A rotary or indexed Setup on a machine whose only rotary axes lie
+along Y, or whose axis has a name that is no such letter, is refused as
+`setup.machine.rotary_axis`. Neither the machine file nor the toolpaths can describe an axis
+along Z, or a second rotary axis. A toolpath that moves a second one is refused.
+
 **Clamp (#69).** The codes are `axis.rotary.clamp` and `unclamp` (02 §2.3), through the blocks
 `rotary_clamp` and `rotary_unclamp` where the post sets them, and go through the dialect check
 like every line. The axis is clamped except where it has to turn:
@@ -623,14 +649,46 @@ and the index again after its `setup_start`.
 
 ## 5.7 Rotary feed
 
-| Method | Output | Computation |
-|---|---|---|
-| `degrees` | F in deg/min | F = surface feed / r × (180/π) |
-| `inverse_time` | `G93` + F = 1/min (`[FI]`) | F = surface feed / path length |
-| `linear_only` | F as given | no conversion |
+How a controller reads F (the rule the engine follows, #116):
 
-`r` is the CL radius stored on each RotarySegment (04 §4.7.5). Set by `feed.rotary_method`
-(Vectric `INVERSE_TIME_MODE`).
+- In G93, F is one over the minutes the line takes, whatever moves. Every line that cuts needs F.
+- In G94, F is units per minute along X, Y and Z where one of them moves. The rotary axis starts
+  and stops with them, so its turn does not count in F. Where the rotary axis moves alone, F is
+  degrees per minute.
+
+So F in degrees per minute is right only on a line that turns and moves nothing else. On a line that
+also moves X, Y or Z by a little, the axis would turn at its highest speed while the tool cuts.
+
+| `feed.rotary_method` | Output | F | A cut that turns and moves at once |
+|---|---|---|---|
+| `inverse_time` (the default) | `G93`, F = 1/min (also `[FI]`) | 1 / t | Written like any other |
+| `degrees` | `G94`, F in deg/min | angle / t | Refused: the message names the toolpath and says to set `inverse_time` |
+| `linear_only` (imported posts) | `G94`, F as given | the toolpath's feed in the program's unit | Refused or warned about, see below |
+
+**The time of a line.** t = L / feed, where L is the way of the tool tip on the part while it turns,
+between the positions as they are written. With one radius r and no other move, L = r × angle (in
+radians), so `degrees` gives F = feed / r × (180/π). With a move along X it is the helix. Where the
+radius changes over the line, each moment counts at its own radius. A tip on the axis has no way: it
+turns as many degrees per minute as the feed has mm. A cut that is shorter than the post's decimals
+is not written, and the next line makes its way too. A rotary cut without a feed above 0 is refused.
+
+**Digits.** F gets more decimals than `words.F` where it needs them to be within 0.1 % of its value,
+so a slow cut is never written with F0. A large F, for a tiny move, is written in full. The scale of
+`words.F` does not apply in inverse time. Ordinary moves keep the decimals of the word.
+
+**Feed mode.** The engine writes `G93` before the first rotary cut and `G94` before anything that is
+not a rotary move: an ordinary cut or rapid, a canned cycle, a manual NC item, the end of the toolpath
+and the end of a file that is split. So tool changes and the program's end are in G94, and each file
+writes its own `G93`. A rapid that turns the axis may stay in G93; it has no F. Where a post with
+`inverse_time` has no `G94` in its header, the engine writes one after the header of each file. The
+dialect check (§5.5.3) accepts G93 and G94 for such a post. Each line of its `rotary` and
+`first_rotary` blocks that moves an axis must write `[F]` or `[FI]`, else the post is invalid.
+
+**`linear_only`.** The engine works out by the rule above how long the controller takes for each
+rotary cut. A toolpath with a cut that would run more than 2 times faster than it means is refused.
+One with a cut that would run more than 1 % faster gives the warning "rotary cuts faster than the
+toolpath". Both name the toolpath, the fastest turn asked for and the turn meant, in rev/min, and
+`feed.rotary_method = "inverse_time"` as the fix. A cut that would run too slowly is not reported.
 
 ## 5.8 Number formatting and arc consistency
 

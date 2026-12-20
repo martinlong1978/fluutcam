@@ -103,6 +103,7 @@ impl Schema {
             ("setup.index", Num),
             ("setup.index_a", Num),
             ("setup.index_b", Num),
+            ("setup.index_c", Num),
             ("setup.work_offset", Str),
             ("toolpath.name", Str),
             ("toolpath.type", Str),

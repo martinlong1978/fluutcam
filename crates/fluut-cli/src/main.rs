@@ -60,7 +60,7 @@ mod tools_cmd;
 use fluut_core::settings::{Settings, settings_path};
 use fluut_core::update::{self, Channel, Outcome, UpdateError};
 use fluut_core::{JobReport, JobState, PostOptions, Session, Targets, post_files};
-use fluut_model::{Diagnostic, Severity};
+use fluut_model::{DefStore, Diagnostic, Severity};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -311,7 +311,7 @@ fn run_script(a: &RunArgs) -> ExitCode {
         None => None,
         Some(p) => match Session::open_with(p, &open) {
             Ok(s) => {
-                print_diags(&s.warnings);
+                print_named(&s, &s.warnings);
                 Some(s)
             }
             Err(d) => {
@@ -392,6 +392,14 @@ fn print_diags(d: &[Diagnostic]) -> bool {
     d.iter().any(|x| x.severity == Severity::Error)
 }
 
+/// As [`print_diags`], naming the Setup and the toolpath of each (#115).
+fn print_named(s: &Session, d: &[Diagnostic]) -> bool {
+    for x in d {
+        eprintln!("{}", x.named(&s.project));
+    }
+    d.iter().any(|x| x.severity == Severity::Error)
+}
+
 /// Opens the project to read: no lock and no journal. Results saved in its
 /// result cache (`name.fluut-cache/`, made by the window) are used and new
 /// ones added there; a project without that folder gets none.
@@ -403,7 +411,7 @@ fn open(a: &Args) -> Result<Session, ExitCode> {
     };
     match Session::open_with(&a.project, &opts) {
         Ok(s) => {
-            if print_diags(&s.warnings) {
+            if print_named(&s, &s.warnings) {
                 return Err(ExitCode::from(1));
             }
             Ok(s)
@@ -451,7 +459,7 @@ fn calc(a: &Args) -> ExitCode {
     let mut failed = false;
     for r in &reports {
         report(&s, r);
-        failed |= print_diags(&r.diagnostics);
+        failed |= print_named(&s, &r.diagnostics);
     }
     if failed {
         ExitCode::from(1)
@@ -478,7 +486,7 @@ fn sim(a: &Args) -> ExitCode {
     let mut failed = false;
     for r in &s.calculate(&Targets::All) {
         report(&s, r);
-        failed |= print_diags(&r.diagnostics);
+        failed |= print_named(&s, &r.diagnostics);
     }
     if failed {
         return ExitCode::from(1);
@@ -509,9 +517,9 @@ fn sim(a: &Args) -> ExitCode {
                     rest.max,
                     rest.off_part,
                 );
-                failed |= print_diags(&r.diagnostics);
+                failed |= print_named(&s, &r.diagnostics);
             }
-            Err(d) => failed |= print_diags(&d),
+            Err(d) => failed |= print_named(&s, &d),
         }
     }
     if failed {
@@ -558,11 +566,14 @@ fn post(a: &Args) -> ExitCode {
     };
     // Built-in posts, then the project's `posts/` (D06 §4.1).
     let store = s.library.mem_store(fluut_model::library::DefKind::Post);
+    let tested = fluut_model::DefRef::parse(&id)
+        .and_then(|r| store.lookup(&r).map(|d| fluut_post::Tested::of(&d)))
+        .unwrap_or_else(|_| Ok(fluut_post::Tested::default()));
     match s.post(&id, &store, &opts) {
         Ok((output, reports)) => {
             for r in &reports {
                 report(&s, r);
-                print_diags(&r.diagnostics);
+                print_named(&s, &r.diagnostics);
             }
             // One line per kind, then where it happened (issue #78).
             for w in &output.warnings {
@@ -579,10 +590,22 @@ fn post(a: &Args) -> ExitCode {
                 }
                 outln!("wrote {}", path.display());
             }
+            if let Err(why) = &tested {
+                eprintln!("warning: post: {why}");
+            }
+            if tested.unwrap_or_default().is_untested() {
+                let name = id.split('@').next().unwrap_or(&id);
+                eprintln!(
+                    "note: the post {name} is untested: no one has told us yet that its programs \
+                     run on a machine. Check the program in your controller's simulator and run \
+                     it above the work first, then please report how it ran: \
+                     github.com/martinlong1978/fluutcam/issues"
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(d) => {
-            print_diags(&d);
+            print_named(&s, &d);
             ExitCode::from(1)
         }
     }

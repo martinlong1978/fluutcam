@@ -33,7 +33,7 @@ A script (`fluut run`) sets its own status with `fluut.exit(n)`.
 
 When the program reading the output closes the pipe early, as in `fluut calc my-part.fluut | head`, the command stops quietly with status 0: no error message and no crash report. The reader ended the output, so this is a normal end (`ripgrep` and `fd` do the same). Status 0 holds on Windows, Linux and macOS alike; Linux tools that a closed pipe kills report 141, but Windows has no such signal. Any other failed write still counts as an error.
 
-Warnings and errors print on the error stream as `warning [t3] code: message` or `error [t3] code: message`, where `t3` is the toolpath's id. [Diagnostics](Diagnostics) lists every code. `fluut post` also prints the post's own warnings, one line per kind (`warning: post: arcs written as lines: 85 moves in 3 toolpaths`) followed by an indented line for each Setup and toolpath ([Post G-code](Post-G-code)).
+Warnings and errors print on the error stream as `warning [Setup "Top", toolpath "Cut out"] code: message` or `error […] code: message`, with the names of the Setup and the toolpath in the brackets. One that is not about a toolpath has no brackets. [Diagnostics](Diagnostics) lists every code. `fluut post` also prints the post's own warnings, one line per kind (`warning: post: arcs written as lines: 85 moves in 3 toolpaths`) followed by an indented line for each Setup and toolpath ([Post G-code](Post-G-code)).
 
 ## `fluut calc`
 
@@ -44,8 +44,8 @@ $ fluut calc block.fluut
 t1 "Pocket": calculated; cut 3494.6 mm, rapid 324.6 mm, time 1:50
 t2 "Pocket floor raster": calculated; cut 1161.7 mm, rapid 90.8 mm, time 0:39
 t3 "Cut out": calculated; cut 1864.3 mm, rapid 167.6 mm, time 1:00
-warning [t3] param.heights.below_stock: bottom -20.2 is below the stock bottom -20: the tool cuts the fixture
-warning [t3] cam.linking.ramp_fallback: the chosen ramp did not fit at some entries; a fallback ramp was used
+warning [Setup "Top", toolpath "Cut out"] param.heights.below_stock: bottom -20.2 is below the stock bottom -20: the tool cuts the fixture
+warning [Setup "Top", toolpath "Cut out"] cam.linking.ramp_fallback: the chosen ramp did not fit at some entries; a fallback ramp was used
 ```
 
 The time is `m:ss`, or `h:mm:ss` from an hour. The word after the name is `calculated`, `up to date`, `failed` or `disabled`. Exit status 1 if any toolpath failed.
@@ -75,6 +75,8 @@ fluut post block.fluut --post fluut/linuxcnc -o block.ngc
 - `--post <id>` names the post. Without it, the project's post is used: the one you chose in the window, else its machine's ([Which post is used](Post-G-code#which-post-is-used)). The command then prints which: `post fluut/gcode@1 (the machine's)`. With neither, it exits with 1 and the error `post.none`. The id is any post id: a built-in (`fluut/linuxcnc`, `fluut/grbl`, `fluut/gcode`, `fluut/linuxcnc-4x`) or one from the project's `posts/` folder. See [Machines and posts](Machines-and-Posts).
 - `-o <file>` is the output. If the post asks for more than one file, the extra files get `.2`, `.3` before the extension. The program prints `wrote <file>` for each.
 - `--date` and `--time` set the date and time that the post may put in the header. Without them the current UTC time is used. Fix them to get the same output byte for byte, for example in tests.
+
+After the program of an [untested post](Machines-and-Posts#untested-posts), a line on the error stream says so and asks for a report: `note: the post fluut/linuxcnc is untested: …`. The exit status is still 0.
 
 A wrong post id exits with 1 and says `error post.load: nope/x: definition not found: nope/x`. A missing `-o` exits with 2.
 

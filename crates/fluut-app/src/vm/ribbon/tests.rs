@@ -1004,6 +1004,38 @@ fn measure_and_section_are_view_toggles() {
     }
 }
 
+/// A post no one has run has an "untested" badge in the list, with a note
+/// that asks for a report (#88); a tested post, and one the library does
+/// not have, has none.
+#[test]
+fn an_untested_post_has_a_badge_and_a_note() {
+    let j = opened("block");
+    let item = vm(&j, Stage::Post).item(Command::ChoosePost);
+    for m in item.menu.as_ref().unwrap() {
+        assert_eq!(m.badge.as_deref(), Some("untested"), "{}", m.label);
+        assert!(m.tooltip.contains("is untested"), "{}", m.tooltip);
+        assert!(m.tooltip.contains("report how it ran"), "{}", m.tooltip);
+    }
+    // The list itself says it of the post in use.
+    assert!(
+        item.tooltip.contains("The post fluut/gcode is untested"),
+        "{}",
+        item.tooltip
+    );
+    let mut s = Snapshot::clone(j.snapshot.as_ref().unwrap());
+    for p in &mut s.posts {
+        p.untested = p.id != "fluut/gcode";
+    }
+    s.project.post = Some("user/gone@1".into());
+    let notes: Vec<(String, bool)> = super::post_entries(&s)
+        .into_iter()
+        .map(|p| (p.label, p.untested.is_some()))
+        .collect();
+    assert!(notes.contains(&("fluut/gcode (the machine's)".into(), false)));
+    assert!(notes.contains(&("fluut/grbl".into(), true)));
+    assert!(notes.contains(&("user/gone".into(), false)));
+}
+
 /// The list of posts (#69): the machine's first, named as such, then the
 /// others; the one in use is ticked. Every place that shows the project's
 /// machine or Post has it.

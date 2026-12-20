@@ -371,7 +371,6 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
         kind: SetupKind::ThreeAxis,
         work_offset: "G54".into(),
         index_a: None,
-        index_b: None,
         turn_z: None,
         toolpaths: vec![
             toolpath(
@@ -409,7 +408,6 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
             kind: SetupKind::Indexed,
             work_offset: offset("G55"),
             index_a: Some(90.0),
-            index_b: None,
             turn_z: Some(30.0),
             toolpaths: vec![toolpath(
                 "Side pocket",
@@ -426,7 +424,6 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
             kind: SetupKind::Rotary,
             work_offset: offset("G56"),
             index_a: None,
-            index_b: None,
             turn_z: Some(30.0),
             toolpaths: vec![toolpath(
                 "Wrap",

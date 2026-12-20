@@ -72,7 +72,7 @@ The Vectric `FOOTER` already writes the program's end, so the new post ends with
 | `CW_ARC_MOVE`, `CCW_ARC_MOVE` and their `FIRST_` forms | Arcs in the XY plane, with incremental (`[I] [J]`) or absolute (`[IA] [JA]`) centres or a radius (`[Radius]`, arcs of at most 90°). Arcs in other planes are written as line moves |
 | `CW_HELICAL_ARC_MOVE` and the other helical blocks | Helices in the XY plane |
 | `DWELL_MOVE`, `FEED_RATE_CHANGE`, `SPINDLE_ON` | Dwell, feed change, spindle on |
-| `ROTARY_WRAP_X`, `ROTARY_WRAP_Y` | The rotary word (A or B, sign reversed for `-A`) written after the wrapped axis, with the feed as given (warning `import.pp.rotary_wrap`) |
+| `ROTARY_WRAP_X`, `ROTARY_WRAP_Y` | The rotary word (A or B, sign reversed for `-A`) written after the wrapped axis, in degrees, with the feed as given (warning `import.pp.rotary_wrap`). Posting stops where the controller would turn the axis more than 2 times too fast: set `feed.rotary_method = "inverse_time"` in the post, if the controller has `G93` ([The feed of rotary cuts](Machines-and-Posts#the-feed-of-rotary-cuts)) |
 | `MIN_ARC_RADIUS`, `MAX_ARC_RADIUS`, `MAXIMUM_ROTATION`, `MAXIMUM_LENGTH` | The same limits |
 | `POST_BASE` | The base file (beside the `.pp`) is read first, and the post's own settings, words and blocks replace the base's |
 | `[nn]` character codes | The character (`[34]` is `"`, `[91]` is `[`) |
@@ -125,7 +125,7 @@ The check is as strict as for FluutCAM's own posts. A line of the source post th
 warning import.pp.dialect: line 22 (HEADER) `SET UNITS MM` will stop posting: the word `S` has no number
 ```
 
-Such a line writes text that is not G-code words (a `:` program number, a macro, plotter commands), or a G or M code whose number comes from a value (`M[S]`), which the `[dialect]` cannot list. The post is written, but posting with it stops at that line and writes no file. Change the line in the `.pp` file and import it again, or change the converted post.
+Such a line writes text that is not G-code words (a `:` program number, a macro, plotter commands), or a G or M code whose number comes from a value (`M[S]`), which the `[dialect]` cannot list. So does a `G20` in a post whose `UNITS` is millimetres, or a `G21` in an inch post: every move would have the wrong size. The post is written, but posting with it stops at that line and writes no file. Change the line in the `.pp` file and import it again, or change the converted post.
 
 An imported post holds no letter to whole numbers: the source's number formats are the controller's.
 

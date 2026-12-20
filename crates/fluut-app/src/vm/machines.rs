@@ -683,6 +683,99 @@ impl MachineForm {
         })
     }
 
+    /// Gives each number whose text is still the one the form was filled
+    /// with the value that text was made from. The form shows a number
+    /// rounded and in the project unit, so reading the text back would
+    /// change a value nobody edited (#114). `spec` is [`MachineForm::spec`]
+    /// of this form, `saved` the form as it was filled and `base` the
+    /// values it was filled from.
+    fn keep_unedited(&self, spec: &mut MachineSpec, saved: &MachineForm, base: &MachineSpec) {
+        fn keep(now: &str, then: &str, new: &mut f64, old: Option<f64>) {
+            if let (true, Some(old)) = (now == then, old) {
+                *new = old;
+            }
+        }
+        fn pair(
+            now: &[String; 2],
+            then: &[String; 2],
+            new: &mut Option<[f64; 2]>,
+            old: Option<[f64; 2]>,
+        ) {
+            if let Some(n) = new {
+                for i in 0..2 {
+                    keep(&now[i], &then[i], &mut n[i], old.map(|o| o[i]));
+                }
+            }
+        }
+        for a in 0..3 {
+            pair(
+                &self.travel[a],
+                &saved.travel[a],
+                &mut spec.travel[a],
+                base.travel[a],
+            );
+        }
+        pair(&self.rpm, &saved.rpm, &mut spec.rpm, base.rpm);
+        if let Some(n) = &mut spec.max_cut {
+            keep(&self.max_cut, &saved.max_cut, n, base.max_cut);
+        }
+        if let Some(n) = &mut spec.max_rapid {
+            keep(&self.max_rapid, &saved.max_rapid, n, base.max_rapid);
+        }
+        if let (Some(n), Some(o)) = (&mut spec.touch_plate, base.touch_plate) {
+            let old = [
+                o.position[0],
+                o.position[1],
+                o.thickness,
+                o.probe_feed,
+                o.max_depth,
+            ];
+            let mut v = [
+                n.position[0],
+                n.position[1],
+                n.thickness,
+                n.probe_feed,
+                n.max_depth,
+            ];
+            for i in 0..5 {
+                keep(&self.plate[i], &saved.plate[i], &mut v[i], Some(old[i]));
+            }
+            *n = TouchPlate {
+                position: [v[0], v[1]],
+                thickness: v[2],
+                probe_feed: v[3],
+                max_depth: v[4],
+            };
+        }
+        // An axis is the same one when its place and name are.
+        for (i, (now, new)) in self.axes.iter().zip(&mut spec.rotary).enumerate() {
+            let (Some(then), Some(old)) = (saved.axes.get(i), base.rotary.get(i)) else {
+                continue;
+            };
+            if !now.name.trim().eq_ignore_ascii_case(then.name.trim()) {
+                continue;
+            }
+            for k in 0..3 {
+                keep(
+                    &now.centre[k],
+                    &then.centre[k],
+                    &mut new.centre[k],
+                    Some(old.centre[k]),
+                );
+            }
+            if new.limits_deg.len() == 2 && old.limits_deg.len() == 2 {
+                for k in 0..2 {
+                    keep(
+                        &now.limits[k],
+                        &then.limits[k],
+                        &mut new.limits_deg[k],
+                        Some(old.limits_deg[k]),
+                    );
+                }
+            }
+        }
+    }
+
     /// The re-probe uses the touch plate: a pause that re-probes with it.
     pub fn uses_plate(&self, length_offset: bool) -> bool {
         self.style == ToolChangeStyle::Pause
@@ -847,6 +940,10 @@ pub struct MachineEditor {
     /// did not declare them: hand-written, and kept.
     foreign: BTreeSet<String>,
     saved: MachineForm,
+    /// The values the file has, which the texts of `saved` were made from:
+    /// a field whose text is still the one it was filled with keeps its
+    /// value from here, not the rounded one its text says (#114).
+    base: MachineSpec,
     undo: Vec<MachineForm>,
     redo: Vec<MachineForm>,
     /// The text field the last change was typed in.
@@ -876,7 +973,8 @@ impl MachineEditor {
             .and_then(|r| DefRef::parse(r).ok())
             .and_then(|r| Machine::resolve(&s, &r).ok())
             .map(|p| MachineSpec::from_fields(&p.id, &p.fields));
-        let form = MachineForm::of(&MachineSpec::from_fields(&m.id, &m.fields), unit);
+        let base = MachineSpec::from_fields(&m.id, &m.fields);
+        let form = MachineForm::of(&base, unit);
         let declared = form.post_in(posts).map(|p| &p.options);
         let foreign = form
             .options
@@ -896,6 +994,7 @@ impl MachineEditor {
             option_keys,
             foreign,
             saved: form.clone(),
+            base,
             form,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -988,6 +1087,7 @@ impl MachineEditor {
         let form = self.form.spec(self.unit, taken);
         match (form, self.option_values(posts)) {
             (Ok(mut spec), Ok(options)) => {
+                self.form.keep_unedited(&mut spec, &self.saved, &self.base);
                 spec.options = options;
                 Ok(spec)
             }
@@ -1037,6 +1137,7 @@ impl MachineEditor {
             self.form.options.remove(&d.name);
         }
         self.saved = self.form.clone();
+        self.base = spec;
         self.typing = None;
         Ok(file)
     }
