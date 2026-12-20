@@ -40,6 +40,35 @@ impl AxisPos {
     }
 }
 
+/// The length of the tool tip's way on the part, mm, while the axes move
+/// from `a` to `b` linearly together and the part turns by A under the tool
+/// (#116): `∫ |v| dt` for the tip's velocity in the part's frame,
+/// `v = p' − ω·(x̂ × p)`. At one radius it is the helix,
+/// `√((r·ΔA)² + ΔX²)`; where the radius changes over the move, its own
+/// radius counts at each moment.
+#[must_use]
+pub fn turned_length(a: &AxisPos, b: &AxisPos) -> f64 {
+    /// Pieces of Simpson's rule; the speed is the root of a quadratic.
+    const N: usize = 32;
+    let w = (b.a.unwrap_or(0.0) - a.a.unwrap_or(0.0)).to_radians();
+    let d = b.xyz - a.xyz;
+    if w == 0.0 {
+        return d.length();
+    }
+    let speed = |t: f64| {
+        let p = a.xyz.0.lerp(b.xyz.0, t);
+        let (y, z) = (d.y() + w * p.z, d.z() - w * p.y);
+        (d.x() * d.x() + y * y + z * z).sqrt()
+    };
+    if d.y() == 0.0 && d.z() == 0.0 {
+        return speed(0.0);
+    }
+    let inner: f64 = (1..N)
+        .map(|i| speed(i as f64 / N as f64) * if i % 2 == 1 { 4.0 } else { 2.0 })
+        .sum();
+    (speed(0.0) + inner + speed(1.0)) / (3.0 * N as f64)
+}
+
 /// The distance of `p` from the X axis.
 fn radius(p: Point3) -> f64 {
     (p.y() * p.y() + p.z() * p.z()).sqrt()
@@ -181,6 +210,39 @@ mod tests {
             let mid = Point3(w[0].0.lerp(w[1].0, 0.5));
             assert!(r - radius(mid) <= tol + 1e-12);
         }
+    }
+
+    /// The length is that of the tip drawn on the part, for a helix, a
+    /// radius that changes over the move, a tip beside the axis and one that
+    /// crosses it.
+    #[test]
+    fn the_turned_length_is_the_length_of_the_drawn_tip() {
+        for (a, b) in [
+            (pos(0.0, 0.0, 10.0, 0.0), pos(0.0, 0.0, 10.0, 180.0)),
+            (pos(0.0, 0.0, 10.0, 30.0), pos(20.0, 0.0, 10.0, -330.0)),
+            (pos(0.0, 0.0, 5.0, 0.0), pos(3.0, 0.0, 20.0, 90.0)),
+            (pos(0.0, 0.0, 5.0, 0.0), pos(0.0, 0.0, 20.0, 0.5)),
+            (pos(0.0, 4.0, 5.0, 0.0), pos(1.0, -3.0, 9.0, 70.0)),
+            (pos(0.0, 0.0, 5.0, 0.0), pos(0.0, 0.0, -5.0, 360.0)),
+            (pos(0.0, 0.0, 5.0, 40.0), pos(7.0, 1.0, 2.0, 40.0)),
+        ] {
+            let m = m();
+            let pts = part_points(
+                &Segment::Rotary {
+                    a,
+                    b,
+                    radius: 9.0,
+                    m,
+                },
+                1e-6,
+            );
+            let drawn: f64 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
+            let len = turned_length(&a, &b);
+            assert!((len / drawn - 1.0).abs() < 1e-3, "{len} {drawn}");
+        }
+        // A wall on a small turn is not cut at its top radius all the way.
+        let len = turned_length(&pos(0.0, 0.0, 10.0, 0.0), &pos(0.0, 0.0, 20.0, 90.0));
+        assert!(len < 26.0, "{len}");
     }
 
     #[test]

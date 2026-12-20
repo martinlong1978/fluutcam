@@ -123,10 +123,19 @@ fn a_code_another_declaration_covers_needs_that_declaration() {
     let p = post_over("fluut/gcode", "[machine_moves]\ng53 = false");
     let f = fault(&p, "G53 G0 Z0");
     assert!(f.why.contains("machine_moves.g53"), "{}", f.why);
-    let p = post_over("fluut/gcode", "[feed]\nrotary_method = 'inverse_time'");
-    ok(&p, "G93 G1 X1 F10");
-    let f = fault(&builtin("fluut/gcode"), "G93");
-    assert!(f.why.contains("feed.rotary_method"), "{}", f.why);
+    // Inverse time is for rotary moves, where the post writes them in it;
+    // the engine then writes G94 too, listed or not (#116).
+    ok(&builtin("fluut/linuxcnc-4x"), "G93 G1 X1 F10");
+    for p in [
+        builtin("fluut/gcode"),
+        post_over("fluut/linuxcnc-4x", "[feed]\nrotary_method = 'degrees'"),
+    ] {
+        let f = fault(&p, "G93");
+        assert!(f.why.contains("feed.rotary_method"), "{}", f.why);
+    }
+    let no_g94 = "[dialect]\nremove_g_codes = ['G94']";
+    ok(&post_over("fluut/linuxcnc-4x", no_g94), "G94");
+    fault(&post_over("fluut/linuxcnc", no_g94), "G94");
 }
 
 #[test]

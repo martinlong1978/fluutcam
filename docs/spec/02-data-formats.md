@@ -184,7 +184,7 @@ id      = "user/my-router"
 version = "3.0"
 name    = "My router (LinuxCNC, 4th axis)"
 extends = "fluut/linuxcnc@1"                # parent: latest 1.x
-mixins  = ["fluut/mixin/rotary-a", "fluut/mixin/inverse-time-feed"]
+mixins  = ["fluut/mixin/rotary-a"]
 
 [output]
 extension = "ngc"

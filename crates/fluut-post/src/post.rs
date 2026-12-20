@@ -605,12 +605,19 @@ impl CycleReturn {
     }
 }
 
+/// What F means on a cut that turns the rotary axis (spec 05 §5.7, #116).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RotaryMethod {
-    #[default]
+    /// Degrees per minute. Controllers read F so only where the rotary axis
+    /// moves alone: a cut that moves X, Y or Z too is refused.
     Degrees,
+    /// G93: F is one over the minutes the line takes, whatever moves. The
+    /// default, because it has one meaning for every cut.
+    #[default]
     InverseTime,
+    /// The feed as it is, for imported posts. A toolpath with a cut that
+    /// would run far too fast is refused.
     LinearOnly,
 }
 
@@ -1715,6 +1722,7 @@ impl Post {
         if !positive(self.rotary.max_angle_per_line) {
             e.push("rotary.max_angle_per_line must be > 0".into());
         }
+        e.extend(self.rotary_feed_errors());
         if self.output.max_segment_length < 0.0 {
             e.push("output.max_segment_length must be >= 0".into());
         }
@@ -1902,6 +1910,40 @@ impl Post {
                 .filter(|r| o.choices.iter().any(|c| c == r.as_str()))
                 .collect(),
         }
+    }
+
+    /// The post writes its rotary cuts in inverse time (G93).
+    pub fn inverse_time(&self) -> bool {
+        self.rotary.enabled && self.feed.rotary_method == RotaryMethod::InverseTime
+    }
+
+    /// In inverse time the controller needs F on every line that cuts, so
+    /// each line of the rotary blocks that moves an axis writes it (#116).
+    fn rotary_feed_errors(&self) -> Vec<String> {
+        let mut e = Vec::new();
+        if !self.inverse_time() {
+            return e;
+        }
+        let placeholder = |key: &str| {
+            let own = self.words.get(key).and_then(|w| w.placeholder.as_deref());
+            format!("[{}]", own.unwrap_or(key))
+        };
+        let feeds = [placeholder("F"), placeholder("FI")];
+        let axes = ["X", "Y", "Z", "A", "B", "C"].map(placeholder);
+        for name in ["rotary", "first_rotary"] {
+            let lines = self.blocks.get(name).map_or(&[][..], |b| &b.lines);
+            let writes = |l: &str, any: &[String]| any.iter().any(|p| l.contains(p.as_str()));
+            if lines
+                .iter()
+                .any(|l| writes(&l.line, &axes) && !writes(&l.line, &feeds))
+            {
+                e.push(format!(
+                    "blocks.{name} writes a move without [F]: with feed.rotary_method = \
+                     \"inverse_time\" (G93) the controller needs F on every line that cuts"
+                ));
+            }
+        }
+        e
     }
 
     /// What the line of a cycle that sends the tool down must say (#86): a

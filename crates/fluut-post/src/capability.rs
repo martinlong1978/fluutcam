@@ -56,6 +56,10 @@ pub enum Capability {
     CutterComp,
     /// Moves of a rotary axis.
     Rotary,
+    /// What F means on a cut that turns the rotary axis (#116). A cut the
+    /// post's method would run too fast is refused; with the feed written
+    /// as it is, a little too fast is a warning.
+    RotaryFeed,
     /// A block that turns the rotary axis to a Setup's index angle.
     RotaryIndex,
     Dwell,
@@ -136,7 +140,7 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Capability; 32] = [
+    pub const ALL: [Capability; 33] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -144,6 +148,7 @@ impl Capability {
         Capability::Tapping,
         Capability::CutterComp,
         Capability::Rotary,
+        Capability::RotaryFeed,
         Capability::RotaryIndex,
         Capability::Dwell,
         Capability::ManualNc,
@@ -180,6 +185,7 @@ impl Capability {
             Capability::Tapping => "tapping",
             Capability::CutterComp => "cutter_comp",
             Capability::Rotary => "rotary",
+            Capability::RotaryFeed => "rotary_feed",
             Capability::RotaryIndex => "rotary_index",
             Capability::Dwell => "dwell",
             Capability::ManualNc => "manual_nc",
@@ -235,7 +241,8 @@ impl Capability {
                 "blocks.cutter_comp_right",
                 "blocks.cutter_comp_off",
             ],
-            Capability::Rotary => &["dialect.axes", "rotary.enabled", "feed.rotary_method"],
+            Capability::Rotary => &["dialect.axes", "rotary.enabled"],
+            Capability::RotaryFeed => &["feed.rotary_method"],
             Capability::RotaryIndex => &["blocks.rotary_index"],
             Capability::Dwell => &["blocks.dwell"],
             Capability::ManualNc => &["blocks.manual_nc"],
@@ -302,6 +309,7 @@ impl Capability {
             | Capability::ArcForm
             | Capability::Helix
             | Capability::Cycles
+            | Capability::RotaryFeed
             | Capability::RotaryIndex
             | Capability::ProgramForm
             | Capability::MachineMoves
@@ -343,6 +351,7 @@ impl Capability {
             Capability::Arcs => &[WarningKind::ArcsAsLines],
             Capability::Helix => &[WarningKind::HelixesAsLines],
             Capability::Splines => &[WarningKind::SplinesAsLines],
+            Capability::RotaryFeed => &[WarningKind::RotaryCutsFaster],
             Capability::Dwell => &[WarningKind::DwellsDropped],
             Capability::DwellRange => &[WarningKind::DwellsClamped],
             Capability::ManualNc => &[WarningKind::ManualNcDropped],
@@ -387,6 +396,9 @@ pub enum WarningKind {
     ArcsAsLines,
     HelixesAsLines,
     SplinesAsLines,
+    /// The controller runs a rotary cut faster than the toolpath means:
+    /// the post writes the feed as it is (#116).
+    RotaryCutsFaster,
     DwellsDropped,
     /// A dwell outside the controller's range was written at its limit
     /// (#83).
@@ -438,11 +450,12 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 23] = [
+    pub const ALL: [WarningKind; 24] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
         WarningKind::SplinesAsLines,
+        WarningKind::RotaryCutsFaster,
         WarningKind::DwellsDropped,
         WarningKind::DwellsClamped,
         WarningKind::ManualNcDropped,
@@ -472,6 +485,7 @@ impl WarningKind {
             WarningKind::ArcsAsLines => "arcs_as_lines",
             WarningKind::HelixesAsLines => "helixes_as_lines",
             WarningKind::SplinesAsLines => "splines_as_lines",
+            WarningKind::RotaryCutsFaster => "rotary_cuts_faster",
             WarningKind::DwellsDropped => "dwells_dropped",
             WarningKind::DwellsClamped => "dwells_clamped",
             WarningKind::ManualNcDropped => "manual_nc_dropped",
