@@ -400,8 +400,11 @@ type    = "number"        # number | text | choice | bool
 default = 0
 min     = 0               # number only, optional
 max     = 60
-help    = "Seconds to wait after the spindle starts."
+unit    = "s"             # number only, optional
+label   = "Spindle start delay"   # optional, else the option's name
+help    = "How long to wait after the spindle starts."
 # choices = [...]         # choice only
+# choice_labels = { ... } # choice only, optional: a name for each choice
 # value = 2               # set by a child, a mixin or a machine
 ```
 
@@ -410,7 +413,11 @@ The value in use is `value`, else `default`. A child post or mixin may set `valu
 `[option.NAME]` in a line (never unit-converted; a `bool` option is a compile error there) and
 `option.NAME` in a condition. Missing type, default or help, a value of the wrong type, out of
 range or not among the choices are validation errors (§5.2.5). A value for an option no layer
-declares is a warning and is ignored. Settings-dependent controller behaviour (for example Mach3's
+declares is a warning and is ignored. `label`, `unit`, `choice_labels` and `help` change no output:
+the Machines window builds its form from them (02 §2.3) and shows them as plain text, never as
+markup. They are one line each, except `help`. A `unit` of `mm` or `mm/min` is shown and typed in
+the project's unit, while the value stays in the declared one; another unit is shown as it is.
+Settings-dependent controller behaviour (for example Mach3's
 dwell unit) is an option with the controller's documented default.
 
 The engine reads five options itself, where the post declares them: `o_number` (#79),

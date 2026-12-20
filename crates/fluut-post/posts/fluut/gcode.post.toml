@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.7"
+version = "1.8"
 name    = "RS-274/NGC G-code"
 
 # The program text form (#84, D18 gap 7). Lines of at most 256 characters
@@ -169,30 +169,38 @@ tolerance = "program"
 type    = "choice"
 choices = ["none", "exact_stop", "blend"]
 default = "none"
-help    = "Corners between moves: none (as the controller is set), exact_stop (stop at the end of each move: sharp corners, slower) or blend (round them, to keep the speed)."
+label   = "Path control"
+choice_labels = { none = "As the controller is set", exact_stop = "Exact stop", blend = "Blend" }
+help    = "How the machine goes through the corner between two moves. As the controller is set: the program says nothing about it. Exact stop: it stops at the end of each move, for sharp corners, but slower. Blend: it rounds corners to keep its speed, within the blend tolerance."
 
 [options.blend_tolerance]
 type    = "number"
 default = 0
 min     = 0
-help    = "With path_control = blend: how far the tool may leave the toolpath in a corner, mm. 0 gives no limit."
+unit    = "mm"
+label   = "Path control: blend tolerance"
+help    = "With path control set to Blend: how far the tool may leave the toolpath in a corner. 0 gives the controller no limit."
 
 [options.spindle_start_delay]
 type    = "number"
 default = 0
 min     = 0
-help    = "Seconds to wait after the spindle starts or changes speed, before the next move: a dwell."
+unit    = "s"
+label   = "Spindle start delay"
+help    = "How long to wait after the spindle starts or changes speed, before the next move: a dwell."
 
 [options.coolant_flood_code]
 type    = "choice"
 choices = ["M8", "M7"]
 default = "M8"
+label   = "Flood coolant code"
 help    = "The code that switches flood coolant on."
 
 [options.coolant_mist_code]
 type    = "choice"
 choices = ["M7", "M8"]
 default = "M7"
+label   = "Mist coolant code"
 help    = "The code that switches mist coolant on."
 
 # What the controller accepts (#87): posting stops on any other code, word

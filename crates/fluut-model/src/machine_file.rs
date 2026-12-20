@@ -7,7 +7,8 @@
 //! Files are edited with `toml_edit`, so the user's comments, key order and
 //! layout survive: a key whose value does not change is not touched, and a
 //! changed value keeps the comment after it. A key the form does not know
-//! (gear ranges, post overrides, unknown keys) is left as it is.
+//! (gear ranges, unknown keys, post overrides other than the values of
+//! options) is left as it is.
 //!
 //! A machine that `extends` another writes only what differs from its
 //! parent: a value equal to the parent's is not added to the file, and an
@@ -18,6 +19,7 @@ use crate::machine::{
     ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis, ToolChangeStyle, TouchPlate,
     ZProbe,
 };
+use std::collections::BTreeMap;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 
 #[cfg(test)]
@@ -48,6 +50,10 @@ pub struct MachineSpec {
     /// Retract and park at the end of each program.
     pub park_at_end: bool,
     pub rotary: Vec<RotaryAxis>,
+    /// The values the machine gives post options (#111), by name: the
+    /// `"options.<name>.value"` entries of its `post_overrides`. An option
+    /// that is not here has the post's default.
+    pub options: BTreeMap<String, toml::Value>,
 }
 
 impl MachineSpec {
@@ -69,6 +75,12 @@ impl MachineSpec {
             touch_plate: f.touch_plate,
             park_at_end: f.park.at_end,
             rotary: f.axis.rotary.clone(),
+            options: f
+                .option_overrides()
+                .into_iter()
+                .filter(|o| o.key == "value")
+                .map(|o| (o.name, o.value))
+                .collect(),
         }
     }
 }
@@ -225,7 +237,181 @@ pub fn write(
         same(&|p| p.park_at_end == spec.park_at_end),
     );
     put_rotary(root, spec, parent);
+    put_options(root, spec, parent);
     Ok(doc.to_string())
+}
+
+/// `v` as an item value; `None` for one that cannot stand in a file.
+fn edit_value(v: &toml::Value) -> Option<Value> {
+    match v {
+        toml::Value::String(s) => Some(Value::from(s.as_str())),
+        toml::Value::Integer(i) => Some(Value::from(*i)),
+        toml::Value::Float(f) => Some(number(*f)),
+        toml::Value::Boolean(b) => Some(Value::from(*b)),
+        other => other.to_string().parse().ok(),
+    }
+}
+
+/// `item` as a machine reads it, without its layout: a date reads as text.
+fn plain(item: &Item) -> Option<toml::Value> {
+    let text = format!("v = {}", item.as_value()?);
+    match text.parse::<toml::Table>().ok()?.remove("v")? {
+        toml::Value::Datetime(d) => Some(toml::Value::String(d.to_string())),
+        v => Some(v),
+    }
+}
+
+/// Every place of `t` that holds an option's value: the option's name, and
+/// the keys that lead to it. A path may be one quoted key
+/// (`"options.x.value"`), dotted keys or tables.
+fn option_places(t: &dyn TableLike) -> Vec<(String, Vec<String>)> {
+    fn walk(
+        t: &dyn TableLike,
+        path: &[String],
+        keys: &[String],
+        out: &mut Vec<(String, Vec<String>)>,
+    ) {
+        for (k, item) in t.iter() {
+            let mut path = path.to_vec();
+            path.extend(k.split('.').map(str::to_owned));
+            let mut keys = keys.to_vec();
+            keys.push(k.to_owned());
+            if path[0] != "options" {
+                continue;
+            }
+            if path.len() == 3 && path[2] == "value" {
+                out.push((path[1].clone(), keys));
+            } else if path.len() < 3
+                && let Some(t) = item.as_table_like()
+            {
+                walk(t, &path, &keys, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(t, &[], &[], &mut out);
+    out
+}
+
+/// The values of the post options (#111). Only these entries of
+/// `post_overrides` are changed, and only where the value changes.
+fn put_options(root: &mut Table, spec: &MachineSpec, parent: Option<&MachineSpec>) {
+    const TABLE: &str = "post_overrides";
+    let places = root
+        .get(TABLE)
+        .and_then(Item::as_table_like)
+        .map(option_places)
+        .unwrap_or_default();
+    for (name, keys) in &places {
+        let Some(t) = root.get_mut(TABLE).and_then(Item::as_table_like_mut) else {
+            return;
+        };
+        match spec.options.get(name) {
+            Some(v) => {
+                let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+                let Some((key, dirs)) = keys.split_last() else {
+                    continue;
+                };
+                if let Some(t) = table_at(t, dirs, false)
+                    && t.get(key).and_then(plain).as_ref() != Some(v)
+                    && let Some(v) = edit_value(v)
+                {
+                    set(t, key, v);
+                }
+            }
+            None => {
+                let homeless = remove_option(t, keys);
+                if let Some(text) = homeless
+                    && let Some(Item::Table(t)) = root.get_mut(TABLE)
+                {
+                    append_suffix(t.decor_mut(), &text);
+                }
+            }
+        }
+    }
+    let missing: Vec<(&String, Value)> = spec
+        .options
+        .iter()
+        .filter(|(name, _)| !places.iter().any(|(n, _)| n == *name))
+        .filter(|(name, v)| parent.is_none_or(|p| p.options.get(*name) != Some(*v)))
+        .filter_map(|(name, v)| Some((name, edit_value(v)?)))
+        .collect();
+    if !missing.is_empty()
+        && let Some(t) = table_at(root, &[TABLE], true)
+    {
+        for (name, v) in missing {
+            set(t, &format!("options.{name}.value"), v);
+        }
+    }
+    // The heading goes with its last entry, unless it has a comment.
+    if !places.is_empty()
+        && let Some(Item::Table(t)) = root.get(TABLE)
+        && t.is_empty()
+        && !has_comment(t.decor())
+    {
+        root.remove(TABLE);
+    }
+}
+
+fn has_comment(d: &toml_edit::Decor) -> bool {
+    [d.prefix(), d.suffix()]
+        .into_iter()
+        .flatten()
+        .any(|r| r.as_str().is_some_and(|s| s.contains('#')))
+}
+
+/// Removes the entry at `keys`, and the tables it leaves empty. A comment
+/// right above the entry, or on its line, is about it and goes too; one
+/// with an empty line after it is kept: before the next entry, else after
+/// the one before. Returned when the table has no other entry.
+fn remove_option(t: &mut dyn TableLike, keys: &[String]) -> Option<String> {
+    let (first, rest) = keys.split_first()?;
+    if !rest.is_empty() {
+        let mut homeless = None;
+        if let Some(inner) = t.get_mut(first).and_then(Item::as_table_like_mut) {
+            homeless = remove_option(inner, rest);
+            if !inner.is_empty() {
+                return homeless;
+            }
+        }
+        t.remove(first);
+        return homeless;
+    }
+    let above = t
+        .key(first)
+        .and_then(|k| k.leaf_decor().prefix()?.as_str())
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    let keep = above
+        .rfind("\n\n")
+        .map(|i| above[..i + 2].to_owned())
+        .filter(|s| s.contains('#'));
+    let names: Vec<String> = t.iter().map(|(k, _)| k.to_owned()).collect();
+    let at = names.iter().position(|k| k == first);
+    t.remove(first);
+    let (keep, at) = (keep?, at?);
+    if let Some(next) = names.get(at + 1)
+        && let Some(mut k) = t.key_mut(next)
+    {
+        let d = k.leaf_decor_mut();
+        let own = d.prefix().and_then(|p| p.as_str()).unwrap_or_default();
+        let joined = format!("{keep}{own}");
+        d.set_prefix(joined);
+    } else if at > 0
+        && let Some(Item::Value(v)) = t.get_mut(&names[at - 1])
+    {
+        append_suffix(v.decor_mut(), &keep);
+    } else {
+        return Some(keep);
+    }
+    None
+}
+
+/// Puts the comment lines `text` on the lines after the item of `d`.
+fn append_suffix(d: &mut toml_edit::Decor, text: &str) {
+    let own = d.suffix().and_then(|p| p.as_str()).unwrap_or_default();
+    let joined = format!("{own}\n{}", text.trim_end());
+    d.set_suffix(joined);
 }
 
 /// `v` as a TOML number: an integer when it is whole, as people write

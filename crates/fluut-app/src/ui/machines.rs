@@ -13,6 +13,7 @@ use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
 use crate::posts::PostChoice;
 use crate::text::{data, tr, tr_args};
+use crate::vm::machines::options::{OptionEntry, OptionRow};
 use crate::vm::machines::{
     AxisField, Errors, Field, MachineEditor, MachineForm, MachineRow, SaveError, new_from, rows,
     style_label_id, unit_label, z_probe_label_id,
@@ -20,12 +21,15 @@ use crate::vm::machines::{
 use eframe::egui::{self, RichText};
 use fluut_model::FieldKind;
 use fluut_model::machine::{ChangerKind, Direction, ToolChangeStyle, ZProbe};
+use fluut_post::OptionType;
 use std::path::Path;
 
 /// Width of a number entry.
 const NUMBER: f32 = 80.0;
 /// Width of a text entry.
 const TEXT: f32 = 240.0;
+/// Width of the text entry or list of a post option.
+const OPTION: f32 = 180.0;
 /// Height of the list and the form; the window does not grow past it.
 const BODY: f32 = 540.0;
 /// Room below each for its buttons.
@@ -188,7 +192,7 @@ fn choice<T: Clone + PartialEq>(
 
 /// The post references to offer: none, the current one, then the
 /// library's posts as `id@major`.
-fn post_options(current: &str, posts: &[PostChoice]) -> Vec<(String, String)> {
+fn post_refs(current: &str, posts: &[PostChoice]) -> Vec<(String, String)> {
     let mut v = vec![(String::new(), tr("machines-post-none"))];
     let mut refs: Vec<String> = posts
         .iter()
@@ -258,7 +262,7 @@ fn form(
             e,
             Field::Post,
             current.clone(),
-            &post_options(&current, posts),
+            &post_refs(&current, posts),
             |f, v| {
                 f.post = v;
             },
@@ -267,6 +271,7 @@ fn form(
     if e.id_locked && !e.read_only() {
         ui.label(RichText::new(tr("machines-id-locked")).weak());
     }
+    dropped_note(ui, e, posts);
 
     heading(ui, "machines-group-travel");
     grid(ui, "machine_travel", |ui| {
@@ -313,6 +318,9 @@ fn form(
         tool_change_rows(ui, e, parent, posts, errors);
     });
     tool_change_notes(ui, e, posts);
+
+    heading(ui, "machines-group-options");
+    post_options(ui, e, posts, errors);
 
     heading(ui, "machines-group-axes");
     axes(ui, e, errors);
@@ -422,9 +430,6 @@ fn plate_rows(
 /// M6 note.
 fn tool_change_notes(ui: &mut egui::Ui, e: &MachineEditor, posts: &[PostChoice]) {
     let choices = e.form.style_choices(posts);
-    let wrapped = |ui: &mut egui::Ui, text: RichText| {
-        ui.add(egui::Label::new(text).wrap());
-    };
     if let Some(p) = e.form.style_problem(posts) {
         wrapped(ui, RichText::new(p).color(c(brand::AMBER)));
     }
@@ -437,6 +442,162 @@ fn tool_change_notes(ui: &mut egui::Ui, e: &MachineEditor, posts: &[PostChoice])
     }
     if e.form.style.is_m6() && !choices.m6_note.is_empty() {
         wrapped(ui, RichText::new(data(&choices.m6_note)).weak());
+    }
+}
+
+fn wrapped(ui: &mut egui::Ui, text: RichText) {
+    ui.add(egui::Label::new(text).wrap());
+}
+
+/// Under the default post: the values that saving drops, as the post was
+/// changed to one without those options (#111).
+fn dropped_note(ui: &mut egui::Ui, e: &MachineEditor, posts: &[PostChoice]) {
+    let dropped: Vec<String> = e.dropped(posts).into_iter().map(|d| d.text).collect();
+    if !dropped.is_empty() {
+        let args = [
+            ("post", e.form.post.as_str()),
+            ("options", &dropped.join(", ")),
+        ];
+        let text = tr_args("machines-options-dropped", &args);
+        wrapped(ui, RichText::new(text).color(c(brand::AMBER)));
+    }
+}
+
+/// The options of the machine's default post (#111): one row for each
+/// option of the post's table. The post's texts are shown as plain text.
+fn post_options(ui: &mut egui::Ui, e: &mut MachineEditor, posts: &[PostChoice], errors: &Errors) {
+    let post = e.form.post.clone();
+    let rows = e.options(posts);
+    if rows.is_empty() {
+        let text = if post.is_empty() {
+            tr("machines-options-no-post")
+        } else if e.form.post_in(posts).is_none() {
+            tr_args("machines-options-unknown-post", &[("post", &post)])
+        } else {
+            tr_args("machines-options-none", &[("post", &post)])
+        };
+        wrapped(ui, RichText::new(text).weak());
+    }
+    grid(ui, "machine_options", |ui| {
+        for (i, row) in rows.iter().enumerate() {
+            option_row(ui, e, posts, i, row, errors);
+        }
+    });
+    let ignored = e.ignored(posts);
+    if !ignored.is_empty() {
+        let args = [("post", post.as_str()), ("options", &ignored.join(", "))];
+        let text = tr_args("machines-options-ignored", &args);
+        wrapped(ui, RichText::new(text).weak());
+    }
+}
+
+/// The row of option `i`: its name and help, its box or list, and its error
+/// or its default and range.
+fn option_row(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    posts: &[PostChoice],
+    i: usize,
+    row: &OptionRow,
+    errors: &Errors,
+) {
+    let (label, help) = (row.label(), row.help());
+    let named = ui
+        .horizontal(|ui| {
+            let id = ui.label(&label).on_hover_text(&help).id;
+            help::mark(ui, ("post_option", &row.name), &help);
+            id
+        })
+        .inner;
+    let wrong = errors.get(&Field::Option(i)).cloned();
+    ui.horizontal(|ui| {
+        if row.is_list() {
+            option_list(ui, e, posts, i, row, named, wrong.is_some());
+            return;
+        }
+        let number = row.ty() == OptionType::Number;
+        let mut text = row.text();
+        let mut edit = egui::TextEdit::singleline(&mut text).desired_width(if number {
+            NUMBER
+        } else {
+            OPTION
+        });
+        if row.entry.is_none() {
+            edit = edit.hint_text(row.hint());
+        }
+        if wrong.is_some() {
+            edit = edit.text_color(c(brand::RED));
+        }
+        let r = ui
+            .add_enabled(!e.read_only(), edit)
+            .labelled_by(named)
+            .on_hover_text(&help);
+        if r.changed() {
+            e.type_option(posts, i, &text);
+        }
+        if r.lost_focus() {
+            e.end_typing();
+        }
+        ui.label(row.unit_label());
+        if row.entry.is_some()
+            && !e.read_only()
+            && ui
+                .small_button(tr("machines-option-reset"))
+                .on_hover_text(tr("machines-option-reset-help"))
+                .clicked()
+        {
+            e.choose_option(posts, i, None);
+        }
+    });
+    let text = match wrong {
+        Some(why) => RichText::new(why).color(c(brand::RED)),
+        None => RichText::new(row.note()).weak(),
+    };
+    wrapped(ui, text);
+    ui.end_row();
+}
+
+/// The list of a choice or a yes or no option: the default, then the
+/// choices. A value that is none of them is shown until another is chosen.
+fn option_list(
+    ui: &mut egui::Ui,
+    e: &mut MachineEditor,
+    posts: &[PostChoice],
+    i: usize,
+    row: &OptionRow,
+    named: egui::Id,
+    wrong: bool,
+) {
+    let mut shown = RichText::new(match row.entry {
+        None => row.default_choice(),
+        Some(_) => row.text(),
+    });
+    if wrong {
+        shown = shown.color(c(brand::RED));
+    }
+    let mut picked = None;
+    ui.add_enabled_ui(!e.read_only(), |ui| {
+        egui::ComboBox::from_id_salt(("machine_option", &row.name))
+            .selected_text(shown)
+            .width(OPTION)
+            .show_ui(ui, |ui| {
+                let none = row.entry.is_none();
+                if ui.selectable_label(none, row.default_choice()).clicked() && !none {
+                    picked = Some(None);
+                }
+                for (v, name) in row.choices() {
+                    let on = matches!(&row.entry, Some(OptionEntry::Stored(x)) if *x == v);
+                    if ui.selectable_label(on, name).clicked() && !on {
+                        picked = Some(Some(v));
+                    }
+                }
+            })
+            .response
+            .labelled_by(named)
+            .on_hover_text(row.help());
+    });
+    if let Some(v) = picked {
+        e.choose_option(posts, i, v);
     }
 }
 
@@ -633,7 +794,7 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default();
-    state.machines.sync(&rows, defs, unit);
+    state.machines.sync(&rows, defs, &snap.posts, unit);
     let mut keep_open = true;
     let mut picked = None;
     let mut copy_row = None;
@@ -686,7 +847,7 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                     let errors = if e.read_only() {
                         Errors::new()
                     } else {
-                        e.errors(&taken)
+                        e.errors(&taken, &snap.posts)
                     };
                     egui::ScrollArea::vertical()
                         .id_salt("machine_form")
@@ -736,7 +897,7 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         let w = &mut state.machines;
         if let Some(e) = w.editor.as_mut() {
             let taken = taken(&rows, &e.key);
-            w.note = Some(match e.save(defs, &taken) {
+            w.note = Some(match e.save(defs, &snap.posts, &taken) {
                 Ok(f) => {
                     // The library reads the file again: the Setup inspector's
                     // Machine list and the checks use it at once.

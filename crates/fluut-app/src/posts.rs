@@ -8,12 +8,12 @@ use fluut_model::machine::ToolChangeStyle;
 use fluut_model::{DefRef, DefStore, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::post::{LengthMethod, WorkOffsets};
-use fluut_post::{Post, resolve_post};
-use std::collections::BTreeSet;
+use fluut_post::{Post, PostOption, resolve_post};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 /// A post to choose.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PostChoice {
     pub id: String,
     /// Major version, for a reference such as `fluut/gcode@1`.
@@ -31,6 +31,9 @@ pub struct PostChoice {
     pub probe: bool,
     /// The work offsets the post can write: a Setup offers them (#82).
     pub work_offsets: WorkOffsets,
+    /// The options the post declares, by name: the Machines window builds
+    /// its form from them (#111).
+    pub options: BTreeMap<String, PostOption>,
 }
 
 /// The built-in posts, ordered by id.
@@ -69,6 +72,7 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
                 length_offset: p.tool_length.method != LengthMethod::None,
                 probe: p.probe.g38_2,
                 work_offsets: p.work_offsets,
+                options: p.options,
             })
         })
         .collect();

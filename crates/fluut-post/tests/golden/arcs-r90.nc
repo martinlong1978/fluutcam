@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/arcs-r90)
-(Layers: fluut/gcode@1.7, test/arcs-r90@1.0)
-(Post hash: sha256:e25ac5263e3ef34027f0294fe27f40f3adcda9ca07c385c568eb08ea4dbf89b5)
+(Layers: fluut/gcode@1.8, test/arcs-r90@1.0)
+(Post hash: sha256:966f2f07c207fe23af388c6caa6315c8926a3a84794bc6e13e786df6cfd6cec0)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
