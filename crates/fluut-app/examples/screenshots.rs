@@ -810,11 +810,6 @@ enabled = false
             r.app().jobs.locked = None;
             r.h.run_steps(3);
             r.open_sample("flipside");
-            r.edit(Edit::Model(ModelEdit::set_setup_field(
-                "s2",
-                "material",
-                Some("\"MDF\""),
-            )));
             r.edit(Edit::Model(ModelEdit::set_toolpath_field(
                 "t3",
                 "tool",
