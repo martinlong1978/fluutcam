@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.8"
+version = "1.9"
 name    = "RS-274/NGC G-code"
 
 # The program text form (#84, D18 gap 7). Lines of at most 256 characters
@@ -83,9 +83,14 @@ radius_tolerance = 0.002
 enabled = true
 planes  = ["XY"]
 
+# Canned cycles: the cycle_ blocks below say which the controller has. A
+# kind in every_hole is written in full at each hole, for a code that does
+# not stay in effect. tap_feed is what F means in a tap: "per_minute" (speed
+# x pitch, in G94) or "per_revolution" (the pitch; the engine writes G95
+# before the tap and G94 after it).
 [cycles]
-enabled   = true
-supported = ["drill", "spot", "peck", "chip_break", "ream", "bore"]
+every_hole = []
+tap_feed   = "per_minute"
 
 # RS-274/NGC has a tool table and G43 H (#81). The root writes no length
 # code itself: a post that wants the stored length applied after each tool
@@ -181,6 +186,14 @@ unit    = "mm"
 label   = "Path control: blend tolerance"
 help    = "With path control set to Blend: how far the tool may leave the toolpath in a corner. 0 gives the controller no limit."
 
+[options.cycle_return]
+type    = "choice"
+choices = ["r_plane", "initial"]
+default = "r_plane"
+label   = "Drilling cycles return to"
+choice_labels = { r_plane = "The R plane (G99)", initial = "The height before the cycle (G98)" }
+help    = "The code the drilling cycles use between holes. The tool moves between the holes at the height the toolpath gives with both: choose the one your controller reads, or the one that gives the shorter program. G99 fits retract mode feed, G98 fits retract mode retract. It has no effect on a controller without drilling cycles."
+
 [options.spindle_start_delay]
 type    = "number"
 default = 0
@@ -205,8 +218,8 @@ help    = "The code that switches mist coolant on."
 
 # What the controller accepts (#87): posting stops on any other code, word
 # or form. The RS-274/NGC core set. Codes that another section declares are
-# not listed here: G2 and G3 (arcs), the cycle codes, G98 and G99
-# (cycles.supported), G41 and G42 (the cutter_comp blocks), G43 and G43.1
+# not listed here: G2 and G3 (arcs), G73, G74 and G81 to G86 (the cycle_
+# blocks), G98 and G99 (options.cycle_return), G95 (cycles.tap_feed), G41 and G42 (the cutter_comp blocks), G43 and G43.1
 # (tool_length.method), G53 (machine_moves.g53), G28 and G30 (park),
 # G38.2 (probe.g38_2), G61, G61.1 and G64 (path_control.codes), G93
 # (feed.rotary_method), M6 (tool_change.styles),
@@ -309,19 +322,35 @@ lines = ["[PLANE] G2 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
 [blocks.helix_ccw]
 lines = ["[PLANE] G3 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
 
-# Canned cycles return to the R plane (G99). The engine leaves out a link
-# between holes only where the toolpath also goes straight at the R plane;
-# any other link ends the cycle and is written as it is (#99).
-[blocks.cycle_start]
-lines = [
-  { when = "cycle.kind == 'drill'", line = "G99 G81 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" },
-  { when = "cycle.kind == 'spot'", line = "G99 G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" },
-  { when = "cycle.kind == 'peck'", line = "G99 G83 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" },
-  { when = "cycle.kind == 'chip_break'", line = "G99 G73 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" },
-  { when = "cycle.kind == 'ream'", line = "G99 G85 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" },
-  { when = "cycle.kind == 'bore'", line = "G99 G86 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" },
-]
+# Canned cycles (#86): one block per kind, in the controller's own words. A
+# block with lines says that the controller has the cycle; a kind without one
+# is expanded into moves, except tapping, which is refused. A child removes
+# the cycles its controller does not have (mode = "remove") and replaces the
+# lines of one with other words. [CYCLE_RETURN] is G99 or G98, by the option
+# cycle_return. There is no cycle_tap here: controllers do not agree on
+# tapping, so the post of each says how it taps.
+[blocks.cycle_drill]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G81 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" }]
 
+[blocks.cycle_spot]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" }]
+
+[blocks.cycle_peck]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G83 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" }]
+
+[blocks.cycle_chip_break]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G73 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" }]
+
+[blocks.cycle_ream]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G85 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" }]
+
+[blocks.cycle_bore]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G86 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" }]
+
+# Each further hole. The engine leaves out a link between holes only where
+# the toolpath makes the move the cycle makes: straight at the R plane
+# (G99), or at the height the cycle started from (G98). Any other link ends
+# the cycle and is written as it is (#99).
 [blocks.cycle_point]
 lines = ["[X] [Y]"]
 

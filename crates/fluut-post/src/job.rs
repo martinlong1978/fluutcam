@@ -208,6 +208,11 @@ pub struct ToolpathJob {
     pub spindle_rpm: f64,
     pub coolant: Coolant,
     pub feeds: Feeds,
+    /// The thread's pitch, mm, for a tapping toolpath: the post works out
+    /// the feed from it and the spindle speed it writes (#86).
+    pub tap_pitch: Option<f64>,
+    /// How far a chip-break cycle backs off after each peck, mm.
+    pub chip_break_retract: Option<f64>,
     pub safe_z: f64,
     pub result: Arc<ToolpathResult>,
 }

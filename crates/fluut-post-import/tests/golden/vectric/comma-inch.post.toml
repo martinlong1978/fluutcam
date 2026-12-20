@@ -99,9 +99,6 @@ max_sweep_deg = { r = 90 }
 enabled = false
 planes = ["XY"]
 
-[cycles]
-enabled = false
-
 [tool_change]
 styles = ["one_file_per_tool", "m6_touch_off"]
 

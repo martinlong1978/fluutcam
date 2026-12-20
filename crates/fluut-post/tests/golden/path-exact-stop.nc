@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/exact-stop)
-(Layers: fluut/gcode@1.8, test/exact-stop@1.0)
-(Post hash: sha256:f659fa0cdf800ad05b04b0f48d71ce01e7bdd7efab9b253e70f369dd9adb6098)
+(Layers: fluut/gcode@1.9, test/exact-stop@1.0)
+(Post hash: sha256:e9c31752394474217e2ceec6f178cdd22b7ba8860e06d97b1da84b15d08c2c88)
 G21
 G17 G40 G49 G80 G90 G94
 G61.1
@@ -71,7 +71,7 @@ G0 X110 Y0 Z2
 G99 G85 Z-6 R2
 G80
 G0 X120 Y0 Z2
-G99 G86 Z-6 R2
+G99 G86 Z-6 R2 P0
 G80
 G0 X120 Y0 Z25
 M9

@@ -284,7 +284,7 @@ fn a_turn_between_holes_ends_the_cycle_first() {
         codes(),
     );
     let drill = DRILL.replace("[X] [Y] Z", "[X] [Y] [A] Z");
-    let out = run(&j, &[&drill, "[dialect]\nadd_g_codes = ['G81']"]);
+    let out = run(&j, &[&drill]);
     check(&out);
     let l = lines(&out);
     let i = l.iter().position(|x| x.contains("A90")).unwrap();

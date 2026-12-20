@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/semicolon
-;Layers: fluut/gcode@1.8, test/semicolon@1.0
-;Post hash: sha256:7eb7e3fc1142f1eae8e3bc525f0dd2f5b3d461230abd9bf3faf40aa14b3d085e
+;Layers: fluut/gcode@1.9, test/semicolon@1.0
+;Post hash: sha256:2e62b5551e70486f858b447add47dab649438ba12e2077a4ab21f2c68243c3e0
 G21
 G17 G40 G49 G80 G90 G94
 ;Top
@@ -70,7 +70,7 @@ G0 X110 Y0 Z2
 G99 G85 Z-6 R2
 G80
 G0 X120 Y0 Z2
-G99 G86 Z-6 R2
+G99 G86 Z-6 R2 P0
 G80
 G0 X120 Y0 Z25
 M9

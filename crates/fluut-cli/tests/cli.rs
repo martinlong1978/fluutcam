@@ -671,12 +671,8 @@ version = "1.0"
 name    = "Tap test"
 extends = "fluut/gcode@1"
 
-[cycles]
-enabled   = true
-supported = ["drill", "tap"]
-
-[blocks.cycle_start]
-lines = [{ when = "cycle.kind == 'tap'", line = "G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" }]
+[blocks.cycle_tap]
+lines = ["[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]"]
 "#;
 
 #[test]
@@ -706,17 +702,19 @@ fn taps_feed_at_rpm_times_pitch() {
     let (out, _) = s.post("test/tap", &store, &opts).unwrap();
     let g = out.files.concat();
     // 3000 rev/min × 0.8 mm.
-    let tap = g.lines().find(|l| l.starts_with("G84")).unwrap();
+    let tap = g.lines().find(|l| l.starts_with("G99 G84")).unwrap();
     assert!(tap.ends_with("F2400"), "{tap}");
     // A post without a tap cycle cannot post it.
     let e = s
-        .post(
-            "fluut/linuxcnc",
-            &fluut_post::builtin::builtin_store(),
-            &opts,
-        )
+        .post("fluut/gcode", &fluut_post::builtin::builtin_store(), &opts)
         .unwrap_err();
     assert!(e.iter().any(|d| d.code == "param.drill.tap.post"), "{e:?}");
+    // LinuxCNC taps with G84 (#86).
+    let (out, _) = s.post("fluut/linuxcnc", &store, &opts).unwrap();
+    let g = out.files.concat();
+    let taps: Vec<&str> = g.lines().filter(|l| l.contains("G84")).collect();
+    assert!(!taps.is_empty());
+    assert!(taps.iter().all(|l| l.ends_with("F2400")), "{taps:?}");
 }
 
 #[test]

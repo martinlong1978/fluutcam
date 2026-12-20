@@ -141,6 +141,7 @@ fn the_form_is_the_option_table_of_the_default_post() {
         rows.iter().map(|r| (r.label(), r.note())).collect()
     };
     let want = [
+        ("Drilling cycles return to", ""),
         ("Flood coolant code", ""),
         ("Mist coolant code", ""),
         ("Path control", ""),
@@ -149,6 +150,7 @@ fn the_form_is_the_option_table_of_the_default_post() {
             "Default: 0.01. Allowed: 0 or more.",
         ),
         ("Spindle start delay", "Default: 0. Allowed: 0 or more."),
+        ("Tapping", ""),
     ];
     assert_eq!(shown(&b), want.map(|(a, b)| (a.to_owned(), b.to_owned())));
     assert!(b.row("path_control").help().contains("Exact stop"));

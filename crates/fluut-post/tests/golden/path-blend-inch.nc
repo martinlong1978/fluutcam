@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/blend-inch)
-(Layers: fluut/gcode@1.8, test/blend-inch@1.0)
-(Post hash: sha256:c7b30ddac5cee9bcb2d086c63055e43e37b0531d74008b6da6f5401b870784a1)
+(Layers: fluut/gcode@1.9, test/blend-inch@1.0)
+(Post hash: sha256:0a864dcc5f608ff13e936f1f1242b61f7f842508ece64ff313a18530e28c96eb)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.001969
@@ -71,7 +71,7 @@ G0 X110 Y0 Z2
 G99 G85 Z-6 R2
 G80
 G0 X120 Y0 Z2
-G99 G86 Z-6 R2
+G99 G86 Z-6 R2 P0
 G80
 G0 X120 Y0 Z25
 M9

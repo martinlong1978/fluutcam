@@ -118,6 +118,7 @@ impl Schema {
             ("state.blend_tolerance", Num),
             ("marker.kind", Str),
             ("cycle.kind", Str),
+            ("cycle.dwell", Num),
         ]
         .into_iter()
         .fold(Schema::new(), |s, (p, t)| s.with(p, t))

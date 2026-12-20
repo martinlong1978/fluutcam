@@ -10,7 +10,7 @@
 //!   that no other section covers (`post::Dialect`);
 //! - every other section that declares a controller feature adds the codes
 //!   it covers, when it declares the feature: `arcs` G2 and G3,
-//!   `cycles.supported` the cycle codes, `tool_change.styles` M6,
+//!   the `cycle_<kind>` blocks the cycle codes they write, `tool_change.styles` M6,
 //!   `machine_moves.g53` G53, `rotary` the A and B words, `work_offsets`
 //!   G54 to G59.3 and G54.1, and so on
 //!   ([`governed`]).
@@ -33,8 +33,8 @@
 use crate::capability::Capability;
 use crate::options::OptionType;
 use crate::post::{
-    Characters, CommentStyle, Comments, CycleName, Dialect, G28Meaning, G30Meaning, LengthMethod,
-    O_NUMBER, PATH_CODES, Post, RotaryMethod,
+    Characters, CommentStyle, Comments, CycleName, CycleReturn, Dialect, G28Meaning, G30Meaning,
+    LengthMethod, O_NUMBER, PATH_CODES, Post, RotaryMethod, TapFeed,
 };
 use crate::template::{Tok, tokenize_with, word_names};
 use std::collections::{BTreeMap, BTreeSet};
@@ -95,36 +95,33 @@ pub fn governed(post: &Post) -> Vec<Governed> {
     for c in ["G2", "G3"] {
         add(g(c), Capability::Arcs, "arcs.enabled", arcs);
     }
-    let cy = &post.cycles;
-    for (kind, code) in [
-        (CycleName::Drill, "G81"),
-        (CycleName::Spot, "G82"),
-        (CycleName::Peck, "G83"),
-        (CycleName::ChipBreak, "G73"),
-        (CycleName::Tap, "G84"),
-        (CycleName::Ream, "G85"),
-        (CycleName::Bore, "G86"),
-    ] {
+    // Canned cycles (#86): a cycle code is accepted where a cycle block
+    // writes it, whichever the kind: controllers do not agree on the code.
+    let written = cycle_codes(post);
+    for (code, kind, by) in CYCLE_CODES {
         let cap = if kind == CycleName::Tap {
             Capability::Tapping
         } else {
             Capability::Cycles
         };
-        add(
-            g(code),
-            cap,
-            "cycles.supported",
-            cy.enabled && cy.supported.contains(&kind),
-        );
+        add(g(code), cap, by, written.contains(code));
     }
-    for c in ["G98", "G99"] {
+    let any = CycleName::ALL.iter().any(|c| post.declares_cycle(*c));
+    let returns = post.cycle_returns();
+    for r in CycleReturn::ALL {
         add(
-            g(c),
+            g(r.code()),
             Capability::Cycles,
-            "cycles.supported",
-            cy.enabled && !cy.supported.is_empty(),
+            "options.cycle_return",
+            any && returns.contains(&r),
         );
     }
+    add(
+        g("G95"),
+        Capability::Tapping,
+        "cycles.tap_feed",
+        post.declares_cycle(CycleName::Tap) && post.cycles.tap_feed == TapFeed::PerRevolution,
+    );
     for (c, block) in [
         ("G41", "blocks.cutter_comp_left"),
         ("G42", "blocks.cutter_comp_right"),
@@ -245,6 +242,57 @@ pub fn governed(post: &Post) -> Vec<Governed> {
         "program.percent",
         post.program.percent,
     );
+    out
+}
+
+/// The codes controllers use for the canned cycles (#86, D18), the kind
+/// each is for, and that kind's block.
+const CYCLE_CODES: [(&str, CycleName, &str); 11] = [
+    ("G81", CycleName::Drill, "blocks.cycle_drill"),
+    ("G82", CycleName::Spot, "blocks.cycle_spot"),
+    ("G83", CycleName::Peck, "blocks.cycle_peck"),
+    ("G73", CycleName::ChipBreak, "blocks.cycle_chip_break"),
+    ("G84", CycleName::Tap, "blocks.cycle_tap"),
+    ("G84.2", CycleName::Tap, "blocks.cycle_tap"),
+    ("G84.3", CycleName::Tap, "blocks.cycle_tap"),
+    ("G74", CycleName::Tap, "blocks.cycle_tap"),
+    ("G33.1", CycleName::Tap, "blocks.cycle_tap"),
+    ("G85", CycleName::Ream, "blocks.cycle_ream"),
+    ("G86", CycleName::Bore, "blocks.cycle_bore"),
+];
+
+/// The codes the post's cycle blocks write.
+fn cycle_codes(post: &Post) -> BTreeSet<String> {
+    CycleName::ALL
+        .iter()
+        .filter_map(|c| post.blocks.get(c.block()))
+        .flat_map(|b| &b.lines)
+        .flat_map(|l| codes_in(&l.line))
+        .collect()
+}
+
+/// The G codes a template line writes itself, normalised: not those in its
+/// comments in parentheses, nor what its placeholders give.
+pub(crate) fn codes_in(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = line;
+    while let Some(i) = rest.find(['G', 'g', '(', '[']) {
+        let after = &rest[i + 1..];
+        let close = match rest.as_bytes()[i] {
+            b'(' => Some(')'),
+            b'[' => Some(']'),
+            _ => None,
+        };
+        if let Some(c) = close {
+            rest = after.find(c).map_or("", |e| &after[e + 1..]);
+            continue;
+        }
+        let n = after
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(after.len());
+        out.extend(normalise_code(&rest[i..=i + n]));
+        rest = &after[n..];
+    }
     out
 }
 
@@ -683,7 +731,18 @@ impl Checker {
         let by = self.refused.get(item).copied().unwrap_or("dialect");
         let how = match by {
             "arcs.enabled" => "arcs (arcs.enabled or helix.enabled)",
-            "cycles.supported" => "that canned cycle (cycles.supported)",
+            "options.cycle_return" => {
+                "that return plane of canned cycles (the cycle blocks and options.cycle_return)"
+            }
+            "cycles.tap_feed" => {
+                "tapping in feed per revolution (blocks.cycle_tap and cycles.tap_feed)"
+            }
+            b if b.starts_with("blocks.cycle_") => {
+                return format!(
+                    "the post does not declare that canned cycle (no {b} block writes it), so \
+                     the controller does not accept {what}"
+                );
+            }
             "blocks.cutter_comp_left" | "blocks.cutter_comp_right" => {
                 "cutter compensation (the cutter_comp blocks)"
             }

@@ -884,3 +884,54 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   3. Press **Ctrl+K**, type `post linux` and choose `fluut/linuxcnc`.
 - **Expected:** Step 1: the Post stage shows `fluut/grbl` too. Step 2: the same posts, with `fluut/grbl` marked. Step 3: the palette has one row for each post; the Post stage then shows `fluut/linuxcnc`. Each choice is one undo step.
 - [ ] Pass
+
+### UAT-PST-59 LinuxCNC taps
+
+- **Preconditions:** A copy of `holes` in a work folder. In `holes.fluut`, change `cycle        = "peck"` to `cycle        = "tap"` and add the line `pitch = 0.8` below it. Keep a copy of `machines/router.machine.toml` as it is.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
+  2. Add `[post_overrides]` with `"spindle.max_rpm" = 1000` to `machines/router.machine.toml` and run step 1 again.
+  3. Replace that line with `"feed.max" = 2000` and run `fluut post holes.fluut --post fluut/linuxcnc -o other.ngc`.
+  4. Put the machine file back. Run `fluut post holes.fluut --post fluut/gcode -o plain.nc`.
+- **Expected:** Step 1: exit status 0 and no post warning. The drill starts with `S3000 M3`. After `(Drill 5 mm)` there are three lines `G99 G84 … F2400` (3000 rev/min times 0.8 mm), one for each hole, each followed by `G80`. Step 2: the warning "spindle speeds clamped"; the drill starts with `S1000 M3` and the taps have `F800`, so the thread is the same. Step 3: the command fails: `Setup "Top", toolpath "Drill 5 mm": cannot post: the tap needs a feed of 2400 mm/min (3000 rev/min at a pitch of 0.8 mm), above the 2000 mm/min the post allows (feed.max); choose a lower spindle speed`. `other.ngc` is not written. Step 4: the command fails with `[t2] param.drill.tap.post`, and `plain.nc` is not written.
+- [ ] Pass
+
+### UAT-PST-60 Rigid tapping, chosen in the Machines window
+
+- **Preconditions:** The changed `holes` of UAT-PST-59 open, with the machine file as it was.
+- **Steps:**
+  1. Open the Machines window and the machine `shop/router`. Choose the **Default post** `fluut/linuxcnc`. Under **Post options**, look at **Tapping** and its help.
+  2. Choose **Rigid (G33.1)** and click **Save**. Close the window and post with `fluut/linuxcnc`.
+- **Expected:** Step 1: the choices are **Floating holder (G84)**, the default, and **Rigid (G33.1)**; the help says that rigid tapping needs a spindle encoder. Step 2: the program has three lines `G33.1 Z-16.502 K0.8`, no `G84`, and a `G0` to the R plane over each hole before its line.
+- [ ] Pass
+
+### UAT-PST-61 The plane a drilling cycle returns to
+
+- **Preconditions:** A copy of `holes` open, with `retract_mode = "feed"` changed to `"retract"` in `holes.fluut` before it is opened.
+- **Steps:**
+  1. Post with `fluut/linuxcnc`.
+  2. In the Machines window, set the post option **Drilling cycles return to** of the machine to **The height before the cycle (G98)**. Save, and post to another file.
+- **Expected:** Step 1: after `(Drill 5 mm)`, the first `G99 G83` line is followed by `G80` and by the moves to the next hole at `Z5`. Step 2: there is no `G0 Z2` before the first cycle, and the first line `G98 G83 Z-16.502 R2 Q4 F250` is followed by `Y35`: the cycle itself rises to `Z5` between the holes. The third hole starts at another height, so it has a cycle of its own, after moves at `Z5`.
+- [ ] Pass
+
+### UAT-PST-62 A post with its own cycle words
+
+- **Preconditions:** The changed `holes` of UAT-PST-59, with the machine file as it was. Make a folder `posts` beside it with `pitch.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "shop/pitch"
+  version = "1.0"
+  name    = "Tap with a pitch word"
+  extends = "fluut/gcode@1"
+
+  [blocks.cycle_tap]
+  lines = ["[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] K[CYCLE_PITCH] Q[CYCLE_Q]"]
+  ```
+
+- **Steps:**
+  1. Run `fluut post holes.fluut --post shop/pitch -o pitch.nc`.
+  2. In the post, change `K[CYCLE_PITCH]` to `F[CYCLE_F]`, and add `[cycles]` with `tap_feed = "per_revolution"` at the end. Run step 1 again.
+  3. Remove ` F[CYCLE_F]` and run step 1 again.
+- **Expected:** Step 1: the first tap is `G99 G84 Z-16.502 R2 K0.8 Q19`, followed by `Y35`. Step 2: the line `G95` comes before `G99 G84 Z-16.502 R2 F0.8 Q19`, and `G94` after the `G80` that ends the cycle. Step 3: the command fails: the line with `[CYCLE_Z]` does not write `[CYCLE_PITCH]` or `[CYCLE_F]` or `[F]`.
+- [ ] Pass

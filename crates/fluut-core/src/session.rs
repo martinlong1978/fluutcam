@@ -28,7 +28,7 @@ use fluut_model::{DefRef, DefStore, Diagnostic, Severity};
 use fluut_path::{PathStats, ToolpathResult};
 use fluut_post::{
     CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryOut, SetupJob,
-    ToolInfo, ToolpathJob, resolve_post,
+    ToolInfo, ToolpathJob, post::CycleName, resolve_post,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -1743,18 +1743,13 @@ impl Session {
                 && has("cutter_comp_off"),
             coolant: has("coolant_on"),
             helix: cp.post.helix.enabled,
-            cycles: if cp.post.cycles.enabled && has("cycle_start") {
-                CycleSet::of(
-                    &cp.post
-                        .cycles
-                        .supported
-                        .iter()
-                        .map(|c| cycle_name(*c))
-                        .collect::<Vec<_>>(),
-                )
-            } else {
-                CycleSet::default()
-            },
+            cycles: CycleSet::of(
+                &CycleName::ALL
+                    .into_iter()
+                    .filter(|c| cp.post.declares_cycle(*c))
+                    .map(CycleName::as_str)
+                    .collect::<Vec<_>>(),
+            ),
         };
         let targets = match setups {
             None => Targets::All,
@@ -1996,6 +1991,8 @@ impl Session {
                             spindle_rpm: 0.0,
                             coolant: fluut_post::Coolant::Off,
                             feeds: Feeds::default(),
+                            tap_pitch: None,
+                            chip_break_retract: None,
                             safe_z: 0.0,
                             result: Arc::new(ToolpathResult::new(Vec::new()).expect("empty")),
                         })
@@ -2009,10 +2006,15 @@ impl Session {
                 let p = resolve(&t.params, tool, rs.material.as_deref());
                 let f = p.tool.feed;
                 let rpm = p.tool.spindle_rpm.unwrap_or(0.0);
-                // A tap feeds at rpm × pitch, set at post time (D15b §3.1).
-                let plunge = match p.drill() {
-                    Some(d) if d.cycle == DrillCycle::Tap => rpm * d.pitch.unwrap_or(0.0),
-                    _ => f.plunge.unwrap_or(0.0),
+                // A tap feeds at rpm × pitch, set at post time (D15b §3.1):
+                // the post works it out for the speed it writes (#86).
+                let tap_pitch = p
+                    .drill()
+                    .filter(|d| d.cycle == DrillCycle::Tap)
+                    .and_then(|d| d.pitch);
+                let plunge = match tap_pitch {
+                    Some(pitch) => rpm * pitch,
+                    None => f.plunge.unwrap_or(0.0),
                 };
                 let safe_z = result
                     .segments()
@@ -2045,6 +2047,8 @@ impl Session {
                         lead_out: f.lead_out.unwrap_or(0.0),
                         transition: f.transition.unwrap_or(0.0),
                     },
+                    tap_pitch,
+                    chip_break_retract: p.drill().map(|d| d.chip_break_retract),
                     safe_z,
                     result,
                 });
@@ -2473,20 +2477,6 @@ fn fixture_finding(
     }
     None
 }
-// The spec 05 §5.5 name of a post cycle.
-fn cycle_name(c: fluut_post::post::CycleName) -> &'static str {
-    use fluut_post::post::CycleName as C;
-    match c {
-        C::Drill => "drill",
-        C::Spot => "spot",
-        C::Peck => "peck",
-        C::ChipBreak => "chip_break",
-        C::Tap => "tap",
-        C::Ream => "ream",
-        C::Bore => "bore",
-    }
-}
-
 #[cfg(test)]
 mod travel_tests {
     use super::travel_error;

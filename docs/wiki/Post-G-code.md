@@ -76,7 +76,7 @@ Open the file in a text editor. A LinuxCNC program starts like this:
 (FluutCAM 0.1.0)
 (Project: Block)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.6, fluut/linuxcnc@1.3)
+(Layers: fluut/gcode@1.9, fluut/linuxcnc@1.5)
 (Post hash: sha256:...)
 G21
 G17 G40 G49 G80 G90 G94

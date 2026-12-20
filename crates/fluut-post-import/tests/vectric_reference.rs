@@ -20,6 +20,7 @@
 
 use fluut_model::{DefRef, MemStore};
 use fluut_post::builtin::builtin_store;
+use fluut_post::post::CycleName;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{CompiledPost, Post, Provenance, post, resolve_post};
 use fluut_post_import::vectric::{self, Converted, Options};
@@ -72,8 +73,11 @@ fn post_builtin(base: &str, c: &Converted, opts: SuiteOptions) -> String {
     }
     let mut s = builtin_store();
     s.insert_toml(&format!(
-        "id = 'test/builtin'\nversion = '1.0'\nextends = '{base}@1'\n{}[cycles]\nenabled = false",
-        toml::to_string(&leaf).unwrap()
+        "id = 'test/builtin'\nversion = '1.0'\nextends = '{base}@1'\n{}{}",
+        toml::to_string(&leaf).unwrap(),
+        CycleName::ALL
+            .map(|c| format!("[blocks.{}]\nmode = 'remove'\n", c.block()))
+            .concat()
     ))
     .unwrap();
     let (cp, prov) = compiled(&s, "test/builtin");

@@ -119,7 +119,7 @@ The list offers only what the machine's **Default post** can write: Grbl has no 
 
 ![How tools are changed](images/machines-tool-change.png)
 
-**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
+**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to**, **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
 
 ![The post options of a machine](images/machines-post-options.png)
 
@@ -149,8 +149,8 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 
 | Id | For | Notes |
 |---|---|---|
-| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles, writes a program in millimetres, ends with `M30` (the `program_end` block). Offers all four tool change styles; parks a pause at the `G30` position. |
-| `fluut/linuxcnc` | LinuxCNC | Adds path blending within 0.01 mm (`G64 P0.01`, see [Path control](#path-control)), helixes in all three planes and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
+| `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles but not tapping, writes a program in millimetres, ends with `M30` (the `program_end` block). Offers all four tool change styles; parks a pause at the `G30` position. |
+| `fluut/linuxcnc` | LinuxCNC | Adds path blending within 0.01 mm (`G64 P0.01`, see [Path control](#path-control)), helixes in all three planes, tapping (`G84` or `G33.1`, see [Drilling cycles and tapping](#drilling-cycles-and-tapping)) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
 | `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary A axis along X | For rotary and indexed Setups. |
 
@@ -252,6 +252,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.8** of `fluut/gcode` gives its options the names, units and choice names that the Machines window shows ([Post options](#post-options)). The G-code does not change.
 
+**Version 1.9** of `fluut/gcode`, **1.8** of `fluut/grbl` and **1.5** of `fluut/linuxcnc` give each drilling cycle a block of its own ([Drilling cycles and tapping](#drilling-cycles-and-tapping)). `cycles.enabled`, `cycles.supported` and the block `cycle_start` are gone: the blocks `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_tap`, `cycle_ream` and `cycle_bore` say which cycles the controller has. `fluut/linuxcnc` taps. A bore now writes its dwell (`G86 … P0.5`), which was left out before, and a drilling cycle with a dwell that its code cannot write is written as moves.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -267,8 +269,8 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Arcs | `arcs.enabled`, `arcs.planes`, `arcs.min_radius`, `arcs.max_radius` | Written as short lines within the toolpath's tolerance | "arcs written as lines" |
 | Arc form | `arcs.centre_mode`, `arcs.max_sweep_deg`, the `arc_form` option | Long arcs are split into shorter ones (the same arc); refused where no split brings an arc with a radius within the toolpath's tolerance | none |
 | Helixes | `helix.enabled`, `helix.planes` | Written as short lines | "helixes written as lines" |
-| Drilling cycles | `cycles.enabled`, `cycles.supported` | Written as moves and dwells (the same motion) | none |
-| Tapping | `tap` in `cycles.supported` | Refused | |
+| Drilling cycles | the `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_ream` and `cycle_bore` blocks, `cycles.every_hole`, the `cycle_return` option | Written as moves and dwells (the same motion) | none |
+| Tapping | the `cycle_tap` block, `cycles.tap_feed` | Refused. A dwell that the tapping cycle has no word for is left out | "dwells left out" |
 | Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
 | Rotary moves | `rotary.enabled` | Refused | |
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
@@ -305,7 +307,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 - an arc that fails the radius check (`arcs.radius_tolerance`) after rounding to the post's decimals,
 - an arc too short for the post's decimals.
 
-**Links between holes.** A canned cycle moves from one hole to the next in a straight line at its R plane. FluutCAM uses that move only where the toolpath makes the same move. Where the toolpath goes higher between two holes (the drill setting **Retract mode** `retract`, or a rise over something in the way), or goes round something, the post ends the cycle (`G80`), writes the toolpath's moves as they are, and starts the cycle again at the next hole. The tool never goes lower than the toolpath.
+**Links between holes.** A canned cycle moves from one hole to the next in a straight line, at its R plane (`G99`) or at the height it started from (`G98`), as the option [Drilling cycles return to](#drilling-cycles-and-tapping) says. FluutCAM uses that move only where the toolpath makes the same move. Where the toolpath goes between two holes at another height, or goes round something, the post ends the cycle (`G80`), writes the toolpath's moves as they are, and starts the cycle again at the next hole. The tool never goes lower than the toolpath.
 
 **Index turns.** An indexed Setup turned to an angle needs a post that can turn the part: one with a rotary axis (`rotary.enabled`) or a `rotary_index` block. With any other post, such as `fluut/linuxcnc`, posting stops with an error that names the Setup, for example `Setup "Bottom": cannot post: the Setup is turned to A180, …`. Nothing is written. Choose a rotary post, such as `fluut/linuxcnc-4x`. An indexed Setup at 0 degrees needs no turn, so it posts with any post. With one file per tool, or a program split for size, each later file of an indexed Setup rises and turns the part to the Setup's angle again, so it can be run on its own.
 
@@ -333,7 +335,7 @@ integer_words = ["N", "T"]
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
 
-The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G81` to `G86`) and `G98` and `G99` with `cycles.supported`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
+The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
 
 Comments in the forms the post lists in `comments.styles` are skipped ([Program text](#program-text-lines-comments-and-characters)). Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
 
@@ -403,7 +405,7 @@ mode = "remove"   # unset: FluutCAM acts as if the post had no dwell block
 mode = "noop"     # set, and writes nothing: the controller needs nothing here
 ```
 
-With `remove`, FluutCAM falls back as the table above says: dwells are left out with a warning, a missing `plunge` block uses `feed`, and a block that every post must have (such as `rapid`) is an error. With `noop`, the post says on purpose that nothing is written, so there is no fallback and no warning. A block that moves the machine or changes the cut cannot be a no-op, because the machine would then cut something else without a word: every motion block (`rapid`, `feed`, `plunge`, `retract`, the arc, helix and rotary blocks and their `first_` blocks), `cycle_start`, `cycle_point`, the three cutter compensation blocks, `rotary_index` and `manual_nc`. A post that tries it is refused when you post.
+With `remove`, FluutCAM falls back as the table above says: dwells are left out with a warning, a missing `plunge` block uses `feed`, and a block that every post must have (such as `rapid`) is an error. With `noop`, the post says on purpose that nothing is written, so there is no fallback and no warning. A block that moves the machine or changes the cut cannot be a no-op, because the machine would then cut something else without a word: every motion block (`rapid`, `feed`, `plunge`, `retract`, the arc, helix and rotary blocks and their `first_` blocks), the `cycle_` blocks of each kind, `cycle_point`, the three cutter compensation blocks, `rotary_index` and `manual_nc`. A post that tries it is refused when you post.
 
 ### How a program starts and ends
 
@@ -504,6 +506,58 @@ tolerance = "program"     # program, inch or none
 - `tolerance`: how the controller reads the `P` of `G64`: in the program's unit (`program`, LinuxCNC), in inches whatever the program's unit (`inch`, PathPilot), or not at all (`none`, such as Mach3 and Centroid). The option stays in millimetres, and FluutCAM converts it. With `none`, `G64` is written without a tolerance, with the warning "blend tolerance left out".
 
 `fluut/grbl` has no path control: Grbl rejects `G61.1` and `G64`, and reads `G61` but does nothing with it. Its junction deviation setting (`$11`) decides how it goes through corners.
+
+### Drilling cycles and tapping
+
+A post has one block for each drilling cycle, in its controller's own words. A block with lines says that the controller has that cycle. This is part of `fluut/gcode`:
+
+```toml
+[blocks.cycle_drill]
+lines = ["[CYCLE_RETURN] G81 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]"]
+
+[blocks.cycle_peck]
+lines = ["[CYCLE_RETURN] G83 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]"]
+
+[blocks.cycle_point]   # each further hole
+lines = ["[X] [Y]"]
+
+[blocks.cycle_end]
+lines = ["G80"]
+```
+
+The blocks are `cycle_drill`, `cycle_spot` (the toolpath's `spot` and `dwell`), `cycle_peck`, `cycle_chip_break`, `cycle_tap`, `cycle_ream` and `cycle_bore`. For a controller without one of them, set `mode = "remove"`: FluutCAM then writes that cycle as moves. Tapping is never written as moves, since the spindle must reverse at the bottom of the hole: without a `cycle_tap` block, posting stops.
+
+| In the line | Is |
+|---|---|
+| `[CYCLE_RETURN]` | `G99` or `G98`, by the option `cycle_return` |
+| `[CYCLE_Z]`, `[CYCLE_R]` | The bottom of the hole, and the R plane |
+| `[CYCLE_Q]` | The depth of a peck. For a tap, a whole number above its depth from the R plane, so that it goes down in one pass |
+| `[CYCLE_P]`, `[CYCLE_P_MS]` | The dwell at the bottom in seconds and in milliseconds, 0 for none |
+| `[CYCLE_GAP]` | How far the drill backs off to break the chip, and how far above the last depth it starts the next peck |
+| `[CYCLE_PITCH]` | The thread's pitch, in the program's unit |
+| `[F]`, `[CYCLE_F]` | The feed. For a tap, the feed that fits its thread |
+
+A line that sends the tool down must have the words that its hole depends on (the bottom, the R plane, the return, the peck, and for a tap the feed or the pitch), or the post is refused when you post. `G98`, `G99`, `G93`, `G94` and `G95` may not be in the line as text: FluutCAM writes them. Conditions can test `cycle.kind` and `cycle.dwell` (seconds). A cycle whose line has no word for the dwell that the toolpath asks for is written as moves with the dwell.
+
+**The height between holes.** The toolpath decides it ([Drill](Toolpath-drill), **Retract mode**), not the post. The option **Drilling cycles return to** (`cycle_return`) chooses the code that the cycles use: **The R plane (G99)**, the default, or **The height before the cycle (G98)**. The tool goes between the holes at the same heights with both, and with a post that writes moves. `G98` gives a shorter program for **Retract mode** `retract`, and `G99` for `feed`. A post for a controller that has only one of them gives the option that one choice.
+
+**Tapping.** The feed of a tap must fit the spindle speed and the thread's pitch. FluutCAM works it out from the speed that the program writes, after the post's spindle range and rounding, and gives `F` as many decimals as the thread needs. A post says how its controller taps:
+
+- **The feed per minute** (`cycles.tap_feed = "per_minute"`, the default): `F` is speed times pitch. For a floating tap holder, and for controllers that work the pitch out from `F` and `S`.
+- **The feed per revolution** (`"per_revolution"`): `F` is the pitch. FluutCAM writes `G95` before the tap and `G94` after it.
+- **A pitch word**: the line has `[CYCLE_PITCH]`, such as UCCNC's `K[CYCLE_PITCH]`, and needs no `F`.
+
+For a code that does not stay in effect from hole to hole, list the kind in `every_hole`: the block is then written at each hole, with the tool at the R plane over it.
+
+```toml
+[cycles]
+every_hole = ["tap"]        # none in fluut/gcode
+tap_feed   = "per_minute"   # or per_revolution
+```
+
+Posting stops, with the Setup and the toolpath, where the post has no tapping cycle, the tap has no pitch or no spindle speed, the program does not switch the spindle (`spindle.controlled = false`), or the feed would be above `feed.max`: a lower feed would break the tap.
+
+`fluut/linuxcnc` and `fluut/linuxcnc-4x` tap, with the option **Tapping** (`tapping`): **Floating holder (G84)**, the default, or **Rigid (G33.1)**, which needs a spindle encoder set up in LinuxCNC. `G33.1` has no word for a dwell. `fluut/gcode` has no tapping cycle, since controllers do not agree on it, and Grbl has no cycles at all.
 
 ### Dwell, spindle, coolant, stops and feed
 
@@ -658,7 +712,7 @@ To change an option, set its `value`, without repeating the rest:
 - for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
 - for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
-The built-in posts have five options: `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
+The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping)), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too.
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 

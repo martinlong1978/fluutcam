@@ -25,11 +25,11 @@ use crate::format::{format_number, round_dec};
 use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
 use crate::post::{
-    ArcPlane, BLEND_TOLERANCE, BlendTolerance, CentreMode, CommentStyle, CoolantKind, CycleName,
-    G28Meaning, LengthMethod, O_NUMBER, OptionalStopMethod, PATH_CONTROL, ParkMethod, RotaryMethod,
-    SPINDLE_START_DELAY, Units, When, WordFmt,
+    ArcPlane, BLEND_TOLERANCE, BlendTolerance, CYCLE_RETURN, CentreMode, CommentStyle, CoolantKind,
+    CycleName, CycleReturn, G28Meaning, LengthMethod, O_NUMBER, OptionalStopMethod, PATH_CONTROL,
+    ParkMethod, RotaryMethod, SPINDLE_START_DELAY, TapFeed, Units, When, WordFmt,
 };
-use crate::template::{CompiledPost, Tok};
+use crate::template::{CompiledLine, CompiledPost, Tok};
 use crate::text::{self, Context as Place, USER_TEXT};
 use fluut_geom::{Aabb3, Point3};
 use fluut_model::machine::ToolChangeStyle;
@@ -37,6 +37,7 @@ use fluut_path::{
     AxisPos, CompSide, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, Segment,
     linearize,
 };
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 #[cfg(test)]
@@ -45,6 +46,14 @@ mod tests;
 /// Retract between pecks when expanding peck and chip-break cycles, mm
 /// (capped at half the peck depth).
 const PECK_GAP: f64 = 0.5;
+
+/// How far a tap may be from its thread at the bottom of the hole because
+/// of the rounding of its feed or pitch, mm: those words get the decimals
+/// that keep within it (#86).
+const TAP_TOLERANCE: f64 = 0.005;
+
+/// Two heights or points closer than this are the same, mm.
+const SAME: f64 = 1e-6;
 
 /// Words forgotten after a non-motion block (see module docs).
 const POSITION_WORDS: [&str; 8] = ["X", "Y", "Z", "A", "B", "I", "J", "K"];
@@ -227,10 +236,10 @@ fn line_ref(file: usize, line: usize) -> String {
 }
 
 /// Why a segment cannot be posted.
-#[derive(Copy, Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 struct Refusal {
     capability: Capability,
-    what: &'static str,
+    what: Cow<'static, str>,
 }
 
 /// The smallest sweep an arc in the R form is split into: 5 degrees. Where
@@ -238,8 +247,11 @@ struct Refusal {
 /// lines.
 const R_SMALLEST_SWEEP: f64 = std::f64::consts::PI / 36.0;
 
-fn refuse(capability: Capability, what: &'static str) -> Refusal {
-    Refusal { capability, what }
+fn refuse(capability: Capability, what: impl Into<Cow<'static, str>>) -> Refusal {
+    Refusal {
+        capability,
+        what: what.into(),
+    }
 }
 
 /// How the tool's length is set at a tool change (#81).
@@ -333,6 +345,18 @@ struct Emitter<'a> {
     /// Parameters of the canned cycle in effect, and its last hole.
     cycle_open: Option<CycleParams>,
     cycle_hole: Option<AxisPos>,
+    /// The height that cycle returns to after each hole: its R plane (G99),
+    /// or the height it started from (G98).
+    cycle_level: f64,
+    /// G95 in effect, for a tap.
+    per_revolution: bool,
+    /// The cycle that comes straight after the segment being written.
+    next_cycle: Option<(AxisPos, CycleParams)>,
+    /// The rapid down to that cycle's R plane was left to the cycle.
+    descent_left: bool,
+    /// Where the last move took the tool; unknown after a block, which may
+    /// move the machine.
+    last_pos: Option<AxisPos>,
     /// Rapid links between holes held back while a cycle is in effect. The
     /// next `cycle_point` makes them unnecessary when they run straight at
     /// the R plane, as the controller moves (#99); else they are written.
@@ -402,6 +426,11 @@ impl<'a> Emitter<'a> {
             inverse_time: false,
             cycle_open: None,
             cycle_hole: None,
+            cycle_level: 0.0,
+            per_revolution: false,
+            next_cycle: None,
+            descent_left: false,
+            last_pos: None,
             pending_links: Vec::new(),
             comp: None,
             files: Vec::new(),
@@ -1386,7 +1415,7 @@ impl<'a> Emitter<'a> {
             setup: setup_name.to_owned(),
             toolpath: Some(tp.name.clone()),
             capability: r.capability,
-            what: r.what.to_owned(),
+            what: r.what.into_owned(),
         };
         if self.tool != Some(tp.tool.number) {
             if let Some(what) = self.unwritable_style() {
@@ -1462,6 +1491,7 @@ impl<'a> Emitter<'a> {
             if max > 0
                 && self.bytes > max
                 && self.cycle_open.is_none()
+                && !self.descent_left
                 && self.comp.is_none()
                 && matches!(self.prev_event.as_deref(), Some("rapid" | "retract"))
             {
@@ -1483,13 +1513,23 @@ impl<'a> Emitter<'a> {
             }
             for (gi, seg) in pass.segments.iter().enumerate() {
                 self.at = Some((si, ti, pi, gi));
+                let next = pass.segments.get(gi + 1).or_else(|| {
+                    let next = tp.result.passes().get(pi + 1)?;
+                    (pass.comp.is_none() && next.comp.is_none())
+                        .then(|| next.segments.first())
+                        .flatten()
+                });
+                self.next_cycle = match next {
+                    Some(Segment::Cycle { at, cycle, .. }) => Some((*at, *cycle)),
+                    _ => None,
+                };
                 self.segment(tp, seg).map_err(err)?;
             }
             if pass.comp.is_some() {
                 self.set_comp(None);
             }
         }
-        self.close_cycle();
+        self.close_cycle(false);
         self.leave_inverse_time();
         self.at = None;
         self.clamp_axis();
@@ -1511,7 +1551,21 @@ impl<'a> Emitter<'a> {
             return Ok(());
         }
         if !matches!(seg, Segment::Cycle { .. }) {
-            self.close_cycle();
+            // A rapid straight up from the hole starts as well from the
+            // height a G98 cycle returned to.
+            let up = match (&self.cycle_hole, &self.cycle_open, seg) {
+                (Some(h), Some(c), Segment::Line { b, m, .. }) => {
+                    (m.motion == Motion::Rapid || m.feed == FeedRef::Rapid)
+                        && same_xy(h, b)
+                        && b.xyz.z() >= c.retract_z - SAME
+                }
+                _ => false,
+            };
+            self.close_cycle(!up);
+        }
+        if self.leaves_descent(seg) {
+            self.descent_left = true;
+            return Ok(());
         }
         if !matches!(seg, Segment::Rotary { .. } | Segment::Marker { .. }) {
             self.leave_inverse_time();
@@ -1639,7 +1693,129 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// A drilling cycle: native when the post supports the kind, else
+    /// The plane the post's canned cycles return to (#86).
+    fn cycle_return(&self) -> CycleReturn {
+        match self.cp.option(CYCLE_RETURN) {
+            Some(OptionValue::Text(t)) if t == CycleReturn::Initial.as_str() => {
+                CycleReturn::Initial
+            }
+            _ => CycleReturn::RPlane,
+        }
+    }
+
+    /// The lines the post writes for cycle `c`: those whose conditions hold.
+    fn cycle_lines(&self, c: &CycleParams) -> Vec<&'a CompiledLine> {
+        let cx = CycleContext { cx: &self.cx, c };
+        let holds = |l: &&CompiledLine| {
+            l.when
+                .as_ref()
+                .is_none_or(|w| w.eval(&cx as &dyn Context) == Value::Bool(true))
+        };
+        let cp = self.cp;
+        let lines = cp.blocks.get(cycle_name(c.kind).block());
+        lines.into_iter().flatten().filter(holds).collect()
+    }
+
+    /// The controller makes cycle `c` itself: the post has lines for it
+    /// that send the tool down. A dwell they cannot write is one the
+    /// controller would leave out, so the cycle is expanded instead; a tap,
+    /// which cannot be, loses its dwell ([`Emitter::cycle`]).
+    fn native_cycle(&self, c: &CycleParams) -> bool {
+        self.cycle_lines(c).iter().any(|l| l.writes(&["CYCLE_Z"]))
+            && (c.kind == CycleKind::Tap || c.dwell_s.is_none() || self.writes_dwell(c))
+    }
+
+    fn writes_dwell(&self, c: &CycleParams) -> bool {
+        self.cycle_lines(c)
+            .iter()
+            .any(|l| l.writes(&["CYCLE_P", "CYCLE_P_MS"]))
+    }
+
+    /// The block of `kind` is written at every hole.
+    fn every_hole(&self, kind: CycleKind) -> bool {
+        self.cp.post.cycles.every_hole.contains(&cycle_name(kind))
+    }
+
+    /// `seg` is the rapid straight down to the R plane of a cycle that
+    /// returns to the height it starts from (G98): the cycle makes that
+    /// move itself, and must start above it to return there.
+    fn leaves_descent(&self, seg: &Segment) -> bool {
+        let (Some((at, c)), Segment::Line { a, b, m }) = (&self.next_cycle, seg) else {
+            return false;
+        };
+        self.cycle_return() == CycleReturn::Initial
+            && m.motion == Motion::Rapid
+            && self.cycle_open.is_none()
+            && !self.every_hole(c.kind)
+            && same_xy(a, b)
+            && same_place(b, at, c.retract_z)
+            && a.xyz.z() > b.xyz.z()
+            && !self.turns(seg)
+            && self.last_pos.is_some_and(|p| same_place(&p, a, a.xyz.z()))
+            && self.native_cycle(c)
+    }
+
+    /// What a tapping cycle writes: the feed that fits the thread at the
+    /// spindle speed the program writes, and the pitch. Refused where the
+    /// two cannot agree, since the tap would tear the thread or break.
+    fn tap_words(
+        &mut self,
+        tp: &ToolpathJob,
+        c: &CycleParams,
+    ) -> Result<Vec<(&'static str, Val)>, Refusal> {
+        let no = |what: String| Err(refuse(Capability::Tapping, what));
+        let cp = self.cp;
+        let post = &cp.post;
+        if !post.spindle.controlled || !self.has("spindle_on") {
+            return no(
+                "tapping needs a spindle that the program switches, at a known speed \
+                 (spindle.controlled, blocks.spindle_on)"
+                    .to_owned(),
+            );
+        }
+        let Some(pitch) = tp.tap_pitch.filter(|p| p.is_finite() && *p > 0.0) else {
+            return no("the tap has no pitch; set it on the toolpath or the tool".to_owned());
+        };
+        // The speed the program writes: in the spindle's range, and rounded.
+        let fmt = post.words.get("S").cloned().unwrap_or_default();
+        let rpm = as_written(self.rpm_in_range(tp.spindle_rpm).0, &fmt, fmt.decimals);
+        if rpm.is_nan() || rpm <= 0.0 {
+            return no("tapping needs a spindle speed; set it on the toolpath or the tool".into());
+        }
+        let feed = rpm * pitch;
+        let max = post.feed.max;
+        if max > 0.0 && feed > max {
+            return no(format!(
+                "the tap needs a feed of {} mm/min ({} rev/min at a pitch of {} mm), above the \
+                 {} mm/min the post allows (feed.max); choose a lower spindle speed",
+                self.plain(feed),
+                self.plain(rpm),
+                self.plain(pitch),
+                self.plain(max)
+            ));
+        }
+        let f = match post.cycles.tap_feed {
+            TapFeed::PerMinute => feed * self.unit,
+            TapFeed::PerRevolution => pitch * self.unit,
+        };
+        let pitch = pitch * self.unit;
+        let depth = c.retract_z - c.depth_z;
+        let mut out = Vec::new();
+        for (key, v) in [("F", f), ("CYCLE_F", f), ("CYCLE_PITCH", pitch)] {
+            let fmt = post.words.get(key).cloned().unwrap_or_default();
+            let fits = |d: u32| (as_written(v, &fmt, d) / v - 1.0).abs() * depth <= TAP_TOLERANCE;
+            let Some(d) = (fmt.decimals..=fmt.decimals.max(6)).find(|&d| fits(d)) else {
+                return no(format!(
+                    "the post cannot write {v} closely enough for the thread (words.{key})"
+                ));
+            };
+            self.dec_override.insert(key, d);
+            out.push((key, Val::Num(v)));
+        }
+        Ok(out)
+    }
+
+    /// A drilling cycle: native when the post has the kind's block, else
     /// expanded into moves (D10 §5).
     fn cycle(
         &mut self,
@@ -1648,66 +1824,156 @@ impl<'a> Emitter<'a> {
         c: &CycleParams,
         m: &MotionInfo,
     ) -> Result<(), Refusal> {
-        let post = &self.cp.post;
+        self.descent_left = false;
         let feed = tp.feeds.get(m.feed).or(Some(tp.feeds.plunge));
-        let native = post.cycles.enabled && post.cycles.supported.contains(&cycle_name(c.kind));
-        if !native {
-            self.close_cycle();
-            return self.expand_cycle(at, c, feed);
+        if !self.native_cycle(c) {
+            self.close_cycle(true);
+            return self.expand_cycle(tp, at, c, feed);
         }
+        let tap = c.kind == CycleKind::Tap;
+        let every_hole = self.every_hole(c.kind);
+        let returns = if every_hole {
+            CycleReturn::RPlane
+        } else {
+            self.cycle_return()
+        };
+        // The controller goes to the next hole straight, at the plane it
+        // returns to. A link the toolpath makes any other way ends the cycle
+        // and is written as it is (#99).
+        let (r, level) = (c.retract_z, self.cycle_level);
+        let point = !every_hole
+            && self.cycle_open == Some(*c)
+            && self
+                .cycle_hole
+                .is_some_and(|from| makes_links(&from, at, r, level, &self.pending_links));
+        let event = if point {
+            self.pending_links.clear();
+            "cycle_point"
+        } else {
+            if returns == CycleReturn::Initial
+                && let [.., p, q] = &self.pending_links[..]
+                && same_xy(p, q)
+                && same_place(q, at, r)
+                && p.xyz.z() > q.xyz.z()
+            {
+                // The last rapid down to the R plane is the cycle's own.
+                self.pending_links.pop();
+            }
+            self.close_cycle(true);
+            self.cycle_level = match returns {
+                CycleReturn::RPlane => r,
+                CycleReturn::Initial => self.start_level(at, r),
+            };
+            if every_hole && !self.last_pos.is_some_and(|p| same_place(&p, at, r)) {
+                self.motion("rapid", &at_z(at, r), None, Vec::new());
+            }
+            self.cycle_open = Some(*c);
+            cycle_name(c.kind).block()
+        };
         let u = self.unit;
         let mut extra = vec![
             ("CYCLE_Z", Val::Num(c.depth_z * u)),
             ("CYCLE_R", Val::Num(c.retract_z * u)),
         ];
-        if let Some(q) = c.peck {
-            extra.push(("CYCLE_Q", Val::Num(q * u)));
+        extra.push(("CYCLE_RETURN", Val::Text(returns.code().into())));
+        extra.push(("CYCLE_GAP", Val::Num(peck_gap(tp, c) * u)));
+        // A tap goes to its depth at once. The word is for a controller that
+        // would else use the peck of an earlier cycle (UCCNC): a whole number
+        // above the depth, so that rounding never leaves a second peck.
+        match c.peck {
+            Some(q) => extra.push(("CYCLE_Q", Val::Num(q * u))),
+            None if tap => extra.push(("CYCLE_Q", Val::Num(((r - c.depth_z) * u + 0.01).ceil()))),
+            None => {}
         }
-        if let Some(d) = c.dwell_s {
-            let d = self.dwell_in_range(d);
-            extra.push(("CYCLE_P", Val::Num(d)));
-            extra.push(("CYCLE_P_MS", Val::Num(d * 1000.0)));
-        }
-        if let Some(f) = feed {
-            // The move's own warning comes with its F word.
-            let max = self.cp.post.feed.max;
-            let f = if max > 0.0 { f.min(max) } else { f };
-            extra.push(("CYCLE_F", Val::Num(f * u)));
-        }
-        // The controller goes to the next hole straight, at the R plane
-        // (G99). A link the toolpath makes any other way, higher or round
-        // something, ends the cycle and is written as it is (#99).
-        let event = if self.cycle_open == Some(*c)
-            && self
-                .cycle_hole
-                .is_some_and(|from| on_r_plane(&from, at, c.retract_z, &self.pending_links))
-        {
-            self.pending_links.clear();
-            "cycle_point"
-        } else {
-            self.close_cycle();
-            self.cycle_open = Some(*c);
-            "cycle_start"
+        let dwell = match c.dwell_s {
+            Some(d) if self.writes_dwell(c) => self.dwell_in_range(d),
+            Some(_) => {
+                self.fall_back(
+                    WarningKind::DwellsDropped,
+                    Reason::msg("post-reason-tap-no-dwell"),
+                );
+                0.0
+            }
+            None => 0.0,
         };
+        extra.push(("CYCLE_P", Val::Num(dwell)));
+        extra.push(("CYCLE_P_MS", Val::Num(dwell * 1000.0)));
         self.cycle_hole = Some(*at);
-        self.cx
-            .insert("cycle.kind".into(), Value::Str(cycle_str(c.kind).into()));
-        self.motion(event, &at_z(at, c.depth_z), feed, extra);
+        for path in ["cycle.kind", "cycle.dwell"] {
+            self.cx.insert(path.into(), cycle_value(c, path));
+        }
+        if tap {
+            extra.extend(self.tap_words(tp, c)?);
+            if self.cp.post.cycles.tap_feed == TapFeed::PerRevolution && !self.per_revolution {
+                self.push_line("G95".into(), false, true);
+                self.per_revolution = true;
+            }
+            // Always written with the cycle, and again by the next cut.
+            self.last_word.remove("F");
+            self.feed = None;
+            self.motion(event, &at_z(at, c.depth_z), None, extra);
+            self.dec_override.clear();
+        } else {
+            if let Some(f) = feed {
+                // The move's own warning comes with its F word.
+                let max = self.cp.post.feed.max;
+                let f = if max > 0.0 { f.min(max) } else { f };
+                extra.push(("CYCLE_F", Val::Num(f * u)));
+            }
+            self.motion(event, &at_z(at, c.depth_z), feed, extra);
+        }
+        self.last_pos = Some(at_z(at, self.cycle_level));
+        if every_hole {
+            self.close_cycle(false);
+        }
         Ok(())
     }
 
-    fn close_cycle(&mut self) {
-        self.cycle_hole = None;
-        if self.cycle_open.take().is_some() {
-            self.block("cycle_end");
-            for p in std::mem::take(&mut self.pending_links) {
-                self.motion("rapid", &p, None, Vec::new());
+    /// The height a G98 cycle over `at` starts from: where the tool is,
+    /// over the hole and at the R plane `r` or above it. Where that is not
+    /// known, or the tool is elsewhere, it goes to the R plane first.
+    fn start_level(&mut self, at: &AxisPos, r: f64) -> f64 {
+        match self.last_pos {
+            Some(p) if same_xy(&p, at) && p.xyz.z() >= r - SAME => p.xyz.z(),
+            _ => {
+                self.motion("rapid", &at_z(at, r), None, Vec::new());
+                r
             }
+        }
+    }
+
+    /// Ends the cycle in effect and writes the links held back. The tool is
+    /// at the height the cycle returned to, where the toolpath has it at the
+    /// R plane: it goes there first, unless the move that follows (the
+    /// first link, else as `back_to_r` says) is straight up from the hole.
+    fn close_cycle(&mut self, back_to_r: bool) {
+        let hole = self.cycle_hole.take();
+        let (Some(c), Some(hole)) = (self.cycle_open.take(), hole) else {
+            return;
+        };
+        self.block("cycle_end");
+        // Even where the controller needs no code to end it, the cycle has
+        // moved the tool.
+        self.after_block();
+        if self.per_revolution {
+            self.push_line("G94".into(), false, true);
+            self.per_revolution = false;
+            self.last_word.remove("F");
+        }
+        self.last_pos = Some(at_z(&hole, self.cycle_level));
+        let links = std::mem::take(&mut self.pending_links);
+        let back = links.first().map_or(back_to_r, |p| !same_xy(p, &hole));
+        if back && self.cycle_level > c.retract_z + SAME {
+            self.motion("rapid", &at_z(&hole, c.retract_z), None, Vec::new());
+        }
+        for p in links {
+            self.motion("rapid", &p, None, Vec::new());
         }
     }
 
     fn expand_cycle(
         &mut self,
+        tp: &ToolpathJob,
         at: &AxisPos,
         c: &CycleParams,
         feed: Option<f64>,
@@ -1724,7 +1990,7 @@ impl<'a> Emitter<'a> {
             }
             CycleKind::Peck | CycleKind::ChipBreak if c.peck.is_some_and(|q| q > 0.0) => {
                 let q = c.peck.unwrap_or(0.0);
-                let gap = PECK_GAP.min(q / 2.0);
+                let gap = peck_gap(tp, c);
                 let mut reached = c.top_z;
                 loop {
                     if reached < c.top_z {
@@ -2193,6 +2459,7 @@ impl<'a> Emitter<'a> {
         self.render(&name, true);
         self.prev_event = Some(event.to_owned());
         self.event.clear();
+        self.last_pos = Some(*b);
     }
 
     /// Fires a non-motion block, then applies the safety rule.
@@ -2210,6 +2477,7 @@ impl<'a> Emitter<'a> {
         }
         self.motion_code = None;
         self.prev_event = None;
+        self.last_pos = None;
     }
 
     fn value(&self, key: &str) -> Option<&Val> {
@@ -2300,7 +2568,11 @@ impl<'a> Emitter<'a> {
                         match self.value(p).cloned() {
                             Some(Val::Num(n)) => {
                                 shown += usize::from(counts);
-                                text.push_str(&format_number(n, &default_fmt, dc));
+                                let mut f = default_fmt.clone();
+                                if let Some(&d) = self.dec_override.get(p.as_str()) {
+                                    f.decimals = d;
+                                }
+                                text.push_str(&format_number(n, &f, dc));
                             }
                             Some(Val::Text(s)) => {
                                 shown += 1;
@@ -2508,15 +2780,28 @@ fn index_turn(s: &SetupJob) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
-/// Whether every point of `links` lies on the straight move at height `r`
-/// from hole `from` to hole `to`, with the rotary axes still: the move a
-/// canned cycle makes between holes at its R plane (#99).
-fn on_r_plane(from: &AxisPos, to: &AxisPos, r: f64, links: &[AxisPos]) -> bool {
-    const TOL: f64 = 1e-6;
+/// `p` and `q` are over the same point of the part.
+fn same_xy(p: &AxisPos, q: &AxisPos) -> bool {
+    let (dx, dy) = (p.xyz.x() - q.xyz.x(), p.xyz.y() - q.xyz.y());
+    (dx * dx + dy * dy).sqrt() <= SAME
+}
+
+/// `p` is over `q`, at height `z`.
+fn same_place(p: &AxisPos, q: &AxisPos, z: f64) -> bool {
+    same_xy(p, q) && (p.xyz.z() - z).abs() <= SAME
+}
+
+/// Whether `links` are the moves a canned cycle makes from hole `from` to
+/// hole `to`, with the rotary axes still: from the R plane `r` straight up
+/// to `level`, the height it returns to, straight across, and straight down
+/// (#99, #86). In G99 `level` is the R plane, so every point lies on one
+/// line.
+fn makes_links(from: &AxisPos, to: &AxisPos, r: f64, level: f64, links: &[AxisPos]) -> bool {
     let (fx, fy) = (from.xyz.x(), from.xyz.y());
     let (dx, dy) = (to.xyz.x() - fx, to.xyz.y() - fy);
     let len2 = dx * dx + dy * dy;
     let still = |p: &AxisPos| p.a == to.a && p.b == to.b;
+    let mut last = at_z(from, r);
     still(from)
         && links.iter().all(|p| {
             let (px, py) = (p.xyz.x() - fx, p.xyz.y() - fy);
@@ -2526,26 +2811,64 @@ fn on_r_plane(from: &AxisPos, to: &AxisPos, r: f64, links: &[AxisPos]) -> bool {
                 0.0
             };
             let (ex, ey) = (px - along * dx, py - along * dy);
-            (p.xyz.z() - r).abs() <= TOL && (ex * ex + ey * ey).sqrt() <= TOL && still(p)
+            let (z, pz) = (last.xyz.z(), p.xyz.z());
+            let path = if same_place(p, &last, z) {
+                true
+            } else if same_xy(p, &last) {
+                // Up over the first hole, or down over the second.
+                let way = same_xy(p, from) && pz > z || same_xy(p, to) && pz < z;
+                way && pz >= r - SAME && pz <= level + SAME
+            } else {
+                (z - level).abs() <= SAME && (pz - level).abs() <= SAME
+            };
+            last = *p;
+            path && (ex * ex + ey * ey).sqrt() <= SAME && still(p)
         })
+}
+
+/// `v` as format `fmt` with `decimals` writes it, in its own unit.
+fn as_written(v: f64, fmt: &WordFmt, decimals: u32) -> f64 {
+    round_dec(v * fmt.scale, decimals) / fmt.scale
+}
+
+/// How far the drill backs off between pecks, mm: the toolpath's own for a
+/// chip break, and at most half the peck.
+fn peck_gap(tp: &ToolpathJob, c: &CycleParams) -> f64 {
+    let gap = match (c.kind, tp.chip_break_retract) {
+        (CycleKind::ChipBreak, Some(g)) if g > 0.0 => g,
+        _ => PECK_GAP,
+    };
+    c.peck.map_or(gap, |q| gap.min(q / 2.0))
+}
+
+/// The conditions of a cycle block, for a cycle that is not written yet.
+struct CycleContext<'a> {
+    cx: &'a BTreeMap<String, Value>,
+    c: &'a CycleParams,
+}
+
+impl Context for CycleContext<'_> {
+    fn get(&self, path: &str) -> Option<Value> {
+        match path {
+            "cycle.kind" | "cycle.dwell" => Some(cycle_value(self.c, path)),
+            _ => Context::get(self.cx, path),
+        }
+    }
+}
+
+/// `cycle.kind`, or `cycle.dwell` (seconds, 0 for none), of `c`.
+fn cycle_value(c: &CycleParams, path: &str) -> Value {
+    if path == "cycle.kind" {
+        Value::Str(cycle_name(c.kind).as_str().into())
+    } else {
+        Value::Num(c.dwell_s.unwrap_or(0.0))
+    }
 }
 
 fn at_z(p: &AxisPos, z: f64) -> AxisPos {
     AxisPos {
         xyz: Point3::new(p.xyz.x(), p.xyz.y(), z),
         ..*p
-    }
-}
-
-fn cycle_str(k: CycleKind) -> &'static str {
-    match k {
-        CycleKind::Drill => "drill",
-        CycleKind::Spot => "spot",
-        CycleKind::Peck => "peck",
-        CycleKind::ChipBreak => "chip_break",
-        CycleKind::Tap => "tap",
-        CycleKind::Ream => "ream",
-        CycleKind::Bore => "bore",
     }
 }
 
