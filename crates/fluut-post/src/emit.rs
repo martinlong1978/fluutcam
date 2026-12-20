@@ -27,7 +27,7 @@ use crate::options::OptionValue;
 use crate::post::{
     ArcPlane, BLEND_TOLERANCE, BlendTolerance, CYCLE_RETURN, CentreMode, CommentStyle, CoolantKind,
     CycleName, CycleReturn, G28Meaning, LengthMethod, O_NUMBER, OptionalStopMethod, PATH_CONTROL,
-    ParkMethod, RotaryMethod, SPINDLE_START_DELAY, TapFeed, Units, When, WordFmt,
+    ParkMethod, RotaryMethod, SPINDLE_START_DELAY, TapFeed, When, WordFmt,
 };
 use crate::template::{CompiledLine, CompiledPost, Tok};
 use crate::text::{self, Context as Place, USER_TEXT};
@@ -35,7 +35,7 @@ use fluut_geom::{Aabb3, Point3};
 use fluut_model::machine::ToolChangeStyle;
 use fluut_path::{
     AxisPos, CompSide, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, Segment,
-    linearize,
+    linearize, turned_length,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -581,6 +581,16 @@ impl<'a> Emitter<'a> {
     /// The header of every file, then its path control (#85).
     fn header(&mut self) {
         self.block("header");
+        // A controller left in inverse time by an earlier program would run
+        // the first cut in no time (#116).
+        if self.cp.post.inverse_time()
+            && !self.lines.iter().any(|l| {
+                let code = l.split(';').next().unwrap_or("");
+                crate::dialect::codes_in(code).iter().any(|c| c == "G94")
+            })
+        {
+            self.push_line("G94".into(), false, true);
+        }
         self.path_control();
     }
 
@@ -803,6 +813,7 @@ impl<'a> Emitter<'a> {
     /// coolant restored, …, footer, `program_end`. The tool stays loaded,
     /// and the rotary axis is clamped between the files.
     fn split_file(&mut self, setup: &SetupJob) {
+        self.leave_inverse_time();
         self.clamp_axis();
         self.block("footer");
         self.file_end();
@@ -1506,6 +1517,7 @@ impl<'a> Emitter<'a> {
                 self.block("coolant_on");
             }
         }
+        self.check_linear_only(tp).map_err(err)?;
         self.block("toolpath_start");
         // The result starts where the tool must be (D10 §4.7): rapid there
         // first, so the first move never runs from wherever the tool change
@@ -1601,11 +1613,14 @@ impl<'a> Emitter<'a> {
             self.descent_left = true;
             return Ok(());
         }
-        if !matches!(seg, Segment::Rotary { .. } | Segment::Marker { .. }) {
+        // Only a turn is written in inverse time: a manual NC item's own code
+        // must find G94, and so must the operator at a stop (#116).
+        if !matches!(seg, Segment::Rotary { .. }) && !turns_while_cutting(seg) {
             self.leave_inverse_time();
         }
         self.clamp_for(seg);
         match seg {
+            Segment::Line { a, b, m } if turns_while_cutting(seg) => self.rotary(tp, a, b, m),
             Segment::Line { a, b, m } => {
                 let event = self.classify_line(a, b, m.motion, m.feed);
                 let feed = tp.feeds.get(m.feed);
@@ -1634,7 +1649,7 @@ impl<'a> Emitter<'a> {
                 );
                 self.linear(tp, seg)
             }
-            Segment::Rotary { a, b, radius, m } => self.rotary(tp, seg, a, b, *radius, m),
+            Segment::Rotary { a, b, m, .. } => self.rotary(tp, a, b, m),
             Segment::Cycle { at, cycle, m } => self.cycle(tp, at, cycle, m),
             Segment::Marker { kind } => {
                 self.marker(kind);
@@ -1655,15 +1670,16 @@ impl<'a> Emitter<'a> {
         self.comp = side;
     }
 
-    /// A rotary move (spec 05 §5.7): split above `max_angle_per_line`, feed
-    /// converted per `feed.rotary_method`.
+    /// A rotary move (spec 05 §5.7): split above `max_angle_per_line`, and
+    /// each line's F written per `feed.rotary_method`. F comes from the time
+    /// the toolpath means for the line: the way of the tool tip on the part,
+    /// between the positions as they are written, at the toolpath's feed
+    /// (#116).
     fn rotary(
         &mut self,
         tp: &ToolpathJob,
-        seg: &Segment,
         a: &AxisPos,
         b: &AxisPos,
-        radius: f64,
         m: &MotionInfo,
     ) -> Result<(), Refusal> {
         let post = &self.cp.post;
@@ -1673,64 +1689,198 @@ impl<'a> Emitter<'a> {
                 "rotary moves need a post with rotary.enabled",
             ));
         }
-        let method = post.feed.rotary_method;
-        let turn = |x: Option<f64>, y: Option<f64>| (y.unwrap_or(0.0) - x.unwrap_or(0.0)).abs();
-        let angle = turn(a.a, b.a).max(turn(a.b, b.b));
-        let n = ((angle / post.rotary.max_angle_per_line) - 1e-9)
-            .ceil()
-            .max(1.0) as usize;
-        let piece_len = seg.length() / n as f64;
-        let feed = tp.feeds.get(m.feed);
-        // A controller reads F as length per minute where X, Y or Z moves
-        // too. Degrees per minute would be taken for inches per minute, far
-        // too fast (#88).
-        if feed.is_some()
-            && method == RotaryMethod::Degrees
-            && post.output.units == Units::Inch
-            && angle > 0.0
-            && a.xyz.distance(b.xyz) > 1e-9
-        {
+        let ends = self.turn_ends(a, b);
+        let Some(feed) = cutting_feed(tp, m) else {
+            for p in &ends {
+                self.motion("rapid", p, None, Vec::new());
+            }
+            // The next linear move restates its feed through feed_change.
+            self.feed = None;
+            return Ok(());
+        };
+        if !(feed > 0.0 && feed.is_finite()) {
             return Err(refuse(
-                Capability::Rotary,
-                "in an inch program, a cut that turns the rotary axis and moves X, Y or Z at \
-                 once needs feed.rotary_method = \"inverse_time\" in the post: the controller \
-                 would read its feed in degrees per minute as inches per minute",
+                Capability::RotaryFeed,
+                "a cut that turns the rotary axis needs a feed above 0",
             ));
         }
-        if feed.is_some() && method == RotaryMethod::InverseTime && !self.inverse_time {
-            self.push_line("G93".into(), false, true);
-            self.inverse_time = true;
-            self.last_word.remove("F");
-        }
-        for k in 1..=n {
-            let p = if k == n {
-                *b
-            } else {
-                lerp(a, b, k as f64 / n as f64)
+        let method = post.feed.rotary_method;
+        let scale = post.words.get("F").map_or(1.0, |w| w.scale);
+        let mut from = *a;
+        for p in &ends {
+            let t = self.turn_as_written(&from, p);
+            from = *p;
+            // Rounded to the post's decimals it goes nowhere: the next line
+            // starts where this one would have, and makes its way too.
+            let Some(minutes) = t.minutes(feed) else {
+                continue;
             };
-            let mut extra = Vec::new();
-            if let Some(f) = feed {
-                let fv = match method {
-                    RotaryMethod::Degrees if radius > 0.0 => {
-                        f / radius * 180.0 / std::f64::consts::PI
-                    }
-                    RotaryMethod::InverseTime if piece_len > 0.0 => f / piece_len,
-                    _ => f * self.unit,
-                };
-                extra.push(("F", Val::Num(fv)));
-                if method == RotaryMethod::InverseTime {
-                    extra.push(("FI", Val::Num(fv)));
+            let f = match method {
+                // Not a feed in the post's units: its scale does not apply.
+                RotaryMethod::InverseTime => 1.0 / minutes / scale,
+                RotaryMethod::Degrees if t.angle > 0.0 && t.linear > 0.0 => {
+                    return Err(refuse(
+                        Capability::RotaryFeed,
+                        "a cut turns the rotary axis and moves X, Y or Z at once, and the post \
+                         writes its feed in degrees per minute (feed.rotary_method = \
+                         \"degrees\"): the controller would read that as units per minute along \
+                         X, Y and Z, and turn the axis far too fast; set feed.rotary_method = \
+                         \"inverse_time\" in the post",
+                    ));
                 }
-            }
-            // Inverse time needs F on every block (RS-274/NGC 3.5.19).
-            if self.inverse_time {
+                RotaryMethod::Degrees if t.angle > 0.0 => t.angle / minutes,
+                RotaryMethod::Degrees | RotaryMethod::LinearOnly => feed * self.unit,
+            };
+            if method == RotaryMethod::InverseTime {
+                if !self.inverse_time {
+                    self.push_line("G93".into(), false, true);
+                    self.inverse_time = true;
+                }
+                // Inverse time needs F on every line that cuts (RS-274/NGC
+                // 3.5.19).
                 self.last_word.remove("F");
+                self.last_word.remove("FI");
             }
-            let event = if feed.is_none() { "rapid" } else { "rotary" };
-            self.motion(event, &p, None, extra);
+            let mut extra = vec![("F", Val::Num(f))];
+            self.keep_digits("F", f);
+            if method == RotaryMethod::InverseTime {
+                extra.push(("FI", Val::Num(1.0 / minutes)));
+                self.keep_digits("FI", 1.0 / minutes);
+            }
+            self.motion("rotary", p, None, extra);
+            self.dec_override.clear();
         }
         // The next linear move restates its feed through feed_change.
         self.feed = None;
+        Ok(())
+    }
+
+    /// The ends of the lines a turn from `a` to `b` is written as: each
+    /// turns at most `rotary.max_angle_per_line`.
+    fn turn_ends(&self, a: &AxisPos, b: &AxisPos) -> Vec<AxisPos> {
+        let turn = |x: Option<f64>, y: Option<f64>| (y.unwrap_or(0.0) - x.unwrap_or(0.0)).abs();
+        let angle = turn(a.a, b.a).max(turn(a.b, b.b));
+        let n = ((angle / self.cp.post.rotary.max_angle_per_line) - 1e-9)
+            .ceil()
+            .max(1.0) as usize;
+        let mut ends: Vec<AxisPos> = (1..n).map(|k| lerp(a, b, k as f64 / n as f64)).collect();
+        ends.push(*b);
+        ends
+    }
+
+    /// The line from `a` to `b` as the controller runs it: between the
+    /// positions rounded to the post's decimals.
+    fn turn_as_written(&self, a: &AxisPos, b: &AxisPos) -> Turn {
+        let words = &self.cp.post.words;
+        let round = |key: &str, v: f64, u: f64| match words.get(key) {
+            Some(f) => as_written(v * u, f, f.decimals) / u,
+            None => v,
+        };
+        let at = |p: &AxisPos| AxisPos {
+            xyz: Point3::new(
+                round("X", p.xyz.x(), self.unit),
+                round("Y", p.xyz.y(), self.unit),
+                round("Z", p.xyz.z(), self.unit),
+            ),
+            a: p.a
+                .map(|v| round(self.job.machine.rotary.letter.as_str(), v, 1.0)),
+            b: p.b,
+        };
+        let (a, b) = (at(a), at(b));
+        Turn {
+            tip: turned_length(&a, &b),
+            linear: a.xyz.distance(b.xyz),
+            angle: (b.a.unwrap_or(0.0) - a.a.unwrap_or(0.0)).abs(),
+        }
+    }
+
+    /// Gives the feed word `key` as many decimals for this move as the
+    /// number `v` needs to be within 0.1 % of itself (#116). A slow move in
+    /// inverse time has an F far below 1.
+    fn keep_digits(&mut self, key: &'static str, v: f64) {
+        let units = self.cp.post.output.units;
+        let fmt = match self.cp.post.words.get(key) {
+            Some(f) => f.clone(),
+            None => WordFmt {
+                decimals: units.decimals(),
+                ..WordFmt::default()
+            },
+        };
+        let mut d = fmt.decimals;
+        while (as_written(v, &fmt, d) - v).abs() > 1e-3 * v.abs() && d < MAX_FEED_DECIMALS {
+            d += 1;
+        }
+        if d > fmt.decimals {
+            self.dec_override.insert(key, d);
+        }
+    }
+
+    /// `feed.rotary_method = "linear_only"` (imported posts) writes the
+    /// feed as it is, and the controller counts it along X, Y and Z alone
+    /// where one of them moves, else in degrees per minute. Refuses the
+    /// toolpath where a cut would run more than [`TOO_FAST`] times faster
+    /// than it means, and warns where one runs faster at all (#116).
+    fn check_linear_only(&mut self, tp: &ToolpathJob) -> Result<(), Refusal> {
+        let post = &self.cp.post;
+        if !post.rotary.enabled || post.feed.rotary_method != RotaryMethod::LinearOnly {
+            return Ok(());
+        }
+        // The fastest turn asked for and the one meant, rev/min, of the cuts
+        // above each limit, and how many there are.
+        let mut over = [(FASTER, 0.0, 0.0, 0), (TOO_FAST, 0.0, 0.0, 0)];
+        for seg in tp.result.segments().filter(|s| turns_while_cutting(s)) {
+            let (Some(a), Some(b), Some(m)) = (seg.start(), seg.end(), seg.motion()) else {
+                continue;
+            };
+            let Some(feed) = cutting_feed(tp, m).filter(|f| *f > 0.0) else {
+                continue;
+            };
+            let mut from = *a;
+            for p in self.turn_ends(a, b) {
+                let t = self.turn_as_written(&from, &p);
+                from = p;
+                let Some(meant) = t.minutes(feed).filter(|_| t.angle > 0.0) else {
+                    continue;
+                };
+                let takes = if t.linear > 0.0 {
+                    t.linear / feed
+                } else {
+                    t.angle / (feed * self.unit)
+                };
+                let asked = t.angle / 360.0 / takes;
+                for (limit, worst, right, count) in &mut over {
+                    if meant > takes * *limit {
+                        *count += 1;
+                        if asked > *worst {
+                            (*worst, *right) = (asked, t.angle / 360.0 / meant);
+                        }
+                    }
+                }
+            }
+        }
+        let [(_, asked, meant, count), (_, far_asked, far_meant, far)] = over;
+        if far > 0 {
+            return Err(refuse(
+                Capability::RotaryFeed,
+                format!(
+                    "the post writes the feed of a rotary cut as it is (feed.rotary_method = \
+                     \"linear_only\"), and the controller does not count the turn in it: a cut \
+                     would turn the axis at {} rev/min, where {} rev/min is meant; set \
+                     feed.rotary_method = \"inverse_time\" in the post",
+                    rpm_text(far_asked),
+                    rpm_text(far_meant)
+                ),
+            ));
+        }
+        for _ in 0..count {
+            self.fall_back(
+                WarningKind::RotaryCutsFaster,
+                Reason::Message {
+                    id: "post-reason-rotary-linear-only",
+                    args: vec![("asked", rpm_text(asked)), ("meant", rpm_text(meant))],
+                },
+            );
+        }
         Ok(())
     }
 
@@ -2782,6 +2932,54 @@ impl<'a> Emitter<'a> {
         }
         self.lines.push(text);
     }
+}
+
+/// The most decimals [`Emitter::keep_digits`] gives an F: enough for every
+/// number above 0, so that F is never written as 0.
+const MAX_FEED_DECIMALS: u32 = 330;
+
+/// With `feed.rotary_method = "linear_only"`, how many times faster than
+/// the toolpath means a cut may run before it is warned about, and before
+/// the toolpath is refused (#116).
+const FASTER: f64 = 1.01;
+const TOO_FAST: f64 = 2.0;
+
+/// A line that turns the rotary axis, as it is written.
+struct Turn {
+    /// The way of the tool tip on the part, mm.
+    tip: f64,
+    /// The way along X, Y and Z, mm.
+    linear: f64,
+    /// The turn, degrees.
+    angle: f64,
+}
+
+impl Turn {
+    /// How long the line takes at `feed` mm/min on the part; `None` for a
+    /// line that moves nothing. A tip on the axis has no way to go, and
+    /// turns as many degrees per minute as its feed has mm.
+    fn minutes(&self, feed: f64) -> Option<f64> {
+        let way = if self.tip > 0.0 { self.tip } else { self.angle };
+        (way > 0.0).then(|| way / feed)
+    }
+}
+
+/// The feed `m` cuts at, mm/min; `None` for a rapid.
+fn cutting_feed(tp: &ToolpathJob, m: &MotionInfo) -> Option<f64> {
+    if m.motion == Motion::Rapid {
+        return None;
+    }
+    tp.feeds.get(m.feed)
+}
+
+/// A speed of the rotary axis for a message.
+fn rpm_text(v: f64) -> String {
+    let decimals = if v >= 100.0 { 0 } else { 2 };
+    let f = WordFmt {
+        decimals,
+        ..WordFmt::default()
+    };
+    format_number(v, &f, ".")
 }
 
 /// `seg` turns the rotary axis at a feed: the axis cannot be clamped for it.

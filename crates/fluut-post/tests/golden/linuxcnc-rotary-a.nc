@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/linuxcnc-rotary-a)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6, fluut/mixin/rotary-a@1.1, test/linuxcnc-rotary-a@1.0)
-(Post hash: sha256:a871246c219a9be385e79c79760d977631a96e4b405a40254f4d67c713cde134)
+(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6, fluut/mixin/rotary-a@1.2, test/linuxcnc-rotary-a@1.0)
+(Post hash: sha256:a0f91b75eee09695d4e2ac6b4990f934ac7b1496a7381fd66b5ada0dea92d08f)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01
@@ -112,12 +112,14 @@ M9
 G0 X0 Y0 Z30 A0
 G0 Z15
 G1 Z10 F300
-G1 A90 F5729.6
-G1 A180
-G1 A270
-G1 A360
-G1 X10 A450
-G1 X20 A540
+G93
+G1 A90 F63.7
+G1 A180 F63.7
+G1 A270 F63.7
+G1 A360 F63.7
+G1 X10 A450 F53.7
+G1 X20 A540 F53.7
+G94
 G0 Z30
 M5
 M30

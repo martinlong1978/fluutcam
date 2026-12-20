@@ -969,13 +969,12 @@ fn linuxcnc_rotary_b_and_c() {
 /// in inches.
 #[test]
 fn inch_programs() {
-    let inverse = "[feed]\nrotary_method = 'inverse_time'";
-    for (parent, extra) in [("linuxcnc", ""), ("grbl", ""), ("linuxcnc-4x", inverse)] {
+    for parent in ["linuxcnc", "grbl", "linuxcnc-4x"] {
         let mut s = builtin_store();
         let id = format!("test/{parent}-inch");
         s.insert_toml(&format!(
             "id = '{id}'\nversion = '1.0'\nextends = 'fluut/{parent}@1'\n\
-             mixins = ['fluut/mixin/inch@1']\n{extra}"
+             mixins = ['fluut/mixin/inch@1']"
         ))
         .unwrap();
         let base = format!("fluut/{parent}");

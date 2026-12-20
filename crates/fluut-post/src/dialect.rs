@@ -34,7 +34,7 @@ use crate::capability::Capability;
 use crate::options::OptionType;
 use crate::post::{
     Characters, CommentStyle, Comments, CycleName, CycleReturn, Dialect, G28Meaning, G30Meaning,
-    LengthMethod, O_NUMBER, PATH_CODES, Post, RotaryMethod, TapFeed, Units,
+    LengthMethod, O_NUMBER, PATH_CODES, Post, TapFeed, Units,
 };
 use crate::template::{Tok, tokenize_with, word_names};
 use std::collections::{BTreeMap, BTreeSet};
@@ -173,9 +173,9 @@ pub fn governed(post: &Post) -> Vec<Governed> {
     );
     add(
         g("G93"),
-        Capability::Rotary,
+        Capability::RotaryFeed,
         "feed.rotary_method",
-        post.feed.rotary_method == RotaryMethod::InverseTime,
+        post.inverse_time(),
     );
     add(
         m("M6"),
@@ -437,6 +437,11 @@ impl Checker {
             max_line_length: post.output.max_line_length,
             decimal: post.output.decimal_char.chars().next().unwrap_or('.'),
         };
+        // The engine goes back to G94 after a rotary cut, which an imported
+        // post may not list (#116).
+        if post.inverse_time() {
+            c.g.insert("G94".to_owned());
+        }
         for gv in governed(post) {
             let listed = match &gv.item {
                 Item::G(x) => c.g.contains(x),

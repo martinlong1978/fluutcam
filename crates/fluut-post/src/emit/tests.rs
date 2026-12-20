@@ -768,22 +768,28 @@ fn after<'a>(l: &'a [String], marker: &str) -> &'a [String] {
 
 #[test]
 fn rotary_feed_methods() {
-    let deg = all_lines(&[ROTARY], half_turn_then_line());
+    let deg = all_lines(
+        &[ROTARY, "[feed]\nrotary_method = 'degrees'"],
+        half_turn_then_line(),
+    );
     // 180° split at 90° per line; F = 1000 / 10 · 180/π deg/min.
     assert_eq!(
         &after(&deg, "G0 X0 Y0 Z10 A0")[..3],
         ["G1 A90 F5730", "G1 A180", "G1 X5 F1000"]
     );
 
-    let inv = all_lines(
+    // Each 90° piece is 5π mm long: F = 1000 / 15.708 per minute, with a
+    // decimal more than the post's F has (#116). It is the default.
+    for extra in [
+        &[ROTARY][..],
         &[ROTARY, "[feed]\nrotary_method = 'inverse_time'"],
-        half_turn_then_line(),
-    );
-    // Each 90° piece is 5π mm long: F = 1000 / 15.708 per minute.
-    assert_eq!(
-        &after(&inv, "G0 X0 Y0 Z10 A0")[..5],
-        ["G93", "G1 A90 F64", "G1 A180 F64", "G94", "G1 X5 F1000"]
-    );
+    ] {
+        let inv = all_lines(extra, half_turn_then_line());
+        assert_eq!(
+            &after(&inv, "G0 X0 Y0 Z10 A0")[..5],
+            ["G93", "G1 A90 F63.7", "G1 A180 F63.7", "G94", "G1 X5 F1000"]
+        );
+    }
 
     let lin = all_lines(
         &[ROTARY, "[feed]\nrotary_method = 'linear_only'"],

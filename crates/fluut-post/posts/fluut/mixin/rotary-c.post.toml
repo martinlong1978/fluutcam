@@ -5,7 +5,7 @@
 # rotary axis must have too.
 format  = "fluut.post/1"
 id      = "fluut/mixin/rotary-c"
-version = "1.0"
+version = "1.1"
 name    = "Rotary C axis"
 
 [dialect]
@@ -18,6 +18,14 @@ when   = "changed"
 [rotary]
 enabled            = true
 max_angle_per_line = 90
+
+# F on a cut that turns the axis (#116): inverse time, G93, where F is one
+# over the minutes the line takes. Degrees per minute ("degrees") is right
+# only where the axis moves alone: where X, Y or Z moves too, the controller
+# reads F as units per minute along them, and would turn the part far too
+# fast.
+[feed]
+rotary_method = "inverse_time"
 
 [blocks.rapid]
 lines = ["G0 [X] [Y] [Z] [C]"]

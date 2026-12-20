@@ -548,7 +548,7 @@ fn refusal(r: Result<PostOutput, EmitError>) -> String {
         matches!(
             &e,
             EmitError::Refused {
-                capability: Capability::Rotary,
+                capability: Capability::Rotary | Capability::RotaryFeed,
                 ..
             }
         ),
@@ -675,12 +675,18 @@ fn a_listed_rotary_axis_must_be_written() {
     }
 }
 
-/// F in degrees per minute has no unit to convert, but a controller reads
-/// it as inches per minute where a linear axis moves too: such a cut is
-/// refused in an inch program, unless it is in inverse time (#88).
+/// A controller reads F in degrees per minute as units per minute where a
+/// linear axis moves too: such a cut is refused in mm and in inches, unless
+/// it is in inverse time (#88, #116).
 #[test]
-fn an_inch_program_does_not_turn_and_move_in_degrees_per_minute() {
-    let inch = "[output]\nunits = 'inch'\n[feed]\nrotary_method = ";
+fn no_cut_turns_and_moves_in_degrees_per_minute() {
+    for unit in ["mm", "inch"] {
+        no_cut_turns_and_moves(unit);
+    }
+}
+
+fn no_cut_turns_and_moves(unit: &str) {
+    let inch = format!("[output]\nunits = '{unit}'\n[feed]\nrotary_method = ");
     let mut j = turned(RotaryLetter::A);
     j.setups.remove(0);
     let helix = one_pass(path(
@@ -691,12 +697,12 @@ fn an_inch_program_does_not_turn_and_move_in_degrees_per_minute() {
     let degrees = with_mixins("a", &format!("{inch}'degrees'")).unwrap();
     let e = refusal(post(&j, &degrees));
     assert!(
-        e.contains("toolpath \"T\"") && e.contains("needs feed.rotary_method = \"inverse_time\""),
+        e.contains("toolpath \"T\"") && e.contains("set feed.rotary_method = \"inverse_time\""),
         "{e}"
     );
     let inverse = with_mixins("a", &format!("{inch}'inverse_time'")).unwrap();
     let g = post(&j, &inverse).unwrap().files[0].clone();
-    assert!(g.contains("\nG20\n") && g.contains("\nG93\n"), "{g}");
+    assert!(g.contains("\nG93\n"), "{g}");
     // Turning alone is in degrees per minute, whatever the unit.
     let m = MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01);
     let spin = one_pass(vec![Segment::Rotary {
@@ -707,8 +713,327 @@ fn an_inch_program_does_not_turn_and_move_in_degrees_per_minute() {
     }]);
     j.setups[0].toolpaths = vec![toolpath("T", 1, spin)];
     let f = |g: &str| g.lines().find_map(|l| word(l, 'F'));
-    let mm = with_mixins("a", "").unwrap();
+    let mm = with_mixins("a", "[feed]\nrotary_method = 'degrees'").unwrap();
     let a = f(&post(&j, &mm).unwrap().files[0]).unwrap();
     let b = f(&post(&j, &degrees).unwrap().files[0]).unwrap();
-    assert!((a - b).abs() < 0.1, "{a} {b}");
+    assert!((a / b - 1.0).abs() < 1e-3, "{a} {b}");
+}
+
+/// The program of the cuts `to` in one pass from `from`, at `feed`, with
+/// the rotary post `ROT` and the layers `extra`.
+fn cutting(
+    from: AxisPos,
+    to: &[AxisPos],
+    feed: f64,
+    extra: &[&str],
+) -> Result<PostOutput, EmitError> {
+    let to: Vec<_> = to.iter().map(|&p| (Motion::Cut, FeedRef::Cut, p)).collect();
+    let mut t = toolpath("Wrap", 1, one_pass(path(from, &to)));
+    t.feeds.cut = feed;
+    let mut layers = vec![ROT];
+    layers.extend(extra);
+    let j = rot_job(
+        vec![setup(SetupKind::Rotary, None, vec![t])],
+        RotaryOut::default(),
+    );
+    post(&j, &compiled_stack(&layers))
+}
+
+/// The cutting lines of a program.
+fn cut_lines(out: &PostOutput) -> Vec<&str> {
+    let lines = out.files.iter().flat_map(|f| f.lines());
+    lines.filter(|l| l.starts_with("G1")).collect()
+}
+
+const DEGREES: &str = "[feed]\nrotary_method = 'degrees'";
+const LINEAR: &str = "[feed]\nrotary_method = 'linear_only'";
+
+#[test]
+fn the_f_of_inverse_time_has_the_digits_it_needs() {
+    let at = |a| ax(0.0, 0.0, 10.0, Some(a));
+    // The post writes F without decimals. A quarter turn is 15.708 mm long.
+    for (feed, want) in [
+        (0.001, "G1 A90 F0.0000637"),
+        (0.5, "G1 A90 F0.0318"),
+        (20.0, "G1 A90 F1.273"),
+        (1000.0, "G1 A90 F63.7"),
+        (20_000.0, "G1 A90 F1273"),
+    ] {
+        let out = cutting(at(0.0), &[at(90.0)], feed, &[]).unwrap();
+        assert_eq!(cut_lines(&out), [want]);
+    }
+    // A tiny move has a large F, written out in full.
+    let out = cutting(at(0.0), &[at(0.001)], 50_000.0, &[]).unwrap();
+    assert_eq!(cut_lines(&out), ["G1 A0.001 F286478898"]);
+    // A line and the word [FI] keep theirs.
+    let fi = "[words.FI]\nprefix = 'F'\n[blocks.rotary]\nlines = ['G1 [X] [Y] [Z] [A] [FI]']";
+    let out = cutting(
+        at(0.0),
+        &[at(90.0), ax(5.0, 0.0, 10.0, Some(90.0))],
+        0.5,
+        &[fi],
+    )
+    .unwrap();
+    assert_eq!(cut_lines(&out)[0], "G1 A90 F0.0318");
+    // A scale of the feed word is for units per minute, not for times.
+    let scaled = "[words.F]\nscale = 0.5";
+    let out = cutting(at(0.0), &[at(90.0)], 1000.0, &[scaled]).unwrap();
+    assert_eq!(cut_lines(&out), ["G1 A90 F63.7"]);
+}
+
+#[test]
+fn a_rotary_cut_without_a_feed_is_refused() {
+    let at = |a| ax(0.0, 0.0, 10.0, Some(a));
+    for extra in [&[][..], &[DEGREES]] {
+        let e = refusal(cutting(at(0.0), &[at(90.0)], 0.0, extra));
+        assert!(e.contains("needs a feed above 0"), "{e}");
+    }
+}
+
+/// A cut shorter than the decimals is not written: a line in inverse time
+/// with F and no axis is no move. The next cut makes its way too, and takes
+/// its time.
+#[test]
+fn a_cut_that_rounds_to_nothing_is_left_to_the_next() {
+    let at = |a| ax(0.0, 0.0, 10.0, Some(a));
+    let steps = [at(0.0002), at(0.0004), at(90.0)];
+    let out = cutting(at(0.0), &steps, 1000.0, &[]).unwrap();
+    assert_eq!(cut_lines(&out), ["G1 A90 F63.7"]);
+    // A tip on the axis has no way on the part: the turn is in degrees per
+    // minute, not over in no time.
+    let on = |a| ax(0.0, 0.0, 0.0, Some(a));
+    let out = cutting(on(0.0), &[on(90.0)], 900.0, &[]).unwrap();
+    assert_eq!(cut_lines(&out), ["G1 A90 F10"]);
+}
+
+/// Every cut is in the feed mode its F is written for, and G94 is back
+/// before anything that is not a rotary cut: a line, a canned cycle, a
+/// manual NC item, the end of the toolpath, a tool change and the end of a
+/// file (#116).
+#[test]
+fn per_minute_feed_is_back_after_the_rotary_cuts() {
+    let cp = with_mixins("a", "").unwrap();
+    let at = |x, z, a| ax(x, 0.0, z, Some(a));
+    let cut = |b| (Motion::Cut, FeedRef::Cut, b);
+    let mut segs = path(
+        at(0.0, 10.0, 0.0),
+        &[
+            cut(at(0.0, 10.0, 90.0)),
+            (Motion::Rapid, FeedRef::Rapid, at(0.0, 10.0, 180.0)),
+            cut(at(1.0, 10.0, 270.0)),
+            cut(at(5.0, 10.0, 270.0)),
+            cut(at(6.0, 10.0, 360.0)),
+        ],
+    );
+    // The generators write a rapid that turns as a rotary move.
+    segs[1] = Segment::Rotary {
+        a: at(0.0, 10.0, 90.0),
+        b: at(0.0, 10.0, 180.0),
+        radius: 10.0,
+        m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.01),
+    };
+    let m = MotionInfo::new(Motion::Plunge, FeedRef::Plunge, 0.01);
+    segs.push(Segment::Cycle {
+        at: at(6.0, 10.0, 360.0),
+        cycle: CycleParams {
+            kind: CycleKind::Drill,
+            top_z: 9.0,
+            depth_z: 2.0,
+            retract_z: 10.0,
+            peck: None,
+            dwell_s: None,
+        },
+        m,
+    });
+    segs.extend(path(at(6.0, 10.0, 360.0), &[cut(at(6.0, 10.0, 450.0))]));
+    segs.push(Segment::Marker {
+        kind: MarkerKind::PassThrough("G1 X7 F100".into()),
+    });
+    segs.extend(path(at(6.0, 10.0, 450.0), &[cut(at(6.0, 10.0, 540.0))]));
+    let tps = vec![
+        toolpath("One", 1, one_pass(segs.clone())),
+        toolpath("Two", 2, one_pass(segs)),
+    ];
+    let j = rot_job(
+        vec![setup(SetupKind::Rotary, None, tps)],
+        RotaryOut::default(),
+    );
+    let out = post(&j, &cp).unwrap();
+    let g = &out.files[0];
+    let (mut inverse, mut seen) = (None, 0);
+    for l in g.lines().filter(|l| !l.starts_with('(')) {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        let has = |w: &str| words.contains(&w);
+        let letter = |c: char| words.iter().any(|w| w.starts_with(c));
+        if has("G93") {
+            inverse = Some(true);
+        } else if has("G94") {
+            inverse = Some(false);
+        } else if has("G1") {
+            let turns = letter('A');
+            assert_eq!(inverse, Some(turns), "`{l}` in:\n{g}");
+            assert!(!turns || letter('F'), "`{l}` in:\n{g}");
+            seen += usize::from(turns);
+        } else if has("M6") || has("G81") || has("M30") || has("M5") {
+            assert_eq!(inverse, Some(false), "`{l}` in:\n{g}");
+        }
+    }
+    assert_eq!(seen, 10, "{g}");
+    assert!(g.contains("G94\nG1 X5 F1000\nG93\n"), "{g}");
+    assert!(g.contains("G94\nG1 X7 F100\nG93\n"), "{g}");
+    // A rapid needs no feed, and stays between two cuts in inverse time.
+    assert!(g.contains("\nG0 A180\nG1 X1 A270 F"), "{g}");
+}
+
+/// A program split for its size: each file sets G94 itself, ends in it, and
+/// writes G93 again before its first rotary cut.
+#[test]
+fn every_split_file_sets_its_own_feed_mode() {
+    let at = |a, z| ax(0.0, 0.0, z, Some(a));
+    let mut passes = Vec::new();
+    for i in 0..6 {
+        let a = 90.0 * f64::from(i);
+        passes.push(Pass::new(
+            PassKind::Cut,
+            path(
+                at(a, 20.0),
+                &[
+                    (Motion::Plunge, FeedRef::Plunge, at(a, 10.0)),
+                    (Motion::Cut, FeedRef::Cut, at(a + 45.0, 10.0)),
+                    // Up while the axis turns: a rapid written in G93.
+                    (Motion::Rapid, FeedRef::Rapid, at(a + 90.0, 20.0)),
+                ],
+            ),
+        ));
+    }
+    let r = Arc::new(ToolpathResult::new(passes).unwrap());
+    let j = rot_job(
+        vec![setup(SetupKind::Rotary, None, vec![toolpath("A", 1, r)])],
+        RotaryOut::default(),
+    );
+    // The base post's header writes no G94, so the engine does.
+    let out = run(&j, &["[output]\nmax_file_size = 100"]);
+    assert!(out.files.len() > 2, "{:?}", out.files);
+    for f in &out.files {
+        let modes: Vec<&str> = f.lines().filter(|l| ["G93", "G94"].contains(l)).collect();
+        assert_eq!(modes[0], "G94", "{f}");
+        assert_eq!(*modes.last().unwrap(), "G94", "{f}");
+        let mut inverse = false;
+        for l in f.lines() {
+            inverse = (inverse || l == "G93") && l != "G94";
+            if l.starts_with("G1") {
+                assert_eq!(
+                    inverse,
+                    word(l, 'A').is_some() && word(l, 'Z').is_none(),
+                    "{f}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rotary_block_without_f_is_no_post_for_inverse_time() {
+    let no_f = "[blocks.first_rotary]\nlines = ['G1 [X] [Z] [A] [F]']\n\
+                [blocks.rotary]\nlines = ['G1 [X] [Z] [A]']";
+    let e = with_mixins("a", no_f).unwrap_err().to_string();
+    assert!(e.contains("blocks.rotary writes a move without [F]"), "{e}");
+    with_mixins("a", &format!("{DEGREES}\n{no_f}")).unwrap();
+}
+
+/// The feed as it is (imported posts): the controller counts it along X, Y
+/// and Z alone, so a cut that mostly turns would be over far too soon
+/// (#116).
+#[test]
+fn the_feed_as_it_is_refuses_a_cut_that_runs_too_fast() {
+    let from = ax(0.0, 0.0, 10.0, Some(0.0));
+    // The cut of the issue: 2.88 degrees with 0.004 mm. The way is 0.503
+    // mm, and the controller makes it in the time of 0.004 mm.
+    let to = ax(0.004, 0.0, 10.0, Some(2.88));
+    let inch = "[output]\nunits = 'inch'\n[words.X]\ndecimals = 4\n\
+                [blocks.header]\nlines = ['G20 G90']";
+    for extra in [&[LINEAR][..], &[LINEAR, inch]] {
+        let e = refusal(cutting(from, &[to], 1000.0, extra));
+        assert!(e.contains("toolpath \"Wrap\""), "{e}");
+        assert!(
+            e.contains("set feed.rotary_method = \"inverse_time\""),
+            "{e}"
+        );
+    }
+    let e = refusal(cutting(from, &[to], 1000.0, &[LINEAR]));
+    assert!(
+        e.contains("at 2000 rev/min, where 15.91 rev/min is meant"),
+        "{e}"
+    );
+    // With the fix it names, it posts.
+    cutting(
+        from,
+        &[to],
+        1000.0,
+        &["[feed]\nrotary_method = 'inverse_time'"],
+    )
+    .unwrap();
+    // Turning alone, F is degrees per minute: too slow near the axis, and
+    // too fast far from it.
+    let spin = |r: f64| {
+        cutting(
+            ax(0.0, 0.0, r, Some(0.0)),
+            &[ax(0.0, 0.0, r, Some(90.0))],
+            1000.0,
+            &[LINEAR],
+        )
+    };
+    assert!(spin(50.0).unwrap().warnings.is_empty());
+    assert_eq!(
+        kinds(&spin(80.0).unwrap().warnings),
+        [WarningKind::RotaryCutsFaster]
+    );
+    refusal(spin(120.0));
+}
+
+#[test]
+fn the_feed_as_it_is_warns_of_a_cut_that_runs_a_little_fast() {
+    let from = ax(0.0, 0.0, 10.0, Some(0.0));
+    // 90 degrees are 15.708 mm of way: with 20 mm along X the cut runs
+    // 1.27 times too fast, with 200 mm 1.003 times.
+    let steps = [
+        ax(20.0, 0.0, 10.0, Some(90.0)),
+        ax(220.0, 0.0, 10.0, Some(180.0)),
+    ];
+    let out = cutting(from, &steps, 1000.0, &[LINEAR]).unwrap();
+    assert_eq!(cut_lines(&out), ["G1 X20 A90 F1000", "G1 X220 A180"]);
+    assert_eq!(kinds(&out.warnings), [WarningKind::RotaryCutsFaster]);
+    let w = &out.warnings[0];
+    assert_eq!(w.count, 1);
+    let d = w.details().concat();
+    assert!(
+        d.contains("toolpath \"Wrap\": 1 cut")
+            && d.contains("at 12.5 rev/min, where 9.83 rev/min is meant")
+            && d.contains("feed.rotary_method = \"inverse_time\""),
+        "{d}"
+    );
+    // In inverse time there is nothing to warn of.
+    let out = cutting(from, &steps, 1000.0, &[]).unwrap();
+    assert!(out.warnings.is_empty());
+}
+
+/// A line whose ends differ in A is a rotary cut too.
+#[test]
+fn a_line_that_turns_is_written_as_a_rotary_cut() {
+    let m = MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01);
+    let line = Segment::Line {
+        a: ax(0.0, 0.0, 10.0, Some(0.0)),
+        b: ax(0.0, 0.0, 10.0, Some(90.0)),
+        m,
+    };
+    let j = rot_job(
+        vec![setup(
+            SetupKind::Rotary,
+            None,
+            vec![toolpath("A", 1, one_pass(vec![line]))],
+        )],
+        RotaryOut::default(),
+    );
+    let out = run(&j, &[]);
+    assert_eq!(cut_lines(&out), ["G1 A90 F63.7"]);
 }
