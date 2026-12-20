@@ -206,6 +206,11 @@ help text; layers and machine `post_overrides` set `value` (`options.rs`). The c
 holds the value in use (`CompiledPost::option`); templates read `[option.NAME]` and
 `option.NAME`. A value for an undeclared option is a warning and is ignored.
 
+The Machines window makes one form from the table (#111, `vm/machines/options.rs`): `label`,
+`unit` and `choice_labels` exist for it. `PostOption::check` is the one answer to "does the post
+take this value", for the form and for posting: type, range, choices and what the engine asks of
+the options it reads.
+
 `arc_form` (#85) replaces `arcs.centre_mode` when the post is loaded. A `centre_mode` other than the
 default that the option overrides is a warning.
 

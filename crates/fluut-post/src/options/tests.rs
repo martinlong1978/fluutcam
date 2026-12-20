@@ -228,3 +228,118 @@ fn template_errors_for_options() {
     .unwrap();
     assert!(CompiledPost::compile(l).is_err());
 }
+
+/// What the Machines window shows and checks (#111).
+#[test]
+fn labels_units_and_choice_labels_are_read_and_checked() {
+    let p = loaded(
+        "[options.spindle_start_delay]\nlabel = 'Start delay'\nunit = 's'\n\
+         [options.dwell_units]\nchoice_labels = { seconds = 'Seconds' }",
+        "",
+    )
+    .unwrap()
+    .post;
+    let o = &p.options["spindle_start_delay"];
+    assert_eq!(o.shown_label("spindle_start_delay"), "Start delay");
+    assert_eq!(o.unit, "s");
+    let d = &p.options["dwell_units"];
+    assert_eq!(d.shown_label("dwell_units"), "dwell_units");
+    assert_eq!(d.choice_label("seconds"), "Seconds");
+    assert_eq!(d.choice_label("milliseconds"), "milliseconds");
+    let has = |child: &str, needle: &str| {
+        let e = errors(child);
+        assert!(e.iter().any(|m| m.contains(needle)), "{needle}: {e:?}");
+    };
+    has(
+        "[options.macro]\nunit = 'mm'",
+        "options.macro: `unit` is for numbers only",
+    );
+    has(
+        "[options.macro]\nchoice_labels = { a = 'A' }",
+        "options.macro: `choice_labels` is for a choice only",
+    );
+    has(
+        "[options.macro]\nlabel = \"two\\nlines\"",
+        "options.macro.label must be one line",
+    );
+}
+
+/// `check` gives a form the same answer as posting: for every value, the
+/// post loads exactly when `check` accepts it.
+#[test]
+fn check_refuses_what_posting_refuses() {
+    let more = "[options.o_number]\ntype = 'number'\ndefault = 0\nhelp = 'h'\n\
+                [options.blend_tolerance]\ntype = 'number'\ndefault = 0\nhelp = 'h'\n";
+    let p = loaded(more, "").unwrap().post;
+    let values = [
+        "0",
+        "-1",
+        "1.5",
+        "60",
+        "61",
+        "nan",
+        "'seconds'",
+        "'minutes'",
+        "''",
+        "true",
+        "[1]",
+    ];
+    for (name, o) in &p.options {
+        for v in values {
+            let ov = format!("'options.{name}.value' = {v}");
+            let value = ov.parse::<Table>().unwrap().into_iter().next().unwrap().1;
+            let posts = loaded(more, &ov);
+            let checked = o.check(name, &value);
+            assert_eq!(checked.is_ok(), posts.is_ok(), "{name} = {v}: {checked:?}");
+        }
+    }
+    let n = |name: &str, v: f64| p.options[name].check(name, &toml::Value::Float(v));
+    assert_eq!(n("o_number", 1.5), Err(OptionProblem::NotWhole));
+    assert_eq!(n("blend_tolerance", -1.0), Err(OptionProblem::Below(0.0)));
+    assert_eq!(
+        n("spindle_start_delay", 61.0),
+        Err(OptionProblem::Above(60.0))
+    );
+}
+
+/// A machine may change more of an option than its value.
+#[test]
+fn a_machines_other_keys_change_the_option_a_form_shows() {
+    let ov = "'options.spindle_start_delay.max' = 90\n\
+              'options.spindle_start_delay.default' = 2\n\
+              'options.dwell_units.choices' = ['seconds']";
+    let posted = loaded("", ov).unwrap().post.options;
+    let mut form = loaded("", "").unwrap().post.options;
+    for (k, v) in ov.parse::<Table>().unwrap() {
+        let k: Vec<&str> = k.split('.').collect();
+        form.get_mut(k[1]).unwrap().override_key(k[2], &v);
+    }
+    assert_eq!(form, posted);
+}
+
+/// Every option of the built-in posts has the texts the Machines window
+/// shows (#111).
+#[test]
+fn the_built_in_options_have_labels() {
+    let store = crate::builtin::builtin_store();
+    for id in [
+        "fluut/gcode",
+        "fluut/grbl",
+        "fluut/linuxcnc",
+        "fluut/linuxcnc-4x",
+    ] {
+        let r = resolve_post(&store, &DefRef::parse(id).unwrap(), None).unwrap();
+        let p = Post::load(&r).unwrap().post;
+        assert!(!p.options.is_empty());
+        for (name, o) in &p.options {
+            assert!(!o.label.is_empty(), "{id}: {name}");
+            if name != "coolant_flood_code" && name != "coolant_mist_code" {
+                for c in &o.choices {
+                    assert!(o.choice_labels.contains_key(c), "{id}: {name}: {c}");
+                }
+            }
+        }
+        assert_eq!(p.options["blend_tolerance"].unit, "mm");
+        assert_eq!(p.options["spindle_start_delay"].unit, "s");
+    }
+}

@@ -11,8 +11,13 @@
 //! default = 0
 //! min     = 0          # number only, optional
 //! max     = 60
-//! help    = "Seconds to wait after the spindle starts."
+//! unit    = "s"        # number only, optional
+//! label   = "Spindle start delay"
+//! help    = "How long to wait after the spindle starts."
 //! ```
+//!
+//! `label`, `unit` and `choice_labels` are for the Machines window (#111),
+//! which builds its form from this table: they change no output.
 //!
 //! A child post, a mixin or a machine (`post_overrides`,
 //! `"options.spindle_start_delay.value" = 2`) sets `value`; a child may also
@@ -20,7 +25,9 @@
 //! read it as `[option.NAME]` in a line and `option.NAME` in a condition;
 //! the engine through `CompiledPost::option`.
 
+use crate::post::{BLEND_TOLERANCE, O_NUMBER, SPINDLE_START_DELAY};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests;
@@ -44,6 +51,29 @@ pub enum OptionValue {
     Bool(bool),
 }
 
+/// Why a value is not one an option takes. The text is the engine's; a
+/// window words it itself (and gives the limits in its own unit).
+#[derive(Clone, PartialEq, Debug, thiserror::Error)]
+pub enum OptionProblem {
+    #[error("the option has no type")]
+    NoType,
+    #[error("must be a number")]
+    NotNumber,
+    #[error("must be text")]
+    NotText,
+    /// With the choices.
+    #[error("must be one of {}", .0.join(", "))]
+    NotAChoice(Vec<String>),
+    #[error("must be true or false")]
+    NotYesNo,
+    #[error("must be at least {0}")]
+    Below(f64),
+    #[error("must be at most {0}")]
+    Above(f64),
+    #[error("must be a whole number")]
+    NotWhole,
+}
+
 /// One `[options.<name>]` table as resolved.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -57,8 +87,15 @@ pub struct PostOption {
     pub choices: Vec<String>,
     pub min: Option<f64>,
     pub max: Option<f64>,
+    /// What a number counts. `mm` and `mm/min` are shown, and typed, in the
+    /// project's unit; any other text is shown as it is. The value in the
+    /// file is always in this unit.
+    pub unit: String,
     /// A short name for a settings form; the option's name if empty.
     pub label: String,
+    /// The names of the `choices` in a settings form; a choice without one
+    /// is shown as it is written.
+    pub choice_labels: BTreeMap<String, String>,
     pub help: String,
 }
 
@@ -82,35 +119,92 @@ impl PostOption {
         self.typed(v).ok()
     }
 
-    /// `v` as this option's type, or why not.
-    fn typed(&self, v: &toml::Value) -> Result<OptionValue, String> {
-        use toml::Value as V;
-        let ty = self.ty.ok_or("the option has no type")?;
-        match (ty, v) {
-            (OptionType::Number, V::Integer(i)) => self.number(*i as f64),
-            (OptionType::Number, V::Float(f)) if f.is_finite() => self.number(*f),
-            (OptionType::Number, _) => Err("must be a number".into()),
-            (OptionType::Text, V::String(s)) => Ok(OptionValue::Text(s.clone())),
-            (OptionType::Text, _) => Err("must be text".into()),
-            (OptionType::Choice, V::String(s)) if self.choices.contains(s) => {
-                Ok(OptionValue::Text(s.clone()))
-            }
-            (OptionType::Choice, _) => Err(format!("must be one of {}", self.choices.join(", "))),
-            (OptionType::Bool, V::Boolean(b)) => Ok(OptionValue::Bool(*b)),
-            (OptionType::Bool, _) => Err("must be true or false".into()),
+    /// The name a settings form shows for the option `name`.
+    pub fn shown_label<'a>(&'a self, name: &'a str) -> &'a str {
+        if self.label.trim().is_empty() {
+            name
+        } else {
+            &self.label
         }
     }
 
-    fn number(&self, n: f64) -> Result<OptionValue, String> {
+    /// The name a settings form shows for `choice`.
+    pub fn choice_label<'a>(&'a self, choice: &'a str) -> &'a str {
+        self.choice_labels
+            .get(choice)
+            .map_or(choice, String::as_str)
+    }
+
+    /// Changes `key` as a machine's `"options.<name>.<key>"` does, for a
+    /// form that shows what the machine's programs use. A value the post
+    /// would not read is left out: posting reports it.
+    pub fn override_key(&mut self, key: &str, v: &toml::Value) {
+        let number = || v.as_float().or_else(|| v.as_integer().map(|i| i as f64));
+        match key {
+            "default" => self.default = Some(v.clone()),
+            "min" => self.min = number().or(self.min),
+            "max" => self.max = number().or(self.max),
+            "choices" => {
+                let all = v.as_array().and_then(|a| {
+                    a.iter()
+                        .map(|c| c.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                });
+                if let Some(c) = all {
+                    self.choices = c;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `v` as the value of the option `name`, or why posting refuses it:
+    /// its type, range and choices, and what the engine asks of the options
+    /// it reads itself.
+    pub fn check(&self, name: &str, v: &toml::Value) -> Result<OptionValue, OptionProblem> {
+        let value = self.typed(v)?;
+        if let OptionValue::Num(n) = value {
+            let amount = [O_NUMBER, SPINDLE_START_DELAY, BLEND_TOLERANCE].contains(&name);
+            if amount && n < 0.0 {
+                return Err(OptionProblem::Below(0.0));
+            }
+            if name == O_NUMBER && n.fract() != 0.0 {
+                return Err(OptionProblem::NotWhole);
+            }
+        }
+        Ok(value)
+    }
+
+    /// `v` as this option's type, or why not.
+    fn typed(&self, v: &toml::Value) -> Result<OptionValue, OptionProblem> {
+        use OptionProblem as P;
+        use toml::Value as V;
+        let ty = self.ty.ok_or(P::NoType)?;
+        match (ty, v) {
+            (OptionType::Number, V::Integer(i)) => self.number(*i as f64),
+            (OptionType::Number, V::Float(f)) if f.is_finite() => self.number(*f),
+            (OptionType::Number, _) => Err(P::NotNumber),
+            (OptionType::Text, V::String(s)) => Ok(OptionValue::Text(s.clone())),
+            (OptionType::Text, _) => Err(P::NotText),
+            (OptionType::Choice, V::String(s)) if self.choices.contains(s) => {
+                Ok(OptionValue::Text(s.clone()))
+            }
+            (OptionType::Choice, _) => Err(P::NotAChoice(self.choices.clone())),
+            (OptionType::Bool, V::Boolean(b)) => Ok(OptionValue::Bool(*b)),
+            (OptionType::Bool, _) => Err(P::NotYesNo),
+        }
+    }
+
+    fn number(&self, n: f64) -> Result<OptionValue, OptionProblem> {
         if let Some(min) = self.min
             && n < min
         {
-            return Err(format!("must be at least {min}"));
+            return Err(OptionProblem::Below(min));
         }
         if let Some(max) = self.max
             && n > max
         {
-            return Err(format!("must be at most {max}"));
+            return Err(OptionProblem::Above(max));
         }
         Ok(OptionValue::Num(n))
     }
@@ -141,6 +235,23 @@ impl PostOption {
             e.push(format!(
                 "options.{name}: `min` and `max` are for numbers only"
             ));
+        }
+        if ty != OptionType::Number && !self.unit.is_empty() {
+            e.push(format!("options.{name}: `unit` is for numbers only"));
+        }
+        if ty != OptionType::Choice && !self.choice_labels.is_empty() {
+            e.push(format!(
+                "options.{name}: `choice_labels` is for a choice only"
+            ));
+        }
+        let labels = self.choice_labels.values().map(|l| ("choice_labels", l));
+        for (key, text) in [("label", &self.label), ("unit", &self.unit)]
+            .into_iter()
+            .chain(labels)
+        {
+            if text.contains(['\n', '\r']) {
+                e.push(format!("options.{name}.{key} must be one line"));
+            }
         }
         if let (Some(lo), Some(hi)) = (self.min, self.max)
             && lo > hi

@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/arcs-absolute)
-(Layers: fluut/gcode@1.7, test/arcs-absolute@1.0)
-(Post hash: sha256:986c60eb29c033f4af6248f068045f6a96eee7572ccd5a8fa7d7034df0ed8150)
+(Layers: fluut/gcode@1.8, test/arcs-absolute@1.0)
+(Post hash: sha256:ed951bbae3beb5f2c869c8d93273c0c96f8cb5e4ae2730d893e56ca796b27719)
 G21
 G17 G40 G49 G80 G90 G94
 G90.1

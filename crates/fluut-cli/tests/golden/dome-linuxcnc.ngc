@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Dome)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.7, fluut/linuxcnc@1.4)
-(Post hash: sha256:64db66b8f04d77b414588acaaa1b912846f737cf057146f851e91b72a353dee0)
+(Layers: fluut/gcode@1.8, fluut/linuxcnc@1.4)
+(Post hash: sha256:67dd9ad8926e1ae1f4f7140cd213dba4990ad4e1fea3e7d1937852ca72c3f01c)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01

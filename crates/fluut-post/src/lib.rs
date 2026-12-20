@@ -30,6 +30,6 @@ pub use job::{
     ToolpathJob,
 };
 pub use merge::{POST_FORMAT, PostMerger, flatten, resolve_post};
-pub use options::{OptionType, OptionValue, PostOption};
+pub use options::{OptionProblem, OptionType, OptionValue, PostOption};
 pub use post::{LoadedPost, Post, PostError};
 pub use template::{CompiledPost, TemplateError};

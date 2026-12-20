@@ -1,8 +1,8 @@
 :FluutCAM 0.2.0-beta.2
 :Project: Reference suite
 :Post: test/colon
-:Layers: fluut/gcode@1.7, test/colon@1.0
-:Post hash: sha256:a0ff225a7ef239f47e84ea7be9ef9d4554060ae173bd94eb802240964b88f4f4
+:Layers: fluut/gcode@1.8, test/colon@1.0
+:Post hash: sha256:ff3ec4a485de8a3916d58536a1deb70437423e21dcacb963e9fd310375cc9128
 N10 G21
 N20 G17 G40 G49 G80 G90 G94
 :Top
