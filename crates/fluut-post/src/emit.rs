@@ -801,9 +801,25 @@ impl<'a> Emitter<'a> {
         }
         self.files.push(text);
         self.bytes = 0;
-        // The next file is a program of its own.
+        self.reset_modal();
+    }
+
+    /// The next file is a program of its own (#119): the controller knows
+    /// nothing of what the file before set. The first cut writes its feed,
+    /// and the first moves write their motion code, plane and every
+    /// position word again, however the file before ended. Used by every
+    /// kind of split.
+    fn reset_modal(&mut self) {
         self.clamp = Clamp::Unknown;
         self.turned_to = None;
+        self.feed = None;
+        self.last_word.clear();
+        self.emitted.clear();
+        self.motion_code = None;
+        self.prev_event = None;
+        self.last_pos = None;
+        self.dec_override.clear();
+        self.update_state_cx();
     }
 
     /// Ends the current file and starts the next (spec 05 §5.5
