@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 20). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
