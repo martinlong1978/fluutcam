@@ -188,5 +188,7 @@ fn reimport_keeps_every_id() {
     let r = s.reimport("g1").unwrap();
     assert!(r.unmatched.is_empty());
     assert!(r.matching.renames().is_empty());
-    assert!(r.matching.ids.contains_key("f-1.0"));
+    // The bump, the four sides and the bottom (D03 §1.2).
+    let faces = r.matching.ids.keys().filter(|k| k.starts_with("f-"));
+    assert_eq!(faces.count(), 6);
 }

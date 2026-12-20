@@ -32,6 +32,7 @@ use crate::brep::BrepBody;
 use crate::mesh::{NONE, adjacency};
 use fluut_geom::{Frame, Point3, Surface, UnitVec3, Vec3};
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The farthest a vertex of a flat patch stands off its plane, mm. STL
@@ -326,23 +327,23 @@ impl<'a> Facets<'a> {
 /// `b → c → a` with `c` on the edge: a T-junction, as a triangle of zero
 /// area that was dropped leaves behind. Gives the index of the edge and of
 /// its pieces. `edges` is sorted.
-fn split_runs(p: &[Point3], edges: &[(u32, u32)]) -> Vec<(usize, Vec<usize>)> {
+fn split_runs(p: impl Fn(u32) -> Point3, edges: &[(u32, u32)]) -> Vec<(usize, Vec<usize>)> {
     let mut out = Vec::new();
     for (i, &(a, b)) in edges.iter().enumerate() {
-        let (pa, pb) = (p[a as usize], p[b as usize]);
+        let (pa, pb) = (p(a), p(b));
         let len = pa.distance(pb);
         let mut at = b;
         let mut run = Vec::new();
         while at != a {
             let from = edges.partition_point(|e| e.0 < at);
             // The nearest next point on the way back to `a`.
-            let left = p[at as usize].distance(pa);
+            let left = p(at).distance(pa);
             let next = edges[from..]
                 .iter()
                 .take_while(|e| e.0 == at)
                 .enumerate()
                 .filter_map(|(k, &(_, c))| {
-                    let pc = p[c as usize];
+                    let pc = p(c);
                     let (da, db) = (pc.distance(pa), pc.distance(pb));
                     // On the segment: the way over `c` is no longer.
                     let on = da < left && da + db - len <= PLANE_TOL * PLANE_TOL / len;
@@ -374,7 +375,7 @@ fn split_edges(p: &[Point3], tris: &[[u32; 3]], nb: &[[u32; 3]]) -> BTreeMap<u32
     open.sort_unstable();
     let edges: Vec<(u32, u32)> = open.iter().map(|x| x.0).collect();
     let mut out: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for (i, run) in split_runs(p, &edges) {
+    for (i, run) in split_runs(|v| p[v as usize], &edges) {
         for k in run {
             out.entry(open[i].1).or_default().push(open[k].1);
             out.entry(open[k].1).or_default().push(open[i].1);
@@ -649,6 +650,32 @@ impl BrepBody {
     }
 }
 
+/// For each edge of a mesh body, whether it borders a pick: two different
+/// regions meet at it, or it is open or used by more than two triangles.
+pub fn border_edges(b: &BrepBody) -> Vec<bool> {
+    let mut uses = vec![(0u8, NONE); b.edges.len()];
+    let mut out = vec![false; b.edges.len()];
+    for f in 0..b.faces.len() as u32 {
+        let pick = b.pick_id(f);
+        for &l in &b.faces[f as usize].loops {
+            for &c in &b.loops[l as usize].coedges {
+                let e = b.coedges[c as usize].edge as usize;
+                let (n, first) = &mut uses[e];
+                if *n == 0 {
+                    *first = pick;
+                } else if *first != pick {
+                    out[e] = true;
+                }
+                *n = n.saturating_add(1);
+            }
+        }
+    }
+    for (o, (n, _)) in out.iter_mut().zip(uses) {
+        *o |= n != 2;
+    }
+    out
+}
+
 /// A point of a group of mesh faces and the sum of their areas as vectors,
 /// each towards the side its loop runs counter-clockwise on.
 fn area(b: &BrepBody, faces: &[u32]) -> Option<(Point3, Vec3)> {
@@ -690,69 +717,85 @@ pub fn plane(b: &BrepBody, faces: &[u32]) -> Option<(Point3, UnitVec3)> {
 /// outer loops, and the holes the other way round. Points on a straight run
 /// are left out.
 pub fn outline(b: &BrepBody, faces: &[u32]) -> Vec<Vec<Point3>> {
-    let p: Vec<Point3> = b.vertices.iter().map(|v| v.p).collect();
+    rings(b, faces)
+        .iter()
+        .map(|r| {
+            let ring: Vec<Point3> = r.iter().map(|s| b.vertices[s.0 as usize].p).collect();
+            without_straight_points(&ring)
+        })
+        .filter(|r| r.len() > 2)
+        .collect()
+}
+
+/// The rings of [`outline`] with every edge: the vertex each edge starts at
+/// and the edge.
+pub fn rings(b: &BrepBody, faces: &[u32]) -> Vec<Vec<(u32, u32)>> {
+    let p = |v: u32| b.vertices[v as usize].p;
+    let mut faces = faces.to_vec();
+    faces.sort_unstable();
+    faces.dedup();
     // Edges that two of the faces share run both ways and cancel.
-    let mut all: Vec<(u32, u32, bool)> = Vec::with_capacity(3 * faces.len());
-    for &f in faces {
+    let mut all: Vec<(u32, bool)> = Vec::with_capacity(3 * faces.len());
+    for &f in &faces {
         for &l in &b.faces[f as usize].loops {
             for &c in &b.loops[l as usize].coedges {
-                let (s, e) = b.coedge_ends(c);
-                all.push((s.min(e), s.max(e), s < e));
+                let c = &b.coedges[c as usize];
+                all.push((c.edge, c.forward));
             }
         }
     }
     all.sort_unstable();
-    let mut edges: Vec<(u32, u32)> = all
-        .chunk_by(|x, y| (x.0, x.1) == (y.0, y.1))
+    // (from, to), and the edge.
+    let mut edges: Vec<((u32, u32), u32)> = all
+        .chunk_by(|x, y| x.0 == y.0)
         .filter_map(|run| {
-            let up = run.iter().filter(|e| e.2).count();
-            let (lo, hi) = (run[0].0, run[0].1);
-            match (2 * up).cmp(&run.len()) {
-                std::cmp::Ordering::Greater => Some((lo, hi)),
-                std::cmp::Ordering::Less => Some((hi, lo)),
-                std::cmp::Ordering::Equal => None,
+            let e = run[0].0;
+            let (v0, v1) = (b.edges[e as usize].v0, b.edges[e as usize].v1);
+            let forward = run.iter().filter(|c| c.1).count();
+            match (2 * forward).cmp(&run.len()) {
+                Ordering::Greater => Some(((v0, v1), e)),
+                Ordering::Less => Some(((v1, v0), e)),
+                Ordering::Equal => None,
             }
         })
         .collect();
     edges.sort_unstable();
+    let ends: Vec<(u32, u32)> = edges.iter().map(|e| e.0).collect();
     let mut used = vec![false; edges.len()];
-    for (i, run) in split_runs(&p, &edges) {
+    for (i, run) in split_runs(p, &ends) {
         if !used[i] && run.iter().all(|&k| !used[k]) {
             used[i] = true;
             run.into_iter().for_each(|k| used[k] = true);
         }
     }
-    let n = area(b, faces).map_or(Vec3::new(0.0, 0.0, 1.0), |x| x.1);
+    let n = area(b, &faces).map_or(Vec3::new(0.0, 0.0, 1.0), |x| x.1);
     let mut out = Vec::new();
     for first in 0..edges.len() {
         if used[first] {
             continue;
         }
         used[first] = true;
-        let (start, mut at) = edges[first];
+        let ((start, mut at), e) = edges[first];
         let mut prev = start;
-        let mut ring = vec![p[start as usize]];
+        let mut ring = vec![(start, e)];
         while at != start {
-            ring.push(p[at as usize]);
-            let from = edges.partition_point(|e| e.0 < at);
+            let from = ends.partition_point(|e| e.0 < at);
             // Where the border touches itself, the next edge is the first
             // one clockwise from the way back: the faces lie between them.
-            let back = p[prev as usize] - p[at as usize];
-            let turn = |k: usize| clockwise(back, p[edges[k].1 as usize] - p[at as usize], n);
-            let next = (from..edges.len())
-                .take_while(|&k| edges[k].0 == at)
+            let back = p(prev) - p(at);
+            let turn = |k: usize| clockwise(back, p(ends[k].1) - p(at), n);
+            let next = (from..ends.len())
+                .take_while(|&k| ends[k].0 == at)
                 .filter(|&k| !used[k])
                 .min_by(|&x, &y| turn(x).total_cmp(&turn(y)));
             let Some(k) = next else { break };
             used[k] = true;
+            ring.push((at, edges[k].1));
             prev = at;
-            at = edges[k].1;
+            at = ends[k].1;
         }
         if at == start {
-            let ring = without_straight_points(&ring);
-            if ring.len() > 2 {
-                out.push(ring);
-            }
+            out.push(ring);
         }
     }
     out

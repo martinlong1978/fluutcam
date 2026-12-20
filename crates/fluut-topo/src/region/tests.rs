@@ -24,6 +24,29 @@ fn sizes(r: &Regions) -> Vec<(usize, bool)> {
     v
 }
 
+#[test]
+fn a_pocket_has_its_floor_and_four_walls() {
+    let b = body(&synth::pocket_block());
+    assert!(b.shells[0].closed);
+    // Six sides, the top a frame of eight cells, and the pocket.
+    assert_eq!(
+        sizes(&b.regions),
+        [
+            (18, true),
+            (16, true),
+            (6, true),
+            (6, true),
+            (6, true),
+            (6, true),
+            (2, true),
+            (2, true),
+            (2, true),
+            (2, true),
+            (2, true)
+        ]
+    );
+}
+
 /// The triangles turned about a slanted axis, so that no coordinate is
 /// round.
 fn tilted(t: &[Tri]) -> Vec<Tri> {

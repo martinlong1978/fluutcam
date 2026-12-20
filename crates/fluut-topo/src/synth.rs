@@ -94,6 +94,63 @@ pub fn sphere(r: f64, n: usize) -> Vec<Tri> {
     t
 }
 
+/// A 60 × 40 × 20 block with a rectangular pocket 8 deep from (15, 10) to
+/// (45, 30): the top is a frame of eight cells round the pocket.
+pub fn pocket_block() -> Vec<Tri> {
+    const X: [f64; 4] = [0.0, 15.0, 45.0, 60.0];
+    const Y: [f64; 4] = [0.0, 10.0, 30.0, 40.0];
+    const TOP: f64 = 20.0;
+    const FLOOR: f64 = 12.0;
+    let p = |i: usize, j: usize, z: f64| Point3::new(X[i], Y[j], z);
+    let mut t = Vec::new();
+    let mut quad = |a, b, c, d| t.extend([[a, b, c], [a, c, d]]);
+    for i in 0..3 {
+        for j in 0..3 {
+            let z = if (i, j) == (1, 1) { FLOOR } else { TOP };
+            quad(
+                p(i, j, z),
+                p(i + 1, j, z),
+                p(i + 1, j + 1, z),
+                p(i, j + 1, z),
+            );
+            quad(
+                p(i, j, 0.0),
+                p(i, j + 1, 0.0),
+                p(i + 1, j + 1, 0.0),
+                p(i + 1, j, 0.0),
+            );
+        }
+    }
+    // A wall from `lo` to `hi` along each step of a border, outside on the
+    // right of `a` → `b`.
+    let mut wall = |a: (usize, usize), b: (usize, usize), lo: f64, hi: f64| {
+        quad(
+            p(a.0, a.1, lo),
+            p(b.0, b.1, lo),
+            p(b.0, b.1, hi),
+            p(a.0, a.1, hi),
+        );
+    };
+    for k in 0..3 {
+        wall((k, 0), (k + 1, 0), 0.0, TOP);
+        wall((3, k), (3, k + 1), 0.0, TOP);
+        wall((k + 1, 3), (k, 3), 0.0, TOP);
+        wall((0, k + 1), (0, k), 0.0, TOP);
+    }
+    wall((2, 1), (1, 1), FLOOR, TOP);
+    wall((2, 2), (2, 1), FLOOR, TOP);
+    wall((1, 2), (2, 2), FLOOR, TOP);
+    wall((1, 1), (1, 2), FLOOR, TOP);
+    t
+}
+
+/// The triangles turned a quarter about X, so that Y becomes Z: an
+/// [`extrude`]d part stands up.
+pub fn upright(t: &[Tri]) -> Vec<Tri> {
+    let go = |p: Point3| Point3::new(p.x(), -p.z(), p.y());
+    t.iter().map(|x| x.map(go)).collect()
+}
+
 /// The triangles moved by `by`.
 pub fn moved(t: &[Tri], by: [f64; 3]) -> Vec<Tri> {
     let go = |p: Point3| Point3::new(p.x() + by[0], p.y() + by[1], p.z() + by[2]);

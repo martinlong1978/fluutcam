@@ -129,11 +129,17 @@ impl<'a> SurfaceQuery<'a> {
             let BodyGeom::Brep(body) = &b.geom else {
                 continue;
             };
-            let ids: Vec<String> = (0..body.faces.len() as u32)
-                .map(|i| face_id(&b.id, i))
-                .collect();
-            let q = QueryGeometry::with_faces(body, &opts, |f| sets.is_queried(&ids[f as usize]));
-            let drive_face: Vec<bool> = ids.iter().map(|id| sets.is_drive(id)).collect();
+            let mut queried = vec![false; body.faces.len()];
+            let mut drive_face = vec![false; body.faces.len()];
+            for pick in body.pick_faces() {
+                let id = face_id(&b.id, pick.id);
+                let (in_query, drive) = (sets.is_queried(&id), sets.is_drive(&id));
+                for &f in pick.faces.iter() {
+                    queried[f as usize] = in_query;
+                    drive_face[f as usize] = drive;
+                }
+            }
+            let q = QueryGeometry::with_faces(body, &opts, |f| queried[f as usize]);
             let mut drive_edge = vec![false; body.edges.len()];
             for (fi, f) in body.faces.iter().enumerate() {
                 if !drive_face[fi] {

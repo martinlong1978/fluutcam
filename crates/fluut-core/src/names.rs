@@ -237,17 +237,14 @@ pub fn place<'a>(bodies: impl IntoIterator<Item = &'a SetupBody>, id: &str) -> O
     let (face, body, i) = split_pick(id)?;
     let b = brep(bodies, &body)?;
     let bx = if face {
-        (i as usize) < b.faces.len()
+        let boxes = b.pick_face(i)?;
+        let boxes = boxes.faces.iter().map(|&f| b.face_box(f, 1e-2));
+        boxes.fold(fluut_geom::Aabb3::empty(), |a, b| a.union(&b))
+    } else if (i as usize) < b.edges.len() {
+        fluut_geom::Aabb3::from_points(&b.edge_points(i, 1e-2))
     } else {
-        (i as usize) < b.edges.len()
-    }
-    .then(|| {
-        if face {
-            b.face_box(i, 1e-2)
-        } else {
-            fluut_geom::Aabb3::from_points(&b.edge_points(i, 1e-2))
-        }
-    })?;
+        return None;
+    };
     if bx.is_empty() {
         return None;
     }

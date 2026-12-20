@@ -13,6 +13,11 @@
 //! 3. by surface alone, when exactly one candidate is left (a face whose
 //!    neighbours moved keeps its surface but not its bounds).
 //!
+//! A face of a mesh is a region of its triangles (D03 §1.2) with a number
+//! that is a hash of them, so an equal id is the same region, wherever its
+//! triangles are in the file. A flat that changed is matched as a plane; a
+//! curved region that changed is not matched.
+//!
 //! The STEP reader gives no AP242 persistent ids, so the D06 id serves as
 //! the persistent id. Selections of matched entities are rewritten;
 //! selections of unmatched ones are kept and reported, never dropped.
@@ -22,10 +27,15 @@
 use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id};
 use fluut_geom::{Curve3, Interval, Point3, Surface};
 use fluut_topo::BrepBody;
+use fluut_topo::region::{PickFace, border_edges};
 use std::collections::BTreeMap;
 
 /// Chord for face bounds from edge samples, mm.
 const CHORD: f64 = 1e-3;
+
+/// Tolerance for the faces and edges of a mesh, whose file rounds its
+/// coordinates to 32 bits, mm.
+const MESH_TOL: f64 = 1e-3;
 
 /// How an old entity found its new one.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -125,10 +135,31 @@ fn curve_points(c: &Curve3, r: Interval) -> Vec<Point3> {
     }
 }
 
-fn face_sig(b: &BrepBody, f: usize) -> Sig {
-    let face = &b.faces[f];
-    let sense = if face.same_sense { 1.0 } else { -1.0 };
-    let (kind, params) = match &b.surfaces[face.surface as usize] {
+fn face_sig(b: &BrepBody, f: &PickFace) -> Sig {
+    let bounds = f
+        .faces
+        .iter()
+        .map(|&i| face_bounds(b, i as usize))
+        .reduce(|a, b| {
+            std::array::from_fn(|i| {
+                if i < 3 {
+                    a[i].min(b[i])
+                } else {
+                    a[i].max(b[i])
+                }
+            })
+        })
+        .unwrap_or([0.0; 6]);
+    let Some((surface, same_sense)) = b.pick_surface(f) else {
+        // A curved region of a mesh: no surface to know it by.
+        return Sig {
+            kind: 6,
+            params: Vec::new(),
+            bounds,
+        };
+    };
+    let sense = if same_sense { 1.0 } else { -1.0 };
+    let (kind, params) = match &*surface {
         Surface::Plane { frame } => {
             let n = v3_vec(frame.z.get()).map(|x| x * sense);
             (0, vec![n[0], n[1], n[2], dot(n, v3(frame.origin))])
@@ -172,7 +203,7 @@ fn face_sig(b: &BrepBody, f: usize) -> Sig {
     Sig {
         kind,
         params,
-        bounds: face_bounds(b, f),
+        bounds,
     }
 }
 
@@ -237,7 +268,13 @@ fn curve_sig(c: Option<&Curve3>, r: Interval, ends: (Point3, Point3)) -> Sig {
 /// Signatures of a body's faces and edges (or wire curves), by index.
 struct BodySigs {
     faces: Vec<Sig>,
+    /// The number of each face in its id ([`BrepBody::pick_id`]).
+    face_ids: Vec<u32>,
     edges: Vec<Sig>,
+    /// The number of each edge in its id: all of them, or the borders of the
+    /// regions of a mesh, which are the ones a user can pick.
+    edge_ids: Vec<u32>,
+    mesh: bool,
     /// Names the file gives (not derived ones), by index.
     face_names: Vec<Option<String>>,
     edge_names: Vec<Option<String>>,
@@ -247,34 +284,51 @@ struct BodySigs {
 
 fn sigs(b: &SetupBody) -> BodySigs {
     match &b.geom {
-        BodyGeom::Brep(x) => BodySigs {
-            faces: (0..x.faces.len()).map(|f| face_sig(x, f)).collect(),
-            edges: x
-                .edges
-                .iter()
-                .map(|e| {
-                    let ends = (x.vertices[e.v0 as usize].p, x.vertices[e.v1 as usize].p);
-                    curve_sig(e.curve.map(|c| &x.curves[c as usize]), e.range, ends)
-                })
-                .collect(),
-            face_names: (0..x.faces.len() as u32)
-                .map(|f| x.names.face(f).map(|n| n.name.clone()))
-                .collect(),
-            edge_names: (0..x.edges.len() as u32)
-                .map(|e| {
-                    x.names
-                        .edge(e)
-                        .filter(|n| !n.derived)
-                        .map(|n| n.name.clone())
-                })
-                .collect(),
-            name: x.name.clone(),
-            tol: x.tol_model.max(1e-6),
-        },
+        BodyGeom::Brep(x) => {
+            let edge_ids: Vec<u32> = if x.from_mesh {
+                let border = border_edges(x);
+                (0..).zip(border).filter(|e| e.1).map(|e| e.0).collect()
+            } else {
+                (0..x.edges.len() as u32).collect()
+            };
+            BodySigs {
+                faces: x.pick_faces().map(|f| face_sig(x, &f)).collect(),
+                face_ids: x.pick_faces().map(|f| f.id).collect(),
+                edges: edge_ids
+                    .iter()
+                    .map(|&e| {
+                        let e = &x.edges[e as usize];
+                        let ends = (x.vertices[e.v0 as usize].p, x.vertices[e.v1 as usize].p);
+                        curve_sig(e.curve.map(|c| &x.curves[c as usize]), e.range, ends)
+                    })
+                    .collect(),
+                face_names: (0..x.faces.len() as u32)
+                    .map(|f| x.names.face(f).map(|n| n.name.clone()))
+                    .collect(),
+                edge_names: edge_ids
+                    .iter()
+                    .map(|&e| {
+                        x.names
+                            .edge(e)
+                            .filter(|n| !n.derived)
+                            .map(|n| n.name.clone())
+                    })
+                    .collect(),
+                name: x.name.clone(),
+                tol: if x.from_mesh {
+                    MESH_TOL
+                } else {
+                    x.tol_model.max(1e-6)
+                },
+                edge_ids,
+                mesh: x.from_mesh,
+            }
+        }
         BodyGeom::Wire(w) => BodySigs {
             face_names: Vec::new(),
             edge_names: Vec::new(),
             faces: Vec::new(),
+            face_ids: Vec::new(),
             edges: w
                 .curves
                 .iter()
@@ -284,6 +338,8 @@ fn sigs(b: &SetupBody) -> BodySigs {
                 })
                 .collect(),
             name: w.name.clone(),
+            edge_ids: (0..w.curves.len() as u32).collect(),
+            mesh: false,
             tol: w.tol_model.max(1e-6),
         },
     }
@@ -291,15 +347,26 @@ fn sigs(b: &SetupBody) -> BodySigs {
 
 /// Matches entities of one list: `old[i]` → `new[j]`, by name (where
 /// both name the entity; names are unique in a body), then three passes.
+/// `hashes` are the numbers of mesh regions: an equal one is the same region.
 fn match_list(
     old: &[Sig],
     new: &[Sig],
     names: (&[Option<String>], &[Option<String>]),
+    hashes: Option<(&[u32], &[u32])>,
     same_ids: bool,
     tol: f64,
 ) -> Vec<Option<(usize, MatchedBy)>> {
     let mut out = vec![None; old.len()];
     let mut taken = vec![false; new.len()];
+    if let Some((a, b)) = hashes {
+        let at: BTreeMap<u32, usize> = b.iter().enumerate().map(|(j, h)| (*h, j)).collect();
+        for (i, h) in a.iter().enumerate() {
+            if let Some(&j) = at.get(h) {
+                out[i] = Some((j, MatchedBy::Id));
+                taken[j] = true;
+            }
+        }
+    }
     for (i, n) in names.0.iter().enumerate().take(old.len()) {
         let Some(n) = n else { continue };
         if let Some(j) = (0..new.len())
@@ -360,8 +427,34 @@ pub fn match_bodies(old: &[SetupBody], new: &[SetupBody]) -> Matching {
     let new_s: Vec<BodySigs> = new.iter().map(sigs).collect();
     let mut taken = vec![false; new.len()];
     let mut pairs: Vec<(usize, usize, MatchedBy)> = Vec::new();
+    // Mesh bodies are numbered in the order of the file: the one with the
+    // most regions in common, as long as there is one.
+    for (i, os) in old_s.iter().enumerate().filter(|x| x.1.mesh) {
+        let ids: std::collections::BTreeSet<u32> = os.face_ids.iter().copied().collect();
+        let best = (0..new.len())
+            .filter(|&j| !taken[j] && new_s[j].mesh)
+            .map(|j| {
+                let n = new_s[j].face_ids.iter().filter(|f| ids.contains(f));
+                (n.count(), old[i].id == new[j].id, std::cmp::Reverse(j))
+            })
+            .max();
+        if let Some((n, _, std::cmp::Reverse(j))) = best
+            && n > 0
+        {
+            taken[j] = true;
+            let by = if old[i].id == new[j].id {
+                MatchedBy::Id
+            } else {
+                MatchedBy::Signature
+            };
+            pairs.push((i, j, by));
+        }
+    }
     // Bodies: same id, then a unique same name, then most faces in common.
     for (i, b) in old.iter().enumerate() {
+        if pairs.iter().any(|p| p.0 == i) {
+            continue;
+        }
         if let Some(j) = new.iter().position(|n| n.id == b.id)
             && !taken[j]
         {
@@ -418,23 +511,33 @@ pub fn match_bodies(old: &[SetupBody], new: &[SetupBody]) -> Matching {
         let tol = old_s[i].tol.max(new_s[j].tol);
         let same = ob.id == nb.id;
         let names = (&old_s[i].face_names[..], &new_s[j].face_names[..]);
-        for (k, r) in match_list(&old_s[i].faces, &new_s[j].faces, names, same, tol)
-            .into_iter()
-            .enumerate()
+        let hashes = (old_s[i].mesh && new_s[j].mesh)
+            .then(|| (&old_s[i].face_ids[..], &new_s[j].face_ids[..]));
+        let same_faces = same && hashes.is_none();
+        for (k, r) in match_list(
+            &old_s[i].faces,
+            &new_s[j].faces,
+            names,
+            hashes,
+            same_faces,
+            tol,
+        )
+        .into_iter()
+        .enumerate()
         {
             if let Some((l, by)) = r {
-                m.ids
-                    .insert(face_id(&ob.id, k as u32), (face_id(&nb.id, l as u32), by));
+                let (o, n) = (old_s[i].face_ids[k], new_s[j].face_ids[l]);
+                m.ids.insert(face_id(&ob.id, o), (face_id(&nb.id, n), by));
             }
         }
         let names = (&old_s[i].edge_names[..], &new_s[j].edge_names[..]);
-        for (k, r) in match_list(&old_s[i].edges, &new_s[j].edges, names, same, tol)
+        for (k, r) in match_list(&old_s[i].edges, &new_s[j].edges, names, None, same, tol)
             .into_iter()
             .enumerate()
         {
             if let Some((l, by)) = r {
-                m.ids
-                    .insert(edge_id(&ob.id, k as u32), (edge_id(&nb.id, l as u32), by));
+                let (o, n) = (old_s[i].edge_ids[k], new_s[j].edge_ids[l]);
+                m.ids.insert(edge_id(&ob.id, o), (edge_id(&nb.id, n), by));
             }
         }
     }

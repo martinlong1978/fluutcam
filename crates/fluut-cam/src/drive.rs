@@ -5,10 +5,11 @@
 
 use crate::chain::{Piece, chain_pieces, project_curve};
 use crate::geometry::{BodyGeom, EdgeRef, SetupGeometry, edge_points, face_id, face_z_range};
-use crate::region::{Inside, Loop2, Region2};
-use fluut_geom::{Interval, Point2, Surface};
+use crate::region::{Inside, Loop2, Region2, Seg2};
+use fluut_geom::{Interval, Point2, Point3, Surface};
 use fluut_model::{Diagnostic, Sel};
 use fluut_topo::BrepBody;
+use fluut_topo::region::{PickFace, outline};
 
 /// Below this, a normal component counts as zero (vertical walls) or a unit
 /// one as exactly ±1 (horizontal faces).
@@ -22,27 +23,39 @@ fn missing(id: &str, field: &str) -> Diagnostic {
     .at(field)
 }
 
-/// Faces named by a face selection (bodies expand to all their faces),
-/// minus `excluded`. `(body, face index, id)`.
-pub fn faces<'a>(
+/// A face of a selection: one face of an exact body, or a region of a mesh.
+#[derive(Debug)]
+pub struct Picked<'a> {
+    pub body: &'a BrepBody,
+    pub pick: PickFace<'a>,
+    pub id: String,
+}
+
+/// The faces named by a face selection (bodies expand to all their faces),
+/// minus `excluded`.
+pub fn picks<'a>(
     g: &'a SetupGeometry,
     sels: &[Sel],
     excluded: &[Sel],
     field: &str,
-) -> Result<Vec<(&'a BrepBody, u32, String)>, Diagnostic> {
+) -> Result<Vec<Picked<'a>>, Diagnostic> {
     let mut out = Vec::new();
     for s in sels {
         match s {
             Sel::Face(id) => {
-                let (b, i) = g.face(id).ok_or_else(|| missing(id, field))?;
-                out.push((b, i, id.clone()));
+                let (body, pick) = g.face(id).ok_or_else(|| missing(id, field))?;
+                out.push(Picked {
+                    body,
+                    pick,
+                    id: id.clone(),
+                });
             }
             Sel::Body(id) => match &g.body(id).ok_or_else(|| missing(id, field))?.geom {
-                BodyGeom::Brep(b) => {
-                    for i in 0..b.faces.len() as u32 {
-                        out.push((b, i, face_id(id, i)));
-                    }
-                }
+                BodyGeom::Brep(body) => out.extend(body.pick_faces().map(|pick| Picked {
+                    body,
+                    id: face_id(id, pick.id),
+                    pick,
+                })),
                 BodyGeom::Wire(_) => {
                     return Err(Diagnostic::error(
                         "param.geometry.drive_faces.kind",
@@ -61,8 +74,23 @@ pub fn faces<'a>(
         }
     }
     let skip: Vec<&str> = excluded.iter().map(Sel::id).collect();
-    out.retain(|(_, _, id)| !skip.contains(&id.as_str()));
+    out.retain(|p| !skip.contains(&p.id.as_str()));
     Ok(out)
+}
+
+/// The faces of [`picks`] one by one, each with the id of its pick: the
+/// triangles of a region of a mesh share one. `(body, face index, id)`.
+pub fn faces<'a>(
+    g: &'a SetupGeometry,
+    sels: &[Sel],
+    excluded: &[Sel],
+    field: &str,
+) -> Result<Vec<(&'a BrepBody, u32, String)>, Diagnostic> {
+    let picks = picks(g, sels, excluded, field)?;
+    Ok(picks
+        .iter()
+        .flat_map(|p| p.pick.faces.iter().map(|&f| (p.body, f, p.id.clone())))
+        .collect())
 }
 
 fn edge_piece(e: EdgeRef<'_>, tol: f64) -> Option<Piece> {
@@ -101,6 +129,43 @@ fn loop_pieces(b: &BrepBody, l: u32, tol: f64) -> Vec<Piece> {
         .collect()
 }
 
+/// A closed ring of points as one piece.
+fn ring_piece(ring: &[Point3]) -> Piece {
+    let xy = |p: Point3| Point2::new(p.x(), p.y());
+    let mut z = Interval {
+        lo: f64::INFINITY,
+        hi: f64::NEG_INFINITY,
+    };
+    let mut segs = Vec::with_capacity(ring.len());
+    for (i, &p) in ring.iter().enumerate() {
+        z.lo = z.lo.min(p.z());
+        z.hi = z.hi.max(p.z());
+        segs.push(Seg2 {
+            a: xy(p),
+            b: xy(ring[(i + 1) % ring.len()]),
+            bulge: 0.0,
+        });
+    }
+    segs.retain(|s| s.a.distance(s.b) > 1e-12);
+    Piece { segs, z }
+}
+
+/// The border of a picked face: its loops, edge by edge, or the outline of
+/// a region of a mesh, a piece per ring.
+fn border_pieces(b: &BrepBody, faces: &[u32], tol: f64) -> Vec<Piece> {
+    if b.from_mesh {
+        return outline(b, faces).iter().map(|r| ring_piece(r)).collect();
+    }
+    let loops = faces.iter().flat_map(|&f| &b.faces[f as usize].loops);
+    loops.flat_map(|&l| loop_pieces(b, l, tol)).collect()
+}
+
+/// The horizontal planar faces of a body, as picks.
+fn horizontal_picks(b: &BrepBody) -> impl Iterator<Item = PickFace<'_>> {
+    b.pick_faces()
+        .filter(|p| b.pick_surface(p).is_some_and(|s| is_horizontal_plane(&s.0)))
+}
+
 /// Pieces of a curve selection (`drive_curves`, `boundary.curves`): wire
 /// curves, edges, and the loops of planar faces.
 pub fn curve_pieces(
@@ -117,10 +182,8 @@ pub fn curve_pieces(
                 out.extend(edge_piece(e, tol));
             }
             Sel::Face(id) => {
-                let (b, f) = g.face(id).ok_or_else(|| missing(id, field))?;
-                for &l in &b.faces[f as usize].loops {
-                    out.extend(loop_pieces(b, l, tol));
-                }
+                let (b, p) = g.face(id).ok_or_else(|| missing(id, field))?;
+                out.extend(border_pieces(b, &p.faces, tol));
             }
             Sel::Body(id) => match &g.body(id).ok_or_else(|| missing(id, field))?.geom {
                 BodyGeom::Wire(w) => {
@@ -129,12 +192,8 @@ pub fn curve_pieces(
                     }
                 }
                 BodyGeom::Brep(b) => {
-                    for f in &b.faces {
-                        if is_horizontal_plane(&b.surfaces[f.surface as usize]) {
-                            for &l in &f.loops {
-                                out.extend(loop_pieces(b, l, tol));
-                            }
-                        }
+                    for p in horizontal_picks(b) {
+                        out.extend(border_pieces(b, &p.faces, tol));
                     }
                 }
             },
@@ -158,6 +217,65 @@ pub fn is_vertical_wall(s: &Surface) -> bool {
     }
 }
 
+/// The lean of a wall of a mesh that counts as none: the part of its area
+/// seen from above. Coordinates rounded to 32 bits and thin triangles keep
+/// it from being zero.
+const MESH_LEAN: f64 = 1e-3;
+
+/// Whether a region of a mesh stands upright: seen from above it has (next
+/// to) no area.
+fn is_mesh_wall(b: &BrepBody, faces: &[u32]) -> bool {
+    let (mut above, mut total) = (0.0, 0.0);
+    for &f in faces {
+        let face = &b.faces[f as usize];
+        let ring: Vec<Point3> = face
+            .loops
+            .iter()
+            .flat_map(|&l| &b.loops[l as usize].coedges)
+            .map(|&c| b.vertices[b.coedge_ends(c).0 as usize].p)
+            .collect();
+        if let [p, q, r] = ring[..] {
+            let a = (q - p).cross(r - p);
+            above += a.z().abs();
+            total += a.length();
+        }
+    }
+    above <= MESH_LEAN * total
+}
+
+/// How far the bottom of a wall of a mesh may stand off its lowest point and
+/// still be its bottom, mm.
+const MESH_LEVEL: f64 = 1e-3;
+
+/// The bottom (or top) edges of the outline `rings` of a wall of a mesh.
+fn mesh_wall_edges(rings: &[Vec<Point3>], top: bool, out: &mut Vec<Piece>) {
+    let zs = rings.iter().flatten().map(|p| p.z());
+    let end = if top {
+        zs.fold(f64::NEG_INFINITY, f64::max)
+    } else {
+        zs.fold(f64::INFINITY, f64::min)
+    };
+    let at = |p: Point3| (p.z() - end).abs() <= MESH_LEVEL;
+    for ring in rings {
+        for (i, &a) in ring.iter().enumerate() {
+            let b = ring[(i + 1) % ring.len()];
+            if at(a) && at(b) && a.distance(b) > 1e-12 {
+                out.push(Piece {
+                    segs: vec![Seg2 {
+                        a: Point2::new(a.x(), a.y()),
+                        b: Point2::new(b.x(), b.y()),
+                        bulge: 0.0,
+                    }],
+                    z: Interval {
+                        lo: a.z().min(b.z()),
+                        hi: a.z().max(b.z()),
+                    },
+                });
+            }
+        }
+    }
+}
+
 /// Bottom edges of vertical wall faces (`contour_2d` drive faces).
 pub fn wall_pieces(
     g: &SetupGeometry,
@@ -178,15 +296,25 @@ pub fn wall_edges(
 ) -> Result<Vec<Piece>, Diagnostic> {
     let mut out = Vec::new();
     let ztol = g.tol_model().max(1e-6) * 10.0;
-    for (b, f, id) in faces(g, sels, excluded, "geometry.drive_faces")? {
-        let face = &b.faces[f as usize];
-        if !is_vertical_wall(&b.surfaces[face.surface as usize]) {
+    for Picked { body: b, pick, id } in picks(g, sels, excluded, "geometry.drive_faces")? {
+        let face = &b.faces[pick.faces[0] as usize];
+        let wall = if b.from_mesh {
+            is_mesh_wall(b, &pick.faces)
+        } else {
+            is_vertical_wall(&b.surfaces[face.surface as usize])
+        };
+        if !wall {
             return Err(Diagnostic::error(
                 "param.geometry.drive_faces.kind",
                 format!("face `{id}` is not a vertical wall"),
             )
             .at("geometry.drive_faces"));
         }
+        if b.from_mesh {
+            mesh_wall_edges(&outline(b, &pick.faces), top, &mut out);
+            continue;
+        }
+        let f = pick.faces[0];
         let zr = face_z_range(b, f, tol);
         let lo = if top { zr.hi } else { zr.lo };
         for &l in &face.loops {
@@ -213,34 +341,52 @@ pub fn floor_regions(
 ) -> Result<Vec<(Region2, Interval)>, Diagnostic> {
     let join = g.tol_model().max(1e-5);
     let mut out = Vec::new();
-    for (b, f, id) in faces(g, sels, excluded, "geometry.drive_faces")? {
-        let face = &b.faces[f as usize];
-        if !is_horizontal_plane(&b.surfaces[face.surface as usize]) {
+    for Picked { body, pick, id } in picks(g, sels, excluded, "geometry.drive_faces")? {
+        if !body
+            .pick_surface(&pick)
+            .is_some_and(|s| is_horizontal_plane(&s.0))
+        {
             return Err(Diagnostic::error(
                 "param.geometry.drive_faces.kind",
                 format!("face `{id}` is not planar and horizontal"),
             )
             .at("geometry.drive_faces"));
         }
-        let mut loops = Vec::new();
-        let mut z = Interval {
-            lo: f64::INFINITY,
-            hi: f64::NEG_INFINITY,
-        };
-        for &l in &face.loops {
-            for ch in chain_pieces(loop_pieces(b, l, tol), join) {
-                if ch.path.closed {
-                    z = Interval {
-                        lo: z.lo.min(ch.z.lo),
-                        hi: z.hi.max(ch.z.hi),
-                    };
-                    loops.push(ch.ccw_loop());
-                }
-            }
-        }
-        out.push((nest(loops), z));
+        out.push(flat_region(body, &pick.faces, tol, join));
     }
     Ok(out)
+}
+
+/// The region and Z of a horizontal face of an exact body, or of any set of
+/// horizontal triangles of a mesh. Edges that meet within `join` close.
+pub fn flat_region(b: &BrepBody, faces: &[u32], tol: f64, join: f64) -> (Region2, Interval) {
+    let mut loops = Vec::new();
+    let mut z = Interval {
+        lo: f64::INFINITY,
+        hi: f64::NEG_INFINITY,
+    };
+    let mut add = |pieces: Vec<Piece>| {
+        for ch in chain_pieces(pieces, join) {
+            if ch.path.closed {
+                z = Interval {
+                    lo: z.lo.min(ch.z.lo),
+                    hi: z.hi.max(ch.z.hi),
+                };
+                loops.push(ch.ccw_loop());
+            }
+        }
+    };
+    if b.from_mesh {
+        // A ring is closed as it is.
+        for ring in outline(b, faces) {
+            add(vec![ring_piece(&ring)]);
+        }
+    } else {
+        for &l in faces.iter().flat_map(|&f| &b.faces[f as usize].loops) {
+            add(loop_pieces(b, l, tol));
+        }
+    }
+    (nest(loops), z)
 }
 
 /// A region from simple, non-crossing loops: a loop inside an odd number of
@@ -314,8 +460,15 @@ pub fn curve_points(
     field: &str,
 ) -> Result<Vec<Vec<fluut_geom::Point3>>, Diagnostic> {
     let mut out = Vec::new();
-    let loops = |b: &BrepBody, f: &fluut_topo::Face, out: &mut Vec<Vec<_>>| {
-        for &l in &f.loops {
+    let loops = |b: &BrepBody, faces: &[u32], out: &mut Vec<Vec<_>>| {
+        if b.from_mesh {
+            for mut ring in outline(b, faces) {
+                ring.push(ring[0]);
+                out.push(ring);
+            }
+            return;
+        }
+        for &l in faces.iter().flat_map(|&f| &b.faces[f as usize].loops) {
             for &c in &b.loops[l as usize].coedges {
                 let e = b.coedges[c as usize].edge;
                 out.push(edge_points(EdgeRef::Brep(b, e), chord));
@@ -329,8 +482,8 @@ pub fn curve_points(
                 out.push(edge_points(e, chord));
             }
             Sel::Face(id) => {
-                let (b, f) = g.face(id).ok_or_else(|| missing(id, field))?;
-                loops(b, &b.faces[f as usize], &mut out);
+                let (b, p) = g.face(id).ok_or_else(|| missing(id, field))?;
+                loops(b, &p.faces, &mut out);
             }
             Sel::Body(id) => match &g.body(id).ok_or_else(|| missing(id, field))?.geom {
                 BodyGeom::Wire(w) => {
@@ -339,10 +492,8 @@ pub fn curve_points(
                     }
                 }
                 BodyGeom::Brep(b) => {
-                    for f in &b.faces {
-                        if is_horizontal_plane(&b.surfaces[f.surface as usize]) {
-                            loops(b, f, &mut out);
-                        }
+                    for p in horizontal_picks(b) {
+                        loops(b, &p.faces, &mut out);
                     }
                 }
             },

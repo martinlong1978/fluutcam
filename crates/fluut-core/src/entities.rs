@@ -9,6 +9,7 @@ use crate::store::ModelStore;
 use fluut_cam::geometry::{BodyGeom, face_id};
 use fluut_geom::{Point3, Surface, Vec3};
 use fluut_topo::BrepBody;
+use fluut_topo::region::PickFace;
 use std::collections::BTreeMap;
 
 /// Direction cosines within this of ±Z count as vertical.
@@ -29,7 +30,8 @@ pub type Bounds = [f64; 6];
 pub struct FaceInfo {
     pub id: String,
     /// `plane`, `cylinder`, `cone`, `sphere`, `torus`, `bspline`,
-    /// `extrusion`, `revolution` or `offset`.
+    /// `extrusion`, `revolution` or `offset`; `mesh` for a curved face of a
+    /// mesh, whose flat ones are planes.
     pub kind: &'static str,
     pub params: BTreeMap<&'static str, Param>,
     pub bounds: Bounds,
@@ -54,7 +56,7 @@ pub fn bodies(store: &ModelStore) -> Vec<BodyInfo> {
             out.push(match &b.geom {
                 BodyGeom::Brep(x) => {
                     let faces: Vec<FaceInfo> =
-                        (0..x.faces.len()).map(|f| face_info(&b.id, x, f)).collect();
+                        x.pick_faces().map(|f| face_info(&b.id, x, &f)).collect();
                     BodyInfo {
                         id: b.id.clone(),
                         name: x.name.clone(),
@@ -108,16 +110,28 @@ fn vertical(d: [f64; 3]) -> bool {
     (d[2].abs() - 1.0).abs() <= VERTICAL_TOL
 }
 
-fn face_info(body: &str, b: &BrepBody, f: usize) -> FaceInfo {
+fn face_info(body: &str, b: &BrepBody, f: &PickFace) -> FaceInfo {
     use Param::{Bool, Num, Vec as V};
-    let face = &b.faces[f];
+    let mut p = BTreeMap::new();
+    if b.from_mesh {
+        p.insert("triangles", Num(f.faces.len() as f64));
+    }
+    let bounds = union(f.faces.iter().map(|&i| face_bounds(b, i as usize)));
+    let id = face_id(body, f.id);
+    let Some((surface, same_sense)) = b.pick_surface(f) else {
+        return FaceInfo {
+            id,
+            kind: "mesh",
+            params: p,
+            bounds,
+        };
+    };
     // A face whose normal is reversed against a closed surface's outward
     // normal faces its axis or centre: a hole.
-    let inside = !face.same_sense;
-    let mut p = BTreeMap::new();
-    let kind = match &b.surfaces[face.surface as usize] {
+    let inside = !same_sense;
+    let kind = match &*surface {
         Surface::Plane { frame } => {
-            let s = if face.same_sense { 1.0 } else { -1.0 };
+            let s = if same_sense { 1.0 } else { -1.0 };
             let n = v(frame.z.get()).map(|x| x * s);
             let o = pt(frame.origin);
             p.insert("normal", V(n));
@@ -176,9 +190,9 @@ fn face_info(body: &str, b: &BrepBody, f: usize) -> FaceInfo {
         Surface::Offset { .. } => "offset",
     };
     FaceInfo {
-        id: face_id(body, f as u32),
+        id,
         kind,
         params: p,
-        bounds: face_bounds(b, f),
+        bounds,
     }
 }

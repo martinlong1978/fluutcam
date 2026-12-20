@@ -13,10 +13,11 @@
 
 use fluut_cam::drive::is_horizontal_plane;
 use fluut_cam::geometry::{BodyGeom, SetupGeometry, edge_id, face_id};
-use fluut_geom::{Aabb3, Curve3, Point2, Point3, Surface};
+use fluut_geom::{Aabb3, Curve3, Point2, Point3, Surface, Vec3};
 use fluut_model::project::Fixture;
 use fluut_path::{Motion, Segment, ToolpathResult, linearize};
 use fluut_topo::BrepBody;
+use fluut_topo::region::{SMOOTH_COS, border_edges, rings};
 use fluut_topo::trim::{loop_polyline, winding};
 use spade::{ConstrainedDelaunayTriangulation, Triangulation};
 use std::collections::BTreeMap;
@@ -144,7 +145,8 @@ pub struct SetupScene {
     pub mesh: Mesh,
     /// B-rep edges (tag 0) and wire curves (tag 1).
     pub edges: Lines,
-    /// Face ids (`f-<stem>.<i>`) by pick index.
+    /// Face ids (`f-<stem>.<i>`) by pick index. A face of a mesh is a region
+    /// of its triangles (D03 §1.2).
     pub faces: Vec<String>,
     /// By pick index.
     pub face_kinds: Vec<FaceKind>,
@@ -514,26 +516,33 @@ impl SetupScene {
                         &owned
                     };
                     let chord = display_chord(b);
-                    for i in 0..b.faces.len() as u32 {
+                    for face in b.pick_faces() {
                         let pick = s.faces.len() as u32;
-                        s.faces.push(face_id(&body.id, i));
-                        let face = &b.faces[i as usize];
-                        let surface = &b.surfaces[face.surface as usize];
-                        s.face_kinds.push(FaceKind::of(surface));
-                        s.face_dirs.push(face_dir(surface, face.same_sense));
+                        s.faces.push(face_id(&body.id, face.id));
                         s.face_body.push(body_index);
-                        s.face_geom.push(FaceGeom::of(surface, face.same_sense));
+                        // A curved face of a mesh has no surface.
+                        let surface = b.pick_surface(&face);
+                        let surface = surface.as_ref().map(|(s, sense)| (&**s, *sense));
+                        s.face_kinds
+                            .push(surface.map_or(FaceKind::Other, |x| FaceKind::of(x.0)));
+                        s.face_dirs
+                            .push(surface.and_then(|(s, sense)| face_dir(s, sense)));
+                        s.face_geom.push(
+                            surface.map_or(FaceGeom::Other, |(s, sense)| FaceGeom::of(s, sense)),
+                        );
                         let start = s.mesh.positions.len() as u32;
-                        face_mesh(b, i, pick, chord, &mut s.mesh);
+                        for &f in face.faces.iter() {
+                            face_mesh(b, f, pick, chord, &mut s.mesh);
+                        }
                         s.mesh.ranges.push([start, s.mesh.positions.len() as u32]);
                     }
                     let base = s.edge_ids.len() as u32;
-                    let sharp = b.from_mesh.then(|| sharp_edges(b));
+                    let drawn = b.from_mesh.then(|| drawn_edges(b));
                     for e in 0..b.edges.len() as u32 {
-                        // A mesh draws only its creases and borders; the
-                        // others keep their pick index but no line.
+                        // A mesh draws only the borders of its faces; the
+                        // other edges keep their pick index but no line.
                         let exact = b.edge_points(e, CHORD);
-                        let pts: Vec<[f32; 3]> = if sharp.as_ref().is_none_or(|s| s[e as usize]) {
+                        let pts: Vec<[f32; 3]> = if drawn.as_ref().is_none_or(|s| s[e as usize]) {
                             exact.iter().copied().map(f).collect()
                         } else {
                             Vec::new()
@@ -741,46 +750,45 @@ pub fn snap_points(g: &SetupGeometry) -> Vec<[f64; 3]> {
     out
 }
 
-/// Cosine of the angle (30 degrees) between the normals of two faces beyond
-/// which the edge between them is drawn on a mesh body.
-const MESH_CREASE_COS: f64 = 0.866_025_403_784_438_6;
-
-/// For each edge of a mesh body: not between two faces that continue each
-/// other (an open, shared-by-many or creased edge).
-fn sharp_edges(b: &BrepBody) -> Vec<bool> {
-    let mut faces: Vec<[u32; 2]> = vec![[u32::MAX; 2]; b.edges.len()];
-    let mut uses = vec![0u32; b.edges.len()];
-    for (fi, face) in b.faces.iter().enumerate() {
+/// For each edge of a mesh body, whether it is drawn: the borders of its
+/// faces, as a user picks them, and the creases that end inside one.
+fn drawn_edges(b: &BrepBody) -> Vec<bool> {
+    let mut out = border_edges(b);
+    let mut first: Vec<Option<Vec3>> = vec![None; b.edges.len()];
+    for face in &b.faces {
+        let Surface::Plane { frame } = &b.surfaces[face.surface as usize] else {
+            continue;
+        };
+        let n = frame.z.get();
         for &l in &face.loops {
             for &c in &b.loops[l as usize].coedges {
                 let e = b.coedges[c as usize].edge as usize;
-                if uses[e] < 2 {
-                    faces[e][uses[e] as usize] = fi as u32;
+                match first[e] {
+                    None => first[e] = Some(n),
+                    Some(m) => out[e] |= m.dot(n) < SMOOTH_COS,
                 }
-                uses[e] += 1;
             }
         }
     }
-    let normal = |f: u32| match &b.surfaces[b.faces[f as usize].surface as usize] {
-        Surface::Plane { frame } => Some(frame.z.get()),
-        _ => None,
-    };
-    let cos = MESH_CREASE_COS;
-    (0..b.edges.len())
-        .map(|e| {
-            if uses[e] != 2 {
-                return true;
-            }
-            match (normal(faces[e][0]), normal(faces[e][1])) {
-                (Some(a), Some(c)) => a.dot(c) < cos,
-                _ => true,
-            }
-        })
-        .collect()
+    out
 }
 
-/// The face loops of a B-rep with more than one edge, as pick indices.
+/// The face loops of a B-rep with more than one edge, as pick indices. The
+/// faces of a mesh are its regions, with the rings of their borders.
 fn brep_loops(b: &BrepBody, base: u32, flat: &mut Vec<Vec<u32>>, other: &mut Vec<Vec<u32>>) {
+    if b.from_mesh {
+        for pick in b.pick_faces() {
+            let surface = b.pick_surface(&pick);
+            let horizontal = surface.is_some_and(|s| is_horizontal_plane(&s.0));
+            let out = if horizontal { &mut *flat } else { &mut *other };
+            for ring in rings(b, &pick.faces) {
+                if ring.len() > 1 {
+                    out.push(ring.iter().map(|x| base + x.1).collect());
+                }
+            }
+        }
+        return;
+    }
     for face in &b.faces {
         let horizontal = is_horizontal_plane(&b.surfaces[face.surface as usize]);
         for &l in &face.loops {
@@ -1390,11 +1398,11 @@ mod tests {
         };
         let mut b = fluut_topo::mesh::to_breps(&m).remove(0);
         fluut_topo::pcurve::compute(&mut b);
-        let sharp = sharp_edges(&b);
-        assert_eq!(sharp.len(), 7);
+        let drawn = drawn_edges(&b);
+        assert_eq!(drawn.len(), 7);
         // The diagonal 0-2 is flat between its two triangles; the edge
         // 2-3 is a crease; the other five are borders.
-        assert_eq!(sharp.iter().filter(|&&s| !s).count(), 1);
+        assert_eq!(drawn.iter().filter(|&&s| !s).count(), 1);
         let g = SetupGeometry {
             bodies: vec![SetupBody {
                 id: "b-1".into(),
@@ -1402,7 +1410,14 @@ mod tests {
             }],
         };
         let s = SetupScene::new(&g, None);
-        assert_eq!(s.faces.len(), 3);
+        // Two faces to pick: the quad and the fold.
+        assert_eq!(s.faces.len(), 2);
+        assert_eq!(s.face_kinds, [FaceKind::Plane; 2]);
+        assert_eq!(s.mesh.ranges, [[0, 6], [6, 9]]);
+        assert_eq!(
+            s.edge_loops.iter().map(Vec::len).collect::<Vec<_>>(),
+            [4, 3]
+        );
         assert_eq!(s.edge_ids.len(), 7);
         assert_eq!(s.edges.ranges.len(), 7);
         assert_eq!(s.edges.segment_count(), 6);

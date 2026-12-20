@@ -80,7 +80,7 @@ impl<'a> Sectioner<'a> {
                 let trim = Trim::build(body, fi as u32, TRIM_CHORD).map_err(|e| {
                     format!(
                         "face {} cannot be sectioned: {e:?}",
-                        face_id(&b.id, fi as u32)
+                        face_id(&b.id, body.pick_id(fi as u32))
                     )
                 })?;
                 let t = trim.uv_box();
@@ -100,7 +100,7 @@ impl<'a> Sectioner<'a> {
                 edges.sort_unstable();
                 edges.dedup();
                 faces.push(SFace {
-                    id: face_id(&b.id, fi as u32),
+                    id: face_id(&b.id, body.pick_id(fi as u32)),
                     surface: body.surfaces[f.surface as usize].clone(),
                     uv: UvBox::new(grow(t.u), grow(t.v)),
                     trim,
