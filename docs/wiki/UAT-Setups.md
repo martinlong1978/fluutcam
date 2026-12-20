@@ -838,3 +838,13 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   5. Set that **Stock to leave** back to `0.5` and calculate all. Change the **Machining tolerance** of the 3D pocket in "Top" to `0.05`, look at the new Setup's toolpath icon, and calculate all.
 - **Expected:** Step 2: the new Setup's 3D pocket is out of date (amber), because the stock it starts from turns with "Top". Step 3: it is up to date again. Step 4: the 3D pocket in "Top" is calculated first, then the new Setup's toolpath. Step 5: the new Setup's toolpath goes out of date, and once calculated it still has no pass over the long side face at the level "Top" cut it to.
 - [ ] Pass
+
+### UAT-SET-82 A Setup based on another uses its material and kind
+
+- **Preconditions:** A copy of the `flipside` folder.
+- **Steps:**
+  1. Open `flipside/flipside.fluut`.
+  2. Look at the Browser: the small text beside "Top" and "Bottom".
+  3. Select "Bottom pocket" and look at its **Passes** and **Tool** settings and at the Messages panel.
+- **Expected:** Step 2: both Setups show "indexed". Step 3: "Bottom" sets no material of its own and takes "MDF" from "Top"; the step-over, step-down, spindle speed and feeds show the 6 mm flat tool's MDF values, and there is no "has no value" or "no preset" error for any toolpath.
+- [ ] Pass
