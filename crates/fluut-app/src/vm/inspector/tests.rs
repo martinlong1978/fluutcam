@@ -401,3 +401,14 @@ fn points_and_text_are_entered_as_text() {
     );
     assert!(points_edit(&s2, &id, start, "1 2 3; 4 5 6").is_err());
 }
+
+/// The inspector shows the preset of the material a Setup inherits (#113):
+/// "Bottom" of the flipside project sets none itself.
+#[test]
+fn an_inherited_material_gives_the_inspector_its_preset() {
+    let j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    assert_eq!(s.project.setup("s2").unwrap().material, None);
+    let f = tp_vm(&s, "t3");
+    assert_eq!(field(&f, "passes.stepover").value, "2.4");
+}

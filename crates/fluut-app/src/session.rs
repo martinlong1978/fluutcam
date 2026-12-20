@@ -1262,7 +1262,8 @@ impl State {
         let project = self.session.project.clone();
         // Setup scenes, rebuilt only when the Setup's node hash changes.
         let mut scenes = BTreeMap::new();
-        for (s, rs) in project.setups.iter().zip(resolve_all(&project)) {
+        let resolved = resolve_all(&project);
+        for (s, rs) in project.setups.iter().zip(resolved.iter().cloned()) {
             let hash = graph
                 .hash(&NodeId::Setup(s.id.clone()))
                 .unwrap_or_default()
@@ -1307,21 +1308,29 @@ impl State {
         }
         // The kind decides which toolpath types validate (rotary types run in
         // rotary Setups only), and it may be inherited.
-        let kinds: BTreeMap<String, SetupKind> = resolve_all(&project)
-            .into_iter()
+        let kinds: BTreeMap<String, SetupKind> = resolved
+            .iter()
             .flatten()
-            .map(|r| (r.id, r.kind))
+            .map(|r| (r.id.clone(), r.kind))
+            .collect();
+        // So is the material: the Setup's own field is empty when it is
+        // inherited, and the tool's preset is the one for the resolved
+        // material (#113).
+        let materials: BTreeMap<String, String> = resolved
+            .iter()
+            .flatten()
+            .filter_map(|r| Some((r.id.clone(), r.material.clone()?)))
             .collect();
         // The machine's speed and feed limits, also inherited: checked here
         // with the library as it is now, so a machine saved in the Machines
         // window is checked at once, without calculating again.
         let by_ref = self.session.machines();
-        let limits: BTreeMap<String, MachineLimits> = resolve_all(&project)
-            .into_iter()
+        let limits: BTreeMap<String, MachineLimits> = resolved
+            .iter()
             .flatten()
             .filter_map(|r| {
                 let m = by_ref.get(&r.machine)?.as_ref().ok()?;
-                Some((r.id, m.limits()?))
+                Some((r.id.clone(), m.limits()?))
             })
             .collect();
         let mut status = BTreeMap::new();
@@ -1333,7 +1342,7 @@ impl State {
             for t in &s.toolpaths {
                 let tool = self.session.tools.get(&t.tool);
                 let cx = ValidateCx {
-                    material: s.material.as_deref(),
+                    material: materials.get(&s.id).map(String::as_str),
                     setup_kind: kinds.get(&s.id).copied().unwrap_or(SetupKind::ThreeAxis),
                     machine: limits.get(&s.id),
                     ..ValidateCx::new(tool)
