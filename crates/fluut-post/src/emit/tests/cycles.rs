@@ -308,7 +308,8 @@ fn a_chip_break_cycle_with_its_own_words() {
         chip_break_retract: Some(0.8),
         ..toolpath("A", 1, holes(CycleKind::ChipBreak, Some(2.0)))
     };
-    let e = "[dialect]\nwords = ['X', 'Y', 'Z', 'R', 'F', 'S', 'T', 'P', 'Q', 'H', 'D', 'E']";
+    let e =
+        "[dialect]\naxes = ['X', 'Y', 'Z']\nwords = ['R', 'F', 'S', 'T', 'P', 'Q', 'H', 'D', 'E']";
     let l = tap_lines(&[END, &g73, e], tp());
     assert!(
         l.contains(&"G99 G73 Z-5 R2 H2 Q2 E0.8 D0.8 P0 F300".to_owned()),

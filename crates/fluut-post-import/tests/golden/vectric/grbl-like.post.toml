@@ -160,4 +160,5 @@ mode = "noop"
 [dialect]
 g_codes = ["G0", "G1", "G2", "G3", "G17", "G21", "G90"]
 m_codes = ["M0", "M3", "M5", "M30"]
-words = ["F", "I", "J", "S", "X", "Y", "Z"]
+axes = ["X", "Y", "Z"]
+words = ["F", "I", "J", "S"]

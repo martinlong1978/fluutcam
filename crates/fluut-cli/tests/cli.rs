@@ -404,12 +404,108 @@ fn two_sided_with_a_post_that_cannot_turn_fails() {
     assert!(
         err.contains(
             "error post.emit: Setup \"Bottom\": cannot post: the Setup is turned to A180, and \
-             the post has no rotary axis (rotary.enabled) or `rotary_index` block to turn the \
-             part; choose a post with a rotary axis"
+             the post fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a \
+             rotary A axis"
         ),
         "{err}"
     );
     assert!(!err.contains("Setup \"Top\""), "{err}");
+}
+
+/// `flipside` in a work folder, on its machine with the rotary axis changed
+/// by `edit`, posted with a post over LinuxCNC with the mixin `mixin`:
+/// the error stream, and the program if there is one.
+fn flipside_with_axis(
+    name: &str,
+    mixin: &str,
+    edit: impl Fn(String) -> String,
+) -> (String, Option<String>) {
+    let d = tmp(name);
+    copy_dir(&here("projects/flipside"), &d);
+    let m = d.join("machines/router-4x.machine.toml");
+    let text = std::fs::read_to_string(&m).unwrap();
+    std::fs::write(&m, edit(text)).unwrap();
+    std::fs::write(
+        d.join("posts/mine.post.toml"),
+        format!(
+            "format = 'fluut.post/1'\nid = 'shop/mine'\nversion = '1.0'\nname = 'Mine'\n\
+             extends = 'fluut/linuxcnc@1'\nmixins = ['{mixin}@1']\n"
+        ),
+    )
+    .unwrap();
+    let out = d.join("out.ngc");
+    let o = fluut(&[
+        "post",
+        d.join("flipside.fluut").to_str().unwrap(),
+        "--post",
+        "shop/mine",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    let text = std::fs::read_to_string(out).ok();
+    assert_eq!(o.status.success(), text.is_some(), "{err}");
+    (err, text)
+}
+
+/// UAT-PST-65 and 66: the program turns the axis the machine has, by its
+/// name, and a post without that axis is refused (#88).
+#[test]
+fn the_program_turns_the_axis_the_machine_names() {
+    let named = |l: &str| {
+        let l = format!("name        = \"{l}\"");
+        move |m: String| {
+            assert!(m.contains("name        = \"A\""));
+            m.replace("name        = \"A\"", &l)
+        }
+    };
+    let turns = |g: &str, l: char| -> Vec<String> {
+        g.lines()
+            .filter(|x| x.starts_with(&format!("G0 {l}")))
+            .map(str::to_owned)
+            .collect()
+    };
+    for (name, l) in [("b", 'B'), ("c", 'C')] {
+        let mixin = format!("fluut/mixin/rotary-{name}");
+        let up = l.to_string();
+        let (err, g) = flipside_with_axis(&format!("axis-{name}"), &mixin, named(&up));
+        let g = g.expect(&err);
+        assert_eq!(turns(&g, l), [format!("G0 {l}0"), format!("G0 {l}180")]);
+        assert!(turns(&g, 'A').is_empty());
+    }
+    // The machine's axis is B, the post's is A.
+    let (err, g) = flipside_with_axis("axis-b-on-a", "fluut/mixin/rotary-a", named("B"));
+    assert!(g.is_none());
+    assert!(
+        err.contains(
+            "Setup \"Bottom\": cannot post: the Setup is turned to B180, and the post \
+             shop/mine has no B axis (its axes: X, Y, Z, A); choose a post with a rotary B axis"
+        ),
+        "{err}"
+    );
+}
+
+/// A rotary axis along Y, or one whose name is no word letter, cannot cut a
+/// rotary Setup: the program would turn another axis (#88).
+#[test]
+fn a_rotary_axis_that_programs_cannot_turn_stops_posting() {
+    let along_y = |m: String| {
+        assert!(m.contains("parallel_to = \"X\""));
+        m.replace("parallel_to = \"X\"", "parallel_to = \"Y\"")
+    };
+    let (err, g) = flipside_with_axis("axis-y", "fluut/mixin/rotary-a", along_y);
+    assert!(g.is_none());
+    assert!(
+        err.contains(
+            "error setup.machine.rotary_axis: Setup \"Top\": cannot post: the rotary axis A of \
+             the machine shop/router-4x turns about Y, and rotary Setups need one parallel to X"
+        ),
+        "{err}"
+    );
+    let fourth = |m: String| m.replace("name        = \"A\"", "name        = \"Fourth\"");
+    let (err, g) = flipside_with_axis("axis-name", "fluut/mixin/rotary-a", fourth);
+    assert!(g.is_none());
+    assert!(err.contains("must be named A, B or C"), "{err}");
 }
 
 #[test]

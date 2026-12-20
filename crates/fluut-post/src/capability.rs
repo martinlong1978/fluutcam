@@ -230,7 +230,7 @@ impl Capability {
                 "blocks.cutter_comp_right",
                 "blocks.cutter_comp_off",
             ],
-            Capability::Rotary => &["rotary.enabled", "feed.rotary_method"],
+            Capability::Rotary => &["dialect.axes", "rotary.enabled", "feed.rotary_method"],
             Capability::RotaryIndex => &["blocks.rotary_index"],
             Capability::Dwell => &["blocks.dwell"],
             Capability::ManualNc => &["blocks.manual_nc"],

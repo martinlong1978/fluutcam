@@ -328,9 +328,9 @@ mod tests {
         assert!(s.failed, "{}", s.text);
         assert!(
             s.text.ends_with(
-                "Setup \"Bottom\": cannot post: the Setup is turned to A180, and the post has \
-                 no rotary axis (rotary.enabled) or `rotary_index` block to turn the part; \
-                 choose a post with a rotary axis"
+                "Setup \"Bottom\": cannot post: the Setup is turned to A180, and the post \
+                 fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a rotary A \
+                 axis"
             ),
             "{}",
             s.text

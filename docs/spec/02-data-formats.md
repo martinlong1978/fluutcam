@@ -232,8 +232,8 @@ max_cut   = 10000                              # mm/min
 max_rapid = 15000
 
 [[axis.rotary]]
-name        = "A"
-parallel_to = "X"
+name        = "A"                              # A | B | C: its letter in the program (05 §5.6)
+parallel_to = "X"                              # X | Y; rotary and indexed Setups need X
 centre      = [0, 600, -75]
 continuous  = true
 direction   = "right_hand"                     # or left_hand: how +A turns the part (03 §3.9.3)

@@ -52,7 +52,7 @@ pub struct MachineInfo {
     /// `none`, `manual` or `atc`.
     pub tool_changer: String,
     pub has_rotary: bool,
-    /// The A axis: its sense and clamp codes (#69).
+    /// The rotary axis along X: its letter, sense and clamp codes (#69, #88).
     pub rotary: RotaryOut,
     /// How tools are changed (#80). Every project has a machine (#95), so
     /// this is always the machine's choice.
@@ -70,9 +70,51 @@ pub struct MachineInfo {
     pub park_at_end: bool,
 }
 
+/// The word letter of a rotary axis (#88).
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+pub enum RotaryLetter {
+    #[default]
+    A,
+    B,
+    C,
+}
+
+impl RotaryLetter {
+    pub const ALL: [RotaryLetter; 3] = [RotaryLetter::A, RotaryLetter::B, RotaryLetter::C];
+
+    /// The letter, which is also the placeholder of its word.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RotaryLetter::A => "A",
+            RotaryLetter::B => "B",
+            RotaryLetter::C => "C",
+        }
+    }
+
+    /// The placeholder with a Setup's index angle.
+    pub fn index(self) -> &'static str {
+        match self {
+            RotaryLetter::A => "INDEX_A",
+            RotaryLetter::B => "INDEX_B",
+            RotaryLetter::C => "INDEX_C",
+        }
+    }
+
+    /// The axis a machine file calls `name`.
+    pub fn from_name(name: &str) -> Option<RotaryLetter> {
+        let name = name.trim();
+        RotaryLetter::ALL
+            .into_iter()
+            .find(|l| l.as_str().eq_ignore_ascii_case(name))
+    }
+}
+
 /// What the machine's rotary axis needs of a program (#69).
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct RotaryOut {
+    /// What the machine calls its rotary axis along X: the letter of every
+    /// angle in the program (#88). The post must have an axis of that name.
+    pub letter: RotaryLetter,
     /// A positive A turns the part left-handed about the axis. Toolpaths
     /// and index angles turn it right-handed (spec 03 §3.9.3), so the
     /// emitter writes their A values with the other sign.
@@ -122,9 +164,9 @@ pub struct SetupJob {
     pub name: String,
     pub kind: SetupKind,
     pub work_offset: String,
-    /// Index angles in degrees, for indexed Setups.
+    /// The index angle about the rotary axis in degrees, for indexed
+    /// Setups; written with the letter of the machine's axis.
     pub index_a: Option<f64>,
-    pub index_b: Option<f64>,
     /// Z in W above which the tool clears everything that turns about the
     /// rotary axis (spec 05 §5.6): the post retracts to it before turning
     /// A at the Setup start, once the tool has moved.
@@ -140,7 +182,6 @@ impl Default for SetupJob {
             kind: SetupKind::default(),
             work_offset: "G54".to_owned(),
             index_a: None,
-            index_b: None,
             turn_z: None,
             toolpaths: Vec::new(),
         }

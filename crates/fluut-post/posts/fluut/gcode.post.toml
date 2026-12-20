@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.9"
+version = "1.10"
 name    = "RS-274/NGC G-code"
 
 # The program text form (#84, D18 gap 7). Lines of at most 256 characters
@@ -223,8 +223,13 @@ help    = "The code that switches mist coolant on."
 # (tool_length.method), G53 (machine_moves.g53), G28 and G30 (park),
 # G38.2 (probe.g38_2), G61, G61.1 and G64 (path_control.codes), G93
 # (feed.rotary_method), M6 (tool_change.styles),
-# G54 to G59.3 and G54.1 (work_offsets), the A and B words (rotary), O
+# G54 to G59.3 and G54.1 (work_offsets), O
 # (options.o_number) and `%` (program.percent).
+#
+# `axes` are the axes the controller moves (#88): three here. A rotary axis
+# comes from a mixin (fluut/mixin/rotary-a, -b or -c), which adds its letter
+# and the lines that write it; a Setup that turns an axis the post does not
+# list is refused.
 [dialect]
 g_codes = [
   "G0", "G1", "G4", "G10", "G17", "G18", "G19", "G20", "G21", "G40", "G49",
@@ -232,7 +237,8 @@ g_codes = [
   "G92", "G92.1", "G92.2", "G92.3", "G94",
 ]
 m_codes       = ["M0", "M1", "M2", "M3", "M4", "M5", "M7", "M8", "M9", "M30", "M48", "M49", "M60"]
-words         = ["X", "Y", "Z", "I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
+axes          = ["X", "Y", "Z"]
+words         = ["I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
 integer_words = ["D", "H", "L", "N", "O", "T"]
 
 [blocks.header]

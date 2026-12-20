@@ -1,0 +1,32 @@
+# A rotary axis named C (#88; spec 05 §5.2.1 mixins), for a controller that
+# calls the axis C: as fluut/mixin/rotary-a, with C words. The axis still
+# lies along X, the one direction FluutCAM cuts rotary parts in (spec 03
+# §3.9.3): the letter is the controller's name for it, which the machine's
+# rotary axis must have too.
+format  = "fluut.post/1"
+id      = "fluut/mixin/rotary-c"
+version = "1.0"
+name    = "Rotary C axis"
+
+[dialect]
+add_axes = ["C"]
+
+[words.C]
+prefix = "C"
+when   = "changed"
+
+[rotary]
+enabled            = true
+max_angle_per_line = 90
+
+[blocks.rapid]
+lines = ["G0 [X] [Y] [Z] [C]"]
+
+[blocks.feed]
+lines = ["G1 [X] [Y] [Z] [C] [F]"]
+
+[blocks.rotary]
+lines = ["G1 [X] [Y] [Z] [C] [F]"]
+
+[blocks.rotary_index]
+lines = ["G0 C[INDEX_C]"]

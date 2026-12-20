@@ -8,7 +8,7 @@ use fluut_model::machine::ToolChangeStyle;
 use fluut_model::{DefRef, DefStore, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::post::{LengthMethod, WorkOffsets};
-use fluut_post::{Post, PostOption, resolve_post};
+use fluut_post::{Post, PostOption, RotaryLetter, resolve_post};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -31,6 +31,8 @@ pub struct PostChoice {
     pub probe: bool,
     /// The work offsets the post can write: a Setup offers them (#82).
     pub work_offsets: WorkOffsets,
+    /// The rotary axes the post writes (#88).
+    pub rotary: Vec<RotaryLetter>,
     /// The options the post declares, by name: the Machines window builds
     /// its form from them (#111).
     pub options: BTreeMap<String, PostOption>,
@@ -63,7 +65,9 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
             let resolved = resolve_post(store, &r, None).ok()?;
             let loaded = Post::load(&resolved).ok()?;
             let p = loaded.post;
+            let rotary = RotaryLetter::ALL.into_iter().filter(|l| p.turns(*l));
             Some(PostChoice {
+                rotary: rotary.collect(),
                 id: id.to_owned(),
                 major,
                 extension: p.output.extension,

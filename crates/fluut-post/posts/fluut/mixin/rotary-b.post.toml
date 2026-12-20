@@ -1,0 +1,32 @@
+# A rotary axis named B (#88; spec 05 §5.2.1 mixins), for a controller that
+# calls the axis B: as fluut/mixin/rotary-a, with B words. The axis still
+# lies along X, the one direction FluutCAM cuts rotary parts in (spec 03
+# §3.9.3): the letter is the controller's name for it, which the machine's
+# rotary axis must have too.
+format  = "fluut.post/1"
+id      = "fluut/mixin/rotary-b"
+version = "1.0"
+name    = "Rotary B axis"
+
+[dialect]
+add_axes = ["B"]
+
+[words.B]
+prefix = "B"
+when   = "changed"
+
+[rotary]
+enabled            = true
+max_angle_per_line = 90
+
+[blocks.rapid]
+lines = ["G0 [X] [Y] [Z] [B]"]
+
+[blocks.feed]
+lines = ["G1 [X] [Y] [Z] [B] [F]"]
+
+[blocks.rotary]
+lines = ["G1 [X] [Y] [Z] [B] [F]"]
+
+[blocks.rotary_index]
+lines = ["G0 B[INDEX_B]"]

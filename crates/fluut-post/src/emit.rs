@@ -22,7 +22,7 @@ use crate::capability::{Capability, Fallbacks, PostWarning, Reason, WarningKind}
 use crate::dialect::Checker;
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
-use crate::job::{Coolant, PostJob, SetupJob, SetupKind, ToolpathJob};
+use crate::job::{Coolant, PostJob, RotaryLetter, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
 use crate::post::{
     ArcPlane, BLEND_TOLERANCE, BlendTolerance, CYCLE_RETURN, CentreMode, CommentStyle, CoolantKind,
@@ -56,7 +56,7 @@ const TAP_TOLERANCE: f64 = 0.005;
 const SAME: f64 = 1e-6;
 
 /// Words forgotten after a non-motion block (see module docs).
-const POSITION_WORDS: [&str; 8] = ["X", "Y", "Z", "A", "B", "I", "J", "K"];
+const POSITION_WORDS: [&str; 9] = ["X", "Y", "Z", "A", "B", "C", "I", "J", "K"];
 
 /// One output line that came from a segment (D10 §4.7), for the Post-tab
 /// preview.
@@ -564,8 +564,9 @@ impl<'a> Emitter<'a> {
         for (si, setup) in self.job.setups.iter().enumerate() {
             self.in_setup = Some(si);
             self.setup_values(si, setup)?;
+            self.needs_axis(setup)?;
             self.block("setup_start");
-            self.setup_rotary(setup)?;
+            self.setup_rotary(setup);
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
             }
@@ -803,7 +804,7 @@ impl<'a> Emitter<'a> {
     /// Setup's `setup_start` (its work offset) and index turn, spindle and
     /// coolant restored, …, footer, `program_end`. The tool stays loaded,
     /// and the rotary axis is clamped between the files.
-    fn split_file(&mut self, setup: &SetupJob) -> Result<(), EmitError> {
+    fn split_file(&mut self, setup: &SetupJob) {
         self.clamp_axis();
         self.block("footer");
         self.file_end();
@@ -819,7 +820,7 @@ impl<'a> Emitter<'a> {
         if self.tool.is_some() && self.length_at_change() == LengthAtChange::Offset {
             self.block("tool_length");
         }
-        self.setup_rotary(setup)?;
+        self.setup_rotary(setup);
         if self.cuts_turning {
             self.unclamp_axis();
         }
@@ -829,7 +830,6 @@ impl<'a> Emitter<'a> {
         if self.coolant != Coolant::Off {
             self.block("coolant_on");
         }
-        Ok(())
     }
 
     /// How the length of a newly loaded tool is set, by the machine's tool
@@ -883,7 +883,7 @@ impl<'a> Emitter<'a> {
 
     /// Ends the file and starts the next for the next tool (one file per
     /// tool). The tool in the spindle is `tool`, named `name`.
-    fn new_tool_file(&mut self, tool: u32, setup: &SetupJob) -> Result<(), EmitError> {
+    fn new_tool_file(&mut self, tool: u32, setup: &SetupJob) {
         self.park_at_end();
         self.block("footer");
         self.file_end();
@@ -894,7 +894,7 @@ impl<'a> Emitter<'a> {
         self.header();
         // A program of its own: its Setup's work offset and index again.
         self.block("setup_start");
-        self.setup_rotary(setup)
+        self.setup_rotary(setup);
     }
 
     /// The pause before the next tool (#80): safe retract, park, the stop
@@ -1013,7 +1013,7 @@ impl<'a> Emitter<'a> {
         self.after_block();
     }
 
-    /// The A word for `deg` degrees of the path: the angle that turns the
+    /// The rotary axis's word for `deg` degrees of the path: the angle that turns the
     /// part right-handed about the axis. The only place where the machine's
     /// direction changes a sign (#69).
     fn a_word(&self, deg: f64) -> f64 {
@@ -1088,12 +1088,56 @@ impl<'a> Emitter<'a> {
             .is_some_and(|b| (b.a.is_some() || b.b.is_some()) && self.turned_to != Some([b.a, b.b]))
     }
 
+    /// Refuses a Setup that turns the rotary axis on a post without an axis
+    /// of the machine's letter (#88): its angles would be left out, or be
+    /// written to another axis. An indexed Setup that needs no turn posts
+    /// with any post (#100).
+    fn needs_axis(&self, s: &SetupJob) -> Result<(), EmitError> {
+        let ends = || {
+            let segs = s.toolpaths.iter().flat_map(|t| t.result.segments());
+            segs.flat_map(|g| [g.start(), g.end()]).flatten()
+        };
+        let refuse = |what: String| {
+            Err(EmitError::Refused {
+                setup: s.name.clone(),
+                toolpath: None,
+                capability: Capability::Rotary,
+                what,
+            })
+        };
+        if ends().any(|p| p.b.is_some()) {
+            return refuse("its toolpaths turn a second rotary axis, and posts write one".into());
+        }
+        let letter = self.job.machine.rotary.letter;
+        let l = letter.as_str();
+        let does = if let Some(v) = index_turn(s) {
+            format!("is turned to {l}{v}")
+        } else if s.kind == SetupKind::Rotary || ends().any(|p| p.a.is_some()) {
+            format!("turns the {l} axis as it cuts")
+        } else {
+            return Ok(());
+        };
+        let post = &self.cp.post;
+        if post.turns(letter) {
+            return Ok(());
+        }
+        let id = match self.job.provenance.post_id.as_str() {
+            "" => String::new(),
+            id => format!(" {id}"),
+        };
+        refuse(format!(
+            "the Setup {does}, and the post{id} has no {l} axis (its axes: {}); choose a post \
+             with a rotary {l} axis",
+            post.axes().join(", ")
+        ))
+    }
+
     /// Rotary state at a Setup start (spec 05 §5.6), and again at the start
-    /// of each later file of the Setup. A turns here (an
+    /// of each later file of the Setup. The axis turns here (an
     /// index) or on the first move (a rotary Setup): once the tool has
     /// moved, it first rises to the Setup's turn height, clear of
     /// everything that turns.
-    fn setup_rotary(&mut self, s: &SetupJob) -> Result<(), EmitError> {
+    fn setup_rotary(&mut self, s: &SetupJob) {
         if let Some(z) = s.turn_z
             && self.moved
             && s.kind != SetupKind::ThreeAxis
@@ -1104,45 +1148,33 @@ impl<'a> Emitter<'a> {
             self.prev_event = Some("rapid".to_owned());
             self.event.clear();
         }
+        let letter = self.job.machine.rotary.letter;
         match s.kind {
-            SetupKind::Indexed => {
+            SetupKind::Indexed if self.cp.post.turns(letter) => {
                 self.unclamp_axis();
                 if self.has("rotary_index") {
                     self.block("rotary_index");
-                } else if self.cp.post.rotary.enabled {
-                    // No index block: turn with a rapid of the rotary axes
+                } else {
+                    // No index block: turn with a rapid of the rotary axis
                     // alone, so the Setup is never cut at the old angle.
                     self.event.clear();
-                    for (k, v) in [("A", "INDEX_A"), ("B", "INDEX_B")] {
-                        if let Some(v) = self.base.get(v).cloned() {
-                            self.event.insert(k, v);
-                        }
+                    if let Some(v) = self.base.get(letter.index()).cloned() {
+                        self.event.insert(letter.as_str(), v);
                     }
                     self.render("rapid", true);
                     self.prev_event = Some("rapid".to_owned());
                     self.event.clear();
-                } else if let Some(turn) = index_turn(s) {
-                    // Nothing can turn the part: cutting the Setup as it
-                    // is mounted would cut the wrong side (#100).
-                    return Err(EmitError::Refused {
-                        setup: s.name.clone(),
-                        toolpath: None,
-                        capability: Capability::Rotary,
-                        what: format!(
-                            "the Setup is turned to {turn}, and the post has no rotary axis \
-                             (rotary.enabled) or `rotary_index` block to turn the part; choose \
-                             a post with a rotary axis"
-                        ),
-                    });
                 }
                 self.clamp_axis();
             }
+            // The Setup needs no turn, and the post has no axis to turn
+            // ([`Emitter::needs_axis`]).
+            SetupKind::Indexed => {}
             // A rotary Setup's toolpaths turn the axis, each with its clamp
             // codes ([`Emitter::clamp_for`]).
             SetupKind::Rotary | SetupKind::ThreeAxis => {}
         }
         self.update_state_cx();
-        Ok(())
     }
 
     fn provenance(&mut self) {
@@ -1186,18 +1218,22 @@ impl<'a> Emitter<'a> {
         self.base.insert("SETUP_NAME", text(&s.name));
         self.base.insert("WORK_OFFSET", text(&offset));
         let index_a = s.index_a.map(|a| self.a_word(a));
-        for (k, v) in [("INDEX_A", index_a), ("INDEX_B", s.index_b)] {
-            match v {
-                Some(a) => self.base.insert(k, Val::Num(a)),
-                None => self.base.remove(k),
+        let letter = self.job.machine.rotary.letter;
+        for l in RotaryLetter::ALL {
+            match index_a.filter(|_| l == letter) {
+                Some(a) => self.base.insert(l.index(), Val::Num(a)),
+                None => self.base.remove(l.index()),
             };
         }
         let cx = &mut self.cx;
         cx.insert("setup.name".into(), Value::Str(s.name.clone()));
         cx.insert("setup.kind".into(), Value::Str(s.kind.as_str().into()));
         cx.insert("setup.index".into(), Value::Num(si as f64 + 1.0));
-        cx.insert("setup.index_a".into(), Value::Num(index_a.unwrap_or(0.0)));
-        cx.insert("setup.index_b".into(), Value::Num(s.index_b.unwrap_or(0.0)));
+        for l in RotaryLetter::ALL {
+            let a = index_a.filter(|_| l == letter).unwrap_or(0.0);
+            let key = format!("setup.{}", l.index().to_ascii_lowercase());
+            cx.insert(key, Value::Num(a));
+        }
         cx.insert("setup.work_offset".into(), Value::Str(offset));
         Ok(())
     }
@@ -1431,7 +1467,7 @@ impl<'a> Emitter<'a> {
             match (self.style, self.tool) {
                 (ToolChangeStyle::OneFilePerTool, None) => {}
                 (ToolChangeStyle::OneFilePerTool, Some(prev)) => {
-                    self.new_tool_file(prev, setup)?;
+                    self.new_tool_file(prev, setup);
                 }
                 (ToolChangeStyle::Pause, None) => {
                     let name = self.user_text("TOOLNAME", &tp.tool.name);
@@ -1495,7 +1531,7 @@ impl<'a> Emitter<'a> {
                 && self.comp.is_none()
                 && matches!(self.prev_event.as_deref(), Some("rapid" | "retract"))
             {
-                self.split_file(setup)?;
+                self.split_file(setup);
             }
             if pass.comp != self.comp {
                 let need = match pass.comp {
@@ -2426,10 +2462,8 @@ impl<'a> Emitter<'a> {
         self.event.insert("Y", Val::Num(b.xyz.y() * u));
         self.event.insert("Z", Val::Num(b.xyz.z() * u));
         if let Some(a) = b.a {
-            self.event.insert("A", Val::Num(self.a_word(a)));
-        }
-        if let Some(bb) = b.b {
-            self.event.insert("B", Val::Num(bb));
+            let letter = self.job.machine.rotary.letter.as_str();
+            self.event.insert(letter, Val::Num(self.a_word(a)));
         }
         let mut feed_changed = false;
         if let Some(f) = feed {
@@ -2579,6 +2613,9 @@ impl<'a> Emitter<'a> {
                                 let v = self.text_value(p, &s, &text);
                                 text.push_str(&v);
                             }
+                            // The index angle of an axis the machine does
+                            // not have: its letter goes too (#88).
+                            None if p.starts_with("INDEX_") => strip_attached(&mut text),
                             None => {}
                         }
                     }
@@ -2765,19 +2802,12 @@ fn lerp(a: &AxisPos, b: &AxisPos, f: f64) -> AxisPos {
     }
 }
 
-/// The turn an indexed Setup needs from the part as mounted, such as
-/// `A90` or `A180 B45`; `None` when every index angle is a whole number of
-/// turns (#100).
-fn index_turn(s: &SetupJob) -> Option<String> {
-    let words: Vec<String> = [("A", s.index_a), ("B", s.index_b)]
-        .into_iter()
-        .filter_map(|(k, v)| {
-            let v = v?;
-            let r = v.rem_euclid(360.0);
-            (r > 1e-9 && r < 360.0 - 1e-9).then(|| format!("{k}{v}"))
-        })
-        .collect();
-    (!words.is_empty()).then(|| words.join(" "))
+/// The turn an indexed Setup needs from the part as mounted, in degrees;
+/// `None` when the index angle is a whole number of turns (#100).
+fn index_turn(s: &SetupJob) -> Option<f64> {
+    let v = s.index_a?;
+    let r = v.rem_euclid(360.0);
+    (r > 1e-9 && r < 360.0 - 1e-9).then_some(v)
 }
 
 /// `p` and `q` are over the same point of the part.

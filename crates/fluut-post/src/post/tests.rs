@@ -19,7 +19,8 @@ lines = ["M30"]
 [dialect]
 g_codes = ["G0", "G1"]
 m_codes = ["M30"]
-words = ["X", "Y", "Z", "F"]
+axes = ["X", "Y", "Z"]
+words = ["F"]
 "#;
 
 fn load(extra: &str) -> Result<LoadedPost, PostError> {
@@ -372,7 +373,7 @@ fn standalone(extra: &str) -> Result<LoadedPost, PostError> {
         "id = 'v'\nversion = '1.0'\n{extra}\n[arcs]\nenabled = false\n\
          [blocks.rapid]\nlines = ['G0 [X]']\n[blocks.feed]\nlines = ['G1 [X]']\n\
          [blocks.footer]\nlines = ['M30']\n\
-         [dialect]\ng_codes = ['G0', 'G1']\nm_codes = ['M30']\nwords = ['X']"
+         [dialect]\ng_codes = ['G0', 'G1']\nm_codes = ['M30']\naxes = ['X', 'Y', 'Z']"
     ))
     .unwrap();
     Post::load(&resolve_post(&s, &DefRef::parse("v").unwrap(), None).unwrap())

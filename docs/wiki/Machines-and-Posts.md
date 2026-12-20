@@ -71,7 +71,7 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | | **Touch plate at**, **Plate thickness**, **Probe feed**, **Max probe depth** | With the probing cycle: where the plate lies (X and Y in work coordinates), how thick it is, how fast the tool goes down to it, and how far it may go. |
 | | **Park at program end** | Off by default. On: at the end of each program, Z rises to the top of its travel and the machine parks, as for a pause. |
 | Post options | One row for each option of the **Default post** | What the post lets you set for your controller and shop, such as **Path control** and **Spindle start delay** (below). |
-| Rotary axes | **Axis letter** | A, B or C. |
+| Rotary axes | **Axis letter** | A, B or C: the letter of the axis in the program. The post must have an axis of that letter ([Rotary axes in a post](#rotary-axes-in-a-post)). |
 | | **Turns about** | Parallel to X or parallel to Y. Rotary and indexed Setups use the axis that turns about X. |
 | | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
 | | **Turns without limit** | On for an axis that turns any number of times; off to give **Limits** in degrees. |
@@ -152,7 +152,7 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 | `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles but not tapping, writes a program in millimetres, ends with `M30` (the `program_end` block). Offers all four tool change styles; parks a pause at the `G30` position. |
 | `fluut/linuxcnc` | LinuxCNC | Adds path blending within 0.01 mm (`G64 P0.01`, see [Path control](#path-control)), helixes in all three planes, tapping (`G84` or `G33.1`, see [Drilling cycles and tapping](#drilling-cycles-and-tapping)) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
 | `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
-| `fluut/linuxcnc-4x` | LinuxCNC with a rotary A axis along X | For rotary and indexed Setups. |
+| `fluut/linuxcnc-4x` | LinuxCNC with a rotary axis named A, along X | For rotary and indexed Setups. For an axis the controller calls B or C, see [Rotary axes in a post](#rotary-axes-in-a-post). |
 
 The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
 
@@ -254,6 +254,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.9** of `fluut/gcode`, **1.8** of `fluut/grbl` and **1.5** of `fluut/linuxcnc` give each drilling cycle a block of its own ([Drilling cycles and tapping](#drilling-cycles-and-tapping)). `cycles.enabled`, `cycles.supported` and the block `cycle_start` are gone: the blocks `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_tap`, `cycle_ream` and `cycle_bore` say which cycles the controller has. `fluut/linuxcnc` taps. A bore now writes its dwell (`G86 … P0.5`), which was left out before, and a drilling cycle with a dwell that its code cannot write is written as moves.
 
+**Version 1.10** of `fluut/gcode`, **1.9** of `fluut/grbl`, **1.2** of `fluut/linuxcnc-4x` and **1.1** of `fluut/mixin/rotary-a` list the axes in `dialect.axes` ([Rotary axes in a post](#rotary-axes-in-a-post)): `X`, `Y` and `Z` are no longer in `dialect.words`, and a post of yours that gives the whole list there must move them. The G-code does not change.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -272,10 +274,10 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Drilling cycles | the `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_ream` and `cycle_bore` blocks, `cycles.every_hole`, the `cycle_return` option | Written as moves and dwells (the same motion) | none |
 | Tapping | the `cycle_tap` block, `cycles.tap_feed` | Refused. A dwell that the tapping cycle has no word for is left out | "dwells left out" |
 | Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
-| Rotary moves | `rotary.enabled` | Refused | |
+| Rotary moves | `dialect.axes`, `rotary.enabled` | Refused: the message names the axis and the post | |
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
 | Clamp of the rotary axis | the `rotary_clamp` and `rotary_unclamp` blocks | The machine's codes, each as a line of its own | none |
-| Index turn on a post with no rotary axis | `rotary.enabled`, the `rotary_index` block | Refused: nothing can turn the part | |
+| Index turn on a post without the machine's rotary axis | `dialect.axes` | Refused: nothing can turn the part | |
 | Splines | nothing: no post writes them | Written as short lines | "splines written as lines" |
 | Dwell | the `dwell` block | Left out | "dwells left out" |
 | Dwell range | `dwell.min`, `dwell.max` | Written at the limit | "dwells clamped" |
@@ -309,7 +311,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 
 **Links between holes.** A canned cycle moves from one hole to the next in a straight line, at its R plane (`G99`) or at the height it started from (`G98`), as the option [Drilling cycles return to](#drilling-cycles-and-tapping) says. FluutCAM uses that move only where the toolpath makes the same move. Where the toolpath goes between two holes at another height, or goes round something, the post ends the cycle (`G80`), writes the toolpath's moves as they are, and starts the cycle again at the next hole. The tool never goes lower than the toolpath.
 
-**Index turns.** An indexed Setup turned to an angle needs a post that can turn the part: one with a rotary axis (`rotary.enabled`) or a `rotary_index` block. With any other post, such as `fluut/linuxcnc`, posting stops with an error that names the Setup, for example `Setup "Bottom": cannot post: the Setup is turned to A180, …`. Nothing is written. Choose a rotary post, such as `fluut/linuxcnc-4x`. An indexed Setup at 0 degrees needs no turn, so it posts with any post. With one file per tool, or a program split for size, each later file of an indexed Setup rises and turns the part to the Setup's angle again, so it can be run on its own.
+**Index turns.** An indexed Setup turned to an angle needs a post that has the machine's rotary axis ([Rotary axes in a post](#rotary-axes-in-a-post)). With any other post, such as `fluut/linuxcnc`, posting stops with an error that names the Setup, for example `Setup "Bottom": cannot post: the Setup is turned to A180, and the post fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a rotary A axis`. Nothing is written. Choose a rotary post, such as `fluut/linuxcnc-4x`. An indexed Setup at 0 degrees needs no turn, so it posts with any post. With one file per tool, or a program split for size, each later file of an indexed Setup rises and turns the part to the Setup's angle again, so it can be run on its own.
 
 **Warnings after posting.** The warnings are grouped by kind, for example "arcs written as lines: 85 moves in 3 toolpaths". In the window, a **Post warnings** window opens after posting, and the status bar says how many warnings there are; click a row to see each Setup and toolpath and the reason. The command line prints the same row, then one indented line for each toolpath ([Post G-code](Post-G-code)). Problems in the post file itself, such as a misspelt key, come first, as "post definition: 1 warning".
 
@@ -325,22 +327,24 @@ The `[dialect]` section lists what no other key covers:
 [dialect]
 g_codes       = ["G0", "G1", "G4", "G17", "G21", "G90", "G94"]
 m_codes       = ["M0", "M3", "M5", "M8", "M9", "M30"]
-words         = ["X", "Y", "Z", "I", "J", "F", "S", "T", "P", "N"]
+axes          = ["X", "Y", "Z"]
+words         = ["I", "J", "F", "S", "T", "P", "N"]
 integer_words = ["N", "T"]
 ```
 
 - `g_codes` and `m_codes`: the G and M codes. `G00` and `G0` are the same code.
-- `words`: the other letters, such as the axes and `F`, `S` and `P`.
+- `axes`: the axes the controller moves: `X`, `Y` and `Z`, and the rotary axes the post writes, of `A`, `B` and `C` ([Rotary axes in a post](#rotary-axes-in-a-post)).
+- `words`: the other letters, such as `F`, `S` and `P`.
 - `integer_words`: letters that take only a whole number, such as `T1` (`T1.5` stops the post).
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
 
-The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; the `A` and `B` words with a rotary axis (`rotary.enabled` and its word, or an index block that turns it); `O` with the `o_number` option; and `%` with `program.percent`.
+The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; `O` with the `o_number` option; and `%` with `program.percent`.
 
 Comments in the forms the post lists in `comments.styles` are skipped ([Program text](#program-text-lines-comments-and-characters)). Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
 
 - a G or M code the controller does not accept, such as `G90.1` on Grbl, or `G81` on a post without drilling cycles;
-- a word the controller has no letter for, such as `A90` on a post without a rotary axis;
+- a word the controller has no letter for, such as `A90` on a post without an A axis;
 - a decimal where the controller needs a whole number (`T1.5`), and a number with more digits than `max_digits`;
 - anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open;
 - a comment in a form the post does not list, such as `;note` on `fluut/gcode`, and a parenthesis inside a comment in parentheses where the controller does not nest them;
@@ -363,11 +367,40 @@ add_g_codes    = ["G90.1"]        # added to the parent's g_codes
 remove_m_codes = ["M7"]           # taken out of the parent's m_codes
 ```
 
-There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G90.1"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
+There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `axes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G90.1"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
 
 `fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G87`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
+
+### Rotary axes in a post
+
+`dialect.axes` lists the axes of the controller. `fluut/gcode`, `fluut/linuxcnc` and `fluut/grbl` have three (Grbl 1.1 moves no more), and `fluut/linuxcnc-4x` has `A` too. A mixin adds a rotary axis to a post of your own:
+
+| Mixin | Adds |
+|---|---|
+| `fluut/mixin/rotary-a` | The axis `A`: its word in every move, rotary moves, and the index turn `G0 A…` |
+| `fluut/mixin/rotary-b` | The same, with the letter `B` |
+| `fluut/mixin/rotary-c` | The same, with the letter `C` |
+
+```toml
+format  = "fluut.post/1"
+id      = "shop/linuxcnc-b"
+version = "1.0"
+name    = "LinuxCNC with a B axis"
+extends = "fluut/linuxcnc@1"
+mixins  = ["fluut/mixin/rotary-b"]
+```
+
+The letter is the name of the axis, not its direction. FluutCAM turns a part about a rotary axis parallel to X, whatever the controller calls it: set **Axis letter** of that axis in the Machines window to the controller's letter, and use a post with the same one. An axis parallel to Y, or an upright one (parallel to Z, as a rotary table), cannot cut rotary or indexed Setups yet.
+
+A rotary Setup, and an indexed one turned to an angle, stop the post when it does not have the machine's axis. The message names the Setup, the axis and the post, and the Setup shows a warning before you post:
+
+```
+Setup "Bottom": cannot post: the Setup is turned to B180, and the post fluut/linuxcnc-4x has no B axis (its axes: X, Y, Z, A); choose a post with a rotary B axis
+```
+
+A post that lists a rotary axis must write it: its `rapid` and `rotary` blocks need the word (`[B]`), and its `rotary_index` block, if it has one, the angle (`[INDEX_B]`). Otherwise the post is refused, because the axis would stand still where the toolpath turns it. A post that only indexes needs the `rotary_index` block alone. Two of the mixins do not work together, since the second replaces the lines of the first; a post for both axes writes the lines itself, with both words: the letter the machine does not have is left out.
 
 ### Work offsets
 

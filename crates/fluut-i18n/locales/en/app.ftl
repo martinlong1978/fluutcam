@@ -471,6 +471,7 @@ orientation-a-zero = A = 0 toward
 orientation-a-zero-help = The direction of the model that points up (+Z) when { $axis } is at 0. Directions along the rotary axis cannot point up, so they are not offered.
 orientation-a-zero-along = That direction lies along the rotary axis, so it cannot point up at A = 0. Pick one square to the axis.
 setup-work-offset-not-offered = The post { $post } cannot write the work offset { $offset }: posting with it is refused. Choose one of the post's offsets: { $offsets }.
+setup-post-no-axis = The post { $post } has no { $axis } axis, the machine's rotary axis: posting with it is refused. Choose a post with a rotary { $axis } axis.
 setup-machine-rotary-unsupported = The machine's rotary axis { $axis } turns about { $linear }. That is not supported yet: FluutCAM turns the part only about an axis parallel to X.
 orientation-default-z = Default (+Z)
 orientation-axis = { $axis } of the model

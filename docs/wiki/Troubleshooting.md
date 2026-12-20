@@ -75,7 +75,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **"Cannot post the project".** A toolpath has an error. Fix it and post again.
 
-**Posting my rotary part fails with "rotary moves need a post with rotary.enabled".** The post does not know the rotary axis. Choose `fluut/linuxcnc-4x` in the Post stage's list, or use it from the command line ([Post G-code](Post-G-code)).
+**Posting my rotary part fails with "the post … has no A axis".** The post does not write the machine's rotary axis. Choose `fluut/linuxcnc-4x` in the Post stage's list, or use it from the command line ([Post G-code](Post-G-code)). When the message names B or C, use a post with that axis, or correct the axis's letter in the Machines window ([Rotary axes in a post](Machines-and-Posts#rotary-axes-in-a-post)).
 
 **Posting fails with "the work offset … is not one this post can write".** The Setup's work offset is not one the post's controller has, for example `G59.1` on Grbl. Choose one from the Setup's **Work offset** list, which holds the offsets of the post chosen in the Post stage, or choose another post ([Work offsets](Machines-and-Posts#work-offsets)).
 

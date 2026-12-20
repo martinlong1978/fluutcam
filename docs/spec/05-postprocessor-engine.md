@@ -38,7 +38,8 @@ fluut/gcode                       RS-274/NGC core: words, modal groups, G0/G1/G2
 └─ …
 
 mixins (feature fragments, combinable):
-  fluut/mixin/rotary-a            A-axis words, rotary block, wrap rules
+  fluut/mixin/rotary-a            a rotary axis named A: its words, rotary block, index turn
+  fluut/mixin/rotary-b, -c        the same for an axis the controller names B or C (#88)
   fluut/mixin/inverse-time-feed   G93 / F as 1/min for rotary moves
   fluut/mixin/atc                 automatic tool change sequence
   fluut/mixin/no-arcs             linearize all arcs
@@ -225,7 +226,7 @@ Placeholder names follow Vectric so imported posts keep working: `[X] [Y] [Z] [A
 `[DATE] [TIME]`, `[TOOLPATH_NAME]`, `[FILE_NOTES]`, `[FI]` (inverse time), `[Radius]`.
 
 Additions: `[K]`, `[KA]` (third arc centre word for XZ/YZ arcs), `[R]` (only with `centre_mode = "r"`), `[PLANE]` (G17/G18/G19),
-`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[CLAMP_CODE]`, `[UNCLAMP_CODE]`, `[POST_ID]`, `[FLUUT_VERSION]`,
+`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[INDEX_C]` (the index angle, for the letter of the machine's axis only; another one is left out with its letter), `[CLAMP_CODE]`, `[UNCLAMP_CODE]`, `[POST_ID]`, `[FLUUT_VERSION]`,
 `[LBRACKET]`, `[RBRACKET]` (literal `[` and `]`).
 
 Values as in Vectric:
@@ -382,8 +383,8 @@ A native canned cycle goes from hole to hole in a straight line at the plane it 
 (§5.5.4). It is used for that move only where the toolpath makes the same move; where the toolpath
 goes at another height or round something, the cycle ends, the toolpath's links are written as they are and the cycle starts
 again (#99). The posted program never moves lower than the toolpath. An indexed Setup turned to
-an angle other than a whole number of turns is refused, naming the Setup, by a post with no
-rotary axis and no `rotary_index` block (#100); a Setup at 0 degrees posts with any post.
+an angle other than a whole number of turns is refused, naming the Setup, by a post without
+the machine's rotary axis (#100, #88); a Setup at 0 degrees posts with any post.
 
 A longer arc than `max_sweep_deg` is split into equal parts without a warning. An arc in the R form
 is split further until every part, solved as a controller does from the rounded ends and R, is
@@ -439,7 +440,8 @@ are kept per reason (`DIALECT_LINES_LISTED`) and the rest counted. The session g
 [dialect]
 g_codes       = ["G0", "G1", "G4", "G17", "G21", "G90", "G94"]
 m_codes       = ["M0", "M3", "M5", "M30"]
-words         = ["X", "Y", "Z", "I", "J", "F", "S", "T", "P", "N"]  # letters besides G and M
+axes          = ["X", "Y", "Z"]            # the axes the controller moves (#88)
+words         = ["I", "J", "F", "S", "T", "P", "N"]  # letters besides G, M and the axes
 integer_words = ["N", "T"]                 # a decimal is refused
 max_digits    = 0                          # most digits in one number; 0 = no limit
 percent       = false                      # a `%` line the post's own blocks write
@@ -451,20 +453,27 @@ cycle codes (the `cycle_<kind>` blocks that write them), G98 and G99 (`options.c
 (`cycles.tap_feed`), G41 and G42 (the cutter compensation blocks), G43
 and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
 (`probe.g38_2`), G61, G61.1 and G64 (`path_control.codes`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
-G54.1 (`work_offsets`), the A and B words
-(`rotary.enabled` with the word, or a `rotary_index` block that turns the axis), O (the
+G54.1 (`work_offsets`), O (the
 `o_number` option) and `%` (`program.percent`). A line is read as the controller would: comments
 in the post's comment form are skipped; the rest must be words (a letter, optional blanks, a
 number). G28 with bare axis letters is accepted where `park.g28 = "homing"`. An imported post
 declares the codes and letters its own lines write (§5.10.1).
 
 A layer changes its parent's lists without copying them: `add_<list>` and `remove_<list>`
-for `g_codes`, `m_codes`, `words` and `integer_words` (the `PostMerger` merges `[dialect]`
+for `g_codes`, `m_codes`, `axes`, `words` and `integer_words` (the `PostMerger` merges `[dialect]`
 layer by layer). A layer's own keys replace the parent's values first, then its removals
 and its additions apply. Codes compare by value (`G00` is `G0`); an added code already listed
 is kept once. Removing a code the list does not have, naming a code in both keys, or an
 `add_`/`remove_` key for another list is a merge error. Machine post overrides take the same
 keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
+
+**Axes (#88).** `axes` is the post's axis list: X, Y and Z always, and the rotary axes it writes, of
+A, B and C. Axis letters are not listed in `words`. A listed rotary axis must be turned by the
+blocks, else the post is invalid: with `rotary.enabled` the `rapid` and `rotary` blocks (and their
+`first_*` variants) write its word, and `rotary_index`, where it is set, its `[INDEX_A]`,
+`[INDEX_B]` or `[INDEX_C]`; without `rotary.enabled` a `rotary_index` block is needed.
+`rotary.enabled` needs a rotary axis in the list. An imported post lists the axes its lines write,
+and these are not errors for it: a Setup it cannot turn is refused.
 
 ### 5.5.4 Canned cycles (#86)
 
@@ -607,6 +616,15 @@ the turn retract fires `rapid` with only `[Z]`), so an indexed Setup is never cu
 sign: the A word of each move, `[INDEX_A]` and `setup.index_a`. One function (`Emitter::a_word`)
 does it. Nothing else changes, so the drawings and the simulation hold for both. The axis's
 `limits_deg` are checked against A as it is written.
+
+**The axis's letter (#88).** The path's rotary angle is the turn about the machine's rotary axis
+parallel to X, and the program writes it with that axis's name in the machine file, A, B or C: the
+word of each move and the index angle. A Setup that turns the axis (a rotary one, or an indexed one
+at an angle other than a whole number of turns) is refused, naming the Setup, the axis and the post,
+when the post does not have it. A rotary or indexed Setup on a machine whose only rotary axes lie
+along Y, or whose axis has a name that is no such letter, is refused as
+`setup.machine.rotary_axis`. Neither the machine file nor the toolpaths can describe an axis
+along Z, or a second rotary axis. A toolpath that moves a second one is refused.
 
 **Clamp (#69).** The codes are `axis.rotary.clamp` and `unclamp` (02 §2.3), through the blocks
 `rotary_clamp` and `rotary_unclamp` where the post sets them, and go through the dialect check

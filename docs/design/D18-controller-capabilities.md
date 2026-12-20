@@ -874,7 +874,7 @@ characters the controller reads.)
 
 | Capability | Engine today | Needs | Fallback |
 |---|---|---|---|
-| Axes, rotary A | `rotary.enabled`, `max_angle_per_line`, the `rotary-a` mixin; A words only through that mixin | A `rotary-b` mixin and an axis list per post (grbl has three axes) | Refuse a rotary Setup on a post without rotary axes |
+| Axes, rotary A | Done in #88: `dialect.axes` lists the axes of each post (grbl X, Y and Z); the mixins `rotary-a`, `rotary-b` and `rotary-c` add a rotary axis by its letter, which the machine's axis must have; a rotary Setup, or an indexed one at an angle, is refused on a post without it. The axis lies along X whatever its letter: the model has no rotary axis about Z, and posting refuses one about Y. Before: `rotary.enabled`, `max_angle_per_line`, the `rotary-a` mixin; A words only through that mixin | A `rotary-b` mixin and an axis list per post (grbl has three axes) | Refuse a rotary Setup on a post without rotary axes |
 | Rotary clamp and direction | Done in #69: the machine's clamp and unclamp codes are written around each turn (the `rotary_clamp` and `rotary_unclamp` blocks, else the codes as they are) and checked by the dialect; `fluut/linuxcnc-4x` accepts M64 and M65; a left-hand axis gets A with the other sign. Before: stored in the machine, not written | Each controller's codes in its post's dialect | Refuse a code the dialect lacks |
 | Units G20 and G21 | `output.units` converts every value; the root `header` hard-codes `G21` | The unit word in the header comes from the post unit, not a literal (the `inch` mixin) | Convert |
 | Number format | `words.*` set decimals, trailing zeros, leading zero and sign | Nothing new; record each post's decimals as the controller allows | Convert |
@@ -925,7 +925,7 @@ controllers listed are the ones that need it.
 13. **Canned cycle word variants and tapping.** G84 in every dialect, G98 and G99, G86 absent on Centroid, Masso has only G73, G81, G82 and G83. Done in #86; the words of each controller come with its post.
 14. **Path control option.** G61 and G64 with P and Q on some controllers only. Done in #85, without Q.
 15. **Dialect check** generated from the declarations. It protects the user on controllers that silently skip a bad line (Masso) or that have no interpreter we can run in CI. Done in #87: a later issue that adds a declaration adds the codes it covers to `dialect::governed` and takes them out of the built-in `[dialect]` lists.
-16. **The tree's other pieces:** rotary B and C mixins, axis lists, the inch mixin.
+16. **The tree's other pieces:** rotary B and C mixins, axis lists, the inch mixin. Done in #88.
 
 ## Layer tree check
 

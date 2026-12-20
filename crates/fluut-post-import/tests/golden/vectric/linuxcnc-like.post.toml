@@ -198,5 +198,6 @@ mode = "noop"
 [dialect]
 g_codes = ["G0", "G1", "G2", "G3", "G4", "G17", "G21", "G40", "G43", "G49", "G64", "G90", "G94"]
 m_codes = ["M3", "M5", "M6", "M30"]
-words = ["F", "H", "I", "J", "N", "P", "S", "T", "X", "Y", "Z"]
+axes = ["X", "Y", "Z"]
+words = ["F", "H", "I", "J", "N", "P", "S", "T"]
 percent = true

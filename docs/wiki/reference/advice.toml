@@ -168,8 +168,12 @@ match = "setup.work_offset.post"
 text = "The post chosen in the Post stage cannot write the Setup's work offset, so posting with it stops. Choose an offset from the Setup's Work offset list, which holds the post's offsets, or choose a post for a controller that has this offset (see Machines and posts, Work offsets)."
 
 [[advice]]
+match = "setup.rotary_axis.post"
+text = "The post chosen in the Post stage does not write the machine's rotary axis, so posting the Setup with it stops. Choose a post with that axis, for example `fluut/linuxcnc-4x` for an axis named A, or make one with the mixin for the axis's letter (see Machines and posts, Rotary axes in a post). When the machine's axis has the wrong name, correct it in the Machines window."
+
+[[advice]]
 match = "setup.machine.rotary_axis"
-text = "FluutCAM turns the part only about a rotary axis parallel to X (A). Choose a project machine with such an axis for a rotary or indexed Setup. A machine whose only rotary axis is parallel to Y (B) is not supported yet."
+text = "FluutCAM turns the part only about a rotary axis parallel to X, and its name (A, B or C) is its letter in the program. Choose a project machine with such an axis for a rotary or indexed Setup, or correct the axis in the Machines window. A machine whose only rotary axis is parallel to Y is not supported yet: posting such a Setup stops."
 
 [[advice]]
 match = "project.tools.missing"
