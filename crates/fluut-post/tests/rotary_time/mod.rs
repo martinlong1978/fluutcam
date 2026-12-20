@@ -353,3 +353,50 @@ pub fn within_one_percent(name: &str, f: &Found) {
     assert!(f.faster <= 1.01, "{name}: {f:?}");
     assert!(f.slower <= 1.01, "{name}: {f:?}");
 }
+
+/// A move of a file read on its own: whether it cuts (G1 to G3), where it
+/// goes (X, Y, Z in program units, as the controller keeps them), whether the
+/// spindle runs at that line and the text of the line (#119).
+#[derive(Clone, Debug)]
+pub struct Move {
+    pub line: usize,
+    pub cuts: bool,
+    pub to: [Option<f64>; 3],
+    pub spindle: bool,
+    pub text: String,
+}
+
+/// Every G0 to G3 move of one file with its modal position. A move with no
+/// G word uses the motion before it.
+pub fn read_moves(program: &str) -> Vec<Move> {
+    let (mut motion, mut at, mut spindle) = (-1, [None; 3], false);
+    let mut out = Vec::new();
+    for (line, text) in program.lines().enumerate() {
+        let text = code(text);
+        let mut moved = false;
+        for w in text.split_whitespace() {
+            let (l, v) = w.split_at(1);
+            let Ok(v) = v.parse::<f64>() else { continue };
+            match l {
+                "G" if (0.0..=3.0).contains(&v) => motion = v as i32,
+                "M" if v == 3.0 || v == 4.0 => spindle = true,
+                "M" if v == 5.0 => spindle = false,
+                "X" | "Y" | "Z" => {
+                    at["XYZ".find(l).unwrap()] = Some(v);
+                    moved = true;
+                }
+                _ => {}
+            }
+        }
+        if moved && motion >= 0 {
+            out.push(Move {
+                line,
+                cuts: motion > 0,
+                to: at,
+                spindle,
+                text,
+            });
+        }
+    }
+    out
+}

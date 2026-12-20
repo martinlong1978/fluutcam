@@ -6,12 +6,15 @@
 
 mod rotary_time;
 
+use fluut_geom::Point3;
 use fluut_model::DefRef;
 use fluut_model::machine::ToolChangeStyle;
+use fluut_path::{AxisPos, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment, ToolpathResult};
 use fluut_post::builtin::builtin_store;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{CompiledPost, Post, PostJob, PostOutput, Provenance, post, resolve_post};
-use rotary_time::read_cuts;
+use rotary_time::{read_cuts, read_moves};
+use std::sync::Arc;
 
 /// `base` with `mixins` and the `extra` TOML.
 fn leaf(base: &str, mixins: &[&str], extra: &str) -> CompiledPost {
@@ -181,5 +184,131 @@ fn each_file_of_a_program_with_one_file_per_tool_has_its_feed() {
             let style = Some(ToolChangeStyle::OneFilePerTool);
             run(&name, base, &[], None, feeds, style, false);
         }
+    }
+}
+
+/// A toolpath of two passes linked by a rapid that stays low, and the
+/// clearance height of its start. With `turn`, the passes turn the axis.
+fn low_link(turn: bool, clear: f64, low: f64) -> Arc<ToolpathResult> {
+    let at = |x: f64, z: f64, a: f64| AxisPos {
+        xyz: Point3::new(x, 0.0, z),
+        a: turn.then_some(a),
+        b: None,
+    };
+    let m = |motion, feed| MotionInfo::new(motion, feed, 0.01);
+    let line = |a, b, mo| Segment::Line { a, b, m: mo };
+    let first = |from: AxisPos, to: AxisPos, a1: f64| {
+        if turn {
+            Segment::Rotary {
+                a: from,
+                b: AxisPos { a: Some(a1), ..to },
+                radius: low,
+                m: m(Motion::Cut, FeedRef::Cut),
+            }
+        } else {
+            line(from, to, m(Motion::Cut, FeedRef::Cut))
+        }
+    };
+    let (p0, p1) = (at(0.0, clear, 0.0), at(10.0, clear, 0.0));
+    let p2 = at(10.0, low, 0.0);
+    let p3 = at(10.0, low, if turn { 90.0 } else { 0.0 });
+    let p3 = if turn { p3 } else { at(15.0, low, 0.0) };
+    let p4 = at(30.0, low, p3.a.unwrap_or(0.0));
+    let p5 = at(30.0, low - 3.0, p4.a.unwrap_or(0.0));
+    let rapid = m(Motion::Rapid, FeedRef::Rapid);
+    let one = Pass::new(
+        PassKind::Cut,
+        vec![
+            line(p0, p1, rapid),
+            line(p1, p2, m(Motion::Plunge, FeedRef::Plunge)),
+            first(p2, p3, 90.0),
+        ],
+    );
+    let link = Pass::new(PassKind::Link, vec![line(p3, p4, rapid)]);
+    // The second pass starts with a cut, from where the link ended.
+    let end = AxisPos {
+        xyz: Point3::new(35.0, 0.0, low),
+        a: p4.a.map(|a| a + 90.0),
+        b: None,
+    };
+    let two = Pass::new(
+        PassKind::Cut,
+        vec![
+            if turn {
+                first(p4, end, end.a.unwrap())
+            } else {
+                line(p4, p5, m(Motion::Plunge, FeedRef::Plunge))
+            },
+            line(
+                if turn { end } else { p5 },
+                if turn {
+                    AxisPos {
+                        xyz: Point3::new(36.0, 0.0, low),
+                        ..end
+                    }
+                } else {
+                    at(35.0, low - 3.0, 0.0)
+                },
+                m(Motion::Cut, FeedRef::Cut),
+            ),
+        ],
+    );
+    Arc::new(ToolpathResult::new(vec![one, link, two]).unwrap())
+}
+
+/// Each file that ends for size ends at clearance height or higher, before
+/// the spindle stops; each later file goes over the start of its pass, at
+/// clearance, then down to it, before any move that cuts (#119).
+fn check_safe(name: &str, out: &PostOutput, clear: f64, low: f64) {
+    assert!(out.files.len() > 1, "{name}: one file only");
+    for (k, text) in out.files.iter().enumerate() {
+        let moves = read_moves(text);
+        if k + 1 < out.files.len() {
+            let last = moves.iter().rev().find(|m| m.spindle).unwrap();
+            assert!(
+                last.to[2].unwrap() >= clear - 1e-6,
+                "{name}: file {} ends low: `{}`\n{text}",
+                k + 1,
+                last.text
+            );
+        }
+        if k == 0 {
+            continue;
+        }
+        let Some(cut) = moves.iter().position(|m| m.cuts) else {
+            continue;
+        };
+        let before = &moves[..cut];
+        let over = before.iter().position(|m| {
+            m.to[2].unwrap_or(0.0) >= clear - 1e-6
+                && m.to[0].is_some_and(|x| (x - 30.0).abs() < 1e-6)
+        });
+        let down = before
+            .iter()
+            .rposition(|m| m.to[2].is_some_and(|z| (z - low).abs() < 1e-6));
+        assert!(
+            over.is_some()
+                && down.is_some_and(|d| d > over.unwrap())
+                && before[over.unwrap()..].iter().all(|m| m.spindle),
+            "{name}: file {} does not go over the start and down before it cuts\n{text}",
+            k + 1
+        );
+    }
+}
+
+#[test]
+fn a_file_split_at_a_low_link_ends_and_starts_at_clearance() {
+    for (name, mixins, turn, clear, low) in [
+        ("3-axis", &[][..], false, 25.0, -5.0),
+        ("rotary", &["fluut/mixin/rotary-a@1"][..], true, 40.0, 12.0),
+    ] {
+        let cp = leaf("fluut/linuxcnc@1", mixins, "[output]\nmax_file_size = 200");
+        let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::default());
+        job.setups
+            .retain(|s| s.name == if turn { "Wrap" } else { "Top" });
+        job.setups[0].toolpaths.truncate(1);
+        job.setups[0].toolpaths[0].result = low_link(turn, clear, low);
+        let out = post(&job, &cp).unwrap_or_else(|e| panic!("{name}: {e}"));
+        check_safe(name, &out, clear, low);
     }
 }

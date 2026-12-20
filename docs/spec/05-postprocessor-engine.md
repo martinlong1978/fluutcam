@@ -590,10 +590,16 @@ An M6 style needs the `tool_change` block, `pause` the `tool_pause` and `tool_pr
 without either does not offer it, with a definition warning. Each file of one file per tool
 starts, after the provenance comments, with `(Tool k of n: T<t> <name>)` and `(Follows T<t>:
 <name>)`, `(First tool)` or, for a file split for size, `(Same tool as the file before)`. Each
-later file of a split program, for size or for a tool, repeats the Setup's `setup_start` (its
-work offset) after the header. Each file stands on its own: it restates every modal word that its moves need, so the
-first cut of a file writes its `F` (also when the file before ended at the same feed), and the first
-moves write their motion code, the plane and every axis word again, whatever `when` the words have. `machine.tool_change` in conditions is the style id.
+later file of a split program, for size or for a tool, repeats the Setup's `setup_start` (its work
+offset) after the header. Each file stands on its own: it restates every modal word that its moves
+need, so the first cut of a file writes its `F` (also when the file before ended at the same
+feed), and the first moves write their motion code, the plane and every axis word again, whatever
+`when` the words have. A file that ends for size first rises with a rapid to the toolpath's
+clearance height (the Z of its first start position, or the present Z if that is higher), so the
+spindle stops with the tool clear of the stock. The next file, after its spindle and coolant
+start, rapids to X, Y and the rotary angle of the pass's start at that height, then down to the
+start, before the pass's first move, which can be a feed move; a move that would repeat the
+position is not written. `machine.tool_change` in conditions is the style id.
 
 "Retract and park" is `G53 G0 Z` to the top of the machine's Z travel (else a rapid to `[ZH]`
 with the warning "safe retracts in work coordinates"), then the park by `park.method` (none

@@ -1067,5 +1067,5 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Steps:**
   1. Run `fluut post project.fluut --post shop/split -o out.ngc`.
   2. Open every file the post wrote (`out.ngc`, `out.2.ngc` and so on).
-- **Expected:** The program is in more than one file. In each file, the first line that cuts (`G1`, `G2` or `G3`) has an `F` word with the cut feed of its toolpath, though the file before ended at the same feed. The first moves also write `G0` or `G1` and every axis word that they move, and the spindle start (`M3`) comes before the first cut. No file depends on what the file before set.
+- **Expected:** The program is in more than one file. In each file, the first line that cuts (`G1`, `G2` or `G3`) has an `F` word with the cut feed of its toolpath, though the file before ended at the same feed. The first moves also write `G0` or `G1` and every axis word that they move, and the spindle start (`M3`) comes before the first cut. Each file that ends for size ends with a rapid up to the clearance height, before `M5`. Each later file, after `M3`, goes with rapids over the start of its pass at that height and then down to it, before any `G1`. No file depends on what the file before set, or on where the operator left the tool.
 - [ ] Pass
