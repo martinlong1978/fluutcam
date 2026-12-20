@@ -196,7 +196,7 @@ fn the_posts_own_forms_are_read() {
         "[comments]\nstyles = ['semicolon']\n[output]\ndecimal_char = ','",
     );
     ok(&p, "N0001;6 mm flat (anything [here]");
-    ok(&p, "N0002G20 G90");
+    ok(&p, "N0002G21 G90");
     ok(&p, "G0 X+0,5000 Y-0,25");
     let f = fault(&p, "(not a comment here)");
     assert_eq!(f.code, "(");
@@ -354,7 +354,7 @@ lines = ["M05", "M30", "[COMMENT] [LBRACKET]"]
     let r = resolve_post(&s, &DefRef::parse("imp").unwrap(), None).unwrap();
     let (p, _) = Post::read(&r).unwrap();
     let d = of_templates(&p);
-    assert_eq!(d.g_codes, ["G0", "G1", "G4", "G17", "G21", "G43", "G90"]);
+    assert_eq!(d.g_codes, ["G0", "G1", "G4", "G17", "G43", "G90"]);
     assert_eq!(d.m_codes, ["M5", "M6", "M30"]);
     // X, Y and Z are every program's axes; A, B and C those it writes.
     assert_eq!(d.axes, ["X", "Y", "Z"]);
@@ -632,4 +632,40 @@ fn a_line_longer_than_the_controller_reads_is_refused() {
     for id in ["fluut/gcode", "fluut/linuxcnc"] {
         assert_eq!(builtin(id).output.max_line_length, 256, "{id}");
     }
+}
+
+/// A program sets the unit its numbers are in: the other unit word is
+/// refused, as every move would be 25.4 times too large or too small (#88).
+#[test]
+fn only_the_posts_own_unit_word_is_accepted() {
+    let mm = builtin("fluut/linuxcnc");
+    ok(&mm, "G21");
+    let f = fault(&mm, "G20");
+    assert_eq!(
+        f.why,
+        "G20 sets the controller to inches, but the post writes mm (output.units): every move \
+         would have the wrong size"
+    );
+    let inch = post_over("fluut/linuxcnc", "[output]\nunits = 'inch'");
+    ok(&inch, "G20 G90");
+    let f = fault(&inch, "G21");
+    assert!(f.why.contains("G21 sets the controller to mm"), "{}", f.why);
+    // Neither is listed: output.units is the one declaration.
+    let mut d = mm.dialect.clone().unwrap();
+    d.g_codes.push("G20".into());
+    let e = declaration_errors(&d);
+    assert!(
+        e.len() == 1 && e[0].contains("`G20` is not listed: output.units"),
+        "{e:?}"
+    );
+}
+
+/// `G28` with bare axis letters homes them (RepRapFirmware), C as well.
+#[test]
+fn homing_names_any_axis() {
+    let p = post_over(
+        "fluut/linuxcnc",
+        "mixins = ['fluut/mixin/rotary-c@1']\n[park]\ng28 = 'homing'",
+    );
+    ok(&p, "G28 X Y C");
 }

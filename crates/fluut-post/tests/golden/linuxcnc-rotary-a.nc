@@ -2,7 +2,7 @@
 (Project: Reference suite)
 (Post: test/linuxcnc-rotary-a)
 (Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6, fluut/mixin/rotary-a@1.1, test/linuxcnc-rotary-a@1.0)
-(Post hash: sha256:0e865257c3bc50cdc94fa01703e214b46999d3e989036d0b634145f59876e7cd)
+(Post hash: sha256:a871246c219a9be385e79c79760d977631a96e4b405a40254f4d67c713cde134)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01

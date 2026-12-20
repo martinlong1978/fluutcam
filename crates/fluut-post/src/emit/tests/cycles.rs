@@ -104,7 +104,14 @@ fn a_tap_gets_the_decimals_its_thread_needs() {
         "cycle_tap",
         "[CYCLE_RETURN] G84 Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_PITCH]",
     );
-    let l = tap_lines(&[END, &k, "[output]\nunits = 'inch'"], tapping(350.0, 1.25));
+    let l = tap_lines(
+        &[
+            END,
+            &k,
+            "[output]\nunits = 'inch'\n[blocks.header]\nlines = ['[UNITS] G90']",
+        ],
+        tapping(350.0, 1.25),
+    );
     let t = l.iter().find(|x| x.contains("G84")).unwrap();
     let p: f64 = t.split('P').nth(1).unwrap().parse().unwrap();
     assert!((p * 25.4 / 1.25 - 1.0).abs() * 7.0 <= 0.005, "{t}");

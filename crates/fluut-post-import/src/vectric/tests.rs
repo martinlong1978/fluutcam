@@ -719,6 +719,21 @@ fn lines_the_dialect_refuses_are_named_at_import() {
     post_suite(&c).unwrap();
 }
 
+/// A header that sets the unit the post does not write would make every
+/// move 25.4 times too large or too small (#88): the line is named.
+#[test]
+fn a_unit_word_that_contradicts_the_units_is_named_at_import() {
+    let c = ok(&pp("").replace("\"G21 G90\"", "\"G20 G90\""));
+    let w = dialect_warnings(&c);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].contains("`G20 G90` will stop posting: G20 sets the controller to inches"),
+        "{w:?}"
+    );
+    let e = post_suite(&c).unwrap_err().to_string();
+    assert!(e.contains("the post writes mm (output.units)"), "{e}");
+}
+
 /// A line from a `POST_BASE` file names that file.
 #[test]
 fn a_refused_line_in_a_base_file_names_the_file() {

@@ -17,7 +17,7 @@ mod tests;
 
 /// Built-in placeholders (spec 05 §5.4.2, D10 §5), used when no word of the
 /// same name is defined.
-pub const PLACEHOLDERS: [&str; 70] = [
+pub const PLACEHOLDERS: [&str; 71] = [
     "X",
     "Y",
     "Z",
@@ -88,6 +88,7 @@ pub const PLACEHOLDERS: [&str; 70] = [
     "BLEND_TOLERANCE",
     "LBRACKET",
     "RBRACKET",
+    "UNITS",
 ];
 
 #[derive(Clone, PartialEq, Debug)]

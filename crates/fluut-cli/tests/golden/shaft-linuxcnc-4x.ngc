@@ -2,7 +2,7 @@
 (Project: Shaft)
 (Post: shop/linuxcnc-4x)
 (Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6, fluut/mixin/rotary-a@1.1, shop/linuxcnc-4x@1.0)
-(Post hash: sha256:341dececc91310135030c40f05df0fe29773677cd48aa77b5395bfab330893ff)
+(Post hash: sha256:6007f04cac205487fb85f99fd68d66d1156fd7019f61d82bc01abaaec4299df7)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01

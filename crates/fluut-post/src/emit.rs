@@ -396,11 +396,7 @@ impl<'a> Emitter<'a> {
             cp,
             job,
             eol: out.line_ending.as_str(),
-            unit: if out.units == Units::Inch {
-                1.0 / 25.4
-            } else {
-                1.0
-            },
+            unit: out.units.per_mm(),
             lines: Vec::new(),
             line_map: Vec::new(),
             fallbacks: Fallbacks::default(),
@@ -453,6 +449,8 @@ impl<'a> Emitter<'a> {
     fn init_program_values(&mut self) {
         let j = self.job;
         let text = |s: &str| Val::Text(s.to_owned());
+        self.base
+            .insert("UNITS", text(self.cp.post.output.units.code()));
         self.base.insert("DATE", text(&j.date));
         self.base.insert("TIME", text(&j.time));
         self.base.insert("FILE_NOTES", text(&j.notes));
@@ -1683,6 +1681,22 @@ impl<'a> Emitter<'a> {
             .max(1.0) as usize;
         let piece_len = seg.length() / n as f64;
         let feed = tp.feeds.get(m.feed);
+        // A controller reads F as length per minute where X, Y or Z moves
+        // too. Degrees per minute would be taken for inches per minute, far
+        // too fast (#88).
+        if feed.is_some()
+            && method == RotaryMethod::Degrees
+            && post.output.units == Units::Inch
+            && angle > 0.0
+            && a.xyz.distance(b.xyz) > 1e-9
+        {
+            return Err(refuse(
+                Capability::Rotary,
+                "in an inch program, a cut that turns the rotary axis and moves X, Y or Z at \
+                 once needs feed.rotary_method = \"inverse_time\" in the post: the controller \
+                 would read its feed in degrees per minute as inches per minute",
+            ));
+        }
         if feed.is_some() && method == RotaryMethod::InverseTime && !self.inverse_time {
             self.push_line("G93".into(), false, true);
             self.inverse_time = true;
@@ -2525,7 +2539,10 @@ impl<'a> Emitter<'a> {
         };
         let post = &self.cp.post;
         let dc = post.output.decimal_char.as_str();
-        let default_fmt = WordFmt::default();
+        let default_fmt = WordFmt {
+            decimals: post.output.units.decimals(),
+            ..WordFmt::default()
+        };
         let mut written = 0;
         for l in lines {
             if let Some(w) = &l.when

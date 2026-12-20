@@ -963,3 +963,58 @@ fn linuxcnc_rotary_b_and_c() {
         golden_machine(&file, &s, &id, |m| m.rotary.letter = letter);
     }
 }
+
+/// Posts with the inch mixin (#88): the header sets G20, and the words have
+/// the decimals an inch needs. Every word is the one of the program in mm,
+/// in inches.
+#[test]
+fn inch_programs() {
+    let inverse = "[feed]\nrotary_method = 'inverse_time'";
+    for (parent, extra) in [("linuxcnc", ""), ("grbl", ""), ("linuxcnc-4x", inverse)] {
+        let mut s = builtin_store();
+        let id = format!("test/{parent}-inch");
+        s.insert_toml(&format!(
+            "id = '{id}'\nversion = '1.0'\nextends = 'fluut/{parent}@1'\n\
+             mixins = ['fluut/mixin/inch@1']\n{extra}"
+        ))
+        .unwrap();
+        let base = format!("fluut/{parent}");
+        let want = fallbacks(&base);
+        let inch = golden_job(&format!("{parent}-inch"), &s, &id, |_| {}, &want);
+        let (cp, job) = reference(&s, &base, |_| {});
+        let mm = post(&job, &cp).unwrap();
+        let (a, b) = (&mm.files[0], &inch.files[0]);
+        assert!(a.contains("\nG21\n") && !a.contains("G20"), "{a}");
+        assert!(b.contains("\nG20\n") && !b.contains("G21"), "{b}");
+        let (a, b) = (positions(a, 1.0), positions(b, 25.4));
+        assert_eq!(a.len(), b.len(), "{parent}");
+        for (p, q) in a.iter().zip(&b) {
+            for (x, y) in p.iter().zip(q) {
+                assert!((x - y).abs() < 0.002, "{parent}: {p:?} and {q:?}");
+            }
+        }
+    }
+}
+
+/// Where each motion line of a program ends, in mm: X, Y and Z, each 0
+/// until it is written.
+fn positions(text: &str, scale: f64) -> Vec<[f64; 3]> {
+    let mut at = [0.0; 3];
+    let mut out = Vec::new();
+    for l in text.lines() {
+        if !["G0 ", "G1 ", "G2 ", "G3 "]
+            .iter()
+            .any(|g| l.starts_with(g))
+        {
+            continue;
+        }
+        for w in l.split_whitespace() {
+            if let Some(k) = "XYZ".find(&w[..1]) {
+                at[k] = w[1..].parse::<f64>().unwrap() * scale;
+            }
+        }
+        out.push(at);
+    }
+    assert!(!out.is_empty());
+    out
+}

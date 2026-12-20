@@ -674,3 +674,41 @@ fn a_listed_rotary_axis_must_be_written() {
         assert!(g.lines().any(|x| x == index), "{g}");
     }
 }
+
+/// F in degrees per minute has no unit to convert, but a controller reads
+/// it as inches per minute where a linear axis moves too: such a cut is
+/// refused in an inch program, unless it is in inverse time (#88).
+#[test]
+fn an_inch_program_does_not_turn_and_move_in_degrees_per_minute() {
+    let inch = "[output]\nunits = 'inch'\n[feed]\nrotary_method = ";
+    let mut j = turned(RotaryLetter::A);
+    j.setups.remove(0);
+    let helix = one_pass(path(
+        ax(0.0, 0.0, 10.0, Some(30.0)),
+        &[(Motion::Cut, FeedRef::Cut, ax(5.0, 0.0, 10.0, Some(120.0)))],
+    ));
+    j.setups[0].toolpaths = vec![toolpath("T", 1, helix)];
+    let degrees = with_mixins("a", &format!("{inch}'degrees'")).unwrap();
+    let e = refusal(post(&j, &degrees));
+    assert!(
+        e.contains("toolpath \"T\"") && e.contains("needs feed.rotary_method = \"inverse_time\""),
+        "{e}"
+    );
+    let inverse = with_mixins("a", &format!("{inch}'inverse_time'")).unwrap();
+    let g = post(&j, &inverse).unwrap().files[0].clone();
+    assert!(g.contains("\nG20\n") && g.contains("\nG93\n"), "{g}");
+    // Turning alone is in degrees per minute, whatever the unit.
+    let m = MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01);
+    let spin = one_pass(vec![Segment::Rotary {
+        a: ax(0.0, 0.0, 20.0, Some(0.0)),
+        b: ax(0.0, 0.0, 20.0, Some(90.0)),
+        radius: 20.0,
+        m,
+    }]);
+    j.setups[0].toolpaths = vec![toolpath("T", 1, spin)];
+    let f = |g: &str| g.lines().find_map(|l| word(l, 'F'));
+    let mm = with_mixins("a", "").unwrap();
+    let a = f(&post(&j, &mm).unwrap().files[0]).unwrap();
+    let b = f(&post(&j, &degrees).unwrap().files[0]).unwrap();
+    assert!((a - b).abs() < 0.1, "{a} {b}");
+}

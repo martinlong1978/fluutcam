@@ -34,7 +34,7 @@ use crate::capability::Capability;
 use crate::options::OptionType;
 use crate::post::{
     Characters, CommentStyle, Comments, CycleName, CycleReturn, Dialect, G28Meaning, G30Meaning,
-    LengthMethod, O_NUMBER, PATH_CODES, Post, RotaryMethod, TapFeed,
+    LengthMethod, O_NUMBER, PATH_CODES, Post, RotaryMethod, TapFeed, Units,
 };
 use crate::template::{Tok, tokenize_with, word_names};
 use std::collections::{BTreeMap, BTreeSet};
@@ -201,6 +201,16 @@ pub fn governed(post: &Post) -> Vec<Governed> {
     for c in &offsets {
         add(g(c), Capability::WorkOffsets, "work_offsets.codes", true);
     }
+    // The unit word (#88): only the post's own, since a program that sets
+    // the other one is 25.4 times too large or too small.
+    for u in [Units::Mm, Units::Inch] {
+        add(
+            g(u.code()),
+            Capability::Units,
+            "output.units",
+            post.output.units == u,
+        );
+    }
     // Path control (#85).
     for c in PATH_CODES {
         add(
@@ -318,6 +328,11 @@ pub fn declaration_errors(d: &Dialect) -> Vec<String> {
                 e.push(format!(
                     "dialect.{key}: `{c}` is not a code: write it as `{letter}` and a number, \
                      such as `{letter}1`"
+                ));
+            } else if normalise_code(c).is_some_and(|n| n == "G20" || n == "G21") {
+                e.push(format!(
+                    "dialect.{key}: `{c}` is not listed: output.units says which unit word the \
+                     program has, and [UNITS] writes it"
                 ));
             }
         }
@@ -670,7 +685,7 @@ impl Checker {
         };
         let digits = w.number.chars().filter(char::is_ascii_digit).count();
         if digits == 0 {
-            if homing && matches!(w.letter, 'X' | 'Y' | 'Z' | 'A' | 'B') {
+            if homing && AXES.contains(&w.letter) {
                 return Ok(());
             }
             return fault(format!("the word `{}` has no number", w.text));
@@ -741,6 +756,17 @@ impl Checker {
     /// The reason for an item whose declaration this post does not make.
     fn not_declared(&self, item: &Item, what: &str) -> String {
         let by = self.refused.get(item).copied().unwrap_or("dialect");
+        if by == "output.units" {
+            let (other, own) = if what == Units::Inch.code() {
+                ("inches", "mm")
+            } else {
+                ("mm", "inches")
+            };
+            return format!(
+                "{what} sets the controller to {other}, but the post writes {own} \
+                 (output.units): every move would have the wrong size"
+            );
+        }
         let how = match by {
             "arcs.enabled" => "arcs (arcs.enabled or helix.enabled)",
             "options.cycle_return" => {
@@ -834,6 +860,7 @@ fn sample_lines(post: &Post) -> Vec<SampleLine<'_>> {
                         text.push_str(post.words.get(&k).map_or("", |w| w.prefix.as_str()));
                         "1"
                     }
+                    Tok::Placeholder(p) if p == "UNITS" => post.output.units.code(),
                     Tok::Placeholder(p) => sample(&p),
                     Tok::Option(_) => continue,
                 };
@@ -894,7 +921,12 @@ pub fn of_templates(post: &Post) -> Dialect {
         .into_iter()
         .filter(|a| matches!(a, 'X' | 'Y' | 'Z') || letters.contains(a));
     Dialect {
-        g_codes: by_number(g),
+        // The unit word is `output.units`' to accept: the source's own line
+        // is refused when it sets the other unit.
+        g_codes: by_number(g)
+            .into_iter()
+            .filter(|c| c != "G20" && c != "G21")
+            .collect(),
         m_codes: by_number(m),
         axes: axes.map(String::from).collect(),
         words: letters

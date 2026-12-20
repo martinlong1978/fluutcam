@@ -94,7 +94,7 @@ G0 X61.091 Y26.6 Z10
 ```
 
 - The comment lines name the project, the post, and the post's layers. The hash identifies the post's exact text, so the same project and post always give the same program, on every computer.
-- `G21` is millimetres. The built-in posts always write millimetres, even for a project that shows inches. The next lines set the plane, cancel compensations and use absolute moves.
+- `G21` is millimetres. The built-in posts always write millimetres, even for a project that shows inches. For `G20`, see [Programs in inches](Machines-and-Posts#programs-in-inches). The next lines set the plane, cancel compensations and use absolute moves.
 - The Setup's name is a comment, then its work offset (`G54`).
 - Then the tool: its name, a tool change, its length offset, the spindle speed and direction, and coolant if the toolpath asks for it.
 - Each toolpath starts with a comment of its name, then its moves.

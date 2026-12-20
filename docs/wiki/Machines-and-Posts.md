@@ -252,11 +252,9 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.8** of `fluut/gcode` gives its options the names, units and choice names that the Machines window shows ([Post options](#post-options)). The G-code does not change.
 
-**Version 1.6** of `fluut/linuxcnc` says who has run it, as the other posts do ([Untested posts](#untested-posts)). The G-code does not change.
-
 **Version 1.9** of `fluut/gcode`, **1.8** of `fluut/grbl` and **1.5** of `fluut/linuxcnc` give each drilling cycle a block of its own ([Drilling cycles and tapping](#drilling-cycles-and-tapping)). `cycles.enabled`, `cycles.supported` and the block `cycle_start` are gone: the blocks `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_tap`, `cycle_ream` and `cycle_bore` say which cycles the controller has. `fluut/linuxcnc` taps. A bore now writes its dwell (`G86 … P0.5`), which was left out before, and a drilling cycle with a dwell that its code cannot write is written as moves.
 
-**Version 1.10** of `fluut/gcode`, **1.9** of `fluut/grbl`, **1.2** of `fluut/linuxcnc-4x` and **1.1** of `fluut/mixin/rotary-a` list the axes in `dialect.axes` ([Rotary axes in a post](#rotary-axes-in-a-post)): `X`, `Y` and `Z` are no longer in `dialect.words`, and a post of yours that gives the whole list there must move them. The G-code does not change.
+**Version 1.10** of `fluut/gcode`, **1.9** of `fluut/grbl`, **1.2** of `fluut/linuxcnc-4x` and **1.1** of `fluut/mixin/rotary-a` list the axes in `dialect.axes` ([Rotary axes in a post](#rotary-axes-in-a-post)): `X`, `Y` and `Z` are no longer in `dialect.words`, and a post of yours that gives the whole list there must move them. The unit word in the header comes from the post's unit, `[UNITS]` ([Programs in inches](#programs-in-inches)): `G20` and `G21` are no longer in `dialect.g_codes`. These versions and **1.6** of `fluut/linuxcnc` also say who has run the post ([Untested posts](#untested-posts)). The G-code does not change.
 
 ### What a post can do, and what happens when it cannot
 
@@ -302,6 +300,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | `%` lines and program number | `program.percent`, the `o_number` option, the `program_start` block | Not written | none |
 | Work offsets | `work_offsets.codes`, `work_offsets.numbered` | Refused: a Setup's work offset the post cannot write | |
 | Path control | `path_control.codes`, `path_control.tolerance`, the `path_control` block | An exact stop or a blend the controller does not have is left out; so is a blend tolerance it does not read | "path control left out", "blend tolerance left out" |
+| Unit | `output.units` | Values are converted to it. Refused: a line that sets the other unit | |
 | Codes the controller accepts | `[dialect]`, and the keys above for the codes they cover | Refused: a line with a code, word or form the controller does not accept stops the post | |
 
 **Moves written differently.** Every move that is not written as the toolpath has it gives a warning, whatever the post declares. These arcs and helixes are always written as short lines, with "arcs written as lines" or "helixes written as lines":
@@ -327,7 +326,7 @@ The `[dialect]` section lists what no other key covers:
 
 ```toml
 [dialect]
-g_codes       = ["G0", "G1", "G4", "G17", "G21", "G90", "G94"]
+g_codes       = ["G0", "G1", "G4", "G17", "G90", "G94"]
 m_codes       = ["M0", "M3", "M5", "M8", "M9", "M30"]
 axes          = ["X", "Y", "Z"]
 words         = ["I", "J", "F", "S", "T", "P", "N"]
@@ -341,7 +340,7 @@ integer_words = ["N", "T"]
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
 
-The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; `O` with the `o_number` option; and `%` with `program.percent`.
+The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; `G21` or `G20`, the one of `output.units` ([Programs in inches](#programs-in-inches)); `O` with the `o_number` option; and `%` with `program.percent`.
 
 Comments in the forms the post lists in `comments.styles` are skipped ([Program text](#program-text-lines-comments-and-characters)). Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
 
@@ -374,6 +373,25 @@ There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `axes`,
 `fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G87`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
+
+### Programs in inches
+
+The built-in posts write millimetres (`G21`), whatever unit the project shows. For a program in inches, make a post with the mixin `fluut/mixin/inch` over the post for your controller:
+
+```toml
+format  = "fluut.post/1"
+id      = "shop/grbl-inch"
+version = "1.0"
+name    = "Grbl, inches"
+extends = "fluut/grbl@1"
+mixins  = ["fluut/mixin/inch"]
+```
+
+Every position, feed and distance is converted, the header writes `G20`, positions have four decimals and feeds two. Values that are not lengths stay as they are: seconds, degrees and the options of a post. The mixin sets `output.units = "inch"`; setting that key alone also converts the program, but leaves positions at three decimals (0.001 in is 0.025 mm).
+
+In the lines of a post, `[UNITS]` is the unit word: `G21`, or `G20` with `output.units = "inch"`. Write it in your header and not the code itself. A line with the other code stops the post, because every move would be 25.4 times too large or too small; so does such a line in a manual NC item. An inch post with no unit word in any of its lines gives a warning.
+
+With a rotary axis, a cut that turns the part and moves along it at the same time needs `feed.rotary_method = "inverse_time"` in an inch post, and posting stops without it: the controller would read its feed in degrees per minute as inches per minute.
 
 ### Untested posts
 

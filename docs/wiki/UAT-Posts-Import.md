@@ -82,7 +82,7 @@ begin FOOTER
 - **Preconditions:** UAT-PPI-01 done.
 - **Steps:**
   1. Open `router.post.toml` in a text editor.
-- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`. Near the end, `[blocks.program_end]` with `mode = "noop"`: the footer writes the end. The file ends with a `[dialect]` section: `g_codes = ["G0", "G1", "G2", "G3", "G17", "G21", "G90"]`, `m_codes = ["M3", "M5", "M6", "M30"]`, `axes = ["X", "Y", "Z"]` and `words = ["F", "I", "J", "N", "S", "T"]`, the codes and letters the post's own lines write.
+- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`. Near the end, `[blocks.program_end]` with `mode = "noop"`: the footer writes the end. The file ends with a `[dialect]` section: `g_codes = ["G0", "G1", "G2", "G3", "G17", "G90"]`, `m_codes = ["M3", "M5", "M6", "M30"]`, `axes = ["X", "Y", "Z"]` and `words = ["F", "I", "J", "N", "S", "T"]`, the codes and letters the post's own lines write.
 - [ ] Pass
 
 ### UAT-PPI-03 Post a project with it

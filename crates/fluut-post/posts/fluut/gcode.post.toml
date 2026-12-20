@@ -197,7 +197,7 @@ choices = ["r_plane", "initial"]
 default = "r_plane"
 label   = "Drilling cycles return to"
 choice_labels = { r_plane = "The R plane (G99)", initial = "The height before the cycle (G98)" }
-help    = "The code the drilling cycles use between holes. The tool moves between the holes at the height the toolpath gives with both: choose the one your controller reads, or the one that gives the shorter program. G99 fits retract mode feed, G98 fits retract mode retract. It has no effect on a controller without drilling cycles."
+help    = "The code the drilling cycles use between holes. The tool moves between the holes at the height the toolpath gives with both: choose the one your controller reads, or the one that gives the shorter program. G99 fits retract mode feed, G98 fits retract mode retract."
 
 [options.spindle_start_delay]
 type    = "number"
@@ -228,7 +228,7 @@ help    = "The code that switches mist coolant on."
 # (tool_length.method), G53 (machine_moves.g53), G28 and G30 (park),
 # G38.2 (probe.g38_2), G61, G61.1 and G64 (path_control.codes), G93
 # (feed.rotary_method), M6 (tool_change.styles),
-# G54 to G59.3 and G54.1 (work_offsets), O
+# G54 to G59.3 and G54.1 (work_offsets), G20 and G21 (output.units), O
 # (options.o_number) and `%` (program.percent).
 #
 # `axes` are the axes the controller moves (#88): three here. A rotary axis
@@ -237,7 +237,7 @@ help    = "The code that switches mist coolant on."
 # list is refused.
 [dialect]
 g_codes = [
-  "G0", "G1", "G4", "G10", "G17", "G18", "G19", "G20", "G21", "G40", "G49",
+  "G0", "G1", "G4", "G10", "G17", "G18", "G19", "G40", "G49",
   "G80", "G87", "G88", "G89", "G90", "G91",
   "G92", "G92.1", "G92.2", "G92.3", "G94",
 ]
@@ -246,9 +246,11 @@ axes          = ["X", "Y", "Z"]
 words         = ["I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
 integer_words = ["D", "H", "L", "N", "O", "T"]
 
+# [UNITS] is the code of output.units, G21 in mm and G20 in inches (#88):
+# the mixin fluut/mixin/inch changes the unit, and the header follows.
 [blocks.header]
 lines = [
-  { id = "units", line = "G21" },
+  { id = "units", line = "[UNITS]" },
   { id = "modes", line = "G17 G40 G49 G80 G90 G94" },
 ]
 

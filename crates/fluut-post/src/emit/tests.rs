@@ -54,7 +54,7 @@ lines = ["G0 [X] [Y] [Z]"]
 [blocks.feed]
 lines = ["G1 [X] [Y] [Z] F[F]"]
 [dialect]
-g_codes = ["G0", "G1", "G4", "G10", "G17", "G18", "G19", "G20", "G21", "G40", "G49", "G54", "G55", "G80", "G90", "G91", "G94"]
+g_codes = ["G0", "G1", "G4", "G10", "G17", "G18", "G19", "G40", "G49", "G54", "G55", "G80", "G90", "G91", "G94"]
 m_codes = ["M0", "M1", "M2", "M3", "M4", "M5", "M7", "M8", "M9", "M10", "M11", "M30"]
 axes = ["X", "Y", "Z"]
 words = ["I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
@@ -252,9 +252,13 @@ fn line_numbers_skip_percent() {
 fn crlf_and_inch() {
     let out = post(
         &job(vec![toolpath("A", 1, pocket())]),
-        &compiled("[output]\nline_ending='crlf'\nunits='inch'"),
+        &compiled(
+            "[output]\nline_ending='crlf'\nunits='inch'\n\
+             [blocks.header]\nlines=['[UNITS] G90']",
+        ),
     )
     .unwrap();
+    assert!(out.files[0].contains("\r\nG20 G90\r\n"));
     assert!(out.files[0].contains("\r\nG1 X0.394 F39\r\n"));
     assert!(!out.files[0].replace("\r\n", "").contains('\n'));
 }
@@ -1853,8 +1857,8 @@ fn a_touch_plate_re_probes_with_a_probing_cycle() {
     // In inches, the plate's values are converted.
     let out = post(&j, &builtin("fluut/linuxcnc", "[output]\nunits = 'inch'")).unwrap();
     let l = lines(&out);
-    assert!(l.contains(&"G91 G38.2 Z-1.575 F1.969"), "{l:#?}");
-    assert!(l.contains(&"G10 L20 P0 Z0.591"), "{l:#?}");
+    assert!(l.contains(&"G91 G38.2 Z-1.5748 F1.9685"), "{l:#?}");
+    assert!(l.contains(&"G10 L20 P0 Z0.5906"), "{l:#?}");
 }
 
 #[test]

@@ -73,6 +73,25 @@ fn enums_parse() {
     ));
 }
 
+/// An inch program must say so, or it runs at the controller's unit (#88).
+#[test]
+fn an_inch_post_that_does_not_say_so_warns() {
+    let w = |extra: &str| {
+        load(&format!("[output]\nunits='inch'\n{extra}"))
+            .unwrap()
+            .warnings
+    };
+    let none = w("");
+    assert!(
+        none.len() == 1 && none[0].contains("no block writes G20 or [UNITS]"),
+        "{none:?}"
+    );
+    assert!(w("[blocks.header]\nlines=['[UNITS] G90']").is_empty());
+    assert!(w("[blocks.program_start]\nlines=['G20']").is_empty());
+    // A comment does not set the unit.
+    assert_eq!(w("[blocks.header]\nlines=['(G20)']").len(), 1);
+}
+
 #[test]
 fn unknown_key_warns_with_path() {
     let w = load("[words.X]\ndecimal = 4").unwrap().warnings;

@@ -38,6 +38,7 @@ fluut/gcode                       RS-274/NGC core: words, modal groups, G0/G1/G2
 └─ …
 
 mixins (feature fragments, combinable):
+  fluut/mixin/inch                programs in inches: G20, four decimals (#88)
   fluut/mixin/rotary-a            a rotary axis named A: its words, rotary block, index turn
   fluut/mixin/rotary-b, -c        the same for an axis the controller names B or C (#88)
   fluut/mixin/inverse-time-feed   G93 / F as 1/min for rotary moves
@@ -78,7 +79,7 @@ Line ids allow precise overrides without copying a whole block:
 [blocks.header]
 lines = [
   { id = "pct",   line = "%" },
-  { id = "units", line = "G21" },
+  { id = "units", line = "[UNITS]" },
   { id = "safe",  line = "G17 G40 G49 G80 G90" },
 ]
 
@@ -226,7 +227,7 @@ Placeholder names follow Vectric so imported posts keep working: `[X] [Y] [Z] [A
 `[DATE] [TIME]`, `[TOOLPATH_NAME]`, `[FILE_NOTES]`, `[FI]` (inverse time), `[Radius]`.
 
 Additions: `[K]`, `[KA]` (third arc centre word for XZ/YZ arcs), `[R]` (only with `centre_mode = "r"`), `[PLANE]` (G17/G18/G19),
-`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[INDEX_C]` (the index angle, for the letter of the machine's axis only; another one is left out with its letter), `[CLAMP_CODE]`, `[UNCLAMP_CODE]`, `[POST_ID]`, `[FLUUT_VERSION]`,
+`[MACHINE_NAME]`, `[SETUP_NAME]`, `[WORK_OFFSET]`, `[INDEX_A]`, `[INDEX_B]`, `[INDEX_C]` (the index angle, for the letter of the machine's axis only; another one is left out with its letter), `[CLAMP_CODE]`, `[UNCLAMP_CODE]`, `[UNITS]` (G21 or G20, by `output.units`), `[POST_ID]`, `[FLUUT_VERSION]`,
 `[LBRACKET]`, `[RBRACKET]` (literal `[` and `]`).
 
 Values as in Vectric:
@@ -438,7 +439,7 @@ are kept per reason (`DIALECT_LINES_LISTED`) and the rest counted. The session g
 
 ```toml
 [dialect]
-g_codes       = ["G0", "G1", "G4", "G17", "G21", "G90", "G94"]
+g_codes       = ["G0", "G1", "G4", "G17", "G90", "G94"]
 m_codes       = ["M0", "M3", "M5", "M30"]
 axes          = ["X", "Y", "Z"]            # the axes the controller moves (#88)
 words         = ["I", "J", "F", "S", "T", "P", "N"]  # letters besides G, M and the axes
@@ -453,7 +454,7 @@ cycle codes (the `cycle_<kind>` blocks that write them), G98 and G99 (`options.c
 (`cycles.tap_feed`), G41 and G42 (the cutter compensation blocks), G43
 and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
 (`probe.g38_2`), G61, G61.1 and G64 (`path_control.codes`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
-G54.1 (`work_offsets`), O (the
+G54.1 (`work_offsets`), G20 and G21 (`output.units`), O (the
 `o_number` option) and `%` (`program.percent`). A line is read as the controller would: comments
 in the post's comment form are skipped; the rest must be words (a letter, optional blanks, a
 number). G28 with bare axis letters is accepted where `park.g28 = "homing"`. An imported post
@@ -466,6 +467,14 @@ and its additions apply. Codes compare by value (`G00` is `G0`); an added code a
 is kept once. Removing a code the list does not have, naming a code in both keys, or an
 `add_`/`remove_` key for another list is a merge error. Machine post overrides take the same
 keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
+
+**Units (#88).** The program's unit is `output.units`. Its word is `[UNITS]`, which the root's
+header writes; a post does not list G20 or G21. The check accepts only the post's own one, so a
+template line or a pass-through item that sets the other unit stops the post, as every later move
+would be 25.4 times too large or too small. An inch post without a unit word in its blocks loads
+with a warning. A value without a word format of its own has 3 decimals in mm and 4 in inches. In an
+inch post a cut that turns the rotary axis and moves X, Y or Z at once is refused with
+`feed.rotary_method = "degrees"` (§5.7): the controller reads F there as inches per minute.
 
 **Axes (#88).** `axes` is the post's axis list: X, Y and Z always, and the rotary axes it writes, of
 A, B and C. Axis letters are not listed in `words`. A listed rotary axis must be turned by the

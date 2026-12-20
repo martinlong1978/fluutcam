@@ -130,10 +130,13 @@ pub enum Capability {
     /// Exact stop and blending between moves (#85): what the controller
     /// does not have is left out, with a warning.
     PathControl,
+    /// The program's unit (#88): values are converted to it, and a line
+    /// that sets the other unit is refused by the dialect check.
+    Units,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 31] = [
+    pub const ALL: [Capability; 32] = [
         Capability::Arcs,
         Capability::ArcForm,
         Capability::Helix,
@@ -165,6 +168,7 @@ impl Capability {
         Capability::Characters,
         Capability::LineNumbers,
         Capability::PathControl,
+        Capability::Units,
     ];
 
     pub fn id(self) -> &'static str {
@@ -200,6 +204,7 @@ impl Capability {
             Capability::Characters => "characters",
             Capability::LineNumbers => "line_numbers",
             Capability::PathControl => "path_control",
+            Capability::Units => "units",
         }
     }
 
@@ -286,6 +291,7 @@ impl Capability {
                 "path_control.tolerance",
                 "blocks.path_control",
             ],
+            Capability::Units => &["output.units"],
         }
     }
 
@@ -316,6 +322,7 @@ impl Capability {
             | Capability::ToolLength
             | Capability::ToolChange
             | Capability::WorkOffsets
+            | Capability::Units
             | Capability::Dialect => Fallback::Refuse,
             Capability::Dwell
             | Capability::ManualNc

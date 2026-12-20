@@ -448,6 +448,44 @@ fn flipside_with_axis(
     (err, text)
 }
 
+/// UAT-PST-68: a post with the inch mixin writes inches and says so (#88).
+#[test]
+fn a_post_with_the_inch_mixin_writes_inches() {
+    let d = tmp("inch");
+    copy_dir(&here("projects/block"), &d);
+    std::fs::create_dir_all(d.join("posts")).unwrap();
+    std::fs::write(
+        d.join("posts/inch.post.toml"),
+        "format = 'fluut.post/1'\nid = 'shop/inch'\nversion = '1.0'\nname = 'Inch'\n\
+         extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/inch']\n",
+    )
+    .unwrap();
+    let run = |id: &str| {
+        let out = d.join("out.ngc");
+        let o = fluut(&[
+            "post",
+            d.join("block.fluut").to_str().unwrap(),
+            "--post",
+            id,
+            "-o",
+            out.to_str().unwrap(),
+        ]);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        std::fs::read_to_string(out).unwrap()
+    };
+    let deepest = |g: &str| {
+        g.lines()
+            .flat_map(str::split_whitespace)
+            .filter_map(|w| w.strip_prefix('Z')?.parse::<f64>().ok())
+            .fold(0.0, f64::min)
+    };
+    let (mm, inch) = (run("fluut/linuxcnc"), run("shop/inch"));
+    assert!(mm.contains("\nG21\n") && !mm.contains("G20"));
+    assert!(inch.contains("\nG20\n") && !inch.contains("G21"));
+    let (a, b) = (deepest(&mm), deepest(&inch));
+    assert!(a < -1.0 && (a - b * 25.4).abs() < 0.002, "{a} mm, {b} in");
+}
+
 /// UAT-PST-67: a program of a post no one has run comes with a note that
 /// asks for a report; a post that says who ran it has none (#88).
 #[test]

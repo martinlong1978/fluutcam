@@ -72,6 +72,34 @@ pub enum Units {
     Inch,
 }
 
+impl Units {
+    /// The code that sets the unit in the program, `[UNITS]` (#88).
+    pub fn code(self) -> &'static str {
+        match self {
+            Units::Mm => "G21",
+            Units::Inch => "G20",
+        }
+    }
+
+    /// Output units in a millimetre.
+    pub fn per_mm(self) -> f64 {
+        match self {
+            Units::Mm => 1.0,
+            Units::Inch => 1.0 / 25.4,
+        }
+    }
+
+    /// The decimals of a value without a word format of its own, such as
+    /// `[CYCLE_Z]`: a ten-thousandth of an inch is 0.0025 mm, and a
+    /// thousandth would be 0.025 mm.
+    pub fn decimals(self) -> u32 {
+        match self {
+            Units::Mm => 3,
+            Units::Inch => 4,
+        }
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LineEnding {
@@ -1567,6 +1595,23 @@ impl Post {
                     key.as_str()
                 ));
             }
+        }
+        // An inch program that does not say so runs at the unit the
+        // controller is in (#88).
+        let says = |l: &Line| {
+            l.line.contains("[UNITS]")
+                || crate::dialect::codes_in(&l.line)
+                    .iter()
+                    .any(|c| c == post.output.units.code())
+        };
+        if post.output.units == Units::Inch
+            && !post.blocks.values().flat_map(|b| &b.lines).any(says)
+        {
+            warnings.push(
+                "output.units is \"inch\", but no block writes G20 or [UNITS]: the program does \
+                 not say that it is in inches"
+                    .to_owned(),
+            );
         }
         let errors = post.validate();
         if errors.is_empty() {

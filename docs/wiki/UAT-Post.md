@@ -1004,3 +1004,23 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   5. In the project's `posts` folder, make a post with `extends = "fluut/gcode@1"` and a table `[tested]` with `by = "tester"` and `with = "my router"`. Choose it on the Post stage.
 - **Expected:** Step 1: "untested" in amber above the list and beside each built-in post. The tooltips say that no one has told us yet that the post's programs run on a machine, and ask for a report with the address of the issue list. Step 2: the row is "Post processor: fluut/grbl (untested)". Step 3: the list names each built-in post with "(untested)"; below it, "… is untested: please report how its programs run." with the whole note as its tooltip. Step 4: the file is written, and a line starts with `note: the post fluut/gcode is untested`. Step 5: no badge above the list, nor beside that post.
 - [ ] Pass
+
+### UAT-PST-68 A program in inches
+
+- **Preconditions:** A copy of the `block` example. In its folder `posts`, make `inch.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "shop/inch"
+  version = "1.0"
+  name    = "LinuxCNC, inches"
+  extends = "fluut/linuxcnc@1"
+  mixins  = ["fluut/mixin/inch"]
+  ```
+
+- **Steps:**
+  1. Run `fluut post block.fluut --post fluut/linuxcnc -o mm.ngc` and `fluut post block.fluut --post shop/inch -o inch.ngc`, and compare the files.
+  2. Open the project in the window, choose `shop/inch` on the **Post** stage, and add a manual NC item **Pass through** with the text `G21`. Post.
+  3. Load `inch.ngc` in your controller's simulator.
+- **Expected:** Step 1: `mm.ngc` has `G21` and `inch.ngc` has `G20` in its place. Both have the same moves; each X, Y, Z, I, J and F of `inch.ngc` is the one of `mm.ngc` divided by 25.4, positions with up to four decimals and feeds with two. Spindle speeds and dwells are the same. Step 2: nothing is written, and the **Cannot post** window says that `G21` sets the controller to mm, but the post writes inches. Step 3: the part has its right size.
+- [ ] Pass
