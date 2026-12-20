@@ -505,7 +505,7 @@ fn option_row(
     let named = ui
         .horizontal(|ui| {
             let id = ui.label(&label).on_hover_text(&help).id;
-            help::mark(ui, ("post-option", &row.name), &help);
+            help::mark(ui, ("post_option", &row.name), &help);
             id
         })
         .inner;
@@ -577,7 +577,7 @@ fn option_list(
     }
     let mut picked = None;
     ui.add_enabled_ui(!e.read_only(), |ui| {
-        egui::ComboBox::from_id_salt(("machine-option", &row.name))
+        egui::ComboBox::from_id_salt(("machine_option", &row.name))
             .selected_text(shown)
             .width(OPTION)
             .show_ui(ui, |ui| {
