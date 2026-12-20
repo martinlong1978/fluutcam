@@ -424,10 +424,14 @@ impl InspectorVm {
         match sel {
             Selection::Toolpath(id) => match s.project.toolpath(id) {
                 Some((setup, tp)) => {
+                    // The Setup's material may be inherited (#113).
+                    let material = fluut_model::setup::resolve_setup(&s.project, &setup.id)
+                        .ok()
+                        .and_then(|r| r.material);
                     let cx = Cx {
                         tp,
                         tool: s.tools.get(&tp.tool),
-                        material: setup.material.as_deref(),
+                        material: material.as_deref(),
                         unit,
                     };
                     InspectorVm::Toolpath(toolpath_vm(
