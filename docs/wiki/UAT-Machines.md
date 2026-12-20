@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 20). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -267,4 +267,46 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 20). Part of 
   2. Change **Machine name** only, and click **Save**. Look at the file.
   3. Type `1` in **Max cutting feed**, then type its old text back. Click **Save** and look at the file.
 - **Expected:** Step 1: the feed shows 393.7008 in/min and the travel 0 and 48.0315. Step 2: the file differs from before only in the `name` line; `max_cut = 10000.00032` and `x = [0, 1220]` are as they were. Step 3: still the same lines.
+- [ ] Pass
+
+### UAT-MCH-21 Make a machine in the user folder
+
+- **Preconditions:** A copy of `flipside` in a work folder. FluutCAM started with the environment variable `FLUUT_DATA_DIR` set to an empty folder, `userdata`, so the user folder is `userdata`. `flipside.fluut` open and the Machines window open.
+- **Steps:**
+  1. Select "Generic 3-axis router" and click **Make a copy in the user folder**.
+  2. Look at the list, the form and the note at the bottom of the window.
+  3. Look in `userdata/machines` and in the project's `machines` folder.
+  4. Change **Max cutting feed** to `8000` and click **Save**. Look at the file in `userdata/machines`.
+  5. Close the window and click a Setup's **Machine** list (or the **Project machine** list on the title bar).
+- **Expected:** Step 2: the list gains "Generic 3-axis router (copy)" (`user/generic-3axis-router-copy@1 · User folder`), selected. The form says "In the user folder:" and the whole path of the file, and "Extends fluut/generic-3axis-router@1: an empty field takes its value." The note says "Made user/generic-3axis-router-copy in" and the path. Step 3: `userdata/machines/generic-3axis-router-copy.machine.toml` is there, and the project's `machines` folder has no such file. Step 4: **Save** works as for a project machine; the file now has `max_cut = 8000`. Step 5: the machine is in the list.
+- [ ] Pass
+
+### UAT-MCH-22 A machine in the user folder is found by another project
+
+- **Preconditions:** UAT-MCH-21 done. A copy of `block` (on the generic 3-axis router), in another work folder. FluutCAM still started with `FLUUT_DATA_DIR` set to `userdata`.
+- **Steps:**
+  1. Open `block.fluut`. Click **Machines** on the Library tab.
+  2. Look at the list.
+  3. Choose "Generic 3-axis router (copy)" in the **Project machine** list on the title bar.
+  4. Calculate all and Post.
+- **Expected:** Step 2: the list has "Generic 3-axis router (copy)" marked `· User folder`, and "Not used by the project". The project's own `machines` folder has nothing to do with it. Step 3: the project machine changes (one undo step). Step 4: both work; the G-code's header names `user/generic-3axis-router-copy@1.0`.
+- [ ] Pass
+
+### UAT-MCH-23 Copy between the project and the user folder, and the order
+
+- **Preconditions:** UAT-MCH-21 done, `flipside.fluut` open (its project machine is "Router with rotary axis", `shop/router-4x@1`), the Machines window open.
+- **Steps:**
+  1. Select "Router with rotary axis" and click **Copy to the user folder**.
+  2. Select the new machine (`user/router-4x-copy@1`, from the user folder). Look at its buttons.
+  3. Click **Copy to the project**.
+  4. Close FluutCAM. In `userdata/machines` make a copy of `generic-3axis-router-copy.machine.toml` named `same.machine.toml` and, in the project's `machines` folder, a copy of the same file named `same.machine.toml`. In the project's file change the `name` line to `name = "From the project"`; in the user folder's file leave it. Start FluutCAM again and open the project and the Machines window.
+- **Expected:** Step 1: a new machine `user/router-4x-copy@1 · User folder` is made with a full copy of the file, comments included. Step 2: the form has **Copy to the project** and no **Copy to the user folder**. Step 3: the project's `machines` folder gains `router-4x-copy-copy.machine.toml`, and the list has it marked `· Project`. Step 4: two machines have the id `user/generic-3axis-router-copy@1`: the one marked `· User folder` says "Replaced: a machine with the same id in a folder that comes first…" under its name, and the one marked `· Project`, "From the project", is the one projects use.
+- [ ] Pass
+
+### UAT-MCH-24 No user folder
+
+- **Preconditions:** A computer where FluutCAM cannot find a user folder (the environment variables `FLUUT_DATA_DIR`, `LOCALAPPDATA` and `HOME` all unset).
+- **Steps:**
+  1. Open a project and the Machines window. Select "Generic 3-axis router".
+- **Expected:** **Make a copy to edit** works; **Make a copy in the user folder** and **New machine in the user folder from…** are greyed out.
 - [ ] Pass

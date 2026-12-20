@@ -16,7 +16,7 @@ fluut --version
 fluut --help
 ```
 
-`<project>` is a `.fluut` file. See [Install](Install) for how to put `fluut` on your path.
+`<project>` is a `.fluut` file. Every command that opens a project also takes `--user-dir <folder>` or `--user-dir none` (below), anywhere on the line before a lone `--`. See [Install](Install) for how to put `fluut` on your path.
 
 ## Exit status
 
@@ -140,6 +140,10 @@ While they run, they hold the project's lock themselves, so a window that opens 
 ## `--tools <file>`
 
 Loads an extra tool library, after the project's own `tools/` folder and after the libraries the project lists in `tool_libraries` (`calc`, `sim`, `post` and `run` all read that list). A library from `--tools` replaces one with the same id and version loaded before it. Give it more than once to load more. Use it to try a tool library without copying it into the project or listing it. See [Tools](Tools).
+
+## `--user-dir <folder>`
+
+The machines, posts, tools and templates in the **user folder** are available to every project, after the project's own and before the built-in ones ([the user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects)). Unless you say otherwise, `fluut` reads the same user folder as the window: FluutCAM's data folder (`%LOCALAPPDATA%\FluutCAM` on Windows, `~/Library/Application Support/FluutCAM` on macOS, `~/.local/share/fluutcam` on Linux; `FLUUT_DATA_DIR` names another). `--user-dir <folder>` reads that folder instead, and `--user-dir none` reads no user folder, which makes a run depend only on the project and the built-in definitions, for a build on a server say. `--user-dir` without a value is a wrong command line (status 2).
 
 ## `fluut tools import`
 

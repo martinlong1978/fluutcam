@@ -185,6 +185,8 @@ imported   (user dir, origin = imported)                       ── user/… w
 project    (optional: definitions stored beside the project)   ── project/…
 ```
 
+As built (#63): the user layer is FluutCAM's data folder (`fluut_core::user_dir`; `FLUUT_DATA_DIR` overrides it), which the window and `fluut` pass in `OpenOptions::user_dir`; `fluut --user-dir <folder>|none` replaces it. The order is project, then user, then built-in. The Machines window lists a machine's layer and saves machines to the user folder as well as the project; browsing user tools and posts in the Library tab is later work.
+
 ### 4.2 Versions
 
 Definition versions are `major.minor` (e.g. `3.2`; CH-11, confirmed). References:

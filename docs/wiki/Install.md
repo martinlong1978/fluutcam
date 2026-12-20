@@ -21,7 +21,7 @@ You get two programs:
 
 The installer and the programs are not code-signed yet, so Windows SmartScreen may warn that the publisher is unknown. Check the download first (see the link at the top of this page), then choose **More info** and **Run anyway**.
 
-**Uninstall.** For the installer, open Settings, Apps, Installed apps, FluutCAM, Uninstall. This removes the program, the Start menu entry and the `PATH` entry. It keeps your settings, crash reports and logs, which are in a different folder (`%LOCALAPPDATA%\FluutCAM`); delete that folder yourself to remove them. For the zip, delete the folder.
+**Uninstall.** For the installer, open Settings, Apps, Installed apps, FluutCAM, Uninstall. This removes the program, the Start menu entry and the `PATH` entry. It keeps your settings, crash reports, logs and the machines, posts and tools of your user folder, which are in a different folder (`%LOCALAPPDATA%\FluutCAM`); delete that folder yourself to remove them. For the zip, delete the folder.
 
 ## macOS
 

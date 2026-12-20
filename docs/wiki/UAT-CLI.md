@@ -228,3 +228,15 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   3. Close the window and repeat step 1.
 - **Expected:** Step 1: each prints that `block.fluut` is open in FluutCAM, with the user, the computer, the process number and the time, says to close it there first, and exits with status 2; the project file is unchanged. Step 2 works as usual. Step 3: the commands run as usual (`recover` says there is nothing to recover).
 - [ ] Pass
+
+### UAT-CLI-28 The user folder on the command line
+
+- **Preconditions:** A copy of the `block` reference project in a work folder, with its `tools` folder moved out: move `tools/shop.toml` into a new folder `mine/tools/`. An empty folder `empty`. (Set `FLUUT_DATA_DIR` to `empty` in the terminal, so the test does not read your own user folder.)
+- **Steps:**
+  1. Run `fluut calc block.fluut`.
+  2. Run `fluut calc block.fluut --user-dir mine`.
+  3. Run `fluut --user-dir mine calc block.fluut`.
+  4. Set `FLUUT_DATA_DIR` to `mine` and run `fluut calc block.fluut`. Then run `fluut calc block.fluut --user-dir none`.
+  5. Run `fluut calc block.fluut --user-dir`.
+- **Expected:** Step 1: an error, exit status 1: the tool library `shop` is not found. Steps 2 and 3: the toolpaths are calculated, exit status 0: the user folder `mine` has the library. Step 4: the first run calculates (the data folder is the user folder); the second fails as in step 1. Step 5: `--user-dir needs a value` and the usage, exit status 2.
+- [ ] Pass

@@ -37,11 +37,11 @@ What the machine is used for today: FluutCAM warns when a spindle speed or feed 
 
 ## The Machines window
 
-Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…**, or select a Setup and click **Edit machine…** among the buttons under its name in the inspector (the window then opens at that Setup's machine). A project must be open: your machines live in its `machines/` folder.
+Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…**, or select a Setup and click **Edit machine…** among the buttons under its name in the inspector (the window then opens at that Setup's machine). A project must be open: the window lists the machines it can use, and your machines live in its `machines/` folder or in the [user folder](#the-user-folder-definitions-shared-by-all-projects).
 
 ![The Machines window](images/machines-window.png)
 
-The list on the left has the built-in machines, then the project's own. Under each name are its id (with the major version a Setup names, such as `shop/router-4x@1`), where it comes from (**Built-in** or **Project**), and what uses it: "The project" for the project's machine, then the Setups. Click a machine to see it on the right.
+The list on the left has the built-in machines, then those of the user folder, then the project's own. Under each name are its id (with the major version a Setup names, such as `shop/router-4x@1`), where it comes from (**Built-in**, **User folder** or **Project**), and what uses it: "The project" for the project's machine, then the Setups. Click a machine to see it on the right.
 
 **Make your own machine.**
 
@@ -49,6 +49,8 @@ The list on the left has the built-in machines, then the project's own. Under ea
 2. For a built-in machine click **Make a copy to edit**. For any machine, you can also click **New machine from…** under the list and choose the machine to start from.
 3. FluutCAM writes a new file in the project's `machines/` folder, for example `machines/generic-3axis-router-copy.machine.toml`, with the id `user/generic-3axis-router-copy` and the name "Generic 3-axis router (copy)". The note at the bottom of the window says which file it wrote, and the window shows the new machine.
 4. Change the fields, then click **Save**.
+
+To make the machine in the user folder instead, so every project can use it, click **Make a copy in the user folder**, or **New machine in the user folder from…** under the list.
 
 A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-router@1"`): the file holds only what differs from the built-in machine. The form shows all the values, and the line under the name says which machine it extends. When you save, only the values you changed go into the file. If you empty a field, the machine takes the value of the machine it extends again. A copy of one of your own machines is a full copy of its file, comments included.
 
@@ -156,9 +158,42 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 
 The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
 
+## The user folder: definitions shared by all projects
+
+FluutCAM looks for machines, posts, tools and templates in three places, and a definition found earlier in this order replaces one with the same id and version found later:
+
+1. **The project**: the `machines`, `posts`, `tools` and `templates` folders beside the project file.
+2. **The user folder**: the same four folders in FluutCAM's data folder, which every project you open reads.
+3. **Built-in**: what FluutCAM ships.
+
+A machine you want in every project goes in the user folder once. A project that needs its own version of it keeps a file with the same id in its own `machines` folder, and that one is used for that project only.
+
+The user folder is FluutCAM's data folder, the one that also holds your settings, logs and crash reports:
+
+| System | User folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\FluutCAM` |
+| macOS | `~/Library/Application Support/FluutCAM` |
+| Linux | `~/.local/share/fluutcam` (or `$XDG_DATA_HOME/fluutcam`) |
+| Linux, Flatpak | `~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam` |
+
+Setting the environment variable `FLUUT_DATA_DIR` uses that folder instead. The folder does not have to exist: FluutCAM makes the `machines` folder when you save a machine there. For posts and tools, make the `posts` and `tools` folders yourself and put the files in them, for example `posts/my-controller.post.toml` and `tools/shop.toml`.
+
+```
+<user folder>/machines/my-router.machine.toml
+<user folder>/posts/my-controller.post.toml
+<user folder>/tools/shop.toml
+```
+
+Both the window and the command line read the user folder. The command line takes `--user-dir <folder>` to read another one, or `--user-dir none` to read none ([Command line](Command-Line#--user-dir-folder)). A project shared with someone else does not carry the user folder with it: a project that uses a machine, post or tool library from your user folder does not find it on another computer that lacks it (a missing machine stops the project opening, with the error `project.machine.unknown`). Copy the file into the project's own folder to share it.
+
+In the Machines window, a machine from the user folder is marked **User folder** in the list, and its form says "In the user folder:" with the file's whole path. You edit and save it like a project machine. A machine that a machine of a folder earlier in the order replaces (the same id and version in the project, say) says "Replaced" under its name, and is not used. To put a machine in the user folder, use **Make a copy in the user folder** (for a built-in machine), **Copy to the user folder** (for a project machine) or **New machine in the user folder from…** under the list. **Copy to the project** puts a copy of a user machine into the project's `machines` folder. A copy always gets a new id, `user/<name>-copy`; give it your own name and id in the form. When a project is open, a machine you add to the user folder is in its machine lists at once; a file you write by hand in the user folder is read when you open the project again, or when the Machines window makes or saves a machine.
+
+Posts and tools in the user folder are used by every project. Choosing a post for a project ([Which post is used](Post-G-code#which-post-is-used)) and the tool lists find them. Browsing and editing tools and posts of the user folder in the window is not done yet; edit the files with a text editor.
+
 ## Make your own
 
-A definition is a text file in TOML. FluutCAM finds your files in the **project folder**: put them in these folders beside the project file.
+A definition is a text file in TOML. FluutCAM finds your files in the **project folder**: put them in these folders beside the project file. Files you want in every project go in the [user folder](#the-user-folder-definitions-shared-by-all-projects) instead, in folders of the same names.
 
 ```
 my-part.fluut
@@ -168,7 +203,7 @@ tools/shop.toml
 templates/...
 ```
 
-The folders beside the project file load when you open the project. Their definitions are layered on top of the built-in ones, so a definition of yours can extend a built-in one. A folder of definitions shared between all your projects is not wired in yet ([Known limits](Known-Limits)); copy the files into each project for now.
+The folders beside the project file load when you open the project. Their definitions are layered on top of the built-in ones, so a definition of yours can extend a built-in one.
 
 ### A machine
 
@@ -827,7 +862,6 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 - Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
 - A counter-clockwise spindle (`M4`): toolpaths always turn the spindle clockwise, so posts do not declare `M4` yet. Air as a coolant kind.
 - A check of the feed of rotary cuts against `feed.max`.
-- A user folder of definitions shared between projects.
 - More built-in posts (Fanuc, Mach3, Marlin and so on).
 
 ## Next
