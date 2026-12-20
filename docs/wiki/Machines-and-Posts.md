@@ -133,7 +133,7 @@ The list offers only what the machine's **Default post** can write: Grbl has no 
 
 The values go into the machine file as `"options.NAME.value"` under `[post_overrides]`. Everything else there stays as you wrote it. A value for an option that the default post does not have (written by hand, for another post) stays too, and a line under the options names it. A comment on the line of an option, or right above it, goes when its value goes.
 
-Lengths and feeds are shown in the project's unit (the badge in the title bar), and are stored in millimetres. You can type a unit or a sum, as in the inspector: `48in`, `1220`, `2*3000`.
+Lengths and feeds are shown in the project's unit (the badge in the title bar), and are stored in millimetres. You can type a unit or a sum, as in the inspector: `48in`, `1220`, `2*3000`. A field you did not change keeps the exact value in the file, even though the form shows it rounded (a project in inches shows 1220 mm as 48.0315 in): only a field whose text you changed is written. Typing a field's old text back keeps the exact value too.
 
 **Errors.** A field that is wrong turns red and its error shows beside it: "Not a number.", "Must be more than the min.", "Give both values, or leave both empty.", "Another machine has this id." and so on. **Save** then writes nothing and says to correct the fields marked in red.
 

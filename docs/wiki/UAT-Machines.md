@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 20). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -257,4 +257,14 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of 
   4. Choose `fluut/linuxcnc@1`, click **Save** and look at the file.
   5. Click **Undo change** until **Default post** shows `user/air@1`, and click **Save**.
 - **Expected:** Step 1: an amber note says that `fluut/linuxcnc@1` does not have these options, so **Save** takes their values out of the file: Air build-up (7 s). **Spindle start delay** is still 3. Step 2: the note goes, and **Air build-up** is 7. Step 3: no options, and "Choose a default post to see its options. Values in the file are kept." Step 4: the file has the delay, the `laser_power` line and the `dialect.add_m_codes` line, and no `air_seconds`; the note is gone. Step 5: **Air build-up** is 7 again, and so it is in the file.
+- [ ] Pass
+
+### UAT-MCH-20 Saving in inches changes only what you edited
+
+- **Preconditions:** A project in inches, with a machine file of your own in its `machines/` folder (a copy of "Generic 3-axis router") that has the line `max_cut = 10000.00032` in `[feed]` and `x = [0, 1220]` in `[travel]` (edit the copy in a text editor, then reopen the project).
+- **Steps:**
+  1. Open the Machines window at the copy and look at **Max cutting feed** and **X travel**.
+  2. Change **Machine name** only, and click **Save**. Look at the file.
+  3. Type `1` in **Max cutting feed**, then type its old text back. Click **Save** and look at the file.
+- **Expected:** Step 1: the feed shows 393.7008 in/min and the travel 0 and 48.0315. Step 2: the file differs from before only in the `name` line; `max_cut = 10000.00032` and `x = [0, 1220]` are as they were. Step 3: still the same lines.
 - [ ] Pass
