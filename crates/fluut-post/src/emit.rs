@@ -801,9 +801,25 @@ impl<'a> Emitter<'a> {
         }
         self.files.push(text);
         self.bytes = 0;
-        // The next file is a program of its own.
+        self.reset_modal();
+    }
+
+    /// The next file is a program of its own (#119): the controller knows
+    /// nothing of what the file before set. The first cut writes its feed,
+    /// and the first moves write their motion code, plane and every
+    /// position word again, however the file before ended. Used by every
+    /// kind of split.
+    fn reset_modal(&mut self) {
         self.clamp = Clamp::Unknown;
         self.turned_to = None;
+        self.feed = None;
+        self.last_word.clear();
+        self.emitted.clear();
+        self.motion_code = None;
+        self.prev_event = None;
+        self.last_pos = None;
+        self.dec_override.clear();
+        self.update_state_cx();
     }
 
     /// Ends the current file and starts the next (spec 05 §5.5
@@ -812,8 +828,25 @@ impl<'a> Emitter<'a> {
     /// Setup's `setup_start` (its work offset) and index turn, spindle and
     /// coolant restored, …, footer, `program_end`. The tool stays loaded,
     /// and the rotary axis is clamped between the files.
-    fn split_file(&mut self, setup: &SetupJob) {
+    fn split_file(&mut self, setup: &SetupJob, toolpath_z: Option<f64>, start: Option<AxisPos>) {
         self.leave_inverse_time();
+        // The linking rapid that ends the file can be low, inside a pocket.
+        // Rise to the clearance height of the toolpath before the footer
+        // stops the spindle, and come back there in the next file (#119).
+        let present = self.last_pos.map(|p| p.xyz.z());
+        let clearance = match (toolpath_z, present) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(c) = clearance
+            && present.is_none_or(|z| z < c - SAME)
+        {
+            self.event.clear();
+            self.event.insert("Z", Val::Num(c * self.unit));
+            self.render("rapid", true);
+            self.prev_event = Some("rapid".to_owned());
+            self.event.clear();
+        }
         self.clamp_axis();
         self.block("footer");
         self.file_end();
@@ -838,6 +871,24 @@ impl<'a> Emitter<'a> {
         }
         if self.coolant != Coolant::Off {
             self.block("coolant_on");
+        }
+        // Nothing here knows where the operator left the tool: go to the
+        // start of the pass over the stock, then down to it, before the
+        // pass's first move, whatever that is.
+        if let Some(start) = start {
+            let to_start = Segment::Line {
+                a: start,
+                b: start,
+                m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
+            };
+            self.clamp_for(&to_start);
+            let high = clearance.filter(|&c| c > start.xyz.z() + SAME);
+            if let Some(c) = high {
+                let mut over = start;
+                over.xyz = Point3::new(start.xyz.x(), start.xyz.y(), c);
+                self.motion("rapid", &over, None, Vec::new());
+            }
+            self.motion("rapid", &start, None, Vec::new());
         }
     }
 
@@ -1541,7 +1592,11 @@ impl<'a> Emitter<'a> {
                 && self.comp.is_none()
                 && matches!(self.prev_event.as_deref(), Some("rapid" | "retract"))
             {
-                self.split_file(setup);
+                // The new moves belong to the pass that follows.
+                self.at = Some((si, ti, pi, 0));
+                let first = tp.result.segments().find_map(Segment::start).copied();
+                let start = pass.segments.first().and_then(Segment::start).copied();
+                self.split_file(setup, first.map(|f| f.xyz.z()), start);
             }
             if pass.comp != self.comp {
                 let need = match pass.comp {
