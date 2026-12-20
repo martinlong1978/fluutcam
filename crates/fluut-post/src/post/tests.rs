@@ -799,7 +799,9 @@ fn a_cycle_block_says_what_the_hole_needs() {
 /// ones the controller has (#86).
 #[test]
 fn the_cycle_return_option_names_return_planes() {
-    let o = |ty: &str| format!("[options.cycle_return]\nhelp='h'\ndefault='initial'\n{ty}");
+    let cycle = "[blocks.cycle_drill]\nlines=['[CYCLE_RETURN] G81 Z[CYCLE_Z] R[CYCLE_R]']\n\
+                 [blocks.cycle_point]\nlines=['[X] [Y]']\n[blocks.cycle_end]\nlines=['G80']\n";
+    let o = |ty: &str| format!("{cycle}[options.cycle_return]\nhelp='h'\ndefault='initial'\n{ty}");
     let e = errors(&o("type='choice'\nchoices=['initial','top']")).join("\n");
     assert!(e.contains("`top` is not a return plane"), "{e}");
     let e = errors(&o("type='text'")).join("\n");
@@ -810,4 +812,32 @@ fn the_cycle_return_option_names_return_planes() {
         load("").unwrap().post.cycle_returns(),
         [CycleReturn::RPlane]
     );
+}
+
+/// A post with no cycle blocks does not have the option `cycle_return`
+/// (#115): nothing would read it. A value set for it is reported.
+#[test]
+fn a_post_without_cycles_drops_the_cycle_return_option() {
+    let o = "[options.cycle_return]\nhelp='h'\ndefault='initial'\ntype='choice'\n\
+             choices=['initial']\n";
+    let l = load(o).unwrap();
+    assert!(l.post.options.is_empty());
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    let l = load(&format!("{o}value='initial'")).unwrap();
+    assert!(l.post.options.is_empty());
+    assert_eq!(
+        l.warnings,
+        ["option `cycle_return` is set by c@1.0, but the post does not declare it; ignored"]
+    );
+    let has = |id: &str| {
+        let s = crate::builtin::builtin_store();
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        Post::load(&r)
+            .unwrap()
+            .post
+            .options
+            .contains_key(CYCLE_RETURN)
+    };
+    assert!(!has("fluut/grbl"));
+    assert!(has("fluut/gcode") && has("fluut/linuxcnc"));
 }

@@ -489,7 +489,9 @@ it is refused, naming the Setup and the toolpath.
   the engine writes the feed mode and counts on the return plane. `cycle_point` is required unless
   every kind is in `every_hole`, and `cycle_end` always.
 - **Return plane.** The option `cycle_return` is a choice of `r_plane` (G99, the default) and
-  `initial` (G98); its choices are what the controller has. The heights between holes are the
+  `initial` (G98); its choices are what the controller has. A post that declares no cycle does not
+  have the option, whichever layer declares it: loading drops it, and reports a value set for it
+  as for an undeclared option (#115). The heights between holes are the
   toolpath's in both, and the same as in expanded moves. With G98 the engine leaves the last rapid
   down to the R plane to the cycle, so that the cycle starts, and returns to, the height of the
   links; links at another height end the cycle.

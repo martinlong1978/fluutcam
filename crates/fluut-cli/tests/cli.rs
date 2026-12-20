@@ -675,9 +675,10 @@ extends = "fluut/gcode@1"
 lines = ["[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]"]
 "#;
 
-#[test]
-fn taps_feed_at_rpm_times_pitch() {
-    let d = tmp("tap");
+/// `holes` in a work folder `name`, with its drill toolpath tapping at
+/// 0.8 mm; returns the project file.
+fn holes_tapped(name: &str) -> PathBuf {
+    let d = tmp(name);
     copy_dir(&here("projects/holes"), &d);
     let tools = std::fs::read_to_string(here("projects/holes/tools/shop.toml"))
         .unwrap()
@@ -691,7 +692,72 @@ fn taps_feed_at_rpm_times_pitch() {
         .replace("cycle        = \"peck\"", "cycle        = \"tap\"")
         .replace("type = \"bore\"", "type = \"bore\"\n  enabled = false");
     std::fs::write(d.join("holes.fluut"), text).unwrap();
-    let mut s = Session::open(&d.join("holes.fluut"), &[]).unwrap();
+    d.join("holes.fluut")
+}
+
+/// UAT-PST-63: a refusal names the Setup and the toolpath, not the
+/// toolpath's id (#115).
+#[test]
+fn a_post_refusal_names_the_setup_and_the_toolpath() {
+    let p = holes_tapped("tap-names");
+    let out = p.with_file_name("out.nc");
+    let o = fluut(&[
+        "post",
+        p.to_str().unwrap(),
+        "--post",
+        "fluut/gcode",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(
+        err.lines().any(|l| l
+            == "error [Setup \"Top\", toolpath \"Drill 5 mm\"] param.drill.tap.post: the post \
+                cannot emit a tap cycle, and taps cannot be expanded"),
+        "{err}"
+    );
+    assert!(!err.contains("[t2]"), "{err}");
+    assert!(!out.exists());
+}
+
+/// UAT-PST-64: a post without canned cycles has no `cycle_return` option
+/// (#115): a machine that sets it is told so, and the value is ignored.
+#[test]
+fn a_post_without_cycles_has_no_cycle_return_option() {
+    let d = tmp("no-cycle-return");
+    copy_dir(&here("projects/holes"), &d);
+    let m = d.join("machines/router.machine.toml");
+    let text = std::fs::read_to_string(&m).unwrap()
+        + "\n[tool_changer]\nstyle = \"pause\"\n\
+           [post_overrides]\n\"options.cycle_return.value\" = \"initial\"\n";
+    std::fs::write(&m, text).unwrap();
+    let post = |id: &str| {
+        let out = d.join("out.nc");
+        let o = fluut(&[
+            "post",
+            d.join("holes.fluut").to_str().unwrap(),
+            "--post",
+            id,
+            "-o",
+            out.to_str().unwrap(),
+        ]);
+        let err = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert!(o.status.success(), "{err}");
+        err
+    };
+    let err = post("fluut/grbl");
+    assert!(
+        err.contains("option `cycle_return` is set by shop/router@1.0, but the post does not"),
+        "{err}"
+    );
+    let err = post("fluut/linuxcnc");
+    assert!(!err.contains("cycle_return"), "{err}");
+}
+
+#[test]
+fn taps_feed_at_rpm_times_pitch() {
+    let mut s = Session::open(&holes_tapped("tap"), &[]).unwrap();
     let mut store = fluut_post::builtin::builtin_store();
     store.insert_toml(TAP_POST).unwrap();
     let opts = PostOptions {
@@ -762,13 +828,13 @@ fn calc_prints_times_and_sim_verifies() {
 const ALLOWED_FINDINGS: &[(&str, &str, &str, &str)] = &[
     (
         "plate2d",
-        "t2",
+        "Score around the pocket",
         "sim.gouge",
         "the score line is cut 0.8 mm into the model's top face by design",
     ),
     (
         "plate2d",
-        "t3",
+        "Chamfer outer edge",
         "sim.gouge",
         "the chamfer is cut into the model's sharp outer edge by design",
     ),
@@ -799,13 +865,17 @@ fn reference_projects_simulate_clean() {
     });
     let mut unexpected = Vec::new();
     for (p, err) in outputs {
-        // `error [t2] code: message` or `error code: message`.
+        // `error [Setup "Top", toolpath "Score"] code: message` or
+        // `error code: message` (#115).
         for l in err.lines().filter(|l| l.starts_with("error ")) {
             let rest = &l["error ".len()..];
             let (tp, rest) = match rest.strip_prefix('[') {
                 Some(r) => r.split_once("] ").unwrap(),
                 None => ("", rest),
             };
+            let tp = tp
+                .split_once("toolpath \"")
+                .map_or(tp, |(_, t)| t.trim_end_matches('"'));
             let code = rest.split(':').next().unwrap();
             if !ALLOWED_FINDINGS
                 .iter()

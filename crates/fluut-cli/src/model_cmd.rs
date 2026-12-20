@@ -80,7 +80,9 @@ pub fn run(a: &UpdateArgs) -> ExitCode {
 fn update(s: &mut Session, a: &UpdateArgs) -> ExitCode {
     // Load findings, such as "the file changed since it was imported",
     // say what this command is about to fix; they are printed as usual.
-    print(&s.warnings);
+    for w in &s.warnings {
+        eprintln!("{}", w.named(&s.project));
+    }
     let ids: Vec<String> = match &a.model {
         Some(id) => {
             if s.project.source(id).is_none() {
@@ -113,7 +115,9 @@ fn update(s: &mut Session, a: &UpdateArgs) -> ExitCode {
         match s.reimport(id) {
             Ok(r) => {
                 out!("{}", r.text());
-                print(&r.other_diagnostics());
+                for d in r.other_diagnostics() {
+                    eprintln!("{}", d.named(&s.project));
+                }
                 missing |= !r.broken().is_empty();
             }
             Err(d) => {

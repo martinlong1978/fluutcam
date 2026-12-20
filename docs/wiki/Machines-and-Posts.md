@@ -119,7 +119,7 @@ The list offers only what the machine's **Default post** can write: Grbl has no 
 
 ![How tools are changed](images/machines-tool-change.png)
 
-**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to**, **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
+**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to** (not `fluut/grbl`, which has no drilling cycles), **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
 
 ![The post options of a machine](images/machines-post-options.png)
 
@@ -539,7 +539,7 @@ The blocks are `cycle_drill`, `cycle_spot` (the toolpath's `spot` and `dwell`), 
 
 A line that sends the tool down must have the words that its hole depends on (the bottom, the R plane, the return, the peck, and for a tap the feed or the pitch), or the post is refused when you post. `G98`, `G99`, `G93`, `G94` and `G95` may not be in the line as text: FluutCAM writes them. Conditions can test `cycle.kind` and `cycle.dwell` (seconds). A cycle whose line has no word for the dwell that the toolpath asks for is written as moves with the dwell.
 
-**The height between holes.** The toolpath decides it ([Drill](Toolpath-drill), **Retract mode**), not the post. The option **Drilling cycles return to** (`cycle_return`) chooses the code that the cycles use: **The R plane (G99)**, the default, or **The height before the cycle (G98)**. The tool goes between the holes at the same heights with both, and with a post that writes moves. `G98` gives a shorter program for **Retract mode** `retract`, and `G99` for `feed`. A post for a controller that has only one of them gives the option that one choice.
+**The height between holes.** The toolpath decides it ([Drill](Toolpath-drill), **Retract mode**), not the post. The option **Drilling cycles return to** (`cycle_return`) chooses the code that the cycles use: **The R plane (G99)**, the default, or **The height before the cycle (G98)**. The tool goes between the holes at the same heights with both, and with a post that writes moves. `G98` gives a shorter program for **Retract mode** `retract`, and `G99` for `feed`. A post for a controller that has only one of them gives the option that one choice. A post without cycle blocks, as `fluut/grbl`, does not have the option, even when the post it extends does: the Machines window does not list it, and posting ignores a value set for it, with a warning.
 
 **Tapping.** The feed of a tap must fit the spindle speed and the thread's pitch. FluutCAM works it out from the speed that the program writes, after the post's spindle range and rounding, and gives `F` as many decimals as the thread needs. A post says how its controller taps:
 
@@ -712,7 +712,7 @@ To change an option, set its `value`, without repeating the rest:
 - for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
 - for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
-The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping)), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too.
+The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not `fluut/grbl`), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too.
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 

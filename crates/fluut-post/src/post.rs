@@ -1426,9 +1426,16 @@ impl Post {
         let (mut post, mut warnings) = Post::read(resolved)?;
         // A machine may set an option of the post it was made for and then
         // be used with another post: ignore the value, do not fail.
+        // A post with no canned cycles has no return plane to choose, so it
+        // does not have the option of a parent that has them (#115).
+        let cycles = CycleName::ALL.iter().any(|c| post.declares_cycle(*c));
         post.options.retain(|name, o| {
-            if !o.is_undeclared() {
+            let unread = name == CYCLE_RETURN && !cycles;
+            if !o.is_undeclared() && !unread {
                 return true;
+            }
+            if unread && o.value.is_none() {
+                return false;
             }
             let by = resolved
                 .provenance

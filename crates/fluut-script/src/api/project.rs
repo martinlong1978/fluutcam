@@ -5,7 +5,7 @@
 use super::model::ModelH;
 use super::setup::SetupH;
 use super::toolpath::{ToolpathH, report_map, run_calc};
-use super::{Res, Rt, State, errors_text, fail};
+use super::{Res, Rt, State, fail};
 use crate::perm::Access;
 use crate::value::{inline, to_toml};
 use fluut_core::{PostOptions, Targets};
@@ -310,7 +310,11 @@ impl ProjectH {
                 .host_call(|| s.post_setups(&post_id, &store, &po, setups.as_deref()));
             let (output, reports) = match r {
                 Ok(x) => x,
-                Err(d) => return fail(format!("post failed: {}", errors_text(&d))),
+                // With the names of the Setup and the toolpath (#115).
+                Err(d) => {
+                    let e: Vec<String> = d.iter().map(|d| d.named(&s.project)).collect();
+                    return fail(format!("post failed: {}", e.join("; ")));
+                }
             };
             let mut files = Array::new();
             let paths = fluut_core::post_files(&out, output.files.len());

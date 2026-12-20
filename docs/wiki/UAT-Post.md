@@ -893,7 +893,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Add `[post_overrides]` with `"spindle.max_rpm" = 1000` to `machines/router.machine.toml` and run step 1 again.
   3. Replace that line with `"feed.max" = 2000` and run `fluut post holes.fluut --post fluut/linuxcnc -o other.ngc`.
   4. Put the machine file back. Run `fluut post holes.fluut --post fluut/gcode -o plain.nc`.
-- **Expected:** Step 1: exit status 0 and no post warning. The drill starts with `S3000 M3`. After `(Drill 5 mm)` there are three lines `G99 G84 … F2400` (3000 rev/min times 0.8 mm), one for each hole, each followed by `G80`. Step 2: the warning "spindle speeds clamped"; the drill starts with `S1000 M3` and the taps have `F800`, so the thread is the same. Step 3: the command fails: `Setup "Top", toolpath "Drill 5 mm": cannot post: the tap needs a feed of 2400 mm/min (3000 rev/min at a pitch of 0.8 mm), above the 2000 mm/min the post allows (feed.max); choose a lower spindle speed`. `other.ngc` is not written. Step 4: the command fails with `[t2] param.drill.tap.post`, and `plain.nc` is not written.
+- **Expected:** Step 1: exit status 0 and no post warning. The drill starts with `S3000 M3`. After `(Drill 5 mm)` there are three lines `G99 G84 … F2400` (3000 rev/min times 0.8 mm), one for each hole, each followed by `G80`. Step 2: the warning "spindle speeds clamped"; the drill starts with `S1000 M3` and the taps have `F800`, so the thread is the same. Step 3: the command fails: `Setup "Top", toolpath "Drill 5 mm": cannot post: the tap needs a feed of 2400 mm/min (3000 rev/min at a pitch of 0.8 mm), above the 2000 mm/min the post allows (feed.max); choose a lower spindle speed`. `other.ngc` is not written. Step 4: the command fails with `error [Setup "Top", toolpath "Drill 5 mm"] param.drill.tap.post: the post cannot emit a tap cycle, and taps cannot be expanded`, and `plain.nc` is not written.
 - [ ] Pass
 
 ### UAT-PST-60 Rigid tapping, chosen in the Machines window
@@ -934,4 +934,31 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. In the post, change `K[CYCLE_PITCH]` to `F[CYCLE_F]`, and add `[cycles]` with `tap_feed = "per_revolution"` at the end. Run step 1 again.
   3. Remove ` F[CYCLE_F]` and run step 1 again.
 - **Expected:** Step 1: the first tap is `G99 G84 Z-16.502 R2 K0.8 Q19`, followed by `Y35`. Step 2: the line `G95` comes before `G99 G84 Z-16.502 R2 F0.8 Q19`, and `G94` after the `G80` that ends the cycle. Step 3: the command fails: the line with `[CYCLE_Z]` does not write `[CYCLE_PITCH]` or `[CYCLE_F]` or `[F]`.
+- [ ] Pass
+
+### UAT-PST-63 The command line names the Setup and the toolpath
+
+- **Preconditions:** The changed `holes` of UAT-PST-59, with the machine file as it was.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/gcode -o plain.nc`.
+  2. Run `fluut calc` on the `block` reference project.
+- **Expected:** Step 1: exit status 1 and no `plain.nc`. The error starts with `error [Setup "Top", toolpath "Drill 5 mm"] param.drill.tap.post:`; no line has `[t2]`. Step 2: the warnings start with `warning [Setup "Top", toolpath "Cut out"]`, and the list of toolpaths still gives each id and name.
+- [ ] Pass
+
+### UAT-PST-64 Grbl has no drilling cycle option
+
+- **Preconditions:** A copy of `holes` in a work folder. At the end of `machines/router.machine.toml`, add:
+
+  ```toml
+  [tool_changer]
+  style = "pause"
+
+  [post_overrides]
+  "options.cycle_return.value" = "initial"
+  ```
+
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/grbl -o out.gcode`, then the same with `fluut/linuxcnc`.
+  2. Open the project and the Machines window at `shop/router`. Choose `fluut/grbl@1` in **Default post** and look at **Post options**, then choose `fluut/linuxcnc@1`.
+- **Expected:** Step 1: both programs are written. With Grbl there is a "post definition" warning: the option `cycle_return` is set by `shop/router@1.0`, but the post does not declare it. With LinuxCNC there is none, and the cycles have `G98`. Step 2: with Grbl there is no **Drilling cycles return to** row; with LinuxCNC it is there, with **The height before the cycle (G98)**.
 - [ ] Pass

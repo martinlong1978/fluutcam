@@ -2,7 +2,7 @@
 
 # Diagnostics
 
-FluutCAM reports a problem as a diagnostic: a message with a code. An **error** stops a toolpath from calculating until you fix it. A **warning** lets the calculation run and tells you about something to check. The app shows diagnostics in the Messages tab, next to the setting they are about in the inspector, and in the status bar. The command line prints them as `error [t1] code: message` or `warning [t1] code: message`, where `t1` is the toolpath id.
+FluutCAM reports a problem as a diagnostic: a message with a code. An **error** stops a toolpath from calculating until you fix it. A **warning** lets the calculation run and tells you about something to check. The app shows diagnostics in the Messages tab, next to the setting they are about in the inspector, and in the status bar. The command line prints them as `error [Setup "Top", toolpath "Pocket"] code: message`, with the names of the Setup and the toolpath, or as `error code: message` when they are not about one toolpath; a warning starts with `warning`.
 
 The message in your window may fill in numbers and names where this page shows `…`. A code with `<type>` appears once for each toolpath type, with the type id in its place. See [Troubleshooting](Troubleshooting) for the problems you are most likely to meet first.
 
