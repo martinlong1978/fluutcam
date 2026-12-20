@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Shaft)
 (Post: shop/linuxcnc-4x)
-(Layers: fluut/gcode@1.8, fluut/linuxcnc@1.4, fluut/mixin/rotary-a@1.0, shop/linuxcnc-4x@1.0)
-(Post hash: sha256:b9562167426158e720ebd24fff5db8afe016d88719471c22e5c618f4ea2012f7)
+(Layers: fluut/gcode@1.9, fluut/linuxcnc@1.5, fluut/mixin/rotary-a@1.0, shop/linuxcnc-4x@1.0)
+(Post hash: sha256:827820da6318d29486d97d4065bb01ef1ba8efd23a1229c7b45ac5f39d92d476)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01
