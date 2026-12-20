@@ -2,7 +2,7 @@
 
 //! `fluut`: calculate and post FluutCAM projects from the command line.
 //!
-//! ```text
+//! `calc`//! ```text
 //! fluut calc <project> [--tools <file>]...
 //! fluut sim <project> [--tools <file>]... [--error <mm>]
 //! fluut post <project> [--post <id>] -o <file> [--tools <file>]... [--date <d>] [--time <t>]
@@ -13,6 +13,12 @@
 //! fluut posts import <file.pp> -o <post.toml> [--id <id>] [--force]
 //! fluut update-check [--channel stable|beta]
 //! ```
+//!
+//! Any command takes `--user-dir <folder>` (or `--user-dir none`): the user
+//! folder with the `machines`, `posts`, `tools` and `templates` every project
+//! can use. Unnamed, it is the FluutCAM data folder (`FLUUT_DATA_DIR`
+//! overrides it). A project's own files win over the user folder's, and those
+//! win over the built-in ones.
 //!
 //! `calc` prints each toolpath's estimated machining time. `sim`
 //! calculates, then simulates each Setup and verifies it (D11): it prints
@@ -56,6 +62,7 @@ mod model_cmd;
 mod posts_cmd;
 mod recover_cmd;
 mod tools_cmd;
+mod user;
 
 use fluut_core::settings::{Settings, settings_path};
 use fluut_core::update::{self, Channel, Outcome, UpdateError};
@@ -74,7 +81,11 @@ const USAGE: &str = "usage:
   fluut recover <project> [--discard]
   fluut tools import <file> -o <library.toml> [--id <library id>] [--name <text>] [--force]
   fluut posts import <file.pp> -o <post.toml> [--id <post id>] [--force]
-  fluut update-check [--channel stable|beta]";
+  fluut update-check [--channel stable|beta]
+
+every command that opens a project also takes
+  --user-dir <folder>|none    the folder of machines, posts and tools shared by all projects
+                              (default: the FluutCAM data folder)";
 
 #[derive(Debug, Default)]
 struct Args {
@@ -140,7 +151,14 @@ fn crash_reports() {
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args().skip(1).peekable();
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let mut args = match user::take_flag(all) {
+        Ok(a) => a.into_iter().peekable(),
+        Err(e) => {
+            eprintln!("fluut: {e}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
     match args.peek().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => {
             outln!("{USAGE}");
@@ -305,7 +323,7 @@ fn run_script(a: &RunArgs) -> ExitCode {
         tool_files: a.tools.clone(),
         journal: true,
         lock: true,
-        ..fluut_core::OpenOptions::default()
+        ..user::open_options()
     };
     let session = match &a.project {
         None => None,
@@ -407,7 +425,7 @@ fn open(a: &Args) -> Result<Session, ExitCode> {
     let opts = fluut_core::OpenOptions {
         tool_files: a.tools.clone(),
         cache: fluut_core::cache::cache_dir(&a.project).is_dir(),
-        ..fluut_core::OpenOptions::default()
+        ..user::open_options()
     };
     match Session::open_with(&a.project, &opts) {
         Ok(s) => {

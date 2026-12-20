@@ -24,6 +24,7 @@ fn a_closed_output_pipe_ends_the_command_quietly() {
     let script = dir.join("long.rhai");
     std::fs::write(&script, "for i in 0..300000 { print(`line ${i}`); }").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_fluut"))
+        .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         .arg("run")
         .arg(&script)
         .env("FLUUT_DATA_DIR", &data)

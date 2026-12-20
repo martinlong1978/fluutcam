@@ -146,6 +146,7 @@ fn project_is_canonical() {
 fn golden_engrave() {
     let out = tmp("golden-vcarve").join("out.nc");
     let o = Command::new(env!("CARGO_BIN_EXE_fluut"))
+        .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         .args([
             "post",
             here("projects/vcarve/vcarve.fluut").to_str().unwrap(),

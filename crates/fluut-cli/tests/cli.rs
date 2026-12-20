@@ -49,6 +49,7 @@ fn check_file(path: &Path, text: &str) {
 
 fn fluut(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_fluut"))
+        .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         .args(args)
         .output()
         .unwrap()
@@ -1139,6 +1140,7 @@ fn an_earlier_crash_report_is_announced_once() {
     std::fs::write(reports.join("crash-1-2.txt"), "report").unwrap();
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_fluut"))
+            .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
             .arg("calc")
             .env("FLUUT_DATA_DIR", &data)
             .output()

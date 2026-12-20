@@ -11,6 +11,7 @@ fn here(p: &str) -> PathBuf {
 
 fn fluut(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_fluut"))
+        .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         .args(args)
         .output()
         .unwrap()
@@ -141,6 +142,7 @@ fn run_with_a_project_in_the_current_folder() {
     )
     .unwrap();
     let o = Command::new(env!("CARGO_BIN_EXE_fluut"))
+        .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         .current_dir(&d)
         .args(["run", "job.rhai", "block.fluut"])
         .output()
