@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 14). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 19). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -162,4 +162,99 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 14). Part of 
   4. Choose **Generic 3-axis router** in **Project machine**.
   5. Open the project file in a text editor, add `machine = "fluut/generic-3axis-router@1"` under `kind = "rotary"` of Setup 1, save it and open the project again.
 - **Expected:** Steps 1 and 2: nothing is added or changed; each time the status bar says that the project's machine `fluut/generic-3axis-router@1` has no rotary axis and to change the project machine first. Step 3: the kind changes. Step 4: the project machine stays **Generic router with rotary axis**; the status bar says the machine has no rotary axis, but the rotary or indexed Setups `Setup 1` need one: change their kind or delete them first. Step 5: the project opens with the warning "unknown key `setup[0].machine` ignored"; the Setup uses the project's machine.
+- [ ] Pass
+
+### UAT-MCH-15 The options of the default post
+
+- **Preconditions:** A copy of `block` in a work folder, open, with the Machines window open.
+- **Steps:**
+  1. Select "Generic 3-axis router" and scroll to **Post options**. Hover the (i) beside **Path control**.
+  2. Click **Make a copy to edit**. Choose `fluut/linuxcnc@1` in **Default post** and look at **Post options** again.
+  3. Choose **Exact stop** in **Path control** and type `2.5` in **Spindle start delay**. Click **Save** and open `machines/generic-3axis-router-copy.machine.toml` in a text editor.
+  4. Close the window, choose "Generic 3-axis router (copy)" in **Project machine** on the title bar, and post.
+  5. Open the Machines window at that machine (**Edit machine…**). Click **Use default** beside **Spindle start delay**, and choose **Default (Blend)** in **Path control**. Click **Save** and look at the file.
+- **Expected:** Step 1: five rows, greyed out: **Flood coolant code**, **Mist coolant code**, **Path control**, **Path control: blend tolerance** (mm) and **Spindle start delay** (s). The last two have their default and range at the end of the row, "Default: 0. Allowed: 0 or more."; the lists show "Default (M8)", "Default (M7)" and "Default (As the controller is set)". The help explains the three choices. Step 2: **Path control** shows "Default (Blend)", and the blend tolerance says "Default: 0.01." Step 3: the file has a `[post_overrides]` table with `"options.path_control.value" = "exact_stop"` and `"options.spindle_start_delay.value" = 2.5`, and no other option. Step 4: the program has `G61.1` after its header and no `G64`, and `G4 P2.5` after each `S… M3`. Step 5: **Use default** goes away, the empty box shows 0 in grey, and the file has no `[post_overrides]` table.
+- [ ] Pass
+
+### UAT-MCH-16 Wrong option values, and inches
+
+- **Preconditions:** UAT-MCH-15 done, with "Generic 3-axis router (copy)" selected.
+- **Steps:**
+  1. Type `soon` in **Spindle start delay**, then `-1`. Click **Save**.
+  2. Click **Use default**. Type `0.05` in **Path control: blend tolerance** and click **Save**.
+  3. Click the **mm** badge in the title bar to switch the project to inches, and look at the form. Type `3` in **Spindle start delay**, click **Save** and look at the file.
+  4. Type `0.002` in the blend tolerance, click **Save** and look at the file. Switch the project back to mm.
+- **Expected:** Step 1: the text is red and the end of the row says "Not a number.", then "Must be 0 or more."; **Save** says to correct the fields marked in red, and the file does not change. Step 2: the file has `"options.blend_tolerance.value" = 0.05`. Step 3: the tolerance is 0.001969 in and its default 0.000394; the delay is still in s. The file has the delay, and still `0.05` for the tolerance. Step 4: the file has `"options.blend_tolerance.value" = 0.0508`.
+- [ ] Pass
+
+### UAT-MCH-17 An option of your own post
+
+- **Preconditions:** A copy of `block` in a work folder. Make a folder `posts` beside `block.fluut` with `air.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "user/air"
+  version = "1.0"
+  extends = "fluut/linuxcnc@1"
+
+  [options.air_seconds]
+  type    = "number"
+  default = 2
+  min     = 0
+  max     = 60
+  unit    = "s"
+  label   = "Air build-up"
+  help    = "How long to wait at the <b>start</b>."
+
+  [options.beep]
+  type    = "bool"
+  default = false
+  help    = "Beep when the program ends."
+
+  [options.relay]
+  type          = "choice"
+  choices       = ["P0", "P1"]
+  default       = "P0"
+  choice_labels = { P0 = "First relay", P1 = "Second relay" }
+  help          = "The output of the air valve."
+
+  [blocks.header]
+  mode  = "append"
+  lines = ["G4 P[option.air_seconds]"]
+  ```
+- **Steps:**
+  1. Open `block.fluut` and the Machines window. Make a copy of "Generic 3-axis router" and choose `user/air@1` in **Default post**. Look at **Post options**, and hover the (i) of **Air build-up**.
+  2. Type `5` in **Air build-up**, choose **Yes** in **beep** and **Second relay** in **relay**. Click **Save** and look at the file.
+  3. Choose the copy in **Project machine** and post.
+- **Expected:** Step 1: the five options of `fluut/linuxcnc` and three more: **Air build-up** (s, "Default: 2. Allowed: 0 to 60."), **beep** ("Default (No)") and **relay** ("Default (First relay)"). The help shows `<b>start</b>` as it is written. Step 2: the file has `"options.air_seconds.value" = 5`, `"options.beep.value" = true` and `"options.relay.value" = "P1"`. Step 3: the header has `G4 P5`.
+- [ ] Pass
+
+### UAT-MCH-18 Values written by hand
+
+- **Preconditions:** UAT-MCH-17 done, and the project closed. In a text editor, replace the `[post_overrides]` table of the copy's file with:
+
+  ```toml
+  [post_overrides]
+  # Our own macros.
+  "dialect.add_m_codes" = ["M110"]
+  "options.air_seconds.value" = "soon"   # ask Sam
+  "options.laser_power.value" = 50       # for the laser post
+  ```
+- **Steps:**
+  1. Open the project and the Machines window at the copy. Look at **Post options**.
+  2. Change **Machine name** to `Air router` and click **Save**.
+  3. Type `7` in **Air build-up**, click **Save** and look at the file.
+- **Expected:** Step 1: **Air build-up** shows `"soon"` in red with "Not a number."; nothing in the file has changed. Under the options, a line says that the file also gives a value to laser_power, which the post `user/air@1` does not have, and that it is kept. Step 2: nothing is saved: the note says to correct the fields marked in red. Step 3: the file has the new name and `"options.air_seconds.value" = 7   # ask Sam`; the comment, the `dialect.add_m_codes` line and the `laser_power` line are as you wrote them.
+- [ ] Pass
+
+### UAT-MCH-19 Another default post
+
+- **Preconditions:** UAT-MCH-18 done. Set **Spindle start delay** to `3` and click **Save**.
+- **Steps:**
+  1. Choose `fluut/linuxcnc@1` in **Default post**. Look under the list, and at **Post options**.
+  2. Choose `user/air@1` again.
+  3. Choose "(no post)".
+  4. Choose `fluut/linuxcnc@1`, click **Save** and look at the file.
+  5. Click **Undo change** until **Default post** shows `user/air@1`, and click **Save**.
+- **Expected:** Step 1: an amber note says that `fluut/linuxcnc@1` does not have these options, so **Save** takes their values out of the file: Air build-up (7 s). **Spindle start delay** is still 3. Step 2: the note goes, and **Air build-up** is 7. Step 3: no options, and "Choose a default post to see its options. Values in the file are kept." Step 4: the file has the delay, the `laser_power` line and the `dialect.add_m_codes` line, and no `air_seconds`; the note is gone. Step 5: **Air build-up** is 7 again, and so it is in the file.
 - [ ] Pass

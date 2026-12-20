@@ -550,6 +550,35 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "machines-post-options",
+        shows: "The Post options of a machine: one row for each option of its default post, with its default and range. The path control is set to Exact stop, the spindle start delay to 2.5 s, and a negative blend tolerance is refused",
+        crop: Some((190, 120, 930, 620)),
+        run: |r| {
+            r.h.get_by_label("Post options").scroll_to_me();
+            r.h.run_steps(3);
+            let combo = egui::accesskit::Role::ComboBox;
+            r.h.get_by_role_and_label(combo, "Path control").click();
+            r.h.run_steps(3);
+            r.h.get_by_label("Exact stop").click();
+            r.h.run_steps(3);
+            let posts = r.app().jobs.snapshot.as_ref().map(|s| s.posts.clone());
+            if let (Some(posts), Some(e)) = (posts, r.app().ui.machines.editor.as_mut()) {
+                for (label, text) in [
+                    ("Path control: blend tolerance", "-1"),
+                    ("Spindle start delay", "2.5"),
+                ] {
+                    let rows = e.options(&posts);
+                    if let Some(i) = rows.iter().position(|o| o.label() == label) {
+                        e.type_option(&posts, i, text);
+                    }
+                }
+            }
+            r.h.run_steps(3);
+            r.h.get_by_label("Rotary axes").scroll_to_me();
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "settings",
         shows: "Settings: the update check, which is off until you turn it on",
         crop: Some((400, 355, 480, 170)),

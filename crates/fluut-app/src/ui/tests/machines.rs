@@ -309,23 +309,28 @@ fn the_form_uses_the_shared_help_mark_for_every_field() {
     // The shared (i), not a text "(i)" with a tooltip (#24, #25).
     assert!(h.get_all_by_label("About this setting").count() >= 5);
     assert!(h.query_by_label("(i)").is_none());
-    // The form comes last in the tree, after the inspector's marks.
-    h.get_all_by_label("About this setting")
-        .last()
-        .unwrap()
-        .scroll_to_me();
-    h.run_steps(3);
-    let last = h.get_all_by_label("About this setting").last().unwrap();
-    last.click();
-    h.input_mut().events.push(egui::Event::PointerGone);
-    h.run_steps(3);
-    let ftl = include_str!("../../../../fluut-i18n/locales/en/app.ftl");
-    let shown = ftl
-        .lines()
-        .filter_map(|l| l.strip_prefix("machines-help-"))
-        .filter_map(|l| l.split_once(" = "))
-        .any(|(_, t)| h.query_by_label_contains(&t[..t.len().min(30)]).is_some());
-    assert!(shown, "the last mark opens its help text");
+    // The form comes last in the tree, after the inspector's marks, and the
+    // post options last in the form: `back` counts from the end.
+    let open_mark = |h: &mut Harness<'static, State>, back: usize| {
+        let n = h.get_all_by_label("About this setting").count() - 1 - back;
+        h.get_all_by_label("About this setting")
+            .nth(n)
+            .unwrap()
+            .scroll_to_me();
+        h.run_steps(3);
+        h.get_all_by_label("About this setting")
+            .nth(n)
+            .unwrap()
+            .click();
+        h.input_mut().events.push(egui::Event::PointerGone);
+        h.run_steps(3);
+    };
+    // A post option's help is the post's own text (#111).
+    open_mark(&mut h, 0);
+    h.get_by_label_contains("How long to wait after the spindle starts");
+    let options = crate::posts::choices()[0].options.len();
+    open_mark(&mut h, options);
+    h.get_by_label_contains("At the end of each program, Z goes up");
 }
 
 /// The choice the "Tool change" list shows.
@@ -452,4 +457,90 @@ fn a_grbl_machine_offers_no_m6_choice() {
         h.query_by_label("M6, semi-automatic with touch off")
             .is_none()
     );
+}
+
+/// Picks `option` in the list named `list` (#111).
+fn pick(h: &mut Harness<'static, State>, list: &str, option: &str) {
+    h.get_by_role_and_label(Role::ComboBox, list).scroll_to_me();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::ComboBox, list).click();
+    h.run_steps(3);
+    h.get_by_label(option).click();
+    h.run_steps(3);
+}
+
+fn set_post(h: &mut Harness<'static, State>, post: &str) {
+    let e = app(h).ui.machines.editor.as_mut().unwrap();
+    e.edit(crate::vm::machines::Field::Post, |f| f.post = post.into());
+    h.run_steps(3);
+}
+
+#[test]
+fn post_options_are_set_saved_and_set_back_in_the_window() {
+    let (mut h, dir) = opened("options");
+    open_window(&mut h);
+    // A built-in machine shows them, read-only.
+    h.get_by_label("Post options");
+    let delay = h.get_by_role_and_label(Role::TextInput, "Spindle start delay");
+    assert!(delay.accesskit_node().is_disabled());
+    let path = h.get_by_role_and_label(Role::ComboBox, "Path control");
+    assert!(path.accesskit_node().is_disabled());
+    assert_eq!(
+        path.value().as_deref(),
+        Some("Default (As the controller is set)")
+    );
+    copy_selected(&mut h);
+    set_post(&mut h, "fluut/linuxcnc@1");
+    h.get_by_label("Default: 0.01. Allowed: 0 or more.");
+    assert!(h.query_by_label("Use default").is_none());
+    pick(&mut h, "Path control", "Exact stop");
+    enter(&mut h, "Spindle start delay", "soon");
+    h.get_by_label("Not a number.");
+    enter(&mut h, "Spindle start delay", "2.5");
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    let file = dir.join("machines/generic-3axis-router-copy.machine.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("\"options.path_control.value\" = \"exact_stop\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"options.spindle_start_delay.value\" = 2.5"),
+        "{text}"
+    );
+    // Back to the defaults.
+    h.get_by_label("Use default").click();
+    h.run_steps(3);
+    pick(&mut h, "Path control", "Default (Blend)");
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("post_overrides"), "{text}");
+}
+
+#[test]
+fn the_window_names_the_options_a_new_post_drops() {
+    let (mut h, dir) = opened("options-dropped");
+    // A post of the project with an option of its own.
+    std::fs::write(
+        dir.join("posts/air.post.toml"),
+        "format = 'fluut.post/1'\nid = 'shop/air'\nversion = '1.0'\nextends = 'fluut/grbl@1'\n\
+         [options.air_seconds]\ntype = 'number'\ndefault = 2\nmin = 0\nmax = 60\nunit = 's'\n\
+         label = 'Air build-up'\nhelp = 'Seconds to wait.'\n",
+    )
+    .unwrap();
+    app(&mut h).jobs.edit(crate::jobs::Edit::ReloadDefinitions);
+    until(&mut h, |s| s.posts.iter().any(|p| p.id == "shop/air"));
+    open_window(&mut h);
+    copy_selected(&mut h);
+    set_post(&mut h, "shop/air@1");
+    enter(&mut h, "Air build-up", "5");
+    set_post(&mut h, "fluut/grbl@1");
+    assert!(h.query_by_label("Air build-up").is_none());
+    h.get_by_label_contains("Save takes their values out of the file: Air build-up (5 s).");
+    set_post(&mut h, "");
+    h.get_by_label("Choose a default post to see its options. Values in the file are kept.");
+    set_post(&mut h, "shop/gone@1");
+    h.get_by_label_contains("is not in the library, so its options cannot be shown");
 }

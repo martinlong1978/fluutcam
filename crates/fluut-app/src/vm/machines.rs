@@ -14,6 +14,9 @@
 //!   one step. They are the window's own: saving writes the file and is not
 //!   a step of the project's undo, and the window's history survives a
 //!   save, so an undone change is written by the next save.
+//! - The **Post options** part is built from the option table of the
+//!   machine's default post ([`options`], #111): a new option in a post
+//!   needs no code here.
 //! - Saving keeps the file's comments (`fluut_model::machine_file`), checks
 //!   that the library reads the new file, and writes it in one rename.
 
@@ -26,13 +29,18 @@ use fluut_model::FieldKind;
 use fluut_model::defs::{DefRef, MemStore, Version, VersionReq};
 use fluut_model::library::{Entry, LayerKind};
 use fluut_model::machine::{
-    ChangerKind, Direction, Machine, RotaryAxis, ToolChangeStyle, TouchPlate, ZProbe,
+    ChangerKind, Direction, Machine, OptionOverride, RotaryAxis, ToolChangeStyle, TouchPlate,
+    ZProbe,
 };
 use fluut_model::machine_file::{self, MachineSpec};
 use fluut_model::project::{DisplayUnit, Project};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+pub mod options;
+
+use options::OptionEntry;
 
 /// One machine of the list.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -168,6 +176,9 @@ pub enum Field {
     Axis(usize, AxisField),
     /// Adding or removing an axis.
     Axes,
+    /// An option of the default post, by its place in
+    /// [`MachineEditor::options`]. Its label and help are the post's.
+    Option(usize),
 }
 
 impl Field {
@@ -213,6 +224,7 @@ impl Field {
             Field::Plate(_) => "machines-field-probe-depth",
             Field::ParkAtEnd => "machines-field-park-at-end",
             Field::Axes => "machines-field-axes",
+            Field::Option(_) => "machines-group-options",
             Field::Axis(_, a) => match a {
                 AxisField::Name => "machines-field-axis-name",
                 AxisField::ParallelTo => "machines-field-axis-parallel",
@@ -247,6 +259,7 @@ impl Field {
             Field::Plate(_) => "machines-help-probe-depth",
             Field::ParkAtEnd => "machines-help-park-at-end",
             Field::Axes => "machines-help-axes",
+            Field::Option(_) => "machines-help-options",
             Field::Axis(_, a) => match a {
                 AxisField::Name => "machines-help-axis-name",
                 AxisField::ParallelTo => "machines-help-axis-parallel",
@@ -297,6 +310,9 @@ pub struct MachineForm {
     pub plate: [String; 5],
     pub park_at_end: bool,
     pub axes: Vec<AxisForm>,
+    /// The values given to post options, by name; one that is not here has
+    /// the post's default. Values the post does not declare are here too.
+    pub options: BTreeMap<String, OptionEntry>,
 }
 
 /// Errors by field, for display under each.
@@ -496,13 +512,23 @@ impl MachineForm {
             },
             park_at_end: spec.park_at_end,
             axes: spec.rotary.iter().map(|a| AxisForm::of(a, unit)).collect(),
+            options: spec
+                .options
+                .iter()
+                .map(|(n, v)| (n.clone(), OptionEntry::Stored(v.clone())))
+                .collect(),
         }
+    }
+
+    /// The machine's default post, if the library has it.
+    pub fn post_in<'a>(&self, posts: &'a [PostChoice]) -> Option<&'a PostChoice> {
+        let id = self.post.split('@').next().unwrap_or_default();
+        posts.iter().find(|p| !id.is_empty() && p.id == id)
     }
 
     /// The tool change styles the machine's default post can write.
     pub fn style_choices(&self, posts: &[PostChoice]) -> StyleChoices {
-        let id = self.post.split('@').next().unwrap_or_default();
-        match posts.iter().find(|p| !id.is_empty() && p.id == id) {
+        match self.post_in(posts) {
             Some(p) => StyleChoices {
                 offered: p.styles.clone(),
                 m6_note: p.m6_note.clone(),
@@ -581,7 +607,8 @@ impl MachineForm {
     }
 
     /// The values, or the error of each field that is wrong. `taken` are
-    /// the ids of the other machines.
+    /// the ids of the other machines. The post options are the editor's
+    /// ([`MachineEditor::spec`]): they are read with the post's table.
     pub fn spec(&self, unit: DisplayUnit, taken: &[String]) -> Result<MachineSpec, Errors> {
         let mut errs = Errors::new();
         if let Some(why) = id_problem(&self.id, taken) {
@@ -652,6 +679,7 @@ impl MachineForm {
             touch_plate,
             park_at_end: self.park_at_end,
             rotary,
+            options: BTreeMap::new(),
         })
     }
 
@@ -812,6 +840,12 @@ pub struct MachineEditor {
     /// when the form was opened.
     pub unit: DisplayUnit,
     pub form: MachineForm,
+    /// What the machine changes in the post's options besides their values
+    /// (`"options.x.max"`).
+    option_keys: Vec<OptionOverride>,
+    /// Options the file gave a value when it was opened, though its post
+    /// did not declare them: hand-written, and kept.
+    foreign: BTreeSet<String>,
     saved: MachineForm,
     undo: Vec<MachineForm>,
     redo: Vec<MachineForm>,
@@ -821,7 +855,13 @@ pub struct MachineEditor {
 
 impl MachineEditor {
     /// The editor of `row`; `None` when the machine does not resolve.
-    pub fn open(row: &MachineRow, defs: &[Entry], unit: DisplayUnit) -> Option<MachineEditor> {
+    /// `posts` are the library's.
+    pub fn open(
+        row: &MachineRow,
+        defs: &[Entry],
+        posts: &[PostChoice],
+        unit: DisplayUnit,
+    ) -> Option<MachineEditor> {
         let s = store(defs);
         let e = defs.iter().find(|e| e.source == row.key)?;
         let m = Machine::resolve(&s, &exact(&e.def.id, e.def.version)).ok()?;
@@ -837,6 +877,15 @@ impl MachineEditor {
             .and_then(|r| Machine::resolve(&s, &r).ok())
             .map(|p| MachineSpec::from_fields(&p.id, &p.fields));
         let form = MachineForm::of(&MachineSpec::from_fields(&m.id, &m.fields), unit);
+        let declared = form.post_in(posts).map(|p| &p.options);
+        let foreign = form
+            .options
+            .keys()
+            .filter(|n| !declared.is_some_and(|d| d.contains_key(*n)))
+            .cloned()
+            .collect();
+        let mut option_keys = m.fields.option_overrides();
+        option_keys.retain(|o| o.key != "value");
         Some(MachineEditor {
             key: row.key.clone(),
             file: row.file.clone(),
@@ -844,6 +893,8 @@ impl MachineEditor {
             extends,
             parent,
             unit,
+            option_keys,
+            foreign,
             saved: form.clone(),
             form,
             undo: Vec::new(),
@@ -931,22 +982,41 @@ impl MachineEditor {
         self.form != self.saved
     }
 
+    /// The values of the form and of its post options, or the error of each
+    /// field that is wrong.
+    pub fn spec(&self, taken: &[String], posts: &[PostChoice]) -> Result<MachineSpec, Errors> {
+        let form = self.form.spec(self.unit, taken);
+        match (form, self.option_values(posts)) {
+            (Ok(mut spec), Ok(options)) => {
+                spec.options = options;
+                Ok(spec)
+            }
+            (form, options) => {
+                let mut errs = form.err().unwrap_or_default();
+                errs.extend(options.err().unwrap_or_default());
+                Err(errs)
+            }
+        }
+    }
+
     /// The errors of the form now.
-    pub fn errors(&self, taken: &[String]) -> Errors {
-        self.form.spec(self.unit, taken).err().unwrap_or_default()
+    pub fn errors(&self, taken: &[String], posts: &[PostChoice]) -> Errors {
+        self.spec(taken, posts).err().unwrap_or_default()
     }
 
     /// Writes the form into the machine's file. `defs` is the library's
-    /// machines (to check that the new file resolves); `taken` the ids of
-    /// the other machines.
-    pub fn save(&mut self, defs: &[Entry], taken: &[String]) -> Result<PathBuf, SaveError> {
+    /// machines (to check that the new file resolves), `posts` its posts;
+    /// `taken` the ids of the other machines.
+    pub fn save(
+        &mut self,
+        defs: &[Entry],
+        posts: &[PostChoice],
+        taken: &[String],
+    ) -> Result<PathBuf, SaveError> {
         let Some(file) = self.file.clone() else {
             return Err(SaveError::ReadOnly);
         };
-        let spec = self
-            .form
-            .spec(self.unit, taken)
-            .map_err(SaveError::Invalid)?;
+        let spec = self.spec(taken, posts).map_err(SaveError::Invalid)?;
         let fail = |e: &dyn std::fmt::Display| SaveError::Failed(e.to_string());
         let text = std::fs::read_to_string(&file).map_err(|e| fail(&e))?;
         let new = machine_file::write(&text, &spec, self.parent.as_ref()).map_err(|e| fail(&e))?;
@@ -962,6 +1032,10 @@ impl MachineEditor {
         s.insert_arc(Arc::new(def));
         Machine::resolve(&s, &r).map_err(|e| fail(&e))?;
         write_atomic(&file, &new).map_err(|e| fail(&e))?;
+        // The options the new post does not have are no longer in the file.
+        for d in self.dropped(posts) {
+            self.form.options.remove(&d.name);
+        }
         self.saved = self.form.clone();
         self.typing = None;
         Ok(file)
@@ -1087,7 +1161,13 @@ impl MachinesWindow {
 
     /// Once per frame: follows pending selections, and opens the editor of
     /// the selected row.
-    pub fn sync(&mut self, rows: &[MachineRow], defs: &[Entry], unit: DisplayUnit) {
+    pub fn sync(
+        &mut self,
+        rows: &[MachineRow],
+        defs: &[Entry],
+        posts: &[PostChoice],
+        unit: DisplayUnit,
+    ) {
         if let Some(r) = self.select_reference.take()
             && let Ok(r) = DefRef::parse(&r)
             && let Some(e) = find(defs, &r)
@@ -1126,7 +1206,7 @@ impl MachinesWindow {
                 // The list may have changed which Setups use it.
                 e.id_locked = !row.used_by.is_empty();
             }
-            _ => self.editor = MachineEditor::open(row, defs, unit),
+            _ => self.editor = MachineEditor::open(row, defs, posts, unit),
         }
     }
 
@@ -1185,5 +1265,7 @@ impl MachinesWindow {
     }
 }
 
+#[cfg(test)]
+mod option_tests;
 #[cfg(test)]
 pub(crate) mod tests;

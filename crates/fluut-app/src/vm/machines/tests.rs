@@ -55,7 +55,7 @@ fn library(dir: &Path) -> Library {
     lib
 }
 
-fn defs(dir: &Path) -> Vec<Entry> {
+pub(super) fn defs(dir: &Path) -> Vec<Entry> {
     library(dir)
         .entries()
         .iter()
@@ -86,7 +86,7 @@ fn row<'a>(rows: &'a [MachineRow], id: &str) -> &'a MachineRow {
 fn editor_for(dir: &Path, id: &str, p: &Project) -> MachineEditor {
     let d = defs(dir);
     let rows = rows(&d, p);
-    MachineEditor::open(row(&rows, id), &d, DisplayUnit::Mm).unwrap()
+    MachineEditor::open(row(&rows, id), &d, crate::posts::choices(), DisplayUnit::Mm).unwrap()
 }
 
 #[test]
@@ -130,7 +130,9 @@ fn a_machine_whose_parent_is_missing_says_so() {
     let rows = rows(&defs(&dir), &project());
     let r = row(&rows, "user/bad");
     assert!(r.problem.as_deref().unwrap().contains("user/nothing@1"));
-    assert!(MachineEditor::open(r, &defs(&dir), DisplayUnit::Mm).is_none());
+    assert!(
+        MachineEditor::open(r, &defs(&dir), crate::posts::choices(), DisplayUnit::Mm).is_none()
+    );
 }
 
 #[test]
@@ -145,7 +147,7 @@ fn the_form_shows_the_machine_in_the_project_unit() {
     let d = defs(&dir);
     let rows = rows(&d, &project());
     let row = row(&rows, "fluut/generic-3axis-router");
-    let inch = MachineEditor::open(row, &d, DisplayUnit::Inch).unwrap();
+    let inch = MachineEditor::open(row, &d, crate::posts::choices(), DisplayUnit::Inch).unwrap();
     assert_eq!(inch.form.travel[2], ["-5.9055".to_owned(), "0".to_owned()]);
     // 10000 mm/min in in/min.
     assert_eq!(inch.form.max_cut, "393.7008");
@@ -159,7 +161,10 @@ fn a_built_in_machine_cannot_be_edited() {
     e.edit(Field::Name, |f| f.name = "Mine".into());
     assert_eq!(e.form.name, "Generic 3-axis router");
     assert!(!e.can_undo() && !e.is_dirty());
-    assert!(matches!(e.save(&[], &[]), Err(SaveError::ReadOnly)));
+    assert!(matches!(
+        e.save(&[], crate::posts::choices(), &[]),
+        Err(SaveError::ReadOnly)
+    ));
 }
 
 #[test]
@@ -346,7 +351,7 @@ fn save_writes_the_file_keeps_its_comments_and_undo_stays_in_the_window() {
     e.edit(Field::Travel(2, 0), |f| {
         f.travel[2] = ["-200".into(), "0".into()]
     });
-    let saved = e.save(&d, &[]).unwrap();
+    let saved = e.save(&d, crate::posts::choices(), &[]).unwrap();
     assert_eq!(saved, file);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("max_cut   = 8000"), "{text}");
@@ -359,8 +364,13 @@ fn save_writes_the_file_keeps_its_comments_and_undo_stays_in_the_window() {
     assert!(!e.is_dirty());
     // The library reads it back with the new values.
     let rows = rows(&defs(&dir), &project());
-    let again =
-        MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
+    let again = MachineEditor::open(
+        row(&rows, "shop/router-4x"),
+        &defs(&dir),
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+    )
+    .unwrap();
     assert_eq!(again.form, e.form);
     // Undo still steps back in the form; the file changes on the next save.
     assert!(e.can_undo());
@@ -375,7 +385,7 @@ fn save_refuses_a_form_with_errors_and_leaves_the_file() {
     let mut e = editor_for(&dir, "shop/router-4x", &project());
     e.edit(Field::MaxCut, |f| f.max_cut = "fast".into());
     assert!(matches!(
-        e.save(&defs(&dir), &[]),
+        e.save(&defs(&dir), crate::posts::choices(), &[]),
         Err(SaveError::Invalid(_))
     ));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), SHOP);
@@ -420,13 +430,13 @@ fn new_from_a_built_in_machine_extends_it() {
     let rows = super::rows(&d, &project());
     let r = row(&rows, "user/generic-4axis-router-copy");
     assert!(r.rotary && !r.builtin);
-    let mut e = MachineEditor::open(r, &d, DisplayUnit::Mm).unwrap();
+    let mut e = MachineEditor::open(r, &d, crate::posts::choices(), DisplayUnit::Mm).unwrap();
     assert!(!e.read_only());
     assert_eq!(e.parent.as_ref().unwrap().id, "fluut/generic-4axis-router");
     // Saving an unchanged copy writes nothing new: the parent's values stay
     // with the parent.
     e.edit(Field::MaxRapid, |f| f.max_rapid = "20000".into());
-    e.save(&d, &[]).unwrap();
+    e.save(&d, crate::posts::choices(), &[]).unwrap();
     let after = std::fs::read_to_string(&made.file).unwrap();
     assert!(after.contains("max_rapid = 20000"), "{after}");
     assert!(!after.contains("max_cut"), "{after}");
@@ -481,6 +491,7 @@ fn every_field_has_help_text() {
         Field::Slots,
         Field::Style,
         Field::Reprobe,
+        Field::Option(0),
     ];
     for a in [
         AxisField::Name,
@@ -510,7 +521,7 @@ fn the_window_asks_before_it_drops_changes() {
     let rows = rows(&d, &p);
     let mut w = MachinesWindow::default();
     w.show_for(Some("shop/router-4x@1"));
-    w.sync(&rows, &d, DisplayUnit::Mm);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
     assert!(w.open);
     let shop = row(&rows, "shop/router-4x").key.clone();
     assert_eq!(w.selected.as_deref(), Some(shop.as_str()));
@@ -529,9 +540,9 @@ fn the_window_asks_before_it_drops_changes() {
     assert!(!w.open && w.editor.is_none());
     // Without changes nothing is asked.
     w.show_for(None);
-    w.sync(&rows, &d, DisplayUnit::Mm);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
     w.select(&generic);
-    w.sync(&rows, &d, DisplayUnit::Mm);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
     assert_eq!(w.confirm, None);
     assert_eq!(
         w.editor.as_ref().unwrap().form.name,
@@ -539,7 +550,7 @@ fn the_window_asks_before_it_drops_changes() {
     );
     // A new file is selected once the library has it.
     w.select_file = Some(dir.join("machines/router-4x.machine.toml"));
-    w.sync(&rows, &d, DisplayUnit::Mm);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
     assert_eq!(w.selected.as_deref(), Some(shop.as_str()));
     assert!(w.select_file.is_none());
 }
@@ -568,18 +579,18 @@ fn the_form_keeps_the_unit_it_was_typed_in() {
     let rows = rows(&d, &p);
     let mut w = MachinesWindow::default();
     w.show_for(Some("shop/router-4x@1"));
-    w.sync(&rows, &d, DisplayUnit::Mm);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
     // Unchanged: shown again in inches.
-    w.sync(&rows, &d, DisplayUnit::Inch);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Inch);
     assert_eq!(w.editor.as_ref().unwrap().form.max_cut, "393.7008");
     // Changed: the typed text keeps its unit, and is saved in it.
-    w.sync(&rows, &d, DisplayUnit::Mm);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
     let e = w.editor.as_mut().unwrap();
     e.edit(Field::MaxCut, |f| f.max_cut = "8000".into());
-    w.sync(&rows, &d, DisplayUnit::Inch);
+    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Inch);
     let e = w.editor.as_mut().unwrap();
     assert_eq!(e.unit, DisplayUnit::Mm);
-    e.save(&d, &[]).unwrap();
+    e.save(&d, crate::posts::choices(), &[]).unwrap();
     let text = std::fs::read_to_string(dir.join("machines/router-4x.machine.toml")).unwrap();
     assert!(text.contains("max_cut   = 8000"), "{text}");
 }
@@ -673,14 +684,19 @@ fn the_style_and_re_probe_are_undo_steps_and_saved() {
     e.undo();
     assert!(e.form.reprobe_z);
     e.redo();
-    e.save(&defs(&dir), &[]).unwrap();
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("style = \"pause\""), "{text}");
     assert!(text.contains("reprobe_z = false"), "{text}");
     assert!(text.contains("kind = \"manual\""), "{text}");
     let rows = rows(&defs(&dir), &project());
-    let again =
-        MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
+    let again = MachineEditor::open(
+        row(&rows, "shop/router-4x"),
+        &defs(&dir),
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+    )
+    .unwrap();
     assert_eq!(again.form.style, ToolChangeStyle::Pause);
     assert!(!again.form.reprobe_z);
 }
@@ -694,17 +710,21 @@ fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
     assert!(!e.form.uses_plate(true), "a stop by default");
     // Partly typed while the stop is chosen: not an error, and not kept.
     e.form.plate[2] = "15".into();
-    assert!(e.errors(&[]).is_empty(), "{:?}", e.errors(&[]));
+    assert!(
+        e.errors(&[], crate::posts::choices()).is_empty(),
+        "{:?}",
+        e.errors(&[], crate::posts::choices())
+    );
     e.edit(Field::ZProbe, |f| f.z_probe = ZProbe::TouchPlate);
     assert!(e.form.uses_plate(true));
-    let errs = e.errors(&[]);
+    let errs = e.errors(&[], crate::posts::choices());
     for i in [0, 1, 3, 4] {
         assert!(errs.contains_key(&Field::Plate(i)), "{i}: {errs:?}");
     }
     for (i, v) in ["10", "-20", "15", "0", "40"].into_iter().enumerate() {
         e.form.plate[i] = v.into();
     }
-    let errs = e.errors(&[]);
+    let errs = e.errors(&[], crate::posts::choices());
     assert_eq!(
         errs.keys().collect::<Vec<_>>(),
         [&Field::Plate(3)],
@@ -712,7 +732,7 @@ fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
     );
     e.form.plate[3] = "50".into();
     e.edit(Field::ParkAtEnd, |f| f.park_at_end = true);
-    e.save(&defs(&dir), &[]).unwrap();
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     for want in [
         "z_probe = \"touch_plate\"",
@@ -725,14 +745,24 @@ fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
         assert!(text.contains(want), "{want}: {text}");
     }
     let rows = rows(&defs(&dir), &project());
-    let again =
-        MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Mm).unwrap();
+    let again = MachineEditor::open(
+        row(&rows, "shop/router-4x"),
+        &defs(&dir),
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+    )
+    .unwrap();
     assert_eq!(again.form.z_probe, ZProbe::TouchPlate);
     assert_eq!(again.form.plate[1], "-20");
     assert!(again.form.park_at_end);
     // In inches the plate is shown and read in inches.
-    let inch =
-        MachineEditor::open(row(&rows, "shop/router-4x"), &defs(&dir), DisplayUnit::Inch).unwrap();
+    let inch = MachineEditor::open(
+        row(&rows, "shop/router-4x"),
+        &defs(&dir),
+        crate::posts::choices(),
+        DisplayUnit::Inch,
+    )
+    .unwrap();
     assert_eq!(inch.form.plate[4], "1.5748");
 }
 
@@ -752,6 +782,12 @@ fn a_new_machine_takes_its_parents_style() {
     let made = new_from(row(&rows, "fluut/generic-3axis-router"), &rows, &dir).unwrap();
     let d = defs(&dir);
     let rows = super::rows(&d, &project());
-    let e = MachineEditor::open(row(&rows, &made.id), &d, DisplayUnit::Mm).unwrap();
+    let e = MachineEditor::open(
+        row(&rows, &made.id),
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+    )
+    .unwrap();
     assert_eq!(e.form.style, ToolChangeStyle::M6ToolTable);
 }

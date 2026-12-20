@@ -70,6 +70,7 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | | **Re-probe with** | With the re-probe: **A stop: you set Z zero**, or **A probing cycle to the touch plate** (below). |
 | | **Touch plate at**, **Plate thickness**, **Probe feed**, **Max probe depth** | With the probing cycle: where the plate lies (X and Y in work coordinates), how thick it is, how fast the tool goes down to it, and how far it may go. |
 | | **Park at program end** | Off by default. On: at the end of each program, Z rises to the top of its travel and the machine parks, as for a pause. |
+| Post options | One row for each option of the **Default post** | What the post lets you set for your controller and shop, such as **Path control** and **Spindle start delay** (below). |
 | Rotary axes | **Axis letter** | A, B or C. |
 | | **Turns about** | Parallel to X or parallel to Y. Rotary and indexed Setups use the axis that turns about X. |
 | | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
@@ -118,13 +119,27 @@ The list offers only what the machine's **Default post** can write: Grbl has no 
 
 ![How tools are changed](images/machines-tool-change.png)
 
+**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
+
+![The post options of a machine](images/machines-post-options.png)
+
+- A row without a value uses the post's default. An empty box shows the default in grey, and a list shows it as **Default (…)**. The default and the allowed range of a number are at the end of its row. In a machine that extends another, the other machine's value applies first.
+- Type or choose a value to set it. A value that is the same as the default is kept too: the machine then stays as it is if a later version of the post has another default.
+- To go back to the default, click **Use default** beside the box, empty the box of a number, or choose **Default (…)** in a list.
+- A value that the post does not accept is red, with the reason at the end of its row, also when somebody wrote it into the file by hand. **Save** writes nothing until it is put right or set back to the default.
+- Lengths and feeds are in the project's unit, like the other fields; the file has millimetres. Other units, such as seconds, are as the post gives them.
+- When you choose another **Default post**, the options change with it. Values that the new post also has are kept. The others are named under **Default post**, and **Save** takes them out of the file; until then, choosing the old post brings them back.
+- With no default post, or one that is not in the library, the options cannot be shown. The values in the file stay.
+
+The values go into the machine file as `"options.NAME.value"` under `[post_overrides]`. Everything else there stays as you wrote it. A value for an option that the default post does not have (written by hand, for another post) stays too, and a line under the options names it. A comment on the line of an option, or right above it, goes when its value goes.
+
 Lengths and feeds are shown in the project's unit (the badge in the title bar), and are stored in millimetres. You can type a unit or a sum, as in the inspector: `48in`, `1220`, `2*3000`.
 
 **Errors.** A field that is wrong turns red and its error shows beside it: "Not a number.", "Must be more than the min.", "Give both values, or leave both empty.", "Another machine has this id." and so on. **Save** then writes nothing and says to correct the fields marked in red.
 
 ![A rotary axis with limits that are not filled in](images/machines-axes.png)
 
-**Saving.** **Save** writes the machine's file. It changes only the values you changed: your comments, the order of the keys, and the keys the window does not show (gear ranges, `post_overrides`) stay as they were. The new values are used at once: the Setup inspector's **Machine** list shows the machine under its new name, and the speed, feed and travel checks use the new values. Saving a machine file does not change the project, so the title bar shows no `*` for it.
+**Saving.** **Save** writes the machine's file. It changes only the values you changed: your comments, the order of the keys, and the keys the window does not show (gear ranges, the other `post_overrides`) stay as they were. The new values are used at once: the Setup inspector's **Machine** list shows the machine under its new name, and the speed, feed and travel checks use the new values. Saving a machine file does not change the project, so the title bar shows no `*` for it.
 
 **Undo.** **Undo change** and **Redo change** at the bottom of the window step through your changes to the form; typing in one field is one step. While the window is open, **Ctrl+Z** and **Ctrl+Y** do the same (in a text box they undo your typing). These steps are the window's own: the project's **Undo** does not undo a saved machine file. After **Save** you can still undo in the window, and then **Save** again to write the older values.
 
@@ -234,6 +249,8 @@ The built-in posts never change under you: a project names a post by major versi
 **Version 1.6** of `fluut/gcode` and `fluut/grbl`, and **1.3** of `fluut/linuxcnc`, add the program text form: the longest line, the comment forms, the characters and the highest line number ([Program text](#program-text-lines-comments-and-characters)). `fluut/gcode` no longer has `substitute_values`: its comment form writes a parenthesis in a name as a square bracket, now with a warning. The G-code does not change, except that `fluut/grbl` writes the post hash on two comment lines, to keep within 80 characters.
 
 **Version 1.7** of `fluut/gcode` and `fluut/grbl`, and **1.4** of `fluut/linuxcnc`, add the arc forms, helix planes and path control ([Arcs and helixes](#arcs-and-helixes), [Path control](#path-control)). `arcs.max_sweep_deg` is now a table with a limit for each centre form, and the `G64 P0.01` line of `fluut/linuxcnc` is written by the `path_control` block, not the line `blend` of `header`. The G-code does not change, except that `fluut/linuxcnc` and `fluut/grbl` now write a helix in the XZ and YZ planes as a helix.
+
+**Version 1.8** of `fluut/gcode` gives its options the names, units and choice names that the Machines window shows ([Post options](#post-options)). The G-code does not change.
 
 ### What a post can do, and what happens when it cannot
 
@@ -465,7 +482,7 @@ Path control is how the machine goes through the corner between two moves. Two o
 | `path_control` | `none`: nothing is written, and the controller does what it is set to do. `exact_stop`: the machine stops at the end of each move, for sharp corners, but slower. `blend`: it rounds corners to keep its speed. | `none`; `blend` on `fluut/linuxcnc` |
 | `blend_tolerance` | With `blend`, how far the tool may leave the toolpath in a corner, in millimetres. `0` gives the controller no limit. | `0`; `0.01` on `fluut/linuxcnc` |
 
-Set them for your machine in its post overrides:
+Set them for your machine in the Machines window, under **Post options** (**Path control**, and **Path control: blend tolerance**), or in the file, in its post overrides:
 
 ```toml
 [post_overrides]
@@ -514,7 +531,7 @@ max = 0                # mm/min; 0 is no limit
 
 - **Dwell.** A dwell is in seconds inside FluutCAM. A block writes `[DWELL]` in seconds or `[DWELL_MS]` in milliseconds, whichever its controller reads (`G4 P[DWELL_MS]` for UCCNC or Masso); a drilling cycle's dwell is `[CYCLE_P]` and `[CYCLE_P_MS]`. A dwell outside `min` and `max` is written at the limit, with the warning "dwells clamped" (Centroid takes 0.01 to 327.67 seconds).
 - **Spindle speed.** A speed outside `min_rpm` and `max_rpm` is written at the limit, with the warning "spindle speeds clamped". The machine's own spindle range is checked when the toolpath is calculated.
-- **Spindle start delay.** The option `spindle_start_delay` (seconds, 0 by default) writes a dwell after each spindle start or change of speed, with the post's `dwell` block. Set it for your machine in its post overrides: `"options.spindle_start_delay.value" = 3`.
+- **Spindle start delay.** The option `spindle_start_delay` (seconds, 0 by default) writes a dwell after each spindle start or change of speed, with the post's `dwell` block. Set it for your machine in the Machines window, under **Post options**, or in its post overrides: `"options.spindle_start_delay.value" = 3`.
 - **A spindle you switch by hand.** With `controlled = false` the program does not switch the spindle: the `spindle_on` and `spindle_off` blocks are not used. The `spindle_prompt` block asks you instead, for example `{ when = "state.spindle_on", line = "M0 (Start the spindle: [S])" }` and `{ when = "!state.spindle_on", line = "M0 (Stop the spindle)" }`. Without it, each start and stop is left out, with the warning "spindle starts and stops left out". A post without a `spindle_on` or `spindle_off` block gets the same warning. `spindle_prompt` cannot be a no-op, and it is an error with `controlled = true`.
 - **Coolant.** `kinds` lists the coolant the controller switches. A toolpath's coolant of another kind is left out, with the warning "coolant left out", and so is coolant on a post without a `coolant_on` block. The code of each kind is an option, since controllers do not agree on it: `coolant_flood_code` (`M8`) and `coolant_mist_code` (`M7`).
 - **Optional stop.** `native`: the `manual_nc` block writes `M1`, which stops only when the controller's optional stop switch is on. Where the controller's `M1` always stops, is ignored or does something else, `stop` writes the optional stop as a stop (`M0`), with the warning "optional stops written as stops", and `drop` leaves it out, with the warning "optional stops left out".
@@ -623,28 +640,34 @@ type    = "number"       # number, text, choice or bool
 default = 0
 min     = 0              # numbers only, optional
 max     = 60
-help    = "Seconds to wait at the start, for the air to build up."
+unit    = "s"            # numbers only, optional
+label   = "Air build-up" # optional; the name in the Machines window
+help    = "How long to wait at the start, for the air to build up."
 
 [blocks.header]
 mode  = "append"
 lines = [{ when = "option.air_seconds > 0", line = "G4 P[option.air_seconds]" }]
 ```
 
-A `choice` option lists its `choices`, for example `choices = ["seconds", "milliseconds"]`. To change an option, set its `value`, without repeating the rest:
+A `choice` option lists its `choices`, for example `choices = ["seconds", "milliseconds"]`. Names for them are optional: `choice_labels = { seconds = "Seconds", milliseconds = "Milliseconds" }`.
 
-- in a post that extends it: `[options.air_seconds]` then `value = 5`;
-- for one machine, in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`.
+The Machines window makes its **Post options** from these tables, so an option of your own appears there with nothing more to do. The rows are in the order of their labels, and all the texts are shown as plain text. With `unit = "mm"` or `unit = "mm/min"` the number is shown and typed in the project's unit; any other unit is only shown. The value in the file, and in the program, is always in the unit you give.
+
+To change an option, set its `value`, without repeating the rest:
+
+- for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
+- for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
 The built-in posts have five options: `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
-A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post. The Machines window does not show options yet: set them in the files.
+A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 
 ## Not yet
 
 - A shared folder of machines for all your projects: the Machines window writes into the open project's `machines/` folder.
 - Importing machines from other CAM programs. Vectric posts import with **Import post…** or `fluut posts import` ([Import posts](Import-Posts)) and Fusion tool libraries with **Import tools…** or `fluut tools import` ([Import tools](Import-Tools)).
 - Making an imported post extend the closest built-in one (it is written as a standalone post).
-- Showing and changing post options in the Machines window: set them in the post or machine file.
+- Settings of a post that are not options in the Machines window: how a program ends (`program_end`), what an optional stop writes (`optional_stop`) and the arc form (`arcs.centre_mode`, unless the post has the option `arc_form`). Set them in a post of your own ([What a post can do](#what-a-post-can-do-and-what-happens-when-it-cannot)).
 - A probing cycle on `fluut/gcode` and on controllers without `G38.2` (Mach3 uses `G31`): there the touch plate re-probe is a stop. A post of your own can set `probe.g38_2` and write its controller's probing in `tool_probe_cycle`.
 - Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
 - A counter-clockwise spindle (`M4`): toolpaths always turn the spindle clockwise, so posts do not declare `M4` yet. Air as a coolant kind.
