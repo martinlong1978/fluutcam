@@ -88,7 +88,7 @@ fn the_model_lists_the_faces_of_a_mesh_as_a_user_picks_them() {
     let (s, _) = project("list", &extrude(&filleted(60.0, 30.0, 8.0, 18), 40.0));
     let b = &bodies(&s.store)[0];
     assert_eq!(b.faces.len(), 7);
-    let n = |f: &FaceInfo| f.params["triangles"].clone();
+    let n = |f: &FaceInfo| f.params["triangles"];
     let top = face(&s, |f| f.bounds[2] == 30.0);
     assert_eq!((top.kind, n(&top)), ("plane", Param::Num(2.0)));
     assert_eq!(top.params["normal"], Param::Vec([0.0, 0.0, 1.0]));

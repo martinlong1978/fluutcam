@@ -873,6 +873,9 @@ impl Region {
 /// p-curves are skipped (their edges still show).
 fn face_mesh(b: &BrepBody, fi: u32, pick: u32, chord: f64, mesh: &mut Mesh) {
     let face = &b.faces[fi as usize];
+    if b.from_mesh {
+        return triangle(b, fi, pick, mesh);
+    }
     let Some(loops) = face
         .loops
         .iter()
@@ -922,6 +925,35 @@ fn face_mesh(b: &BrepBody, fi: u32, pick: u32, chord: f64, mesh: &mut Mesh) {
             mesh.normals.push(n);
             mesh.face.push(pick);
         }
+    }
+}
+
+/// Adds face `fi` of a mesh body, which is a triangle already, to `mesh`.
+fn triangle(b: &BrepBody, fi: u32, pick: u32, mesh: &mut Mesh) {
+    let face = &b.faces[fi as usize];
+    let Surface::Plane { frame } = &b.surfaces[face.surface as usize] else {
+        return;
+    };
+    let corners: Vec<Point3> = face
+        .loops
+        .iter()
+        .flat_map(|&l| &b.loops[l as usize].coedges)
+        .map(|&c| b.vertices[b.coedge_ends(c).0 as usize].p)
+        .collect();
+    let [p, q, r] = corners[..] else { return };
+    let n = frame.z.get();
+    // The loops of a mirrored body run clockwise.
+    let tri = if (q - p).cross(r - p).dot(n) < 0.0 {
+        [p, r, q]
+    } else {
+        [p, q, r]
+    };
+    for c in tri {
+        mesh.indices.push(mesh.positions.len() as u32);
+        mesh.positions.push(f(c));
+        mesh.normals
+            .push([n.x() as f32, n.y() as f32, n.z() as f32]);
+        mesh.face.push(pick);
     }
 }
 
@@ -1377,7 +1409,7 @@ mod tests {
     }
 
     #[test]
-    fn mesh_bodies_draw_only_creases_and_borders() {
+    fn a_mesh_is_drawn_by_its_triangles_and_the_borders_of_its_faces() {
         use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
         use fluut_topo::MeshBody;
         // A flat quad of two triangles, and a third triangle folded up

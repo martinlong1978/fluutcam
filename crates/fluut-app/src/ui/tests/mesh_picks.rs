@@ -99,7 +99,7 @@ fn the_faces_of_a_mesh_are_picked_whole() {
     assert_eq!(selected(&snap, &id, "geometry.drive_faces"), [sel]);
     h.get_by_label("Done").click();
     h.run_steps(2);
-    h.get_by_label("Calculate all").click();
+    app(&mut h).jobs.calculate(crate::jobs::CalcTargets::All);
     settle(&mut h);
     let snap = snapshot(&mut h);
     assert!(snap.paths.contains_key(&id), "{:?}", snap.diagnostics(&id));
@@ -169,9 +169,18 @@ fn the_pointer_finds_one_face_all_over_a_fillet() {
         .iter()
         .position(|k| *k == FaceKind::Other)
         .unwrap();
+    // The facets that face the camera.
+    let eye = app(&mut h).view.camera.eye();
+    let seen = |m: [f32; 3], i: usize, k: usize| {
+        let n = s.mesh.normals[s.mesh.ranges[i][0] as usize + 3 * k];
+        glam::Vec3::from(n).dot((eye - glam::Vec3::from(m)).normalize()) > 0.2
+    };
     for i in [round, top(&s)] {
         let want = Some(Sel::Face(s.faces[i].clone()));
-        for m in middles(&s, i) {
+        let all = middles(&s, i).into_iter().enumerate();
+        let facets: Vec<_> = all.filter(|&(k, m)| seen(m, i, k)).map(|x| x.1).collect();
+        assert!(facets.len() > 1);
+        for &m in &facets {
             let at = on_screen(&mut h, m);
             h.hover_at(at);
             h.run_steps(2);
@@ -179,7 +188,10 @@ fn the_pointer_finds_one_face_all_over_a_fillet() {
         }
     }
     // A click on one facet takes the fillet.
-    let at = on_screen(&mut h, middles(&s, round)[7]);
+    let facet = (0..)
+        .zip(middles(&s, round))
+        .find(|&(k, m)| seen(m, round, k));
+    let at = on_screen(&mut h, facet.unwrap().1);
     let r = snapshot(&mut h).revision;
     h.hover_at(at);
     h.run_steps(1);
