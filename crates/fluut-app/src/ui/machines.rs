@@ -15,11 +15,12 @@ use crate::posts::{PostChoice, badge, untested_note};
 use crate::text::{data, tr, tr_args};
 use crate::vm::machines::options::{OptionEntry, OptionRow};
 use crate::vm::machines::{
-    AxisField, Errors, Field, MachineEditor, MachineForm, MachineRow, SaveError, new_from, rows,
-    style_label_id, unit_label, z_probe_label_id,
+    AxisField, Destination, Errors, Field, MachineEditor, MachineForm, MachineRow, SaveError,
+    destinations, make_in, rows, style_label_id, unit_label, z_probe_label_id,
 };
 use eframe::egui::{self, RichText};
 use fluut_model::FieldKind;
+use fluut_model::library::LayerKind;
 use fluut_model::machine::{ChangerKind, Direction, ToolChangeStyle, ZProbe};
 use fluut_post::OptionType;
 use std::path::Path;
@@ -224,31 +225,52 @@ fn heading(ui: &mut egui::Ui, id: &str) {
     ui.label(RichText::new(tr(id)).strong());
 }
 
-/// The form of the selected machine. Returns whether **Make a copy to
-/// edit** was clicked.
+/// The form of the selected machine. Returns the folder a copy was asked
+/// for (**Make a copy…**, **Copy to…**), if any; `user` is whether there is
+/// a user folder to copy to.
 fn form(
     ui: &mut egui::Ui,
     e: &mut MachineEditor,
     row: &MachineRow,
     posts: &[PostChoice],
     errors: &Errors,
-) -> bool {
+    user: bool,
+) -> Option<Destination> {
     let unit = e.unit;
-    let mut copy = false;
+    let mut copy = None;
     ui.label(RichText::new(&row.name).heading());
     match &row.file {
         Some(f) => {
-            ui.label(RichText::new(tr_args("machines-file", &[("file", &shown_path(f))])).weak());
+            ui.label(RichText::new(where_stored(row, f)).weak());
         }
         None => {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(tr("machines-read-only")).color(c(brand::AMBER)));
-                if ui.button(tr("machines-make-copy")).clicked() {
-                    copy = true;
-                }
-            });
+            ui.label(RichText::new(tr("machines-read-only")).color(c(brand::AMBER)));
         }
     }
+    ui.horizontal_wrapped(|ui| {
+        for to in destinations(row) {
+            let (label, help) = match (to, row.builtin) {
+                (Destination::Project, true) => ("machines-make-copy", "machines-read-only"),
+                (Destination::User, true) => {
+                    ("machines-make-user-copy", "machines-copy-to-user-help")
+                }
+                (Destination::Project, false) => {
+                    ("machines-copy-to-project", "machines-copy-to-project-help")
+                }
+                (Destination::User, false) => {
+                    ("machines-copy-to-user", "machines-copy-to-user-help")
+                }
+            };
+            let enabled = to == Destination::Project || user;
+            if ui
+                .add_enabled(enabled, egui::Button::new(tr(label)))
+                .on_hover_text(tr(help))
+                .clicked()
+            {
+                copy = Some(to);
+            }
+        }
+    });
     if let Some(p) = &e.extends {
         ui.label(RichText::new(tr_args("machines-extends", &[("parent", p)])).weak());
     }
@@ -711,12 +733,25 @@ fn shown_path(p: &Path) -> String {
     }
 }
 
+/// Where a machine's file is, as the form says it: a project machine by its
+/// place in the project folder, a user machine by its whole path.
+fn where_stored(row: &MachineRow, file: &Path) -> String {
+    match row.layer {
+        LayerKind::User => tr_args(
+            "machines-file-user",
+            &[("file", &file.display().to_string())],
+        ),
+        _ => tr_args("machines-file", &[("file", &shown_path(file))]),
+    }
+}
+
 /// The list of machines, and New machine from….
 fn list(
     ui: &mut egui::Ui,
     rows: &[MachineRow],
     selected: Option<&str>,
-) -> (Option<String>, Option<usize>) {
+    user: bool,
+) -> (Option<String>, Option<(usize, Destination)>) {
     let mut pick = None;
     let mut copy = None;
     egui::ScrollArea::vertical()
@@ -733,16 +768,19 @@ fn list(
                 {
                     pick = Some(r.key.clone());
                 }
-                let layer = if r.builtin {
-                    tr("machines-builtin")
-                } else {
-                    tr("machines-project")
+                let layer = match r.layer {
+                    LayerKind::BuiltIn => tr("machines-builtin"),
+                    LayerKind::User => tr("machines-user"),
+                    LayerKind::Project => tr("machines-project"),
                 };
                 ui.label(
                     RichText::new(format!("{} · {layer}", r.reference))
                         .small()
                         .weak(),
                 );
+                if r.overridden {
+                    ui.label(RichText::new(tr("machines-overridden")).small().weak());
+                }
                 let used = if r.used_by.is_empty() {
                     tr("machines-unused")
                 } else {
@@ -756,29 +794,46 @@ fn list(
             }
         });
     ui.separator();
-    ui.menu_button(tr("machines-new-from"), |ui| {
-        for (i, r) in rows.iter().enumerate() {
-            if r.problem.is_none() && ui.button(&r.name).clicked() {
-                copy = Some(i);
-                ui.close();
-            }
-        }
-    });
+    for (to, label) in [
+        (Destination::Project, "machines-new-from"),
+        (Destination::User, "machines-new-user-from"),
+    ] {
+        ui.add_enabled_ui(to == Destination::Project || user, |ui| {
+            ui.menu_button(tr(label), |ui| {
+                for (i, r) in rows.iter().enumerate() {
+                    if r.problem.is_none() && ui.button(&r.name).clicked() {
+                        copy = Some((i, to));
+                        ui.close();
+                    }
+                }
+            });
+        });
+    }
     (pick, copy)
 }
 
-/// Makes a machine from `from` and selects it once the library reads it.
-fn make(jobs: &mut Jobs, state: &mut UiState, from: &MachineRow, rows: &[MachineRow], dir: &Path) {
+/// Makes a machine from `from` in the folder `to` names and selects it once
+/// the library reads it. The list's menus and the form's buttons all come
+/// here.
+fn make(
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    from: &MachineRow,
+    rows: &[MachineRow],
+    to: Destination,
+    dir: &Path,
+) {
     let w = &mut state.machines;
-    match new_from(from, rows, dir) {
+    match make_in(from, rows, to, dir, jobs.user_dir.as_deref()) {
         Ok(m) => {
             jobs.edit(Edit::ReloadDefinitions);
+            let shown = match to {
+                Destination::Project => shown_path(&m.file),
+                Destination::User => m.file.display().to_string(),
+            };
             w.note = Some((
                 false,
-                tr_args(
-                    "machines-made",
-                    &[("id", &m.id), ("file", &shown_path(&m.file))],
-                ),
+                tr_args("machines-made", &[("id", &m.id), ("file", &shown)]),
             ));
             w.select_file = Some(m.file);
         }
@@ -805,10 +860,11 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default();
+    let user = jobs.user_dir.is_some();
     state.machines.sync(&rows, defs, &snap.posts, unit);
     let mut keep_open = true;
     let mut picked = None;
-    let mut copy_row = None;
+    let mut copy_row: Option<(usize, Destination)> = None;
     let mut save = false;
     let mut close = false;
     egui::Window::new(tr("machines-title"))
@@ -838,7 +894,7 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 ui.set_height(BODY);
                 ui.vertical(|ui| {
                     ui.set_width(250.0);
-                    let (pick, copy) = list(ui, &rows, w.selected.as_deref());
+                    let (pick, copy) = list(ui, &rows, w.selected.as_deref(), user);
                     picked = pick;
                     copy_row = copy;
                 });
@@ -865,8 +921,10 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                         .max_height(BODY - FOOT)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            if form(ui, e, row, &snap.posts, &errors) {
-                                copy_row = rows.iter().position(|r| r.key == row.key);
+                            if let Some(to) = form(ui, e, row, &snap.posts, &errors, user)
+                                && let Some(i) = rows.iter().position(|r| r.key == row.key)
+                            {
+                                copy_row = Some((i, to));
                             }
                         });
                     ui.separator();
@@ -923,10 +981,10 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
             });
         }
     }
-    if let Some(i) = copy_row
+    if let Some((i, to)) = copy_row
         && let Some(from) = rows.get(i)
     {
-        make(jobs, state, from, &rows, &dir);
+        make(jobs, state, from, &rows, to, &dir);
     }
     if close || !keep_open {
         state.machines.close();

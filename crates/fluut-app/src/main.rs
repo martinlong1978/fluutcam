@@ -85,6 +85,7 @@ fn main() -> eframe::Result {
                 launch.project,
                 t0,
                 true,
+                fluut_core::user_dir::user_dir(),
             );
             if let Some(f) = launch.linked {
                 app = app.open_linked(f);

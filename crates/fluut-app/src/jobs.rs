@@ -409,6 +409,8 @@ pub struct Running {
 /// The UI's handle on the worker.
 #[derive(Debug)]
 pub struct Jobs {
+    /// The user folder, if any.
+    pub user_dir: Option<PathBuf>,
     tx: Sender<Request>,
     rx: Receiver<Event>,
     next: JobId,
@@ -487,8 +489,20 @@ impl Jobs {
     /// As [`Jobs::start`], saying whether every edit is journalled in
     /// `name.fluut-autosave` beside the project (issue #65).
     pub fn start_with(wake: impl Fn() + Send + 'static, journal: bool) -> Jobs {
-        let (tx, rx) = crate::session::spawn(Box::new(wake), journal);
+        Jobs::start_in(wake, journal, None)
+    }
+
+    /// As [`Jobs::start_with`], with the user folder (D06 §4.1) every project
+    /// opened here reads machines, posts and tools from, and the Machines
+    /// window saves to. Only the real window and tests of it have one.
+    pub fn start_in(
+        wake: impl Fn() + Send + 'static,
+        journal: bool,
+        user_dir: Option<PathBuf>,
+    ) -> Jobs {
+        let (tx, rx) = crate::session::spawn(Box::new(wake), journal, user_dir.clone());
         Jobs {
+            user_dir,
             tx,
             rx,
             next: 1,
