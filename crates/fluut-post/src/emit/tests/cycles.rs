@@ -160,7 +160,7 @@ fn the_feed_is_stated_again_after_a_tap() {
 }
 
 /// UCCNC's G84 takes the pitch as K and a peck depth that stays from an
-/// earlier cycle, so a tap gives its whole depth.
+/// earlier cycle, so a tap gives more than its whole depth.
 #[test]
 fn a_tap_with_a_pitch_word() {
     let tap = words(
@@ -170,7 +170,7 @@ fn a_tap_with_a_pitch_word() {
     let l = tap_lines(&[END, &tap], tapping(500.0, 0.8));
     assert_eq!(
         &after(&l, "G0 Z2")[..4],
-        ["G99 G84 Z-5 R2 K0.8 Q7", "X10", "X20", "G80"]
+        ["G99 G84 Z-5 R2 K0.8 Q8", "X10", "X20", "G80"]
     );
 }
 

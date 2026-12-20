@@ -478,8 +478,8 @@ Any other kind is expanded into rapids, feeds and dwells, and so is one whose ac
 write `[CYCLE_Z]`, or have no word for the dwell the toolpath asks for. Tapping is never expanded:
 it is refused, naming the Setup and the toolpath.
 
-- **Placeholders.** `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]` (the peck; for a tap the depth from the
-  R plane), `[CYCLE_P]` and `[CYCLE_P_MS]` (0 for no dwell), `[CYCLE_GAP]` (the back-off between
+- **Placeholders.** `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]` (the peck; for a tap a whole number
+  above the depth from the R plane, so that it is one pass), `[CYCLE_P]` and `[CYCLE_P_MS]` (0 for no dwell), `[CYCLE_GAP]` (the back-off between
   pecks: `chip_break_retract`, or 0.5 mm for a peck, and at most half the peck), `[CYCLE_F]`,
   `[CYCLE_PITCH]` and `[CYCLE_RETURN]` (G98 or G99). Conditions read `cycle.kind` and
   `cycle.dwell` (s).

@@ -531,7 +531,7 @@ The blocks are `cycle_drill`, `cycle_spot` (the toolpath's `spot` and `dwell`), 
 |---|---|
 | `[CYCLE_RETURN]` | `G99` or `G98`, by the option `cycle_return` |
 | `[CYCLE_Z]`, `[CYCLE_R]` | The bottom of the hole, and the R plane |
-| `[CYCLE_Q]` | The depth of a peck. For a tap, the whole depth from the R plane |
+| `[CYCLE_Q]` | The depth of a peck. For a tap, a whole number above its depth from the R plane, so that it goes down in one pass |
 | `[CYCLE_P]`, `[CYCLE_P_MS]` | The dwell at the bottom in seconds and in milliseconds, 0 for none |
 | `[CYCLE_GAP]` | How far the drill backs off to break the chip, and how far above the last depth it starts the next peck |
 | `[CYCLE_PITCH]` | The thread's pitch, in the program's unit |

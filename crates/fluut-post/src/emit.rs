@@ -1878,10 +1878,11 @@ impl<'a> Emitter<'a> {
         extra.push(("CYCLE_RETURN", Val::Text(returns.code().into())));
         extra.push(("CYCLE_GAP", Val::Num(peck_gap(tp, c) * u)));
         // A tap goes to its depth at once. The word is for a controller that
-        // would else use the peck of an earlier cycle (UCCNC).
+        // would else use the peck of an earlier cycle (UCCNC): a whole number
+        // above the depth, so that rounding never leaves a second peck.
         match c.peck {
             Some(q) => extra.push(("CYCLE_Q", Val::Num(q * u))),
-            None if tap => extra.push(("CYCLE_Q", Val::Num((r - c.depth_z) * u))),
+            None if tap => extra.push(("CYCLE_Q", Val::Num(((r - c.depth_z) * u + 0.01).ceil()))),
             None => {}
         }
         let dwell = match c.dwell_s {
