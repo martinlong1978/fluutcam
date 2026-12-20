@@ -60,7 +60,7 @@ mod tools_cmd;
 use fluut_core::settings::{Settings, settings_path};
 use fluut_core::update::{self, Channel, Outcome, UpdateError};
 use fluut_core::{JobReport, JobState, PostOptions, Session, Targets, post_files};
-use fluut_model::{Diagnostic, Severity};
+use fluut_model::{DefStore, Diagnostic, Severity};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -566,6 +566,9 @@ fn post(a: &Args) -> ExitCode {
     };
     // Built-in posts, then the project's `posts/` (D06 §4.1).
     let store = s.library.mem_store(fluut_model::library::DefKind::Post);
+    let tested = fluut_model::DefRef::parse(&id)
+        .and_then(|r| store.lookup(&r).map(|d| fluut_post::Tested::of(&d)))
+        .unwrap_or_else(|_| Ok(fluut_post::Tested::default()));
     match s.post(&id, &store, &opts) {
         Ok((output, reports)) => {
             for r in &reports {
@@ -586,6 +589,18 @@ fn post(a: &Args) -> ExitCode {
                     return ExitCode::from(1);
                 }
                 outln!("wrote {}", path.display());
+            }
+            if let Err(why) = &tested {
+                eprintln!("warning: post: {why}");
+            }
+            if tested.unwrap_or_default().is_untested() {
+                let name = id.split('@').next().unwrap_or(&id);
+                eprintln!(
+                    "note: the post {name} is untested: no one has told us yet that its programs \
+                     run on a machine. Check the program in your controller's simulator and run \
+                     it above the work first, then please report how it ran: \
+                     github.com/martinlong1978/fluutcam/issues"
+                );
             }
             ExitCode::SUCCESS
         }

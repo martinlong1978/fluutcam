@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Flip side)
 (Post: shop/linuxcnc-4x)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.5, fluut/mixin/rotary-a@1.1, shop/linuxcnc-4x@1.0)
-(Post hash: sha256:984958a2b16452fd266b787c322cb453821584fe58c6e03b42297e75b8d883f6)
+(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6, fluut/mixin/rotary-a@1.1, shop/linuxcnc-4x@1.0)
+(Post hash: sha256:341dececc91310135030c40f05df0fe29773677cd48aa77b5395bfab330893ff)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01

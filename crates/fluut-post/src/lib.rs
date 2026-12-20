@@ -19,6 +19,7 @@ pub mod options;
 pub mod post;
 pub mod reference;
 pub mod template;
+pub mod tested;
 pub mod text;
 
 pub use capability::{Capability, Fallback, PostWarning, Reason, WarningItem, WarningKind};
@@ -33,3 +34,4 @@ pub use merge::{POST_FORMAT, PostMerger, flatten, resolve_post};
 pub use options::{OptionProblem, OptionType, OptionValue, PostOption};
 pub use post::{LoadedPost, Post, PostError};
 pub use template::{CompiledPost, TemplateError};
+pub use tested::{Tested, TestedBy};

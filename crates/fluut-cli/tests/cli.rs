@@ -448,6 +448,47 @@ fn flipside_with_axis(
     (err, text)
 }
 
+/// UAT-PST-67: a program of a post no one has run comes with a note that
+/// asks for a report; a post that says who ran it has none (#88).
+#[test]
+fn an_untested_post_asks_for_a_report() {
+    let d = tmp("tested");
+    copy_dir(&here("projects/block"), &d);
+    std::fs::create_dir_all(d.join("posts")).unwrap();
+    let run = |tested: &str| {
+        std::fs::write(
+            d.join("posts/mine.post.toml"),
+            format!(
+                "format = 'fluut.post/1'\nid = 'shop/mine'\nversion = '1.0'\nname = 'Mine'\n\
+                 extends = 'fluut/linuxcnc@1'\n{tested}"
+            ),
+        )
+        .unwrap();
+        let o = fluut(&[
+            "post",
+            d.join("block.fluut").to_str().unwrap(),
+            "--post",
+            "shop/mine@1",
+            "-o",
+            d.join("out.ngc").to_str().unwrap(),
+        ]);
+        let err = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert!(o.status.success(), "{err}");
+        err
+    };
+    let note = "note: the post shop/mine is untested: no one has told us yet";
+    assert!(run("").contains(note));
+    assert!(run("[tested]\nby = 'none'").contains(note));
+    let err = run("[tested]\nby = 'tester'\nwith = 'LinuxCNC 2.9'");
+    assert!(!err.contains("untested"), "{err}");
+    // A claim that does not say what ran it is none.
+    let err = run("[tested]\nby = 'tester'");
+    assert!(
+        err.contains("warning: post: tested.with: say what ran the programs") && err.contains(note),
+        "{err}"
+    );
+}
+
 /// UAT-PST-65 and 66: the program turns the axis the machine has, by its
 /// name, and a post without that axis is refused (#88).
 #[test]

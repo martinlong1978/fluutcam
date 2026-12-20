@@ -76,6 +76,8 @@ fluut post block.fluut --post fluut/linuxcnc -o block.ngc
 - `-o <file>` is the output. If the post asks for more than one file, the extra files get `.2`, `.3` before the extension. The program prints `wrote <file>` for each.
 - `--date` and `--time` set the date and time that the post may put in the header. Without them the current UTC time is used. Fix them to get the same output byte for byte, for example in tests.
 
+After the program of an [untested post](Machines-and-Posts#untested-posts), a line on the error stream says so and asks for a report: `note: the post fluut/linuxcnc is untested: …`. The exit status is still 0.
+
 A wrong post id exits with 1 and says `error post.load: nope/x: definition not found: nope/x`. A missing `-o` exits with 2.
 
 A post that cannot write the project exits with 1 and writes no file. A Setup's work offset the post does not have stops it with one `post.emit` error that names the Setup and the post's offsets ([Work offsets](Machines-and-Posts#work-offsets)). Lines with codes the post's controller does not accept give one `post.dialect` error per reason, with the lines it stopped below it, ten at most and then how many more ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)):

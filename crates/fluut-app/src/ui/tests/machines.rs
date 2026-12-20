@@ -339,14 +339,19 @@ fn style_shown(h: &Harness<'static, State>) -> Option<String> {
         .value()
 }
 
-/// Opens the "Tool change" list and picks `option` (#80).
-fn pick_style(h: &mut Harness<'static, State>, option: &str) {
+/// Opens the "Tool change" list.
+fn open_styles(h: &mut Harness<'static, State>) {
     h.get_by_role_and_label(Role::ComboBox, "Tool change")
         .scroll_to_me();
     h.run_steps(3);
     h.get_by_role_and_label(Role::ComboBox, "Tool change")
         .click();
     h.run_steps(3);
+}
+
+/// Opens the "Tool change" list and picks `option` (#80).
+fn pick_style(h: &mut Harness<'static, State>, option: &str) {
+    open_styles(h);
     h.get_by_label(option).click();
     h.run_steps(3);
 }
@@ -363,9 +368,7 @@ fn the_tool_change_style_offers_the_posts_choices_and_is_saved() {
         Some("M6, automatic with a tool table")
     );
     // Its post extends LinuxCNC: all four choices.
-    h.get_by_role_and_label(Role::ComboBox, "Tool change")
-        .click();
-    h.run_steps(3);
+    open_styles(&mut h);
     for o in [
         "One file per tool",
         "One file with pauses",
@@ -448,9 +451,9 @@ fn a_grbl_machine_offers_no_m6_choice() {
         Some("M6, automatic with a tool table")
     );
     h.get_by_label_contains("cannot write");
-    h.get_by_role_and_label(Role::ComboBox, "Tool change")
-        .click();
-    h.run_steps(3);
+    // Its default post is marked: no one has reported a run (#88).
+    h.get_by_label("fluut/grbl is untested: please report how its programs run.");
+    open_styles(&mut h);
     h.get_by_label("One file per tool");
     h.get_by_label("One file with pauses");
     assert!(

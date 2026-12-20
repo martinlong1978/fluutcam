@@ -252,6 +252,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.8** of `fluut/gcode` gives its options the names, units and choice names that the Machines window shows ([Post options](#post-options)). The G-code does not change.
 
+**Version 1.6** of `fluut/linuxcnc` says who has run it, as the other posts do ([Untested posts](#untested-posts)). The G-code does not change.
+
 **Version 1.9** of `fluut/gcode`, **1.8** of `fluut/grbl` and **1.5** of `fluut/linuxcnc` give each drilling cycle a block of its own ([Drilling cycles and tapping](#drilling-cycles-and-tapping)). `cycles.enabled`, `cycles.supported` and the block `cycle_start` are gone: the blocks `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_tap`, `cycle_ream` and `cycle_bore` say which cycles the controller has. `fluut/linuxcnc` taps. A bore now writes its dwell (`G86 … P0.5`), which was left out before, and a drilling cycle with a dwell that its code cannot write is written as moves.
 
 **Version 1.10** of `fluut/gcode`, **1.9** of `fluut/grbl`, **1.2** of `fluut/linuxcnc-4x` and **1.1** of `fluut/mixin/rotary-a` list the axes in `dialect.axes` ([Rotary axes in a post](#rotary-axes-in-a-post)): `X`, `Y` and `Z` are no longer in `dialect.words`, and a post of yours that gives the whole list there must move them. The G-code does not change.
@@ -372,6 +374,22 @@ There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `axes`,
 `fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G87`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
+
+### Untested posts
+
+A post whose programs nothing and no one has run has the badge **untested** in every list of posts: the list on the **Post** stage, the menus and the command search, and **Default post** in the Machines window. Point at the badge for what it means. `fluut post` prints a note after such a program.
+
+Every built-in post is untested today: the tests check its output against the codes its controller documents, not with the controller itself. Check the program in your controller's simulator, run it above the work first, and please [report how it ran](https://github.com/martinlong1978/fluutcam/issues), good or bad. The badge goes once a run is confirmed.
+
+A post of your own says who ran it in its own file. A post that extends it starts untested, because it writes other programs:
+
+```toml
+[tested]
+by   = "tester"             # "interpreter", "tester" or "none" (the default)
+with = "LinuxCNC 2.9"       # what ran the programs
+```
+
+`interpreter` is for a post whose output a controller's own interpreter reads in FluutCAM's tests. A statement without `with` counts as none.
 
 ### Rotary axes in a post
 

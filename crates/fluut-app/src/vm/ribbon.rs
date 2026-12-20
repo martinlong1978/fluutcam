@@ -14,6 +14,7 @@ use super::timeline::Strip;
 use super::tree;
 use super::{Display, Selection, bodies};
 use crate::jobs::Jobs;
+use crate::posts::untested_note;
 use crate::scene::PathFrame;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
@@ -802,6 +803,8 @@ pub struct MenuItemVm {
     pub enabled: bool,
     /// Shown ticked: the current choice.
     pub checked: bool,
+    /// A remark beside the label: a post no one has run (#88).
+    pub badge: Option<String>,
     pub action: MenuAction,
 }
 
@@ -886,6 +889,8 @@ struct PostEntry {
     post: Option<String>,
     /// The post in use.
     used: bool,
+    /// What its "untested" badge means; `None` for a tested post (#88).
+    untested: Option<String>,
 }
 
 /// The posts a project can use: its machine's first, named as such, then
@@ -901,6 +906,7 @@ fn post_entries(s: &Snapshot) -> Vec<PostEntry> {
             label: tr_args("post-of-machine", &[("name", m)]),
             post: None,
             used: chosen.is_none(),
+            untested: untested_note(&s.posts, m),
         });
     }
     let mut found = false;
@@ -912,6 +918,7 @@ fn post_entries(s: &Snapshot) -> Vec<PostEntry> {
                 label: p.id.clone(),
                 post: Some(format!("{}@{}", p.id, p.major)),
                 used,
+                untested: untested_note(&s.posts, &p.id),
             });
         }
     }
@@ -920,6 +927,7 @@ fn post_entries(s: &Snapshot) -> Vec<PostEntry> {
             label,
             post: s.project.post.clone(),
             used: true,
+            untested: None,
         });
     }
     out
@@ -1214,12 +1222,17 @@ impl RibbonVm {
             tooltip = tr("ribbon-timeline-tooltip");
         }
         if c == Command::ChoosePost && self.open {
+            let used = self.posts.iter().find(|p| p.used);
             tooltip.push('\n');
-            tooltip.push_str(&tr(match self.posts.iter().find(|p| p.used) {
+            tooltip.push_str(&tr(match used {
                 Some(PostEntry { post: None, .. }) => "post-tooltip-machine",
                 Some(_) => "post-tooltip-chosen",
                 None => "post-tooltip-none",
             }));
+            if let Some(note) = used.and_then(|p| p.untested.as_ref()) {
+                tooltip.push('\n');
+                tooltip.push_str(note);
+            }
         }
         if !c.wired() {
             tooltip.push('\n');
@@ -1335,6 +1348,7 @@ impl RibbonVm {
                         tooltip: self.tooltip(c),
                         enabled: self.enabled(c),
                         checked: false,
+                        badge: None,
                         action: MenuAction::Run(c),
                     }
                 };
@@ -1350,6 +1364,7 @@ impl RibbonVm {
                         tooltip: tooltip.clone(),
                         enabled: ready && !checked,
                         checked,
+                        badge: None,
                         action: MenuAction::BaseOn(id.clone()),
                     }
                 };
@@ -1359,9 +1374,10 @@ impl RibbonVm {
                 let ready = self.open && !self.busy;
                 let item = |p: &PostEntry| MenuItemVm {
                     label: p.label.clone(),
-                    tooltip: String::new(),
+                    tooltip: p.untested.clone().unwrap_or_default(),
                     enabled: ready && !p.used,
                     checked: p.used,
+                    badge: p.untested.as_ref().map(|_| tr("post-untested")),
                     action: MenuAction::UsePost(p.post.clone()),
                 };
                 Some(self.posts.iter().map(item).collect())
@@ -1383,6 +1399,7 @@ impl RibbonVm {
                                     tooltip: self.tooltip(c),
                                     enabled: self.enabled(c),
                                     checked: false,
+                                    badge: None,
                                     action: MenuAction::Run(c),
                                 }
                             })
@@ -1392,6 +1409,7 @@ impl RibbonVm {
                             tooltip: String::new(),
                             enabled: ready,
                             checked: false,
+                            badge: None,
                             action: MenuAction::Submenu(items),
                         }
                     });

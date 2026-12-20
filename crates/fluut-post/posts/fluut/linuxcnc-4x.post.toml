@@ -6,6 +6,11 @@ name    = "LinuxCNC, 4 axes"
 extends = "fluut/linuxcnc@1"
 mixins  = ["fluut/mixin/rotary-a"]
 
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
 # LinuxCNC has no M10 or M11: a clamp on the rotary axis is switched with a
 # digital output, M64 P- (on) and M65 P- (off), in the machine's clamp and
 # unclamp codes (#69, D18). M62 and M63 switch only with the next move, so

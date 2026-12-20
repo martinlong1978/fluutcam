@@ -3,12 +3,13 @@
 //! The posts the ribbon offers: the built-in ones that load as a post
 //! (mixins do not), with the extension of the files each writes.
 
+use crate::text::{tr, tr_args};
 use fluut_model::library::{DefKind, Library};
 use fluut_model::machine::ToolChangeStyle;
 use fluut_model::{DefRef, DefStore, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::post::{LengthMethod, WorkOffsets};
-use fluut_post::{Post, PostOption, RotaryLetter, resolve_post};
+use fluut_post::{Post, PostOption, RotaryLetter, Tested, resolve_post};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -33,6 +34,8 @@ pub struct PostChoice {
     pub work_offsets: WorkOffsets,
     /// The rotary axes the post writes (#88).
     pub rotary: Vec<RotaryLetter>,
+    /// Nothing and no one has run its programs: the lists mark it (#88).
+    pub untested: bool,
     /// The options the post declares, by name: the Machines window builds
     /// its form from them (#111).
     pub options: BTreeMap<String, PostOption>,
@@ -61,13 +64,17 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
     let mut v: Vec<PostChoice> = ids
         .filter_map(|id| {
             let r = DefRef::parse(id).ok()?;
-            let major = store.lookup(&r).ok()?.version.major;
+            let def = store.lookup(&r).ok()?;
+            let major = def.version.major;
+            // A statement that cannot be read is no claim.
+            let untested = Tested::of(&def).unwrap_or_default().is_untested();
             let resolved = resolve_post(store, &r, None).ok()?;
             let loaded = Post::load(&resolved).ok()?;
             let p = loaded.post;
             let rotary = RotaryLetter::ALL.into_iter().filter(|l| p.turns(*l));
             Some(PostChoice {
                 rotary: rotary.collect(),
+                untested,
                 id: id.to_owned(),
                 major,
                 extension: p.output.extension,
@@ -83,6 +90,25 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
     v.sort_by(|a, b| a.id.cmp(&b.id));
     v.dedup_by(|a, b| a.id == b.id);
     v
+}
+
+/// The badge of a post no one has run, for the lists of posts (#88);
+/// `None` for a tested post and for one `posts` does not know.
+pub fn badge(posts: &[PostChoice], reference: &str) -> Option<String> {
+    find(posts, reference)?
+        .untested
+        .then(|| tr("post-untested"))
+}
+
+/// What the badge means, and the request for a report.
+pub fn untested_note(posts: &[PostChoice], reference: &str) -> Option<String> {
+    let p = find(posts, reference).filter(|p| p.untested)?;
+    Some(tr_args("post-untested-note", &[("post", &p.id)]))
+}
+
+fn find<'a>(posts: &'a [PostChoice], reference: &str) -> Option<&'a PostChoice> {
+    let id = reference.split('@').next().unwrap_or(reference);
+    posts.iter().find(|p| p.id == id)
 }
 
 /// The extension of the files post `id` writes, among `posts`; `nc` for an

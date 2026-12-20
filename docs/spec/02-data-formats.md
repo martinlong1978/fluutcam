@@ -205,6 +205,13 @@ lines = [
 ]
 ```
 
+`[tested]` says who has run the programs of the post (#88): `by` is `interpreter` (a controller's own
+interpreter, in a test of this repository), `tester` (a person, on a machine or the controller's
+simulator) or `none` (the default), and `with` names what ran them, needed unless `by` is `none`. It
+describes this one post: it is not inherited through `extends` or `mixins`, and not in the post hash.
+A post with none is marked "untested" wherever posts are listed, with a note that asks for a report,
+and `fluut post` prints that note. A table that cannot be read counts as none.
+
 ## 2.3 Machine definition
 
 Machines are layered like posts (05 §5.2): a vendor model can

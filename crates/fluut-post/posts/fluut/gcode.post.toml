@@ -5,6 +5,11 @@ id      = "fluut/gcode"
 version = "1.10"
 name    = "RS-274/NGC G-code"
 
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
 # The program text form (#84, D18 gap 7). Lines of at most 256 characters
 # (LinuxCNC, Mach3, grblHAL, FluidNC): a longer comment is shortened, or left
 # out, with a warning, and a longer line of codes stops the post. Printable

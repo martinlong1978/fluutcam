@@ -992,3 +992,15 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   4. In the Machines window, set **Turns about** of the axis to **Parallel to Y**, save, and post.
 - **Expected:** Step 1: exit status 1 and no file: `Setup "Bottom": cannot post: the Setup is turned to B180, and the post fluut/linuxcnc-4x has no B axis (its axes: X, Y, Z, A); choose a post with a rotary B axis`. Step 2: "Bottom" says that the post `fluut/linuxcnc-4x` has no B axis and that posting with it is refused; "Top", at 0 degrees, says nothing. Posting fails with the message of step 1. Step 3: the note is gone. Step 4: posting fails: the rotary axis B of the machine turns about Y, and rotary Setups need one parallel to X. Nothing is written.
 - [ ] Pass
+
+### UAT-PST-67 The badge of an untested post
+
+- **Preconditions:** A copy of the `block` example, open in the window.
+- **Steps:**
+  1. On the **Post** stage, look above the list of posts, point at the list, then open it and point at an entry.
+  2. Press Ctrl+K and type `post grbl`.
+  3. Open the Machines window and select a project machine, or make a copy of a built-in one. Look at **Default post**, open its list, and point at the line below.
+  4. Run `fluut post block.fluut -o out.nc` on the command line.
+  5. In the project's `posts` folder, make a post with `extends = "fluut/gcode@1"` and a table `[tested]` with `by = "tester"` and `with = "my router"`. Choose it on the Post stage.
+- **Expected:** Step 1: "untested" in amber above the list and beside each built-in post. The tooltips say that no one has told us yet that the post's programs run on a machine, and ask for a report with the address of the issue list. Step 2: the row is "Post processor: fluut/grbl (untested)". Step 3: the list names each built-in post with "(untested)"; below it, "… is untested: please report how its programs run." with the whole note as its tooltip. Step 4: the file is written, and a line starts with `note: the post fluut/gcode is untested`. Step 5: no badge above the list, nor beside that post.
+- [ ] Pass

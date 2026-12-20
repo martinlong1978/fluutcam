@@ -230,7 +230,13 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
                     };
                     push(Entry {
                         action: m.action,
-                        label: tr_args("palette-choose-post", &[("name", &m.label)]),
+                        label: match &m.badge {
+                            Some(b) => tr_args(
+                                "palette-choose-post-badge",
+                                &[("name", &m.label), ("badge", b)],
+                            ),
+                            None => tr_args("palette-choose-post", &[("name", &m.label)]),
+                        },
                         enabled: m.enabled,
                         checked: m.checked,
                         reason: if m.enabled { None } else { reason },

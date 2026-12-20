@@ -62,6 +62,9 @@ ribbon-post = Post
 ribbon-choose-post = Post processor
 post-of-machine = { $name } (the machine's)
 post-none = Choose a post
+post-untested = untested
+post-untested-short = { $post } is untested: please report how its programs run.
+post-untested-note = The post { $post } is untested: no one has told us yet that its programs run on a machine. Check the program in your controller's simulator and run it above the work first. Then please report how it ran, good or bad: github.com/martinlong1978/fluutcam/issues
 post-tooltip-machine = The program is written for the machine's post. Choose another one to keep it with this project.
 post-tooltip-chosen = Chosen for this project. Choosing another machine goes back to that machine's post.
 post-tooltip-none = The project's machine names no post: choose one.
@@ -122,6 +125,7 @@ palette-place = { $stage } › { $group }
 palette-place-view = View
 palette-base-on = Base on { $name }
 palette-choose-post = Post processor: { $name }
+palette-choose-post-badge = Post processor: { $name } ({ $badge })
 
 # Dock tabs
 tab-browser = Browser
@@ -234,6 +238,7 @@ machines-min = Min
 machines-max = Max
 machines-none = None
 machines-post-none = (no post)
+machines-post-badge = { $post } ({ $badge })
 machines-changer-none = None
 machines-changer-manual = Manual
 machines-changer-atc = Automatic (ATC)

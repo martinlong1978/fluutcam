@@ -303,8 +303,8 @@ fn a_post_in_the_project_posts_folder_is_found_and_chosen_without_restarting() {
         .unwrap()
         .click();
     h.run_steps(2);
-    h.get_by_label("fluut/gcode (the machine's)");
-    h.get_by_label("fluut/grbl");
+    h.get_by_label("fluut/gcode (the machine's) untested");
+    h.get_by_label("fluut/grbl untested");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     let out = d.join("chosen");
