@@ -125,7 +125,7 @@ The check is as strict as for FluutCAM's own posts. A line of the source post th
 warning import.pp.dialect: line 22 (HEADER) `SET UNITS MM` will stop posting: the word `S` has no number
 ```
 
-Such a line writes text that is not G-code words (a `:` program number, a macro, plotter commands), or a G or M code whose number comes from a value (`M[S]`), which the `[dialect]` cannot list. The post is written, but posting with it stops at that line and writes no file. Change the line in the `.pp` file and import it again, or change the converted post.
+Such a line writes text that is not G-code words (a `:` program number, a macro, plotter commands), or a G or M code whose number comes from a value (`M[S]`), which the `[dialect]` cannot list. So does a `G20` in a post whose `UNITS` is millimetres, or a `G21` in an inch post: every move would have the wrong size. The post is written, but posting with it stops at that line and writes no file. Change the line in the `.pp` file and import it again, or change the converted post.
 
 An imported post holds no letter to whole numbers: the source's number formats are the controller's.
 

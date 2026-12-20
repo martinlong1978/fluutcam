@@ -180,7 +180,8 @@ Taken by the maintainer after D18 (2026-11-30):
   those its post can do (see Tool change default).
 - **Untested posts ship with a label.** A post that no interpreter in CI and no tester has run
   shows an "untested" badge in the post list, with a note asking for a report. The badge goes
-  once a run is confirmed.
+  once a run is confirmed. Done in #88 (`[tested]`, spec 02 §2.2): every built-in post is untested
+  until a test runs an interpreter or a tester reports a run.
 - **Test coverage.** The maintainer and testers can run LinuxCNC (and PathPilot) and the grbl
   family (grbl, grblHAL, FluidNC). Those posts get maintainer UAT; the others start as untested.
 - **No-op overrides.** A child post or mixin can override a block with an explicit no-op, which

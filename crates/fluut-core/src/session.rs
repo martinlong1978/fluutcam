@@ -27,8 +27,8 @@ use fluut_model::validate::{CycleSet, PostCaps, ValidateCx, validate};
 use fluut_model::{DefRef, DefStore, Diagnostic, Severity};
 use fluut_path::{PathStats, ToolpathResult};
 use fluut_post::{
-    CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryOut, SetupJob,
-    ToolInfo, ToolpathJob, post::CycleName, resolve_post,
+    CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryLetter,
+    RotaryOut, SetupJob, ToolInfo, ToolpathJob, post::CycleName, resolve_post,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -1723,6 +1723,23 @@ impl Session {
         // The project's machine: its post overrides apply (spec 05 §5.2.3)
         // and its name and tool change go into the output.
         let machine = self.project_machine().map_err(|d| vec![d])?;
+        let turning = self.project.setups.iter().zip(resolve_all(&self.project));
+        let turning: Vec<&str> = turning
+            .filter(|(s, r)| chosen(&s.id) && r.as_ref().is_ok_and(|r| r.kind.is_rotary()))
+            .map(|(s, _)| {
+                if s.name.is_empty() {
+                    s.id.as_str()
+                } else {
+                    s.name.as_str()
+                }
+            })
+            .collect();
+        if let (Some(first), Some(why)) = (turning.first(), rotary_axis_gap(&machine)) {
+            return Err(err(
+                "setup.machine.rotary_axis",
+                format!("Setup \"{first}\": cannot post: {why}"),
+            ));
+        }
         let overrides = machine
             .layer()
             .map(|l| (&machine.fields.post_overrides, l))
@@ -2062,7 +2079,6 @@ impl Session {
                 },
                 work_offset: rs.work_offset.clone(),
                 index_a: (rs.kind == SetupKind::Indexed).then_some(rs.index_angle),
-                index_b: None,
                 turn_z: turns.get(si).copied().flatten(),
                 toolpaths,
             });
@@ -2121,7 +2137,34 @@ fn a_axis(m: &Machine) -> Option<&RotaryAxis> {
         .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
 }
 
-/// What a program needs of the A axis: its sense and clamp codes (#69).
+/// Why the rotary axes `m` has cannot cut a rotary or indexed Setup (#88):
+/// none lies along X, or the one that does has a name that is no word
+/// letter, so a program would turn another axis or none. A machine with no
+/// rotary axis at all is not checked here: such Setups are refused when
+/// they are made (#95).
+fn rotary_axis_gap(m: &Machine) -> Option<String> {
+    let axes = &m.fields.axis.rotary;
+    match a_axis(m) {
+        Some(a) if RotaryLetter::from_name(&a.name).is_none() => Some(format!(
+            "the rotary axis \"{}\" of the machine {} must be named A, B or C, the letter of \
+             its angles in the program",
+            a.name, m.id
+        )),
+        Some(_) => None,
+        None => axes.first().map(|a| {
+            format!(
+                "the rotary axis {} of the machine {} turns about {}, and rotary Setups need one \
+                 parallel to X",
+                a.name,
+                m.id,
+                a.parallel_to.to_ascii_uppercase()
+            )
+        }),
+    }
+}
+
+/// What a program needs of the rotary axis along X: its letter, sense and
+/// clamp codes (#69, #88).
 fn rotary_out(m: &Machine) -> RotaryOut {
     let Some(a) = a_axis(m) else {
         return RotaryOut::default();
@@ -2133,6 +2176,7 @@ fn rotary_out(m: &Machine) -> RotaryOut {
             .map(str::to_owned)
     };
     RotaryOut {
+        letter: RotaryLetter::from_name(&a.name).unwrap_or_default(),
         reversed: a.direction == Direction::LeftHand,
         clamp: code(&a.clamp),
         unclamp: code(&a.unclamp),

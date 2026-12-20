@@ -195,9 +195,9 @@ Phase 2 issues (#79 to #88) add their capabilities to the registry.
 Every move written differently from the toolpath is counted (#91), once per toolpath move: a
 helix split into several arcs that fail counts once.
 
-An indexed Setup whose `index_a` or `index_b` is not a whole number of turns needs a turn. On a
-post with neither `rotary.enabled` nor a `rotary_index` block it is `EmitError::Refused` with no
-toolpath and capability `rotary` (#100).
+An indexed Setup whose `index_a` is not a whole number of turns needs a turn (#100), and so does a
+rotary one. On a post without the machine's axis (`Post::turns`, `RotaryOut::letter`) it is
+`EmitError::Refused` with no toolpath and capability `rotary` (#88).
 
 ### 4.9 Post options (#78)
 

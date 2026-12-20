@@ -5,10 +5,10 @@
 //! and fails on an A move while the axis is, or may be, clamped.
 
 use super::*;
-use crate::job::RotaryOut;
+use crate::job::{RotaryLetter, RotaryOut};
 
 /// A child of the base post with A words and rotary moves.
-const ROT: &str = "[rotary]\nenabled = true\n[words.A]\nprefix = 'A'\nwhen = 'changed'\n\
+const ROT: &str = "[dialect]\nadd_axes = ['A']\n[rotary]\nenabled = true\n[words.A]\nprefix = 'A'\nwhen = 'changed'\n\
     [blocks.rapid]\nlines = ['G0 [X] [Y] [Z] [A]']\n\
     [blocks.feed]\nlines = ['G1 [X] [Y] [Z] [A] F[F]']\n\
     [blocks.rotary]\nlines = ['G1 [X] [Y] [Z] [A] F[F]']\n\
@@ -16,6 +16,7 @@ const ROT: &str = "[rotary]\nenabled = true\n[words.A]\nprefix = 'A'\nwhen = 'ch
 
 fn codes() -> RotaryOut {
     RotaryOut {
+        letter: RotaryLetter::A,
         reversed: false,
         clamp: Some("M10".into()),
         unclamp: Some("M11".into()),
@@ -493,4 +494,221 @@ fn a_clamp_code_the_controller_lacks_is_refused() {
     let text = d.to_string();
     assert!(text.contains("M10") && text.contains("M11"), "{text}");
     assert!(text.contains("Turned"), "names the Setup: {text}");
+}
+
+// --- the axis's letter, and posts without the axis (#88) -------------------
+
+/// `fluut/linuxcnc` with the rotary mixins of `letters`.
+fn with_mixins(letters: &str, extra: &str) -> Result<CompiledPost, crate::PostError> {
+    let mut s = crate::builtin::builtin_store();
+    let mixins: Vec<String> = letters
+        .chars()
+        .map(|l| format!("'fluut/mixin/rotary-{l}@1'"))
+        .collect();
+    s.insert_toml(&format!(
+        "id = 'test/m'\nversion = '1.0'\nextends = 'fluut/linuxcnc@1'\nmixins = [{}]\n{extra}",
+        mixins.join(", ")
+    ))
+    .unwrap();
+    let r = resolve_post(&s, &DefRef::parse("test/m").unwrap(), None).unwrap();
+    Ok(CompiledPost::compile(Post::load(&r)?).unwrap())
+}
+
+/// An indexed Setup at 90 and a rotary one, on a machine whose axis is
+/// named `letter`. The last toolpath starts at the angle the one before it
+/// ends at, after a tool change: the angle is written again.
+fn turned(letter: RotaryLetter) -> PostJob {
+    let still = one_pass(path(
+        ax(0.0, 0.0, 20.0, Some(750.0)),
+        &[(Motion::Cut, FeedRef::Cut, ax(5.0, 0.0, 10.0, Some(750.0)))],
+    ));
+    let turns = vec![toolpath("T", 1, around()), toolpath("S", 2, still)];
+    let mut j = rot_job(
+        vec![
+            setup(
+                SetupKind::Indexed,
+                Some(90.0),
+                vec![toolpath("T", 1, pocket())],
+            ),
+            setup(SetupKind::Rotary, None, turns),
+        ],
+        RotaryOut {
+            letter,
+            reversed: true,
+            ..RotaryOut::default()
+        },
+    );
+    j.provenance.post_id = "test/m".into();
+    j
+}
+
+fn refusal(r: Result<PostOutput, EmitError>) -> String {
+    let e = r.unwrap_err();
+    assert!(
+        matches!(
+            &e,
+            EmitError::Refused {
+                capability: Capability::Rotary,
+                ..
+            }
+        ),
+        "{e:?}"
+    );
+    e.to_string()
+}
+
+/// Each rotary mixin writes the program of `rotary-a` with its own letter:
+/// the moves, the index, and the other sign of a left-hand axis.
+#[test]
+fn the_angles_are_written_with_the_letter_of_the_machines_axis() {
+    let text = |m: &str, l| {
+        post(&turned(l), &with_mixins(m, "").unwrap())
+            .unwrap()
+            .files[0]
+            .clone()
+    };
+    let a = text("a", RotaryLetter::A);
+    assert!(a.contains("\nG0 A-90\n") && a.contains(" A-750"), "{a}");
+    for (m, l) in [("b", RotaryLetter::B), ("c", RotaryLetter::C)] {
+        let big = l.as_str();
+        let g = text(m, l);
+        assert!(!g.lines().any(|x| word(x, 'A').is_some()), "{g}");
+        let back: String = g
+            .lines()
+            .map(|x| {
+                let x = if x.starts_with('(') {
+                    x.to_owned()
+                } else {
+                    x.replace(big, "A")
+                };
+                x + "\n"
+            })
+            .collect();
+        assert_eq!(back, a, "{m}");
+    }
+}
+
+/// A post without the axis of the machine refuses a Setup that turns it,
+/// and names the axis and the post.
+#[test]
+fn a_setup_is_refused_on_a_post_without_the_axis() {
+    let plain = with_mixins("", "").unwrap();
+    assert_eq!(
+        refusal(post(&turned(RotaryLetter::A), &plain)),
+        "Setup \"Turned\": cannot post: the Setup is turned to A90, and the post test/m has \
+         no A axis (its axes: X, Y, Z); choose a post with a rotary A axis"
+    );
+    let mut j = turned(RotaryLetter::A);
+    j.setups.remove(0);
+    assert_eq!(
+        refusal(post(&j, &plain)),
+        "Setup \"Turned\": cannot post: the Setup turns the A axis as it cuts, and the post \
+         test/m has no A axis (its axes: X, Y, Z); choose a post with a rotary A axis"
+    );
+    // The post has a rotary axis, but not the machine's.
+    let a = with_mixins("a", "").unwrap();
+    assert_eq!(
+        refusal(post(&turned(RotaryLetter::B), &a)),
+        "Setup \"Turned\": cannot post: the Setup is turned to B90, and the post test/m has \
+         no B axis (its axes: X, Y, Z, A); choose a post with a rotary B axis"
+    );
+    // A Setup at 0 degrees turns nothing: it posts, and moves no axis.
+    let mut j = turned(RotaryLetter::B);
+    j.setups.truncate(1);
+    j.setups[0].index_a = Some(360.0);
+    let g = post(&j, &a).unwrap().files[0].clone();
+    assert!(!g.lines().any(|l| word(l, 'A').is_some()), "{g}");
+}
+
+/// No block writes a second rotary axis, so its moves are refused.
+#[test]
+fn a_second_rotary_axis_is_refused() {
+    let m = MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01);
+    let p = |x, b| AxisPos {
+        xyz: Point3::new(x, 0.0, 5.0),
+        a: Some(0.0),
+        b: Some(b),
+    };
+    let r = one_pass(vec![Segment::Line {
+        a: p(0.0, 0.0),
+        b: p(1.0, 10.0),
+        m,
+    }]);
+    let mut j = turned(RotaryLetter::A);
+    j.setups.remove(0);
+    j.setups[0].toolpaths = vec![toolpath("T", 1, r)];
+    let e = refusal(post(&j, &with_mixins("a", "").unwrap()));
+    assert!(e.contains("a second rotary axis"), "{e}");
+}
+
+/// A rotary axis in the list must be in the blocks that turn it: the axis
+/// would stand still where the toolpath turns it.
+#[test]
+fn a_listed_rotary_axis_must_be_written() {
+    let err = |letters: &str, extra: &str| with_mixins(letters, extra).unwrap_err().to_string();
+    let e = err("", "[dialect]\nadd_axes = ['A']");
+    assert!(
+        e.contains("dialect.axes lists the rotary axis A, but nothing turns it"),
+        "{e}"
+    );
+    let e = err("a", "[blocks.rapid]\nlines = ['G0 [X] [Y] [Z]']");
+    assert!(e.contains("blocks.rapid does not write [A]"), "{e}");
+    let e = err("a", "[blocks.first_rotary]\nlines = ['G1 [X] [F]']");
+    assert!(e.contains("blocks.first_rotary does not write [A]"), "{e}");
+    let e = err("a", "[dialect]\nremove_axes = ['A']");
+    assert!(e.contains("rotary.enabled needs a rotary axis"), "{e}");
+    // The second mixin's lines replace the first's.
+    let e = err("ab", "");
+    assert!(
+        e.contains("lists the rotary axis A, but blocks.rapid does not write [A]"),
+        "{e}"
+    );
+    // A post that writes both letters itself has both axes.
+    let both = "[blocks.rapid]\nlines = ['G0 [X] [Y] [Z] [A] [B]']\n\
+                [blocks.feed]\nlines = ['G1 [X] [Y] [Z] [A] [B] [F]']\n\
+                [blocks.rotary]\nlines = ['G1 [X] [Y] [Z] [A] [B] [F]']\n\
+                [blocks.rotary_index]\nlines = ['G0 A[INDEX_A] B[INDEX_B]']";
+    let c = with_mixins("ab", both).unwrap();
+    for (l, index) in [(RotaryLetter::A, "G0 A-90"), (RotaryLetter::B, "G0 B-90")] {
+        let g = post(&turned(l), &c).unwrap().files[0].clone();
+        assert!(g.lines().any(|x| x == index), "{g}");
+    }
+}
+
+/// F in degrees per minute has no unit to convert, but a controller reads
+/// it as inches per minute where a linear axis moves too: such a cut is
+/// refused in an inch program, unless it is in inverse time (#88).
+#[test]
+fn an_inch_program_does_not_turn_and_move_in_degrees_per_minute() {
+    let inch = "[output]\nunits = 'inch'\n[feed]\nrotary_method = ";
+    let mut j = turned(RotaryLetter::A);
+    j.setups.remove(0);
+    let helix = one_pass(path(
+        ax(0.0, 0.0, 10.0, Some(30.0)),
+        &[(Motion::Cut, FeedRef::Cut, ax(5.0, 0.0, 10.0, Some(120.0)))],
+    ));
+    j.setups[0].toolpaths = vec![toolpath("T", 1, helix)];
+    let degrees = with_mixins("a", &format!("{inch}'degrees'")).unwrap();
+    let e = refusal(post(&j, &degrees));
+    assert!(
+        e.contains("toolpath \"T\"") && e.contains("needs feed.rotary_method = \"inverse_time\""),
+        "{e}"
+    );
+    let inverse = with_mixins("a", &format!("{inch}'inverse_time'")).unwrap();
+    let g = post(&j, &inverse).unwrap().files[0].clone();
+    assert!(g.contains("\nG20\n") && g.contains("\nG93\n"), "{g}");
+    // Turning alone is in degrees per minute, whatever the unit.
+    let m = MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01);
+    let spin = one_pass(vec![Segment::Rotary {
+        a: ax(0.0, 0.0, 20.0, Some(0.0)),
+        b: ax(0.0, 0.0, 20.0, Some(90.0)),
+        radius: 20.0,
+        m,
+    }]);
+    j.setups[0].toolpaths = vec![toolpath("T", 1, spin)];
+    let f = |g: &str| g.lines().find_map(|l| word(l, 'F'));
+    let mm = with_mixins("a", "").unwrap();
+    let a = f(&post(&j, &mm).unwrap().files[0]).unwrap();
+    let b = f(&post(&j, &degrees).unwrap().files[0]).unwrap();
+    assert!((a - b).abs() < 0.1, "{a} {b}");
 }

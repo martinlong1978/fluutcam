@@ -19,7 +19,8 @@ lines = ["M30"]
 [dialect]
 g_codes = ["G0", "G1"]
 m_codes = ["M30"]
-words = ["X", "Y", "Z", "F"]
+axes = ["X", "Y", "Z"]
+words = ["F"]
 "#;
 
 fn load(extra: &str) -> Result<LoadedPost, PostError> {
@@ -70,6 +71,25 @@ fn enums_parse() {
         load("[output]\nline_ending='lfcr'"),
         Err(PostError::Read(_))
     ));
+}
+
+/// An inch program must say so, or it runs at the controller's unit (#88).
+#[test]
+fn an_inch_post_that_does_not_say_so_warns() {
+    let w = |extra: &str| {
+        load(&format!("[output]\nunits='inch'\n{extra}"))
+            .unwrap()
+            .warnings
+    };
+    let none = w("");
+    assert!(
+        none.len() == 1 && none[0].contains("no block writes G20 or [UNITS]"),
+        "{none:?}"
+    );
+    assert!(w("[blocks.header]\nlines=['[UNITS] G90']").is_empty());
+    assert!(w("[blocks.program_start]\nlines=['G20']").is_empty());
+    // A comment does not set the unit.
+    assert_eq!(w("[blocks.header]\nlines=['(G20)']").len(), 1);
 }
 
 #[test]
@@ -372,7 +392,7 @@ fn standalone(extra: &str) -> Result<LoadedPost, PostError> {
         "id = 'v'\nversion = '1.0'\n{extra}\n[arcs]\nenabled = false\n\
          [blocks.rapid]\nlines = ['G0 [X]']\n[blocks.feed]\nlines = ['G1 [X]']\n\
          [blocks.footer]\nlines = ['M30']\n\
-         [dialect]\ng_codes = ['G0', 'G1']\nm_codes = ['M30']\nwords = ['X']"
+         [dialect]\ng_codes = ['G0', 'G1']\nm_codes = ['M30']\naxes = ['X', 'Y', 'Z']"
     ))
     .unwrap();
     Post::load(&resolve_post(&s, &DefRef::parse("v").unwrap(), None).unwrap())
@@ -799,7 +819,9 @@ fn a_cycle_block_says_what_the_hole_needs() {
 /// ones the controller has (#86).
 #[test]
 fn the_cycle_return_option_names_return_planes() {
-    let o = |ty: &str| format!("[options.cycle_return]\nhelp='h'\ndefault='initial'\n{ty}");
+    let cycle = "[blocks.cycle_drill]\nlines=['[CYCLE_RETURN] G81 Z[CYCLE_Z] R[CYCLE_R]']\n\
+                 [blocks.cycle_point]\nlines=['[X] [Y]']\n[blocks.cycle_end]\nlines=['G80']\n";
+    let o = |ty: &str| format!("{cycle}[options.cycle_return]\nhelp='h'\ndefault='initial'\n{ty}");
     let e = errors(&o("type='choice'\nchoices=['initial','top']")).join("\n");
     assert!(e.contains("`top` is not a return plane"), "{e}");
     let e = errors(&o("type='text'")).join("\n");
@@ -810,4 +832,32 @@ fn the_cycle_return_option_names_return_planes() {
         load("").unwrap().post.cycle_returns(),
         [CycleReturn::RPlane]
     );
+}
+
+/// A post with no cycle blocks does not have the option `cycle_return`
+/// (#115): nothing would read it. A value set for it is reported.
+#[test]
+fn a_post_without_cycles_drops_the_cycle_return_option() {
+    let o = "[options.cycle_return]\nhelp='h'\ndefault='initial'\ntype='choice'\n\
+             choices=['initial']\n";
+    let l = load(o).unwrap();
+    assert!(l.post.options.is_empty());
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    let l = load(&format!("{o}value='initial'")).unwrap();
+    assert!(l.post.options.is_empty());
+    assert_eq!(
+        l.warnings,
+        ["option `cycle_return` is set by c@1.0, but the post does not declare it; ignored"]
+    );
+    let has = |id: &str| {
+        let s = crate::builtin::builtin_store();
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        Post::load(&r)
+            .unwrap()
+            .post
+            .options
+            .contains_key(CYCLE_RETURN)
+    };
+    assert!(!has("fluut/grbl"));
+    assert!(has("fluut/gcode") && has("fluut/linuxcnc"));
 }

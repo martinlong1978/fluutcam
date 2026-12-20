@@ -2,6 +2,7 @@
 
 //! Diagnostics with stable codes (D15 §1.7).
 
+use crate::project::Project;
 use std::fmt;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -60,18 +61,73 @@ impl Diagnostic {
     pub fn fluent_id(&self) -> String {
         self.code.replace('.', "-")
     }
-}
 
-impl fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    /// The diagnostic as the command line prints it, naming the Setup and
+    /// the toolpath of `project` in place of the toolpath's id (#115):
+    /// `error [Setup "Top", toolpath "Drill 5 mm"] code: message`. One
+    /// without a name is given by its id.
+    pub fn named(&self, project: &Project) -> String {
+        let place = self.toolpath.as_deref().map(|id| {
+            let name = |n: &str, id: &str| if n.trim().is_empty() { id } else { n }.to_owned();
+            match project.toolpath(id) {
+                Some((s, t)) => format!(
+                    "Setup \"{}\", toolpath \"{}\"",
+                    name(&s.name, &s.id),
+                    name(&t.name, &t.id)
+                ),
+                None => id.to_owned(),
+            }
+        });
+        self.line(place.as_deref())
+    }
+
+    fn line(&self, place: Option<&str>) -> String {
         let sev = match self.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
         };
-        write!(f, "{sev}")?;
-        if let Some(t) = &self.toolpath {
-            write!(f, " [{t}]")?;
+        let place = place.map_or_else(String::new, |p| format!(" [{p}]"));
+        format!("{sev}{place} {}: {}", self.code, self.message)
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.line(self.toolpath.as_deref()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::params::ToolpathTypeId;
+    use crate::project::{Setup, Toolpath};
+
+    /// The command line names the Setup and the toolpath (#115); an id the
+    /// project does not have, or an empty name, stays an id.
+    #[test]
+    fn a_named_diagnostic_gives_the_setup_and_the_toolpath() {
+        let d = Diagnostic::error("param.x", "no").on("t9");
+        let p = Project::new("P", "fluut/generic-3axis-router@1");
+        assert_eq!(d.to_string(), "error [t9] param.x: no");
+        assert_eq!(d.named(&p), "error [t9] param.x: no");
+        let mut p = p;
+        let mut s = Setup::new("s1", "Top");
+        for (id, name) in [("t9", "Drill 5 mm"), ("t10", "")] {
+            let t = Toolpath::new(id, name, ToolpathTypeId::Drill, "shop/bits#d5");
+            s.toolpaths.push(t);
         }
-        write!(f, " {}: {}", self.code, self.message)
+        p.setups.push(s.into());
+        assert_eq!(
+            d.named(&p),
+            "error [Setup \"Top\", toolpath \"Drill 5 mm\"] param.x: no"
+        );
+        let e = Diagnostic::error("param.x", "no").on("t10");
+        assert_eq!(
+            e.named(&p),
+            "error [Setup \"Top\", toolpath \"t10\"] param.x: no"
+        );
+        let w = Diagnostic::warning("param.x", "no");
+        assert_eq!(w.named(&p), "warning param.x: no");
     }
 }

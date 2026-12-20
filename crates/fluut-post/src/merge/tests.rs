@@ -227,7 +227,8 @@ version = "1.0"
 [dialect]
 g_codes = ["G0", "G1", "G64"]
 m_codes = ["M3", "M5", "M30"]
-words = ["X", "Y", "Z", "F", "Q"]
+axes = ["X", "Y", "Z"]
+words = ["F", "Q"]
 integer_words = ["N", "T"]
 max_digits = 8
 "#;
@@ -272,13 +273,14 @@ fn dialect_err(layers: &[&str]) -> String {
 #[test]
 fn a_child_adds_codes_to_its_parents_dialect() {
     let r = resolve_dialect(
-        &["add_g_codes = ['G2', 'G3']\nadd_m_codes = ['M8']\nadd_words = ['I', 'J']\nadd_integer_words = ['L']"],
+        &["add_g_codes = ['G2', 'G3']\nadd_m_codes = ['M8']\nadd_words = ['I', 'J']\nadd_integer_words = ['L']\nadd_axes = ['A']"],
         None,
     )
     .unwrap();
     assert_eq!(list(&r, "g_codes"), ["G0", "G1", "G64", "G2", "G3"]);
     assert_eq!(list(&r, "m_codes"), ["M3", "M5", "M30", "M8"]);
-    assert_eq!(list(&r, "words"), ["X", "Y", "Z", "F", "Q", "I", "J"]);
+    assert_eq!(list(&r, "words"), ["F", "Q", "I", "J"]);
+    assert_eq!(list(&r, "axes"), ["X", "Y", "Z", "A"]);
     assert_eq!(list(&r, "integer_words"), ["N", "T", "L"]);
     assert_eq!(r.table["dialect"]["max_digits"].as_integer(), Some(8));
     let keys: Vec<&String> = r.table["dialect"].as_table().unwrap().keys().collect();
@@ -298,7 +300,7 @@ fn a_child_removes_codes_from_its_parents_dialect() {
     .unwrap();
     assert_eq!(list(&r, "g_codes"), ["G0", "G1"]);
     assert_eq!(list(&r, "m_codes"), ["M3", "M30"]);
-    assert_eq!(list(&r, "words"), ["X", "Y", "Z", "F"]);
+    assert_eq!(list(&r, "words"), ["F"]);
     assert_eq!(list(&r, "integer_words"), ["N"]);
 }
 
@@ -372,7 +374,7 @@ fn bad_dialect_changes_are_refused() {
     );
     assert_eq!(
         dialect_err(&["add_codes = ['G2']"]),
-        "unknown key `add_codes`: `add_` and `remove_` go with g_codes, m_codes, words or \
+        "unknown key `add_codes`: `add_` and `remove_` go with g_codes, m_codes, axes, words or \
          integer_words"
     );
     assert_eq!(

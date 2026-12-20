@@ -54,9 +54,10 @@ lines = ["G0 [X] [Y] [Z]"]
 [blocks.feed]
 lines = ["G1 [X] [Y] [Z] F[F]"]
 [dialect]
-g_codes = ["G0", "G1", "G4", "G10", "G17", "G18", "G19", "G20", "G21", "G40", "G49", "G54", "G55", "G80", "G90", "G91", "G94"]
+g_codes = ["G0", "G1", "G4", "G10", "G17", "G18", "G19", "G40", "G49", "G54", "G55", "G80", "G90", "G91", "G94"]
 m_codes = ["M0", "M1", "M2", "M3", "M4", "M5", "M7", "M8", "M9", "M10", "M11", "M30"]
-words = ["X", "Y", "Z", "I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
+axes = ["X", "Y", "Z"]
+words = ["I", "J", "K", "R", "F", "S", "T", "P", "Q", "L", "N", "H", "D"]
 integer_words = ["N", "T"]
 percent = true
 "#;
@@ -251,9 +252,13 @@ fn line_numbers_skip_percent() {
 fn crlf_and_inch() {
     let out = post(
         &job(vec![toolpath("A", 1, pocket())]),
-        &compiled("[output]\nline_ending='crlf'\nunits='inch'"),
+        &compiled(
+            "[output]\nline_ending='crlf'\nunits='inch'\n\
+             [blocks.header]\nlines=['[UNITS] G90']",
+        ),
     )
     .unwrap();
+    assert!(out.files[0].contains("\r\nG20 G90\r\n"));
     assert!(out.files[0].contains("\r\nG1 X0.394 F39\r\n"));
     assert!(!out.files[0].replace("\r\n", "").contains('\n'));
 }
@@ -731,7 +736,7 @@ fn one_pass(segs: Vec<Segment>) -> Arc<ToolpathResult> {
     Arc::new(ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap())
 }
 
-const ROTARY: &str = "[rotary]\nenabled = true\n[words.A]\nprefix = 'A'\nwhen = 'changed'\n[blocks.rotary]\nlines = ['G1 [X] [A] F[F]']";
+const ROTARY: &str = "[dialect]\nadd_axes = ['A']\n[rotary]\nenabled = true\n[words.A]\nprefix = 'A'\nwhen = 'changed'\n[blocks.rapid]\nlines = ['G0 [X] [Y] [Z] [A]']\n[blocks.rotary]\nlines = ['G1 [X] [A] F[F]']";
 
 fn half_turn_then_line() -> Arc<ToolpathResult> {
     let m = MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01);
@@ -766,7 +771,7 @@ fn rotary_feed_methods() {
     let deg = all_lines(&[ROTARY], half_turn_then_line());
     // 180° split at 90° per line; F = 1000 / 10 · 180/π deg/min.
     assert_eq!(
-        &after(&deg, "G0 X0 Y0 Z10")[..3],
+        &after(&deg, "G0 X0 Y0 Z10 A0")[..3],
         ["G1 A90 F5730", "G1 A180", "G1 X5 F1000"]
     );
 
@@ -776,7 +781,7 @@ fn rotary_feed_methods() {
     );
     // Each 90° piece is 5π mm long: F = 1000 / 15.708 per minute.
     assert_eq!(
-        &after(&inv, "G0 X0 Y0 Z10")[..5],
+        &after(&inv, "G0 X0 Y0 Z10 A0")[..5],
         ["G93", "G1 A90 F64", "G1 A180 F64", "G94", "G1 X5 F1000"]
     );
 
@@ -785,7 +790,7 @@ fn rotary_feed_methods() {
         half_turn_then_line(),
     );
     assert_eq!(
-        &after(&lin, "G0 X0 Y0 Z10")[..2],
+        &after(&lin, "G0 X0 Y0 Z10 A0")[..2],
         ["G1 A90 F1000", "G1 A180"]
     );
 
@@ -801,7 +806,7 @@ fn rotary_feed_methods() {
 #[test]
 fn indexed_setups_clamp_and_unclamp() {
     let c = compiled(
-        "[blocks.rotary_index]\nlines=['G0 A[INDEX_A]']\n[blocks.rotary_clamp]\nlines=['M10']\n[blocks.rotary_unclamp]\nlines=['M11']",
+        "[dialect]\nadd_axes=['A']\n[blocks.rotary_index]\nlines=['G0 A[INDEX_A]']\n[blocks.rotary_clamp]\nlines=['M10']\n[blocks.rotary_unclamp]\nlines=['M11']",
     );
     let mut j = job(vec![toolpath("A", 1, pocket())]);
     let s0 = j.setups[0].clone();
@@ -832,7 +837,7 @@ fn indexed_setups_clamp_and_unclamp() {
 #[test]
 fn turns_retract_to_the_turn_height_once_the_tool_has_moved() {
     let c = compiled(
-        "[blocks.rotary_index]\nlines=['G0 A[INDEX_A]']\n[blocks.rotary_unclamp]\nlines=['M11']",
+        "[dialect]\nadd_axes=['A']\n[blocks.rotary_index]\nlines=['G0 A[INDEX_A]']\n[blocks.rotary_unclamp]\nlines=['M11']",
     );
     let mut j = job(vec![toolpath("A", 1, pocket())]);
     let s0 = SetupJob {
@@ -1129,7 +1134,7 @@ fn first_block_starts_again_when_the_feed_changes() {
 
 #[test]
 fn rotary_post_without_index_block_turns_with_a_rapid() {
-    let c = compiled_stack(&[ROTARY, "[blocks.rapid]\nlines = ['G0 [X] [Y] [Z] [A]']"]);
+    let c = compiled_stack(&[ROTARY]);
     let mut j = job(vec![toolpath("A", 1, pocket())]);
     let s0 = j.setups[0].clone();
     j.setups = vec![
@@ -1852,8 +1857,8 @@ fn a_touch_plate_re_probes_with_a_probing_cycle() {
     // In inches, the plate's values are converted.
     let out = post(&j, &builtin("fluut/linuxcnc", "[output]\nunits = 'inch'")).unwrap();
     let l = lines(&out);
-    assert!(l.contains(&"G91 G38.2 Z-1.575 F1.969"), "{l:#?}");
-    assert!(l.contains(&"G10 L20 P0 Z0.591"), "{l:#?}");
+    assert!(l.contains(&"G91 G38.2 Z-1.5748 F1.9685"), "{l:#?}");
+    assert!(l.contains(&"G10 L20 P0 Z0.5906"), "{l:#?}");
 }
 
 #[test]

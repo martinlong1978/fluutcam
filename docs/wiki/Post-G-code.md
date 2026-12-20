@@ -5,7 +5,7 @@
 ## Post from the window
 
 1. Calculate first, or let **Post** do it: if a toolpath is out of date, FluutCAM calculates it before it posts.
-2. In the **Post** stage of the ribbon, look at the list of posts. It starts at your machine's post, and says so: `fluut/gcode (the machine's)`. To use another, choose it ([Which post is used](#which-post-is-used)). The list offers the built-in posts: `fluut/linuxcnc`, `fluut/linuxcnc-4x`, `fluut/grbl` and `fluut/gcode`, and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)).
+2. In the **Post** stage of the ribbon, look at the list of posts. It starts at your machine's post, and says so: `fluut/gcode (the machine's)`. To use another, choose it ([Which post is used](#which-post-is-used)). The list offers the built-in posts: `fluut/linuxcnc`, `fluut/linuxcnc-4x`, `fluut/grbl` and `fluut/gcode`, and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)). A post marked **untested** has not been reported to run on a machine yet ([Untested posts](Machines-and-Posts#untested-posts)).
 3. Click **Post**. FluutCAM makes the program first. If something stops it, you see the reason now and no dialog opens. Then a save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.nc` for plain G-code, `my-part.ngc` for LinuxCNC, `my-part.gcode` for Grbl). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
 
 A program of several files opens a folder dialog instead ([Several files](#several-files)).
@@ -76,7 +76,7 @@ Open the file in a text editor. A LinuxCNC program starts like this:
 (FluutCAM 0.1.0)
 (Project: Block)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.9, fluut/linuxcnc@1.5)
+(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6)
 (Post hash: sha256:...)
 G21
 G17 G40 G49 G80 G90 G94
@@ -94,7 +94,7 @@ G0 X61.091 Y26.6 Z10
 ```
 
 - The comment lines name the project, the post, and the post's layers. The hash identifies the post's exact text, so the same project and post always give the same program, on every computer.
-- `G21` is millimetres. The built-in posts always write millimetres, even for a project that shows inches. The next lines set the plane, cancel compensations and use absolute moves.
+- `G21` is millimetres. The built-in posts always write millimetres, even for a project that shows inches. For `G20`, see [Programs in inches](Machines-and-Posts#programs-in-inches). The next lines set the plane, cancel compensations and use absolute moves.
 - The Setup's name is a comment, then its work offset (`G54`).
 - Then the tool: its name, a tool change, its length offset, the spindle speed and direction, and coolant if the toolpath asks for it.
 - Each toolpath starts with a comment of its name, then its moves.

@@ -3,6 +3,7 @@
 //! The typed post: a resolved post table read into structs with spec 05
 //! defaults (§5.3, §5.5), plus validation (§5.2.5).
 
+use crate::job::RotaryLetter;
 use crate::options::{OptionValue, PostOption};
 use fluut_model::Resolved;
 use fluut_model::machine::ToolChangeStyle;
@@ -69,6 +70,34 @@ pub enum Units {
     #[default]
     Mm,
     Inch,
+}
+
+impl Units {
+    /// The code that sets the unit in the program, `[UNITS]` (#88).
+    pub fn code(self) -> &'static str {
+        match self {
+            Units::Mm => "G21",
+            Units::Inch => "G20",
+        }
+    }
+
+    /// Output units in a millimetre.
+    pub fn per_mm(self) -> f64 {
+        match self {
+            Units::Mm => 1.0,
+            Units::Inch => 1.0 / 25.4,
+        }
+    }
+
+    /// The decimals of a value without a word format of its own, such as
+    /// `[CYCLE_Z]`: a ten-thousandth of an inch is 0.0025 mm, and a
+    /// thousandth would be 0.025 mm.
+    pub fn decimals(self) -> u32 {
+        match self {
+            Units::Mm => 3,
+            Units::Inch => 4,
+        }
+    }
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
@@ -459,7 +488,7 @@ impl Default for Helix {
 pub struct Rotary {
     pub enabled: bool,
     pub max_angle_per_line: f64,
-    /// X/Z interpolated in the same line as A.
+    /// X/Z interpolated in the same line as the rotary axis.
     pub linear_with_rotary: bool,
 }
 
@@ -1120,8 +1149,12 @@ pub struct Dialect {
     pub g_codes: Vec<String>,
     /// M codes, such as `"M3"`.
     pub m_codes: Vec<String>,
-    /// Word letters other than G and M: the axes and the parameters, such
-    /// as `"X"`, `"F"` or `"P"`.
+    /// The axes the controller moves (#88): `X`, `Y` and `Z`, and the
+    /// rotary axes the post writes, of `A`, `B` and `C`. Grbl has three. A
+    /// Setup that turns an axis not listed is refused.
+    pub axes: Vec<String>,
+    /// Word letters other than G, M and the axes: the parameters, such as
+    /// `"F"` or `"P"`.
     pub words: Vec<String>,
     /// Letters whose number must be whole, such as `"T"` or `"N"`.
     pub integer_words: Vec<String>,
@@ -1407,6 +1440,78 @@ impl Post {
             .is_some_and(|b| b.noop || !b.lines.is_empty())
     }
 
+    /// The axes the controller moves (#88), as `dialect.axes` lists them.
+    pub fn axes(&self) -> &[String] {
+        self.dialect.as_ref().map_or(&[], |d| &d.axes)
+    }
+
+    /// The post has the rotary axis `letter`, and its blocks write its
+    /// angles (#88).
+    pub fn turns(&self, letter: RotaryLetter) -> bool {
+        self.axes().iter().any(|a| a == letter.as_str()) && self.turn_gap(letter).is_none()
+    }
+
+    /// What keeps the blocks from writing the angles of `letter`: without
+    /// it in each, the axis would stand still where the toolpath turns it.
+    fn turn_gap(&self, letter: RotaryLetter) -> Option<String> {
+        let l = letter.as_str();
+        let own = self.words.get(l).and_then(|w| w.placeholder.as_deref());
+        let lines = |block: &str| self.blocks.get(block).map_or(&[][..], |b| &b.lines);
+        let writes = |block: &str, name: &str| {
+            let w = format!("[{name}]");
+            lines(block).iter().any(|x| x.line.contains(&w))
+        };
+        if self.rotary.enabled {
+            for event in ["rapid", "rotary"] {
+                let first = format!("first_{event}");
+                for b in [event, first.as_str()] {
+                    let set = b == event || !lines(b).is_empty();
+                    if set && !writes(b, own.unwrap_or(l)) {
+                        return Some(format!("blocks.{b} does not write [{l}]"));
+                    }
+                }
+            }
+        }
+        let index = "rotary_index";
+        if lines(index).is_empty() {
+            return (!self.rotary.enabled).then(|| {
+                "nothing turns it: rotary.enabled is not set, and there is no block \
+                 rotary_index"
+                    .to_owned()
+            });
+        }
+        // A block may index without an angle word, by its conditions.
+        let others = RotaryLetter::ALL.iter().any(|o| writes(index, o.index()));
+        (others && !writes(index, letter.index()))
+            .then(|| format!("blocks.{index} does not write [{}]", letter.index()))
+    }
+
+    /// The rotary axes the post lists and those its blocks turn (#88). A
+    /// post the importer wrote lists what its source writes, so an axis it
+    /// cannot turn is no error: a Setup that turns it is refused.
+    fn axis_errors(&self) -> Vec<String> {
+        let listed = |l: &RotaryLetter| self.axes().iter().any(|a| a == l.as_str());
+        let mut e = Vec::new();
+        if self.origin.as_deref() != Some(IMPORTED) {
+            for l in RotaryLetter::ALL.into_iter().filter(listed) {
+                if let Some(why) = self.turn_gap(l) {
+                    e.push(format!(
+                        "dialect.axes lists the rotary axis {}, but {why}",
+                        l.as_str()
+                    ));
+                }
+            }
+        }
+        if self.rotary.enabled && !RotaryLetter::ALL.iter().any(listed) {
+            e.push(
+                "rotary.enabled needs a rotary axis (A, B or C) in dialect.axes: the mixins \
+                 fluut/mixin/rotary-a, -b and -c add one"
+                    .to_owned(),
+            );
+        }
+        e
+    }
+
     /// Reads a resolved post without validating it, with a warning per
     /// unknown key. The post importer uses it to find what a converted
     /// post writes before it declares the post's dialect.
@@ -1426,9 +1531,16 @@ impl Post {
         let (mut post, mut warnings) = Post::read(resolved)?;
         // A machine may set an option of the post it was made for and then
         // be used with another post: ignore the value, do not fail.
+        // A post with no canned cycles has no return plane to choose, so it
+        // does not have the option of a parent that has them (#115).
+        let cycles = CycleName::ALL.iter().any(|c| post.declares_cycle(*c));
         post.options.retain(|name, o| {
-            if !o.is_undeclared() {
+            let unread = name == CYCLE_RETURN && !cycles;
+            if !o.is_undeclared() && !unread {
                 return true;
+            }
+            if unread && o.value.is_none() {
+                return false;
             }
             let by = resolved
                 .provenance
@@ -1483,6 +1595,23 @@ impl Post {
                     key.as_str()
                 ));
             }
+        }
+        // An inch program that does not say so runs at the unit the
+        // controller is in (#88).
+        let says = |l: &Line| {
+            l.line.contains("[UNITS]")
+                || crate::dialect::codes_in(&l.line)
+                    .iter()
+                    .any(|c| c == post.output.units.code())
+        };
+        if post.output.units == Units::Inch
+            && !post.blocks.values().flat_map(|b| &b.lines).any(says)
+        {
+            warnings.push(
+                "output.units is \"inch\", but no block writes G20 or [UNITS]: the program does \
+                 not say that it is in inches"
+                    .to_owned(),
+            );
         }
         let errors = post.validate();
         if errors.is_empty() {
@@ -1677,6 +1806,7 @@ impl Post {
             ),
             Some(d) => {
                 e.extend(crate::dialect::declaration_errors(d));
+                e.extend(self.axis_errors());
                 for l in self.work_offsets.letters() {
                     if !d.words.contains(&l) {
                         e.push(format!(

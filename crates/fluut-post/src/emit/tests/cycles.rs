@@ -104,7 +104,14 @@ fn a_tap_gets_the_decimals_its_thread_needs() {
         "cycle_tap",
         "[CYCLE_RETURN] G84 Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_PITCH]",
     );
-    let l = tap_lines(&[END, &k, "[output]\nunits = 'inch'"], tapping(350.0, 1.25));
+    let l = tap_lines(
+        &[
+            END,
+            &k,
+            "[output]\nunits = 'inch'\n[blocks.header]\nlines = ['[UNITS] G90']",
+        ],
+        tapping(350.0, 1.25),
+    );
     let t = l.iter().find(|x| x.contains("G84")).unwrap();
     let p: f64 = t.split('P').nth(1).unwrap().parse().unwrap();
     assert!((p * 25.4 / 1.25 - 1.0).abs() * 7.0 <= 0.005, "{t}");
@@ -308,7 +315,8 @@ fn a_chip_break_cycle_with_its_own_words() {
         chip_break_retract: Some(0.8),
         ..toolpath("A", 1, holes(CycleKind::ChipBreak, Some(2.0)))
     };
-    let e = "[dialect]\nwords = ['X', 'Y', 'Z', 'R', 'F', 'S', 'T', 'P', 'Q', 'H', 'D', 'E']";
+    let e =
+        "[dialect]\naxes = ['X', 'Y', 'Z']\nwords = ['R', 'F', 'S', 'T', 'P', 'Q', 'H', 'D', 'E']";
     let l = tap_lines(&[END, &g73, e], tp());
     assert!(
         l.contains(&"G99 G73 Z-5 R2 H2 Q2 E0.8 D0.8 P0 F300".to_owned()),

@@ -22,7 +22,8 @@ mod tests;
 pub const MAX_DEPTH: usize = 16;
 
 /// Keys that describe a layer rather than being merged into the result.
-const META_KEYS: [&str; 5] = ["format", "id", "version", "extends", "mixins"];
+/// `tested` is who ran the programs of that one post (#88).
+const META_KEYS: [&str; 6] = ["format", "id", "version", "extends", "mixins", "tested"];
 
 /// A definition version, `major.minor` (D06 §4.2).
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

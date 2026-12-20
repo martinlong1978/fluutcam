@@ -15,8 +15,8 @@ use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{
-    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryOut,
-    WarningKind, post, resolve_post,
+    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryLetter,
+    RotaryOut, WarningKind, post, resolve_post,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -329,6 +329,7 @@ fn linuxcnc_4x_clamped_left_hand() {
         "fluut/linuxcnc-4x",
         |m| {
             m.rotary = RotaryOut {
+                letter: RotaryLetter::A,
                 reversed: true,
                 clamp: Some("M64 P0".into()),
                 unclamp: Some("M65 P0".into()),
@@ -930,4 +931,90 @@ fn cycle_words_of_other_controllers() {
 fn cycles_return_to_the_initial_height() {
     let s = leaf("test/g98", "[options.cycle_return]\nvalue = 'initial'");
     golden("cycles-g98", &s, "test/g98");
+}
+
+/// The axes of the built-in posts (#88, D18): three, and the rotary axis of
+/// the 4-axis post. Grbl 1.1 moves X, Y and Z only.
+#[test]
+fn builtin_axes() {
+    let s = builtin_store();
+    let axes = |id: &str| {
+        let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
+        Post::load(&r).unwrap().post.axes().join("")
+    };
+    assert_eq!(axes("fluut/gcode"), "XYZ");
+    assert_eq!(axes("fluut/grbl"), "XYZ");
+    assert_eq!(axes("fluut/linuxcnc"), "XYZ");
+    assert_eq!(axes("fluut/linuxcnc-4x"), "XYZA");
+}
+
+/// The rotary mixins B and C on a machine whose axis has that name (#88).
+#[test]
+fn linuxcnc_rotary_b_and_c() {
+    for (name, letter) in [("b", RotaryLetter::B), ("c", RotaryLetter::C)] {
+        let mut s = builtin_store();
+        let id = format!("test/linuxcnc-rotary-{name}");
+        s.insert_toml(&format!(
+            "id = '{id}'\nversion = '1.0'\nextends = 'fluut/linuxcnc@1'\n\
+             mixins = ['fluut/mixin/rotary-{name}@1']"
+        ))
+        .unwrap();
+        let file = format!("linuxcnc-rotary-{name}");
+        golden_machine(&file, &s, &id, |m| m.rotary.letter = letter);
+    }
+}
+
+/// Posts with the inch mixin (#88): the header sets G20, and the words have
+/// the decimals an inch needs. Every word is the one of the program in mm,
+/// in inches.
+#[test]
+fn inch_programs() {
+    let inverse = "[feed]\nrotary_method = 'inverse_time'";
+    for (parent, extra) in [("linuxcnc", ""), ("grbl", ""), ("linuxcnc-4x", inverse)] {
+        let mut s = builtin_store();
+        let id = format!("test/{parent}-inch");
+        s.insert_toml(&format!(
+            "id = '{id}'\nversion = '1.0'\nextends = 'fluut/{parent}@1'\n\
+             mixins = ['fluut/mixin/inch@1']\n{extra}"
+        ))
+        .unwrap();
+        let base = format!("fluut/{parent}");
+        let want = fallbacks(&base);
+        let inch = golden_job(&format!("{parent}-inch"), &s, &id, |_| {}, &want);
+        let (cp, job) = reference(&s, &base, |_| {});
+        let mm = post(&job, &cp).unwrap();
+        let (a, b) = (&mm.files[0], &inch.files[0]);
+        assert!(a.contains("\nG21\n") && !a.contains("G20"), "{a}");
+        assert!(b.contains("\nG20\n") && !b.contains("G21"), "{b}");
+        let (a, b) = (positions(a, 1.0), positions(b, 25.4));
+        assert_eq!(a.len(), b.len(), "{parent}");
+        for (p, q) in a.iter().zip(&b) {
+            for (x, y) in p.iter().zip(q) {
+                assert!((x - y).abs() < 0.002, "{parent}: {p:?} and {q:?}");
+            }
+        }
+    }
+}
+
+/// Where each motion line of a program ends, in mm: X, Y and Z, each 0
+/// until it is written.
+fn positions(text: &str, scale: f64) -> Vec<[f64; 3]> {
+    let mut at = [0.0; 3];
+    let mut out = Vec::new();
+    for l in text.lines() {
+        if !["G0 ", "G1 ", "G2 ", "G3 "]
+            .iter()
+            .any(|g| l.starts_with(g))
+        {
+            continue;
+        }
+        for w in l.split_whitespace() {
+            if let Some(k) = "XYZ".find(&w[..1]) {
+                at[k] = w[1..].parse::<f64>().unwrap() * scale;
+            }
+        }
+        out.push(at);
+    }
+    assert!(!out.is_empty());
+    out
 }

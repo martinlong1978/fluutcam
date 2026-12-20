@@ -1204,6 +1204,39 @@ fn a_machine_with_only_a_rotary_axis_along_y_says_it_is_not_supported() {
     );
 }
 
+/// A post without the machine's rotary axis is refused in posting (#88);
+/// the Setup says so before.
+#[test]
+fn a_setup_that_turns_warns_of_a_post_without_the_axis() {
+    let j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    let notes = |s: &Snapshot, id: &str, post: &str| -> Vec<String> {
+        let all = vm_for(s, id, post).diagnostics.into_iter();
+        all.filter(|d| d.code == "setup.rotary_axis.post")
+            .map(|d| d.text)
+            .collect()
+    };
+    let (top, bottom) = (&s.project.setups[0].id, &s.project.setups[1].id);
+    assert_eq!(
+        notes(&s, bottom, "fluut/grbl"),
+        [
+            "The post fluut/grbl has no A axis, the machine's rotary axis: posting with it is \
+             refused. Choose a post with a rotary A axis."
+        ]
+    );
+    // The top is at 0 degrees: it needs no turn.
+    assert!(notes(&s, top, "fluut/grbl").is_empty());
+    assert!(notes(&s, bottom, "fluut/linuxcnc-4x").is_empty());
+    // The machine calls its axis B.
+    let mut b = Snapshot::clone(&s);
+    for m in &mut b.machines {
+        for a in &mut m.rotary_axes {
+            a.name = "B".into();
+        }
+    }
+    assert_eq!(notes(&b, bottom, "fluut/linuxcnc-4x").len(), 1);
+}
+
 #[test]
 fn a_file_with_an_a_zero_along_the_axis_keeps_its_finding() {
     let mut j = opened("shaft");

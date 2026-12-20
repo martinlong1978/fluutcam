@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/blend-inch)
-(Layers: fluut/gcode@1.9, test/blend-inch@1.0)
-(Post hash: sha256:0a864dcc5f608ff13e936f1f1242b61f7f842508ece64ff313a18530e28c96eb)
+(Layers: fluut/gcode@1.10, test/blend-inch@1.0)
+(Post hash: sha256:ec956af38b8c414ecc5a3cb5513845a5ce1b9bef233dcf6a55d856f9aedb6406)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.001969

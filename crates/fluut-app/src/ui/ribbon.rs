@@ -16,7 +16,9 @@ use crate::vm::ribbon::{
 };
 use crate::vm::{bodies, section, tree};
 use eframe::egui::containers::menu;
-use eframe::egui::{self, Align2, CornerRadius, FontId, Sense, Stroke, Vec2};
+use eframe::egui::{
+    self, Align, Align2, CornerRadius, FontId, Layout, RichText, Sense, Stroke, Vec2,
+};
 use fluut_core::fluut_sim::Step;
 use fluut_model::project::DisplayUnit;
 
@@ -153,7 +155,10 @@ pub(super) fn menu_items(ui: &mut egui::Ui, items: &[MenuItemVm]) -> Option<Menu
             });
             continue;
         }
-        let b = egui::Button::new(&it.label).selected(it.checked);
+        let mut b = egui::Button::new(&it.label).selected(it.checked);
+        if let Some(t) = &it.badge {
+            b = b.right_text(RichText::new(t).small().color(c(brand::AMBER)));
+        }
         if ui
             .add_enabled(it.enabled, b)
             .on_hover_text(&it.tooltip)
@@ -376,14 +381,21 @@ fn commands(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<MenuAction> {
 /// whether it is the machine's (#69); the entry chosen.
 fn post_choice(ui: &mut egui::Ui, item: &CommandVm) -> Option<MenuAction> {
     let items = item.menu.as_deref().unwrap_or_default();
-    let used = items
-        .iter()
-        .find(|i| i.checked)
-        .map_or_else(|| tr("post-none"), |i| i.label.clone());
+    let used = items.iter().find(|i| i.checked);
+    let badge = used.and_then(|i| i.badge.as_ref());
+    let used = used.map_or_else(|| tr("post-none"), |i| i.label.clone());
     let mut chosen = None;
     ui.allocate_ui(Vec2::new(POST_WIDTH, LARGE_HEIGHT), |ui| {
         ui.vertical(|ui| {
-            ui.add_space(27.0);
+            // The badge of the post in use stands above the list (#88).
+            let above = Layout::bottom_up(Align::Min);
+            ui.allocate_ui_with_layout(Vec2::new(POST_WIDTH, 27.0), above, |ui| {
+                ui.set_min_height(27.0);
+                if let Some(t) = badge {
+                    ui.label(RichText::new(t).small().color(c(brand::AMBER)))
+                        .on_hover_text(&item.tooltip);
+                }
+            });
             ui.add_enabled_ui(item.enabled, |ui| {
                 egui::ComboBox::from_id_salt("post")
                     .selected_text(used)

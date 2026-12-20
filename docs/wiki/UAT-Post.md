@@ -97,7 +97,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Steps:**
   1. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o shaft.ngc`.
   2. Look for A moves in the file.
-- **Expected:** The file is written and has `A` words. Using `fluut/linuxcnc` for the same project fails with `error post.emit: setup 0, toolpath 0: rotary moves need a post with rotary.enabled` and writes no file. In the window, the machine's post is used (UAT-PST-13).
+- **Expected:** The file is written and has `A` words. Using `fluut/linuxcnc` for the same project fails with `error post.emit: Setup "Turn": cannot post: the Setup turns the A axis as it cuts, and the post fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a rotary A axis` and writes no file. In the window, the machine's post is used (UAT-PST-13).
 - [ ] Pass
 
 ### UAT-PST-12 Cancel the save dialog
@@ -484,7 +484,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Run `fluut post flipside.fluut --post fluut/linuxcnc-4x -o out4.ngc`.
   3. In `flipside.fluut`, change the Setup "Bottom"'s `value = 180` to `value = 0` and run step 1 again.
   4. Undo step 3. Open the project in the window, choose `fluut/linuxcnc` in the Post stage's list and post.
-- **Expected:** Step 1: exit status 1, no `out.ngc`, and the error says `Setup "Bottom": cannot post: the Setup is turned to A180, and the post has no rotary axis (rotary.enabled) or `rotary_index` block to turn the part; choose a post with a rotary axis`. Step 2: exit status 0, and `out4.ngc` has `G0 A0` and `G0 A180`. Step 3: exit status 0: no Setup needs a turn. Step 4: the status bar shows the error of step 1, and no file is written.
+- **Expected:** Step 1: exit status 1, no `out.ngc`, and the error says `Setup "Bottom": cannot post: the Setup is turned to A180, and the post fluut/linuxcnc has no A axis (its axes: X, Y, Z); choose a post with a rotary A axis`. Step 2: exit status 0, and `out4.ngc` has `G0 A0` and `G0 A180`. Step 3: exit status 0: no Setup needs a turn. Step 4: the status bar shows the error of step 1, and no file is written.
 - [ ] Pass
 
 ### UAT-PST-36 Mist coolant and an optional stop on Grbl
@@ -893,7 +893,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Add `[post_overrides]` with `"spindle.max_rpm" = 1000` to `machines/router.machine.toml` and run step 1 again.
   3. Replace that line with `"feed.max" = 2000` and run `fluut post holes.fluut --post fluut/linuxcnc -o other.ngc`.
   4. Put the machine file back. Run `fluut post holes.fluut --post fluut/gcode -o plain.nc`.
-- **Expected:** Step 1: exit status 0 and no post warning. The drill starts with `S3000 M3`. After `(Drill 5 mm)` there are three lines `G99 G84 … F2400` (3000 rev/min times 0.8 mm), one for each hole, each followed by `G80`. Step 2: the warning "spindle speeds clamped"; the drill starts with `S1000 M3` and the taps have `F800`, so the thread is the same. Step 3: the command fails: `Setup "Top", toolpath "Drill 5 mm": cannot post: the tap needs a feed of 2400 mm/min (3000 rev/min at a pitch of 0.8 mm), above the 2000 mm/min the post allows (feed.max); choose a lower spindle speed`. `other.ngc` is not written. Step 4: the command fails with `[t2] param.drill.tap.post`, and `plain.nc` is not written.
+- **Expected:** Step 1: exit status 0 and no post warning. The drill starts with `S3000 M3`. After `(Drill 5 mm)` there are three lines `G99 G84 … F2400` (3000 rev/min times 0.8 mm), one for each hole, each followed by `G80`. Step 2: the warning "spindle speeds clamped"; the drill starts with `S1000 M3` and the taps have `F800`, so the thread is the same. Step 3: the command fails: `Setup "Top", toolpath "Drill 5 mm": cannot post: the tap needs a feed of 2400 mm/min (3000 rev/min at a pitch of 0.8 mm), above the 2000 mm/min the post allows (feed.max); choose a lower spindle speed`. `other.ngc` is not written. Step 4: the command fails with `error [Setup "Top", toolpath "Drill 5 mm"] param.drill.tap.post: the post cannot emit a tap cycle, and taps cannot be expanded`, and `plain.nc` is not written.
 - [ ] Pass
 
 ### UAT-PST-60 Rigid tapping, chosen in the Machines window
@@ -934,4 +934,93 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. In the post, change `K[CYCLE_PITCH]` to `F[CYCLE_F]`, and add `[cycles]` with `tap_feed = "per_revolution"` at the end. Run step 1 again.
   3. Remove ` F[CYCLE_F]` and run step 1 again.
 - **Expected:** Step 1: the first tap is `G99 G84 Z-16.502 R2 K0.8 Q19`, followed by `Y35`. Step 2: the line `G95` comes before `G99 G84 Z-16.502 R2 F0.8 Q19`, and `G94` after the `G80` that ends the cycle. Step 3: the command fails: the line with `[CYCLE_Z]` does not write `[CYCLE_PITCH]` or `[CYCLE_F]` or `[F]`.
+- [ ] Pass
+
+### UAT-PST-63 The command line names the Setup and the toolpath
+
+- **Preconditions:** The changed `holes` of UAT-PST-59, with the machine file as it was.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/gcode -o plain.nc`.
+  2. Run `fluut calc` on the `block` reference project.
+- **Expected:** Step 1: exit status 1 and no `plain.nc`. The error starts with `error [Setup "Top", toolpath "Drill 5 mm"] param.drill.tap.post:`; no line has `[t2]`. Step 2: the warnings start with `warning [Setup "Top", toolpath "Cut out"]`, and the list of toolpaths still gives each id and name.
+- [ ] Pass
+
+### UAT-PST-64 Grbl has no drilling cycle option
+
+- **Preconditions:** A copy of `holes` in a work folder. At the end of `machines/router.machine.toml`, add:
+
+  ```toml
+  [tool_changer]
+  style = "pause"
+
+  [post_overrides]
+  "options.cycle_return.value" = "initial"
+  ```
+
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/grbl -o out.gcode`, then the same with `fluut/linuxcnc`.
+  2. Open the project and the Machines window at `shop/router`. Choose `fluut/grbl@1` in **Default post** and look at **Post options**, then choose `fluut/linuxcnc@1`.
+- **Expected:** Step 1: both programs are written. With Grbl there is a "post definition" warning: the option `cycle_return` is set by `shop/router@1.0`, but the post does not declare it. With LinuxCNC there is none, and the cycles have `G98`. Step 2: with Grbl there is no **Drilling cycles return to** row; with LinuxCNC it is there, with **The height before the cycle (G98)**.
+- [ ] Pass
+
+### UAT-PST-65 A rotary axis named B or C
+
+- **Preconditions:** A copy of `flipside` in a work folder. In `machines/router-4x.machine.toml`, change `name        = "A"` to `name        = "B"`. In the folder `posts`, make `linuxcnc-b.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "shop/linuxcnc-b"
+  version = "1.0"
+  name    = "LinuxCNC with a B axis"
+  extends = "fluut/linuxcnc@1"
+  mixins  = ["fluut/mixin/rotary-b"]
+  ```
+
+- **Steps:**
+  1. Run `fluut post flipside.fluut --post shop/linuxcnc-b -o b.ngc` and look for the index turns.
+  2. Change the axis to `"C"` in the machine file and the mixin to `rotary-c` in the post, and run step 1 again with `-o c.ngc`.
+- **Expected:** Step 1: the program has `G0 B0` and `G0 B180`, and no `A` word. Step 2: the same with `G0 C0` and `G0 C180`.
+- [ ] Pass
+
+### UAT-PST-66 A post without the machine's rotary axis
+
+- **Preconditions:** The changed `flipside` of UAT-PST-65, with the machine's axis named `"B"` and the post as in step 1.
+- **Steps:**
+  1. Run `fluut post flipside.fluut --post fluut/linuxcnc-4x -o out.ngc`.
+  2. Open the project in the window and choose `fluut/linuxcnc-4x` in the Post stage's list. Select the Setup "Top", then "Bottom", and look at the notes at the top of the inspector. Post.
+  3. Choose `shop/linuxcnc-b` and look at "Bottom" again.
+  4. In the Machines window, set **Turns about** of the axis to **Parallel to Y**, save, and post.
+- **Expected:** Step 1: exit status 1 and no file: `Setup "Bottom": cannot post: the Setup is turned to B180, and the post fluut/linuxcnc-4x has no B axis (its axes: X, Y, Z, A); choose a post with a rotary B axis`. Step 2: "Bottom" says that the post `fluut/linuxcnc-4x` has no B axis and that posting with it is refused; "Top", at 0 degrees, says nothing. Posting fails with the message of step 1. Step 3: the note is gone. Step 4: posting fails: the rotary axis B of the machine turns about Y, and rotary Setups need one parallel to X. Nothing is written.
+- [ ] Pass
+
+### UAT-PST-67 The badge of an untested post
+
+- **Preconditions:** A copy of the `block` example, open in the window.
+- **Steps:**
+  1. On the **Post** stage, look above the list of posts, point at the list, then open it and point at an entry.
+  2. Press Ctrl+K and type `post grbl`.
+  3. Open the Machines window and select a project machine, or make a copy of a built-in one. Look at **Default post**, open its list, and point at the line below.
+  4. Run `fluut post block.fluut -o out.nc` on the command line.
+  5. In the project's `posts` folder, make a post with `extends = "fluut/gcode@1"` and a table `[tested]` with `by = "tester"` and `with = "my router"`. Choose it on the Post stage.
+- **Expected:** Step 1: "untested" in amber above the list and beside each built-in post. The tooltips say that no one has told us yet that the post's programs run on a machine, and ask for a report with the address of the issue list. Step 2: the row is "Post processor: fluut/grbl (untested)". Step 3: the list names each built-in post with "(untested)"; below it, "… is untested: please report how its programs run." with the whole note as its tooltip. Step 4: the file is written, and a line starts with `note: the post fluut/gcode is untested`. Step 5: no badge above the list, nor beside that post.
+- [ ] Pass
+
+### UAT-PST-68 A program in inches
+
+- **Preconditions:** A copy of the `block` example. In its folder `posts`, make `inch.post.toml`:
+
+  ```toml
+  format  = "fluut.post/1"
+  id      = "shop/inch"
+  version = "1.0"
+  name    = "LinuxCNC, inches"
+  extends = "fluut/linuxcnc@1"
+  mixins  = ["fluut/mixin/inch"]
+  ```
+
+- **Steps:**
+  1. Run `fluut post block.fluut --post fluut/linuxcnc -o mm.ngc` and `fluut post block.fluut --post shop/inch -o inch.ngc`, and compare the files.
+  2. Open the project in the window, choose `shop/inch` on the **Post** stage, and add a manual NC item **Pass through** with the text `G21`. Post.
+  3. Load `inch.ngc` in your controller's simulator.
+- **Expected:** Step 1: `mm.ngc` has `G21` and `inch.ngc` has `G20` in its place. Both have the same moves; each X, Y, Z, I, J and F of `inch.ngc` is the one of `mm.ngc` divided by 25.4, positions with up to four decimals and feeds with two. Spindle speeds and dwells are the same. Step 2: nothing is written, and the **Cannot post** window says that `G21` sets the controller to mm, but the post writes inches. Step 3: the part has its right size.
 - [ ] Pass

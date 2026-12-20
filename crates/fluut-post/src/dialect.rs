@@ -11,7 +11,7 @@
 //! - every other section that declares a controller feature adds the codes
 //!   it covers, when it declares the feature: `arcs` G2 and G3,
 //!   the `cycle_<kind>` blocks the cycle codes they write, `tool_change.styles` M6,
-//!   `machine_moves.g53` G53, `rotary` the A and B words, `work_offsets`
+//!   `machine_moves.g53` G53, `work_offsets`
 //!   G54 to G59.3 and G54.1, and so on
 //!   ([`governed`]).
 //!
@@ -34,7 +34,7 @@ use crate::capability::Capability;
 use crate::options::OptionType;
 use crate::post::{
     Characters, CommentStyle, Comments, CycleName, CycleReturn, Dialect, G28Meaning, G30Meaning,
-    LengthMethod, O_NUMBER, PATH_CODES, Post, RotaryMethod, TapFeed,
+    LengthMethod, O_NUMBER, PATH_CODES, Post, RotaryMethod, TapFeed, Units,
 };
 use crate::template::{Tok, tokenize_with, word_names};
 use std::collections::{BTreeMap, BTreeSet};
@@ -183,26 +183,6 @@ pub fn governed(post: &Post) -> Vec<Governed> {
         "tool_change.styles",
         post.tool_change.styles.iter().any(|s| s.is_m6()),
     );
-    // An axis word: a rotary post's word for it, or an index block that
-    // turns it.
-    for (a, index) in [('A', "[INDEX_A]"), ('B', "[INDEX_B]")] {
-        add(
-            Item::Letter(a),
-            Capability::Rotary,
-            "rotary.enabled",
-            post.rotary.enabled && post.words.contains_key(&a.to_string()),
-        );
-        let turns = post
-            .blocks
-            .get("rotary_index")
-            .is_some_and(|b| b.lines.iter().any(|l| l.line.contains(index)));
-        add(
-            Item::Letter(a),
-            Capability::RotaryIndex,
-            "blocks.rotary_index",
-            turns,
-        );
-    }
     // Work offsets (#82): the codes RS-274/NGC and its extensions use for
     // them, accepted where the post offers them, and any other G code its
     // offsets write. The letter of a numbered form (`P`, `E`) is a word
@@ -220,6 +200,16 @@ pub fn governed(post: &Post) -> Vec<Governed> {
     }
     for c in &offsets {
         add(g(c), Capability::WorkOffsets, "work_offsets.codes", true);
+    }
+    // The unit word (#88): only the post's own, since a program that sets
+    // the other one is 25.4 times too large or too small.
+    for u in [Units::Mm, Units::Inch] {
+        add(
+            g(u.code()),
+            Capability::Units,
+            "output.units",
+            post.output.units == u,
+        );
     }
     // Path control (#85).
     for c in PATH_CODES {
@@ -324,6 +314,9 @@ pub fn normalise_code(s: &str) -> Option<String> {
     })
 }
 
+/// The axis letters a post can list in `dialect.axes` (#88).
+const AXES: [char; 6] = ['X', 'Y', 'Z', 'A', 'B', 'C'];
+
 /// What is wrong with a `[dialect]` declaration.
 pub fn declaration_errors(d: &Dialect) -> Vec<String> {
     let mut e = Vec::new();
@@ -336,8 +329,30 @@ pub fn declaration_errors(d: &Dialect) -> Vec<String> {
                     "dialect.{key}: `{c}` is not a code: write it as `{letter}` and a number, \
                      such as `{letter}1`"
                 ));
+            } else if normalise_code(c).is_some_and(|n| n == "G20" || n == "G21") {
+                e.push(format!(
+                    "dialect.{key}: `{c}` is not listed: output.units says which unit word the \
+                     program has, and [UNITS] writes it"
+                ));
             }
         }
+    }
+    let axis = |a: &String| a.len() == 1 && a.starts_with(AXES);
+    for a in d.axes.iter().filter(|a| !axis(a)) {
+        e.push(format!(
+            "dialect.axes: `{a}` is not an axis posts write: they are X, Y, Z, A, B and C"
+        ));
+    }
+    let missing: Vec<&str> = ["X", "Y", "Z"]
+        .into_iter()
+        .filter(|l| !d.axes.iter().any(|a| a == l))
+        .collect();
+    if !missing.is_empty() {
+        e.push(format!(
+            "dialect.axes does not list {}: give the axes the controller has, such as \
+             [\"X\", \"Y\", \"Z\"]",
+            missing.join(", ")
+        ));
     }
     for (key, list) in [("words", &d.words), ("integer_words", &d.integer_words)] {
         for w in list {
@@ -347,6 +362,10 @@ pub fn declaration_errors(d: &Dialect) -> Vec<String> {
                 e.push(format!(
                     "dialect.{key}: `{w}` is not a word letter: write one capital letter, \
                      such as `X`"
+                ));
+            } else if key == "words" && w.starts_with(AXES) {
+                e.push(format!(
+                    "dialect.words: `{w}` is an axis: list it in dialect.axes"
                 ));
             } else if key == "words" && (w == "G" || w == "M") {
                 e.push(format!(
@@ -404,7 +423,10 @@ impl Checker {
         let mut c = Checker {
             g: codes(&d.g_codes),
             m: codes(&d.m_codes),
-            letters: letters(&d.words),
+            letters: letters(&d.words)
+                .union(&letters(&d.axes))
+                .copied()
+                .collect(),
             integer: letters(&d.integer_words),
             max_digits: d.max_digits,
             percent: d.percent,
@@ -663,7 +685,7 @@ impl Checker {
         };
         let digits = w.number.chars().filter(char::is_ascii_digit).count();
         if digits == 0 {
-            if homing && matches!(w.letter, 'X' | 'Y' | 'Z' | 'A' | 'B') {
+            if homing && AXES.contains(&w.letter) {
                 return Ok(());
             }
             return fault(format!("the word `{}` has no number", w.text));
@@ -702,7 +724,12 @@ impl Checker {
                     let item = Item::Letter(l);
                     return fault(if self.refused.contains_key(&item) {
                         self.not_declared(&item, &l.to_string())
-                    } else if matches!(l, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') {
+                    } else if AXES.contains(&l) {
+                        format!(
+                            "the controller has no {l} axis: {l} is not in the post's \
+                             dialect.axes"
+                        )
+                    } else if matches!(l, 'U' | 'V' | 'W') {
                         format!("the controller has no {l} axis: {l} is not in dialect.words")
                     } else {
                         format!(
@@ -729,6 +756,17 @@ impl Checker {
     /// The reason for an item whose declaration this post does not make.
     fn not_declared(&self, item: &Item, what: &str) -> String {
         let by = self.refused.get(item).copied().unwrap_or("dialect");
+        if by == "output.units" {
+            let (other, own) = if what == Units::Inch.code() {
+                ("inches", "mm")
+            } else {
+                ("mm", "inches")
+            };
+            return format!(
+                "{what} sets the controller to {other}, but the post writes {own} \
+                 (output.units): every move would have the wrong size"
+            );
+        }
         let how = match by {
             "arcs.enabled" => "arcs (arcs.enabled or helix.enabled)",
             "options.cycle_return" => {
@@ -752,9 +790,6 @@ impl Checker {
             "probe.g38_2" => "a probing cycle (probe.g38_2)",
             "feed.rotary_method" => "inverse time feed (feed.rotary_method)",
             "tool_change.styles" => "an M6 tool change (tool_change.styles)",
-            "rotary.enabled" | "blocks.rotary_index" => {
-                "that rotary axis (rotary.enabled and its word, or blocks.rotary_index)"
-            }
             "path_control.codes" => "that path control (path_control.codes)",
             "options.o_number" => "a program number (options.o_number)",
             "program.percent" => "`%` lines (program.percent or dialect.percent)",
@@ -825,6 +860,7 @@ fn sample_lines(post: &Post) -> Vec<SampleLine<'_>> {
                         text.push_str(post.words.get(&k).map_or("", |w| w.prefix.as_str()));
                         "1"
                     }
+                    Tok::Placeholder(p) if p == "UNITS" => post.output.units.code(),
                     Tok::Placeholder(p) => sample(&p),
                     Tok::Option(_) => continue,
                 };
@@ -880,10 +916,24 @@ pub fn of_templates(post: &Post) -> Dialect {
             collect(&ws, &mut g, &mut m, &mut letters);
         }
     }
+    // Every program moves X, Y and Z; a rotary axis is one the post writes.
+    let axes = AXES
+        .into_iter()
+        .filter(|a| matches!(a, 'X' | 'Y' | 'Z') || letters.contains(a));
     Dialect {
-        g_codes: by_number(g),
+        // The unit word is `output.units`' to accept: the source's own line
+        // is refused when it sets the other unit.
+        g_codes: by_number(g)
+            .into_iter()
+            .filter(|c| c != "G20" && c != "G21")
+            .collect(),
         m_codes: by_number(m),
-        words: letters.into_iter().map(String::from).collect(),
+        axes: axes.map(String::from).collect(),
+        words: letters
+            .iter()
+            .filter(|l| !AXES.contains(l))
+            .map(|l| String::from(*l))
+            .collect(),
         integer_words: Vec::new(),
         max_digits: 0,
         percent,

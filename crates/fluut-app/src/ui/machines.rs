@@ -11,7 +11,7 @@
 use super::{UiState, help};
 use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
-use crate::posts::PostChoice;
+use crate::posts::{PostChoice, badge, untested_note};
 use crate::text::{data, tr, tr_args};
 use crate::vm::machines::options::{OptionEntry, OptionRow};
 use crate::vm::machines::{
@@ -201,7 +201,13 @@ fn post_refs(current: &str, posts: &[PostChoice]) -> Vec<(String, String)> {
     if !current.is_empty() && !refs.iter().any(|r| r == current) {
         refs.insert(0, current.to_owned());
     }
-    v.extend(refs.into_iter().map(|r| (r.clone(), data(r))));
+    v.extend(refs.into_iter().map(|r| {
+        let label = match badge(posts, &r) {
+            Some(b) => tr_args("machines-post-badge", &[("post", &r), ("badge", &b)]),
+            None => data(&r),
+        };
+        (r, label)
+    }));
     v
 }
 
@@ -272,6 +278,11 @@ fn form(
         ui.label(RichText::new(tr("machines-id-locked")).weak());
     }
     dropped_note(ui, e, posts);
+    if let Some(note) = untested_note(posts, &e.form.post) {
+        let id = e.form.post.split('@').next().unwrap_or_default();
+        let short = tr_args("post-untested-short", &[("post", id)]);
+        ui.label(RichText::new(short).weak()).on_hover_text(note);
+    }
 
     heading(ui, "machines-group-travel");
     grid(ui, "machine_travel", |ui| {

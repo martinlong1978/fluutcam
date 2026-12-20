@@ -17,12 +17,13 @@ mod tests;
 
 /// Built-in placeholders (spec 05 §5.4.2, D10 §5), used when no word of the
 /// same name is defined.
-pub const PLACEHOLDERS: [&str; 68] = [
+pub const PLACEHOLDERS: [&str; 71] = [
     "X",
     "Y",
     "Z",
     "A",
     "B",
+    "C",
     "I",
     "J",
     "K",
@@ -61,6 +62,7 @@ pub const PLACEHOLDERS: [&str; 68] = [
     "WORK_OFFSET",
     "INDEX_A",
     "INDEX_B",
+    "INDEX_C",
     "CLAMP_CODE",
     "UNCLAMP_CODE",
     "POST_ID",
@@ -86,6 +88,7 @@ pub const PLACEHOLDERS: [&str; 68] = [
     "BLEND_TOLERANCE",
     "LBRACKET",
     "RBRACKET",
+    "UNITS",
 ];
 
 #[derive(Clone, PartialEq, Debug)]

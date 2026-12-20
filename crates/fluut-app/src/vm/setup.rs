@@ -21,6 +21,7 @@ use fluut_model::setup::{
     FieldOrigin, ResolvedSetup, default_orientation, default_zero, resolve_setup,
 };
 use fluut_model::{Diagnostic, FieldKind, Sel};
+use fluut_post::RotaryLetter;
 use fluut_post::post::WorkOffsets;
 
 /// How a Setup field is edited.
@@ -638,6 +639,7 @@ impl SetupVm {
             diagnostics: unsupported_axis_note(s, r)
                 .into_iter()
                 .chain(work_offset_note(s, r, post))
+                .chain(post_axis_note(s, r, post))
                 .chain(r.diagnostics.iter().map(DiagVm::of))
                 .collect(),
         }
@@ -966,6 +968,33 @@ fn work_offset_note(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Option<DiagV
                 ("offsets", &offsets.describe()),
             ],
         ),
+        ..DiagVm::of(&d)
+    })
+}
+
+/// A warning when the post chosen for Post does not have the machine's
+/// rotary axis and the Setup turns it (#88): posting with it is refused.
+fn post_axis_note(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Option<DiagVm> {
+    let turns = match r.kind {
+        SetupKind::ThreeAxis => false,
+        SetupKind::Rotary => true,
+        SetupKind::Indexed => r.index_angle.rem_euclid(360.0) != 0.0,
+    };
+    let MachineRotary::AlongX(a) = machine_rotary(s, r) else {
+        return None;
+    };
+    let letter = RotaryLetter::from_name(&a.name)?;
+    let p = s.posts.iter().find(|p| p.id == post)?;
+    if !turns || p.rotary.contains(&letter) {
+        return None;
+    }
+    let axis = letter.as_str();
+    let d = Diagnostic::warning(
+        "setup.rotary_axis.post",
+        format!("the post {post} has no {axis} axis; posting with it is refused"),
+    );
+    Some(DiagVm {
+        text: tr_args("setup-post-no-axis", &[("post", post), ("axis", axis)]),
         ..DiagVm::of(&d)
     })
 }

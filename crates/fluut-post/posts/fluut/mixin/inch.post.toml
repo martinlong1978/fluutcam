@@ -1,0 +1,29 @@
+# Programs in inches (#88; spec 05 §5.2.1 mixins). FluutCAM calculates in
+# mm; this mixin makes the post write inches: every position, feed and
+# distance is converted, and the header's unit word, [UNITS], is G20.
+# Positions have four decimals (0.0001 in is 0.0025 mm) and feeds two, in
+# in/min. Put it after a mixin that changes the number formats.
+format  = "fluut.post/1"
+id      = "fluut/mixin/inch"
+version = "1.0"
+name    = "Inch programs"
+
+[output]
+units = "inch"
+
+[words.X]
+decimals = 4
+[words.Y]
+decimals = 4
+[words.Z]
+decimals = 4
+[words.I]
+decimals = 4
+[words.J]
+decimals = 4
+[words.K]
+decimals = 4
+[words.R]
+decimals = 4
+[words.F]
+decimals = 2

@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/rigid)
-(Layers: fluut/gcode@1.9, fluut/linuxcnc@1.5, test/rigid@1.0)
-(Post hash: sha256:cfd1a40a1be82b5817ac914c6c08a10dba6add82e7429c072207d58f377c7b64)
+(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6, test/rigid@1.0)
+(Post hash: sha256:57c9e2b0875727e1225ddf831c56b7aec53588602dc8c91bf54989fefb05b8db)
 G21
 G17 G40 G49 G80 G90 G94
 G64 P0.01

@@ -82,7 +82,7 @@ begin FOOTER
 - **Preconditions:** UAT-PPI-01 done.
 - **Steps:**
   1. Open `router.post.toml` in a text editor.
-- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`. Near the end, `[blocks.program_end]` with `mode = "noop"`: the footer writes the end. The file ends with a `[dialect]` section: `g_codes = ["G0", "G1", "G2", "G3", "G17", "G21", "G90"]`, `m_codes = ["M3", "M5", "M6", "M30"]` and `words = ["F", "I", "J", "N", "S", "T", "X", "Y", "Z"]`, the codes and letters the post's own lines write.
+- **Expected:** `id = "vectric/router"`, `origin = "imported"`, `extension = "tap"`, `line_ending = "crlf"`, `substitute_values` with `(` to `{` and `)` to `}`. `[words.X]` with `when = "changed"` and `decimals = 3`. `[blocks.tool_change]` lines with `when = "!state.first_tool"`. The header's first line reads `[N] ( for [TOOLNAME])`. Near the end, `[blocks.program_end]` with `mode = "noop"`: the footer writes the end. The file ends with a `[dialect]` section: `g_codes = ["G0", "G1", "G2", "G3", "G17", "G90"]`, `m_codes = ["M3", "M5", "M6", "M30"]`, `axes = ["X", "Y", "Z"]` and `words = ["F", "I", "J", "N", "S", "T"]`, the codes and letters the post's own lines write.
 - [ ] Pass
 
 ### UAT-PPI-03 Post a project with it
@@ -157,7 +157,7 @@ begin FOOTER
 - **Steps:**
   1. Copy `router.pp` to `wrap.pp` and add a line `ROTARY_WRAP_Y = "-A"` after `UNITS`. Import it.
   2. Open the new file.
-- **Expected:** A warning `import.pp.rotary_wrap` that says A is written next to Y with the sign reversed and the rotary axis must lie along X. In the file: `[rotary]` with `enabled = true`, `[words.A]` with `prefix = "A"` and `scale = -1.0`, and the rapid line `[N] G0 [X] [Y] [A] [Z]`.
+- **Expected:** A warning `import.pp.rotary_wrap` that says A is written next to Y with the sign reversed and the machine's rotary axis must be named A and lie along X. In the file: `[rotary]` with `enabled = true`, `[words.A]` with `prefix = "A"` and `scale = -1.0`, and the rapid line `[N] G0 [X] [Y] [A] [Z]`.
 - [ ] Pass
 
 ### UAT-PPI-10 A real Vectric post (optional)
