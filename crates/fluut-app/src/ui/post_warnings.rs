@@ -14,7 +14,9 @@ pub fn show(ctx: &egui::Context, state: &mut UiState) {
     let Some(shown) = state.post_warnings.shown() else {
         return;
     };
-    let (title, intro) = if shown.failed {
+    let (title, intro) = if shown.all_errors {
+        ("errors-title", "errors-intro")
+    } else if shown.failed {
         ("post-failed-title", "post-failed-intro")
     } else {
         ("post-warnings-title", "post-warnings-intro")
@@ -33,6 +35,10 @@ pub fn show(ctx: &egui::Context, state: &mut UiState) {
                 .id_salt("post_warnings_rows")
                 .show(ui, |ui| {
                     for (i, w) in shown.rows.iter().enumerate() {
+                        if w.details.is_empty() {
+                            ui.label(&w.summary);
+                            continue;
+                        }
                         egui::CollapsingHeader::new(&w.summary)
                             .id_salt(("post_warning", i))
                             .default_open(false)

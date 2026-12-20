@@ -5,6 +5,8 @@
 
 use crate::jobs::{JobKind, Jobs, Outcome};
 use crate::text::{diagnostic, tr, tr_args};
+use fluut_model::Diagnostic;
+use fluut_model::project::Project;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct StatusVm {
@@ -14,6 +16,8 @@ pub struct StatusVm {
     pub cancellable: bool,
     /// The last job failed.
     pub failed: bool,
+    /// The last job failed with errors the window can list (#117).
+    pub errors: bool,
 }
 
 impl StatusVm {
@@ -66,6 +70,7 @@ impl StatusVm {
                 progress: Some(r.cx.progress.fraction()),
                 cancellable: true,
                 failed: false,
+                errors: false,
             };
         }
         if let Some(e) = jobs.snapshot.as_ref().and_then(|s| s.edit_error.as_ref()) {
@@ -74,8 +79,10 @@ impl StatusVm {
                 progress: None,
                 cancellable: false,
                 failed: true,
+                errors: false,
             };
         }
+        let mut errors = false;
         let (text, failed) = match &jobs.last {
             None => (tr("job-idle"), false),
             Some((_, o)) => match o {
@@ -200,10 +207,19 @@ impl StatusVm {
                 Outcome::Failed(d) => {
                     // A message of several lines (a post stopped by its
                     // dialect, #87) gives its first; the window lists the
-                    // rest.
-                    let reason = d.first().map(diagnostic).unwrap_or_default();
-                    let reason = reason.lines().next().unwrap_or_default();
-                    (tr_args("job-failed", &[("reason", reason)]), true)
+                    // rest. The first error names its Setup and toolpath,
+                    // and the rest are counted (#117).
+                    let project = jobs.snapshot.as_ref().map(|s| &s.project);
+                    let lines = failure_lines(d, project);
+                    let first = lines.first().map(String::as_str).unwrap_or_default();
+                    let reason = first.lines().next().unwrap_or_default();
+                    let mut text = tr_args("job-failed", &[("reason", reason)]);
+                    if d.len() > 1 {
+                        let more = (d.len() - 1).to_string();
+                        text = tr_args("job-failed-more", &[("text", &text), ("count", &more)]);
+                    }
+                    errors = !d.is_empty();
+                    (text, true)
                 }
             },
         };
@@ -212,8 +228,21 @@ impl StatusVm {
             progress: None,
             cancellable: false,
             failed,
+            errors,
         }
     }
+}
+
+/// Each error as the status bar and the errors window show it: the Setup and
+/// the toolpath it happened in, then the message in the window's language
+/// (#117). The place is the one the command line prints (#115).
+pub fn failure_lines(d: &[Diagnostic], project: Option<&Project>) -> Vec<String> {
+    d.iter()
+        .map(|x| match project.and_then(|p| x.place(p)) {
+            Some(place) => format!("{place}: {}", diagnostic(x)),
+            None => diagnostic(x),
+        })
+        .collect()
 }
 
 /// "Added Setup 2", and for a new rotary or indexed Setup based on no other
@@ -242,6 +271,42 @@ mod tests {
     use crate::session::tests::opened;
     use fluut_model::project::SetupKind;
 
+    /// A failed job names the Setup and the toolpath of the error it shows
+    /// and says how many more there are (#117).
+    #[test]
+    fn a_failure_names_the_setup_and_toolpath_and_counts_the_rest() {
+        let mut j = opened("holes");
+        let two = vec![
+            Diagnostic::error("test.one", "no tap cycle").on("t2"),
+            Diagnostic::error("test.two", "too wide").on("t1"),
+        ];
+        j.last = Some((JobKind::Post, Outcome::Failed(two.clone())));
+        let s = StatusVm::new(&j);
+        assert!(s.failed && s.errors);
+        assert_eq!(
+            s.text,
+            "Failed: Setup \"Top\", toolpath \"Drill 5 mm\": no tap cycle (and 1 more: click to list them)"
+        );
+        // One error, or one on no toolpath: no count, no place.
+        j.last = Some((JobKind::Post, Outcome::Failed(two[..1].to_vec())));
+        assert_eq!(
+            StatusVm::new(&j).text,
+            "Failed: Setup \"Top\", toolpath \"Drill 5 mm\": no tap cycle"
+        );
+        j.last = Some((
+            JobKind::Post,
+            Outcome::Failed(vec![Diagnostic::error("post.load", "no such post")]),
+        ));
+        assert_eq!(StatusVm::new(&j).text, "Failed: no such post");
+        // The window lists every one, each with its place.
+        assert_eq!(
+            failure_lines(&two, j.snapshot.as_ref().map(|s| &s.project)),
+            vec![
+                "Setup \"Top\", toolpath \"Drill 5 mm\": no tap cycle".to_owned(),
+                "Setup \"Top\", toolpath \"Bore 22 mm\": too wide".to_owned(),
+            ]
+        );
+    }
     #[test]
     fn a_new_rotary_setup_says_how_to_share_the_frame() {
         let mut j = opened("shaft");

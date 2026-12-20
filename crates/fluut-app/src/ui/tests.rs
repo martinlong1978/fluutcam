@@ -895,6 +895,8 @@ fn another_machine_brings_its_own_post() {
     wait_for(&mut h, "the new machine's post", |h| {
         shows(h, "fluut/linuxcnc-4x (the machine's)")
     });
+    // Undo is ignored while a job runs, so let the edit's job end first.
+    settle(&mut h);
     // One undo step goes back to the machine and the post chosen on it.
     app(&mut h).jobs.undo();
     wait_for(&mut h, "both back", |h| shows(h, "fluut/grbl"));
@@ -902,6 +904,7 @@ fn another_machine_brings_its_own_post() {
         snapshot(&mut h).project.machine,
         fluut_core::ops::MACHINE_THREE_AXIS
     );
+    settle(&mut h);
     app(&mut h).jobs.undo();
     wait_for(&mut h, "no post chosen", |h| {
         shows(h, "fluut/gcode (the machine's)")

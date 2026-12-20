@@ -67,18 +67,24 @@ impl Diagnostic {
     /// `error [Setup "Top", toolpath "Drill 5 mm"] code: message`. One
     /// without a name is given by its id.
     pub fn named(&self, project: &Project) -> String {
-        let place = self.toolpath.as_deref().map(|id| {
-            let name = |n: &str, id: &str| if n.trim().is_empty() { id } else { n }.to_owned();
-            match project.toolpath(id) {
-                Some((s, t)) => format!(
-                    "Setup \"{}\", toolpath \"{}\"",
-                    name(&s.name, &s.id),
-                    name(&t.name, &t.id)
-                ),
-                None => id.to_owned(),
-            }
-        });
-        self.line(place.as_deref())
+        self.line(self.place(project).as_deref())
+    }
+
+    /// Where the diagnostic happened: `Setup "Top", toolpath "Drill 5 mm"`,
+    /// or the toolpath's id when the project does not have it. `None` for a
+    /// diagnostic on no toolpath. The command line and the window's status
+    /// bar share it (#115, #117).
+    pub fn place(&self, project: &Project) -> Option<String> {
+        let id = self.toolpath.as_deref()?;
+        let name = |n: &str, id: &str| if n.trim().is_empty() { id } else { n }.to_owned();
+        Some(match project.toolpath(id) {
+            Some((s, t)) => format!(
+                "Setup \"{}\", toolpath \"{}\"",
+                name(&s.name, &s.id),
+                name(&t.name, &t.id)
+            ),
+            None => id.to_owned(),
+        })
     }
 
     fn line(&self, place: Option<&str>) -> String {
