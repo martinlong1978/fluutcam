@@ -281,7 +281,7 @@ fn profile(opts: SuiteOptions) -> Arc<ToolpathResult> {
     p.finish()
 }
 
-/// One hole of each cycle kind except tapping (no built-in post taps), two
+/// One hole of each cycle kind except tapping (most posts cannot tap), two
 /// of the plain drill and peck kinds so `cycle_point` is used.
 fn holes() -> Arc<ToolpathResult> {
     let c = |kind, peck, dwell_s| CycleParams {
@@ -356,6 +356,8 @@ fn toolpath(
         spindle_rpm: rpm,
         coolant,
         feeds,
+        tap_pitch: None,
+        chip_break_retract: None,
         safe_z: 25.0,
         result,
     }

@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/numbers)
-(Layers: fluut/gcode@1.8, test/numbers@1.0)
-(Post hash: sha256:e54c76c2710430b16de5431aaf6c67006a1338f720d5fe4b769848addf5c05d9)
+(Layers: fluut/gcode@1.9, test/numbers@1.0)
+(Post hash: sha256:742bf0bd38bcf1941c81ac77bd838199a95734836854e245a64498d149b6e3a6)
 N10 G21
 N20 G17 G40 G49 G80 G90 G94
 N30 (Top)
@@ -70,7 +70,7 @@ N40 G0 X110 Y0 Z2
 N50 G99 G85 Z-6 R2
 N60 G80
 N70 G0 X120 Y0 Z2
-N80 G99 G86 Z-6 R2
+N80 G99 G86 Z-6 R2 P0
 N90 G80
 N100 G0 X120 Y0 Z25
 N110 M9

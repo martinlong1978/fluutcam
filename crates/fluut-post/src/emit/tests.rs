@@ -11,6 +11,8 @@ use fluut_path::{
 };
 use std::sync::Arc;
 
+/// The canned cycles in the controller's words (#86).
+mod cycles;
 /// The rotary axis: its sense and its clamp (#69).
 mod rotary;
 
@@ -133,6 +135,8 @@ fn toolpath(name: &str, tool: u32, r: Arc<ToolpathResult>) -> ToolpathJob {
             plunge: 300.0,
             ..Feeds::default()
         },
+        tap_pitch: None,
+        chip_break_retract: None,
         safe_z: 5.0,
         result: r,
     }
@@ -875,7 +879,7 @@ fn turns_retract_to_the_turn_height_once_the_tool_has_moved() {
     assert!(!lines(&out).contains(&"G0 Z42.5"));
 }
 
-const DRILL: &str = "[cycles]\nenabled = true\nsupported = ['drill', 'peck']\n[blocks.cycle_start]\nlines = ['G81 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] F[F]']\n[blocks.cycle_point]\nlines = ['[X] [Y]']\n[blocks.cycle_end]\nlines = ['G80']";
+const DRILL: &str = "[blocks.cycle_drill]\nlines = ['[CYCLE_RETURN] G81 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] F[F]']\n[blocks.cycle_point]\nlines = ['[X] [Y]']\n[blocks.cycle_end]\nlines = ['G80']";
 
 fn holes(kind: CycleKind, peck: Option<f64>) -> Arc<ToolpathResult> {
     let m = MotionInfo::new(Motion::Plunge, FeedRef::Plunge, 0.01);
@@ -920,7 +924,7 @@ fn native_cycles_hold_back_links() {
     let l = all_lines(&[DRILL], holes(CycleKind::Drill, None));
     assert_eq!(
         &after(&l, "G0 Z2")[..5],
-        ["G81 Z-5 R2 F300", "X10", "X20", "G80", "G0 X20 Y0 Z10"]
+        ["G99 G81 Z-5 R2 F300", "X10", "X20", "G80", "G0 X20 Y0 Z10"]
     );
 }
 
@@ -1948,7 +1952,7 @@ fn a_code_the_declarations_forbid_stops_posting() {
     let d = dialect_error(&e);
     assert_eq!(d.groups.len(), 1);
     let g = &d.groups[0];
-    assert!(g.why.contains("cycles.supported"), "{}", g.why);
+    assert!(g.why.contains("blocks.cycle_drill"), "{}", g.why);
     assert_eq!(g.count, 1);
     assert_eq!(
         g.lines,
@@ -2051,7 +2055,7 @@ fn every_rejected_line_is_reported_by_reason() {
     let whys: Vec<&str> = d.groups.iter().map(|g| g.why.as_str()).collect();
     assert_eq!(whys.len(), 2, "{whys:?}");
     assert!(whys[0].contains("G64"), "{whys:?}");
-    assert!(whys[1].contains("cycles.supported"), "{whys:?}");
+    assert!(whys[1].contains("blocks.cycle_drill"), "{whys:?}");
     // G64: the header and each toolpath.
     assert_eq!(d.groups[0].count, 13);
     assert_eq!(d.groups[0].lines.len(), 10);
@@ -2214,10 +2218,9 @@ fn dwells_in_milliseconds_within_the_controller_range() {
 /// `[CYCLE_P_MS]`.
 #[test]
 fn cycle_dwells_come_in_both_units_and_are_clamped() {
-    let spot = "[cycles]\nenabled = true\nsupported = ['spot']\n\
-        [blocks.cycle_start]\nlines = ['G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P_MS] Q[CYCLE_P]']\n\
+    let spot = "[blocks.cycle_spot]\nlines = ['[CYCLE_RETURN] G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P_MS] Q[CYCLE_P]']\n\
         [blocks.cycle_point]\nlines = ['[X] [Y]']\n[blocks.cycle_end]\nlines = ['G80']\n\
-        [dialect]\nadd_g_codes = ['G82']\n[dwell]\nmax = 0.25";
+        [dwell]\nmax = 0.25";
     let mut r = (*holes(CycleKind::Spot, None)).clone();
     let segs = r.passes()[0]
         .segments
@@ -2243,7 +2246,7 @@ fn cycle_dwells_come_in_both_units_and_are_clamped() {
     assert!(
         lines(&out)
             .iter()
-            .any(|l| l.starts_with("G82") && l.contains("P250 Q0.25")),
+            .any(|l| l.starts_with("G99 G82") && l.contains("P250 Q0.25")),
         "{:?}",
         lines(&out)
     );

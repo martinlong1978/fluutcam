@@ -4,8 +4,13 @@
 //! §5.11, D10 §9). Run with `FLUUT_BLESS=1` to rewrite the files after a
 //! deliberate change, then review the diff by eye.
 
+use fluut_geom::Point3;
 use fluut_model::machine::{ToolChangeStyle, TouchPlate};
 use fluut_model::{DefRef, MemStore};
+use fluut_path::{
+    AxisPos, CycleKind, CycleParams, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment,
+    ToolpathResult,
+};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
@@ -14,6 +19,7 @@ use fluut_post::{
     WarningKind, post, resolve_post,
 };
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
@@ -782,4 +788,146 @@ fn builtin_arc_forms_and_path_control() {
             assert!(p.options.contains_key(o), "{id}");
         }
     }
+}
+
+/// The reference program with its first Setup's toolpaths replaced by the
+/// tapping of three holes, with the links at their R plane and higher, then
+/// a short cut that must state its feed again (#86).
+fn tapping(job: &mut PostJob) {
+    let down = MotionInfo::new(Motion::Plunge, FeedRef::Plunge, 0.01);
+    let rapid = MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.01);
+    let at = |x: f64, z: f64| AxisPos::xyz(Point3::new(x, 0.0, z));
+    let tap = CycleParams {
+        kind: CycleKind::Tap,
+        top_z: 0.0,
+        depth_z: -12.0,
+        retract_z: 3.0,
+        peck: None,
+        dwell_s: None,
+    };
+    let mut segs = Vec::new();
+    let mut cur = at(50.0, 25.0);
+    for (x, z) in [
+        (50.0, 3.0),
+        (60.0, 3.0),
+        (60.0, 10.0),
+        (70.0, 10.0),
+        (70.0, 3.0),
+    ] {
+        let b = at(x, z);
+        segs.push(Segment::Line {
+            a: cur,
+            b,
+            m: rapid,
+        });
+        cur = b;
+        if z == 3.0 {
+            segs.push(Segment::Cycle {
+                at: b,
+                cycle: tap,
+                m: down,
+            });
+        }
+    }
+    segs.push(Segment::Line {
+        a: cur,
+        b: at(70.0, 25.0),
+        m: rapid,
+    });
+    let tps = &mut job.setups[0].toolpaths;
+    let cut = tps.remove(0);
+    let mut t = tps.remove(0);
+    t.name = "Tap M6".into();
+    t.tool.name = "M6 tap".into();
+    t.tool.diameter = 6.0;
+    t.spindle_rpm = 450.0;
+    t.tap_pitch = Some(1.0);
+    t.result = Arc::new(ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).expect("joined"));
+    *tps = vec![t, cut];
+}
+
+/// LinuxCNC's two ways to tap (#86, D18): G84 for a floating holder, the
+/// default, and G33.1 in step with the spindle.
+#[test]
+fn linuxcnc_taps() {
+    let s = builtin_store();
+    golden_job("linuxcnc-tap", &s, "fluut/linuxcnc", tapping, &[]);
+    let mut s = builtin_store();
+    s.insert_toml(
+        "id = 'test/rigid'\nversion = '1.0'\nextends = 'fluut/linuxcnc@1'\n\
+         [options.tapping]\nvalue = 'rigid'",
+    )
+    .unwrap();
+    golden_job("linuxcnc-tap-rigid", &s, "test/rigid", tapping, &[]);
+}
+
+/// Mach4-like: rigid tapping is G84.2, here with the feed per revolution
+/// (G95), which its guide advises where the spindle has feedback. UCCNC-like:
+/// G84 with the pitch as K, the whole depth as Q and no F.
+#[test]
+fn tapping_words() {
+    let s = leaf(
+        "test/tap-per-rev",
+        "[cycles]\ntap_feed = 'per_revolution'\n[blocks.cycle_tap]\nlines = \
+         ['[CYCLE_RETURN] G84.2 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]']",
+    );
+    golden_job("tap-per-revolution", &s, "test/tap-per-rev", tapping, &[]);
+    let s = leaf(
+        "test/tap-pitch",
+        "[blocks.cycle_tap]\nlines = ['[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] \
+         K[CYCLE_PITCH] Q[CYCLE_Q]']",
+    );
+    golden_job("tap-pitch-word", &s, "test/tap-pitch", tapping, &[]);
+}
+
+/// The built-in posts tap only where D18 says how the controller does.
+#[test]
+fn a_tap_is_refused_where_the_post_has_no_tapping_cycle() {
+    let s = builtin_store();
+    for id in ["fluut/gcode", "fluut/grbl"] {
+        let (cp, job) = reference(&s, id, tapping);
+        let e = post(&job, &cp).unwrap_err().to_string();
+        assert_eq!(
+            e,
+            "Setup \"Top\", toolpath \"Tap M6\": cannot post: tapping needs a post with a \
+             native tap cycle",
+            "{id}"
+        );
+    }
+}
+
+/// Masso-like (D18): G73, G81, G82 with P in milliseconds and G83 alone; the
+/// ream and the bore are expanded. Centroid-like: no G86, so its bore is G89.
+#[test]
+fn cycle_words_of_other_controllers() {
+    let s = leaf(
+        "test/masso-cycles",
+        "[blocks.cycle_spot]\nlines = ['[CYCLE_RETURN] G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] \
+         P[CYCLE_P_MS] [F]']\n[blocks.cycle_ream]\nmode = 'remove'\n\
+         [blocks.cycle_bore]\nmode = 'remove'",
+    );
+    let (cp, job) = reference(&s, "test/masso-cycles", |_| {});
+    let text = post(&job, &cp).unwrap().files.concat();
+    assert!(text.contains("G82 Z-6 R2 P500\n"), "{text}");
+    assert!(!text.contains("G85") && !text.contains("G86"), "{text}");
+    assert!(text.contains("G0 X110 Y0 Z2\nG1 Z-6\nG1 Z2\n"), "{text}");
+    let check = Checker::new(&cp.post);
+    assert!(check.line("G86 X0").is_err());
+    let s = leaf(
+        "test/centroid-cycles",
+        "[blocks.cycle_bore]\nlines = ['[CYCLE_RETURN] G89 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] \
+         P[CYCLE_P] [F]']",
+    );
+    let (cp, job) = reference(&s, "test/centroid-cycles", |_| {});
+    let text = post(&job, &cp).unwrap().files.concat();
+    assert!(text.contains("G99 G89 Z-6 R2 P0\n"), "{text}");
+    assert!(Checker::new(&cp.post).line("G86 X0").is_err());
+}
+
+/// The whole reference program with the cycles returning to the height they
+/// started from (G98).
+#[test]
+fn cycles_return_to_the_initial_height() {
+    let s = leaf("test/g98", "[options.cycle_return]\nvalue = 'initial'");
+    golden("cycles-g98", &s, "test/g98");
 }

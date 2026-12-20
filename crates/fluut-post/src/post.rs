@@ -491,11 +491,89 @@ pub enum CycleName {
     Bore,
 }
 
+impl CycleName {
+    pub const ALL: [CycleName; 7] = [
+        CycleName::Drill,
+        CycleName::Spot,
+        CycleName::Peck,
+        CycleName::ChipBreak,
+        CycleName::Tap,
+        CycleName::Ream,
+        CycleName::Bore,
+    ];
+
+    /// The name in `cycle.kind`.
+    pub fn as_str(self) -> &'static str {
+        // `cycle_` and the name make the block's.
+        &self.block()["cycle_".len()..]
+    }
+
+    /// The block with the controller's words for it. A post that gives it
+    /// lines declares the cycle (issue #86).
+    pub fn block(self) -> &'static str {
+        match self {
+            CycleName::Drill => "cycle_drill",
+            CycleName::Spot => "cycle_spot",
+            CycleName::Peck => "cycle_peck",
+            CycleName::ChipBreak => "cycle_chip_break",
+            CycleName::Tap => "cycle_tap",
+            CycleName::Ream => "cycle_ream",
+            CycleName::Bore => "cycle_bore",
+        }
+    }
+}
+
+/// What the F word of a tapping cycle counts (issue #86, D18 "G84 tap").
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TapFeed {
+    /// The feed that fits the spindle speed, speed x pitch, in the
+    /// program's own feed mode (G94).
+    #[default]
+    PerMinute,
+    /// The pitch itself: the engine writes G95 before the cycle and G94
+    /// after it.
+    PerRevolution,
+}
+
+/// The canned cycles. Which kinds the controller has is declared by their
+/// `cycle_<kind>` blocks, each in the controller's own words (issue #86).
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Cycles {
-    pub enabled: bool,
-    pub supported: Vec<CycleName>,
+    /// The kinds whose code does not stay in effect from hole to hole, or
+    /// that the controller repeats in full: the block is written at every
+    /// hole, with the tool at the R plane over it.
+    pub every_hole: Vec<CycleName>,
+    pub tap_feed: TapFeed,
+}
+
+/// The plane a canned cycle returns to between holes (issue #86).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum CycleReturn {
+    /// G99: the R plane.
+    RPlane,
+    /// G98: the height the tool had when the cycle started.
+    Initial,
+}
+
+impl CycleReturn {
+    pub const ALL: [CycleReturn; 2] = [CycleReturn::RPlane, CycleReturn::Initial];
+
+    /// The choice of the option `cycle_return`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CycleReturn::RPlane => "r_plane",
+            CycleReturn::Initial => "initial",
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            CycleReturn::RPlane => "G99",
+            CycleReturn::Initial => "G98",
+        }
+    }
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Deserialize)]
@@ -1031,7 +1109,7 @@ pub struct Park {
 
 /// The codes, words and forms the controller accepts that no other section
 /// declares (issue #87). A code another section covers is not listed here:
-/// `arcs` declares G2 and G3, `cycles.supported` the cycle codes,
+/// `arcs` declares G2 and G3, the `cycle_<kind>` blocks the cycle codes,
 /// `tool_change.styles` M6, `machine_moves.g53` G53 and so on (the list is
 /// [`crate::dialect::governed`]). The dialect check accepts the union of
 /// both and rejects everything else.
@@ -1078,8 +1156,13 @@ pub const PATH_MODES: [&str; 3] = ["none", "exact_stop", "blend"];
 /// The option with the largest deviation of a blend, mm; 0 for none given.
 pub const BLEND_TOLERANCE: &str = "blend_tolerance";
 
+/// The option that chooses the plane a canned cycle returns to (issue #86):
+/// a choice among [`CycleReturn`]. Its choices are the ones the controller
+/// has. Without the option, the R plane (G99).
+pub const CYCLE_RETURN: &str = "cycle_return";
+
 /// Block names (spec 05 §5.4.1).
-pub const EVENTS: [&str; 41] = [
+pub const EVENTS: [&str; 47] = [
     "program_start",
     "header",
     "path_control",
@@ -1117,7 +1200,13 @@ pub const EVENTS: [&str; 41] = [
     "cutter_comp_left",
     "cutter_comp_right",
     "cutter_comp_off",
-    "cycle_start",
+    "cycle_drill",
+    "cycle_spot",
+    "cycle_peck",
+    "cycle_chip_break",
+    "cycle_tap",
+    "cycle_ream",
+    "cycle_bore",
     "cycle_point",
     "cycle_end",
     "manual_nc",
@@ -1147,13 +1236,12 @@ pub const REQUIRED_BLOCKS: [&str; 3] = ["rapid", "feed", "program_end"];
 /// for or the stop and re-probe of a tool change, so the machine
 /// would cut something else without a word.
 pub fn noop_forbidden(name: &str) -> bool {
-    const BLOCKS: [&str; 14] = [
+    const BLOCKS: [&str; 13] = [
         "tool_pause",
         "spindle_prompt",
         "tool_probe",
         "tool_probe_cycle",
         "spline",
-        "cycle_start",
         "cycle_point",
         "cutter_comp_left",
         "cutter_comp_right",
@@ -1164,6 +1252,7 @@ pub fn noop_forbidden(name: &str) -> bool {
         "manual_nc",
     ];
     BLOCKS.contains(&name)
+        || CycleName::ALL.iter().any(|c| c.block() == name)
         || FIRST_EVENTS.contains(&name)
         || name
             .strip_prefix("first_")
@@ -1206,6 +1295,28 @@ fn path_control_errors(o: &PostOption) -> Vec<String> {
         .iter()
         .filter(|c| !PATH_MODES.contains(&c.as_str()))
         .map(|c| format!("options.{PATH_CONTROL}: `{c}` is not a path control ({list})"))
+        .collect()
+}
+
+/// The engine reads `cycle_return` as one of [`CycleReturn`].
+fn cycle_return_errors(o: &PostOption) -> Vec<String> {
+    use crate::options::OptionType;
+    let list = CycleReturn::ALL.map(CycleReturn::as_str);
+    if o.ty != Some(OptionType::Choice) {
+        return vec![format!(
+            "options.{CYCLE_RETURN} must be a choice: the engine reads it ({})",
+            list.join(", ")
+        )];
+    }
+    o.choices
+        .iter()
+        .filter(|c| !list.contains(&c.as_str()))
+        .map(|c| {
+            format!(
+                "options.{CYCLE_RETURN}: `{c}` is not a return plane ({})",
+                list.join(", ")
+            )
+        })
         .collect()
 }
 
@@ -1428,10 +1539,21 @@ impl Post {
         );
         need(self.rotary.enabled, &["rotary"], "rotary.enabled");
         need(
-            self.cycles.enabled,
-            &["cycle_start", "cycle_point", "cycle_end"],
-            "cycles.enabled",
+            CycleName::ALL
+                .iter()
+                .any(|c| self.declares_cycle(*c) && !self.cycles.every_hole.contains(c)),
+            &["cycle_point"],
+            "the cycle_ blocks",
         );
+        need(
+            CycleName::ALL.iter().any(|c| self.declares_cycle(*c)),
+            &["cycle_end"],
+            "the cycle_ blocks",
+        );
+        e.extend(self.cycle_errors());
+        if let Some(o) = self.options.get(CYCLE_RETURN) {
+            e.extend(cycle_return_errors(o));
+        }
         let a = &self.arcs;
         for form in CentreMode::ALL {
             // An R arc above 180 degrees has two centres.
@@ -1628,6 +1750,92 @@ impl Post {
                         ));
                     }
                 }
+            }
+        }
+        e
+    }
+
+    /// The post has the cycle `c`: its block has lines.
+    pub fn declares_cycle(&self, c: CycleName) -> bool {
+        self.blocks
+            .get(c.block())
+            .is_some_and(|b| !b.lines.is_empty())
+    }
+
+    /// The return planes the controller has (#86): the choices of the
+    /// option `cycle_return`, or the R plane without it.
+    pub fn cycle_returns(&self) -> Vec<CycleReturn> {
+        match self.options.get(CYCLE_RETURN) {
+            None => vec![CycleReturn::RPlane],
+            Some(o) => CycleReturn::ALL
+                .into_iter()
+                .filter(|r| o.choices.iter().any(|c| c == r.as_str()))
+                .collect(),
+        }
+    }
+
+    /// What the line of a cycle that sends the tool down must say (#86): a
+    /// word left out would be taken from an earlier cycle or be a default
+    /// of the controller, and the hole would be another than the
+    /// toolpath's.
+    fn cycle_errors(&self) -> Vec<String> {
+        let mut e = Vec::new();
+        let feed = self.words.get("F").and_then(|w| w.placeholder.as_deref());
+        for c in CycleName::ALL {
+            let name = c.block();
+            let Some(b) = self.blocks.get(name).filter(|b| !b.lines.is_empty()) else {
+                continue;
+            };
+            let mut need: Vec<(&[&str], &str)> = Vec::new();
+            // At every hole the engine puts the tool at the R plane itself,
+            // and the code goes back there.
+            if !self.cycles.every_hole.contains(&c) {
+                need.push((&["CYCLE_R"], "the R plane"));
+                need.push((
+                    &["CYCLE_RETURN"],
+                    "G98 or G99 by the option cycle_return; without it the controller \
+                     returns to whichever was set last",
+                ));
+            }
+            if matches!(c, CycleName::Peck | CycleName::ChipBreak) {
+                need.push((&["CYCLE_Q"], "the peck depth"));
+            }
+            let pitch = ["CYCLE_PITCH", "CYCLE_F", feed.unwrap_or("F")];
+            if c == CycleName::Tap {
+                need.push((&pitch, "the feed or the thread's pitch"));
+            }
+            let mut down = false;
+            for l in &b.lines {
+                let writes =
+                    |names: &[&str]| names.iter().any(|n| l.line.contains(&format!("[{n}]")));
+                for code in crate::dialect::codes_in(&l.line) {
+                    match code.as_str() {
+                        c @ ("G98" | "G99") => e.push(format!(
+                            "blocks.{name} writes {c}: write [CYCLE_RETURN] instead, which is \
+                             the return plane the engine counts on"
+                        )),
+                        c @ ("G93" | "G94" | "G95") => e.push(format!(
+                            "blocks.{name} writes {c}: the engine writes the feed mode; set \
+                             cycles.tap_feed = \"per_revolution\" for a tap in G95"
+                        )),
+                        _ => {}
+                    }
+                }
+                if !writes(&["CYCLE_Z"]) {
+                    continue;
+                }
+                down = true;
+                for (names, what) in need.iter().filter(|(names, _)| !writes(names)) {
+                    e.push(format!(
+                        "blocks.{name}: the line with [CYCLE_Z] does not write [{}] ({what})",
+                        names.join("] or [")
+                    ));
+                }
+            }
+            if !down {
+                e.push(format!(
+                    "blocks.{name} does not write [CYCLE_Z], the bottom of the hole"
+                ));
             }
         }
         e

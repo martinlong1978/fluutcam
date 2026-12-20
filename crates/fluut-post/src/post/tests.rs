@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::*;
+use crate::post::{CycleName, CycleReturn};
 use crate::resolve_post;
 use fluut_model::{DefRef, MemStore};
 
@@ -87,7 +88,10 @@ fn validation_errors() {
     has("[arcs]\nenabled=true", "`arc_cw`");
     has("[helix]\nenabled=true", "`helix_ccw`");
     has("[rotary]\nenabled=true", "`rotary`");
-    has("[cycles]\nenabled=true", "`cycle_point`");
+    has(
+        "[blocks.cycle_drill]\nlines=['[CYCLE_RETURN] G81 Z[CYCLE_Z] R[CYCLE_R]']",
+        "`cycle_point` is required (the cycle_ blocks)",
+    );
     has(
         "[arcs]\ncentre_mode='r'\nmax_sweep_deg={r=200}",
         "arcs.max_sweep_deg.r must be 0 to 180",
@@ -254,6 +258,8 @@ fn noop_on_a_block_that_moves_the_machine_is_invalid() {
         "first_feed",
         "arc_cw",
         "cycle_point",
+        "cycle_drill",
+        "cycle_tap",
         "cutter_comp_left",
         "rotary_index",
         "rotary_clamp",
@@ -729,4 +735,79 @@ fn text_form_declarations_are_checked() {
         "line_numbering.start must be <= line_numbering.maximum",
     );
     assert!(load("[comments]\nstyles = ['hash']").is_err());
+}
+
+/// A cycle block's line must give every word the hole depends on, and leave
+/// to the engine the codes it counts on (#86).
+#[test]
+fn a_cycle_block_says_what_the_hole_needs() {
+    const REST: &str = "[blocks.cycle_point]\nlines=['[X] [Y]']\n\
+        [blocks.cycle_end]\nlines=['G80']\n[words.F]\nprefix='F'\n";
+    let has = |block: &str, line: &str, needle: &str| {
+        let e = errors(&format!("{REST}[blocks.{block}]\nlines=['{line}']"));
+        assert!(e.iter().any(|m| m.contains(needle)), "{needle}: {e:?}");
+    };
+    has(
+        "cycle_drill",
+        "[CYCLE_RETURN] G81 R[CYCLE_R]",
+        "blocks.cycle_drill does not write [CYCLE_Z]",
+    );
+    has(
+        "cycle_drill",
+        "[CYCLE_RETURN] G81 Z[CYCLE_Z]",
+        "does not write [CYCLE_R]",
+    );
+    has(
+        "cycle_drill",
+        "G81 Z[CYCLE_Z] R[CYCLE_R]",
+        "does not write [CYCLE_RETURN]",
+    );
+    has(
+        "cycle_drill",
+        "G99 G81 Z[CYCLE_Z] R[CYCLE_R]",
+        "blocks.cycle_drill writes G99",
+    );
+    for kind in ["peck", "chip_break"] {
+        has(
+            &format!("cycle_{kind}"),
+            "[CYCLE_RETURN] G83 Z[CYCLE_Z] R[CYCLE_R]",
+            "does not write [CYCLE_Q]",
+        );
+    }
+    has(
+        "cycle_tap",
+        "[CYCLE_RETURN] G84 Z[CYCLE_Z] R[CYCLE_R]",
+        "does not write [CYCLE_PITCH] or [CYCLE_F] or [F]",
+    );
+    has(
+        "cycle_tap",
+        "[CYCLE_RETURN]G95G84 Z[CYCLE_Z] R[CYCLE_R] [F]",
+        "blocks.cycle_tap writes G95",
+    );
+    // Written at every hole, a tap needs neither the R plane nor the return.
+    let p = load(&format!(
+        "{REST}[cycles]\nevery_hole=['tap']\n\
+         [blocks.cycle_tap]\nlines=['G33.1 Z[CYCLE_Z] K[CYCLE_PITCH]']"
+    ))
+    .unwrap()
+    .post;
+    assert!(p.declares_cycle(CycleName::Tap));
+    assert!(!p.declares_cycle(CycleName::Drill));
+}
+
+/// The option `cycle_return` chooses among G98 and G99; its choices are the
+/// ones the controller has (#86).
+#[test]
+fn the_cycle_return_option_names_return_planes() {
+    let o = |ty: &str| format!("[options.cycle_return]\nhelp='h'\ndefault='initial'\n{ty}");
+    let e = errors(&o("type='choice'\nchoices=['initial','top']")).join("\n");
+    assert!(e.contains("`top` is not a return plane"), "{e}");
+    let e = errors(&o("type='text'")).join("\n");
+    assert!(e.contains("options.cycle_return must be a choice"), "{e}");
+    let p = load(&o("type='choice'\nchoices=['initial']")).unwrap().post;
+    assert_eq!(p.cycle_returns(), [CycleReturn::Initial]);
+    assert_eq!(
+        load("").unwrap().post.cycle_returns(),
+        [CycleReturn::RPlane]
+    );
 }

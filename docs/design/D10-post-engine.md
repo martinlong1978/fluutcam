@@ -104,12 +104,12 @@ As [S 05 §5.6]. Classification of a segment into an event:
 | Arc | `arc_cw` / `arc_ccw` by sweep sign seen from the plane normal (G17: +Z, G18: +Y, G19: +X) |
 | Helix | `helix_cw` / `helix_ccw` |
 | Rotary | `rotary` |
-| Cycle | `cycle_start` for the first in a run with equal parameters, then `cycle_point`; `cycle_end` after |
+| Cycle | `cycle_<kind>` for the first in a run with equal parameters, then `cycle_point`; `cycle_end` after |
 | Marker | `manual_nc` |
 
 Acceptance check before classification (`post.accepts(seg)`): arc plane in `arcs.planes`,
 radius in `[min_radius, max_radius]`, `arcs.enabled`, helix allowed, rotary allowed, spline
-(never in v1, OQ-07), cycle kind in `cycles.supported`. Rejected segments are linearized
+(never in v1, OQ-07), a `cycle_<kind>` block for the cycle. Rejected segments are linearized
 (`fluut-path::linearize(seg, seg.tol)`) or expanded (cycles → rapid/feed/dwell moves).
 
 Splitting: arcs above the `max_sweep_deg` of the centre form into equal parts, and arcs in the R
@@ -252,18 +252,27 @@ and make `Missing` safe with one file per tool or a pause with a Z re-probe.
 | spot (dwell) | G82 P | + dwell |
 | peck | G83 Q | repeated feed by Q, rapid out to R, rapid back to last depth − retract gap |
 | chip_break | G73 Q | feed by Q, short retract |
-| tap | G84 | feed to Z at pitch × rpm, reverse spindle, feed out (only if spindle reversal block exists, else error) |
-| ream / bore | G85 / G86 | feed in, feed out (or spindle stop + rapid out) |
+| tap | G84, G84.2, G33.1 | none: refused (spec 05 §5.5.4) |
+| ream / bore | G85 / G86 or G89 | feed in, feed out (a bore with G86: spindle stop and rapid out) |
 
-Codes live in the post's `cycle_start` / `cycle_point` blocks, not in the engine. The engine
-supplies `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]`, `[CYCLE_P]`, `[CYCLE_F]` placeholders.
+Codes live in the post's `cycle_<kind>` blocks and `cycle_point`, not in the engine (#86). A block
+with lines declares the kind. The engine supplies `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]`,
+`[CYCLE_P]`, `[CYCLE_P_MS]`, `[CYCLE_F]`, `[CYCLE_GAP]`, `[CYCLE_PITCH]` and `[CYCLE_RETURN]`. A
+kind in `cycles.every_hole` is written in full at each hole.
 
 While a cycle is in effect, rapids at or above the R plane are held back. At the next hole with
-equal parameters they are dropped for `cycle_point` only if every point lies on the straight move
-at the R plane from the last hole to this one, with the rotary axes still: the move the
-controller makes with G99. Any other link (higher, as with `retract_mode = "retract"`, or round
-something) writes `cycle_end`, the links as they are, and `cycle_start` again (#99). The posted
-program never moves lower than the toolpath.
+equal parameters they are dropped for `cycle_point` only if they are the moves the controller
+makes: with the rotary axes still, straight up from the R plane to the level the cycle returns to,
+straight across at it, and straight down. With G99 the level is the R plane, so every point lies
+on one line. With G98 (the option `cycle_return`) it is the height the tool had when the cycle
+started; the emitter looks one segment ahead and leaves out the rapid straight down to the R plane
+before a cycle, so that this height is the links'. Any other link writes `cycle_end`, the links as
+they are (from the R plane, to which the tool goes first unless the first link is straight up),
+and the cycle's block again (#99). The posted program never moves lower than the toolpath.
+
+A tap's feed is worked out from the speed as written and `ToolpathJob::tap_pitch`, never from a
+feed of the toolpath, and never clamped. F and the pitch get more decimals (at most 6) until their
+error over the depth is within 0.005 mm.
 
 ## 6. Importers (`fluut-post-import`)
 
@@ -345,7 +354,7 @@ Output settings: `comments.styles` from the post's own comment lines (`( … )`,
 form found, the most used first); a post with none that does not look like G-code is warned
 (`import.pp.comment_syntax`), because the provenance block (S 05 §5.9) is written in the first
 form. No `LINE_ENDING` → CR LF.
-`cycles.enabled = false` (Vectric posts have no cycle blocks; cycles are expanded).
+No `cycle_` blocks (Vectric posts have none; cycles are expanded, and tapping is refused).
 
 Refused (no file): `import.file.invalid` (NUL bytes; no `POST_NAME` and no blocks),
 `import.limit.*`, `import.pp.script`, `import.pp.units` (missing or not MM/INCHES),

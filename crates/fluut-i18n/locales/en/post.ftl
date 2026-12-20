@@ -94,6 +94,7 @@ post-reason-arc-too-short = it is too short for the post's decimals
 post-reason-arc-radius-check = rounded to the post's decimals, it fails the radius check (arcs.radius_tolerance)
 post-reason-splines = FluutCAM writes no spline codes
 post-reason-no-dwell-block = the post has no `dwell` block
+post-reason-tap-no-dwell = the post's tapping cycle has no word for a dwell (blocks.cycle_tap)
 post-reason-start-delay-no-dwell = the post has no `dwell` block, so the spindle start delay is left out
 post-reason-dwell-min = the controller's shortest dwell is { $min } s (dwell.min), so the dwell is longer than asked
 post-reason-dwell-max = the controller's longest dwell is { $max } s (dwell.max), so the dwell is shorter than asked

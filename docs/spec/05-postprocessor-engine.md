@@ -91,7 +91,7 @@ after        = { units = ["G54"] }
 `"remove"` leaves the block unset: the engine behaves as if the post had no such block and falls
 back (§5.5). `"noop"` declares that the block writes nothing: the block counts as set, and the
 engine does not fall back. A block whose output moves the machine or changes the cut (motion and
-`first_*` blocks, `cycle_start`, `cycle_point`, `cutter_comp_*`, `rotary_index`, `manual_nc`)
+`first_*` blocks, the `cycle_<kind>` blocks, `cycle_point`, `cutter_comp_*`, `rotary_index`, `manual_nc`)
 cannot be a no-op.
 
 Rules:
@@ -205,7 +205,7 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 | `feed_change` | feed value changes | `FEED_RATE_CHANGE` |
 | `dwell` | dwell | `DWELL_MOVE` |
 | `cutter_comp_left` / `cutter_comp_right` / `cutter_comp_off` | start / end of a pass with control or wear compensation (G41/G42/G40) | `CUTTER_COMP_LEFT/RIGHT/OFF` |
-| `cycle_start` | first hole of a drill toolpath: canned cycle with its parameters (G81/G82/G83/G73/G84/G85…) | — |
+| `cycle_drill` / `cycle_spot` / `cycle_peck` / `cycle_chip_break` / `cycle_tap` / `cycle_ream` / `cycle_bore` | first hole of a run of one kind (each hole, for a kind in `cycles.every_hole`): the canned cycle in the controller's words (§5.5.4, #86); not a no-op | — |
 | `cycle_point` | each further hole position | — |
 | `cycle_end` | after the last hole (G80) | — |
 | `manual_nc` | `manual_nc` toolpath: stop, optional stop, comment, dwell, pass-through | — |
@@ -303,9 +303,9 @@ linear_with_rotary = true                  # X/Z interpolated in the same line
 [spline]
 enabled = false                            # not in v1 (OQ-07)
 
-[cycles]                                   # canned drilling cycles
-enabled = true                             # false: expand to rapid/feed/dwell moves
-supported = ["drill", "spot", "peck", "chip_break", "tap", "ream", "bore"]
+[cycles]                                   # #86; the kinds are declared by their cycle_<kind> blocks
+every_hole = []                            # kinds whose block is written at every hole
+tap_feed   = "per_minute"                  # F of a tap: per_minute (G94) | per_revolution (G95)
 
 [tool_length]                              # #81
 method = "g43_h"                           # g43_h | g43_1 | none; default g43_h
@@ -378,9 +378,9 @@ Every move written differently from the toolpath is a warning (#91): splines as 
 helixes as lines when in a tilted plane, rapid, failing the radius check after rounding or too
 short for the decimals.
 
-A native canned cycle goes from hole to hole in a straight line at its R plane. It is used for
-that move only where the toolpath makes the same move; where the toolpath goes higher or round
-something, the cycle ends, the toolpath's links are written as they are and the cycle starts
+A native canned cycle goes from hole to hole in a straight line at the plane it returns to
+(§5.5.4). It is used for that move only where the toolpath makes the same move; where the toolpath
+goes at another height or round something, the cycle ends, the toolpath's links are written as they are and the cycle starts
 again (#99). The posted program never moves lower than the toolpath. An indexed Setup turned to
 an angle other than a whole number of turns is refused, naming the Setup, by a post with no
 rotary axis and no `rotary_index` block (#100); a Setup at 0 degrees posts with any post.
@@ -420,9 +420,9 @@ the project's unit, while the value stays in the declared one; another unit is s
 Settings-dependent controller behaviour (for example Mach3's
 dwell unit) is an option with the controller's documented default.
 
-The engine reads five options itself, where the post declares them: `o_number` (#79),
+The engine reads six options itself, where the post declares them: `o_number` (#79),
 `spindle_start_delay` (#83), `arc_form` (a choice of centre forms, which decides
-`arcs.centre_mode`), `path_control` (a choice of `none`, `exact_stop` and `blend`) and
+`arcs.centre_mode`), `cycle_return` (#86, §5.5.4), `path_control` (a choice of `none`, `exact_stop` and `blend`) and
 `blend_tolerance` (mm, converted to the controller's unit) (#85).
 
 ### 5.5.3 Dialect (#87)
@@ -447,7 +447,8 @@ percent       = false                      # a `%` line the post's own blocks wr
 
 The codes another declaration covers are accepted only where it declares them, and are not
 listed in `[dialect]` (`dialect::governed`): G2 and G3 (`arcs.enabled` or `helix.enabled`), the
-cycle codes, G98 and G99 (`cycles.supported`), G41 and G42 (the cutter compensation blocks), G43
+cycle codes (the `cycle_<kind>` blocks that write them), G98 and G99 (`options.cycle_return`), G95
+(`cycles.tap_feed`), G41 and G42 (the cutter compensation blocks), G43
 and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
 (`probe.g38_2`), G61, G61.1 and G64 (`path_control.codes`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
 G54.1 (`work_offsets`), the A and B words
@@ -464,6 +465,44 @@ and its additions apply. Codes compare by value (`G00` is `G0`); an added code a
 is kept once. Removing a code the list does not have, naming a code in both keys, or an
 `add_`/`remove_` key for another list is a merge error. Machine post overrides take the same
 keys (`"dialect.add_g_codes" = [...]`), applied after the post's layers.
+
+### 5.5.4 Canned cycles (#86)
+
+```toml
+[blocks.cycle_peck]
+lines = ["[CYCLE_RETURN] G83 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]"]
+```
+
+A post declares a cycle by giving its `cycle_<kind>` block lines, in the controller's own words.
+Any other kind is expanded into rapids, feeds and dwells, and so is one whose active lines do not
+write `[CYCLE_Z]`, or have no word for the dwell the toolpath asks for. Tapping is never expanded:
+it is refused, naming the Setup and the toolpath.
+
+- **Placeholders.** `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]` (the peck; for a tap the depth from the
+  R plane), `[CYCLE_P]` and `[CYCLE_P_MS]` (0 for no dwell), `[CYCLE_GAP]` (the back-off between
+  pecks: `chip_break_retract`, or 0.5 mm for a peck, and at most half the peck), `[CYCLE_F]`,
+  `[CYCLE_PITCH]` and `[CYCLE_RETURN]` (G98 or G99). Conditions read `cycle.kind` and
+  `cycle.dwell` (s).
+- **Validation.** Each line with `[CYCLE_Z]` also writes `[CYCLE_R]` and `[CYCLE_RETURN]` (not for
+  a kind in `cycles.every_hole`), `[CYCLE_Q]` for a peck or a chip break, and the feed or
+  `[CYCLE_PITCH]` for a tap. G93, G94, G95, G98 and G99 are not allowed as text in these blocks:
+  the engine writes the feed mode and counts on the return plane. `cycle_point` is required unless
+  every kind is in `every_hole`, and `cycle_end` always.
+- **Return plane.** The option `cycle_return` is a choice of `r_plane` (G99, the default) and
+  `initial` (G98); its choices are what the controller has. The heights between holes are the
+  toolpath's in both, and the same as in expanded moves. With G98 the engine leaves the last rapid
+  down to the R plane to the cycle, so that the cycle starts, and returns to, the height of the
+  links; links at another height end the cycle.
+- **`cycles.every_hole`.** Kinds whose block is written at every hole, for a code that does not
+  stay in effect (G33.1). The tool is at the R plane over the hole first, and the links are written
+  as moves.
+- **Tapping.** The feed is the spindle speed as the program writes it (clamped to
+  `spindle.min_rpm` and `max_rpm`, rounded as the S word) times the pitch. `cycles.tap_feed =
+  "per_revolution"` writes the pitch as F instead, between G95 and G94 lines of the engine. F and
+  the pitch get the decimals that keep the tap within 0.005 mm of its thread over the hole's
+  depth. Posting refuses a tap with no pitch or speed, on a spindle the program does not switch,
+  or with a feed above `feed.max` (it is not clamped). A dwell its lines cannot write is dropped
+  with the warning "dwells left out".
 
 ## 5.6 Emission algorithm
 

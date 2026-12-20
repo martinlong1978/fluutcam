@@ -17,7 +17,7 @@ mod tests;
 
 /// Built-in placeholders (spec 05 §5.4.2, D10 §5), used when no word of the
 /// same name is defined.
-pub const PLACEHOLDERS: [&str; 65] = [
+pub const PLACEHOLDERS: [&str; 68] = [
     "X",
     "Y",
     "Z",
@@ -71,6 +71,9 @@ pub const PLACEHOLDERS: [&str; 65] = [
     "CYCLE_P",
     "CYCLE_P_MS",
     "CYCLE_F",
+    "CYCLE_GAP",
+    "CYCLE_PITCH",
+    "CYCLE_RETURN",
     "COMMENT",
     "DWELL",
     "DWELL_MS",
@@ -102,6 +105,15 @@ pub struct CompiledLine {
     pub toks: Vec<Tok>,
     pub when: Option<Expr>,
     pub layer: Option<String>,
+}
+
+impl CompiledLine {
+    /// The line writes one of the words or placeholders `names`.
+    pub fn writes(&self, names: &[&str]) -> bool {
+        self.toks
+            .iter()
+            .any(|t| matches!(t, Tok::Word(k) | Tok::Placeholder(k) if names.contains(&k.as_str())))
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, thiserror::Error)]

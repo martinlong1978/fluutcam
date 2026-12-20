@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/arcs-r90)
-(Layers: fluut/gcode@1.8, test/arcs-r90@1.0)
-(Post hash: sha256:966f2f07c207fe23af388c6caa6315c8926a3a84794bc6e13e786df6cfd6cec0)
+(Layers: fluut/gcode@1.9, test/arcs-r90@1.0)
+(Post hash: sha256:8c55887a65e2602c9c9dbbb602d76c7cac3f4464ef71f1b702a64345bbca5ae8)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
@@ -85,7 +85,7 @@ G0 X110 Y0 Z2
 G99 G85 Z-6 R2
 G80
 G0 X120 Y0 Z2
-G99 G86 Z-6 R2
+G99 G86 Z-6 R2 P0
 G80
 G0 X120 Y0 Z25
 M9

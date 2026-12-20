@@ -92,9 +92,18 @@ fn a_code_another_declaration_covers_needs_that_declaration() {
     // grbl has no canned cycles, no M6 and only G43.1.
     let f = fault(&grbl, "G99 G81 X0 Y0 Z-1 R1 F100");
     assert_eq!(f.code, "G99");
-    assert!(f.why.contains("cycles.supported"), "{}", f.why);
+    assert!(f.why.contains("options.cycle_return"), "{}", f.why);
     let f = fault(&grbl, "G81 X0");
     assert_eq!(f.code, "G81");
+    assert!(f.why.contains("blocks.cycle_drill"), "{}", f.why);
+    // Tapping: LinuxCNC has G84 and G33.1, the root neither (#86).
+    for c in ["G84", "G33.1"] {
+        ok(&builtin("fluut/linuxcnc"), c);
+        let f = fault(&builtin("fluut/gcode"), c);
+        assert!(f.why.contains("blocks.cycle_tap"), "{}", f.why);
+    }
+    let f = fault(&builtin("fluut/linuxcnc"), "G95");
+    assert!(f.why.contains("cycles.tap_feed"), "{}", f.why);
     // Nor path control: it reads G61 and does nothing with it (#85).
     for c in ["G61", "G61.1", "G64"] {
         let f = fault(&grbl, c);

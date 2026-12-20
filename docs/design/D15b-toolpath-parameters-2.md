@@ -582,7 +582,7 @@ heights (per hole, §1.6); `machining_tolerance`, `output_arcs`, `stock_to_leave
 
 Drills holes with canned cycles: drill, spot, dwell, peck, chip-break, tap, ream, bore (D09
 §3.1). Holes come from cylindrical faces, with axis and depth exact from the B-rep (DC-01), or
-from circles. Hole type; the post emits `cycle_start`, `cycle_point`, `cycle_end`
+from circles. Hole type; the post emits `cycle_<kind>`, `cycle_point`, `cycle_end`
 [S 05 §5.4.1].
 
 **Common fields used:** item keys; all of `tool_params`; `drive_faces` (cylindrical faces; a
@@ -620,16 +620,15 @@ is its initial plane.
   (D/2) / tan(point angle / 2), so the full diameter reaches `bottom` (D09 §3.1).
 - **Cycles.** `peck` retracts to the R plane after each `peck_depth`; `chip_break` retracts by
   `chip_break_retract` only. `dwell_s` waits at the bottom. `tap` feeds at
-  `spindle_rpm × pitch`; `feed.cut` is not used for it (the feed is set at post time, class P
+  `spindle_rpm × pitch`, with the speed the post writes; `feed.cut` is not used for it (the feed is set at post time, class P
   as D15 §2.2). `ream` and `bore` feed out; `bore` dwells and stops the spindle as the post's
   cycle says.
-- **Retract mode.** `retract` returns to `heights.retract` between holes (G98); `feed` returns
-  to `heights.feed` (G99). A move between holes at the R plane that is blocked by the model is
+- **Retract mode.** `retract` returns to `heights.retract` between holes; `feed` returns
+  to `heights.feed`. The post writes both with G99 or G98 (spec 05 §5.5.4). A move between holes at the R plane that is blocked by the model is
   raised to the retract height.
 - **Order.** `shortest`: nearest neighbour then 2-opt from the point nearest the previous
   position (D08 §8.1). `selection`: the order of the drive selection.
-- **Expansion.** If the post has `cycles.enabled = false`, or the cycle is not in
-  `cycles.supported`, the post expands it into rapid, feed and dwell moves [S 05 §5.5].
+- **Expansion.** If the post has no `cycle_<kind>` block for the cycle (#86), the post expands it into rapid, feed and dwell moves [S 05 §5.5].
 
 #### Validation
 

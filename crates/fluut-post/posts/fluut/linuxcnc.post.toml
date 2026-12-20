@@ -2,7 +2,7 @@
 # after each tool change.
 format  = "fluut.post/1"
 id      = "fluut/linuxcnc"
-version = "1.4"
+version = "1.5"
 name    = "LinuxCNC"
 extends = "fluut/gcode@1"
 
@@ -26,6 +26,28 @@ default = "blend"
 
 [options.blend_tolerance]
 default = 0.01
+
+# Tapping (#86, D18). G84 feeds down at F, stops and reverses the spindle,
+# and feeds out: the tap needs a floating holder, since nothing ties the feed
+# to the spindle. G33.1 taps in step with the spindle, K per revolution, which
+# needs a spindle encoder; it is one move, from the R plane and back, so a tap
+# is written in full at every hole.
+[cycles]
+every_hole = ["tap"]
+
+[options.tapping]
+type    = "choice"
+choices = ["floating", "rigid"]
+default = "floating"
+label   = "Tapping"
+choice_labels = { floating = "Floating holder (G84)", rigid = "Rigid (G33.1)" }
+help    = "How the program taps a thread. Floating holder: the feed is worked out from the spindle speed and the pitch, and a tap holder that gives takes up the difference. Rigid: the feed follows the spindle, which needs a spindle encoder set up in LinuxCNC."
+
+[blocks.cycle_tap]
+lines = [
+  { id = "floating", when = "option.tapping == 'floating'", line = "[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" },
+  { id = "rigid", when = "option.tapping == 'rigid'", line = "G33.1 Z[CYCLE_Z] K[CYCLE_PITCH]" },
+]
 
 # M6 does not apply the tool's length on LinuxCNC: G43 H does (#81). A tool
 # touch off is kept in the tool table, so G43 applies it too (#80).
