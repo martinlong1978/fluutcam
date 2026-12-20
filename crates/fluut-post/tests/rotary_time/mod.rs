@@ -91,9 +91,40 @@ fn code(line: &str) -> String {
 /// in inverse time without F or without a move, a canned cycle, tool change
 /// or program end in inverse time.
 pub fn read(program: &str, letter: char) -> Vec<Cut> {
+    scan(program, Some(letter), false).0
+}
+
+/// A line that cuts, as the controller runs it (#119).
+#[derive(Clone, Debug)]
+pub struct Cutting {
+    /// Index of the line in its file, and its text.
+    pub line: usize,
+    pub text: String,
+    /// The feed in effect on the line, as written: units per minute, or
+    /// 1/min in G93.
+    pub feed: f64,
+    pub inverse: bool,
+    /// Millimetres per program unit.
+    pub unit: f64,
+}
+
+/// Reads one file as a program of its own and returns every line that cuts
+/// (a G1, G2 or G3 move), with the feed in effect on it. Panics where the
+/// file is not safe to run on its own: a cut without a feed, a move before
+/// any G0 to G3, an arc before the plane is set, a cut with the spindle not
+/// started, or a canned cycle without a feed. `letter`: the rotary axis,
+/// if the post has one.
+pub fn read_cuts(program: &str, letter: Option<char>) -> Vec<Cutting> {
+    scan(program, letter, true).1
+}
+
+fn scan(program: &str, letter: Option<char>, strict: bool) -> (Vec<Cut>, Vec<Cutting>) {
     let mut mode: Option<Mode> = None;
     let mut unit = None;
-    let mut motion = 0;
+    let mut motion = -1;
+    let mut plane = false;
+    let mut spindle = false;
+    let mut cutting = Vec::new();
     // The feed in effect; none after a change of mode.
     let mut feed: Option<f64> = None;
     let mut at: [Option<f64>; 4] = [None; 4];
@@ -119,6 +150,9 @@ pub fn read(program: &str, letter: char) -> Vec<Cut> {
                     }
                     mode = Some(new);
                 }
+                'G' if v == 17.0 || v == 18.0 || v == 19.0 => plane = true,
+                'M' if v == 3.0 || v == 4.0 => spindle = true,
+                'M' if v == 5.0 => spindle = false,
                 'G' if v == 20.0 => unit = Some(25.4),
                 'G' if v == 21.0 => unit = Some(1.0),
                 'G' if (0.0..=3.0).contains(&v) => motion = v as i32,
@@ -139,7 +173,7 @@ pub fn read(program: &str, letter: char) -> Vec<Cut> {
                         'X' => 0,
                         'Y' => 1,
                         'Z' => 2,
-                        _ if l == letter => 3,
+                        _ if Some(l) == letter => 3,
                         _ => continue,
                     };
                     moves = true;
@@ -168,8 +202,20 @@ pub fn read(program: &str, letter: char) -> Vec<Cut> {
             continue;
         }
         let from = std::mem::replace(&mut at, to);
+        if strict && motion < 0 {
+            fail("a move before G0, G1, G2 or G3");
+        }
+        if strict && motion == 81 && feed.is_none() {
+            fail("a canned cycle without a feed");
+        }
         if motion == 0 || motion == 81 {
             continue;
+        }
+        if strict && matches!(motion, 2 | 3) && !plane {
+            fail("an arc before the plane is set");
+        }
+        if strict && !spindle {
+            fail("a cut with the spindle not started");
         }
         let Some(mode) = mode else {
             fail("a cut before the feed mode is set")
@@ -180,6 +226,13 @@ pub fn read(program: &str, letter: char) -> Vec<Cut> {
         if feed.is_none() {
             fail("a cut without a feed after a change of feed mode");
         }
+        cutting.push(Cutting {
+            line,
+            text: text.clone(),
+            feed: feed.unwrap(),
+            inverse: mode == Mode::Inverse,
+            unit: unit.unwrap_or(1.0),
+        });
         let (Some(p), Some(q)) = (known(from), known(to)) else {
             continue;
         };
@@ -203,7 +256,7 @@ pub fn read(program: &str, letter: char) -> Vec<Cut> {
             tip: tip_way(p, q),
         });
     }
-    cuts
+    (cuts, cutting)
 }
 
 fn known(p: [Option<f64>; 4]) -> Option<[f64; 4]> {
@@ -299,4 +352,51 @@ pub fn within_one_percent(name: &str, f: &Found) {
     assert!(f.cuts > 0, "{name}: no cut turns the axis");
     assert!(f.faster <= 1.01, "{name}: {f:?}");
     assert!(f.slower <= 1.01, "{name}: {f:?}");
+}
+
+/// A move of a file read on its own: whether it cuts (G1 to G3), where it
+/// goes (X, Y, Z in program units, as the controller keeps them), whether the
+/// spindle runs at that line and the text of the line (#119).
+#[derive(Clone, Debug)]
+pub struct Move {
+    pub line: usize,
+    pub cuts: bool,
+    pub to: [Option<f64>; 3],
+    pub spindle: bool,
+    pub text: String,
+}
+
+/// Every G0 to G3 move of one file with its modal position. A move with no
+/// G word uses the motion before it.
+pub fn read_moves(program: &str) -> Vec<Move> {
+    let (mut motion, mut at, mut spindle) = (-1, [None; 3], false);
+    let mut out = Vec::new();
+    for (line, text) in program.lines().enumerate() {
+        let text = code(text);
+        let mut moved = false;
+        for w in text.split_whitespace() {
+            let (l, v) = w.split_at(1);
+            let Ok(v) = v.parse::<f64>() else { continue };
+            match l {
+                "G" if (0.0..=3.0).contains(&v) => motion = v as i32,
+                "M" if v == 3.0 || v == 4.0 => spindle = true,
+                "M" if v == 5.0 => spindle = false,
+                "X" | "Y" | "Z" => {
+                    at["XYZ".find(l).unwrap()] = Some(v);
+                    moved = true;
+                }
+                _ => {}
+            }
+        }
+        if moved && motion >= 0 {
+            out.push(Move {
+                line,
+                cuts: motion > 0,
+                to: at,
+                spindle,
+                text,
+            });
+        }
+    }
+    out
 }

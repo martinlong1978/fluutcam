@@ -538,7 +538,7 @@ min     = 0
 help    = "Program number, written as O<n> at the start of the program."
 ```
 
-Each file then starts with `%`, `O1234` (when the option is more than 0), the `program_start` lines and the FluutCAM comments, and ends with the footer, the end code and `%`. The `%` and `O` lines never get a line number. A post with `[words.O]` formats the number with it, for example `pad_width = 4` writes `O0012`. When a post splits a long program into several files, each file is a whole program with its own frame, and each next file gets the next program number. The built-in posts write no `%` and no program number: LinuxCNC and grbl read an `O` word as the start of a subroutine.
+Each file then starts with `%`, `O1234` (when the option is more than 0), the `program_start` lines and the FluutCAM comments, and ends with the footer, the end code and `%`. The `%` and `O` lines never get a line number. A post with `[words.O]` formats the number with it, for example `pad_width = 4` writes `O0012`. When a post splits a long program into several files, each file is a whole program with its own frame, and each next file gets the next program number. Each file also stands on its own: its first cut writes the feed, and its first moves write their motion code, plane and axis words again, even where the file before ended at the same feed. A file that ends for size first rises to the clearance height of the toolpath, so the spindle stops with the tool clear of the stock; the next file moves to the start of its first pass over the stock and then down to it, before it cuts. The built-in posts write no `%` and no program number: LinuxCNC and grbl read an `O` word as the start of a subroutine.
 
 ### Arcs and helixes
 
