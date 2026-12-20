@@ -116,14 +116,20 @@ impl TreeVm {
             };
         };
         let calculating = calculating(running);
+        let resolved = fluut_model::setup::resolve_all(&s.project);
         let setups = s
             .project
             .setups
             .iter()
-            .map(|st| SetupRow {
+            .zip(&resolved)
+            .map(|(st, rs)| SetupRow {
                 id: st.id.clone(),
                 label: data(&st.name),
-                detail: data(st.kind.map_or("", |k| k.as_str())),
+                // The kind may be inherited (#113).
+                detail: data(
+                    rs.as_ref()
+                        .map_or_else(|_| st.kind.map_or("", |k| k.as_str()), |r| r.kind.as_str()),
+                ),
                 selected: *sel == Selection::Setup(st.id.clone()),
                 toolpaths: st
                     .toolpaths
@@ -414,6 +420,15 @@ mod tests {
             t.empty.as_deref(),
             Some("Open a project to see its Setups and toolpaths.")
         );
+    }
+
+    /// A Setup that inherits its kind shows the inherited kind (#113).
+    #[test]
+    fn an_inherited_kind_shows_in_the_browser() {
+        let j = opened("flipside");
+        let t = TreeVm::new(j.snapshot.as_deref(), None, &Selection::None);
+        let kinds: Vec<_> = t.setups.iter().map(|s| s.detail.as_str()).collect();
+        assert_eq!(kinds, ["indexed", "indexed"]);
     }
 
     #[test]

@@ -946,3 +946,20 @@ fn the_default_worker_leaves_no_journal_beside_a_sample() {
     let journal = fluut_model::journal::journal_path(&project("block"));
     assert!(!journal.exists(), "{} was written", journal.display());
 }
+
+/// A Setup based on another takes its material from it, so the tool's
+/// preset for that material fills the fields the toolpath leaves empty
+/// (#113). "Bottom" of the flipside project sets no material itself.
+#[test]
+fn an_inherited_material_gives_the_toolpath_its_preset() {
+    let j = opened("flipside");
+    let s = j.snapshot.clone().unwrap();
+    assert_eq!(s.project.setup("s2").unwrap().material, None);
+    for t in ["t3", "t4"] {
+        assert!(
+            s.diagnostics(t).iter().all(|d| d.code != "param.required"),
+            "{t}: {:?}",
+            s.diagnostics(t)
+        );
+    }
+}
