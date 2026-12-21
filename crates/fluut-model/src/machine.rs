@@ -74,6 +74,9 @@ pub struct RotaryAxis {
     /// `[min, max]` in degrees; empty when unlimited.
     #[serde(default)]
     pub limits_deg: Vec<f64>,
+    /// The highest speed of the axis, rev/min; `None` when the machine
+    /// gives none, and the controller's own limit is all there is (#118).
+    pub max_rpm: Option<f64>,
 }
 
 impl RotaryAxis {
@@ -83,6 +86,9 @@ impl RotaryAxis {
         let given = |c: &Option<String>| c.as_ref().is_some_and(|c| !c.trim().is_empty());
         if given(&self.clamp) != given(&self.unclamp) {
             return Some("a clamp code needs an unclamp code, and an unclamp code a clamp code");
+        }
+        if self.max_rpm.is_some_and(|v| !(v > 0.0 && v.is_finite())) {
+            return Some("max_rpm is a speed above 0, in rev/min");
         }
         [&self.clamp, &self.unclamp]
             .into_iter()

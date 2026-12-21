@@ -357,3 +357,26 @@ fn tool_entries_name_their_layer_and_file_in_replacement_order() {
         .unwrap();
     assert_eq!(got.name, "from project");
 }
+
+/// The highest speed of a rotary axis is a speed above 0 in rev/min (#118).
+#[test]
+fn a_rotary_axis_may_give_its_highest_speed() {
+    let load = |speed: &str| {
+        let mut l = builtin();
+        let text = format!(
+            "format = 'fluut.machine/1'\nid = 'user/m'\nversion = '1.0'\nname = 'M'\n\
+             [[axis.rotary]]\nname = 'A'\nparallel_to = 'X'\ncentre = [0, 0, 0]\n\
+             continuous = true\n{speed}"
+        );
+        l.add(DefKind::Machine, LayerKind::User, "m", &text)
+            .unwrap();
+        l.machine(&r("user/m@1")).map_err(|e| e.to_string())
+    };
+    assert_eq!(load("").unwrap().fields.axis.rotary[0].max_rpm, None);
+    let m = load("max_rpm = 12.5").unwrap();
+    assert_eq!(m.fields.axis.rotary[0].max_rpm, Some(12.5));
+    for bad in ["max_rpm = 0", "max_rpm = -3"] {
+        let e = load(bad).unwrap_err();
+        assert!(e.contains("max_rpm"), "{bad}: {e}");
+    }
+}

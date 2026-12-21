@@ -61,6 +61,7 @@ fn axis_a() -> RotaryAxis {
         clamp: None,
         unclamp: None,
         limits_deg: Vec::new(),
+        max_rpm: None,
     }
 }
 
@@ -157,11 +158,13 @@ fn rotary_axes_are_written_added_and_removed() {
     b.limits_deg = vec![-90.0, 90.0];
     b.direction = Direction::LeftHand;
     b.clamp = Some("M10".into());
+    b.max_rpm = Some(20.0);
     b.unclamp = Some("M11".into());
     s.rotary = vec![axis_a(), b];
     let out = write(text, &s, None).unwrap();
     assert_eq!(out.matches("[[axis.rotary]]").count(), 2, "{out}");
     assert!(out.contains("limits_deg = [-90, 90]"), "{out}");
+    assert!(out.contains("max_rpm = 20"), "{out}");
     assert!(out.contains("direction = \"left_hand\""), "{out}");
     assert_eq!(spec_of(&out, "user/m@1"), s);
     // One axis less, and the clamp codes of the first.
