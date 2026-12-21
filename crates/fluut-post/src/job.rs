@@ -122,6 +122,9 @@ pub struct RotaryOut {
     /// The codes that hold the axis and let it go, where it has a clamp.
     pub clamp: Option<String>,
     pub unclamp: Option<String>,
+    /// The highest speed of the axis, rev/min (#118): no rotary line of a
+    /// cut is written to turn it faster.
+    pub max_rpm: Option<f64>,
 }
 
 /// A machine file with no settings: one file per tool, with a re-probe.

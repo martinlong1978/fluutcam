@@ -351,7 +351,7 @@ impl Capability {
             Capability::Arcs => &[WarningKind::ArcsAsLines],
             Capability::Helix => &[WarningKind::HelixesAsLines],
             Capability::Splines => &[WarningKind::SplinesAsLines],
-            Capability::RotaryFeed => &[WarningKind::RotaryCutsFaster],
+            Capability::RotaryFeed => &[WarningKind::RotaryCutsFaster, WarningKind::RotarySpeedLimited],
             Capability::Dwell => &[WarningKind::DwellsDropped],
             Capability::DwellRange => &[WarningKind::DwellsClamped],
             Capability::ManualNc => &[WarningKind::ManualNcDropped],
@@ -399,6 +399,9 @@ pub enum WarningKind {
     /// The controller runs a rotary cut faster than the toolpath means:
     /// the post writes the feed as it is (#116).
     RotaryCutsFaster,
+    /// A rotary cut was given a longer time, to keep the axis within its
+    /// highest speed (#118).
+    RotarySpeedLimited,
     DwellsDropped,
     /// A dwell outside the controller's range was written at its limit
     /// (#83).
@@ -450,12 +453,13 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 24] = [
+    pub const ALL: [WarningKind; 25] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
         WarningKind::SplinesAsLines,
         WarningKind::RotaryCutsFaster,
+        WarningKind::RotarySpeedLimited,
         WarningKind::DwellsDropped,
         WarningKind::DwellsClamped,
         WarningKind::ManualNcDropped,
@@ -486,6 +490,7 @@ impl WarningKind {
             WarningKind::HelixesAsLines => "helixes_as_lines",
             WarningKind::SplinesAsLines => "splines_as_lines",
             WarningKind::RotaryCutsFaster => "rotary_cuts_faster",
+            WarningKind::RotarySpeedLimited => "rotary_speed_limited",
             WarningKind::DwellsDropped => "dwells_dropped",
             WarningKind::DwellsClamped => "dwells_clamped",
             WarningKind::ManualNcDropped => "manual_nc_dropped",

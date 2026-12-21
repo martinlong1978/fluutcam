@@ -25,6 +25,9 @@ post-warning-splines_as_lines-many = { $count } moves
 post-warning-rotary_cuts_faster = rotary cuts faster than the toolpath
 post-warning-rotary_cuts_faster-one = 1 cut
 post-warning-rotary_cuts_faster-many = { $count } cuts
+post-warning-rotary_speed_limited = rotary cuts slowed to the axis limit
+post-warning-rotary_speed_limited-one = 1 line
+post-warning-rotary_speed_limited-many = { $count } lines
 post-warning-dwells_dropped = dwells left out
 post-warning-dwells_dropped-one = 1 dwell
 post-warning-dwells_dropped-many = { $count } dwells
@@ -128,3 +131,4 @@ post-reason-comment-nesting = the controller does not nest comments (comments.ne
 post-reason-comment-unpaired = a parenthesis in the text has no partner, so it would end the comment early
 post-reason-characters = the controller reads only some characters (output.characters = "{ $characters }"), so the others are written with the nearest it reads
 post-reason-line-number-max = the controller's highest line number is { $max } (line_numbering.maximum)
+post-reason-rotary-speed-limited = near the rotary axis the feed would turn it faster than the machine's highest speed, { $limit } rev/min: each such line is given a longer time, so the cut takes longer than the toolpath's feed alone says

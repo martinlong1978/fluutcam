@@ -120,6 +120,14 @@ pub fn kinematics(m: &Machine) -> Kinematics {
     if let Some(f) = m.fields.feed.max_rapid.filter(|f| *f > 0.0) {
         k.rapid = [f; 3];
     }
+    k.max_rotary_rpm = m
+        .fields
+        .axis
+        .rotary
+        .iter()
+        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
+        .and_then(|a| a.max_rpm)
+        .filter(|v| *v > 0.0);
     k
 }
 
@@ -315,5 +323,32 @@ fn group_diagnostic(sim: &Simulation, fs: &[&fluut_sim::Finding]) -> Diagnostic 
     match sim.toolpaths.get(f.toolpath) {
         Some(c) => d.on(&c.id),
         None => d,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fluut_model::{DefRef, MemStore};
+
+    fn of(extra: &str) -> Kinematics {
+        let mut s = MemStore::new();
+        for (_, t) in fluut_model::machine::BUILTIN_MACHINES {
+            s.insert_toml(t).unwrap();
+        }
+        s.insert_toml(&format!(
+            "format = 'fluut.machine/1'\nid = 'user/m'\nversion = '1.0'\nname = 'M'\n\
+             [[axis.rotary]]\nname = 'A'\nparallel_to = 'X'\ncentre = [0, 0, 0]\n\
+             continuous = true\n{extra}"
+        ))
+        .unwrap();
+        kinematics(&Machine::resolve(&s, &DefRef::parse("user/m@1").unwrap()).unwrap())
+    }
+
+    /// The estimate takes the axis speed from the machine (#118).
+    #[test]
+    fn the_estimate_takes_the_rotary_speed_of_the_machine() {
+        assert_eq!(of("").max_rotary_rpm, None);
+        assert_eq!(of("max_rpm = 12").max_rotary_rpm, Some(12.0));
     }
 }

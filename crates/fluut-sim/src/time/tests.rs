@@ -152,3 +152,50 @@ fn dwell_stop_and_factor() {
         2.0 * (0.2 + 9.0 / 10.0) + 2.5,
     );
 }
+
+/// A cut of the rotary axis at a radius of 1 mm: 90 degrees are 1.5708 mm of
+/// way on the part.
+fn turn(radius: f64) -> Segment {
+    let at = |a: f64| AxisPos {
+        xyz: Point3::new(0.0, 0.0, radius),
+        a: Some(a),
+        b: None,
+    };
+    Segment::Rotary {
+        a: at(0.0),
+        b: at(90.0),
+        radius,
+        m: MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01),
+    }
+}
+
+/// The highest speed of the rotary axis lengthens a turn that would be
+/// faster (#118), as the post does.
+#[test]
+fn the_rotary_axis_speed_limit_lengthens_a_turn() {
+    let f = Feeds::all(1000.0);
+    let free = Kinematics::uniform(6000.0, 6000.0, None);
+    // 1000 mm/min at a radius of 1 mm is 159 rev/min: 90 degrees take
+    // 1.5708 mm / 1000 mm/min.
+    close(estimate(&[turn(1.0)], &f, &free), 1.570_796_326_794_897 / 1000.0 * 60.0);
+    // At 30 rev/min a quarter turn takes 0.5 s.
+    let k = Kinematics {
+        max_rotary_rpm: Some(30.0),
+        ..free
+    };
+    close(estimate(&[turn(1.0)], &f, &k), 0.5);
+    // Far from the axis the feed is the slower: nothing changes.
+    close(
+        estimate(&[turn(100.0)], &f, &k),
+        estimate(&[turn(100.0)], &f, &free),
+    );
+    // A rapid is not a cut.
+    let mut rapid_turn = turn(1.0);
+    if let Segment::Rotary { m, .. } = &mut rapid_turn {
+        *m = MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.01);
+    }
+    close(
+        estimate(&[rapid_turn.clone()], &f, &k),
+        estimate(&[rapid_turn], &f, &free),
+    );
+}

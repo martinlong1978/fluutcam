@@ -2197,6 +2197,7 @@ fn rotary_out(m: &Machine) -> RotaryOut {
         reversed: a.direction == Direction::LeftHand,
         clamp: code(&a.clamp),
         unclamp: code(&a.unclamp),
+        max_rpm: a.max_rpm,
     }
 }
 
