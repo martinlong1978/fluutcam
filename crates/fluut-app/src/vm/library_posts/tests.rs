@@ -205,7 +205,7 @@ fn a_project_post_is_renamed_and_deleted_and_a_built_in_one_is_not() {
     let mine = named(&rows, "shop/mine", LayerKind::Project);
     assert_eq!(destinations(mine), [Destination::User]);
     rename(mine, "  Shop mill  ").unwrap();
-    let text = std::fs::read_to_string(&mine.file.clone().unwrap()).unwrap();
+    let text = std::fs::read_to_string(mine.file.clone().unwrap()).unwrap();
     assert!(text.contains("name    = \"Shop mill\"") || text.contains("name = \"Shop mill\""));
     assert!(text.contains("# A shop post.") && text.contains("id      = \"shop/mine\""));
     assert!(rename(mine, "   ").is_err());

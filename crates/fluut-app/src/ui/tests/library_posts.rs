@@ -17,7 +17,7 @@ fn open_window(h: &mut Harness<'static, State>) {
 
 #[test]
 fn posts_lists_every_post_with_layer_version_axes_and_the_untested_badge() {
-    let (mut h, _, _) = opened_with("posts-list", false, &[]);
+    let (mut h, _, _) = opened_with("p_list", false, &[]);
     open_window(&mut h);
     see(&h, "RS-274/NGC G-code");
     see(&h, "fluut/gcode@1 · Built-in");
@@ -36,7 +36,7 @@ fn posts_lists_every_post_with_layer_version_axes_and_the_untested_badge() {
 
 #[test]
 fn a_built_in_post_is_read_only_and_copied_to_the_project() {
-    let (mut h, dir, _) = opened_with("posts-copy", false, &[]);
+    let (mut h, dir, _) = opened_with("p_copy", false, &[]);
     open_window(&mut h);
     see(
         &h,
@@ -58,14 +58,14 @@ fn a_built_in_post_is_read_only_and_copied_to_the_project() {
 
 #[test]
 fn without_a_user_folder_the_user_copy_button_is_disabled() {
-    let (mut h, _, _) = opened_with("posts-no-user", false, &[]);
+    let (mut h, _, _) = opened_with("p_no-user", false, &[]);
     open_window(&mut h);
     assert!(!enabled(&h, "Make a copy in the user folder"));
 }
 
 #[test]
 fn a_project_post_is_copied_to_the_user_folder() {
-    let (mut h, _, user) = opened_with("posts-user-copy", true, &[]);
+    let (mut h, _, user) = opened_with("p_user-copy", true, &[]);
     open_window(&mut h);
     click(&mut h, "Shop four axes");
     h.run_steps(3);
@@ -82,7 +82,7 @@ fn a_project_post_is_copied_to_the_user_folder() {
 
 #[test]
 fn a_project_post_is_renamed_and_the_id_stays() {
-    let (mut h, dir, _) = opened_with("posts-rename", false, &[]);
+    let (mut h, dir, _) = opened_with("p_rename", false, &[]);
     open_window(&mut h);
     click(&mut h, "Shop four axes");
     h.run_steps(3);
@@ -117,7 +117,7 @@ fn a_project_post_is_renamed_and_the_id_stays() {
 
 #[test]
 fn a_project_post_opens_in_the_text_editor_and_reload_reads_it_again() {
-    let (mut h, dir, _) = opened_with("posts-editor", false, &[]);
+    let (mut h, dir, _) = opened_with("p_editor", false, &[]);
     open_window(&mut h);
     click(&mut h, "Shop four axes");
     h.run_steps(3);
@@ -141,7 +141,7 @@ fn a_project_post_opens_in_the_text_editor_and_reload_reads_it_again() {
 
 #[test]
 fn a_project_post_is_deleted_after_asking() {
-    let (mut h, dir, _) = opened_with("posts-delete", false, &[]);
+    let (mut h, dir, _) = opened_with("p_delete", false, &[]);
     open_window(&mut h);
     click(&mut h, "Shop four axes");
     h.run_steps(3);
@@ -163,7 +163,7 @@ fn a_project_post_is_deleted_after_asking() {
 
 #[test]
 fn a_post_that_does_not_load_shows_the_loaders_message_with_its_line() {
-    let (mut h, dir, _) = opened_with("posts-broken", false, &[]);
+    let (mut h, dir, _) = opened_with("p_broken", false, &[]);
     std::fs::write(
         dir.join("posts/broken.post.toml"),
         "format = \"fluut.post/1\"\nid = \"shop/broken\"\nversion = [\n",

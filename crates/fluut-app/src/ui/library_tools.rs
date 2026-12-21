@@ -242,10 +242,7 @@ fn list(
     rows: &[LibraryRow],
     selected: Option<&Selected>,
     user: bool,
-) -> (
-    Option<(String, Option<String>)>,
-    Option<(usize, Destination)>,
-) {
+) -> (Option<Pick>, Option<(usize, Destination)>) {
     let mut pick = None;
     let mut copy = None;
     egui::ScrollArea::vertical()
@@ -348,6 +345,9 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// A library, and perhaps one of its tools, chosen in the list.
+type Pick = (String, Option<String>);
+
 /// What the right side asked for in one frame.
 #[derive(Default)]
 struct Asked {
@@ -357,7 +357,7 @@ struct Asked {
     add: Option<usize>,
     delete: Option<Selected>,
     cancel_delete: bool,
-    pick: Option<(String, Option<String>)>,
+    pick: Option<Pick>,
 }
 
 /// The window, while it is open.

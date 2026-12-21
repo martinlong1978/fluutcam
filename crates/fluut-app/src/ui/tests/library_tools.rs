@@ -66,7 +66,7 @@ const MINE: &str = "format = \"fluut.tools/1\"\nid = \"shop\"\nname = \"The user
 
 #[test]
 fn tools_lists_every_library_with_its_layer_and_marks_a_replaced_one() {
-    let (mut h, _, _) = opened_with("tools-list", true, &[("tools/mine.toml", MINE)]);
+    let (mut h, _, _) = opened_with("t_list", true, &[("tools/mine.toml", MINE)]);
     open_window(&mut h);
     see(&h, "Starter tools");
     see(&h, "Test shop");
@@ -87,7 +87,7 @@ fn tools_lists_every_library_with_its_layer_and_marks_a_replaced_one() {
 
 #[test]
 fn a_built_in_library_is_read_only_and_copied_to_the_project() {
-    let (mut h, dir, _) = opened_with("tools-copy", false, &[]);
+    let (mut h, dir, _) = opened_with("t_copy", false, &[]);
     open_window(&mut h);
     // The first library is the built-in one.
     see(
@@ -115,7 +115,7 @@ fn a_built_in_library_is_read_only_and_copied_to_the_project() {
 
 #[test]
 fn without_a_user_folder_the_user_copy_buttons_are_disabled() {
-    let (mut h, _, _) = opened_with("tools-no-user", false, &[]);
+    let (mut h, _, _) = opened_with("t_no-user", false, &[]);
     open_window(&mut h);
     assert!(!enabled(&h, "Make a copy in the user folder"));
     assert!(enabled(&h, "Make a copy to edit"));
@@ -123,7 +123,7 @@ fn without_a_user_folder_the_user_copy_buttons_are_disabled() {
 
 #[test]
 fn a_project_library_is_copied_to_the_user_folder_and_back() {
-    let (mut h, _, user) = opened_with("tools-user-copy", true, &[]);
+    let (mut h, _, user) = opened_with("t_user-copy", true, &[]);
     open_window(&mut h);
     click(&mut h, "Test shop");
     h.run_steps(3);
@@ -142,7 +142,7 @@ fn a_project_library_is_copied_to_the_user_folder_and_back() {
 
 #[test]
 fn a_tool_is_edited_saved_and_the_project_uses_it_at_once() {
-    let (mut h, dir, _) = opened_with("tools-edit", false, &[]);
+    let (mut h, dir, _) = opened_with("t_edit", false, &[]);
     open_window(&mut h);
     open_tool(&mut h, "Test shop", "6 mm flat");
     assert!(!enabled(&h, "Save"));
@@ -168,7 +168,7 @@ fn a_tool_is_edited_saved_and_the_project_uses_it_at_once() {
 
 #[test]
 fn a_wrong_entry_shows_its_error_and_is_not_saved() {
-    let (mut h, dir, _) = opened_with("tools-wrong", false, &[]);
+    let (mut h, dir, _) = opened_with("t_wrong", false, &[]);
     open_window(&mut h);
     open_tool(&mut h, "Test shop", "6 mm flat");
     let before = std::fs::read_to_string(dir.join("tools/shop.toml")).unwrap();
@@ -184,7 +184,7 @@ fn a_wrong_entry_shows_its_error_and_is_not_saved() {
 
 #[test]
 fn a_built_in_tool_shows_its_fields_but_cannot_be_changed() {
-    let (mut h, _, _) = opened_with("tools-builtin-tool", false, &[]);
+    let (mut h, _, _) = opened_with("t_builtin-tool", false, &[]);
     open_window(&mut h);
     open_tool(&mut h, "Starter tools", "6 mm ball end mill");
     assert!(
@@ -201,7 +201,7 @@ fn a_built_in_tool_shows_its_fields_but_cannot_be_changed() {
 
 #[test]
 fn ctrl_z_steps_back_in_the_window_not_in_the_project() {
-    let (mut h, _, _) = opened_with("tools-undo", false, &[]);
+    let (mut h, _, _) = opened_with("t_undo", false, &[]);
     open_window(&mut h);
     open_tool(&mut h, "Test shop", "6 mm flat");
     enter(&mut h, "Diameter", "9");
@@ -229,7 +229,7 @@ fn ctrl_z_steps_back_in_the_window_not_in_the_project() {
 
 #[test]
 fn closing_with_changes_asks_first() {
-    let (mut h, _, _) = opened_with("tools-close", false, &[]);
+    let (mut h, _, _) = opened_with("t_close", false, &[]);
     open_window(&mut h);
     open_tool(&mut h, "Test shop", "6 mm flat");
     enter(&mut h, "Diameter", "9");
@@ -248,7 +248,7 @@ fn closing_with_changes_asks_first() {
 
 #[test]
 fn a_tool_is_added_and_then_deleted_after_asking() {
-    let (mut h, dir, _) = opened_with("tools-add-delete", false, &[]);
+    let (mut h, dir, _) = opened_with("t_add-delete", false, &[]);
     open_window(&mut h);
     click(&mut h, "Test shop");
     h.run_steps(3);
@@ -285,7 +285,7 @@ fn a_tool_is_added_and_then_deleted_after_asking() {
 
 #[test]
 fn keys_reach_the_windows_buttons() {
-    let (mut h, _, _) = opened_with("tools-keys", false, &[]);
+    let (mut h, _, _) = opened_with("t_keys", false, &[]);
     open_window(&mut h);
     open_tool(&mut h, "Test shop", "6 mm flat");
     // Tab walks the window's controls: the text fields take the keyboard
