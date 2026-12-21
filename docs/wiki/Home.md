@@ -20,6 +20,7 @@ This wiki is the user guide. It is written for a hobbyist or small-shop machinis
 - [Linked models](Linked-Models) (a `.craftx` file from SolidCraft that you can update)
 - [Add a Setup](Add-a-Setup) (3-axis, rotary, indexed, or based on another)
 - [Add a toolpath](Add-a-Toolpath)
+- [Templates](Templates) (keep a Setup or toolpath to use again)
 - [Calculate and simulate](Calculate-and-Simulate)
 - [Post G-code](Post-G-code)
 - [Import tools](Import-Tools) (from a Fusion tool library)

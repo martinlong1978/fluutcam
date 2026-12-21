@@ -21,6 +21,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 
 - **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model** and **Re-import** and **Update linked model**. Open, Save as and Import open your system's file dialog. The **Body visibility** group has **Hide body** (or **Show body**), **Isolate** and **Show all**; the **Inspect** group has **Measure** and **Section view**. See [Inspect the model](Inspect-the-Model).
 - **Setup**: **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
+- **Templates** (on the Setup and Toolpaths stages): **New from template** opens the list of templates, and **Save as template** saves the selected Setup or toolpath as one. See [Templates](Templates).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**. For a rotary Setup the **Show** group has **Machine axes**, which draws its toolpaths as the machine moves instead of wrapped round the part ([Calculate and simulate](Calculate-and-Simulate#rotary-toolpaths)); the button looks pressed while it is on.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward). The **Show** group has **Timeline**, which opens the [timeline](#timeline) or folds it to one line, and for a rotary Setup **Machine axes**.
 - **Post**: **Post** and the list of posts, which starts at the machine's ([Which post is used](Post-G-code#which-post-is-used)).
@@ -71,8 +72,8 @@ Hover over a toolpath to see its type, tool and status.
 
 | Right-click | Commands |
 |---|---|
-| A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**, **Post processor**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Duplicate**, **Move up**, **Move down**; **Delete** |
-| A toolpath | **Calculate selected**, **Simulate**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
+| A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**, **Post processor**; **New from template**, **Save as template**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Duplicate**, **Move up**, **Move down**; **Delete** |
+| A toolpath | **Calculate selected**, **Simulate**; **New from template**, **Save as template**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
 | The Model | **Import model**, **Re-import**, **Update linked model**; **Show all** |
 | A body | **Hide body** (or **Show body**), **Isolate**, **Show all**; **Import model**, **Re-import**, **Update linked model** |
 

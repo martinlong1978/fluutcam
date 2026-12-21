@@ -12,6 +12,7 @@
 - [Inspect the model](Inspect-the-Model)
 - [Add a Setup](Add-a-Setup)
 - [Add a toolpath](Add-a-Toolpath)
+- [Templates](Templates)
 - [Calculate and simulate](Calculate-and-Simulate)
 - [Post G-code](Post-G-code)
 - [Import tools](Import-Tools)
