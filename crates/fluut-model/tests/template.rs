@@ -334,3 +334,152 @@ fn template_errors() {
         .unwrap_err();
     assert!(e.to_string().contains("has no value"), "{e}");
 }
+
+// ---- saving (#54) ----
+
+use fluut_model::template::{Source, save_text};
+
+/// A project with a Setup of two toolpaths made from the test templates.
+fn built() -> (Project, Library, ToolStore) {
+    let (l, tools) = setup();
+    let mut p = project();
+    let mut n = 0;
+    let mut next = || {
+        n += 1;
+        format!("t{}", n + 10)
+    };
+    let e = l
+        .apply_template(
+            &r("user/sheet@1"),
+            &Target::Setup {
+                at: None,
+                id: "s2".into(),
+                name: Some("Sheet job".into()),
+                tool: "shop#flat-6".into(),
+            },
+            &tools,
+            &mut next,
+        )
+        .unwrap();
+    let mut d = Document::new(p.clone());
+    d.apply(e).unwrap();
+    p = d.project().clone();
+    (p, l, tools)
+}
+
+#[test]
+fn a_toolpath_saves_as_a_template_without_tool_or_ids_and_applies_the_same() {
+    let (p, _, tools) = built();
+    let from = p.setup("s2").unwrap().toolpaths[0].id.clone();
+    let text = save_text(&p, Source::Toolpath(&from), "user/my-pocket", "My pocket").unwrap();
+    assert!(text.contains("kind    = \"toolpath\""), "{text}");
+    assert!(!text.contains("tool ="), "{text}");
+    assert!(!text.contains(&format!("id = \"{from}\"")), "{text}");
+    // The loader reads it back, and applying it makes the same toolpath.
+    let mut l = Library::new();
+    l.add(DefKind::Template, LayerKind::User, "saved", &text)
+        .unwrap();
+    let info = l.template_infos();
+    assert_eq!(info.len(), 1);
+    assert_eq!(info[0].name, "My pocket");
+    assert_eq!(info[0].kind.as_deref(), Some("toolpath"));
+    let target = Target::Toolpath {
+        setup: "s1".into(),
+        at: None,
+        id: "t1".into(),
+        name: None,
+        tool: "shop#flat-6".into(),
+    };
+    let e = l
+        .apply_template(&r("user/my-pocket"), &target, &tools, &mut || String::new())
+        .unwrap();
+    let mut d = Document::new(project());
+    d.apply(e).unwrap();
+    let got = &d.project().toolpath("t1").unwrap().1.clone();
+    let was = p.toolpath(&from).unwrap().1;
+    assert_eq!(got.params, was.params);
+    assert_eq!(got.name, was.name);
+    assert_eq!(got.tool, "shop#flat-6");
+}
+
+#[test]
+fn a_setup_saves_as_a_template_without_geometry_and_applies_the_same() {
+    let (mut p, _, tools) = built();
+    // Give the Setup a geometry selection: it must not be saved.
+    let mut s = p.setup("s2").unwrap().clone();
+    s.geometry = Some(fluut_model::project::GeometrySel {
+        bodies: Some(vec!["b1".into()]),
+        ..Default::default()
+    });
+    let at = p.setup_index("s2").unwrap();
+    p.setups[at] = Arc::new(s);
+    let text = save_text(&p, Source::Setup("s2"), "user/sheet-copy", "Sheet copy").unwrap();
+    assert!(text.contains("kind    = \"setup\""), "{text}");
+    assert!(!text.contains("geometry"), "{text}");
+    assert!(!text.contains("based_on"), "{text}");
+    let mut l = Library::new();
+    l.add(DefKind::Template, LayerKind::Project, "saved", &text)
+        .unwrap();
+    // Two entries come back: the toolpaths of the Setup, in order.
+    let target = Target::Setup {
+        at: None,
+        id: "s7".into(),
+        name: Some("Again".into()),
+        tool: String::new(),
+    };
+    let mut n = 0;
+    let mut next = || {
+        n += 1;
+        format!("t{n}")
+    };
+    let e = l
+        .apply_template(&r("user/sheet-copy"), &target, &tools, &mut next)
+        .unwrap();
+    let mut d = Document::new(Project::new("T", "fluut/generic-3axis-router@1"));
+    d.apply(e).unwrap();
+    let got = d.project().setup("s7").unwrap();
+    let was = p.setup("s2").unwrap();
+    assert_eq!(got.name, "Again");
+    assert!(got.geometry.is_none());
+    assert_eq!(got.stock, was.stock);
+    assert_eq!(got.material, was.material);
+    assert_eq!(got.toolpaths.len(), was.toolpaths.len());
+    for (a, b) in got.toolpaths.iter().zip(&was.toolpaths) {
+        assert_eq!((&a.name, &a.tool, &a.params), (&b.name, &b.tool, &b.params));
+    }
+}
+
+#[test]
+fn the_list_has_one_template_per_id_the_nearest_layer_wins_and_a_broken_one_says_why() {
+    let (mut l, _) = setup();
+    // A project template with the id and version of the user one.
+    l.add(
+        DefKind::Template,
+        LayerKind::Project,
+        "proj",
+        &MDF.replace("kind    = \"toolpath\"", "kind    = \"toolpath\"\nname = \"Project MDF\""),
+    )
+    .unwrap();
+    l.add(
+        DefKind::Template,
+        LayerKind::User,
+        "broken",
+        "format = \"fluut.template/1\"\nid = \"user/broken\"\nversion = \"1.0\"\nextends = \"user/nothing@1\"\n",
+    )
+    .unwrap();
+    let info = l.template_infos();
+    let ids: Vec<_> = info.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids.iter().filter(|i| **i == "user/mdf-pocket").count(), 1);
+    let base = info.iter().find(|t| t.id == "fluut/pocket-default").unwrap();
+    assert_eq!(base.layer, LayerKind::BuiltIn);
+    assert_eq!(base.toolpath_type.as_deref(), Some("pocket_2d"));
+    let mdf = info.iter().find(|t| t.id == "user/mdf-pocket").unwrap();
+    assert_eq!(mdf.layer, LayerKind::Project);
+    assert_eq!(mdf.source, "proj");
+    assert_eq!(mdf.name, "Project MDF");
+    assert_eq!(mdf.reference, "user/mdf-pocket@1.0");
+    let bad = info.iter().find(|t| t.id == "user/broken").unwrap();
+    assert!(bad.problem.is_some() && bad.kind.is_none());
+    // Lowest layer first.
+    assert!(info.windows(2).all(|w| w[0].layer <= w[1].layer));
+}
