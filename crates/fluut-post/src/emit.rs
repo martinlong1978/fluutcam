@@ -1109,7 +1109,7 @@ impl<'a> Emitter<'a> {
         let Some(at) = self.a_at else {
             return written;
         };
-        let k = ((written - at) / 360.0).round();
+        let k = whole_turns(written - at);
         self.wind -= 360.0 * k;
         written - 360.0 * k
     }
@@ -1918,7 +1918,7 @@ impl<'a> Emitter<'a> {
         };
         // The path angle the axis stands at.
         let here = sign * (at - self.wind);
-        let k = (sign * (to - here) / 360.0).round();
+        let k = whole_turns(sign * (to - here));
         (
             AxisPos {
                 a: Some(here),
@@ -3335,5 +3335,16 @@ fn motion_code(lit: &str) -> Option<String> {
         "" => Some("G0".into()),
         d @ ("1" | "2" | "3") => Some(format!("G{d}")),
         _ => None,
+    }
+}
+
+/// The whole turns to take off a turn of `delta` degrees to make it the
+/// short way round. A turn of up to a half turn (a tie included) is kept as
+/// written, so that plain index turns do not change (#120).
+fn whole_turns(delta: f64) -> f64 {
+    if delta.abs() <= 180.0 + 1e-9 {
+        0.0
+    } else {
+        (delta / 360.0).round()
     }
 }
