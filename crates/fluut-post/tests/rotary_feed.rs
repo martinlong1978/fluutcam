@@ -12,7 +12,8 @@ use fluut_path::{AxisPos, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment, 
 use fluut_post::builtin::builtin_store;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{
-    CompiledPost, Post, PostJob, PostOutput, Provenance, RotaryLetter, post, resolve_post,
+    CompiledPost, Post, PostJob, PostOutput, Provenance, RotaryLetter, WarningKind, post,
+    resolve_post,
 };
 use rotary_time::{Meant, measure, read, total_minutes, within_one_percent};
 use std::sync::Arc;
@@ -164,4 +165,146 @@ fn the_reader_finds_a_cut_that_is_too_fast() {
     // Alone, the same F is degrees per minute, and right.
     let c = read("G21 G94\nG0 X0 Y0 Z10 A0\nG1 A2.88 F41340\n", 'A');
     assert!((c[0].turn / 360.0 / c[0].minutes - 114.83).abs() < 0.01);
+}
+
+// The highest speed of the rotary axis (#118). The independent reader
+// measures the axis from the posted text alone.
+
+/// A path with cuts far from the axis, which need no limit, and cuts near
+/// it, which do: 1000 mm/min at a radius of 1 mm is 159 rev/min.
+fn near_the_axis() -> [[f64; 3]; 7] {
+    [
+        [0.0, 20.0, 90.0],
+        [0.0, 20.0, 180.0],
+        [0.0, 1.0, 180.0],
+        [0.0, 1.0, 270.0],
+        [12.0, 1.0, 450.0],
+        [12.0, 15.0, 450.0],
+        [12.0, 15.0, 540.0],
+    ]
+}
+
+fn limited(mut job: PostJob, rpm: Option<f64>) -> PostJob {
+    job.machine.rotary.max_rpm = rpm;
+    job
+}
+
+/// How fast the axis turns on a cut, rev/min.
+fn rpm(c: &rotary_time::Cut) -> f64 {
+    c.turn / 360.0 / c.minutes
+}
+
+#[test]
+fn no_posted_rotary_line_turns_the_axis_faster_than_its_limit() {
+    for inch in [false, true] {
+        let cp = rotary_post("a", inch, "");
+        for limit in [3.0, 30.0, 100.0] {
+            let job = limited(
+                cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()),
+                Some(limit),
+            );
+            let out = post(&job, &cp).unwrap();
+            let name = format!("limit {limit}, inch {inch}");
+            let found = measure(&name, &out, 'A', &|s, t| meant(&job, s, t));
+            assert!(found.cuts >= 5, "{name}");
+            assert!(found.asked <= limit, "{name}: {} rev/min", found.asked);
+            // A cut that needed it turns at the limit, not far below.
+            if limit < 100.0 {
+                assert!(found.asked > limit * 0.99, "{name}: {}", found.asked);
+            }
+            // Nothing is faster than the toolpath means.
+            assert!(found.faster < 1.01, "{name}: {}", found.faster);
+        }
+    }
+}
+
+#[test]
+fn lines_that_needed_no_limit_are_written_as_they_were() {
+    let cp = rotary_post("a", false, "");
+    let job = cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis());
+    let plain = post(&limited(job.clone(), None), &cp).unwrap();
+    let kept = post(&limited(job, Some(30.0)), &cp).unwrap();
+    assert_eq!(plain.files.len(), kept.files.len());
+    let (mut same, mut changed) = (0, 0);
+    for (p, k) in plain.files.iter().zip(&kept.files) {
+        assert_eq!(p.lines().count(), k.lines().count());
+        let fast: Vec<usize> = read(p, 'A')
+            .iter()
+            .filter(|c| rpm(c) > 30.0)
+            .map(|c| c.line)
+            .collect();
+        for (i, (a, b)) in p.lines().zip(k.lines()).enumerate() {
+            if fast.contains(&i) {
+                assert_ne!(a, b, "line {}", i + 1);
+                changed += 1;
+            } else {
+                assert_eq!(a, b, "line {}", i + 1);
+                same += 1;
+            }
+        }
+    }
+    assert!(changed > 0 && same > 0);
+    // A limit nothing reaches changes nothing.
+    let job = cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis());
+    let high = post(&limited(job, Some(100_000.0)), &cp).unwrap();
+    assert_eq!(high.files, plain.files);
+    assert!(high.warnings.is_empty());
+}
+
+#[test]
+fn a_limited_toolpath_warns_once_with_its_setup_and_name() {
+    let cp = rotary_post("a", false, "");
+    let job = limited(cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()), Some(30.0));
+    let out = post(&job, &cp).unwrap();
+    let w: Vec<_> = out
+        .warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::RotarySpeedLimited)
+        .collect();
+    assert_eq!(w.len(), 1);
+    assert_eq!((w[0].toolpaths, w[0].items.len()), (1, 1));
+    let d = w[0].details().concat();
+    assert!(
+        d.contains("Setup \"Wrap\"") && d.contains("30 rev/min") && d.contains("longer"),
+        "{d}"
+    );
+    // A second limited toolpath is a second item, not a second warning.
+    let mut two = job.clone();
+    let mut again = two.setups[0].toolpaths[0].clone();
+    again.name = "Wrap again".into();
+    two.setups[0].toolpaths.push(again);
+    let out = post(&two, &cp).unwrap();
+    let w: Vec<_> = out
+        .warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::RotarySpeedLimited)
+        .collect();
+    assert_eq!((w.len(), w[0].toolpaths, w[0].items.len()), (1, 2, 2));
+    // No warning where nothing is limited.
+    let slow = limited(cuts(10.0, [0.0, 20.0, 0.0], &near_the_axis()), Some(30.0));
+    assert!(post(&slow, &cp).unwrap().warnings.is_empty());
+}
+
+/// Posts that write the feed in degrees per minute (G94) obey it too.
+#[test]
+fn feeds_in_degrees_per_minute_obey_the_limit() {
+    let turns = [[0.0, 1.0, 90.0], [0.0, 1.0, 270.0], [0.0, 1.0, 360.0]];
+    for method in ["degrees", "linear_only"] {
+        let cp = rotary_post("a", false, &format!("[feed]\nrotary_method = '{method}'"));
+        for limit in [0.5, 2.0] {
+            let job = limited(cuts(1000.0, [0.0, 1.0, 0.0], &turns), Some(limit));
+            let out = post(&job, &cp).unwrap();
+            let all: Vec<_> = out.files.iter().flat_map(|f| read(f, 'A')).collect();
+            assert!(!all.is_empty(), "{method}");
+            for c in &all {
+                assert!(rpm(c) <= limit, "{method} {limit}: {} {}", c.text, rpm(c));
+            }
+            assert!(
+                out.warnings
+                    .iter()
+                    .any(|w| w.kind == WarningKind::RotarySpeedLimited),
+                "{method}"
+            );
+        }
+    }
 }

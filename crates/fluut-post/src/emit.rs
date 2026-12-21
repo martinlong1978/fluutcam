@@ -1761,15 +1761,29 @@ impl<'a> Emitter<'a> {
         }
         let method = post.feed.rotary_method;
         let scale = post.words.get("F").map_or(1.0, |w| w.scale);
+        // The axis' highest speed, rev/min, and with its margin, degrees per
+        // minute (#118).
+        let limit = self.job.machine.rotary.max_rpm.filter(|v| *v > 0.0);
+        let slowest = limit.map(|rpm| rpm * 360.0 * SPEED_MARGIN);
         let mut from = *a;
         for p in &ends {
             let t = self.turn_as_written(&from, p);
             from = *p;
             // Rounded to the post's decimals it goes nowhere: the next line
             // starts where this one would have, and makes its way too.
-            let Some(minutes) = t.minutes(feed) else {
+            let Some(mut minutes) = t.minutes(feed) else {
                 continue;
             };
+            // A line does not turn the axis faster than its highest speed:
+            // it takes the time that speed needs, where that is longer.
+            let mut limited = false;
+            if let Some(dpm) = slowest.filter(|_| t.angle > 0.0) {
+                let least = t.angle / dpm;
+                if minutes < least {
+                    minutes = least;
+                    limited = true;
+                }
+            }
             let f = match method {
                 // Not a feed in the post's units: its scale does not apply.
                 RotaryMethod::InverseTime => 1.0 / minutes / scale,
@@ -1784,8 +1798,35 @@ impl<'a> Emitter<'a> {
                     ));
                 }
                 RotaryMethod::Degrees if t.angle > 0.0 => t.angle / minutes,
-                RotaryMethod::Degrees | RotaryMethod::LinearOnly => feed * self.unit,
+                // The controller counts this feed along X, Y and Z where one
+                // of them moves, else in degrees per minute: the line takes
+                // as long as that says, so the feed is lowered where that
+                // would turn the axis too fast.
+                RotaryMethod::LinearOnly => {
+                    let f = feed * self.unit;
+                    let takes = if t.linear > 0.0 {
+                        t.linear / feed
+                    } else if t.angle > 0.0 {
+                        t.angle / f
+                    } else {
+                        0.0
+                    };
+                    match slowest {
+                        Some(dpm) if t.angle > 0.0 && t.angle / dpm > takes => {
+                            limited = true;
+                            f * takes / (t.angle / dpm)
+                        }
+                        _ => f,
+                    }
+                }
+                RotaryMethod::Degrees => feed * self.unit,
             };
+            if let (true, Some(rpm)) = (limited, limit) {
+                self.fall_back(
+                    WarningKind::RotarySpeedLimited,
+                    Reason::with("post-reason-rotary-speed-limited", "limit", rpm_text(rpm)),
+                );
+            }
             if method == RotaryMethod::InverseTime {
                 if !self.inverse_time {
                     self.push_line("G93".into(), false, true);
@@ -2998,6 +3039,10 @@ const MAX_FEED_DECIMALS: u32 = 330;
 /// the toolpath is refused (#116).
 const FASTER: f64 = 1.01;
 const TOO_FAST: f64 = 2.0;
+/// A rotary line is written to turn the axis at most this much of its
+/// highest speed: the feed words are rounded, and the margin keeps the
+/// rounding from taking a line over the limit (#118).
+const SPEED_MARGIN: f64 = 0.998;
 
 /// A line that turns the rotary axis, as it is written.
 struct Turn {

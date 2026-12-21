@@ -638,6 +638,7 @@ fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {
     let unit = e.unit;
     let len = unit_label(FieldKind::Length, unit);
     let deg = unit_label(FieldKind::Angle, unit);
+    let rev = unit_label(FieldKind::Speed, unit);
     if e.form.axes.is_empty() {
         ui.label(RichText::new(tr("machines-no-axes")).weak());
     }
@@ -714,6 +715,7 @@ fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {
             });
             single(ui, e, None, a(AxisField::Clamp), NUMBER, "", errors);
             single(ui, e, None, a(AxisField::Unclamp), NUMBER, "", errors);
+            single(ui, e, None, a(AxisField::MaxRpm), NUMBER, rev, errors);
         });
     }
     if let Some(i) = remove {

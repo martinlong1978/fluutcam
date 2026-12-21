@@ -501,6 +501,7 @@ fn every_field_has_help_text() {
         AxisField::Limit(0),
         AxisField::Direction,
         AxisField::Clamp,
+        AxisField::MaxRpm,
         AxisField::Unclamp,
     ] {
         fields.push(Field::Axis(0, a));
@@ -1052,4 +1053,32 @@ fn a_machine_is_made_in_the_user_folder_and_found_by_the_project() {
     )
     .unwrap_err();
     assert!(e.contains("user folder"), "{e}");
+}
+
+/// The highest speed of a rotary axis is read from its field, kept when
+/// the text is not touched, and must be above 0 (#118).
+#[test]
+fn the_highest_speed_of_a_rotary_axis_is_a_field_of_its_form() {
+    let dir = folder("axis-speed", &[("router-4x.machine.toml", SHOP)]);
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
+    e.add_axis();
+    let at = |e: &MachineEditor| e.form.spec(DisplayUnit::Mm, &[]);
+    let field = Field::Axis(1, AxisField::MaxRpm);
+    e.edit(Field::Axis(1, AxisField::Centre(1)), |f| {
+        f.axes[1].name = "B".into();
+        f.axes[1].parallel_to = "Y".into();
+    });
+    assert_eq!(at(&e).unwrap().rotary[1].max_rpm, None);
+    e.edit(field, |f| f.axes[1].max_rpm = "12.5".into());
+    assert_eq!(at(&e).unwrap().rotary[1].max_rpm, Some(12.5));
+    for bad in ["0", "-4", "fast"] {
+        e.edit(field, |f| f.axes[1].max_rpm = bad.into());
+        assert!(at(&e).unwrap_err().contains_key(&field), "{bad}");
+    }
+    // A form made from a spec shows the speed in rev/min, in either unit.
+    e.edit(field, |f| f.axes[1].max_rpm = "20".into());
+    let spec = at(&e).unwrap();
+    for unit in [DisplayUnit::Mm, DisplayUnit::Inch] {
+        assert_eq!(MachineForm::of(&spec, unit).axes[1].max_rpm, "20");
+    }
 }

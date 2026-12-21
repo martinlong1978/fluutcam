@@ -86,7 +86,6 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 - Where a post refuses something else as well, such as the machine's tool change style, only that refusal is reported: the program stops there, so the codes in its later lines are not checked until it is fixed.
 - When a post is imported, its lines are read with sample values (a number, a word of text for a name). A line that fails only with some values, such as a tool name with brackets written outside a comment, is not named at import; posting still stops on it.
 - **A rotary program made before version 1.3 of `fluut/linuxcnc-4x` is not safe to run.** It can turn the part at the full speed of the axis while the tool cuts. Post the project again ([The feed of rotary cuts](Machines-and-Posts#the-feed-of-rotary-cuts)).
-- A cut near the rotary axis turns the part fast, because the feed is the speed of the tool over the part: at a radius of 1 mm, 1000 mm/min is 159 rev/min. FluutCAM does not limit the speed of the axis; the controller keeps it to the axis's highest speed.
 - A rotary or indexed Setup needs `fluut/linuxcnc-4x`. The built-in router with a rotary axis names it; set it as the **Default post** of a rotary machine of your own.
 - A project that uses a machine, post or tool library from your user folder does not find it on a computer where that folder lacks it.
 

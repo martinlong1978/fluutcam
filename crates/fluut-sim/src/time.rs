@@ -61,6 +61,9 @@ pub struct Kinematics {
     pub accel: Option<f64>,
     /// Junction deviation δ, mm.
     pub junction: f64,
+    /// Highest speed of the rotary axis, rev/min; `None` when the machine
+    /// gives none (#118).
+    pub max_rotary_rpm: Option<f64>,
     /// Time of one tool change, s.
     pub tool_change: f64,
     /// Correction factor applied to every time.
@@ -79,6 +82,7 @@ impl Default for Kinematics {
             rapid: [DEFAULT_RAPID; 3],
             accel: None,
             junction: 0.01,
+            max_rotary_rpm: None,
             tool_change: 0.0,
             factor: 1.0,
         }
@@ -229,13 +233,28 @@ fn plan(seg: &Segment, feeds: &Feeds, k: &Kinematics) -> Option<Move> {
         }
         // A rotary move stops the machine at both ends: its tip direction
         // turns with the part.
-        Segment::Rotary { m, .. } => Some(Move {
-            len: seg.length(),
-            vmax: speed(m, None),
-            d0: None,
-            d1: None,
-            extra: 0.0,
-        }),
+        // The axis turns at most as fast as its highest speed (#118): a cut
+        // takes the longer of the time its feed gives and the time the axis
+        // needs for the turn.
+        Segment::Rotary { a, b, m, .. } => {
+            let len = seg.length();
+            let mut vmax = speed(m, None);
+            let rapid = m.motion == Motion::Rapid || m.feed == FeedRef::Rapid;
+            if let (Some(rpm), false) = (k.max_rotary_rpm.filter(|v| *v > 0.0), rapid) {
+                let turn = (b.a.unwrap_or(0.0) - a.a.unwrap_or(0.0)).abs();
+                let least = turn / (rpm * 360.0) * 60.0;
+                if turn > 0.0 && least > 0.0 && len > 0.0 {
+                    vmax = vmax.min(len / least);
+                }
+            }
+            Some(Move {
+                len,
+                vmax,
+                d0: None,
+                d1: None,
+                extra: 0.0,
+            })
+        }
         Segment::Cycle { cycle, m, .. } => {
             // Feed down from the retract plane, rapid back up.
             let depth = (cycle.retract_z - cycle.depth_z).abs();

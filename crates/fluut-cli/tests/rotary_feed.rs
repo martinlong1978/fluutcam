@@ -97,3 +97,85 @@ fn the_indexed_sample_never_cuts_while_it_turns() {
         }
     }
 }
+
+/// The sample shaft in a folder of its own, with `extra` lines after the
+/// continuous flag of its rotary axis.
+fn shaft_with(name: &str, extra: &str) -> Session {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/shaft");
+    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&to);
+    copy_dir(&from, &to);
+    let file = to.join("machines/router-4x.machine.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let text = text.replace(
+        "continuous  = true\n",
+        &format!("continuous  = true\n{extra}\n"),
+    );
+    std::fs::write(&file, text).unwrap();
+    Session::open(&to.join("shaft.fluut"), &[]).unwrap()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let target = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &target);
+        } else {
+            std::fs::copy(e.path(), target).unwrap();
+        }
+    }
+}
+
+/// The highest speed of the axis (#118): no cut of the sample shaft turns
+/// the axis faster, and the time estimate grows by what the program does.
+#[test]
+fn the_axis_limit_holds_in_the_program_and_in_the_estimate() {
+    let mut free = shaft_with("axis-free", "");
+    let out = posted(&mut free, "shop/linuxcnc-4x", "");
+    let rpm = |c: &rotary_time::Cut| c.turn / 360.0 / c.minutes;
+    let fastest = out
+        .files
+        .iter()
+        .flat_map(|f| read(f, 'A'))
+        .map(|c| rpm(&c))
+        .fold(0.0, f64::max);
+    assert!(fastest > 1.0, "{fastest}");
+    let limit = (fastest / 2.0).floor().max(1.0);
+    let mut held = shaft_with("axis-held", &format!("max_rpm = {limit}"));
+    let out_held = posted(&mut held, "shop/linuxcnc-4x", "");
+    let cuts: Vec<_> = out_held.files.iter().flat_map(|f| read(f, 'A')).collect();
+    assert!(cuts.iter().all(|c| rpm(c) <= limit), "limit {limit}");
+    assert!(cuts.iter().any(|c| rpm(c) > limit * 0.99), "limit {limit}");
+    assert!(
+        out_held
+            .warnings
+            .iter()
+            .any(|w| w.kind == fluut_post::WarningKind::RotarySpeedLimited)
+    );
+    // What the program adds to the time is what the estimate adds.
+    let posted_extra: f64 = cuts.iter().map(|c| c.minutes).sum::<f64>()
+        - out
+            .files
+            .iter()
+            .flat_map(|f| read(f, 'A'))
+            .map(|c| c.minutes)
+            .sum::<f64>();
+    let seconds = |s: &Session| -> f64 {
+        let ids: Vec<String> = s
+            .project
+            .setups
+            .iter()
+            .flat_map(|x| x.toolpaths.iter().filter(|t| t.is_enabled()))
+            .map(|t| t.id.clone())
+            .collect();
+        ids.iter().filter_map(|id| s.time_estimate(id)).sum()
+    };
+    let estimated_extra = (seconds(&held) - seconds(&free)) / 60.0;
+    assert!(posted_extra > 0.0 && estimated_extra > 0.0);
+    assert!(
+        (estimated_extra / posted_extra - 1.0).abs() < 0.01,
+        "{estimated_extra} and {posted_extra} min"
+    );
+}

@@ -333,6 +333,7 @@ fn linuxcnc_4x_clamped_left_hand() {
                 reversed: true,
                 clamp: Some("M64 P0".into()),
                 unclamp: Some("M65 P0".into()),
+                max_rpm: None,
             };
         },
     );

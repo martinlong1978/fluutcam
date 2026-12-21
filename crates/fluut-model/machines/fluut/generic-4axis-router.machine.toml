@@ -23,6 +23,9 @@ name        = "A"
 parallel_to = "X"
 centre      = [0, 500, -100]
 continuous  = true
+# The fastest the axis turns, rev/min. A cut near the axis is given a longer
+# time to keep within it (#118); set it to your own axis.
+max_rpm     = 20
 
 [tool_changer]
 kind = "manual"

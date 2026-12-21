@@ -158,6 +158,8 @@ pub enum AxisField {
     Direction,
     Clamp,
     Unclamp,
+    /// The highest speed of the axis (#118).
+    MaxRpm,
 }
 
 /// A field of the form: what its error, its help and its undo step are
@@ -246,6 +248,7 @@ impl Field {
                 AxisField::Direction => "machines-field-axis-direction",
                 AxisField::Clamp => "machines-field-axis-clamp",
                 AxisField::Unclamp => "machines-field-axis-unclamp",
+                AxisField::MaxRpm => "machines-field-axis-max-rpm",
             },
         }
     }
@@ -281,6 +284,7 @@ impl Field {
                 AxisField::Direction => "machines-help-axis-direction",
                 AxisField::Clamp => "machines-help-axis-clamp",
                 AxisField::Unclamp => "machines-help-axis-unclamp",
+                AxisField::MaxRpm => "machines-help-axis-max-rpm",
             },
         }
     }
@@ -298,6 +302,8 @@ pub struct AxisForm {
     pub direction: Direction,
     pub clamp: String,
     pub unclamp: String,
+    /// The highest speed, rev/min; empty for none.
+    pub max_rpm: String,
 }
 
 /// The form as typed: text for the entries, values for the choices.
@@ -405,6 +411,7 @@ impl AxisForm {
             direction: a.direction,
             clamp: a.clamp.clone().unwrap_or_default(),
             unclamp: a.unclamp.clone().unwrap_or_default(),
+            max_rpm: shown(a.max_rpm, FieldKind::Speed, unit),
         }
     }
 
@@ -419,6 +426,7 @@ impl AxisForm {
             direction: Direction::RightHand,
             clamp: String::new(),
             unclamp: String::new(),
+            max_rpm: String::new(),
         }
     }
 }
@@ -588,6 +596,7 @@ impl MachineForm {
             Field::Axis(i, AxisField::Limit(k)) => a(i)?.limits.get(k)?,
             Field::Axis(i, AxisField::Clamp) => &a(i)?.clamp,
             Field::Axis(i, AxisField::Unclamp) => &a(i)?.unclamp,
+            Field::Axis(i, AxisField::MaxRpm) => &a(i)?.max_rpm,
             _ => return None,
         })
     }
@@ -611,6 +620,7 @@ impl MachineForm {
                     AxisField::Limit(k) => a.limits.get_mut(k)?,
                     AxisField::Clamp => &mut a.clamp,
                     AxisField::Unclamp => &mut a.unclamp,
+                    AxisField::MaxRpm => &mut a.max_rpm,
                     _ => return None,
                 }
             }
@@ -775,6 +785,9 @@ impl MachineForm {
                     Some(old.centre[k]),
                 );
             }
+            if let Some(n) = new.max_rpm.as_mut() {
+                keep(&now.max_rpm, &then.max_rpm, n, old.max_rpm);
+            }
             if new.limits_deg.len() == 2 && old.limits_deg.len() == 2 {
                 for k in 0..2 {
                     keep(
@@ -889,6 +902,16 @@ impl MachineForm {
                     errs.insert(f(empty), tr("machines-error-clamp-pair"));
                 }
             }
+            let max_rpm = read(
+                &a.max_rpm,
+                FieldKind::Speed,
+                unit,
+                f(AxisField::MaxRpm),
+                errs,
+            );
+            if max_rpm.is_some_and(|v| v <= 0.0) {
+                errs.insert(f(AxisField::MaxRpm), tr("machines-error-positive"));
+            }
             if let [Some(x), Some(y), Some(z)] = centre {
                 out.push(RotaryAxis {
                     name,
@@ -899,6 +922,7 @@ impl MachineForm {
                     clamp,
                     unclamp,
                     limits_deg: limits,
+                    max_rpm,
                 });
             }
         }
