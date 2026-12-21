@@ -694,7 +694,28 @@ fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {
             }
             ui.label("");
             ui.end_row();
-            if !e.form.axes[i].continuous {
+            if e.form.axes[i].continuous {
+                let named = label(ui, a(AxisField::Unwind));
+                let mut on = e.form.axes[i].unwind;
+                let field = a(AxisField::Unwind);
+                let r = ui
+                    .add_enabled(!e.read_only(), egui::Checkbox::without_text(&mut on))
+                    .labelled_by(named)
+                    .on_hover_text(tr(field.help_id()));
+                r.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::WidgetType::Checkbox,
+                        !e.read_only(),
+                        on,
+                        tr(field.label_id()),
+                    )
+                });
+                if r.changed() {
+                    e.edit(a(AxisField::Unwind), |f| f.axes[i].unwind = on);
+                }
+                ui.label("");
+                ui.end_row();
+            } else {
                 pair(
                     ui,
                     e,

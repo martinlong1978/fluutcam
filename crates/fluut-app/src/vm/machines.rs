@@ -153,6 +153,8 @@ pub enum AxisField {
     /// X, Y or Z of the centre.
     Centre(usize),
     Continuous,
+    /// Turn the axis back after a toolpath that wound it up (#120).
+    Unwind,
     /// The lower or upper limit.
     Limit(usize),
     Direction,
@@ -210,7 +212,10 @@ impl Field {
                 | Field::Axes
                 | Field::Axis(
                     _,
-                    AxisField::ParallelTo | AxisField::Continuous | AxisField::Direction
+                    AxisField::ParallelTo
+                        | AxisField::Continuous
+                        | AxisField::Unwind
+                        | AxisField::Direction
                 )
         )
     }
@@ -244,6 +249,7 @@ impl Field {
                 AxisField::ParallelTo => "machines-field-axis-parallel",
                 AxisField::Centre(_) => "machines-field-axis-centre",
                 AxisField::Continuous => "machines-field-axis-continuous",
+                AxisField::Unwind => "machines-field-axis-unwind",
                 AxisField::Limit(_) => "machines-field-axis-limits",
                 AxisField::Direction => "machines-field-axis-direction",
                 AxisField::Clamp => "machines-field-axis-clamp",
@@ -280,6 +286,7 @@ impl Field {
                 AxisField::ParallelTo => "machines-help-axis-parallel",
                 AxisField::Centre(_) => "machines-help-axis-centre",
                 AxisField::Continuous => "machines-help-axis-continuous",
+                AxisField::Unwind => "machines-help-axis-unwind",
                 AxisField::Limit(_) => "machines-help-axis-limits",
                 AxisField::Direction => "machines-help-axis-direction",
                 AxisField::Clamp => "machines-help-axis-clamp",
@@ -298,6 +305,8 @@ pub struct AxisForm {
     pub parallel_to: String,
     pub centre: [String; 3],
     pub continuous: bool,
+    /// Turn the axis back after a toolpath that wound it up (#120).
+    pub unwind: bool,
     pub limits: [String; 2],
     pub direction: Direction,
     pub clamp: String,
@@ -404,6 +413,7 @@ impl AxisForm {
             parallel_to: a.parallel_to.to_ascii_uppercase(),
             centre: a.centre.map(len),
             continuous: a.continuous,
+            unwind: a.unwind,
             limits: match a.limits_deg.as_slice() {
                 [lo, hi] => [fmt_num(*lo), fmt_num(*hi)],
                 _ => [String::new(), String::new()],
@@ -422,6 +432,7 @@ impl AxisForm {
             parallel_to: "X".to_owned(),
             centre: ["0".to_owned(), "0".to_owned(), "0".to_owned()],
             continuous: true,
+            unwind: false,
             limits: [String::new(), String::new()],
             direction: Direction::RightHand,
             clamp: String::new(),
@@ -923,6 +934,7 @@ impl MachineForm {
                     unclamp,
                     limits_deg: limits,
                     max_rpm,
+                    unwind: a.unwind,
                 });
             }
         }
