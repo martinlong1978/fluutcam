@@ -73,7 +73,7 @@ pub struct MachineRow {
 /// versions): what a machine of
 /// `layer` is read against, even when a higher layer replaces it for the
 /// project.
-fn store_upto(defs: &[Entry], layer: LayerKind) -> MemStore {
+pub(crate) fn store_upto(defs: &[Entry], layer: LayerKind) -> MemStore {
     let mut v: Vec<&Entry> = defs.iter().filter(|e| e.layer <= layer).collect();
     v.sort_by_key(|e| e.layer);
     let mut s = MemStore::new();
@@ -1156,7 +1156,7 @@ impl MachineEditor {
 }
 
 /// Writes `text` beside `file`, then renames it over `file`.
-fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
@@ -1177,7 +1177,13 @@ pub enum Destination {
 /// Where a copy of `from` can go: a built-in machine to either folder, a
 /// project machine to the user folder, a user machine to the project.
 pub fn destinations(from: &MachineRow) -> Vec<Destination> {
-    match from.layer {
+    destinations_from(from.layer)
+}
+
+/// Where a copy of something in `layer` can go (the Machines, Tools and
+/// Posts windows all use this rule).
+pub fn destinations_from(layer: LayerKind) -> Vec<Destination> {
+    match layer {
         LayerKind::BuiltIn => vec![Destination::Project, Destination::User],
         LayerKind::User => vec![Destination::Project],
         LayerKind::Project => vec![Destination::User],
@@ -1209,7 +1215,7 @@ pub struct Made {
 }
 
 /// `s` as a file and id word: lower case, `-` for anything else.
-fn slug(s: &str) -> String {
+pub(crate) fn slug(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         if c.is_ascii_alphanumeric() {
@@ -1266,7 +1272,7 @@ pub fn new_from(from: &MachineRow, rows: &[MachineRow], dir: &Path) -> Result<Ma
 }
 
 /// Whether two paths name one file.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
