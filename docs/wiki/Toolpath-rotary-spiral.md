@@ -6,6 +6,8 @@ Type id `rotary_spiral` · category: Rotary · runs in Setups of kind: rotary
 
 One continuous spiral: the part turns while the tool advances along the axis, with no lifts. A finishing type for rotary Setups.
 
+A spiral ends many turns from where it began. On an axis that turns without limit the next toolpath takes the nearest angle that is the same on the part, and not all the turns back; with limits, or with **Unwind after a toolpath** on in the machine, the axis turns back and the time estimate counts it. See [After a spiral](Machines-and-Posts#after-a-spiral-the-short-way-or-back).
+
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
