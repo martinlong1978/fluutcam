@@ -134,13 +134,8 @@ fn a_command_that_cannot_run_says_why_as_the_ribbon_does() {
     assert_eq!(undo.reason.as_deref(), Some(why.as_str()));
     let rename = find(&p, "Rename");
     assert!(!rename.enabled && rename.reason.is_some());
-    // Library items still to come say so.
-    let tools = find(&p, "Tools");
-    assert!(!tools.enabled);
-    assert_eq!(
-        tools.reason.as_deref(),
-        Some(crate::text::tr("ribbon-coming").as_str())
-    );
+    // The Library items run with a project open.
+    assert!(find(&p, "Tools").enabled && find(&p, "Posts").enabled);
 }
 
 #[test]

@@ -272,27 +272,30 @@ fn every_command_is_on_a_stage() {
 }
 
 #[test]
-fn only_the_library_is_still_to_come() {
+fn every_command_of_the_library_tab_runs_with_a_project_open() {
     let j = opened("block");
-    let coming = crate::text::tr("ribbon-coming");
-    let mut library = 0;
+    let r = vm_with(&j, Stage::Library, &Selection::Setup("s1".into()));
+    for c in [
+        Command::LibraryTools,
+        Command::LibraryMachines,
+        Command::LibraryPosts,
+    ] {
+        assert!(r.enabled(c), "{}", c.id());
+    }
+    // Nothing is left "coming soon", and nothing to undo in a fresh project.
     for s in Stage::ALL {
         for c in vm_with(&j, s, &Selection::Setup("s1".into())).commands() {
-            assert_eq!(c.tooltip.contains(&coming), !c.command.wired());
-            if !c.command.wired() {
-                assert!(!c.enabled, "{}", c.command.id());
-                assert_eq!(s, Stage::Library);
-                library += 1;
-            } else if matches!(c.command, Command::Undo | Command::Redo) {
-                // Nothing to undo in a freshly opened project.
+            if matches!(c.command, Command::Undo | Command::Redo) {
                 assert!(!c.enabled);
             }
         }
     }
-    // Tools and Posts; Machines is built.
-    assert_eq!(library, 2);
-    let r = vm_with(&j, Stage::Library, &Selection::Setup("s1".into()));
-    assert!(r.enabled(Command::LibraryMachines));
+    // With no project they cannot run.
+    let none = Jobs::start(|| {});
+    let r = vm(&none, Stage::Library);
+    for c in [Command::LibraryTools, Command::LibraryPosts] {
+        assert!(!r.enabled(c), "{}", c.id());
+    }
 }
 
 #[test]

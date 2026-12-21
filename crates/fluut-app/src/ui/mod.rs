@@ -15,6 +15,8 @@ mod handles;
 mod help;
 mod icons;
 mod inspector;
+mod library_posts;
+mod library_tools;
 mod linked;
 mod machines;
 mod model_tools;
@@ -115,6 +117,10 @@ pub struct UiState {
     pub tool_import: crate::vm::tool_import::ToolImport,
     /// The Machines window (spec 02 §2.3).
     pub machines: crate::vm::machines::MachinesWindow,
+    /// The Tools window of the Library tab (#63).
+    pub library_tools: crate::vm::library_tools::ToolsWindow,
+    /// The Posts window of the Library tab (#63).
+    pub library_posts: crate::vm::library_posts::PostsWindow,
     /// The program Post made, until it is written (#69).
     pub posting: Option<posting::Posting>,
     /// The warnings of the last post, while their window shows (#78).
@@ -189,6 +195,8 @@ impl Default for UiState {
             post_import: Default::default(),
             tool_import: Default::default(),
             machines: Default::default(),
+            library_tools: Default::default(),
+            library_posts: Default::default(),
             posting: None,
             post_warnings: Default::default(),
             add_tool_library: false,
@@ -518,6 +526,8 @@ impl FluutApp {
         tool_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         post_import::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         machines::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        library_tools::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        library_posts::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         posting::prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         self.ui.post_warnings.observe(&self.jobs);
         post_warnings::show(ui.ctx(), &mut self.ui);

@@ -683,11 +683,6 @@ impl Command {
         )
     }
 
-    /// The operation exists, so the command can run.
-    pub fn wired(self) -> bool {
-        !matches!(self, Command::LibraryTools | Command::LibraryPosts)
-    }
-
     /// Shown as a large icon over its label; else a small icon beside it.
     pub fn large(self) -> bool {
         !matches!(
@@ -1234,10 +1229,7 @@ impl RibbonVm {
                 tooltip.push_str(note);
             }
         }
-        if !c.wired() {
-            tooltip.push('\n');
-            tooltip.push_str(&tr("ribbon-coming"));
-        } else if let Some(why) = self.why_not(c) {
+        if let Some(why) = self.why_not(c) {
             tooltip.push('\n');
             tooltip.push_str(&why);
         }
@@ -1316,6 +1308,8 @@ impl RibbonVm {
                 | Command::RollAnticlockwise
                 | Command::MachineAxes
                 | Command::LibraryMachines
+                | Command::LibraryTools
+                | Command::LibraryPosts
                 | Command::EditMachine
                 | Command::Rename
                 | Command::MoveUp
@@ -1561,64 +1555,60 @@ impl RibbonVm {
     /// Whether `c` can run now, on whichever stage it lives.
     pub fn enabled(&self, c: Command) -> bool {
         let ready = self.open && !self.busy;
-        c.wired()
-            && match c {
-                Command::NewProject
-                | Command::Open
-                | Command::ImportTools
-                | Command::ImportPost => !self.busy,
-                Command::Save
-                | Command::SaveAs
-                | Command::ImportModel
-                | Command::AddToolLibrary => ready,
-                Command::Reimport => ready && self.has_geometry,
-                Command::Undo => ready && self.can_undo,
-                Command::Redo => ready && self.can_redo,
-                Command::NewSetup(_) => ready,
-                Command::NewSetupBasedOn => ready && self.setup_kind.is_some(),
-                Command::NewBasedOn(k) => {
-                    ready
-                        && self
-                            .setup_kind
-                            .is_some_and(|p| p.is_rotary() == k.is_rotary())
-                }
-                // Its menu shows the parent too, ticked.
-                Command::BaseOn => ready && !self.parents.is_empty(),
-                Command::Detach => ready && self.based_on.is_some(),
-                Command::Stock | Command::WorkZero => ready && self.setup.is_some(),
-                // Edits, not jobs: a row can be changed while one runs.
-                Command::Rename => self.open && self.place.is_some(),
-                Command::MoveUp => self.open && self.can_move_up,
-                Command::MoveDown => self.open && self.can_move_down,
-                Command::Delete => self.open && self.can_delete,
-                Command::ToggleEnabled => self.open && self.toolpath_on.is_some(),
-                Command::Duplicate => ready && self.place.is_some(),
-                Command::EditMachine => self.open && self.setup.is_some(),
-                Command::UpdateLinked => ready && self.has_links,
-                Command::AddToolpathMenu => ready && self.setup.is_some(),
-                Command::AddToolpath(_) => ready && self.setup.is_some(),
-                Command::CalculateSelected => ready && !self.selected_toolpaths.is_empty(),
-                Command::Post => ready && self.has_post(),
-                Command::Calculate | Command::Simulate | Command::ChoosePost => ready,
-                Command::PlayPause => self.can_play,
-                Command::StepBack => self.can_back,
-                Command::StepForward => self.can_forward,
-                Command::Cancel => self.busy,
-                // The camera is not the project's: a job does not stop it.
-                Command::RollClockwise | Command::RollAnticlockwise => self.open,
-                // Only rotary toolpaths have two drawings; a job does not
-                // stop the view either.
-                Command::MachineAxes => self.open && self.setup_kind == Some(SetupKind::Rotary),
-                // Looking needs no free worker; saving sends an edit.
-                Command::LibraryMachines => self.open,
-                // View states: a job does not stop them.
-                Command::ToggleBody => self.open && self.body.is_some(),
-                Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,
-                Command::ShowAllBodies => self.open && self.any_hidden,
-                Command::Measure | Command::SectionView => self.open,
-                Command::Timeline => self.open && !self.strip.low,
-                _ => false,
+        match c {
+            Command::NewProject | Command::Open | Command::ImportTools | Command::ImportPost => {
+                !self.busy
             }
+            Command::Save | Command::SaveAs | Command::ImportModel | Command::AddToolLibrary => {
+                ready
+            }
+            Command::Reimport => ready && self.has_geometry,
+            Command::Undo => ready && self.can_undo,
+            Command::Redo => ready && self.can_redo,
+            Command::NewSetup(_) => ready,
+            Command::NewSetupBasedOn => ready && self.setup_kind.is_some(),
+            Command::NewBasedOn(k) => {
+                ready
+                    && self
+                        .setup_kind
+                        .is_some_and(|p| p.is_rotary() == k.is_rotary())
+            }
+            // Its menu shows the parent too, ticked.
+            Command::BaseOn => ready && !self.parents.is_empty(),
+            Command::Detach => ready && self.based_on.is_some(),
+            Command::Stock | Command::WorkZero => ready && self.setup.is_some(),
+            // Edits, not jobs: a row can be changed while one runs.
+            Command::Rename => self.open && self.place.is_some(),
+            Command::MoveUp => self.open && self.can_move_up,
+            Command::MoveDown => self.open && self.can_move_down,
+            Command::Delete => self.open && self.can_delete,
+            Command::ToggleEnabled => self.open && self.toolpath_on.is_some(),
+            Command::Duplicate => ready && self.place.is_some(),
+            Command::EditMachine => self.open && self.setup.is_some(),
+            Command::UpdateLinked => ready && self.has_links,
+            Command::AddToolpathMenu => ready && self.setup.is_some(),
+            Command::AddToolpath(_) => ready && self.setup.is_some(),
+            Command::CalculateSelected => ready && !self.selected_toolpaths.is_empty(),
+            Command::Post => ready && self.has_post(),
+            Command::Calculate | Command::Simulate | Command::ChoosePost => ready,
+            Command::PlayPause => self.can_play,
+            Command::StepBack => self.can_back,
+            Command::StepForward => self.can_forward,
+            Command::Cancel => self.busy,
+            // The camera is not the project's: a job does not stop it.
+            Command::RollClockwise | Command::RollAnticlockwise => self.open,
+            // Only rotary toolpaths have two drawings; a job does not
+            // stop the view either.
+            Command::MachineAxes => self.open && self.setup_kind == Some(SetupKind::Rotary),
+            // Looking needs no free worker; saving sends an edit.
+            Command::LibraryMachines | Command::LibraryTools | Command::LibraryPosts => self.open,
+            // View states: a job does not stop them.
+            Command::ToggleBody => self.open && self.body.is_some(),
+            Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,
+            Command::ShowAllBodies => self.open && self.any_hidden,
+            Command::Measure | Command::SectionView => self.open,
+            Command::Timeline => self.open && !self.strip.low,
+        }
     }
 
     /// A post is in use: the one chosen, or the machine's.

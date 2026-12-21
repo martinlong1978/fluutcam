@@ -9,7 +9,7 @@ use egui::accesskit::Role;
 
 /// A copy of `flipside` (a project machine used by both Setups) in a fresh
 /// folder; returns its project file.
-fn flipside(name: &str) -> PathBuf {
+pub(super) fn flipside(name: &str) -> PathBuf {
     let from = project("flipside");
     let from = from.parent().unwrap();
     let to = std::env::temp_dir()
@@ -20,7 +20,7 @@ fn flipside(name: &str) -> PathBuf {
     to.join("flipside.fluut")
 }
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+pub(super) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {
         let e = e.unwrap();
@@ -34,7 +34,10 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
 }
 
 /// Steps until the snapshot satisfies `done` (edits run on the worker).
-fn until(h: &mut Harness<'static, State>, done: impl Fn(&crate::session::Snapshot) -> bool) {
+pub(super) fn until(
+    h: &mut Harness<'static, State>,
+    done: impl Fn(&crate::session::Snapshot) -> bool,
+) {
     for _ in 0..2000 {
         h.step();
         if app(h).jobs.snapshot.as_deref().is_some_and(&done) {
@@ -53,7 +56,7 @@ fn open_window(h: &mut Harness<'static, State>) {
     assert!(app(h).ui.machines.open);
 }
 
-fn opened(name: &str) -> (Harness<'static, State>, PathBuf) {
+pub(super) fn opened(name: &str) -> (Harness<'static, State>, PathBuf) {
     let file = flipside(name);
     let mut h = harness();
     h.step();
@@ -78,7 +81,7 @@ fn machines_is_enabled_with_a_project_and_lists_every_machine() {
     let (mut h, _) = opened("list");
     stage(&mut h, "LIBRARY");
     assert!(enabled(&h, "Machines"));
-    assert!(!enabled(&h, "Tools") && !enabled(&h, "Posts"));
+    assert!(enabled(&h, "Tools") && enabled(&h, "Posts"));
     open_window(&mut h);
     h.get_all_by_label("Generic 3-axis router").next().unwrap();
     h.get_by_label("Generic router with rotary axis");
@@ -549,7 +552,7 @@ fn the_window_names_the_options_a_new_post_drops() {
 }
 
 /// The window with `user` as its user folder.
-fn opened_with_user(name: &str) -> (Harness<'static, State>, PathBuf, PathBuf) {
+pub(super) fn opened_with_user(name: &str) -> (Harness<'static, State>, PathBuf, PathBuf) {
     let file = flipside(name);
     let user = file.parent().unwrap().join("user-folder");
     let folder = user.clone();
