@@ -78,6 +78,7 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
 | | **Turns without limit** | On for an axis that turns any number of times; off to give **Limits** in degrees. |
 | | **Positive direction** | Right hand (the default) or left hand: which way the part turns for a positive angle (below). |
+| | **Highest speed** | The fastest the axis turns, in rev/min; empty if you do not know it. Rotary cuts are kept within it ([The highest speed of the axis](#the-highest-speed-of-the-axis)). |
 | | **Clamp code**, **Unclamp code** | The codes that hold the axis and let it go, such as `M10` and `M11` (below). Give both, or leave both empty if the axis has no clamp. |
 
 Use **Add rotary axis** and **Remove axis** to add and remove axes.
@@ -261,7 +262,7 @@ max_depth  = 50
 at_end = false       # retract and park at the end of each program
 ```
 
-The `id` is what the project names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), and `clamp` and `unclamp` codes. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
+The `id` is what the project names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), `clamp` and `unclamp` codes, and `max_rpm`, the highest speed of the axis in rev/min. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
 
 ### A post
 
@@ -329,6 +330,7 @@ When a toolpath needs something the post cannot write, FluutCAM does one of thre
 | Cutter compensation | the `cutter_comp_left`, `cutter_comp_right` and `cutter_comp_off` blocks | Refused | |
 | Rotary moves | `dialect.axes`, `rotary.enabled` | Refused: the message names the axis and the post | |
 | Feed of rotary cuts | `feed.rotary_method` | Refused, where the controller would turn the part far too fast ([The feed of rotary cuts](#the-feed-of-rotary-cuts)) | "rotary cuts faster than the toolpath" |
+| Highest speed of the rotary axis | the machine's `max_rpm` | A rotary line that would turn the axis faster takes a longer time ([The highest speed of the axis](#the-highest-speed-of-the-axis)) | "rotary cuts slowed to the axis limit" |
 | Index turn | the `rotary_index` block | A rapid of the rotary axis (the same motion) | none |
 | Clamp of the rotary axis | the `rotary_clamp` and `rotary_unclamp` blocks | The machine's codes, each as a line of its own | none |
 | Index turn on a post without the machine's rotary axis | `dialect.axes` | Refused: nothing can turn the part | |
@@ -518,6 +520,15 @@ rotary_method = "inverse_time"
 `G93` and `G94` need no entry in `[dialect]` then. Each line of the post's `rotary` block must write `[F]`.
 
 In inverse time, `F` has more decimals than other feeds where a slow cut needs them, so that the speed is right within 1 %.
+
+### The highest speed of the axis
+
+Near the rotary axis the feed over the part turns the part very fast: at a radius of 1 mm, 1000 mm/min is 159 rev/min. A controller keeps the axis to its highest speed, so the cut runs slower than the toolpath says, and an axis that is set up too fast can throw the part. Give the machine's rotary axis its **Highest speed** in the [Machines window](#the-machines-window), or `max_rpm` in its file, in revolutions per minute (`max_rpm = 20` is 7200 degrees per minute).
+
+- **Posting.** No rotary line is written to turn the axis faster than that. A line that would takes the time the axis needs, so its `F` in inverse time is lower. A line that needs no limit is written exactly as it was. Each Setup and toolpath that had a line limited gets one warning, "rotary cuts slowed to the axis limit", with the speed and the number of lines. The program takes longer than the toolpath's feed alone says. The speed is held 0.2 % under the limit, so that rounding of the numbers in the program does not take a line over it.
+- **With a post that writes degrees per minute** (`feed.rotary_method = "degrees"`), the same rule holds. With `"linear_only"` the feed itself is lowered on the lines that need it.
+- **The time estimate** (the timeline, the Setup bars and `fluut calc`) uses the same limit for rotary cuts, so it agrees with the program. Rapid turns are not limited.
+- **No speed given.** Nothing is limited: the controller keeps to the axis's own limit, and the cut then runs slower than FluutCAM says. The built-in "Generic router with rotary axis" has 20 rev/min; set your own axis's speed in a copy of it.
 
 **Programs made before this.** Until version 1.3 of `fluut/linuxcnc-4x`, rotary programs had `F` in degrees per minute on every rotary cut. Delete those programs and post the projects again. You can tell an old program by its lines: it has rotary cuts (`G1` with an `A`) and no `G93`.
 

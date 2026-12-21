@@ -902,7 +902,13 @@ impl MachineForm {
                     errs.insert(f(empty), tr("machines-error-clamp-pair"));
                 }
             }
-            let max_rpm = read(&a.max_rpm, FieldKind::Speed, unit, f(AxisField::MaxRpm), errs);
+            let max_rpm = read(
+                &a.max_rpm,
+                FieldKind::Speed,
+                unit,
+                f(AxisField::MaxRpm),
+                errs,
+            );
             if max_rpm.is_some_and(|v| v <= 0.0) {
                 errs.insert(f(AxisField::MaxRpm), tr("machines-error-positive"));
             }

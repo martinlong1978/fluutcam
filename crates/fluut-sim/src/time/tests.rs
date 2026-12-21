@@ -177,7 +177,10 @@ fn the_rotary_axis_speed_limit_lengthens_a_turn() {
     let free = Kinematics::uniform(6000.0, 6000.0, None);
     // 1000 mm/min at a radius of 1 mm is 159 rev/min: 90 degrees take
     // 1.5708 mm / 1000 mm/min.
-    close(estimate(&[turn(1.0)], &f, &free), 1.570_796_326_794_897 / 1000.0 * 60.0);
+    close(
+        estimate(&[turn(1.0)], &f, &free),
+        1.570_796_326_794_897 / 1000.0 * 60.0,
+    );
     // At 30 rev/min a quarter turn takes 0.5 s.
     let k = Kinematics {
         max_rotary_rpm: Some(30.0),

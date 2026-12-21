@@ -351,7 +351,10 @@ impl Capability {
             Capability::Arcs => &[WarningKind::ArcsAsLines],
             Capability::Helix => &[WarningKind::HelixesAsLines],
             Capability::Splines => &[WarningKind::SplinesAsLines],
-            Capability::RotaryFeed => &[WarningKind::RotaryCutsFaster, WarningKind::RotarySpeedLimited],
+            Capability::RotaryFeed => &[
+                WarningKind::RotaryCutsFaster,
+                WarningKind::RotarySpeedLimited,
+            ],
             Capability::Dwell => &[WarningKind::DwellsDropped],
             Capability::DwellRange => &[WarningKind::DwellsClamped],
             Capability::ManualNc => &[WarningKind::ManualNcDropped],

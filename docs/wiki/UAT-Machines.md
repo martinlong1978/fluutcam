@@ -310,3 +310,16 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   1. Open a project and the Machines window. Select "Generic 3-axis router".
 - **Expected:** **Make a copy to edit** works; **Make a copy in the user folder** and **New machine in the user folder from…** are greyed out.
 - [ ] Pass
+
+### UAT-MCH-25 The highest speed of a rotary axis
+
+- **Preconditions:** UAT-MCH-02 done, with "Generic 3-axis router (copy)" selected, or any editable machine.
+- **Steps:**
+  1. Under **Rotary axes**, click **Add rotary axis**. Look for **Highest speed**.
+  2. Type `0`, then `abc`, then `12.5`.
+  3. Click **Save** and open the file in a text editor.
+  4. Click the (i) beside **Highest speed**.
+  5. Empty **Highest speed** and click **Save**.
+  6. Select "Router with rotary axis" (built in) and look at its rotary axis.
+- **Expected:** Step 1: a row **Highest speed**, empty, with `rev/min` beside it. Step 2: `0` gives "Must be more than 0."; `abc` gives "Not a number."; `12.5` no error. Step 3: the axis table has the line `max_rpm = 12.5`. Step 4: the help says that near the axis a feed turns the part fast, that a longer time is given to such cuts with a warning, and that an empty field means no limit. Step 5: the line is gone from the file. Step 6: **Highest speed** reads 20 and cannot be edited.
+- [ ] Pass

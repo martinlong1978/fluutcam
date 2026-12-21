@@ -1154,3 +1154,15 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Change `extends` to `shop/nowhere@1`, save and click **Reload**.
 - **Expected:** Step 2: a row "broken" in the project layer, marked "This post cannot be used:". Step 3: the details show the loader's message in red with the line and column of the mistake (a line number is named); there is no **Rename**; **Open in text editor** and **Delete post** are offered. After the fix and **Reload** the row is the post `shop/broken` with its version and axes. Step 4: the post stays in the list, marked "This post cannot be used:", and the message names `shop/nowhere`; it is not offered in the Post stage's list.
 - [ ] Pass
+
+### UAT-PST-81 The axis is kept to its highest speed
+
+- **Preconditions:** A copy of the `shaft` example. In its `machines/router-4x.machine.toml`, add the line `max_rpm = 10` under `continuous = true` in the `[[axis.rotary]]` table.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/linuxcnc-4x -o limited.ngc`. Read the warnings on the error stream.
+  2. In the window, open the project, post it on the **Post** stage and click the warning in the status bar.
+  3. Open `limited.ngc`. Look at the cuts with an `A` word in "Small diameter" (where the axis turns at about 30 rev/min without a limit, UAT-PST-69). Work out the speed of one: its turn in degrees divided by 360, times its `F` (1 over the minutes the line takes in `G93`).
+  4. Take the line out of the machine file, post again and compare.
+  5. Run `fluut calc shaft.fluut` with and without the line, and compare the time of "Small diameter".
+- **Expected:** Step 1: a warning `rotary cuts slowed to the axis limit` that names the Setup "Turn", the toolpath "Small diameter", the number of lines and 10 rev/min. Only that toolpath has it: a toolpath whose cuts never turn the axis faster than 10 rev/min has none. Step 2: the same warning in the window. Step 3: no line turns the axis faster than 10 rev/min; the `F` values are lower than the 119.3 of UAT-PST-69 and the lines are otherwise the same. Step 4: without the line, the program is as in UAT-PST-69 and has no such warning. Step 5: with the limit "Small diameter" takes about three times longer, and by the same time as the program: the cuts that turn at 30 rev/min now take three times as long.
+- [ ] Pass

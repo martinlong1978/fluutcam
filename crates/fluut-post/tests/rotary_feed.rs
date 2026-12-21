@@ -11,8 +11,9 @@ use fluut_model::DefRef;
 use fluut_path::{AxisPos, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment, ToolpathResult};
 use fluut_post::builtin::builtin_store;
 use fluut_post::reference::{SuiteOptions, reference_job};
-use fluut_post::{WarningKind, 
-    CompiledPost, Post, PostJob, PostOutput, Provenance, RotaryLetter, post, resolve_post,
+use fluut_post::{
+    CompiledPost, Post, PostJob, PostOutput, Provenance, RotaryLetter, WarningKind, post,
+    resolve_post,
 };
 use rotary_time::{Meant, measure, read, total_minutes, within_one_percent};
 use std::sync::Arc;
@@ -198,7 +199,10 @@ fn no_posted_rotary_line_turns_the_axis_faster_than_its_limit() {
     for inch in [false, true] {
         let cp = rotary_post("a", inch, "");
         for limit in [3.0, 30.0, 100.0] {
-            let job = limited(cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()), Some(limit));
+            let job = limited(
+                cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()),
+                Some(limit),
+            );
             let out = post(&job, &cp).unwrap();
             let name = format!("limit {limit}, inch {inch}");
             let found = measure(&name, &out, 'A', &|s, t| meant(&job, s, t));
