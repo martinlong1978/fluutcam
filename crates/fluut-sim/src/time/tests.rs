@@ -179,7 +179,7 @@ fn the_rotary_axis_speed_limit_lengthens_a_turn() {
     // 1.5708 mm / 1000 mm/min.
     close(
         estimate(&[turn(1.0)], &f, &free),
-        1.570_796_326_794_897 / 1000.0 * 60.0,
+        std::f64::consts::FRAC_PI_2 / 1000.0 * 60.0,
     );
     // At 30 rev/min a quarter turn takes 0.5 s.
     let k = Kinematics {

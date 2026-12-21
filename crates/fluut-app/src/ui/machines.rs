@@ -715,7 +715,7 @@ fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {
             });
             single(ui, e, None, a(AxisField::Clamp), NUMBER, "", errors);
             single(ui, e, None, a(AxisField::Unclamp), NUMBER, "", errors);
-            single(ui, e, None, a(AxisField::MaxRpm), NUMBER, &rev, errors);
+            single(ui, e, None, a(AxisField::MaxRpm), NUMBER, rev, errors);
         });
     }
     if let Some(i) = remove {
