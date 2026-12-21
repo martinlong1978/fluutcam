@@ -591,13 +591,19 @@ impl Session {
         Ok(out)
     }
 
-    /// Loads the project-layer tool libraries again: `tools/`, the files
-    /// the project lists, then the command line files. Load findings
-    /// replace the earlier tool library findings in `warnings`. Called
-    /// when the list of references changes (an edit, undo or redo).
+    /// Loads the tool libraries again: the user folder's `tools/`, then the
+    /// project's `tools/`, the files the project lists and the command line
+    /// files. Load findings replace the earlier tool library findings in
+    /// `warnings`. Called when the list of references changes (an edit, undo
+    /// or redo) and when the Tools window changed a file.
     pub fn reload_tool_libraries(&mut self) {
+        self.library.remove_tool_libs(LayerKind::User);
         self.library.remove_tool_libs(LayerKind::Project);
-        let mut found = self.library.load_tools_dir(&self.dir, LayerKind::Project);
+        let mut found = Vec::new();
+        if let Some(u) = &self.user_dir {
+            found.extend(self.library.load_tools_dir(u, LayerKind::User));
+        }
+        found.extend(self.library.load_tools_dir(&self.dir, LayerKind::Project));
         found.extend(self.library.load_tool_references(
             &self.dir,
             &self.project.tool_libraries,

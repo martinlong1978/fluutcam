@@ -83,11 +83,20 @@ pub struct Entry {
     pub def: Arc<Def>,
 }
 
+/// One tool library in the library and where it came from.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ToolEntry {
+    pub layer: LayerKind,
+    /// File path, or the library id for a built-in library.
+    pub source: String,
+    pub lib: ToolLibrary,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Library {
     entries: Vec<Entry>,
     /// Tool libraries in layer order, then load order.
-    tool_libs: Vec<(LayerKind, ToolLibrary)>,
+    tool_libs: Vec<ToolEntry>,
 }
 
 fn load_err(code: &str, source: &str, msg: impl std::fmt::Display) -> Diagnostic {
@@ -135,8 +144,23 @@ impl Library {
 
     /// Adds a tool library.
     pub fn add_tools(&mut self, layer: LayerKind, lib: ToolLibrary) -> Result<(), Diagnostic> {
+        let source = lib.id.clone();
+        self.add_tools_from(layer, &source, lib)
+    }
+
+    /// Adds a tool library read from the file `source`.
+    pub fn add_tools_from(
+        &mut self,
+        layer: LayerKind,
+        source: &str,
+        lib: ToolLibrary,
+    ) -> Result<(), Diagnostic> {
         check_namespace(&lib.id, layer, &lib.id)?;
-        self.tool_libs.push((layer, lib));
+        self.tool_libs.push(ToolEntry {
+            layer,
+            source: source.to_owned(),
+            lib,
+        });
         Ok(())
     }
 
@@ -241,11 +265,9 @@ impl Library {
                     .into_iter()
                     .map(|w| Diagnostic::warning("model.tools.warning", format!("{src}: {w}")))
                     .collect();
-                if self
-                    .tool_libs
-                    .iter()
-                    .any(|(l, x)| *l == layer && x.id == lib.id && x.version() == lib.version())
-                {
+                if self.tool_libs.iter().any(|x| {
+                    x.layer == layer && x.lib.id == lib.id && x.lib.version() == lib.version()
+                }) {
                     out.push(Diagnostic::warning(
                         "project.tools.replaces",
                         format!(
@@ -255,7 +277,7 @@ impl Library {
                         ),
                     ));
                 }
-                if let Err(d) = self.add_tools(layer, lib) {
+                if let Err(d) = self.add_tools_from(layer, &src, lib) {
                     out.push(d);
                 }
                 out
@@ -266,7 +288,7 @@ impl Library {
 
     /// Drops the tool libraries of `layer` (before they are loaded again).
     pub fn remove_tool_libs(&mut self, layer: LayerKind) {
-        self.tool_libs.retain(|(l, _)| *l != layer);
+        self.tool_libs.retain(|x| x.layer != layer);
     }
 
     /// Loads one tool library file. Unknown keys are warnings.
@@ -281,7 +303,7 @@ impl Library {
                     .into_iter()
                     .map(|w| Diagnostic::warning("model.tools.warning", format!("{src}: {w}")))
                     .collect();
-                if let Err(d) = self.add_tools(layer, lib) {
+                if let Err(d) = self.add_tools_from(layer, &src, lib) {
                     out.push(d);
                 }
                 out
@@ -327,13 +349,20 @@ impl Library {
     /// Every tool library, higher layers replacing lower ones with the same
     /// id and version.
     pub fn tools(&self) -> ToolStore {
-        let mut libs: Vec<&(LayerKind, ToolLibrary)> = self.tool_libs.iter().collect();
-        libs.sort_by_key(|(l, _)| *l);
         let mut s = ToolStore::new();
-        for (_, lib) in libs {
-            s.insert(lib.clone());
+        for e in self.tool_entries() {
+            s.insert(e.lib.clone());
         }
         s
+    }
+
+    /// Every tool library with its layer and file, lowest layer first and in
+    /// load order within a layer: a later one replaces an earlier one with
+    /// the same id and version.
+    pub fn tool_entries(&self) -> Vec<&ToolEntry> {
+        let mut libs: Vec<&ToolEntry> = self.tool_libs.iter().collect();
+        libs.sort_by_key(|e| e.layer);
+        libs
     }
 
     pub fn entries(&self) -> &[Entry] {

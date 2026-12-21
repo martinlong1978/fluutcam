@@ -319,3 +319,41 @@ fn a_clamp_code_needs_its_unclamp_code() {
     let e = load("clamp = \"M10\\nM0\"\nunclamp = 'M11'").unwrap_err();
     assert!(e.contains("one line"), "{e}");
 }
+
+#[test]
+fn tool_entries_name_their_layer_and_file_in_replacement_order() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("tool-entries");
+    let _ = std::fs::remove_dir_all(&dir);
+    let lib = |id: &str, name: &str| {
+        format!("format = \"fluut.tools/1\"\nid = \"{id}\"\nname = \"{name}\"\n")
+    };
+    let (user, proj) = (dir.join("user"), dir.join("project"));
+    for d in [&user, &proj] {
+        std::fs::create_dir_all(d.join("tools")).unwrap();
+    }
+    std::fs::write(user.join("tools/a.toml"), lib("shared/bits", "from user")).unwrap();
+    std::fs::write(
+        proj.join("tools/b.toml"),
+        lib("shared/bits", "from project"),
+    )
+    .unwrap();
+    let mut l = Library::new();
+    l.load_dir(&proj, LayerKind::Project);
+    l.load_dir(&user, LayerKind::User);
+    let seen: Vec<(LayerKind, String, String)> = l
+        .tool_entries()
+        .iter()
+        .map(|e| (e.layer, e.source.clone(), e.lib.name.clone()))
+        .collect();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].0, LayerKind::User);
+    assert!(seen[0].1.ends_with("a.toml"), "{seen:?}");
+    assert_eq!(seen[1].0, LayerKind::Project);
+    assert!(seen[1].1.ends_with("b.toml"), "{seen:?}");
+    // The project's replaces the user's with the same id and version.
+    let tools = l.tools();
+    let got = tools
+        .library("shared/bits", fluut_model::defs::VersionReq::Latest)
+        .unwrap();
+    assert_eq!(got.name, "from project");
+}

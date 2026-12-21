@@ -834,3 +834,36 @@ fn project_machine_beats_user_machine_beats_built_in() {
     let r = fluut_model::defs::DefRef::parse("user/second@1").unwrap();
     assert_eq!(s.library.machine(&r).unwrap().fields.name, "User two");
 }
+
+#[test]
+fn a_tool_library_changed_in_the_user_folder_is_read_again() {
+    let (dir, id) = workspace("user-tools-reload");
+    let user = dir.join("user-defs");
+    std::fs::create_dir_all(user.join("tools")).unwrap();
+    std::fs::write(
+        user.join("tools/bench.toml"),
+        TOOLS.replace("id     = \"shop\"", "id     = \"bench\""),
+    )
+    .unwrap();
+    std::fs::write(dir.join("p.fluut"), project(&id)).unwrap();
+    let with = fluut_core::OpenOptions {
+        user_dir: Some(user.clone()),
+        ..Default::default()
+    };
+    let mut s = Session::open_with(&dir.join("p.fluut"), &with).unwrap();
+    assert_eq!(s.tools.get("bench#flat-6").unwrap().name, "6 mm flat");
+    std::fs::write(
+        user.join("tools/bench.toml"),
+        TOOLS
+            .replace("id     = \"shop\"", "id     = \"bench\"")
+            .replace("6 mm flat", "renamed"),
+    )
+    .unwrap();
+    s.reload_tool_libraries();
+    assert_eq!(s.tools.get("bench#flat-6").unwrap().name, "renamed");
+    // A file that no longer reads is reported, and its library is gone.
+    std::fs::write(user.join("tools/bench.toml"), "id = ").unwrap();
+    s.reload_tool_libraries();
+    assert!(s.tools.get("bench#flat-6").is_none());
+    assert!(s.warnings.iter().any(|d| d.code == "model.tools.load"));
+}
