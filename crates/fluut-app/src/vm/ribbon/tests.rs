@@ -117,6 +117,8 @@ fn ids_are_pinned_and_unique() {
         (Command::Measure, "view.measure"),
         (Command::SectionView, "view.section"),
         (Command::Timeline, "view.timeline"),
+        (Command::NewFromTemplate, "template.new_from"),
+        (Command::SaveAsTemplate, "template.save_as"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -176,6 +178,8 @@ fn stages_hold_their_commands() {
             "setup.detach",
             "setup.stock",
             "setup.work_zero",
+            "template.new_from",
+            "template.save_as",
             "selection.rename",
             "selection.duplicate",
             "toolpath.toggle_enabled",
@@ -238,6 +242,7 @@ fn stages_hold_their_commands() {
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
             GroupId::Show,
+            GroupId::Templates,
             GroupId::Selected,
             GroupId::Edit,
             GroupId::Job
@@ -441,6 +446,7 @@ fn galleries_show_the_types_of_the_setup_kind() {
             GroupId::Gallery(Category::Utility),
             GroupId::Calculate,
             GroupId::Show,
+            GroupId::Templates,
             GroupId::Selected,
             GroupId::Edit,
             GroupId::Job
@@ -1091,4 +1097,33 @@ fn the_list_of_posts_starts_with_the_machines() {
         );
     }
     assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::ChoosePost));
+}
+
+#[test]
+fn the_template_commands_need_a_project_and_save_needs_a_selected_row() {
+    let none = Jobs::start(|| {});
+    for c in [Command::NewFromTemplate, Command::SaveAsTemplate] {
+        assert!(!vm(&none, Stage::Setup).enabled(c), "{}", c.id());
+    }
+    let j = opened("block");
+    let nothing = vm_with(&j, Stage::Setup, &Selection::None);
+    assert!(nothing.enabled(Command::NewFromTemplate));
+    assert!(!nothing.enabled(Command::SaveAsTemplate));
+    assert_eq!(
+        nothing.why_not(Command::SaveAsTemplate).as_deref(),
+        Some("Select a Setup or toolpath first.")
+    );
+    for s in [
+        Selection::Setup("s1".into()),
+        Selection::Toolpath("t1".into()),
+    ] {
+        let r = vm_with(&j, Stage::Setup, &s);
+        assert!(r.enabled(Command::SaveAsTemplate), "{s:?}");
+        assert!(r.enabled(Command::NewFromTemplate), "{s:?}");
+    }
+    // Both are in the ribbon of the Setup and Toolpaths stages.
+    for stage in [Stage::Setup, Stage::Toolpaths] {
+        let ids: Vec<_> = vm_with(&j, stage, &Selection::None).all_commands();
+        assert!(ids.contains(&Command::NewFromTemplate) && ids.contains(&Command::SaveAsTemplate));
+    }
 }
