@@ -21,6 +21,8 @@ fn codes() -> RotaryOut {
         clamp: Some("M10".into()),
         unclamp: Some("M11".into()),
         max_rpm: None,
+        continuous: false,
+        unwind: false,
     }
 }
 

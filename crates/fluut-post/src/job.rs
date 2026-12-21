@@ -125,6 +125,22 @@ pub struct RotaryOut {
     /// The highest speed of the axis, rev/min (#118): no rotary line of a
     /// cut is written to turn it faster.
     pub max_rpm: Option<f64>,
+    /// The axis turns without limit (machine file `continuous`).
+    pub continuous: bool,
+    /// The machine asks for the axis to be turned back after a toolpath
+    /// that wound it up, though it turns without limit (#120).
+    pub unwind: bool,
+}
+
+impl RotaryOut {
+    /// The axis may take any angle that is the same on the part: after a
+    /// toolpath that turned it many times, the next move takes the nearest
+    /// one, a half turn away at most (#120). An axis with limits, or one
+    /// that is asked to unwind, goes back to the angle the next toolpath
+    /// is written at.
+    pub fn takes_nearest(&self) -> bool {
+        self.continuous && !self.unwind
+    }
 }
 
 /// A machine file with no settings: one file per tool, with a re-probe.

@@ -2198,6 +2198,8 @@ fn rotary_out(m: &Machine) -> RotaryOut {
         clamp: code(&a.clamp),
         unclamp: code(&a.unclamp),
         max_rpm: a.max_rpm,
+        continuous: a.continuous,
+        unwind: a.unwind,
     }
 }
 

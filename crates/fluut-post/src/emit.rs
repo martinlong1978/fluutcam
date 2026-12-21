@@ -340,6 +340,16 @@ struct Emitter<'a> {
     /// A motion line has been written: the tool is no longer where the
     /// program started.
     moved: bool,
+    /// Whole turns, in degrees, that every written angle of the rotary axis
+    /// is moved by from its angle in the path (#120). Only an axis that
+    /// takes the nearest angle has one: a rapid that turns it takes the
+    /// turn of the next angle that is the nearest to where the axis is,
+    /// and the moves after it keep that turn. Stays through the files of a
+    /// program, as the axis does.
+    wind: f64,
+    /// The angle of the rotary axis as last written, in the program's own
+    /// terms. Where the axis stands: a file does not reset it.
+    a_at: Option<f64>,
     /// G93 in effect (spec 05 §5.7).
     inverse_time: bool,
     /// Parameters of the canned cycle in effect, and its last hole.
@@ -419,6 +429,8 @@ impl<'a> Emitter<'a> {
             cuts_turning: false,
             turned_to: None,
             moved: false,
+            wind: 0.0,
+            a_at: None,
             inverse_time: false,
             cycle_open: None,
             cycle_hole: None,
@@ -1084,6 +1096,24 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// The angle to write for a rapid that turns the rotary axis to `written`
+    /// (the path's angle, as `a_word` gives it, with the turn so far). On an
+    /// axis that takes the nearest angle it is the angle of the same
+    /// orientation on the part that is nearest to where the axis stands (a
+    /// half turn away at most), and the moves after it keep that turn
+    /// (#120). Any other axis goes to `written`.
+    fn nearest_a(&mut self, written: f64) -> f64 {
+        if !self.job.machine.rotary.takes_nearest() {
+            return written;
+        }
+        let Some(at) = self.a_at else {
+            return written;
+        };
+        let k = ((written - at) / 360.0).round();
+        self.wind -= 360.0 * k;
+        written - 360.0 * k
+    }
+
     /// Writes the codes that let the rotary axis go, before it turns.
     fn unclamp_axis(&mut self) {
         if self.clamp != Clamp::Off {
@@ -1213,13 +1243,22 @@ impl<'a> Emitter<'a> {
             SetupKind::Indexed if self.cp.post.turns(letter) => {
                 self.unclamp_axis();
                 if self.has("rotary_index") {
+                    self.event.clear();
+                    if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
+                        let w = self.nearest_a(v + self.wind);
+                        self.a_at = Some(w);
+                        self.event.insert(letter.index(), Val::Num(w));
+                    }
                     self.block("rotary_index");
+                    self.event.clear();
                 } else {
                     // No index block: turn with a rapid of the rotary axis
                     // alone, so the Setup is never cut at the old angle.
                     self.event.clear();
-                    if let Some(v) = self.base.get(letter.index()).cloned() {
-                        self.event.insert(letter.as_str(), v);
+                    if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
+                        let w = self.nearest_a(v + self.wind);
+                        self.a_at = Some(w);
+                        self.event.insert(letter.as_str(), Val::Num(w));
                     }
                     self.render("rapid", true);
                     self.prev_event = Some("rapid".to_owned());
@@ -1744,10 +1783,22 @@ impl<'a> Emitter<'a> {
                 "rotary moves need a post with rotary.enabled",
             ));
         }
+        let feed = cutting_feed(tp, m);
+        let (a, b) = match feed {
+            None => self.shorter_turn(a, b),
+            Some(_) => (*a, *b),
+        };
+        let (a, b) = (&a, &b);
         let ends = self.turn_ends(a, b);
-        let Some(feed) = cutting_feed(tp, m) else {
+        let Some(feed) = feed else {
             for p in &ends {
                 self.motion("rapid", p, None, Vec::new());
+            }
+            // The turn the axis took stays for the moves after it.
+            if let (true, Some(at), Some(to)) =
+                (self.job.machine.rotary.takes_nearest(), self.a_at, b.a)
+            {
+                self.wind = 360.0 * ((at - self.a_word(to)) / 360.0).round();
             }
             // The next linear move restates its feed through feed_change.
             self.feed = None;
@@ -1849,6 +1900,35 @@ impl<'a> Emitter<'a> {
         // The next linear move restates its feed through feed_change.
         self.feed = None;
         Ok(())
+    }
+
+    /// A rapid that turns the rotary axis from `a` to `b`, where the axis
+    /// stands (not where the path last was) and the way that is the shorter
+    /// turn, on an axis that takes the nearest angle (#120): the same two
+    /// positions, with the start and the end angle moved by whole turns.
+    fn shorter_turn(&self, a: &AxisPos, b: &AxisPos) -> (AxisPos, AxisPos) {
+        let (true, Some(at), Some(to)) = (self.job.machine.rotary.takes_nearest(), self.a_at, b.a)
+        else {
+            return (*a, *b);
+        };
+        let sign = if self.job.machine.rotary.reversed {
+            -1.0
+        } else {
+            1.0
+        };
+        // The path angle the axis stands at.
+        let here = sign * (at - self.wind);
+        let k = (sign * (to - here) / 360.0).round();
+        (
+            AxisPos {
+                a: Some(here),
+                ..*a
+            },
+            AxisPos {
+                a: Some(to - sign * 360.0 * k),
+                ..*b
+            },
+        )
     }
 
     /// The ends of the lines a turn from `a` to `b` is written as: each
@@ -2723,7 +2803,12 @@ impl<'a> Emitter<'a> {
         self.event.insert("Z", Val::Num(b.xyz.z() * u));
         if let Some(a) = b.a {
             let letter = self.job.machine.rotary.letter.as_str();
-            self.event.insert(letter, Val::Num(self.a_word(a)));
+            let mut w = self.a_word(a) + self.wind;
+            if event == "rapid" {
+                w = self.nearest_a(w);
+            }
+            self.a_at = Some(w);
+            self.event.insert(letter, Val::Num(w));
         }
         let mut feed_changed = false;
         if let Some(f) = feed {
