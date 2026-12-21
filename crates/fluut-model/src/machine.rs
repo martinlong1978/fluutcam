@@ -77,9 +77,22 @@ pub struct RotaryAxis {
     /// The highest speed of the axis, rev/min; `None` when the machine
     /// gives none, and the controller's own limit is all there is (#118).
     pub max_rpm: Option<f64>,
+    /// Turn the axis back after a toolpath that wound it up, to the angle
+    /// the next move wants, even though the axis can turn without limit
+    /// (#120): for an axis with a cable or a hose. An axis with limits
+    /// always goes back. Off: a continuous axis takes the nearest angle
+    /// that is the same on the part.
+    #[serde(default)]
+    pub unwind: bool,
 }
 
 impl RotaryAxis {
+    /// Whether the axis goes back after a toolpath that wound it up: it has
+    /// limits, or the machine asks for it (#120).
+    pub fn unwinds(&self) -> bool {
+        !self.continuous || self.unwind
+    }
+
     /// Why its clamp codes cannot be used (#69). With one code of the two,
     /// the axis would turn against its clamp, or be cut unheld.
     fn clamp_error(&self) -> Option<&'static str> {

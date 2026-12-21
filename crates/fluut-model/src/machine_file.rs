@@ -602,6 +602,9 @@ fn write_axis(t: &mut Table, a: &RotaryAxis) {
     } else {
         set(t, "limits_deg", numbers(&a.limits_deg));
     }
+    if a.unwind || t.contains_key("unwind") {
+        set(t, "unwind", Value::from(a.unwind));
+    }
     match a.max_rpm {
         Some(v) => set(t, "max_rpm", Value::from(v)),
         None => {

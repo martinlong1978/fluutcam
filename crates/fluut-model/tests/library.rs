@@ -380,3 +380,27 @@ fn a_rotary_axis_may_give_its_highest_speed() {
         assert!(e.contains("max_rpm"), "{bad}: {e}");
     }
 }
+
+/// A continuous axis may ask to be turned back after a toolpath (#120); by
+/// default it is not.
+#[test]
+fn a_rotary_axis_may_ask_to_unwind() {
+    let load = |extra: &str| {
+        let mut l = builtin();
+        let text = format!(
+            "format = 'fluut.machine/1'\nid = 'user/m'\nversion = '1.0'\nname = 'M'\n\
+             [[axis.rotary]]\nname = 'A'\nparallel_to = 'X'\ncentre = [0, 0, 0]\n\
+             continuous = true\n{extra}"
+        );
+        l.add(DefKind::Machine, LayerKind::User, "m", &text)
+            .unwrap();
+        l.machine(&r("user/m@1")).unwrap()
+    };
+    assert!(!load("").fields.axis.rotary[0].unwind);
+    assert!(load("unwind = true").fields.axis.rotary[0].unwind);
+    // The built-in rotary router turns the short way.
+    let m = builtin()
+        .machine(&r("fluut/generic-4axis-router@1"))
+        .unwrap();
+    assert!(m.fields.axis.rotary[0].continuous && !m.fields.axis.rotary[0].unwind);
+}
