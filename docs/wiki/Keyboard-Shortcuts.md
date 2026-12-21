@@ -17,7 +17,7 @@ On macOS, use **Cmd** where this page says **Ctrl**.
 - The shortcuts that open a file dialog do nothing while a dialog is already open.
 - Save, Save as and Import need an open project.
 - While you type in a text box, **Ctrl+Z** and **Ctrl+Y** are left to the text box: they undo and redo the typing, not the project.
-- While the Machines window is open, **Ctrl+Z** and **Ctrl+Y** undo and redo the changes in its form, not the project ([Machines and posts](Machines-and-Posts)).
+- While the Machines window or the Tools window is open, **Ctrl+Z** and **Ctrl+Y** undo and redo the changes in its form, not the project ([Machines and posts](Machines-and-Posts), [Tools](Tools#the-tools-window)).
 - A shortcut does nothing when its button is greyed out.
 
 ## Command palette

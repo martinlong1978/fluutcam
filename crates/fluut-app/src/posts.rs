@@ -60,32 +60,35 @@ pub fn library_choices(library: &Library) -> Vec<PostChoice> {
     from_store(&store, ids.into_iter())
 }
 
+/// The post `r` of `store` as a choice, or why it does not load as a post
+/// (text of the loader's message, with the line where the file says one).
+pub fn choice(store: &MemStore, r: &DefRef) -> Result<PostChoice, String> {
+    let def = store.lookup(r).map_err(|e| e.to_string())?;
+    let major = def.version.major;
+    // A statement that cannot be read is no claim.
+    let untested = Tested::of(&def).unwrap_or_default().is_untested();
+    let resolved = resolve_post(store, r, None).map_err(|e| e.to_string())?;
+    let loaded = Post::load(&resolved).map_err(|e| e.to_string())?;
+    let p = loaded.post;
+    let rotary = RotaryLetter::ALL.into_iter().filter(|l| p.turns(*l));
+    Ok(PostChoice {
+        rotary: rotary.collect(),
+        untested,
+        id: r.id.clone(),
+        major,
+        extension: p.output.extension,
+        styles: p.tool_change.styles,
+        m6_note: p.tool_change.m6_note,
+        length_offset: p.tool_length.method != LengthMethod::None,
+        probe: p.probe.g38_2,
+        work_offsets: p.work_offsets,
+        options: p.options,
+    })
+}
+
 fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<PostChoice> {
     let mut v: Vec<PostChoice> = ids
-        .filter_map(|id| {
-            let r = DefRef::parse(id).ok()?;
-            let def = store.lookup(&r).ok()?;
-            let major = def.version.major;
-            // A statement that cannot be read is no claim.
-            let untested = Tested::of(&def).unwrap_or_default().is_untested();
-            let resolved = resolve_post(store, &r, None).ok()?;
-            let loaded = Post::load(&resolved).ok()?;
-            let p = loaded.post;
-            let rotary = RotaryLetter::ALL.into_iter().filter(|l| p.turns(*l));
-            Some(PostChoice {
-                rotary: rotary.collect(),
-                untested,
-                id: id.to_owned(),
-                major,
-                extension: p.output.extension,
-                styles: p.tool_change.styles,
-                m6_note: p.tool_change.m6_note,
-                length_offset: p.tool_length.method != LengthMethod::None,
-                probe: p.probe.g38_2,
-                work_offsets: p.work_offsets,
-                options: p.options,
-            })
-        })
+        .filter_map(|id| choice(store, &DefRef::parse(id).ok()?).ok())
         .collect();
     v.sort_by(|a, b| a.id.cmp(&b.id));
     v.dedup_by(|a, b| a.id == b.id);

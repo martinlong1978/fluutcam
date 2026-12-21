@@ -17,6 +17,8 @@ mod editing;
 mod fixtures;
 mod guide;
 mod help;
+mod library_posts;
+mod library_tools;
 mod linked;
 mod lock;
 mod machine_axes;

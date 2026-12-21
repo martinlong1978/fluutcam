@@ -7,9 +7,12 @@
 pub mod bodies;
 pub mod crash;
 pub mod entry;
+pub mod form_history;
 pub mod guide;
 pub mod handles;
 pub mod inspector;
+pub mod library_posts;
+pub mod library_tools;
 pub mod link;
 pub mod machines;
 pub mod measure;

@@ -178,11 +178,7 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
             other.extend(words(&Command::AddToolpathMenu.label()));
         }
         let item = vm.item(c);
-        let reason = if !c.wired() {
-            Some(tr("ribbon-coming"))
-        } else {
-            vm.why_not(c)
-        };
+        let reason = vm.why_not(c);
         let base = Entry {
             action: MenuAction::Run(c),
             stage,

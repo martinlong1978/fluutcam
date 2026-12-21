@@ -103,6 +103,12 @@ pub struct Snapshot {
     /// Every machine definition of the library, built-in and the
     /// project's own, with where it came from (the Machines window).
     pub machine_defs: Vec<fluut_model::library::Entry>,
+    /// Every post definition of the library (the Posts window), with where
+    /// it came from.
+    pub post_defs: Vec<fluut_model::library::Entry>,
+    /// Every tool library with its layer and file, lowest layer first (the
+    /// Tools window).
+    pub tool_entries: Vec<fluut_model::library::ToolEntry>,
     /// The posts Post can use: the built-in ones and the project's own.
     pub posts: Vec<crate::posts::PostChoice>,
     /// The post the programs are written with (#69): the one chosen in the
@@ -1457,6 +1463,21 @@ impl State {
                 .entries()
                 .iter()
                 .filter(|e| e.kind == fluut_model::library::DefKind::Machine)
+                .cloned()
+                .collect(),
+            post_defs: self
+                .session
+                .library
+                .entries()
+                .iter()
+                .filter(|e| e.kind == fluut_model::library::DefKind::Post)
+                .cloned()
+                .collect(),
+            tool_entries: self
+                .session
+                .library
+                .tool_entries()
+                .into_iter()
                 .cloned()
                 .collect(),
             posts: crate::posts::library_choices(&self.session.library),

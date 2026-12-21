@@ -8,6 +8,8 @@
 //! - `machine`: machine definitions (spec 02 §2.3).
 //! - `machine_file`: machine files written from the Machines window, with
 //!   the user's comments kept.
+//! - `tool_file`: tool library files written from the Tools window, with the
+//!   user's comments kept.
 //! - `edit`, `document`: edits, undo and redo (D06 §6).
 //! - `persist`, `journal`: atomic save and the edit journal (D06 §7).
 //! - `params`: toolpath parameter metadata and values (D06 §3, D15).
@@ -30,10 +32,12 @@ pub mod machine;
 pub mod machine_file;
 pub mod params;
 pub mod persist;
+pub mod post_file;
 pub mod project;
 pub mod resolve;
 pub mod setup;
 pub mod template;
+pub mod tool_file;
 pub mod tools;
 pub mod validate;
 

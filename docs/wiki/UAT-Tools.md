@@ -176,3 +176,89 @@ Tests of **Import tools…** in the window (UAT-TLS-09 to 14) and of `fluut tool
   3. Restore the line and run `fluut calc block.fluut --tools extra.toml`, where `extra.toml` is a library with the id `shop` and a different tool.
 - **Expected:** Step 1: three toolpaths calculated. Step 2: a warning `project.tools.missing` naming `gone.toml`, and the toolpaths report that the tool `shop#flat-6` is missing. Step 3: the library from `--tools` replaces the referenced one, so the toolpaths lose their tool as in step 2.
 - [ ] Pass
+
+---
+
+## The Tools window
+
+Tests of **Tools** on the Library tab (UAT-TLS-18 to 25). Work on a copy of `flipside` (its `tools/shop.toml` is the library `shop`, "Test shop", with the tool "6 mm flat"). Start FluutCAM with the environment variable `FLUUT_DATA_DIR` set to an empty folder, `userdata`, so the user folder is `userdata`. See [Tools](Tools#the-tools-window).
+
+### UAT-TLS-18 The libraries by layer
+
+- **Preconditions:** `flipside.fluut` open. In `userdata/tools` a file `mine.toml` holding a library with the id `shop` and the name "The user's shop" (copy `tools/shop.toml` and change the name).
+- **Steps:**
+  1. Click **Tools** on the Library tab.
+  2. Read the list.
+- **Expected:** The window "Tools" lists "Starter tools" (`fluut/starter@1 · Built-in`), "The user's shop" (`shop@1 · User folder`) and "Test shop" (`shop@1 · Project`), each with its tools below and a line such as "Flat, 6 mm, T1". Only "The user's shop", whose id and version the project's library has too, says "Replaced: a tool library with the same id…", and its tools are marked replaced.
+- [ ] Pass
+
+### UAT-TLS-19 A built-in library is read-only and copied
+
+- **Preconditions:** UAT-TLS-18 done.
+- **Steps:**
+  1. Click "Starter tools", then its tool "6 mm ball end mill".
+  2. Try to type in **Diameter**. Look at **Save** and **Delete tool**.
+  3. Click "Starter tools" again and click **Make a copy to edit**.
+- **Expected:** Step 1: the details say "Built-in tool libraries cannot be changed. Make a copy to change it." Step 2: the fields are greyed out, with its cutting data for MDF shown; **Save** and **Delete tool** are greyed out. Step 3: the note says "Made user/starter-copy in tools/starter-copy.toml."; the project's `tools` folder has `starter-copy.toml`; "Copy of Starter tools" (`user/starter-copy@1 · Project`) is in the list and selected, with **Add tool**. **Make a copy in the user folder** puts the copy in `userdata/tools` instead.
+- [ ] Pass
+
+### UAT-TLS-20 Edit and save a tool
+
+- **Preconditions:** UAT-TLS-18 done. Add a comment line to `tools/shop.toml` first.
+- **Steps:**
+  1. Click "Test shop", then "6 mm flat".
+  2. Change **Tool name** to `6 mm router bit` and **Diameter** to `6.35`, and the **Cutting feed** of MDF to `2400`.
+  3. Click **Save**.
+  4. Open a toolpath that uses `shop#flat-6` and look at its Tool list.
+  5. Open `tools/shop.toml` in a text editor.
+- **Expected:** Step 3: "Saved shop.toml."; **Save** is greyed out again; the project is not marked as changed. Step 4: the tool list shows "6 mm router bit" with the new diameter at once. Step 5: the comment you added is still there, the tool has the new name, diameter and feed, and the other keys are as they were.
+- [ ] Pass
+
+### UAT-TLS-21 A wrong entry, undo and closing
+
+- **Preconditions:** UAT-TLS-20 done, "Test shop" selected.
+- **Steps:**
+  1. Select the tool and type `wide` in **Diameter**. Look at the field and **Save**.
+  2. Make **Diameter** `9`. Press **Ctrl+Z**, then **Ctrl+Y**. Look at the project's **Undo** on the Model tab.
+  3. Click **Close**.
+  4. Click **Keep editing**, then **Close** and **Discard changes**.
+- **Expected:** Step 1: the error "Enter a number of zero or more." is in red under the field and **Save** does nothing (the file is unchanged). Step 2: the keys step the form back to `6` and forward to `9`; the project's Undo is not changed. Step 3: the window says "This tool has changes that are not saved." with **Discard changes** and **Keep editing**. Step 4: the window stays, then closes without saving.
+- [ ] Pass
+
+### UAT-TLS-22 Add and delete a tool
+
+- **Preconditions:** `flipside.fluut` open, the Tools window open.
+- **Steps:**
+  1. Click "Test shop" (the library, not a tool) and click **Add tool**.
+  2. Look at the form, and at the Tool list of a toolpath.
+  3. Click **Delete tool**, then **Keep**. Click **Delete tool** again and **Delete**.
+- **Expected:** Step 1: "Added the tool new-tool."; the new tool "New tool" (a 6 mm flat, T2) is selected with its form. Step 2: the tool is in the toolpath's list. Step 3: the first time the question "Delete the tool new-tool from its library?" is closed by **Keep** and nothing is deleted; the second time the tool is gone from the file and the list, "Deleted the tool new-tool.", and the library is shown again. **Add tool** and **Delete tool** are not offered for a built-in library.
+- [ ] Pass
+
+### UAT-TLS-23 A library in the user folder
+
+- **Preconditions:** UAT-TLS-18 done (the user folder has `mine.toml`).
+- **Steps:**
+  1. Click "Test shop" and click **Copy to the user folder**.
+  2. Look at the list and at `userdata/tools`.
+  3. Select the copy's tool and change its name. **Save**.
+  4. Click **Copy to the project** on the copy.
+- **Expected:** Step 1: "Made user/shop-copy in" and the path in `userdata/tools`. Step 2: "Copy of Test shop" (`user/shop-copy@1 · User folder`) is in the list, selected; the file `shop-copy.toml` is in `userdata/tools`. Step 3: the file in the user folder is changed in place, and a toolpath's Tool list shows the new name at once. Step 4: the project's `tools` folder gains `shop-copy-copy.toml` (`user/shop-copy-copy@1 · Project`).
+- [ ] Pass
+
+### UAT-TLS-24 No user folder
+
+- **Preconditions:** A computer where FluutCAM cannot find a user folder (the environment variables `FLUUT_DATA_DIR`, `LOCALAPPDATA` and `HOME` all unset).
+- **Steps:**
+  1. Open a project and the Tools window. Click "Starter tools".
+- **Expected:** **Make a copy to edit** works; **Make a copy in the user folder** and **Copy a library to the user folder…** are greyed out.
+- [ ] Pass
+
+### UAT-TLS-25 The window with the keyboard
+
+- **Preconditions:** `flipside.fluut` open.
+- **Steps:**
+  1. Click **Tools** on the Library tab. Without the mouse, press **Tab** until a tool is selected in the list (**Space** chooses it), then **Tab** through the form to **Close**.
+  2. Press **Enter** on **Close**.
+- **Expected:** Every list entry, field, list and button takes the keyboard focus in turn, and the focused one is outlined. **Enter** on **Close** closes the window.
+- [ ] Pass

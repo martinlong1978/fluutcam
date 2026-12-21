@@ -1079,3 +1079,78 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   3. Click **Close** in the window that opens.
 - **Expected:** Step 1: no file is written and the status bar turns red. It says `Failed: Setup "Top", toolpath "Drill 5 mm": the post cannot emit a tap cycle, and taps cannot be expanded (and 1 more: click to list them)`. Step 2: an **Errors** window lists both errors, each with its Setup and toolpath: one for "Drill 5 mm" and one for "Drill 6 mm". Step 3: the window closes. With one error only, the status bar names its toolpath and has no "and … more".
 - [ ] Pass
+
+---
+
+## The Posts window
+
+Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `flipside` (its `posts/linuxcnc-4x.post.toml` is the project's post `shop/linuxcnc-4x`, "LinuxCNC, 4 axes"). Start FluutCAM with the environment variable `FLUUT_DATA_DIR` set to an empty folder, `userdata`, so the user folder is `userdata`. See [Machines and posts](Machines-and-Posts#the-posts-window).
+
+### UAT-PST-74 The list of posts
+
+- **Preconditions:** `flipside.fluut` open.
+- **Steps:**
+  1. Click **Posts** on the Library tab.
+  2. Read the list, and the details of each of "RS-274/NGC G-code" and the project's "LinuxCNC, 4 axes" (`shop/linuxcnc-4x@1`).
+- **Expected:** The list has the four built-in posts (`fluut/gcode`, `fluut/grbl`, `fluut/linuxcnc`, `fluut/linuxcnc-4x`) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
+- [ ] Pass
+
+### UAT-PST-75 A built-in post is read-only and copied
+
+- **Preconditions:** UAT-PST-74 done.
+- **Steps:**
+  1. Click "RS-274/NGC G-code". Look for **Delete post**, **Open in text editor** and the box for the name.
+  2. Click **Make a copy to edit**.
+  3. Open the copy in a text editor.
+- **Expected:** Step 1: the details say "Built-in posts cannot be changed. Make a copy to change it."; there is no **Delete post**, **Open in text editor** or name box. Step 2: the note says "Made user/gcode-copy in posts/gcode-copy.post.toml."; the file is in the project's `posts` folder; "Copy of RS-274/NGC G-code" (`user/gcode-copy@1 · Project`) is in the list, selected, with version 1.0. **Make a copy in the user folder** puts the copy in `userdata/posts`. Step 3: the file has the built-in post's text with the new id, name and version, and its `[tested]` table says `by = "none"`; the Post stage's list now offers the copy too.
+- [ ] Pass
+
+### UAT-PST-76 Copy between the project and the user folder
+
+- **Preconditions:** `flipside.fluut` open, the Posts window open.
+- **Steps:**
+  1. Click "LinuxCNC, 4 axes" (the project's, `· Project`) and click **Copy to the user folder**.
+  2. Click **Copy to the project** on the copy.
+- **Expected:** Step 1: `userdata/posts/linuxcnc-4x-copy.post.toml` exists; "Copy of LinuxCNC, 4 axes" (`user/linuxcnc-4x-copy@1 · User folder`) is in the list. Step 2: the project's `posts` folder gains `linuxcnc-4x-copy-copy.post.toml`.
+- [ ] Pass
+
+### UAT-PST-77 Rename a post
+
+- **Preconditions:** `flipside.fluut` open, the Posts window open.
+- **Steps:**
+  1. Click the project's "LinuxCNC, 4 axes". Look at **Rename**.
+  2. Type `Shop four axes` in **Post name** and click **Rename**.
+  3. Open `posts/linuxcnc-4x.post.toml`.
+- **Expected:** Step 1: **Rename** is greyed out until the name changes, and the window says the id stays `shop/linuxcnc-4x`. Step 2: "Renamed to Shop four axes."; the list shows the new name. Step 3: only the `name` line changed; comments and `id` are as before, and a machine that names `shop/linuxcnc-4x@1` still finds it.
+- [ ] Pass
+
+### UAT-PST-78 Open in the text editor and Reload
+
+- **Preconditions:** UAT-PST-77 done.
+- **Steps:**
+  1. Click **Open in text editor**.
+  2. In the editor change `name` to `Edited outside` and save.
+  3. In FluutCAM click **Reload**.
+- **Expected:** Step 1: your system's text editor opens `linuxcnc-4x.post.toml`; the note says "Opened linuxcnc-4x.post.toml. Choose Reload after you save it." Step 3: the list shows "Edited outside". **Open in text editor** and **Delete post** are not offered for a built-in post.
+- [ ] Pass
+
+### UAT-PST-79 Delete a post
+
+- **Preconditions:** UAT-PST-76 done (a copy in the project's `posts` folder).
+- **Steps:**
+  1. Select the copy in the project (`linuxcnc-4x-copy-copy`) and click **Delete post**.
+  2. Click **Keep**.
+  3. Click **Delete post** again, then **Delete**.
+- **Expected:** Step 1: the question "Delete the post file linuxcnc-4x-copy-copy.post.toml? This cannot be undone here." Step 2: nothing is deleted. Step 3: the file is gone, the note says "Deleted user/linuxcnc-4x-copy-copy.", and the post is no longer in the list or in the Post stage's list.
+- [ ] Pass
+
+### UAT-PST-80 A post that does not load
+
+- **Preconditions:** `flipside.fluut` open, the Posts window open.
+- **Steps:**
+  1. In a text editor make `posts/broken.post.toml` in the project folder holding the three lines `format = "fluut.post/1"`, `id = "shop/broken"` and `version = [`.
+  2. In FluutCAM click **Reload**.
+  3. Click the row "broken". Then fix the file (`version = "1.0"`, `extends = "fluut/gcode@1"`), save it and click **Reload**.
+  4. Change `extends` to `shop/nowhere@1`, save and click **Reload**.
+- **Expected:** Step 2: a row "broken" in the project layer, marked "This post cannot be used:". Step 3: the details show the loader's message in red with the line and column of the mistake (a line number is named); there is no **Rename**; **Open in text editor** and **Delete post** are offered. After the fix and **Reload** the row is the post `shop/broken` with its version and axes. Step 4: the post stays in the list, marked "This post cannot be used:", and the message names `shop/nowhere`; it is not offered in the Post stage's list.
+- [ ] Pass

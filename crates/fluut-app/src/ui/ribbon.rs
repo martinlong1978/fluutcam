@@ -620,6 +620,8 @@ pub(super) fn run(
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
         Command::LibraryMachines => super::machines::edit_for(state, None),
+        Command::LibraryTools => super::library_tools::open(state),
+        Command::LibraryPosts => super::library_posts::open(state),
         Command::RollClockwise
         | Command::RollAnticlockwise
         | Command::MachineAxes
@@ -711,9 +713,13 @@ fn shortcuts(
             continue;
         }
         if ctx.input_mut(|i| i.consume_shortcut(&chord)) {
-            // The Machines window has its own undo while it is open.
+            // The Machines and Tools windows have their own undo while open.
             let undo = matches!(cmd, Command::Undo | Command::Redo);
-            if undo && super::machines::undo_key(state, cmd == Command::Redo) {
+            let redo = cmd == Command::Redo;
+            if undo
+                && (super::machines::undo_key(state, redo)
+                    || super::library_tools::undo_key(state, redo))
+            {
                 continue;
             }
             run(cmd, vm, jobs, state, dialogs);

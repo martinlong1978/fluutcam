@@ -158,6 +158,22 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 
 The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
 
+## The Posts window
+
+![The Posts window](images/posts-window.png)
+
+Click **Posts** on the Library tab to see every post the project can use. A project must be open. The list has the built-in posts, then those of the user folder, then the project's own. Under each name are its id (with the major version), where it comes from (**Built-in**, **User folder** or **Project**), its version, the machine axes it writes (X Y Z, and the rotary axes of its mixins: A, B or C), and the word **untested** in amber for a post no one has run on a controller ([Untested posts](#untested-posts)). A post that a post of a folder earlier in the order replaces (the same id and version) says "Replaced" under its name. Mixins are not listed: they are not posts to choose.
+
+Click a post to see it on the right.
+
+- **Built-in posts are read-only.** **Make a copy to edit** puts a copy in the project's `posts` folder, **Make a copy in the user folder** puts it in the user folder. A post of the project or the user folder has **Copy to the user folder** or **Copy to the project**; under the list, **Copy a post to the project…** and **Copy a post to the user folder…** do the same from a menu. A copy has the id `user/<name>-copy` and the name "Copy of …", version 1.0, and says it is untested: whoever copied it has not run it.
+- **Post name** and **Rename** change the post's display name. The id stays, so machines and projects that use the post still find it.
+- **Open in text editor** opens the file in the program your computer uses for text files. FluutCAM has no editor of its own for posts. After you save the file, click **Reload**; the lists of posts, the machines and the checks then use the new text. **Reload** also finds a file you added or removed outside FluutCAM.
+- **Delete post** asks first, then deletes the file. It cannot be undone in the window.
+- **A post that does not load** is marked "This post cannot be used:" in the list and shows the loader's message in red on the right, with the line of the file where the message names one. A file that is not valid TOML is a row of its own, named after the file, with the line and column of the mistake. Fix the file in the text editor and click **Reload**.
+
+The window works with the keyboard: **Tab** moves between the controls, **Space** or **Enter** presses a button. It has no form of its own, so it has no undo: rename, copy and delete are written at once.
+
 ## The user folder: definitions shared by all projects
 
 FluutCAM looks for machines, posts, tools and templates in three places, and a definition found earlier in this order replaces one with the same id and version found later:
@@ -189,7 +205,7 @@ Both the window and the command line read the user folder. The command line take
 
 In the Machines window, a machine from the user folder is marked **User folder** in the list, and its form says "In the user folder:" with the file's whole path. You edit and save it like a project machine. A machine that a machine of a folder earlier in the order replaces (the same id and version in the project, say) says "Replaced" under its name, and is not used. To put a machine in the user folder, use **Make a copy in the user folder** (for a built-in machine), **Copy to the user folder** (for a project machine) or **New machine in the user folder from…** under the list. **Copy to the project** puts a copy of a user machine into the project's `machines` folder. A copy always gets a new id, `user/<name>-copy`; give it your own name and id in the form. When a project is open, a machine you add to the user folder is in its machine lists at once; a file you write by hand in the user folder is read when you open the project again, or when the Machines window makes or saves a machine.
 
-Posts and tools in the user folder are used by every project. Choosing a post for a project ([Which post is used](Post-G-code#which-post-is-used)) and the tool lists find them. Browsing and editing tools and posts of the user folder in the window is not done yet; edit the files with a text editor.
+Posts and tools in the user folder are used by every project. Choosing a post for a project ([Which post is used](Post-G-code#which-post-is-used)) and the tool lists find them. The [Posts window](#the-posts-window) and the [Tools window](Tools#the-tools-window) list them with the project's and the built-in ones, copy between the folders, and change the user folder's files. A tool library you change in the user folder is read again at once in the open project.
 
 ## Make your own
 
