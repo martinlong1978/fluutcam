@@ -329,7 +329,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
 - **Preconditions:** UAT-MCH-02 done, with a copy of "Router with rotary axis" selected (its axis A turns without limit), and a project with a rotary Setup whose toolpath is a spiral of many turns (`rotary_spiral`), followed by a second toolpath in the same Setup.
 - **Steps:**
   1. Under **Rotary axes**, look for **Unwind after a toolpath**, and click the (i) beside it.
-  2. Click **Save**, post the project, and look in the program for the first `A` word after the spiral ends (the line `G0 X… A…` with the next toolpath's name above it).
+  2. Click **Save**, post the project, and look in the program for the first `A` word after the spiral ends (the line `G0 Xâ€¦ Aâ€¦` with the next toolpath's name above it).
   3. Tick **Unwind after a toolpath**, click **Save**, and post again.
   4. Look at the time estimate of the first toolpath (the timeline or the toolpath's row), with and without the tick.
   5. Turn off **Turns without limit**, give **Limits** of -100000 and 100000, and look for the row again.
