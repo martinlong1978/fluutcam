@@ -95,15 +95,34 @@ The project file keeps the reference, not a copy: a line `tool_libraries = ["../
 
 A project that lists libraries is saved as format `fluut.project/1.1`. A project that lists none is saved exactly as before. An older FluutCAM that opens a `1.1` project warns that newer fields will not be saved, because it does not know the list.
 
+## The Tools window
+
+![The Tools window](images/tools-window.png)
+
+Open a project, then click **Tools** on the Library tab. The window lists every tool library the project can use, grouped by library, with its tools under it. Under each library's name are its id (with the major version, such as `shop@1`) and where it comes from: **Built-in**, **User folder** (the [user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects), shared by all projects) or **Project** (the project's `tools/` folder, a library the project lists, or a `--tools` file). A library that a library of a folder earlier in the order (project, then user folder, then built-in) replaces says "Replaced" under its name, and its tools are marked replaced: projects use the other one.
+
+Click a library to see it, or one of its tools to see its fields.
+
+- **Built-in libraries are read-only.** **Make a copy to edit** puts a copy in the project's `tools/` folder; **Make a copy in the user folder** puts it where every project can use it. A library of the project or the user folder has **Copy to the user folder** or **Copy to the project**. Under the list, **Copy a library to the project…** and **Copy a library to the user folder…** do the same from a menu of every library. A copy gets a new id, `user/<name>-copy`, and the name "Copy of …"; it is selected once it is made.
+- **A tool of a library of the project or the user folder is edited in place.** The form has the name, the tool number, the shape, the sizes that apply to the shape, centre cutting, the holder and the cutting data for each material. Sizes are in millimetres, as in the file. A wrong entry shows its error in red under the field and stops **Save**. **Save** writes the library file, keeping its comments and everything the form does not show, and the project reads the library again at once, so the toolpaths' Tool lists and checks use the new values. The tool's id does not change, so toolpaths that use it keep it. Saving is not a change to the project, and the project's Undo does not undo it.
+- **Add tool** (shown when a library is selected) adds a 6 mm flat end mill called "New tool" to a library of the project or the user folder, and selects it. **Delete tool** asks first, then removes the tool from the file.
+- **Undo change** and **Redo change**, or **Ctrl+Z** and **Ctrl+Y** while the window is open, step through the changes in the form. Typing in one field is one step.
+- **Close** (or the cross) asks **Discard changes** or **Keep editing** if the tool has changes that are not saved. The same question comes when you click another tool.
+
+The window works with the keyboard: **Tab** moves between the fields and buttons, **Space** or **Enter** presses a button.
+
+There is no path field: copies go into the `tools/` folder under a name made from the library's id. To put a library from another place into the project, use **Add tool library…**.
+
 ## Import from Fusion
 
 A Fusion tool library can be converted with **Import tools…** on the Library tab, or with `fluut tools import`. See [Import tools](Import-Tools).
 
 ## Not yet
 
-- Editing the tool library in the window, and picking a tool for a toolpath there.
+- Picking a tool for a toolpath in the Tools window: the toolpath's Tool tab does that.
+- Adding or removing the cutting data of a material in the window: add a `[[tool.preset]]` in the file with a text editor, and the window shows it.
+- Changing a tool's id or moving a tool to another library in the window.
 - Importing tool libraries from other CAM programs.
-- Browsing and editing the tool libraries of the user folder in the window. A tool library in the user folder's `tools` folder is used by every project ([the user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects)).
 
 ## Next
 

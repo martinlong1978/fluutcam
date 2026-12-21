@@ -579,13 +579,39 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "tools-window",
+        shows: "The Tools window: the tool libraries by layer with their tools, and the fields of a built-in tool, which is read-only until you make a copy",
+        crop: None,
+        run: |r| {
+            // Drop the Machines window of the shots before.
+            r.app().ui.machines.close();
+            r.app().ui.machines.discard();
+            r.click("Tools");
+            let ball = r.h.get_all_by_label("6 mm ball end mill").next();
+            ball.expect("a built-in tool in the list").click();
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "posts-window",
+        shows: "The Posts window: every post with its layer, version, axes and untested badge, and the details of the one chosen with the ways to copy it",
+        crop: None,
+        run: |r| {
+            r.app().ui.library_tools.close();
+            r.app().ui.library_tools.discard();
+            r.click("Posts");
+            let post = r.h.get_all_by_label("LinuxCNC, 4 axes").next();
+            post.expect("a built-in post in the list").click();
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
         name: "settings",
         shows: "Settings: the update check, which is off until you turn it on",
         crop: Some((400, 355, 480, 170)),
         run: |r| {
-            // Drop the changes of the shot before.
-            r.app().ui.machines.close();
-            r.app().ui.machines.discard();
+            // Drop the windows of the shots before.
+            r.app().ui.library_posts.close();
             // Back to the stage the shots before the Machines window had.
             r.click("SETUP");
             r.app().ui.show_settings = true;
