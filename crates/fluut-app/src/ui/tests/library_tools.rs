@@ -200,6 +200,33 @@ fn a_built_in_tool_shows_its_fields_but_cannot_be_changed() {
 }
 
 #[test]
+fn the_name_field_uses_the_width_of_the_form_read_only_and_editable() {
+    let (mut h, _, _) = opened_with("t_name-width", false, &[]);
+    open_window(&mut h);
+    let width = |h: &Harness<'static, State>| {
+        let name = h
+            .get_by_role_and_label(Role::TextInput, "Tool name")
+            .accesskit_node()
+            .raw_bounds()
+            .unwrap();
+        // The form is the window's right part, past the 270 wide list.
+        let win = h
+            .ctx
+            .memory(|m| m.area_rect(egui::Id::new("tools_window")))
+            .unwrap();
+        ((name.x1 - name.x0) as f32, win.right() - name.x0 as f32)
+    };
+    // Read-only (a built-in library) and editable (a project one).
+    open_tool(&mut h, "Starter tools", "6 mm ball end mill");
+    let (read_only, room) = width(&h);
+    assert!(read_only > 0.8 * room, "read-only {read_only} of {room}");
+    open_tool(&mut h, "Test shop", "6 mm flat");
+    let (editable, room) = width(&h);
+    assert!(editable > 0.8 * room, "editable {editable} of {room}");
+    assert!((read_only - editable).abs() < 2.0);
+}
+
+#[test]
 fn ctrl_z_steps_back_in_the_window_not_in_the_project() {
     let (mut h, _, _) = opened_with("t_undo", false, &[]);
     open_window(&mut h);
