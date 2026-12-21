@@ -11,8 +11,8 @@ use super::UiState;
 use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
 use crate::text::{tr, tr_args};
-use crate::vm::machines::Destination;
 use crate::vm::Selection;
+use crate::vm::machines::Destination;
 use crate::vm::templates::{From, Kind, TemplateRow, destinations, rows, save};
 use eframe::egui::{self, RichText};
 use fluut_model::library::LayerKind;
@@ -46,9 +46,11 @@ fn where_from(r: &TemplateRow, project: &Path) -> String {
     match &r.file {
         None => tr("templates-builtin-note"),
         Some(f) => {
-            let shown = match f.strip_prefix(project) {
-                Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
-                Err(_) => f.display().to_string(),
+            // The project's files are shown from the project folder; the user
+            // folder's by their whole path.
+            let shown = match (r.layer, f.strip_prefix(project)) {
+                (LayerKind::Project, Ok(rel)) => rel.to_string_lossy().replace('\\', "/"),
+                _ => f.display().to_string(),
             };
             tr_args("templates-file", &[("file", &shown)])
         }
@@ -231,6 +233,13 @@ fn show_save(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         .default_width(460.0)
         .default_pos(ctx.content_rect().center() - egui::vec2(230.0, 120.0))
         .show(ctx, |ui| {
+            if let Some(done) = &form.done {
+                ui.label(RichText::new(done).color(c(brand::GREEN)));
+                if ui.button(tr("templates-close")).clicked() {
+                    cancel = true;
+                }
+                return;
+            }
             let what = form.from.name_in(&snap.project).unwrap_or_default();
             ui.label(tr_args(
                 match form.from {
@@ -303,14 +312,12 @@ fn show_save(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                         .unwrap_or_else(|_| m.file.display().to_string()),
                     Destination::User => m.file.display().to_string(),
                 };
-                state.templates.save = None;
-                state.templates.note = Some((
-                    false,
-                    tr_args(
-                        "templates-saved",
-                        &[("name", form.name.trim()), ("id", &m.id), ("file", &shown)],
-                    ),
+                state.templates.note = None;
+                form.done = Some(tr_args(
+                    "templates-saved",
+                    &[("name", form.name.trim()), ("id", &m.id), ("file", &shown)],
                 ));
+                state.templates.save = Some(form.clone());
                 state.templates.saved = Some(m.file);
             }
             Err(why) => {

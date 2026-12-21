@@ -151,6 +151,8 @@ pub struct SaveForm {
     pub from: From,
     pub name: String,
     pub to: Destination,
+    /// What was written, once saved: the form then shows it with Close.
+    pub done: Option<String>,
 }
 
 /// What the windows are waiting for.
@@ -186,6 +188,7 @@ impl TemplatesWindow {
             from,
             name,
             to: Destination::Project,
+            done: None,
         });
         self.note = None;
     }

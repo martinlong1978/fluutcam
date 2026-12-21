@@ -20,7 +20,7 @@
 //! (with `type`) or `{ template = "ref" }`, each with optional `name` and
 //! `tool`.
 
-use crate::defs::{DefRef, NoModes, Resolved, resolve};
+use crate::defs::{DefError, DefRef, LayerId, ModeMerger, Resolved, resolve};
 use crate::edit::Edit;
 use crate::expr::{eval, tool_names};
 use crate::library::{DefKind, LayerKind, Library};
@@ -29,6 +29,23 @@ use crate::params::{FieldKind, Group, Params, ToolpathTypeId};
 use crate::project::{Cx, Project, Setup, Toolpath, write_setup, write_toolpath};
 use crate::tools::ToolStore;
 use toml::{Table, Value};
+
+/// Templates have no mode tables of their own: a table with a `mode` key,
+/// such as a Setup's `index_angle`, is a plain value that a later layer
+/// replaces whole.
+struct PlainValues;
+
+impl ModeMerger for PlainValues {
+    fn merge_mode(
+        &self,
+        _path: &str,
+        _parent: Option<&Value>,
+        child: &Table,
+        _layer: &LayerId,
+    ) -> Result<Value, DefError> {
+        Ok(Value::Table(child.clone()))
+    }
+}
 
 /// A template that cannot be applied.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
@@ -310,7 +327,7 @@ impl Library {
             template: r.to_string(),
             msg,
         };
-        let resolved = resolve(&self.store(DefKind::Template), r, &NoModes)
+        let resolved = resolve(&self.store(DefKind::Template), r, &PlainValues)
             .map_err(|e| fail(e.to_string()))?;
         let mut kind: Option<String> = None;
         let mut ty: Option<String> = None;

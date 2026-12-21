@@ -403,6 +403,23 @@ fn a_toolpath_saves_as_a_template_without_tool_or_ids_and_applies_the_same() {
 }
 
 #[test]
+fn a_setup_template_may_hold_a_table_with_a_mode_key() {
+    let (mut l, _) = setup();
+    l.add(
+        DefKind::Template,
+        LayerKind::User,
+        "idx",
+        "format = \"fluut.template/1\"\nid = \"user/idx\"\nversion = \"1.0\"\nkind = \"setup\"\n\
+         [setup]\nindex_angle = { mode = \"absolute\", value = 90 }\n",
+    )
+    .unwrap();
+    let t = l.template(&r("user/idx")).unwrap();
+    let a = &t.resolved.table["setup"]["index_angle"];
+    assert_eq!(a["mode"].as_str(), Some("absolute"));
+    assert_eq!(a["value"].as_integer(), Some(90));
+}
+
+#[test]
 fn picked_faces_and_edges_are_not_saved_but_the_other_settings_are() {
     let (p, _, _) = built();
     let from = p.setup("s2").unwrap().toolpaths[0].id.clone();
