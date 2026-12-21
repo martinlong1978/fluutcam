@@ -720,6 +720,8 @@ impl Command {
                 | Command::ToggleBody
                 | Command::IsolateBody
                 | Command::ShowAllBodies
+                | Command::NewFromTemplate
+                | Command::SaveAsTemplate
         )
     }
 }
