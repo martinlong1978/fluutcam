@@ -35,6 +35,7 @@ impl StatusVm {
                 JobKind::AddSetup => tr("job-adding-setup"),
                 JobKind::AddToolpath => tr("job-adding-toolpath"),
                 JobKind::Duplicate => tr("job-duplicating"),
+                JobKind::ApplyTemplate => tr("job-applying-template"),
                 JobKind::Undo => tr("job-undoing"),
                 JobKind::Redo => tr("job-redoing"),
                 JobKind::Simulate => {

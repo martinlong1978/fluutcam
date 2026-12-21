@@ -606,12 +606,53 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "templates-window",
+        shows: "The list of templates: a Setup template and a toolpath template from the project, with their kind, id and layer, and the details of the one chosen",
+        crop: None,
+        run: |r| {
+            r.app().ui.library_posts.close();
+            std::fs::create_dir_all("block/templates").expect("create templates folder");
+            std::fs::write(
+                "block/templates/rough-pocket.template.toml",
+                "format = \"fluut.template/1\"\nid = \"user/rough-pocket\"\nversion = \"1.0\"\n\
+                 name = \"Rough pocket\"\nkind = \"toolpath\"\n\
+                 [toolpath]\ntype = \"pocket_2d\"\n[toolpath.passes]\nstep_down = 3\nstock_to_leave = 0.3\n",
+            )
+            .expect("write the toolpath template");
+            std::fs::write(
+                "block/templates/top-job.template.toml",
+                "format = \"fluut.template/1\"\nid = \"user/top-job\"\nversion = \"1.0\"\n\
+                 name = \"Top job\"\nkind = \"setup\"\n\
+                 [setup]\nkind = \"three_axis\"\nmaterial = \"MDF\"\n",
+            )
+            .expect("write the Setup template");
+            r.app().jobs.edit(Edit::ReloadDefinitions);
+            for _ in 0..2000 {
+                r.h.step();
+                let n = r
+                    .app()
+                    .jobs
+                    .snapshot
+                    .as_ref()
+                    .map_or(0, |s| s.templates.len());
+                if n == 2 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            r.click("SETUP");
+            r.app().ui.templates.show(Some("s1".into()));
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
         name: "settings",
         shows: "Settings: the update check, which is off until you turn it on",
         crop: Some((400, 355, 480, 170)),
         run: |r| {
             // Drop the windows of the shots before.
             r.app().ui.library_posts.close();
+            r.app().ui.templates.close();
             // Back to the stage the shots before the Machines window had.
             r.click("SETUP");
             r.app().ui.show_settings = true;
@@ -906,7 +947,7 @@ enabled = false
             let machine = std::fs::read_to_string(file).expect("the project's machine");
             let style = "\n[tool_changer]\nstyle = \"one_file_per_tool\"\n";
             std::fs::write(file, machine + style).expect("write the machine");
-            r.app().jobs.edit(fluut_app::jobs::Edit::ReloadDefinitions);
+            r.app().jobs.edit(Edit::ReloadDefinitions);
             std::fs::create_dir_all("holes/nc").expect("create the folder");
             std::fs::write("holes/nc/holes.nc", "").expect("write an old program");
             r.h.run_steps(3);

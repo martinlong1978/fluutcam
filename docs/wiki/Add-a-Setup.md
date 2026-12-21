@@ -113,6 +113,13 @@ Select a Setup and click **Duplicate** in the ribbon, in the inspector or on its
 
 One **Undo** removes the copy.
 
+## Make a Setup from a template, or save one
+
+A template keeps the settings of a Setup and its toolpaths, so that the next job starts from them. See [Templates](Templates).
+
+- **Save as template** (Setup stage, the Setup's right-click menu and its inspector) saves the selected Setup with its toolpaths.
+- **New from template** makes a new Setup, at the end of the project, from a template you choose. It has the toolpaths the template holds. One **Undo** removes the Setup and its toolpaths together.
+
 ## Change the kind
 
 Use the **Kind** list in the inspector to change a Setup from one kind to another.

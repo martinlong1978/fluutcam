@@ -20,14 +20,32 @@
 //! (with `type`) or `{ template = "ref" }`, each with optional `name` and
 //! `tool`.
 
-use crate::defs::{DefRef, NoModes, Resolved, resolve};
+use crate::defs::{DefError, DefRef, LayerId, ModeMerger, Resolved, resolve};
 use crate::edit::Edit;
 use crate::expr::{eval, tool_names};
-use crate::library::{DefKind, Library};
+use crate::library::{DefKind, LayerKind, Library};
+use crate::params::value::quote;
 use crate::params::{FieldKind, Group, Params, ToolpathTypeId};
-use crate::project::{Cx, Setup, Toolpath};
+use crate::project::{Cx, Project, Setup, Toolpath, write_setup, write_toolpath};
 use crate::tools::ToolStore;
 use toml::{Table, Value};
+
+/// Templates have no mode tables of their own: a table with a `mode` key,
+/// such as a Setup's `index_angle`, is a plain value that a later layer
+/// replaces whole.
+struct PlainValues;
+
+impl ModeMerger for PlainValues {
+    fn merge_mode(
+        &self,
+        _path: &str,
+        _parent: Option<&Value>,
+        child: &Table,
+        _layer: &LayerId,
+    ) -> Result<Value, DefError> {
+        Ok(Value::Table(child.clone()))
+    }
+}
 
 /// A template that cannot be applied.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
@@ -71,7 +89,237 @@ impl Template {
     }
 }
 
+/// What a template is made from.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Source<'a> {
+    /// A Setup with its toolpaths (by Setup id).
+    Setup(&'a str),
+    /// One toolpath (by toolpath id).
+    Toolpath(&'a str),
+}
+
+/// The text of a template file (`fluut.template/1`, version 1.0) made from
+/// a Setup or a toolpath of `project` (spec 03 §3.10.6). It holds the type
+/// and parameters, never the geometry selection: a Setup template has no
+/// `geometry`, no `based_on` and no ids, and a toolpath template has no tool
+/// (the tool is chosen when it is applied). The inline toolpaths of a Setup
+/// template keep their names and tools.
+///
+/// `id` is the template's id and `name` its display name.
+pub fn save_text(
+    project: &Project,
+    from: Source<'_>,
+    id: &str,
+    name: &str,
+) -> Result<String, TemplateError> {
+    let fail = |msg: String| TemplateError {
+        template: id.to_owned(),
+        msg,
+    };
+    let (kind, body) = match from {
+        Source::Toolpath(tp) => {
+            let (_, t) = project
+                .toolpath(tp)
+                .ok_or_else(|| fail(format!("toolpath `{tp}` is not in the project")))?;
+            let mut text = String::new();
+            write_toolpath(&mut text, t);
+            let mut one = file_table(&text, &fail)?
+                .remove("setup")
+                .and_then(first_table)
+                .ok_or_else(|| fail("the toolpath could not be written".into()))?;
+            let mut inner = first_of(&mut one, "toolpath", &fail)?;
+            for k in ["id", "tool", "enabled", "template"] {
+                inner.remove(k);
+            }
+            drop_selections(&mut inner);
+            ("toolpath", [("toolpath".to_owned(), Value::Table(inner))])
+        }
+        Source::Setup(sid) => {
+            let s = project
+                .setup(sid)
+                .ok_or_else(|| fail(format!("Setup `{sid}` is not in the project")))?;
+            let mut text = String::new();
+            write_setup(&mut text, s);
+            let mut doc = file_table(&text, &fail)?;
+            let mut setup = doc
+                .remove("setup")
+                .and_then(first_table)
+                .ok_or_else(|| fail("the Setup could not be written".into()))?;
+            let mut entries = match setup.remove("toolpath") {
+                Some(Value::Array(a)) => a,
+                _ => Vec::new(),
+            };
+            for k in ["id", "name", "based_on", "geometry"] {
+                setup.remove(k);
+            }
+            for e in &mut entries {
+                if let Value::Table(t) = e {
+                    for k in ["id", "enabled", "template"] {
+                        t.remove(k);
+                    }
+                    drop_selections(t);
+                }
+            }
+            // The entries come after the Setup's own table, as the loader
+            // reads them.
+            let mut body = vec![("setup".to_owned(), Value::Table(setup))];
+            if !entries.is_empty() {
+                body.push(("toolpath".to_owned(), Value::Array(entries)));
+            }
+            return finish("setup", id, name, body.into_iter().collect(), &fail);
+        }
+    };
+    finish(kind, id, name, body.into_iter().collect(), &fail)
+}
+
+/// Takes the picks of faces, edges and bodies out of a toolpath's table: a
+/// template holds settings, not geometry (spec 03 §3.10.6).
+fn drop_selections(tp: &mut Table) {
+    let Some(kind) = tp
+        .get("type")
+        .and_then(Value::as_str)
+        .and_then(ToolpathTypeId::parse)
+    else {
+        return;
+    };
+    for g in Group::ALL {
+        let Some(Value::Table(group)) = tp.get_mut(g.key()) else {
+            continue;
+        };
+        group.retain(|k, _| {
+            let path = format!("{}.{k}", g.key());
+            !matches!(
+                Params::meta(kind, &path).map(|m| m.kind),
+                Some(FieldKind::Selection)
+            )
+        });
+        if group.is_empty() {
+            tp.remove(g.key());
+        }
+    }
+}
+
+fn finish(
+    kind: &str,
+    id: &str,
+    name: &str,
+    body: Table,
+    fail: &dyn Fn(String) -> TemplateError,
+) -> Result<String, TemplateError> {
+    let mut out = format!(
+        "format  = \"fluut.template/1\"\nid      = {}\nversion = \"1.0\"\nname    = {}\nkind    = \"{kind}\"\n\n",
+        quote(id),
+        quote(name),
+    );
+    out.push_str(&toml::to_string(&body).map_err(|e| fail(e.to_string()))?);
+    Ok(out)
+}
+
+fn file_table(text: &str, fail: &dyn Fn(String) -> TemplateError) -> Result<Table, TemplateError> {
+    text.parse::<Table>().map_err(|e| fail(e.to_string()))
+}
+
+/// The first table of an array of tables, or the table itself.
+fn first_table(v: Value) -> Option<Table> {
+    match v {
+        Value::Table(t) => Some(t),
+        Value::Array(a) => a.into_iter().find_map(|x| x.as_table().cloned()),
+        _ => None,
+    }
+}
+
+fn first_of(
+    t: &mut Table,
+    key: &str,
+    fail: &dyn Fn(String) -> TemplateError,
+) -> Result<Table, TemplateError> {
+    t.remove(key)
+        .and_then(first_table)
+        .ok_or_else(|| fail(format!("`{key}` is missing")))
+}
+
+/// One template of the library as a list shows it: the one that applies for
+/// its id (the nearest layer, then the highest version).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TemplateInfo {
+    pub id: String,
+    /// `id@major.minor`.
+    pub reference: String,
+    /// Its name, or its id when it has none.
+    pub name: String,
+    /// `toolpath` or `setup`; `None` when the template does not resolve.
+    pub kind: Option<String>,
+    /// The toolpath type of a toolpath template.
+    pub toolpath_type: Option<String>,
+    pub layer: LayerKind,
+    /// The file, or the built-in name.
+    pub source: String,
+    /// Why it cannot be applied; `None` when it can.
+    pub problem: Option<String>,
+}
+
 impl Library {
+    /// The templates of every layer, one per id: a template of a nearer
+    /// layer replaces one of the same id further out. Lowest layer first,
+    /// then by name.
+    pub fn template_infos(&self) -> Vec<TemplateInfo> {
+        let mut ids: Vec<&str> = self
+            .entries()
+            .iter()
+            .filter(|e| e.kind == DefKind::Template)
+            .map(|e| e.def.id.as_str())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut out = Vec::new();
+        for id in ids {
+            let r = DefRef {
+                id: id.to_owned(),
+                version: crate::defs::VersionReq::Latest,
+            };
+            let Some(e) = self.find(DefKind::Template, &r) else {
+                continue;
+            };
+            let exact = DefRef {
+                id: id.to_owned(),
+                version: crate::defs::VersionReq::Exact(e.def.version),
+            };
+            let reference = exact.to_string();
+            let t = self.template(&exact);
+            let (kind, toolpath_type, name, problem) = match &t {
+                Ok(t) => {
+                    let table = &t.resolved.table;
+                    (
+                        t.kind().map(str::to_owned),
+                        table
+                            .get("toolpath")
+                            .and_then(Value::as_table)
+                            .and_then(|x| x.get("type"))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        table.get("name").and_then(Value::as_str).map(str::to_owned),
+                        None,
+                    )
+                }
+                Err(err) => (None, None, None, Some(err.msg.clone())),
+            };
+            out.push(TemplateInfo {
+                id: id.to_owned(),
+                reference,
+                name: name
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| id.to_owned()),
+                kind,
+                toolpath_type,
+                layer: e.layer,
+                source: e.source.clone(),
+                problem,
+            });
+        }
+        out.sort_by(|a, b| (a.layer, &a.name, &a.id).cmp(&(b.layer, &b.name, &b.id)));
+        out
+    }
+
     /// Resolves a template and checks that every layer agrees on its kind
     /// and, for toolpath templates, its type.
     pub fn template(&self, r: &DefRef) -> Result<Template, TemplateError> {
@@ -79,7 +327,7 @@ impl Library {
             template: r.to_string(),
             msg,
         };
-        let resolved = resolve(&self.store(DefKind::Template), r, &NoModes)
+        let resolved = resolve(&self.store(DefKind::Template), r, &PlainValues)
             .map_err(|e| fail(e.to_string()))?;
         let mut kind: Option<String> = None;
         let mut ty: Option<String> = None;

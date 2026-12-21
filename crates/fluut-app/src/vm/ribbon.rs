@@ -237,6 +237,12 @@ pub enum Command {
     SectionView,
     /// Show the program timeline, or fold it to one line; a toggle (#59).
     Timeline,
+    /// Open the Templates window to make a Setup or a toolpath from a
+    /// template (#54).
+    NewFromTemplate,
+    /// Open the Templates window to save the selected Setup or toolpath as
+    /// a template (#54).
+    SaveAsTemplate,
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -332,6 +338,8 @@ impl Command {
             Command::Measure,
             Command::SectionView,
             Command::Timeline,
+            Command::NewFromTemplate,
+            Command::SaveAsTemplate,
         ]);
         v
     }
@@ -375,6 +383,8 @@ impl Command {
             Command::MachineAxes => &[T::Toolpath],
             Command::ToggleBody | Command::IsolateBody => &[T::Body, T::Face],
             Command::ShowAllBodies => &[T::Model, T::Body, T::Face, T::Background],
+            Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Background],
+            Command::SaveAsTemplate => &[T::Setup, T::Toolpath],
             _ => &[],
         }
     }
@@ -471,6 +481,8 @@ impl Command {
             Command::Measure => "view.measure",
             Command::SectionView => "view.section",
             Command::Timeline => "view.timeline",
+            Command::NewFromTemplate => "template.new_from",
+            Command::SaveAsTemplate => "template.save_as",
         }
     }
 
@@ -531,6 +543,8 @@ impl Command {
             Command::Measure => "ribbon-measure",
             Command::SectionView => "ribbon-section-view",
             Command::Timeline => "ribbon-timeline",
+            Command::NewFromTemplate => "ribbon-new-from-template",
+            Command::SaveAsTemplate => "ribbon-save-as-template",
             Command::AddToolpath(_) => unreachable!("returned above"),
         })
     }
@@ -615,6 +629,8 @@ impl Command {
             Command::Measure => "ruler",
             Command::SectionView => "clip-plane",
             Command::Timeline => "timeline",
+            Command::NewFromTemplate => "template-new",
+            Command::SaveAsTemplate => "template-save",
         }
     }
 
@@ -704,6 +720,8 @@ impl Command {
                 | Command::ToggleBody
                 | Command::IsolateBody
                 | Command::ShowAllBodies
+                | Command::NewFromTemplate
+                | Command::SaveAsTemplate
         )
     }
 }
@@ -730,6 +748,8 @@ pub enum GroupId {
     Selected,
     /// Hide, Isolate and Show all bodies (#61).
     Visibility,
+    /// Make from and save as a template (#54).
+    Templates,
     /// Measure and Section view (#61).
     Inspect,
 }
@@ -756,6 +776,7 @@ impl GroupId {
             GroupId::Selected => "ribbon-group-selected",
             GroupId::Visibility => "ribbon-group-visibility",
             GroupId::Inspect => "ribbon-group-inspect",
+            GroupId::Templates => "ribbon-group-templates",
             GroupId::Gallery(_) => unreachable!("returned above"),
         })
     }
@@ -1078,6 +1099,10 @@ impl RibbonVm {
                 ),
                 (GroupId::BasedOn, vec![C::BaseOn, C::Detach]),
                 (GroupId::Workpiece, vec![C::Stock, C::WorkZero]),
+                (
+                    GroupId::Templates,
+                    vec![C::NewFromTemplate, C::SaveAsTemplate],
+                ),
                 (GroupId::Selected, Self::selected_group()),
             ],
             Stage::Toolpaths => {
@@ -1091,6 +1116,10 @@ impl RibbonVm {
                     .collect();
                 g.push((GroupId::Calculate, vec![C::CalculateSelected, C::Calculate]));
                 g.extend(self.show_group());
+                g.push((
+                    GroupId::Templates,
+                    vec![C::NewFromTemplate, C::SaveAsTemplate],
+                ));
                 g.push((GroupId::Selected, Self::selected_group()));
                 g
             }
@@ -1262,6 +1291,7 @@ impl RibbonVm {
             | Command::MoveUp
             | Command::MoveDown
             | Command::Delete
+            | Command::SaveAsTemplate
                 if !row =>
             {
                 Some("why-no-row")
@@ -1423,6 +1453,8 @@ impl RibbonVm {
                 C::CalculateSelected,
                 C::Simulate,
                 C::NewSetupBasedOn,
+                C::NewFromTemplate,
+                C::SaveAsTemplate,
                 C::EditMachine,
                 C::ChoosePost,
                 C::Rename,
@@ -1433,12 +1465,19 @@ impl RibbonVm {
                 C::CalculateSelected,
                 C::Simulate,
                 C::Duplicate,
+                C::NewFromTemplate,
+                C::SaveAsTemplate,
                 C::ToggleEnabled,
                 C::Rename,
                 C::Delete,
                 C::MachineAxes,
             ],
-            Target::Face => &[C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
+            Target::Face => &[
+                C::AddToolpathMenu,
+                C::NewFromTemplate,
+                C::CalculateSelected,
+                C::Simulate,
+            ],
             Target::Body => &[C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
             Target::Model | Target::Background => &[],
         }
@@ -1472,11 +1511,13 @@ impl RibbonVm {
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
                 vec![C::Stock, C::WorkZero, C::EditMachine, C::ChoosePost],
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
+                vec![C::NewFromTemplate, C::SaveAsTemplate],
                 vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
                 vec![C::Delete],
             ],
             Target::Toolpath => vec![
                 vec![C::CalculateSelected, C::Simulate],
+                vec![C::NewFromTemplate, C::SaveAsTemplate],
                 vec![C::Rename, C::Duplicate, C::ToggleEnabled],
                 vec![C::MoveUp, C::MoveDown],
                 vec![C::MachineAxes],
@@ -1485,6 +1526,7 @@ impl RibbonVm {
             Target::Face => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
                 vec![C::Stock, C::WorkZero],
+                vec![C::NewFromTemplate],
                 vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
             ],
             Target::Background => vec![
@@ -1496,6 +1538,7 @@ impl RibbonVm {
                     C::ChoosePost,
                 ],
                 vec![C::Stock, C::WorkZero],
+                vec![C::NewFromTemplate],
                 vec![C::ShowAllBodies],
             ],
         };
@@ -1607,6 +1650,9 @@ impl RibbonVm {
             Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,
             Command::ShowAllBodies => self.open && self.any_hidden,
             Command::Measure | Command::SectionView => self.open,
+            // They open a window; the window's buttons start the job.
+            Command::NewFromTemplate => self.open,
+            Command::SaveAsTemplate => self.open && self.place.is_some(),
             Command::Timeline => self.open && !self.strip.low,
         }
     }

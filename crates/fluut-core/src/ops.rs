@@ -658,6 +658,95 @@ impl Session {
     }
 }
 
+/// What a template is applied to (#54).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum TemplateTarget<'a> {
+    /// A new Setup named `name`, at the end.
+    Setup { name: &'a str },
+    /// A new toolpath named `name` at the end of Setup `setup`.
+    Toolpath { setup: &'a str, name: &'a str },
+}
+
+impl Session {
+    /// Applies template `template` (a reference such as `user/mdf@1`, from
+    /// any layer) to make a new Setup or toolpath, one undo step. A toolpath
+    /// template takes the default tool of its type; the toolpaths of a Setup
+    /// template keep the tools the template names. Returns the new id.
+    ///
+    /// Later changes to the template do not reach what it made.
+    pub fn apply_template(
+        &mut self,
+        template: &str,
+        target: TemplateTarget<'_>,
+    ) -> Result<String, Diagnostic> {
+        let bad = |m: String| Diagnostic::error("template.apply", m);
+        let r = DefRef::parse(template).map_err(|e| bad(format!("`{template}`: {e}")))?;
+        let t = self.library.template(&r).map_err(|e| bad(e.to_string()))?;
+        let mut taken: BTreeSet<String> = self.project.ids().map(str::to_owned).collect();
+        let fresh = |prefix: &str, taken: &mut BTreeSet<String>| {
+            let id = (1..)
+                .map(|n| format!("{prefix}{n}"))
+                .find(|id| !taken.contains(id))
+                .unwrap_or_default();
+            taken.insert(id.clone());
+            id
+        };
+        let (id, target) = match target {
+            TemplateTarget::Setup { name } => {
+                let id = fresh("s", &mut taken);
+                let name = name.to_owned();
+                (
+                    id.clone(),
+                    fluut_model::template::Target::Setup {
+                        at: None,
+                        id,
+                        name: Some(name),
+                        tool: String::new(),
+                    },
+                )
+            }
+            TemplateTarget::Toolpath { setup, name } => {
+                if self.project.setup(setup).is_none() {
+                    return Err(Diagnostic::error(
+                        "setup.missing",
+                        format!("Setup `{setup}` is not in the project"),
+                    ));
+                }
+                let kind = t
+                    .resolved
+                    .table
+                    .get("toolpath")
+                    .and_then(|x| x.get("type"))
+                    .and_then(|x| x.as_str())
+                    .and_then(ToolpathTypeId::parse);
+                let tool = kind.map_or("", default_tool);
+                let tool = if self.tools.get(tool).is_some() {
+                    tool
+                } else {
+                    ""
+                };
+                let id = fresh("t", &mut taken);
+                (
+                    id.clone(),
+                    fluut_model::template::Target::Toolpath {
+                        setup: setup.to_owned(),
+                        at: None,
+                        id,
+                        name: Some(name.to_owned()),
+                        tool: tool.to_owned(),
+                    },
+                )
+            }
+        };
+        let edit = self
+            .library
+            .apply_template(&r, &target, &self.tools, &mut || fresh("t", &mut taken))
+            .map_err(|e| bad(e.to_string()))?;
+        self.apply(edit).map_err(|e| bad(e.to_string()))?;
+        Ok(id)
+    }
+}
+
 impl Session {
     /// Copies toolpath `id` to just after itself, named `name`, one undo
     /// step. Returns the copy's id.

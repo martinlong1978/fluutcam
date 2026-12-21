@@ -848,3 +848,40 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. Select "Bottom pocket" and look at its **Passes** and **Tool** settings and at the Messages panel.
 - **Expected:** Step 2: both Setups show "indexed". Step 3: "Bottom" sets no material of its own and takes "MDF" from "Top"; the step-over, step-down, spindle speed and feeds show the 6 mm flat tool's MDF values, and there is no "has no value" or "no preset" error for any toolpath.
 - [ ] Pass
+
+### UAT-SET-83 Save a Setup as a template and make a Setup from it
+
+- **Preconditions:** A copy of the `flipside` folder open, with a user folder.
+- **Steps:**
+  1. Select "Top". In the Setup stage click **Save as template**.
+  2. Type the name `Top job`, leave **The project** chosen and click **Save template**, then **Close**.
+  3. Open the file `templates/top-job.template.toml` beside the project in a text editor.
+  4. Click **New from template**, choose "Top job" in the list and read its details.
+  5. Click **Make Setup**.
+  6. Click **Undo**.
+- **Expected:** Step 1: a window asks for the template name and the folder; **The user folder** can be chosen. Step 2: the window says "Saved Top job as user/top-job in templates/top-job.template.toml". Step 3: the file names the kind `setup`, the Setup's settings and its two toolpaths with their types and tool; it has no `geometry`, no picked faces or edges and no `based_on`. Step 4: the list shows "Top job" as a Setup template, "user/top-job@1.0 · Project", and the details give the file. Step 5: the window closes and a new Setup "Top job" is selected, last in the Browser, with the toolpaths "Top pocket" and "Window, top half" and no picked faces. Step 6: the new Setup and its toolpaths go together.
+- [ ] Pass
+
+### UAT-SET-84 Save a toolpath as a template and add it to another Setup
+
+- **Preconditions:** A copy of the `flipside` folder open.
+- **Steps:**
+  1. Select "Window, top half" and open its right-click menu. Choose **Save as template**.
+  2. Name it `Window pocket` and save it in **The project**.
+  3. Select the Setup "Bottom". Click **New from template** in the inspector.
+  4. Choose "Window pocket", read the list entry, and click **Add toolpath**.
+  5. Select the new toolpath and look at its settings and its **Tool** row.
+  6. Click **Undo**.
+- **Expected:** Step 1: the menu has **New from template** and **Save as template**, as do the ribbon and the inspector. Step 4: the list shows "Toolpath template: 2D pocket" and the window closes when you click. Step 5: a toolpath "Window pocket" is last in "Bottom", with the heights and passes of the original, no picked edges (it asks for a selection) and the default tool of its type. Step 6: the toolpath goes.
+- [ ] Pass
+
+### UAT-SET-85 Templates in the user folder and in the project
+
+- **Preconditions:** A copy of the `flipside` folder open, with a user folder.
+- **Steps:**
+  1. Select a toolpath, click **Save as template**, name it `Shared pocket`, choose **The user folder** and save.
+  2. Close the project, open another project (or a copy of `flipside`) and click **New from template**.
+  3. Save a template named `Shared pocket` in **The project** of the second project, then open the list again.
+  4. In the first project's folder, break the file `templates/top-job.template.toml` by deleting its `kind` line, and reopen the project.
+- **Expected:** Step 1: the file is in the `templates` folder of the user folder. Step 2: "Shared pocket" is listed as "User folder", with its whole path in the details. Step 3: the second template gets the id `user/shared-pocket-2`, since the first one exists; both are listed with their layers. Step 4: the broken template stays in the list as "Does not load", with the reason in red, and its **Add toolpath** and **Make Setup** buttons are greyed out.
+- [ ] Pass

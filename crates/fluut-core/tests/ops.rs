@@ -670,3 +670,97 @@ fn duplicate_copies_a_setup_with_its_toolpaths_in_one_undo_step() {
     assert_eq!(s.project, before);
     assert!(s.duplicate_setup("nope", "x").is_err());
 }
+
+/// A user template made from toolpath `t1` and a project template made from
+/// Setup `s1`, both loaded in the session's library (#54).
+fn with_templates(s: &mut Session) {
+    use fluut_model::library::{DefKind, LayerKind};
+    use fluut_model::template::{Source, save_text};
+    let tp = save_text(
+        &s.project,
+        Source::Toolpath("t1"),
+        "user/my-parallel",
+        "My parallel",
+    )
+    .unwrap();
+    s.library
+        .add(DefKind::Template, LayerKind::User, "user.toml", &tp)
+        .unwrap();
+    let su = save_text(&s.project, Source::Setup("s1"), "user/my-setup", "My setup").unwrap();
+    s.library
+        .add(DefKind::Template, LayerKind::Project, "project.toml", &su)
+        .unwrap();
+}
+
+#[test]
+fn applying_a_toolpath_template_adds_one_toolpath_in_one_undo_step() {
+    use fluut_core::ops::TemplateTarget;
+    let (mut s, _d) = boss("tpl_tp");
+    s.add_setup(SetupKind::ThreeAxis, None, "Setup 1").unwrap();
+    s.add_toolpath("s1", ToolpathTypeId::Parallel, "Parallel 1")
+        .unwrap();
+    with_templates(&mut s);
+    let id = s
+        .apply_template(
+            "user/my-parallel",
+            TemplateTarget::Toolpath {
+                setup: "s1",
+                name: "Fresh",
+            },
+        )
+        .unwrap();
+    assert_eq!(id, "t2");
+    let (_, t) = s.project.toolpath("t2").unwrap();
+    assert_eq!(t.name, "Fresh");
+    assert_eq!(t.kind(), ToolpathTypeId::Parallel);
+    assert_eq!(t.tool, "fluut/starter#ball-6");
+    assert_eq!(t.template.as_deref(), Some("user/my-parallel@1.0"));
+    assert_eq!(s.project.setup("s1").unwrap().toolpaths.len(), 2);
+    s.undo().unwrap();
+    assert_eq!(s.project.setup("s1").unwrap().toolpaths.len(), 1);
+    // A Setup template is not a toolpath template, and a missing Setup or
+    // template is a diagnostic that changes nothing.
+    for (r, target) in [
+        (
+            "user/my-setup",
+            TemplateTarget::Toolpath {
+                setup: "s1",
+                name: "x",
+            },
+        ),
+        (
+            "user/my-parallel",
+            TemplateTarget::Toolpath {
+                setup: "nope",
+                name: "x",
+            },
+        ),
+        ("user/missing", TemplateTarget::Setup { name: "x" }),
+    ] {
+        assert!(s.apply_template(r, target).is_err(), "{r}");
+    }
+    assert_eq!(s.project.setup("s1").unwrap().toolpaths.len(), 1);
+}
+
+#[test]
+fn applying_a_setup_template_adds_a_setup_with_its_toolpaths_in_one_undo_step() {
+    use fluut_core::ops::TemplateTarget;
+    let (mut s, _d) = boss("tpl_setup");
+    s.add_setup(SetupKind::ThreeAxis, None, "Setup 1").unwrap();
+    s.add_toolpath("s1", ToolpathTypeId::Parallel, "Parallel 1")
+        .unwrap();
+    with_templates(&mut s);
+    let id = s
+        .apply_template("user/my-setup", TemplateTarget::Setup { name: "Second" })
+        .unwrap();
+    assert_eq!(id, "s2");
+    let two = s.project.setup("s2").unwrap();
+    assert_eq!(two.name, "Second");
+    assert!(two.geometry.is_none());
+    assert_eq!(two.toolpaths.len(), 1);
+    assert_eq!(two.toolpaths[0].name, "Parallel 1");
+    assert_ne!(two.toolpaths[0].id, "t1");
+    s.undo().unwrap();
+    assert!(s.project.setup("s2").is_none());
+    assert_eq!(s.project.setups.len(), 1);
+}

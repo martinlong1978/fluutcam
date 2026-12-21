@@ -23,7 +23,7 @@ use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
 use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
 use fluut_core::lock::{Probe, ProjectLock};
-use fluut_core::ops::MachineChoice;
+use fluut_core::ops::{MachineChoice, TemplateTarget};
 // The machine's speed and feed checks (`validate` with its limits).
 use fluut_core::session::MACHINE_CHECKS;
 use fluut_core::{
@@ -106,6 +106,8 @@ pub struct Snapshot {
     /// Every post definition of the library (the Posts window), with where
     /// it came from.
     pub post_defs: Vec<fluut_model::library::Entry>,
+    /// The templates of every layer, one per id (the Templates window).
+    pub templates: Vec<fluut_model::template::TemplateInfo>,
     /// Every tool library with its layer and file, lowest layer first (the
     /// Tools window).
     pub tool_entries: Vec<fluut_model::library::ToolEntry>,
@@ -527,6 +529,33 @@ impl Worker {
                 let outcome = self.change(|s| {
                     s.duplicate_setup(&setup, &name)
                         .map(|id| Outcome::SetupDuplicated { id, name })
+                });
+                self.finish(&cx, outcome);
+            }
+            Request::ApplyTemplate {
+                cx,
+                template,
+                setup,
+                name,
+            } => {
+                let outcome = self.change(|s| {
+                    let target = match &setup {
+                        Some(setup) => TemplateTarget::Toolpath { setup, name: &name },
+                        None => TemplateTarget::Setup { name: &name },
+                    };
+                    s.apply_template(&template, target).map(|id| {
+                        if setup.is_some() {
+                            Outcome::ToolpathAdded {
+                                id,
+                                name: name.clone(),
+                            }
+                        } else {
+                            Outcome::SetupAdded {
+                                id,
+                                name: name.clone(),
+                            }
+                        }
+                    })
                 });
                 self.finish(&cx, outcome);
             }
@@ -1465,6 +1494,7 @@ impl State {
                 .filter(|e| e.kind == fluut_model::library::DefKind::Machine)
                 .cloned()
                 .collect(),
+            templates: self.session.library.template_infos(),
             post_defs: self
                 .session
                 .library

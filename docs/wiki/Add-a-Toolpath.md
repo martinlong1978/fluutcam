@@ -56,6 +56,10 @@ The list does not hide a tool that does not suit the toolpath. If a tool does no
 
 Changing the tool changes the cutting data the toolpath takes by default (feeds, spindle speed, stepover), and marks the toolpath out of date.
 
+## Make a toolpath from a template
+
+A template holds the type and the settings of a toolpath, without the faces and edges you picked. **New from template** (Setup and Toolpaths stages, the right-click menus and the inspector) lists the templates; choose one and click **Add toolpath** to add a new toolpath to the Setup you were working in. It takes the default tool of its type: change it in the inspector. **Save as template** saves the selected toolpath the same way. See [Templates](Templates).
+
 ## Change a setting
 
 Select the toolpath. The browser also lets you rename, duplicate, reorder, disable and delete it: see the [Interface tour](Interface-Tour). The inspector has five tabs: **Tool**, **Geometry**, **Heights**, **Passes** and **Linking**.
