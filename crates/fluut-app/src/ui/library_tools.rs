@@ -23,6 +23,8 @@ use std::path::Path;
 
 /// Width of a number entry.
 const NUMBER: f32 = 90.0;
+/// Room for the label column and the spacing beside the name entry.
+const LABELS: f32 = 170.0;
 /// Width of a text entry.
 const TEXT: f32 = 240.0;
 /// Height of the list and the form; the window does not grow past it.
@@ -64,7 +66,11 @@ fn entry(ui: &mut egui::Ui, e: &mut ToolEditor, f: ToolField, width: f32, errors
             edit = edit.text_color(c(brand::RED));
         }
         let r = ui
-            .add_enabled(!e.read_only(), edit)
+            .add_enabled_ui(!e.read_only(), |ui| {
+                let size = egui::vec2(width, ui.spacing().interact_size.y);
+                ui.add_sized(size, edit)
+            })
+            .inner
             .labelled_by(named)
             .on_hover_text(tr(f.label_id()));
         if r.changed() {
@@ -97,12 +103,14 @@ fn heading(ui: &mut egui::Ui, id: &str) {
 /// The form of the selected tool.
 fn form(ui: &mut egui::Ui, e: &mut ToolEditor, errors: &Errors) {
     let shape = e.form.shape;
+    // The name is the one long entry: it takes the form's width less the label column.
+    let name = (ui.available_width() - LABELS).max(TEXT);
     heading(ui, "tools-group-general");
     egui::Grid::new("tool_general")
         .num_columns(3)
         .spacing([12.0, 6.0])
         .show(ui, |ui| {
-            entry(ui, e, ToolField::Name, TEXT, errors);
+            entry(ui, e, ToolField::Name, name, errors);
             entry(ui, e, ToolField::Number, NUMBER, errors);
         });
     heading(ui, "tools-group-geometry");
