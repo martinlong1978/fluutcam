@@ -231,6 +231,12 @@ fn a_rotary_axis_is_added_with_its_fields() {
     h.get_by_label("Add rotary axis").click();
     h.run_steps(3);
     h.get_by_label("Axis B");
+    // An axis that turns without limit may ask to be turned back (#120).
+    let unwind = |h: &Harness<'static, State>| {
+        h.query_all_by_role_and_label(Role::CheckBox, "Unwind after a toolpath")
+            .count()
+    };
+    assert_eq!(unwind(&h), 2);
     h.query_all_by_role_and_label(Role::CheckBox, "Turns without limit")
         .nth(1)
         .unwrap()
@@ -241,6 +247,8 @@ fn a_rotary_axis_is_added_with_its_fields() {
         .unwrap()
         .click();
     h.run_steps(3);
+    // A limited axis always goes back: no setting to ask for it.
+    assert_eq!(unwind(&h), 1);
     // A limited axis needs its limits.
     assert!(h.query_all_by_label("Needed.").count() >= 1);
     assert_eq!(

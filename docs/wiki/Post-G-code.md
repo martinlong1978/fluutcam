@@ -144,6 +144,16 @@ See [Command line](Command-Line).
 
 A rotary program cuts in inverse time: after `G93`, the `F` of each cut that turns the part says how long that line takes, not how fast it goes, so the numbers look unlike your feeds. `G94` goes back to mm per minute for the other moves. The header line `(Layers: …)` names `fluut/mixin/rotary-a@1.2` or later. See [The feed of rotary cuts](Machines-and-Posts#the-feed-of-rotary-cuts).
 
+### Rotary angles beyond 360 degrees
+
+A spiral turns the axis many times, so the program writes large angles such as `A31320`, and never wraps an angle to 0 to 360 degrees. The controller's rotary axis must take A as written (an unwrapped axis with room for the angles), or the machine's axis must be set to unwind ([After a spiral](Machines-and-Posts#after-a-spiral-the-short-way-or-back)).
+
+- **`fluut/linuxcnc-4x`** (and `fluut/linuxcnc` with the A mixin): LinuxCNC takes A as an absolute angle, and an axis with no limits in its INI file has none. Do not set `WRAPPED_ROTARY = 1` on the axis: it moves 0 to 359.999 degrees only, with the direction taken from the sign of the number, and the program would not go where it is written.
+- **`fluut/gcode`**: no controller is named. Check that your controller takes a large A as written.
+- **`fluut/linuxcnc` and `fluut/grbl`** have no rotary axis in their programs, so this does not apply.
+
+Every Setup writes its A in its own work coordinate system, and no post sets an A offset, so the angles are the same under every work offset. The clamp codes stand before each turn, including a turn back between toolpaths. Each file of a [split program](#several-files) writes where the axis is in its first position, so a later file starts at the right A.
+
 ## Other things you cannot do from the window yet
 
 - Post one Setup, or one toolpath, on its own. The window posts everything. The [scripting](Scripting) function `post` can post one Setup.

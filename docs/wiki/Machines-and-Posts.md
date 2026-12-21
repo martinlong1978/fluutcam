@@ -77,6 +77,7 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | | **Turns about** | Parallel to X or parallel to Y. Rotary and indexed Setups use the axis that turns about X. |
 | | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
 | | **Turns without limit** | On for an axis that turns any number of times; off to give **Limits** in degrees. |
+| | **Unwind after a toolpath** | Shown for an axis that turns without limit. Off (the default): after a toolpath that turned the axis many times, the next move takes the nearest angle ([After a spiral](#after-a-spiral-the-short-way-or-back)). On: the axis turns back, as an axis with limits does. For an axis with a cable or a hose. |
 | | **Positive direction** | Right hand (the default) or left hand: which way the part turns for a positive angle (below). |
 | | **Highest speed** | The fastest the axis turns, in rev/min; empty if you do not know it. Rotary cuts are kept within it ([The highest speed of the axis](#the-highest-speed-of-the-axis)). |
 | | **Clamp code**, **Unclamp code** | The codes that hold the axis and let it go, such as `M10` and `M11` (below). Give both, or leave both empty if the axis has no clamp. |
@@ -262,7 +263,7 @@ max_depth  = 50
 at_end = false       # retract and park at the end of each program
 ```
 
-The `id` is what the project names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), `clamp` and `unclamp` codes, and `max_rpm`, the highest speed of the axis in rev/min. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
+The `id` is what the project names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), `clamp` and `unclamp` codes, and `max_rpm`, the highest speed of the axis in rev/min. `unwind = true` on an axis with `continuous = true` makes the axis turn back after a toolpath that wound it up. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
 
 ### A post
 
@@ -529,6 +530,15 @@ Near the rotary axis the feed over the part turns the part very fast: at a radiu
 - **With a post that writes degrees per minute** (`feed.rotary_method = "degrees"`), the same rule holds. With `"linear_only"` the feed itself is lowered on the lines that need it.
 - **The time estimate** (the timeline, the Setup bars and `fluut calc`) uses the same limit for rotary cuts, so it agrees with the program. Rapid turns are not limited.
 - **No speed given.** Nothing is limited: the controller keeps to the axis's own limit, and the cut then runs slower than FluutCAM says. The built-in "Generic router with rotary axis" has 20 rev/min; set your own axis's speed in a copy of it.
+
+### After a spiral: the short way, or back
+
+A rotary toolpath can turn the axis many times: a spiral of 87 turns ends at `A31320`. The next toolpath, or the index turn of the next Setup, then starts with a rapid of the axis, for example to 270 degrees on the part. What the program writes depends on the axis:
+
+- **An axis that turns without limit** (the default for the built-in "Generic router with rotary axis") goes the short way. The program writes the angle that is the same on the part and nearest to where the axis stands: `A31230` or `A31590`, never `A270` (86 turns back at rapid speed, with no tool in the stock). The moves after it keep that turn: a toolpath of one turn from 270 degrees goes from `A31230` to `A31590`. A file of a split program writes the angle of its first position the same way, so a later file starts from where the axis stands. The controller's axis must take an angle beyond 360 degrees as it is written (an unwrapped rotary axis); see the notes on each built-in post in [Post G-code](Post-G-code#rotary-angles-beyond-360-degrees).
+- **An axis with limits**, or with **Unwind after a toolpath** on, turns back to the angle the next toolpath is written at (`A270`), as before. Use it where a cable or a hose must not stay wound up. The turn takes time with no tool in the stock, and the **time estimate** and the **timeline** count it: at the axis's **Highest speed** (20 rev/min when none is given), as the time between two toolpaths. A turn of 86 turns at 20 rev/min takes about four minutes.
+
+The default for the built-in rotary router is to turn without limit and take the short way: it has a stepper rotary table with no cable, and the short way saves the time. Turn **Unwind after a toolpath** on in a copy of it for a machine that needs the turns undone.
 
 **Programs made before this.** Until version 1.3 of `fluut/linuxcnc-4x`, rotary programs had `F` in degrees per minute on every rotary cut. Delete those programs and post the projects again. You can tell an old program by its lines: it has rotary cuts (`G1` with an `A`) and no `G93`.
 

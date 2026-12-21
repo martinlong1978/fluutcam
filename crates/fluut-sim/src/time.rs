@@ -64,6 +64,11 @@ pub struct Kinematics {
     /// Highest speed of the rotary axis, rev/min; `None` when the machine
     /// gives none (#118).
     pub max_rotary_rpm: Option<f64>,
+    /// The rotary axis goes back after a toolpath that wound it up, to the
+    /// angle the next toolpath starts at: it has limits, or the machine
+    /// asks for it. A continuous axis takes the nearest angle, which is
+    /// never more than a half turn and is not counted (#120).
+    pub rotary_unwinds: bool,
     /// Time of one tool change, s.
     pub tool_change: f64,
     /// Correction factor applied to every time.
@@ -83,6 +88,7 @@ impl Default for Kinematics {
             accel: None,
             junction: 0.01,
             max_rotary_rpm: None,
+            rotary_unwinds: false,
             tool_change: 0.0,
             factor: 1.0,
         }
@@ -99,6 +105,39 @@ impl Kinematics {
             ..Kinematics::default()
         }
     }
+}
+
+/// Speed of the rotary axis for a turn back, rev/min, where the machine
+/// gives none.
+pub const DEFAULT_ROTARY_RPM: f64 = 20.0;
+
+/// The time, in seconds, the rotary axis takes to turn back between two
+/// toolpaths: from the angle the first ends at, `end`, to the angle the
+/// next starts at, `start`, at the axis' highest speed. Nothing where the
+/// axis does not go back (`k.rotary_unwinds`) or where a toolpath has no
+/// rotary angle (#120).
+pub fn unwind_time(end: Option<f64>, start: Option<f64>, k: &Kinematics) -> f64 {
+    let (true, Some(end), Some(start)) = (k.rotary_unwinds, end, start) else {
+        return 0.0;
+    };
+    let rpm = k
+        .max_rotary_rpm
+        .filter(|v| *v > 0.0)
+        .unwrap_or(DEFAULT_ROTARY_RPM);
+    (end - start).abs() / 360.0 / rpm * 60.0 * k.factor
+}
+
+/// The angle of the rotary axis a toolpath starts at, and ends at.
+pub fn rotary_ends<'a>(
+    segments: impl IntoIterator<Item = &'a Segment>,
+) -> (Option<f64>, Option<f64>) {
+    let mut angles = segments
+        .into_iter()
+        .flat_map(|s| [s.start(), s.end()])
+        .flatten()
+        .filter_map(|p| p.a);
+    let first = angles.next();
+    (first, angles.last().or(first))
 }
 
 /// Speed limit along unit direction `d` with per-axis limits `axis`: the

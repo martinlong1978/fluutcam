@@ -179,3 +179,55 @@ fn the_axis_limit_holds_in_the_program_and_in_the_estimate() {
         "{estimated_extra} and {posted_extra} min"
     );
 }
+
+/// After a toolpath that turns the axis, the time estimate counts the turn
+/// back to the next toolpath only where the axis goes back (#120): the
+/// machine says `unwind`, or the axis has limits.
+#[test]
+fn the_estimate_counts_the_turn_back_of_an_axis_that_unwinds() {
+    let mut free = shaft_with("unwind-free", "");
+    let mut wound = shaft_with("unwind-on", "unwind = true");
+    // Posting calculates the toolpaths.
+    posted(&mut free, "shop/linuxcnc-4x", "");
+    posted(&mut wound, "shop/linuxcnc-4x", "");
+    let seconds = |s: &Session| -> Vec<Option<f64>> {
+        let setup = &s.project.setups[0];
+        let on = setup.toolpaths.iter().filter(|t| t.is_enabled());
+        on.map(|t| s.time_estimate(&t.id)).collect()
+    };
+    let (free_t, wound_t) = (seconds(&free), seconds(&wound));
+    assert_eq!(free_t.len(), wound_t.len());
+    // The turn back after each toolpath, from the results themselves, at the
+    // default speed of 20 rev/min.
+    let ends = |s: &Session| -> Vec<(Option<f64>, Option<f64>)> {
+        let setup = &s.project.setups[0];
+        let on = setup.toolpaths.iter().filter(|t| t.is_enabled());
+        on.map(|t| {
+            let a: Vec<f64> = s.result(&t.id).map_or_else(Vec::new, |r| {
+                r.segments()
+                    .flat_map(|g| [g.start(), g.end()])
+                    .flatten()
+                    .filter_map(|p| p.a)
+                    .collect()
+            });
+            (a.first().copied(), a.last().copied())
+        })
+        .collect()
+    };
+    let e = ends(&wound);
+    let mut total_back = 0.0;
+    for (i, (f, w)) in free_t.iter().zip(&wound_t).enumerate() {
+        let (Some(f), Some(w)) = (f, w) else { continue };
+        let back = match (e[i].1, e.get(i + 1).and_then(|n| n.0)) {
+            (Some(end), Some(start)) => (end - start).abs() / 360.0 / 20.0 * 60.0,
+            _ => 0.0,
+        };
+        total_back += back;
+        assert!(
+            (w - f - back).abs() < 1e-6,
+            "toolpath {i}: {f}, {w}, {back}"
+        );
+    }
+    println!("turn back in the shaft: {total_back} s");
+    assert!(total_back > 0.0, "the sample never turns back");
+}

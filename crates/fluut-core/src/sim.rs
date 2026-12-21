@@ -128,6 +128,13 @@ pub fn kinematics(m: &Machine) -> Kinematics {
         .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
         .and_then(|a| a.max_rpm)
         .filter(|v| *v > 0.0);
+    k.rotary_unwinds = m
+        .fields
+        .axis
+        .rotary
+        .iter()
+        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
+        .is_some_and(|a| a.unwinds());
     k
 }
 
@@ -350,5 +357,13 @@ mod tests {
     fn the_estimate_takes_the_rotary_speed_of_the_machine() {
         assert_eq!(of("").max_rotary_rpm, None);
         assert_eq!(of("max_rpm = 12").max_rotary_rpm, Some(12.0));
+    }
+
+    /// The estimate counts the turn back after a toolpath only where the
+    /// axis goes back (#120): it has limits, or the machine asks for it.
+    #[test]
+    fn the_estimate_knows_whether_the_axis_goes_back() {
+        assert!(!of("").rotary_unwinds);
+        assert!(of("unwind = true").rotary_unwinds);
     }
 }

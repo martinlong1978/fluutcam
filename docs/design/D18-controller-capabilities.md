@@ -170,6 +170,16 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **LinuxCNC**: no M10 or M11 in its list of M codes. Digital outputs switch a clamp: M64 P- (on) and M65 P- (off) act at once; M62 P- and M63 P- act with the next move, too late for an unclamp. M100 to M199 are programs of the user (LC3)
 - The others: not looked up yet. M10 (clamp) and M11 (unclamp) are the common pair; a post accepts them only where its dialect lists them
 
+### Rotary angles beyond 360 degrees and wrapped axes
+
+Added with #120, for the four built-in posts only. It is not a column of the table: the other controllers were not read for it. A rotary toolpath such as a spiral turns the axis many times, so the program writes `A31320`, and after it the post writes the next angle that is the same on the part and nearest to where the axis stands (`A31230`), where the machine's axis turns without limit and does not ask to be unwound. The post never wraps a value to 0 to 360 degrees; the controller must take A as written. How each built-in post stands:
+
+- **`fluut/linuxcnc-4x`, and `fluut/linuxcnc` with `fluut/mixin/rotary-a`**: LinuxCNC reads A as an absolute angle in degrees. An axis with no `MAX_LIMIT` and no `MIN_LIMIT` in its INI section has the limits 1e99 and -1e99 (LC5), so `A31320` is a valid position. `WRAPPED_ROTARY = 1` makes the axis move 0 to 359.999 degrees, with the sense of the move taken from the sign of the number (LC5): the program would then not go where the post means, so the axis of such a machine must be left unwrapped, or the machine's axis must be set to unwind and the program checked on the controller. This is a machine requirement the wiki states; the post does not detect it.
+- **`fluut/gcode`, and the posts that extend it with a rotary mixin**: the controller is not named. The post writes the same unwrapped angles, and the machine's own rotary settings decide what they mean. Which controllers read a large A or wrap an axis, besides LinuxCNC, is not documented in the sources read for this table.
+- **`fluut/linuxcnc` and `fluut/grbl` without a rotary mixin**: no A word is written (grbl does not parse A, GR2, GR3), so the setting changes nothing.
+
+Work offsets (G54 to G59): the posts write A in the work coordinate system and never set an A offset, so a program writes the same A under every offset. Clamps (M10 and M11 or the machine's codes): the unclamp code stands before every turn, including the turn back or the short turn between two toolpaths, and the clamp code after it. Split files: each file writes the A of its first position as the axis stands (the turn, `wind`, stays through the files), so a later file never turns the axis back by the turns of the spiral before it.
+
 ### Units words G20 / G21
 
 - **LinuxCNC**: yes: G20 inch, G21 mm; INI LINEAR_UNITS is the machine unit (LC2 §19, LC5 §2.10)

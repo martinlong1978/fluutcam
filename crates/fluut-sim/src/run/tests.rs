@@ -301,3 +301,43 @@ fn resolution_from_error_and_budget() {
 }
 
 mod rotary;
+
+/// An axis that goes back after a toolpath takes the time of the turn
+/// before the next toolpath starts, and the timeline shows it (#120): the
+/// second toolpath's clip starts later by that time.
+#[test]
+fn the_turn_back_between_toolpaths_is_on_the_timeline() {
+    let at = |x: f64, a: f64| AxisPos {
+        a: Some(a),
+        ..xyz(x, 5.0, 3.0)
+    };
+    let r1 = path(&[at(5.0, 720.0), at(10.0, 720.0)]);
+    let r2 = path(&[at(5.0, 90.0), at(10.0, 90.0)]);
+    let starts = |unwinds: bool| {
+        let mut s = settings(0.2);
+        s.kinematics.rotary_unwinds = unwinds;
+        s.kinematics.max_rotary_rpm = Some(30.0);
+        let sim = Simulation::run(
+            block(25.0, 18.0, 8.0),
+            &[
+                program("t1", &r1, Tool::flat(1.0)),
+                program("t2", &r2, Tool::flat(1.0)),
+            ],
+            &s,
+            None,
+            &Quiet,
+        )
+        .unwrap();
+        (
+            sim.toolpaths[0].end,
+            sim.toolpaths[1].start,
+            sim.toolpaths[1].end,
+        )
+    };
+    let (end, start, _) = starts(false);
+    assert!((start - end).abs() < 1e-9, "{start} {end}");
+    // 630 degrees at 30 rev/min: 1.75 turns in 3.5 s.
+    let (end, start, last) = starts(true);
+    assert!((start - end - 3.5).abs() < 1e-9, "{start} {end}");
+    assert!(last > start);
+}

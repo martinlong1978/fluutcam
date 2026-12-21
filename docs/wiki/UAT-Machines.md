@@ -323,3 +323,16 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   6. Select "Router with rotary axis" (built in) and look at its rotary axis.
 - **Expected:** Step 1: a row **Highest speed**, empty, with `rev/min` beside it. Step 2: `0` gives "Must be more than 0."; `abc` gives "Not a number."; `12.5` no error. Step 3: the axis table has the line `max_rpm = 12.5`. Step 4: the help says that near the axis a feed turns the part fast, that a longer time is given to such cuts with a warning, and that an empty field means no limit. Step 5: the line is gone from the file. Step 6: **Highest speed** reads 20 and cannot be edited.
 - [ ] Pass
+
+### UAT-MCH-26 Unwind after a toolpath
+
+- **Preconditions:** UAT-MCH-02 done, with a copy of "Router with rotary axis" selected (its axis A turns without limit), and a project with a rotary Setup whose toolpath is a spiral of many turns (`rotary_spiral`), followed by a second toolpath in the same Setup.
+- **Steps:**
+  1. Under **Rotary axes**, look for **Unwind after a toolpath**, and click the (i) beside it.
+  2. Click **Save**, post the project, and look in the program for the first `A` word after the spiral ends (the line `G0 X… A…` with the next toolpath's name above it).
+  3. Tick **Unwind after a toolpath**, click **Save**, and post again.
+  4. Look at the time estimate of the first toolpath (the timeline or the toolpath's row), with and without the tick.
+  5. Turn off **Turns without limit**, give **Limits** of -100000 and 100000, and look for the row again.
+  6. Select "Router with rotary axis" (built in).
+- **Expected:** Step 1: a check box, off, with the help saying that off takes the nearest angle (never more than half a turn) and on turns back as an axis with limits does. Step 2: the angle is within half a turn of the end of the spiral and is the same angle on the part as the next toolpath's start (for a spiral ending at `A31320` and a toolpath starting at 270 degrees: `A31230` or `A31590`, not `A270`). Step 3: the first `A` word after the spiral is the toolpath's own start (`A270`), and the axis turns the many turns back. Step 4: with the tick, the estimate is longer by the time of the turn back at the axis's highest speed; without it, nothing is added. Step 5: the row is gone: an axis with limits always turns back. The file has `unwind = true` only if you ticked it. Step 6: the row is there, off, and cannot be edited.
+- [ ] Pass

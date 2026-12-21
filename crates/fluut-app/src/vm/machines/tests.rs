@@ -498,6 +498,7 @@ fn every_field_has_help_text() {
         AxisField::ParallelTo,
         AxisField::Centre(0),
         AxisField::Continuous,
+        AxisField::Unwind,
         AxisField::Limit(0),
         AxisField::Direction,
         AxisField::Clamp,
@@ -1080,5 +1081,25 @@ fn the_highest_speed_of_a_rotary_axis_is_a_field_of_its_form() {
     let spec = at(&e).unwrap();
     for unit in [DisplayUnit::Mm, DisplayUnit::Inch] {
         assert_eq!(MachineForm::of(&spec, unit).axes[1].max_rpm, "20");
+    }
+}
+
+/// An axis that turns without limit may ask to be turned back after a
+/// toolpath (#120): the setting is read from its row, written to the file,
+/// and a new axis does not ask.
+#[test]
+fn the_unwind_setting_of_a_rotary_axis_is_a_field_of_its_form() {
+    let dir = folder("axis-unwind", &[("router-4x.machine.toml", SHOP)]);
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
+    e.add_axis();
+    let at = |e: &MachineEditor| e.form.spec(DisplayUnit::Mm, &[]).unwrap();
+    assert!(!at(&e).rotary[1].unwind);
+    e.edit(Field::Axis(1, AxisField::Unwind), |f| {
+        f.axes[1].unwind = true;
+    });
+    let spec = at(&e);
+    assert!(spec.rotary[1].unwind);
+    for unit in [DisplayUnit::Mm, DisplayUnit::Inch] {
+        assert!(MachineForm::of(&spec, unit).axes[1].unwind);
     }
 }

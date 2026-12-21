@@ -1105,7 +1105,24 @@ impl Session {
         let tool = self.tools.get(t.tool_ref())?;
         let f = feeds(&t.params, tool, rs.material.as_deref());
         let k = kinematics(&self.project_machine().ok()?);
-        Some(fluut_sim::time::estimate(result.segments(), &f, &k))
+        let mut seconds = fluut_sim::time::estimate(result.segments(), &f, &k);
+        // An axis that goes back turns to the angle of the next toolpath
+        // of the Setup before it starts (#120).
+        if k.rotary_unwinds {
+            let next = s
+                .toolpaths
+                .iter()
+                .skip_while(|x| x.id != t.id)
+                .skip(1)
+                .find(|x| x.is_enabled())
+                .and_then(|x| self.result(&x.id));
+            if let Some(next) = next {
+                let (_, end) = fluut_sim::time::rotary_ends(result.segments());
+                let (start, _) = fluut_sim::time::rotary_ends(next.segments());
+                seconds += fluut_sim::time::unwind_time(end, start, &k);
+            }
+        }
+        Some(seconds)
     }
 
     fn sim_key(&self, setup: &str, settings: &SimSettings) -> Option<String> {
@@ -2198,6 +2215,8 @@ fn rotary_out(m: &Machine) -> RotaryOut {
         clamp: code(&a.clamp),
         unclamp: code(&a.unclamp),
         max_rpm: a.max_rpm,
+        continuous: a.continuous,
+        unwind: a.unwind,
     }
 }
 
