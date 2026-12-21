@@ -337,6 +337,7 @@ fn file_name(p: &Path) -> String {
 pub(crate) fn spawn(
     wake: Box<dyn Fn() + Send>,
     persist: bool,
+    user_dir: Option<PathBuf>,
 ) -> (Sender<Request>, Receiver<Event>) {
     let (req_tx, req_rx) = channel();
     let (ev_tx, ev_rx) = channel();
@@ -349,6 +350,7 @@ pub(crate) fn spawn(
                 state: None,
                 revision: 0,
                 persist,
+                user_dir,
                 clock: std::time::Instant::now(),
             };
             let mut pending = VecDeque::new();
@@ -431,6 +433,8 @@ struct Worker {
     /// Whether edits are journalled (issue #65), results cached and the
     /// project locked (issue #66).
     persist: bool,
+    /// The user folder every project opens with (D06 §4.1).
+    user_dir: Option<PathBuf>,
     /// Zero of the journal's clock.
     clock: std::time::Instant,
 }
@@ -761,6 +765,7 @@ impl Worker {
             take_over: lock == LockChoice::TakeOver,
             read_only,
             recover: recovery == Recovery::Recover,
+            user_dir: self.user_dir.clone(),
             ..OpenOptions::default()
         };
         let mut opened = Session::open_with(&path, &opts);

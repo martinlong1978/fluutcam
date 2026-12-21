@@ -103,7 +103,7 @@ A Fusion tool library can be converted with **Import tools…** on the Library t
 
 - Editing the tool library in the window, and picking a tool for a toolpath there.
 - Importing tool libraries from other CAM programs.
-- A library of your own tools shared by all your projects (copy the file into each project's `tools/` folder).
+- Browsing and editing the tool libraries of the user folder in the window. A tool library in the user folder's `tools` folder is used by every project ([the user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects)).
 
 ## Next
 

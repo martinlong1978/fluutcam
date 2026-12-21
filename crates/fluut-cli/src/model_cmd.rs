@@ -62,7 +62,7 @@ pub fn run(a: &UpdateArgs) -> ExitCode {
         tool_files: a.tools.clone(),
         journal: true,
         lock: true,
-        ..OpenOptions::default()
+        ..crate::user::open_options()
     };
     let mut s = match Session::open_with(&a.project, &opts) {
         Ok(s) => s,

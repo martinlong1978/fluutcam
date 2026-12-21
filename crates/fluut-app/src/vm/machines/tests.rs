@@ -917,3 +917,139 @@ fn a_machine_that_extends_another_keeps_the_values_it_does_not_edit() {
         child.replace("name = \"Child\"", "name = \"Child router\"")
     );
 }
+
+/// `user` as the user folder, holding `files` in `machines/`.
+fn with_user(
+    name: &str,
+    project_files: &[(&str, &str)],
+    user_files: &[(&str, &str)],
+) -> (PathBuf, PathBuf, Vec<Entry>) {
+    let dir = folder(name, project_files);
+    let user = folder(&format!("{name}-user"), user_files);
+    let mut lib = Library::new();
+    for (id, text) in BUILTIN_MACHINES {
+        lib.add(DefKind::Machine, LayerKind::BuiltIn, id, text)
+            .unwrap();
+    }
+    assert!(lib.load_defs_dir(&user, LayerKind::User).is_empty());
+    assert!(lib.load_defs_dir(&dir, LayerKind::Project).is_empty());
+    let defs = lib
+        .entries()
+        .iter()
+        .filter(|e| e.kind == DefKind::Machine)
+        .cloned()
+        .collect();
+    (dir, user, defs)
+}
+
+#[test]
+fn rows_say_which_folder_each_machine_is_from_and_what_overrides_it() {
+    let mine = SHOP.replace("Router with rotary axis", "Shared router");
+    let project_one = SHOP.replace("Router with rotary axis", "Project router");
+    let (_, _, d) = with_user(
+        "layers",
+        &[("router-4x.machine.toml", &project_one)],
+        &[
+            ("router-4x.machine.toml", &mine),
+            (
+                "other.machine.toml",
+                &mine.replace("shop/router-4x", "shop/other"),
+            ),
+        ],
+    );
+    let rows = rows(&d, &project());
+    let layers: Vec<(&str, LayerKind, bool)> = rows
+        .iter()
+        .map(|r| (r.name.as_str(), r.layer, r.overridden))
+        .collect();
+    assert_eq!(
+        layers,
+        [
+            ("Generic 3-axis router", LayerKind::BuiltIn, false),
+            ("Generic router with rotary axis", LayerKind::BuiltIn, false),
+            ("Shared router", LayerKind::User, false),
+            ("Shared router", LayerKind::User, true),
+            ("Project router", LayerKind::Project, false),
+        ]
+    );
+    // A user machine has a file, so it is edited and saved in place.
+    assert!(rows[3].file.is_some() && !rows[3].builtin);
+}
+
+#[test]
+fn copies_go_to_the_other_folder_and_a_built_in_machine_to_either() {
+    let (_, _, d) = with_user(
+        "dest",
+        &[("router-4x.machine.toml", SHOP)],
+        &[(
+            "other.machine.toml",
+            &SHOP.replace("shop/router-4x", "shop/other"),
+        )],
+    );
+    let rows = rows(&d, &project());
+    use Destination::{Project, User};
+    assert_eq!(
+        destinations(row(&rows, "fluut/generic-3axis-router")),
+        [Project, User]
+    );
+    assert_eq!(destinations(row(&rows, "shop/router-4x")), [User]);
+    assert_eq!(destinations(row(&rows, "shop/other")), [Project]);
+}
+
+#[test]
+fn a_machine_is_made_in_the_user_folder_and_found_by_the_project() {
+    let (dir, user, d) = with_user("make-user", &[], &[]);
+    let rows = rows(&d, &project());
+    let made = make_in(
+        row(&rows, "fluut/generic-4axis-router"),
+        &rows,
+        Destination::User,
+        &dir,
+        Some(&user),
+    )
+    .unwrap();
+    assert_eq!(
+        made.file,
+        user.join("machines/generic-4axis-router-copy.machine.toml")
+    );
+    // Not in the project's folder.
+    assert!(
+        !dir.join("machines/generic-4axis-router-copy.machine.toml")
+            .exists()
+    );
+    let mut lib = Library::new();
+    for (id, text) in BUILTIN_MACHINES {
+        lib.add(DefKind::Machine, LayerKind::BuiltIn, id, text)
+            .unwrap();
+    }
+    assert!(lib.load_defs_dir(&user, LayerKind::User).is_empty());
+    let r = DefRef::parse("user/generic-4axis-router-copy@1").unwrap();
+    assert!(lib.machine(&r).unwrap().has_rotary());
+    // A project machine goes to the user folder as a copy of its file.
+    let (dir, user, d) = with_user("copy-user", &[("router-4x.machine.toml", SHOP)], &[]);
+    let rows = super::rows(&d, &project());
+    let made = make_in(
+        row(&rows, "shop/router-4x"),
+        &rows,
+        Destination::User,
+        &dir,
+        Some(&user),
+    )
+    .unwrap();
+    assert!(made.file.starts_with(&user));
+    assert!(
+        std::fs::read_to_string(&made.file)
+            .unwrap()
+            .contains("# The shop's router.")
+    );
+    // Without a user folder it is refused, with words.
+    let e = make_in(
+        row(&rows, "shop/router-4x"),
+        &rows,
+        Destination::User,
+        &dir,
+        None,
+    )
+    .unwrap_err();
+    assert!(e.contains("user folder"), "{e}");
+}

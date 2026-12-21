@@ -54,6 +54,11 @@ pub struct MachineRow {
     /// Its name, or its id when it has none.
     pub name: String,
     pub builtin: bool,
+    /// The folder it is in: built-in, the user folder or the project.
+    pub layer: LayerKind,
+    /// A machine of a higher layer has the same id and version, so projects
+    /// use that one (project, then user, then built-in).
+    pub overridden: bool,
     /// The file, for a project machine.
     pub file: Option<PathBuf>,
     /// "The project" when it is the project's machine, which every Setup
@@ -64,9 +69,12 @@ pub struct MachineRow {
     pub problem: Option<String>,
 }
 
-/// The library's machines as a store: higher layers win on equal versions.
-fn store(defs: &[Entry]) -> MemStore {
-    let mut v: Vec<&Entry> = defs.iter().collect();
+/// The machines of `layer` and the layers below it (higher layers win on equal
+/// versions): what a machine of
+/// `layer` is read against, even when a higher layer replaces it for the
+/// project.
+fn store_upto(defs: &[Entry], layer: LayerKind) -> MemStore {
+    let mut v: Vec<&Entry> = defs.iter().filter(|e| e.layer <= layer).collect();
     v.sort_by_key(|e| e.layer);
     let mut s = MemStore::new();
     for e in v {
@@ -97,7 +105,6 @@ pub fn unit_label(kind: FieldKind, unit: DisplayUnit) -> &'static str {
 
 /// The rows: built-in machines first, then the project's, each by id.
 pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
-    let s = store(defs);
     let of_project = DefRef::parse(&project.machine)
         .ok()
         .and_then(|m| find(defs, &m));
@@ -105,7 +112,8 @@ pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
     v.sort_by(|a, b| (a.layer, &a.def.id, a.def.version).cmp(&(b.layer, &b.def.id, b.def.version)));
     v.into_iter()
         .map(|e| {
-            let resolved = Machine::resolve(&s, &exact(&e.def.id, e.def.version));
+            let resolved =
+                Machine::resolve(&store_upto(defs, e.layer), &exact(&e.def.id, e.def.version));
             let name = match &resolved {
                 Ok(m) if !m.fields.name.is_empty() => m.fields.name.clone(),
                 _ => e.def.id.clone(),
@@ -118,6 +126,10 @@ pub fn rows(defs: &[Entry], project: &Project) -> Vec<MachineRow> {
                 reference: format!("{}@{}", e.def.id, e.def.version.major),
                 name: data(name),
                 builtin,
+                layer: e.layer,
+                overridden: defs.iter().any(|o| {
+                    o.layer > e.layer && o.def.id == e.def.id && o.def.version == e.def.version
+                }),
                 file: (!builtin).then(|| PathBuf::from(&e.source)),
                 used_by: of_project
                     .filter(|m| m.source == e.source)
@@ -959,8 +971,8 @@ impl MachineEditor {
         posts: &[PostChoice],
         unit: DisplayUnit,
     ) -> Option<MachineEditor> {
-        let s = store(defs);
         let e = defs.iter().find(|e| e.source == row.key)?;
+        let s = store_upto(defs, e.layer);
         let m = Machine::resolve(&s, &exact(&e.def.id, e.def.version)).ok()?;
         let extends = e
             .def
@@ -1152,6 +1164,41 @@ fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, file).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+/// Where a machine is made: the project's `machines/` folder, or the user
+/// folder shared by every project.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Destination {
+    Project,
+    User,
+}
+
+/// Where a copy of `from` can go: a built-in machine to either folder, a
+/// project machine to the user folder, a user machine to the project.
+pub fn destinations(from: &MachineRow) -> Vec<Destination> {
+    match from.layer {
+        LayerKind::BuiltIn => vec![Destination::Project, Destination::User],
+        LayerKind::User => vec![Destination::Project],
+        LayerKind::Project => vec![Destination::User],
+    }
+}
+
+/// [`new_from`] in the folder `to` names: the one command the Machines
+/// window's copy buttons and menus share. `user` is the user folder, if there
+/// is one.
+pub fn make_in(
+    from: &MachineRow,
+    rows: &[MachineRow],
+    to: Destination,
+    project: &Path,
+    user: Option<&Path>,
+) -> Result<Made, String> {
+    match (to, user) {
+        (Destination::Project, _) => new_from(from, rows, project),
+        (Destination::User, Some(u)) => new_from(from, rows, u),
+        (Destination::User, None) => Err(tr("machines-no-user-folder")),
+    }
 }
 
 /// A machine **New machine from…** wrote.

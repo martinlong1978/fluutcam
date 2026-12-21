@@ -13,6 +13,7 @@ fn fixture(name: &str) -> PathBuf {
 
 fn fluut(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fluut"))
+        .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         .args(args)
         .output()
         .unwrap()

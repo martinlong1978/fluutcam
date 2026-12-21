@@ -547,3 +547,98 @@ fn the_window_names_the_options_a_new_post_drops() {
     set_post(&mut h, "shop/gone@1");
     h.get_by_label_contains("is not in the library, so its options cannot be shown");
 }
+
+/// The window with `user` as its user folder.
+fn opened_with_user(name: &str) -> (Harness<'static, State>, PathBuf, PathBuf) {
+    let file = flipside(name);
+    let user = file.parent().unwrap().join("user-folder");
+    let folder = user.clone();
+    let mut h =
+        Harness::builder()
+            .with_size(egui::vec2(1440.0, 900.0))
+            .build_ui_state(
+                move |ui, app: &mut State| {
+                    app.get_or_insert_with(|| {
+                        FluutApp::new(ui.ctx(), None, None, Instant::now())
+                            .with_jobs(Jobs::start_in(|| {}, false, Some(folder.clone())))
+                    })
+                    .frame(ui);
+                },
+                None,
+            );
+    h.step();
+    open(&mut h, file.clone());
+    (h, file.parent().unwrap().to_path_buf(), user)
+}
+
+#[test]
+fn a_machine_made_in_the_user_folder_is_listed_there_and_the_project_uses_it() {
+    let (mut h, dir, user) = opened_with_user("user-copy");
+    open_window(&mut h);
+    // The first row is a built-in machine.
+    h.get_by_label("Make a copy in the user folder").click();
+    until(&mut h, |s| {
+        s.machines
+            .iter()
+            .any(|m| m.reference == "user/generic-3axis-router-copy@1")
+    });
+    let file = user.join("machines/generic-3axis-router-copy.machine.toml");
+    assert!(file.is_file());
+    assert!(
+        !dir.join("machines/generic-3axis-router-copy.machine.toml")
+            .exists()
+    );
+    // The list says where it is from, and the form shows the file.
+    h.get_by_label_contains("user/generic-3axis-router-copy@1 · User folder");
+    h.get_by_label_contains("In the user folder: ");
+    h.get_by_label_contains("Made user/generic-3axis-router-copy in ");
+    // It is edited and saved in place, like a project machine.
+    enter(&mut h, "Max cutting feed", "8000");
+    h.get_by_label("Save").click();
+    h.run_steps(5);
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("max_cut   = 8000")
+            || std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("max_cut = 8000")
+    );
+    // Setups can use it: it is in the project's machine list.
+    assert!(
+        app(&mut h)
+            .jobs
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .machines
+            .iter()
+            .any(|m| m.reference == "user/generic-3axis-router-copy@1")
+    );
+}
+
+#[test]
+fn a_project_machine_is_copied_to_the_user_folder_and_back() {
+    let (mut h, _, user) = opened_with_user("user-copy-project");
+    open_window(&mut h);
+    h.get_by_label("Router with rotary axis").click();
+    h.run_steps(3);
+    h.get_by_label("Copy to the user folder").click();
+    until(&mut h, |s| {
+        s.machines.iter().any(|m| {
+            m.reference == "user/shop-copy@1"
+                || m.reference.ends_with("-copy@1") && m.reference.starts_with("user/")
+        })
+    });
+    assert_eq!(std::fs::read_dir(user.join("machines")).unwrap().count(), 1);
+    // The copy in the user folder offers the way back.
+    h.get_by_label("Copy to the project");
+}
+
+#[test]
+fn without_a_user_folder_the_copy_buttons_are_disabled() {
+    let (mut h, _) = opened("no-user");
+    open_window(&mut h);
+    assert!(!enabled(&h, "Make a copy in the user folder"));
+    assert!(enabled(&h, "Make a copy to edit"));
+}

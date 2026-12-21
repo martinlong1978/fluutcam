@@ -23,6 +23,7 @@ pub mod settings;
 pub mod sim;
 pub mod store;
 pub mod update;
+pub mod user_dir;
 pub mod watch;
 
 pub use fluut_sim;

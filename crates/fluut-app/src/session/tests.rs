@@ -740,6 +740,7 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
         state: None,
         revision: 0,
         persist: false,
+        user_dir: None,
         clock: std::time::Instant::now(),
     };
     let cx = |id| JobCx {

@@ -99,7 +99,7 @@ pub fn run(a: &RecoverArgs) -> ExitCode {
         journal: true,
         recover: true,
         lock: true,
-        ..OpenOptions::default()
+        ..crate::user::open_options()
     };
     let mut s = match Session::open_with(&a.project, &opts) {
         Ok(s) => s,

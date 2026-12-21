@@ -15,6 +15,7 @@ use std::process::Command;
 
 fn fluut(args: &[&str]) -> (u8, String, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_fluut"))
+        .env("FLUUT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         .args(args)
         .output()
         .unwrap();

@@ -177,6 +177,9 @@ pub struct Session {
     /// Tool library files from the command line, loaded after the
     /// project's own (`--tools`).
     pub(crate) extra_tool_files: Vec<PathBuf>,
+    /// The user definition folder this session loaded (D06 §4.1), read
+    /// again by [`Session::reload_definitions`].
+    pub(crate) user_dir: Option<PathBuf>,
     cache: BTreeMap<String, Cached>,
     disk: Option<DiskCache>,
     /// Undo history and journal; kept in step with `project` by `apply`.
@@ -208,6 +211,7 @@ impl Session {
         Session {
             tool_refs: project.tool_libraries.clone(),
             extra_tool_files: Vec::new(),
+            user_dir: None,
             doc: Document::new(project.clone()),
             saved: project.clone(),
             project,
@@ -298,6 +302,7 @@ impl Session {
         }
         let mut s = Session::new(loaded.project, dir, store, library);
         s.extra_tool_files = opts.tool_files.clone();
+        s.user_dir = opts.user_dir.clone();
         s.path = Some(path.to_owned());
         s.lock = lock;
         s.read_only = opts.read_only;
@@ -609,13 +614,19 @@ impl Session {
         self.warnings.extend(found);
     }
 
-    /// Loads the project-layer posts, machines and templates again from the
-    /// `posts`, `machines` and `templates` folders beside the project, so a
-    /// file added while the project is open is found. Load findings replace
+    /// Loads the user-layer and project-layer posts, machines and templates
+    /// again from the `posts`, `machines` and `templates` folders of the
+    /// user folder and beside the project, so a file added while the
+    /// project is open is found. Load findings replace
     /// the earlier definition findings in `warnings`.
     pub fn reload_definitions(&mut self) {
+        self.library.remove_defs(LayerKind::User);
         self.library.remove_defs(LayerKind::Project);
-        let found = self.library.load_defs_dir(&self.dir, LayerKind::Project);
+        let mut found = Vec::new();
+        if let Some(u) = &self.user_dir {
+            found.extend(self.library.load_defs_dir(u, LayerKind::User));
+        }
+        found.extend(self.library.load_defs_dir(&self.dir, LayerKind::Project));
         self.warnings.retain(|d| !d.code.starts_with("def."));
         self.warnings.extend(found);
     }
