@@ -32,6 +32,7 @@ pub mod machine;
 pub mod machine_file;
 pub mod params;
 pub mod persist;
+pub mod post_file;
 pub mod project;
 pub mod resolve;
 pub mod setup;

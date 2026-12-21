@@ -111,7 +111,10 @@ fn a_library_a_nearer_layer_replaces_is_marked() {
     // The same id with another version is another library.
     let (p, u) = folders(
         "over-version",
-        &[("shop.toml", &SHOP.replace("id     =", "version = \"2.0\"\nid     ="))],
+        &[(
+            "shop.toml",
+            &SHOP.replace("id     =", "version = \"2.0\"\nid     ="),
+        )],
         &[("shop.toml", SHOP)],
     );
     let rows = self::rows(&entries(&p, &u));
@@ -212,13 +215,18 @@ fn a_wrong_entry_has_its_error_and_is_not_saved() {
     let mut ed = editor(&rows, &e, "shop/bits", "flat-6");
     ed.edit(ToolField::Diameter, |f| f.diameter = "wide".into());
     ed.edit(ToolField::Number, |f| f.number = "-1".into());
-    ed.edit(ToolField::HolderDiameter, |f| f.holder_diameter = "20".into());
+    ed.edit(ToolField::HolderDiameter, |f| {
+        f.holder_diameter = "20".into()
+    });
     let errors = ed.errors();
     assert!(errors.contains_key(&ToolField::Diameter));
     assert!(errors.contains_key(&ToolField::Number));
     assert!(errors.contains_key(&ToolField::HolderLength), "{errors:?}");
     assert!(matches!(ed.save(), Err(SaveError::Invalid(_))));
-    assert_eq!(std::fs::read_to_string(p.join("tools/shop.toml")).unwrap(), SHOP);
+    assert_eq!(
+        std::fs::read_to_string(p.join("tools/shop.toml")).unwrap(),
+        SHOP
+    );
     // Zero is no diameter either.
     ed.edit(ToolField::Diameter, |f| f.diameter = "0".into());
     assert!(ed.errors().contains_key(&ToolField::Diameter));
@@ -292,10 +300,13 @@ fn the_window_follows_the_selection_and_asks_before_dropping_changes() {
     let ed = w.editor.as_mut().unwrap();
     ed.edit(ToolField::Name, |f| f.name = "changed".into());
     w.select(&shop, Some("ball-3"));
-    assert_eq!(w.confirm, Some(Pending::Select(Selected {
-        library: shop.clone(),
-        tool: Some("ball-3".into())
-    })));
+    assert_eq!(
+        w.confirm,
+        Some(Pending::Select(Selected {
+            library: shop.clone(),
+            tool: Some("ball-3".into())
+        }))
+    );
     w.keep_editing();
     assert_eq!(w.selected.as_ref().unwrap().tool.as_deref(), Some("flat-6"));
     w.close();

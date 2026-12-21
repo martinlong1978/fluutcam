@@ -90,7 +90,7 @@ fn find<'a>(defs: &'a [Entry], r: &DefRef) -> Option<&'a Entry> {
         .max_by_key(|e| (e.def.version, e.layer))
 }
 
-fn exact(id: &str, v: Version) -> DefRef {
+pub(crate) fn exact(id: &str, v: Version) -> DefRef {
     DefRef {
         id: id.to_owned(),
         version: VersionReq::Exact(v),
