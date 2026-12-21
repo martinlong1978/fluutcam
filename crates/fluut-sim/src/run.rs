@@ -14,7 +14,7 @@ use crate::motion::Chorder;
 use crate::sim::{self, CONTACT, Hit, Stats};
 use crate::stock::Stock;
 use crate::sweep::Sweep;
-use crate::time::{Feeds, Kinematics, segment_times};
+use crate::time::{Feeds, Kinematics, rotary_ends, segment_times, unwind_time};
 use crate::tool::{Pose, Tool};
 use crate::verify::{self, Part, PartHeights, RadialHeights, Rest, TurnedPart};
 use fluut_path::{Motion, TOUCH, ToolpathResult};
@@ -371,6 +371,11 @@ impl Simulation {
         for (pi, p) in programs.iter().enumerate() {
             if pi > 0 {
                 t += settings.kinematics.tool_change * settings.kinematics.factor;
+                // An axis that goes back turns to the angle this toolpath
+                // starts at before it starts (#120).
+                let (_, end) = rotary_ends(programs[pi - 1].result.segments());
+                let (start, _) = rotary_ends(p.result.segments());
+                t += unwind_time(end, start, &settings.kinematics);
             }
             let start = t;
             let first = chords.len();

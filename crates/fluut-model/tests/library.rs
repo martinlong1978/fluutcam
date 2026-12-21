@@ -398,6 +398,12 @@ fn a_rotary_axis_may_ask_to_unwind() {
     };
     assert!(!load("").fields.axis.rotary[0].unwind);
     assert!(load("unwind = true").fields.axis.rotary[0].unwind);
+    // An axis goes back after a toolpath when it asks, or has limits.
+    assert!(!load("").fields.axis.rotary[0].unwinds());
+    assert!(load("unwind = true").fields.axis.rotary[0].unwinds());
+    let mut limited = load("").fields.axis.rotary[0].clone();
+    limited.continuous = false;
+    assert!(limited.unwinds());
     // The built-in rotary router turns the short way.
     let m = builtin()
         .machine(&r("fluut/generic-4axis-router@1"))

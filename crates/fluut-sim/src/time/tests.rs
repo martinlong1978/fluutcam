@@ -202,3 +202,42 @@ fn the_rotary_axis_speed_limit_lengthens_a_turn() {
         estimate(&[rapid_turn], &f, &free),
     );
 }
+
+#[test]
+fn the_turn_back_between_toolpaths_is_timed_at_the_speed_of_the_axis() {
+    let mut k = Kinematics {
+        max_rotary_rpm: Some(20.0),
+        rotary_unwinds: true,
+        ..Kinematics::default()
+    };
+    // 86.25 turns back at 20 rev/min: 258.75 s.
+    close(unwind_time(Some(31320.0), Some(270.0), &k), 258.75);
+    // A continuous axis takes the nearest angle: nothing to count.
+    k.rotary_unwinds = false;
+    close(unwind_time(Some(31320.0), Some(270.0), &k), 0.0);
+    // No angle on one side: no turn.
+    k.rotary_unwinds = true;
+    close(unwind_time(None, Some(270.0), &k), 0.0);
+    // The correction factor applies, and a machine with no speed has the
+    // default.
+    k.factor = 2.0;
+    k.max_rotary_rpm = None;
+    close(
+        unwind_time(Some(720.0), Some(0.0), &k),
+        2.0 * 2.0 / DEFAULT_ROTARY_RPM * 60.0,
+    );
+}
+
+#[test]
+fn a_toolpath_says_where_the_axis_starts_and_ends() {
+    let at = |a: f64| AxisPos {
+        a: Some(a),
+        ..p(0.0, 0.0, 0.0)
+    };
+    let segs = [rapid(at(270.0), at(270.0)), cut(at(270.0), at(31320.0))];
+    assert_eq!(rotary_ends(&segs), (Some(270.0), Some(31320.0)));
+    assert_eq!(
+        rotary_ends(&[cut(p(0.0, 0.0, 0.0), p(1.0, 0.0, 0.0))]),
+        (None, None)
+    );
+}
