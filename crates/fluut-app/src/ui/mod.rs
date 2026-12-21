@@ -27,6 +27,7 @@ mod posting;
 mod project;
 mod ribbon;
 mod simulation;
+mod templates;
 mod timeline;
 mod tool_import;
 mod tool_libs;
@@ -121,6 +122,7 @@ pub struct UiState {
     pub library_tools: crate::vm::library_tools::ToolsWindow,
     /// The Posts window of the Library tab (#63).
     pub library_posts: crate::vm::library_posts::PostsWindow,
+    pub templates: crate::vm::templates::TemplatesWindow,
     /// The program Post made, until it is written (#69).
     pub posting: Option<posting::Posting>,
     /// The warnings of the last post, while their window shows (#78).
@@ -197,6 +199,7 @@ impl Default for UiState {
             machines: Default::default(),
             library_tools: Default::default(),
             library_posts: Default::default(),
+            templates: Default::default(),
             posting: None,
             post_warnings: Default::default(),
             add_tool_library: false,
@@ -528,6 +531,7 @@ impl FluutApp {
         machines::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         library_tools::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         library_posts::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        templates::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         posting::prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         self.ui.post_warnings.observe(&self.jobs);
         post_warnings::show(ui.ctx(), &mut self.ui);

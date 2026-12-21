@@ -25,6 +25,7 @@ pub mod ribbon;
 pub mod section;
 pub mod setup;
 pub mod status;
+pub mod templates;
 pub mod timeline;
 pub mod tool_import;
 pub mod tool_libs;

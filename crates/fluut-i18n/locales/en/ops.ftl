@@ -40,6 +40,7 @@ job-importing = Importing { $file }
 job-adding-setup = Adding a Setup
 job-adding-toolpath = Adding a toolpath
 job-duplicating = Duplicating
+job-applying-template = Applying template
 job-reimporting = Re-importing models
 job-undoing = Undoing
 job-redoing = Redoing

@@ -403,6 +403,41 @@ fn a_toolpath_saves_as_a_template_without_tool_or_ids_and_applies_the_same() {
 }
 
 #[test]
+fn picked_faces_and_edges_are_not_saved_but_the_other_settings_are() {
+    let (p, _, _) = built();
+    let from = p.setup("s2").unwrap().toolpaths[0].id.clone();
+    let mut d = Document::new(p);
+    for (k, v) in [
+        ("geometry.drive_faces", "[{ face = \"f-1\" }]"),
+        ("passes.stock_to_leave", "0.3"),
+    ] {
+        d.apply(fluut_model::edit::Edit::set_toolpath_field(
+            &from,
+            k,
+            Some(v),
+        ))
+        .unwrap();
+    }
+    let p = d.project().clone();
+    assert!(
+        p.toolpath(&from)
+            .unwrap()
+            .1
+            .params
+            .get("geometry.drive_faces")
+            .is_some()
+    );
+    for source in [Source::Toolpath(&from), Source::Setup("s2")] {
+        let text = save_text(&p, source, "user/x", "X").unwrap();
+        assert!(
+            !text.contains("drive_faces") && !text.contains("f-1"),
+            "{text}"
+        );
+        assert!(text.contains("stock_to_leave"), "{text}");
+    }
+}
+
+#[test]
 fn a_setup_saves_as_a_template_without_geometry_and_applies_the_same() {
     let (mut p, _, tools) = built();
     // Give the Setup a geometry selection: it must not be saved.

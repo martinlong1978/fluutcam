@@ -264,6 +264,14 @@ pub enum Request {
         setup: String,
         name: String,
     },
+    /// Makes a new Setup (`setup` is `None`) or a new toolpath in Setup
+    /// `setup`, named `name`, from template `template` (#54).
+    ApplyTemplate {
+        cx: JobCx,
+        template: String,
+        setup: Option<String>,
+        name: String,
+    },
     Undo(JobCx),
     Redo(JobCx),
     Calculate(JobCx, CalcTargets),
@@ -293,6 +301,7 @@ pub enum JobKind {
     AddSetup,
     AddToolpath,
     Duplicate,
+    ApplyTemplate,
     Undo,
     Redo,
     Calculate,
@@ -752,6 +761,29 @@ impl Jobs {
         let setup = id.to_owned();
         self.start_job(JobKind::Duplicate, name.clone(), |cx| {
             Request::DuplicateSetup { cx, setup, name }
+        });
+    }
+
+    /// Makes a new Setup (`setup` is `None`) or a new toolpath in Setup
+    /// `setup` from template `reference` (an id with its version, from the
+    /// template list), named `name`: one undo step. Ignored while a job
+    /// runs or with no project.
+    pub fn apply_template(&mut self, reference: &str, setup: Option<&str>, name: &str) {
+        if self.is_busy() || self.snapshot.is_none() {
+            return;
+        }
+        let (template, setup, name) = (
+            reference.to_owned(),
+            setup.map(str::to_owned),
+            name.to_owned(),
+        );
+        self.start_job(JobKind::ApplyTemplate, name.clone(), |cx| {
+            Request::ApplyTemplate {
+                cx,
+                template,
+                setup,
+                name,
+            }
         });
     }
 

@@ -114,6 +114,7 @@ pub fn save_text(
             for k in ["id", "tool", "enabled", "template"] {
                 inner.remove(k);
             }
+            drop_selections(&mut inner);
             ("toolpath", [("toolpath".to_owned(), Value::Table(inner))])
         }
         Source::Setup(sid) => {
@@ -139,6 +140,7 @@ pub fn save_text(
                     for k in ["id", "enabled", "template"] {
                         t.remove(k);
                     }
+                    drop_selections(t);
                 }
             }
             // The entries come after the Setup's own table, as the loader
@@ -151,6 +153,33 @@ pub fn save_text(
         }
     };
     finish(kind, id, name, body.into_iter().collect(), &fail)
+}
+
+/// Takes the picks of faces, edges and bodies out of a toolpath's table: a
+/// template holds settings, not geometry (spec 03 §3.10.6).
+fn drop_selections(tp: &mut Table) {
+    let Some(kind) = tp
+        .get("type")
+        .and_then(Value::as_str)
+        .and_then(ToolpathTypeId::parse)
+    else {
+        return;
+    };
+    for g in Group::ALL {
+        let Some(Value::Table(group)) = tp.get_mut(g.key()) else {
+            continue;
+        };
+        group.retain(|k, _| {
+            let path = format!("{}.{k}", g.key());
+            !matches!(
+                Params::meta(kind, &path).map(|m| m.kind),
+                Some(FieldKind::Selection)
+            )
+        });
+        if group.is_empty() {
+            tp.remove(g.key());
+        }
+    }
 }
 
 fn finish(
