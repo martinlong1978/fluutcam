@@ -457,7 +457,10 @@ fn the_list_has_one_template_per_id_the_nearest_layer_wins_and_a_broken_one_says
         DefKind::Template,
         LayerKind::Project,
         "proj",
-        &MDF.replace("kind    = \"toolpath\"", "kind    = \"toolpath\"\nname = \"Project MDF\""),
+        &MDF.replace(
+            "kind    = \"toolpath\"",
+            "kind    = \"toolpath\"\nname = \"Project MDF\"",
+        ),
     )
     .unwrap();
     l.add(
@@ -470,7 +473,10 @@ fn the_list_has_one_template_per_id_the_nearest_layer_wins_and_a_broken_one_says
     let info = l.template_infos();
     let ids: Vec<_> = info.iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids.iter().filter(|i| **i == "user/mdf-pocket").count(), 1);
-    let base = info.iter().find(|t| t.id == "fluut/pocket-default").unwrap();
+    let base = info
+        .iter()
+        .find(|t| t.id == "fluut/pocket-default")
+        .unwrap();
     assert_eq!(base.layer, LayerKind::BuiltIn);
     assert_eq!(base.toolpath_type.as_deref(), Some("pocket_2d"));
     let mdf = info.iter().find(|t| t.id == "user/mdf-pocket").unwrap();

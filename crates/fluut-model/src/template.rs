@@ -169,10 +169,7 @@ fn finish(
     Ok(out)
 }
 
-fn file_table(
-    text: &str,
-    fail: &dyn Fn(String) -> TemplateError,
-) -> Result<Table, TemplateError> {
+fn file_table(text: &str, fail: &dyn Fn(String) -> TemplateError) -> Result<Table, TemplateError> {
     text.parse::<Table>().map_err(|e| fail(e.to_string()))
 }
 
