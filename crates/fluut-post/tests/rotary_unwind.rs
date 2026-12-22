@@ -22,14 +22,16 @@ use rotary_time::read;
 use std::sync::Arc;
 
 fn leaf(extra: &str) -> CompiledPost {
-    leaf_of("fluut/linuxcnc", extra)
+    leaf_over(
+        "fluut/linuxcnc",
+        &format!("mixins = ['fluut/mixin/rotary-a@1']\n{extra}"),
+    )
 }
 
-fn leaf_of(base: &str, extra: &str) -> CompiledPost {
+fn leaf_over(base: &str, body: &str) -> CompiledPost {
     let mut s = builtin_store();
     s.insert_toml(&format!(
-        "id = 'test/u'\nversion = '1.0'\nextends = '{base}@1'\n\
-         mixins = ['fluut/mixin/rotary-a@1']\n{extra}"
+        "id = 'test/u'\nversion = '1.0'\nextends = '{base}@1'\n{body}"
     ))
     .unwrap();
     let r = resolve_post(&s, &DefRef::parse("test/u").unwrap(), None).unwrap();
@@ -206,7 +208,8 @@ fn the_grbl_family_takes_the_nearest_angle_after_a_spiral() {
         let mut j = job(false);
         continuous(&mut j);
         j.machine.tool_change = fluut_model::machine::ToolChangeStyle::Pause;
-        let out = post(&j, &leaf_of(base, "")).unwrap_or_else(|e| panic!("{base}: {e}"));
+        let out = post(&j, &leaf_over(base, "mixins = ['fluut/mixin/rotary-a@1']"))
+            .unwrap_or_else(|e| panic!("{base}: {e}"));
         let next = first_of(&out, 1);
         assert!((next.a - 31320.0).abs() <= 180.0, "{base}: `{}`", next.text);
         assert!(same_on_part(next.a, 270.0), "{base}: `{}`", next.text);
@@ -367,5 +370,35 @@ fn a_later_file_of_a_split_program_starts_at_the_right_angle() {
         let next = of_toolpath(&out, 1);
         assert!(same_on_part(next.first().unwrap().a, 270.0), "{size}");
         assert!(same_on_part(next.last().unwrap().a, 630.0), "{size}");
+    }
+}
+
+/// Tormach does not say what PathPilot does with an angle beyond 360
+/// degrees (D18), so a spiral is refused (#36). On a machine that is known
+/// to take such angles, a post without the limit goes the short way after
+/// it, as LinuxCNC's does, and splits the program as well.
+#[test]
+fn pathpilot_refuses_a_spiral_until_its_limit_is_lifted() {
+    let mut j = job(false);
+    continuous(&mut j);
+    let e = post(&j, &leaf_over("fluut/pathpilot-4x", "")).unwrap_err();
+    let e = e.to_string();
+    assert!(
+        e.contains("A turns beyond 360 degrees") && e.contains("dialect.max_angle"),
+        "{e}"
+    );
+    assert!(e.contains("Wrap") && e.contains("A450"), "{e}");
+    for split in ["", "[output]\nmax_file_size = 450"] {
+        let cp = leaf_over(
+            "fluut/pathpilot-4x",
+            &format!("[dialect]\nmax_angle = 0\n{split}"),
+        );
+        let out = post(&j, &cp).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(out.files.len() > 1, !split.is_empty());
+        let next = first_of(&out, 1);
+        assert!(same_on_part(next.a, 270.0), "`{}`", next.text);
+        for p in words(&out).windows(2) {
+            assert!((p[1].a - p[0].a).abs() <= 180.0, "`{}`", p[1].text);
+        }
     }
 }

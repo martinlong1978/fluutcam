@@ -149,7 +149,10 @@ mod tests {
                 "fluut/grblhal",
                 "fluut/grblhal-4x",
                 "fluut/linuxcnc",
-                "fluut/linuxcnc-4x"
+                "fluut/linuxcnc-4x",
+                "fluut/pathpilot",
+                "fluut/pathpilot-4x",
+                "fluut/planetcnc"
             ]
         );
     }

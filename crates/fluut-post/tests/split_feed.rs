@@ -133,7 +133,7 @@ fn run(
     check(name, &job, &cp, &out, rotary);
 }
 
-const POSTS: [&str; 8] = [
+const POSTS: [&str; 11] = [
     "fluut/gcode@1",
     "fluut/grbl@1",
     "fluut/linuxcnc@1",
@@ -142,6 +142,9 @@ const POSTS: [&str; 8] = [
     "fluut/grblhal-4x@1",
     "fluut/fluidnc@1",
     "fluut/fluidnc-4x@1",
+    "fluut/pathpilot@1",
+    "fluut/pathpilot-4x@1",
+    "fluut/planetcnc@1",
 ];
 
 #[test]
@@ -176,14 +179,7 @@ fn each_file_of_a_split_rotary_program_in_g93_has_its_feed() {
 
 #[test]
 fn each_file_of_a_program_with_one_file_per_tool_has_its_feed() {
-    let bases = [
-        "fluut/gcode@1",
-        "fluut/grbl@1",
-        "fluut/linuxcnc@1",
-        "fluut/grblhal@1",
-        "fluut/fluidnc@1",
-    ];
-    for base in bases {
+    for base in POSTS.into_iter().filter(|p| !p.contains("4x")) {
         for feeds in [Feeds::Reference, Feeds::Equal, Feeds::Different] {
             let name = format!("{base} one file per tool, {feeds:?}");
             let style = Some(ToolChangeStyle::OneFilePerTool);

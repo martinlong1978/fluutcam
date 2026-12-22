@@ -1167,6 +1167,11 @@ pub struct Dialect {
     pub integer_words: Vec<String>,
     /// The most digits one number may have; 0 for no limit.
     pub max_digits: u32,
+    /// The largest angle, either way from zero, that the controller is known
+    /// to read in a rotary word, degrees; 0 for no limit. For a controller
+    /// whose documentation does not say what it does with a larger one
+    /// (#36): posting stops there.
+    pub max_angle: f64,
     /// A line of `%` alone, for a post that writes it from its own blocks
     /// (`program.percent` declares it where the engine writes it).
     pub percent: bool,
