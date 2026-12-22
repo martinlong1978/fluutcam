@@ -123,7 +123,7 @@ The list offers only what the machine's **Default post** can write: Grbl has no 
 
 ![How tools are changed](images/machines-tool-change.png)
 
-**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to** (not `fluut/grbl`, which has no drilling cycles), **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
+**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to** (not Grbl or FluidNC, which have no drilling cycles), **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
 
 ![The post options of a machine](images/machines-post-options.png)
 
@@ -157,8 +157,12 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 | `fluut/linuxcnc` | LinuxCNC | Adds path blending within 0.01 mm (`G64 P0.01`, see [Path control](#path-control)), helixes in all three planes, tapping (`G84` or `G33.1`, see [Drilling cycles and tapping](#drilling-cycles-and-tapping)) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
 | `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary axis named A, along X | For rotary and indexed Setups. For an axis the controller calls B or C, see [Rotary axes in a post](#rotary-axes-in-a-post). |
+| `fluut/grblhal` | grblHAL | Grbl's post with drilling cycles (`G81`, `G82`, `G83`, `G73`), lines of 256 characters, and a tool change with `M6` where `$341` is set up. See [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC). |
+| `fluut/grblhal-4x` | grblHAL with a rotary axis A, along X | As `fluut/grblhal`, for rotary and indexed Setups. |
+| `fluut/fluidnc` | FluidNC | Grbl's post with nine work offsets, lines of 255 characters, and a tool change with `M6` where the config file has one. |
+| `fluut/fluidnc-4x` | FluidNC with a rotary axis A, along X | As `fluut/fluidnc`, for rotary and indexed Setups. |
 
-The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
+The Post stage's list offers the built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
 
 ## The Posts window
 
@@ -885,7 +889,7 @@ To change an option, set its `value`, without repeating the rest:
 - for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
 - for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
-The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not `fluut/grbl`), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too.
+The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not Grbl or FluidNC), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too.
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 

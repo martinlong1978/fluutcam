@@ -22,6 +22,7 @@
 **Reference**
 - [Setups, stock and zero](Setups-Stock-and-Zero)
 - [Machines and posts](Machines-and-Posts)
+- [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC)
 - [Tools](Tools)
 - [Toolpath types](Toolpath-Types)
 - [Diagnostics](Diagnostics)
