@@ -2,13 +2,14 @@
 (Project: Reference suite)
 (Post: test/fluidnc-4x-inch)
 (Layers: fluut/gcode@1.10, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/rotary-a@1.2, fluut/fluidnc-4x@1.0, fluut/mixin/inch@1.0, test/fluidnc-4x-inch@1.0)
-(Post hash: sha256:95dcb01e382533c80c54aa54de9be66d02efe3bfd99b1e58b1107c108d5a74c7)
+(Post hash: sha256:54c27b7948a1fff6329bcca2174bcc55f9a7f729f50550b2bdd5da02380c2df5)
 G20
 G17 G90 G94
 (Top)
 G54
 (6 mm flat)
 T1 M6
+M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
@@ -39,6 +40,7 @@ M9
 M5
 (5 mm drill)
 T2 M6
+M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
@@ -89,6 +91,7 @@ M9
 M5
 (6 mm flat)
 T1 M6
+M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
 G0 X0 Y0 Z0.9843

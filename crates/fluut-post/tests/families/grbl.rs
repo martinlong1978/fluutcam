@@ -3,7 +3,7 @@
 //! Golden output and declarations of the grblHAL and FluidNC posts (#37,
 //! D18). Grbl's own are with the other first posts.
 
-use super::{fallbacks, golden, golden_styled, passes_its_dialect, reference};
+use super::{fallbacks, golden, golden_job, golden_styled, passes_its_dialect, reference};
 use fluut_model::MemStore;
 use fluut_model::machine::ToolChangeStyle as S;
 use fluut_model::{DefRef, machine::ToolChangeStyle};
@@ -204,10 +204,94 @@ fn grblhal_opt_ins() {
         passes_its_dialect("test/hal", &cp, f);
     }
     assert!(text.contains("\nM7\n"), "{text}");
-    assert!(text.contains("\nG43 H"), "{text}");
+    // The stop stands between the change and the length.
+    let lines: Vec<&str> = text.lines().collect();
+    let m6 = lines.iter().position(|l| l.ends_with(" M6")).unwrap();
+    assert!(lines[m6 + 1].starts_with(STOP), "{text}");
+    assert!(lines[m6 + 2].starts_with("G43 H"), "{text}");
     assert!(
         !out.warnings
             .iter()
             .any(|w| fallbacks("fluut/grblhal").contains(&w.kind))
+    );
+}
+
+const STOP: &str = "M0 (Check T";
+
+/// A post over `parent` with "Stop after M6" switched off.
+fn without_stop(parent: &str) -> MemStore {
+    let mut s = builtin_store();
+    s.insert_toml(&format!(
+        "id = 'test/no-stop'\nversion = '1.0'\nextends = '{parent}@1'\n\
+         [options.stop_after_m6]\nvalue = false\n"
+    ))
+    .unwrap();
+    s
+}
+
+/// A controller that is not set up takes M6 and cuts on with the old tool:
+/// by default each M6 is followed by a stop, with the spindle still off.
+#[test]
+fn each_m6_is_followed_by_a_stop_with_the_spindle_off() {
+    let s = builtin_store();
+    for id in [
+        "fluut/grblhal",
+        "fluut/grblhal-4x",
+        "fluut/fluidnc",
+        "fluut/fluidnc-4x",
+    ] {
+        let text = reference_output(&s, id, S::M6TouchOff).files.join("");
+        let lines: Vec<&str> = text.lines().collect();
+        let mut changes = 0;
+        let mut spindle = false;
+        for (i, l) in lines.iter().enumerate() {
+            if l.ends_with(" M3") {
+                spindle = true;
+            } else if *l == "M5" {
+                spindle = false;
+            } else if l.ends_with(" M6") {
+                changes += 1;
+                assert!(!spindle, "{id}: {l}");
+                assert!(lines[i + 1].starts_with(STOP), "{id}: {}", lines[i + 1]);
+            }
+        }
+        assert!(changes > 1, "{id}");
+        assert_eq!(text.matches(STOP).count(), changes, "{id}");
+    }
+}
+
+/// The styles that write no M6 get no such stop.
+#[test]
+fn no_stop_after_m6_without_m6() {
+    let s = builtin_store();
+    for id in ["fluut/grblhal", "fluut/fluidnc"] {
+        for style in [S::OneFilePerTool, S::Pause] {
+            let text = reference_output(&s, id, style).files.join("");
+            assert!(!text.contains(STOP) && !text.contains(" M6"), "{id}");
+        }
+    }
+}
+
+#[test]
+fn grblhal_m6_without_the_stop() {
+    let s = without_stop("fluut/grblhal");
+    golden_job(
+        "grblhal-m6-no-stop",
+        &s,
+        "test/no-stop",
+        |j| j.machine.tool_change = S::M6TouchOff,
+        &fallbacks("fluut/grblhal"),
+    );
+}
+
+#[test]
+fn fluidnc_m6_without_the_stop() {
+    let s = without_stop("fluut/fluidnc");
+    golden_job(
+        "fluidnc-m6-no-stop",
+        &s,
+        "test/no-stop",
+        |j| j.machine.tool_change = S::M6TouchOff,
+        &fallbacks("fluut/fluidnc"),
     );
 }

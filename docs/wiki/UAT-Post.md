@@ -1183,8 +1183,9 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Steps:**
   1. In the Machines window, open **Tool change** and read the choices and the note under them.
   2. Choose **M6, semi-automatic with touch off**, save, and post.
-  3. Change the default post to `fluut/fluidnc` and read the note again.
-- **Expected:** Step 1: **One file per tool**, **One file with pauses** and **M6, semi-automatic with touch off**; no tool table choice. The note names `$341` and says that with 4 grblHAL ignores `M6`. Step 2: each tool change is `T<n> M6`; there is no `G43` and no `G49`. Step 3: the note names the `atc` section and `m6_macro`.
+  3. In **Post options**, set **Stop after M6** to No, save, post again, and then set it back to its default.
+  4. Change the default post to `fluut/fluidnc` and read the note again.
+- **Expected:** Step 1: **One file per tool**, **One file with pauses** and **M6, semi-automatic with touch off**; no tool table choice. The note names `$341` and says that with 4 grblHAL ignores `M6`. Step 2: each tool change is `T<n> M6` followed by `M0 (Check T<n> is in and measured, else reset)`, with the spindle stopped before (`M5`) and started after (`M3`); there is no `G43` and no `G49`. Step 3: the `M6` lines stand without the `M0`. Step 4: the note names the `atc` section and `m6_macro`.
 - [ ] Pass
 
 ### UAT-PST-84 Rotary programs on grblHAL and FluidNC

@@ -37,10 +37,22 @@ Path control (`G61`, `G64`) is left out of all of them: set the corner behaviour
 
 ## Tool change with M6 (grblHAL and FluidNC)
 
-The machine setting **M6, semi-automatic with touch off** writes `T2 M6` and no length code. The default for a new machine is still **One file per tool**, which every controller can run. Choose `M6` only when the controller is set up for it:
+The machine setting **M6, semi-automatic with touch off** writes `T2 M6` and no length code. The spindle and coolant are off by then, and they start again after it. The default for a new machine is still **One file per tool**, which every controller can run. Choose `M6` only when the controller is set up for it:
 
-- **grblHAL** does what its setting `$341` says. Set it to **1, 2 or 3**, and use a sender that supports grblHAL's tool change protocol. **With `$341 = 4` grblHAL ignores `M6` and cuts on with the old tool.** Mode 0 leaves the change to the sender, which FluutCAM knows nothing about.
-- **FluidNC** changes a tool only with an `atc` section or an `m6_macro` for the spindle in its config file. **Without one it notes the tool number and cuts on with the old tool.** The section or macro must stop for the change and measure the new tool.
+- **grblHAL** does what its setting `$341` says. Set it to **1, 2 or 3**, and use a sender that supports grblHAL's tool change protocol. **With `$341 = 4` grblHAL ignores `M6` and would cut on with the old tool.** Mode 0 leaves the change to the sender, which FluutCAM knows nothing about.
+- **FluidNC** changes a tool only with an `atc` section or an `m6_macro` for the spindle in its config file. **Without one it notes the tool number and would cut on with the old tool.** The section or macro must stop for the change and measure the new tool.
+
+**Stop after M6.** Because a controller that is not set up goes straight on, both posts write a stop after each `T M6`, the first one included:
+
+```
+T2 M6
+M0 (Check T2 is in and measured, else reset)
+S2500 M3
+```
+
+Check the tool, then press cycle start. If the tool was not changed, or not measured, reset the controller: do not fit it by hand during the stop and carry on, since its length would not be measured.
+
+It is the post option **Stop after M6** (`stop_after_m6`), on by default, in the [Post options](Machines-and-Posts#post-options) of the machine. Turn it off only when the controller is known to change the tool, or to stop by itself, at `M6`: grblHAL with `$341` other than 4, or FluidNC with an `atc` section or an `m6_macro`. The other tool change styles write no `M6`, so it does nothing there.
 
 ## Settings that the posts do not assume
 

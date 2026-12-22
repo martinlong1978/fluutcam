@@ -2,7 +2,7 @@
 (Project: Reference suite)
 (Post: test/grblhal-4x-inch)
 (Layers: fluut/gcode@1.10, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/rotary-a@1.2, fluut/grblhal-4x@1.0, fluut/mixin/inch@1.0, test/grblhal-4x-inch@1.0)
-(Post hash: sha256:086133a327797ae026ddee5be6709ee788e9f939396e71c525b75a10fe09d12a)
+(Post hash: sha256:4de0f00111d083c777c2a609c0713e3479d174f30c71e84229f22dd20fcdfa48)
 G20
 G17 G90 G94
 (Rotary A: it must be a rotary axis in $376 of grblHAL)
@@ -10,6 +10,7 @@ G17 G90 G94
 G54
 (6 mm flat)
 T1 M6
+M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
@@ -40,6 +41,7 @@ M9
 M5
 (5 mm drill)
 T2 M6
+M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
@@ -69,6 +71,7 @@ M9
 M5
 (6 mm flat)
 T1 M6
+M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
 G0 X0 Y0 Z0.9843

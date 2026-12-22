@@ -27,9 +27,17 @@ method = "native"
 # the sender. "M6, automatic with a tool table" is not offered: a tool table
 # depends on the driver. No G43 or G49 is written: grblHAL sets the offset
 # itself at its touch off.
+# On by default: a controller that is not set up for M6 goes on with the old
+# tool. The spindle is off here, and starts after the stop.
+[options.stop_after_m6]
+type    = "bool"
+default = true
+label   = "Stop after M6"
+help    = "Stop with M0 after each tool change with M6, so that you can check the tool before the spindle starts. Turn it off only when the controller is known to change the tool, or to stop by itself, at M6: grblHAL's setting $341 is not 4."
+
 [tool_change]
 styles  = ["one_file_per_tool", "pause", "m6_touch_off"]
-m6_note = "grblHAL changes a tool on M6 as its setting $341 says: set it to 1, 2 or 3, and use a sender that supports the tool change protocol. With $341 = 4 it ignores M6 and cuts on with the old tool."
+m6_note = "grblHAL changes a tool on M6 as its setting $341 says: set it to 1, 2 or 3, and use a sender that supports the tool change protocol. With $341 = 4 it ignores M6 and cuts on with the old tool, so the program stops after each M6 (the option Stop after M6)."
 
 # Q for G83 and G73. M7 (mist) depends on the driver: see [coolant] in
 # fluut/grbl.
@@ -38,7 +46,11 @@ add_words = ["Q"]
 
 [blocks.tool_change]
 mode  = "replace"
-lines = [{ id = "comment", line = "([TOOLNAME])" }, { id = "change", line = "T[T] M6" }]
+lines = [
+  { id = "comment", line = "([TOOLNAME])" },
+  { id = "change", line = "T[T] M6" },
+  { id = "check", when = "option.stop_after_m6", line = "M0 (Check T[T] is in and measured, else reset)" },
+]
 
 # The drilling cycles grblHAL's wiki lists: G81, G82, G83 and G73. Its parser
 # also has G84, G85, G86 and G89, which the wiki does not list, so reaming

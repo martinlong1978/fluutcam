@@ -27,10 +27,22 @@ codes = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"]
 
 # M6 runs the spindle's atc section or m6_macro of the config file. With
 # neither, FluidNC only notes the tool number and goes on.
+# On by default: a controller that is not set up for M6 goes on with the old
+# tool. The spindle is off here, and starts after the stop.
+[options.stop_after_m6]
+type    = "bool"
+default = true
+label   = "Stop after M6"
+help    = "Stop with M0 after each tool change with M6, so that you can check the tool before the spindle starts. Turn it off only when the controller is known to change the tool, or to stop by itself, at M6: the machine's config file has an atc section or an m6_macro."
+
 [tool_change]
 styles  = ["one_file_per_tool", "pause", "m6_touch_off"]
-m6_note = "FluidNC changes a tool on M6 only with an atc section or an m6_macro in the machine's config file. Without one it notes the tool number and cuts on with the old tool. Choose this only when yours stops for the change and measures the new tool."
+m6_note = "FluidNC changes a tool on M6 only with an atc section or an m6_macro in the machine's config file. Without one it notes the tool number and cuts on with the old tool. Choose this only when yours stops for the change and measures the new tool. The program stops after each M6 (the option Stop after M6)."
 
 [blocks.tool_change]
 mode  = "replace"
-lines = [{ id = "comment", line = "([TOOLNAME])" }, { id = "change", line = "T[T] M6" }]
+lines = [
+  { id = "comment", line = "([TOOLNAME])" },
+  { id = "change", line = "T[T] M6" },
+  { id = "check", when = "option.stop_after_m6", line = "M0 (Check T[T] is in and measured, else reset)" },
+]

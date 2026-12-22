@@ -2,13 +2,14 @@
 (Project: Reference suite)
 (Post: test/grblhal-inch)
 (Layers: fluut/gcode@1.10, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/inch@1.0, test/grblhal-inch@1.0)
-(Post hash: sha256:a10e5ffaee280b443ca4ca90a8492be3e0bda5e8a965db361db4a552d0784c6c)
+(Post hash: sha256:2019a1269159ab5dd5031781a98a1e982035d7ab500ef568f20adf643ef08f33)
 G20
 G17 G90 G94
 (Top)
 G54
 (6 mm flat)
 T1 M6
+M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
@@ -39,6 +40,7 @@ M9
 M5
 (5 mm drill)
 T2 M6
+M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
@@ -68,6 +70,7 @@ M9
 M5
 (6 mm flat)
 T1 M6
+M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
 G0 X0 Y0 Z0.9843
