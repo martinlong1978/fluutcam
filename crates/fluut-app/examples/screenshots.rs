@@ -279,8 +279,7 @@ const SHOTS: &[Shot] = &[
                     .expect("pick mode")
                     .hit(&snap, &sel)
                     .expect("the pocket takes this face");
-                r.app().jobs.edit(edit);
-                r.settle();
+                r.edit(edit);
             }
             r.h.run_steps(3);
         },

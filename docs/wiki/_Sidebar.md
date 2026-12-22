@@ -22,6 +22,7 @@
 **Reference**
 - [Setups, stock and zero](Setups-Stock-and-Zero)
 - [Machines and posts](Machines-and-Posts)
+- [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)
 - [Tools](Tools)
 - [Toolpath types](Toolpath-Types)
 - [Diagnostics](Diagnostics)

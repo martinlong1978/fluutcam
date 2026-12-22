@@ -121,7 +121,10 @@ fn lines_the_controller_does_not_accept_show_in_the_window() {
     h.get_by_label(&summary).click();
     h.run_steps(30);
     let detail = label_starting(&h, "The program: ").expect("a detail line");
-    assert!(detail.ends_with(": G17 G40 G49 G80 G90 G94"), "{detail}");
+    assert!(
+        detail.ends_with(": G17 G40 G49 G80 G90 G91.1 G94 G97"),
+        "{detail}"
+    );
     h.get_by_label("Close").click();
     h.run_steps(2);
     assert!(h.query_by_label("Cannot post").is_none());

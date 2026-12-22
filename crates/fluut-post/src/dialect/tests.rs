@@ -678,3 +678,72 @@ fn homing_names_any_axis() {
     );
     ok(&p, "G28 X Y C");
 }
+
+/// The largest angle the controller is known to read (#36): the same limit
+/// either way, on the rotary words alone, and none by default.
+#[test]
+fn an_angle_beyond_the_known_ones_is_refused() {
+    let p = builtin("fluut/pathpilot-4x");
+    ok(&p, "G1 X400 A360 F1");
+    ok(&p, "G0 A-360");
+    for (line, code) in [("G1 X1 A360.001 F1", "A360.001"), ("G0 A-720", "A-720")] {
+        let f = fault(&p, line);
+        assert_eq!(f.code, code);
+        assert_eq!(
+            f.why,
+            "A turns beyond 360 degrees, the most the controller is known to read \
+             (dialect.max_angle)"
+        );
+    }
+    ok(&builtin("fluut/linuxcnc-4x"), "G0 A31320");
+    let mut d = p.dialect.clone().unwrap();
+    d.max_angle = -1.0;
+    assert!(declaration_errors(&d)[0].contains("max_angle"));
+}
+
+/// The codes the LinuxCNC family's posts accept and refuse (#36, D18).
+#[test]
+fn the_linuxcnc_family_accepts_what_each_controller_documents() {
+    let linuxcnc = builtin("fluut/linuxcnc");
+    let pathpilot = builtin("fluut/pathpilot");
+    let planetcnc = builtin("fluut/planetcnc");
+    for l in [
+        "G30.1",
+        "G91.1",
+        "G38.3 Z-5 F100",
+        "M64 P0",
+        "M65 P0",
+        "M50 P1",
+    ] {
+        ok(&linuxcnc, l);
+        ok(&pathpilot, l);
+    }
+    ok(&linuxcnc, "M68 E0 Q1.5");
+    fault(&pathpilot, "M68 Q1.5");
+    ok(&pathpilot, "G54.1 P124");
+    ok(&planetcnc, "G54.1 P124");
+    fault(&linuxcnc, "G54.1 P124");
+    // Not in LinuxCNC, and it would let go of a clamp too late.
+    for l in ["G87 X1", "G88 X1", "G90.1", "M10", "M11", "M62 P0"] {
+        fault(&linuxcnc, l);
+        fault(&pathpilot, l);
+    }
+    // Other codes on PlanetCNC: M10 switches the motors, M11 the limits.
+    for l in [
+        "M10 P0",
+        "M11 P0",
+        "M62 P1 Q1",
+        "M64 P0",
+        "M65 P0",
+        "M60",
+        "G92.2",
+    ] {
+        fault(&planetcnc, l);
+    }
+    ok(&planetcnc, "G99 G83 X1 Z-5 R2 H1.5 Q1.5 D0.25");
+    ok(&planetcnc, "G43 H2");
+    fault(&planetcnc, "G0 X1 ;move");
+    // Neither documents `%`.
+    fault(&pathpilot, "%");
+    fault(&planetcnc, "%");
+}

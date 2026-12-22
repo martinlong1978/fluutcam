@@ -136,8 +136,8 @@ that it must be configured.
 ```
 fluut/gcode                RS-274/NGC core (exists)
 ├─ fluut/linuxcnc          (exists; deepened)
-│  ├─ fluut/pathpilot      Tormach
-│  └─ fluut/planetcnc      under LinuxCNC (D18; back to the root if it patches more than it keeps)
+│  └─ fluut/pathpilot      Tormach (built, with a 4-axis version, #36)
+├─ fluut/planetcnc         at the root: under LinuxCNC it patched more than it kept (D18, #36)
 ├─ fluut/grbl              grbl 1.1 (exists; deepened)
 │  ├─ fluut/grblhal
 │  └─ fluut/fluidnc

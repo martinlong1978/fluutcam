@@ -2,7 +2,7 @@
 # after each tool change.
 format  = "fluut.post/1"
 id      = "fluut/linuxcnc"
-version = "1.6"
+version = "1.7"
 name    = "LinuxCNC"
 extends = "fluut/gcode@1"
 
@@ -48,6 +48,16 @@ label   = "Tapping"
 choice_labels = { floating = "Floating holder (G84)", rigid = "Rigid (G33.1)" }
 help    = "How the program taps a thread. Floating holder: the feed is worked out from the spindle speed and the pitch, and a tap holder that gives takes up the difference. Rigid: the feed follows the spindle, which needs a spindle encoder set up in LinuxCNC."
 
+# Its G84 reverses the spindle at the bottom of the hole. LinuxCNC's
+# documentation does not say that it turns forward again afterwards, so the
+# end of each tap says so (#36).
+[blocks.cycle_end]
+lines = [
+  { id = "end", line = "G80" },
+  { id = "forward", when = "cycle.kind == 'tap' && option.tapping == 'floating'", line = "M3" },
+  { id = "forward_wait", when = "cycle.kind == 'tap' && option.tapping == 'floating' && option.spindle_start_delay > 0", line = "G4 P[option.spindle_start_delay]" },
+]
+
 [blocks.cycle_tap]
 lines = [
   { id = "floating", when = "option.tapping == 'floating'", line = "[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" },
@@ -70,3 +80,22 @@ m6_note = "LinuxCNC runs M6 only with a tool change set up in its INI and HAL fi
 # a touch plate re-probes with the root's tool_probe_cycle (#80).
 [probe]
 g38_2 = true
+
+# Two modes that M2 and M30 do not reset, so that a program before this one
+# may have left them changed (#36): the centres of arcs from their start
+# point (G91.1), and the spindle in rev/min (G97).
+[blocks.header]
+mode         = "patch"
+replace_line = { modes = "G17 G40 G49 G80 G90 G91.1 G94 G97" }
+
+# What LinuxCNC 2.9 reads beside the root's list (#36, D18), for the lines
+# of a user: stored positions, more probing moves, the spindle's angle, the
+# override switches, and digital and analogue outputs and inputs that act at
+# once. M62, M63 and M67 are not listed: they switch only with the next move,
+# and a rotary axis would start to turn against its clamp. G87 and G88 are
+# not implemented in LinuxCNC.
+[dialect]
+remove_g_codes = ["G87", "G88"]
+add_g_codes    = ["G28.1", "G30.1", "G38.3", "G38.4", "G38.5", "G91.1", "G97"]
+add_m_codes    = ["M19", "M50", "M51", "M53", "M64", "M65", "M66", "M68"]
+add_words      = ["E"]
