@@ -8,6 +8,8 @@
 use fluut_cam::stock::sin_cos_deg;
 use fluut_model::project::Fixture;
 
+pub(crate) mod check;
+
 /// A fixture in W.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FixtureShape {
@@ -113,37 +115,6 @@ impl FixtureShape {
             }
             FixtureShape::Box { radius, .. } => *radius,
         })
-    }
-
-    /// Whether a tool whose cutter is a vertical cylinder of radius `tool_r`
-    /// with its tip at `tip` (W), pointing up without end, meets the
-    /// fixture. Conservative: a box is taken as its bounding box, and the
-    /// tool as a cylinder of its cutter radius from the tip up.
-    pub fn hit_by(&self, tip: [f64; 3], tool_r: f64) -> bool {
-        const EPS: f64 = 1e-9;
-        match self {
-            FixtureShape::Revolved { x, r, .. } => {
-                let (from, to) = ((tip[0] - tool_r).max(x.0), (tip[0] + tool_r).min(x.1));
-                if from >= to {
-                    return false;
-                }
-                let at = |p: f64| r.0 + (r.1 - r.0) * (p - x.0) / (x.1 - x.0);
-                let fixture_r = at(from).max(at(to));
-                // The tool's nearest point to the axis: sideways by the
-                // part of its width beyond the axis line, up by its tip's
-                // height when that is above the axis.
-                let dy = (tip[1].abs() - tool_r).max(0.0);
-                let dz = tip[2].max(0.0);
-                libm::hypot(dy, dz) < fixture_r - EPS
-            }
-            FixtureShape::Box { min, max, .. } => {
-                tip[0] + tool_r > min[0] + EPS
-                    && tip[0] - tool_r < max[0] - EPS
-                    && tip[1] + tool_r > min[1] + EPS
-                    && tip[1] - tool_r < max[1] - EPS
-                    && tip[2] < max[2] - EPS
-            }
-        }
     }
 }
 

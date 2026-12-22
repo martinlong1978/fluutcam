@@ -1476,6 +1476,29 @@ fn the_simulation_reports_a_toolpath_that_hits_a_fixture() {
     );
 }
 
+/// The top pocket goes in on a helix of radius 3 round (26.4, 2.4), which
+/// starts and ends each turn at y = -0.6. A thin clamp on its far side is
+/// met by the middle of the first turn only (#129).
+#[test]
+fn the_simulation_finds_a_fixture_in_the_middle_of_a_helix() {
+    let clamp = "[{ kind = \"clamp\", min = [26, 3, 0], max = [27, 4, 8.7] }]";
+    let (mut s, _, _) = flipside_run("fx_sim_helix", "", Some(clamp), None);
+    let st = fluut_core::SimSettings {
+        error: 0.25,
+        ..Default::default()
+    };
+    let r = s
+        .simulate("s1", &st, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let d = r
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "sim.fixture")
+        .unwrap_or_else(|| panic!("{:?}", r.diagnostics));
+    assert_eq!(d.toolpath.as_deref(), Some("t1"));
+    assert!(d.message.ends_with("segment 2"), "{}", d.message);
+}
+
 /// A copy of `boss` with the post file `post` in its `posts` folder.
 fn boss_with_post(name: &str, post: &str) -> PathBuf {
     let d = tmp(name);

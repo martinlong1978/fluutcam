@@ -307,3 +307,12 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   4. Change the index angle to `30`, calculate, and click **Simulate**. Click **Cancel** while the progress bar moves, then click **Simulate** again.
 - **Expected:** Step 1: "Top" is simulated first, then the Setup at 45°. No message says that it starts from its full stock. Step 2: the stock has the shape "Top" left, with its pocket and its cut sides, turned by 45°; it is not a full block. Step 3: the tool cuts only what "Top" left, and the Findings list has no "Rapid through stock". Step 4: **Cancel** stops the simulation within about a second, and the second run finishes with the stock turned by 30°.
 - [ ] Pass
+
+### UAT-SIM-31 The middle of an arc meets a clamp
+
+- **Preconditions:** A copy of `flipside`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [26, 3, 0], max = [27, 4, 8.7] }]` under the `zero` line of Setup `s1`. Open it and calculate all.
+- **Steps:**
+  1. Select Setup `s1` and click **Simulate**. Open the **Findings** list.
+  2. Click the finding on "Top pocket" and look at the place from above.
+- **Expected:** Step 1: "Top pocket" has the error `sim.fixture`, "the tool meets the clamp at ...", and it ends with "segment 2". Segment 2 is the first turn of the helix the tool goes in on. It starts and ends at Y -0.6, away from the clamp; only its middle meets it. Step 2: the place is on that turn, beside the clamp.
+- [ ] Pass

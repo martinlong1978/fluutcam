@@ -1403,7 +1403,7 @@ impl Session {
                 .rotary
                 .as_ref()
                 .map(|f| (rs.fixtures.as_slice(), f.stock_x));
-            if let Some(d) = fixture_finding(&fr, r, a, turning) {
+            if let Some(d) = crate::fixture::check::finding(&fr.fixtures, r, a, turning) {
                 notes.push(d.on(id));
             }
         }
@@ -2621,87 +2621,6 @@ fn length_warning(tool: &fluut_model::tools::Tool, setups: &[String], holder: bo
     )
 }
 
-/// The error `sim.fixture` for the first place where the tool of `a`,
-/// moving as `result` says, meets a fixture of `fr` that turns with A.
-/// Checked at the ends of every segment, and along lines every millimetre;
-/// the tool is its cutter (and a wider shank) from the tip up, and the
-/// holder from the overall length up, each a vertical cylinder, so the check
-/// errs towards a hit. Arcs and helices are checked at their ends only.
-///
-/// A rotary Setup (`turning`: its fixtures and the stock's X in W) turns
-/// them with A: at each place a clamp is the bounding box of the clamp
-/// turned by the A there, and moves that turn A are also checked every 2°
-/// (#45).
-fn fixture_finding(
-    fr: &SetupFrame,
-    result: &ToolpathResult,
-    a: &fluut_sim::Assembly,
-    turning: Option<(&[fluut_model::project::Fixture], (f64, f64))>,
-) -> Option<Diagnostic> {
-    if fr.fixtures.is_empty() {
-        return None;
-    }
-    let cutter = a.tool.radius.max(a.shank.unwrap_or(0.0));
-    let at = |p: fluut_geom::Point3, angle: f64| -> Option<crate::fixture::FixtureShape> {
-        let turned: Vec<crate::fixture::FixtureShape>;
-        let shapes = match turning {
-            Some((fx, stock_x)) => {
-                turned = fx
-                    .iter()
-                    .map(|f| crate::fixture::FixtureShape::of(f, stock_x, angle))
-                    .collect();
-                &turned
-            }
-            None => &fr.fixtures,
-        };
-        let hit = |r: f64, up: f64| {
-            let tip = [p.x(), p.y(), p.z() + up];
-            shapes.iter().find(|f| f.hit_by(tip, r)).cloned()
-        };
-        hit(cutter, 0.0).or_else(|| a.holder.and_then(|(r, from, _)| hit(r, from)))
-    };
-    let report = |n: usize, p: fluut_geom::Point3, f: &crate::fixture::FixtureShape| {
-        Diagnostic::error(
-            "sim.fixture",
-            format!(
-                "the tool meets the {} at ({:.3}, {:.3}, {:.3}), segment {n}",
-                f.kind(),
-                p.x(),
-                p.y(),
-                p.z()
-            ),
-        )
-    };
-    for (n, seg) in result.segments().enumerate() {
-        let (Some(from), Some(to)) = (seg.start(), seg.end()) else {
-            continue;
-        };
-        let (p, q) = (from.xyz, to.xyz);
-        let (a0, a1) = match turning {
-            Some(_) => (from.a.unwrap_or(0.0), to.a.unwrap_or(0.0)),
-            None => (0.0, 0.0),
-        };
-        let straight = matches!(
-            seg,
-            fluut_path::Segment::Line { .. } | fluut_path::Segment::Rotary { .. }
-        );
-        let steps = if straight {
-            let along = (p.distance(q) / 1.0).ceil();
-            let round = ((a1 - a0).abs() / 2.0).ceil();
-            along.max(round) as usize
-        } else {
-            1
-        };
-        for i in 0..=steps.max(1) {
-            let t = i as f64 / steps.max(1) as f64;
-            let x = p + (q - p) * t;
-            if let Some(f) = at(x, a0 + (a1 - a0) * t) {
-                return Some(report(n, x, &f));
-            }
-        }
-    }
-    None
-}
 #[cfg(test)]
 mod travel_tests {
     use super::travel_error;

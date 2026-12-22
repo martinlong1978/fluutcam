@@ -113,7 +113,7 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 | Shank touches the stock | The part of the tool above the flutes reaches into the material by more than 0.001 mm |
 | Cuts above the flute length | The cut is deeper than the flutes |
 
-"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your vise or your machine's limits. In rotary and indexed Setups it does check the chuck, tailstock and clamps of the Setup's **Fixtures** group ("The tool meets the clamp at ...").
+"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your vise or your machine's limits. In rotary and indexed Setups it does check the chuck, tailstock and clamps of the Setup's **Fixtures** group ("The tool meets the clamp at ..."): the cutter, the shank and the holder, over the whole length of every move, arcs, helices and drilling included. The place named is where they first meet.
 
 ### Rotary Setups
 

@@ -123,7 +123,25 @@ Ray ∩ V uses the cheapest exact method (S5 measured the cost per ray):
 | Rapid through stock | rapid moves: swept volume ∩ stock non-empty | error |
 | Flute length | cutting contact height above tip > flute length | warning |
 | Index turn | before an indexed Setup: the start stock turned a full revolution about X (per Z ray its largest radius + the ray spacing) against the tool assembly where the post leaves it for the turn, as a vertical cylinder of its largest radius from the tip up | error `sim.index_turn` on the Setup's first toolpath |
-| Fixture | indexed and rotary Setups: the cutter (and a wider shank) from the tip up, and the holder from the overall length up, as vertical cylinders, against the Setup's fixtures that turn with A (in a rotary Setup a clamp is the box of the clamp turned by the A at that place); segment ends, lines every millimetre, and moves that turn A every 2° | error `sim.fixture` on the toolpath |
+| Fixture | indexed and rotary Setups: the cutter (and a wider shank) from the tip up, and the holder from the overall length up, as vertical cylinders, against the Setup's fixtures that turn with A (in a rotary Setup a clamp is the box of the clamp turned by the A at that place); every move over its whole length, with a bound of 0.001 mm (below) | error `sim.fixture` on the toolpath |
+
+**The fixture check covers the whole length of a move (2026-12-22, #129).** Code: `fluut-core`,
+`fixture::check`. It sampled the ends of arcs and helices, lines every millimetre and turns of A
+every 2°; an arc whose middle passed through a clamp was not reported, nor a thin clamp or the top
+of a turning corner between two samples, and a drilling cycle was checked where it starts only.
+- *Method.* Nothing is sampled. For a piece of a move the ranges of the tip's X, Y and Z are known
+  in closed form (a line is linear; an arc or a helix in any plane is a sine wave and a linear
+  part), and so are the sides of the box round a clamp that turns (a sine wave for each corner). A
+  piece whose ranges keep the tool on one side of the fixture is clear, all of it. Any other piece
+  is halved, the earlier half first, until its ranges are at most 0.0005 mm wide; what is still not
+  clear is a hit. The place reported is therefore the first contact.
+- *Error.* No hit is missed. A tool that passes a fixture within 0.001 mm along each axis can be
+  reported. A touch, or a slide along a face, is clear, as the ranges are exact along an axis. The
+  shapes err to the safe side as before: a clamp is its bounding box, the tool a vertical cylinder
+  that counts as a square against it.
+- *Moves.* Lines and rotary moves with or without a turn of A, arcs and helices in every plane (also
+  when they turn A), splines as lines within 0.000125 mm with that much added, and drilling cycles
+  from the retract height to the depth.
 
 Gouge and rest checks use exact geometry for the distance, and the dexel resolution only for
 where samples are taken [S 04 §4.10].
