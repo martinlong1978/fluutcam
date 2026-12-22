@@ -1,0 +1,23 @@
+# Masso G3 with a rotary A axis along X (#40).
+format  = "fluut.post/1"
+id      = "fluut/masso-4x"
+version = "1.0"
+name    = "Masso G3, 4 axes"
+extends = "fluut/masso@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# Masso's documentation gives a 4th axis large travel limits, so that it can
+# go on turning, and an angle counts on beyond 360 degrees: no limit here.
+# Two settings must fit, and no code can set them. Masso does not run a move
+# beyond the travel of an axis.
+[blocks.header]
+mode  = "append"
+lines = [
+  { id = "rotary_angular", line = "(Rotary A: Angular Axis must be on in the axis settings)" },
+  { id = "rotary_travel", line = "(Rotary A: its travel limits must hold every angle here)" },
+]

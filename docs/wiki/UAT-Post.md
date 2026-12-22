@@ -1092,7 +1092,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Steps:**
   1. Click **Posts** on the Library tab.
   2. Read the list, and the details of each of "RS-274/NGC G-code" and the project's "LinuxCNC, 4 axes" (`shop/linuxcnc-4x@1`).
-- **Expected:** The list has the built-in posts ([Machines and posts](Machines-and-Posts#built-in-posts): `fluut/fluidnc`, `fluut/gcode`, `fluut/grbl`, `fluut/grblhal` and so on, the 4-axis ones too) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
+- **Expected:** The list has the built-in posts ([Machines and posts](Machines-and-Posts#built-in-posts): `fluut/centroid`, `fluut/fluidnc`, `fluut/gcode`, `fluut/grbl`, `fluut/grblhal` and so on, the 4-axis ones too) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
 - [ ] Pass
 
 ### UAT-PST-75 A built-in post is read-only and copied
@@ -1328,4 +1328,63 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   2. Watch the first arc, the tool change and the stop after it, and the drilling cycle.
   3. With a rotary axis, run a rotary program the same way, and compare the way the part turns with the Setup.
 - **Expected:** The controller accepts every line. The arcs are where the preview shows them. The program stops after each `M6`. The axis turns the way the Setup shows. Note the controller, its version and its settings, and report the result.
+- [ ] Pass
+
+### UAT-PST-100 A program for Masso
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/masso -o out.nc` and open `out.nc`.
+  2. In the tool library of the project, change the number of the drill from 2 to 101, and run the command again with `-o other.nc`.
+  3. Put the number back. In the window, open the Machines window at `shop/router`, choose `fluut/masso@1` in **Default post**, and read the choices of **Tool change** and the option **Stop after M6** with its help.
+- **Expected:** Step 1: exit status 0, and a line that says the post is untested. `G21`, `G17`, `G40`, `G80`, `G90` and `G94` stand on six lines, and there is no `G43` and no `G49`. Each comment has a line of its own. Each `T<n> M6` is followed by `(Check T<n> is in and measured, else reset)`, `M0` and the spindle start. No `G3` line turns more than half a circle. Each `G83` line has an X and a Y. Step 2: exit status 1 and no `other.nc`, with `the controller's tools for the spindle are T1 to T100 (dialect.tool_numbers)`. Step 3: only **One file per tool** and **M6, automatic with a tool table** can be chosen.
+- [ ] Pass
+
+### UAT-PST-101 A program for Centroid
+
+- **Preconditions:** The copy of `holes` of UAT-PST-100.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/centroid -o out.nc` and open `out.nc`.
+  2. In `machines/router.machine.toml`, add `"options.arc_form.value" = "ijk_absolute"` in a table `[post_overrides]`. Run the command again, and compare the `G3` lines.
+  3. Set the value to `"r"` and run it again.
+- **Expected:** Step 1: exit status 0. The comments start with `:` or `;`, and there is no parenthesis. The top has `:Arc centres from the start: Parameter 2 bit 0 must be off`. Each `T<n> M6` is followed by `:Check T<n> is in and measured, else stop`, `M0`, `G43 H<n>` and the spindle start. The last line is `M5`: there is no `M2` and no `M30`. Step 2: the comment says `as positions` and `must be on`, and the I and J of the bore are the middle of the hole, `I62 J25`. Step 3: the arcs have an `R`, and there is no comment about Parameter 2.
+- [ ] Pass
+
+### UAT-PST-102 Tapping for Centroid and Masso
+
+- **Preconditions:** A copy of `holes` in a work folder, with `cycle        = "peck"` changed to `cycle        = "tap"` and the line `pitch = 0.8` below it.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/centroid -o out.nc` and open `out.nc`.
+  2. Run `fluut post holes.fluut --post fluut/masso -o other.nc`.
+- **Expected:** Step 1: each hole has its own `G84` line with X, Y, `Q0.8` and an `F` of 0.8 times the spindle speed. Step 2: exit status 1, an error that the post cannot tap, and no `other.nc`.
+- [ ] Pass
+
+### UAT-PST-103 Rotary programs for Masso and Centroid
+
+- **Preconditions:** A copy of `shaft` in a work folder.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/masso-4x -o masso.nc` and open `masso.nc`.
+  2. Run `fluut post shaft.fluut --post fluut/centroid-4x -o centroid.nc`.
+  3. At the end of `machines/router-4x.machine.toml`, add a table `[post_overrides]` with the line `"dialect.max_angle" = 0`, and run step 2 again.
+- **Expected:** Step 1: exit status 0. The top says that `Angular Axis` must be on and that the travel limits must hold every angle. There are angles beyond 360 degrees. The rotary cuts are between `G93` and `G94`, each with an `F`. Step 2: exit status 1 and no file, with `A turns beyond 360 degrees, the most the controller is known to read (dialect.max_angle)`. Step 3: exit status 0, and the top names `Parameter 94 bit 0`.
+- [ ] Pass
+
+### UAT-PST-104 The Masso and Centroid posts on a machine
+
+- **Preconditions:** A machine with one of these controllers, and its settings checked against [Masso and Centroid](Masso-and-Centroid#check-these-settings-first).
+- **Steps:**
+  1. Post `holes` for the controller, and run it with no tool, well above the table.
+  2. Watch the first arc, the tool change and the stop after it, the drilling cycle, and what the controller does at the end of the program.
+  3. With a rotary axis, run a rotary program the same way, and compare the way the part turns with the Setup.
+- **Expected:** The controller accepts every line. The arcs are where the preview shows them. The program stops after each `M6`. It ends once, with the spindle off, and does not start again. The axis turns the way the Setup shows. Note the controller, its version and its settings, and report the result.
+- [ ] Pass
+
+### UAT-PST-105 A stop at the end of a toolpath
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. In the window, duplicate the toolpath **Drill 5 mm**, and add a **Manual NC** toolpath with a stop between the two and another one at the end.
+  2. Post the project with `fluut/mach3`.
+  3. Set the machine's tool change to **One file per tool**, and post it with `fluut/marlin`.
+- **Expected:** Step 2: after the stop between the two toolpaths, `M3` starts the spindle again before the next move. After the last stop comes `M5`, with no `M3` before it. Step 3: in the second file, `M0 Start the spindle: … rpm` follows the first stop, and `M0 Stop the spindle` alone follows the last one.
 - [ ] Pass

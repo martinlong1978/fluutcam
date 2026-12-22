@@ -31,7 +31,7 @@ fn rotary_post(letter: &str, inch: bool, extra: &str) -> CompiledPost {
     CompiledPost::compile(Post::load(&r).unwrap()).unwrap()
 }
 
-/// The built-in 4-axis posts (#36, #39), with `inch` and `extra` on top.
+/// The built-in 4-axis posts (#36 to #40), with `inch` and `extra` on top.
 fn four_axis_posts(inch: bool, extra: &str) -> Vec<(&'static str, CompiledPost)> {
     let unit = if inch { "'fluut/mixin/inch@1'" } else { "" };
     [
@@ -43,6 +43,8 @@ fn four_axis_posts(inch: bool, extra: &str) -> Vec<(&'static str, CompiledPost)>
         "fluut/mach4-4x",
         "fluut/uccnc-4x",
         "fluut/reprap-4x",
+        "fluut/masso-4x",
+        "fluut/centroid-4x",
     ]
     .into_iter()
     .map(|base| {
@@ -124,7 +126,7 @@ fn the_built_in_four_axis_posts_keep_the_feed_and_the_speed_limit() {
             let name = format!("{base}, inch {inch}");
             let mut job = limited(cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()), Some(3.0));
             // A style every one of these posts offers.
-            job.machine.tool_change = fluut_model::machine::ToolChangeStyle::Pause;
+            job.machine.tool_change = fluut_model::machine::ToolChangeStyle::OneFilePerTool;
             let out = post(&job, &cp).unwrap_or_else(|e| panic!("{name}: {e}"));
             let found = measure(&name, &out, 'A', &|s, t| meant(&job, s, t));
             assert!(found.asked <= 3.0 && found.asked > 2.97, "{name}");

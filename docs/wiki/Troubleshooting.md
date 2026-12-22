@@ -75,9 +75,9 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **"Cannot post the project".** A toolpath has an error. Fix it and post again.
 
-**Posting my rotary part fails with "the post … has no A axis".** The post does not write the machine's rotary axis. Choose `fluut/linuxcnc-4x` (or `fluut/pathpilot-4x` for a Tormach mill, or `fluut/reprap-4x` for a Duet board) in the Post stage's list, or use it from the command line ([Post G-code](Post-G-code)). When the message names B or C, use a post with that axis, or correct the axis's letter in the Machines window ([Rotary axes in a post](Machines-and-Posts#rotary-axes-in-a-post)).
+**Posting my rotary part fails with "the post … has no A axis".** The post does not write the machine's rotary axis. Choose `fluut/linuxcnc-4x` (or `fluut/pathpilot-4x` for a Tormach mill, `fluut/reprap-4x` for a Duet board, or the `-4x` post of your controller) in the Post stage's list, or use it from the command line ([Post G-code](Post-G-code)). When the message names B or C, use a post with that axis, or correct the axis's letter in the Machines window ([Rotary axes in a post](Machines-and-Posts#rotary-axes-in-a-post)).
 
-**Posting stops with "A turns beyond 360 degrees".** The post is for a controller whose documentation does not say what it does with a larger angle, such as PathPilot or RepRapFirmware, or that has a setting which would turn the axis the wrong way (Mach3, Mach4, UCCNC), and the toolpath turns the part more than once. [Tormach PathPilot](LinuxCNC-PathPilot-and-PlanetCNC#tormach-pathpilot) and [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC#rotary-and-indexed-setups) say how to lift the limit on a machine that you know takes such angles.
+**Posting stops with "A turns beyond 360 degrees".** The post is for a controller whose documentation does not say what it does with a larger angle, such as PathPilot, RepRapFirmware or Centroid, or that has a setting which would turn the axis the wrong way (Mach3, Mach4, UCCNC), and the toolpath turns the part more than once. [Tormach PathPilot](LinuxCNC-PathPilot-and-PlanetCNC#tormach-pathpilot) [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC#rotary-and-indexed-setups) and [Masso and Centroid](Masso-and-Centroid#rotary-and-indexed-setups) say how to lift the limit on a machine that you know takes such angles.
 
 **Posting fails with "set feed.rotary_method = "inverse_time" in the post".** The post writes the feed of rotary cuts in a way that your controller would read as a much faster one, and the axis would turn at its full speed. Set `rotary_method = "inverse_time"` in the `[feed]` section of your post ([The feed of rotary cuts](Machines-and-Posts#the-feed-of-rotary-cuts)). Imported posts with a wrapped axis start with another setting.
 
@@ -86,6 +86,8 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 **Posting fails with "the work offset … is not one this post can write".** The Setup's work offset is not one the post's controller has, for example `G59.1` on Grbl. Choose one from the Setup's **Work offset** list, which holds the offsets of the post chosen in the Post stage, or choose another post ([Work offsets](Machines-and-Posts#work-offsets)).
 
 **Posting fails with "cannot post: the controller does not accept …".** Lines hold a code the post says its controller does not take, for example a code in a manual NC item. The **Cannot post** window (or the command line's errors) lists each reason with its lines. Change the item, choose a post for your controller, or, if your controller does accept the code, add it with `add_g_codes` in a post of your own ([Codes the controller accepts](Machines-and-Posts#codes-the-controller-accepts)).
+
+**Posting stops with "the controller's tools for the spindle are T1 to T100".** On Masso, the other tool numbers are lasers, torches and other heads. Give the tool a number from 1 to 100 ([Masso](Masso-and-Centroid#masso)).
 
 **The G-code has `M0 (Change to T1: ...)` lines.** That is the Grbl post: it has no tool changer, so it stops and asks you to fit the tool. This is by design.
 

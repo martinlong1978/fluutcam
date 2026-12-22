@@ -36,7 +36,10 @@ fluut/gcode                       RS-274/NGC core: words, modal groups, G0/G1/G2
 │  └─ fluut/reprap-4x
 ├─ fluut/marlin                   Marlin 2; one file per tool, build options off by default (#39)
 ├─ fluut/mach3                    also Mach4, UCCNC
-├─ fluut/masso
+├─ fluut/masso                    Masso G3; each mode on its own line (#40)
+│  └─ fluut/masso-4x
+├─ fluut/centroid                 Centroid CNC12: Acorn, Hickory, Oak (#40)
+│  └─ fluut/centroid-4x
 └─ …
 
 mixins (feature fragments, combinable):
@@ -211,7 +214,7 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 | `cycle_drill` / `cycle_spot` / `cycle_peck` / `cycle_chip_break` / `cycle_tap` / `cycle_ream` / `cycle_bore` | first hole of a run of one kind (each hole, for a kind in `cycles.every_hole`): the canned cycle in the controller's words (§5.5.4, #86); not a no-op | — |
 | `cycle_point` | each further hole position | — |
 | `cycle_end` | after the last hole (G80) | — |
-| `manual_nc` | `manual_nc` toolpath: stop, optional stop, comment, dwell, pass-through. With `spindle.restart_after_stop`, a stop or optional stop is followed by `spindle_on` and the start delay (#38, #39) | — |
+| `manual_nc` | `manual_nc` toolpath: stop, optional stop, comment, dwell, pass-through. With `spindle.restart_after_stop`, `spindle_on` and the start delay come again after a stop or optional stop, before the next move, dwell or passed-through code; not where the spindle is switched off first (#38 to #40) | — |
 | `comment` | setup/toolpath/tool comments | — |
 
 `first_*` variants (e.g. `first_feed`) MAY be defined. They fire for the first move of a type
@@ -325,6 +328,7 @@ g53 = true                                 # G53 G0 in machine coordinates
 needs_z_top = false                        # G53 only where the machine gives its Z travel top:
                                            # machine Z zero can be the table; else the retract
                                            # is in work coordinates, with a warning (#39)
+g53_alone = false                          # G53 is a rapid by itself: no G0 beside it (#40)
 
 [park]                                     # #80, D18 "Park and home"
 g28      = "stored"                        # stored | homing | none
@@ -451,6 +455,8 @@ words         = ["I", "J", "F", "S", "T", "P", "N"]  # letters besides G, M and 
 integer_words = ["N", "T"]                 # a decimal is refused
 max_digits    = 0                          # most digits in one number; 0 = no limit
 max_angle     = 0                          # largest A, B or C either way, degrees; 0 = no limit
+# tool_numbers = [1, 100]                  # the first and last T of the spindle's tools, where the
+                                           # others mean something else (Masso, #40); unset = no limit
 percent       = false                      # a `%` line the post's own blocks write
 one_code_per_line = false                  # a second G or M code in a line is refused (#39)
 quoted_strings    = false                  # a word's value can be text in double quotes (#39)
@@ -513,7 +519,8 @@ Any other kind is expanded into rapids, feeds and dwells, and so is one whose ac
 write `[CYCLE_Z]`, or have no word for the dwell the toolpath asks for. Tapping is never expanded:
 it is refused, naming the Setup and the toolpath.
 
-- **Placeholders.** `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]` (the peck; for a tap a whole number
+- **Placeholders.** `[CYCLE_X]` and `[CYCLE_Y]` (the hole, always written, where `[X]` and `[Y]`
+  leave out what does not change; #40), `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]` (the peck; for a tap a whole number
   above the depth from the R plane, so that it is one pass), `[CYCLE_P]` and `[CYCLE_P_MS]` (0 for no dwell), `[CYCLE_GAP]` (the back-off between
   pecks: `chip_break_retract`, or 0.5 mm for a peck, and at most half the peck), `[CYCLE_F]`,
   `[CYCLE_PITCH]` and `[CYCLE_RETURN]` (G98 or G99). Conditions read `cycle.kind` and
