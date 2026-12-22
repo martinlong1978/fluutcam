@@ -354,6 +354,9 @@ pub fn declaration_errors(d: &Dialect) -> Vec<String> {
             missing.join(", ")
         ));
     }
+    if !(d.max_angle.is_finite() && d.max_angle >= 0.0) {
+        e.push("dialect.max_angle must be 0 (no limit) or more, in degrees".to_owned());
+    }
     for (key, list) in [("words", &d.words), ("integer_words", &d.integer_words)] {
         for w in list {
             let mut cs = w.chars();
@@ -395,6 +398,7 @@ pub struct Checker {
     letters: BTreeSet<char>,
     integer: BTreeSet<char>,
     max_digits: u32,
+    max_angle: f64,
     percent: bool,
     /// `G28 X Y`: G28 homes the axes named with no number (RepRapFirmware
     /// and Marlin), as the engine writes it for `park.g28 = "homing"`.
@@ -429,6 +433,7 @@ impl Checker {
                 .collect(),
             integer: letters(&d.integer_words),
             max_digits: d.max_digits,
+            max_angle: d.max_angle,
             percent: d.percent,
             bare_axes_on_g28: post.park.g28 == G28Meaning::Homing,
             refused: BTreeMap::new(),
@@ -755,6 +760,19 @@ impl Checker {
                 self.max_digits
             ));
         }
+        if self.max_angle > 0.0 && matches!(w.letter, 'A' | 'B' | 'C') {
+            let number = w.number.replace(self.decimal, ".");
+            if number
+                .parse::<f64>()
+                .is_ok_and(|a| a.abs() > self.max_angle)
+            {
+                return fault(format!(
+                    "{} turns beyond {} degrees, the most the controller is known to read \
+                     (dialect.max_angle)",
+                    w.letter, self.max_angle
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -941,6 +959,7 @@ pub fn of_templates(post: &Post) -> Dialect {
             .collect(),
         integer_words: Vec::new(),
         max_digits: 0,
+        max_angle: 0.0,
         percent,
     }
 }

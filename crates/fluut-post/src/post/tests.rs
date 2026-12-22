@@ -638,6 +638,13 @@ fn the_builtin_posts_declare_their_controllers_offsets() {
     for id in ["fluut/gcode", "fluut/linuxcnc", "fluut/linuxcnc-4x"] {
         assert_eq!(load_builtin(id).work_offsets.list(), nine, "{id}");
     }
+    // PathPilot and PlanetCNC have G54.1 P as well (#36, D18).
+    for id in ["fluut/pathpilot", "fluut/pathpilot-4x", "fluut/planetcnc"] {
+        let w = load_builtin(id).work_offsets;
+        assert_eq!(w.codes, nine, "{id}");
+        assert!(w.find("G54.1 P500").is_some(), "{id}");
+        assert!(w.find("G54.1 P501").is_none(), "{id}");
+    }
     // Grbl 1.1 has six (D18).
     assert_eq!(load_builtin("fluut/grbl").work_offsets.list(), nine[..6]);
 }

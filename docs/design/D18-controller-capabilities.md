@@ -66,7 +66,7 @@ record how many axes each controller supports and whether A can be rotary: stock
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Axes supported; can A be rotary | yes LC1,LC5 | partial PP2 | partial GR2,GR3 | depends on build GH6,GH4 | depends on machine config FN1,FN4 | yes MX3 | yes MX4 | yes UC1 | depends on configuration RR1,RR5 | depends on firmware build MA1 | partial MS1 | partial CE1 | partial PL1 |
+| Axes supported; can A be rotary | yes LC1,LC5 | partial PP2,PP5 | partial GR2,GR3 | depends on build GH6,GH4 | depends on machine config FN1,FN4 | yes MX3 | yes MX4 | yes UC1 | depends on configuration RR1,RR5 | depends on firmware build MA1 | partial MS1 | partial CE1 | yes PL6 |
 | Units words G20 / G21 | yes LC2,LC5 | yes PP1,PP2 | yes GR1,GR3 | yes GH5 | yes FN1 | yes MX3 | yes MX4 | not documented | yes RR1 | depends on build option INCH_MODE_SUPPORT MA8 | yes MS1 | yes CE1 | yes PL1 |
 | Number format (decimals, leading zeros, case) | partial LC1 | not documented | not documented | not documented | not documented | partial MX3 | partial MX4 | not documented | not documented | not documented | not documented | partial CE1 | not documented |
 
@@ -94,9 +94,9 @@ record how many axes each controller supports and whether A can be rotary: stock
 | G73 chip break | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | yes MS1 | yes CE1 | yes PL1 |
 | G84 tap | yes LC2 | yes PP1,PP2 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | yes CE1 | yes PL1 |
 | G85 bore, feed out | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | yes CE1 | yes PL1 |
-| G86 bore, spindle stop | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | no CE1 | yes PL1 |
+| G86 bore, spindle stop | yes LC2 | partial PP1,PP4 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | no CE1 | yes PL1 |
 | G89 bore with dwell | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | yes CE1 | yes PL1 |
-| G98 and G99 return level | yes LC2 | partial PP1 | no GR1,GR3 | yes GH1 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | yes MS1 | yes CE1 | yes PL1 |
+| G98 and G99 return level | yes LC2 | yes PP4 | no GR1,GR3 | yes GH1 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | yes MS1 | yes CE1 | yes PL1 |
 
 ### Compensation
 
@@ -140,9 +140,9 @@ record how many axes each controller supports and whether A can be rotary: stock
 | Optional stop M1 and stop M0 | yes LC3 | yes PP2,PP3 | partial GR3 | yes GH5 | partial FN1 | yes MX3 | yes MX4 | yes UC1 | partial RR1 | partial MA5 | yes MS2 | yes CE1 | yes PL2 |
 | Program end M2, M30 | yes LC3 | yes PP2,PP3 | yes GR1,GR3 | yes GH5 | yes FN1 | yes MX3 | yes MX4 | yes UC1 | partial RR1 | no MA7 | yes MS2 | partial CE1 | yes PL2 |
 | Program start and end: percent, O number | yes LC1 | partial PP2 | no GR3,GR4 | no GH5,GH6,GH1 | not documented | partial MX3 | partial MX4 | not documented | not documented | not documented | not documented | partial CE1 | not documented |
-| Line numbers N | yes LC1 | not documented | yes GR2 | yes GH5 | not documented | yes MX3 | yes MX4 | not documented | yes RR3 | not documented | yes MS1 | yes CE1 | not documented |
-| Maximum line length | yes LC1 | not documented | yes GR5,GR2 | yes GH6 | yes FN2 | yes MX3 | not documented | not documented | not documented | not documented | not documented | not documented | not documented |
-| Comment styles | yes LC1 | not documented | yes GR4 | yes GH5 | yes FN1 | yes MX3 | partial MX4 | partial UC1 | yes RR3 | yes MA8 | yes MS1 | yes CE1 | not documented |
+| Line numbers N | yes LC1 | yes PP4 | yes GR2 | yes GH5 | not documented | yes MX3 | yes MX4 | not documented | yes RR3 | not documented | yes MS1 | yes CE1 | not documented |
+| Maximum line length | yes LC1 | yes PP4 | yes GR5,GR2 | yes GH6 | yes FN2 | yes MX3 | not documented | not documented | not documented | not documented | not documented | not documented | not documented |
+| Comment styles | yes LC1 | yes PP4 | yes GR4 | yes GH5 | yes FN1 | yes MX3 | partial MX4 | partial UC1 | yes RR3 | yes MA8 | yes MS1 | yes CE1 | partial PL5 |
 | Allowed characters | partial LC1 | not documented | partial GR2,GR4 | not documented | not documented | partial MX3 | not documented | not documented | not documented | not documented | partial MS1 | not documented | not documented |
 
 ## Cell notes
@@ -152,7 +152,7 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 ### Axes supported; can A be rotary
 
 - **LinuxCNC**: yes: up to 9 (X Y Z A B C U V W); each axis is linear or angular by INI, so A can be rotary (LC1 §2.3, LC5 §2.10, §2.12)
-- **Tormach PathPilot**: partial: X Y Z A listed as axis words; rotary feed in degrees per minute; fourth-axis hardware not described (PP2 (Axes))
+- **Tormach PathPilot**: partial: X Y Z A listed as axis words; rotary feed in degrees per minute (PP2 (Axes)). The 4th axis is an A axis that is switched on in PathPilot (PP5)
 - **grbl**: partial: X Y Z only in stock firmware; A and B words are not parsed (GR2 (Axes), GR3)
 - **grblHAL**: depends on build: N_AXIS defaults to 3 and can be raised to 6 (A B C); an axis can be set rotary (GH6 (config.h), GH4)
 - **FluidNC**: depends on machine config: axes X Y Z and A B C (up to the firmware axis limit) are configured in the machine file; A rotary by config (FN1, FN4)
@@ -163,18 +163,22 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Marlin**: depends on firmware build: X Y Z plus extra named axes (A B C and more, since 2.0.9) when their drivers are defined; whether an axis is rotary: not documented (MA1 (parameters))
 - **Masso**: partial: linear axes plus A and B words are named (G28 lists X Y Z A B); rotary behaviour is covered by a separate rotary quick start not read here (MS1 (G28))
 - **Centroid CNC12**: partial: the manual lists the models and covers a fifth axis and rotary axis settings; the axis count depends on the model and parameters (CE1 Ch.12 (G43.3), Ch.15)
-- **PlanetCNC**: partial: axis words X to W are accepted in the syntax; the number of driven axes and rotary configuration are not stated on the G-code pages (PL1 (G02, G28))
+- **PlanetCNC**: yes: up to nine motors, each linear or rotational; A, B and C in degrees. A kinematics setting, such as a rotary 4th axis A, changes what the axis words mean (PL6)
 
 ### Rotary axis clamp
 
 - **LinuxCNC**: no M10 or M11 in its list of M codes. Digital outputs switch a clamp: M64 P- (on) and M65 P- (off) act at once; M62 P- and M63 P- act with the next move, too late for an unclamp. M100 to M199 are programs of the user (LC3)
+- **Tormach PathPilot**: no: M10 and M11 are the collet closer and the dust shoe, not a clamp. M64 P- and M65 P- switch the outputs of the USB I/O kit at once, P0 to P3 (PP4)
+- **PlanetCNC**: no: M10 switches the motors and M11 the limits. M62 P- Q- switches a digital output, M63 one with PWM, M64 the ExtOut board; M65 and M66 are serial and I2C (PL7)
 - The others: not looked up yet. M10 (clamp) and M11 (unclamp) are the common pair; a post accepts them only where its dialect lists them
 
 ### Rotary angles beyond 360 degrees and wrapped axes
 
-Added with #120, for the four built-in posts only. It is not a column of the table: the other controllers were not read for it. A rotary toolpath such as a spiral turns the axis many times, so the program writes `A31320`, and after it the post writes the next angle that is the same on the part and nearest to where the axis stands (`A31230`), where the machine's axis turns without limit and does not ask to be unwound. The post never wraps a value to 0 to 360 degrees; the controller must take A as written. How each built-in post stands:
+Added with #120, for the four built-in posts of that time; #36 adds PathPilot and PlanetCNC. It is not a column of the table: the other controllers were not read for it. A rotary toolpath such as a spiral turns the axis many times, so the program writes `A31320`, and after it the post writes the next angle that is the same on the part and nearest to where the axis stands (`A31230`), where the machine's axis turns without limit and does not ask to be unwound. The post never wraps a value to 0 to 360 degrees; the controller must take A as written. How each built-in post stands:
 
 - **`fluut/linuxcnc-4x`, and `fluut/linuxcnc` with `fluut/mixin/rotary-a`**: LinuxCNC reads A as an absolute angle in degrees. An axis with no `MAX_LIMIT` and no `MIN_LIMIT` in its INI section has the limits 1e99 and -1e99 (LC5), so `A31320` is a valid position. `WRAPPED_ROTARY = 1` makes the axis move 0 to 359.999 degrees, with the sense of the move taken from the sign of the number (LC5): the program would then not go where the post means, so the axis of such a machine must be left unwrapped, or the machine's axis must be set to unwind and the program checked on the controller. This is a machine requirement the wiki states; the post does not detect it.
+- **`fluut/pathpilot-4x`**: Tormach does not say what PathPilot does with an A beyond 360 degrees (PP2, PP4, PP5). M29 is listed as "axis unwind" with no explanation. The post therefore sets `dialect.max_angle = 360`: posting stops at a larger angle, either way. A user who knows that their machine takes such angles as written sets it to 0 in a post of their own.
+- **PlanetCNC** has no built-in post with a rotary axis: the angle words are documented, but not large angles, nor a clamp, and the kinematics setting decides what the words mean (PL6).
 - **`fluut/gcode`, and the posts that extend it with a rotary mixin**: the controller is not named. The post writes the same unwrapped angles, and the machine's own rotary settings decide what they mean. Which controllers read a large A or wrap an axis, besides LinuxCNC, is not documented in the sources read for this table.
 - **`fluut/linuxcnc` and `fluut/grbl` without a rotary mixin**: no A word is written (grbl does not parse A, GR2, GR3), so the setting changes nothing.
 
@@ -295,7 +299,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### Inverse time feed G93
 
 - **LinuxCNC**: yes (LC2 §59)
-- **Tormach PathPilot**: yes: G93, G94, G95 (PP1)
+- **Tormach PathPilot**: yes: G93, G94, G95 (PP1). G93 is for moves that mix a linear and a rotary axis; F stands on every line, and G94 needs a new F after it. Canned cycles are an error in G93 (PP4)
 - **grbl**: yes: G93, G94 listed as feed rate modes (GR1, GR3)
 - **grblHAL**: yes: G93, G94, and G95 (units per revolution, lathe mode) (GH1, GH5)
 - **FluidNC**: yes: G93, G94 (FN1)
@@ -338,12 +342,12 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: no: G61 in Marlin restores a saved position, and there is no G64 (MA3 (G61 page))
 - **Masso**: no: G61 and G64 are not listed (MS1 (index))
 - **Centroid CNC12**: partial: G61 modal decelerate and stop; G64 cancels it, and G64 ON or OFF sets smoothing mode with presets; no P and Q tolerance words (CE1 §12.23, §12.24)
-- **PlanetCNC**: yes: G61 and G61.1; G64 with an optional P tolerance (PL1 (G64), PL3)
+- **PlanetCNC**: yes: G61, which slows down to reach each point; G64 with an optional P tolerance, its unit not stated. G61.1 is named in the order of execution alone (PL1 (G64), PL3)
 
 ### Dwell G4 (word and units)
 
 - **LinuxCNC**: yes: G4 P in seconds (LC2 §6)
-- **Tormach PathPilot**: yes: G4 listed; word and units not stated (PP1)
+- **Tormach PathPilot**: yes: G4 P in seconds (PP4)
 - **grbl**: yes: G4 P in seconds (GR2 (Dwell))
 - **grblHAL**: yes: G4 P in seconds, as grbl (GH4, GH5)
 - **FluidNC**: yes: G4, P in seconds as grbl (FN1)
@@ -386,7 +390,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: no (MA4)
 - **Masso**: yes: P in milliseconds (MS1 (G82))
 - **Centroid CNC12**: yes (CE1 Ch.12)
-- **PlanetCNC**: yes (PL1 (index))
+- **PlanetCNC**: yes: P is a dwell; an F in the line holds for the cycle alone, as in the other cycles (PL4)
 
 ### G83 peck drill
 
@@ -402,7 +406,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: no (MA4)
 - **Masso**: yes: R and Q required (MS1 (G83))
 - **Centroid CNC12**: yes (CE1 Ch.12)
-- **PlanetCNC**: yes: peck with dwell (PL1 (G83))
+- **PlanetCNC**: yes: H first step, Q the next ones, D the way back (0.2 mm if left out), P dwell (PL1 (G83)). An F or S in the line of a drilling cycle holds for that cycle alone: TNG goes back to the feed before it (PL4)
 
 ### G73 chip break
 
@@ -418,12 +422,12 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: no (MA4)
 - **Masso**: yes: Q required; fixed 1 mm retract between pecks (MS1 (G73))
 - **Centroid CNC12**: yes (CE1 Ch.12)
-- **PlanetCNC**: yes: H first step, Q peck, E clear distance, D chip break, P pause (PL1 (G73))
+- **PlanetCNC**: yes: H first step, Q peck, E clear distance, D chip break, P pause; the value of E when it is left out is not stated (PL1 (G73))
 
 ### G84 tap
 
 - **LinuxCNC**: yes: G84 floating tap with dwell; G74 left-hand; G33.1 rigid tap needs spindle index (LC2 §23, #gcode:g84)
-- **Tormach PathPilot**: yes: on mill and router per PP2; PP1 shows G84 only in navigation; G33.1 rigid tap is listed (PP1, PP2)
+- **Tormach PathPilot**: yes: G84 on the mills (PP4), G33.1 rigid tap on the mills. G84 starts the spindle forward for each hole; without P, PathPilot works out the wait for the spindle itself. Which way the spindle turns afterwards is not stated. G74 is not supported
 - **grbl**: no (GR1, GR3)
 - **grblHAL**: partial: the parser has a G84 cycle; the wiki list does not name it (GH5)
 - **FluidNC**: no (FN1)
@@ -434,7 +438,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: no (MA4)
 - **Masso**: no: not listed (MS1 (index))
 - **Centroid CNC12**: yes: G84 tapping, G74 counter-tapping (CE1 Ch.12)
-- **PlanetCNC**: yes: right-hand tapping with optional spindle synchronisation enabled in settings; G74 left-hand (PL1 (G84))
+- **PlanetCNC**: yes: right-hand tapping with K as the pitch and no F; the feed comes from the spindle speed, or from the spindle where synchronisation is on in the settings. The spindle is off after the cycle (PL1 (G84), PL4)
 
 ### G85 bore, feed out
 
@@ -450,12 +454,12 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: no (MA4)
 - **Masso**: no (MS1 (index))
 - **Centroid CNC12**: yes (CE1 Ch.12)
-- **PlanetCNC**: yes (PL1 (index))
+- **PlanetCNC**: yes (PL1 (index), PL4)
 
 ### G86 bore, spindle stop
 
 - **LinuxCNC**: yes (LC2 #gcode:g86)
-- **Tormach PathPilot**: yes (PP1)
+- **Tormach PathPilot**: partial: listed (PP1). Tormach's page of the code ends the cycle with one more move down after the spindle has started again, which its other pages do not have (PP4)
 - **grbl**: no (GR1, GR3)
 - **grblHAL**: partial: in the parser (spindle stop, rapid out); not in the wiki list (GH5)
 - **FluidNC**: no (FN1)
@@ -466,7 +470,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: no (MA4)
 - **Masso**: no (MS1 (index))
 - **Centroid CNC12**: no: not in the G-code list (G76 fine bore and G85, G89 are) (CE1 Ch.12)
-- **PlanetCNC**: yes (PL1 (index))
+- **PlanetCNC**: yes: feed in, dwell with P, spindle off, rapid out, spindle on (PL4)
 
 ### G89 bore with dwell
 
@@ -487,7 +491,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### G98 and G99 return level
 
 - **LinuxCNC**: yes (LC2 §61)
-- **Tormach PathPilot**: partial: G98 listed; G99 not listed on PP1 (PP1)
+- **Tormach PathPilot**: yes: G98 and G99 (PP4); PP1 lists only G98
 - **grbl**: no (GR1, GR3)
 - **grblHAL**: yes: G98, G99 (GH1)
 - **FluidNC**: no (FN1)
@@ -519,7 +523,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### Tool change M6 behaviour
 
 - **LinuxCNC**: depends on INI and HAL: M6 uses the last T word; a manual change or an automatic one is configured, with TOOL_CHANGE_POSITION, TOOL_CHANGE_WITH_SPINDLE_ON, TOOL_CHANGE_QUILL_UP and TOOL_CHANGE_AT_G30; length offset not changed by M6 (LC3 §6, LC5 §2.15)
-- **Tormach PathPilot**: yes: M6 with Txx on the same line or the line before; Tormach strongly recommends G30 before the change and G43 on the M6 line; M6 is mill only (PP2 (Tool change), PP3)
+- **Tormach PathPilot**: yes: M6 with Txx on the same line or the line before; Tormach strongly recommends G30 before the change, and G43 on the M6 line, though a line of its own is shown as well; M6 is mill only (PP2 (Tool change), PP3, PP4)
 - **grbl**: no: M6 is rejected as an unsupported command; T is accepted and stored (GR1, GR3 (M case))
 - **grblHAL**: depends on setting $341 (tool change mode 0 to 4: manual without sender support, manual touch-off, touch-off at G59.3, automatic touch-off, ignore M6) and on the driver and plugins for automatic changers; the sender must support the tool change protocol for modes 1 to 3 (GH2, GH1)
 - **FluidNC**: depends on config: M6 is parsed and runs the active spindle's tool_change hook, which uses an ATC section or an m6_macro in the machine config, and sets the current tool directly when neither exists (FN1, FN3)
@@ -567,7 +571,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### Work offsets available
 
 - **LinuxCNC**: yes: G54 to G59.3 (nine); G54.1 Pn not documented on the coordinates page (LC2 §34, LC4)
-- **Tormach PathPilot**: yes: G54 to G59.3 (nine) and G54.1 P1 to P500. PP2 (Work offsets) (PP1 lists only G54 to G59)
+- **Tormach PathPilot**: yes: G54 to G59.3 (nine) and G54.1 P1 to P500, where P1 is G54. PP2 (Work offsets) (PP1 lists only G54 to G59). G10 L20 sets one: the pages give P0 to P9 and P1 to P500, and do not say what P0 means (PP2, PP4)
 - **grbl**: partial: G54 to G59 (six); G59.1 to G59.3 are rejected (error 29). G10 L2 and L20 set them (GR1, GR2)
 - **grblHAL**: depends on COMPATIBILITY_LEVEL (build option, default 0): G54 to G59 always; G59.1 to G59.3 at levels 0 and 1 only (GH3, GH4)
 - **FluidNC**: yes: G54 to G59 and G59.1 to G59.3; G59.4 and up rejected (FN1 (case 59))
@@ -599,7 +603,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### Park and home G28, G30
 
 - **LinuxCNC**: yes: G28 and G30 go to stored positions; G28.1 and G30.1 store them; error if cutter compensation is on (LC2 §20, §21)
-- **Tormach PathPilot**: yes: G28, G30, G28.1; Tormach says G30 goes to a preset tool change position (PP1, PP2)
+- **Tormach PathPilot**: yes: G28, G30, G28.1; Tormach says G30 goes to a preset tool change position (PP1, PP2). G28 and G30 are not allowed in G91. What axis words in the line of G30 do differs between the pages; a G30 that was never set goes to the machine zeros (PP2, PP4)
 - **grbl**: yes: G28, G30, G28.1, G30.1 (GR1)
 - **grblHAL**: yes: G28, G30, G28.1, G30.1 as grbl (GH5)
 - **FluidNC**: yes: G28, G30, G28.1, G30.1 (FN1)
@@ -711,7 +715,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### Line numbers N
 
 - **LinuxCNC**: yes: optional N, may have a decimal part (LC1 §2.2)
-- **Tormach PathPilot**: not documented: on PP2
+- **Tormach PathPilot**: yes: N 0 to 99,999,999, not needed; a program has at most 999,999 lines (PP4)
 - **grbl**: yes: N from 1 to 9999999 (error 27 otherwise) (GR2 (Line numbers))
 - **grblHAL**: yes: N words parsed (GH5)
 - **FluidNC**: not documented: in the parser pages checked
@@ -727,7 +731,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### Maximum line length
 
 - **LinuxCNC**: yes: 256 characters (LC1 §2)
-- **Tormach PathPilot**: not documented
+- **Tormach PathPilot**: yes: 256 characters, spaces and comments counted (PP4)
 - **grbl**: yes: 80 characters by default (LINE_BUFFER_SIZE, a build option), error 11 when exceeded (GR5, GR2)
 - **grblHAL**: yes: 256 characters plus terminator by default (build option) (GH6 (protocol.h))
 - **FluidNC**: yes: 256-character line buffer (FN2)
@@ -743,7 +747,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 ### Comment styles
 
 - **LinuxCNC**: yes: parentheses, and semicolon to end of line; only the last comment on a line is used (LC1 §2.3.3, §14)
-- **Tormach PathPilot**: not documented: on PP2 (semicolon must not be used as an end-of-block character)
+- **Tormach PathPilot**: yes: in parentheses, and from a semicolon to the end of the line (PP4). PP2 only warns against a semicolon as an end-of-block character
 - **grbl**: yes: parentheses and semicolon to end of line; both removed before parsing (GR4)
 - **grblHAL**: yes: parentheses and semicolon (GH5 (protocol.c, source repository))
 - **FluidNC**: yes: parentheses and semicolon to end of line; text in parentheses can be shown as a message (FN1)
@@ -754,7 +758,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **Marlin**: yes: semicolon to end of line (MA8 (G-code overview, Comments))
 - **Masso**: yes: parentheses only (no nesting); semicolon not documented (MS1 (Comments))
 - **Centroid CNC12**: yes: a colon as the first character makes a visible comment line shown on screen; a semicolon starts an internal comment; parentheses are not described (CE1 §11.2.12, §11.2.13)
-- **PlanetCNC**: not documented
+- **PlanetCNC**: partial: the pages show text in parentheses, and commands that are written as such a comment, for example `(print,text)`, `(msg,text)` and `(clear)`; no other form is described (PL5)
 
 ### Allowed characters
 
@@ -789,6 +793,8 @@ Each source id is a controller prefix and a number. Every source is the controll
 - **PP1**: https://tormach.com/supported-g-codes-reference
 - **PP2**: https://knowledgebase.tormach.com/8l/pathpilot-post-processor-guidelines
 - **PP3**: https://tormach.com/machine-codes
+- **PP4**: the per-code and format pages under https://tormach.com/machine-codes/ (g-code-formatting-reference, about-g-code-programming-language, dwell-g04, feed-rate-mode-g93-g94-and-g95, set-blended-path-control-mode-g64, tapping-cycle-g84, boring-cycle-g86, tool-change-m06, canned-cycles-reference, straight-probe-g38-x, set-coordinate-system-g10-l20, return-to-predefined-position-g30-and-g30-1, set-output-state-m64-and-m65, supported-m-codes-reference), read in December 2026
+- **PP5**: https://knowledgebase.tormach.com/pcnc-770/pathpilot-interface-pcnc-770 (4th axis)
 
 ### grbl
 
@@ -861,6 +867,10 @@ Each source id is a controller prefix and a number. Every source is the controll
 - **PL1**: https://cnc.zone/gcode/gcodes/gcodes (PlanetCNC G-code reference index and the per-code pages under it: g02, g04, g28, g41, g43, g43.1, g54.1, g64, g73, g81, g83, g84, g93, g98)
 - **PL2**: https://cnc.zone/gcode/mcodes/mcode-m6 and the other m-code pages under https://cnc.zone/gcode/mcodes/ (M0, M1, M2, M3, M6, M7, M8, M9, M30)
 - **PL3**: https://cnc.zone/gcode/order_of_execution (order of execution and modal groups)
+- **PL4**: https://cnc.zone/gcode/gcodes/gcode-g81 and the pages gcode-g82, gcode-g85, gcode-g86, gcode-g10, gcode-g38.2, gcode-g33.1 and gcode-g90.2 beside it, and https://cnc.zone/gcode/other/othr-f (F on a line of its own), read in December 2026
+- **PL5**: https://cnc.zone/gcode/comments/comment-print and the pages beside it
+- **PL6**: https://cnc.zone/tng/settings/settings-motors, settings-motors_steps_per_unit, settings-motion_kinematics, settings-program_options_tool_change and settings-inputoutput_spindle
+- **PL7**: https://cnc.zone/gcode/mcodes/mcodes, mcode-m10, mcode-m11, mcode-m62 and mcode-m64
 
 
 ## Engine support
@@ -945,8 +955,8 @@ from the cells above.
 ```
 fluut/gcode                RS-274/NGC core
 ├─ fluut/linuxcnc          confirmed
-│  ├─ fluut/pathpilot      confirmed
-│  └─ fluut/planetcnc      moved here: its G-code reference follows the LinuxCNC set
+│  └─ fluut/pathpilot      confirmed (built in #36)
+├─ fluut/planetcnc         at the root (built in #36)
 ├─ fluut/grbl              confirmed
 │  ├─ fluut/grblhal        confirmed
 │  └─ fluut/fluidnc        confirmed (parent stays grbl, not grblhal)
@@ -960,8 +970,8 @@ fluut/gcode                RS-274/NGC core
 ```
 
 - **PathPilot under LinuxCNC: confirmed.** The supported lists match, and so does the G64 P and Q
-  form. The differences are blocks to patch: no G43.1, G30 before M6, G43 on the M6 line, the G64
-  tolerance in inches, G54.1 P to 500.
+  form. The differences are blocks to patch: no G43.1, G30 before M6, the G64 tolerance in inches,
+  G54.1 P to 500. G43 stays on the line after M6, which Tormach's pages show as well.
 - **grblHAL under grbl: confirmed.** The grblHAL parser is grbl's with additions (M6 modes, G43,
   G73 and G81 to G83, G98 and G99, G59.1 to G59.3, up to six axes, a 256-character line). Where the
   grbl post removes cycle and tool blocks, grblHAL puts them back by patch.
@@ -977,10 +987,11 @@ fluut/gcode                RS-274/NGC core
   explicit G90.1 and G91.1, rigid tapping codes G84.2 and G84.3, and a Lua macro for M6. Its code
   table agrees with Mach3's table on mist and flood, so the Mach3 contradiction needs its own
   option.
-- **PlanetCNC: moved under LinuxCNC.** Its reference lists the LinuxCNC set (G43.1, G54.1 P, G64 P,
-  G90.1, G5, G33.1, G38.x), but its cycles use their own words (G73 with H, Q, E, D and P). If the
-  LinuxCNC-specific blocks make it patch more than it keeps, leave it under the root; the table does
-  not decide this.
+- **PlanetCNC: at the root.** Its reference lists the LinuxCNC set (G43.1, G54.1 P, G64 P, G90.1,
+  G5, G33.1, G38.x), and this table first moved it under LinuxCNC for that. When the post was
+  built (#36) it would have changed the comment forms, the path control default, the tapping
+  option and block, the touch plate, the codes and every cycle, and kept only the helix planes and
+  the `G43` line. It extends the root.
 - **RepRapFirmware, Marlin, Masso, Centroid: confirmed under the root.** None shares a parent's
   dialect closely enough to inherit it. Their differences are large: no M30, no M7 to M9, no G43 and
   no cycles (RepRapFirmware, Marlin); skipped invalid lines, millisecond dwell, no G43 and four
@@ -999,7 +1010,7 @@ The names are sketches for the builder.
 | Controller | Options the table says it needs |
 |---|---|
 | LinuxCNC | `tool_change_position` (an INI setting), `path_blend_tolerance`, `rigid_tap` (G33.1 or G84), coolant kinds wired in HAL, `spindle_range` (INI) |
-| PathPilot | `g30_before_m6`, `g43_on_m6_line`, `path_blend_tolerance_inch`, `extended_offsets` (G54.1 P to 500), `fourth_axis_a` |
+| PathPilot | `clear_before_tool_change` (G30 before M6), `path_blend_tolerance_inch`, `extended_offsets` (G54.1 P to 500), `fourth_axis_a` |
 | grbl | `tool_change_style` (default one file per tool), `mist_available` (build option M7), `max_line_length` (80 by default), `spindle_min_rpm`, `spindle_max_rpm`, `three_axes_only` |
 | grblHAL | `tool_change_mode` (`$341`, 0 to 4), `compatibility_level` (G59.1 to G59.3), `tool_table_enabled` (G43), `cutter_comp_built_in`, `axes_count`, `rotary_axis_letter`, `max_line_length` (256) |
 | FluidNC | `tool_change_macro_defined`, `coolant_available` (mist, flood), `spindle_reversible` (M4), `axes_count`, `max_line_length` (256) |

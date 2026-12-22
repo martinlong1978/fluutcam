@@ -157,8 +157,13 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 | `fluut/linuxcnc` | LinuxCNC | Adds path blending within 0.01 mm (`G64 P0.01`, see [Path control](#path-control)), helixes in all three planes, tapping (`G84` or `G33.1`, see [Drilling cycles and tapping](#drilling-cycles-and-tapping)) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
 | `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary axis named A, along X | For rotary and indexed Setups. For an axis the controller calls B or C, see [Rotary axes in a post](#rotary-axes-in-a-post). |
+| `fluut/pathpilot` | Tormach mills with PathPilot | As LinuxCNC, with `G30` before each tool change, the tolerance of `G64` in inches, and the work offsets `G54.1 P1` to `P500`. |
+| `fluut/pathpilot-4x` | The same, with a rotary axis named A, along X | For rotary and indexed Setups. Angles beyond 360 degrees stop the post, since Tormach does not document them. |
+| `fluut/planetcnc` | PlanetCNC TNG | Drilling cycles and tapping with that controller's own words, comments that it cannot read as commands. No rotary axis. |
 
-The Post stage's list offers the four built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
+[LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC) says what to set up on those controllers and what each post writes.
+
+The Post stage's list offers the built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
 
 ## The Posts window
 
@@ -311,6 +316,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.3** of `fluut/linuxcnc-4x`, **1.2** of `fluut/mixin/rotary-a` and **1.1** of `fluut/mixin/rotary-b` and `-c` write rotary cuts in inverse time, `G93` ([The feed of rotary cuts](#the-feed-of-rotary-cuts)). **Post again every rotary program you made with an earlier version, and do not run the old ones**: they can turn the part at the full speed of the axis while the tool cuts.
 
+**Version 1.7** of `fluut/linuxcnc` and **1.4** of `fluut/linuxcnc-4x`: the line of modes in the header also has `G91.1` and `G97`, the program says `M3` after each tap with `G84`, and more codes are accepted in the lines you type ([LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC#linuxcnc)). `G87` and `G88`, which LinuxCNC does not have, are no longer accepted.
+
 ### What a post can do, and what happens when it cannot
 
 A post says what its controller can do: arcs and the planes it writes them in, helixes, drilling cycles, cutter compensation, a rotary axis, and a block of lines for each event (a dwell, a manual NC item, an index turn). These declarations are ordinary keys and blocks, so a post that extends another, a mixin and a machine change them like anything else.
@@ -395,6 +402,7 @@ integer_words = ["N", "T"]
 - `words`: the other letters, such as `F`, `S` and `P`.
 - `integer_words`: letters that take only a whole number, such as `T1` (`T1.5` stops the post).
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
+- `max_angle`: the largest angle in an `A`, `B` or `C` word, either way from zero, in degrees, where it is not known what the controller does with a larger one (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
 
 The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; `G21` or `G20`, the one of `output.units` ([Programs in inches](#programs-in-inches)); `O` with the `o_number` option; and `%` with `program.percent`.
@@ -403,7 +411,7 @@ Comments in the forms the post lists in `comments.styles` are skipped ([Program 
 
 - a G or M code the controller does not accept, such as `G90.1` on Grbl, or `G81` on a post without drilling cycles;
 - a word the controller has no letter for, such as `A90` on a post without an A axis;
-- a decimal where the controller needs a whole number (`T1.5`), and a number with more digits than `max_digits`;
+- a decimal where the controller needs a whole number (`T1.5`), a number with more digits than `max_digits`, and an angle beyond `max_angle`;
 - anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open;
 - a comment in a form the post does not list, such as `;note` on `fluut/gcode`, and a parenthesis inside a comment in parentheses where the controller does not nest them;
 - a character the controller does not read (`output.characters`), and a line longer than `output.max_line_length` once its comments are shortened.
@@ -427,7 +435,7 @@ remove_m_codes = ["M7"]           # taken out of the parent's m_codes
 
 There are `add_` and `remove_` keys for each list: `g_codes`, `m_codes`, `axes`, `words` and `integer_words`. A code you remove must be in the parent's list, and a code cannot be both added and removed. A machine can do the same in its post overrides, such as `"dialect.add_g_codes" = ["G90.1"]`. A child that gives a whole list, such as `g_codes = [...]`, replaces the parent's list.
 
-`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` takes the same lists. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G87`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
+`fluut/gcode` lists the RS-274/NGC core, and `fluut/linuxcnc` adds more of LinuxCNC's own and takes out `G87` and `G88`. `fluut/grbl` changes those lists to Grbl 1.1's parser: it removes `G87`, `M7` and the `H`, `D`, `Q` and `O` words, among others, and adds `G28.1`, `G30.1`, `G38.3` to `G38.5` and `G91.1`. Grbl accepts `M7` only when it is built with mist coolant, which is off by default ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)).
 
 An imported post accepts the codes and letters its own lines write ([Import posts](Import-Posts#check-your-post)).
 
@@ -466,7 +474,7 @@ with = "LinuxCNC 2.9"       # what ran the programs
 
 ### Rotary axes in a post
 
-`dialect.axes` lists the axes of the controller. `fluut/gcode`, `fluut/linuxcnc` and `fluut/grbl` have three (Grbl 1.1 moves no more), and `fluut/linuxcnc-4x` has `A` too. A mixin adds a rotary axis to a post of your own:
+`dialect.axes` lists the axes of the controller. `fluut/gcode`, `fluut/linuxcnc` and `fluut/grbl` have three (Grbl 1.1 moves no more), and `fluut/linuxcnc-4x` and `fluut/pathpilot-4x` have `A` too. A mixin adds a rotary axis to a post of your own:
 
 | Mixin | Adds |
 |---|---|
@@ -562,7 +570,7 @@ numbered = [{ prefix = "G54.1 P", first = 1, last = 500 }]
 - A post with more than one offset must write `[WORK_OFFSET]` in a block; `fluut/gcode` writes it in `setup_start`.
 - A child post that gives `codes` replaces the parent's list, and one that gives only `numbered` keeps the parent's codes.
 
-`fluut/gcode` and `fluut/linuxcnc` have RS-274/NGC's nine, `G54` to `G59.3`. `fluut/grbl` has six, `G54` to `G59`. A post that declares none, such as an imported one, has `G54` only, the controller's default: it writes no offset of its own.
+`fluut/gcode` and `fluut/linuxcnc` have RS-274/NGC's nine, `G54` to `G59.3`. `fluut/grbl` has six, `G54` to `G59`. `fluut/pathpilot` and `fluut/planetcnc` have the nine and `G54.1 P1` to `P500`. A post that declares none, such as an imported one, has `G54` only, the controller's default: it writes no offset of its own.
 
 In the window, a Setup's **Work offset** list holds the offsets of the post chosen in the Post stage. When the Setup's offset is not one of them, the inspector says so ([Setups, stock and zero](Setups-Stock-and-Zero#machine-and-material)).
 
@@ -644,7 +652,7 @@ default = "ijk_incremental"
 help    = "How the controller reads I and J. Set it as on the controller: with the wrong one, every arc is cut in the wrong place."
 ```
 
-- **Helix planes.** A helix in a plane that `helix.planes` does not list is written as short lines, with the warning "helixes written as lines". `fluut/linuxcnc` and `fluut/grbl` list all three planes.
+- **Helix planes.** A helix in a plane that `helix.planes` does not list is written as short lines, with the warning "helixes written as lines". All built-in posts but `fluut/gcode` list all three planes.
 
 A post whose arc or helix blocks leave out a centre word they need, such as `[K]` for the XZ plane, is refused when you post.
 
@@ -654,8 +662,8 @@ Path control is how the machine goes through the corner between two moves. Two o
 
 | Option | Values | Default |
 |---|---|---|
-| `path_control` | `none`: nothing is written, and the controller does what it is set to do. `exact_stop`: the machine stops at the end of each move, for sharp corners, but slower. `blend`: it rounds corners to keep its speed. | `none`; `blend` on `fluut/linuxcnc` |
-| `blend_tolerance` | With `blend`, how far the tool may leave the toolpath in a corner, in millimetres. `0` gives the controller no limit. | `0`; `0.01` on `fluut/linuxcnc` |
+| `path_control` | `none`: nothing is written, and the controller does what it is set to do. `exact_stop`: the machine stops at the end of each move, for sharp corners, but slower. `blend`: it rounds corners to keep its speed. | `none`; `blend` on `fluut/linuxcnc` and `fluut/pathpilot` |
+| `blend_tolerance` | With `blend`, how far the tool may leave the toolpath in a corner, in millimetres. `0` gives the controller no limit. | `0`; `0.01` on `fluut/linuxcnc` and `fluut/pathpilot` |
 
 Set them for your machine in the Machines window, under **Post options** (**Path control**, and **Path control: blend tolerance**), or in the file, in its post overrides:
 
@@ -730,7 +738,7 @@ tap_feed   = "per_minute"   # or per_revolution
 
 Posting stops, with the Setup and the toolpath, where the post has no tapping cycle, the tap has no pitch or no spindle speed, the program does not switch the spindle (`spindle.controlled = false`), or the feed would be above `feed.max`: a lower feed would break the tap.
 
-`fluut/linuxcnc` and `fluut/linuxcnc-4x` tap, with the option **Tapping** (`tapping`): **Floating holder (G84)**, the default, or **Rigid (G33.1)**, which needs a spindle encoder set up in LinuxCNC. `G33.1` has no word for a dwell. `fluut/gcode` has no tapping cycle, since controllers do not agree on it, and Grbl has no cycles at all.
+`fluut/linuxcnc` and `fluut/linuxcnc-4x` tap, with the option **Tapping** (`tapping`): **Floating holder (G84)**, the default, or **Rigid (G33.1)**, which needs a spindle encoder set up in LinuxCNC. `G33.1` has no word for a dwell. `fluut/pathpilot` has the same option, and `fluut/planetcnc` taps with a `G84` of its own ([LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)). `fluut/gcode` has no tapping cycle, since controllers do not agree on it, and Grbl has no cycles at all.
 
 ### Dwell, spindle, coolant, stops and feed
 
@@ -885,7 +893,7 @@ To change an option, set its `value`, without repeating the rest:
 - for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
 - for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
-The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not `fluut/grbl`), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too.
+The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not `fluut/grbl`), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too, and `fluut/pathpilot` has `tapping` and `clear_before_tool_change`.
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 

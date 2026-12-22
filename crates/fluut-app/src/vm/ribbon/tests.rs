@@ -1076,7 +1076,14 @@ fn the_list_of_posts_starts_with_the_machines() {
     let others: Vec<&str> = l[1..].iter().map(|(n, _, _)| n.as_str()).collect();
     assert_eq!(
         others,
-        ["fluut/grbl", "fluut/linuxcnc", "fluut/linuxcnc-4x"]
+        [
+            "fluut/grbl",
+            "fluut/linuxcnc",
+            "fluut/linuxcnc-4x",
+            "fluut/pathpilot",
+            "fluut/pathpilot-4x",
+            "fluut/planetcnc"
+        ]
     );
     assert!(l[1..].iter().all(|(_, on, _)| !on));
     assert_eq!(l[1].2, MenuAction::UsePost(Some("fluut/grbl@1".into())));

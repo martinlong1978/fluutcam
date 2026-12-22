@@ -1,10 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6)
-(Post hash: sha256:7f78f655e69f637aedc9d24a0280ac35a5f9f861a855e8e1832d9435cbdbe8f8)
+(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.7)
+(Post hash: sha256:d4ebdd60152da74b629647d740eea3c184a9ee6f2dbc45f4496033240736bc70)
 G21
-G17 G40 G49 G80 G90 G94
+G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
 (Top)
 G54
@@ -18,14 +18,17 @@ G0 X50 Y0 Z25
 G0 Z3
 G99 G84 Z-12 R3 P0 F450
 G80
+M3
 G0 X60 Y0 Z3
 G99 G84 Z-12 R3 P0 F450
 G80
+M3
 G0 X60 Y0 Z10
 G0 X70
 G0 Z3
 G99 G84 Z-12 R3 P0 F450
 G80
+M3
 G0 X70 Y0 Z25
 M9
 M5

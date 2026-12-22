@@ -243,6 +243,9 @@ fn builtin_length_methods() {
         ("fluut/linuxcnc", LengthMethod::G43H, true),
         ("fluut/linuxcnc-4x", LengthMethod::G43H, true),
         ("fluut/grbl", LengthMethod::G431, false),
+        ("fluut/pathpilot", LengthMethod::G43H, true),
+        ("fluut/pathpilot-4x", LengthMethod::G43H, true),
+        ("fluut/planetcnc", LengthMethod::G43H, true),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -366,6 +369,9 @@ fn builtin_tool_change_styles() {
         ("fluut/linuxcnc", &S::ALL[..], true),
         ("fluut/linuxcnc-4x", &S::ALL[..], true),
         ("fluut/grbl", &[S::OneFilePerTool, S::Pause][..], false),
+        ("fluut/pathpilot", &S::ALL[..], true),
+        ("fluut/pathpilot-4x", &S::ALL[..], true),
+        ("fluut/planetcnc", &S::ALL[..], true),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -373,8 +379,10 @@ fn builtin_tool_change_styles() {
         assert_eq!(!p.tool_change.m6_note.is_empty(), note, "{id}");
         assert!(p.machine_moves.g53, "{id}");
         // A probing cycle for a touch plate: LinuxCNC and grbl have G38.2
-        // and G10 L20; the root does not assume them.
-        assert_eq!(p.probe.g38_2, id != "fluut/gcode", "{id}");
+        // and G10 L20 P0; the root does not assume them, and PathPilot and
+        // PlanetCNC do not document the P0 (#36).
+        let probes = id.starts_with("fluut/linuxcnc") || id == "fluut/grbl";
+        assert_eq!(p.probe.g38_2, probes, "{id}");
     }
 }
 
@@ -412,6 +420,9 @@ fn builtin_controller_codes() {
         ("fluut/linuxcnc", &[C::Flood, C::Mist][..], M::Native),
         ("fluut/linuxcnc-4x", &[C::Flood, C::Mist][..], M::Native),
         ("fluut/grbl", &[C::Flood][..], M::Stop),
+        ("fluut/pathpilot", &[C::Flood, C::Mist][..], M::Native),
+        ("fluut/pathpilot-4x", &[C::Flood, C::Mist][..], M::Native),
+        ("fluut/planetcnc", &[C::Flood, C::Mist][..], M::Native),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -615,6 +626,13 @@ fn builtin_text_forms() {
             &[C::Parentheses, C::Semicolon][..],
             9_999_999,
         ),
+        (
+            "fluut/pathpilot",
+            256,
+            &[C::Parentheses, C::Semicolon][..],
+            99_999_999,
+        ),
+        ("fluut/planetcnc", 80, &[C::Parentheses][..], 99_999),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -779,6 +797,8 @@ fn builtin_arc_forms_and_path_control() {
         ("fluut/linuxcnc", planes, all, T::Program),
         ("fluut/linuxcnc-4x", planes, all, T::Program),
         ("fluut/grbl", planes, &[][..], T::None),
+        ("fluut/pathpilot", planes, all, T::Inch),
+        ("fluut/planetcnc", planes, &["G61", "G64"][..], T::Program),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -949,6 +969,9 @@ fn builtin_axes() {
     assert_eq!(axes("fluut/grbl"), "XYZ");
     assert_eq!(axes("fluut/linuxcnc"), "XYZ");
     assert_eq!(axes("fluut/linuxcnc-4x"), "XYZA");
+    assert_eq!(axes("fluut/pathpilot"), "XYZ");
+    assert_eq!(axes("fluut/pathpilot-4x"), "XYZA");
+    assert_eq!(axes("fluut/planetcnc"), "XYZ");
 }
 
 /// The rotary mixins B and C on a machine whose axis has that name (#88).
@@ -972,7 +995,14 @@ fn linuxcnc_rotary_b_and_c() {
 /// in inches.
 #[test]
 fn inch_programs() {
-    for parent in ["linuxcnc", "grbl", "linuxcnc-4x"] {
+    for parent in [
+        "linuxcnc",
+        "grbl",
+        "linuxcnc-4x",
+        "pathpilot",
+        "pathpilot-4x",
+        "planetcnc",
+    ] {
         let mut s = builtin_store();
         let id = format!("test/{parent}-inch");
         s.insert_toml(&format!(

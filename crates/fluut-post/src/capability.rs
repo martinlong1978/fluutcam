@@ -275,6 +275,7 @@ impl Capability {
                 "dialect.words",
                 "dialect.integer_words",
                 "dialect.max_digits",
+                "dialect.max_angle",
                 "dialect.percent",
             ],
             Capability::Splines => &[],

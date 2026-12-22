@@ -76,10 +76,10 @@ Open the file in a text editor. A LinuxCNC program starts like this:
 (FluutCAM 0.1.0)
 (Project: Block)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.6)
+(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.7)
 (Post hash: sha256:...)
 G21
-G17 G40 G49 G80 G90 G94
+G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
 (Top)
 G54
@@ -132,7 +132,7 @@ Grbl, and controllers with no tool length offset at all, cannot take a stored le
 
 ## Rotary and indexed Setups
 
-A program with a rotary axis needs a post that writes the A axis: **`fluut/linuxcnc-4x`**. The built-in router with a rotary axis names it, so it is used without choosing it. For a machine of your own, set it as the machine's **Default post**, or choose it in the Post stage's list. From the command line:
+A program with a rotary axis needs a post that writes the A axis: **`fluut/linuxcnc-4x`**, or **`fluut/pathpilot-4x`** for a Tormach mill. The built-in router with a rotary axis names it, so it is used without choosing it. For a machine of your own, set it as the machine's **Default post**, or choose it in the Post stage's list. From the command line:
 
 ```
 fluut post my-part.fluut --post fluut/linuxcnc-4x -o my-part.ngc
@@ -149,8 +149,9 @@ A rotary program cuts in inverse time: after `G93`, the `F` of each cut that tur
 A spiral turns the axis many times, so the program writes large angles such as `A31320`, and never wraps an angle to 0 to 360 degrees. The controller's rotary axis must take A as written (an unwrapped axis with room for the angles), or the machine's axis must be set to unwind ([After a spiral](Machines-and-Posts#after-a-spiral-the-short-way-or-back)).
 
 - **`fluut/linuxcnc-4x`** (and `fluut/linuxcnc` with the A mixin): LinuxCNC takes A as an absolute angle, and an axis with no limits in its INI file has none. Do not set `WRAPPED_ROTARY = 1` on the axis: it moves 0 to 359.999 degrees only, with the direction taken from the sign of the number, and the program would not go where it is written.
+- **`fluut/pathpilot-4x`**: Tormach does not say what PathPilot does with a large angle, so posting stops at one beyond 360 degrees ([Tormach PathPilot](LinuxCNC-PathPilot-and-PlanetCNC#tormach-pathpilot)).
 - **`fluut/gcode`**: no controller is named. Check that your controller takes a large A as written.
-- **`fluut/linuxcnc` and `fluut/grbl`** have no rotary axis in their programs, so this does not apply.
+- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc` and `fluut/grbl`** have no rotary axis in their programs, so this does not apply.
 
 Every Setup writes its A in its own work coordinate system, and no post sets an A offset, so the angles are the same under every work offset. The clamp codes stand before each turn, including a turn back between toolpaths. Each file of a [split program](#several-files) writes where the axis is in its first position, so a later file starts at the right A.
 

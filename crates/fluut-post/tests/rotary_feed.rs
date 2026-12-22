@@ -31,6 +31,26 @@ fn rotary_post(letter: &str, inch: bool, extra: &str) -> CompiledPost {
     CompiledPost::compile(Post::load(&r).unwrap()).unwrap()
 }
 
+/// The built-in 4-axis posts (#36), with `inch` and `extra` on top.
+fn four_axis_posts(inch: bool, extra: &str) -> Vec<(&'static str, CompiledPost)> {
+    let unit = if inch { "'fluut/mixin/inch@1'" } else { "" };
+    ["fluut/linuxcnc-4x", "fluut/pathpilot-4x"]
+        .into_iter()
+        .map(|base| {
+            let mut s = builtin_store();
+            s.insert_toml(&format!(
+                "id = 'test/r'\nversion = '1.0'\nextends = '{base}@1'\nmixins = [{unit}]\n{extra}"
+            ))
+            .unwrap();
+            let r = resolve_post(&s, &DefRef::parse("test/r").unwrap(), None).unwrap();
+            (
+                base,
+                CompiledPost::compile(Post::load(&r).unwrap()).unwrap(),
+            )
+        })
+        .collect()
+}
+
 fn meant(job: &PostJob, s: usize, t: usize) -> Meant {
     let tp = &job.setups[s].toolpaths[t];
     (tp.feeds, tp.result.clone())
@@ -74,6 +94,30 @@ fn the_reference_suite_cuts_at_the_feed_it_means() {
             let out = post(&job, &cp).unwrap();
             let unit = if inch { "inch" } else { "mm" };
             check(&format!("reference, {name}, {unit}"), &job, &out, l);
+        }
+    }
+}
+
+/// The same for the built-in 4-axis posts, and none of their cuts turns the
+/// axis faster than its limit (#116, #118).
+#[test]
+fn the_built_in_four_axis_posts_keep_the_feed_and_the_speed_limit() {
+    for inch in [false, true] {
+        for (base, cp) in four_axis_posts(inch, "") {
+            let name = format!("{base}, inch {inch}");
+            let job = reference_job(SuiteOptions::for_post(&cp), Provenance::default());
+            let out = post(&job, &cp).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(out.files[0].contains("\nG93\n") || out.files[0].contains("G93 "));
+            check(&name, &job, &out, 'A');
+        }
+        // These cuts turn 1.5 times, which PathPilot's post refuses.
+        for (base, cp) in four_axis_posts(inch, "[dialect]\nmax_angle = 0") {
+            let name = format!("{base}, inch {inch}");
+            let job = limited(cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()), Some(3.0));
+            let out = post(&job, &cp).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let found = measure(&name, &out, 'A', &|s, t| meant(&job, s, t));
+            assert!(found.asked <= 3.0 && found.asked > 2.97, "{name}");
+            assert!(found.faster < 1.01, "{name}: {}", found.faster);
         }
     }
 }
