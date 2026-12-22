@@ -627,3 +627,12 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Start **Calculate all** and look at the window while it runs.
 - **Expected:** In step 1 the three steps are listed by name, the last one marked. In step 2 all three copies go at once, then two come back; the step after them is dimmed. In step 3 the window says a job is running and no step can be clicked.
 - [ ] Pass
+
+### UAT-TP-60 The ribbon in a narrow window
+
+- **Preconditions:** The `block` project is open.
+- **Steps:**
+  1. Make the window about 1280 pixels wide and click each stage tab in turn.
+  2. Make it as narrow as it goes, on the Toolpaths stage. Hold Shift and turn the mouse wheel over the ribbon.
+- **Expected:** On every stage all groups have the same top and bottom edge and each shows its name, **Edit** and **Job** included. In step 2 **Edit** and **Job** stay at the right end, and the other groups scroll so that each can be reached.
+- [ ] Pass

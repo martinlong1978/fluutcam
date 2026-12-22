@@ -57,7 +57,7 @@ impl Stage {
 }
 
 /// A toolpath gallery (04 §4.13). Multi-axis has no v1 types, so no gallery.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Category {
     TwoD,
     Holes,
@@ -673,7 +673,7 @@ impl Command {
 }
 
 /// A group of the ribbon. `Output` also holds the post choice.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum GroupId {
     File,
     Import,

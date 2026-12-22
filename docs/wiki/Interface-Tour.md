@@ -28,6 +28,8 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, and **Edit machine…** opens it at the selected Setup's machine; there you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). **Tools** opens the Tools window, which lists the tool libraries and edits their tools ([Tools](Tools#the-tools-window)). **Posts** opens the Posts window, which lists the posts, copies, renames and deletes them and opens them in your text editor ([Machines and posts](Machines-and-Posts#the-posts-window)).
 - **Job**: **Cancel**, available while a job runs.
 
+The **Edit** group (**Undo**, **Redo**, **History**) and **Job** stay at the right end on every stage. In a narrow window the other groups scroll sideways (Shift and the mouse wheel over the ribbon).
+
 **Panels.** Below the ribbon the window has these panels. Drag the lines between them to resize.
 
 | Panel | What it shows |
