@@ -19,8 +19,9 @@ use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
 use fluut_cam::overhang::Above;
 use fluut_cam::region::Region2;
 use fluut_cam::{Generated, StrategyInput, calculate};
-use fluut_geom::{Affine, Rigid, Vec3};
+use fluut_geom::{Affine, Point3, Rigid, Vec3};
 use fluut_model::project::SetupKind;
+use fluut_topo::synth;
 use std::hash::{Hash, Hasher};
 use std::time::Instant;
 use support::cam::{Stock, cut_levels, cuts, load, tool, tp};
@@ -37,6 +38,57 @@ fn turned_by(g: &SetupGeometry, deg: f64) -> SetupGeometry {
     let a = Rigid::from_rotation_translation(rot, c - turn.apply_point(c));
     let a = Affine::from_rigid(&a);
     SetupGeometry::transformed(&g.bodies, &a).unwrap()
+}
+
+fn mesh(t: &[synth::Tri]) -> SetupGeometry {
+    let bodies = fluut_topo::mesh::to_breps(&synth::mesh(t))
+        .into_iter()
+        .map(|mut b| {
+            fluut_topo::pcurve::compute(&mut b);
+            SetupBody {
+                id: "b-1".into(),
+                geom: BodyGeom::Brep(b),
+            }
+        })
+        .collect();
+    SetupGeometry { bodies }
+}
+
+/// A block of 60 × 60 mm with a wavy top of `2 n²` triangles and no
+/// overhang.
+fn relief(n: usize) -> Vec<synth::Tri> {
+    let h = 60.0 / n as f64;
+    let p = |i: usize, j: usize, top: bool| {
+        let (x, y) = (i as f64 * h, j as f64 * h);
+        let z = 14.0 + 4.0 * libm::sin(0.2 * x) * libm::cos(0.17 * y);
+        Point3::new(x, y, if top { z } else { 0.0 })
+    };
+    let mut t = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            for top in [true, false] {
+                let q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                let [a, b, c, d] = q.map(|(i, j)| p(i, j, top));
+                t.extend(if top {
+                    [[a, b, c], [a, c, d]]
+                } else {
+                    [[a, c, b], [a, d, c]]
+                });
+            }
+        }
+        for (a, b) in [
+            ((i, 0), (i + 1, 0)),
+            ((n, i), (n, i + 1)),
+            ((i + 1, n), (i, n)),
+            ((0, i + 1), (0, i)),
+        ] {
+            let (lo_a, lo_b) = (p(a.0, a.1, false), p(b.0, b.1, false));
+            let (hi_a, hi_b) = (p(a.0, a.1, true), p(b.0, b.1, true));
+            t.push([lo_a, lo_b, hi_b]);
+            t.push([lo_a, hi_b, hi_a]);
+        }
+    }
+    t
 }
 
 fn hash(r: &Generated) -> u64 {
@@ -74,6 +126,9 @@ fn main() {
         ("two_sided 45", turned_by(&load(&step::two_sided(o)), 45.0)),
         ("dome 45", turned_by(&load(&step::dome(o)), 45.0)),
         ("holes 90", turned_by(&load(&step::holes(o)), 90.0)),
+        ("mesh block", mesh(&synth::pocket_block())),
+        ("mesh relief", mesh(&relief(120))),
+        ("mesh ball", mesh(&synth::sphere(15.0, 120))),
     ];
     let pick = std::env::var("RB_PARTS").ok();
     println!("part            type                 ms   overhangs ms  levels  cut mm  hash");
