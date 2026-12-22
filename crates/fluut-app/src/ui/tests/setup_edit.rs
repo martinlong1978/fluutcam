@@ -94,12 +94,9 @@ fn stock_from_a_body_is_chosen_and_picked() {
     let mut h = harness();
     h.step();
     plate_setup(&mut h);
-    // The click's own snapshot, not only an idle worker: the click may not
-    // have reached it yet.
-    let r = snapshot(&mut h).revision;
     h.get_by_role_and_label(Role::CheckBox, "POCKET (b-2)")
         .click();
-    newer(&mut h, r);
+    settle(&mut h);
     let r = snapshot(&mut h).revision;
     choose(&mut h, "Type", "Body");
     newer(&mut h, r);

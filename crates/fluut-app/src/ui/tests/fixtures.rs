@@ -3,7 +3,7 @@
 //! The Fixtures group of the Setup inspector and the index angle dial, in
 //! the window.
 
-use super::editing::{choose, enter, gpu_harness, newer};
+use super::editing::{choose, enter, gpu_harness, newer, newer_from};
 use super::setup_edit;
 use super::*;
 use crate::vm::handles::dial;
@@ -22,14 +22,15 @@ fn flipside(h: &mut Harness<'static, State>, setup: &str) {
 fn add(h: &mut Harness<'static, State>, kind: &str) {
     let r = snapshot(h).revision;
     choose(h, "Add", kind);
-    newer(h, r);
+    newer_from(h, r, kind);
 }
 
 /// Clicks the button `label` (the first one) and waits for the edit.
 fn press(h: &mut Harness<'static, State>, label: &str) {
+    at_rest(h, label, |h| h.query_all_by_label(label).next().map(place));
     let r = snapshot(h).revision;
     h.get_all_by_label(label).next().unwrap().click();
-    newer(h, r);
+    newer_from(h, r, label);
 }
 
 fn select(h: &mut Harness<'static, State>, setup: &str) {

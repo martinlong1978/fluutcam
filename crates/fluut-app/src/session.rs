@@ -471,6 +471,12 @@ impl Worker {
 
     fn run(&mut self, r: Request) {
         // A job after a refused edit: the refusal is old news.
+        // Nor is a test's `Sync` a job.
+        #[cfg(test)]
+        if let Request::Sync(n) = r {
+            self.send(Event::Synced(n));
+            return;
+        }
         if !matches!(r, Request::Edit(_) | Request::Scrub { .. })
             && let Some(st) = self.state.as_mut()
         {
@@ -599,6 +605,8 @@ impl Worker {
             }
             Request::Scrub { setup, t } => self.scrub(&setup, t, 1),
             Request::Edit(e) => self.edit(e),
+            #[cfg(test)]
+            Request::Sync(_) => {}
         }
     }
 
