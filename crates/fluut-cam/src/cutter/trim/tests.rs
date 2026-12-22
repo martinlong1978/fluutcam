@@ -198,3 +198,93 @@ fn skipping_runs_gives_the_same_answer_as_looking_at_every_segment() {
         }
     }
 }
+
+/// The windings of `loops` round `(u, v)`.
+fn winding(loops: &[Vec<[f64; 2]>], u: f64, v: f64) -> i32 {
+    let mut w = 0;
+    for l in loops {
+        for (p, q) in l.iter().zip(l.iter().skip(1).chain(l.first())) {
+            let side = (q[0] - p[0]) * (v - p[1]) - (q[1] - p[1]) * (u - p[0]);
+            if p[1] <= v && q[1] > v && side > 0.0 {
+                w += 1;
+            } else if q[1] <= v && p[1] > v && side < 0.0 {
+                w -= 1;
+            }
+        }
+    }
+    w
+}
+
+/// Every kind of trim gives closed loops with winding 1 inside the face and
+/// 0 outside, over the face's box in (u, v).
+#[test]
+fn domain_loops_wind_once_round_the_face() {
+    let mut bodies = vec![crate::cutter::synth::tiled(2, false)];
+    let mut b = Builder::new("plate");
+    let outer = polygon(
+        &mut b,
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)],
+    );
+    let hole = polygon(&mut b, &[(1.0, 1.0), (4.0, 9.0), (9.0, 9.0), (6.0, 4.0)]);
+    b.face(Surface::plane(Frame::world_xy()), true, &[outer, hole]);
+    bodies.push(b.build());
+    // Across a seam, round a whole period, and over both poles.
+    let sphere = Surface::sphere(Frame::world_xy(), 5.0).unwrap();
+    let torus = Surface::torus(Frame::world_xy(), 8.0, 2.0).unwrap();
+    let cylinder = Surface::cylinder(Frame::world_xy(), 2.0).unwrap();
+    for (s, u, v) in [
+        (cylinder, iv(-1.0, 1.0), iv(0.0, 3.0)),
+        (sphere.clone(), iv(5.0, 8.0), iv(-0.5, 1.0)),
+        (torus.clone(), iv(5.5, 7.5), iv(-1.0, 2.0)),
+        (torus, iv(0.0, 2.0), iv(5.5, 8.0)),
+    ] {
+        let mut b = Builder::new("patch");
+        b.patch(s, UvBox::new(u, v));
+        bodies.push(b.build());
+    }
+    for down in [false, true] {
+        // A cap of the sphere round either pole, between two half circles.
+        let v = if down { -0.6 } else { 0.6 };
+        let mut b = Builder::new("cap");
+        let halves = [0.0, PI].map(|a| {
+            let (c, r) = iso_v(&sphere, v, iv(a, a + PI)).unwrap();
+            let p = c.eval(r.lo);
+            (b.edge(Some(c), r, p), !down)
+        });
+        let loops = if down {
+            vec![halves[1], halves[0]]
+        } else {
+            halves.to_vec()
+        };
+        b.face(sphere.clone(), true, &[loops]);
+        bodies.push(b.build());
+    }
+    let mut rng = crate::cutter::synth::Lcg(124);
+    let (mut inside, mut outside) = (0, 0);
+    for (k, body) in bodies.iter().enumerate() {
+        for f in 0..body.faces.len() as u32 {
+            let t = Trim::build(body, f, 1e-3).unwrap();
+            let loops = t.domain_loops();
+            let uv = t.uv_box();
+            for _ in 0..200 {
+                let (u, v) = (uv.u.at(rng.uniform()), uv.v.at(rng.uniform()));
+                // Points next to the boundary may go either way.
+                let is = t.contains(u, v);
+                let d = 2e-3;
+                let near = [(d, 0.0), (-d, 0.0), (0.0, d), (0.0, -d)]
+                    .iter()
+                    .any(|(a, b)| t.contains(u + a, v + b) != is);
+                if near {
+                    continue;
+                }
+                *if is { &mut inside } else { &mut outside } += 1;
+                assert_eq!(
+                    winding(&loops, u, v),
+                    i32::from(is),
+                    "body {k} face {f} at ({u}, {v}): {loops:?}"
+                );
+            }
+        }
+    }
+    assert!(inside > 1000 && outside > 50, "{inside} {outside}");
+}

@@ -937,7 +937,10 @@ impl Region2 {
         // difference larger than `self`) is retried like a panic
         // (docs/plan/2026-11-04-region-empty-growth.md).
         let (sa, oa) = (self.area(), o.area());
-        let slack = TIDY * (self.perimeter() + o.perimeter());
+        // Specks count too: the operation leaves out loops up to
+        // `boolean::JOIN` in area.
+        let slack = TIDY * (self.perimeter() + o.perimeter())
+            + boolean::JOIN * (self.loops.len() + o.loops.len()) as f64;
         let run_in = |a: &Region2, b: &Region2, mode: boolean::Mode| {
             let r = guard(RegionOp::Boolean, || boolean::boolean(a, b, op, mode))?;
             let ra = r.area();
@@ -1308,6 +1311,7 @@ pub fn seg_distance(s: &Seg2, p: Point2) -> f64 {
 }
 
 pub(crate) mod boolean;
+pub(crate) mod cover;
 pub mod medial;
 
 #[cfg(test)]

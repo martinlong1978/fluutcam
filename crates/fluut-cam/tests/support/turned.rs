@@ -99,9 +99,8 @@ pub fn turned([cx, cy]: [f64; 2], z0: f64, steps: &[To]) -> Turned {
         let axis = Vec3::new(0.0, 0.0, if up { 1.0 } else { -1.0 });
         Frame::new(Point3::new(cx, cy, z), axis, Vec3::new(1.0, 0.0, 0.0)).unwrap()
     };
-    // Circles as two halves that meet at Y = cy, like [`Profile::circle`].
-    //
-    // [`Profile::circle`]: super::step::Profile::circle
+    // Circles as two halves that meet at Y = cy: a section of a face whose
+    // only edges are whole circles without a seam does not close.
     let circle = |b: &mut Builder, [r, z]: [f64; 2]| -> Option<[u32; 2]> {
         let c = Curve3::circle(frame(z, true), r)?;
         Some([0.0, PI].map(|lo| {

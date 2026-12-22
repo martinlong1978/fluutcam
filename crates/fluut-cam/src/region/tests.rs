@@ -1990,3 +1990,14 @@ fn booleans_where_a_shared_wall_is_narrow_away_from_its_middle() {
         booleans_are_exact(&a, &b, &want, modes_for(w));
     }
 }
+
+#[test]
+fn a_speck_does_not_fail_a_union() {
+    // The section just above the lowest corner of a tilted block: 0.0004 mm
+    // wide, an area the boolean leaves out.
+    let speck = Region2::polygon(&[(0.0, 0.0), (4e-4, 0.0), (1.7e-4, 2.3e-4)]);
+    assert_eq!(speck.loops.len(), 1);
+    let square = Region2::rect(5.0, 5.0, 6.0, 6.0);
+    assert!(speck.try_union(&Region2::empty()).is_ok());
+    assert!((square.try_union(&speck).unwrap().area() - 1.0).abs() < 1e-6);
+}
