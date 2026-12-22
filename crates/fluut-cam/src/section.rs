@@ -17,6 +17,7 @@ use crate::chain::{Chain, Piece, chain_pieces, project_curve};
 use crate::cutter::trim::Trim;
 use crate::drive::nest;
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
+use crate::monitor::{Monitor, check};
 use crate::region::Region2;
 use fluut_geom::{
     Curve3, Interval, Point2, Point3, SectionCurve, SectionPlane, Surface, Tol, UvBox,
@@ -26,6 +27,8 @@ use fluut_topo::BrepBody;
 
 /// The chord of the face trims, mm.
 const TRIM_CHORD: f64 = 1e-5;
+/// Edges crossed with a plane between two checks for a cancel.
+const EDGE_CHECK: u32 = 256;
 
 /// One face, ready to be sectioned.
 #[derive(Debug)]
@@ -50,6 +53,7 @@ struct SBody<'a> {
 pub struct Sectioner<'a> {
     bodies: Vec<SBody<'a>>,
     tol: f64,
+    monitor: Option<&'a dyn Monitor>,
 }
 
 /// A section: the material region and the pieces it is bounded by, with
@@ -64,6 +68,17 @@ impl<'a> Sectioner<'a> {
     /// Prepares every face of every solid of `g`; `tol` is the chord
     /// tolerance of non-circular section curves.
     pub fn new(g: &'a SetupGeometry, tol: f64) -> Result<Sectioner<'a>, String> {
+        Sectioner::watched(g, tol, None)
+    }
+
+    /// As [`Sectioner::new`], looking for a cancel at every face, here and
+    /// in each [`Sectioner::section`]: on a model of thousands of B-spline
+    /// faces either takes seconds (#42).
+    pub fn watched(
+        g: &'a SetupGeometry,
+        tol: f64,
+        monitor: Option<&'a dyn Monitor>,
+    ) -> Result<Sectioner<'a>, String> {
         let mut bodies = Vec::new();
         for b in &g.bodies {
             let BodyGeom::Brep(body) = &b.geom else {
@@ -71,6 +86,7 @@ impl<'a> Sectioner<'a> {
             };
             let mut faces = Vec::new();
             for (fi, f) in body.faces.iter().enumerate() {
+                check(monitor);
                 // The trim polygon stands inside curved edges by up to its
                 // chord. A span of a section between two edge crossings is
                 // kept when its middle is inside, so the chord is kept well
@@ -112,6 +128,7 @@ impl<'a> Sectioner<'a> {
         Ok(Sectioner {
             bodies,
             tol: tol.max(1e-4),
+            monitor,
         })
     }
 
@@ -124,13 +141,19 @@ impl<'a> Sectioner<'a> {
         for b in &self.bodies {
             let tol = Tol::for_machining(b.body.tol_model.max(1e-6), self.tol);
             let crossings: Vec<Vec<Point3>> = (0..b.body.edges.len() as u32)
-                .map(|e| edge_crossings(b.body, e, z))
+                .map(|e| {
+                    if e % EDGE_CHECK == 0 {
+                        check(self.monitor);
+                    }
+                    edge_crossings(b.body, e, z)
+                })
                 .collect();
             // Pieces closer than this are joined; CAD edges can leave their
             // faces by more than the model tolerance, up to about this much.
             let join = (1e3 * b.body.tol_model).max(1e-5);
             let mut pieces = Vec::new();
             for f in &b.faces {
+                check(self.monitor);
                 let s = plane_section(&f.surface, f.uv, &plane, &tol);
                 let curves: Vec<&SectionCurve> = s.curves.iter().filter(|c| !c.tangent).collect();
                 let cuts = cuts(&curves, f, &crossings, &tol, join);

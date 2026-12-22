@@ -119,6 +119,14 @@ fn freeform_is_the_same_on_any_thread_count() {
     }
 }
 
+/// One stretch so long that its samples are worked in chunks, which report
+/// progress as they go (#42).
+#[test]
+fn a_long_spiral_is_the_same_on_any_thread_count() {
+    let t = tp("spiral", "b6", "[passes]\nstepover = 0.5\n");
+    same_on_all_threads(&freeform(), &t, "long spiral b6");
+}
+
 #[test]
 fn analytic_is_the_same_on_any_thread_count() {
     let g = dome();

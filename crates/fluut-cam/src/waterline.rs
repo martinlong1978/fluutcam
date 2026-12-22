@@ -106,8 +106,8 @@ impl<'a> Waterline<'a> {
     }
 
     /// Samples the seed lines. `spacing` is the largest gap between them.
-    /// `steps` counts a step per seed line, per level and per level added
-    /// by [`Waterline::extra_level`], and stops the work when cancelled.
+    /// `steps` counts a step per seed line and per level of
+    /// [`Waterline::levels`], and stops the work when cancelled.
     pub fn new(
         q: &'a SurfaceQuery<'a>,
         region: &'a Region2,
@@ -170,14 +170,11 @@ impl<'a> Waterline<'a> {
             .collect()
     }
 
-    /// The contours of a level the caller adds to the planned ones.
+    /// The contours of a level the caller adds to the planned ones, and
+    /// counts itself.
     pub fn extra_level(&self, z: f64) -> Vec<Contour> {
-        if let Some(s) = self.steps {
-            s.grow(1);
-        }
-        let c = self.level(z);
-        self.tick();
-        c
+        self.check();
+        self.level(z)
     }
 
     fn tick(&self) {

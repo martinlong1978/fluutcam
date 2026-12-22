@@ -10,9 +10,10 @@
 //! bisection. Uncut stretches and the gaps between passes are linked over
 //! (D08 §8.2).
 
-use crate::follow::{LineDrive, Linker, Run, Sampler, setup};
+use crate::follow::{LINK_STEPS, LineDrive, Linker, Run, SAMPLE_STEPS, Sampler, setup};
 use crate::layout::{layout_even, layout_fixed};
 use crate::link::StockFloor;
+use crate::monitor::Share;
 use crate::moves::finish;
 use crate::region::Region2;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
@@ -79,15 +80,27 @@ impl ToolpathType for Parallel {
             tol,
             max_step: 0.5 * tool.radius(),
             monitor: input.monitor,
+            share: None,
         };
-        let runs = parallel_runs(
-            &pl,
+        let lines = lines(
             &region,
             pp.pass_angle_deg,
             stepover,
             p.passes.pass_layout,
             pp.direction,
         );
+        let steps = input.steps(SAMPLE_STEPS + LINK_STEPS);
+        let work = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|&(t0, t1)| pl.work(&l.drive, t0, t1)))
+            .sum();
+        let share = Share::new(&steps, SAMPLE_STEPS, work);
+        let sampler = Sampler {
+            share: Some(&share),
+            ..pl
+        };
+        let runs = line_runs(&sampler, &lines);
+        share.finish();
         let mut diags = std::mem::take(&mut st.diags);
         if runs.is_empty() {
             diags.push(Diagnostic::warning(
@@ -107,6 +120,7 @@ impl ToolpathType for Parallel {
             level_clear: None,
             material_top: input.env.stock_top.max(h.top),
             floor: StockFloor::of(input),
+            steps: Some(&steps),
         };
         let (passes, dropped) = lk.link(&runs);
         if dropped {
@@ -140,6 +154,26 @@ pub(crate) fn parallel_runs(
     layout: PassLayout,
     direction: ParallelDirection,
 ) -> Vec<Run> {
+    line_runs(pl, &lines(region, angle_deg, stepover, layout, direction))
+}
+
+/// One pass: its line, the spans of it inside the region, whether it is cut
+/// along the line and its number.
+struct PassLine {
+    drive: LineDrive,
+    spans: Vec<(f64, f64)>,
+    forward: bool,
+    pass: usize,
+}
+
+/// The lines of [`parallel_runs`], in order.
+fn lines(
+    region: &Region2,
+    angle_deg: f64,
+    stepover: f64,
+    layout: PassLayout,
+    direction: ParallelDirection,
+) -> Vec<PassLine> {
     let ang = angle_deg.to_radians();
     let (sn, cs) = libm::sincos(ang);
     let u = Vec2::new(cs, sn);
@@ -152,10 +186,8 @@ pub(crate) fn parallel_runs(
         PassLayout::Even => layout_even(a, b, stepover),
         PassLayout::FixedFromEdge => layout_fixed(a, b, stepover),
     };
-    // The passes in order, with their spans and direction; their cut runs
-    // are independent: sampled in parallel, joined in pass order.
     let mut k = 0usize;
-    let mut todo = Vec::new();
+    let mut out = Vec::new();
     for off in pos {
         let o = Point2::new(n.x() * off, n.y() * off);
         let spans: Vec<(f64, f64)> = region
@@ -173,24 +205,34 @@ pub(crate) fn parallel_runs(
             ParallelDirection::Climb => false,
         };
         k += 1;
-        todo.push((o, spans, forward, k));
+        out.push(PassLine {
+            drive: LineDrive { o, u },
+            spans,
+            forward,
+            pass: k,
+        });
     }
-    let per_pass: Vec<Vec<Run>> = todo
+    out
+}
+
+/// The cut runs of `lines`. The passes are independent: sampled in
+/// parallel, joined in pass order.
+fn line_runs(pl: &Sampler, lines: &[PassLine]) -> Vec<Run> {
+    let per_pass: Vec<Vec<Run>> = lines
         .par_iter()
-        .map(|(o, spans, forward, k)| {
+        .map(|l| {
             let mut pass_runs = Vec::new();
-            let line = LineDrive { o: *o, u };
-            for (si, &(t0, t1)) in spans.iter().enumerate() {
-                for pts in pl.cut_runs(&line, t0, t1) {
+            for (si, &(t0, t1)) in l.spans.iter().enumerate() {
+                for pts in pl.cut_runs(&l.drive, t0, t1) {
                     pass_runs.push(Run {
                         pts,
-                        pass: *k,
+                        pass: l.pass,
                         span: si,
                         level: false,
                     });
                 }
             }
-            if !forward {
+            if !l.forward {
                 pass_runs.reverse();
                 for r in &mut pass_runs {
                     r.pts.reverse();

@@ -14,7 +14,7 @@ use crate::drive::is_horizontal_plane;
 use crate::follow::{Linker, Run, Sampler, Setup, merge, setup};
 use crate::layout::levels;
 use crate::link::StockFloor;
-use crate::monitor::Steps;
+use crate::monitor::{Share, Steps};
 use crate::moves::finish;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
 use crate::waterline::{End, WPoint, Waterline};
@@ -56,7 +56,7 @@ impl ToolpathType for Contour {
             runs,
             lost,
             outlines,
-        } = settings.runs(&st, input, &wl);
+        } = settings.runs(&st, input, &wl, &steps);
         let mut diags = std::mem::take(&mut st.diags);
         if lost {
             diags.push(loop_open());
@@ -76,6 +76,7 @@ impl ToolpathType for Contour {
             diags,
             "contour",
             Some(&clear),
+            None,
             None,
         );
         steps.tick();
@@ -166,8 +167,8 @@ pub(crate) fn waterline<'a>(
     Waterline::new(&st.q, region, tol, 0.5 * r, 0.5 * r, Some(steps))
 }
 
-/// The steps of a waterline type: the seed lines, the levels and the
-/// linking (levels a scallop height adds are counted as they come).
+/// The steps of a waterline type: the seed lines, the levels, those a
+/// scallop height may add ([`Levels::added_steps`]) and the linking.
 pub(crate) fn waterline_steps<'a>(
     st: &Setup,
     input: &'a StrategyInput,
@@ -175,12 +176,17 @@ pub(crate) fn waterline_steps<'a>(
     region: &crate::Region2,
 ) -> Steps<'a> {
     let r = input.tool.radius();
-    let n = Waterline::seed_lines(region, 0.5 * r) + levels.zs(st).len() as u64 + 1;
+    let zs = levels.zs(st);
+    let n = Waterline::seed_lines(region, 0.5 * r)
+        + zs.len() as u64
+        + levels.added_steps(st, input, &zs)
+        + 1;
     Steps::new(input.monitor, 0, n)
 }
 
 /// Links runs and builds the result, with `cam.<ty>.lead.dropped`.
-/// `retract` overrides the linking policy.
+/// `retract` overrides the linking policy. The linking gives `steps`, if
+/// any, [`crate::follow::LINK_STEPS`] steps.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn link_runs(
     st: &Setup,
@@ -191,6 +197,7 @@ pub(crate) fn link_runs(
     ty: &str,
     level_clear: Option<&(dyn Fn(Point3, Point3) -> bool + Sync)>,
     retract: Option<RetractPolicy>,
+    steps: Option<&Steps>,
 ) -> Result<Generated, CamError> {
     let p = &st.params;
     let h = st.heights;
@@ -203,6 +210,7 @@ pub(crate) fn link_runs(
         tol,
         max_step: 0.5 * input.tool.radius(),
         monitor: input.monitor,
+        share: None,
     };
     let lk = Linker {
         pl: &pl,
@@ -216,6 +224,7 @@ pub(crate) fn link_runs(
         level_clear,
         material_top: input.env.stock_top.max(h.top),
         floor: StockFloor::of(input),
+        steps,
     };
     let (passes, dropped) = lk.link(runs);
     if dropped {
@@ -258,7 +267,38 @@ struct Traced {
     gap: Option<f64>,
 }
 
+/// The units of progress of refining the gap between two levels; halved
+/// with the gap, which is halved at most seven times.
+const GAP: u64 = 1 << 10;
+
 impl Levels {
+    /// With a scallop height: √(8rh), which a gap times sin β should not
+    /// exceed, and the smallest gap that is halved no more.
+    fn refinement(&self, st: &Setup, input: &StrategyInput) -> Option<(f64, f64)> {
+        let k = (8.0 * input.tool.corner_radius() * self.scallop_height?).sqrt();
+        let tol = st.params.passes.machining_tolerance;
+        Some((k, tol.max(self.step_down / 64.0)))
+    }
+
+    /// The steps set aside for the levels a scallop height adds between
+    /// `zs`. How many it adds depends on the contours, so this is the number
+    /// upright walls get, at least one a gap; [`Levels::runs`] fills them
+    /// however many there are.
+    fn added_steps(&self, st: &Setup, input: &StrategyInput, zs: &[f64]) -> u64 {
+        let Some((k, gmin)) = self.refinement(st, input) else {
+            return 0;
+        };
+        let added = |g: f64| {
+            let (mut g, mut n) = (g, 1);
+            while g > gmin && g > k && n < 128 {
+                g *= 0.5;
+                n *= 2;
+            }
+            (n - 1).max(1)
+        };
+        zs.windows(2).map(|w| added(w[0] - w[1])).sum()
+    }
+
     /// Cutting levels, top first: even steps no larger than `step_down`
     /// between `top`, the flats in (bottom, top] and `bottom`.
     fn zs(&self, st: &Setup) -> Vec<f64> {
@@ -300,8 +340,15 @@ impl Levels {
         p.drive && p.slope >= self.min_slope - eps && p.slope <= self.max_slope + eps
     }
 
-    /// The cut runs of every level in machining order.
-    pub fn runs(&self, st: &Setup, input: &StrategyInput, wl: &Waterline) -> LevelRuns {
+    /// The cut runs of every level in machining order. `steps` are those of
+    /// [`waterline_steps`], which `wl` counts the planned levels in.
+    pub fn runs(
+        &self,
+        st: &Setup,
+        input: &StrategyInput,
+        wl: &Waterline,
+        steps: &Steps,
+    ) -> LevelRuns {
         let tol = st.params.passes.machining_tolerance;
         let zs = self.zs(st);
         let mut traced: Vec<Traced> = zs
@@ -313,13 +360,20 @@ impl Levels {
                 gap: None,
             })
             .collect();
-        if let Some(sh) = self.scallop_height {
-            let k = (8.0 * input.tool.corner_radius() * sh).sqrt();
-            let gmin = tol.max(self.step_down / 64.0);
+        if let Some((k, gmin)) = self.refinement(st, input) {
+            let gaps = traced.len().saturating_sub(1) as u64;
+            let share = Share::new(steps, self.added_steps(st, input, &zs), gaps * GAP);
+            let refine = Refine {
+                wl,
+                k,
+                gmin,
+                share: &share,
+            };
             let mut added = Vec::new();
             for w in traced.windows(2) {
-                self.refine(wl, &w[0], &w[1], k, gmin, &mut added);
+                self.refine(&refine, &w[0], &w[1], GAP, &mut added);
             }
+            share.finish();
             traced.extend(added);
             traced.sort_by(|a, b| b.z.total_cmp(&a.z));
         }
@@ -382,18 +436,12 @@ impl Levels {
     }
 
     /// Adds levels between `a` (upper) and `b` where a cut point at either
-    /// has sin β · k < gap, halving until the gap is ≤ `gmin`.
-    fn refine(
-        &self,
-        wl: &Waterline,
-        a: &Traced,
-        b: &Traced,
-        k: f64,
-        gmin: f64,
-        out: &mut Vec<Traced>,
-    ) {
-        let g = a.z - b.z;
-        if g <= gmin {
+    /// has sin β · k < gap, halving until the gap is ≤ `gmin`. The gap is
+    /// `units` of progress, counted where it is halved no more.
+    fn refine(&self, r: &Refine, a: &Traced, b: &Traced, units: u64, out: &mut Vec<Traced>) {
+        let (k, g) = (r.k, a.z - b.z);
+        if g <= r.gmin {
+            r.share.add(units);
             return;
         }
         let needs = |t: &Traced| {
@@ -404,18 +452,28 @@ impl Levels {
             })
         };
         if !needs(a) && !needs(b) {
+            r.share.add(units);
             return;
         }
         let zm = 0.5 * (a.z + b.z);
         let m = Traced {
             z: zm,
-            contours: wl.extra_level(zm),
+            contours: r.wl.extra_level(zm),
             gap: Some(g),
         };
-        self.refine(wl, a, &m, k, gmin, out);
-        self.refine(wl, &m, b, k, gmin, out);
+        self.refine(r, a, &m, units / 2, out);
+        self.refine(r, &m, b, units / 2, out);
         out.push(m);
     }
+}
+
+/// What [`Levels::refine`] needs at every gap.
+struct Refine<'a> {
+    wl: &'a Waterline<'a>,
+    /// As [`Levels::refinement`] gives them.
+    k: f64,
+    gmin: f64,
+    share: &'a Share<'a>,
 }
 
 /// The cut runs of one contour of one level.

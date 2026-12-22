@@ -66,10 +66,24 @@ impl ToolpathType for Trace {
         } else {
             Vec::new()
         };
+        let steps = |top: f64, bottom: f64| {
+            levels(
+                top,
+                bottom,
+                t.step_down,
+                t.depth_count.map(|n| n.max(1) as usize),
+            )
+        };
+        // Heights mode: absolute Zs. Curve mode: offsets below the curve.
+        let zs = if curve {
+            steps(0.0, -t.curve_depth)
+        } else {
+            steps(h.top, h.bottom)
+        };
         // Passes per chain: the projected chain offset to the side.
         let mut per_chain: Vec<Vec<(Path2, Turn)>> = Vec::new();
         // Steps: the offsets of each chain, its levels, then the linking.
-        let prog = input.steps(chains.len() as u64 + 1);
+        let prog = input.steps((chains.len() * (1 + zs.len()) + 1) as u64);
         for ch in &chains {
             prog.tick();
             let d = t.side_offset;
@@ -110,21 +124,6 @@ impl ToolpathType for Trace {
             }
             per_chain.push(v);
         }
-        let steps = |top: f64, bottom: f64| {
-            levels(
-                top,
-                bottom,
-                t.step_down,
-                t.depth_count.map(|n| n.max(1) as usize),
-            )
-        };
-        // Heights mode: absolute Zs. Curve mode: offsets below the curve.
-        let zs = if curve {
-            steps(0.0, -t.curve_depth)
-        } else {
-            steps(h.top, h.bottom)
-        };
-        prog.grow((chains.len() * zs.len()) as u64);
         let mut below = false;
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
