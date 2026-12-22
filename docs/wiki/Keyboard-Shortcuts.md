@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-On macOS, use **Cmd** where this page says **Ctrl**.
+On macOS, use **Cmd** where this page says **Ctrl**. These are the keys FluutCAM starts with; you can [change them](#changing-the-shortcuts).
 
 ## Project
 
@@ -16,9 +16,22 @@ On macOS, use **Cmd** where this page says **Ctrl**.
 
 - The shortcuts that open a file dialog do nothing while a dialog is already open.
 - Save, Save as and Import need an open project.
-- While you type in a text box, **Ctrl+Z** and **Ctrl+Y** are left to the text box: they undo and redo the typing, not the project.
+- While you type in a text box, the keys the box needs are left to it: **Ctrl+Z** and **Ctrl+Y** undo and redo the typing, not the project. The same holds for any key without **Ctrl**, and for **Ctrl+A** and the arrow, **Home**, **End**, **Backspace** and **Del** chords.
 - While the Machines window or the Tools window is open, **Ctrl+Z** and **Ctrl+Y** undo and redo the changes in its form, not the project ([Machines and posts](Machines-and-Posts), [Tools](Tools#the-tools-window)).
 - A shortcut does nothing when its button is greyed out.
+
+## Changing the shortcuts
+
+**Keyboard shortcuts** in the **Keyboard** group of the **Library** stage (or the command palette) opens a window that lists every command with its keys. Type in the box at the top to narrow the list by name or by key.
+
+- **Change**, then press the new keys. **Esc** cancels. The command then has these keys only: a second default such as **Ctrl+Shift+Z** for Redo no longer applies.
+- **Remove** leaves the command with no key.
+- **Default** puts that command's own keys back. **Reset all to defaults** does so for every command.
+- If another command has the keys, the window says which, and nothing changes until you choose. **Use it for …** moves the keys to your command, and the other one loses them.
+- Some keys cannot be given away: copy, cut and paste; **Esc**, **Tab**, **Enter**, **Space** and the arrows without **Ctrl**; **Ctrl** with plus, minus or zero, which size the window; and **Ctrl+K**, which opens the command palette.
+- A key without **Ctrl** does nothing while you type, rename or pick.
+
+Your changes are kept in the settings file (see [Settings and updates](Settings-and-Updates)) and apply to every project. Tooltips and the palette show your keys.
 
 ## Command palette
 
@@ -32,6 +45,8 @@ On macOS, use **Cmd** where this page says **Ctrl**.
 - A command that acts on the selection acts on the selection at the moment you open the palette. It is the same command, with the same name, keys and undo step, as the ribbon button, so it does the same thing.
 - The palette does not open over a question of the window, such as the unsaved-changes question. While it is open, the other shortcuts do nothing.
 - **Base on…** is listed once for each Setup it can use: **Base on Setup 1**.
+
+**Going to an object.** Type the name of a Setup, a toolpath, a fixture, a model, a body or a tool of a library, and the list also has **Go to …** rows, after the commands that match as well. Each says what it is and where: **Toolpath in Setup 1**. Two things that read the same are told apart, for example by their number in the list. Choosing one selects it, switches to its stage and scrolls the Browser to it: a Setup or fixture to **Setup**, a toolpath to **Toolpaths**, a model or body to **Model**. A fixture selects the Setup that lists it and points at its fixtures in the inspector. A tool opens the Tools window at that tool.
 
 ## Viewport
 
@@ -62,4 +77,4 @@ F2 and Del do nothing while you type in a box, while you rename, or in pick mode
 | **Esc** | Closes an open list |
 | **Enter** | In a number box in the inspector: applies the value |
 
-The title bar's unit badge has no shortcut. The **Ctrl+K** palette lists every command with its keys. There are no other shortcuts yet, and you cannot change them. The ribbon buttons show their shortcut in their tooltips.
+The title bar's unit badge has no shortcut. The **Ctrl+K** palette lists every command with its keys, and the **Keyboard shortcuts** window changes them. The ribbon buttons show their shortcut in their tooltips.
