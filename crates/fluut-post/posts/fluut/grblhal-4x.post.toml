@@ -1,0 +1,19 @@
+# grblHAL with a rotary A axis along X (#37; spec 05 §5.2.1 mixins). The axis
+# comes from the build (N_AXIS).
+format  = "fluut.post/1"
+id      = "fluut/grblhal-4x"
+version = "1.0"
+name    = "grblHAL, 4 axes"
+extends = "fluut/grblhal@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# A must be marked rotary ($376), or grblHAL scales it by 25.4 in an inch
+# (G20) program. The controller takes A as written, with no wrapping.
+[blocks.header]
+mode  = "append"
+lines = [{ id = "rotary", line = "(Rotary A: it must be a rotary axis in $376 of grblHAL)" }]

@@ -78,6 +78,18 @@ fn the_reference_suite_cuts_at_the_feed_it_means() {
     }
 }
 
+/// The grblHAL and FluidNC posts with the A axis (#37).
+#[test]
+fn the_grbl_family_cuts_at_the_feed_it_means() {
+    for id in ["fluut/grblhal-4x", "fluut/fluidnc-4x"] {
+        let r = resolve_post(&builtin_store(), &DefRef::parse(id).unwrap(), None).unwrap();
+        let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
+        let job = reference_job(SuiteOptions::for_post(&cp), Provenance::default());
+        let out = post(&job, &cp).unwrap();
+        check(&format!("reference, {id}"), &job, &out, 'A');
+    }
+}
+
 /// Cuts through `to` (X, radius, A) at `feed`, in the reference suite's
 /// rotary Setup.
 fn cuts(feed: f64, from: [f64; 3], to: &[[f64; 3]]) -> PostJob {

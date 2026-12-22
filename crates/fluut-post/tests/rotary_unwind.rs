@@ -22,9 +22,13 @@ use rotary_time::read;
 use std::sync::Arc;
 
 fn leaf(extra: &str) -> CompiledPost {
+    leaf_of("fluut/linuxcnc", extra)
+}
+
+fn leaf_of(base: &str, extra: &str) -> CompiledPost {
     let mut s = builtin_store();
     s.insert_toml(&format!(
-        "id = 'test/u'\nversion = '1.0'\nextends = 'fluut/linuxcnc@1'\n\
+        "id = 'test/u'\nversion = '1.0'\nextends = '{base}@1'\n\
          mixins = ['fluut/mixin/rotary-a@1']\n{extra}"
     ))
     .unwrap();
@@ -192,6 +196,20 @@ fn of_toolpath(out: &PostOutput, t: usize) -> Vec<Word> {
 /// The word that positions the axis at the start of toolpath `t`.
 fn first_of(out: &PostOutput, t: usize) -> Word {
     of_toolpath(out, t).remove(0)
+}
+
+/// The same on the grblHAL and FluidNC posts (#37): large angles as they
+/// stand, then the short way.
+#[test]
+fn the_grbl_family_takes_the_nearest_angle_after_a_spiral() {
+    for base in ["fluut/grblhal", "fluut/fluidnc"] {
+        let mut j = job(false);
+        continuous(&mut j);
+        let out = post(&j, &leaf_of(base, "")).unwrap_or_else(|e| panic!("{base}: {e}"));
+        let next = first_of(&out, 1);
+        assert!((next.a - 31320.0).abs() <= 180.0, "{base}: `{}`", next.text);
+        assert!(same_on_part(next.a, 270.0), "{base}: `{}`", next.text);
+    }
 }
 
 #[test]

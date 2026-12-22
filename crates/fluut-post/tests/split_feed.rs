@@ -133,11 +133,15 @@ fn run(
     check(name, &job, &cp, &out, rotary);
 }
 
-const POSTS: [&str; 4] = [
+const POSTS: [&str; 8] = [
     "fluut/gcode@1",
     "fluut/grbl@1",
     "fluut/linuxcnc@1",
     "fluut/linuxcnc-4x@1",
+    "fluut/grblhal@1",
+    "fluut/grblhal-4x@1",
+    "fluut/fluidnc@1",
+    "fluut/fluidnc-4x@1",
 ];
 
 #[test]
@@ -162,23 +166,24 @@ fn each_file_of_a_split_rotary_program_in_g93_has_its_feed() {
             if inch {
                 mixins.push("fluut/mixin/inch@1");
             }
-            let name = format!("linuxcnc rotary split, {feeds:?}, inch {inch}");
-            run(
-                &name,
-                "fluut/linuxcnc@1",
-                &mixins,
-                Some('A'),
-                feeds,
-                None,
-                true,
-            );
+            for base in ["fluut/linuxcnc@1", "fluut/grblhal@1", "fluut/fluidnc@1"] {
+                let name = format!("{base} rotary split, {feeds:?}, inch {inch}");
+                run(&name, base, &mixins, Some('A'), feeds, None, true);
+            }
         }
     }
 }
 
 #[test]
 fn each_file_of_a_program_with_one_file_per_tool_has_its_feed() {
-    for base in ["fluut/gcode@1", "fluut/grbl@1", "fluut/linuxcnc@1"] {
+    let bases = [
+        "fluut/gcode@1",
+        "fluut/grbl@1",
+        "fluut/linuxcnc@1",
+        "fluut/grblhal@1",
+        "fluut/fluidnc@1",
+    ];
+    for base in bases {
         for feeds in [Feeds::Reference, Feeds::Equal, Feeds::Different] {
             let name = format!("{base} one file per tool, {feeds:?}");
             let style = Some(ToolChangeStyle::OneFilePerTool);

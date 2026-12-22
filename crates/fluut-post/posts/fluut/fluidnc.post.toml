@@ -1,0 +1,36 @@
+# FluidNC (#37). Grbl's parser with more work offsets, more axes and M6 by
+# the machine's config file; no canned cycles (D18). What depends on the
+# config file is off here; a machine or a post of your own switches it on (see
+# the wiki page for these controllers).
+format  = "fluut.post/1"
+id      = "fluut/fluidnc"
+version = "1.0"
+name    = "FluidNC"
+extends = "fluut/grbl@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# A line buffer of 256 characters, its end included (D18).
+[output]
+max_line_length = 255
+
+# The highest N is not documented: the RS-274/NGC one.
+[line_numbering]
+maximum = 99999
+
+# Nine work offsets; G59.4 and up are rejected (D18).
+[work_offsets]
+codes = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"]
+
+# M6 runs the spindle's atc section or m6_macro of the config file. With
+# neither, FluidNC only notes the tool number and goes on.
+[tool_change]
+styles  = ["one_file_per_tool", "pause", "m6_touch_off"]
+m6_note = "FluidNC changes a tool on M6 only with an atc section or an m6_macro in the machine's config file. Without one it notes the tool number and cuts on with the old tool. Choose this only when yours stops for the change and measures the new tool."
+
+[blocks.tool_change]
+mode  = "replace"
+lines = [{ id = "comment", line = "([TOOLNAME])" }, { id = "change", line = "T[T] M6" }]
