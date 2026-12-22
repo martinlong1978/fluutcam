@@ -2486,12 +2486,16 @@ fn the_spindle_does_not_start_again_only_to_stop() {
     let starts = |l: &[String]| l.iter().filter(|x| x.starts_with("M3 ")).count();
     let stop = MarkerKind::Stop;
     // The end of the program, and a change of tool.
-    let l = post_all(vec![toolpath("A", 1, ends_with(&[stop.clone()]))]);
+    let l = post_all(vec![toolpath(
+        "A",
+        1,
+        ends_with(std::slice::from_ref(&stop)),
+    )]);
     assert_eq!(starts(&l), 1, "{l:?}");
     let i = l.iter().position(|x| x == "M0").unwrap();
     assert_eq!(l[i + 1], "M5", "{l:?}");
     let l = post_all(vec![
-        toolpath("A", 1, ends_with(&[stop.clone()])),
+        toolpath("A", 1, ends_with(std::slice::from_ref(&stop))),
         toolpath("B", 2, pocket()),
     ]);
     assert_eq!(starts(&l), 2, "{l:?}");
@@ -2499,7 +2503,7 @@ fn the_spindle_does_not_start_again_only_to_stop() {
     assert_eq!(l[i + 1], "M5", "{l:?}");
     // The next toolpath has the same tool and speed: before its first move.
     let l = post_all(vec![
-        toolpath("A", 1, ends_with(&[stop.clone()])),
+        toolpath("A", 1, ends_with(std::slice::from_ref(&stop))),
         toolpath("B", 1, pocket()),
     ]);
     assert_eq!(starts(&l), 2, "{l:?}");

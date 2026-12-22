@@ -1092,7 +1092,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Steps:**
   1. Click **Posts** on the Library tab.
   2. Read the list, and the details of each of "RS-274/NGC G-code" and the project's "LinuxCNC, 4 axes" (`shop/linuxcnc-4x@1`).
-- **Expected:** The list has the built-in posts ([Machines and posts](Machines-and-Posts#built-in-posts): `fluut/fluidnc`, `fluut/gcode`, `fluut/grbl`, `fluut/grblhal` and so on, the 4-axis ones too) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
+- **Expected:** The list has the built-in posts ([Machines and posts](Machines-and-Posts#built-in-posts): `fluut/centroid`, `fluut/fluidnc`, `fluut/gcode`, `fluut/grbl`, `fluut/grblhal` and so on, the 4-axis ones too) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
 - [ ] Pass
 
 ### UAT-PST-75 A built-in post is read-only and copied

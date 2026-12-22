@@ -244,7 +244,7 @@ fn the_window_keeps_a_row_selected_and_fills_the_rename_field() {
     w.show();
     w.sync(&rows);
     assert_eq!(w.selected.as_deref(), Some("fluut/centroid"));
-    assert_eq!(w.rename_text, "FluidNC");
+    assert_eq!(w.rename_text, "Centroid CNC12");
     let mine = named(&rows, "shop/mine", LayerKind::Project);
     w.select(&mine.key);
     w.sync(&rows);
