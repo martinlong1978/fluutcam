@@ -1428,7 +1428,7 @@ impl State {
                 for b in &broken_picks {
                     push_unique(&mut diags, b.diagnostic(&t.name));
                 }
-                let result = self.session.result(&t.id);
+                let result = self.session.result_for(hash);
                 let has_error = diags.iter().any(|d| d.severity == Severity::Error)
                     || report.is_some_and(|r| r.state == JobState::Failed);
                 let st = if !t.is_enabled() {
@@ -1444,7 +1444,7 @@ impl State {
                     }
                 } else if has_error {
                     ToolpathStatus::Error
-                } else if self.session.last_result(&t.id).is_some() {
+                } else if self.session.old_result(&t.id).is_some() {
                     ToolpathStatus::Stale
                 } else {
                     ToolpathStatus::NotCalculated
@@ -1452,7 +1452,8 @@ impl State {
                 let (seen, drawn) = match st {
                     ToolpathStatus::Done | ToolpathStatus::Warning => (result, &mut paths),
                     ToolpathStatus::Stale | ToolpathStatus::Broken => {
-                        (self.session.last_result(&t.id), &mut stale_paths)
+                        let old = || self.session.old_result(&t.id);
+                        (result.or_else(old), &mut stale_paths)
                     }
                     _ => (None, &mut paths),
                 };

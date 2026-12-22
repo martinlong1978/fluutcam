@@ -1224,7 +1224,12 @@ impl Session {
     /// The cached result of a toolpath, if its inputs have not changed.
     pub fn result(&self, toolpath: &str) -> Option<Arc<ToolpathResult>> {
         let h = self.graph();
-        let hash = h.hash(&NodeId::Result(toolpath.to_owned()))?;
+        self.result_for(h.hash(&NodeId::Result(toolpath.to_owned()))?)
+    }
+
+    /// The result for `hash`, a result node's of [`Session::graph`]: as
+    /// [`Session::result`], for many toolpaths of one graph.
+    pub fn result_for(&self, hash: &str) -> Option<Arc<ToolpathResult>> {
         self.cache.get(hash).map(|c| c.result.clone())
     }
 
