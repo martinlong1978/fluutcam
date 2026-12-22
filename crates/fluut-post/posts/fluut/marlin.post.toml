@@ -48,7 +48,7 @@ choices = ["prompt", "rpm"]
 default = "prompt"
 label   = "Spindle"
 choice_labels = { prompt = "I switch it (M0 asks)", rpm = "M3 S in rev/min" }
-help    = "I switch it: the program stops with M0 and a message where the spindle must start or stop. M3 S in rev/min: only for a firmware built with SPINDLE_FEATURE and with CUTTER_POWER_UNIT set to RPM. With another unit the spindle turns at a wrong speed, and without SPINDLE_FEATURE it does not start."
+help    = "I switch it: the program stops with M0 and a message where the spindle must start or stop. Send M0 alone first: a firmware with neither a display nor EMERGENCY_PARSER ignores it, and would cut with the spindle off. M3 S in rev/min: only for a firmware built with SPINDLE_FEATURE and with CUTTER_POWER_UNIT set to RPM. With another unit the spindle turns at a wrong speed, and without SPINDLE_FEATURE it does not start."
 
 # G54 needs the build option CNC_COORDINATE_SYSTEMS. There, G54 leaves the
 # zero that G92 set before it, so it is written only where it is asked for.
@@ -134,6 +134,7 @@ message_codes        = ["M0"]
 # inches over this one stops, until it changes this line to [UNITS].
 [blocks.header]
 lines = [
+  { id = "check", when = "option.spindle_control == 'prompt'", line = ";First check that M0 makes this firmware wait. If it does not, the spindle stays off" },
   { id = "units", line = "G21" },
   { id = "modes", line = "G90" },
 ]

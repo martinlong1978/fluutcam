@@ -2,9 +2,10 @@
 ;Project: Reference suite
 ;Post: fluut/marlin
 ;Layers: fluut/gcode@1.10, fluut/marlin@1.0
-;Post hash: sha256:3233da95f18f19259d4a338d42f45330785988756cac25308b50e7cd58ca6a39
+;Post hash: sha256:8a12b724f015fa704fc1766ccc41672fbb239ebef5e19a0bf452d55f2593b7e7
 ;Tool 3 of 3: T1 6 mm flat
 ;Follows T2: 5 mm drill
+;First check that M0 makes this firmware wait. If it does not, the spindle stays off
 G21
 G90
 ;Setup: Top
