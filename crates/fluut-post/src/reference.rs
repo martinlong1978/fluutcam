@@ -30,6 +30,9 @@ pub struct SuiteOptions {
     /// The Setups use G54, G55 and G56; else all use G54, for a post that
     /// writes no other offset (#82).
     pub several_offsets: bool,
+    /// The wrapped toolpath stays within one turn, for a post that refuses a
+    /// larger angle (`dialect.max_angle`, #36); else it turns 1.5 times.
+    pub one_turn: bool,
 }
 
 impl SuiteOptions {
@@ -42,6 +45,11 @@ impl SuiteOptions {
             several_offsets: ["G55", "G56"]
                 .iter()
                 .all(|o| cp.post.work_offsets.find(o).is_some()),
+            one_turn: cp
+                .post
+                .dialect
+                .as_ref()
+                .is_some_and(|d| d.max_angle > 0.0 && d.max_angle < WRAP_END),
         }
     }
 }
@@ -329,13 +337,21 @@ fn side_pocket() -> Arc<ToolpathResult> {
     p.finish()
 }
 
+/// Where the wrapped toolpath ends, degrees.
+const WRAP_END: f64 = 540.0;
+
 /// Rotary moves without and with X motion.
-fn wrap() -> Arc<ToolpathResult> {
+fn wrap(one_turn: bool) -> Arc<ToolpathResult> {
+    let (first, last) = if one_turn {
+        (180.0, 360.0)
+    } else {
+        (360.0, WRAP_END)
+    };
     let mut p = PathBuilder::new(0.0, 0.0, 30.0, Some(0.0));
     p.rapid(0.0, 0.0, 15.0)
         .plunge(10.0)
-        .rotary(360.0, 0.0, 10.0)
-        .rotary(540.0, 20.0, 10.0)
+        .rotary(first, 0.0, 10.0)
+        .rotary(last, 20.0, 10.0)
         .retract(30.0);
     p.finish()
 }
@@ -432,7 +448,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
                 20000.0,
                 Coolant::Off,
                 feeds(1000.0, 300.0),
-                wrap(),
+                wrap(opts.one_turn),
             )],
         });
     }

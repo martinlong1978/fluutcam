@@ -2051,7 +2051,7 @@ fn a_code_the_controller_does_not_accept_stops_posting() {
         "{err}"
     );
     assert!(
-        err.contains("\n  The program: line 7: G17 G40 G49 G80 G90 G94\n"),
+        err.contains("\n  The program: line 7: G17 G40 G49 G80 G90 G91.1 G94 G97\n"),
         "{err}"
     );
     assert!(err.contains("\n  Setup \"Top\", toolpath \""), "{err}");

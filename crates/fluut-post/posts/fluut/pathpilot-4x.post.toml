@@ -1,0 +1,31 @@
+# Tormach PathPilot with a rotary A axis parallel to X (#36).
+format  = "fluut.post/1"
+id      = "fluut/pathpilot-4x"
+version = "1.0"
+name    = "Tormach PathPilot mill, 4 axes"
+extends = "fluut/pathpilot@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# Tormach documents A in degrees with G0 and G1, and inverse time (G93) for
+# cuts that move an axis while A turns (D18). It does not say what
+# PathPilot does with an angle beyond 360 degrees, which a spiral needs, so
+# posting stops there. A post for a machine that is known to take such
+# angles as written sets this to 0, no limit.
+[dialect]
+max_angle = 360
+
+# No G30 before a tool change here. Tormach allows an A in the G30
+# position, so G30 could turn the axis, and the next toolpath of an indexed
+# Setup does not say its angle again. The tool only goes up.
+[options.clear_before_tool_change]
+label = "Go up before a tool change"
+help  = "Before each M6, the tool goes up to the machine's Z zero (G53 G0 Z0). FluutCAM does not write G30 in this post, since it could also turn the A axis. Turn this off to change tools where the last toolpath ended."
+
+[blocks.tool_change]
+mode        = "patch"
+remove_line = ["g30"]

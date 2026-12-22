@@ -418,7 +418,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   1. Run `fluut post boss.fluut --post user/mine -o out.nc` and look at the exit status and the folder.
   2. Open `boss.fluut` in the window, choose `user/mine` in the Post stage's list and click **Post**; confirm the save dialog. Click the row in the window that opens.
   3. Delete the `[dialect]` section and its line, and run step 1 again.
-- **Expected:** Step 1: exit status 1, no `out.nc`, and one error, `error post.dialect: cannot post: the controller does not accept G40: it is not in the post's dialect.g_codes (N lines)`, where N is one more than the number of toolpaths. Below it, one line each: first `The program: line 7: G17 G40 G49 G80 G90 G94` (LinuxCNC's own header), then `Setup "Top", toolpath "…": line …: G40` for each toolpath, ten at most, then `and … more lines` if there are more. Step 2: no file is written; the status bar shows `Failed: cannot post: the controller does not accept G40: …`, and a **Cannot post** window has one row, which opens to the same lines. **Close** closes it. Step 3: exit status 0, and `out.nc` has the line `G40` at the start of each toolpath.
+- **Expected:** Step 1: exit status 1, no `out.nc`, and one error, `error post.dialect: cannot post: the controller does not accept G40: it is not in the post's dialect.g_codes (N lines)`, where N is one more than the number of toolpaths. Below it, one line each: first `The program: line 7: G17 G40 G49 G80 G90 G91.1 G94 G97` (LinuxCNC's own header), then `Setup "Top", toolpath "…": line …: G40` for each toolpath, ten at most, then `and … more lines` if there are more. Step 2: no file is written; the status bar shows `Failed: cannot post: the controller does not accept G40: …`, and a **Cannot post** window has one row, which opens to the same lines. **Close** closes it. Step 3: exit status 0, and `out.nc` has the line `G40` at the start of each toolpath.
 - [ ] Pass
 
 ### UAT-PST-32 A work offset, or a code another key declares
@@ -600,7 +600,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 - **Steps:**
   1. Run `fluut post boss.fluut --post user/short -o out.ngc` and look at the folder.
   2. Change `20` to `60` and run step 1 again.
-- **Expected:** Step 1: exit status 1, no `out.ngc`, and one error, `error post.dialect: cannot post: a line is longer than the 20 characters the controller reads (output.max_line_length), with its comments shortened or left out (2 lines)`, with the two lines below it: `The program: line 15: G17 G40 G49 G80 G90 G94` and `Setup "Top", toolpath "Profile outside": line …: G2 X48.5 Y30 I0 J-8.5`. Step 2: exit status 0 and no post warning; no line is longer than 60 characters, and the post's layers and its hash go on over more than one comment line at the top.
+- **Expected:** Step 1: exit status 1, no `out.ngc`, and one error, `error post.dialect: cannot post: a line is longer than the 20 characters the controller reads (output.max_line_length), with its comments shortened or left out (2 lines)`, with the two lines below it: `The program: line 15: G17 G40 G49 G80 G90 G91.1 G94 G97` and `Setup "Top", toolpath "Profile outside": line …: G2 X48.5 Y30 I0 J-8.5`. Step 2: exit status 0 and no post warning; no line is longer than 60 characters, and the post's layers and its hash go on over more than one comment line at the top.
 - [ ] Pass
 
 ### UAT-PST-42 Names with other characters and parentheses
@@ -693,7 +693,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   3. Change `"blend"` to `"none"` and run step 1 again.
   4. Change `"none"` to `"fast"` and run step 1 again.
   5. Change `"fast"` back to `"blend"`. Open `boss.fluut` in the window, open the **Machines** window, change the machine's name and save it. Then look at the machine file.
-- **Expected:** Step 1: `G61.1` is on the line after `G17 G40 G49 G80 G90 G94`, and there is no `G64`. Step 2: that line is `G64 P0.05`. Step 3: the program has neither. None of these steps gives a post warning. Step 4: the command fails, and the error says `options.path_control.value must be one of none, exact_stop, blend`. Step 5: the file still has both lines under `[post_overrides]`.
+- **Expected:** Step 1: `G61.1` is on the line after `G17 G40 G49 G80 G90 G91.1 G94 G97`, and there is no `G64`. Step 2: that line is `G64 P0.05`. Step 3: the program has neither. None of these steps gives a post warning. Step 4: the command fails, and the error says `options.path_control.value must be one of none, exact_stop, blend`. Step 5: the file still has both lines under `[post_overrides]`.
 - [ ] Pass
 
 ### UAT-PST-46 Path control the controller does not have
@@ -715,7 +715,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
      tolerance = "none"
      ```
   4. Change the machine's option to `"exact_stop"` and run step 3 again.
-- **Expected:** Step 1: exit status 0, no `G61` or `G64` in the program, and the warning `warning: post: path control left out: 1 time`, with a line that says `the controller has no blending (path_control.codes does not list G64)`. Step 2: the window has the row "path control left out: 1 time", and it opens to the same reason. Step 3: the line after `G17 G40 G49 G80 G90 G94` is `G64` alone, and the warning is `blend tolerance left out: 1 time`, with a line that names the 0.05 mm asked for. Step 4: that line is `G61`, with no post warning.
+- **Expected:** Step 1: exit status 0, no `G61` or `G64` in the program, and the warning `warning: post: path control left out: 1 time`, with a line that says `the controller has no blending (path_control.codes does not list G64)`. Step 2: the window has the row "path control left out: 1 time", and it opens to the same reason. Step 3: the line after `G17 G40 G49 G80 G90 G91.1 G94 G97` is `G64` alone, and the warning is `blend tolerance left out: 1 time`, with a line that names the 0.05 mm asked for. Step 4: that line is `G61`, with no post warning.
 - [ ] Pass
 
 ### UAT-PST-47 Arcs with a radius, split at the controller's limit
@@ -1092,7 +1092,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Steps:**
   1. Click **Posts** on the Library tab.
   2. Read the list, and the details of each of "RS-274/NGC G-code" and the project's "LinuxCNC, 4 axes" (`shop/linuxcnc-4x@1`).
-- **Expected:** The list has the four built-in posts (`fluut/gcode`, `fluut/grbl`, `fluut/linuxcnc`, `fluut/linuxcnc-4x`) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
+- **Expected:** The list has the built-in posts (`fluut/gcode`, `fluut/grbl`, `fluut/linuxcnc`, `fluut/linuxcnc-4x`, `fluut/pathpilot`, `fluut/pathpilot-4x`, `fluut/planetcnc`) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
 - [ ] Pass
 
 ### UAT-PST-75 A built-in post is read-only and copied
@@ -1165,4 +1165,41 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Take the line out of the machine file, post again and compare.
   5. Run `fluut calc shaft.fluut` with and without the line, and compare the time of "Small diameter".
 - **Expected:** Step 1: a warning `rotary cuts slowed to the axis limit` that names the Setup "Turn", the toolpath "Small diameter", the number of lines and 10 rev/min. Only that toolpath has it: a toolpath whose cuts never turn the axis faster than 10 rev/min has none. Step 2: the same warning in the window. Step 3: no line turns the axis faster than 10 rev/min; the `F` values are lower than the 119.3 of UAT-PST-69 and the lines are otherwise the same. Step 4: without the line, the program is as in UAT-PST-69 and has no such warning. Step 5: with the limit "Small diameter" takes about three times longer, and by the same time as the program: the cuts that turn at 30 rev/min now take three times as long.
+- [ ] Pass
+
+### UAT-PST-85 A program for Tormach PathPilot
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/pathpilot -o out.nc` and open `out.nc`.
+  2. In the window, open the project and the Machines window at `shop/router`. Choose `fluut/pathpilot@1` in **Default post** and look at **Post options**.
+  3. Turn off **Go to G30 before a tool change**, click **Save** and post the project with `fluut/pathpilot`.
+  4. In `machines/router.machine.toml`, set `style = "pause"` in a table `[tool_changer]` and post again.
+- **Expected:** Step 1: exit status 0, and a line that says the post is untested. The header has `G21`, `G17 G40 G49 G80 G90 G91.1 G94 G97` and `G64 P0.000394`. Where the program changes the tool with `M6`, the lines `G53 G0 Z0` and `G30` stand before it. `G91` stands nowhere on its own. Step 2: the list has **Go to G30 before a tool change** (yes) and **Tapping**, each with its help. Step 3: no `G30` in the program. Step 4: the program goes to `G53 G0 Z0`, then `G53 G0 X0 Y0`, before it asks for the next tool.
+- [ ] Pass
+
+### UAT-PST-86 A rotary program for PathPilot stops beyond 360 degrees
+
+- **Preconditions:** A copy of `shaft` in a work folder.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/pathpilot-4x -o out.nc`.
+  2. Make `posts/any.post.toml` with the post of [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC#tormach-pathpilot) that has `max_angle = 0`. Run `fluut post shaft.fluut --post shop/pathpilot-4x -o out.nc`.
+- **Expected:** Step 1: exit status 1 and no `out.nc`; the error says `A turns beyond 360 degrees, the most the controller is known to read (dialect.max_angle)`, and lists the first lines at fault with their Setup and toolpath. Step 2: exit status 0; the rotary cuts are between `G93` and `G94`, and there is no `G30`.
+- [ ] Pass
+
+### UAT-PST-87 A program for PlanetCNC
+
+- **Preconditions:** Two copies of `holes` in work folders. In the second, change `cycle        = "peck"` to `cycle        = "tap"` and add the line `pitch = 0.8` below it.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/planetcnc -o out.nc` in the first and open `out.nc`.
+  2. Run the same in the second and open its `out.nc`.
+- **Expected:** Step 1: the comments of the Setup, the tools and the toolpaths start with `Setup: `, `Tool: ` and `Toolpath: `. There is no `G64`. The drill's feed is on a line of its own, and the `G83` line after it has `H`, `Q` and `D` but no `F`. Step 2: each hole has a line `G99 G84 … K0.8` with no `F`, then `G80` and `S3000 M3`.
+- [ ] Pass
+
+### UAT-PST-88 LinuxCNC: the modes in the header, and a tap
+
+- **Preconditions:** The second copy of `holes` of UAT-PST-87.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc` and open `out.ngc`.
+- **Expected:** The header has `G17 G40 G49 G80 G90 G91.1 G94 G97`. After the `G84` and `G80` of each hole stands `M3`.
 - [ ] Pass

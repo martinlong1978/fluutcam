@@ -444,6 +444,7 @@ axes          = ["X", "Y", "Z"]            # the axes the controller moves (#88)
 words         = ["I", "J", "F", "S", "T", "P", "N"]  # letters besides G, M and the axes
 integer_words = ["N", "T"]                 # a decimal is refused
 max_digits    = 0                          # most digits in one number; 0 = no limit
+max_angle     = 0                          # largest A, B or C either way, degrees; 0 = no limit
 percent       = false                      # a `%` line the post's own blocks write
 ```
 
