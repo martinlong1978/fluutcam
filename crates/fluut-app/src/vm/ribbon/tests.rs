@@ -1076,17 +1076,25 @@ fn the_list_of_posts_starts_with_the_machines() {
     let others: Vec<&str> = l[1..].iter().map(|(n, _, _)| n.as_str()).collect();
     assert_eq!(
         others,
-        ["fluut/grbl", "fluut/linuxcnc", "fluut/linuxcnc-4x"]
+        [
+            "fluut/fluidnc",
+            "fluut/fluidnc-4x",
+            "fluut/grbl",
+            "fluut/grblhal",
+            "fluut/grblhal-4x",
+            "fluut/linuxcnc",
+            "fluut/linuxcnc-4x"
+        ]
     );
     assert!(l[1..].iter().all(|(_, on, _)| !on));
-    assert_eq!(l[1].2, MenuAction::UsePost(Some("fluut/grbl@1".into())));
+    assert_eq!(l[3].2, MenuAction::UsePost(Some("fluut/grbl@1".into())));
     // Chosen: ticked, and the machine's stays at the top.
     j.edit(crate::jobs::Edit::Model(Edit::SetPost(Some(
         "fluut/grbl@1".into(),
     ))));
     assert!(j.wait_snapshot().unwrap().project.post.is_some());
     let l = list(&j);
-    assert!(!l[0].1 && l[1].1, "{l:?}");
+    assert!(!l[0].1 && l[3].1, "{l:?}");
     for t in [Target::Setup, Target::Background] {
         let menu = vm(&j, Stage::Post).context_menu(t, false);
         assert!(
