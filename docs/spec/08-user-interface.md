@@ -116,8 +116,8 @@ The inspector shows the selected item's parameters, never a modal dialog.
 | Not calculated | hollow circle | — |
 | Calculating | progress ring with % | pass preview grows as passes complete |
 | Done | filled circle (toolpath colour) | toolpath shown |
-| Stale (inputs changed) | amber dot | toolpath dimmed |
-| Broken (a named pick of a linked model is missing, 03 §3.5) | red broken ring | last result shown; the inspector names the missing face and offers **Pick again** |
+| Stale (inputs changed) | amber dot | last result, dimmed; also after a reopen (03 §3.4) |
+| Broken (a named pick of a linked model is missing, 03 §3.5) | red broken ring | last result, dimmed; the inspector names the missing face and offers **Pick again** |
 | Error / warning | red / amber triangle | marker at the problem location (e.g. unreachable region, non-converged sample, 04 §4.2.4) |
 
 A linked model (02 §2.6.4) shows its link under **Model** in the browser: source app and version,

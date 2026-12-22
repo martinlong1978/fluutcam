@@ -108,3 +108,66 @@ fn commands_that_write_wait_for_the_window() {
     assert_eq!(code, 0, "{err}");
     assert!(!lock_path(&p).exists(), "released at the end");
 }
+
+/// A kept result that no longer fits is only for the window to show
+/// (#109): `calc`, `post` and `sim` give what they give without any.
+#[test]
+fn the_commands_never_use_an_out_of_date_result() {
+    // Each command on a project with old results, and on one with none.
+    let pair = |name: &str| {
+        let old = block(&format!("saved-old-{name}"));
+        let opts = OpenOptions {
+            cache: true,
+            ..OpenOptions::default()
+        };
+        let mut w = Session::open_with(&old, &opts).unwrap();
+        w.calculate(&Targets::All);
+        w.save().unwrap();
+        let id = w.project.setups[0].toolpaths[0].id.clone();
+        drop(w);
+        let text = std::fs::read_to_string(&old).unwrap();
+        let mut p = fluut_model::project::read(&text).unwrap().project;
+        let v = fluut_model::PValue::Num(fluut_model::Num::float(0.7));
+        let t = p.toolpath_mut(&id).unwrap();
+        t.params.set("passes.stock_to_leave", Some(v)).unwrap();
+        let text = fluut_model::project::write(&p);
+        std::fs::write(&old, &text).unwrap();
+        let none = block(&format!("saved-new-{name}"));
+        std::fs::write(&none, &text).unwrap();
+        (id, old, none)
+    };
+    // The lengths and times, whatever was taken from the cache.
+    let numbers = |out: &str| out.replace(": up to date;", ": calculated;");
+
+    let (id, old, none) = pair("calc");
+    let (_, want, _) = fluut(&["calc", s(&none)]);
+    let (code, out, err) = fluut(&["calc", s(&old)]);
+    assert_eq!(code, 0, "{err}");
+    let line = out.lines().find(|l| l.starts_with(&id)).unwrap();
+    assert!(line.contains(": calculated;"), "{out}");
+    assert_eq!(numbers(&out), want);
+
+    let (_, old, none) = pair("post");
+    let program = |p: &Path| {
+        let nc = p.with_extension("nc");
+        let fixed = ["--date", "2026-12-22", "--time", "12:00:00"];
+        let args = [&["post", s(p), "-o", s(&nc)][..], &fixed].concat();
+        let (code, _, err) = fluut(&args);
+        assert_eq!(code, 0, "{err}");
+        std::fs::read_to_string(nc).unwrap()
+    };
+    assert_eq!(program(&old), program(&none));
+
+    let (_, old, none) = pair("sim");
+    let simulated = |p: &Path| {
+        let (code, out, err) = fluut(&["sim", s(p), "--error", "0.25"]);
+        assert_eq!(code, 0, "{err}");
+        // Without how long the simulation itself took.
+        let cut = |l: &str| match (l.find(" in "), l.find(" s; ")) {
+            (Some(a), Some(b)) => format!("{}{}", &l[..a], &l[b..]),
+            _ => numbers(l),
+        };
+        out.lines().map(cut).collect::<Vec<_>>()
+    };
+    assert_eq!(simulated(&old), simulated(&none));
+}
