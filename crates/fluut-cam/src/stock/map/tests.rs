@@ -485,3 +485,92 @@ fn a_revolved_map_is_round() {
     assert!((6.0 - 1e-9..6.5).contains(&side), "{side}");
     assert_eq!(mp.value_at(25.0, 11.0), None);
 }
+
+#[test]
+fn the_top_in_the_band_covers_the_material_under_the_part() {
+    // A fin of stock: the cylinder of 20 cut down to 8 from X 0 to 100,
+    // but for a ridge round A 0 from X 40 to 60.
+    let mut mp = TopMap::cylindrical(20.0, 0.0, 100.0);
+    let at = |x: f64, y: f64, a: f64| AxisPos {
+        xyz: Point3::new(x, y, 8.0),
+        a: Some(a),
+        b: None,
+    };
+    let mut segs = Vec::new();
+    for k in 0..36 {
+        let a = 10.0 * k as f64;
+        if (30.0..=330.0).contains(&a) {
+            segs.push(line(at(-5.0, 0.0, a), at(105.0, 0.0, a)));
+        } else {
+            segs.push(line(at(-5.0, 0.0, a), at(35.0, 0.0, a)));
+            segs.push(line(at(65.0, 0.0, a), at(105.0, 0.0, a)));
+        }
+    }
+    mp.carve(&segs, &Profile::flat(3.0));
+    // Under the tool the ridge counts in full, as at every angle.
+    let any = mp.radius_near(45.0, 55.0, 3.0).unwrap();
+    assert_eq!(any, 20.0);
+    let top = |a: AxisPos, b: AxisPos, r: f64| mp.top_in_band(&a, &b, r).unwrap();
+    assert!(top(at(45.0, 0.0, 0.0), at(55.0, 0.0, 0.0), 3.0) > 19.99);
+    assert!(top(at(45.0, 0.0, -90.0), at(55.0, 0.0, 90.0), 3.0) > 19.99);
+    // At A ±90 it is beside the cutter, and the round (8 at the cuts, a
+    // little more between them) is what counts.
+    for a in [-90.0, 90.0] {
+        let t = top(at(45.0, 0.0, a), at(55.0, 0.0, a), 3.0);
+        assert!((8.0..9.0).contains(&t), "{t}");
+    }
+    // Out of reach along X there is nothing.
+    assert_eq!(
+        mp.top_in_band(&at(-10.0, 0.0, 0.0), &at(-8.0, 0.0, 0.0), 3.0),
+        None
+    );
+    // Random moves against the material itself: the top of every cell at
+    // its corners and middle, at 60 steps of the move.
+    let mut lcg = Lcg(104);
+    let mut u = || lcg.next();
+    let mut lower = 0;
+    for k in 0..60 {
+        let (x0, y0, a0) = (20.0 + 60.0 * u(), 50.0 * u() - 25.0, 360.0 * u());
+        let a = at(x0, y0, a0);
+        let b = at(
+            x0 + 8.0 * (u() - 0.5),
+            if k % 2 == 0 { y0 } else { 50.0 * u() - 25.0 },
+            a0 + [0.0, 20.0, 200.0][k % 3] * (u() - 0.5),
+        );
+        let rho = [0.5, 3.0, 12.0, 25.0][k % 4];
+        let got = mp.top_in_band(&a, &b, rho).unwrap();
+        let any = mp.radius_near(a.xyz.x(), b.xyz.x(), rho).unwrap();
+        assert!(got <= any, "{got} above {any}");
+        lower += usize::from(got < any - 0.5);
+        let mut truth = f64::NEG_INFINITY;
+        for s in 0..=60 {
+            let t = s as f64 / 60.0;
+            let p = a.xyz.lerp(b.xyz, t);
+            let turn = (a0 + t * (b.a.unwrap() - a0)).to_radians();
+            for j in 0..=2 * mp.ny {
+                let th = mp.y0 + 0.5 * j as f64 * mp.dy;
+                let (sn, cs) = libm::sincos(th - turn);
+                if cs <= 0.0 {
+                    continue;
+                }
+                // Along X the values change only at the ridge's ends: every
+                // fifth cell will do.
+                for i in (0..mp.nx).step_by(5) {
+                    let x = mp.x0 + (i as f64 + 0.5) * mp.dx;
+                    let Some(v) = mp.value_at(x, th) else {
+                        continue;
+                    };
+                    let (dx, dy) = (x - p.x(), v * sn - p.y());
+                    if v * cs > truth && dx * dx + dy * dy <= rho * rho {
+                        truth = v * cs;
+                    }
+                }
+            }
+        }
+        assert!(
+            got >= truth - 1e-9,
+            "below the stock: {got} < {truth} on {a:?} {b:?} ρ {rho}"
+        );
+    }
+    assert!(lower > 20, "only {lower} of 60 lower");
+}
