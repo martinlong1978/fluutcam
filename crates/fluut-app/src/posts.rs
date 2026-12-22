@@ -221,6 +221,8 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "fluut/centroid",
+                "fluut/centroid-4x",
                 "fluut/fluidnc",
                 "fluut/fluidnc-4x",
                 "fluut/gcode",
@@ -234,6 +236,8 @@ mod tests {
                 "fluut/mach4",
                 "fluut/mach4-4x",
                 "fluut/marlin",
+                "fluut/masso",
+                "fluut/masso-4x",
                 "fluut/pathpilot",
                 "fluut/pathpilot-4x",
                 "fluut/planetcnc",

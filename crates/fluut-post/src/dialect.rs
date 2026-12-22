@@ -390,6 +390,9 @@ pub fn declaration_errors(d: &Dialect) -> Vec<String> {
     if !(d.max_angle.is_finite() && d.max_angle >= 0.0) {
         e.push("dialect.max_angle must be 0 (no limit) or more, in degrees".to_owned());
     }
+    if d.tool_numbers.is_some_and(|[first, last]| first > last) {
+        e.push("dialect.tool_numbers must be the first and the last number".to_owned());
+    }
     for (key, list) in [("words", &d.words), ("integer_words", &d.integer_words)] {
         for w in list {
             let mut cs = w.chars();
@@ -432,6 +435,7 @@ pub struct Checker {
     integer: BTreeSet<char>,
     max_digits: u32,
     max_angle: f64,
+    tool_numbers: Option<[u32; 2]>,
     percent: bool,
     quoted_strings: bool,
     /// The codes with a message after them, normalised.
@@ -471,6 +475,7 @@ impl Checker {
             integer: letters(&d.integer_words),
             max_digits: d.max_digits,
             max_angle: d.max_angle,
+            tool_numbers: d.tool_numbers,
             percent: d.percent,
             quoted_strings: d.quoted_strings,
             messages: codes(&d.message_codes),
@@ -909,6 +914,17 @@ impl Checker {
                 self.max_digits
             ));
         }
+        if let Some([first, last]) = self.tool_numbers
+            && w.letter == 'T'
+            && w.number
+                .parse::<u32>()
+                .is_ok_and(|t| !(first..=last).contains(&t))
+        {
+            return fault(format!(
+                "the controller's tools for the spindle are T{first} to T{last} \
+                 (dialect.tool_numbers): give the tool another number"
+            ));
+        }
         if self.max_angle > 0.0 && matches!(w.letter, 'A' | 'B' | 'C') {
             let number = w.number.replace(self.decimal, ".");
             if number
@@ -1124,6 +1140,7 @@ pub fn of_templates(post: &Post) -> Dialect {
         integer_words: Vec::new(),
         max_digits: 0,
         max_angle: 0.0,
+        tool_numbers: None,
         percent,
         ..Dialect::default()
     }

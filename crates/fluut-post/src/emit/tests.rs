@@ -2441,7 +2441,7 @@ fn optional_stops_follow_the_controller() {
 fn the_spindle_starts_again_after_a_stop_that_stops_it() {
     let marks = |kind: MarkerKind| {
         let mut segs = pocket().segments().cloned().collect::<Vec<_>>();
-        segs.push(Segment::Marker { kind });
+        segs.insert(1, Segment::Marker { kind });
         one_pass(segs)
     };
     let again = "[spindle]\nrestart_after_stop = true";
@@ -2461,6 +2461,71 @@ fn the_spindle_starts_again_after_a_stop_that_stops_it() {
     }
     let l = all_lines(&[NC_MS, again], marks(MarkerKind::Dwell(1.0)));
     assert_eq!(l.iter().filter(|x| x.starts_with("M3 ")).count(), 1);
+}
+
+/// After such a stop the spindle starts again only for what may cut: not
+/// where the program switches it off next, and once for stops in a row. A
+/// comment does not wait for it; a dwell, a code the user typed and the next
+/// toolpath do.
+#[test]
+fn the_spindle_does_not_start_again_only_to_stop() {
+    let again = "[spindle]\nrestart_after_stop = true\n[blocks.manual_nc]\nlines = [\
+        {when = \"marker.kind == 'stop'\", line = 'M0'}, \
+        {when = \"marker.kind == 'comment'\", line = '([COMMENT])'}, \
+        {when = \"marker.kind == 'pass_through'\", line = '[COMMENT]'}, \
+        {when = \"marker.kind == 'dwell'\", line = 'G4 P[DWELL_MS]'}]";
+    let post_all = |tps: Vec<ToolpathJob>| -> Vec<String> {
+        let out = post(&job(tps), &compiled(again)).unwrap();
+        lines(&out).iter().map(|s| (*s).to_owned()).collect()
+    };
+    let ends_with = |kinds: &[MarkerKind]| {
+        let mut segs = pocket().segments().cloned().collect::<Vec<_>>();
+        segs.extend(kinds.iter().map(|k| Segment::Marker { kind: k.clone() }));
+        one_pass(segs)
+    };
+    let starts = |l: &[String]| l.iter().filter(|x| x.starts_with("M3 ")).count();
+    let stop = MarkerKind::Stop;
+    // The end of the program, and a change of tool.
+    let l = post_all(vec![toolpath(
+        "A",
+        1,
+        ends_with(std::slice::from_ref(&stop)),
+    )]);
+    assert_eq!(starts(&l), 1, "{l:?}");
+    let i = l.iter().position(|x| x == "M0").unwrap();
+    assert_eq!(l[i + 1], "M5", "{l:?}");
+    let l = post_all(vec![
+        toolpath("A", 1, ends_with(std::slice::from_ref(&stop))),
+        toolpath("B", 2, pocket()),
+    ]);
+    assert_eq!(starts(&l), 2, "{l:?}");
+    let i = l.iter().position(|x| x == "M0").unwrap();
+    assert_eq!(l[i + 1], "M5", "{l:?}");
+    // The next toolpath has the same tool and speed: before its first move.
+    let l = post_all(vec![
+        toolpath("A", 1, ends_with(std::slice::from_ref(&stop))),
+        toolpath("B", 1, pocket()),
+    ]);
+    assert_eq!(starts(&l), 2, "{l:?}");
+    let i = l.iter().position(|x| x == "M0").unwrap();
+    assert!(l[i + 1].starts_with("M3 "), "{l:?}");
+    // Two stops and a comment, then a dwell or a typed code.
+    for last in [
+        MarkerKind::Dwell(1.0),
+        MarkerKind::PassThrough("G1 X3 F100".into()),
+    ] {
+        let note = MarkerKind::Comment("look".into());
+        let l = post_all(vec![toolpath(
+            "A",
+            1,
+            ends_with(&[stop.clone(), stop.clone(), note, last]),
+        )]);
+        assert_eq!(starts(&l), 2, "{l:?}");
+        let i = l.iter().position(|x| x == "M0").unwrap();
+        assert_eq!(l[i + 1], "M0", "{l:?}");
+        assert!(l[i + 2].contains("look"), "{l:?}");
+        assert!(l[i + 3].starts_with("M3 "), "{l:?}");
+    }
 }
 
 /// A feed above the controller's highest is written at it, with a warning
@@ -2887,4 +2952,20 @@ fn options_in_mm_are_written_in_the_programs_unit() {
     let inch = format!("mixins = ['fluut/mixin/inch@1']\n{o}");
     let t = post(&j, &builtin("fluut/gcode", &inch)).unwrap().files[0].clone();
     assert!(t.contains("\nG1 Z0.5 F100\nG4 P2\n"), "{t}");
+}
+
+/// A controller whose G53 is a rapid of its own (Centroid, #40): the engine
+/// writes no G0 beside it, in the retract and in the park.
+#[test]
+fn g53_moves_alone_where_the_post_says_so() {
+    let body = "[machine_moves]\ng53_alone = true\n[park]\nmethod = 'g53'\nposition = [10, 20]";
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.machine.park_at_end = true;
+    j.machine.z_top = Some(-2.0);
+    let out = post(&j, &builtin("fluut/gcode", body)).unwrap();
+    assert!(
+        out.files[0].contains("\nM5\nG53 Z-2\nG53 X10 Y20\nM30\n"),
+        "{}",
+        out.files[0]
+    );
 }

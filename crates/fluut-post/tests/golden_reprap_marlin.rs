@@ -341,7 +341,8 @@ fn manual_items() {
 /// Neither manual says what the spindle does at a stop, and the operator may
 /// have switched it off there: the program starts it again before the next
 /// cut, as for Mach3 (#38). On Marlin that is the same question as at the
-/// start of the toolpath, or M3 where the firmware has it.
+/// start of the toolpath, or M3 where the firmware has it. After the last
+/// stop nothing is cut, so the spindle is not started only to be stopped.
 #[test]
 fn the_spindle_starts_again_after_a_stop() {
     let rpm = "[options.spindle_control]\nvalue = 'rpm'";
@@ -376,7 +377,10 @@ fn the_spindle_starts_again_after_a_stop() {
         let stops: Vec<usize> = (0..l.len()).filter(|&i| l[i] == stop).collect();
         assert!(!stops.is_empty(), "{base}: {text}");
         for i in stops {
-            assert!(l[i + 1].starts_with(on), "{base}: `{}`", l[i + 1]);
+            let next = |start: &str| l[i + 1..].iter().position(|x| x.starts_with(start));
+            let (starts, cuts) = (next(on), next("G1 "));
+            assert_eq!(starts.is_some(), cuts.is_some(), "{base}: {text}");
+            assert!(starts <= cuts, "{base}: {text}");
         }
     }
 }

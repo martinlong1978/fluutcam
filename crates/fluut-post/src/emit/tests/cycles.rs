@@ -301,6 +301,24 @@ fn a_cycle_that_cannot_dwell_is_expanded() {
     assert!(l.contains(&"G99 G82 Z-5 R2 P0 F300".to_owned()), "{l:?}");
 }
 
+/// `[CYCLE_X]` and `[CYCLE_Y]` always name the hole (#40): for a controller
+/// whose manual does not say that a cycle drills where the tool stands. The
+/// further holes keep to the words that change.
+#[test]
+fn a_cycle_can_always_name_its_first_hole() {
+    let g81 = words(
+        "cycle_drill",
+        "[CYCLE_RETURN] G81 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] F[F]",
+    );
+    let l = all_lines(&[END, &g81], holes(CycleKind::Drill, None));
+    let i = l.iter().position(|x| x.contains("G81")).unwrap();
+    assert!(l[i].starts_with("G99 G81 X0 Y0 Z-5 R2 F300"), "{l:?}");
+    assert!(
+        l[i + 1].starts_with('X') && !l[i + 1].contains('Y'),
+        "{l:?}"
+    );
+}
+
 /// PlanetCNC's chip-break words: the first step, the peck, the clearance and
 /// the distance it backs off, which is the toolpath's own, as in the moves
 /// of an expanded cycle.

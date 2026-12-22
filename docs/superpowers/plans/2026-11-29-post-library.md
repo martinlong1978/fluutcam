@@ -127,7 +127,7 @@ own plan when it starts, written by the agent that takes it, against D18's Engin
 2. #37 grbl 1.1 (deepened), grblHAL and FluidNC.
 3. #38 Mach3, Mach4 and UCCNC (UCCNC at the root, per D18).
 4. #39 RepRapFirmware 3 and Marlin 2.
-5. #40 Masso and Centroid.
+5. #40 Masso and Centroid (built; the last family).
 
 LinuxCNC, PathPilot and the grbl family get maintainer UAT; the others ship with the "untested"
 label (#88) until a run is confirmed.
