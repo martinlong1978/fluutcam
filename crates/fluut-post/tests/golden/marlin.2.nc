@@ -1,0 +1,58 @@
+;FluutCAM 0.2.0-beta.2
+;Project: Reference suite
+;Post: fluut/marlin
+;Layers: fluut/gcode@1.10, fluut/marlin@1.0
+;Post hash: sha256:8f03fa0add5d447b0ebc07a7d66b0e3606600d579aee717702109b5a50dcdcb5
+;Tool 2 of 3: T2 5 mm drill
+;Follows T1: 6 mm flat
+;First check that M0 makes this firmware wait. If it does not, the spindle stays off
+G21
+G90
+;Setup: Top
+M0 Start the spindle: 2500 rpm
+;Toolpath: Holes
+G0 X50 Y0 Z25 F1500
+G0 Z2 F1500
+G1 Z-6 F150
+G0 Z2 F1500
+G0 X60 F1500
+G1 Z-6 F150
+G0 Z2 F1500
+G0 X70 F1500
+G1 Z-2.5 F150
+G0 Z2 F1500
+G0 Z-2 F1500
+G1 Z-5 F150
+G0 Z2 F1500
+G0 Z-4.5 F1500
+G1 Z-6 F150
+G0 Z2 F1500
+G0 X80 F1500
+G1 Z-2.5 F150
+G0 Z2 F1500
+G0 Z-2 F1500
+G1 Z-5 F150
+G0 Z2 F1500
+G0 Z-4.5 F1500
+G1 Z-6 F150
+G0 Z2 F1500
+G0 X90 F1500
+G1 Z-2 F150
+G0 Z-1.5 F1500
+G1 Z-4 F150
+G0 Z-3.5 F1500
+G1 Z-6 F150
+G0 Z2 F1500
+G0 X100 F1500
+G1 Z-6 F150
+G4 P500
+G0 Z2 F1500
+G0 X110 F1500
+G1 Z-6 F150
+G1 Z2 F150
+G0 X120 F1500
+G1 Z-6 F150
+G1 Z2 F150
+G0 Z25 F1500
+M0 Stop the spindle
+M400

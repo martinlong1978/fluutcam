@@ -862,6 +862,12 @@ pub struct MachineMoves {
     /// `G53 G0` moves in machine coordinates: the safe retract before a
     /// pause uses it.
     pub g53: bool,
+    /// The controller's machine Z zero is often the table, not the top of
+    /// the travel (RepRapFirmware, #39): the safe retract uses G53 only
+    /// where the machine gives the top of its Z travel, and else rises in
+    /// work coordinates, with a warning. Without it, a machine that does not
+    /// give its travel retracts to machine zero.
+    pub needs_z_top: bool,
 }
 
 /// A probing cycle to a touch plate: the re-probe of a pause, where the
@@ -1180,6 +1186,19 @@ pub struct Dialect {
     /// A line of `%` alone, for a post that writes it from its own blocks
     /// (`program.percent` declares it where the engine writes it).
     pub percent: bool,
+    /// A word may hold text in double quotes instead of a number, with a
+    /// quote or an apostrophe in the text written twice (RepRapFirmware's
+    /// `M291 P"text"`, #39).
+    pub quoted_strings: bool,
+    /// M codes of `m_codes` that take the rest of the line as a message to
+    /// the operator (Marlin's `M0 text`, #39). The controller looks for its
+    /// words in the message too, so one that holds a word of `words` or
+    /// `axes`, such as the `S6` of `HSS6`, is refused.
+    pub message_codes: Vec<String>,
+    /// The controller reads one G or M code in a line, and takes what
+    /// follows as its parameters (Marlin, #39): a second code is refused.
+    /// `G53` before a move is the exception.
+    pub one_code_per_line: bool,
 }
 
 /// The option a post declares when its controller reads a program number:

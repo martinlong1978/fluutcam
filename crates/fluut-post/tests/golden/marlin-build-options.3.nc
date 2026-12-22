@@ -1,0 +1,28 @@
+;FluutCAM 0.2.0-beta.2
+;Project: Reference suite
+;Post: test/p
+;Layers: fluut/gcode@1.10, fluut/marlin@1.0, test/p@1.0
+;Post hash: sha256:bf4f4830217c05d155b2ed4d11cd0c8b40580c30d3570422bf49c4c154bfc9bd
+;Tool 3 of 3: T1 6 mm flat
+;Follows T2: 5 mm drill
+G21
+G90
+;Setup: Top
+G54
+M3 S20000
+M7
+;Toolpath: Finish
+G0 X0 Y0 Z25 F6000
+;Note: Check clamps
+M0
+M3 S20000
+G0 X0 Y20 Z5 F6000
+G1 Z-0.5 F400
+G1 X20 F1500
+G4 P2000
+G0 X20 Y20 Z25 F6000
+M0
+M3 S20000
+M9
+M5
+M400

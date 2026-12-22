@@ -1,0 +1,247 @@
+# Marlin 2.1 on a mill or a router (#39; D18, from Marlin's documentation
+# and source). A 3D printer firmware: much of what a mill needs is a build
+# option that is off in the default configuration, and a code the build does
+# not have is skipped with a message to the host. This post therefore uses
+# only what every build has, and the rest is asked for with an option or in
+# the machine's post_overrides.
+format  = "fluut.post/1"
+id      = "fluut/marlin"
+version = "1.0"
+name    = "Marlin 2"
+extends = "fluut/gcode@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# Marlin keeps 95 characters of a line (MAX_CMD_SIZE, a build option) and
+# drops the rest without a word. Its SD card menu lists .gcode files.
+[output]
+extension       = "gcode"
+max_line_length = 95
+
+# Parentheses are a build option (PAREN_COMMENTS).
+[comments]
+styles = ["semicolon"]
+
+# G0 and G1 share one feed: a G0 without F runs at the feed of the last cut,
+# and a G1 without F at the speed of the last G0. So both always say theirs.
+[words.F]
+when = "always"
+
+[options.rapid_feed]
+type    = "number"
+default = 1500
+min     = 1
+unit    = "mm/min"
+label   = "Speed of rapid moves"
+help    = "The feed of G0. Marlin has no rapid speed of its own: G0 moves at the feed it is given, up to the highest speed of each axis in the firmware (M203). Raise it to what your machine can do."
+
+# M3 and M5 need the build option SPINDLE_FEATURE, which is off in the
+# default configuration: without it the spindle would not start and the
+# program would go on. The unit of S is the build option CUTTER_POWER_UNIT,
+# a PWM value from 0 to 255 by default.
+[options.spindle_control]
+type    = "choice"
+choices = ["prompt", "rpm"]
+default = "prompt"
+label   = "Spindle"
+choice_labels = { prompt = "I switch it (M0 asks)", rpm = "M3 S in rev/min" }
+help    = "I switch it: the program stops with M0 and a message where the spindle must start or stop. Send M0 alone first: a firmware with neither a display nor EMERGENCY_PARSER ignores it, and would cut with the spindle off. M3 S in rev/min: only for a firmware built with SPINDLE_FEATURE and with CUTTER_POWER_UNIT set to RPM. With another unit the spindle turns at a wrong speed, and without SPINDLE_FEATURE it does not start."
+
+# G54 needs the build option CNC_COORDINATE_SYSTEMS. There, G54 leaves the
+# zero that G92 set before it, so it is written only where it is asked for.
+[options.work_offset_codes]
+type    = "bool"
+default = false
+label   = "Write the work offset"
+help    = "Off: the program says nothing about work offsets and uses the zero you set with G92. On: it writes G54. Only for a firmware built with CNC_COORDINATE_SYSTEMS, where you set the zero with G92 after G54."
+
+# G2 and G3 need the build option ARC_SUPPORT. A build without it skips
+# them, and the next line would cut straight across the part. So arcs are
+# written as lines. A machine whose firmware has them sets, in its
+# post_overrides, "arcs.enabled" = true and "helix.enabled" = true; G17,
+# G18 and G19 are a build option too, so they stay in the XY plane.
+[arcs]
+enabled = false
+planes  = ["XY"]
+
+[helix]
+enabled = false
+
+[tool_length]
+method = "none"
+
+# T selects an extruder and there is no M6. M0 is ignored by a build with
+# neither a display controller nor EMERGENCY_PARSER, so a pause could cut on
+# with the old tool, and nothing says how to move the machine during M0 to
+# set Z zero: one file for each tool.
+[tool_change]
+styles = ["one_file_per_tool"]
+
+# G53 needs CNC_COORDINATE_SYSTEMS.
+[machine_moves]
+g53 = false
+
+# G28 homes the axes and G30 probes the bed: neither is a park.
+[park]
+g28    = "none"
+g30    = "none"
+method = "none"
+
+# G54 alone: the others need CNC_COORDINATE_SYSTEMS. A machine that has it
+# sets the option work_offset_codes, and in its post_overrides
+# "work_offsets.codes" = ["G54", "G55", "G56", "G57", "G58", "G59"].
+[work_offsets]
+codes = ["G54"]
+
+[path_control]
+codes     = []
+tolerance = "none"
+
+# M7, M8 and M9 need COOLANT_CONTROL. A machine that has it sets, in its
+# post_overrides, "coolant.kinds" = ["flood", "mist"] and
+# "dialect.add_m_codes" = ["M7", "M8", "M9"]. M106 is a fan.
+[coolant]
+kinds = []
+
+# The operator may have switched the spindle off while M0 waits, and Marlin
+# does not say what M0 does with one it controls: the program asks for the
+# spindle again, or writes M3 again, before the next cut.
+[spindle]
+restart_after_stop = true
+
+# M1 is M0 on Marlin: an optional stop always stops.
+[optional_stop]
+method = "stop"
+
+# Changed from the root's lists. Refused, since they do something else here
+# or nothing: M30 (it deletes a file), T (an extruder), G10 (it retracts
+# filament), G49, G87 to G89 and M49 (not there), G80 (it ends a motion
+# mode), G92 (it moves the zero), M1 (it is M0), M2 and M60 (not there), M48
+# (it tests a probe), and N, which needs a checksum in the line. M400 waits
+# for the moves. A dwell's P is whole milliseconds, so `G4 P0.5` is refused.
+# Each line has one code: Marlin takes what follows as its parameters. It
+# reads the text after M0 as a message, and an S or P with a number in it as
+# the time after which the program goes on by itself.
+[dialect]
+remove_g_codes       = ["G10", "G40", "G49", "G80", "G87", "G88", "G89", "G92", "G92.1", "G92.2", "G92.3", "G94"]
+remove_m_codes       = ["M1", "M2", "M7", "M8", "M9", "M30", "M48", "M49", "M60"]
+add_m_codes          = ["M400"]
+remove_words         = ["K", "T", "Q", "L", "N", "H", "D"]
+remove_integer_words = ["D", "H", "L", "N", "O", "T"]
+add_integer_words    = ["P"]
+one_code_per_line    = true
+message_codes        = ["M0"]
+
+# G21 is written as it stands, not as [UNITS]: G20 needs INCH_MODE_SUPPORT,
+# and a build without it would read inches as millimetres. So a post in
+# inches over this one stops, until it changes this line to [UNITS].
+[blocks.header]
+lines = [
+  { id = "check", when = "option.spindle_control == 'prompt'", line = ";First check that M0 makes this firmware wait. If it does not, the spindle stays off" },
+  { id = "units", line = "G21" },
+  { id = "modes", line = "G90" },
+]
+
+# No M2, and M30 would delete a file: the program waits for its last move.
+[blocks.program_end]
+lines = [{ id = "end", line = "M400" }]
+
+[blocks.setup_start]
+lines = [
+  ";Setup: [SETUP_NAME]",
+  { id = "work_offset", when = "option.work_offset_codes || setup.work_offset != 'G54'", line = "[WORK_OFFSET]" },
+]
+
+[blocks.toolpath_start]
+lines = [";Toolpath: [TOOLPATH_NAME]"]
+
+[blocks.rapid]
+lines = ["G0 [X] [Y] [Z] F[option.rapid_feed]"]
+
+# The plane has a line of its own: G17 G2 in one line would be G17 alone.
+[blocks.arc_cw]
+lines = ["[PLANE]", "G2 [X] [Y] [Z] [I] [J] [R] [F]"]
+
+[blocks.arc_ccw]
+lines = ["[PLANE]", "G3 [X] [Y] [Z] [I] [J] [R] [F]"]
+
+[blocks.helix_cw]
+lines = ["[PLANE]", "G2 [X] [Y] [Z] [I] [J] [R] [F]"]
+
+[blocks.helix_ccw]
+lines = ["[PLANE]", "G3 [X] [Y] [Z] [I] [J] [R] [F]"]
+
+# The number alone, so that a message can hold it: S18000 in a message of
+# M0 would be a time.
+[words.S]
+prefix = ""
+
+[blocks.spindle_on]
+lines = [
+  { id = "ask", when = "option.spindle_control == 'prompt'", line = "M0 Start the spindle: [S] rpm" },
+  { id = "on", when = "option.spindle_control == 'rpm'", line = "M3 S[S]" },
+]
+
+[blocks.spindle_off]
+lines = [
+  { id = "ask", when = "option.spindle_control == 'prompt'", line = "M0 Stop the spindle" },
+  { id = "off", when = "option.spindle_control == 'rpm'", line = "M5" },
+]
+
+# G4 P in milliseconds.
+[words.DWELL_MS]
+decimals = 0
+
+[blocks.dwell]
+lines = [{ id = "dwell", line = "G4 P[DWELL_MS]" }]
+
+[blocks.manual_nc]
+mode         = "patch"
+remove_line  = ["optional_stop"]
+replace_line = { comment = ";Note: [COMMENT]", dwell = "G4 P[DWELL_MS]" }
+
+[blocks.tool_change]
+mode = "remove"
+
+[blocks.tool_pause]
+mode = "remove"
+
+[blocks.tool_probe]
+mode = "remove"
+
+# No canned cycles: they are expanded into moves.
+[blocks.cycle_drill]
+mode = "remove"
+
+[blocks.cycle_spot]
+mode = "remove"
+
+[blocks.cycle_peck]
+mode = "remove"
+
+[blocks.cycle_chip_break]
+mode = "remove"
+
+[blocks.cycle_ream]
+mode = "remove"
+
+[blocks.cycle_bore]
+mode = "remove"
+
+[blocks.cycle_point]
+mode = "remove"
+
+[blocks.cycle_end]
+mode = "remove"
+
+[blocks.cutter_comp_left]
+mode = "remove"
+
+[blocks.cutter_comp_right]
+mode = "remove"
+
+[blocks.cutter_comp_off]
+mode = "remove"

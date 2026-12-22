@@ -31,7 +31,7 @@ fn rotary_post(letter: &str, inch: bool, extra: &str) -> CompiledPost {
     CompiledPost::compile(Post::load(&r).unwrap()).unwrap()
 }
 
-/// The built-in 4-axis posts (#36), with `inch` and `extra` on top.
+/// The built-in 4-axis posts (#36, #39), with `inch` and `extra` on top.
 fn four_axis_posts(inch: bool, extra: &str) -> Vec<(&'static str, CompiledPost)> {
     let unit = if inch { "'fluut/mixin/inch@1'" } else { "" };
     [
@@ -42,6 +42,7 @@ fn four_axis_posts(inch: bool, extra: &str) -> Vec<(&'static str, CompiledPost)>
         "fluut/mach3-4x",
         "fluut/mach4-4x",
         "fluut/uccnc-4x",
+        "fluut/reprap-4x",
     ]
     .into_iter()
     .map(|base| {

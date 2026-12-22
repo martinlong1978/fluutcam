@@ -144,8 +144,8 @@ fluut/gcode                RS-274/NGC core (exists)
 ├─ fluut/mach3             (built, with a 4-axis version, #38)
 │  └─ fluut/mach4          (built, with a 4-axis version, #38)
 ├─ fluut/uccnc             at the root, not under Mach3 (D18; built, with a 4-axis version, #38)
-├─ fluut/reprap            RepRapFirmware 3 (Duet)
-├─ fluut/marlin
+├─ fluut/reprap            RepRapFirmware 3 (Duet) (built, with a 4-axis version, #39)
+├─ fluut/marlin            Marlin 2 (built, #39)
 ├─ fluut/masso
 └─ fluut/centroid          Acorn, CNC12
 
@@ -199,7 +199,9 @@ Taken by the maintainer after D18 (2026-11-30):
   214 moves in 3 toolpaths", with the details on expand.
 - **No tool length offset means the pause re-probes Z.** On posts without G43 (Masso, Marlin,
   RepRapFirmware), the "one file with pauses" style always includes a Z re-probe or re-zero
-  prompt, and it cannot be turned off.
+  prompt, and it cannot be turned off. Marlin offers no pause at all (#39): a build without a
+  display controller or EMERGENCY_PARSER ignores M0, and the program would cut on with the old
+  tool, so it writes one file per tool.
 - **The tree changes from D18 are accepted:** UCCNC at the root, PlanetCNC under LinuxCNC.
 - **Dwell in both units.** Dwell is seconds inside FluutCAM. Templates get the dwell in both
   seconds and milliseconds (for example `[DWELL_S]` and `[DWELL_MS]`), and each post writes the one

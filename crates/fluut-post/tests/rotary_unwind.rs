@@ -373,8 +373,8 @@ fn a_later_file_of_a_split_program_starts_at_the_right_angle() {
     }
 }
 
-/// Tormach does not say what PathPilot does with an angle beyond 360
-/// degrees (D18), so a spiral is refused (#36). On Mach3, Mach4 and UCCNC a
+/// Tormach and Duet do not say what the controller does with an angle beyond
+/// 360 degrees (D18), so a spiral is refused (#36, #39). On Mach3, Mach4 and UCCNC a
 /// setting of the axis can turn it the wrong way (#38). On a machine that is
 /// known to take such angles, a post without the limit goes the short way
 /// after it, as LinuxCNC's does, and splits the program as well.
@@ -385,6 +385,7 @@ fn a_spiral_is_refused_until_the_limit_is_lifted() {
         "fluut/mach3-4x",
         "fluut/mach4-4x",
         "fluut/uccnc-4x",
+        "fluut/reprap-4x",
     ] {
         let mut j = job(false);
         continuous(&mut j);

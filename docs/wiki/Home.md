@@ -33,6 +33,7 @@ This wiki is the user guide. It is written for a hobbyist or small-shop machinis
 - [Machines and posts](Machines-and-Posts)
 - [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)
 - [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC)
+- [RepRapFirmware and Marlin](RepRapFirmware-and-Marlin)
 - [Tools](Tools)
 - [Toolpath types](Toolpath-Types): every type, with every setting
 - [Diagnostics](Diagnostics): every message, and what to do about it

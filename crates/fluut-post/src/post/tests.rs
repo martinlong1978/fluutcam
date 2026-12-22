@@ -635,9 +635,17 @@ fn the_builtin_posts_declare_their_controllers_offsets() {
     let nine = [
         "G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3",
     ];
-    for id in ["fluut/gcode", "fluut/linuxcnc", "fluut/linuxcnc-4x"] {
+    for id in [
+        "fluut/gcode",
+        "fluut/linuxcnc",
+        "fluut/linuxcnc-4x",
+        "fluut/reprap",
+        "fluut/reprap-4x",
+    ] {
         assert_eq!(load_builtin(id).work_offsets.list(), nine, "{id}");
     }
+    // Marlin's are a build option (#39): the zero in use is the only one.
+    assert_eq!(load_builtin("fluut/marlin").work_offsets.list(), ["G54"]);
     // PathPilot and PlanetCNC have G54.1 P as well (#36, D18).
     for id in ["fluut/pathpilot", "fluut/pathpilot-4x", "fluut/planetcnc"] {
         let w = load_builtin(id).work_offsets;

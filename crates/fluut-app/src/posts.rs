@@ -154,9 +154,12 @@ mod tests {
                 "fluut/mach3-4x",
                 "fluut/mach4",
                 "fluut/mach4-4x",
+                "fluut/marlin",
                 "fluut/pathpilot",
                 "fluut/pathpilot-4x",
                 "fluut/planetcnc",
+                "fluut/reprap",
+                "fluut/reprap-4x",
                 "fluut/uccnc",
                 "fluut/uccnc-4x"
             ]

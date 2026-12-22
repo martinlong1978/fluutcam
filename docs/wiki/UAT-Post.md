@@ -1235,6 +1235,54 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Expected:** The header has `G17 G40 G49 G80 G90 G91.1 G94 G97`. After the `G84` and `G80` of each hole stands `M3`.
 - [ ] Pass
 
+### UAT-PST-89 A program for RepRapFirmware
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/reprap -o out.gcode` and open `out.gcode`.
+  2. In the window, open the project and the Machines window at `shop/router`. Choose `fluut/reprap@1` in **Default post** and look at **Post options**.
+  3. Turn off **Stop after each tool change**, click **Save** and post the project with `fluut/reprap`.
+  4. In `machines/router.machine.toml`, set `style = "pause"` in a table `[tool_changer]` and post again.
+  5. In the window, add a manual NC item **Pass through** with the text `M0` and post again.
+- **Expected:** Step 1: exit status 0, and a line that says the post is untested. The header has `G21`, `M453` and `G17 G90 G94`. After `T1` stand `M400` and `M291 P"Check that T1 is in the spindle: 12 mm flat" R"Tool change" S3`, then `M3 P0 S16000`. The last line is `M2`. There is no `M6`, `M30` or `G43`. Step 2: the list has **Switch to CNC mode** (yes), **Spindle number** (0) and **Stop after each tool change** (yes), each with its help. Step 3: `M3 P0 S16000` stands right after `T1`. Step 4: there is no `T` line; before the second tool the program has a message that asks for the tool, one that asks you to jog to Z zero, and `G10 L20 Z0`. Step 5: no file is written, and the message says that the controller does not accept `M0`.
+- [ ] Pass
+
+### UAT-PST-90 A rotary program for RepRapFirmware stops beyond 360 degrees
+
+- **Preconditions:** A copy of `shaft` in a work folder.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/reprap-4x -o out.gcode`.
+  2. Run `fluut post shaft.fluut --post fluut/marlin -o out.gcode`.
+- **Expected:** Step 1: exit status 1 and no `out.gcode`; the error says `A turns beyond 360 degrees, the most the controller is known to read (dialect.max_angle)`, and lists the first lines at fault. Step 2: exit status 1 and no file; the error says that the post `fluut/marlin` has no A axis.
+- [ ] Pass
+
+### UAT-PST-91 A program for Marlin
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/marlin -o out.gcode`.
+  2. In `machines/router.machine.toml`, set `style = "one_file_per_tool"` in a table `[tool_changer]` and run step 1 again. Open the two files.
+- **Expected:** Step 1: exit status 1 and no file; the error says that the post cannot write the style `m6_tool_table`, and that it offers `one_file_per_tool`. Step 2: two files, `out.gcode` and `out.2.gcode`, and the warnings "arcs written as lines" and "helixes written as lines". Each file has `G21` and `G90` on lines of their own, `M0 Start the spindle: … rpm` before the first move, and ends with `M0 Stop the spindle` and `M400`. Every `G0` ends with `F1500` and every `G1` has an `F` too. There is no `G2`, `G3`, `G54`, `T` or `M30`.
+- [ ] Pass
+
+### UAT-PST-92 Marlin with more build options
+
+- **Preconditions:** The project of UAT-PST-91 after step 2.
+- **Steps:**
+  1. Add to `machines/router.machine.toml`:
+
+     ```toml
+     [post_overrides]
+     "arcs.enabled" = true
+     "helix.enabled" = true
+     "options.spindle_control.value" = "rpm"
+     "options.rapid_feed.value" = 3000
+     ```
+
+  2. Run `fluut post holes.fluut --post fluut/marlin -o out.gcode` and open `out.gcode`.
+- **Expected:** No warning about arcs or helixes. `G17` stands on a line of its own before the first `G3`. The spindle starts with `M3 S16000` and stops with `M5`. Every `G0` ends with `F3000`.
+- [ ] Pass
+
 ### UAT-PST-95 A program for Mach3
 
 - **Preconditions:** A copy of `holes` in a work folder.

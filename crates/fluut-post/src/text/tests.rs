@@ -187,3 +187,18 @@ fn a_long_engine_comment_is_wrapped_at_blanks() {
     // No room for a character: one line, which the fit leaves out.
     assert_eq!(wrap("abc", S::Parentheses, 2), ["(abc)"]);
 }
+
+/// Text in double quotes outside a comment (#39), where a quote and an
+/// apostrophe are written twice.
+#[test]
+fn a_value_in_quotes_doubles_its_quotes() {
+    assert_eq!(context_after("M291 P\"T2: ", false), Context::Quoted);
+    assert_eq!(context_after("M291 P\"a\" R", false), Context::Code);
+    assert_eq!(context_after("M291 P\"a \"\" (;' ", false), Context::Quoted);
+    assert_eq!(context_after("(1/4\" ", false), Context::Parentheses);
+    assert_eq!(in_quotes("1/4\" 'V'"), "1/4\"\" ''V''");
+    // A semicolon in the text does not start a comment.
+    let c = comments(&[S::Semicolon], false);
+    let l = "M291 P\"a;b\" S3 ;note";
+    assert_eq!(fit(l, 16, &c).text.as_deref(), Some("M291 P\"a;b\" S3"));
+}
