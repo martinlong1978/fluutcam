@@ -635,15 +635,53 @@ fn the_builtin_posts_declare_their_controllers_offsets() {
     let nine = [
         "G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3",
     ];
-    for id in ["fluut/gcode", "fluut/linuxcnc", "fluut/linuxcnc-4x"] {
+    for id in [
+        "fluut/gcode",
+        "fluut/linuxcnc",
+        "fluut/linuxcnc-4x",
+        "fluut/reprap",
+        "fluut/reprap-4x",
+    ] {
         assert_eq!(load_builtin(id).work_offsets.list(), nine, "{id}");
     }
+    // Marlin's are a build option (#39): the zero in use is the only one.
+    assert_eq!(load_builtin("fluut/marlin").work_offsets.list(), ["G54"]);
     // PathPilot and PlanetCNC have G54.1 P as well (#36, D18).
     for id in ["fluut/pathpilot", "fluut/pathpilot-4x", "fluut/planetcnc"] {
         let w = load_builtin(id).work_offsets;
         assert_eq!(w.codes, nine, "{id}");
         assert!(w.find("G54.1 P500").is_some(), "{id}");
         assert!(w.find("G54.1 P501").is_none(), "{id}");
+    }
+    // Mach3 has six and G59 P7 to P254, whose first six numbers are G54 to
+    // G59 again; Mach4 G54.1 P1 to P248; UCCNC six alone (#38, D18).
+    for id in ["fluut/mach3", "fluut/mach3-4x"] {
+        let w = load_builtin(id).work_offsets;
+        assert_eq!(w.codes, nine[..6], "{id}");
+        for (offset, has) in [
+            ("G59 P6", false),
+            ("G59 P7", true),
+            ("G59 P254", true),
+            ("G59 P255", false),
+            ("G54.1 P1", false),
+        ] {
+            assert_eq!(w.find(offset).is_some(), has, "{id}: {offset}");
+        }
+    }
+    for id in ["fluut/mach4", "fluut/mach4-4x"] {
+        let w = load_builtin(id).work_offsets;
+        assert_eq!(w.codes, nine[..6], "{id}");
+        for (offset, has) in [
+            ("G54.1 P1", true),
+            ("G54.1 P248", true),
+            ("G54.1 P249", false),
+            ("G59 P7", false),
+        ] {
+            assert_eq!(w.find(offset).is_some(), has, "{id}: {offset}");
+        }
+    }
+    for id in ["fluut/uccnc", "fluut/uccnc-4x"] {
+        assert_eq!(load_builtin(id).work_offsets.list(), nine[..6], "{id}");
     }
     // Grbl 1.1 has six (D18).
     assert_eq!(load_builtin("fluut/grbl").work_offsets.list(), nine[..6]);

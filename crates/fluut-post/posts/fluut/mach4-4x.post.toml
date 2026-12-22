@@ -1,0 +1,23 @@
+# Mach4 with a rotary A axis along X (#38).
+format  = "fluut.post/1"
+id      = "fluut/mach4-4x"
+version = "1.0"
+name    = "Mach4 Mill, 4 axes"
+extends = "fluut/mach4@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# Mach4's programming guides leave out rotary moves. Its axis has a rollover
+# setting, and no guide says what an angle beyond 360 degrees does with it,
+# so posting stops there. On a machine with the rollover off, set
+# "dialect.max_angle" = 0 (no limit) in its [post_overrides].
+[dialect]
+max_angle = 360
+
+[blocks.header]
+mode  = "append"
+lines = [{ id = "rotary", line = "(Rotary A: its rollover must be off in Mach4)" }]

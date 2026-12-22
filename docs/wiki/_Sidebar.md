@@ -24,6 +24,8 @@
 - [Machines and posts](Machines-and-Posts)
 - [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)
 - [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC)
+- [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC)
+- [RepRapFirmware and Marlin](RepRapFirmware-and-Marlin)
 - [Tools](Tools)
 - [Toolpath types](Toolpath-Types)
 - [Diagnostics](Diagnostics)

@@ -20,7 +20,9 @@
 //!
 //! A child Setup turned about the rotary axis gets the stock
 //! [`LayeredStock::reframed`] (D08 §7, CH-15): never smaller than the
-//! material it came from.
+//! material it came from. A quarter turn slices the layers again; after any
+//! other turn the layers hold the child's own cuts only, and the material
+//! comes from the stock of each earlier Setup, turned (`prism`, #106).
 //!
 //! Beside the layers each stock has a [`TopMap`] (#47): a grid of the
 //! height above which there is no material, which every toolpath that cuts
@@ -28,6 +30,7 @@
 //! Every query takes the lower of the two.
 
 pub mod map;
+mod prism;
 
 pub use map::{Dirty, MapKind, Profile, TopMap};
 
@@ -36,11 +39,13 @@ use crate::spike::pocket::{stadium, swept_path};
 use fluut_geom::{Aabb3, Point2};
 use fluut_model::tools::{Tool, ToolShape};
 use fluut_path::{Motion, Segment, ToolpathResult, linearize};
+use prism::{Prisms, Source, is_quarter};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
+use std::sync::Arc;
 
-/// Largest slab height when a stock is re-sliced at a new angle or from
+/// Largest slab height when a stock is re-sliced a quarter turn on or from
 /// a solid of revolution, mm †.
 pub const RESLICE_STEP: f64 = 1.0;
 
@@ -89,13 +94,29 @@ pub struct LayeredStock {
     coarsest: f64,
     /// Regions the map has cleared, by level.
     memo: Memo,
+    /// What earlier Setups left, for a stock carried on from them.
+    carried: Carried,
+}
+
+/// Where a stock that was [`LayeredStock::reframed`] comes from.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Carried {
+    /// The stock each earlier Setup left, in its own frame, first to last.
+    sources: Vec<Source>,
+    /// Their material in this frame, when a turn is no multiple of 90°. The
+    /// layers are then a block round it, less this Setup's cuts.
+    prisms: Option<Arc<Prisms>>,
+    /// This Setup has cut the stock, in the layers or the map.
+    cut: bool,
+    /// This Setup has cut the map.
+    carved: bool,
 }
 
 /// The last regions [`LayeredStock::cleared`] made, by the bits of their
 /// level. Clones share it until one of them changes its map; it takes no
 /// part in equality.
 #[derive(Clone, Debug, Default)]
-struct Memo(std::sync::Arc<std::sync::Mutex<Vec<(u64, Region2)>>>);
+struct Memo(Arc<std::sync::Mutex<Vec<(u64, Region2)>>>);
 
 impl PartialEq for Memo {
     fn eq(&self, _: &Memo) -> bool {
@@ -151,6 +172,7 @@ impl LayeredStock {
             )),
             coarsest: 0.0,
             memo: Memo::default(),
+            carried: Carried::default(),
         }
     }
 
@@ -165,6 +187,7 @@ impl LayeredStock {
             map: Some(TopMap::cylindrical(radius, x0, x1)),
             coarsest: 0.0,
             memo: Memo::default(),
+            carried: Carried::default(),
         }
     }
 
@@ -181,6 +204,8 @@ impl LayeredStock {
         if let Some(m) = &mut self.map {
             m.carve(result.segments(), tool);
             self.memo = Memo::default();
+            self.carried.cut = true;
+            self.carried.carved = true;
         }
     }
 
@@ -231,7 +256,9 @@ impl LayeredStock {
     /// a cut: material a cell wide or less next to what a finishing
     /// toolpath cut is not rest material.
     fn less_cleared(&self, r: Region2, lo: f64) -> Region2 {
-        if r.is_empty() {
+        // The prisms know the tops that a carried map starts with, and more
+        // exactly.
+        if r.is_empty() || (self.carried.prisms.is_some() && !self.carried.carved) {
             return r;
         }
         let Some(c) = self.cleared(lo) else {
@@ -273,6 +300,10 @@ impl LayeredStock {
             .range(Key(z)..)
             .next()
             .map_or_else(Region2::empty, |(_, r)| r.clone());
+        let r = match &self.carried.prisms {
+            Some(p) => p.within(&r, z, z),
+            None => r,
+        };
         self.less_cleared(r, z)
     }
 
@@ -286,6 +317,9 @@ impl LayeredStock {
     /// As [`LayeredStock::above`], from the layers alone.
     fn layers_above(&self, z: f64) -> Region2 {
         let z = z.max(self.bottom);
+        if let Some(p) = &self.carried.prisms {
+            return self.prisms_between(p, z, f64::INFINITY);
+        }
         let mut parts: Vec<Region2> = self
             .levels
             .range((
@@ -310,6 +344,9 @@ impl LayeredStock {
     /// As [`LayeredStock::between`], from the layers alone.
     fn layers_between(&self, lo: f64, hi: f64) -> Region2 {
         let lo = lo.max(self.bottom);
+        if let Some(p) = &self.carried.prisms {
+            return self.prisms_between(p, lo, hi);
+        }
         let mut parts = Vec::new();
         for (k, r) in self.levels.range((
             std::ops::Bound::Excluded(Key(lo)),
@@ -323,6 +360,31 @@ impl LayeredStock {
             }
         }
         union_all(parts)
+    }
+
+    /// The material of `p` between `lo` and `hi` that this Setup has not
+    /// cut: that of each slab, over the part of it in the range.
+    fn prisms_between(&self, p: &Prisms, lo: f64, hi: f64) -> Region2 {
+        // Slabs next to each other with one region are one.
+        let mut runs: Vec<(f64, f64, &Region2)> = Vec::new();
+        let mut a = self.bottom;
+        for (Key(k), r) in &self.levels {
+            let (z0, z1) = (a.max(lo), k.min(hi));
+            a = *k;
+            if z0 >= z1 {
+                continue;
+            }
+            match runs.last_mut() {
+                Some(l) if l.2 == r => l.1 = z1,
+                _ => runs.push((z0, z1, r)),
+            }
+        }
+        union_all(
+            runs.into_iter()
+                .map(|(z0, z1, r)| p.within(r, z0, z1))
+                .filter(|r| !r.is_empty())
+                .collect(),
+        )
     }
 
     /// The material each level of a toolpath meets: for level `i`, the
@@ -352,6 +414,7 @@ impl LayeredStock {
         if swept.is_empty() {
             return;
         }
+        self.carried.cut = true;
         self.ensure_level(z);
         let lo = (
             std::ops::Bound::Excluded(Key(z)),
@@ -439,33 +502,91 @@ impl LayeredStock {
 
     /// The stock of a child Setup whose work frame is this one turned by
     /// `turn` degrees about X (D08 §7, CH-15): planar, and never smaller
-    /// than this stock. Half turns are exact; other angles re-slice the
-    /// slabs as prisms at most [`RESLICE_STEP`] high, each child slab the
-    /// union of boxes round the parts of the parent's slabs that turn into
-    /// it. At a quarter turn the child's slabs also end at the parent's
-    /// walls along X (`walls_along_x`), which makes those walls exact
-    /// floors of the child (#55). Cylindrical stock becomes its
-    /// [`LayeredStock::revolved`] outline, which no turn changes. The
+    /// than this stock.
+    ///
+    /// - A half turn is exact.
+    /// - A quarter turn slices the layers again ([`LayeredStock::resliced`]):
+    ///   the walls along X become exact floors of the child (#55).
+    /// - At any other angle, and after a rotary Setup, the child answers from
+    ///   the stock of every earlier Setup, each turned once from its own
+    ///   frame ([`Prisms`], #106). Its material is at most a cell of the map
+    ///   larger along X, however many Setups there are.
+    pub fn reframed(&self, turn: f64) -> LayeredStock {
+        let planar = self.frame == StockFrame::Planar;
+        let (s, c) = sin_cos_deg(turn);
+        if planar && s == 0.0 && c == 1.0 {
+            return self.clone();
+        }
+        let mut sources: Vec<Source> = self
+            .carried
+            .sources
+            .iter()
+            .map(|x| x.turned(turn))
+            .collect();
+        // A Setup that cut nothing left what it was given.
+        if sources.is_empty() || self.carried.cut {
+            let mut own = self.clone();
+            own.carried = Carried::default();
+            sources.push(Source::new(Arc::new(own), turn));
+        }
+        let mut out = match &sources[..] {
+            _ if planar && self.carried.prisms.is_none() && is_quarter(turn) => self.resliced(turn),
+            // Setups that cut nothing between: back to a quarter turn.
+            [one] if one.stock.frame == StockFrame::Planar && is_quarter(one.turn) => {
+                one.stock.resliced(one.turn)
+            }
+            _ => match Prisms::new(&sources) {
+                Some(p) => LayeredStock::from_prisms(p),
+                None => LayeredStock::nothing(),
+            },
+        };
+        out.carried.sources = sources;
+        out.carried.cut = false;
+        out.coarsest = self.coarsest;
+        out
+    }
+
+    /// A planar stock with no material.
+    fn nothing() -> LayeredStock {
+        LayeredStock {
+            frame: StockFrame::Planar,
+            levels: BTreeMap::new(),
+            bottom: 0.0,
+            map: None,
+            coarsest: 0.0,
+            memo: Memo::default(),
+            carried: Carried::default(),
+        }
+    }
+
+    /// The stock with the material of `p`: one slab, and the top map.
+    fn from_prisms(p: Prisms) -> LayeredStock {
+        LayeredStock {
+            levels: BTreeMap::from([(Key(p.z.1), p.block())]),
+            bottom: p.z.0,
+            map: Some(p.top_map()),
+            carried: Carried {
+                prisms: Some(Arc::new(p)),
+                ..Carried::default()
+            },
+            ..LayeredStock::nothing()
+        }
+    }
+
+    /// This planar stock turned by `turn` degrees, a multiple of 90, as
+    /// layers. Half turns are exact. A quarter turn slices the slabs again as
+    /// prisms at most [`RESLICE_STEP`] high, each child slab the union of
+    /// boxes round the parts of the parent's slabs that turn into it; the
+    /// slabs also end at the parent's walls along X ([`walls_along_x`]). The
     /// layers are first cut by the map ([`LayeredStock::baked`]), and the
     /// child gets the map turned into its frame ([`TopMap::turned`]).
-    pub fn reframed(&self, turn: f64) -> LayeredStock {
-        let map = self.map.as_ref().map(|m| m.turned(self.bottom, turn));
-        if self.frame == StockFrame::Cylindrical {
-            let mut out = LayeredStock::revolved(&self.baked().profile());
-            if map.is_some() {
-                out.map = map;
-            }
-            out.coarsest = self.coarsest;
-            return out;
-        }
+    fn resliced(&self, turn: f64) -> LayeredStock {
         let (s, c) = sin_cos_deg(turn);
         if s == 0.0 && c == 1.0 {
             return self.clone();
         }
-        let base = self.baked();
-        let mut out = base.reframed_layers(s, c);
-        out.map = map;
-        out.coarsest = self.coarsest;
+        let mut out = self.baked().reframed_layers(s, c);
+        out.map = self.map.as_ref().map(|m| m.turned(self.bottom, turn));
         out
     }
 
@@ -485,7 +606,7 @@ impl LayeredStock {
         out
     }
 
-    /// [`LayeredStock::reframed`] of the layers, for a turn of sine `s`
+    /// [`LayeredStock::resliced`] of the layers, for a turn of sine `s`
     /// and cosine `c` that is not the identity.
     fn reframed_layers(&self, s: f64, c: f64) -> LayeredStock {
         let mut levels = BTreeMap::new();
@@ -503,6 +624,7 @@ impl LayeredStock {
                 map: None,
                 coarsest: 0.0,
                 memo: Memo::default(),
+                carried: Carried::default(),
             };
         }
         // Each parent slab: (z0, z1, region, outer loop boxes).
@@ -534,6 +656,7 @@ impl LayeredStock {
                 map: None,
                 coarsest: 0.0,
                 memo: Memo::default(),
+                carried: Carried::default(),
             };
         }
         // At a quarter turn the parent's walls along X are floors of the
@@ -561,6 +684,7 @@ impl LayeredStock {
             map: None,
             coarsest: 0.0,
             memo: Memo::default(),
+            carried: Carried::default(),
         }
     }
 
@@ -578,6 +702,7 @@ impl LayeredStock {
                 map: None,
                 coarsest: 0.0,
                 memo: Memo::default(),
+                carried: Carried::default(),
             };
         }
         let n = (2.0 * rho / RESLICE_STEP).ceil().max(1.0) as usize;
@@ -608,20 +733,8 @@ impl LayeredStock {
             map: Some(TopMap::revolved(pieces)),
             coarsest: 0.0,
             memo: Memo::default(),
+            carried: Carried::default(),
         }
-    }
-
-    /// The outline of a cylindrical stock as pieces `(x0, x1, radius)`:
-    /// the X range of each outer loop of each slab, at the slab's radius.
-    fn profile(&self) -> Vec<(f64, f64, f64)> {
-        self.levels
-            .iter()
-            .flat_map(|(k, r)| {
-                outer_boxes(r)
-                    .into_iter()
-                    .map(move |(a, b)| (a.x(), b.x(), k.0))
-            })
-            .collect()
     }
 
     /// Takes out what `result` cut with a tool that sweeps as `sweep`.

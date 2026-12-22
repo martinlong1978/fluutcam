@@ -1,0 +1,28 @@
+# Mach3 with a rotary A axis along X (#38).
+format  = "fluut.post/1"
+id      = "fluut/mach3-4x"
+version = "1.0"
+name    = "Mach3 Mill, 4 axes"
+extends = "fluut/mach3@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# What an angle does depends on two settings that no code can set. With "Rot
+# 360 rollover" Mach3 counts the axis from 0 to 360 only, and with "Ang
+# Short Rot on G0" a rapid takes the short way round. A spiral turned with
+# them on could go the wrong way, so posting stops at an angle beyond 360
+# degrees. On a machine with both off, set "dialect.max_angle" = 0 (no
+# limit) in its [post_overrides].
+[dialect]
+max_angle = 360
+
+[blocks.header]
+mode  = "append"
+lines = [
+  { id = "rotary", line = "(Rotary A: Rot 360 rollover and Ang Short Rot on G0 must be off)" },
+  { id = "rotary_angular", line = "(Rotary A: it must be ticked under Angular properties)" },
+]

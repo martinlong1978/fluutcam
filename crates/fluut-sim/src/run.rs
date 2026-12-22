@@ -606,6 +606,14 @@ impl Simulation {
         (*from, d)
     }
 
+    /// The chord count of the first checkpoint after `n` chords, or all of
+    /// them.
+    pub(crate) fn next_checkpoint(&self, n: usize) -> usize {
+        self.checkpoints
+            .get(self.checkpoint_index(n) + 1)
+            .map_or(self.chords.len(), |(m, _)| *m)
+    }
+
     /// The index of the latest checkpoint at or before `n` chords.
     pub(crate) fn checkpoint_index(&self, n: usize) -> usize {
         self.checkpoints.partition_point(|(m, _)| *m <= n) - 1

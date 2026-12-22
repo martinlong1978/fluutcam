@@ -5,7 +5,7 @@
 ## Post from the window
 
 1. Calculate first, or let **Post** do it: if a toolpath is out of date, FluutCAM calculates it before it posts.
-2. In the **Post** stage of the ribbon, look at the list of posts. It starts at your machine's post, and says so: `fluut/gcode (the machine's)`. To use another, choose it ([Which post is used](#which-post-is-used)). The list offers the built-in posts: `fluut/linuxcnc`, `fluut/linuxcnc-4x`, `fluut/grbl` and `fluut/gcode`, and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)). A post marked **untested** has not been reported to run on a machine yet ([Untested posts](Machines-and-Posts#untested-posts)).
+2. In the **Post** stage of the ribbon, look at the list of posts. It starts at your machine's post, and says so: `fluut/gcode (the machine's)`. To use another, choose it ([Which post is used](#which-post-is-used)). The list offers the [built-in posts](Machines-and-Posts#built-in-posts), and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)). A post marked **untested** has not been reported to run on a machine yet ([Untested posts](Machines-and-Posts#untested-posts)).
 3. Click **Post**. FluutCAM makes the program first. If something stops it, you see the reason now and no dialog opens. Then a save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.nc` for plain G-code, `my-part.ngc` for LinuxCNC, `my-part.gcode` for Grbl). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
 
 A program of several files opens a folder dialog instead ([Several files](#several-files)).
@@ -150,9 +150,11 @@ A spiral turns the axis many times, so the program writes large angles such as `
 
 - **`fluut/linuxcnc-4x`** (and `fluut/linuxcnc` with the A mixin): LinuxCNC takes A as an absolute angle, and an axis with no limits in its INI file has none. Do not set `WRAPPED_ROTARY = 1` on the axis: it moves 0 to 359.999 degrees only, with the direction taken from the sign of the number, and the program would not go where it is written.
 - **`fluut/pathpilot-4x`**: Tormach does not say what PathPilot does with a large angle, so posting stops at one beyond 360 degrees ([Tormach PathPilot](LinuxCNC-PathPilot-and-PlanetCNC#tormach-pathpilot)).
+- **`fluut/reprap-4x`**: Duet does not say it either, so posting stops there too ([RepRapFirmware](RepRapFirmware-and-Marlin#reprapfirmware)).
+- **`fluut/mach3-4x`, `fluut/mach4-4x` and `fluut/uccnc-4x`**: a rollover setting of the controller would turn the axis the wrong way, so posting stops at an angle beyond 360 degrees until you have checked it ([Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC#rotary-and-indexed-setups)).
 - **`fluut/gcode`**: no controller is named. Check that your controller takes a large A as written.
 - **`fluut/grblhal-4x` and `fluut/fluidnc-4x`**: the controllers take A as written, but do not say how large it may be. See [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC#rotary-and-indexed-setups).
-- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc`, `fluut/grbl`, `fluut/grblhal` and `fluut/fluidnc`** have no rotary axis in their programs, so this does not apply.
+- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc`, `fluut/grbl`, `fluut/grblhal`, `fluut/fluidnc`, `fluut/mach3`, `fluut/mach4`, `fluut/uccnc`, `fluut/reprap` and `fluut/marlin`** have no rotary axis in their programs, so this does not apply.
 
 Every Setup writes its A in its own work coordinate system, and no post sets an A offset, so the angles are the same under every work offset. The clamp codes stand before each turn, including a turn back between toolpaths. Each file of a [split program](#several-files) writes where the axis is in its first position, so a later file starts at the right A.
 

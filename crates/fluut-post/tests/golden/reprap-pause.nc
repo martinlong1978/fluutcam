@@ -1,0 +1,117 @@
+;FluutCAM 0.2.0-beta.2
+;Project: Reference suite
+;Post: fluut/reprap
+;Layers: fluut/gcode@1.10, fluut/reprap@1.0
+;Post hash: sha256:5eeda50d65f0cb30cc449615f372c18a3e4bb3c2ceee76bb34616445a1c532a4
+G21
+M453
+G17 G90 G94
+;Setup: Top
+G54
+;Tool T1: 6 mm flat
+M3 P0 S18000
+;Toolpath: Profile
+G0 X0 Y0 Z25
+G0 Z5
+G1 Z-1 F300
+G1 X10 F1200
+G1 Y10
+G1 X0 Z-2
+G17 G3 X0.001 Y9.913 I5 J0.014
+G2 X5.001 Y14.913 I5 J0
+G3 X15 Y14.825 I5 J0
+G2 X24.999 Y14.738 I5 J0
+G3 X25 Y14.825 I5 J-0.014
+G2 X25 Y14.825 I5 J0
+G18 G2 X28 Z-5 I3 K0
+G19 G3 Y17.825 Z-8 J3 K0
+G17 G3 X28.01 Y17.815 I0.01 J0
+G2 X28.086 Y35.269 I2000 J0.019
+G2 X28.086 Y35.269 Z-9 I4 J0
+G2 X28.086 Y35.269 Z-10 I4 J0
+G1 X12.001 Y3 Z-4
+G1 X0
+G1 X1.234 Y2.675
+G1 X1.235 Y-0.001
+G0 Z5
+M5 P0
+M5
+G0 Z25
+M400
+M291 P"Change to T2: 5 mm drill" R"Tool change" S3
+M291 P"Jog T2 down to Z zero, then press OK: 5 mm drill" R"Set Z zero" S3 X1 Y1 Z1
+M400
+G10 L20 Z0
+G0 Z25
+M3 P0 S2500
+;Toolpath: Holes
+G0 X50 Y0 Z25
+G0 Z2
+G1 Z-6 F150
+G0 Z2
+G0 X60
+G1 Z-6
+G0 Z2
+G0 X70
+G1 Z-2.5
+G0 Z2
+G0 Z-2
+G1 Z-5
+G0 Z2
+G0 Z-4.5
+G1 Z-6
+G0 Z2
+G0 X80
+G1 Z-2.5
+G0 Z2
+G0 Z-2
+G1 Z-5
+G0 Z2
+G0 Z-4.5
+G1 Z-6
+G0 Z2
+G0 X90
+G1 Z-2
+G0 Z-1.5
+G1 Z-4
+G0 Z-3.5
+G1 Z-6
+G0 Z2
+G0 X100
+G1 Z-6
+G4 P500
+G0 Z2
+G0 X110
+G1 Z-6
+G1 Z2
+G0 X120
+G1 Z-6
+G1 Z2
+G0 Z25
+M5 P0
+M5
+G0 Z25
+M400
+M291 P"Change to T1: 6 mm flat" R"Tool change" S3
+M291 P"Jog T1 down to Z zero, then press OK: 6 mm flat" R"Set Z zero" S3 X1 Y1 Z1
+M400
+G10 L20 Z0
+G0 Z25
+M3 P0 S20000
+;Toolpath: Finish
+G0 X0 Y0 Z25
+;Note: Check clamps
+M400
+M291 P"Press OK to go on" R"Stop" S3
+M3 P0 S20000
+G0 X0 Y20 Z5
+G1 Z-0.5 F400
+G1 X20 F1500
+G4 P2000
+G0 X20 Y20 Z25
+M400
+M291 P"Press OK to go on" R"Stop" S3
+M3 P0 S20000
+M5 P0
+M5
+M2

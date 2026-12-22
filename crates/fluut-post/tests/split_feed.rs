@@ -133,7 +133,7 @@ fn run(
     check(name, &job, &cp, &out, rotary);
 }
 
-const POSTS: [&str; 11] = [
+const POSTS: [&str; 20] = [
     "fluut/gcode@1",
     "fluut/grbl@1",
     "fluut/linuxcnc@1",
@@ -145,6 +145,15 @@ const POSTS: [&str; 11] = [
     "fluut/pathpilot@1",
     "fluut/pathpilot-4x@1",
     "fluut/planetcnc@1",
+    "fluut/mach3@1",
+    "fluut/mach3-4x@1",
+    "fluut/mach4@1",
+    "fluut/mach4-4x@1",
+    "fluut/uccnc@1",
+    "fluut/uccnc-4x@1",
+    "fluut/reprap@1",
+    "fluut/reprap-4x@1",
+    "fluut/marlin@1",
 ];
 
 #[test]
@@ -152,6 +161,10 @@ fn each_file_of_a_split_program_has_its_feed() {
     for base in POSTS {
         for feeds in [Feeds::Reference, Feeds::Equal, Feeds::Different] {
             for inch in [false, true] {
+                // Marlin's inches are a build option (#39).
+                if inch && base.contains("marlin") {
+                    continue;
+                }
                 let mixins: &[&str] = if inch { &["fluut/mixin/inch@1"] } else { &[] };
                 let rotary = base.contains("4x").then_some('A');
                 let name = format!("{base} split, {feeds:?}, inch {inch}");

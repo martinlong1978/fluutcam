@@ -2434,6 +2434,35 @@ fn optional_stops_follow_the_controller() {
     assert_eq!(kinds(&out.warnings), [WarningKind::OptionalStopsDropped]);
 }
 
+/// A stop that stops the spindle too (Mach4's M0 and M1) is followed by a
+/// spindle start, with its delay: else the next cut has a spindle at rest.
+/// Not while the spindle is off, and not after other manual NC items.
+#[test]
+fn the_spindle_starts_again_after_a_stop_that_stops_it() {
+    let marks = |kind: MarkerKind| {
+        let mut segs = pocket().segments().cloned().collect::<Vec<_>>();
+        segs.push(Segment::Marker { kind });
+        one_pass(segs)
+    };
+    let again = "[spindle]\nrestart_after_stop = true";
+    let delay = "[options.spindle_start_delay]\ntype = 'number'\ndefault = 0\nmin = 0\n\
+        help = 'Seconds.'\nvalue = 2.5\n[blocks.dwell]\nlines = ['G4 P[DWELL]']";
+    for (kind, code) in [(MarkerKind::Stop, "M0"), (MarkerKind::OptionalStop, "M1")] {
+        let l = all_lines(&[NC_MS, again, delay], marks(kind.clone()));
+        let i = l.iter().position(|x| x == code).unwrap();
+        assert_eq!(l[i + 1..i + 3], ["M3 S12000", "G4 P2.5"], "{l:?}");
+        // Unless the post says so, a stop leaves the spindle as it is.
+        let l = all_lines(&[NC_MS, delay], marks(kind.clone()));
+        assert_eq!(l.iter().filter(|x| x.starts_with("M3 ")).count(), 1);
+        // A toolpath of stops alone, before the spindle has started.
+        let only = one_pass(vec![Segment::Marker { kind }]);
+        let l = all_lines(&[NC_MS, again, delay], only);
+        assert!(!l.iter().any(|x| x.starts_with("M3 ")), "{l:?}");
+    }
+    let l = all_lines(&[NC_MS, again], marks(MarkerKind::Dwell(1.0)));
+    assert_eq!(l.iter().filter(|x| x.starts_with("M3 ")).count(), 1);
+}
+
 /// A feed above the controller's highest is written at it, with a warning
 /// per move.
 #[test]
@@ -2824,4 +2853,38 @@ fn a_blend_tolerance_the_controller_does_not_read_is_left_out_with_a_warning() {
     );
     assert_eq!(l, ["G64"]);
     assert!(w.is_empty(), "{w:?}");
+}
+
+/// The machine's Z zero is the table on many controllers (#39): where the
+/// post says so, a machine that does not give its Z travel retracts in work
+/// coordinates, never to `G53 G0 Z0`.
+#[test]
+fn a_retract_in_machine_coordinates_waits_for_the_z_travel() {
+    let p = builtin("fluut/gcode", "[machine_moves]\nneeds_z_top = true");
+    let mut j = styled(Style::Pause);
+    j.machine.z_top = None;
+    let out = post(&j, &p).unwrap();
+    let kinds: Vec<_> = out.warnings.iter().map(|w| w.kind).collect();
+    assert_eq!(kinds, [WarningKind::RetractsInWorkCoordinates]);
+    assert!(!out.files[0].contains("G53"), "{}", out.files[0]);
+    j.machine.z_top = Some(80.0);
+    let out = post(&j, &p).unwrap();
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(out.files[0].contains("\nG53 G0 Z80\n"), "{}", out.files[0]);
+}
+
+/// An option in mm or mm/min is a length or a feed (#39): a program in
+/// inches gets it in inches. Other options are written as they are.
+#[test]
+fn options_in_mm_are_written_in_the_programs_unit() {
+    let o = "[options.travel]\ntype = 'number'\ndefault = 2540\nunit = 'mm/min'\nhelp = 'f'\n\
+             [options.up]\ntype = 'number'\ndefault = 12.7\nunit = 'mm'\nhelp = 'z'\n\
+             [options.wait]\ntype = 'number'\ndefault = 2\nunit = 's'\nhelp = 's'\n\
+             [blocks.footer]\nlines = ['G1 Z[option.up] F[option.travel]', 'G4 P[option.wait]']";
+    let j = job(vec![toolpath("A", 1, pocket())]);
+    let t = post(&j, &builtin("fluut/gcode", o)).unwrap().files[0].clone();
+    assert!(t.contains("\nG1 Z12.7 F2540\nG4 P2\n"), "{t}");
+    let inch = format!("mixins = ['fluut/mixin/inch@1']\n{o}");
+    let t = post(&j, &builtin("fluut/gcode", &inch)).unwrap().files[0].clone();
+    assert!(t.contains("\nG1 Z0.5 F100\nG4 P2\n"), "{t}");
 }

@@ -458,11 +458,6 @@ fn reframed_at_other_angles_keeps_all_material() {
             .flat_map(|y| [-10.0, 10.0].map(|z| y * sn + z * c))
             .fold(f64::NEG_INFINITY, f64::max);
         assert!((f.top() - top).abs() < 1e-9, "{deg}: {}", f.top());
-        assert!(
-            f.keys()
-                .windows(2)
-                .all(|w| w[1] - w[0] <= RESLICE_STEP + 1e-9)
-        );
     }
     // At 90° the pocket (x 10…30, z 2…10 of the parent) is open at the
     // child's y −10…−2 for z within ±10 of the axis, away from the slab
@@ -590,5 +585,334 @@ fn the_coarsest_tolerance_goes_with_the_stock() {
             assert_eq!(f.rest_tolerance(0.01), 0.05, "{deg}");
             assert_eq!(f.rest_tolerance(0.1), 0.1, "{deg}");
         }
+    }
+}
+
+/// A solid by its cuts, to check a carried stock against: a block, and per
+/// Setup its angle and what it cut.
+struct Truth {
+    block: Aabb3,
+    setups: Vec<(f64, Vec<Cut>)>,
+}
+
+/// A cut in the frame of its Setup.
+enum Cut {
+    /// Everything above `z` in a region.
+    Above(f64, Region2),
+    /// The sweep of a tool along a line.
+    Along(Profile, Point3, Point3),
+}
+
+impl Cut {
+    /// Whether the cut takes out `p`, or a point within `m` of it.
+    fn takes(&self, p: Point3, m: f64) -> bool {
+        match self {
+            Cut::Above(z, r) => {
+                let q = Point2::new(p.x(), p.y());
+                p.z() > z - m && (r.contains(q) == Inside::In || r.boundary_distance(q) <= m)
+            }
+            Cut::Along(t, a, b) => (0..=400).any(|i| {
+                let c = a.0.lerp(b.0, f64::from(i) / 400.0);
+                let d = libm::hypot(p.x() - c.x, p.y() - c.y);
+                d <= t.radius + m && p.z() >= c.z + t.h(d.min(t.radius)) - m
+            }),
+        }
+    }
+}
+
+/// `p` turned by `deg` about X.
+fn turn(p: Point3, deg: f64) -> Point3 {
+    let (s, c) = sin_cos_deg(deg);
+    Point3::new(p.x(), p.y() * c - p.z() * s, p.y() * s + p.z() * c)
+}
+
+impl Truth {
+    /// Whether `p`, in the frame at `deg`, is material: `Some(true)` when it
+    /// is by more than `m`, `Some(false)` when it is not by more than `m`.
+    fn solid(&self, p: Point3, deg: f64, m: f64) -> Option<bool> {
+        let q = turn(p, self.setups[0].0 - deg);
+        let b = &self.block;
+        let out = (0..3)
+            .map(|k| (b.min.0[k] - q.0[k]).max(q.0[k] - b.max.0[k]))
+            .fold(f64::NEG_INFINITY, f64::max);
+        if out > m {
+            return Some(false);
+        }
+        let mut near = out > -m;
+        for (at, cuts) in &self.setups {
+            let q = turn(p, at - deg);
+            for c in cuts {
+                if c.takes(q, -m) {
+                    return Some(false);
+                }
+                near |= c.takes(q, m);
+            }
+        }
+        (!near).then_some(true)
+    }
+
+    /// The stock the Setups leave, carried to the frame at `deg`.
+    fn carried(&self, deg: f64) -> LayeredStock {
+        let mut s = LayeredStock::planar(&self.block);
+        let mut now = self.setups[0].0;
+        for (at, cuts) in &self.setups {
+            s = s.reframed(at - now);
+            now = *at;
+            for c in cuts {
+                match c {
+                    Cut::Above(z, r) => s.remove_swept(*z, r),
+                    Cut::Along(t, a, b) => {
+                        let at = |p: &Point3| self::p(p.x(), p.y(), p.z());
+                        s.carve(&result(vec![line(at(a), at(b), Motion::Cut)]), t);
+                    }
+                }
+            }
+        }
+        s.reframed(deg - now)
+    }
+
+    /// Checks `f`, the stock in the frame at `deg`, at `n` points. No
+    /// material is missing in any query. With `exact`, what `f` has beyond
+    /// the material is within a cell along X of a point of the material.
+    /// Returns the points in material and those `f` rightly leaves out below
+    /// its top.
+    fn check(&self, f: &LayeredStock, deg: f64, n: usize, exact: bool) -> (usize, usize) {
+        let r = [self.block.min, self.block.max]
+            .iter()
+            .map(|p| libm::hypot(p.y(), p.z()))
+            .fold(0.0, f64::max);
+        let (x0, x1) = (self.block.min.x() - 1.0, self.block.max.x() + 1.0);
+        let g = f.map().unwrap().cell();
+        // Points at a few heights, so the answers are kept.
+        let heights = 40;
+        let (mut solid, mut hollow) = (0, 0);
+        for i in 0..heights {
+            let z = -r + 2.0 * r * (i as f64 + 0.413) / heights as f64;
+            let (at, above) = (f.at(z), f.above(z - 0.01));
+            let near = f.between(z - 0.2, z + 0.3);
+            for [x, y, _] in samples(n / heights, [x0, -r, 0.0], [x1, r, 1.0]) {
+                let q = Point2::new(x, y);
+                let p = Point3::new(x, y, z);
+                match self.solid(p, deg, 1e-4) {
+                    Some(true) => {
+                        solid += 1;
+                        for (what, r) in [("at", &at), ("above", &above), ("between", &near)] {
+                            assert!(r.contains(q) != Inside::Out, "{what} {deg}°: {p:?} is lost");
+                        }
+                        let top = f.top_near(q, 1e-9);
+                        assert!(top.is_some_and(|t| t >= z - 1e-4), "{deg}°: {p:?} {top:?}");
+                    }
+                    Some(false) if exact => {
+                        let far = (-10..=10).all(|k| {
+                            let x = x + 1.02 * g * f64::from(k) / 10.0;
+                            self.solid(Point3::new(x, y, z), deg, 0.01) == Some(false)
+                        });
+                        if far {
+                            assert!(at.contains(q) != Inside::In, "{deg}°: {p:?} is not empty");
+                            hollow += usize::from(f.top_near(q, 0.0).is_some_and(|t| t > z));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (solid, hollow)
+    }
+}
+
+/// The block of `pocketed`, cut there as `pocketed` is.
+fn known_pocket() -> Truth {
+    Truth {
+        block: Aabb3 {
+            min: Point3::new(0.0, -25.0, -10.0),
+            max: Point3::new(100.0, 25.0, 10.0),
+        },
+        setups: vec![(
+            0.0,
+            vec![
+                Cut::Above(2.0, Region2::rect(10.0, -10.0, 30.0, 10.0)),
+                Cut::Above(-5.0, Region2::circle(70.0, 5.0, 8.0)),
+            ],
+        )],
+    }
+}
+
+#[test]
+fn a_pocket_keeps_its_floor_and_walls_at_any_angle() {
+    // #106: also where the pocket's wall hangs over it.
+    let t = known_pocket();
+    for deg in [45.0, 30.0, 200.0] {
+        let f = t.carried(deg);
+        let (solid, hollow) = t.check(&f, deg, 20_000, true);
+        assert!(solid > 4000 && hollow > 30, "{deg}: {solid} {hollow}");
+    }
+    // At 45° the pocket (x 10…30, y ±10, z 2…10) is a sloping slot. At the
+    // height 4 of the child its floor z = 2 is y' = 4 − 2√2, and its wall
+    // y = 10 is y' = 10√2 − 4 = 10.14; the corner y = −10 of its mouth lies
+    // lower. In the slice 4…4.5 the floor's end and the wall's are 0.5 off.
+    let f = t.carried(45.0);
+    let r2 = std::f64::consts::SQRT_2;
+    let row = f
+        .at(4.0)
+        .clip_line(Point2::new(20.0, 0.0), fluut_geom::Vec2::new(0.0, 1.0));
+    let ends: Vec<f64> = row.iter().flat_map(|&(a, b)| [a, b]).collect();
+    // Block bottom z = −10: y' = 4 + 10√2; block top z = 10: 4 − 10√2.
+    let want = [4.0 - 2.0 * r2, 4.0 + 10.0 * r2];
+    assert_eq!(ends.len(), 2, "{ends:?}");
+    for (e, w) in ends.iter().zip(want) {
+        assert!((e - w).abs() < 1e-3, "{ends:?} {want:?}");
+    }
+    // The walls across X are where they were cut.
+    let along = f
+        .at(4.0)
+        .clip_line(Point2::new(0.0, 0.0), fluut_geom::Vec2::new(1.0, 0.0));
+    let ends: Vec<f64> = along.iter().flat_map(|&(a, b)| [a, b]).collect();
+    for (e, w) in ends.iter().zip([0.0, 10.0, 30.0]) {
+        assert!((e - w).abs() < 1e-3, "{ends:?}");
+    }
+}
+
+#[test]
+fn a_level_meets_only_the_material_down_to_it() {
+    // A window of a level holds what is in it, not what a slab of fixed
+    // height round it holds.
+    let t = known_pocket();
+    let f = t.carried(45.0);
+    let row = |r: Region2| -> f64 {
+        r.clip_line(Point2::new(20.0, 0.0), fluut_geom::Vec2::new(0.0, 1.0))
+            .iter()
+            .map(|(a, b)| b - a)
+            .sum()
+    };
+    // The floor z = 2 rises 1 to 1: a window h high reaches h past it, and
+    // the bottom of the block h past the other end.
+    let level = row(f.at(4.0));
+    for h in [0.1, 0.4, 1.5] {
+        let w = row(f.between(4.0, 4.0 + h));
+        assert!((w - level - h).abs() < 2e-3, "{h}: {w} {level}");
+    }
+}
+
+#[test]
+fn a_chain_of_setups_does_not_add_errors() {
+    // Each Setup cuts a slot at its own angle; the last is 25° further on
+    // and cuts nothing. The bound is that of one turn.
+    for n in [2, 5] {
+        let mut t = known_pocket();
+        for k in 1..n {
+            let x = 5.0 + 18.0 * f64::from(k);
+            t.setups.push((
+                25.0 * f64::from(k),
+                vec![Cut::Above(3.0, Region2::rect(x, -6.0, x + 12.0, 40.0))],
+            ));
+        }
+        let deg = 25.0 * f64::from(n);
+        let f = t.carried(deg);
+        // Intersected slices count material up to a slice away.
+        let (solid, _) = t.check(&f, deg, 12_000, false);
+        assert!(solid > 1500, "{n}: {solid}");
+        let excess: f64 = [-6.0, 0.0, 6.0]
+            .iter()
+            .map(|&z| {
+                let (mut more, mut all) = (0, 0);
+                let r = f.at(z);
+                for [x, y, _] in samples(6000, [0.0, -27.0, 0.0], [100.0, 27.0, 1.0]) {
+                    all += 1;
+                    let air = t.solid(Point3::new(x, y, z), deg, 1e-3) == Some(false);
+                    more += usize::from(air && r.contains(Point2::new(x, y)) == Inside::In);
+                }
+                more as f64 / all as f64
+            })
+            .fold(0.0, f64::max);
+        assert!(excess < 0.004, "{n} Setups: {excess}");
+    }
+}
+
+#[test]
+fn setups_that_cut_nothing_leave_the_stock_exact() {
+    // 45° on and 45° on again is the quarter turn; and back is the stock
+    // itself.
+    let s = stepped();
+    let there = s.reframed(45.0);
+    let q = there.reframed(45.0);
+    assert_eq!(q.keys(), s.reframed(90.0).keys());
+    assert_eq!(q.above(15.37), s.reframed(90.0).above(15.37));
+    let back = there.reframed(-45.0);
+    assert_eq!(back.keys(), s.keys());
+    for z in [0.0, 5.0] {
+        assert_eq!(back.at(z), s.at(z));
+    }
+}
+
+#[test]
+fn no_material_is_lost_at_random_angles() {
+    // Random pockets, bores and finishing cuts in one to three Setups at
+    // random angles, against dense samples of the true solid.
+    let mut rows = samples(4000, [0.0; 3], [1.0; 3]).into_iter().flatten();
+    let mut next = move |a: f64, b: f64| a + (b - a) * rows.next().unwrap();
+    for case in 0..9 {
+        let block = Aabb3 {
+            min: Point3::new(0.0, -next(8.0, 20.0), -next(8.0, 20.0)),
+            max: Point3::new(40.0, next(8.0, 20.0), next(8.0, 20.0)),
+        };
+        let mut setups = Vec::new();
+        let mut deg = 0.0;
+        for _ in 0..=(case % 3) {
+            let mut cuts = Vec::new();
+            for _ in 0..3 {
+                let (x, y, z) = (next(0.0, 35.0), next(-15.0, 10.0), next(-3.0, 9.0));
+                let (w, h) = (next(1.0, 15.0), next(1.0, 12.0));
+                cuts.push(match next(0.0, 3.0) as usize {
+                    0 => Cut::Above(z, Region2::rect(x, y, x + w, y + h)),
+                    1 => Cut::Above(z, Region2::circle(x, y, 0.5 * w + 0.5)),
+                    _ => Cut::Along(
+                        Profile::ball(next(1.0, 4.0)),
+                        Point3::new(x, y, z),
+                        Point3::new(x + w, y + h, z + next(-3.0, 3.0)),
+                    ),
+                });
+            }
+            setups.push((deg, cuts));
+            deg += next(5.0, 85.0);
+        }
+        let t = Truth { block, setups };
+        let f = t.carried(deg);
+        let (solid, _) = t.check(&f, deg, 4000, false);
+        assert!(solid > 100, "case {case}: {solid}");
+    }
+}
+
+#[test]
+fn a_flat_milled_by_a_rotary_setup_is_flat_from_every_side() {
+    // The radius map of a rotary Setup has a flat at A = 90°. Turned by any
+    // angle the flat is there, also underneath.
+    let mut c = LayeredStock::cylindrical(20.0, 0.0, 50.0);
+    // A strip of the round down to radius 15, a quarter of a turn wide.
+    c.remove_swept(15.0, &Region2::rect(10.0, 1.0, 30.0, 1.0 + 0.5 * TAU / 2.0));
+    for deg in [0.0, 45.0, 180.0] {
+        let f = c.reframed(deg);
+        let (mut solid, mut hollow) = (0, 0);
+        for i in 0..20 {
+            let z = -20.0 + 40.0 * (f64::from(i) + 0.37) / 20.0;
+            let r = f.at(z);
+            for [x, y, _] in samples(300, [-1.0, -21.0, 0.0], [51.0, 21.0, 1.0]) {
+                let q = turn(Point3::new(x, y, z), -deg);
+                let rho = libm::hypot(q.y(), q.z());
+                let th = libm::atan2(q.y(), q.z()).rem_euclid(TAU);
+                let cut = |m: f64| {
+                    x > 10.0 - m && x < 30.0 + m && th > 1.0 - m && th < 1.0 + 0.5 * TAU / 2.0 + m
+                };
+                let inside = x > 0.0 && x < 50.0 && rho < 20.0;
+                let has = r.contains(Point2::new(x, y)) != Inside::Out;
+                if inside && (rho < 15.0 || !cut(0.0)) {
+                    solid += 1;
+                    assert!(has, "{deg}°: {x} {y} {z} is lost");
+                } else if rho > 15.01 && cut(-0.05) {
+                    hollow += 1;
+                    assert!(!has, "{deg}°: {x} {y} {z} is not empty");
+                }
+            }
+        }
+        assert!(solid > 1000 && hollow > 50, "{deg}: {solid} {hollow}");
     }
 }

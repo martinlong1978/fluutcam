@@ -747,3 +747,148 @@ fn the_linuxcnc_family_accepts_what_each_controller_documents() {
     fault(&pathpilot, "%");
     fault(&planetcnc, "%");
 }
+
+/// The codes the posts for Mach3, Mach4 and UCCNC accept and refuse (#38,
+/// D18).
+#[test]
+fn mach_and_uccnc_accept_what_each_controller_documents() {
+    let mach3 = builtin("fluut/mach3");
+    let mach4 = builtin("fluut/mach4");
+    let uccnc = builtin("fluut/uccnc");
+    for p in [&mach3, &mach4, &uccnc] {
+        for l in [
+            "G28 Z0",
+            "G53 G0 Z0",
+            "G61",
+            "G64",
+            "G43 H2",
+            "G89 X1 Z-5 R2 P1 F100",
+        ] {
+            ok(p, l);
+        }
+        // Absolute arc centres would change every arc after them; G38.2 is
+        // not there, nor G43.1, a clamp code or `%`.
+        for l in [
+            "G90.1",
+            "G38.2 Z-5 F50",
+            "G43.1 Z5",
+            "M10",
+            "M11",
+            "%",
+            "G59.1",
+        ] {
+            fault(p, l);
+        }
+        fault(p, "G0 X1 ;move");
+    }
+    ok(&mach3, "G91.1");
+    ok(&mach3, "G59 P7");
+    ok(&mach3, "G84 X1 Z-5 R2 F450");
+    for l in ["M60", "G97", "G61.1", "G54.1 P1"] {
+        fault(&mach3, l);
+    }
+    ok(&mach4, "G91.1");
+    ok(&mach4, "G54.1 P248");
+    ok(&mach4, "G97");
+    for l in ["M60", "G61.1", "G86 X1 Z-5 R2 P1 F100", "M48"] {
+        fault(&mach4, l);
+    }
+    // UCCNC has no unit codes and no code for the arc centres.
+    ok(&uccnc, "G61.1");
+    ok(&uccnc, "M60");
+    for l in [
+        "G91.1",
+        "G30",
+        "G84 X1 Z-5 R2 K1 Q9",
+        "G54.1 P1",
+        "G97",
+        "G92.2",
+    ] {
+        fault(&uccnc, l);
+    }
+}
+
+/// Text in double quotes as the value of a word (#39): RepRapFirmware's
+/// `M291 P"text"`. A quote in the text is written twice.
+#[test]
+fn text_in_quotes_is_a_value_where_the_post_declares_it() {
+    let body = "[dialect]\nadd_m_codes = ['M291']\nremove_words = ['Q']\n";
+    let p = post_over("fluut/gcode", &format!("{body}quoted_strings = true"));
+    ok(&p, "M291 P\"Change to T2; (6 mm), M6\" R\"Tool\" S3");
+    ok(&p, "M291 P\"1/4\"\" end mill\" S3");
+    ok(&p, "M291 P\"\" S3");
+    // The words after the text are read as ever.
+    assert_eq!(fault(&p, "M291 P\"text\" Q1").code, "Q1");
+    assert!(fault(&p, "M291 P\"text S3").why.contains("not closed"));
+    // A quote in a name that is not written twice ends the text.
+    fault(&p, "M291 P\"1/4\" end mill\" S3");
+    assert_eq!(fault(&p, "M291 Q\"text\"").code, "Q\"text\"");
+    fault(&p, "M\"3\"");
+    fault(&p, "\"text\"");
+    let p = post_over("fluut/gcode", body);
+    fault(&p, "M291 P\"text\" S3");
+}
+
+/// Text after a code (#39): Marlin's `M0 Change to T2`. It looks there for
+/// the words it knows too, so a message that holds one is refused: `S6`
+/// would end the stop after six seconds.
+#[test]
+fn a_message_after_a_code_holds_no_word_of_the_controller() {
+    let p = post_over(
+        "fluut/gcode",
+        "[comments]\nstyles = ['semicolon']\n[dialect]\nmessage_codes = ['M0']\n\
+         remove_words = ['T']\nremove_integer_words = ['T']\n\
+         [blocks.tool_change]\nmode = 'remove'\n[blocks.cutter_comp_left]\nmode = 'remove'\n\
+         [blocks.cutter_comp_right]\nmode = 'remove'\n\
+         [tool_change]\nstyles = ['one_file_per_tool']",
+    );
+    ok(&p, "M0");
+    ok(&p, "M0 ;HSS6");
+    ok(&p, "M0 S5");
+    ok(&p, "M0 Change to T2");
+    ok(&p, "M00 Change to T2 ;HSS6 (long)");
+    for (line, word) in [
+        ("M0 Mount HSS6", "S6"),
+        ("M0 Mount HSS 6", "S 6"),
+        ("M0 Clamp P500", "P500"),
+    ] {
+        let f = fault(&p, line);
+        assert_eq!(f.code, word);
+        assert!(f.why.contains("message"), "{}", f.why);
+    }
+    // Only after the codes listed, and only as the code's own text.
+    fault(&p, "M1 Change to T2");
+    fault(&p, "G0 X1 M0 text");
+    fault(&p, "M0 S5 text");
+    let mut d = p.dialect.clone().unwrap();
+    d.message_codes = vec!["M117".into(), "Q".into()];
+    let e = declaration_errors(&d);
+    assert_eq!(e.len(), 2, "{e:?}");
+    assert!(e[0].contains("`M117`") && e[1].contains("`Q`"), "{e:?}");
+}
+
+/// One code in each line (#39): Marlin runs the first and reads the rest as
+/// its parameters. G53 before a move is the exception.
+#[test]
+fn a_second_code_in_a_line_is_refused_where_the_controller_reads_one() {
+    let p = post_over("fluut/gcode", "[dialect]\none_code_per_line = true");
+    ok(&p, "G1 X1 F100");
+    ok(&p, "G53 G0 Z0");
+    for l in ["G17 G2 X1 I1", "G90 G1 X1", "G0 X1 M5", "G53 G90 G0 Z0"] {
+        assert!(fault(&p, l).why.contains("one code"), "{l}");
+    }
+    ok(&builtin("fluut/gcode"), "G90 G1 X1");
+}
+
+/// M6 is accepted where the post's tool change writes it (#39): on
+/// RepRapFirmware the change is T alone, and M6 is a code it does not have.
+#[test]
+fn m6_is_accepted_only_where_the_tool_change_writes_it() {
+    ok(&builtin("fluut/gcode"), "T1 M6");
+    let p = post_over(
+        "fluut/gcode",
+        "[blocks.tool_change]\nlines = ['(M6: [TOOLNAME])', 'T[T]']",
+    );
+    ok(&p, "T1");
+    fault(&p, "T1 M6");
+}

@@ -331,11 +331,10 @@ zero (S 03 §3.9.4), so its W is the parent's turned about X by the difference o
 angles (a rotary or three-axis Setup counts as 0°). The child starts from the parent's stock
 after the parent's last enabled stock-updating toolpath:
 - same angle: unchanged; a half turn: exact (slab (z₀, z₁] becomes [−z₁, −z₀), mirrored in Y);
-- other angles: child slabs at most 1 mm † high; for each child slab and parent slab, the parent
-  region is cut to the Y range of the parallelogram of YZ points that turn into the child slab,
+- a quarter turn (2026-12-10, #55): child slabs at most 1 mm † high; for each child slab and parent
+  slab, the parent region is cut to the Y range of the YZ points that turn into the child slab,
   and each outer loop of the cut gives a box (its X range by the turned Y range). Holes are
-  ignored, so the result always holds the parent's material;
-- a quarter turn (2026-12-10, #55): as other angles, but the child's slabs also end at the
+  ignored, so the result always holds the parent's material. The child's slabs also end at the
   turned height of every straight edge along X of the parent's (baked) regions at least 0.5 mm
   long (the longest first, at most four per millimetre of height). At a quarter turn a parent
   slab turns into a prism along the child's Y, so a child slab between two such heights holds
@@ -344,12 +343,34 @@ after the parent's last enabled stock-updating toolpath:
   curved walls stay conservative within a slab, and walls known only to the map (finishing) to
   a cell. A loop of the cut with no height in Y is an edge of the cut, not material, and gives no
   box;
-- a cylindrical (rotary) parent under a planar child: `revolved`, each slab's outer loops as X
-  ranges at the slab's radius, sliced at most 1 mm † high, with the parent's radius map turned by
-  the child's index angle as its map (#47); under a rotary child: unchanged;
+- other angles, and a planar child of a cylindrical (rotary) parent (2026-12-22, #106): not
+  re-sliced, see below;
+- a rotary child of a rotary parent: unchanged;
 - a planar parent under a rotary child: the child's own cylinder.
 
 An indexed Setup with cylinder stock starts from `revolved` slices of its cylinder.
+
+**Stock turned by any angle (2026-12-22, #106).** Layers are thin along Z only, so a turned slope is
+a staircase in them. The child therefore keeps the stock each earlier Setup left (its layers and its
+map) in that Setup's own frame, with the turn from there, and answers a query for the heights
+(lo, hi] from them (`stock::prism`). Its own layers are a block round the material, less its own
+cuts, so slabs lie only at the levels it cuts.
+- X is cut into strips: the columns of the map, and at every straight wall across X at least 0.5 mm
+  long (the longest 512). In a strip a slab covers the ranges of Y its region has at **any** X of the
+  strip; each range, cut down to the map's cells, is a rectangle of YZ. A rotary Setup gives wedges
+  round the axis, one per cell of its radius map, no higher than its layers.
+- Each rectangle is turned, clipped to lo ≤ z ≤ hi, and gives its exact range of Y. The union over
+  the rectangles is what one Setup left; the ranges of the Setups are intersected, in slices at most
+  0.5 mm † high, because all of them hold the material.
+- *Safe side.* Every step rounds outward (strips, arcs by 0.0075 mm, ends of ranges to 1/8192 mm), so
+  the answer holds all the material of each Setup's stock. A point of it lies within one strip, at
+  most a cell of the map, along X of a point of that stock. Each stock is turned once from its own
+  frame, so this does not grow with the number of Setups.
+- The child's map is the highest corner of the clipped rectangles over each cell, the least over the
+  Setups. Rapids and holder checks read it as before. The cells the map clears are taken out of a
+  region only when the child itself has carved its map.
+- Setups that cut nothing are left out of the chain. A child that comes back to a quarter turn from
+  the only Setup that cut is re-sliced from it, so 45° and 45° again is exactly the quarter turn.
 
 **Turning between Setups (2026-11-02).** A turn of A swings everything on the table about the
 axis, so a clearance plane above the stock top is not enough: the stock's corners rise above it.
@@ -508,4 +529,4 @@ primitive index. Same inputs → identical result (D01 §6).
 - CH-13 B-spline boundaries through a lines-and-arcs offset library (deferred).
 - CH-14 3-D finishing toolpaths do not update in-process stock (resolved by the top map, #47).
 - CH-15 Reframing layered stock between indexed Setups (conservative reframe; quarter turns
-  exact at walls along X since #55).
+  exact at walls along X since #55; other angles from the turned layers since #106).
