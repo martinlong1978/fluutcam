@@ -136,6 +136,11 @@ impl Document {
         self.undo.iter().rev().map(|e| e.label.as_str())
     }
 
+    /// Labels of the steps redo can make, the next first.
+    pub fn redo_labels(&self) -> impl Iterator<Item = &str> {
+        self.redo.iter().rev().map(|e| e.label.as_str())
+    }
+
     /// Applies an edit as a new undo step.
     pub fn apply(&mut self, edit: Edit) -> Result<Outcome, EditError> {
         self.apply_inner(edit, None)

@@ -10,6 +10,7 @@
 
 use super::playback::{Playback, PlaybackVm, StockColour};
 use super::setup::based_on;
+use super::shortcuts::{Chord, Keymap};
 use super::timeline::Strip;
 use super::tree;
 use super::{Display, Selection, bodies};
@@ -131,35 +132,6 @@ impl Category {
     }
 }
 
-/// A key chord. `command` is Ctrl, or Cmd on macOS.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub struct Shortcut {
-    pub command: bool,
-    pub shift: bool,
-    pub key: char,
-}
-
-impl Shortcut {
-    /// As shown in tooltips, for example `Ctrl+Shift+S`, or `Cmd+Shift+S`
-    /// on macOS.
-    pub fn text(self) -> String {
-        self.text_for(cfg!(target_os = "macos"))
-    }
-
-    /// As [`Shortcut::text`], for either platform.
-    pub fn text_for(self, mac: bool) -> String {
-        let mut s = String::new();
-        if self.command {
-            s.push_str(if mac { "Cmd+" } else { "Ctrl+" });
-        }
-        if self.shift {
-            s.push_str("Shift+");
-        }
-        s.push(self.key);
-        s
-    }
-}
-
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Command {
     NewProject,
@@ -243,6 +215,10 @@ pub enum Command {
     /// Open the Templates window to save the selected Setup or toolpath as
     /// a template (#54).
     SaveAsTemplate,
+    /// The list of the undo steps (#112).
+    History,
+    /// The window that changes the keyboard shortcuts (#112).
+    Shortcuts,
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -340,6 +316,8 @@ impl Command {
             Command::Timeline,
             Command::NewFromTemplate,
             Command::SaveAsTemplate,
+            Command::History,
+            Command::Shortcuts,
         ]);
         v
     }
@@ -483,6 +461,8 @@ impl Command {
             Command::Timeline => "view.timeline",
             Command::NewFromTemplate => "template.new_from",
             Command::SaveAsTemplate => "template.save_as",
+            Command::History => "edit.history",
+            Command::Shortcuts => "view.shortcuts",
         }
     }
 
@@ -545,6 +525,8 @@ impl Command {
             Command::Timeline => "ribbon-timeline",
             Command::NewFromTemplate => "ribbon-new-from-template",
             Command::SaveAsTemplate => "ribbon-save-as-template",
+            Command::History => "ribbon-history",
+            Command::Shortcuts => "ribbon-shortcuts",
             Command::AddToolpath(_) => unreachable!("returned above"),
         })
     }
@@ -631,62 +613,25 @@ impl Command {
             Command::Timeline => "timeline",
             Command::NewFromTemplate => "template-new",
             Command::SaveAsTemplate => "template-save",
+            Command::History => "history",
+            Command::Shortcuts => "keyboard",
         }
     }
 
-    pub fn shortcut(self) -> Option<Shortcut> {
-        let chord = |shift, key| {
-            Some(Shortcut {
-                command: true,
-                shift,
-                key,
-            })
-        };
+    /// The keys the command has until the user changes them (#112).
+    pub fn default_chords(self) -> Vec<Chord> {
         match self {
-            Command::NewProject => chord(false, 'N'),
-            Command::Open => chord(false, 'O'),
-            Command::Save => chord(false, 'S'),
-            Command::SaveAs => chord(true, 'S'),
-            Command::ImportModel => chord(false, 'I'),
-            Command::Undo => chord(false, 'Z'),
-            Command::Redo => chord(false, 'Y'),
-            _ => None,
+            Command::NewProject => vec![Chord::ctrl("N")],
+            Command::Open => vec![Chord::ctrl("O")],
+            Command::Save => vec![Chord::ctrl("S")],
+            Command::SaveAs => vec![Chord::ctrl_shift("S")],
+            Command::ImportModel => vec![Chord::ctrl("I")],
+            Command::Undo => vec![Chord::ctrl("Z")],
+            Command::Redo => vec![Chord::ctrl("Y"), Chord::ctrl_shift("Z")],
+            Command::Rename => vec![Chord::plain("F2")],
+            Command::Delete => vec![Chord::plain("Delete")],
+            _ => Vec::new(),
         }
-    }
-
-    /// A second chord for the same command.
-    pub fn alt_shortcut(self) -> Option<Shortcut> {
-        match self {
-            Command::Redo => Some(Shortcut {
-                command: true,
-                shift: true,
-                key: 'Z',
-            }),
-            _ => None,
-        }
-    }
-
-    /// A key with no modifier: egui's name for it, and as shown in
-    /// tooltips. They are left to text fields, and do nothing while a name
-    /// is typed or a pick is on.
-    pub fn plain_key(self) -> Option<(&'static str, &'static str)> {
-        match self {
-            Command::Rename => Some(("F2", "F2")),
-            Command::Delete => Some(("Delete", "Del")),
-            _ => None,
-        }
-    }
-
-    /// The keys of the command as the tooltips of every place show them.
-    pub fn shortcut_text(self) -> Option<String> {
-        self.shortcut()
-            .map(Shortcut::text)
-            .or_else(|| self.plain_key().map(|(_, t)| t.to_owned()))
-    }
-
-    /// Whether the keys of the command are left to a focused text field.
-    pub fn yields_to_text(self) -> bool {
-        matches!(self, Command::Undo | Command::Redo)
     }
 
     /// A command that is only a menu of other entries and does nothing by
@@ -708,6 +653,7 @@ impl Command {
                 | Command::Reimport
                 | Command::Undo
                 | Command::Redo
+                | Command::History
                 | Command::NewSetupBasedOn
                 | Command::NewBasedOn(_)
                 | Command::BaseOn
@@ -740,6 +686,8 @@ pub enum GroupId {
     Playback,
     Output,
     Library,
+    /// The keyboard shortcuts (#112).
+    Keyboard,
     /// How the toolpaths are drawn, and the timeline.
     Show,
     Edit,
@@ -770,6 +718,7 @@ impl GroupId {
             GroupId::Playback => "ribbon-group-playback",
             GroupId::Output => "ribbon-group-output",
             GroupId::Library => "ribbon-group-library",
+            GroupId::Keyboard => "ribbon-group-keyboard",
             GroupId::Show => "ribbon-group-show",
             GroupId::Edit => "ribbon-group-edit",
             GroupId::Job => "ribbon-group-job",
@@ -843,11 +792,15 @@ pub struct RibbonCx<'a> {
     pub display: &'a Display,
     /// Whether the program timeline shows.
     pub strip: Strip,
+    /// The keys of the commands (#112).
+    pub keys: &'a Keymap,
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct RibbonVm {
     pub stage: Stage,
+    /// The keys of the commands (#112).
+    pub keys: Keymap,
     pub groups: Vec<GroupVm>,
     /// The resolved kind of the selected Setup, or of the first Setup.
     pub setup_kind: Option<SetupKind>,
@@ -979,6 +932,7 @@ impl RibbonVm {
     pub fn new(jobs: &Jobs, cx: RibbonCx<'_>) -> RibbonVm {
         let mut vm = RibbonVm {
             stage: cx.stage,
+            keys: cx.keys.clone(),
             groups: Vec::new(),
             setup_kind: None,
             selected_toolpaths: Vec::new(),
@@ -1139,20 +1093,23 @@ impl RibbonVm {
                 g
             }
             Stage::Post => vec![(GroupId::Output, vec![C::Post, C::ChoosePost])],
-            Stage::Library => vec![(
-                GroupId::Library,
-                vec![
-                    C::ImportTools,
-                    C::AddToolLibrary,
-                    C::ImportPost,
-                    C::LibraryTools,
-                    C::LibraryMachines,
-                    C::EditMachine,
-                    C::LibraryPosts,
-                ],
-            )],
+            Stage::Library => vec![
+                (
+                    GroupId::Library,
+                    vec![
+                        C::ImportTools,
+                        C::AddToolLibrary,
+                        C::ImportPost,
+                        C::LibraryTools,
+                        C::LibraryMachines,
+                        C::EditMachine,
+                        C::LibraryPosts,
+                    ],
+                ),
+                (GroupId::Keyboard, vec![C::Shortcuts]),
+            ],
         };
-        groups.push((GroupId::Edit, vec![C::Undo, C::Redo]));
+        groups.push((GroupId::Edit, vec![C::Undo, C::Redo, C::History]));
         groups.push((GroupId::Job, vec![C::Cancel]));
         groups
     }
@@ -1223,7 +1180,7 @@ impl RibbonVm {
     /// do to which Setup.
     fn tooltip(&self, c: Command) -> String {
         let label = self.label(c);
-        let mut tooltip = match c.shortcut_text() {
+        let mut tooltip = match self.keys.text(c) {
             Some(k) => tr_args("ribbon-tooltip-shortcut", &[("name", &label), ("keys", &k)]),
             None => label,
         };
@@ -1602,6 +1559,9 @@ impl RibbonVm {
             Command::NewProject | Command::Open | Command::ImportTools | Command::ImportPost => {
                 !self.busy
             }
+            // The list says so itself while a job runs.
+            Command::History => self.open,
+            Command::Shortcuts => true,
             Command::Save | Command::SaveAs | Command::ImportModel | Command::AddToolLibrary => {
                 ready
             }

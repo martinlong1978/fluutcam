@@ -24,6 +24,7 @@ pub mod post_warnings;
 pub mod ribbon;
 pub mod section;
 pub mod setup;
+pub mod shortcuts;
 pub mod status;
 pub mod templates;
 pub mod timeline;

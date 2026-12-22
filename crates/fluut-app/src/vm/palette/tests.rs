@@ -4,6 +4,7 @@ use super::*;
 use crate::session::tests::opened;
 use crate::vm::playback::Playback;
 use crate::vm::ribbon::Command;
+use crate::vm::shortcuts::{Chord, Keymap};
 use crate::vm::timeline::Strip;
 use crate::vm::{Display, Selection};
 use std::collections::BTreeSet;
@@ -18,6 +19,7 @@ fn palette(j: &Jobs, selection: &Selection, query: &str) -> PaletteVm {
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
             strip: Strip::default(),
+            keys: &Keymap::default(),
         },
         query,
     )
@@ -44,6 +46,7 @@ fn ribbon(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
             strip: Strip::default(),
+            keys: &Keymap::default(),
         },
     )
 }
@@ -61,7 +64,7 @@ fn every_command_of_every_stage_is_in_the_palette() {
             .entries
             .iter()
             .filter_map(|e| match &e.action {
-                MenuAction::Run(c) => Some(c.id()),
+                Action::Run(MenuAction::Run(c)) => Some(c.id()),
                 _ => None,
             })
             .collect();
@@ -85,7 +88,7 @@ fn every_command_is_listed_once() {
         .entries
         .iter()
         .filter_map(|e| match &e.action {
-            MenuAction::Run(c) => Some(c.id()),
+            Action::Run(MenuAction::Run(c)) => Some(c.id()),
             _ => None,
         })
         .collect();
@@ -111,9 +114,9 @@ fn a_row_is_the_command_as_the_ribbon_shows_it() {
     ] {
         let item = stage.item(c);
         let e = find(&p, &item.label);
-        assert_eq!(e.action, MenuAction::Run(c));
+        assert_eq!(e.action, Action::Run(MenuAction::Run(c)));
         assert_eq!(e.enabled, item.enabled, "{}", c.id());
-        assert_eq!(e.keys, c.shortcut_text(), "{}", c.id());
+        assert_eq!(e.keys, Keymap::default().text(c), "{}", c.id());
         assert_eq!(e.reason, stage.why_not(c), "{}", c.id());
     }
     // Keys as the tooltips show them.
@@ -240,7 +243,10 @@ fn a_toolpath_type_a_setup_cannot_hold_is_not_listed() {
     let r = ribbon(&j, Stage::Toolpaths, &sel);
     let p = palette(&j, &sel, "");
     for c in Command::all() {
-        let listed = p.entries.iter().any(|e| e.action == MenuAction::Run(c));
+        let listed = p
+            .entries
+            .iter()
+            .any(|e| e.action == Action::Run(MenuAction::Run(c)));
         if !r.offered(c) {
             assert!(!listed, "{} for {kind:?}", c.id());
         }
@@ -272,9 +278,129 @@ fn each_post_is_a_row() {
     let e = find(&p, "Post processor: fluut/grbl (untested)");
     assert!(e.enabled && !e.checked);
     assert_eq!(e.stage, Stage::Post);
-    assert_eq!(e.action, MenuAction::UsePost(Some("fluut/grbl@1".into())));
+    assert_eq!(
+        e.action,
+        Action::Run(MenuAction::UsePost(Some("fluut/grbl@1".into())))
+    );
     let p = palette(&j, &Selection::None, "post processor");
     let e = find(&p, "Post processor: fluut/gcode (the machine's) (untested)");
     assert!(!e.enabled && e.checked);
     assert_eq!(e.reason.as_deref(), Some("This is the post in use."));
+}
+
+fn gotos(p: &PaletteVm) -> Vec<(&str, &str, &Goto)> {
+    p.entries
+        .iter()
+        .filter_map(|e| match &e.action {
+            Action::GoTo(g) => Some((e.label.as_str(), e.place.as_str(), g)),
+            Action::Run(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn objects_show_only_when_something_is_typed() {
+    let j = opened("block");
+    assert!(gotos(&palette(&j, &Selection::None, "")).is_empty());
+}
+
+#[test]
+fn a_setup_and_a_toolpath_are_found_by_name() {
+    let j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    let setup = &s.project.setups[0];
+    let p = palette(&j, &Selection::None, &setup.name);
+    let found = gotos(&p);
+    let want = Goto::Setup(setup.id.clone());
+    assert!(
+        found.iter().any(|x| *x.2 == want && x.1 == "Setup"),
+        "{found:?}"
+    );
+
+    let t = &setup.toolpaths[0];
+    let p = palette(&j, &Selection::None, &format!("go to {}", t.name));
+    let found = gotos(&p);
+    let want = Goto::Toolpath(t.id.clone());
+    let row = found.iter().find(|x| *x.2 == want).expect("the toolpath");
+    assert_eq!(row.0, format!("Go to {}", t.name));
+    assert!(row.1.ends_with(&setup.name), "{}", row.1);
+}
+
+#[test]
+fn names_that_occur_twice_say_where_they_belong() {
+    let mut j = opened("block");
+    j.add_setup(fluut_model::project::SetupKind::ThreeAxis, None);
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    let name = s.project.setups[0].name.clone();
+    let second = s.project.setups[1].id.clone();
+    j.edit(crate::jobs::Edit::Model(
+        fluut_model::edit::Edit::set_setup_field(&second, "name", Some(&format!("'{name}'"))),
+    ));
+    j.sync();
+    while j.synced < 1 || j.snapshot.as_ref().unwrap().project.setups[1].name != name {
+        j.poll();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let p = palette(&j, &Selection::None, &name);
+    let places: Vec<&str> = gotos(&p)
+        .iter()
+        .filter(|x| matches!(x.2, Goto::Setup(_)))
+        .map(|x| x.1)
+        .collect();
+    assert_eq!(places, ["Setup, number 1", "Setup, number 2"]);
+}
+
+#[test]
+fn tools_models_and_bodies_are_found_by_name() {
+    let j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    let source = &s.project.geometry[0];
+    let file = std::path::Path::new(&source.path)
+        .file_stem()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let p = palette(&j, &Selection::None, &file);
+    assert!(
+        gotos(&p).iter().any(|x| *x.2 == Goto::Model),
+        "{:?}",
+        labels(&p)
+    );
+    assert!(
+        gotos(&p)
+            .iter()
+            .all(|x| !matches!(x.2, Goto::Body(_)) || x.1.starts_with("Body of"))
+    );
+    let tool = &s.tool_entries[0].lib.tools[0];
+    let p = palette(&j, &Selection::None, &tool.name);
+    let found = gotos(&p);
+    assert!(
+        found.iter().any(
+            |x| matches!(x.2, Goto::Tool { tool: t, .. } if *t == tool.id)
+                && x.1.starts_with("Tool in")
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_row_shows_the_users_key() {
+    let j = opened("block");
+    let mut keys = Keymap::default();
+    keys.set(Command::Stock, Some(Chord::ctrl("R"))).unwrap();
+    let p = PaletteVm::new(
+        &j,
+        RibbonCx {
+            stage: Stage::Model,
+            selection: &Selection::None,
+            playback: &Playback::default(),
+            path_frame: crate::scene::PathFrame::Part,
+            display: &Display::default(),
+            strip: Strip::default(),
+            keys: &keys,
+        },
+        "stock",
+    );
+    assert_eq!(find(&p, "Stock").keys, Some(Chord::ctrl("R").text()));
 }

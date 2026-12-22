@@ -165,6 +165,7 @@ pub fn show(
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            keys: &state.keys,
         },
     );
     let p = *Palette::get(state.dark);

@@ -3,21 +3,29 @@
 //! The command palette (S 08 §8.8, #60): every command in one searchable
 //! list.
 
-use super::ribbon::{Command, MenuAction, RibbonCx, RibbonVm, Shortcut, Stage, menu_commands};
+use super::ribbon::{Command, MenuAction, RibbonCx, RibbonVm, Stage, menu_commands};
+use super::shortcuts::Chord;
 use crate::jobs::Jobs;
 use crate::text::{tr, tr_args};
 
-/// Opens and closes the palette.
-pub const SHORTCUT: Shortcut = Shortcut {
-    command: true,
-    shift: false,
-    key: 'K',
-};
+/// Opens and closes the palette. Fixed: the shortcuts window keeps it.
+pub fn shortcut() -> Chord {
+    Chord::ctrl("K")
+}
+
+/// What a row does.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Action {
+    /// A command, as the ribbon runs it.
+    Run(MenuAction),
+    /// Selects an object and shows it (#112).
+    GoTo(Goto),
+}
 
 /// One row of the palette.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Entry {
-    pub action: MenuAction,
+    pub action: Action,
     pub stage: Stage,
     pub label: String,
     pub place: String,
@@ -99,8 +107,12 @@ impl PaletteVm {
             .into_iter()
             .map(|stage| RibbonVm::new(jobs, RibbonCx { stage, ..cx }))
             .collect();
-        let rows = rows(&vms, cx.stage);
+        let mut rows = rows(&vms, cx.stage);
         let query: Vec<String> = words(query);
+        // Objects only when something is typed: they would bury the list.
+        if !query.is_empty() {
+            rows.extend(jobs.snapshot.as_deref().into_iter().flat_map(objects::rows));
+        }
         let mut ranked: Vec<(usize, Row)> = rows
             .into_iter()
             .filter_map(|r| r.score(&query).map(|s| (s, r)))
@@ -180,11 +192,11 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
         let item = vm.item(c);
         let reason = vm.why_not(c);
         let base = Entry {
-            action: MenuAction::Run(c),
+            action: Action::Run(MenuAction::Run(c)),
             stage,
             label: item.label.clone(),
             place,
-            keys: c.shortcut_text(),
+            keys: vm.keys.text(c),
             enabled: item.enabled,
             checked: item.checked,
             reason,
@@ -206,7 +218,7 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
                         base.reason.clone()
                     };
                     push(Entry {
-                        action: m.action,
+                        action: Action::Run(m.action),
                         label: tr_args("palette-base-on", &[("name", &m.label)]),
                         enabled: m.enabled,
                         checked: m.checked,
@@ -225,7 +237,7 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
                         base.reason.clone()
                     };
                     push(Entry {
-                        action: m.action,
+                        action: Action::Run(m.action),
                         label: match &m.badge {
                             Some(b) => tr_args(
                                 "palette-choose-post-badge",
@@ -246,6 +258,9 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
     }
     rows
 }
+
+mod objects;
+pub use objects::Goto;
 
 #[cfg(test)]
 mod tests;

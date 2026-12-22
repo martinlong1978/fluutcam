@@ -5,13 +5,16 @@
 //! ribbon's own view models, and a row runs through the same code as the
 //! ribbon button.
 
+use super::browser::{REVEAL_FRAMES, Reveal};
 use super::{UiState, ribbon};
 use crate::brand::{Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::Jobs;
 use crate::text::{tr, tr_args};
-use crate::vm::palette::{PaletteState, PaletteVm, SHORTCUT};
+use crate::vm::Selection;
+use crate::vm::palette::{Action, Goto, PaletteState, PaletteVm, shortcut};
 use crate::vm::ribbon::RibbonCx;
+use crate::vm::ribbon::Stage;
 use eframe::egui;
 
 /// The width of the palette.
@@ -82,7 +85,7 @@ pub fn frame(
         }
     }
     let chord = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::K);
-    debug_assert_eq!(SHORTCUT.key, 'K');
+    debug_assert_eq!(shortcut().key, "K");
     if ctx.input_mut(|i| i.consume_shortcut(&chord)) {
         toggle(ctx, state, modal);
     }
@@ -99,6 +102,7 @@ pub fn frame(
         path_frame: state.path_frame,
         display: &state.display,
         strip: state.timeline.strip,
+        keys: &state.keys,
     };
     let vm = PaletteVm::new(jobs, cx, &open.state.query);
     let len = vm.entries.len();
@@ -175,7 +179,10 @@ pub fn frame(
     let closing = modal_response.should_close();
     if let Some(e) = chosen.and_then(|i| vm.entries.get(i)).filter(|e| e.enabled) {
         // The ribbon of the stage the row was read from runs it.
-        ribbon::run_action(&e.action, vm.vm(e.stage), jobs, state, dialogs);
+        match &e.action {
+            Action::Run(a) => ribbon::run_action(a, vm.vm(e.stage), jobs, state, dialogs),
+            Action::GoTo(g) => goto(g, state),
+        }
         state.palette = Some(open);
         close(ctx, state);
     } else if closing {
@@ -186,7 +193,37 @@ pub fn frame(
     }
 }
 
+/// Selects the object, shows the stage it belongs to and brings it into
+/// view (#112).
+fn goto(to: &Goto, state: &mut UiState) {
+    let (stage, selection) = match to {
+        Goto::Setup(id) => (Stage::Setup, Some(Selection::Setup(id.clone()))),
+        Goto::Toolpath(id) => (Stage::Toolpaths, Some(Selection::Toolpath(id.clone()))),
+        Goto::Body(id) => (Stage::Model, Some(Selection::Body(id.clone()))),
+        Goto::Model => (Stage::Model, None),
+        Goto::Fixture(setup) => {
+            state.inspector_focus = Some("setup-fixtures");
+            (Stage::Setup, Some(Selection::Setup(setup.clone())))
+        }
+        Goto::Tool { library, tool } => {
+            state.library_tools.show();
+            state.library_tools.select(library, Some(tool));
+            (Stage::Library, None)
+        }
+    };
+    state.stage = stage;
+    let reveal = match (to, selection) {
+        (_, Some(s)) => {
+            state.selection = s.clone();
+            Some(Reveal::Row(s))
+        }
+        (Goto::Model, None) => Some(Reveal::Model),
+        _ => None,
+    };
+    state.reveal = reveal.map(|r| (r, REVEAL_FRAMES));
+}
+
 /// The hover text of the title bar button: the name and the keys.
 pub fn tooltip() -> String {
-    tr_args("title-commands-tooltip", &[("keys", &SHORTCUT.text())])
+    tr_args("title-commands-tooltip", &[("keys", &shortcut().text())])
 }

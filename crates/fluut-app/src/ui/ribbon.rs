@@ -276,6 +276,7 @@ pub(super) fn vm_for(jobs: &Jobs, state: &UiState, selection: &Selection) -> Rib
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            keys: &state.keys,
         },
     )
 }
@@ -615,6 +616,8 @@ pub(super) fn run(
             }
         }
         Command::Post => super::posting::start(jobs, state),
+        Command::History => state.history_open = true,
+        Command::Shortcuts => state.keys_window.open = true,
         Command::Cancel => jobs.cancel(),
         Command::ImportTools => super::tool_import::ask(jobs, state, dialogs),
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
@@ -681,9 +684,9 @@ pub(super) fn run(
     }
 }
 
-/// The shortcuts of [`Command::shortcut`], even of disabled commands, so
-/// the keys stay ours. The ones with Shift go first: without Shift, a
-/// chord also matches the key pressed with Shift.
+/// The keys of every command (#112), even of disabled ones, so the keys
+/// stay ours. A chord with more modifiers goes first: without them, a chord
+/// also matches the key pressed with Shift or Alt.
 fn shortcuts(
     ctx: &egui::Context,
     vm: &RibbonVm,
@@ -694,55 +697,72 @@ fn shortcuts(
     let typing = ctx.egui_wants_keyboard_input();
     let mut keyed = Vec::new();
     for cmd in Command::all() {
-        keyed.extend(cmd.shortcut().into_iter().map(|s| (cmd, s)));
-        keyed.extend(cmd.alt_shortcut().into_iter().map(|s| (cmd, s)));
+        keyed.extend(state.keys.chords(cmd).into_iter().map(|k| (cmd, k)));
     }
-    keyed.sort_by_key(|(_, s)| !s.shift);
-    for (cmd, s) in keyed {
-        let Some(key) = egui::Key::from_name(&s.key.to_string()) else {
+    keyed.sort_by_key(|(_, k)| {
+        std::cmp::Reverse(u8::from(k.command) + u8::from(k.alt) + u8::from(k.shift))
+    });
+    for (cmd, chord) in keyed {
+        let Some(key) = egui::Key::from_name(&chord.key) else {
             continue;
         };
+        // A text field keeps the keys it needs; a key without Ctrl also
+        // waits while a name is typed or a pick is on.
+        if (typing && chord.needed_by_text())
+            || (!chord.command && (state.renaming.is_some() || state.pick.is_some()))
+        {
+            continue;
+        }
         let mut m = egui::Modifiers::NONE;
-        if s.command {
+        if chord.command {
             m |= egui::Modifiers::COMMAND;
         }
-        if s.shift {
+        if chord.alt {
+            m |= egui::Modifiers::ALT;
+        }
+        if chord.shift {
             m |= egui::Modifiers::SHIFT;
         }
-        let chord = egui::KeyboardShortcut::new(m, key);
-        // A text field keeps Ctrl+Z for its own undo.
-        if cmd.yields_to_text() && typing {
+        let pressed = egui::KeyboardShortcut::new(m, key);
+        if !ctx.input_mut(|i| i.consume_shortcut(&pressed)) {
             continue;
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&chord)) {
-            // The Machines and Tools windows have their own undo while open.
-            let undo = matches!(cmd, Command::Undo | Command::Redo);
-            let redo = cmd == Command::Redo;
-            if undo
-                && (super::machines::undo_key(state, redo)
-                    || super::library_tools::undo_key(state, redo))
-            {
-                continue;
-            }
+        // The Machines and Tools windows have their own undo while open.
+        let undo = matches!(cmd, Command::Undo | Command::Redo);
+        let redo = cmd == Command::Redo;
+        if undo
+            && (super::machines::undo_key(state, redo)
+                || super::library_tools::undo_key(state, redo))
+        {
+            continue;
+        }
+        // Only the Simulate stage knows whether the playback can move.
+        if matches!(
+            cmd,
+            Command::PlayPause | Command::StepBack | Command::StepForward
+        ) {
+            let simulate = vm_at(jobs, state, Stage::Simulate);
+            run(cmd, &simulate, jobs, state, dialogs);
+        } else {
             run(cmd, vm, jobs, state, dialogs);
         }
     }
-    // F2 and Del: left to text fields, and off while a name is typed or a
-    // pick is on.
-    for cmd in Command::all() {
-        let Some((name, _)) = cmd.plain_key() else {
-            continue;
-        };
-        let Some(key) = egui::Key::from_name(name) else {
-            continue;
-        };
-        if typing || state.renaming.is_some() || state.pick.is_some() {
-            continue;
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
-            run(cmd, vm, jobs, state, dialogs);
-        }
-    }
+}
+
+/// The ribbon of `stage` for the selection, whatever stage shows.
+fn vm_at(jobs: &Jobs, state: &UiState, stage: Stage) -> RibbonVm {
+    RibbonVm::new(
+        jobs,
+        RibbonCx {
+            stage,
+            selection: &state.selection,
+            playback: &state.playback,
+            path_frame: state.path_frame,
+            display: &state.display,
+            strip: state.timeline.strip,
+            keys: &state.keys,
+        },
+    )
 }
 
 pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
@@ -755,11 +775,12 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            keys: &state.keys,
         },
     );
     let p = Palette::get(state.dark);
     // The palette has the keys while it is open.
-    if state.palette.is_none() {
+    if state.palette.is_none() && state.keys_window.recording.is_none() {
         shortcuts(ui.ctx(), &vm, jobs, state, dialogs);
     }
     stage_tabs(ui, state, p);

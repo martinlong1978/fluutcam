@@ -56,7 +56,7 @@ In a file `settings.toml` in FluutCAM's data folder:
 | Linux | `~/.local/share/fluutcam` (or `$XDG_DATA_HOME/fluutcam`) |
 | Linux, Flatpak | `~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam` |
 
-Setting the environment variable `FLUUT_DATA_DIR` uses that folder instead. The same folder holds the crash reports (in `crashes`). Delete the folder to remove all of it. The same folder is the [user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects): your machines, posts and tools shared by all projects are in its `machines`, `posts` and `tools` folders, so deleting it removes those too. The file holds the update choice, the release channel and whether you closed the Getting started card. A missing or damaged settings file gives the defaults.
+Setting the environment variable `FLUUT_DATA_DIR` uses that folder instead. The same folder holds the crash reports (in `crashes`). Delete the folder to remove all of it. The same folder is the [user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects): your machines, posts and tools shared by all projects are in its `machines`, `posts` and `tools` folders, so deleting it removes those too. The file holds the update choice, the release channel whether you closed the Getting started card or folded the program timeline, and the [keyboard shortcuts](Keyboard-Shortcuts#changing-the-shortcuts) you changed. A missing or damaged settings file gives the defaults.
 
 ## Next
 
