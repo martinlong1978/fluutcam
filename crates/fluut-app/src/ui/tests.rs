@@ -32,6 +32,7 @@ mod post_warnings;
 mod posting;
 mod reach;
 mod recovery;
+mod ribbon_layout;
 mod setup_edit;
 mod shortcuts;
 mod templates;

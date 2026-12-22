@@ -20,10 +20,11 @@
 //!   cell edge lies on the stock's edge, and the outer ring of cells holds
 //!   no material.
 
+use crate::radial::sector_top;
 use crate::region::{Loop2, Region2, Vertex};
 use fluut_geom::{Point2, Point3};
 use fluut_model::tools::{Tool, ToolShape};
-use fluut_path::{Motion, Segment, linearize};
+use fluut_path::{AxisPos, Motion, Segment, linearize};
 use rayon::prelude::*;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
@@ -481,6 +482,36 @@ impl TopMap {
     pub fn radius_near(&self, xa: f64, xb: f64, r: f64) -> Option<f64> {
         let (lo, hi) = (xa.min(xb) - r, xa.max(xb) + r);
         self.best(|b, v| (b.x1 >= lo && b.x0 <= hi).then_some(v))
+    }
+
+    /// Cylindrical: an upper bound of the machine Z of the material under a
+    /// part of radius `r` on the move from `a` to `b` (`None` when none is
+    /// within `r` along X), never above [`TopMap::radius_near`].
+    ///
+    /// The material of a cell is at most its value from the axis, at the
+    /// cell's angles. A point of it at X `d` or more from every X of the
+    /// move is under the part only within `√(r² − d²)` of the tool's axis
+    /// along Y. So the cell counts at the highest its sector comes
+    /// ([`sector_top`]) in the band that far round the Y range of the move,
+    /// at any A of the move. X, Y and A are each taken over the whole move,
+    /// whatever the others are: the bound does not need the axes to move
+    /// together.
+    pub fn top_in_band(&self, a: &AxisPos, b: &AxisPos, r: f64) -> Option<f64> {
+        let range = |p: f64, q: f64| (p.min(q), p.max(q));
+        let (xl, xh) = range(a.xyz.x(), b.xyz.x());
+        let (yl, yh) = range(a.xyz.y(), b.xyz.y());
+        let (al, ah) = range(
+            a.a.unwrap_or(0.0).to_radians(),
+            b.a.unwrap_or(0.0).to_radians(),
+        );
+        self.best(|n, v| {
+            let d = (n.x0 - xh).max(xl - n.x1).max(0.0);
+            if d > r {
+                return None;
+            }
+            let w = (r * r - d * d).sqrt();
+            Some(sector_top(v, (n.y0 - ah, n.y1 - al), (yl - w, yh + w)).min(v))
+        })
     }
 
     /// Cylindrical: the highest machine Z of material within `r` of the

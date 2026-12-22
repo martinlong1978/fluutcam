@@ -130,7 +130,7 @@ fn name_row(
     Some(r)
 }
 
-/// The context menu of the Setup or toolpath of a row (#27).
+/// The context menu of the object of a row (#27).
 pub(super) fn object_menu(
     ui: &mut egui::Ui,
     jobs: &mut Jobs,
@@ -140,13 +140,6 @@ pub(super) fn object_menu(
 ) {
     let vm = ribbon::vm_for(jobs, state, item);
     ribbon::context_menu(ui, &vm, Target::of(item), false, (jobs, state, dialogs));
-}
-
-/// The context menu of the model and its bodies (#27).
-fn model_menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
-    let selection = state.selection.clone();
-    let vm = ribbon::vm_for(jobs, state, &selection);
-    ribbon::context_menu(ui, &vm, Target::Model, false, (jobs, state, dialogs));
 }
 
 /// A body under Model (#61): its eye, which shows or hides it, and its
@@ -355,24 +348,32 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             &state.reveal,
             Some((Reveal::Model | Reveal::Row(Selection::Body(_)), _))
         );
-        let model = egui::CollapsingHeader::new(tr("browser-model"))
-            .default_open(true)
-            .open(to_model.then_some(true))
-            .show(ui, |ui| {
+        let id = ui.make_persistent_id("model");
+        let mut model =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+        if to_model {
+            model.set_open(true);
+        }
+        model
+            .show_header(ui, |ui| {
+                // Selects the model, as a row of a Setup does (#72).
+                let on = state.selection == Selection::Model;
+                let r = ui.selectable_label(on, tr("browser-model"));
+                if r.clicked() || r.secondary_clicked() {
+                    state.selection = Selection::Model;
+                }
+                if matches!(state.reveal, Some((Reveal::Model, _))) {
+                    r.scroll_to_me(Some(egui::Align::Center));
+                }
+                r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, &Selection::Model));
+            })
+            .body(|ui| {
                 for b in &vm.bodies {
                     body_row(ui, jobs, state, dialogs, b, p);
                 }
                 super::linked::model_panel(ui, jobs, state, p);
             });
-        if matches!(state.reveal, Some((Reveal::Model, _))) {
-            model
-                .header_response
-                .scroll_to_me(Some(egui::Align::Center));
-        }
-        model
-            .header_response
-            .context_menu(|ui| model_menu(ui, jobs, state, dialogs));
-        tool_libraries(ui, jobs, state, &vm.tool_libraries, p);
+        tool_libraries(ui, jobs, state, dialogs, &vm.tool_libraries, p);
     });
     if let Some((_, frames)) = &mut state.reveal {
         *frames = frames.saturating_sub(1);
@@ -390,6 +391,7 @@ fn tool_libraries(
     ui: &mut egui::Ui,
     jobs: &mut Jobs,
     state: &mut UiState,
+    dialogs: &mut Dialogs,
     rows: &[ToolLibRow],
     p: &Palette,
 ) {
@@ -407,10 +409,17 @@ fn tool_libraries(
                     if r.problem.is_some() {
                         status_icon(ui, RowStatus::Warning, &tr("status-warning"));
                     }
-                    let label = ui.label(&r.name).on_hover_text(&r.reference);
+                    let item = Selection::ToolLibrary(i);
+                    let on = state.selection == item;
+                    let mut label = ui.selectable_label(on, &r.name);
+                    label = label.on_hover_text(&r.reference);
                     if let Some(why) = &r.problem {
-                        label.on_hover_text(why);
+                        label = label.on_hover_text(why);
                     }
+                    if label.clicked() || label.secondary_clicked() {
+                        state.selection = item.clone();
+                    }
+                    label.context_menu(|ui| object_menu(ui, jobs, state, dialogs, &item));
                     if ui.small_button(tr("browser-tool-library-remove")).clicked() {
                         remove = Some(i);
                     }

@@ -188,7 +188,7 @@ The Post stage's list offers the built-in posts above and the posts in the `post
 
 Click **Posts** on the Library tab to see every post the project can use. A project must be open. The list has the built-in posts, then those of the user folder, then the project's own. Under each name are its id (with the major version), where it comes from (**Built-in**, **User folder** or **Project**), its version, the machine axes it writes (X Y Z, and the rotary axes of its mixins: A, B or C), and the word **untested** in amber for a post no one has run on a controller ([Untested posts](#untested-posts)). A post that a post of a folder earlier in the order replaces (the same id and version) says "Replaced" under its name. Mixins are not listed: they are not posts to choose.
 
-Click a post to see it on the right.
+Click a post to see it on the right. Right-click one for the pane's buttons: copy, **Open in text editor** and **Delete post**.
 
 - **Built-in posts are read-only.** **Make a copy to edit** puts a copy in the project's `posts` folder, **Make a copy in the user folder** puts it in the user folder. A post of the project or the user folder has **Copy to the user folder** or **Copy to the project**; under the list, **Copy a post to the project…** and **Copy a post to the user folder…** do the same from a menu. A copy has the id `user/<name>-copy` and the name "Copy of …", version 1.0, and says it is untested: whoever copied it has not run it.
 - **Post name** and **Rename** change the post's display name. The id stays, so machines and projects that use the post still find it.

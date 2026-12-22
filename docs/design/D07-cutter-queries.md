@@ -293,8 +293,9 @@ while a bound (`SurfaceQuery::bound_within`, the highest primitive box within th
 clear them, down to half the smallest part radius; changes are bisected to 1 µm. In a rotary
 Setup the bodies are turned by A on a lazily built grid of A whose step moves the model by at most
 0.05 mm at its largest radius; the parts are widened and lowered by that much. A move's bound
-before the drops is the one the bridges use (`collision/radii.rs`, #97): the model's true radius
-near the move and only the A angles it turns through (#105).
+before the drops is the first bound of the bridges (`collision/radii.rs`, #97): the model's true
+radius near the move and only the A angles it turns through (#105). It does not use the tool's Y; the
+bridges also leave out what is beside each part (#104, D08 §4.4).
 
 The parts are also checked against the stock (`collision::Stock`): the in-process stock the
 toolpath is given (`StrategyInput::in_process`: the stock after the earlier toolpaths of the Setup

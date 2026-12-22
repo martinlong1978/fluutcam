@@ -825,7 +825,7 @@ fn a_pocket_from_new_project_to_gcode_matches_a_hand_written_project() {
     let ref_out = by_hand.join("e2e.nc");
     let (date, time) = fixed_clock();
     j.post(crate::jobs::PostRequest {
-        post: "fluut/gcode".into(),
+        post: Some("fluut/gcode".into()),
         output: Some(ref_out.clone()),
         date,
         time,

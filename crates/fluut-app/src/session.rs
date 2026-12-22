@@ -536,9 +536,10 @@ impl Worker {
                 setup,
                 kind,
                 name,
+                pick,
             } => {
                 let outcome = self.change(|s| {
-                    s.add_toolpath(&setup, kind, &name)
+                    s.add_toolpath_with(&setup, kind, &name, pick)
                         .map(|id| Outcome::ToolpathAdded { id, name })
                 });
                 self.finish(&cx, outcome);
@@ -625,7 +626,11 @@ impl Worker {
                 self.finish(&cx, outcome);
             }
             Request::WriteProgram(cx, p, files) => {
-                let outcome = write_program(&p.files, files, p.warnings);
+                let outcome = if self.out_of_date(&p) {
+                    Outcome::Stale
+                } else {
+                    write_program(&p.files, files, p.warnings)
+                };
                 self.finish(&cx, outcome);
             }
             Request::Simulate(cx, setup) => {
@@ -1175,8 +1180,37 @@ impl Worker {
         Outcome::Calculated { count }
     }
 
+    /// Whether the project, or the post it uses, is no longer what `p` was
+    /// made from.
+    fn out_of_date(&self, p: &Program) -> bool {
+        self.state.as_ref().is_none_or(|st| {
+            // The machine's definition may name another post by now.
+            st.session.project != p.project
+                || !p.named
+                    && st
+                        .session
+                        .post_in_use()
+                        .map_or(true, |u| u.reference != p.post)
+        })
+    }
+
     /// Calculates what is stale (with progress and cancel), then posts.
     fn post(&mut self, cx: &JobCx, req: &PostRequest) -> Outcome {
+        // Decided here, from the project this program is made of (#127).
+        let Some(st) = self.state.as_ref() else {
+            return Outcome::Failed(vec![no_project()]);
+        };
+        let post = match &req.post {
+            Some(p) => p.clone(),
+            None => match st.session.post_in_use() {
+                Ok(p) => p.reference,
+                Err(d) => return Outcome::Failed(vec![d]),
+            },
+        };
+        self.send(Event::Posting {
+            job: cx.id,
+            post: post.clone(),
+        });
         match self.calculate(cx, &CalcTargets::All, 0) {
             Outcome::Calculated { .. } => {}
             other => return other,
@@ -1191,16 +1225,17 @@ impl Worker {
         };
         // Built-in posts, then the project's `posts/` (D06 section 4.1).
         let store = st.session.library.mem_store(DefKind::Post);
-        let output = match st.session.post(&req.post, &store, &opts) {
+        let output = match st.session.post(&post, &store, &opts) {
             Ok((output, _)) => output,
             Err(d) => return Outcome::Failed(d),
         };
         let Some(first) = &req.output else {
-            let id = req.post.split('@').next().unwrap_or(&req.post);
+            let id = post.split('@').next().unwrap_or(&post);
             let posts = st.posts.choices(&st.session.library);
             return Outcome::Programmed(Box::new(Program {
-                post: req.post.clone(),
                 extension: crate::posts::extension_in(posts, id),
+                named: req.post.is_some(),
+                post: post.clone(),
                 files: output.files,
                 warnings: output.warnings,
                 project: st.session.project.clone(),

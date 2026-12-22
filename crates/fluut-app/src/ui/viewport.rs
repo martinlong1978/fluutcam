@@ -251,9 +251,11 @@ fn triad(
 /// The Setup the viewport shows for a selection.
 pub fn shown_setup(s: &Snapshot, sel: &Selection) -> Option<String> {
     let id = match sel {
-        Selection::Setup(id) | Selection::Face { setup: id, .. } => Some(id.clone()),
+        Selection::Setup(id)
+        | Selection::Face { setup: id, .. }
+        | Selection::Edge { setup: id, .. } => Some(id.clone()),
         Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
-        Selection::None | Selection::Body(_) => None,
+        Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => None,
     };
     id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))
 }
@@ -328,6 +330,14 @@ fn upload(
     vs.toolpaths = ids;
     vs.uploaded = Some(key);
     vs.drawn = None;
+}
+
+/// The selection a click on edge `i` of the scene makes (#72).
+fn edge_selection(s: &SetupScene, setup: &str, i: u32) -> Option<Selection> {
+    s.edge_ids.get(i as usize).map(|e| Selection::Edge {
+        setup: setup.to_owned(),
+        edge: e.clone(),
+    })
 }
 
 /// The view cube, after the roll commands' request goes to it. The roll
@@ -692,7 +702,10 @@ pub fn show(
                     .map_or(Selection::Setup(setup.clone()), |t| {
                         Selection::Toolpath(t.clone())
                     }),
-                Pick::Edge(_) | Pick::None => Selection::Setup(setup.clone()),
+                Pick::Edge(i) => scene
+                    .and_then(|s| edge_selection(s, &setup, i))
+                    .unwrap_or_else(|| Selection::Setup(setup.clone())),
+                Pick::None => Selection::Setup(setup.clone()),
             };
         }
     }
@@ -722,7 +735,8 @@ pub fn show(
                 .toolpaths
                 .get(i as usize)
                 .map(|t| Selection::Toolpath(t.clone())),
-            Pick::Edge(_) | Pick::None => None,
+            Pick::Edge(i) => scene.and_then(|s| edge_selection(s, &setup, i)),
+            Pick::None => None,
         };
         state.viewport_menu = match hit {
             Some(sel) => {
@@ -814,6 +828,7 @@ pub fn show(
     // What is selected in the view, and the controls.
     let picked = match &state.selection {
         Selection::Face { face, .. } => Some(tr_args("viewport-picked-face", &[("id", face)])),
+        Selection::Edge { edge, .. } => Some(tr_args("viewport-picked-edge", &[("id", edge)])),
         Selection::Toolpath(t) => snap
             .project
             .toolpath(t)

@@ -48,6 +48,15 @@ pub enum Selection {
     },
     /// A body of the model, from the Browser's Model list (#61).
     Body(String),
+    /// An edge picked in the viewport, by id (`e-<stem>.<i>`) (#72).
+    Edge {
+        setup: String,
+        edge: String,
+    },
+    /// The model as a whole, from the Browser.
+    Model,
+    /// A tool library the project refers to, by its place in the list.
+    ToolLibrary(usize),
 }
 
 /// How the viewport shows the model, besides the camera (D13 §2

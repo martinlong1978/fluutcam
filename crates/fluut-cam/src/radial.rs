@@ -18,7 +18,7 @@ use fluut_geom::{Affine, Point3, Surface, Vec3};
 use fluut_path::{AxisPos, Pass, PassKind, Segment};
 use glam::DMat3;
 use rayon::prelude::*;
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// R_x(θ): turns the direction (0, sin θ, cos θ) to +Z.
 pub fn turn_x(theta: f64) -> Affine {
@@ -29,6 +29,57 @@ pub fn turn_x(theta: f64) -> Affine {
         glam::DVec3::new(0.0, -s, c),
     );
     Affine::from_mat3_translation(m, Vec3::ZERO)
+}
+
+/// How much wider than asked a band in Y counts, mm: far more than the
+/// rounding of a turned point (about 1e-13 of its radius and of A in
+/// turns).
+pub(crate) const BAND_EPS: f64 = 1e-9;
+
+/// The highest a point can be that is at most `r` from the rotary axis, at
+/// an angle from `p0` to `p1` from the top (radians, `p0 <= p1`: the
+/// point's angle less A) and at machine Y from `y0` to `y1`; 0 when only
+/// points level with the axis or below it are, or none.
+///
+/// The point at distance `s` and angle `φ` is at Y `s·sin φ`, Z `s·cos φ`.
+/// Take `φ` from 0 to 90° and the band `lo ≤ s·sin φ ≤ hi` (the other side
+/// is its mirror image). Then `Z ≤ min(r, hi / sin φ)·cos φ`, which only
+/// falls as `φ` grows, and `s ≤ r` leaves only `sin φ ≥ lo / r`: the
+/// highest is at the smallest such `φ` of the range. Exact but for
+/// [`BAND_EPS`].
+pub(crate) fn sector_top(r: f64, (p0, p1): (f64, f64), (y0, y1): (f64, f64)) -> f64 {
+    let (y0, y1) = (y0 - BAND_EPS, y1 + BAND_EPS);
+    let side = |f0: f64, f1: f64, lo: f64, hi: f64| -> f64 {
+        let (f0, f1, lo) = (f0.max(0.0), f1.min(FRAC_PI_2), lo.max(0.0));
+        if f0 > f1 || hi < 0.0 || lo > r {
+            return 0.0;
+        }
+        let f = if lo > 0.0 {
+            f0.max(libm::asin(lo / r))
+        } else {
+            f0
+        };
+        if f > f1 {
+            return 0.0;
+        }
+        let (s, c) = libm::sincos(f);
+        let reach = if r * s > hi { hi / s } else { r };
+        (reach * c).max(0.0)
+    };
+    if p1 - p0 >= TAU {
+        return side(0.0, PI, y0, y1).max(side(0.0, PI, -y1, -y0));
+    }
+    // Shifted by whole turns so that its middle is in (−π, π]: then the top
+    // is at −2π, 0 or 2π.
+    let k = ((0.5 * (p0 + p1) + PI) / TAU).floor() * TAU;
+    let (p0, p1) = (p0 - k, p1 - k);
+    let mut top = 0.0f64;
+    for t in [-TAU, 0.0, TAU] {
+        top = top
+            .max(side(p0 - t, p1 - t, y0, y1))
+            .max(side(t - p1, t - p0, -y1, -y0));
+    }
+    top
 }
 
 /// Number of equal angle steps over a turn so that a chord at radius `r`

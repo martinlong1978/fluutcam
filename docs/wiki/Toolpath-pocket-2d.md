@@ -4,7 +4,7 @@
 
 Type id `pocket_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed
 
-Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. A roughing type.
+Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick and does not look at the rest of the model, so it cuts a part of the model that hangs over the floor. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).

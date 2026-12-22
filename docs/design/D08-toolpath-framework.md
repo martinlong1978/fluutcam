@@ -210,7 +210,8 @@ highest point at any A is on its boundary. A piece counts only while the move is
 radius of its X range, at the A of that stretch of the move; the height `y·sin A + z·cos A` is
 linear, so a hull's bound is exact. Moves that turn A while moving along X are searched by branch
 and bound down to 0.2 mm (and 0.2 mm of arc at the model's largest radius). The tool's Y offset is
-not used (a point beside a part counts as under it). The stock still counts at every angle.
+not used (a point beside a part counts as under it), and the stock counts at every angle; #104
+(below) changed both.
 
 *The check's bound from the same pieces (2026-12-17, #105).* The rotary collision check's first
 bound ([`World::clear`]) is [`Radii::need`] over the parts, as the bridges use: the model at its
@@ -219,6 +220,35 @@ replaces the per-X-bin primitive-box radii, which counted every angle and a roun
 (√2 times its radius). On the shaft and holder cases the trimmed moves and times are unchanged
 within noise; the turned frames of the drops still decide where a move is trimmed, safe by up to
 0.05 mm.
+
+*Rotary bridges beside a feature (2026-12-22, #104).* A part of the tool is a cylinder, so on a
+bridge a point meets it only while it is within the part's radius ρ along X *and* along Y: at a
+distance d along X, within √(ρ² − d²) of the tool's axis along Y. What is outside that band at the A
+the move has there no longer lifts the bridge, for the cutter, the shank and the holder each by its
+own width (`Radii::need_in_band`). Over a stretch of the move the band and the A range are intervals
+that hold every position of the stretch, so nothing that comes under the tool between two angles is
+missed. A piece of the model counts at the least of three bounds: its sector of angles cut to the
+band, its hull cut to the slab along X and the band at the middle A (grown by the most the rest of
+the A range moves it), and the bound of #97. So a bridge only gets lower, and one over a feature that
+is under the tool stays as it was. The search refines moves along Y too, down to 0.2 mm.
+
+The boundary of a plane face is no longer enough: in a slab and a band the highest point can be at a
+corner of the two, in the middle of the face. The face's inside counts as trapezoids that tile the
+region of its trim loops (up to 16384 for one face, else 256 strips that cover it), grown by the trim
+chord of 0.001 mm.
+
+The stock is clipped in the same way (`TopMap::top_in_band`): each cell of the map counts at its
+radius, at the A the move turns through and in the band. It has to be, for the stock always reaches
+at least as far out as the model: with it at every angle no bridge of the test part came down. Its bound
+takes the ranges of X, Y and A of the whole move, whichever of them go together, so it holds on a
+machine whose rapids do not move the axes in step.
+
+A move that turns A by a half turn or more keeps the bounds of before, with the stock at every angle:
+some controllers can turn a rapid the shorter way round (Mach3 and UCCNC settings, D18), through
+angles the bridge does not have. The check's first bound (#105) is unchanged, so the same moves are
+trimmed. The module notes of `collision/radii.rs` have the whole argument, and random tests hold both
+bounds against dense samples of the model and the stock. On a 3 mm fin 30 mm out on a Ø16 bar, with
+the holder of a 5 mm stick-out (Ø20), the bridge past the fin at A 40° goes from radius 24.9 to 10.3.
 
 ## 5. Segment fitting [S 04 §4.3.3]
 

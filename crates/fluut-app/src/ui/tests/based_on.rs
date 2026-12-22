@@ -67,7 +67,11 @@ fn the_ribbon_detaches_and_bases_on_again() {
     stage(&mut h, "SETUP");
     h.run_steps(2);
     let r = snapshot(&mut h).revision;
-    h.get_by_label("Detach from parent").click();
+    // The ribbon's comes first; the inspector has one too (#72).
+    h.get_all_by_label("Detach from parent")
+        .next()
+        .unwrap()
+        .click();
     h.run_steps(2);
     newer(&mut h, r);
     assert_eq!(based_on(&mut h, "s2"), None);

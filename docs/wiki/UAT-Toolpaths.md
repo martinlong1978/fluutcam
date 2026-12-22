@@ -368,6 +368,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Right-click **Model** in the Browser.
   6. Look at the Model stage of the ribbon.
 - **Expected:** Step 1: **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down** and **Delete**; **Move up** is greyed out with "It is the first in its list." Step 2: the row turns into a name box; F2 starts the same rename and Esc cancels it. Step 3: each is one undo step and the same as in the Browser menu. Step 4: **Delete** is greyed out and says that another Setup is based on this one. Step 5: the menu has **Import model**, **Re-import** and **Update linked model**, the last greyed out unless a model is linked. Step 6: the same three commands are in the Import group.
+- [ ] Pass
 
 ### UAT-TP-38 A rotary toolpath wraps round the part
 
@@ -626,4 +627,106 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Click **Start of the history**, then the second step.
   3. Start **Calculate all** and look at the window while it runs.
 - **Expected:** In step 1 the three steps are listed by name, the last one marked. In step 2 all three copies go at once, then two come back; the step after them is dimmed. In step 3 the window says a job is running and no step can be clicked.
+- [ ] Pass
+
+### UAT-TP-60 The ribbon in a narrow window
+
+- **Preconditions:** The `block` project is open.
+- **Steps:**
+  1. Make the window about 1280 pixels wide and click each stage tab in turn.
+  2. Make it as narrow as it goes, on the Toolpaths stage. Hold Shift and turn the mouse wheel over the ribbon.
+- **Expected:** On every stage all groups have the same top and bottom edge and each shows its name, **Edit** and **Job** included. In step 2 **Edit** and **Job** stay at the right end, and the other groups scroll so that each can be reached.
+- [ ] Pass
+
+### UAT-TP-61 Add a toolpath from a picked face or edge
+
+- **Preconditions:** The `block` project is open.
+- **Steps:**
+  1. Click the pocket floor in the viewport. On the Toolpaths stage click **2D pocket**.
+  2. Click an edge of the pocket. Right-click it, choose **Add toolpath**, **2D**, **2D contour**.
+  3. Click the floor again and add **Drill** from the inspector's **Add toolpath**.
+- **Expected:** In step 1 the new toolpath's faces to machine hold the floor. In step 2 the viewport says "Picked edge", the edge is tinted, and the new contour's drive curves hold it. In step 3 the drill is added with no pick. Each is one undo step.
+- [ ] Pass
+
+### UAT-TP-62 The model and the inspector's move and detach buttons
+
+- **Preconditions:** The `flipside` project is open.
+- **Steps:**
+  1. Click **Model** in the Browser.
+  2. Right-click **Model** and look at the menu.
+  3. Select the second Setup and look at the inspector's buttons.
+- **Expected:** In step 1 the inspector shows **Import model**, **Re-import**, **Update linked model** and **Show all**, and lists each model file with its number of bodies. In step 2 the menu has the same commands. In step 3 the inspector has **Move up**, **Move down** and **Detach from parent**, greyed out with a reason where they cannot run.
+- [ ] Pass
+
+### UAT-TP-63 A rotary gap is crossed beside what the tool passes by
+
+- **Preconditions:** A copy of the `flipside` project (a plate 80 × 50 × 16 mm with pockets). In its `tools/shop.toml` add a second tool:
+
+  ```toml
+  [[tool]]
+  id             = "flat-6h"
+  name           = "6 mm flat, short"
+  number         = 2
+  shape          = "flat"
+  diameter       = 6.0
+  flute_length   = 25
+  overall_length = 5
+  holder         = { diameter = 14, length = 40 }
+
+    [[tool.preset]]
+    material  = "MDF"
+    rpm       = 18000
+    feed      = 2000
+    plunge    = 600
+  ```
+
+  In `flipside.fluut` replace both Setups with this one:
+
+  ```toml
+  [[setup]]
+  id          = "s1"
+  name        = "Turn"
+  kind        = "rotary"
+  material    = "MDF"
+  orientation = { rotary_axis = "+X" }
+  stock       = { kind = "cylinder", radius = 27, length = 82 }
+  zero        = { x = "stock_left" }
+
+    [[setup.toolpath]]
+    id   = "t1"
+    name = "Long tool"
+    type = "rotary_along_x"
+    tool = "shop#flat-6"
+
+      [setup.toolpath.passes]
+      machining_tolerance = 0.05
+      stepover_deg        = 5
+
+    [[setup.toolpath]]
+    id   = "t2"
+    name = "Short tool"
+    type = "rotary_along_x"
+    tool = "shop#flat-6h"
+
+      [setup.toolpath.passes]
+      machining_tolerance = 0.05
+      stepover_deg        = 5
+  ```
+- **Steps:**
+  1. Run `fluut calc flipside.fluut` in the work folder.
+  2. Open the project in the window, click **Calculate all**, select "Short tool" and look along the X axis at the links over its gaps.
+  3. Simulate the Setup.
+- **Expected:** In step 1 "Short tool" has the warning "the holder would touch the model and the stock in 237 places: 2719.2 mm of cutting moves were left out ..." and cuts 5604.2 mm with 1638.5 mm of rapids. (When the plate's edges counted wherever they were beside the tool, and the stock at every angle, it was 6539.6 mm with 2573.2 mm of rapids, for the same places: the tool went further out over each gap, and fed further down after it.) "Long tool" cuts 8439.8 mm with 473.4 mm of rapids and has no warning. In step 2, where the plate leans over beside the tool, the links stay near the part and do not go out to the plate's edge. In step 3 there is no gouge, no rapid in the stock and no holder finding.
+- [ ] Pass
+
+### UAT-TP-64 3-D roughing keeps clear of overhangs
+
+- **Preconditions:** A copy of the `flipside` project, opened. In the Setup "Top", every toolpath is deleted.
+- **Steps:**
+  1. Set the index angle of the Setup "Top" to 45°. The walls of the block now lean over.
+  2. Add a **3D pocket** toolpath with the 6 mm flat tool and a step-down of 3 mm, and calculate it.
+  3. Simulate the Setup.
+  4. Do steps 2 and 3 with a **3D optimised load** toolpath in place of the 3D pocket, with an optimal load of 1.5 mm. It takes a minute or two to calculate.
+  5. Repeat steps 1 to 3 at 30° and at 60°.
+- **Expected:** The simulation reports no gouge at any angle. The material under the leaning walls is left standing: the tool goes past the lowest edge that hangs over it, not in below it. The 3D pocket may show "part of a level is narrower than the tool, or lies under an overhang, and is left uncut".
 - [ ] Pass

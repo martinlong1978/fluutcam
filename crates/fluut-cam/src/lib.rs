@@ -15,6 +15,7 @@ pub mod link;
 pub mod monitor;
 pub mod moves;
 pub mod optimised_load;
+pub mod overhang;
 pub mod path2;
 pub mod radial;
 pub mod region;

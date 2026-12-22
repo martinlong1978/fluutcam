@@ -25,8 +25,9 @@ use cavalier_contours::static_aabb2d_index::{StaticAABB2DIndex, StaticAABB2DInde
 use fluut_geom::{Point2, Vec2};
 use std::f64::consts::TAU;
 
-/// Points closer than this are the same point when splitting and stitching.
-const JOIN: f64 = 1e-7;
+/// Points closer than this are the same point when splitting and stitching,
+/// and a loop of the result with an area this small (mm²) is left out.
+pub(super) const JOIN: f64 = 1e-7;
 /// How far apart a piece's end and the next piece's start may lie when
 /// stitching finds no start within [`JOIN`], in [`Mode::Plain`]. In
 /// [`Mode::Snapped`] it is [`SNAP`]: a vertex within `SNAP` of the other
