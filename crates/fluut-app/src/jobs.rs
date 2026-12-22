@@ -287,6 +287,9 @@ pub enum Request {
         t: f64,
     },
     Edit(Edit),
+    /// Answered by [`Event::Synced`] once everything sent before it is done.
+    #[cfg(test)]
+    Sync(u64),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -389,6 +392,9 @@ pub enum Outcome {
 
 #[derive(Clone, Debug)]
 pub enum Event {
+    /// The answer to [`Request::Sync`].
+    #[cfg(test)]
+    Synced(u64),
     /// A step started: the toolpath being calculated, by id.
     Step {
         job: JobId,
@@ -448,6 +454,9 @@ pub struct Jobs {
     pub locked: Option<LockOffer>,
     /// Jobs finished so far.
     pub finished: u64,
+    /// The last [`Jobs::sync`] answered.
+    #[cfg(test)]
+    pub(crate) synced: u64,
 }
 
 /// An entity an operation added.
@@ -527,6 +536,8 @@ impl Jobs {
             recovery: None,
             locked: None,
             finished: 0,
+            #[cfg(test)]
+            synced: 0,
         }
     }
 
@@ -863,7 +874,32 @@ impl Jobs {
     }
 
     pub fn edit(&mut self, e: Edit) {
+        // Counted, so that a test sees what was sent after its `sync`.
+        #[cfg(test)]
+        {
+            self.next += 1;
+        }
         let _ = self.tx.send(Request::Edit(e));
+    }
+
+    /// Asks the worker to say when it has done everything sent so far, for
+    /// the window tests: an edit is not a job, and a job's snapshot comes
+    /// before its end. The number [`Jobs::synced`] then reaches.
+    #[cfg(test)]
+    pub(crate) fn sync(&mut self) -> u64 {
+        self.next += 1;
+        let n = self.next;
+        if self.tx.send(Request::Sync(n)).is_err() {
+            self.synced = n;
+        }
+        n
+    }
+
+    /// Whether anything but a scrub was sent after the [`Jobs::sync`] that
+    /// returned `n`.
+    #[cfg(test)]
+    pub(crate) fn sent_since(&self, n: u64) -> bool {
+        self.next > n
     }
 
     /// Asks the running job to stop at its next check.
@@ -878,6 +914,9 @@ impl Jobs {
         let mut changed = false;
         loop {
             match self.rx.try_recv() {
+                // Not a change to anything shown.
+                #[cfg(test)]
+                Ok(Event::Synced(n)) => self.synced = n,
                 Ok(e) => {
                     changed = true;
                     self.apply(e);
@@ -898,6 +937,8 @@ impl Jobs {
 
     fn apply(&mut self, e: Event) {
         match e {
+            #[cfg(test)]
+            Event::Synced(n) => self.synced = n,
             Event::Step { job, toolpath } => {
                 if let Some(r) = self.running.as_mut().filter(|r| r.cx.id == job) {
                     r.toolpath = Some(toolpath);

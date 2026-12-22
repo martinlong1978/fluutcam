@@ -79,35 +79,93 @@ pub(crate) fn app<'a>(h: &'a mut Harness<'static, State>) -> &'a mut FluutApp {
     h.state_mut().as_mut().expect("built on the first frame")
 }
 
-/// Steps the UI until no job runs (the worker runs on its own thread) and
-/// no dialog waits.
-pub(crate) fn settle(h: &mut Harness<'static, State>) {
-    for _ in 0..2000 {
-        h.step();
-        if !app(h).jobs.is_busy() && !app(h).dialogs.is_open() {
-            h.step();
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("job did not finish");
-}
+/// How long a wait lasts before the test fails: far more than any takes, so
+/// that a slow runner does not.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Steps the window until `done`: what a click opens or changes need not be
-/// there after a fixed number of frames (#94).
+/// there after a fixed number of frames (#94, #122).
 fn wait_for(
     h: &mut Harness<'static, State>,
     what: &str,
-    done: impl Fn(&mut Harness<'static, State>) -> bool,
+    mut done: impl FnMut(&mut Harness<'static, State>) -> bool,
 ) {
-    for _ in 0..2000 {
-        if done(h) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(5));
+    let start = Instant::now();
+    while !done(h) {
+        assert!(start.elapsed() < PATIENCE, "never saw {what}");
+        std::thread::sleep(Duration::from_millis(1));
         h.step();
     }
-    panic!("never saw {what}");
+}
+
+/// Sends the queued input, then steps until the worker has done all it was
+/// asked and the window shows the answers. An edit is not a job, and a job's
+/// snapshot comes before its end, so neither `is_busy` nor a new revision
+/// says this.
+pub(crate) fn sync(h: &mut Harness<'static, State>) {
+    h.step();
+    loop {
+        let n = app(h).jobs.sync();
+        wait_for(h, "the worker's answer", |h| app(h).jobs.synced >= n);
+        // An answer can make the window ask for more: go round again then.
+        if !app(h).jobs.sent_since(n) {
+            break;
+        }
+    }
+    // What the last frame's clicks closed is still in its tree.
+    h.step();
+}
+
+/// Steps the UI until no job runs (the worker runs on its own thread), every
+/// edit is applied and no dialog waits.
+pub(crate) fn settle(h: &mut Harness<'static, State>) {
+    let start = Instant::now();
+    loop {
+        sync(h);
+        let idle =
+            |h: &mut Harness<'static, State>| !app(h).jobs.is_busy() && !app(h).dialogs.is_open();
+        if idle(h) {
+            // A window the answers opened gets its size in its second frame.
+            h.step();
+            if idle(h) {
+                return;
+            }
+        }
+        assert!(start.elapsed() < PATIENCE, "job did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Steps until the control `what` can take input: no job runs (most edits
+/// are ignored or disabled then), it is there and enabled, and it has stopped
+/// moving. `find` gives its place and whether it is disabled.
+pub(crate) fn at_rest(
+    h: &mut Harness<'static, State>,
+    what: &str,
+    find: impl Fn(&Harness<'static, State>) -> Option<(egui::Rect, bool)>,
+) {
+    let start = Instant::now();
+    let (mut last, mut still) = (None, 0);
+    while still < 2 {
+        h.step();
+        let busy = app(h).jobs.is_busy();
+        let found = find(h);
+        let ready = !busy && found.is_some_and(|(_, disabled)| !disabled);
+        still = if ready && found == last { still + 1 } else { 0 };
+        last = found;
+        assert!(
+            start.elapsed() < PATIENCE,
+            "`{what}` not ready: job running {busy}, (place, disabled) {found:?}"
+        );
+        if !ready {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// What [`at_rest`] looks at.
+pub(crate) fn place(node: egui_kittest::Node<'_>) -> (egui::Rect, bool) {
+    (node.rect(), node.accesskit_node().is_disabled())
 }
 
 /// Clicks Open with the dialog answering `path`.

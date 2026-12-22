@@ -10,52 +10,81 @@ use egui::accesskit::Role;
 use fluut_model::project::{SetupKind, StockSpec, ZeroSpec};
 use fluut_model::{Num, Sel, ToolpathTypeId};
 
+/// The control of `role` labelled `label`, if there is one.
+fn control<'a>(
+    h: &'a Harness<'static, State>,
+    role: Role,
+    label: &'a str,
+) -> Option<egui_kittest::Node<'a>> {
+    h.query_by_role_and_label(role, label)
+}
+
 /// Types into the text field labelled `label` and commits with Enter.
 pub(crate) fn enter(h: &mut Harness<'static, State>, label: &str, text: &str) {
-    h.get_by_role_and_label(Role::TextInput, label).focus();
-    h.run_steps(2);
+    at_rest(h, label, |h| control(h, Role::TextInput, label).map(place));
+    control(h, Role::TextInput, label).unwrap().focus();
+    wait_for(h, &format!("`{label}` focused"), |h| {
+        control(h, Role::TextInput, label).is_some_and(|n| n.is_focused())
+    });
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     h.run_steps(1);
-    h.get_by_role_and_label(Role::TextInput, label)
-        .type_text(text);
-    h.run_steps(2);
+    control(h, Role::TextInput, label).unwrap().type_text(text);
+    wait_for(h, &format!("`{text}` in `{label}`"), |h| {
+        control(h, Role::TextInput, label).is_some_and(|n| n.value().as_deref() == Some(text))
+    });
     h.key_press(egui::Key::Enter);
-    h.run_steps(2);
+    sync(h);
 }
 
 /// Chooses `option` in the dropdown labelled `label`, scrolled into view
 /// first: a long inspector has it below its end.
 pub(crate) fn choose(h: &mut Harness<'static, State>, label: &str, option: &str) {
-    h.get_by_role_and_label(Role::ComboBox, label)
-        .scroll_to_me();
-    h.run_steps(10);
-    h.get_by_role_and_label(Role::ComboBox, label).click();
-    h.run_steps(2);
+    at_rest(h, label, |h| control(h, Role::ComboBox, label).map(place));
+    control(h, Role::ComboBox, label).unwrap().scroll_to_me();
+    at_rest(h, label, |h| control(h, Role::ComboBox, label).map(place));
+    control(h, Role::ComboBox, label).unwrap().click();
+    at_rest(h, &format!("{option} in the list of {label}"), |h| {
+        h.query_all_by_label(option).next().map(place)
+    });
     h.get_by_label(option).click();
-    h.run_steps(2);
+    sync(h);
 }
 
 /// Clicks the entry `label` of the context menu that is open: the ribbon
 /// and the inspector have buttons of the same name, but a menu's entries
 /// fill its width, so the widest button is the menu's.
 pub(crate) fn click_menu(h: &mut Harness<'static, State>, label: &str) {
-    h.get_all_by_role_and_label(Role::Button, label)
-        .max_by(|a, b| a.rect().width().total_cmp(&b.rect().width()))
-        .unwrap_or_else(|| panic!("{label}"))
-        .click();
+    fn widest<'a>(
+        h: &'a Harness<'static, State>,
+        label: &'a str,
+    ) -> Option<egui_kittest::Node<'a>> {
+        h.query_all_by_role_and_label(Role::Button, label)
+            .max_by(|a, b| a.rect().width().total_cmp(&b.rect().width()))
+    }
+    wait_for(h, &format!("a menu with {label}"), |h| {
+        egui::Popup::is_any_open(&h.ctx)
+    });
+    at_rest(h, label, |h| widest(h, label).map(place));
+    widest(h, label).unwrap().click();
 }
 
-/// Steps until a snapshot newer than `after` has arrived.
+/// Steps until a snapshot newer than `after` has arrived and the job that
+/// made it has ended.
 pub(crate) fn newer(h: &mut Harness<'static, State>, after: u64) {
-    for _ in 0..2000 {
-        h.step();
-        if snapshot(h).revision > after {
-            h.run_steps(2);
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    panic!("no new snapshot");
+    newer_from(h, after, "an edit");
+}
+
+/// [`newer`], naming `what` should have made the snapshot.
+pub(crate) fn newer_from(h: &mut Harness<'static, State>, after: u64, what: &str) {
+    sync(h);
+    wait_for(h, &format!("the job of `{what}` end"), |h| {
+        !app(h).jobs.is_busy()
+    });
+    let revision = snapshot(h).revision;
+    assert!(
+        revision > after,
+        "no new snapshot from `{what}`: still revision {revision}"
+    );
 }
 
 #[test]
