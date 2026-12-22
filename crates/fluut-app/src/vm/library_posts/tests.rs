@@ -71,7 +71,7 @@ fn named<'a>(rows: &'a [PostRow], id: &str, layer: LayerKind) -> &'a PostRow {
 fn rows_say_layer_version_axes_and_the_untested_badge() {
     let s = setup("rows", &[("mine.post.toml", MINE)], &[]);
     let rows = s.rows();
-    // The four built-in posts, no mixins, and the project's.
+    // The built-in posts, no mixins, and the project's.
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -80,6 +80,9 @@ fn rows_say_layer_version_axes_and_the_untested_badge() {
             "fluut/grbl",
             "fluut/linuxcnc",
             "fluut/linuxcnc-4x",
+            "fluut/pathpilot",
+            "fluut/pathpilot-4x",
+            "fluut/planetcnc",
             "shop/mine"
         ]
     );

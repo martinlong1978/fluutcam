@@ -367,6 +367,7 @@ fn planetcnc_names_are_never_commands() {
             "Setup: ",
             "Tool: ",
             "First tool",
+            "Follows ",
             "Tool ",
             "Toolpath: ",
             "Note: ",

@@ -145,7 +145,10 @@ mod tests {
                 "fluut/gcode",
                 "fluut/grbl",
                 "fluut/linuxcnc",
-                "fluut/linuxcnc-4x"
+                "fluut/linuxcnc-4x",
+                "fluut/pathpilot",
+                "fluut/pathpilot-4x",
+                "fluut/planetcnc"
             ]
         );
     }

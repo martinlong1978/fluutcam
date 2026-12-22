@@ -31,6 +31,7 @@ This wiki is the user guide. It is written for a hobbyist or small-shop machinis
 
 - [Setups, stock and work zero](Setups-Stock-and-Zero)
 - [Machines and posts](Machines-and-Posts)
+- [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)
 - [Tools](Tools)
 - [Toolpath types](Toolpath-Types): every type, with every setting
 - [Diagnostics](Diagnostics): every message, and what to do about it
