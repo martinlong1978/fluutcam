@@ -123,7 +123,7 @@ The list offers only what the machine's **Default post** can write: Grbl has no 
 
 ![How tools are changed](images/machines-tool-change.png)
 
-**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to** (not Grbl or FluidNC, which have no drilling cycles), **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too, and grblHAL and FluidNC **Stop after M6**; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
+**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to** (not Grbl or FluidNC, which have no drilling cycles), **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too, grblHAL, FluidNC, Mach3, Mach4 and UCCNC have **Stop after M6**, and Mach3, Mach4 and UCCNC **Dwell unit**; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
 
 ![The post options of a machine](images/machines-post-options.png)
 
@@ -164,10 +164,14 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 | `fluut/grblhal-4x` | grblHAL with a rotary axis A, along X | As `fluut/grblhal`, for rotary and indexed Setups. |
 | `fluut/fluidnc` | FluidNC | Grbl's post with nine work offsets, lines of 255 characters, and a tool change with `M6` where the config file has one. |
 | `fluut/fluidnc-4x` | FluidNC with a rotary axis A, along X | As `fluut/fluidnc`, for rotary and indexed Setups. |
+| `fluut/mach3` | Mach3 Mill | Arc centres set by the program (`G91.1`), a stop after each `M6`, an option for the unit of a dwell, and the work offsets `G59 P7` to `P254`. |
+| `fluut/mach4` | Mach4 Mill | As Mach3, with dwells in seconds with a decimal point, and the work offsets `G54.1 P1` to `P248`. |
+| `fluut/uccnc` | UCCNC | Dwells in milliseconds, a stop after each `M6`, and no unit code: the profile must be in the unit of the program. No tapping. |
+| `fluut/mach3-4x`, `fluut/mach4-4x`, `fluut/uccnc-4x` | The same, with a rotary axis A, along X | For rotary and indexed Setups. Angles beyond 360 degrees stop the post until you lift the limit. |
 
-[LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC) says what to set up on those controllers and what each post writes.
+[LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC) and [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC) say what to set up on those controllers and what each post writes.
 
-The Post stage's list offers the built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
+The Post stage's list offers the built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Masso and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
 
 ## The Posts window
 
@@ -742,7 +746,7 @@ tap_feed   = "per_minute"   # or per_revolution
 
 Posting stops, with the Setup and the toolpath, where the post has no tapping cycle, the tap has no pitch or no spindle speed, the program does not switch the spindle (`spindle.controlled = false`), or the feed would be above `feed.max`: a lower feed would break the tap.
 
-`fluut/linuxcnc` and `fluut/linuxcnc-4x` tap, with the option **Tapping** (`tapping`): **Floating holder (G84)**, the default, or **Rigid (G33.1)**, which needs a spindle encoder set up in LinuxCNC. `G33.1` has no word for a dwell. `fluut/pathpilot` has the same option, and `fluut/planetcnc` taps with a `G84` of its own ([LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)). `fluut/gcode` has no tapping cycle, since controllers do not agree on it, and Grbl has no cycles at all.
+`fluut/linuxcnc` and `fluut/linuxcnc-4x` tap, with the option **Tapping** (`tapping`): **Floating holder (G84)**, the default, or **Rigid (G33.1)**, which needs a spindle encoder set up in LinuxCNC. `G33.1` has no word for a dwell. `fluut/pathpilot` has the same option, and `fluut/planetcnc` taps with a `G84` of its own ([LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)). `fluut/mach3` and `fluut/mach4` tap with `G84` and a floating holder. `fluut/gcode` has no tapping cycle, since controllers do not agree on it, and Grbl has no cycles at all.
 
 ### Dwell, spindle, coolant, stops and feed
 
@@ -757,6 +761,7 @@ max = 0
 controlled = true      # the program switches the spindle
 min_rpm    = 0         # rev/min; 0 is no limit
 max_rpm    = 0
+restart_after_stop = false   # M0 and M1 leave the spindle on
 
 [coolant]
 kinds = ["flood", "mist"]
@@ -771,6 +776,7 @@ max = 0                # mm/min; 0 is no limit
 - **Dwell.** A dwell is in seconds inside FluutCAM. A block writes `[DWELL]` in seconds or `[DWELL_MS]` in milliseconds, whichever its controller reads (`G4 P[DWELL_MS]` for UCCNC or Masso); a drilling cycle's dwell is `[CYCLE_P]` and `[CYCLE_P_MS]`. A dwell outside `min` and `max` is written at the limit, with the warning "dwells clamped" (Centroid takes 0.01 to 327.67 seconds).
 - **Spindle speed.** A speed outside `min_rpm` and `max_rpm` is written at the limit, with the warning "spindle speeds clamped". The machine's own spindle range is checked when the toolpath is calculated.
 - **Spindle start delay.** The option `spindle_start_delay` (seconds, 0 by default) writes a dwell after each spindle start or change of speed, with the post's `dwell` block. Set it for your machine in the Machines window, under **Post options**, or in its post overrides: `"options.spindle_start_delay.value" = 3`.
+- **The spindle after a stop.** With `restart_after_stop = true`, the program starts the spindle again after a manual NC stop or optional stop, with the start delay: for a controller whose `M0` stops the spindle too (Mach4), or whose manual does not say. Without it, the next cut would start with the spindle at rest.
 - **A spindle you switch by hand.** With `controlled = false` the program does not switch the spindle: the `spindle_on` and `spindle_off` blocks are not used. The `spindle_prompt` block asks you instead, for example `{ when = "state.spindle_on", line = "M0 (Start the spindle: [S])" }` and `{ when = "!state.spindle_on", line = "M0 (Stop the spindle)" }`. Without it, each start and stop is left out, with the warning "spindle starts and stops left out". A post without a `spindle_on` or `spindle_off` block gets the same warning. `spindle_prompt` cannot be a no-op, and it is an error with `controlled = true`.
 - **Coolant.** `kinds` lists the coolant the controller switches. A toolpath's coolant of another kind is left out, with the warning "coolant left out", and so is coolant on a post without a `coolant_on` block. The code of each kind is an option, since controllers do not agree on it: `coolant_flood_code` (`M8`) and `coolant_mist_code` (`M7`).
 - **Optional stop.** `native`: the `manual_nc` block writes `M1`, which stops only when the controller's optional stop switch is on. Where the controller's `M1` always stops, is ignored or does something else, `stop` writes the optional stop as a stop (`M0`), with the warning "optional stops written as stops", and `drop` leaves it out, with the warning "optional stops left out".
@@ -897,7 +903,7 @@ To change an option, set its `value`, without repeating the rest:
 - for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
 - for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
-The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not Grbl or FluidNC), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too, and `fluut/pathpilot` has `tapping` and `clear_before_tool_change`, and `fluut/grblhal` and `fluut/fluidnc` have `stop_after_m6` ([Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC#tool-change-with-m6-grblhal-and-fluidnc)).
+The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not Grbl or FluidNC), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too, and `fluut/pathpilot` has `tapping` and `clear_before_tool_change`, `fluut/grblhal` and `fluut/fluidnc` have `stop_after_m6` ([Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC#tool-change-with-m6-grblhal-and-fluidnc)), and `fluut/mach3`, `fluut/mach4` and `fluut/uccnc` have `stop_after_m6` and `dwell_units` ([Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC)).
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 
@@ -908,10 +914,10 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 - Making an imported post extend the closest built-in one (it is written as a standalone post).
 - Settings of a post that are not options in the Machines window: how a program ends (`program_end`), what an optional stop writes (`optional_stop`) and the arc form (`arcs.centre_mode`, unless the post has the option `arc_form`). Set them in a post of your own ([What a post can do](#what-a-post-can-do-and-what-happens-when-it-cannot)).
 - A probing cycle on `fluut/gcode` and on controllers without `G38.2` (Mach3 uses `G31`): there the touch plate re-probe is a stop. A post of your own can set `probe.g38_2` and write its controller's probing in `tool_probe_cycle`.
-- Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
+- Built-in posts for Masso, Centroid and the others, with their tool change choices and notes (D18 lists them).
 - A counter-clockwise spindle (`M4`): toolpaths always turn the spindle clockwise, so posts do not declare `M4` yet. Air as a coolant kind.
 - A check of the feed of rotary cuts against `feed.max`.
-- More built-in posts (Fanuc, Mach3, Marlin and so on).
+- More built-in posts (Fanuc, Marlin and so on).
 
 ## Next
 

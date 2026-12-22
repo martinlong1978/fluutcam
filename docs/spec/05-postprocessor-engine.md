@@ -209,7 +209,7 @@ its group changes. This generalizes Vectric's `FIRST_*` block pairs.
 | `cycle_drill` / `cycle_spot` / `cycle_peck` / `cycle_chip_break` / `cycle_tap` / `cycle_ream` / `cycle_bore` | first hole of a run of one kind (each hole, for a kind in `cycles.every_hole`): the canned cycle in the controller's words (§5.5.4, #86); not a no-op | — |
 | `cycle_point` | each further hole position | — |
 | `cycle_end` | after the last hole (G80) | — |
-| `manual_nc` | `manual_nc` toolpath: stop, optional stop, comment, dwell, pass-through | — |
+| `manual_nc` | `manual_nc` toolpath: stop, optional stop, comment, dwell, pass-through. With `spindle.restart_after_stop`, a stop or optional stop is followed by `spindle_on` and the start delay (#38) | — |
 | `comment` | setup/toolpath/tool comments | — |
 
 `first_*` variants (e.g. `first_feed`) MAY be defined. They fire for the first move of a type

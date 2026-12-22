@@ -141,9 +141,9 @@ fluut/gcode                RS-274/NGC core (exists)
 ├─ fluut/grbl              grbl 1.1 (exists; deepened)
 │  ├─ fluut/grblhal
 │  └─ fluut/fluidnc
-├─ fluut/mach3
-│  └─ fluut/mach4
-├─ fluut/uccnc             at the root, not under Mach3 (D18)
+├─ fluut/mach3             (built, with a 4-axis version, #38)
+│  └─ fluut/mach4          (built, with a 4-axis version, #38)
+├─ fluut/uccnc             at the root, not under Mach3 (D18; built, with a 4-axis version, #38)
 ├─ fluut/reprap            RepRapFirmware 3 (Duet)
 ├─ fluut/marlin
 ├─ fluut/masso

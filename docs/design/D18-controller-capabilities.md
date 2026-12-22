@@ -66,8 +66,8 @@ record how many axes each controller supports and whether A can be rotary: stock
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Axes supported; can A be rotary | yes LC1,LC5 | partial PP2,PP5 | partial GR2,GR3 | depends on build GH6,GH4 | depends on machine config FN1,FN4 | yes MX3 | yes MX4 | yes UC1 | depends on configuration RR1,RR5 | depends on firmware build MA1 | partial MS1 | partial CE1 | yes PL6 |
-| Units words G20 / G21 | yes LC2,LC5 | yes PP1,PP2 | yes GR1,GR3 | yes GH5 | yes FN1 | yes MX3 | yes MX4 | not documented | yes RR1 | depends on build option INCH_MODE_SUPPORT MA8 | yes MS1 | yes CE1 | yes PL1 |
+| Axes supported; can A be rotary | yes LC1,LC5 | partial PP2,PP5 | partial GR2,GR3 | depends on build GH6,GH4 | depends on machine config FN1,FN4 | yes MX3,MX3b | yes MX4,MX5 | yes UC1 | depends on configuration RR1,RR5 | depends on firmware build MA1 | partial MS1 | partial CE1 | yes PL6 |
+| Units words G20 / G21 | yes LC2,LC5 | yes PP1,PP2 | yes GR1,GR3 | yes GH5 | yes FN1 | yes MX3 | yes MX4 | no UC1,UC2 | yes RR1 | depends on build option INCH_MODE_SUPPORT MA8 | yes MS1 | yes CE1 | yes PL1 |
 | Number format (decimals, leading zeros, case) | partial LC1 | not documented | not documented | not documented | not documented | partial MX3 | partial MX4 | not documented | not documented | not documented | not documented | partial CE1 | not documented |
 
 ### Motion
@@ -82,7 +82,7 @@ record how many axes each controller supports and whether A can be rotary: stock
 | Inverse time feed G93 | yes LC2 | yes PP1 | yes GR1,GR3 | yes GH1,GH5 | yes FN1 | yes MX3 | yes MX4 | yes UC1 | yes RR1 | no MA8 | yes MS1 | yes CE1 | yes PL1 |
 | Units per minute feed G94 and feed limits | yes LC2,LC5 | yes PP1,PP2 | yes GR2 | yes GH5,GH7 | yes FN1,FN4 | yes MX3 | yes MX4 | yes UC1 | yes RR1 | not documented | yes MS1 | yes CE1 | yes PL1,PL3 |
 | Path control G61, G61.1, G64 (P, Q) | yes LC2 | yes PP1,PP2 | partial GR3 | partial GH5,GH6 | partial FN1 | partial MX3 | partial MX4 | yes UC1 | no RR1 | no MA3 | no MS1 | partial CE1 | yes PL1,PL3 |
-| Dwell G4 (word and units) | yes LC2 | yes PP1 | yes GR2 | yes GH4,GH5 | yes FN1 | depends on Config > Logic MX3 | yes MX4 | yes UC1 | yes RR2 | yes MA2 | yes MS1 | yes CE1 | yes PL1 |
+| Dwell G4 (word and units) | yes LC2 | yes PP1 | yes GR2 | yes GH4,GH5 | yes FN1 | depends on "G04 Dwell param in Milliseconds" MX3 | yes MX4,MX5 | depends on a general setting UC1 | yes RR2 | yes MA2 | yes MS1 | yes CE1 | yes PL1 |
 
 ### Cycles
 
@@ -94,7 +94,7 @@ record how many axes each controller supports and whether A can be rotary: stock
 | G73 chip break | yes LC2 | yes PP1,PP2 | no GR1,GR3 | yes GH1 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | yes MS1 | yes CE1 | yes PL1 |
 | G84 tap | yes LC2 | yes PP1,PP2 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | yes CE1 | yes PL1 |
 | G85 bore, feed out | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | yes CE1 | yes PL1 |
-| G86 bore, spindle stop | yes LC2 | partial PP1,PP4 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | no CE1 | yes PL1 |
+| G86 bore, spindle stop | yes LC2 | partial PP1,PP4 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | partial MX4,MX5 | yes UC1 | no RR1 | no MA4 | no MS1 | no CE1 | yes PL1 |
 | G89 bore with dwell | yes LC2 | yes PP1 | no GR1,GR3 | partial GH5 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | no MS1 | yes CE1 | yes PL1 |
 | G98 and G99 return level | yes LC2 | yes PP4 | no GR1,GR3 | yes GH1 | no FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA4 | yes MS1 | yes CE1 | yes PL1 |
 
@@ -108,7 +108,7 @@ record how many axes each controller supports and whether A can be rotary: stock
 
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Tool change M6 behaviour | depends on INI and HAL LC3,LC5 | yes PP2,PP3 | no GR1,GR3 | depends on setting $341 GH2,GH1 | depends on config FN1,FN3 | depends on Configure > Logic and macros MX3 | depends on the profile macro MX4 | depends on the setting for M6 UC1 | depends on tool setup RR2,RR1 | no MA8 | yes MS2,MS1 | depends on Parameter 6 CE1 | depends on the M6 script and tool change settings PL2 |
+| Tool change M6 behaviour | depends on INI and HAL LC3,LC5 | yes PP2,PP3 | no GR1,GR3 | depends on setting $341 GH2,GH1 | depends on config FN1,FN3 | depends on Configure > Logic and macros MX3 | depends on the profile macro MX4,MX5 | depends on the setting for M6 UC1 | depends on tool setup RR2,RR1 | no MA8 | yes MS2,MS1 | depends on Parameter 6 CE1 | depends on the M6 script and tool change settings PL2 |
 | Tool length offset G43 H and G49 | yes LC2,LC3 | yes PP1,PP2 | partial GR3 | depends on tool table support in the driver GH1,GH5 | partial FN1 | yes MX3 | yes MX4 | yes UC1 | no RR1 | no MA8 | no MS1 | yes CE1 | yes PL1 |
 | Dynamic tool length G43.1 | yes LC2 | no PP1 | yes GR1,GR3 | yes GH5 | yes FN1 | no MX3 | no MX4 | no UC1 | no RR1 | no MA8 | no MS1 | no CE1 | yes PL1 |
 
@@ -156,9 +156,9 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **grbl**: partial: X Y Z only in stock firmware; A and B words are not parsed (GR2 (Axes), GR3)
 - **grblHAL**: depends on build: N_AXIS defaults to 3 and can be raised to 6 (A B C); an axis can be set rotary (GH6 (config.h), GH4)
 - **FluidNC**: depends on machine config: axes X Y Z and A B C (up to the firmware axis limit) are configured in the machine file; A rotary by config (FN1, FN4)
-- **Mach3**: yes: X Y Z A B C (U V W are synonyms for A B C); which are rotary is set in configuration (MX3 §10.7)
-- **Mach4**: yes: X Y Z A B C words; rotary behaviour set in the machine profile (not described in the guide) (MX4 Ch.2 (note on rotational moves))
-- **UCCNC**: yes: six axes X Y Z A B C; A, B and C can be set to rotary in the axis setup (UC1 §2 (axis settings), §4.1.1)
+- **Mach3**: yes: X Y Z A B C (U V W are synonyms for A B C); which are rotary is set in configuration (MX3 §10.7). An axis must be ticked under Angular properties, or G20 and G21 scale it. "Rot 360 rollover" counts it modulo 360, and "Ang Short Rot on G0" makes G0 take the short way (MX3b §5.6.6)
+- **Mach4**: yes: X Y Z A B C words; rotary behaviour, such as a rollover, set in the machine profile (not described in the guides) (MX4 and MX5 Ch.2 (note on rotational moves))
+- **UCCNC**: yes: six axes X Y Z A B C; A, B and C can be set to rotary in the axis setup, which leaves them out of the feed along the path. "Roll over on 360°" counts the axis from 0 to 360 and always takes the shorter way (UC1 §2 (axis settings), §4.1.1)
 - **RepRapFirmware**: depends on configuration: M453 switches to CNC mode and the axes, including any rotary axis, are set up in the machine configuration (RR1 (case 453), RR5)
 - **Marlin**: depends on firmware build: X Y Z plus extra named axes (A B C and more, since 2.0.9) when their drivers are defined; whether an axis is rotary: not documented (MA1 (parameters))
 - **Masso**: partial: linear axes plus A and B words are named (G28 lists X Y Z A B); rotary behaviour is covered by a separate rotary quick start not read here (MS1 (G28))
@@ -170,6 +170,9 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **LinuxCNC**: no M10 or M11 in its list of M codes. Digital outputs switch a clamp: M64 P- (on) and M65 P- (off) act at once; M62 P- and M63 P- act with the next move, too late for an unclamp. M100 to M199 are programs of the user (LC3)
 - **Tormach PathPilot**: no: M10 and M11 are the collet closer and the dust shoe, not a clamp. M64 P- and M65 P- switch the outputs of the USB I/O kit at once, P0 to P3 (PP4)
 - **PlanetCNC**: no: M10 switches the motors and M11 the limits. M62 P- Q- switches a digital output, M63 one with PWM, M64 the ExtOut board; M65 and M66 are serial and I2C (PL7)
+- **Mach3**: no built-in M10 or M11: an M code that Mach3 does not have runs a macro file of that name, if there is one (MX3 §10.8)
+- **Mach4**: not documented; M codes of the user are macros of the profile (MX5 Ch.5)
+- **UCCNC**: not documented as a clamp; M10 and M11 switch outputs in step with the motion on some of its motion controllers (UC1 §4)
 - The others: not looked up yet. M10 (clamp) and M11 (unclamp) are the common pair; a post accepts them only where its dialect lists them
 
 ### Rotary angles beyond 360 degrees and wrapped axes
@@ -184,6 +187,10 @@ Added with #120, for the four built-in posts of that time; #36 adds PathPilot an
 - **`fluut/grblhal-4x`** (#37): the parser stores A as written, with no range check (GH5); its rotary wrapping acts on incremental `G28` only (GH5). An axis is rotary by setting `$376`: in `G20` every axis that is not marked rotary is multiplied by 25.4, A included (GH5, GH8). A maximum travel of 0 switches soft limits off for a rotary axis (GH4). `G93` is applied by the planner to rotary moves, and a `G94` feed fix for rotary axes does not touch it (GH9). How large an angle may be is not documented.
 - **`fluut/fluidnc-4x`** (#37): the parser stores A as written, with no range check, and `G20` scales the linear axes only (FN1); a rotary axis has the same steps per unit in `G20` and `G21` (FN5). `G93` needs an `F` on each cutting line, and `G94` after it keeps no feed (FN1). Soft limits are set per axis (FN5). How large an angle may be is not documented.
 
+- **`fluut/mach3-4x`** (#38): two settings decide. With "Rot 360 rollover" off, the axis counts on past 360 degrees; with it on, it is measured from 0 to 360. "Ang Short Rot on G0" takes the angle of a G0 modulo 360 and turns the short way (MX3b §5.6.6). A program cannot set or see them, so the post sets `dialect.max_angle = 360`, names both in a comment, and a machine with both off lifts the limit in its overrides.
+- **`fluut/mach4-4x`** (#38): the guides leave out rotary moves (MX4, MX5 Ch.2). The same limit and a comment.
+- **`fluut/uccnc-4x`** (#38): with "Roll over on 360°" the axis stays within 0 to 360 and always turns the shorter way (UC1 §2). The same limit and a comment.
+
 Also read for #37: in a canned cycle grblHAL moves to the X and Y of each line (absolute mode) and refuses a cycle in `G93` or with a rotary axis word (GH5, GH9); `M6` with no changer and `$341 = 4` is silently ignored (GH5, GH2); `G43` without a tool table is an error (GH5). FluidNC's `M6` runs the spindle's `atc` section or `m6_macro`, and with neither only sets the tool number (FN6).
 
 Work offsets (G54 to G59): the posts write A in the work coordinate system and never set an A offset, so a program writes the same A under every offset. Clamps (M10 and M11 or the machine's codes): the unclamp code stands before every turn, including the turn back or the short turn between two toolpaths, and the clamp code after it. Split files: each file writes the A of its first position as the axis stands (the turn, `wind`, stays through the files), so a later file never turns the axis back by the turns of the spiral before it.
@@ -197,7 +204,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **FluidNC**: yes: G20, G21 (FN1)
 - **Mach3**: yes: G20, G21 (MX3 §10.7.9)
 - **Mach4**: yes: G20, G21 (MX4 Ch.2)
-- **UCCNC**: not documented
+- **UCCNC**: no: not in the manual's list of codes, and the vendor's forum says that UCCNC is unitless: a length is in the unit of the profile's steps per unit (UC1 §4.1.1, UC2)
 - **RepRapFirmware**: yes: G20, G21 (RR1 (case 20, 21))
 - **Marlin**: depends on build option INCH_MODE_SUPPORT (G20); G21 mm (MA8)
 - **Masso**: yes: G20, G21; the default is a machine setting (MS1 (G20))
@@ -355,9 +362,9 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **grbl**: yes: G4 P in seconds (GR2 (Dwell))
 - **grblHAL**: yes: G4 P in seconds, as grbl (GH4, GH5)
 - **FluidNC**: yes: G4, P in seconds as grbl (FN1)
-- **Mach3**: depends on Config > Logic: G4 P is in seconds or milliseconds as configured (MX3 §10.7.4)
-- **Mach4**: yes: G4 P in seconds (MX4 Ch.2 (G04))
-- **UCCNC**: yes: G4 P in milliseconds (not seconds) (UC1 §4.1.1 (G4))
+- **Mach3**: depends on "G04 Dwell param in Milliseconds": G4 P is in seconds or milliseconds as configured. The P of G82, G86, G88 and G89 is given in seconds, and whether the setting changes it is not said (MX3 §10.7.4, §10.7.24)
+- **Mach4**: yes: the editions of the guide differ. 1.0: P in seconds. 1.1: a P without a decimal point is in milliseconds, one with it in seconds. A P with a decimal point is in seconds in both (MX4 Ch.2 (G04), MX5 Ch.1, Ch.2 (G04))
+- **UCCNC**: yes: G4 P in milliseconds, or in seconds with a general setting; the P of G82 is given in milliseconds (UC1 §4.1.1 (G4, G82), §3)
 - **RepRapFirmware**: yes: G4 with S in seconds or P in milliseconds (RR2 (DoDwell))
 - **Marlin**: yes: G4 P in milliseconds, S in seconds (MA2)
 - **Masso**: yes: G4 P in milliseconds, P required (MS1 (G04))
@@ -468,7 +475,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **grblHAL**: partial: in the parser (spindle stop, rapid out); not in the wiki list (GH5)
 - **FluidNC**: no (FN1)
 - **Mach3**: yes (MX3 §10.7.24.7)
-- **Mach4**: yes (MX4 Ch.3)
+- **Mach4**: partial: 1.0 gives it no P, 1.1 gives it one; neither says that the spindle starts again (MX4 Ch.3, MX5 Ch.3)
 - **UCCNC**: yes (UC1 §4.1.1)
 - **RepRapFirmware**: no (RR1)
 - **Marlin**: no (MA4)
@@ -532,7 +539,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **grblHAL**: depends on setting $341 (tool change mode 0 to 4: manual without sender support, manual touch-off, touch-off at G59.3, automatic touch-off, ignore M6) and on the driver and plugins for automatic changers; the sender must support the tool change protocol for modes 1 to 3 (GH2, GH1)
 - **FluidNC**: depends on config: M6 is parsed and runs the active spindle's tool_change hook, which uses an ATC section or an m6_macro in the machine config, and sets the current tool directly when neither exists (FN1, FN3)
 - **Mach3**: depends on Configure > Logic and macros: M6 runs the M6Start macro, waits for Cycle Start, then runs M6End, or is ignored if configured so (MX3 §10.8.3)
-- **Mach4**: depends on the profile macro: M6 needs T in the same block or earlier; the work is done by an M6 macro written in Lua (M6.mcs) in the profile (MX4 Ch.5 (M06, Custom M Codes))
+- **Mach4**: depends on the profile macro: M6 needs T in the same block or earlier; a control parameter says whether a T in the block of M6 is the tool to use or the next tool, and a T on the line above with M6 alone is the tool to use in both (MX5 Ch.5); the work is done by an M6 macro written in Lua (M6.mcs) in the profile (MX4 Ch.5 (M06, Custom M Codes))
 - **UCCNC**: depends on the setting for M6: ignore M6, stop and wait for the operator, or run the M6 macro (a text file in the profile; M6 T2 selects tool 2) (UC1 §3 (general settings), §4 (macros, Tool change M6))
 - **RepRapFirmware**: depends on tool setup: T selects a tool and runs the macros tfree, tpre and tpost for it; M6 has no built-in handler (an M-code with no handler looks for a macro file of that number) (RR2 (macro names), RR1)
 - **Marlin**: no: M6: T selects a tool (physical or virtual) and the change is controlled by the tool change settings, which are aimed at extruders (MA8 (T page))
@@ -676,7 +683,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **grblHAL**: yes: M0 pause; M1 pauses only if the optional stop is enabled (control signal or sender flag) (GH5 (M1 case))
 - **FluidNC**: partial: M0 pause; M1 accepted and ignored (optional stop not supported) (FN1)
 - **Mach3**: yes: M0 always; M1 only if the optional stop switch is on (MX3 §10.8.1)
-- **Mach4**: yes: M0 mandatory (spindle also stops), M1 optional (MX4 Ch.5)
+- **Mach4**: yes: M0 mandatory (spindle also stops), M1 the same with the optional stop switch on (MX4 Ch.5, MX5 Ch.5). The guides do not say that the spindle starts again, so the program starts it (`spindle.restart_after_stop`, #38)
 - **UCCNC**: yes: M0, M1 and M60 all stop the program (M1 is not conditional on an optional-stop switch) (UC1 §4 (Program stop))
 - **RepRapFirmware**: partial: M0 stops, M1 is sleep and not an optional stop, M2 stops (RR1 (case 0 to 2))
 - **Marlin**: partial: M0 pauses and waits; M1 is a deprecated alias of M0, so it always stops (MA5)
@@ -833,14 +840,17 @@ Each source id is a controller prefix and a number. Every source is the controll
 ### Mach3
 
 - **MX3**: https://www.machsupport.com/wp-content/uploads/2013/02/Mach3Mill_1.84.pdf (Using Mach3Mill, release 1.84, chapter 10 G and M-code reference)
+- **MX3b**: https://www.machsupport.com/wp-content/uploads/2013/02/Mach3Mill_Install_Config.pdf (Mach3Mill install and configuration guide, version 3, November 2008, §5.6.6, the general settings)
 
 ### Mach4
 
 - **MX4**: https://www.machsupport.com/wp-content/uploads/2014/05/Mach4%20Mill%20GCode%20Manual.pdf (Mach4 CNC Controller Mill Programming Guide, version 1.0, 2014)
+- **MX5**: https://www.machsupport.com/wp-content/uploads/2014/05/Mill%20GCode%20Programming.pdf (the same guide, version 1.1, build 3775, 2014)
 
 ### UCCNC
 
 - **UC1**: http://www.cncdrive.com/UCCNC/UCCNC_usersmanual.pdf (UCCNC software installation and user's guide, manual 1.0047 for software 1.2113)
+- **UC2**: https://www.cncdrive.com/forum/viewtopic.php?f=2&t=3862 and https://cncdrive.com/forum/viewtopic.php?f=4&t=769 (the vendor's forum, on G20 and G21; read as extracts of a search engine)
 
 ### RepRapFirmware
 
@@ -968,9 +978,9 @@ fluut/gcode                RS-274/NGC core
 ├─ fluut/grbl              confirmed
 │  ├─ fluut/grblhal        confirmed
 │  └─ fluut/fluidnc        confirmed (parent stays grbl, not grblhal)
-├─ fluut/mach3             confirmed
-│  └─ fluut/mach4          confirmed
-├─ fluut/uccnc             moved to the root: not under Mach3
+├─ fluut/mach3             confirmed (built in #38)
+│  └─ fluut/mach4          confirmed (built in #38)
+├─ fluut/uccnc             moved to the root: not under Mach3 (built in #38)
 ├─ fluut/reprap            confirmed
 ├─ fluut/marlin            confirmed
 ├─ fluut/masso             confirmed
@@ -1022,9 +1032,9 @@ The names are sketches for the builder.
 | grbl | `tool_change_style` (default one file per tool), `mist_available` (build option M7), `max_line_length` (80 by default), `spindle_min_rpm`, `spindle_max_rpm`, `three_axes_only` |
 | grblHAL | `tool_change_mode` (`$341`, 0 to 4), `compatibility_level` (G59.1 to G59.3), `tool_table_enabled` (G43), `cutter_comp_built_in`, `axes_count`, `rotary_axis_letter`, `max_line_length` (256) |
 | FluidNC | `tool_change_macro_defined`, `coolant_available` (mist, flood), `spindle_reversible` (M4), `axes_count`, `max_line_length` (256) |
-| Mach3 | `ij_mode` (incremental or absolute), `dwell_units`, `tool_change_macro`, `mist_flood_codes`, `g59_p_offsets`, `end_reset_options` |
-| Mach4 | `m6_macro`, `extended_offsets` (G54.1 P to 248), `rigid_tap_code`, `mist_flood_codes` |
-| UCCNC | `m6_mode` (ignore, wait, macro), `spindle_pulley_range`, `g73_backoff`, `tap_pitch_word`; dwell is fixed to milliseconds |
+| Mach3 | `ij_mode` (incremental or absolute), `dwell_units`, `tool_change_macro`, `mist_flood_codes`, `g59_p_offsets`, `end_reset_options` (built in #38: `G91.1` in the header instead of `ij_mode`, `dwell_units`, `stop_after_m6`, the root's coolant codes) |
+| Mach4 | `m6_macro`, `extended_offsets` (G54.1 P to 248), `rigid_tap_code`, `mist_flood_codes` (built in #38 with Mach3's options; its `dwell_units` has the one choice, seconds with a decimal point) |
+| UCCNC | `m6_mode` (ignore, wait, macro), `spindle_pulley_range`, `g73_backoff`, `tap_pitch_word` (built in #38: `dwell_units`, which the manual has a setting for, and `stop_after_m6`) |
 | RepRapFirmware | `tool_change_macros` (tfree, tpre, tpost), `coolant_pin_command` (M42 or a macro), `program_end` (M2 only), `optional_stop_as_m0`, `spindle_slot`, `cnc_mode_m453` |
 | Marlin | `build_features` (ARC_SUPPORT, CNC_WORKSPACE_PLANES, CNC_COORDINATE_SYSTEMS, SPINDLE_FEATURE, COOLANT_CONTROL, INCH_MODE_SUPPORT), `spindle_min_rpm`, `spindle_max_rpm`, `program_end` (no M30) |
 | Masso | `arc_form` (IJK above 90 degrees), `tool_number_range` (T0 to T118), `extended_offsets` (G54.1 P to 100), `strict_dialect` (an invalid line is skipped silently), `no_tool_length`; dwell is fixed to milliseconds |
@@ -1069,8 +1079,12 @@ These are the cells most worth a second look before a post relies on them.
   compatibility level, and the wiki pages describe the levels differently.
 - **PathPilot:** Tormach's G-code reference and its post processor guidelines differ in places
   (G59.3 and G99 are missing from one page, G54.1 P is on the other).
-- **UCCNC:** G20 and G21 are not in the manual's G-code list, so the units cell is `not
-  documented`. That is not a claim that UCCNC lacks them.
+- **UCCNC:** G20 and G21 are not in the manual's G-code list. That UCCNC has no such codes is from
+  its vendor's forum, not from the manual. What was added in #38 (the dwell setting, the rollover)
+  was read as extracts of the manual, which was too large to fetch: what G84 and G86 do with the
+  spindle, and how the rotary setting works with G93, should be read in it.
+- **Mach4 dwells:** the two editions of the programming guide disagree on a P without a decimal
+  point. No code or setting is named that chooses.
 - **Masso:** the G41 notes rest on a summary of the page, not on the page text. The pages carry no
   firmware version except where a cell says so.
 - **Centroid:** the M2 and M30 cell reads the manual literally (M2 restarts the program, M30 does
