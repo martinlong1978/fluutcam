@@ -339,7 +339,9 @@ fn the_form_uses_the_shared_help_mark_for_every_field() {
     // A post option's help is the post's own text (#111).
     open_mark(&mut h, 0);
     h.get_by_label_contains("How long to wait after the spindle starts");
-    let options = crate::posts::choices()[0].options.len();
+    let choices = crate::posts::choices();
+    let post = choices.iter().find(|c| c.id == "fluut/gcode").unwrap();
+    let options = post.options.len();
     open_mark(&mut h, options);
     h.get_by_label_contains("At the end of each program, Z goes up");
 }
