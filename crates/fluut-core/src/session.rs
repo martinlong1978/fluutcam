@@ -814,6 +814,22 @@ impl Session {
             .flatten()
     }
 
+    /// The labels of the undo steps, the newest first.
+    pub fn undo_labels(&self) -> Vec<String> {
+        if *self.doc.project() != self.project {
+            return Vec::new();
+        }
+        self.doc.undo_labels().map(str::to_owned).collect()
+    }
+
+    /// The labels of the redo steps, the next first.
+    pub fn redo_labels(&self) -> Vec<String> {
+        if *self.doc.project() != self.project {
+            return Vec::new();
+        }
+        self.doc.redo_labels().map(str::to_owned).collect()
+    }
+
     pub fn undo(&mut self) -> Option<Outcome> {
         self.sync_doc();
         let out = self.doc.undo()?;
