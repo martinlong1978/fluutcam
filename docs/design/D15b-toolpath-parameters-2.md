@@ -674,8 +674,9 @@ does not read.
 
 Both types clear the stock in Z levels against the 3-D model (D09 §4.1, §4.2). At each level z:
 
-- machinable(z) = the region minus the section of the bodies at z − `stock_to_leave_axial`,
-  offset by R, plus `stock_to_leave` on drive faces (D08 §7.1);
+- machinable(z) = the region minus everything the bodies have above z − `stock_to_leave_axial`,
+  seen from above (the section there and every overhang above it, D09 §4.1), offset by R, plus
+  `stock_to_leave` on drive faces and on overhangs (D08 §7.1);
 - clear(z) = machinable(z) ∩ the starting stock at z (§1.10), grown by R.
 
 The region is the stock outline, cut by `boundary` if set. The sections are taken through the
@@ -785,7 +786,7 @@ use a ramp where clear(z) cannot be reached from outside the stock (D09 §4.1).
 | `param.passes.stepover.max` | E | `stepover` > tool diameter |
 | `param.passes.stepover.flat_width` | W | `stepover` > D − 2·corner radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
-| `cam.pocket_3d.region.unreachable` | W | part of clear(z) is narrower than the tool and is left uncut |
+| `cam.pocket_3d.region.unreachable` | W | part of a level is narrower than the tool, or lies under an overhang, and is left uncut |
 | `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
 | `cam.linking.ramp_fallback` | W | the ramp does not fit and a fallback was used |
 

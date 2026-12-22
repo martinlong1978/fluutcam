@@ -83,6 +83,51 @@ fn chunks(loops: &[Vec<[f64; 2]>]) -> Vec<Chunk> {
     out
 }
 
+/// Twice the signed area of a closed loop.
+fn signed_area(l: &[[f64; 2]]) -> f64 {
+    let n = l.len();
+    (0..n)
+        .map(|i| {
+            let (p, q) = (l[i], l[(i + 1) % n]);
+            (p[0] - l[0][0]) * (q[1] - l[0][1]) - (p[1] - l[0][1]) * (q[0] - l[0][0])
+        })
+        .sum()
+}
+
+/// The closed loop `l` cut to where `side` is not negative; `cross` gives
+/// the point a fraction of the way from one point to the next. Where the
+/// loop leaves and comes back, the ends are joined along the cut, so the
+/// windings of several loops still sum to what they did inside it.
+pub(crate) fn clip_loop<T: Copy>(
+    l: &[T],
+    side: impl Fn(&T) -> f64,
+    cross: impl Fn(&T, &T, f64) -> T,
+) -> Vec<T> {
+    let mut out = Vec::with_capacity(l.len() + 2);
+    let Some(last) = l.last() else {
+        return out;
+    };
+    let (mut p, mut sp) = (last, side(last));
+    for q in l {
+        let sq = side(q);
+        if (sp < 0.0) != (sq < 0.0) {
+            // From the inside out either way, so that two loops that share
+            // the segment are cut at the same point.
+            let c = if sp < 0.0 {
+                cross(q, p, sq / (sq - sp))
+            } else {
+                cross(p, q, sp / (sp - sq))
+            };
+            out.push(c);
+        }
+        if sq >= 0.0 {
+            out.push(*q);
+        }
+        (p, sp) = (q, sq);
+    }
+    out
+}
+
 /// Whether a parameter is free at a singular point (a pole or apex).
 #[derive(Copy, Clone, PartialEq)]
 enum Free {
@@ -463,6 +508,110 @@ impl Trim {
                     .collect()
             })
             .collect()
+    }
+
+    /// The part of the face's parameter domain inside [`Trim::uv_box`] (one
+    /// period of it, where a parameter wraps) as closed loops of `(u, v)`
+    /// whose windings, counter-clockwise ones as +1, sum to 1 inside the
+    /// face and to 0 outside.
+    pub fn domain_loops(&self) -> Vec<Vec<[f64; 2]>> {
+        let (ia, ib) = if self.swap {
+            (self.uv.v, self.uv.u)
+        } else {
+            (self.uv.u, self.uv.v)
+        };
+        let a_hi = self.period_a.map_or(ia.hi, |p| ia.hi.min(ia.lo + p));
+        let b_hi = self.period_b.map_or(ib.hi, |p| ib.hi.min(ib.lo + p));
+        let window = |l: Vec<[f64; 2]>| {
+            [
+                (0, ia.lo, 1.0),
+                (0, a_hi, -1.0),
+                (1, ib.lo, 1.0),
+                (1, b_hi, -1.0),
+            ]
+            .into_iter()
+            .fold(l, |l, (k, at, sign)| {
+                clip_loop(
+                    &l,
+                    |p| sign * (p[k] - at),
+                    |a, b, t| {
+                        let mut c = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+                        c[k] = at;
+                        c
+                    },
+                )
+            })
+        };
+        let mut out = Vec::new();
+        if self.all || self.top_inside {
+            out.push(vec![
+                [ia.lo, ib.lo],
+                [a_hi, ib.lo],
+                [a_hi, b_hi],
+                [ia.lo, b_hi],
+            ]);
+        }
+        for (i, l) in self.loops.iter().enumerate() {
+            if self.all || l.len() < 3 {
+                continue;
+            }
+            // Crossing the loop changes in to out. So the polygon under it
+            // (or inside it) adds to the domain when the rest of the loops
+            // have the points beside it outside, and takes away otherwise.
+            // Asked at the middle of its longest segment.
+            let long = |w: &&[[f64; 2]]| (w[1][0] - w[0][0]).abs();
+            let w = l
+                .windows(2)
+                .max_by(|x, y| long(x).total_cmp(&long(y)))
+                .expect("two points");
+            let (a, b) = (0.5 * (w[0][0] + w[1][0]), 0.5 * (w[0][1] + w[1][1]));
+            let adds = !self.inside_but(a, b, i);
+            let (first, last) = (l[0], l[l.len() - 1]);
+            let mut copies: Vec<Vec<[f64; 2]>> = Vec::new();
+            let shifted = |k: i32| {
+                let d = f64::from(k) * self.period_a.unwrap_or(0.0);
+                l[..l.len() - 1].iter().map(move |p| [p[0] + d, p[1]])
+            };
+            let drift = last[0] - first[0];
+            match self.period_a {
+                Some(p) if drift.abs() > 0.5 * p => {
+                    // It wraps: end to end, closed far below the window.
+                    let step = if drift > 0.0 { 1 } else { -1 };
+                    let mut c: Vec<[f64; 2]> = (-2..=2).flat_map(|k| shifted(k * step)).collect();
+                    let low = c.iter().map(|p| p[1]).fold(ib.lo, f64::min) - 1.0;
+                    let (s, e) = (c[0][0], c[c.len() - 1][0]);
+                    c.push([e, low]);
+                    c.push([s, low]);
+                    copies.push(c);
+                }
+                Some(_) => copies.extend((-2..=2).map(|k| shifted(k).collect())),
+                None => copies.push(shifted(0).collect()),
+            }
+            for mut c in copies {
+                if (signed_area(&c) > 0.0) != adds {
+                    c.reverse();
+                }
+                out.push(window(c));
+            }
+        }
+        out.retain(|l| l.len() > 2);
+        if self.swap {
+            for l in &mut out {
+                l.reverse();
+                for p in l.iter_mut() {
+                    p.swap(0, 1);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether `(a, b)` would be inside without loop `skip`.
+    fn inside_but(&self, a: f64, b: f64, skip: usize) -> bool {
+        let mut rest = self.clone();
+        rest.loops[skip].clear();
+        let (u, v) = if self.swap { (b, a) } else { (a, b) };
+        rest.scan(u, v, false)
     }
 
     /// Whether `(u, v)` (any period) is inside the trimmed face. Points

@@ -5,7 +5,7 @@
 
 [description]
 contour_2d = "Cuts along a curve, or around the walls of a part, at one or more depths. It can add finishing passes and holding tabs, so it is the usual way to cut out a part. A finishing type."
-pocket_2d = "Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. A roughing type."
+pocket_2d = "Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick and does not look at the rest of the model, so it cuts a part of the model that hangs over the floor. A roughing type."
 face = "Machines the top of the stock down to one flat height with zigzag passes. A roughing type."
 trace = "Moves the tool centre along curves, at the depth of the curve itself or at a depth you set. Use it for grooves and lines. A finishing type."
 chamfer_2d = "Cuts a chamfer along an edge with a V-shaped tool. A finishing type."
@@ -19,8 +19,8 @@ horizontal = "Finishes only the flat faces of the model, at their exact height. 
 spiral = "A spiral outward or inward from a centre point that follows the surface up and down. A finishing type."
 scallop = "Passes that follow the outline of the region inward over the surface, with an even distance between them measured along the surface. A finishing type."
 steep_and_shallow = "Splits the model by slope: level-by-level passes on the steep parts and parallel or scallop passes on the shallow parts. A finishing type."
-optimised_load_3d = "Clears the stock above a 3-D model level by level with the optimised-load path of the 2-D type. A roughing type."
-pocket_3d = "Clears the stock above a 3-D model level by level, with offset or straight passes. A roughing type."
+optimised_load_3d = "Clears the stock above a 3-D model level by level with the optimised-load path of the 2-D type. At each level it keeps clear of everything the model has above it, so it never cuts into a lip or other overhang; the material under one is left. A roughing type."
+pocket_3d = "Clears the stock above a 3-D model level by level, with offset or straight passes. At each level it keeps clear of everything the model has above it, so it never cuts into a lip or other overhang; the material under one is left. A roughing type."
 rotary_rough = "Clears a part on a rotary axis in layers at constant radius. A roughing type for rotary Setups."
 rotary_along_x = "Passes along the rotary axis, with the part turned a little between passes. A finishing type for rotary Setups."
 rotary_around_a = "Full turns of the part at one position along the axis, then a step along the axis. A finishing type for rotary Setups."

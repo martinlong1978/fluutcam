@@ -368,6 +368,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Right-click **Model** in the Browser.
   6. Look at the Model stage of the ribbon.
 - **Expected:** Step 1: **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down** and **Delete**; **Move up** is greyed out with "It is the first in its list." Step 2: the row turns into a name box; F2 starts the same rename and Esc cancels it. Step 3: each is one undo step and the same as in the Browser menu. Step 4: **Delete** is greyed out and says that another Setup is based on this one. Step 5: the menu has **Import model**, **Re-import** and **Update linked model**, the last greyed out unless a model is linked. Step 6: the same three commands are in the Import group.
+- [ ] Pass
 
 ### UAT-TP-38 A rotary toolpath wraps round the part
 
@@ -716,4 +717,16 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Open the project in the window, click **Calculate all**, select "Short tool" and look along the X axis at the links over its gaps.
   3. Simulate the Setup.
 - **Expected:** In step 1 "Short tool" has the warning "the holder would touch the model and the stock in 237 places: 2719.2 mm of cutting moves were left out ..." and cuts 5604.2 mm with 1638.5 mm of rapids. (When the plate's edges counted wherever they were beside the tool, and the stock at every angle, it was 6539.6 mm with 2573.2 mm of rapids, for the same places: the tool went further out over each gap, and fed further down after it.) "Long tool" cuts 8439.8 mm with 473.4 mm of rapids and has no warning. In step 2, where the plate leans over beside the tool, the links stay near the part and do not go out to the plate's edge. In step 3 there is no gouge, no rapid in the stock and no holder finding.
+- [ ] Pass
+
+### UAT-TP-64 3-D roughing keeps clear of overhangs
+
+- **Preconditions:** A copy of the `flipside` project, opened. In the Setup "Top", every toolpath is deleted.
+- **Steps:**
+  1. Set the index angle of the Setup "Top" to 45°. The walls of the block now lean over.
+  2. Add a **3D pocket** toolpath with the 6 mm flat tool and a step-down of 3 mm, and calculate it.
+  3. Simulate the Setup.
+  4. Do steps 2 and 3 with a **3D optimised load** toolpath in place of the 3D pocket, with an optimal load of 1.5 mm. It takes a minute or two to calculate.
+  5. Repeat steps 1 to 3 at 30° and at 60°.
+- **Expected:** The simulation reports no gouge at any angle. The material under the leaning walls is left standing: the tool goes past the lowest edge that hangs over it, not in below it. The 3D pocket may show "part of a level is narrower than the tool, or lies under an overhang, and is left uncut".
 - [ ] Pass
