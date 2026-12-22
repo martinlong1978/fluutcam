@@ -575,3 +575,15 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Close the palette. Make a change (for example **Duplicate** a toolpath), then close the window so the unsaved-changes question shows, and press **Ctrl+K**.
 - **Expected:** In step 1 **Undo** is greyed out with "There is nothing to undo.", as on the ribbon button, and **Enter** does nothing: the palette stays open. In step 2 the New project dialog does not open. In step 3 the question shows and the palette does not open; answer **Cancel**.
 - [ ] Pass
+
+### UAT-TP-55 3-D roughing keeps clear of overhangs
+
+- **Preconditions:** A copy of the `flipside` project, opened. In the Setup "Top", every toolpath is deleted.
+- **Steps:**
+  1. Set the index angle of the Setup "Top" to 45°. The walls of the block now lean over.
+  2. Add a **3D pocket** toolpath with the 6 mm flat tool and a step-down of 3 mm, and calculate it.
+  3. Simulate the Setup.
+  4. Do steps 2 and 3 with a **3D optimised load** toolpath in place of the 3D pocket.
+  5. Repeat steps 1 to 3 at 30° and at 60°.
+- **Expected:** The simulation reports no gouge at any angle. The material under the leaning walls is left standing: the tool goes past the lowest edge that hangs over it, not in below it. The 3D pocket may show "part of a level is narrower than the tool, or lies under an overhang, and is left uncut".
+- [ ] Pass

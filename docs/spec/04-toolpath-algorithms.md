@@ -170,7 +170,9 @@ across the drive faces, so the scallop is never exceeded. Variable per-pass step
 
 Parameters: strategy specification **[OPEN]**. Each layer's cross-section is
 computed by slicing the B-rep with the plane Z = z (exact section curves: lines, arcs, conics,
-B-splines). The section is then offset outward by stock to leave + tool radius.
+B-splines). The section is joined with everything the part has above z, seen from above, at any
+height and not only at the layers, so that an overhang is never cut from below. The result is
+then offset outward by stock to leave + tool radius.
 
 In-process stock: the material left after each roughing layer, used to decide where the
 next layer cuts, MUST be held as exact 2D regions per layer (boundaries of lines, arcs and
