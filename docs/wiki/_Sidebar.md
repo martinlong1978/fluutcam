@@ -23,6 +23,7 @@
 - [Setups, stock and zero](Setups-Stock-and-Zero)
 - [Machines and posts](Machines-and-Posts)
 - [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)
+- [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC)
 - [RepRapFirmware and Marlin](RepRapFirmware-and-Marlin)
 - [Tools](Tools)
 - [Toolpath types](Toolpath-Types)

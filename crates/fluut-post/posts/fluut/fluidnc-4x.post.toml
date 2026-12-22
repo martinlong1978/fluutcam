@@ -1,0 +1,15 @@
+# FluidNC with a rotary A axis along X (#37; spec 05 §5.2.1 mixins). The axis
+# comes from the machine's config file.
+format  = "fluut.post/1"
+id      = "fluut/fluidnc-4x"
+version = "1.0"
+name    = "FluidNC, 4 axes"
+extends = "fluut/fluidnc@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# FluidNC takes A as written, in degrees in G20 and G21 alike.

@@ -132,7 +132,7 @@ Grbl, and controllers with no tool length offset at all, cannot take a stored le
 
 ## Rotary and indexed Setups
 
-A program with a rotary axis needs a post that writes the A axis: **`fluut/linuxcnc-4x`**, or **`fluut/pathpilot-4x`** for a Tormach mill. The built-in router with a rotary axis names it, so it is used without choosing it. For a machine of your own, set it as the machine's **Default post**, or choose it in the Post stage's list. From the command line:
+A program with a rotary axis needs a post that writes the A axis: **`fluut/linuxcnc-4x`**, **`fluut/pathpilot-4x`** for a Tormach mill, **`fluut/grblhal-4x`** or **`fluut/fluidnc-4x`**. The built-in router with a rotary axis names `fluut/linuxcnc-4x`, so that one is used without choosing it. For a machine of your own, set it as the machine's **Default post**, or choose it in the Post stage's list. From the command line:
 
 ```
 fluut post my-part.fluut --post fluut/linuxcnc-4x -o my-part.ngc
@@ -152,7 +152,8 @@ A spiral turns the axis many times, so the program writes large angles such as `
 - **`fluut/pathpilot-4x`**: Tormach does not say what PathPilot does with a large angle, so posting stops at one beyond 360 degrees ([Tormach PathPilot](LinuxCNC-PathPilot-and-PlanetCNC#tormach-pathpilot)).
 - **`fluut/reprap-4x`**: Duet does not say it either, so posting stops there too ([RepRapFirmware](RepRapFirmware-and-Marlin#reprapfirmware)).
 - **`fluut/gcode`**: no controller is named. Check that your controller takes a large A as written.
-- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc`, `fluut/grbl`, `fluut/reprap` and `fluut/marlin`** have no rotary axis in their programs, so this does not apply.
+- **`fluut/grblhal-4x` and `fluut/fluidnc-4x`**: the controllers take A as written, but do not say how large it may be. See [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC#rotary-and-indexed-setups).
+- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc`, `fluut/grbl`, `fluut/grblhal`, `fluut/fluidnc`, `fluut/reprap` and `fluut/marlin`** have no rotary axis in their programs, so this does not apply.
 
 Every Setup writes its A in its own work coordinate system, and no post sets an A offset, so the angles are the same under every work offset. The clamp codes stand before each turn, including a turn back between toolpaths. Each file of a [split program](#several-files) writes where the axis is in its first position, so a later file starts at the right A.
 

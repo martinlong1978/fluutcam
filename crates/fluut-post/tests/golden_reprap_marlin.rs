@@ -238,7 +238,7 @@ fn reprap_arcs_have_one_radius_as_written() {
             let plane: Vec<usize> = (0..3).filter(|&k| centre[k].is_some()).collect();
             if let [a, b] = plane[..] {
                 let c = [a, b].map(|k| at[k] + centre[k].unwrap());
-                let r = |p: [f64; 3]| (p[a] - c[0]).hypot(p[b] - c[1]);
+                let r = |p: [f64; 3]| libm::hypot(p[a] - c[0], p[b] - c[1]);
                 let off = (r(at) - r(to)).abs() * unit;
                 assert!(off <= 0.0016, "{l}: {off} mm");
                 arcs += 1;

@@ -142,8 +142,12 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "fluut/fluidnc",
+                "fluut/fluidnc-4x",
                 "fluut/gcode",
                 "fluut/grbl",
+                "fluut/grblhal",
+                "fluut/grblhal-4x",
                 "fluut/linuxcnc",
                 "fluut/linuxcnc-4x",
                 "fluut/marlin",

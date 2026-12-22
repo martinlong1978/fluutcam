@@ -174,7 +174,7 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 
 ### Rotary angles beyond 360 degrees and wrapped axes
 
-Added with #120, for the four built-in posts of that time; #36 adds PathPilot and PlanetCNC, and #39 RepRapFirmware. It is not a column of the table: the other controllers were not read for it. A rotary toolpath such as a spiral turns the axis many times, so the program writes `A31320`, and after it the post writes the next angle that is the same on the part and nearest to where the axis stands (`A31230`), where the machine's axis turns without limit and does not ask to be unwound. The post never wraps a value to 0 to 360 degrees; the controller must take A as written. How each built-in post stands:
+Added with #120, for the four built-in posts of that time; #36 adds PathPilot and PlanetCNC, and grblHAL and FluidNC were read for #37 (below), and RepRapFirmware for #39. It is not a column of the table: the other controllers were not read for it. A rotary toolpath such as a spiral turns the axis many times, so the program writes `A31320`, and after it the post writes the next angle that is the same on the part and nearest to where the axis stands (`A31230`), where the machine's axis turns without limit and does not ask to be unwound. The post never wraps a value to 0 to 360 degrees; the controller must take A as written. How each built-in post stands:
 
 - **`fluut/linuxcnc-4x`, and `fluut/linuxcnc` with `fluut/mixin/rotary-a`**: LinuxCNC reads A as an absolute angle in degrees. An axis with no `MAX_LIMIT` and no `MIN_LIMIT` in its INI section has the limits 1e99 and -1e99 (LC5), so `A31320` is a valid position. `WRAPPED_ROTARY = 1` makes the axis move 0 to 359.999 degrees, with the sense of the move taken from the sign of the number (LC5): the program would then not go where the post means, so the axis of such a machine must be left unwrapped, or the machine's axis must be set to unwind and the program checked on the controller. This is a machine requirement the wiki states; the post does not detect it.
 - **`fluut/pathpilot-4x`**: Tormach does not say what PathPilot does with an A beyond 360 degrees (PP2, PP4, PP5). M29 is listed as "axis unwind" with no explanation. The post therefore sets `dialect.max_angle = 360`: posting stops at a larger angle, either way. A user who knows that their machine takes such angles as written sets it to 0 in a post of their own.
@@ -182,7 +182,11 @@ Added with #120, for the four built-in posts of that time; #36 adds PathPilot an
 - **Marlin** has no built-in post with a rotary axis: its documentation does not say that an extra axis can be rotary (MA1), and there is no G93.
 - **PlanetCNC** has no built-in post with a rotary axis: the angle words are documented, but not large angles, nor a clamp, and the kinematics setting decides what the words mean (PL6).
 - **`fluut/gcode`, and the posts that extend it with a rotary mixin**: the controller is not named. The post writes the same unwrapped angles, and the machine's own rotary settings decide what they mean. Which controllers read a large A or wrap an axis, besides LinuxCNC, is not documented in the sources read for this table.
-- **`fluut/linuxcnc` and `fluut/grbl` without a rotary mixin**: no A word is written (grbl does not parse A, GR2, GR3), so the setting changes nothing.
+- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc`, `fluut/grbl`, `fluut/grblhal` and `fluut/fluidnc` without a rotary mixin**: no A word is written (grbl does not parse A, GR2, GR3), so the setting changes nothing.
+- **`fluut/grblhal-4x`** (#37): the parser stores A as written, with no range check (GH5); its rotary wrapping acts on incremental `G28` only (GH5). An axis is rotary by setting `$376`: in `G20` every axis that is not marked rotary is multiplied by 25.4, A included (GH5, GH8). A maximum travel of 0 switches soft limits off for a rotary axis (GH4). `G93` is applied by the planner to rotary moves, and a `G94` feed fix for rotary axes does not touch it (GH9). How large an angle may be is not documented.
+- **`fluut/fluidnc-4x`** (#37): the parser stores A as written, with no range check, and `G20` scales the linear axes only (FN1); a rotary axis has the same steps per unit in `G20` and `G21` (FN5). `G93` needs an `F` on each cutting line, and `G94` after it keeps no feed (FN1). Soft limits are set per axis (FN5). How large an angle may be is not documented.
+
+Also read for #37: in a canned cycle grblHAL moves to the X and Y of each line (absolute mode) and refuses a cycle in `G93` or with a rotary axis word (GH5, GH9); `M6` with no changer and `$341 = 4` is silently ignored (GH5, GH2); `G43` without a tool table is an error (GH5). FluidNC's `M6` runs the spindle's `atc` section or `m6_macro`, and with neither only sets the tool number (FN6).
 
 Work offsets (G54 to G59): the posts write A in the work coordinate system and never set an A offset, so a program writes the same A under every offset. Clamps (M10 and M11 or the machine's codes): the unclamp code stands before every turn, including the turn back or the short turn between two toolpaths, and the clamp code after it. Split files: each file writes the A of its first position as the axis stands (the turn, `wind`, stays through the files), so a later file never turns the axis back by the turns of the spiral before it.
 
@@ -816,6 +820,8 @@ Each source id is a controller prefix and a number. Every source is the controll
 - **GH5**: https://github.com/grblHAL/core/blob/master/gcode.c (source repository, parser, build 20261129)
 - **GH6**: https://github.com/grblHAL/core/blob/master/config.h and protocol.h (source repository)
 - **GH7**: https://github.com/grblHAL/core/wiki/Additional-or-extended-settings
+- **GH8**: https://github.com/grblHAL/core/blob/master/settings.c (source repository, rotary axis settings)
+- **GH9**: https://github.com/grblHAL/core/blob/master/planner.c and motion_control.c (source repository)
 
 ### FluidNC
 
@@ -823,6 +829,8 @@ Each source id is a controller prefix and a number. Every source is the controll
 - **FN2**: https://github.com/bdring/FluidNC/blob/main/FluidNC/src/Protocol.h (source repository, LINE_BUFFER_SIZE)
 - **FN3**: https://github.com/bdring/FluidNC/blob/main/FluidNC/src/Spindles/Spindle.h (source repository, tool change hooks)
 - **FN4**: https://github.com/bdring/FluidNC/wiki (project wiki; the maintained wiki at wiki.fluidnc.com could not be reached when this table was written)
+- **FN5**: https://github.com/bdring/FluidNC/blob/main/FluidNC/src/Machine/Axis.cpp (source repository, axis config keys)
+- **FN6**: https://github.com/bdring/FluidNC/blob/main/FluidNC/src/Spindles/Spindle.cpp (source repository, tool change)
 
 ### Mach3
 

@@ -21,6 +21,10 @@ use fluut_post::{
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// The grblHAL and FluidNC posts (#37).
+#[path = "families/grbl.rs"]
+mod grbl_family;
+
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
 
@@ -77,18 +81,20 @@ fn golden_job(
     out
 }
 
-/// The warnings each post gives on the reference program: none, except
-/// grbl, which has no mist coolant and whose M1 is ignored (#83), and
-/// RepRapFirmware, which has no coolant codes and whose M1 ends the job
-/// (#39).
+/// The warnings each post gives on the reference program: none, except the
+/// grbl family, which has no mist coolant by default, and grbl and FluidNC,
+/// which ignore M1 (#83). RepRapFirmware has no coolant codes, and its M1
+/// ends the job (#39).
 fn fallbacks(id: &str) -> Vec<WarningKind> {
-    if id == "fluut/grbl" || id.starts_with("fluut/reprap") {
-        vec![
-            WarningKind::CoolantDropped,
-            WarningKind::OptionalStopsAsStops,
-        ]
-    } else {
-        Vec::new()
+    let mist = WarningKind::CoolantDropped;
+    let stops = WarningKind::OptionalStopsAsStops;
+    match id {
+        "fluut/grbl" | "fluut/fluidnc" | "fluut/fluidnc-4x" | "fluut/reprap"
+        | "fluut/reprap-4x" => {
+            vec![mist, stops]
+        }
+        "fluut/grblhal" | "fluut/grblhal-4x" => vec![mist],
+        _ => Vec::new(),
     }
 }
 
@@ -1033,6 +1039,10 @@ fn inch_programs() {
         "linuxcnc",
         "grbl",
         "linuxcnc-4x",
+        "grblhal",
+        "grblhal-4x",
+        "fluidnc",
+        "fluidnc-4x",
         "pathpilot",
         "pathpilot-4x",
         "planetcnc",

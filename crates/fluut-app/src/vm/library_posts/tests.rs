@@ -76,8 +76,12 @@ fn rows_say_layer_version_axes_and_the_untested_badge() {
     assert_eq!(
         ids,
         [
+            "fluut/fluidnc",
+            "fluut/fluidnc-4x",
             "fluut/gcode",
             "fluut/grbl",
+            "fluut/grblhal",
+            "fluut/grblhal-4x",
             "fluut/linuxcnc",
             "fluut/linuxcnc-4x",
             "fluut/marlin",
@@ -229,8 +233,8 @@ fn the_window_keeps_a_row_selected_and_fills_the_rename_field() {
     let mut w = PostsWindow::default();
     w.show();
     w.sync(&rows);
-    assert_eq!(w.selected.as_deref(), Some("fluut/gcode"));
-    assert_eq!(w.rename_text, "RS-274/NGC G-code");
+    assert_eq!(w.selected.as_deref(), Some("fluut/fluidnc"));
+    assert_eq!(w.rename_text, "FluidNC");
     let mine = named(&rows, "shop/mine", LayerKind::Project);
     w.select(&mine.key);
     w.sync(&rows);
@@ -242,7 +246,7 @@ fn the_window_keeps_a_row_selected_and_fills_the_rename_field() {
     w.select(&mine.key);
     let fewer: Vec<PostRow> = rows.iter().filter(|r| r.key != mine.key).cloned().collect();
     w.sync(&fewer);
-    assert_eq!(w.selected.as_deref(), Some("fluut/gcode"));
+    assert_eq!(w.selected.as_deref(), Some("fluut/fluidnc"));
     w.close();
     assert!(!w.open);
 }
