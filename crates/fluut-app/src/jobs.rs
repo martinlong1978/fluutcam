@@ -274,6 +274,8 @@ pub enum Request {
     },
     Undo(JobCx),
     Redo(JobCx),
+    /// Undo (negative) or redo that many steps at once (#112).
+    Travel(JobCx, isize),
     Calculate(JobCx, CalcTargets),
     Post(JobCx, PostRequest),
     /// Writes a program to these files.
@@ -814,6 +816,30 @@ impl Jobs {
             return;
         }
         self.start_job(JobKind::Redo, String::new(), Request::Redo);
+    }
+
+    /// Goes `steps` steps back (negative) or forward through the undo
+    /// history, as one job. Ignored while a job runs, or when the history
+    /// does not reach that far.
+    pub fn travel(&mut self, steps: isize) {
+        let reaches = self.snapshot.as_ref().is_some_and(|s| {
+            let n = steps.unsigned_abs();
+            n > 0
+                && n <= if steps < 0 {
+                    s.undo_labels.len()
+                } else {
+                    s.redo_labels.len()
+                }
+        });
+        if self.is_busy() || !reaches {
+            return;
+        }
+        let kind = if steps < 0 {
+            JobKind::Undo
+        } else {
+            JobKind::Redo
+        };
+        self.start_job(kind, String::new(), |cx| Request::Travel(cx, steps));
     }
 
     /// Starts a calculation. Ignored while a job runs or with no project.

@@ -352,6 +352,7 @@ fn show_cube(
                 path_frame: state.path_frame,
                 display: &state.display,
                 strip: state.timeline.strip,
+                keys: &state.keys,
             },
         );
         super::ribbon::run_view(c, &vm, state);
@@ -376,6 +377,7 @@ fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut D
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            keys: &state.keys,
         },
     );
     super::ribbon::context_menu(ui, &vm, target, true, (jobs, state, dialogs));

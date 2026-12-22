@@ -971,3 +971,29 @@ fn an_inherited_material_gives_the_toolpath_its_preset() {
         );
     }
 }
+
+#[test]
+fn travel_goes_several_steps_at_once_and_waits_for_a_job() {
+    let (mut j, _d) = fresh("travel");
+    let start = j.snapshot.as_ref().unwrap().project.clone();
+    let steps = j.snapshot.as_ref().unwrap().undo_labels.len();
+    j.add_setup(SetupKind::ThreeAxis, None);
+    j.wait();
+    j.add_toolpath("s1", ToolpathTypeId::Pocket3d);
+    j.wait();
+    let end = j.snapshot.as_ref().unwrap().project.clone();
+    assert_eq!(j.snapshot.as_ref().unwrap().undo_labels.len(), steps + 2);
+    // Further than the history reaches: nothing.
+    j.travel(-(steps as isize) - 3);
+    assert!(!j.is_busy());
+    j.travel(-2);
+    // A job runs: the next is ignored.
+    j.travel(1);
+    assert!(matches!(j.wait(), Some(Outcome::Undone { .. })));
+    let s = j.snapshot.clone().unwrap();
+    assert_eq!(s.project, start);
+    assert_eq!(s.redo_labels.len(), 2);
+    j.travel(2);
+    assert!(matches!(j.wait(), Some(Outcome::Redone { .. })));
+    assert_eq!(j.snapshot.as_ref().unwrap().project, end);
+}
