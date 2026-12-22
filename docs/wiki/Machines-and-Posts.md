@@ -160,8 +160,11 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 | `fluut/pathpilot` | Tormach mills with PathPilot | As LinuxCNC, with `G30` before each tool change, the tolerance of `G64` in inches, and the work offsets `G54.1 P1` to `P500`. |
 | `fluut/pathpilot-4x` | The same, with a rotary axis named A, along X | For rotary and indexed Setups. Angles beyond 360 degrees stop the post, since Tormach does not document them. |
 | `fluut/planetcnc` | PlanetCNC TNG | Drilling cycles and tapping with that controller's own words, comments that it cannot read as commands. No rotary axis. |
+| `fluut/reprap` | RepRapFirmware 3 on Duet boards | Stops and tool changes with messages on the screen (`M291`), `T` and your macros for a tool changer, with a stop after each change, and the end `M2`. No coolant codes, no cycles. |
+| `fluut/reprap-4x` | The same, with a rotary axis named A, along X | For rotary and indexed Setups. Angles beyond 360 degrees stop the post, since Duet does not document them. |
+| `fluut/marlin` | Marlin 2 | One file per tool. A feed on every move, rapids too. Arcs as lines and a spindle you switch by hand, unless you say that the firmware was built with more. |
 
-[LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC) says what to set up on those controllers and what each post writes.
+[LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC) and [RepRapFirmware and Marlin](RepRapFirmware-and-Marlin) say what to set up on those controllers and what each post writes.
 
 The Post stage's list offers the built-in posts above and the posts in the `posts/` folder beside the open project (they appear when the project is opened, or at once after **Import post…** and **Use this post**). The command line takes any post id, including your own. See [Post G-code](Post-G-code). Other controllers (Fanuc, Mach3 and so on) have no built-in post yet: write one that extends `fluut/gcode`, convert the Vectric post processor you already use ([Import posts](Import-Posts)), or ask for one.
 
@@ -404,8 +407,11 @@ integer_words = ["N", "T"]
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `max_angle`: the largest angle in an `A`, `B` or `C` word, either way from zero, in degrees, where it is not known what the controller does with a larger one (0, the default, is no limit).
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
+- `one_code_per_line`: `true` where the controller reads one G or M code in each line and takes the rest as its parameters (Marlin). A second code stops the post; `G53` before a move is allowed.
+- `quoted_strings`: `true` where the value of a word can be text in double quotes, such as `M291 P"Change the tool"` (RepRapFirmware). A quote in a name is doubled there, as the controller reads it.
+- `message_codes`: the M codes with a message after them in the line, such as `M0` on Marlin (`M0 Change the tool`). Each must be in `m_codes` too. A message that holds a capital letter of the controller with a number after it stops the post, since it could be read as a word: `M0 Mount HSS6` holds `S6`.
 
-The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style; `G54` to `G59.3` and `G54.1` with `work_offsets`; `G21` or `G20`, the one of `output.units` ([Programs in inches](#programs-in-inches)); `O` with the `o_number` option; and `%` with `program.percent`.
+The codes that another key covers are not listed there: that key says whether the controller has them. A post accepts `G2` and `G3` with arcs or helixes on; each cycle code (`G73`, `G74`, `G81` to `G86`, `G84.2`, `G84.3` and `G33.1`) where a `cycle_` block writes it; `G98` and `G99` where the post has a cycle and the option `cycle_return` offers it; `G95` with `cycles.tap_feed = "per_revolution"`; `G41` and `G42` with the cutter compensation blocks; `G43` with `tool_length.method = "g43_h"` and `G43.1` with `"g43_1"`; `G53` with `machine_moves.g53`; `G28` and `G30` with `park`; `G38.2` with `probe.g38_2`; `G61`, `G61.1` and `G64` with `path_control.codes`; `G93` with `feed.rotary_method = "inverse_time"`; `M6` with an M6 tool change style, where the `tool_change` block writes it; `G54` to `G59.3` and `G54.1` with `work_offsets`; `G21` or `G20`, the one of `output.units` ([Programs in inches](#programs-in-inches)); `O` with the `o_number` option; and `%` with `program.percent`.
 
 Comments in the forms the post lists in `comments.styles` are skipped ([Program text](#program-text-lines-comments-and-characters)). Each other piece of a line must be a word: a letter and a number, with blanks allowed between them (`H 1`). FluutCAM refuses:
 
@@ -452,7 +458,7 @@ extends = "fluut/grbl@1"
 mixins  = ["fluut/mixin/inch"]
 ```
 
-Every position, feed and distance is converted, the header writes `G20`, positions have four decimals and feeds two. Values that are not lengths stay as they are: seconds, degrees and the options of a post. The mixin sets `output.units = "inch"`; setting that key alone also converts the program, but leaves positions at three decimals (0.001 in is 0.025 mm).
+Every position, feed and distance is converted, the header writes `G20`, positions have four decimals and feeds two. Values that are not lengths stay as they are: seconds, degrees and the options of a post whose unit is not `mm` or `mm/min`. The mixin sets `output.units = "inch"`; setting that key alone also converts the program, but leaves positions at three decimals (0.001 in is 0.025 mm).
 
 In the lines of a post, `[UNITS]` is the unit word: `G21`, or `G20` with `output.units = "inch"`. Write it in your header and not the code itself. A line with the other code stops the post, because every move would be 25.4 times too large or too small; so does such a line in a manual NC item. An inch post with no unit word in any of its lines gives a warning.
 
@@ -474,7 +480,7 @@ with = "LinuxCNC 2.9"       # what ran the programs
 
 ### Rotary axes in a post
 
-`dialect.axes` lists the axes of the controller. `fluut/gcode`, `fluut/linuxcnc` and `fluut/grbl` have three (Grbl 1.1 moves no more), and `fluut/linuxcnc-4x` and `fluut/pathpilot-4x` have `A` too. A mixin adds a rotary axis to a post of your own:
+`dialect.axes` lists the axes of the controller. `fluut/gcode`, `fluut/linuxcnc` and `fluut/grbl` have three (Grbl 1.1 moves no more), and `fluut/linuxcnc-4x`, `fluut/pathpilot-4x` and `fluut/reprap-4x` have `A` too. A mixin adds a rotary axis to a post of your own:
 
 | Mixin | Adds |
 |---|---|
@@ -570,7 +576,7 @@ numbered = [{ prefix = "G54.1 P", first = 1, last = 500 }]
 - A post with more than one offset must write `[WORK_OFFSET]` in a block; `fluut/gcode` writes it in `setup_start`.
 - A child post that gives `codes` replaces the parent's list, and one that gives only `numbered` keeps the parent's codes.
 
-`fluut/gcode` and `fluut/linuxcnc` have RS-274/NGC's nine, `G54` to `G59.3`. `fluut/grbl` has six, `G54` to `G59`. `fluut/pathpilot` and `fluut/planetcnc` have the nine and `G54.1 P1` to `P500`. A post that declares none, such as an imported one, has `G54` only, the controller's default: it writes no offset of its own.
+`fluut/gcode` and `fluut/linuxcnc` have RS-274/NGC's nine, `G54` to `G59.3`. `fluut/grbl` has six, `G54` to `G59`. `fluut/pathpilot` and `fluut/planetcnc` have the nine and `G54.1 P1` to `P500`. `fluut/reprap` has the nine. `fluut/marlin` has `G54` only, unless the firmware has more ([Marlin](RepRapFirmware-and-Marlin#marlin)). A post that declares none, such as an imported one, has `G54` only, the controller's default: it writes no offset of its own.
 
 In the window, a Setup's **Work offset** list holds the offsets of the post chosen in the Post stage. When the Setup's offset is not one of them, the inspector says so ([Setups, stock and zero](Setups-Stock-and-Zero#machine-and-material)).
 
@@ -652,7 +658,7 @@ default = "ijk_incremental"
 help    = "How the controller reads I and J. Set it as on the controller: with the wrong one, every arc is cut in the wrong place."
 ```
 
-- **Helix planes.** A helix in a plane that `helix.planes` does not list is written as short lines, with the warning "helixes written as lines". All built-in posts but `fluut/gcode` list all three planes.
+- **Helix planes.** A helix in a plane that `helix.planes` does not list is written as short lines, with the warning "helixes written as lines". All built-in posts but `fluut/gcode` and `fluut/marlin` list all three planes. `fluut/marlin` writes no arcs and helixes unless you turn them on ([Marlin](RepRapFirmware-and-Marlin#marlin)).
 
 A post whose arc or helix blocks leave out a centre word they need, such as `[K]` for the XZ plane, is refused when you post.
 
@@ -738,7 +744,7 @@ tap_feed   = "per_minute"   # or per_revolution
 
 Posting stops, with the Setup and the toolpath, where the post has no tapping cycle, the tap has no pitch or no spindle speed, the program does not switch the spindle (`spindle.controlled = false`), or the feed would be above `feed.max`: a lower feed would break the tap.
 
-`fluut/linuxcnc` and `fluut/linuxcnc-4x` tap, with the option **Tapping** (`tapping`): **Floating holder (G84)**, the default, or **Rigid (G33.1)**, which needs a spindle encoder set up in LinuxCNC. `G33.1` has no word for a dwell. `fluut/pathpilot` has the same option, and `fluut/planetcnc` taps with a `G84` of its own ([LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)). `fluut/gcode` has no tapping cycle, since controllers do not agree on it, and Grbl has no cycles at all.
+`fluut/linuxcnc` and `fluut/linuxcnc-4x` tap, with the option **Tapping** (`tapping`): **Floating holder (G84)**, the default, or **Rigid (G33.1)**, which needs a spindle encoder set up in LinuxCNC. `G33.1` has no word for a dwell. `fluut/pathpilot` has the same option, and `fluut/planetcnc` taps with a `G84` of its own ([LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC)). `fluut/gcode` has no tapping cycle, since controllers do not agree on it, and Grbl, RepRapFirmware and Marlin have no cycles at all.
 
 ### Dwell, spindle, coolant, stops and feed
 
@@ -772,7 +778,7 @@ max = 0                # mm/min; 0 is no limit
 - **Optional stop.** `native`: the `manual_nc` block writes `M1`, which stops only when the controller's optional stop switch is on. Where the controller's `M1` always stops, is ignored or does something else, `stop` writes the optional stop as a stop (`M0`), with the warning "optional stops written as stops", and `drop` leaves it out, with the warning "optional stops left out".
 - **Feed.** A feed above `feed.max` is written at it, with the warning "feeds clamped", one for each move. Rotary cuts are not checked.
 
-`fluut/linuxcnc` keeps all of this. `fluut/grbl` has flood coolant only, since mist (`M7`) is a build option of Grbl 1.1 that is off by default; a machine whose Grbl has it sets `"coolant.kinds" = ["flood", "mist"]` and `"dialect.add_m_codes" = ["M7"]` in its post overrides. Grbl accepts `M1` and ignores it, so an optional stop would never stop: `fluut/grbl` writes it as `M0`.
+`fluut/linuxcnc` keeps all of this. `fluut/grbl` has flood coolant only, since mist (`M7`) is a build option of Grbl 1.1 that is off by default; a machine whose Grbl has it sets `"coolant.kinds" = ["flood", "mist"]` and `"dialect.add_m_codes" = ["M7"]` in its post overrides. Grbl accepts `M1` and ignores it, so an optional stop would never stop: `fluut/grbl` writes it as `M0`. `fluut/reprap` and `fluut/marlin` have no coolant and write an optional stop as a stop ([RepRapFirmware and Marlin](RepRapFirmware-and-Marlin)).
 
 ### Program text: lines, comments and characters
 
@@ -831,7 +837,8 @@ styles  = ["one_file_per_tool", "pause", "m6_touch_off", "m6_tool_table"]
 m6_note = ""          # shown in the Machines window with an M6 style
 
 [machine_moves]
-g53 = true            # G53 G0 moves in machine coordinates
+g53         = true    # G53 G0 moves in machine coordinates
+needs_z_top = false   # true: only when the machine gives its Z travel
 
 [park]
 g28      = "stored"   # stored (a stored position), homing (the homing cycle) or none
@@ -861,7 +868,7 @@ lines = [
 - `fluut/gcode` declares all of this, so a post that extends it offers all four styles. A post for a controller without `M6` lists fewer: `fluut/grbl` has `styles = ["one_file_per_tool", "pause"]`. A post that declares nothing offers one file per tool only, the style that writes no tool change code. An imported post with a tool change block offers one file per tool and "M6, semi-automatic with touch off", which writes that block.
 - `fluut/gcode` has the `tool_probe_cycle` block but not `probe.g38_2`, since not every RS-274/NGC controller has `G38.2` and `G10 L20`; `fluut/linuxcnc` and `fluut/grbl` set it. `probe.g38_2` needs the block, and the block cannot be a no-op. Its values come from the machine's touch plate, converted to the post's unit: `[PROBE_X]`, `[PROBE_Y]`, `[PROBE_DEPTH]`, `[PROBE_FEED]` and `[PLATE_THICKNESS]`.
 - An `M6` style needs a `tool_change` block, and `pause` needs `tool_pause` and `tool_probe` blocks; neither of those two can be a no-op. "M6, automatic with a tool table" needs a tool table (`tool_length.method = "g43_h"`), or `m6_applies_length`: a post whose controller has neither does not offer it, and says so in a "post definition" warning.
-- The pause, and a machine that parks at the program end, write their own safe retract: `G53 G0 Z` to the top of the machine's Z travel (0 when the machine does not give it). Without `G53` it rises to the highest safe Z of the program in work coordinates, with the warning "safe retracts in work coordinates".
+- The pause, and a machine that parks at the program end, write their own safe retract: `G53 G0 Z` to the top of the machine's Z travel (0 when the machine does not give it). With `needs_z_top = true`, for controllers where machine Z zero can be the table (RepRapFirmware), it uses `G53` only when the machine gives its Z travel. Without `G53` it rises to the highest safe Z of the program in work coordinates, with the warning "safe retracts in work coordinates".
 - Then it parks, as the controller reads the codes. `g28` and `g30` with a stored position write `G91 G28 X0 Y0` (or `G30`) and `G90`, so only X and Y move; `g28` where `G28` is homing (RepRapFirmware, Marlin) writes `G28 X Y`; `g53` writes `G53 G0 X Y` to `position`. A `method` the codes do not allow is an error, for example `g30` where `G30` probes. With `method = "none"` the tool stops where it is, with the warning "parks left out".
 - A condition can test the style as `machine.tool_change` (`"pause"` and so on).
 
@@ -886,16 +893,16 @@ lines = [{ when = "option.air_seconds > 0", line = "G4 P[option.air_seconds]" }]
 
 A `choice` option lists its `choices`, for example `choices = ["seconds", "milliseconds"]`. Names for them are optional: `choice_labels = { seconds = "Seconds", milliseconds = "Milliseconds" }`.
 
-The Machines window makes its **Post options** from these tables, so an option of your own appears there with nothing more to do. The rows are in the order of their labels, and all the texts are shown as plain text. With `unit = "mm"` or `unit = "mm/min"` the number is shown and typed in the project's unit; any other unit is only shown. The value in the file, and in the program, is always in the unit you give.
+The Machines window makes its **Post options** from these tables, so an option of your own appears there with nothing more to do. The rows are in the order of their labels, and all the texts are shown as plain text. With `unit = "mm"` or `unit = "mm/min"` the number is shown and typed in the project's unit; any other unit is only shown. The value in the file is always in the unit you give.
 
 To change an option, set its `value`, without repeating the rest:
 
 - for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
 - for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
-The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not `fluut/grbl`), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too, and `fluut/pathpilot` has `tapping` and `clear_before_tool_change`.
+The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not `fluut/grbl`), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too, `fluut/pathpilot` has `tapping` and `clear_before_tool_change`, `fluut/reprap` has `cnc_mode`, `spindle_number` and `stop_after_tool_change`, and `fluut/marlin` has `rapid_feed`, `spindle_control` and `work_offset_codes` ([RepRapFirmware and Marlin](RepRapFirmware-and-Marlin)).
 
-A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
+A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number with the unit `mm` or `mm/min` is written in the unit of the program, so in inches in a program in inches; any other number is written as it is. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 
 ## Not yet
 
@@ -907,7 +914,7 @@ A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A nu
 - Built-in posts for Mach3, Mach4, UCCNC, grblHAL, FluidNC, Masso and the others, with their tool change choices and notes (D18 lists them).
 - A counter-clockwise spindle (`M4`): toolpaths always turn the spindle clockwise, so posts do not declare `M4` yet. Air as a coolant kind.
 - A check of the feed of rotary cuts against `feed.max`.
-- More built-in posts (Fanuc, Mach3, Marlin and so on).
+- More built-in posts (Fanuc, Mach3 and so on).
 
 ## Next
 
