@@ -4,9 +4,13 @@
 
 mod support;
 
+use fluut_cam::cutter::synth::sculpted;
+use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
 use fluut_cam::region::Inside;
 use fluut_cam::section::Sectioner;
+use fluut_cam::{Cancelled, Monitor};
 use fluut_geom::Point2;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use support::cam::load;
 use support::step;
 
@@ -177,5 +181,74 @@ fn short_chords_of_curved_trims_at_coarse_tolerances() {
                 "tolerance {tol}, Z {z}: {a}"
             );
         }
+    }
+}
+
+/// Cancels after `after` checks, and counts them.
+struct Count {
+    after: u64,
+    checks: AtomicU64,
+}
+
+impl Count {
+    fn new(after: u64) -> Count {
+        Count {
+            after,
+            checks: 0.into(),
+        }
+    }
+}
+
+impl Monitor for Count {
+    fn cancelled(&self) -> bool {
+        self.checks.fetch_add(1, Relaxed) >= self.after
+    }
+}
+
+/// Preparing the faces and one section of many faces look for a cancel at
+/// every face, and stop at the first check that finds one (#42).
+#[test]
+fn a_cancel_stops_inside_one_section() {
+    let g = SetupGeometry {
+        bodies: vec![SetupBody {
+            id: "b-s".into(),
+            geom: BodyGeom::Brep(sculpted(5, 6.0, 4)),
+        }],
+    };
+    let faces = 25;
+    let cancelled = |r: std::thread::Result<()>| r.unwrap_err().is::<Cancelled>();
+    // While the faces are prepared.
+    let m = Count::new(faces / 2);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = Sectioner::watched(&g, 0.01, Some(&m));
+    }));
+    assert!(cancelled(r));
+    assert_eq!(m.checks.load(Relaxed), faces / 2 + 1);
+    // Inside one section.
+    let m = Count::new(u64::MAX);
+    let s = Sectioner::watched(&g, 0.01, Some(&m)).unwrap();
+    let before = m.checks.load(Relaxed);
+    let _ = s.section(3.0);
+    let checks = m.checks.load(Relaxed) - before;
+    assert!(checks >= faces, "{checks} checks");
+    let m = Count::new(before + checks / 2);
+    let s = Sectioner::watched(&g, 0.01, Some(&m)).unwrap();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = s.section(3.0);
+    }));
+    assert!(cancelled(r));
+    assert_eq!(m.checks.load(Relaxed), before + checks / 2 + 1);
+}
+
+/// A monitor changes nothing in a section.
+#[test]
+fn a_watched_section_is_the_same() {
+    let g = load(&step::pocket_block([0.0; 3]));
+    let m = Count::new(u64::MAX);
+    let plain = Sectioner::new(&g, 0.01).unwrap();
+    let watched = Sectioner::watched(&g, 0.01, Some(&m)).unwrap();
+    for z in [5.0, 16.0] {
+        let (a, b) = (plain.section(z).unwrap(), watched.section(z).unwrap());
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
     }
 }

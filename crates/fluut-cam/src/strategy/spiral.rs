@@ -12,7 +12,10 @@
 //! `machine_corners` adds a pass along the region boundary.
 
 use super::contour::link_runs;
-use crate::follow::{CUTOFF, Drive, LoopDrive, Run, Sampler, curve_sagitta, setup};
+use crate::follow::{
+    CUTOFF, Drive, LINK_STEPS, LoopDrive, Run, SAMPLE_STEPS, Sampler, curve_sagitta, setup,
+};
+use crate::monitor::Share;
 use crate::region::{Inside, Region2};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType};
 use fluut_geom::{Point2, Point3};
@@ -65,10 +68,13 @@ impl ToolpathType for Spiral {
             tol,
             max_step: 0.5 * tool.radius(),
             monitor: input.monitor,
+            share: None,
         };
-        let mut runs = Vec::new();
+        let steps = input.steps(SAMPLE_STEPS + LINK_STEPS);
+        // The spiral and its stretches inside the region, and the loops
+        // along the region's boundary.
         let r_max = far(&region, centre);
-        if r_max > 0.0 {
+        let spiral = (r_max > 0.0).then(|| {
             let turns = (r_max / stepover - 1e-9).ceil().max(1.0);
             let d = SpiralDrive {
                 c: centre,
@@ -77,11 +83,29 @@ impl ToolpathType for Spiral {
                 end: TAU * turns,
                 reverse: sp.direction == OffsetOrder::OutsideIn,
             };
-            // Independent stretches: sampled in parallel, joined in order.
             let spans = d.clip(&region, 0.5 * tool.radius());
+            (d, spans)
+        });
+        let corners: Vec<LoopDrive> = if sp.machine_corners {
+            region.loops.iter().map(LoopDrive::new).collect()
+        } else {
+            Vec::new()
+        };
+        let turns = spiral
+            .iter()
+            .flat_map(|(d, spans)| spans.iter().map(|&(t0, t1)| pl.work(d, t0, t1)));
+        let loops = corners.iter().map(|d| pl.work(d, 0.0, d.length()));
+        let share = Share::new(&steps, SAMPLE_STEPS, turns.chain(loops).sum());
+        let pl = Sampler {
+            share: Some(&share),
+            ..pl
+        };
+        let mut runs = Vec::new();
+        if let Some((d, spans)) = &spiral {
+            // Independent stretches: sampled in parallel, joined in order.
             let per: Vec<Vec<Vec<Point3>>> = spans
                 .par_iter()
-                .map(|&(t0, t1)| pl.cut_runs(&d, t0, t1))
+                .map(|&(t0, t1)| pl.cut_runs(d, t0, t1))
                 .collect();
             for (k, rs) in per.into_iter().enumerate() {
                 for pts in rs {
@@ -96,13 +120,9 @@ impl ToolpathType for Spiral {
         }
         if sp.machine_corners {
             let base = runs.len() + 1;
-            let per: Vec<Vec<Vec<Point3>>> = region
-                .loops
+            let per: Vec<Vec<Vec<Point3>>> = corners
                 .par_iter()
-                .map(|l| {
-                    let d = LoopDrive::new(l);
-                    pl.cut_runs(&d, 0.0, d.length())
-                })
+                .map(|d| pl.cut_runs(d, 0.0, d.length()))
                 .collect();
             for (k, rs) in per.into_iter().enumerate() {
                 for pts in rs {
@@ -115,8 +135,19 @@ impl ToolpathType for Spiral {
                 }
             }
         }
+        share.finish();
         let diags = std::mem::take(&mut st.diags);
-        link_runs(&st, input, &region, &runs, diags, "spiral", None, None)
+        link_runs(
+            &st,
+            input,
+            &region,
+            &runs,
+            diags,
+            "spiral",
+            None,
+            None,
+            Some(&steps),
+        )
     }
 }
 
@@ -200,6 +231,16 @@ impl Drive for SpiralDrive {
 
     fn sagitta(&self, ta: f64, tb: f64) -> f64 {
         curve_sagitta(self, ta, tb)
+    }
+
+    fn along(&self, t: f64) -> f64 {
+        // r·φ/2 at the angle φ from the centre.
+        let len = |phi: f64| 0.5 * self.pitch * phi * phi / TAU;
+        if self.reverse {
+            len(self.end) - len(self.phi(t))
+        } else {
+            len(t)
+        }
     }
 }
 
