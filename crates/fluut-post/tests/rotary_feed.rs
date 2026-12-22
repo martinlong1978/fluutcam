@@ -34,21 +34,26 @@ fn rotary_post(letter: &str, inch: bool, extra: &str) -> CompiledPost {
 /// The built-in 4-axis posts (#36), with `inch` and `extra` on top.
 fn four_axis_posts(inch: bool, extra: &str) -> Vec<(&'static str, CompiledPost)> {
     let unit = if inch { "'fluut/mixin/inch@1'" } else { "" };
-    ["fluut/linuxcnc-4x", "fluut/pathpilot-4x"]
-        .into_iter()
-        .map(|base| {
-            let mut s = builtin_store();
-            s.insert_toml(&format!(
-                "id = 'test/r'\nversion = '1.0'\nextends = '{base}@1'\nmixins = [{unit}]\n{extra}"
-            ))
-            .unwrap();
-            let r = resolve_post(&s, &DefRef::parse("test/r").unwrap(), None).unwrap();
-            (
-                base,
-                CompiledPost::compile(Post::load(&r).unwrap()).unwrap(),
-            )
-        })
-        .collect()
+    [
+        "fluut/linuxcnc-4x",
+        "fluut/pathpilot-4x",
+        "fluut/grblhal-4x",
+        "fluut/fluidnc-4x",
+    ]
+    .into_iter()
+    .map(|base| {
+        let mut s = builtin_store();
+        s.insert_toml(&format!(
+            "id = 'test/r'\nversion = '1.0'\nextends = '{base}@1'\nmixins = [{unit}]\n{extra}"
+        ))
+        .unwrap();
+        let r = resolve_post(&s, &DefRef::parse("test/r").unwrap(), None).unwrap();
+        (
+            base,
+            CompiledPost::compile(Post::load(&r).unwrap()).unwrap(),
+        )
+    })
+    .collect()
 }
 
 fn meant(job: &PostJob, s: usize, t: usize) -> Meant {
@@ -113,7 +118,9 @@ fn the_built_in_four_axis_posts_keep_the_feed_and_the_speed_limit() {
         // These cuts turn 1.5 times, which PathPilot's post refuses.
         for (base, cp) in four_axis_posts(inch, "[dialect]\nmax_angle = 0") {
             let name = format!("{base}, inch {inch}");
-            let job = limited(cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()), Some(3.0));
+            let mut job = limited(cuts(1000.0, [0.0, 20.0, 0.0], &near_the_axis()), Some(3.0));
+            // A style every one of these posts offers.
+            job.machine.tool_change = fluut_model::machine::ToolChangeStyle::Pause;
             let out = post(&job, &cp).unwrap_or_else(|e| panic!("{name}: {e}"));
             let found = measure(&name, &out, 'A', &|s, t| meant(&job, s, t));
             assert!(found.asked <= 3.0 && found.asked > 2.97, "{name}");
