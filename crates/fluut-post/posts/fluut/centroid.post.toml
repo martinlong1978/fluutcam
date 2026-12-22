@@ -1,0 +1,176 @@
+# Centroid CNC12 mill: Acorn, AcornSix, Hickory, Oak (#40; D18, from the
+# operator's manual). Several of its codes do what a parameter of CNC12
+# says: those are options here, or stated at the top of the program (see the
+# wiki page for these controllers).
+format  = "fluut.post/1"
+id      = "fluut/centroid"
+version = "1.0"
+name    = "Centroid CNC12"
+extends = "fluut/gcode@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# The longest line is not documented: comments stay within 80 characters.
+[output]
+max_line_length = 80
+
+# The manual describes no comment in parentheses. A line that starts with a
+# colon shows on the screen, and a semicolon starts a comment that does not.
+[comments]
+styles = ["semicolon", "colon_line"]
+
+[helix]
+planes = ["XY", "XZ", "YZ"]
+
+# Parameter 2 says how CNC12 reads I, J and K, and no code can set it.
+[arcs]
+max_sweep_deg = { ijk_incremental = 360, ijk_absolute = 360, r = 180 }
+
+[options.arc_form]
+type          = "choice"
+choices       = ["ijk_incremental", "ijk_absolute", "r"]
+default       = "ijk_incremental"
+label         = "Arc centres"
+choice_labels = { ijk_incremental = "From the start of the arc", ijk_absolute = "As positions", r = "As a radius" }
+help          = "How the program gives the centre of an arc. From the start of the arc: when bit 0 of CNC12's Parameter 2 is off. As positions: when it is on. With the wrong one of the two, every arc is cut in the wrong place. As a radius does not depend on the parameter."
+
+# G61 stops at the end of each move, and G64 ends that. G64 takes no
+# tolerance. Nothing is written unless the option asks for it.
+[path_control]
+codes     = ["G61", "G64"]
+tolerance = "none"
+
+# E1 to E18 choose a coordinate system too. How many there are depends on
+# the licence of CNC12: the free one has G54 alone.
+[work_offsets]
+codes    = ["G54", "G55", "G56", "G57", "G58", "G59"]
+numbered = [{ prefix = "E", first = 1, last = 18 }]
+
+# G53 is a rapid move by itself: the manual shows no G0 beside it. It does
+# not say that machine Z zero is the top, so the retract uses G53 only where
+# the machine gives its Z travel.
+[machine_moves]
+g53         = true
+g53_alone   = true
+needs_z_top = true
+
+# G28 and G30 may move all axes: a park goes to machine coordinates, X0 Y0,
+# or the park.position of a machine or a post.
+[park]
+method   = "g53"
+position = [0, 0]
+
+# Neither G38.2 nor G10 L20 is in the manual.
+[probe]
+g38_2 = false
+
+[dwell]
+min = 0.01
+max = 327.67
+
+# The manual does not say whether the spindle keeps turning at M0 and M1:
+# the program starts it again after them.
+[spindle]
+restart_after_stop = true
+
+# No pause and no touch off in a program: the axes can be jogged during M0
+# only with a bit of Parameter 10, and the manual does not say that a zero
+# can be set there.
+[tool_change]
+styles  = ["one_file_per_tool", "m6_tool_table"]
+m6_note = "CNC12 lifts Z to its home and stops the spindle at M6. Then it does what its Parameter 6 says: 0 asks you to insert the tool and waits for Cycle Start, 1 runs an automatic tool changer. A macro of your own (mfunc6.mac) can replace this. The program stops after each M6 so that you can check (the option Stop after M6). Each length must be in the tool offset library, under the number of the tool."
+
+[options.stop_after_m6]
+type    = "bool"
+default = true
+label   = "Stop after M6"
+help    = "Stop with M0 after each tool change with M6, so that you can check the tool before the spindle starts. Turn it off only when CNC12 is known to change the tool, or to stop by itself, at M6: see its Parameter 6 and the macro mfunc6.mac."
+
+# M6 changes the tool; G43 H applies its length.
+[blocks.tool_length]
+lines = [{ id = "length", line = "G43 H[T]" }]
+
+[blocks.header]
+mode  = "append"
+lines = [
+  { id = "arcs_incremental", when = "option.arc_form == 'ijk_incremental'", line = ":Arc centres from the start: Parameter 2 bit 0 must be off" },
+  { id = "arcs_absolute", when = "option.arc_form == 'ijk_absolute'", line = ":Arc centres as positions: Parameter 2 bit 0 must be on" },
+]
+
+# M2 starts the program again from its first line, and M30 does nothing
+# unless a macro gives it a meaning. The program ends with its last line.
+[blocks.program_end]
+mode = "noop"
+
+[blocks.setup_start]
+lines = [";Setup: [SETUP_NAME]", "[WORK_OFFSET]"]
+
+# The name of the tool shows on the screen while CNC12 asks for it.
+[blocks.tool_change]
+lines = [
+  { id = "comment", line = ":Tool T[T]: [TOOLNAME]" },
+  { id = "change", line = "T[T] M6" },
+  { id = "ask", when = "option.stop_after_m6", line = ":Check T[T] is in and measured, else stop" },
+  { id = "check", when = "option.stop_after_m6", line = "M0" },
+]
+
+[blocks.toolpath_start]
+lines = [";Toolpath: [TOOLPATH_NAME]"]
+
+[blocks.manual_nc]
+lines = [
+  { id = "stop", when = "marker.kind == 'stop'", line = "M0" },
+  { id = "optional_stop", when = "marker.kind == 'optional_stop'", line = "M1" },
+  { id = "comment", when = "marker.kind == 'comment'", line = ":Note: [COMMENT]" },
+  { id = "pass_through", when = "marker.kind == 'pass_through'", line = "[COMMENT]" },
+  { id = "dwell", when = "marker.kind == 'dwell'", line = "G4 P[DWELL]" },
+]
+
+# The manual wants the place of the hole in each cycle: X and Y are always
+# written. A P of 0 is not documented (0.01 s is the least), so a cycle
+# without a dwell has none.
+[blocks.cycle_drill]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G81 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] [F]" }]
+
+[blocks.cycle_spot]
+lines = [
+  { id = "cycle", when = "cycle.dwell == 0", line = "[CYCLE_RETURN] G81 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] [F]" },
+  { id = "cycle_dwell", when = "cycle.dwell > 0", line = "[CYCLE_RETURN] G82 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" },
+]
+
+[blocks.cycle_peck]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G83 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" }]
+
+[blocks.cycle_chip_break]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G73 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" }]
+
+[blocks.cycle_ream]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G85 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] [F]" }]
+
+# There is no G86. G89 is G85 with a dwell at the bottom.
+[blocks.cycle_bore]
+lines = [
+  { id = "cycle", when = "cycle.dwell == 0", line = "[CYCLE_RETURN] G85 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] [F]" },
+  { id = "cycle_dwell", when = "cycle.dwell > 0", line = "[CYCLE_RETURN] G89 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" },
+]
+
+# F is the spindle speed times the pitch, for a floating holder, and Q is
+# the pitch, which rigid tapping needs in every line. So each hole has its
+# line in full.
+[cycles]
+every_hole = ["tap"]
+
+[blocks.cycle_tap]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G84 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_PITCH] [F]" }]
+
+# The root's list without what the manual does not name, and without M2 and
+# M30 (see program_end). M10 clamps a rotary axis and M11 lets it go.
+[dialect]
+remove_g_codes    = ["G87", "G88", "G92.1", "G92.2", "G92.3"]
+remove_m_codes    = ["M2", "M30", "M48", "M49", "M60"]
+add_m_codes       = ["M10", "M11"]
+add_words         = ["E"]
+add_integer_words = ["E"]

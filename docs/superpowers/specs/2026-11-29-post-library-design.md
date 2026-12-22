@@ -117,7 +117,8 @@ D18):
    user zeroes each tool. The default for a new machine.
 2. **One file with pauses.** Spindle off, safe retract, park, M0 with a message naming the next
    tool, a Z re-probe, then carry on. The re-probe is optional where the post has a tool length
-   offset, and always included where it has none (Masso, Marlin, RepRapFirmware).
+   offset, and always included where it has none (RepRapFirmware). Marlin, Masso and Centroid
+   offer no pause: see "Decisions after the capability table".
 3. **M6, semi-automatic with touch off.** One file with M6; the operator changes the tool and
    touches it off, so the length comes from the touch off, not from stored lengths.
 4. **M6, automatic with a tool table.** One file with M6, and the controller applies the tool's
@@ -146,8 +147,8 @@ fluut/gcode                RS-274/NGC core (exists)
 ├─ fluut/uccnc             at the root, not under Mach3 (D18; built, with a 4-axis version, #38)
 ├─ fluut/reprap            RepRapFirmware 3 (Duet) (built, with a 4-axis version, #39)
 ├─ fluut/marlin            Marlin 2 (built, #39)
-├─ fluut/masso
-└─ fluut/centroid          Acorn, CNC12
+├─ fluut/masso             Masso G3 (built, with a 4-axis version, #40)
+└─ fluut/centroid          Acorn, CNC12 (built, with a 4-axis version, #40)
 
 mixins: rotary-a (exists), rotary-b, toolchange-pause, toolchange-reprobe, inverse-time-feed,
         no-arcs, line-numbers, inch
@@ -197,11 +198,13 @@ Taken by the maintainer after D18 (2026-11-30):
   refused.
 - **Fallback warnings are grouped per kind** after posting, for example "arcs written as lines:
   214 moves in 3 toolpaths", with the details on expand.
-- **No tool length offset means the pause re-probes Z.** On posts without G43 (Masso, Marlin,
-  RepRapFirmware), the "one file with pauses" style always includes a Z re-probe or re-zero
+- **No tool length offset means the pause re-probes Z.** On posts without G43 (RepRapFirmware), the "one file with pauses" style always includes a Z re-probe or re-zero
   prompt, and it cannot be turned off. Marlin offers no pause at all (#39): a build without a
   display controller or EMERGENCY_PARSER ignores M0, and the program would cut on with the old
-  tool, so it writes one file per tool.
+  tool, so it writes one file per tool. Masso and Centroid offer no pause and no touch off
+  either (#40): neither document says that a zero can be set during M0, Masso takes the axes that
+  were jogged there back to where they stood, and CNC12 lets the operator jog there only with a
+  bit of a parameter. They offer one file per tool, and M6 with the controller's tool table.
 - **The tree changes from D18 are accepted:** UCCNC at the root, PlanetCNC under LinuxCNC.
 - **Dwell in both units.** Dwell is seconds inside FluutCAM. Templates get the dwell in both
   seconds and milliseconds (for example `[DWELL_S]` and `[DWELL_MS]`), and each post writes the one

@@ -21,6 +21,5 @@ G1 X20 F1500
 G4 P2000
 G0 X20 Y20 Z25 F1500
 M0
-M0 Start the spindle: 20000 rpm
 M0 Stop the spindle
 M400
