@@ -123,7 +123,7 @@ The list offers only what the machine's **Default post** can write: Grbl has no 
 
 ![How tools are changed](images/machines-tool-change.png)
 
-**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to** (not `fluut/grbl`, which has no drilling cycles), **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
+**Post options.** The options that the machine's **Default post** declares, one row each, with the name, help, unit, range and choices that the post gives them. The built-in posts have **Drilling cycles return to** (not Grbl or FluidNC, which have no drilling cycles), **Flood coolant code**, **Mist coolant code**, **Path control**, its **blend tolerance** and **Spindle start delay**, and LinuxCNC has **Tapping** too, and grblHAL and FluidNC **Stop after M6**; a post of your own can have others ([Post options](#post-options)). Every program of the machine uses the values.
 
 ![The post options of a machine](images/machines-post-options.png)
 
@@ -155,11 +155,15 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 |---|---|---|
 | `fluut/gcode` | Plain RS-274/NGC G-code | The base the others build on. Writes arcs as `G2` and `G3`, supports drilling cycles but not tapping, writes a program in millimetres, ends with `M30` (the `program_end` block). Offers all four tool change styles; parks a pause at the `G30` position. |
 | `fluut/linuxcnc` | LinuxCNC | Adds path blending within 0.01 mm (`G64 P0.01`, see [Path control](#path-control)), helixes in all three planes, tapping (`G84` or `G33.1`, see [Drilling cycles and tapping](#drilling-cycles-and-tapping)) and a tool length offset after each tool change (`G43 H1`). All four tool change styles; with a touch off it writes `G43 H1` too, since LinuxCNC keeps a tool's touch off in its tool table. |
-| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
 | `fluut/linuxcnc-4x` | LinuxCNC with a rotary axis named A, along X | For rotary and indexed Setups. For an axis the controller calls B or C, see [Rotary axes in a post](#rotary-axes-in-a-post). |
 | `fluut/pathpilot` | Tormach mills with PathPilot | As LinuxCNC, with `G30` before each tool change, the tolerance of `G64` in inches, and the work offsets `G54.1 P1` to `P500`. |
 | `fluut/pathpilot-4x` | The same, with a rotary axis named A, along X | For rotary and indexed Setups. Angles beyond 360 degrees stop the post, since Tormach does not document them. |
 | `fluut/planetcnc` | PlanetCNC TNG | Drilling cycles and tapping with that controller's own words, comments that it cannot read as commands. No rotary axis. |
+| `fluut/grbl` | Grbl 1.1 | No tool changer (a tool change is a stop with a message), no tool length offset from a tool table (you set Z for each tool), no drilling cycles (they are written out as moves), no controller cutter compensation, lines of at most 80 characters. Tool change styles: one file per tool, or one file with pauses. |
+| `fluut/grblhal` | grblHAL | Grbl's post with drilling cycles (`G81`, `G82`, `G83`, `G73`), lines of 256 characters, and a tool change with `M6` where `$341` is set up. See [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC). |
+| `fluut/grblhal-4x` | grblHAL with a rotary axis A, along X | As `fluut/grblhal`, for rotary and indexed Setups. |
+| `fluut/fluidnc` | FluidNC | Grbl's post with nine work offsets, lines of 255 characters, and a tool change with `M6` where the config file has one. |
+| `fluut/fluidnc-4x` | FluidNC with a rotary axis A, along X | As `fluut/fluidnc`, for rotary and indexed Setups. |
 
 [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC) says what to set up on those controllers and what each post writes.
 
@@ -893,7 +897,7 @@ To change an option, set its `value`, without repeating the rest:
 - for one machine, in the Machines window under **Post options**, or in the machine file: `[post_overrides]` then `"options.air_seconds.value" = 5`;
 - for every machine, in a post that extends it: `[options.air_seconds]` then `value = 5`.
 
-The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not `fluut/grbl`), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too, and `fluut/pathpilot` has `tapping` and `clear_before_tool_change`.
+The built-in posts have six options: `cycle_return` ([Drilling cycles and tapping](#drilling-cycles-and-tapping); not Grbl or FluidNC), `path_control` and `blend_tolerance` ([Path control](#path-control)), and `spindle_start_delay`, `coolant_flood_code` and `coolant_mist_code` ([Dwell, spindle, coolant, stops and feed](#dwell-spindle-coolant-stops-and-feed)). `fluut/linuxcnc` has `tapping` too, and `fluut/pathpilot` has `tapping` and `clear_before_tool_change`, and `fluut/grblhal` and `fluut/fluidnc` have `stop_after_m6` ([Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC#tool-change-with-m6-grblhal-and-fluidnc)).
 
 A line uses an option as `[option.NAME]`, and a condition as `option.NAME`. A number is written as it is, never converted to inches. A `bool` (yes or no) option can only be tested in a condition. An option set to a value of the wrong type, or outside its range or its choices, stops the post with a message that names it. A machine that sets an option the post does not have gets a warning ("post definition"), and the value is ignored, so a machine still works with another post.
 
