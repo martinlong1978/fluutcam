@@ -125,9 +125,15 @@ A rotary Setup simulates like any other: select it and click **Simulate**. The s
 - **The next Setup carries on.** A Setup based on the rotary one with stock "from previous", for example an indexed Setup for flats, starts from the stock the rotary Setup left, turned to its index angle.
 - The chuck, tailstock and clamps of the Setup turn with A: a clamp that comes round under the tool during a turn is found.
 
+### Setups that carry on
+
+A Setup with stock "from previous" starts from the stock the Setup before it left, at any index angle. FluutCAM simulates the earlier Setup first when it has no simulation yet. So the rest, the gouges and the rapids of the new Setup are checked against the material that is really there.
+
+- **A multiple of 90° on:** the simulated stock itself is turned. Nothing changes in it.
+- **Any other angle:** the cuts of all the earlier Setups are made again in the turned stock, before the Setup's own cuts. The start stock is as exact as any simulation, and it holds at most 0.0004 mm more than the true cut, never less. It takes extra time, about two to three times as long as the earlier Setups took to simulate. The progress bar shows it and **Cancel** stops it.
+
 ### Limits
 
-- **Index angles that are not a multiple of 90°.** A Setup based on another starts from the other's stock only when their angles differ by a multiple of 90°; otherwise it starts from its full stock, with the warning `sim.stock.full`.
 - The simulation is an approximation at the resolution it shows. Details smaller than that, such as very thin walls, can look different from the real cut.
 - A simulation can take from a second to a minute for big programs. **Cancel** stops it, also while the final stock is drawn.
 
