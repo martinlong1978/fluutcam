@@ -140,6 +140,8 @@ pub struct Snapshot {
     pub edit_error: Option<String>,
     /// Estimated machining time per toolpath with a current result, s.
     pub times: BTreeMap<String, f64>,
+    /// [`Session::times_worked_out`] so far: what a test counts (#123).
+    pub times_worked: usize,
     /// Current simulations, by Setup id.
     pub sims: BTreeMap<String, Arc<SimView>>,
     /// The project differs from its file (the title shows `*`).
@@ -1483,12 +1485,10 @@ impl State {
                 }
             }
         }
-        let mut times = BTreeMap::new();
-        for id in paths.keys() {
-            if let Some(t) = self.session.time_estimate(id) {
-                times.insert(id.clone(), t);
-            }
-        }
+        // All at once, with this graph; only what an edit changed is worked
+        // out again (#123).
+        let timed = paths.keys().map(String::as_str).collect();
+        let times = self.session.time_estimates(&graph, &timed);
         let mut sims = BTreeMap::new();
         for s in &project.setups {
             let Some(r) = self.session.simulation(&s.id, &self.sim_settings) else {
@@ -1554,6 +1554,7 @@ impl State {
             stale_paths,
             edit_error: self.edit_error.clone(),
             times,
+            times_worked: self.session.times_worked_out(),
             sims,
             dirty: self.session.is_dirty(),
             read_only: self.session.is_read_only(),

@@ -184,6 +184,8 @@ pub struct Session {
     disk: Option<DiskCache>,
     /// Undo history and journal; kept in step with `project` by `apply`.
     doc: Document,
+    /// What the machining times were worked out from (#123).
+    pub(crate) times: crate::times::TimeMemo,
     /// Results calculated (not taken from a cache) in this session.
     pub calculated: usize,
     /// The project's lock while the session holds it.
@@ -226,6 +228,7 @@ impl Session {
             path: None,
             disk: None,
             calculated: 0,
+            times: Default::default(),
             lock: None,
             read_only: false,
             locking: false,
@@ -1242,35 +1245,6 @@ impl Session {
 
     pub fn is_stale(&self, toolpath: &str) -> bool {
         self.result(toolpath).is_none()
-    }
-
-    /// Estimated machining time of a toolpath's current result, s (D11 §6),
-    /// with its feeds and the project's machine.
-    pub fn time_estimate(&self, toolpath: &str) -> Option<f64> {
-        let result = self.result(toolpath)?;
-        let (s, t) = self.project.toolpath(toolpath)?;
-        let rs = fluut_model::setup::resolve_setup(&self.project, &s.id).ok()?;
-        let tool = self.tools.get(t.tool_ref())?;
-        let f = feeds(&t.params, tool, rs.material.as_deref());
-        let k = kinematics(&self.project_machine().ok()?);
-        let mut seconds = fluut_sim::time::estimate(result.segments(), &f, &k);
-        // An axis that goes back turns to the angle of the next toolpath
-        // of the Setup before it starts (#120).
-        if k.rotary_unwinds {
-            let next = s
-                .toolpaths
-                .iter()
-                .skip_while(|x| x.id != t.id)
-                .skip(1)
-                .find(|x| x.is_enabled())
-                .and_then(|x| self.result(&x.id));
-            if let Some(next) = next {
-                let (_, end) = fluut_sim::time::rotary_ends(result.segments());
-                let (start, _) = fluut_sim::time::rotary_ends(next.segments());
-                seconds += fluut_sim::time::unwind_time(end, start, &k);
-            }
-        }
-        Some(seconds)
     }
 
     fn sim_key(&self, setup: &str, settings: &SimSettings) -> Option<String> {
