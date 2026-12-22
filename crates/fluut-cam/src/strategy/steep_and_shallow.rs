@@ -64,7 +64,7 @@ impl ToolpathType for SteepAndShallow {
         };
         let steps = waterline_steps(&st, input, &steep, &wide);
         let wl = waterline(&st, input, &wide, &steps);
-        let lr = steep.runs(&st, input, &wl);
+        let lr = steep.runs(&st, input, &wl, &steps);
         // Shallow region from a probe parallel.
         let probe = Sampler {
             q: &st.q,

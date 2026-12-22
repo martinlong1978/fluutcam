@@ -58,12 +58,14 @@ pub fn check(m: Option<&dyn Monitor>) {
 }
 
 /// A count of steps done, shared by parallel work, with the total. What the
-/// monitor sees never falls, whatever order the threads finish in.
+/// monitor sees never falls, whatever order the threads finish in, and the
+/// total is fixed: work whose amount is not known beforehand fills a
+/// [`Share`] of it.
 #[derive(Debug)]
 pub struct Steps<'a> {
     m: Option<&'a dyn Monitor>,
     done: AtomicU64,
-    total: AtomicU64,
+    total: u64,
     /// The last count reported; held while reporting, so that reports come
     /// in order.
     shown: Mutex<u64>,
@@ -75,7 +77,7 @@ impl<'a> Steps<'a> {
         let s = Steps {
             m,
             done: done.into(),
-            total: total.into(),
+            total,
             shown: Mutex::new(done),
         };
         step(m, done, total);
@@ -102,21 +104,15 @@ impl<'a> Steps<'a> {
         };
         let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
         // Counted under the lock: the last thread here reports every step.
-        let d = self.done().min(self.total());
+        let d = self.done().min(self.total);
         if d > *shown {
             *shown = d;
-            m.progress(d, self.total());
+            m.progress(d, self.total);
         }
     }
 
-    /// The total, which work found along the way may raise.
     pub fn total(&self) -> u64 {
-        self.total.load(Relaxed)
-    }
-
-    /// `n` more steps to do than planned (levels a refinement adds).
-    pub fn grow(&self, n: u64) {
-        self.total.fetch_add(n, Relaxed);
+        self.total
     }
 
     /// Steps done so far.

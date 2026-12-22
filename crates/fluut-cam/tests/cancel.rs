@@ -141,17 +141,13 @@ fn check_family_with(name: &str, min_checks: u64, min_steps: usize, go: &Run) {
 /// Runs `go` on pools of one and of many threads: the bar rises from 0 to
 /// its end without ever stepping back or changing its total inside the
 /// type, takes at least `min_steps` different values, and never jumps by
-/// more than `max_jump` of its length. A cancel half way through the checks
-/// stops it well before the end.
-fn check_steady(name: &str, min_steps: usize, max_jump: f64, go: &(dyn Fn(&Gauge) + Sync)) {
+/// more than `max_jump` of its length.
+fn check_bar(name: &str, min_steps: usize, max_jump: f64, go: &SyncRun) {
     for threads in [1, 8] {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .unwrap();
         let name = format!("{name}, {threads} threads");
         let full = Gauge::new(u64::MAX);
-        pool.install(|| go(&full));
+        let r = pool(threads).install(|| go(Some(&full)));
+        assert!(r.is_ok(), "{name}: {:?}", r.err());
         let bar = bar(&name, &full.reports());
         let mut seen = bar.clone();
         seen.dedup();
@@ -159,12 +155,29 @@ fn check_steady(name: &str, min_steps: usize, max_jump: f64, go: &(dyn Fn(&Gauge
         assert_eq!((bar[0], bar[bar.len() - 1]), (0.0, 1.0), "{name}");
         let jump = seen.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
         assert!(jump <= max_jump, "{name}: a jump of {jump:.3}");
-        let half = Gauge::new(full.checks() / 2);
-        pool.install(|| go(&half));
-        let stopped = self::bar(&name, &half.reports());
-        assert!(half.stopped.load(Relaxed) > 0, "{name}: not cancelled");
-        assert!(stopped[stopped.len() - 1] < 0.9, "{name}: ran to the end");
     }
+}
+
+/// On one and on many threads, a cancel half way through the checks of `go`
+/// stops it with the bar well before its end.
+fn check_stops_early(name: &str, go: &SyncRun) {
+    for threads in [1, 8] {
+        let name = format!("{name}, {threads} threads");
+        let full = Gauge::new(u64::MAX);
+        assert!(pool(threads).install(|| go(Some(&full))).is_ok(), "{name}");
+        let half = Gauge::new(full.checks() / 2);
+        let r = pool(threads).install(|| go(Some(&half)));
+        assert!(matches!(r, Err(CamError::Cancelled)), "{name}");
+        let bar = bar(&name, &half.reports());
+        assert!(bar[bar.len() - 1] < 0.9, "{name}: ran to the end");
+    }
+}
+
+fn pool(threads: usize) -> rayon::ThreadPool {
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap()
 }
 
 /// The reports as fractions, checked never to fall. The type and the check
@@ -187,19 +200,6 @@ fn bar(name: &str, reports: &[(u64, u64)]) -> Vec<f64> {
         );
     }
     bar
-}
-
-/// [`check_steady`] for a calculation as [`check_family`] takes it.
-fn check_steady_run(name: &str, min_steps: usize, max_jump: f64, go: &SyncRun) {
-    check_steady(
-        name,
-        min_steps,
-        max_jump,
-        &|m| match (go(Some(m)), m.after == u64::MAX) {
-            (Ok(_), true) | (Err(CamError::Cancelled), false) => {}
-            (r, _) => panic!("{name}: {:?}", r.map(|_| ())),
-        },
-    );
 }
 
 /// A calculation with the harness of `support::cam` (a stock box).
@@ -283,8 +283,41 @@ fn sampler_types_report_and_cancel_inside_their_passes() {
         let name = format!("{kind} {passes}");
         check_family_with(&name, 50, 20, &on_model(&g, &t));
         // No part of the calculation is one long step.
-        check_steady_run(&name, 20, 0.2, &on_model(&g, &t));
+        check_bar(&name, 20, 0.2, &on_model(&g, &t));
+        check_stops_early(&name, &on_model(&g, &t));
     }
+}
+
+/// The total is known from the start, also where levels are added on the way
+/// (a scallop height) or counted late (`trace`): the bar never steps back.
+#[test]
+fn the_total_is_fixed() {
+    let g = finish::dome();
+    for (kind, passes) in [
+        ("contour", "step_down = 4\nscallop_height = 0.05"),
+        (
+            "steep_and_shallow",
+            "threshold_deg = 30\nsteep = { step_down = 4, scallop_height = 0.05 }\n\
+             shallow = { stepover = 3 }",
+        ),
+    ] {
+        let t = finish::tp(kind, "b6", &format!("[passes]\n{passes}\n"));
+        check_bar(kind, 20, 0.5, &on_model(&g, &t));
+    }
+    let rect = support::cam::wire(&[
+        [0.0, 0.0, 20.0],
+        [40.0, 0.0, 20.0],
+        [40.0, 30.0, 20.0],
+        [0.0, 0.0, 20.0],
+    ]);
+    let trace = tp(
+        "trace",
+        "v90",
+        "[geometry]\ndrive_curves = [{ body = \"b-w\" }]\n\
+         [heights]\nbottom = { ref = \"stock_top\", offset = -8 }\n[passes]\nstep_down = 1\n",
+    );
+    let stock = Stock::new([-20.0, -20.0, 0.0], [60.0, 60.0, 20.0]);
+    check_bar("trace", 8, 0.2, &with_stock(&rect, &trace, stock));
 }
 
 #[test]
