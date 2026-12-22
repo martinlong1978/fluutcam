@@ -6,6 +6,7 @@
 use super::editing::enter;
 use super::machines::{flipside, until};
 use super::*;
+use crate::text::tr;
 use egui::accesskit::Role;
 
 /// The project `flipside` (its `tools/shop.toml` is library `shop`, tool
@@ -375,4 +376,38 @@ pub(super) fn click_last(h: &mut Harness<'static, State>, label: &str) {
         .unwrap_or_else(|| panic!("no `{label}`"))
         .click();
     h.run_steps(3);
+}
+
+/// A library and a tool have their pane's buttons on a right-click menu
+/// (#72).
+#[test]
+fn a_library_and_a_tool_have_a_menu() {
+    let (mut h, _, _) = opened_with("t_menu", false, &[]);
+    open_window(&mut h);
+    h.get_all_by_label("Test shop")
+        .next()
+        .unwrap()
+        .scroll_to_me();
+    h.run_steps(5);
+    h.get_all_by_label("Test shop")
+        .next()
+        .unwrap()
+        .click_secondary();
+    h.run_steps(3);
+    click(&mut h, "Add tool");
+    until(&mut h, |s| s.tools.get("shop#new-tool").is_some());
+    h.run_steps(3);
+    h.get_all_by_role_and_label(Role::Button, &tr("tools-new-tool-name"))
+        .next()
+        .unwrap()
+        .scroll_to_me();
+    h.run_steps(5);
+    h.get_all_by_role_and_label(Role::Button, &tr("tools-new-tool-name"))
+        .next()
+        .unwrap()
+        .click_secondary();
+    h.run_steps(3);
+    click_last(&mut h, "Delete tool");
+    h.run_steps(3);
+    see_contains(&h, "from its library?");
 }

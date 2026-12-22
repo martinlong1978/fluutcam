@@ -546,6 +546,254 @@ mod rotary_bridges {
         }
     }
 
+    // ── Clipped by the part's width in Y (#104) ────────────────────────
+
+    /// The Ø16 shaft of [`keyed_shaft`] with a fin 3 wide from X 30 to 50
+    /// standing up to 30 on its top at A 0.
+    fn finned_shaft() -> SetupGeometry {
+        let mut b = Builder::new("shaft");
+        let shaft = Surface::cylinder(frame([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]), 8.0);
+        halves(&mut b, shaft.unwrap(), iv(0.0, TAU), iv(0.0, 80.0));
+        let mut k = Builder::new("fin");
+        cuboid(
+            &mut k,
+            Point3::new(30.0, -1.5, 0.0),
+            Point3::new(50.0, 1.5, 30.0),
+        );
+        geometry(vec![b.build(), k.build()])
+    }
+
+    /// [`at`] with the tool axis at Y `y`.
+    fn at_y(x: f64, y: f64, a: f64) -> AxisPos {
+        AxisPos {
+            xyz: Point3::new(x, y, 30.0),
+            a: Some(a),
+            b: None,
+        }
+    }
+
+    #[test]
+    fn a_feature_beside_the_tool_does_not_lift_the_bridge() {
+        let (r, _q) = radii(&finned_shaft());
+        // At A 60° the fin leans over to Y −26.7 to −25.2 at its tip, whose
+        // highest corner is at 1.5·sin 60° + 30·cos 60° = 16.3. The cutter
+        // (Y −3 to 3) and the holder (Y −10 to 10) pass beside the tip: the
+        // shaft (8) is what they need, not the tip.
+        let (a, b) = (at_y(35.0, 0.0, 60.0), at_y(45.0, 0.0, 60.0));
+        let tip = 1.5 * libm::sin(PI / 3.0) + 30.0 * libm::cos(PI / 3.0);
+        close(r.need(&a, &b, &PARTS), tip, 1e-9);
+        close(r.need_in_band(&a, &b, &PARTS), 8.0, 2e-3);
+        // The holder's own share: at its edge (Y −10) the fin's upper face
+        // is at (10·cos 60° + 1.5) / sin 60° = 7.51, below the shaft's 8.
+        close(r.need_in_band(&a, &b, &PARTS[1..]), 3.0, 2e-3);
+        // A Ø40 holder reaches the fin's face at Y −20: 13.28 (a flat face counts
+        // 0.001 mm off itself, its trim's chord).
+        close(
+            r.need_in_band(&a, &b, &[(20.0, 5.0)]),
+            (20.0 * libm::cos(PI / 3.0) + 1.5) / libm::sin(PI / 3.0) - 5.0,
+            2e-3,
+        );
+        // The tool on the other side of the axis, clear of everything (but
+        // for a face's 0.001 mm).
+        assert!(
+            r.need_in_band(
+                &at_y(35.0, 26.0, 60.0),
+                &at_y(45.0, 26.0, 60.0),
+                &PARTS[..1]
+            ) <= 2e-3
+        );
+        // As the tool, so the A turned the other way: the fin at Y +26.
+        let (a, b) = (at_y(35.0, 0.0, -60.0), at_y(45.0, 0.0, -60.0));
+        close(r.need_in_band(&a, &b, &PARTS), 8.0, 2e-3);
+    }
+
+    #[test]
+    fn a_feature_under_the_tool_lifts_the_bridge_as_before() {
+        let (r, _q) = radii(&finned_shaft());
+        for (a, b) in [
+            // Upright under the tool, along it, across it and turning past.
+            (at_y(35.0, 0.0, 0.0), at_y(45.0, 0.0, 0.0)),
+            (at_y(40.0, -20.0, 0.0), at_y(40.0, 20.0, 0.0)),
+            (at_y(35.0, 0.0, -60.0), at_y(45.0, 0.0, 60.0)),
+            (at_y(10.0, 0.0, -90.0), at_y(70.0, 0.0, 90.0)),
+            // Leaning over, with the tool offset in Y to be over its tip.
+            (at_y(35.0, -26.0, 60.0), at_y(45.0, -26.0, 60.0)),
+            (at_y(35.0, 26.0, -60.0), at_y(45.0, 26.0, -60.0)),
+        ] {
+            let (any, band) = (r.need(&a, &b, &PARTS), r.need_in_band(&a, &b, &PARTS));
+            assert!(any > 16.0, "{any} on {a:?} {b:?}");
+            // Not only close: the same bits.
+            assert!(any == band, "{band} is not {any} on {a:?} {b:?}");
+        }
+        // The fin comes into the holder's band only on the way: at both ends
+        // it is well beside it.
+        let (a, b) = (at_y(40.0, 0.0, 80.0), at_y(40.0, 0.0, 300.0));
+        assert!(r.need_in_band(&a, &b, &PARTS) <= 8.0 + 2e-3);
+        let (a, b) = (at_y(40.0, 0.0, 80.0), at_y(40.0, 0.0, -80.0));
+        assert!(r.need_in_band(&a, &b, &PARTS) >= 30.0);
+    }
+
+    #[test]
+    fn a_bridge_that_turns_half_a_turn_counts_what_is_beside_it() {
+        // Some controllers turn A the shorter way, whatever the program's
+        // angles are between: only a turn of less than a half goes the way
+        // the bridge has it.
+        let g = finned_shaft();
+        let world = World::new(&g, &[], true, None);
+        // A Ø40 stock cut down to 8 all round but for 60° either side of A 0.
+        let mut map = TopMap::cylindrical(20.0, 0.0, 80.0);
+        let turned = |a: f64| {
+            let p = |x: f64| AxisPos {
+                xyz: Point3::new(x, 0.0, 8.0),
+                a: Some(a),
+                b: None,
+            };
+            cut(p(-5.0), p(85.0))
+        };
+        let segs: Vec<Segment> = (6..=30).map(|k| turned(10.0 * k as f64)).collect();
+        map.carve(&segs, &Profile::flat(3.0));
+        let bridges = Bridges {
+            parts: vec![Part {
+                kind: PartKind::Flute,
+                radius: 3.0,
+                bottom: 0.0,
+            }],
+            cutters: Vec::new(),
+            checked: Vec::new(),
+            pre: Vec::new(),
+            used: 0,
+            model: world.model.as_ref(),
+            stock: Some((map, None)),
+            profile: Profile::flat(3.0),
+            rotary: true,
+            safety: 1.0,
+        };
+        let from = at_y(40.0, 0.0, 90.0);
+        for turn in [30.0, 179.0] {
+            let to = at_y(40.0, 0.0, 90.0 + turn);
+            close(bridges.model_need(&from, &to), 8.0, 2e-3);
+            let stock = bridges.stock_need(&from, &to);
+            assert!((8.0..9.0).contains(&stock), "{stock}");
+        }
+        for turn in [180.0, 181.0, 300.0, 720.0, -180.0, -181.0] {
+            let to = at_y(40.0, 0.0, 90.0 + turn);
+            let any = match &bridges.model {
+                Some(Model::Rotary(r)) => r.radii().need(&from, &to, &[(3.0, 0.0)]),
+                _ => unreachable!(),
+            };
+            assert_eq!(bridges.model_need(&from, &to), any);
+            assert_eq!(bridges.stock_need(&from, &to), 20.0);
+        }
+    }
+
+    /// The highest of `pts` under a part of radius `rho` on the move from
+    /// `a` to `b`, at `n + 1` even steps of it: every point is turned to the
+    /// step's A and counts when it is within `rho` of the tool's axis there
+    /// (`round`), or, for how close a bound by slab and band can be, within
+    /// `rho` of it along X and along Y each. `pts` highest radius first.
+    fn dense(pts: &[Point3], a: &AxisPos, b: &AxisPos, rho: f64, n: usize) -> (f64, f64) {
+        let mut best = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        let (xl, xh) = (
+            a.xyz.x().min(b.xyz.x()) - rho,
+            a.xyz.x().max(b.xyz.x()) + rho,
+        );
+        let near: Vec<&Point3> = pts.iter().filter(|q| q.x() >= xl && q.x() <= xh).collect();
+        for k in 0..=n {
+            let p = lerp(a, b, k as f64 / n as f64);
+            let (s, c) = libm::sincos(p.a.unwrap().to_radians());
+            for q in &near {
+                let r2 = q.y() * q.y() + q.z() * q.z();
+                if best.0 >= 0.0 && r2 <= best.0 * best.0 {
+                    break;
+                }
+                let dx = q.x() - p.xyz.x();
+                if dx.abs() > rho {
+                    continue;
+                }
+                let z = q.y() * s + q.z() * c;
+                if z <= best.0 {
+                    continue;
+                }
+                let dy = q.y() * c - q.z() * s - p.xyz.y();
+                if dy.abs() <= rho {
+                    best.1 = best.1.max(z);
+                    if dx * dx + dy * dy <= rho * rho {
+                        best.0 = z;
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn the_bound_in_the_band_is_never_below_the_model() {
+        // Random moves over every shape with the tool offset in Y to both
+        // sides, by the same at both ends or changing on the way, A still or
+        // turning, narrow cutters and holders up to Ø50: the bound against
+        // every point of a sample of the model that is really under the part
+        // (within its radius, X and Y together) at any of 200 steps.
+        let mut clipped = 0;
+        for (gi, g) in [keyed_shaft(), finned_shaft(), mixed()].iter().enumerate() {
+            let (r, q) = radii(g);
+            let mut pts = samples(&q, 60);
+            let r2 = |p: &Point3| p.y() * p.y() + p.z() * p.z();
+            pts.sort_by(|p, q| r2(q).total_cmp(&r2(p)));
+            let cases: Vec<(AxisPos, AxisPos, f64)> = {
+                let mut lcg = crate::cutter::synth::Lcg(104 + gi as u64);
+                (0..400)
+                    .map(|k| {
+                        let mut u = || lcg.uniform();
+                        let x0 = -5.0 + 130.0 * u();
+                        let x1 = x0 + (u() - 0.5) * [0.0, 4.0, 30.0][(3.0 * u()) as usize % 3];
+                        let y0 = (u() - 0.5) * 60.0;
+                        let y1 = if k % 4 < 2 { y0 } else { (u() - 0.5) * 60.0 };
+                        let a0 = 360.0 * u() - 180.0;
+                        let turn = [10.0, 60.0, 400.0][(3.0 * u()) as usize % 3];
+                        let a1 = a0 + (k % 2) as f64 * (u() - 0.5) * turn;
+                        let rho = [0.5, 3.0, 10.0, 25.0][(4.0 * u()) as usize % 4];
+                        (at_y(x0, y0, a0), at_y(x1, y1, a1), rho)
+                    })
+                    .collect()
+            };
+            let found: Vec<(f64, f64, f64, f64)> = cases
+                .par_iter()
+                .map(|(a, b, rho)| {
+                    let parts = [(*rho, 0.0)];
+                    let (round, square) = dense(&pts, a, b, *rho, 200);
+                    (
+                        r.need(a, b, &parts),
+                        r.need_in_band(a, b, &parts),
+                        round,
+                        square,
+                    )
+                })
+                .collect();
+            let mut worst = [(0.0f64, String::new()), (0.0f64, String::new())];
+            for (k, (c, (any, band, round, square))) in cases.iter().zip(found).enumerate() {
+                assert!(band <= any, "{band} above {any} on {c:?}");
+                assert!(
+                    band >= round - 1e-9,
+                    "below the model: {band} < {round} on {c:?}"
+                );
+                if any > band + 0.5 {
+                    clipped += 1;
+                }
+                // Below the axis the bound says no more than 0.
+                let over = band.max(0.0) - square.max(0.0);
+                // (A narrow cutter finds too few of the sample's points.)
+                if c.2 >= 3.0 && square > f64::NEG_INFINITY && over > worst[k % 2].0 {
+                    worst[k % 2] = (over, format!("{c:?}: {band} {square} (any {any})"));
+                }
+            }
+            // What is over comes from the sample too: its points are up to
+            // 1.3 mm apart, and the tool goes up to 0.3 mm between steps.
+            assert!(worst[0].0 < 0.5, "{gi}: {:?}", worst[0]);
+            assert!(worst[1].0 < 0.5, "{gi}: {:?}", worst[1]);
+        }
+        assert!(clipped > 300, "only {clipped} of 1200 lower");
+    }
+
     /// A tool position at X `x`, tip `z` and A `a`°.
     fn tip(x: f64, z: f64, a: f64) -> AxisPos {
         AxisPos {

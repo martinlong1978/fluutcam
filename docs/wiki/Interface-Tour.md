@@ -28,6 +28,8 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Library**: **Import tools…** turns a Fusion tool library into a FluutCAM one ([Import tools](Import-Tools)). **Add tool library…** lets the open project use a tool library file from any folder ([Tools](Tools)). **Import post…** turns a Vectric post processor (`.pp`) into a FluutCAM post, which you can then choose in the Post stage ([Import posts](Import-Posts)). **Machines** opens the Machines window, and **Edit machine…** opens it at the selected Setup's machine; there you make and change the machines of the project ([Machines and posts](Machines-and-Posts)). **Tools** opens the Tools window, which lists the tool libraries and edits their tools ([Tools](Tools#the-tools-window)). **Posts** opens the Posts window, which lists the posts, copies, renames and deletes them and opens them in your text editor ([Machines and posts](Machines-and-Posts#the-posts-window)).
 - **Job**: **Cancel**, available while a job runs.
 
+The **Edit** group (**Undo**, **Redo**, **History**) and **Job** stay at the right end on every stage. In a narrow window the other groups scroll sideways (Shift and the mouse wheel over the ribbon).
+
 **Panels.** Below the ribbon the window has these panels. Drag the lines between them to resize.
 
 | Panel | What it shows |
@@ -68,6 +70,8 @@ Hover over a toolpath to see its type, tool and status.
 
 **Duplicate.** Right-click a toolpath or a Setup and choose **Duplicate**. The copy is named "<name> copy", goes right after the original and is selected. A Setup is copied with its settings and toolpaths: see [Add a Setup](Add-a-Setup#duplicate-a-setup).
 
+**Picking a face or an edge.** Click a face or an edge in the viewport to select it. A toolpath you add while it is selected holds it already, if the type can use it ([Picking on the model](Add-a-Toolpath#picking-on-the-model)); if not (Drill from a flat face, for example) it is added without it. Click **Model** in the Browser to select the model: the inspector lists its files.
+
 **Context menus.** Right-click a row to select it and open its menu; the menu lists the same commands as the ribbon, with the same names and keys. A command that does not apply now is greyed out, and its tooltip says why.
 
 | Right-click | Commands |
@@ -75,9 +79,11 @@ Hover over a toolpath to see its type, tool and status.
 | A Setup | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**, **Post processor**; **New from template**, **Save as template**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Duplicate**, **Move up**, **Move down**; **Delete** |
 | A toolpath | **Calculate selected**, **Simulate**; **New from template**, **Save as template**; **Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**; **Delete** |
 | The Model | **Import model**, **Re-import**, **Update linked model**; **Show all** |
+| A face or an edge picked in the viewport | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**; **New from template**; **Hide body**, **Isolate**, **Show all** |
+| A tool library | **Remove tool library**; **Add tool library…**, **Tools** |
 | A body | **Hide body** (or **Show body**), **Isolate**, **Show all**; **Import model**, **Re-import**, **Update linked model** |
 
-See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath or a picked face has the main ones as buttons under its title; a Setup's include **Edit machine…**, and its last rows show how its machine changes tools (**Tool change**); the Machines window sets that, the touch plate and **Park at program end**. Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
+See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath, a picked face or edge, a body, the model or a tool library has the main ones as buttons under its title, **Move up** and **Move down** among them for a Setup or toolpath, and **Detach from parent** for a Setup; a Setup's include **Edit machine…**, and its last rows show how its machine changes tools (**Tool change**); the Machines window sets that, the touch plate and **Park at program end**. Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
 
 The **Model** lists the bodies of the imported files. A project with no Setup shows its model in the viewport, so you can see an import straight away. Click a body's name to select it: it lights up in the viewport, and the inspector shows its file, kind, id, number of faces and the Setups that use it, with **Hide body**, **Isolate** and **Show all**. Click the eye in front of a body to hide it in the viewport or show it again. A hidden body is still machined; see [Inspect the model](Inspect-the-Model). **Tool libraries** below it lists the tool library files the project refers to ([Tools](Tools)); a library that could not be loaded has a warning mark and says why.
 

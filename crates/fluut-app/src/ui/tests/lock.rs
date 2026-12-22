@@ -178,7 +178,7 @@ fn post_and_simulate_do_not_use_a_stale_result() {
         let s = j.snapshot.clone().unwrap();
         assert_eq!(s.status(&id) == ToolpathStatus::Stale, persist);
         j.post(crate::jobs::PostRequest {
-            post: "fluut/linuxcnc".into(),
+            post: Some("fluut/linuxcnc".into()),
             output: Some(out.clone()),
             date: "2026-12-22".into(),
             time: "12:00:00".into(),

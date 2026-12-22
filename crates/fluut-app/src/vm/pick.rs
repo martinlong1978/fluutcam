@@ -6,7 +6,7 @@
 //! pick indices, so re-import keeps them.
 
 use crate::jobs::Edit;
-use crate::scene::{FaceKind, SetupScene};
+use crate::scene::{FaceGeom, FaceKind, SetupScene};
 use crate::session::Snapshot;
 use crate::vm::Selection;
 use crate::vm::inspector::value_edit;
@@ -352,6 +352,46 @@ pub fn clear_edit(toolpath: &str, path: &str) -> Edit {
     value_edit(toolpath, path, None)
 }
 
+/// The field of a new toolpath of `kind` that takes the picked face or
+/// edge, and what goes into it (#72), by what the type machines: floors,
+/// walls, holes, curves, or any face. `None` when the pick would be no use
+/// to the type.
+pub fn seed(s: &Snapshot, kind: ToolpathTypeId, sel: &Selection) -> Option<(&'static str, Sel)> {
+    const FACES: &str = "geometry.drive_faces";
+    const CURVES: &str = "geometry.drive_curves";
+    use ToolpathTypeId as T;
+    let has = |path| Params::meta(kind, path).is_some();
+    match sel {
+        Selection::Edge { setup, edge } => {
+            let scene = s.scenes.get(setup)?;
+            let known = scene.edge_ids.contains(edge);
+            (known && has(CURVES)).then(|| (CURVES, Sel::Edge(edge.clone())))
+        }
+        Selection::Face { setup, face } => {
+            let scene = s.scenes.get(setup)?;
+            let i = scene.faces.iter().position(|f| f == face)?;
+            // In the Setup's frame the tool axis is Z.
+            let up = match scene.face_geom.get(i)? {
+                FaceGeom::Plane { normal, .. } => Some(normal[2].abs()),
+                _ => None,
+            };
+            let floor = up.is_some_and(|z| z > 1.0 - 1e-6);
+            let cylinder = scene.face_kinds.get(i) == Some(&FaceKind::Cylinder);
+            let wall = cylinder || up.is_some_and(|z| z < 1e-6);
+            let path = match kind {
+                T::Face | T::Pocket2d | T::OptimisedLoad2d => floor.then_some(FACES),
+                T::Contour2d | T::Chamfer2d if floor => Some(CURVES),
+                T::Contour2d | T::Chamfer2d => wall.then_some(FACES),
+                T::Drill | T::Bore => cylinder.then_some(FACES),
+                T::Trace | T::Engrave => floor.then_some(CURVES),
+                _ => Some(FACES),
+            }?;
+            has(path).then(|| (path, Sel::Face(face.clone())))
+        }
+        _ => None,
+    }
+}
+
 /// What the viewport tints: pick indices of faces and edges.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Highlight {
@@ -412,6 +452,8 @@ pub fn highlight(
     } else if let Selection::Body(id) = sel {
         // A body selected in the Browser lights up (#61).
         indices(scene, &Sel::Body(id.clone()), &mut h);
+    } else if let Selection::Edge { edge, .. } = sel {
+        indices(scene, &Sel::Edge(edge.clone()), &mut h);
     } else if let Selection::Toolpath(id) = sel
         && let Some((_, t)) = s.project.toolpath(id)
     {

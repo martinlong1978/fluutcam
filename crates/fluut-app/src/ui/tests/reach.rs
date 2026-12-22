@@ -141,3 +141,81 @@ fn the_viewport_background_menu_has_the_project_and_view_commands() {
     // A toolpath's commands are not on the background's menu.
     assert_eq!(buttons(&h, "Duplicate"), 0);
 }
+
+#[test]
+fn a_toolpath_added_from_a_picked_face_holds_the_face() {
+    let mut h = block();
+    stage(&mut h, "TOOLPATHS");
+    let face = {
+        let s = snapshot(&mut h);
+        let scene = s.scenes.get("s1").unwrap();
+        let i = scene
+            .face_geom
+            .iter()
+            .position(|g| {
+                matches!(g, crate::scene::FaceGeom::Plane { normal, .. } if normal[2].abs() > 0.99)
+            })
+            .unwrap();
+        scene.faces[i].clone()
+    };
+    app(&mut h).ui.selection = Selection::Face {
+        setup: "s1".into(),
+        face: face.clone(),
+    };
+    h.run_steps(2);
+    let before = snapshot(&mut h).project.setups[0].toolpaths.len();
+    h.get_by_role_and_label(Role::Button, "2D pocket").click();
+    settle(&mut h);
+    let s = snapshot(&mut h);
+    let t = &s.project.setups[0].toolpaths;
+    assert_eq!(t.len(), before + 1);
+    assert_eq!(
+        crate::vm::pick::selected(&s, &t[before].id, "geometry.drive_faces"),
+        [fluut_model::Sel::Face(face)]
+    );
+}
+
+#[test]
+fn a_selected_edge_has_the_menu_and_the_inspector_of_a_pick() {
+    let mut h = block();
+    let edge = snapshot(&mut h).scenes.get("s1").unwrap().edge_ids[0].clone();
+    app(&mut h).ui.selection = Selection::Edge {
+        setup: "s1".into(),
+        edge,
+    };
+    stage(&mut h, "MODEL");
+    h.run_steps(2);
+    assert!(h.query_all_by_label_contains("Add toolpath").count() >= 1);
+    assert!(buttons(&h, "Calculate selected") >= 1);
+}
+
+#[test]
+fn the_model_row_selects_the_model_and_the_inspector_has_its_commands() {
+    let mut h = block();
+    stage(&mut h, "SETUP");
+    h.get_by_label("Model").click();
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, Selection::Model);
+    for label in ["Import model", "Re-import", "Update linked model"] {
+        assert!(buttons(&h, label) >= 1, "{label}");
+    }
+}
+
+#[test]
+fn a_tool_library_is_selected_and_removed_from_its_menu() {
+    let mut h = block();
+    let r = snapshot(&mut h).revision;
+    app(&mut h).jobs.edit(crate::jobs::Edit::Model(
+        fluut_model::edit::Edit::SetToolLibraries(vec!["shop.tools.toml".into()]),
+    ));
+    newer(&mut h, r);
+    h.run_steps(2);
+    stage(&mut h, "MODEL");
+    h.get_by_label("shop.tools.toml").click_secondary();
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, Selection::ToolLibrary(0));
+    let r = snapshot(&mut h).revision;
+    click_menu(&mut h, "Remove tool library");
+    newer(&mut h, r);
+    assert!(snapshot(&mut h).project.tool_libraries.is_empty());
+}

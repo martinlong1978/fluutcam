@@ -244,13 +244,15 @@ fn copy_buttons(ui: &mut egui::Ui, row: &LibraryRow, user: bool) -> Option<Desti
 }
 
 /// The list of libraries with their tools, and the copy menus. Returns the
-/// choice (library, tool) and a copy asked for.
+/// choice (library, tool) and a copy asked for. A row's menu has the
+/// buttons of its pane (#72).
 fn list(
     ui: &mut egui::Ui,
     rows: &[LibraryRow],
     selected: Option<&Selected>,
     user: bool,
-) -> (Option<Pick>, Option<(usize, Destination)>) {
+    asked: &mut Asked,
+) {
     let mut pick = None;
     let mut copy = None;
     egui::ScrollArea::vertical()
@@ -258,15 +260,24 @@ fn list(
         .max_height(BODY - FOOT)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            for r in rows {
+            for (i, r) in rows.iter().enumerate() {
                 let on = selected.is_some_and(|s| s.library == r.key && s.tool.is_none());
-                if ui
+                let row = ui
                     .selectable_label(on, RichText::new(&r.name).strong())
-                    .on_hover_text(data(&r.reference))
-                    .clicked()
-                {
+                    .on_hover_text(data(&r.reference));
+                if row.clicked() || row.secondary_clicked() {
                     pick = Some((r.key.clone(), None));
                 }
+                row.context_menu(|ui| {
+                    if let Some(to) = copy_buttons(ui, r, user) {
+                        copy = Some((i, to));
+                        ui.close();
+                    }
+                    if r.editable() && ui.button(tr("tools-add")).clicked() {
+                        asked.add = Some(i);
+                        ui.close();
+                    }
+                });
                 ui.label(
                     RichText::new(format!("{} · {}", r.reference, layer_label(r.layer)))
                         .small()
@@ -281,13 +292,22 @@ fn list(
                     ui.horizontal(|ui| {
                         ui.add_space(14.0);
                         ui.vertical(|ui| {
-                            if ui
+                            let row = ui
                                 .selectable_label(on, t.title())
-                                .on_hover_text(t.summary())
-                                .clicked()
-                            {
+                                .on_hover_text(t.summary());
+                            if row.clicked() || row.secondary_clicked() {
                                 pick = Some((r.key.clone(), Some(t.id.clone())));
                             }
+                            row.context_menu(|ui| {
+                                let delete = egui::Button::new(tr("tools-delete"));
+                                if ui.add_enabled(r.editable(), delete).clicked() {
+                                    asked.ask_delete = Some(Selected {
+                                        library: r.key.clone(),
+                                        tool: Some(t.id.clone()),
+                                    });
+                                    ui.close();
+                                }
+                            });
                             ui.label(RichText::new(t.summary()).small().weak());
                             if r.overridden {
                                 ui.label(RichText::new(tr("tools-tool-replaced")).small().weak());
@@ -314,7 +334,8 @@ fn list(
             });
         });
     }
-    (pick, copy)
+    asked.pick = pick.or(asked.pick.take());
+    asked.copy = copy.or(asked.copy.take());
 }
 
 /// Makes a copy of `from` in the folder `to` names and selects it once the
@@ -364,6 +385,8 @@ struct Asked {
     copy: Option<(usize, Destination)>,
     add: Option<usize>,
     delete: Option<Selected>,
+    /// Ask whether to delete this tool: a menu's **Delete tool**.
+    ask_delete: Option<Selected>,
     cancel_delete: bool,
     pick: Option<Pick>,
 }
@@ -412,9 +435,8 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 ui.set_height(BODY);
                 ui.vertical(|ui| {
                     ui.set_width(270.0);
-                    let (pick, copy) = list(ui, &rows, w.selected.as_ref(), user);
-                    asked.pick = pick;
-                    asked.copy = copy;
+                    let selected = w.selected.clone();
+                    list(ui, &rows, selected.as_ref(), user, &mut asked);
                 });
                 ui.separator();
                 ui.vertical(|ui| {
@@ -564,6 +586,9 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[LibraryRow], dir: &Path, 
     }
     if let Some((library, tool)) = &asked.pick {
         state.library_tools.select(library, tool.as_deref());
+    }
+    if let Some(d) = &asked.ask_delete {
+        state.library_tools.delete = Some(d.clone());
     }
     if asked.save {
         let w = &mut state.library_tools;

@@ -764,3 +764,27 @@ fn applying_a_setup_template_adds_a_setup_with_its_toolpaths_in_one_undo_step() 
     assert!(s.project.setup("s2").is_none());
     assert_eq!(s.project.setups.len(), 1);
 }
+
+/// A toolpath made from a pick has it in its geometry, as one undo step
+/// (#72).
+#[test]
+fn a_toolpath_made_from_a_pick_holds_it() {
+    let (mut s, _d) = boss("tp-seed");
+    s.add_setup(SetupKind::ThreeAxis, None, "Setup 1").unwrap();
+    let face = fluut_model::Sel::Face("f-x.1".into());
+    let id = s
+        .add_toolpath_with(
+            "s1",
+            ToolpathTypeId::Pocket2d,
+            "Pocket 1",
+            Some(("geometry.drive_faces", face.clone())),
+        )
+        .unwrap();
+    let held = |s: &Session| {
+        let t = s.project.toolpath(&id)?.1;
+        t.params.get("geometry.drive_faces").cloned()
+    };
+    assert_eq!(held(&s), Some(fluut_model::PValue::Selection(vec![face])));
+    s.undo().unwrap();
+    assert!(s.project.toolpath(&id).is_none());
+}

@@ -29,11 +29,20 @@ pub fn of_face(s: &Snapshot, setup: &str, face: &str) -> Option<String> {
     scene.body_ids.get(b as usize).cloned()
 }
 
-/// The body a selection stands for: a body, or the body of a face.
+/// The body of an edge.
+fn of_edge(s: &Snapshot, setup: &str, edge: &str) -> Option<String> {
+    let scene = s.scenes.get(setup).or(s.all_bodies.as_ref())?;
+    let i = scene.edge_ids.iter().position(|e| e == edge)?;
+    let b = *scene.edge_body.get(i)?;
+    scene.body_ids.get(b as usize).cloned()
+}
+
+/// The body a selection stands for: a body, or the body of a face or edge.
 pub fn of_selection(s: &Snapshot, sel: &Selection) -> Option<String> {
     match sel {
         Selection::Body(id) => Some(id.clone()),
         Selection::Face { setup, face } => of_face(s, setup, face),
+        Selection::Edge { setup, edge } => of_edge(s, setup, edge),
         _ => None,
     }
 }

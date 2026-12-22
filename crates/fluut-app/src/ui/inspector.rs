@@ -48,6 +48,8 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
         InspectorVm::Setup(s) => setup(ui, (jobs, state, dialogs), &s, &p),
         InspectorVm::Toolpath(t) => toolpath(ui, (jobs, state, dialogs), &t, &p),
         InspectorVm::Body(b) => body(ui, (jobs, state, dialogs), &b, &p),
+        InspectorVm::Model(info) => model(ui, (jobs, state, dialogs), &info, &p),
+        InspectorVm::ToolLibrary(row) => tool_library(ui, (jobs, state, dialogs), &row, &p),
     }
 }
 
@@ -79,6 +81,48 @@ fn body(
                 ui.end_row();
             }
         });
+}
+
+/// The model (#72): its commands and its files.
+fn model(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+    files: &[(String, String)],
+    p: &Palette,
+) {
+    let (jobs, state, dialogs) = run_with;
+    ui.heading(tr("browser-model"));
+    inspector_commands(ui, (jobs, state, dialogs));
+    ui.separator();
+    egui::Grid::new("model_files")
+        .num_columns(2)
+        .spacing(GRID_SPACING)
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(tr("body-file")).color(c(p.weak_text)));
+            ui.label(egui::RichText::new(tr("model-bodies")).color(c(p.weak_text)));
+            ui.end_row();
+            for (file, bodies) in files {
+                ui.label(file);
+                ui.label(bodies);
+                ui.end_row();
+            }
+        });
+}
+
+/// A tool library of the project (#72).
+fn tool_library(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+    row: &crate::vm::tool_libs::ToolLibRow,
+    p: &Palette,
+) {
+    let (jobs, state, dialogs) = run_with;
+    ui.heading(&row.name);
+    inspector_commands(ui, (jobs, state, dialogs));
+    ui.label(egui::RichText::new(&row.reference).color(c(p.weak_text)));
+    if let Some(why) = &row.problem {
+        ui.label(egui::RichText::new(why).color(c(brand::AMBER)));
+    }
 }
 
 /// The widths that line the Setup editor's rows up: the label column of

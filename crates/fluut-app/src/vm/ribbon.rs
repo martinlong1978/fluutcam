@@ -57,7 +57,7 @@ impl Stage {
 }
 
 /// A toolpath gallery (04 §4.13). Multi-axis has no v1 types, so no gallery.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Category {
     TwoD,
     Holes,
@@ -215,6 +215,8 @@ pub enum Command {
     /// Open the Templates window to save the selected Setup or toolpath as
     /// a template (#54).
     SaveAsTemplate,
+    /// Take the selected tool library out of the project (#72).
+    RemoveToolLibrary,
     /// The list of the undo steps (#112).
     History,
     /// The window that changes the keyboard shortcuts (#112).
@@ -232,17 +234,23 @@ pub enum Target {
     Toolpath,
     /// A face picked in the viewport.
     Face,
+    /// An edge picked in the viewport.
+    Edge,
+    /// A tool library of the project, in the Browser.
+    ToolLibrary,
     /// The viewport where nothing is picked.
     Background,
 }
 
 impl Target {
-    pub const ALL: [Target; 6] = [
+    pub const ALL: [Target; 8] = [
         Target::Model,
         Target::Body,
         Target::Setup,
         Target::Toolpath,
         Target::Face,
+        Target::Edge,
+        Target::ToolLibrary,
         Target::Background,
     ];
 
@@ -253,6 +261,9 @@ impl Target {
             Selection::Toolpath(_) => Target::Toolpath,
             Selection::Face { .. } => Target::Face,
             Selection::Body(_) => Target::Body,
+            Selection::Edge { .. } => Target::Edge,
+            Selection::Model => Target::Model,
+            Selection::ToolLibrary(_) => Target::ToolLibrary,
         }
     }
 }
@@ -318,6 +329,7 @@ impl Command {
             Command::SaveAsTemplate,
             Command::History,
             Command::Shortcuts,
+            Command::RemoveToolLibrary,
         ]);
         v
     }
@@ -344,7 +356,7 @@ impl Command {
             | Command::EditMachine => &[T::Setup],
             // The project's, shown with its machine.
             Command::ChoosePost => &[T::Setup, T::Background],
-            Command::Stock | Command::WorkZero => &[T::Setup, T::Face, T::Background],
+            Command::Stock | Command::WorkZero => &[T::Setup, T::Face, T::Edge, T::Background],
             Command::Rename
             | Command::Duplicate
             | Command::MoveUp
@@ -352,17 +364,20 @@ impl Command {
             | Command::Delete => &[T::Setup, T::Toolpath],
             Command::ToggleEnabled => &[T::Toolpath],
             Command::AddToolpath(_) | Command::AddToolpathMenu => {
-                &[T::Setup, T::Face, T::Background]
+                &[T::Setup, T::Face, T::Edge, T::Background]
             }
-            Command::CalculateSelected => &[T::Setup, T::Toolpath, T::Face],
-            Command::Simulate => &[T::Setup, T::Toolpath, T::Face, T::Background],
+            Command::CalculateSelected => &[T::Setup, T::Toolpath, T::Face, T::Edge],
+            Command::Simulate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
             Command::RollClockwise | Command::RollAnticlockwise => &[T::Background],
             // The viewport's menu has it as a view command too.
             Command::MachineAxes => &[T::Toolpath],
-            Command::ToggleBody | Command::IsolateBody => &[T::Body, T::Face],
-            Command::ShowAllBodies => &[T::Model, T::Body, T::Face, T::Background],
-            Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Background],
+            Command::ToggleBody | Command::IsolateBody => &[T::Body, T::Face, T::Edge],
+            Command::ShowAllBodies => &[T::Model, T::Body, T::Face, T::Edge, T::Background],
+            Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
             Command::SaveAsTemplate => &[T::Setup, T::Toolpath],
+            Command::RemoveToolLibrary | Command::AddToolLibrary | Command::LibraryTools => {
+                &[T::ToolLibrary]
+            }
             _ => &[],
         }
     }
@@ -462,6 +477,7 @@ impl Command {
             Command::NewFromTemplate => "template.new_from",
             Command::SaveAsTemplate => "template.save_as",
             Command::History => "edit.history",
+            Command::RemoveToolLibrary => "library.remove_tool_library",
             Command::Shortcuts => "view.shortcuts",
         }
     }
@@ -526,6 +542,7 @@ impl Command {
             Command::NewFromTemplate => "ribbon-new-from-template",
             Command::SaveAsTemplate => "ribbon-save-as-template",
             Command::History => "ribbon-history",
+            Command::RemoveToolLibrary => "ribbon-remove-tool-library",
             Command::Shortcuts => "ribbon-shortcuts",
             Command::AddToolpath(_) => unreachable!("returned above"),
         })
@@ -614,6 +631,7 @@ impl Command {
             Command::NewFromTemplate => "template-new",
             Command::SaveAsTemplate => "template-save",
             Command::History => "history",
+            Command::RemoveToolLibrary => "delete",
             Command::Shortcuts => "keyboard",
         }
     }
@@ -673,7 +691,7 @@ impl Command {
 }
 
 /// A group of the ribbon. `Output` also holds the post choice.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum GroupId {
     File,
     Import,
@@ -905,9 +923,11 @@ fn post_entries(s: &Snapshot) -> Vec<PostEntry> {
 /// The Setup a selection belongs to, else the first (as the viewport shows).
 pub(crate) fn current_setup(s: &Snapshot, selection: &Selection) -> Option<String> {
     let id = match selection {
-        Selection::Setup(id) | Selection::Face { setup: id, .. } => Some(id.clone()),
+        Selection::Setup(id)
+        | Selection::Face { setup: id, .. }
+        | Selection::Edge { setup: id, .. } => Some(id.clone()),
         Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
-        Selection::None | Selection::Body(_) => None,
+        Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => None,
     };
     id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))
 }
@@ -915,16 +935,18 @@ pub(crate) fn current_setup(s: &Snapshot, selection: &Selection) -> Option<Strin
 /// The toolpath selected, or all those of the Setup selected.
 fn selected_toolpaths(s: &Snapshot, selection: &Selection) -> Vec<String> {
     match selection {
-        Selection::None | Selection::Body(_) => Vec::new(),
+        Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => {
+            Vec::new()
+        }
         Selection::Toolpath(t) => s
             .project
             .toolpath(t)
             .map_or_else(Vec::new, |(_, tp)| vec![tp.id.clone()]),
-        Selection::Setup(id) | Selection::Face { setup: id, .. } => {
-            s.project.setup(id).map_or_else(Vec::new, |st| {
-                st.toolpaths.iter().map(|t| t.id.clone()).collect()
-            })
-        }
+        Selection::Setup(id)
+        | Selection::Face { setup: id, .. }
+        | Selection::Edge { setup: id, .. } => s.project.setup(id).map_or_else(Vec::new, |st| {
+            st.toolpaths.iter().map(|t| t.id.clone()).collect()
+        }),
     }
 }
 
@@ -1099,6 +1121,7 @@ impl RibbonVm {
                     vec![
                         C::ImportTools,
                         C::AddToolLibrary,
+                        C::RemoveToolLibrary,
                         C::ImportPost,
                         C::LibraryTools,
                         C::LibraryMachines,
@@ -1260,6 +1283,7 @@ impl RibbonVm {
             Command::Delete if !self.can_delete => Some("why-delete-based-on"),
             Command::UpdateLinked if !self.has_links => Some("why-no-links"),
             Command::Reimport if !self.has_geometry => Some("why-no-model"),
+            Command::RemoveToolLibrary => Some("why-no-library"),
             Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
             Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
             Command::MachineAxes => Some("why-not-rotary"),
@@ -1308,6 +1332,7 @@ impl RibbonVm {
                 | Command::ShowAllBodies
                 | Command::Measure
                 | Command::SectionView
+                | Command::RemoveToolLibrary
         );
         let key = specific.or_else(|| (self.busy && idle).then_some("why-busy"))?;
         Some(tr(key))
@@ -1416,6 +1441,9 @@ impl RibbonVm {
                 C::ChoosePost,
                 C::Rename,
                 C::Duplicate,
+                C::MoveUp,
+                C::MoveDown,
+                C::Detach,
                 C::Delete,
             ],
             Target::Toolpath => &[
@@ -1426,17 +1454,26 @@ impl RibbonVm {
                 C::SaveAsTemplate,
                 C::ToggleEnabled,
                 C::Rename,
+                C::MoveUp,
+                C::MoveDown,
                 C::Delete,
                 C::MachineAxes,
             ],
-            Target::Face => &[
+            Target::Face | Target::Edge => &[
                 C::AddToolpathMenu,
                 C::NewFromTemplate,
                 C::CalculateSelected,
                 C::Simulate,
             ],
             Target::Body => &[C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
-            Target::Model | Target::Background => &[],
+            Target::Model => &[
+                C::ImportModel,
+                C::Reimport,
+                C::UpdateLinked,
+                C::ShowAllBodies,
+            ],
+            Target::ToolLibrary => &[C::RemoveToolLibrary, C::AddToolLibrary, C::LibraryTools],
+            Target::Background => &[],
         }
     }
 
@@ -1480,7 +1517,11 @@ impl RibbonVm {
                 vec![C::MachineAxes],
                 vec![C::Delete],
             ],
-            Target::Face => vec![
+            Target::ToolLibrary => vec![
+                vec![C::RemoveToolLibrary],
+                vec![C::AddToolLibrary, C::LibraryTools],
+            ],
+            Target::Face | Target::Edge => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
                 vec![C::Stock, C::WorkZero],
                 vec![C::NewFromTemplate],
@@ -1589,6 +1630,10 @@ impl RibbonVm {
             Command::Duplicate => ready && self.place.is_some(),
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,
+            // An edit, not a job.
+            Command::RemoveToolLibrary => {
+                self.open && matches!(self.selection, Selection::ToolLibrary(_))
+            }
             Command::AddToolpathMenu => ready && self.setup.is_some(),
             Command::AddToolpath(_) => ready && self.setup.is_some(),
             Command::CalculateSelected => ready && !self.selected_toolpaths.is_empty(),

@@ -4,10 +4,15 @@
 //! `pocket_3d`.
 //!
 //! At each level z, from the top down:
-//! - forbidden(z): the plane section of the solids at z −
-//!   `stock_to_leave_axial` (taken [`DELTA`] above, CH-03), grown by R +
-//!   `stock_to_leave`, joined with forbidden at every level above, so a
-//!   part wider higher up is not cut from below;
+//! - above(z): everything the solids have above z − `stock_to_leave_axial`
+//!   (plus [`DELTA`], CH-03), seen from above: the plane section there,
+//!   joined with the outline of the faces above it that look down
+//!   ([`crate::overhang`]), so a lip is not cut from below wherever it is
+//!   widest, between two levels too (#124);
+//! - forbidden(z): above(z) grown by R + `stock_to_leave`, and by the error
+//!   of the outline where a curved or sloped overhang added to it. R at
+//!   every height: the flank of a ball or bull nose is narrower near the
+//!   tip, so for them this errs on the safe side;
 //! - centres(z): the stock outline grown by R (cut by `boundary`), minus
 //!   forbidden(z);
 //! - material(z): the stock left above z within reach of centres(z);
@@ -28,6 +33,7 @@ use crate::layout::levels;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::optimised_load::Params as OlParams;
+use crate::overhang::{Above, beyond};
 use crate::path2::Path2;
 use crate::region::Region2;
 use crate::section::{Section, Sectioner};
@@ -43,6 +49,9 @@ use std::collections::BTreeSet;
 
 /// Sections are taken this far above their level (CH-03), mm.
 pub const DELTA: f64 = 1e-4;
+/// The part of the machining tolerance that the outline of a curved
+/// overhang may be off by, per source of error ([`crate::overhang`]).
+const OUTLINE: f64 = 0.05;
 
 /// The clearing method of a level.
 enum Method {
@@ -161,11 +170,16 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     // The sections are joined first and grown once: joining grown
     // regions whose edges nearly coincide leaves notches.
     let mut acc_sec = Region2::empty();
+    // With what hangs over between the levels, and above the first one.
+    let at = |z: f64| z - sta + DELTA;
+    let floor = heights.last().map_or(f64::INFINITY, |&z| at(z));
+    let mut above = Above::new(g, floor, OUTLINE * tol)
+        .map_err(|m| fail(vec![Diagnostic::error(&format!("cam.{ty}.section"), m)]))?;
     // Levels whose section does not close are left uncut (#43).
     let mut open: Vec<f64> = Vec::new();
     for &z in &heights {
         steps.tick();
-        let Some(mut s) = section_near(&sectioner, z - sta + DELTA, tol) else {
+        let Some(mut s) = section_near(&sectioner, at(z), tol) else {
             open.push(z);
             continue;
         };
@@ -174,14 +188,17 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         } else {
             acc_sec.union(&s.region)
         };
-        s.region = acc_sec.clone();
+        let (all, error) = above.down_to(at(z), &acc_sec).unwrap_or_else(|e| e.raise());
+        let own = std::mem::replace(&mut s.region, all);
         let f = grown(
             &s,
-            r,
+            &own,
+            r + error,
             stl,
             &drive_ids,
             &excluded_ids,
             p.geometry.check_faces.is_some(),
+            tol,
         );
         forbidden.push((z, f));
     }
@@ -306,7 +323,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     if unreachable {
         diags.push(Diagnostic::warning(
             &format!("cam.{ty}.region.unreachable"),
-            "part of a level is narrower than the tool and is left uncut",
+            "part of a level is narrower than the tool, or lies under an overhang, and is left uncut",
         ));
     }
     let cx = LinkCx {
@@ -448,14 +465,20 @@ fn layout(
 }
 
 /// The section grown into the region the tool centre must avoid. Drive
-/// faces get `stock_to_leave`; check faces none (D15b §9, decision 6).
+/// faces get `stock_to_leave`; check faces none (D15b §9, decision 6). `s`
+/// holds the part above the level, `own` its section there: what hangs
+/// beyond the section gets `stock_to_leave` whichever its faces are, and no
+/// less than none.
+#[allow(clippy::too_many_arguments)]
 fn grown(
     s: &Section,
+    own: &Region2,
     r: f64,
     stl: f64,
     drive: &BTreeSet<String>,
     excluded: &BTreeSet<String>,
     has_check: bool,
+    tol: f64,
 ) -> Region2 {
     let all_drive = !has_check
         && s.pieces
@@ -476,7 +499,12 @@ fn grown(
         .filter(|(_, id)| drive.contains(id) == which)
         .map(|(pc, _)| swept_piece(pc, extra))
         .collect();
-    base.union(&union_all(bands))
+    let near = base.union(&union_all(bands));
+    let hanging = beyond(&s.region, own, tol).unwrap_or_else(|e| e.raise());
+    if hanging.is_empty() {
+        return near;
+    }
+    near.union(&hanging.offset(r + stl.max(0.0)))
 }
 
 /// The region within `w` of a piece (arcs as chords, grown by their

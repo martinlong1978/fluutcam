@@ -4,7 +4,7 @@
 
 Type id `optimised_load_3d` · category: 3-D roughing · runs in Setups of kind: three_axis, indexed
 
-Clears the stock above a 3-D model level by level with the optimised-load path of the 2-D type. A roughing type.
+Clears the stock above a 3-D model level by level with the optimised-load path of the 2-D type. At each level it keeps clear of everything the model has above it, so it never cuts into a lip or other overhang; the material under one is left. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).

@@ -107,6 +107,19 @@ What a field accepts:
 
 Each click is one undo step. Picks keep working after you [re-import](Import-a-Model) a changed model, because they are stored by the face and edge ids.
 
+**Pick first, then add.** Select a face or an edge in the viewport, then add the toolpath, and it holds that pick, as one undo step:
+
+| Picked | Toolpath | Goes into |
+|---|---|---|
+| A flat floor or top face | Face, 2D pocket, 2D optimised load | the faces to machine |
+| A flat floor or top face | 2D contour, 2D chamfer, Trace, Engrave | the drive curves (its loops) |
+| A wall (upright or round) | 2D contour, 2D chamfer | the faces to machine |
+| A round wall | Drill, Bore | the faces to machine |
+| Any face | 3-D and rotary types | the faces to machine |
+| An edge | any type with drive curves | the drive curves |
+
+Anything else is added without the pick. A 3-D toolpath, which machines every face when none is chosen, machines only the face it was added from.
+
 Not yet: picking a whole body, and picking by dragging a box.
 
 ## Problems

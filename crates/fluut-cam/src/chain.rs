@@ -75,33 +75,41 @@ pub fn project_curve(c: &Curve3, range: Interval, tol: f64) -> Piece {
                 .iter()
                 .map(|(_, p)| Point3::new(p.x(), p.y(), 0.0))
                 .collect();
-            for f in fit_points(&flat, tol) {
-                segs.push(match f {
-                    FitSeg::Line { a, b } => Seg2 {
-                        a: xy(a),
-                        b: xy(b),
-                        bulge: 0.0,
-                    },
-                    FitSeg::Arc {
-                        a,
-                        b,
-                        normal,
-                        sweep,
-                        ..
-                    } => Seg2 {
-                        a: xy(a),
-                        b: xy(b),
-                        bulge: libm::tan(normal.get().z().signum() * sweep / 4.0),
-                    },
-                });
-            }
-            for i in 1..segs.len() {
-                segs[i].a = segs[i - 1].b;
-            }
+            segs = fitted_piece(&flat, tol);
         }
     }
     segs.retain(|s| s.a.distance(s.b) > 1e-12);
     Piece { segs, z }
+}
+
+/// Lines and arcs within `tol` of the line through `flat`, points at Z 0,
+/// joined end to end.
+pub(crate) fn fitted_piece(flat: &[Point3], tol: f64) -> Vec<Seg2> {
+    let mut segs = Vec::new();
+    for f in fit_points(flat, tol) {
+        segs.push(match f {
+            FitSeg::Line { a, b } => Seg2 {
+                a: xy(a),
+                b: xy(b),
+                bulge: 0.0,
+            },
+            FitSeg::Arc {
+                a,
+                b,
+                normal,
+                sweep,
+                ..
+            } => Seg2 {
+                a: xy(a),
+                b: xy(b),
+                bulge: libm::tan(normal.get().z().signum() * sweep / 4.0),
+            },
+        });
+    }
+    for i in 1..segs.len() {
+        segs[i].a = segs[i - 1].b;
+    }
+    segs
 }
 
 fn reversed(segs: &[Seg2]) -> Vec<Seg2> {

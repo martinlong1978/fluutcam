@@ -59,10 +59,38 @@ struct Asked {
     copy: Option<(usize, Destination)>,
     rename: Option<usize>,
     delete: Option<usize>,
+    /// Ask whether to delete the post with this key: a menu's **Delete
+    /// post**.
+    ask_delete: Option<String>,
     cancel_delete: bool,
     edit: Option<usize>,
     reload: bool,
     close: bool,
+}
+
+/// The copy buttons of a post, in its pane and on its menu.
+fn copy_buttons(ui: &mut egui::Ui, index: usize, row: &PostRow, user: bool, asked: &mut Asked) {
+    ui.horizontal_wrapped(|ui| {
+        for to in destinations(row) {
+            let builtin = row.layer == LayerKind::BuiltIn;
+            let (label, help) = match (to, builtin) {
+                (Destination::Project, true) => ("posts-make-copy", "posts-read-only"),
+                (Destination::User, true) => ("posts-make-user-copy", "posts-copy-to-user-help"),
+                (Destination::Project, false) => {
+                    ("posts-copy-to-project", "posts-copy-to-project-help")
+                }
+                (Destination::User, false) => ("posts-copy-to-user", "posts-copy-to-user-help"),
+            };
+            let enabled = to == Destination::Project || user;
+            if ui
+                .add_enabled(enabled, egui::Button::new(tr(label)))
+                .on_hover_text(tr(help))
+                .clicked()
+            {
+                asked.copy = Some((index, to));
+            }
+        }
+    });
 }
 
 /// The list of posts, and the copy menus.
@@ -78,15 +106,28 @@ fn list(
         .max_height(BODY - FOOT)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            for r in rows {
+            for (index, r) in rows.iter().enumerate() {
                 let on = selected == Some(r.key.as_str());
-                if ui
+                let item = ui
                     .selectable_label(on, RichText::new(&r.name).strong())
-                    .on_hover_text(data(&r.reference))
-                    .clicked()
-                {
+                    .on_hover_text(data(&r.reference));
+                if item.clicked() || item.secondary_clicked() {
                     asked.pick = Some(r.key.clone());
                 }
+                // The buttons of its pane (#72).
+                item.context_menu(|ui| {
+                    copy_buttons(ui, index, r, user, asked);
+                    if r.editable() {
+                        if ui.button(tr("posts-edit-text")).clicked() {
+                            asked.edit = Some(index);
+                            ui.close();
+                        }
+                        if ui.button(tr("posts-delete")).clicked() {
+                            asked.ask_delete = Some(r.key.clone());
+                            ui.close();
+                        }
+                    }
+                });
                 ui.label(
                     RichText::new(format!("{} · {}", r.reference, layer_label(r.layer)))
                         .small()
@@ -193,31 +234,7 @@ fn detail(
                 }
             }
             ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                for to in destinations(row) {
-                    let builtin = row.layer == LayerKind::BuiltIn;
-                    let (label, help) = match (to, builtin) {
-                        (Destination::Project, true) => ("posts-make-copy", "posts-read-only"),
-                        (Destination::User, true) => {
-                            ("posts-make-user-copy", "posts-copy-to-user-help")
-                        }
-                        (Destination::Project, false) => {
-                            ("posts-copy-to-project", "posts-copy-to-project-help")
-                        }
-                        (Destination::User, false) => {
-                            ("posts-copy-to-user", "posts-copy-to-user-help")
-                        }
-                    };
-                    let enabled = to == Destination::Project || user;
-                    if ui
-                        .add_enabled(enabled, egui::Button::new(tr(label)))
-                        .on_hover_text(tr(help))
-                        .clicked()
-                    {
-                        asked.copy = Some((index, to));
-                    }
-                }
-            });
+            copy_buttons(ui, index, row, user, asked);
             // A file that cannot be read has no name to change.
             if row.editable() && !row.version.is_empty() {
                 ui.add_space(6.0);
@@ -342,6 +359,9 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[PostRow], dir: &Path, ask
     }
     if let Some(k) = &asked.pick {
         w.select(k);
+    }
+    if let Some(k) = &asked.ask_delete {
+        w.delete = Some(k.clone());
     }
     if let Some(i) = asked.rename
         && let Some(row) = rows.get(i)

@@ -411,9 +411,14 @@ fn post_choice(ui: &mut egui::Ui, item: &CommandVm) -> Option<MenuAction> {
     chosen
 }
 
+/// Where the frame of a group was last drawn, for the layout test.
+pub(super) fn group_rect_id(g: GroupId) -> egui::Id {
+    egui::Id::new(("ribbon_group", g))
+}
+
 fn group(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<MenuAction> {
     let mut clicked = Vec::new();
-    group_frame(p).show(ui, |ui| {
+    let framed = group_frame(p).show(ui, |ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let row = ui.horizontal(|ui| {
@@ -438,6 +443,7 @@ fn group(ui: &mut egui::Ui, g: &GroupVm, p: &Palette) -> Vec<MenuAction> {
             );
         });
     });
+    ui.data_mut(|d| d.insert_temp(group_rect_id(g.id), framed.response.rect));
     clicked
 }
 
@@ -587,7 +593,12 @@ pub(super) fn run(
         }
         Command::AddToolpath(t) => {
             if let Some(setup) = &vm.setup {
-                jobs.add_toolpath(setup, t);
+                // From a picked face or edge, the toolpath holds it (#72).
+                let pick = jobs
+                    .snapshot
+                    .as_deref()
+                    .and_then(|s| crate::vm::pick::seed(s, t, &vm.selection));
+                jobs.add_toolpath_with(setup, t, pick);
             }
         }
         Command::CalculateSelected => {
@@ -621,6 +632,12 @@ pub(super) fn run(
         Command::Cancel => jobs.cancel(),
         Command::ImportTools => super::tool_import::ask(jobs, state, dialogs),
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
+        Command::RemoveToolLibrary => {
+            if let Selection::ToolLibrary(i) = vm.selection {
+                super::tool_libs::remove(jobs, state, i);
+                state.selection = Selection::None;
+            }
+        }
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
         Command::LibraryMachines => super::machines::edit_for(state, None),
         Command::LibraryTools => super::library_tools::open(state),
@@ -793,7 +810,10 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
     let pinned_width = ui
         .data(|d| d.get_temp::<f32>(width_id))
         .unwrap_or(PINNED_WIDTH);
-    ui.horizontal(|ui| {
+    // Top aligned: `horizontal` centres its children, and the pinned groups'
+    // row, one button high at first, would start half-way down the scroll
+    // area's and grow below the ribbon (#126).
+    ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let room = (ui.available_width() - pinned_width - 6.0).max(120.0);
         egui::ScrollArea::horizontal()

@@ -173,7 +173,7 @@ holes not parallel to the tool axis.
 ```
 levels = layout over [stock top, region floor]: even Δz, plus exact flat-face heights (S 04 §4.4)
 per level z (top → bottom):
-    M = machinable(z)  = region \ (section(bodies, z) offset by R + stock_to_leave)    (D08 §7.1)
+    M = machinable(z)  = region \ (above(bodies, z) offset by R + stock_to_leave)    (D08 §7.1)
     clear = M ∩ stock_in.remaining(z) offset by R      (rest, or full stock)
     clear with the pocket_2d pattern (offset or raster) at level z
     entries: helix ramp where the clear region is not reachable from outside the stock
@@ -182,6 +182,20 @@ stock_out = stock_in minus swept
 
 Flat levels use CH-03 handling: the section is taken just above the flat, so the level cuts to
 the flat face's exact height without the section degenerating.
+
+**above(bodies, z)** is everything the bodies have above z, seen from above, not only their
+section at z or at the levels: a lip whose widest point lies between two levels would else be cut
+at the lower one (#124). It is the sections at z and at the levels above, joined with the outline
+of the faces above z that look down. That is all of it: from any point of a body above z, the way
+straight down either stays in the body to z, so the point is in the section there, or leaves it
+through a face that looks down. The union is that of polygons on a 1 nm grid with whole-number
+windings (`region/cover.rs`), since the outlines of many small pieces touch and overlap in every
+way. Planes are exact; curved faces are cut into cells whose distance from the face is bounded by
+the second derivatives. The outline may be off by about a third of the machining tolerance in all, and
+R grows by the exact bound, so the error only leaves more. Where no face reaches more than a tenth
+of the machining tolerance beyond the sections, the sections are used as they are. The tool counts
+as a cylinder of radius R from its tip up, which is on the safe side for ball and bull nose tools.
+What lies under an overhang is left: a 3-axis tool cannot reach it.
 
 ### 4.2 `optimised_load_3d` (roughing)
 

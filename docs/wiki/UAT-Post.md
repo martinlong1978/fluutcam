@@ -1388,3 +1388,21 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. Set the machine's tool change to **One file per tool**, and post it with `fluut/marlin`.
 - **Expected:** Step 2: after the stop between the two toolpaths, `M3` starts the spindle again before the next move. After the last stop comes `M5`, with no `M3` before it. Step 3: in the second file, `M0 Start the spindle: … rpm` follows the first stop, and `M0 Stop the spindle` alone follows the last one.
 - [ ] Pass
+
+### UAT-PST-106 A post's menu in the Posts window
+
+- **Preconditions:** A project is open with a post of its own.
+- **Steps:**
+  1. Open **Posts** on the Library tab. Right-click the project's post, then a built-in post.
+  2. From the project post's menu choose **Delete post**, then keep it.
+- **Expected:** The project post's menu has the copy buttons, **Open in text editor** and **Delete post**; a built-in post's has only the copies. **Delete post** asks first.
+- [ ] Pass
+
+### UAT-PST-107 A change of post is the one posted
+
+- **Preconditions:** A copy of `block` in a work folder, open at the Post stage.
+- **Steps:**
+  1. In the **Post** list choose `fluut/linuxcnc`, and click **Post** straight away.
+  2. Save the program, and open the file in a text editor.
+- **Expected:** The dialog offers `block.ngc`, and the `(Post: …)` line at the top of the program names `fluut/linuxcnc`, never the post chosen before.
+- [ ] Pass
