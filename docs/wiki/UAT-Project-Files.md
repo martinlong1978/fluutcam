@@ -441,7 +441,7 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
   3. Close it. Replace one file in `block.fluut-cache` with an empty file, and rename another to a file name of its own.
   4. Open the project again.
   5. Close it, delete the `block.fluut-cache` folder, and create a plain file named `block.fluut-cache` in its place. Open the project, calculate and save.
-- **Expected:** Step 2: the edited toolpath is **Not calculated**, the others are done. Steps 4 and 5: the project opens without any error; the toolpaths whose files were spoilt, or all of them in step 5, are **Not calculated** and calculate as usual; saving works.
+- **Expected:** Step 2: the edited toolpath is out of date (an amber ring with a dot), and so is any later one that uses the stock it leaves; their old passes are drawn faded. The others are done. Steps 4 and 5: the project opens without any error; the toolpaths whose files were spoilt, or all of them in step 5, are **Not calculated** and calculate as usual; saving works.
 - [ ] Pass
 
 ### UAT-PRJ-44 A project open in two windows
@@ -474,4 +474,37 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
   2. Start it normally with the project: `fluutcam block.fluut`.
   3. Click **Dismiss**.
 - **Expected:** Step 2: only the crash report dialog shows. Step 3: **Project in use** shows next, and no recovery question.
+- [ ] Pass
+
+### UAT-PRJ-47 Out-of-date passes are still shown after a reopen
+
+- **Preconditions:** A copy of the `block` reference project in the work folder. FluutCAM closed.
+- **Steps:**
+  1. Open `block.fluut`, calculate every toolpath, and **Save**.
+  2. Change **Stock to leave** of "Pocket" to 0.7. Look at the Browser, the viewport and the timeline. **Save** and close FluutCAM.
+  3. Open `block.fluut` again. Look at the same places, in the dark and in the light theme.
+  4. Click the faded passes of "Pocket", then an empty place.
+  5. Set **Stock to leave** back to 0.2.
+  6. Set it to 0.7 again and click **Calculate all**.
+- **Expected:** Step 2: "Pocket" has an amber ring with a dot, its old passes are faded, and its clip in the timeline is an amber outline without a time. Step 3: exactly the same as before closing; the faded passes are fainter than the others in both themes. Step 4: "Pocket" is selected and its passes get clearer, but stay fainter than those of a toolpath that is up to date. Step 5: "Pocket" is done at once, without calculating, and its passes are drawn as usual. Step 6: the new passes replace the old ones.
+- [ ] Pass
+
+### UAT-PRJ-48 Out-of-date passes are never used
+
+- **Preconditions:** Steps 1 and 2 of UAT-PRJ-47 done again, FluutCAM closed. A copy of the work folder without its `block.fluut-cache` folder.
+- **Steps:**
+  1. Open `block.fluut` in the work folder and click **Post** at once. Do the same in the copy, and compare the two programs.
+  2. Restore the work folder to how it was before step 1, open the project and click **Simulate** at once. Do the same in the copy.
+- **Expected:** Step 1: "Pocket" is calculated before the program is written, and the two programs differ only in the date and time. Step 2: "Pocket" is calculated first; the simulation shows 0.7 mm left on the pocket's walls, and the findings and times are the same in both folders.
+- [ ] Pass
+
+### UAT-PRJ-49 The kept old result follows the toolpath
+
+- **Preconditions:** Steps 1 and 2 of UAT-PRJ-47 done again, FluutCAM closed.
+- **Steps:**
+  1. Open `block.fluut` and rename "Pocket" to "Pocket A". **Save as** `block2.fluut`, close, and open `block2.fluut`.
+  2. Delete "Pocket A" and add a new Pocket toolpath. Then press **Ctrl+Z** until "Pocket A" is back.
+  3. Delete "Pocket A" again, add a new Pocket toolpath, **Save**, close and open the project.
+  4. Close it, open `block2.fluut-cache/index.toml` in a text editor, delete half of it, save, and open the project.
+- **Expected:** Step 1: "Pocket A" is out of date with its old passes faded. Step 2: the new toolpath is not calculated and nothing is drawn for it; "Pocket A" comes back out of date with its old passes. Step 3: the new toolpath is **Not calculated**, with nothing drawn for it. Step 4: the project opens without an error; the toolpaths that still fit are done, and the others are **Not calculated**.
 - [ ] Pass
