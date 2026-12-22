@@ -23,6 +23,24 @@ fn colour(st: RowStatus) -> egui::Color32 {
     })
 }
 
+/// What a jump asks the Browser to bring into view (#112).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reveal {
+    Row(Selection),
+    /// The Model group.
+    Model,
+}
+
+/// How many frames a jump keeps scrolling: its group may still be opening.
+pub const REVEAL_FRAMES: u8 = 20;
+
+/// Scrolls `r` into view when the jump is to `item`.
+fn reveal(state: &UiState, r: &egui::Response, item: &Selection) {
+    if matches!(&state.reveal, Some((Reveal::Row(x), _)) if x == item) {
+        r.scroll_to_me(Some(egui::Align::Center));
+    }
+}
+
 /// A row whose name is being typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renaming {
@@ -87,6 +105,7 @@ fn name_row(
     let r = ui
         .selectable_label(selected, label)
         .interact(Sense::click_and_drag());
+    reveal(state, &r, item);
     if r.clicked() || r.secondary_clicked() {
         state.selection = item.clone();
     }
@@ -154,6 +173,7 @@ fn body_row(
             egui::RichText::new(&b.label).color(c(p.weak_text))
         };
         let r = ui.selectable_label(b.selected, text);
+        reveal(state, &r, &item);
         if r.clicked() || r.secondary_clicked() {
             state.selection = item.clone();
         }
@@ -294,7 +314,18 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
     egui::ScrollArea::vertical().show(ui, |ui| {
         for s in &vm.setups {
             let id = ui.make_persistent_id(("setup", &s.id));
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
+            let mut group = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                true,
+            );
+            // A jump to one of its toolpaths opens a closed group.
+            if let Some((Reveal::Row(Selection::Toolpath(t)), _)) = &state.reveal
+                && s.toolpaths.iter().any(|x| x.id == *t)
+            {
+                group.set_open(true);
+            }
+            group
                 .show_header(ui, |ui| {
                     let item = Selection::Setup(s.id.clone());
                     name_row(
@@ -320,19 +351,36 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
                     }
                 });
         }
+        let to_model = matches!(
+            &state.reveal,
+            Some((Reveal::Model | Reveal::Row(Selection::Body(_)), _))
+        );
         let model = egui::CollapsingHeader::new(tr("browser-model"))
             .default_open(true)
+            .open(to_model.then_some(true))
             .show(ui, |ui| {
                 for b in &vm.bodies {
                     body_row(ui, jobs, state, dialogs, b, p);
                 }
                 super::linked::model_panel(ui, jobs, state, p);
             });
+        if matches!(state.reveal, Some((Reveal::Model, _))) {
+            model
+                .header_response
+                .scroll_to_me(Some(egui::Align::Center));
+        }
         model
             .header_response
             .context_menu(|ui| model_menu(ui, jobs, state, dialogs));
         tool_libraries(ui, jobs, state, &vm.tool_libraries, p);
     });
+    if let Some((_, frames)) = &mut state.reveal {
+        *frames = frames.saturating_sub(1);
+        if *frames == 0 {
+            state.reveal = None;
+        }
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The tool libraries the project refers to: one row each with the file

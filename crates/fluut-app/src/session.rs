@@ -156,6 +156,10 @@ pub struct Snapshot {
     pub can_redo: bool,
     /// The label of the edit that undo would undo.
     pub undo_label: Option<String>,
+    /// The undo steps, the newest first, and the redo steps, the next first
+    /// (the history list, #112).
+    pub undo_labels: Vec<String>,
+    pub redo_labels: Vec<String>,
     /// The linked models, for the Model panel.
     pub links: Vec<LinkView>,
     /// The linked models' files and the hashes the project holds, for
@@ -591,6 +595,24 @@ impl Worker {
                 let outcome = self.change(|s| {
                     Ok(s.redo()
                         .map_or(Outcome::Cancelled, |o| Outcome::Redone { label: o.label }))
+                });
+                self.finish(&cx, outcome);
+            }
+            Request::Travel(cx, steps) => {
+                let outcome = self.change(|s| {
+                    let mut last = None;
+                    for _ in 0..steps.unsigned_abs() {
+                        let out = if steps < 0 { s.undo() } else { s.redo() };
+                        let Some(out) = out else {
+                            break;
+                        };
+                        last = Some(out.label);
+                    }
+                    Ok(match last {
+                        None => Outcome::Cancelled,
+                        Some(label) if steps < 0 => Outcome::Undone { label },
+                        Some(label) => Outcome::Redone { label },
+                    })
                 });
                 self.finish(&cx, outcome);
             }
@@ -1576,6 +1598,8 @@ impl State {
             can_undo: self.session.can_undo(),
             can_redo: self.session.can_redo(),
             undo_label: self.session.undo_label(),
+            undo_labels: self.session.undo_labels(),
+            redo_labels: self.session.redo_labels(),
             links: self.links(),
             linked_files: self.session.linked_files(),
             broken,

@@ -13,6 +13,7 @@ mod crash;
 mod guide;
 mod handles;
 mod help;
+mod history;
 mod icons;
 mod inspector;
 mod library_posts;
@@ -26,6 +27,7 @@ mod post_warnings;
 mod posting;
 mod project;
 mod ribbon;
+mod shortcuts;
 mod simulation;
 mod templates;
 mod timeline;
@@ -169,6 +171,14 @@ pub struct UiState {
     /// The widget that had the keys before the palette opened; they go back
     /// to it on the next frame.
     pub focus_back: Option<(egui::Id, u8)>,
+    /// The keys of the commands, with the user's changes (#112).
+    pub keys: crate::vm::shortcuts::Keymap,
+    /// The Keyboard shortcuts window (#112).
+    pub keys_window: shortcuts::KeysWindow,
+    /// The Undo history window shows (#112).
+    pub history_open: bool,
+    /// The Browser row to bring into view, and for how many more frames.
+    pub reveal: Option<(browser::Reveal, u8)>,
 }
 
 impl Default for UiState {
@@ -220,6 +230,10 @@ impl Default for UiState {
             timeline: Default::default(),
             palette: None,
             focus_back: None,
+            keys: Default::default(),
+            keys_window: Default::default(),
+            history_open: false,
+            reveal: None,
         }
     }
 }
@@ -316,6 +330,7 @@ impl FluutApp {
         // The "Getting started" card shows until the user has closed it.
         self.ui.guide.open = !updates.guide_dismissed();
         self.ui.timeline.strip.open = !updates.timeline_folded();
+        self.ui.keys = crate::vm::shortcuts::Keymap::from_settings(updates.shortcuts());
         self.updates = updates;
         self
     }
@@ -404,6 +419,8 @@ impl FluutApp {
             None => {}
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
+        // Keys being recorded are for nothing else.
+        shortcuts::capture(ui.ctx(), &mut self.ui);
         let modal = self.modal_open();
         palette::frame(
             ui.ctx(),
@@ -543,6 +560,9 @@ impl FluutApp {
             &mut self.updates,
         );
         about::show(ui.ctx(), &mut self.ui);
+        history::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        shortcuts::show(ui.ctx(), &mut self.ui);
+        self.updates.set_shortcuts(self.ui.keys.to_settings());
         updates::settings(ui.ctx(), &mut self.ui, &mut self.updates);
         updates::prompt(ui.ctx(), &mut self.updates);
         crash::show(ui.ctx(), &mut self.ui);

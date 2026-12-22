@@ -11,7 +11,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - a grey **mm** or **inch** badge: the unit the project shows. Click it to switch the project between mm and inch. It changes what the window shows and what you type, and it is one undo step. Inside the project file every length is in millimetres.
 - **Light theme** or **Dark theme**: switches between the two.
 - **Settings**: see [Settings and updates](Settings-and-Updates).
-- **Commands**: opens the [command palette](Keyboard-Shortcuts#command-palette), a searchable list of every command. **Ctrl+K** does the same.
+- **Commands**: opens the [command palette](Keyboard-Shortcuts#command-palette), a searchable list of every command, which also goes to a Setup, toolpath or tool by name. **Ctrl+K** does the same.
 - **Getting started**: opens or closes the [Getting started card](Getting-Started), a checklist for a first job. It shows at the first start.
 - **About FluutCAM**: the version and licence.
 
