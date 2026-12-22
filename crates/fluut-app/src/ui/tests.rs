@@ -79,9 +79,9 @@ pub(crate) fn app<'a>(h: &'a mut Harness<'static, State>) -> &'a mut FluutApp {
     h.state_mut().as_mut().expect("built on the first frame")
 }
 
-/// How long a wait lasts before the test fails: far more than any takes, so
-/// that a slow runner does not.
-const PATIENCE: Duration = Duration::from_secs(60);
+/// How long a wait lasts before the test fails: far more than any takes, the
+/// calculations of a first job on a loaded debug build included.
+const PATIENCE: Duration = Duration::from_secs(300);
 
 /// Steps the window until `done`: what a click opens or changes need not be
 /// there after a fixed number of frames (#94, #122).
