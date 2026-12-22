@@ -32,7 +32,9 @@ fluut/gcode                       RS-274/NGC core: words, modal groups, G0/G1/G2
 ├─ fluut/linuxcnc                 G64 blending, G93, O-codes off, T M6 G43
 ├─ fluut/grbl                     no tool change, limited words, $-settings, laser M4
 │  └─ vendor/openbuilds-blackbox
-├─ fluut/marlin
+├─ fluut/reprap                   RepRapFirmware 3 on a Duet board; T macros, M291 prompts (#39)
+│  └─ fluut/reprap-4x
+├─ fluut/marlin                   Marlin 2; one file per tool, build options off by default (#39)
 ├─ fluut/mach3                    also Mach4, UCCNC
 ├─ fluut/masso
 └─ …
@@ -320,6 +322,9 @@ m6_note = ""                               # shown beside the machine setting wi
 
 [machine_moves]                            # #80
 g53 = true                                 # G53 G0 in machine coordinates
+needs_z_top = false                        # G53 only where the machine gives its Z travel top:
+                                           # machine Z zero can be the table; else the retract
+                                           # is in work coordinates, with a warning (#39)
 
 [park]                                     # #80, D18 "Park and home"
 g28      = "stored"                        # stored | homing | none
@@ -411,10 +416,11 @@ help    = "How long to wait after the spindle starts."
 
 The value in use is `value`, else `default`. A child post or mixin may set `value` or change
 `default`; a machine sets `"options.NAME.value"` in `post_overrides` (§5.2.3). Templates read
-`[option.NAME]` in a line (never unit-converted; a `bool` option is a compile error there) and
-`option.NAME` in a condition. Missing type, default or help, a value of the wrong type, out of
+`[option.NAME]` in a line (a `unit` of `mm` or `mm/min` is converted to the program's unit, any
+other is written as given; a `bool` option is a compile error there) and `option.NAME` in a
+condition, always in the declared unit. Missing type, default or help, a value of the wrong type, out of
 range or not among the choices are validation errors (§5.2.5). A value for an option no layer
-declares is a warning and is ignored. `label`, `unit`, `choice_labels` and `help` change no output:
+declares is a warning and is ignored. `label`, `choice_labels` and `help` change no output:
 the Machines window builds its form from them (02 §2.3) and shows them as plain text, never as
 markup. They are one line each, except `help`. A `unit` of `mm` or `mm/min` is shown and typed in
 the project's unit, while the value stays in the declared one; another unit is shown as it is.
@@ -446,14 +452,27 @@ integer_words = ["N", "T"]                 # a decimal is refused
 max_digits    = 0                          # most digits in one number; 0 = no limit
 max_angle     = 0                          # largest A, B or C either way, degrees; 0 = no limit
 percent       = false                      # a `%` line the post's own blocks write
+one_code_per_line = false                  # a second G or M code in a line is refused (#39)
+quoted_strings    = false                  # a word's value can be text in double quotes (#39)
+message_codes     = []                     # M codes whose line holds a message after them (#39)
 ```
+
+- `one_code_per_line`: for a controller that reads one code in each line and takes the rest as its
+  parameters (Marlin). `G53` before G0 or G1 is still one.
+- `quoted_strings`: `P"text"` is one word. A double quote inside is written twice, and user text
+  in the quotes gets that, and a single quote twice, from the engine (RepRapFirmware's `M291`).
+- `message_codes`: codes such as Marlin's `M0 text`. The text runs to the end of the line or to a
+  comment. A capital letter of the post's words or axes with a number after it is refused there,
+  since the controller could read it as a word (`M0 Mount HSS6` holds `S6`). Each code must also be
+  in `m_codes`.
 
 The codes another declaration covers are accepted only where it declares them, and are not
 listed in `[dialect]` (`dialect::governed`): G2 and G3 (`arcs.enabled` or `helix.enabled`), the
 cycle codes (the `cycle_<kind>` blocks that write them), G98 and G99 (`options.cycle_return`), G95
 (`cycles.tap_feed`), G41 and G42 (the cutter compensation blocks), G43
 and G43.1 (`tool_length.method`), G53 (`machine_moves.g53`), G28 and G30 (`park`), G38.2
-(`probe.g38_2`), G61, G61.1 and G64 (`path_control.codes`), G93 (`feed.rotary_method`), M6 (`tool_change.styles`), G54 to G59.3 and
+(`probe.g38_2`), G61, G61.1 and G64 (`path_control.codes`), G93 (`feed.rotary_method`), M6
+(a style of `tool_change.styles` with M6, and a `tool_change` block that writes it), G54 to G59.3 and
 G54.1 (`work_offsets`), G20 and G21 (`output.units`), O (the
 `o_number` option) and `%` (`program.percent`). A line is read as the controller would: comments
 in the post's comment form are skipped; the rest must be words (a letter, optional blanks, a
@@ -709,8 +728,8 @@ The post engine is the only place toolpath coordinates are rounded (01 §1.2a).
    so the controller's running position equals the rounded absolute position at every line.
 3. Arc centres: after rounding start S′ and end E′, the centre is moved to the point C′ on the
    perpendicular bisector of S′E′ nearest the exact centre C, then rounded. If
-   `| |C′−S′| − |C′−E′| | > arcs.radius_tolerance` after rounding, the arc is emitted with one more
-   decimal place if allowed, else linearized. This prevents controller errors of the kind
+   `| |C′−S′| − |C′−E′| | > arcs.radius_tolerance` after rounding, with C′ where the written I, J and K
+   put it (#39), the arc is emitted with one more decimal place if allowed, else linearized. This prevents controller errors of the kind
    "radius to end of arc differs from radius to start".
 4. `R` mode: R is computed from S′, E′ and C′, not from the exact radius. The radius check of rule
    3 does not apply: the controller works out its own centre, and §5.5.1 says how the arc is split

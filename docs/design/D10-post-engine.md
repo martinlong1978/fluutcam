@@ -57,7 +57,8 @@ enum Tok { Lit(String), Word(WordId), Placeholder(PhId) }   // "G1 [X][Y] F[F]" 
   built-in placeholder [S 05 §5.4.2] (formatted with its default format), else a validation
   error listing the line and layer.
 - A line whose words are all suppressed (modal `when = "changed"`, unchanged) and whose literal
-  text is only a motion code already in effect is dropped, so no empty `G1` lines appear.
+  text is only a motion code already in effect is dropped, so no empty `G1` lines appear. An
+  option in such a line (Marlin's `F[option.rapid_feed]`, #39) does not keep it.
 
 ### 3.2 Expressions (OQ-14)
 
@@ -399,7 +400,7 @@ in [S 05 §5.10.3].
 ## 7. Built-in library (v1)
 
 Root `fluut/gcode`; dialects `fluut/fanuc`, `fluut/haas`, `fluut/linuxcnc`, `fluut/grbl`,
-`fluut/marlin`, `fluut/mach3` (also Mach4/UCCNC), `fluut/masso`, `fluut/centroid`; mixins
+`fluut/reprap`, `fluut/marlin`, `fluut/mach3` (also Mach4/UCCNC), `fluut/masso`, `fluut/centroid`; mixins
 `rotary-a`, `atc`, `no-arcs`, `coolant-m7-m8`, `cutter-comp`. Machines:
 generic 3-axis router, generic 4-axis router, generic VMC. Each built-in post has golden output
 files for the reference suite.

@@ -13,7 +13,9 @@
 //!    is replaced ([`map_chars`]); a character with no replacement is kept,
 //!    and the dialect check stops the post on it;
 //! 3. inside a comment in parentheses, a parenthesis that would end or nest
-//!    the comment becomes a square bracket ([`in_parentheses`]).
+//!    the comment becomes a square bracket ([`in_parentheses`]);
+//! 4. inside text in double quotes, a quote or an apostrophe is written
+//!    twice ([`in_quotes`]), and reads as one.
 //!
 //! Steps 2 and 3 warn. A finished line longer than `output.max_line_length`
 //! has its comments shortened, or left out where that is not enough
@@ -265,6 +267,8 @@ pub enum Context {
     Code,
     /// Inside a comment in parentheses.
     Parentheses,
+    /// Inside text in double quotes, the value of a word (`P"text"`).
+    Quoted,
     /// Inside a comment that runs to the end of the line (`;`, `'`, or a
     /// line that starts with `:`).
     ToEnd,
@@ -275,7 +279,12 @@ pub enum Context {
 pub fn context_after(text: &str, nesting: bool) -> Context {
     let first = text.char_indices().find(|(_, c)| !c.is_whitespace());
     let mut depth = 0u32;
+    let mut quoted = false;
     for (i, c) in text.char_indices() {
+        if quoted {
+            quoted = c != '"';
+            continue;
+        }
         if depth > 0 {
             match c {
                 '(' if nesting => depth += 1,
@@ -285,13 +294,16 @@ pub fn context_after(text: &str, nesting: bool) -> Context {
             continue;
         }
         match c {
+            '"' => quoted = true,
             '(' => depth = 1,
             ';' | '\'' => return Context::ToEnd,
             ':' if first.is_some_and(|(f, _)| f == i) => return Context::ToEnd,
             _ => {}
         }
     }
-    if depth > 0 {
+    if quoted {
+        Context::Quoted
+    } else if depth > 0 {
         Context::Parentheses
     } else {
         Context::Code
@@ -329,6 +341,14 @@ pub fn in_parentheses(s: &str, nesting: bool) -> (String, bool) {
     (out.into_iter().collect(), changed)
 }
 
+/// `s` as it is written inside text in double quotes (#39): a quote or an
+/// apostrophe is written twice, and reads as one. Alone, a quote would end
+/// the text, and RepRapFirmware takes an apostrophe as a sign that makes the
+/// next letter small.
+pub fn in_quotes(s: &str) -> String {
+    s.replace('"', "\"\"").replace('\'', "''")
+}
+
 /// A comment in a line, by character index: from `start` to `end`
 /// (exclusive), with `open` and `close` characters of form around its text.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -345,9 +365,16 @@ fn spans(chars: &[char], comments: &Comments) -> Vec<Span> {
     let has = |s: CommentStyle| comments.styles.contains(&s);
     let first = chars.iter().position(|c| !c.is_whitespace());
     let mut out = Vec::new();
+    let mut quoted = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        // Text in double quotes holds no comment (#39).
+        quoted ^= c == '"';
+        if quoted {
+            i += 1;
+            continue;
+        }
         if c == '(' && has(CommentStyle::Parentheses) {
             let mut depth = 1;
             let mut j = i + 1;

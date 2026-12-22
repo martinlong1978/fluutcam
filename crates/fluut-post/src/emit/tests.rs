@@ -2825,3 +2825,37 @@ fn a_blend_tolerance_the_controller_does_not_read_is_left_out_with_a_warning() {
     assert_eq!(l, ["G64"]);
     assert!(w.is_empty(), "{w:?}");
 }
+
+/// The machine's Z zero is the table on many controllers (#39): where the
+/// post says so, a machine that does not give its Z travel retracts in work
+/// coordinates, never to `G53 G0 Z0`.
+#[test]
+fn a_retract_in_machine_coordinates_waits_for_the_z_travel() {
+    let p = builtin("fluut/gcode", "[machine_moves]\nneeds_z_top = true");
+    let mut j = styled(Style::Pause);
+    j.machine.z_top = None;
+    let out = post(&j, &p).unwrap();
+    let kinds: Vec<_> = out.warnings.iter().map(|w| w.kind).collect();
+    assert_eq!(kinds, [WarningKind::RetractsInWorkCoordinates]);
+    assert!(!out.files[0].contains("G53"), "{}", out.files[0]);
+    j.machine.z_top = Some(80.0);
+    let out = post(&j, &p).unwrap();
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(out.files[0].contains("\nG53 G0 Z80\n"), "{}", out.files[0]);
+}
+
+/// An option in mm or mm/min is a length or a feed (#39): a program in
+/// inches gets it in inches. Other options are written as they are.
+#[test]
+fn options_in_mm_are_written_in_the_programs_unit() {
+    let o = "[options.travel]\ntype = 'number'\ndefault = 2540\nunit = 'mm/min'\nhelp = 'f'\n\
+             [options.up]\ntype = 'number'\ndefault = 12.7\nunit = 'mm'\nhelp = 'z'\n\
+             [options.wait]\ntype = 'number'\ndefault = 2\nunit = 's'\nhelp = 's'\n\
+             [blocks.footer]\nlines = ['G1 Z[option.up] F[option.travel]', 'G4 P[option.wait]']";
+    let j = job(vec![toolpath("A", 1, pocket())]);
+    let t = post(&j, &builtin("fluut/gcode", o)).unwrap().files[0].clone();
+    assert!(t.contains("\nG1 Z12.7 F2540\nG4 P2\n"), "{t}");
+    let inch = format!("mixins = ['fluut/mixin/inch@1']\n{o}");
+    let t = post(&j, &builtin("fluut/gcode", &inch)).unwrap().files[0].clone();
+    assert!(t.contains("\nG1 Z0.5 F100\nG4 P2\n"), "{t}");
+}
