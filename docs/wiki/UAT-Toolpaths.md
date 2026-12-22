@@ -636,3 +636,23 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Make it as narrow as it goes, on the Toolpaths stage. Hold Shift and turn the mouse wheel over the ribbon.
 - **Expected:** On every stage all groups have the same top and bottom edge and each shows its name, **Edit** and **Job** included. In step 2 **Edit** and **Job** stay at the right end, and the other groups scroll so that each can be reached.
 - [ ] Pass
+
+### UAT-TP-61 Add a toolpath from a picked face or edge
+
+- **Preconditions:** The `block` project is open.
+- **Steps:**
+  1. Click the pocket floor in the viewport. On the Toolpaths stage click **2D pocket**.
+  2. Click an edge of the pocket. Right-click it, choose **Add toolpath**, **2D**, **2D contour**.
+  3. Click the floor again and add **Drill** from the inspector's **Add toolpath**.
+- **Expected:** In step 1 the new toolpath's faces to machine hold the floor. In step 2 the viewport says "Picked edge", the edge is tinted, and the new contour's drive curves hold it. In step 3 the drill is added with no pick. Each is one undo step.
+- [ ] Pass
+
+### UAT-TP-62 The model and the inspector's move and detach buttons
+
+- **Preconditions:** The `flipside` project is open.
+- **Steps:**
+  1. Click **Model** in the Browser.
+  2. Right-click **Model** and look at the menu.
+  3. Select the second Setup and look at the inspector's buttons.
+- **Expected:** In step 1 the inspector shows **Import model**, **Re-import**, **Update linked model** and **Show all**, and lists each model file with its number of bodies. In step 2 the menu has the same commands. In step 3 the inspector has **Move up**, **Move down** and **Detach from parent**, greyed out with a reason where they cannot run.
+- [ ] Pass

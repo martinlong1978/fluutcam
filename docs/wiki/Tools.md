@@ -83,7 +83,9 @@ A library does not have to live in the project's `tools/` folder. A shop-wide li
 
 1. Open the project, then on the **Library** tab click **Add tool library…**. Your system's file dialog opens; choose the library's `.toml` file. (You can also use **Add library…** under **Tool libraries** in the browser on the left.)
 2. The library is loaded at once, with no need to reopen the project, and its tools appear in the Tool list. The browser's **Tool libraries** list now shows the file. The project is marked as changed, and **Undo** takes the library out again.
-3. To stop using a library, click **Remove** beside it in that list. That is also one undo step.
+3. To stop using a library, click **Remove** beside it in that list. Or click the library's name to select it and use **Remove tool library**: on its right-click menu, in the inspector or on the Library tab. That is also one undo step.
+
+In the [Tools window](#the-tools-window), right-click a library or a tool for the buttons of its pane (copy, **Add tool**, **Delete tool**).
 
 The project file keeps the reference, not a copy: a line `tool_libraries = ["../shared/fusion-mill.toml"]`. The path is relative to the project file when the library and the project share a folder (so the two can move together), and a full path otherwise. When you **Save As** into another folder, the relative paths are rewritten so that they still point to the same files. See [Save, undo and recover](Save-Undo-Recover) for how projects are saved.
 

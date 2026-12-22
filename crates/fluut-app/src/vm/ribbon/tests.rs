@@ -123,6 +123,7 @@ fn ids_are_pinned_and_unique() {
         (Command::SaveAsTemplate, "template.save_as"),
         (Command::History, "edit.history"),
         (Command::Shortcuts, "view.shortcuts"),
+        (Command::RemoveToolLibrary, "library.remove_tool_library"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -228,6 +229,7 @@ fn stages_hold_their_commands() {
         [
             "library.import_tools",
             "library.add_tool_library",
+            "library.remove_tool_library",
             "library.import_post",
             "library.tools",
             "library.machines",
@@ -1157,4 +1159,58 @@ fn the_template_commands_need_a_project_and_save_needs_a_selected_row() {
         let ids: Vec<_> = vm_with(&j, stage, &Selection::None).all_commands();
         assert!(ids.contains(&Command::NewFromTemplate) && ids.contains(&Command::SaveAsTemplate));
     }
+}
+
+/// The objects of the audit's follow-ups (#72) have their menus and
+/// inspectors: an edge, the model and a tool library.
+#[test]
+fn edges_the_model_and_tool_libraries_are_objects() {
+    let j = opened("block");
+    let edge = Selection::Edge {
+        setup: "s1".into(),
+        edge: "e-pocket_block.0".into(),
+    };
+    assert_eq!(Target::of(&edge), Target::Edge);
+    assert_eq!(Target::of(&Selection::Model), Target::Model);
+    let lib = Selection::ToolLibrary(0);
+    assert_eq!(Target::of(&lib), Target::ToolLibrary);
+    let r = vm_with(&j, Stage::Library, &edge);
+    assert!(
+        r.context_commands(Target::Edge, true)
+            .contains(&Command::AddToolpathMenu)
+    );
+    assert!(RibbonVm::inspector_commands(Target::Edge).contains(&Command::AddToolpathMenu));
+    assert!(RibbonVm::inspector_commands(Target::Model).contains(&Command::ImportModel));
+    let r = vm_with(&j, Stage::Library, &lib);
+    let item = r.item(Command::RemoveToolLibrary);
+    assert!(
+        item.enabled
+            && r.commands()
+                .any(|c| c.command == Command::RemoveToolLibrary)
+    );
+    assert!(
+        r.context_commands(Target::ToolLibrary, false)
+            .contains(&Command::RemoveToolLibrary)
+    );
+    assert!(
+        RibbonVm::inspector_commands(Target::ToolLibrary).contains(&Command::RemoveToolLibrary)
+    );
+    let none = vm_with(&j, Stage::Library, &Selection::None).item(Command::RemoveToolLibrary);
+    assert!(!none.enabled);
+    assert!(
+        none.tooltip.contains("Select a tool library"),
+        "{}",
+        none.tooltip
+    );
+}
+
+/// Move up, Move down and Detach change the object, so its inspector has
+/// them (#72).
+#[test]
+fn the_inspector_moves_and_detaches() {
+    for target in [Target::Setup, Target::Toolpath] {
+        let c = RibbonVm::inspector_commands(target);
+        assert!(c.contains(&Command::MoveUp) && c.contains(&Command::MoveDown));
+    }
+    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::Detach));
 }

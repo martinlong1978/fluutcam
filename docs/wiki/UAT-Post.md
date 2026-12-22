@@ -1329,3 +1329,12 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. With a rotary axis, run a rotary program the same way, and compare the way the part turns with the Setup.
 - **Expected:** The controller accepts every line. The arcs are where the preview shows them. The program stops after each `M6`. The axis turns the way the Setup shows. Note the controller, its version and its settings, and report the result.
 - [ ] Pass
+
+### UAT-PST-100 A post's menu in the Posts window
+
+- **Preconditions:** A project is open with a post of its own.
+- **Steps:**
+  1. Open **Posts** on the Library tab. Right-click the project's post, then a built-in post.
+  2. From the project post's menu choose **Delete post**, then keep it.
+- **Expected:** The project post's menu has the copy buttons, **Open in text editor** and **Delete post**; a built-in post's has only the copies. **Delete post** asks first.
+- [ ] Pass

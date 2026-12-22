@@ -22,7 +22,7 @@ use fluut_model::project::{
     SourceKind, StockSpec, Toolpath, ZeroSpec,
 };
 use fluut_model::setup::resolve_setup;
-use fluut_model::{Diagnostic, PValue, Severity};
+use fluut_model::{Diagnostic, PValue, Sel, Severity};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
@@ -646,6 +646,18 @@ impl Session {
         kind: ToolpathTypeId,
         name: &str,
     ) -> Result<String, Diagnostic> {
+        self.add_toolpath_with(setup, kind, name, None)
+    }
+
+    /// [`Session::add_toolpath`] with one entity picked already: `pick` is
+    /// a selection field of the type and what goes into it (#72).
+    pub fn add_toolpath_with(
+        &mut self,
+        setup: &str,
+        kind: ToolpathTypeId,
+        name: &str,
+        pick: Option<(&str, Sel)>,
+    ) -> Result<String, Diagnostic> {
         if self.project.setup(setup).is_none() {
             return Err(Diagnostic::error(
                 "setup.missing",
@@ -659,7 +671,12 @@ impl Session {
         } else {
             ""
         };
-        let t = Toolpath::new(&id, name, kind, tool);
+        let mut t = Toolpath::new(&id, name, kind, tool);
+        if let Some((path, sel)) = pick {
+            t.params
+                .set(path, Some(PValue::Selection(vec![sel])))
+                .map_err(|e| Diagnostic::error("toolpath.add", e))?;
+        }
         self.apply(Edit::add_toolpath(setup, None, &t))
             .map_err(|e| Diagnostic::error("toolpath.add", e.to_string()))?;
         Ok(id)

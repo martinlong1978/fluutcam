@@ -593,7 +593,12 @@ pub(super) fn run(
         }
         Command::AddToolpath(t) => {
             if let Some(setup) = &vm.setup {
-                jobs.add_toolpath(setup, t);
+                // From a picked face or edge, the toolpath holds it (#72).
+                let pick = jobs
+                    .snapshot
+                    .as_deref()
+                    .and_then(|s| crate::vm::pick::seed(s, t, &vm.selection));
+                jobs.add_toolpath_with(setup, t, pick);
             }
         }
         Command::CalculateSelected => {
@@ -627,6 +632,12 @@ pub(super) fn run(
         Command::Cancel => jobs.cancel(),
         Command::ImportTools => super::tool_import::ask(jobs, state, dialogs),
         Command::AddToolLibrary => super::tool_libs::ask(jobs, dialogs),
+        Command::RemoveToolLibrary => {
+            if let Selection::ToolLibrary(i) = vm.selection {
+                super::tool_libs::remove(jobs, state, i);
+                state.selection = Selection::None;
+            }
+        }
         Command::ImportPost => super::post_import::ask(jobs, state, dialogs),
         Command::LibraryMachines => super::machines::edit_for(state, None),
         Command::LibraryTools => super::library_tools::open(state),

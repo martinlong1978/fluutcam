@@ -262,3 +262,12 @@ Tests of **Tools** on the Library tab (UAT-TLS-18 to 25). Work on a copy of `fli
   2. Press **Enter** on **Close**.
 - **Expected:** Every list entry, field, list and button takes the keyboard focus in turn, and the focused one is outlined. **Enter** on **Close** closes the window.
 - [ ] Pass
+
+### UAT-TLS-26 A tool library's menu, and the Tools window's menus
+
+- **Preconditions:** A project with a tool library added (UAT-PRJ-19).
+- **Steps:**
+  1. In the Browser click the library's name, then right-click it and choose **Remove tool library**. Undo.
+  2. Open **Tools** on the Library tab. Right-click an editable library, then one of its tools. Right-click a built-in library.
+- **Expected:** In step 1 the inspector shows the library with **Remove tool library**, **Add tool library…** and **Tools**; the library goes, in one undo step. In step 2 the menus have the pane's copy buttons, **Add tool** and **Delete tool**, which asks first; the built-in library offers only copies.
+- [ ] Pass

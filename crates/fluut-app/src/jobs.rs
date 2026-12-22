@@ -9,7 +9,7 @@
 
 use crate::text::{tr, tr_args};
 use fluut_model::project::{DisplayUnit, SetupKind};
-use fluut_model::{Diagnostic, PValue, ToolpathTypeId};
+use fluut_model::{Diagnostic, PValue, Sel, ToolpathTypeId};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -251,6 +251,7 @@ pub enum Request {
         setup: String,
         kind: ToolpathTypeId,
         name: String,
+        pick: Option<(&'static str, Sel)>,
     },
     /// Copies a toolpath, under the name, just after itself.
     Duplicate {
@@ -711,6 +712,17 @@ impl Jobs {
     /// Adds a toolpath of type `kind` to Setup `setup`, named "Type N".
     /// Ignored while a job runs or with no project.
     pub fn add_toolpath(&mut self, setup: &str, kind: ToolpathTypeId) {
+        self.add_toolpath_with(setup, kind, None);
+    }
+
+    /// [`Jobs::add_toolpath`] with a picked face or edge in it already:
+    /// the field and the entity (#72).
+    pub fn add_toolpath_with(
+        &mut self,
+        setup: &str,
+        kind: ToolpathTypeId,
+        pick: Option<(&'static str, Sel)>,
+    ) {
         if self.is_busy() {
             return;
         }
@@ -728,6 +740,7 @@ impl Jobs {
                 setup,
                 kind,
                 name,
+                pick,
             }
         });
     }

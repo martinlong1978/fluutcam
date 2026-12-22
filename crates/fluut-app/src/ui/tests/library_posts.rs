@@ -193,3 +193,24 @@ fn a_post_that_does_not_load_shows_the_loaders_message_with_its_line() {
             .is_none()
     );
 }
+
+/// A post has its pane's buttons on a right-click menu (#72).
+#[test]
+fn a_post_has_a_menu() {
+    let (mut h, _, _) = opened_with("p_menu", false, &[]);
+    open_window(&mut h);
+    // The project's posts are at the end of the list.
+    h.get_all_by_label("Shop four axes")
+        .next()
+        .unwrap()
+        .scroll_to_me();
+    h.run_steps(5);
+    h.get_all_by_label("Shop four axes")
+        .next()
+        .unwrap()
+        .click_secondary();
+    h.run_steps(3);
+    click_last(&mut h, "Delete post");
+    h.run_steps(3);
+    see_contains(&h, "linuxcnc-4x.post.toml");
+}

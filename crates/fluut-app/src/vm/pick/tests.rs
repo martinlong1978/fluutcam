@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::jobs::Jobs;
-use crate::scene::FaceKind;
+use crate::scene::{FaceGeom, FaceKind};
 use crate::session::tests::opened;
 use ToolpathTypeId as T;
 use std::sync::Arc;
@@ -299,4 +299,44 @@ fn a_refused_direction_pick_says_why_and_stays_open() {
     assert!(m.refused.is_some() && !m.done);
     assert!(m.hit_axis(&s, AxisDir::NegY).is_some());
     assert!(m.done && m.refused.is_none());
+}
+
+/// Which field of a new toolpath the picked face or edge goes into (#72).
+#[test]
+fn a_pick_seeds_the_field_that_takes_it() {
+    let j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    let scene = s.scenes.get("s1").unwrap();
+    // A flat face that faces along the tool axis, and one along it.
+    let face = |up: f64| {
+        let i = scene
+            .face_geom
+            .iter()
+            .position(|g| {
+                matches!(g, FaceGeom::Plane { normal, .. } if (normal[2].abs() - up).abs() < 1e-6)
+            })
+            .unwrap();
+        Selection::Face {
+            setup: "s1".into(),
+            face: scene.faces[i].clone(),
+        }
+    };
+    let edge = Selection::Edge {
+        setup: "s1".into(),
+        edge: scene.edge_ids[0].clone(),
+    };
+    let field = |kind, sel: &Selection| seed(&s, kind, sel).map(|(p, _)| p);
+    let (plane, wall) = (face(1.0), face(0.0));
+    assert_eq!(field(T::Pocket2d, &plane), Some("geometry.drive_faces"));
+    assert_eq!(field(T::Pocket2d, &wall), None);
+    // A contour follows a wall's foot, or a floor's loops.
+    assert_eq!(field(T::Contour2d, &wall), Some("geometry.drive_faces"));
+    assert_eq!(field(T::Contour2d, &plane), Some("geometry.drive_curves"));
+    assert_eq!(field(T::Contour2d, &edge), Some("geometry.drive_curves"));
+    assert_eq!(field(T::Parallel, &wall), Some("geometry.drive_faces"));
+    // Holes are picked by their walls, and Manual NC has no geometry.
+    assert_eq!(field(T::Drill, &plane), None);
+    assert_eq!(field(T::ManualNc, &plane), None);
+    assert_eq!(field(T::Parallel, &edge), None);
+    assert_eq!(field(T::Pocket2d, &Selection::None), None);
 }

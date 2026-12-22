@@ -536,9 +536,10 @@ impl Worker {
                 setup,
                 kind,
                 name,
+                pick,
             } => {
                 let outcome = self.change(|s| {
-                    s.add_toolpath(&setup, kind, &name)
+                    s.add_toolpath_with(&setup, kind, &name, pick)
                         .map(|id| Outcome::ToolpathAdded { id, name })
                 });
                 self.finish(&cx, outcome);

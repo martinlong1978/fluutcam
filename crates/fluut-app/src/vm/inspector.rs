@@ -14,6 +14,7 @@ use super::{Selection, fmt_num};
 use crate::jobs::Edit;
 use crate::session::Snapshot;
 use crate::text::{data, diagnostic, field_help_id, field_label, help_text, tr, tr_args};
+use crate::vm::tool_libs::ToolLibRow;
 use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::{ConstVal, DefaultRule, HeightSpec};
@@ -22,6 +23,7 @@ use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
 };
+use std::path::Path;
 
 /// How a field is edited.
 #[derive(Clone, PartialEq, Debug)]
@@ -141,6 +143,18 @@ pub enum InspectorVm {
     Setup(SetupVm),
     Toolpath(ToolpathVm),
     Body(BodyVm),
+    /// The model as a whole (#72): `(label, value)`.
+    Model(Vec<(String, String)>),
+    ToolLibrary(ToolLibRow),
+}
+
+/// Each file of the model and how many bodies it gives.
+fn model_info(s: &Snapshot) -> Vec<(String, String)> {
+    s.project
+        .geometry
+        .iter()
+        .map(|g| (data(&g.path), g.bodies.len().to_string()))
+        .collect()
 }
 
 impl BodyVm {
@@ -443,13 +457,23 @@ impl InspectorVm {
                 }
                 None => empty(),
             },
-            Selection::Setup(id) | Selection::Face { setup: id, .. } => {
+            Selection::Setup(id)
+            | Selection::Face { setup: id, .. }
+            | Selection::Edge { setup: id, .. } => {
                 match fluut_model::setup::resolve_setup(&s.project, id) {
                     Ok(st) => InspectorVm::Setup(SetupVm::new(s, &st, post)),
                     Err(_) => empty(),
                 }
             }
             Selection::Body(id) => BodyVm::new(s, id).map_or_else(empty, InspectorVm::Body),
+            Selection::Model => InspectorVm::Model(model_info(s)),
+            Selection::ToolLibrary(i) => {
+                let dir = s.path.parent().map(Path::to_path_buf).unwrap_or_default();
+                crate::vm::tool_libs::rows(&s.project, &dir, &s.warnings)
+                    .into_iter()
+                    .nth(*i)
+                    .map_or_else(empty, InspectorVm::ToolLibrary)
+            }
             Selection::None => empty(),
         }
     }

@@ -160,3 +160,12 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 - **Tests.** `every_command_acting_on_a_selection_is_on_its_context_menu` (vm) checks every command against the menu of every target, that every menu entry is in the ribbon, and that the inspector's commands are on the menu.
 
 Left as follow-ups (features, not wiring): add a toolpath from a picked face; selectable edges; tools, posts and tool libraries as selectable objects; the model as a selectable object with an inspector; fixtures (no such object); Move up and down and Detach in the inspector.
+
+## 6. Follow-ups closed (#72)
+
+- **Add from a pick.** `vm::pick::seed` names the field of the new toolpath that takes the selected face or edge, by what the type machines (floors, walls, holes, curves or any face); `Session::add_toolpath_with` puts it there in the same undo step.
+- **Edges.** `Selection::Edge` and `Target::Edge`: a click or right-click on an edge selects it. It has the commands of a face.
+- **Model.** `Selection::Model`: the Browser's Model row selects it, and it has an inspector.
+- **Tool libraries.** `Selection::ToolLibrary` and `Target::ToolLibrary`, with `Command::RemoveToolLibrary`. Tools and posts are selected in their own windows, whose rows now have menus with the buttons of their panes.
+- **Move up, Move down, Detach** are in the inspector: they change the object.
+- **Still open:** fixtures as objects, which waits for #56.

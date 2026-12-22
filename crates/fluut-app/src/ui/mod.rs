@@ -380,9 +380,11 @@ impl FluutApp {
         self.seen = s.revision;
         let valid = match &self.ui.selection {
             Selection::None => false,
-            Selection::Setup(id) | Selection::Face { setup: id, .. } => {
-                s.project.setup(id).is_some()
-            }
+            Selection::Model => true,
+            Selection::ToolLibrary(i) => *i < s.project.tool_libraries.len(),
+            Selection::Setup(id)
+            | Selection::Face { setup: id, .. }
+            | Selection::Edge { setup: id, .. } => s.project.setup(id).is_some(),
             Selection::Toolpath(id) => s.project.toolpath(id).is_some(),
             Selection::Body(id) => crate::vm::bodies::all(&s).contains(id),
         };
