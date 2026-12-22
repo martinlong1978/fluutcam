@@ -38,6 +38,8 @@ fn posts_lists_every_post_with_layer_version_axes_and_the_untested_badge() {
 fn a_built_in_post_is_read_only_and_copied_to_the_project() {
     let (mut h, dir, _) = opened_with("p_copy", false, &[]);
     open_window(&mut h);
+    click(&mut h, "RS-274/NGC G-code");
+    h.run_steps(3);
     see(
         &h,
         "Built-in posts cannot be changed. Make a copy to change it.",

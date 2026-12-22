@@ -200,6 +200,22 @@ fn first_of(out: &PostOutput, t: usize) -> Word {
     of_toolpath(out, t).remove(0)
 }
 
+/// The same on the grblHAL and FluidNC posts (#37): large angles as they
+/// stand, then the short way.
+#[test]
+fn the_grbl_family_takes_the_nearest_angle_after_a_spiral() {
+    for base in ["fluut/grblhal", "fluut/fluidnc"] {
+        let mut j = job(false);
+        continuous(&mut j);
+        j.machine.tool_change = fluut_model::machine::ToolChangeStyle::Pause;
+        let out = post(&j, &leaf_over(base, "mixins = ['fluut/mixin/rotary-a@1']"))
+            .unwrap_or_else(|e| panic!("{base}: {e}"));
+        let next = first_of(&out, 1);
+        assert!((next.a - 31320.0).abs() <= 180.0, "{base}: `{}`", next.text);
+        assert!(same_on_part(next.a, 270.0), "{base}: `{}`", next.text);
+    }
+}
+
 #[test]
 fn a_continuous_axis_takes_the_nearest_angle_after_a_spiral() {
     let out = run("", continuous, false);

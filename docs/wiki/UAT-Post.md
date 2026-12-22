@@ -1092,7 +1092,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Steps:**
   1. Click **Posts** on the Library tab.
   2. Read the list, and the details of each of "RS-274/NGC G-code" and the project's "LinuxCNC, 4 axes" (`shop/linuxcnc-4x@1`).
-- **Expected:** The list has the built-in posts (`fluut/gcode`, `fluut/grbl`, `fluut/linuxcnc`, `fluut/linuxcnc-4x`, `fluut/pathpilot`, `fluut/pathpilot-4x`, `fluut/planetcnc`) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
+- **Expected:** The list has the built-in posts ([Machines and posts](Machines-and-Posts#built-in-posts): `fluut/fluidnc`, `fluut/gcode`, `fluut/grbl`, `fluut/grblhal` and so on, the 4-axis ones too) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
 - [ ] Pass
 
 ### UAT-PST-75 A built-in post is read-only and copied
@@ -1165,6 +1165,37 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Take the line out of the machine file, post again and compare.
   5. Run `fluut calc shaft.fluut` with and without the line, and compare the time of "Small diameter".
 - **Expected:** Step 1: a warning `rotary cuts slowed to the axis limit` that names the Setup "Turn", the toolpath "Small diameter", the number of lines and 10 rev/min. Only that toolpath has it: a toolpath whose cuts never turn the axis faster than 10 rev/min has none. Step 2: the same warning in the window. Step 3: no line turns the axis faster than 10 rev/min; the `F` values are lower than the 119.3 of UAT-PST-69 and the lines are otherwise the same. Step 4: without the line, the program is as in UAT-PST-69 and has no such warning. Step 5: with the limit "Small diameter" takes about three times longer, and by the same time as the program: the cuts that turn at 30 rev/min now take three times as long.
+- [ ] Pass
+
+### UAT-PST-82 grblHAL and FluidNC drilling and offsets
+
+- **Preconditions:** A copy of the `holes` example.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/grblhal -o hal.gcode`, then the same with `--post fluut/fluidnc -o fnc.gcode`.
+  2. Read the two programs.
+  3. In the window, open the project, set the Setup's work offset list and look at the offsets offered with each of `fluut/grblhal` and `fluut/fluidnc` chosen for Post.
+- **Expected:** Step 2: `hal.gcode` drills with `G99` and `G81` (or `G83`, `G73`, `G82` as the toolpath asks) ending in `G80`; `fnc.gcode` has none of these, only `G0` and `G1` moves. The bore is moves in both. Neither has `G43`. The header names the post. Step 3: `G54` to `G59` for grblHAL, and `G54` to `G59.3` for FluidNC.
+- [ ] Pass
+
+### UAT-PST-83 Tool change with M6 and a touch off on grblHAL and FluidNC
+
+- **Preconditions:** A copy of the `holes` example, and a machine of your own (a copy of the generic router) with the default post `fluut/grblhal`.
+- **Steps:**
+  1. In the Machines window, open **Tool change** and read the choices and the note under them.
+  2. Choose **M6, semi-automatic with touch off**, save, and post.
+  3. In **Post options**, set **Stop after M6** to No, save, post again, and then set it back to its default.
+  4. Change the default post to `fluut/fluidnc` and read the note again.
+- **Expected:** Step 1: **One file per tool**, **One file with pauses** and **M6, semi-automatic with touch off**; no tool table choice. The note names `$341` and says that with 4 grblHAL ignores `M6`. Step 2: each tool change is `T<n> M6` followed by `M0 (Check T<n> is in and measured, else reset)`, with the spindle stopped before (`M5`) and started after (`M3`); there is no `G43` and no `G49`. Step 3: the `M6` lines stand without the `M0`. Step 4: the note names the `atc` section and `m6_macro`.
+- [ ] Pass
+
+### UAT-PST-84 Rotary programs on grblHAL and FluidNC
+
+- **Preconditions:** A copy of the `shaft` example. In its machine file set **Tool change** to one file with pauses.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/grblhal-4x -o hal4.gcode`, then with `--post fluut/fluidnc-4x -o fnc4.gcode`.
+  2. Read the rotary toolpaths, and the top of each program.
+  3. With the controller or its simulator, run one of them above the work (no tool).
+- **Expected:** Step 2: the rotary cuts follow `G93`, every cut has an `F`, `G94` comes back before the other moves, and the first cut after it has an `F`. `hal4.gcode` has the comment about `$376` under the header. Step 3: the controller accepts every line and the axis turns the way the Setup shows. Note the controller and its version, and report the result.
 - [ ] Pass
 
 ### UAT-PST-85 A program for Tormach PathPilot
