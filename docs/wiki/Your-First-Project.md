@@ -76,7 +76,7 @@ See [Calculate and simulate](Calculate-and-Simulate).
 
 ## 7. Choose a post
 
-Open the **Post** stage. The list starts at your machine's post, `fluut/gcode (the machine's)`. Pick the one that matches your controller; the project keeps it: `fluut/linuxcnc` for LinuxCNC, `fluut/pathpilot` for a Tormach mill, `fluut/planetcnc` for PlanetCNC, `fluut/grbl` for Grbl, `fluut/reprap` for a Duet board, `fluut/marlin` for Marlin, or `fluut/gcode` for plain G-code. (`fluut/linuxcnc-4x`, `fluut/pathpilot-4x` and `fluut/reprap-4x` are for rotary parts.)
+Open the **Post** stage. The list starts at your machine's post, `fluut/gcode (the machine's)`. Pick the one that matches your controller; the project keeps it: `fluut/linuxcnc` for LinuxCNC, `fluut/pathpilot` for a Tormach mill, `fluut/planetcnc` for PlanetCNC, `fluut/grbl` for Grbl, `fluut/reprap` for a Duet board, `fluut/marlin` for Marlin, `fluut/masso` for Masso, `fluut/centroid` for Centroid, or `fluut/gcode` for plain G-code. (`fluut/linuxcnc-4x`, `fluut/pathpilot-4x` and `fluut/reprap-4x` are for rotary parts.)
 
 ## 8. Post the G-code
 

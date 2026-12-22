@@ -400,7 +400,8 @@ in [S 05 §5.10.3].
 ## 7. Built-in library (v1)
 
 Root `fluut/gcode`; dialects `fluut/fanuc`, `fluut/haas`, `fluut/linuxcnc`, `fluut/grbl`,
-`fluut/reprap`, `fluut/marlin`, `fluut/mach3` (also Mach4/UCCNC), `fluut/masso`, `fluut/centroid`; mixins
+`fluut/reprap`, `fluut/marlin`, `fluut/mach3`, `fluut/mach4`, `fluut/uccnc`, `fluut/masso`,
+`fluut/centroid` (the whole tree is in D18, "Layer tree check"); mixins
 `rotary-a`, `atc`, `no-arcs`, `coolant-m7-m8`, `cutter-comp`. Machines:
 generic 3-axis router, generic 4-axis router, generic VMC. Each built-in post has golden output
 files for the reference suite.

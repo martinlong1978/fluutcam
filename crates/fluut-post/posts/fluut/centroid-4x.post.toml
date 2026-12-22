@@ -1,0 +1,25 @@
+# Centroid CNC12 mill with a rotary A axis along X (#40).
+format  = "fluut.post/1"
+id      = "fluut/centroid-4x"
+version = "1.0"
+name    = "Centroid CNC12, 4 axes"
+extends = "fluut/centroid@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# What was read of the manual does not say how CNC12 turns to an angle
+# beyond 360 degrees, so posting stops there. For a machine that is known to
+# turn on to such an angle, set "dialect.max_angle" = 0 (no limit) in its
+# [post_overrides].
+[dialect]
+max_angle = 360
+
+[blocks.header]
+mode  = "append"
+lines = [
+  { id = "rotary", line = ":Rotary A: it must be set as a rotary axis (Parameter 94 bit 0)" },
+]

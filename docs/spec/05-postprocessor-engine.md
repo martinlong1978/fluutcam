@@ -36,7 +36,10 @@ fluut/gcode                       RS-274/NGC core: words, modal groups, G0/G1/G2
 │  └─ fluut/reprap-4x
 ├─ fluut/marlin                   Marlin 2; one file per tool, build options off by default (#39)
 ├─ fluut/mach3                    also Mach4, UCCNC
-├─ fluut/masso
+├─ fluut/masso                    Masso G3; each mode on its own line (#40)
+│  └─ fluut/masso-4x
+├─ fluut/centroid                 Centroid CNC12: Acorn, Hickory, Oak (#40)
+│  └─ fluut/centroid-4x
 └─ …
 
 mixins (feature fragments, combinable):

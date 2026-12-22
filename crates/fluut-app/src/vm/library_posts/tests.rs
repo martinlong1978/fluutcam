@@ -76,6 +76,8 @@ fn rows_say_layer_version_axes_and_the_untested_badge() {
     assert_eq!(
         ids,
         [
+            "fluut/centroid",
+            "fluut/centroid-4x",
             "fluut/fluidnc",
             "fluut/fluidnc-4x",
             "fluut/gcode",
@@ -89,6 +91,8 @@ fn rows_say_layer_version_axes_and_the_untested_badge() {
             "fluut/mach4",
             "fluut/mach4-4x",
             "fluut/marlin",
+            "fluut/masso",
+            "fluut/masso-4x",
             "fluut/pathpilot",
             "fluut/pathpilot-4x",
             "fluut/planetcnc",
@@ -239,7 +243,7 @@ fn the_window_keeps_a_row_selected_and_fills_the_rename_field() {
     let mut w = PostsWindow::default();
     w.show();
     w.sync(&rows);
-    assert_eq!(w.selected.as_deref(), Some("fluut/fluidnc"));
+    assert_eq!(w.selected.as_deref(), Some("fluut/centroid"));
     assert_eq!(w.rename_text, "FluidNC");
     let mine = named(&rows, "shop/mine", LayerKind::Project);
     w.select(&mine.key);

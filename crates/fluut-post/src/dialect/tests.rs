@@ -831,6 +831,86 @@ fn mach_and_uccnc_accept_what_each_controller_documents() {
     }
 }
 
+/// The codes the posts for Masso and Centroid accept and refuse (#40, D18).
+#[test]
+fn masso_and_centroid_accept_what_each_controller_documents() {
+    let masso = builtin("fluut/masso");
+    let centroid = builtin("fluut/centroid");
+    for p in [&masso, &centroid] {
+        for l in ["G28 Z0", "G53 X1 Y2", "G92 X0", "G83 X1 Y1 Z-5 R2 Q1 F100"] {
+            ok(p, l);
+        }
+        for l in [
+            "G90.1",
+            "G91.1",
+            "G38.2 Z-5 F50",
+            "G43.1 Z5",
+            "G86 X1 Z-5 R2 F9",
+            "G61.1",
+            "G59.1",
+            "G97",
+            "M48",
+            "M60",
+            "%",
+        ] {
+            fault(p, l);
+        }
+    }
+    ok(&masso, "(a comment)");
+    ok(&masso, "G54.1 P100");
+    ok(&masso, "M30");
+    ok(&masso, "M2");
+    // Masso would skip each of these lines and go on with the next.
+    for l in [
+        ";a comment",
+        "G43 H1",
+        "G49",
+        "G41 D1",
+        "G41",
+        "G61",
+        "G64",
+        "G85 X1 Z-5 R2 F9",
+        "G84 X1 Z-5 R2 F9",
+        "T101 M6",
+        "T0 M6",
+        "E1",
+        "MSG Look",
+        "M10",
+        "M11",
+    ] {
+        fault(&masso, l);
+    }
+    ok(&centroid, ":a comment");
+    ok(&centroid, "M10");
+    ok(&centroid, "M11");
+    ok(&centroid, "G0 X1 ;a comment");
+    for l in [
+        "G43 H1",
+        "G49",
+        "G41 D1",
+        "G61",
+        "G64",
+        "E18",
+        "T101 M6",
+        "G85 X1 Y1 Z-5 R2 F9",
+        "G89 X1 Y1 Z-5 R2 P1 F9",
+        "G84 X1 Y1 Z-5 R2 Q1 F9",
+    ] {
+        ok(&centroid, l);
+    }
+    // M2 would start the program again, and M30 does nothing there.
+    for l in [
+        "M2",
+        "M30",
+        "(a comment)",
+        "G0 X1 :a comment",
+        "G54.1 P1",
+        "E1.5",
+    ] {
+        fault(&centroid, l);
+    }
+}
+
 /// Text in double quotes as the value of a word (#39): RepRapFirmware's
 /// `M291 P"text"`. A quote in the text is written twice.
 #[test]

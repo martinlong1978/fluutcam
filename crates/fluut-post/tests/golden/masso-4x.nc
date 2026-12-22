@@ -1,0 +1,152 @@
+(FluutCAM 0.2.0-beta.2)
+(Project: Reference suite)
+(Post: fluut/masso-4x)
+(Layers: fluut/gcode@1.10, fluut/masso@1.0, fluut/mixin/rotary-a@1.2,)
+(fluut/masso-4x@1.0)
+(Post hash:)
+(sha256:78244c09c01265b97881644f576848cbfa4a5d7ba6342331a7effc827dc9ffec)
+G21
+G17
+G40
+G80
+G90
+G94
+(Rotary A: Angular Axis must be on in the axis settings)
+(Rotary A: its travel limits must hold every angle here)
+(Setup: Top)
+G54
+(Tool: 6 mm flat)
+T1 M6
+(Check T1 is in and measured, else reset)
+M0
+S18000 M3
+M8
+(Toolpath: Profile)
+G0 X0 Y0 Z25
+G0 Z5
+G1 Z-1 F300
+G1 X10 F1200
+G1 Y10
+G1 X0 Z-2
+G17
+G3 X0.001 Y9.913 I5 J0.014
+G2 X5.001 Y14.913 I5 J0
+G3 X15 Y14.825 I5 J0
+G2 X20.044 Y19.825 I5 J0
+G2 X24.999 Y14.738 I-0.044 J-5
+G3 X34.999 Y14.695 I5 J0
+G3 X25 Y14.825 I-5 J0.043
+G2 X35 Y14.825 I5 J0
+G2 X25 Y14.825 I-5 J0
+G1 X25.037 Z-2.469
+G1 X25.147 Z-2.927
+G1 X25.327 Z-3.362
+G1 X25.573 Z-3.763
+G1 X25.879 Z-4.121
+G1 X26.237 Z-4.427
+G1 X26.638 Z-4.673
+G1 X27.073 Z-4.853
+G1 X27.531 Z-4.963
+G1 X28 Z-5
+G1 Y14.862 Z-5.469
+G1 Y14.972 Z-5.927
+G1 Y15.152 Z-6.362
+G1 Y15.398 Z-6.763
+G1 Y15.704 Z-7.121
+G1 Y16.062 Z-7.427
+G1 Y16.464 Z-7.673
+G1 Y16.898 Z-7.853
+G1 Y17.356 Z-7.963
+G1 Y17.825 Z-8
+G3 X28.01 Y17.815 I0.01 J0
+G2 X28.086 Y35.269 I2000 J0.019
+G2 X36.086 Y35.269 Z-8.5 I4 J0
+G2 X28.086 Y35.269 Z-9 I-4 J0
+G2 X36.086 Y35.269 Z-9.5 I4 J0
+G2 X28.086 Y35.269 Z-10 I-4 J0
+G1 X12.001 Y3 Z-4
+G1 X0
+G1 X1.234 Y2.675
+G1 X1.235 Y-0.001
+G0 Z5
+M9
+M5
+(Tool: 5 mm drill)
+T2 M6
+(Check T2 is in and measured, else reset)
+M0
+S2500 M3
+M8
+(Toolpath: Holes)
+G0 X50 Y0 Z25
+G0 Z2
+G99 G81 X50 Y0 Z-6 R2 F150
+X60
+G80
+G0 X70 Y0 Z2
+G99 G83 X70 Y0 Z-6 R2 Q2.5
+X80
+G80
+G0 X90 Y0 Z2
+G99 G73 X90 Y0 Z-6 R2 Q2
+G80
+G0 X100 Y0 Z2
+G99 G82 X100 Y0 Z-6 R2 P500
+G80
+G0 X110 Y0 Z2
+G1 Z-6
+G1 Z2
+G0 X120
+G1 Z-6
+G1 Z2
+G0 Z25
+M9
+M5
+(Tool: 6 mm flat)
+T1 M6
+(Check T1 is in and measured, else reset)
+M0
+S20000 M3
+M7
+(Toolpath: Finish)
+G0 X0 Y0 Z25
+(Note: Check clamps)
+M1
+S20000 M3
+G0 X0 Y20 Z5
+G1 Z-0.5 F400
+G1 X20 F1500
+G4 P2000
+G0 X20 Y20 Z25
+M0
+(Setup: Side)
+G55
+G0 Z30
+G0 A90
+S20000 M3
+(Toolpath: Side pocket)
+G0 X0 Y0 Z25
+G0 X5 Y5 Z2
+G1 Z-1 F400
+G1 X15 F1500
+G1 Y10
+G0 Z25
+(Setup: Wrap)
+G56
+G0 Z30
+M9
+(Toolpath: Wrap)
+G0 X0 Y0 Z30 A0
+G0 Z15
+G1 Z10 F300
+G93
+G1 A90 F63.7
+G1 A180 F63.7
+G1 A270 F63.7
+G1 A360 F63.7
+G1 X10 A450 F53.7
+G1 X20 A540 F53.7
+G94
+G0 Z30
+M5
+M30
