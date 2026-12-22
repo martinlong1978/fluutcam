@@ -80,9 +80,12 @@ fn rows_say_layer_version_axes_and_the_untested_badge() {
             "fluut/grbl",
             "fluut/linuxcnc",
             "fluut/linuxcnc-4x",
+            "fluut/marlin",
             "fluut/pathpilot",
             "fluut/pathpilot-4x",
             "fluut/planetcnc",
+            "fluut/reprap",
+            "fluut/reprap-4x",
             "shop/mine"
         ]
     );

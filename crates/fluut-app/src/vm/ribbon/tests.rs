@@ -1080,9 +1080,12 @@ fn the_list_of_posts_starts_with_the_machines() {
             "fluut/grbl",
             "fluut/linuxcnc",
             "fluut/linuxcnc-4x",
+            "fluut/marlin",
             "fluut/pathpilot",
             "fluut/pathpilot-4x",
-            "fluut/planetcnc"
+            "fluut/planetcnc",
+            "fluut/reprap",
+            "fluut/reprap-4x"
         ]
     );
     assert!(l[1..].iter().all(|(_, on, _)| !on));

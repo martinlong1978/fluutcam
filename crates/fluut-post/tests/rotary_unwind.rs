@@ -357,32 +357,31 @@ fn a_later_file_of_a_split_program_starts_at_the_right_angle() {
     }
 }
 
-/// Tormach does not say what PathPilot does with an angle beyond 360
-/// degrees (D18), so a spiral is refused (#36). On a machine that is known
+/// Tormach and Duet do not say what the controller does with an angle beyond
+/// 360 degrees (D18), so a spiral is refused (#36, #39). On a machine that is known
 /// to take such angles, a post without the limit goes the short way after
 /// it, as LinuxCNC's does, and splits the program as well.
 #[test]
-fn pathpilot_refuses_a_spiral_until_its_limit_is_lifted() {
-    let mut j = job(false);
-    continuous(&mut j);
-    let e = post(&j, &leaf_over("fluut/pathpilot-4x", "")).unwrap_err();
-    let e = e.to_string();
-    assert!(
-        e.contains("A turns beyond 360 degrees") && e.contains("dialect.max_angle"),
-        "{e}"
-    );
-    assert!(e.contains("Wrap") && e.contains("A450"), "{e}");
-    for split in ["", "[output]\nmax_file_size = 450"] {
-        let cp = leaf_over(
-            "fluut/pathpilot-4x",
-            &format!("[dialect]\nmax_angle = 0\n{split}"),
+fn a_spiral_is_refused_until_the_known_angle_is_lifted() {
+    for base in ["fluut/pathpilot-4x", "fluut/reprap-4x"] {
+        let mut j = job(false);
+        continuous(&mut j);
+        let e = post(&j, &leaf_over(base, "")).unwrap_err();
+        let e = e.to_string();
+        assert!(
+            e.contains("A turns beyond 360 degrees") && e.contains("dialect.max_angle"),
+            "{e}"
         );
-        let out = post(&j, &cp).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(out.files.len() > 1, !split.is_empty());
-        let next = first_of(&out, 1);
-        assert!(same_on_part(next.a, 270.0), "`{}`", next.text);
-        for p in words(&out).windows(2) {
-            assert!((p[1].a - p[0].a).abs() <= 180.0, "`{}`", p[1].text);
+        assert!(e.contains("Wrap") && e.contains("A450"), "{e}");
+        for split in ["", "[output]\nmax_file_size = 450"] {
+            let cp = leaf_over(base, &format!("[dialect]\nmax_angle = 0\n{split}"));
+            let out = post(&j, &cp).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(out.files.len() > 1, !split.is_empty());
+            let next = first_of(&out, 1);
+            assert!(same_on_part(next.a, 270.0), "`{}`", next.text);
+            for p in words(&out).windows(2) {
+                assert!((p[1].a - p[0].a).abs() <= 180.0, "`{}`", p[1].text);
+            }
         }
     }
 }

@@ -1,0 +1,219 @@
+# RepRapFirmware 3.5 or later on a Duet board, for a mill or a router (#39;
+# D18, from the Duet G-code dictionary and the firmware's source). A 3D
+# printer firmware that also runs CNC machines: several codes that other
+# controllers read as a stop, a coolant or a cycle do something else here,
+# and the dialect below refuses them.
+format  = "fluut.post/1"
+id      = "fluut/reprap"
+version = "1.0"
+name    = "RepRapFirmware 3 (Duet)"
+extends = "fluut/gcode@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# At most 256 characters in a line, with its end.
+[output]
+extension       = "gcode"
+max_line_length = 255
+
+# A semicolon starts a comment in every mode of the firmware; parentheses
+# only in CNC mode, so they are not used. The firmware looks at the first
+# words of a comment for a slicer's notes, such as "layer": FluutCAM's own
+# words come first, so a name is never read so.
+[comments]
+styles = ["semicolon"]
+
+# In CNC mode a rapid (G0) runs at the axes' highest speed. In the mode for
+# 3D printing, where a board starts, it runs at the last feed.
+[options.cnc_mode]
+type    = "bool"
+default = true
+label   = "Switch to CNC mode"
+help    = "Start each program with M453, which puts the firmware in CNC mode. Without CNC mode, a rapid can run at the feed of the last cut. Turn this off only if the board's config.g selects the mode and M453 must not be sent again."
+
+# M3 without P starts the spindle of the selected tool, and is an error
+# where no tool is selected: the spindle would stay off. So the number is
+# always written. M5 is written with and without it: the dictionary gives
+# M5 no number, and says that it stops the spindle of the selected tool.
+[options.spindle_number]
+type    = "number"
+default = 0
+min     = 0
+label   = "Spindle number"
+help    = "The spindle the programs start and stop, as M950 R numbers it in the board's config.g. Most machines have one, number 0."
+
+# T runs the tool change macros of config.g. Without them, or for a tool that
+# config.g does not define, the firmware goes on and nothing is changed.
+[options.stop_after_tool_change]
+type    = "bool"
+default = true
+label   = "Stop after each tool change"
+help    = "With the tool table style: after each T command, wait with a message until you confirm the tool. T only runs the macros tfree, tpre and tpost. If they are missing, no tool is changed, and the program would cut on with the old one. Turn this off only for a tool changer whose macros you have tested."
+
+# No tool length code: a tool's offsets (G10 L1) are applied when T selects
+# it.
+[tool_length]
+method            = "none"
+m6_applies_length = true
+
+[tool_change]
+styles  = ["one_file_per_tool", "pause", "m6_tool_table"]
+m6_note = "RepRapFirmware has no M6: the program writes T and the number, which runs the macros tfree, tpre and tpost and applies the tool's offsets. Define each tool with M563, and set its length with G10 L1, before you use this style. The program stops after each change until you confirm the tool (a post option)."
+
+# G53 moves in machine coordinates. Z zero is often the table on a Duet
+# machine, so the retract uses G53 only where the machine gives its Z travel.
+[machine_moves]
+g53         = true
+needs_z_top = true
+
+# G28 homes the axes and G30 probes: neither is a park.
+[park]
+g28    = "none"
+g30    = "none"
+method = "none"
+
+# From 3.6.2, the job stops at an arc whose start and end are not equally far
+# from its centre, by more than 0.0022 mm (0.00022 in). An arc that misses
+# this tolerance gets more decimals.
+[arcs]
+radius_tolerance = 0.0015
+
+[helix]
+planes = ["XY", "XZ", "YZ"]
+
+[path_control]
+codes     = []
+tolerance = "none"
+
+# M7, M8 and M9 are not built in. They work only where the board has macros
+# of that name: such a machine sets, in its post_overrides,
+# "coolant.kinds" = ["flood", "mist"] and
+# "dialect.add_m_codes" = ["M7", "M8", "M9"].
+[coolant]
+kinds = []
+
+# M1 ends the job, as M0 and M2 do: an optional stop is written as a stop.
+[optional_stop]
+method = "stop"
+
+# Changed from the root's lists. Refused, since they do something else here
+# or nothing: M0 and M1 (they end the job), M30 (it deletes a file), G92 (it
+# moves the zero and counts the axis as homed), M48 (it tests a probe), and
+# G40, G49, G80, M7 to M9, M49 and M60 (not built in). Added: M42 (an
+# output), M98 (a macro), M226 (a pause), M291 (a message), M400 (wait for
+# the moves) and M453 (CNC mode). A dwell's P is whole milliseconds, so
+# `G4 P0.5` is refused.
+[dialect]
+remove_g_codes       = ["G40", "G49", "G80", "G87", "G88", "G89", "G92", "G92.1", "G92.2", "G92.3"]
+remove_m_codes       = ["M0", "M1", "M7", "M8", "M9", "M30", "M48", "M49", "M60"]
+add_m_codes          = ["M42", "M98", "M226", "M291", "M400", "M453"]
+remove_words         = ["Q", "H", "D"]
+remove_integer_words = ["D", "H", "O"]
+add_integer_words    = ["P"]
+quoted_strings       = true
+
+[blocks.header]
+lines = [
+  { id = "units", line = "[UNITS]" },
+  { id = "cnc_mode", when = "option.cnc_mode", line = "M453" },
+  { id = "modes", line = "G17 G90 G94" },
+]
+
+# M2 ends the job and runs stop.g. M30 would delete a file.
+[blocks.program_end]
+lines = [{ id = "end", line = "M2" }]
+
+[blocks.setup_start]
+lines = [";Setup: [SETUP_NAME]", "[WORK_OFFSET]"]
+
+[blocks.toolpath_start]
+lines = [";Toolpath: [TOOLPATH_NAME]"]
+
+# M291 S3 shows a message on Duet Web Control and on a PanelDue, and holds
+# the program until someone presses OK; Cancel ends the job. It does not wait
+# for the moves before it, so M400 does.
+[blocks.tool_pause]
+lines = [
+  { id = "wait", line = "M400" },
+  { id = "stop", line = 'M291 P"Change to T[T]: [TOOLNAME]" R"Tool change" S3' },
+]
+
+# X1 Y1 Z1 shows the jog buttons with the message. G10 L20 then sets Z zero
+# of the work offset in use where the tool stands.
+[blocks.tool_probe]
+lines = [
+  { id = "prompt", line = 'M291 P"Jog T[T] down to Z zero, then press OK: [TOOLNAME]" R"Set Z zero" S3 X1 Y1 Z1' },
+  { id = "wait", line = "M400" },
+  { id = "set_z", line = "G10 L20 Z0" },
+  { id = "retract", line = "G0 Z[ZH]" },
+]
+
+[blocks.tool_change]
+lines = [
+  { id = "comment", line = ";Tool: [TOOLNAME]" },
+  { id = "change", line = "T[T]" },
+  { id = "wait", when = "option.stop_after_tool_change", line = "M400" },
+  { id = "stop", when = "option.stop_after_tool_change", line = 'M291 P"Check that T[T] is in the spindle: [TOOLNAME]" R"Tool change" S3' },
+]
+
+[blocks.spindle_on]
+lines = [{ id = "on", line = "M3 P[option.spindle_number] [S]" }]
+
+[blocks.spindle_off]
+lines = [
+  { id = "off_number", line = "M5 P[option.spindle_number]" },
+  { id = "off", line = "M5" },
+]
+
+# G4 P in milliseconds.
+[words.DWELL_MS]
+decimals = 0
+
+[blocks.dwell]
+lines = [{ id = "dwell", line = "G4 P[DWELL_MS]" }]
+
+[blocks.manual_nc]
+lines = [
+  { id = "stop_wait", when = "marker.kind == 'stop'", line = "M400" },
+  { id = "stop", when = "marker.kind == 'stop'", line = 'M291 P"Press OK to go on" R"Stop" S3' },
+  { id = "comment", when = "marker.kind == 'comment'", line = ";Note: [COMMENT]" },
+  { id = "pass_through", when = "marker.kind == 'pass_through'", line = "[COMMENT]" },
+  { id = "dwell", when = "marker.kind == 'dwell'", line = "G4 P[DWELL_MS]" },
+]
+
+# No canned cycles: they are expanded into moves.
+[blocks.cycle_drill]
+mode = "remove"
+
+[blocks.cycle_spot]
+mode = "remove"
+
+[blocks.cycle_peck]
+mode = "remove"
+
+[blocks.cycle_chip_break]
+mode = "remove"
+
+[blocks.cycle_ream]
+mode = "remove"
+
+[blocks.cycle_bore]
+mode = "remove"
+
+[blocks.cycle_point]
+mode = "remove"
+
+[blocks.cycle_end]
+mode = "remove"
+
+[blocks.cutter_comp_left]
+mode = "remove"
+
+[blocks.cutter_comp_right]
+mode = "remove"
+
+[blocks.cutter_comp_off]
+mode = "remove"
