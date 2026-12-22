@@ -29,6 +29,10 @@ mod grbl_family;
 #[path = "families/mach.rs"]
 mod mach_family;
 
+/// The Masso and Centroid posts (#40).
+#[path = "families/masso.rs"]
+mod masso_family;
+
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
 
@@ -88,7 +92,8 @@ fn golden_job(
 /// The warnings each post gives on the reference program: none, except the
 /// grbl family, which has no mist coolant by default, grbl and FluidNC,
 /// which ignore M1, and UCCNC, whose M1 always stops (#83). RepRapFirmware
-/// has no coolant codes, and its M1 ends the job (#39).
+/// has no coolant codes, and its M1 ends the job (#39). Masso's arcs and
+/// helixes are in the XY plane only (#40).
 fn fallbacks(id: &str) -> Vec<WarningKind> {
     let mist = WarningKind::CoolantDropped;
     let stops = WarningKind::OptionalStopsAsStops;
@@ -99,6 +104,7 @@ fn fallbacks(id: &str) -> Vec<WarningKind> {
         }
         "fluut/grblhal" | "fluut/grblhal-4x" => vec![mist],
         "fluut/uccnc" | "fluut/uccnc-4x" => vec![stops],
+        "fluut/masso" | "fluut/masso-4x" => vec![WarningKind::ArcsAsLines],
         _ => Vec::new(),
     }
 }
@@ -956,6 +962,7 @@ fn a_tap_is_refused_where_the_post_has_no_tapping_cycle() {
         "fluut/uccnc",
         "fluut/reprap",
         "fluut/marlin",
+        "fluut/masso",
     ] {
         let (cp, job) = reference(&s, id, tapping);
         let e = post(&job, &cp).unwrap_err().to_string();
@@ -1063,6 +1070,10 @@ fn inch_programs() {
         "mach4-4x",
         "reprap",
         "reprap-4x",
+        "masso",
+        "masso-4x",
+        "centroid",
+        "centroid-4x",
     ] {
         let mut s = builtin_store();
         let id = format!("test/{parent}-inch");

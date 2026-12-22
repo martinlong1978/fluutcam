@@ -660,7 +660,8 @@ pub struct Spindle {
     pub max_rpm: f64,
     /// M0 and M1 stop the spindle too (Mach4), or the controller's
     /// documentation does not say that they leave it on (#38): the program
-    /// starts it again after a stop, with the start delay.
+    /// starts it again after a stop, with the start delay, before the next
+    /// move; not where it switches the spindle off first.
     pub restart_after_stop: bool,
 }
 
@@ -868,6 +869,8 @@ pub struct MachineMoves {
     /// work coordinates, with a warning. Without it, a machine that does not
     /// give its travel retracts to machine zero.
     pub needs_z_top: bool,
+    /// G53 is a rapid move of its own, written without G0 (Centroid, #40).
+    pub g53_alone: bool,
 }
 
 /// A probing cycle to a touch plate: the re-probe of a pause, where the
@@ -1183,6 +1186,11 @@ pub struct Dialect {
     /// whose documentation does not say what it does with a larger one
     /// (#36): posting stops there.
     pub max_angle: f64,
+    /// The first and the last number of the tools in the spindle, where the
+    /// controller gives the others another meaning (Masso, #40: T0 and the
+    /// numbers above 100 are lasers and other heads). A `T` outside them
+    /// stops posting. Unset for no limit.
+    pub tool_numbers: Option<[u32; 2]>,
     /// A line of `%` alone, for a post that writes it from its own blocks
     /// (`program.percent` declares it where the engine writes it).
     pub percent: bool,

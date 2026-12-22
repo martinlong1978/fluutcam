@@ -683,6 +683,18 @@ fn the_builtin_posts_declare_their_controllers_offsets() {
     for id in ["fluut/uccnc", "fluut/uccnc-4x"] {
         assert_eq!(load_builtin(id).work_offsets.list(), nine[..6], "{id}");
     }
+    // Masso G3 has G54.1 P1 to P100, and Centroid E1 to E18 (#40, D18).
+    for (id, first, last, beyond) in [
+        ("fluut/masso", "G54.1 P1", "G54.1 P100", "G54.1 P101"),
+        ("fluut/masso-4x", "G54.1 P1", "G54.1 P100", "G54.1 P0"),
+        ("fluut/centroid", "E1", "E18", "E19"),
+        ("fluut/centroid-4x", "E1", "E18", "G54.1 P1"),
+    ] {
+        let w = load_builtin(id).work_offsets;
+        assert_eq!(w.codes, nine[..6], "{id}");
+        assert!(w.find(first).is_some() && w.find(last).is_some(), "{id}");
+        assert!(w.find(beyond).is_none(), "{id}: {beyond}");
+    }
     // Grbl 1.1 has six (D18).
     assert_eq!(load_builtin("fluut/grbl").work_offsets.list(), nine[..6]);
 }
