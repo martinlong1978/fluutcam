@@ -14,6 +14,9 @@
 //! - **Machine:** cutting and rapid feed limits; machine definitions have no
 //!   acceleration yet, so none is used.
 
+mod faces;
+
+use faces::ModelFaces;
 use fluut_cam::cutter::solve::SolveStats;
 use fluut_cam::cutter::{BuildOptions, Cutter, DropOptions, QueryGeometry, Seeding, drop};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
@@ -22,6 +25,7 @@ use fluut_model::Diagnostic;
 use fluut_model::machine::Machine;
 use fluut_model::resolve::resolve;
 use fluut_model::tools::{Tool as ModelTool, ToolShape};
+use fluut_sim::faces::PartFaces;
 use fluut_sim::{
     Assembly, Check, Clearance, Feeds, Kinematics, Part, Simulation, Tool, TurnedPart,
 };
@@ -179,13 +183,23 @@ impl DropPart {
 #[derive(Debug)]
 pub struct TurningPart<'a> {
     geometry: &'a SetupGeometry,
+    faces: ModelFaces<'a>,
 }
 
 impl<'a> TurningPart<'a> {
     /// `None` when the bodies cannot be turned.
     pub fn new(g: &'a SetupGeometry) -> Option<TurningPart<'a>> {
         SetupGeometry::transformed(&g.bodies, &turn_x(FRAC_PI_2)).ok()?;
-        Some(TurningPart { geometry: g })
+        Some(TurningPart {
+            geometry: g,
+            faces: ModelFaces::new(g),
+        })
+    }
+
+    /// The warning `sim.face.unchecked` that names the faces `sim` did not
+    /// check, and why (#128).
+    pub fn unchecked(&self, sim: &Simulation) -> Option<Diagnostic> {
+        self.faces.unchecked(sim.faces.as_ref()?)
     }
 }
 
@@ -199,6 +213,10 @@ impl TurnedPart for TurningPart<'_> {
             SetupGeometry::transformed(&self.geometry.bodies, &turn_x(theta))
                 .map_or_else(|_| DropPart::empty(), |g| DropPart::new(&g)),
         )
+    }
+
+    fn faces(&self) -> &dyn PartFaces {
+        &self.faces
     }
 }
 

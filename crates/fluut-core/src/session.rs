@@ -1409,6 +1409,7 @@ impl Session {
         }
         // A rotary part is checked along the radius at every angle (D11 §5).
         let (part, turning);
+        let mut turned = None;
         let against = if rotary {
             turning = crate::sim::TurningPart::new(&fr.geometry).ok_or_else(|| {
                 err(
@@ -1416,6 +1417,7 @@ impl Session {
                     format!("Setup `{setup}`: the bodies cannot be turned about the rotary axis"),
                 )
             })?;
+            turned = Some(&turning);
             fluut_sim::Against::Around(&turning)
         } else {
             part = DropPart::new(&fr.geometry);
@@ -1432,6 +1434,8 @@ impl Session {
         .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
         let mut diagnostics = crate::sim::diagnostics(&sim);
         diagnostics.append(&mut notes);
+        // A clean result must not hide a face that was not checked (#128).
+        diagnostics.extend(turned.and_then(|t| t.unchecked(&sim)));
         if sim.dropped > 0 {
             diagnostics.push(Diagnostic::warning(
                 "sim.findings.dropped",

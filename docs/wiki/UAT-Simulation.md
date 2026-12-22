@@ -310,9 +310,28 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
 
 ### UAT-SIM-31 The middle of an arc meets a clamp
 
-- **Preconditions:** A copy of `flipside`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [26, 3, 0], max = [27, 4, 8.7] }]` under the `zero` line of Setup `s1`. Open it and calculate all.
+- **Preconditions:** A copy of `flipside`. Add `fixtures = [{ kind = "clamp", min = [26, 3, 0], max = [27, 4, 8.7] }]` under the `zero` line of Setup `s1`. A command prompt in its folder. (The window does not list fixtures yet.)
 - **Steps:**
-  1. Select Setup `s1` and click **Simulate**. Open the **Findings** list.
-  2. Click the finding on "Top pocket" and look at the place from above.
-- **Expected:** Step 1: "Top pocket" has the error `sim.fixture`, "the tool meets the clamp at ...", and it ends with "segment 2". Segment 2 is the first turn of the helix the tool goes in on. It starts and ends at Y -0.6, away from the clamp; only its middle meets it. Step 2: the place is on that turn, beside the clamp.
+  1. Run `fluut sim flipside.fluut`.
+  2. Change the clamp to `min = [26, 23, 0], max = [27, 24, 8.7]` and run it again.
+- **Expected:** Step 1: "Top pocket" has the error `sim.fixture`, "the tool meets the clamp at ...", and it ends with "segment 2". Segment 2 is the first turn of the helix the tool goes in on. It starts and ends at Y -0.6, away from the clamp; only its middle meets it. Step 2: no `sim.fixture`.
+- [ ] Pass
+
+### UAT-SIM-32 A gouge beside the wall of a deep slot
+
+- **Preconditions:** A model of a round bar, Ø20 and 40 mm long, with a slot along its whole length, 4 mm wide, its floor 5 mm from the axis, halfway between the top and a side (45°). A rotary Setup on its axis with a stock of radius 10, a **Rotary roughing** or an engraving along the slot with an Ø4 flat tool to the floor, everything calculated.
+- **Steps:**
+  1. Simulate the Setup.
+  2. Add a cut along the slot with an Ø0.8 flat tool, 1.5 mm to one side of the slot's middle and 0.3 mm below its floor. Calculate and simulate.
+  3. Click the finding.
+- **Expected:** Step 1: no gouge. Step 2: a gouge of about 0.3 mm on the new toolpath. Step 3: the view goes to the floor of the slot, beside its wall.
+- [ ] Pass
+
+### UAT-SIM-33 Faces that were not checked are named
+
+- **Preconditions:** A copy of `shaft`, with `length = 50` instead of `length = 82` in the `stock` line of its Setup. A command prompt in its folder.
+- **Steps:**
+  1. Run `fluut sim shaft.fluut --error 0.2`.
+  2. Set the length back to `82` and run it again.
+- **Expected:** Step 1: the warning `sim.face.unchecked`, "2 of the part's 12 faces are not checked for gouges and rest; they are outside the stock: f-354.2, f-354.11". Step 2: no such warning.
 - [ ] Pass

@@ -6,9 +6,19 @@
 use super::*;
 use crate::mesh::{GOUGE, OFF, REST, WITHIN};
 use crate::run::Against;
+use crate::verify::around::faces::PartFaces;
 use crate::verify::{Part, TurnedPart, angle_count, quarter};
 use fluut_geom::Point3;
 use fluut_path::{AxisPos, FeedRef, MotionInfo, Pass, PassKind, Segment};
+use glam::DVec2;
+use solid::{Piece, Solid};
+use std::f64::consts::TAU;
+
+mod slots;
+mod solid;
+
+/// A part by its top in each view, with the faces it has.
+struct Faced<P>(P, Solid);
 
 /// Stock: a cylinder of radius 10 on X from 0 to 40.
 const STOCK: Stock = Stock::Cylinder {
@@ -113,9 +123,37 @@ impl Part for Turned {
     }
 }
 
-impl TurnedPart for Turned {
+/// [`Turned`] with its faces: the two cylinders, the shoulder and the ends.
+fn turned_part() -> Faced<Turned> {
+    let arc = |r: f64, x| Piece::Arc {
+        r,
+        t: (0.0, TAU),
+        x,
+    };
+    let (a, b) = (arc(8.0, (1.2, 20.0)), arc(6.0, (20.0, 38.8)));
+    let end = |x: f64, out: f64, of: &Piece, r: f64| Piece::End {
+        x,
+        out,
+        of: vec![of.clone()],
+        r,
+    };
+    let ends = [
+        end(1.2, -1.0, &a, 0.0),
+        end(20.0, 1.0, &a, 6.0),
+        end(38.8, 1.0, &b, 0.0),
+    ];
+    let mut p = vec![a, b];
+    p.extend(ends);
+    Faced(Turned, Solid::new(p))
+}
+
+impl TurnedPart for Faced<Turned> {
     fn turned(&self, _: f64) -> Box<dyn Part + '_> {
         Box::new(Turned)
+    }
+
+    fn faces(&self) -> &dyn PartFaces {
+        &self.1
     }
 }
 
@@ -149,7 +187,8 @@ fn simulate(r6: f64, part: bool) -> Simulation {
         program("t1", &a, Tool::ball(BALL)),
         program("t2", &b, Tool::ball(BALL)),
     ];
-    let against = part.then_some(Against::Around(&Turned));
+    let whole = turned_part();
+    let against = part.then_some(Against::Around(&whole));
     Simulation::run_against(STOCK, None, &progs, &rotary(0.4), against, &Quiet).unwrap()
 }
 
@@ -308,6 +347,7 @@ impl Monitor for Late {
 #[test]
 fn progress_covers_every_angle_and_cancel_stops_it() {
     let a = turn(8.0, 16.0, 8.0, 2.0);
+    let part = turned_part();
     let progs = [program("t1", &a, Tool::ball(BALL))];
     let st = rotary(0.5);
     let seen = Seen::default();
@@ -316,7 +356,7 @@ fn progress_covers_every_angle_and_cancel_stops_it() {
         None,
         &progs,
         &st,
-        Some(Against::Around(&Turned)),
+        Some(Against::Around(&part)),
         &seen,
     )
     .unwrap();
@@ -330,8 +370,8 @@ fn progress_covers_every_angle_and_cancel_stops_it() {
         angles.is_multiple_of(4) && std::f64::consts::TAU * 10.0 / angles as f64 <= 0.5,
         "{angles}"
     );
-    // Then the rows of the four quarter views' gouge check.
-    let rows = angles + 2 * (d.grids[2].nv + d.grids[0].nv) as u64;
+    // Then the rows of the four quarter views' gouge check, and the faces.
+    let rows = angles + 2 * (d.grids[2].nv + d.grids[0].nv) as u64 + 5;
     assert_eq!(total, s.chords.len() as u64 + rows);
     // Cancelled part way through the angles.
     let late = Late(AtomicU64::new(0), s.chords.len() as u64 + rows / 2);
@@ -340,7 +380,7 @@ fn progress_covers_every_angle_and_cancel_stops_it() {
         None,
         &progs,
         &st,
-        Some(Against::Around(&Turned)),
+        Some(Against::Around(&part)),
         &late,
     );
     assert_eq!(r.err(), Some(Cancelled));
@@ -409,10 +449,30 @@ impl Part for Plate {
     }
 }
 
-impl TurnedPart for Plate {
+impl TurnedPart for Faced<Plate> {
     fn turned(&self, theta: f64) -> Box<dyn Part + '_> {
-        Box::new(Plate(self.0 + theta))
+        Box::new(Plate(self.0.0 + theta))
     }
+
+    fn faces(&self) -> &dyn PartFaces {
+        &self.1
+    }
+}
+
+/// The unturned [`Plate`] with its faces.
+fn plate() -> Faced<Plate> {
+    // Round it with the outside on the right hand.
+    let p = [(-2.0, -9.0), (2.0, -9.0), (2.0, -8.0), (-2.0, -8.0)].map(DVec2::from);
+    let of = |x| {
+        (0..4)
+            .map(|i| Piece::Wall {
+                a: p[i],
+                b: p[(i + 1) % 4],
+                x,
+            })
+            .collect()
+    };
+    Faced(Plate(0.0), Solid::prism(of, (1.2, 38.8)))
 }
 
 #[test]
@@ -446,7 +506,7 @@ fn a_part_on_the_far_side_is_no_gouge_under_a_cut_on_this_side() {
         None,
         &progs,
         &rotary(0.4),
-        Some(Against::Around(&Plate(0.0))),
+        Some(Against::Around(&plate())),
         &Quiet,
     )
     .unwrap();
@@ -497,13 +557,26 @@ impl Part for Slotted {
     }
 }
 
-impl TurnedPart for Slotted {
+impl TurnedPart for Faced<Slotted> {
     fn turned(&self, theta: f64) -> Box<dyn Part + '_> {
         Box::new(Slotted {
-            alpha: self.alpha,
-            theta: self.theta + theta,
+            alpha: self.0.alpha,
+            theta: self.0.theta + theta,
         })
     }
+
+    fn faces(&self) -> &dyn PartFaces {
+        &self.1
+    }
+}
+
+/// [`Slotted`] with its slot at `deg`, with its faces.
+fn slotted_part(deg: f64) -> Faced<Slotted> {
+    let alpha = deg.to_radians();
+    Faced(
+        Slotted { alpha, theta: 0.0 },
+        Solid::slotted(10.0, alpha, SLOT, None),
+    )
 }
 
 /// A flat Ø4 along X through the stock at A = `deg`, its tip `r` from the
@@ -526,10 +599,7 @@ fn slot(deg: f64, r: f64) -> ToolpathResult {
 fn slotted(deg: f64, r: f64) -> Simulation {
     let t = slot(deg, r);
     let progs = [program("t1", &t, Tool::flat(SLOT.0))];
-    let part = Slotted {
-        alpha: deg.to_radians(),
-        theta: 0.0,
-    };
+    let part = slotted_part(deg);
     Simulation::run_against(
         STOCK,
         None,
@@ -635,10 +705,7 @@ fn grooved(deg: f64, across: f64) -> Simulation {
         program("t1", &t, Tool::flat(SLOT.0)),
         program("t2", &g, Tool::flat(0.4)),
     ];
-    let part = Slotted {
-        alpha: deg.to_radians(),
-        theta: 0.0,
-    };
+    let part = slotted_part(deg);
     Simulation::run_against(
         STOCK,
         None,

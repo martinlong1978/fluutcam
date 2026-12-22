@@ -45,6 +45,7 @@ pub use stock::Stock;
 pub use sweep::Sweep;
 pub use time::{Feeds, Kinematics};
 pub use tool::{Pose, Tool};
+pub use verify::around::faces;
 pub use verify::{
     ClearCache, Clearance, Part, PartHeights, RadialHeights, Rest, TurnedPart, angle_count,
     index_turn, quarter,
