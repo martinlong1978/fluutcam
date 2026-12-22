@@ -583,7 +583,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Set the index angle of the Setup "Top" to 45°. The walls of the block now lean over.
   2. Add a **3D pocket** toolpath with the 6 mm flat tool and a step-down of 3 mm, and calculate it.
   3. Simulate the Setup.
-  4. Do steps 2 and 3 with a **3D optimised load** toolpath in place of the 3D pocket.
+  4. Do steps 2 and 3 with a **3D optimised load** toolpath in place of the 3D pocket, with an optimal load of 1.5 mm. It takes a minute or two to calculate.
   5. Repeat steps 1 to 3 at 30° and at 60°.
 - **Expected:** The simulation reports no gouge at any angle. The material under the leaning walls is left standing: the tool goes past the lowest edge that hangs over it, not in below it. The 3D pocket may show "part of a level is narrower than the tool, or lies under an overhang, and is left uncut".
 - [ ] Pass
