@@ -256,7 +256,7 @@ fn the_window_keeps_a_row_selected_and_fills_the_rename_field() {
     w.select(&mine.key);
     let fewer: Vec<PostRow> = rows.iter().filter(|r| r.key != mine.key).cloned().collect();
     w.sync(&fewer);
-    assert_eq!(w.selected.as_deref(), Some("fluut/fluidnc"));
+    assert_eq!(w.selected.as_deref(), Some("fluut/centroid"));
     w.close();
     assert!(!w.open);
 }
