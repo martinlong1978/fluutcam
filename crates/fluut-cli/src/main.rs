@@ -68,6 +68,7 @@ use fluut_core::settings::{Settings, settings_path};
 use fluut_core::update::{self, Channel, Outcome, UpdateError};
 use fluut_core::{JobReport, JobState, PostOptions, Session, Targets, post_files};
 use fluut_model::{DefStore, Diagnostic, Severity};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -441,7 +442,17 @@ fn open(a: &Args) -> Result<Session, ExitCode> {
     }
 }
 
-fn report(s: &Session, r: &JobReport) {
+/// The machining time of every toolpath that has one, worked out at once.
+fn times(s: &mut Session) -> BTreeMap<String, f64> {
+    let graph = s.graph();
+    let setups = s.project.setups.iter();
+    let ids: Vec<String> = setups
+        .flat_map(|x| x.toolpaths.iter().map(|t| t.id.clone()))
+        .collect();
+    s.time_estimates(&graph, &ids.iter().map(String::as_str).collect())
+}
+
+fn report(s: &Session, r: &JobReport, times: &BTreeMap<String, f64>) {
     let name = s
         .project
         .toolpath(&r.toolpath)
@@ -454,9 +465,9 @@ fn report(s: &Session, r: &JobReport) {
         JobState::Skipped => "disabled",
         JobState::Cancelled => "cancelled",
     };
-    let time = s
-        .time_estimate(&r.toolpath)
-        .map_or_else(String::new, |t| format!(", time {}", clock(t)));
+    let time = times
+        .get(&r.toolpath)
+        .map_or_else(String::new, |t| format!(", time {}", clock(*t)));
     match &r.stats {
         Some(st) => outln!(
             "{} \"{name}\": {state}; cut {:.1} mm, rapid {:.1} mm{time}",
@@ -475,8 +486,9 @@ fn calc(a: &Args) -> ExitCode {
     };
     let reports = s.calculate(&Targets::All);
     let mut failed = false;
+    let times = times(&mut s);
     for r in &reports {
-        report(&s, r);
+        report(&s, r, &times);
         failed |= print_named(&s, &r.diagnostics);
     }
     if failed {
@@ -502,8 +514,10 @@ fn sim(a: &Args) -> ExitCode {
         Err(c) => return c,
     };
     let mut failed = false;
-    for r in &s.calculate(&Targets::All) {
-        report(&s, r);
+    let reports = s.calculate(&Targets::All);
+    let times = times(&mut s);
+    for r in &reports {
+        report(&s, r, &times);
         failed |= print_named(&s, &r.diagnostics);
     }
     if failed {
@@ -589,8 +603,9 @@ fn post(a: &Args) -> ExitCode {
         .unwrap_or_else(|_| Ok(fluut_post::Tested::default()));
     match s.post(&id, &store, &opts) {
         Ok((output, reports)) => {
+            let times = times(&mut s);
             for r in &reports {
-                report(&s, r);
+                report(&s, r, &times);
                 print_named(&s, &r.diagnostics);
             }
             // One line per kind, then where it happened (issue #78).
