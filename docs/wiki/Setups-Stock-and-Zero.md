@@ -152,8 +152,9 @@ A Setup with stock "from previous" starts from the material its parent's toolpat
 - **Same angle:** the stock as the parent left it.
 - **Half turn (180 degrees):** exact, turned over.
 - **Quarter turn (90 or 270 degrees):** the parent's walls along the rotary axis are floors of the new Setup. Walls a 2-D or roughing toolpath cut there are exact, so a rest roughing does not cut again the faces the parent cut. Walls only a finishing toolpath cut are known to a grid cell (at least 0.2 mm), and sloped or curved walls to slices up to 1 mm high.
-- **Other angles:** the parent's stock in slices up to 1 mm high, each slice the boxes round its material, cut down by the parent's grid turned into the new frame ([Known limits](Known-Limits#calculating)).
-- **After a rotary Setup:** the solid of revolution the rotary toolpaths left.
+- **Other angles:** the faces the parent cut are where they were cut, also under an overhang. Flat floors, and walls along or across the rotary axis, that a 2-D or roughing toolpath cut are exact to 0.001 mm. Walls that run at a slant to the axis, and round ones, can stand up to one grid cell (at least 0.2 mm) further out along the axis. Faces only a finishing toolpath cut are known to a grid cell.
+- **After a rotary Setup:** the shape the rotary toolpaths left, with its flats and slots all round, to a grid cell.
+- **A chain of Setups:** the stock of every earlier Setup is turned once, from its own angle, so the error does not grow from Setup to Setup. Where the cuts of two Setups meet, heights are told apart to 0.5 mm.
 
 A 2-D or 3-D rest roughing does not cut material thinner than twice the tolerance, above a level or beside a wall, because each toolpath can leave up to its tolerance on the faces it cut. The tolerance is the largest of its own **Machining tolerance** and those of all the toolpaths that left the stock, in this Setup and in the ones it carries on from.
 

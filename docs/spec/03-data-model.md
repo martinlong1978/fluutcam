@@ -410,11 +410,13 @@ For simulation and display, `from_previous` stock MAY be the parent's discretize
 stock (04 §4.10). For toolpath computation it MUST be geometric (DC-02, 01 §1.2a).
 **[DECIDED — OQ-15]**: the in-process stock model of 04 §4.12.6 (layered exact 2D regions) is
 carried from the parent Setup, transformed into the child's frame. For an `indexed` child of a
-different angle, the parent's layers are re-sliced in the child's frame from the parent's
-stock boundary (method detailed in the strategy specification). The child starts from the
+different angle, the stock of every earlier Setup is turned into the child's frame: a quarter turn
+re-slices the parent's layers, and at any other angle each query reads the turned layers directly
+(method detailed in D08 §7). The child starts from the
 parent's stock after the parent's last stock-updating toolpath, and its toolpaths that read the
-stock go stale when the parent Setup or its toolpaths change. The re-sliced stock is never smaller than the
-parent's material (D08 §7).
+stock go stale when the parent Setup or its toolpaths change. The carried stock is never smaller than the
+parent's material, and what it has more does not grow along a chain of Setups (D08 §7). A simulation
+of the child starts from the parent's simulated stock at any angle (D11 §2).
 
 ### 3.9.7 Example: rotary, then two indexed sides
 

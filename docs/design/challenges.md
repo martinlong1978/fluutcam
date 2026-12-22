@@ -23,7 +23,7 @@ Problems found during detailed design. Each has a status:
 | CH-12 | Free-form face contact convergence and seeding | D07 §4.3 | deferred |
 | CH-13 | B-spline boundaries through a lines-and-arcs offset library | D08 §3.1 | deferred |
 | CH-14 | 3-D finishing toolpaths do not update in-process stock | D08 §7 | resolved (top map, #47) |
-| CH-15 | Reframing layered stock between indexed Setups | D08 §7 | resolved (conservative reframe) |
+| CH-15 | Reframing layered stock between indexed Setups | D08 §7 | resolved (each Setup's stock turned once) |
 | CH-16 | Constant-engagement clearing (optimised load): robustness and speed | D09 §2.3 | deferred |
 | CH-17 | Exact medial axis for lines and arcs | D09 §2.6 | resolved (M6) |
 | CH-18 | Scallop variable-distance offsetting | D09 §4.7 | deferred |
@@ -380,6 +380,16 @@ toolpaths. Left: other angles keep the boxes (pockets inside a slab are filled),
 finishing type cut are known to a cell, and sloped walls to a slice. A dexel resample of the
 simulation stock was not used: fluut-cam cannot depend on fluut-sim, the simulation is not run
 by Calculate, and a grid is exact only to its cell, which is the error that made the face pass.
+
+**2026-12-22 (#106, #107).** Other angles no longer re-slice. The child keeps the stock of each
+earlier Setup in its own frame and reads the turned layers for the heights it asks about (D08 §7),
+so pockets under an overhang stay open, faces along and across X are exact, and a chain adds no
+error. The simulation at such an angle cuts the turned raw stock again with the chords of the
+earlier Setups (D11 §2); `sim.stock.full` is gone. Left: walls at a slant to X are known to a cell
+along X, and faces only a finishing type cut to a cell. On a 300 × 200 × 100 mm block with 15 levels of
+pockets and a finishing (cells of 0.245 mm, both ways measured on the same busy computer), the turn by
+45° took 1.3 s against 4.8 s, 25 levels of regions 6.2 s against 20.4 s, and the next Setup 25° on
+38 s against 111 s. The stock takes about 27 MB against 7 MB.
 
 ### CH-16 Constant-engagement clearing (optimised load): robustness and speed
 
