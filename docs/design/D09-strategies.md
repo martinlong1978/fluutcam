@@ -250,6 +250,14 @@ falls from 0.08-0.16 to 0.010-0.020 mm at 4 points, each a drop that misses a co
 drops on free-form parts, none on analytic ones, 5-11 % on the tiles; output identical for any
 thread count; no golden G-code changed.
 
+**Progress (#42).** `parallel` and `spiral` know the length of their passes beforehand, so the
+sampler counts the length of the chords it accepts, plus a quarter of what is left of a chord each
+time it splits one at or below twice the longest chord. `scallop` finds its passes one by one, so it
+counts the share of the region's area that they have covered. Sampling fills 97 % of the type's bar
+and linking 3 %. Reports are made under a lock, in rising order, once per thousandth of the bar at
+most, and nothing the sampler decides depends on them: with 1 thread the instruction count changes
+by less than 0.05 %.
+
 ### 4.4 `contour` (waterline)
 
 ```

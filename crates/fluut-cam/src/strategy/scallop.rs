@@ -13,7 +13,8 @@
 //! s/10: on a vertical wall s·cos θ is zero.
 
 use super::contour::link_runs;
-use crate::follow::{LoopDrive, Run, Sampler, setup};
+use crate::follow::{LINK_STEPS, LoopDrive, Run, SAMPLE_STEPS, Sampler, setup};
+use crate::monitor::Share;
 use crate::path2::Path2;
 use crate::region::Region2;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType};
@@ -30,6 +31,8 @@ pub struct Scallop;
 const MAX_PASSES: usize = 10_000;
 /// Re-checks of a step against the steeper next pass.
 const STEP_TRIES: usize = 4;
+/// The units of progress of the whole region ([`Loops::runs`]).
+const AREA: u64 = 1 << 20;
 
 impl ToolpathType for Scallop {
     fn id(&self) -> ToolpathTypeId {
@@ -56,6 +59,8 @@ impl ToolpathType for Scallop {
             tol: st.params.passes.machining_tolerance,
             max_step: 0.5 * input.tool.radius(),
             monitor: input.monitor,
+            // The passes are not known beforehand: `Loops::runs` counts.
+            share: None,
         };
         let set = Loops {
             stepover: s,
@@ -63,7 +68,10 @@ impl ToolpathType for Scallop {
             cut_direction: sc.cut_direction,
             continuous: sc.continuous,
         };
-        let (runs, extra) = set.runs(&pl, &region);
+        let steps = input.steps(SAMPLE_STEPS + LINK_STEPS);
+        let share = Share::new(&steps, SAMPLE_STEPS, AREA);
+        let (runs, extra) = set.runs(&pl, &region, Some(&share));
+        share.finish();
         let mut diags = std::mem::take(&mut st.diags);
         if extra {
             diags.push(Diagnostic::warning(
@@ -78,7 +86,17 @@ impl ToolpathType for Scallop {
             ));
         }
         let retract = sc.continuous.then_some(RetractPolicy::StayDown);
-        link_runs(&st, input, &region, &runs, diags, "scallop", None, retract)
+        link_runs(
+            &st,
+            input,
+            &region,
+            &runs,
+            diags,
+            "scallop",
+            None,
+            retract,
+            Some(&steps),
+        )
     }
 }
 
@@ -101,8 +119,16 @@ struct Pass {
 
 impl Loops {
     /// The cut runs of every pass in machining order, and whether passes
-    /// were inserted.
-    pub fn runs(&self, pl: &Sampler, region: &Region2) -> (Vec<Run>, bool) {
+    /// were inserted. How many passes there will be is not known until the
+    /// last, so `progress` (of [`AREA`] units) follows the part of the
+    /// region's area that the passes so far have covered.
+    pub fn runs(
+        &self,
+        pl: &Sampler,
+        region: &Region2,
+        progress: Option<&Share>,
+    ) -> (Vec<Run>, bool) {
+        let area = progress.map_or(0.0, |_| region.area());
         let s = self.stepover;
         let step_of = |theta: f64| (s * libm::cos(theta)).max(0.1 * s);
         let mut passes: Vec<Pass> = Vec::new();
@@ -125,11 +151,13 @@ impl Loops {
                 }
             };
             let mut d = step_of(cur.steepest);
+            let mut left = 0.0;
             for _ in 0..STEP_TRIES {
                 let reg = region.offset(-(off + d));
                 if reg.is_empty() {
                     break;
                 }
+                left = progress.map_or(0.0, |_| reg.area());
                 let p = self.pass(pl, &reg);
                 let d2 = step_of(cur.steepest.max(p.steepest));
                 if d2 >= d - 1e-12 {
@@ -138,6 +166,9 @@ impl Loops {
                 }
                 extra = true;
                 d = d2;
+            }
+            if let Some(s) = progress {
+                s.reach(((1.0 - left / area) * AREA as f64) as u64);
             }
             passes.push(cur);
             off += d;

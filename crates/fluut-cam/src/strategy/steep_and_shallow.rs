@@ -74,6 +74,7 @@ impl ToolpathType for SteepAndShallow {
             tol,
             max_step,
             monitor: input.monitor,
+            share: None,
         };
         let strips: Vec<Region2> = parallel_runs(
             &probe,
@@ -95,6 +96,7 @@ impl ToolpathType for SteepAndShallow {
             tol,
             max_step,
             monitor: input.monitor,
+            share: None,
         };
         let mut shallow: Vec<Run> = match ss.shallow.pattern {
             ShallowPattern::Parallel => parallel_runs(
@@ -115,7 +117,7 @@ impl ToolpathType for SteepAndShallow {
                     },
                     continuous: false,
                 }
-                .runs(&pl, &shallow_region)
+                .runs(&pl, &shallow_region, None)
                 .0
             }
         };
@@ -145,6 +147,7 @@ impl ToolpathType for SteepAndShallow {
             diags,
             "steep_and_shallow",
             Some(&clear),
+            None,
             None,
         );
         steps.tick();

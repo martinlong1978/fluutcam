@@ -77,6 +77,7 @@ impl ToolpathType for Contour {
             "contour",
             Some(&clear),
             None,
+            None,
         );
         steps.tick();
         out
@@ -180,7 +181,8 @@ pub(crate) fn waterline_steps<'a>(
 }
 
 /// Links runs and builds the result, with `cam.<ty>.lead.dropped`.
-/// `retract` overrides the linking policy.
+/// `retract` overrides the linking policy. The linking gives `steps`, if
+/// any, [`crate::follow::LINK_STEPS`] steps.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn link_runs(
     st: &Setup,
@@ -191,6 +193,7 @@ pub(crate) fn link_runs(
     ty: &str,
     level_clear: Option<&(dyn Fn(Point3, Point3) -> bool + Sync)>,
     retract: Option<RetractPolicy>,
+    steps: Option<&Steps>,
 ) -> Result<Generated, CamError> {
     let p = &st.params;
     let h = st.heights;
@@ -203,6 +206,7 @@ pub(crate) fn link_runs(
         tol,
         max_step: 0.5 * input.tool.radius(),
         monitor: input.monitor,
+        share: None,
     };
     let lk = Linker {
         pl: &pl,
@@ -216,6 +220,7 @@ pub(crate) fn link_runs(
         level_clear,
         material_top: input.env.stock_top.max(h.top),
         floor: StockFloor::of(input),
+        steps,
     };
     let (passes, dropped) = lk.link(runs);
     if dropped {

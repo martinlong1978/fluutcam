@@ -627,3 +627,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Start **Calculate all** and look at the window while it runs.
 - **Expected:** In step 1 the three steps are listed by name, the last one marked. In step 2 all three copies go at once, then two come back; the step after them is dimmed. In step 3 the window says a job is running and no step can be clicked.
 - [ ] Pass
+
+### UAT-TP-60 Progress of a long Parallel, Scallop and Spiral toolpath
+
+- **Preconditions:** A project with a large curved model and a 3-axis Setup. Add a Parallel, a Scallop and a Spiral toolpath, each with a ball tool, a stepover of 0.2 mm or less and a machining tolerance of 0.002 mm, so that each takes many seconds.
+- **Steps:**
+  1. Select the Parallel toolpath and click **Calculate selected**. Watch the progress bar and the ring on its Browser icon until it ends.
+  2. Change its stepover a little, click **Calculate selected** again, and click **Cancel** when the bar is about half full.
+  3. Repeat steps 1 and 2 for the Scallop toolpath and the Spiral toolpath.
+- **Expected:** In step 1 the bar and the ring fill from left to right while the toolpath calculates. They do not stay at 0% and then jump to the end, and they never step back. In step 2 the status bar says "Cancelled" within about a second, and the toolpath has no path.
+- [ ] Pass

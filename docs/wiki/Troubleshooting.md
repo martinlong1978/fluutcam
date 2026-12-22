@@ -65,7 +65,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **3-D roughing warns "the section of the part does not close at Z ...; that level is left uncut".** Pocket 3D and Optimised load 3D cut the part with a flat plane at each level. When the faces of the model do not meet at a level, even half the machining tolerance above it, that level is skipped and material is left there; the other levels are still cut. Check that the model is one closed solid: export it again from your CAD program as a solid, or repair it there. A slightly different step-down or machining tolerance can also move the level off the bad spot. Remove the material left at that height with a rest roughing or finishing toolpath.
 
-**The calculation seems stuck.** A big 3-D model or a very small stepover takes a while; the progress bar shows the toolpath it is on and moves as it goes. Click **Cancel** to stop: most types stop at once, the others after the current toolpath.
+**The calculation seems stuck.** A big 3-D model or a very small stepover takes a while; the progress bar shows the toolpath it is on and moves as it goes. Click **Cancel** to stop: every toolpath type stops part way through, usually within a second.
 
 ## Simulating and posting
 
