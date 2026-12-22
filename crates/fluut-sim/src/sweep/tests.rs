@@ -426,3 +426,31 @@ fn a_rotary_flat_chord_is_cut_where_the_tool_is() {
     let y = o.y + t0;
     assert!((15.43..15.48).contains(&y), "{y}");
 }
+
+#[test]
+fn a_level_flat_chord_at_an_angle_matches_gjk() {
+    // The chords of a carried stock (#107): the tool tilts, its moves do not
+    // rise along it.
+    let mut r = Lcg(107);
+    let mut hits = 0;
+    for _ in 0..4000 {
+        let axis = r.unit();
+        let side = axis.cross(r.unit()).normalize();
+        let a = DVec3::new(0.3, -0.2, 0.1);
+        let len = r.range(0.0, 4.0);
+        let s = Sweep::new(Tool::flat(1.5), pose(a, axis), pose(a + side * len, axis));
+        let e = r.unit();
+        assert_eq!(s.method(e), Method::Level);
+        let through = a + r.unit() * r.range(0.0, 5.0);
+        let o = through - e * 20.0;
+        let (x, y) = (s.ray(o, e), gjk(&s, o, e));
+        // The line test is good to its tolerance square to the surface; a
+        // grazing line can be out by more along itself.
+        assert!(close(x, y, 0.05), "{x:?} {y:?}");
+        if let (Some(x), Some(y)) = (x, y) {
+            assert!(x.0 >= y.0 - 1e-6 && x.1 <= y.1 + 1e-6, "{x:?} {y:?}");
+            hits += 1;
+        }
+    }
+    assert!(hits > 800, "{hits}");
+}

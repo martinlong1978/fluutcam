@@ -14,6 +14,7 @@
 //! the tri-dexel in the S5 follow-ups: radial rays around the rotary axis plus
 //! X rays.
 
+pub mod carry;
 pub mod cyl;
 pub mod dexel;
 pub mod gjk;
@@ -29,6 +30,7 @@ pub mod time;
 pub mod tool;
 pub mod verify;
 
+pub use carry::{Earlier, SHRINK, Turn, carried};
 pub use cyl::CylDexel;
 pub use dexel::{DexelGrid, Span, TriDexel};
 pub use mesh::{MeshTiles, NoPaint, Paint, StockMesh, surface};

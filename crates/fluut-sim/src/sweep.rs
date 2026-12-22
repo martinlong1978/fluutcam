@@ -21,8 +21,12 @@ pub enum Method {
     Ball,
     Axial,
     Side,
+    Level,
     Gjk,
 }
+
+/// A chord whose rise along the tool axis is below this is level, mm.
+const LEVEL: f64 = 1e-9;
 
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub struct Sweep {
@@ -88,6 +92,11 @@ impl Sweep {
             Method::Ball
         } else if self.fixed_axis && e.dot(self.p0.axis).abs() <= 1e-12 {
             Method::Side
+        } else if self.fixed_axis
+            && self.tool.corner == 0.0
+            && (self.p1.tip - self.p0.tip).dot(self.p0.axis).abs() <= LEVEL
+        {
+            Method::Level
         } else {
             Method::Gjk
         }
@@ -102,6 +111,7 @@ impl Sweep {
             Method::Axial => self.axial_ray(o, e),
             Method::Ball => self.ball_ray(o, e),
             Method::Side => self.side_ray(o, e),
+            Method::Level => self.level_ray(o, e),
             Method::Gjk => {
                 let sup = |n: DVec3| self.support(n);
                 let len = tb - ta;
@@ -236,6 +246,22 @@ impl Sweep {
         } else {
             Some((a - up, b))
         }
+    }
+
+    /// Flat end mill, axis fixed, level chord, line at any angle but along
+    /// the axis: the part of the line between the two ends of the tool that,
+    /// seen along the axis, lies in the capsule the disc sweeps.
+    fn level_ray(&self, o: DVec3, e: DVec3) -> Option<(f64, f64)> {
+        let w = self.p0.axis;
+        let d = self.p1.tip - self.p0.tip;
+        let (eh, m) = (e.dot(w), o - self.p0.tip);
+        let ep = e - w * eh;
+        let across = ep.length();
+        let (h0, h1) = (-m.dot(w) / eh, (self.p0.length - m.dot(w)) / eh);
+        let flat = |v: DVec3| v - w * v.dot(w);
+        let (a, b) = line_capsule(flat(m), ep / across, DVec3::ZERO, flat(d), self.tool.radius)?;
+        let (t0, t1) = ((a / across).max(h0.min(h1)), (b / across).min(h0.max(h1)));
+        (t0 <= t1).then_some((t0, t1))
     }
 
     /// Axis fixed, line across it. The line stays at one height `h` above the

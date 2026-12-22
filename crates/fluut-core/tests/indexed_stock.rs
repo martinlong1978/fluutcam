@@ -192,12 +192,70 @@ fn a_flip_starts_from_exactly_the_stock_left() {
 
 #[test]
 fn a_setup_at_45_degrees_starts_from_the_stock_left() {
-    // At an angle that is not a quarter turn the stock is re-sliced as
-    // boxes and cut down by the turned top map: never less than the
-    // material, and far less than the block.
+    // At an angle that is not a quarter turn the child reads the turned
+    // stock itself (#106): never less than the material, and far less than
+    // the block.
     let mut s = two_sides("indexed-45", 45.0);
     let (after, alone) = after_and_alone(&mut s);
     assert!(after < 0.2 * alone, "{after} {alone}");
+}
+
+/// The codes of a Setup's simulation.
+fn sim_codes(r: &fluut_core::SimResult) -> Vec<&str> {
+    r.diagnostics.iter().map(|d| d.code.as_str()).collect()
+}
+
+/// The volume of material, from the rays along Z. Those along X lie in the
+/// faces of a stock at 0°, so they count a row too many or too few.
+fn volume(d: &fluut_core::fluut_sim::TriDexel) -> f64 {
+    d.volumes()[2]
+}
+
+#[test]
+fn simulate_at_any_angle_starts_from_the_stock_left() {
+    // #107: the start stock of the second Setup is the first one's final
+    // stock, turned, and no full block.
+    for angle in [45.0, 30.0] {
+        let mut s = two_sides(&format!("indexed-sim-{angle}"), angle);
+        all_done(&mut s);
+        let st = coarse();
+        let r = s.simulate("s2", &st, &Quiet).unwrap();
+        let codes = sim_codes(&r);
+        assert!(!codes.contains(&"sim.stock.full"), "{codes:?}");
+        assert!(!codes.contains(&"sim.rapid_in_stock"), "{codes:?}");
+        let parent = s.simulation("s1", &st).expect("simulated first");
+        let full = volume(parent.sim.stock_initial());
+        let left = volume(parent.sim.stock_final());
+        let start = volume(r.sim.stock_initial());
+        assert!(left < 0.9 * full, "{left} {full}");
+        assert!((start - left).abs() < 0.001 * full, "{start} {left} {full}");
+        // The rest is what both Setups left, not what the second alone
+        // would leave.
+        let rest = r.sim.rest.unwrap().off_part;
+        s.project.toolpath_mut("r1").unwrap().enabled = Some(false);
+        all_done(&mut s);
+        let alone = s.simulate("s2", &st, &Quiet).unwrap();
+        let alone = alone.sim.rest.unwrap().off_part;
+        assert!(rest < 0.9 * alone, "{rest} {alone}");
+    }
+}
+
+#[test]
+fn a_chain_of_setups_simulates_from_all_their_cuts() {
+    // A third Setup, 30° on from the second at 45°. Its start stock has the
+    // cuts of both.
+    let third = "\n[[setup]]\nid          = \"s3\"\nname        = \"Third\"\nbased_on    = \"s2\"\nindex_angle = { mode = \"absolute\", value = 75 }\nstock       = { kind = \"from_previous\" }\n";
+    let text = PROJECT.replace("ANGLE", "45") + third;
+    let mut s = open("indexed-sim-chain", &text);
+    all_done(&mut s);
+    let st = coarse();
+    let r = s.simulate("s3", &st, &Quiet).unwrap();
+    let before = s.simulation("s2", &st).expect("simulated first");
+    let left = volume(before.sim.stock_final());
+    let first = volume(before.sim.stock_initial());
+    let start = volume(r.sim.stock_initial());
+    assert!(left < first, "the second Setup cut: {left} {first}");
+    assert!((start - left).abs() < 0.001 * first, "{start} {left}");
 }
 
 #[test]

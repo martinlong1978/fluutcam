@@ -296,3 +296,14 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   3. Hover some of the narrow clips. Drag along the line.
 - **Expected:** Step 1: the strip scrolls sideways; every clip shows its mark. Step 2: the strip scrolls to the selected clip. Step 3: tooltips give the full names, and the window stays smooth while you drag.
 - [ ] Pass
+
+### UAT-SIM-30 A Setup at 45 degrees starts from the stock left
+
+- **Preconditions:** UAT-SET-86 done: "Top" at 0° and a Setup based on it at 45°, both with a **3D pocket**, everything calculated.
+- **Steps:**
+  1. Select the Setup at 45° and click **Simulate**, without simulating "Top" first.
+  2. Drag the slider to the start and look at the stock from all sides.
+  3. Play the simulation. Then set **Colour** to **Rest material**.
+  4. Change the index angle to `30`, calculate, and click **Simulate**. Click **Cancel** while the progress bar moves, then click **Simulate** again.
+- **Expected:** Step 1: "Top" is simulated first, then the Setup at 45°. No message says that it starts from its full stock. Step 2: the stock has the shape "Top" left, with its pocket and its cut sides, turned by 45°; it is not a full block. Step 3: the tool cuts only what "Top" left, and the Findings list has no "Rapid through stock". Step 4: **Cancel** stops the simulation within about a second, and the second run finishes with the stock turned by 30°.
+- [ ] Pass

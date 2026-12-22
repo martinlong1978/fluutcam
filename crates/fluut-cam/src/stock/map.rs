@@ -163,15 +163,15 @@ impl Dirty {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TopMap {
     pub kind: MapKind,
-    x0: f64,
-    y0: f64,
-    dx: f64,
-    dy: f64,
-    nx: usize,
-    ny: usize,
+    pub(super) x0: f64,
+    pub(super) y0: f64,
+    pub(super) dx: f64,
+    pub(super) dy: f64,
+    pub(super) nx: usize,
+    pub(super) ny: usize,
     /// Level 0 holds the cells (row-major, `j * nx + i`); level `k + 1`
     /// the maximum of each 2 × 2 block of level `k`.
-    levels: Arc<Vec<Vec<f32>>>,
+    pub(super) levels: Arc<Vec<Vec<f32>>>,
     /// The lowest cell with material (+∞ when none).
     low: f32,
     /// Cells inside the stock's outline may hold no material (maps made
@@ -200,7 +200,7 @@ fn cell_size(w: f64, h: f64) -> f64 {
 }
 
 /// Cells along an extent of `w` with 1.5 cells of margin each side.
-fn count(w: f64, g: f64) -> usize {
+pub(super) fn count(w: f64, g: f64) -> usize {
     ((w.max(0.0) / g).ceil() as usize + 3).max(3)
 }
 
@@ -230,6 +230,18 @@ impl TopMap {
             .filter(|v| v.is_finite())
             .fold(f32::INFINITY, f32::min);
         m.rebuild_all();
+        m
+    }
+
+    /// Planar: the cells of a stock turned into its frame, square, `g` wide.
+    pub(super) fn with_holes(
+        corner: (f64, f64),
+        g: f64,
+        size: (usize, usize),
+        cells: Vec<f32>,
+    ) -> TopMap {
+        let mut m = TopMap::build(MapKind::Planar, corner, (g, g), size, cells);
+        m.holes = true;
         m
     }
 
@@ -877,14 +889,7 @@ impl TopMap {
                             if v <= 0.0 {
                                 continue;
                             }
-                            // θ to (y, z) = ρ (sin θ, cos θ); the middle
-                            // point reaches past the arc.
-                            let at = |t: f64, r: f64| {
-                                let (st, ct) = libm::sincos(t);
-                                rot(r * st, r * ct)
-                            };
-                            let mid = v / libm::cos(0.5 * self.dy);
-                            [(0.0, 0.0), at(a, v), at(0.5 * (a + b), mid), at(b, v)]
+                            super::prism::wedge(a, b, v).map(|(y, z)| rot(y, z))
                         }
                     };
                     out.push(pts);

@@ -885,3 +885,16 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. In the first project's folder, break the file `templates/top-job.template.toml` by deleting its `kind` line, and reopen the project.
 - **Expected:** Step 1: the file is in the `templates` folder of the user folder. Step 2: "Shared pocket" is listed as "User folder", with its whole path in the details. Step 3: the second template gets the id `user/shared-pocket-2`, since the first one exists; both are listed with their layers. Step 4: the broken template stays in the list as "Does not load", with the reason in red, and its **Add toolpath** and **Make Setup** buttons are greyed out.
 - [ ] Pass
+
+### UAT-SET-86 A Setup at 45 degrees cuts only what is left
+
+- **Preconditions:** A copy of `flipside` open.
+- **Steps:**
+  1. In Setup "Top" add a **3D pocket** toolpath with the 6 mm flat tool and **Stock to leave** `0.5`.
+  2. Right-click "Top" and choose **New Setup based on selected**, then **Indexed**. Set its **Index angle** to `45` and its stock to "Material left by Top".
+  3. In the new Setup add a **3D pocket** with the 6 mm flat tool, **Rest from** `previous` and **Stock to leave** `0.5`. Click **Calculate all**.
+  4. Look at the new toolpath from the side the new Setup cuts.
+  5. Set its **Rest from** to `off` and calculate it again, then set it back to `previous`.
+  6. Change the index angle to `30` and click **Calculate all**.
+- **Expected:** Step 4: the toolpath cuts mainly where "Top" could not reach, and it does not go again over the faces and the pocket that "Top" roughed. Step 5: with **Rest from** `off` it is many times longer. Step 6: the toolpath is calculated again for the new angle and is again much shorter than one with **Rest from** `off`.
+- [ ] Pass
