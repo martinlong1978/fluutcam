@@ -660,7 +660,8 @@ pub struct Spindle {
     pub max_rpm: f64,
     /// M0 and M1 stop the spindle too (Mach4), or the controller's
     /// documentation does not say that they leave it on (#38): the program
-    /// starts it again after a stop, with the start delay.
+    /// starts it again after a stop, with the start delay, before the next
+    /// move; not where it switches the spindle off first.
     pub restart_after_stop: bool,
 }
 
