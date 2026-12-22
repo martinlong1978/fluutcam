@@ -133,7 +133,7 @@ fn run(
     check(name, &job, &cp, &out, rotary);
 }
 
-const POSTS: [&str; 11] = [
+const POSTS: [&str; 17] = [
     "fluut/gcode@1",
     "fluut/grbl@1",
     "fluut/linuxcnc@1",
@@ -145,6 +145,12 @@ const POSTS: [&str; 11] = [
     "fluut/pathpilot@1",
     "fluut/pathpilot-4x@1",
     "fluut/planetcnc@1",
+    "fluut/mach3@1",
+    "fluut/mach3-4x@1",
+    "fluut/mach4@1",
+    "fluut/mach4-4x@1",
+    "fluut/uccnc@1",
+    "fluut/uccnc-4x@1",
 ];
 
 #[test]

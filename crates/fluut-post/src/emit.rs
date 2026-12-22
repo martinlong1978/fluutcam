@@ -2466,6 +2466,16 @@ impl<'a> Emitter<'a> {
         self.pass_through = false;
         self.event.clear();
         self.cx.remove("marker.kind");
+        // Where the stop stops the spindle too, the program starts it again:
+        // the next move may be a cut (#38).
+        let spindle = &self.cp.post.spindle;
+        if spindle.restart_after_stop
+            && spindle.controlled
+            && matches!(name, "stop" | "optional_stop")
+            && self.spindle.is_some_and(|rpm| rpm > 0.0)
+        {
+            self.start_spindle();
+        }
     }
 
     /// Writes `seg` as line moves within its own tolerance.

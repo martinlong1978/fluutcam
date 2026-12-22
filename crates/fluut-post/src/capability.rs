@@ -284,6 +284,7 @@ impl Capability {
             Capability::SpindleRange => &["spindle.min_rpm", "spindle.max_rpm"],
             Capability::SpindleControl => &[
                 "spindle.controlled",
+                "spindle.restart_after_stop",
                 "blocks.spindle_on",
                 "blocks.spindle_off",
                 "blocks.spindle_prompt",

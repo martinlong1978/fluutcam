@@ -335,6 +335,12 @@ fn the_built_in_options_have_labels() {
         "fluut/grblhal-4x",
         "fluut/fluidnc",
         "fluut/fluidnc-4x",
+        "fluut/mach3",
+        "fluut/mach3-4x",
+        "fluut/mach4",
+        "fluut/mach4-4x",
+        "fluut/uccnc",
+        "fluut/uccnc-4x",
     ] {
         let r = resolve_post(&store, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;

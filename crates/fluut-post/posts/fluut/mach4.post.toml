@@ -1,0 +1,86 @@
+# Mach4 Mill (#38; D18, from the two editions of Artsoft's Mill Programming
+# Guide). It extends fluut/mach3 and changes what the guides say otherwise.
+format  = "fluut.post/1"
+id      = "fluut/mach4"
+version = "1.0"
+name    = "Mach4 Mill"
+extends = "fluut/mach3@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# The guides give no longest line: comments stay within 80 characters.
+[output]
+max_line_length = 80
+
+# G54 to G59, and G54.1 P1 to P248.
+[work_offsets]
+numbered = [{ prefix = "G54.1 P", first = 1, last = 248 }]
+
+# The time of a dwell is always written in seconds with a decimal point,
+# such as P2.000. The first guide reads any P in seconds; the later one
+# reads a P without a decimal point in milliseconds, and one with it in
+# seconds. There is nothing to choose, unlike on Mach3.
+[options.dwell_units]
+choices       = ["seconds"]
+choice_labels = { seconds = "Seconds, with a decimal point" }
+help          = "Mach4 reads the time of a dwell in seconds when it has a decimal point, and FluutCAM always writes one. There is no other choice for Mach4."
+
+[words.DWELL]
+trailing_zeros = true
+[words.CYCLE_P]
+trailing_zeros = true
+
+[options.coolant_flood_code]
+help = "The code that switches flood coolant on: M8 in Mach4's programming guide."
+
+[options.coolant_mist_code]
+help = "The code that switches mist coolant on: M7 in Mach4's programming guide."
+
+[options.stop_after_m6]
+help = "Stop with M0 after each tool change with M6, so that you can check the tool before the spindle starts. Turn it off only when the M6 macro of your Mach4 profile is known to change the tool, or to stop by itself."
+
+[tool_change]
+m6_note = "Mach4 runs the M6 macro of its profile, which your machine's builder may have changed. The programming guide does not say what M6 does without one, so the program stops after each M6 (the option Stop after M6). For the tool table style, each length must be in Mach4's tool table."
+
+# With some tool changers the T in the line of M6 is the tool to use next,
+# not the one to put in; a setting of Mach4 says which. A T on the line
+# above and an M6 alone mean the same tool with both.
+[blocks.tool_change]
+lines = [
+  { id = "comment", line = "(Tool: [TOOLNAME])" },
+  { id = "tool", line = "T[T]" },
+  { id = "change", line = "M6" },
+  { id = "check", when = "option.stop_after_m6", line = "M0 (Check T[T] is in and measured, else reset)" },
+]
+
+# M0 and M1 stop the spindle in Mach4, by its guides. As in fluut/mach3, the
+# program starts it again after them.
+
+# G97, the spindle in rev/min, is in Mach4's guide. The dwell needs no
+# setting.
+[blocks.header]
+mode         = "patch"
+replace_line = { modes = "G17 G40 G49 G80 G90 G94 G97" }
+remove_line  = ["dwell_seconds", "dwell_ms"]
+
+[blocks.dwell]
+lines = [{ id = "dwell", line = "G4 P[DWELL]" }]
+
+[blocks.manual_nc]
+mode        = "patch"
+remove_line = ["dwell_ms"]
+
+# G86: the guides do not agree on its P, and do not say that the spindle
+# starts again after it. FluutCAM writes the bore as moves, and feeds out.
+[blocks.cycle_bore]
+mode = "remove"
+
+# G9 is an exact stop for one line. The guides have no G92.2, G92.3, M48 or
+# M49.
+[dialect]
+add_g_codes    = ["G9", "G97"]
+remove_g_codes = ["G92.2", "G92.3"]
+remove_m_codes = ["M48", "M49"]

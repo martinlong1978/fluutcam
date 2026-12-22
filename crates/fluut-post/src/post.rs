@@ -658,6 +658,10 @@ pub struct Spindle {
     /// no limit. A speed outside is written at the limit, with a warning.
     pub min_rpm: f64,
     pub max_rpm: f64,
+    /// M0 and M1 stop the spindle too (Mach4), or the controller's
+    /// documentation does not say that they leave it on (#38): the program
+    /// starts it again after a stop, with the start delay.
+    pub restart_after_stop: bool,
 }
 
 impl Default for Spindle {
@@ -666,6 +670,7 @@ impl Default for Spindle {
             controlled: true,
             min_rpm: 0.0,
             max_rpm: 0.0,
+            restart_after_stop: false,
         }
     }
 }

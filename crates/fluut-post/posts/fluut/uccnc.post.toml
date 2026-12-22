@@ -1,0 +1,140 @@
+# UCCNC (#38; D18, from CNCdrive's user's guide). It extends the root and
+# not fluut/mach3: it has no G90.1 or G91.1, its dwells are in milliseconds,
+# and it has fewer work offsets and codes.
+format  = "fluut.post/1"
+id      = "fluut/uccnc"
+version = "1.0"
+name    = "UCCNC"
+extends = "fluut/gcode@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# The guide gives no longest line: comments stay within 80 characters.
+[output]
+max_line_length = 80
+
+[helix]
+planes = ["XY", "XZ", "YZ"]
+
+# G61 and G61.1 stop at the end of each move. G64 takes several words of its
+# own (D, E, H, L, P, Q) and no tolerance as LinuxCNC has: it is written
+# alone, and UCCNC's settings say how it rounds. Nothing is written unless
+# the option asks for it.
+[path_control]
+tolerance = "none"
+
+[work_offsets]
+codes = ["G54", "G55", "G56", "G57", "G58", "G59"]
+
+# There is no G30, and G28 goes through a point on the way: a park goes to
+# machine coordinates: X0 Y0, or the park.position of a machine or a
+# post.
+[park]
+g30      = "none"
+method   = "g53"
+position = [0, 0]
+
+# UCCNC probes with G31, not G38.2: a pause asks for Z zero, also on a
+# machine with a touch plate, with a warning.
+[probe]
+g38_2 = false
+
+# M1 always stops, as M0 does: an optional stop is written as M0, with a
+# warning.
+[optional_stop]
+method = "stop"
+
+# The pages read for D18 do not say whether the spindle keeps turning at a
+# stop: the program starts it again after one.
+[spindle]
+restart_after_stop = true
+
+# UCCNC reads a dwell in milliseconds, or in seconds with a setting of its
+# general settings; no code can set it. Whether the setting changes the P of
+# G82 is not said: with seconds chosen, that cycle is written as moves, with
+# a G4 for the dwell.
+[options.dwell_units]
+type          = "choice"
+choices       = ["milliseconds", "seconds"]
+default       = "milliseconds"
+label         = "Dwell unit"
+choice_labels = { milliseconds = "Milliseconds", seconds = "Seconds" }
+help          = "How UCCNC reads the time of a dwell (G4 P): in milliseconds, unless its general settings say that dwells are in seconds. With the wrong choice a wait is a thousand times too short or too long. With Seconds, drilling cycles with a dwell are written as moves."
+
+# On by default: a UCCNC that is set to ignore M6 goes on with the old tool.
+# The spindle is off here, and starts after the stop.
+[options.stop_after_m6]
+type    = "bool"
+default = true
+label   = "Stop after M6"
+help    = "Stop with M0 after each tool change with M6, so that you can check the tool before the spindle starts. Turn it off only when UCCNC is known to change the tool, or to stop by itself, at M6: its general settings do not say to ignore M6."
+
+[tool_change]
+m6_note = "UCCNC does on M6 what its general settings say: ignore it, stop and wait for Cycle Start, or run the M6 macro. If it ignores M6 it cuts on with the old tool, so the program stops after each M6 (the option Stop after M6). For the tool table style, each length must be in UCCNC's tool table."
+
+# M6 makes the tool the current one; G43 H applies its length.
+[blocks.tool_length]
+lines = [{ id = "length", line = "G43 H[T]" }]
+
+# UCCNC has no G20 and G21: the unit of a program is the one the machine is
+# set up in. So the program says its unit in a comment only. G94 stands
+# first, on its own: UCCNC may refuse G80 while a program before this one
+# has left it in G93. Arc centres are always from the start point.
+[blocks.header]
+lines = [
+  { id = "units", line = "(Unit [UNITS]: G21 is mm, G20 is inch. UCCNC must be set up in it)" },
+  { id = "dwell_ms", when = "option.dwell_units == 'milliseconds'", line = "(Dwells in ms: UCCNC must not be set to dwells in seconds)" },
+  { id = "dwell_seconds", when = "option.dwell_units == 'seconds'", line = "(Dwells in seconds: UCCNC must be set to dwells in seconds)" },
+  { id = "feed_mode", line = "G94" },
+  { id = "modes", line = "G17 G40 G49 G80 G90" },
+]
+
+[blocks.setup_start]
+lines = ["(Setup: [SETUP_NAME])", "[WORK_OFFSET]"]
+
+[blocks.tool_change]
+lines = [
+  { id = "comment", line = "(Tool: [TOOLNAME])" },
+  { id = "change", line = "T[T] M6" },
+  { id = "check", when = "option.stop_after_m6", line = "M0 (Check T[T] is in and measured, else reset)" },
+]
+
+[blocks.toolpath_start]
+lines = ["(Toolpath: [TOOLPATH_NAME])"]
+
+[blocks.dwell]
+lines = [
+  { id = "dwell_ms", when = "option.dwell_units == 'milliseconds'", line = "G4 P[DWELL_MS]" },
+  { id = "dwell", when = "option.dwell_units == 'seconds'", line = "G4 P[DWELL]" },
+]
+
+[blocks.manual_nc]
+lines = [
+  { id = "stop", when = "marker.kind == 'stop'", line = "M0" },
+  { id = "optional_stop", when = "marker.kind == 'optional_stop'", line = "M1" },
+  { id = "comment", when = "marker.kind == 'comment'", line = "(Note: [COMMENT])" },
+  { id = "pass_through", when = "marker.kind == 'pass_through'", line = "[COMMENT]" },
+  { id = "dwell_ms", when = "marker.kind == 'dwell' && option.dwell_units == 'milliseconds'", line = "G4 P[DWELL_MS]" },
+  { id = "dwell", when = "marker.kind == 'dwell' && option.dwell_units == 'seconds'", line = "G4 P[DWELL]" },
+]
+
+# See the option dwell_units.
+[blocks.cycle_spot]
+lines = [{ id = "cycle", when = "option.dwell_units == 'milliseconds'", line = "[CYCLE_RETURN] G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P_MS] [F]" }]
+
+# G86 stops the spindle at the bottom. The pages read for D18 do not say
+# that it starts again, so FluutCAM writes the bore as moves, and feeds out.
+[blocks.cycle_bore]
+mode = "remove"
+
+# No cycle_tap: UCCNC's G84 follows the spindle, which needs an encoder, and
+# the pages read for D18 do not say what the spindle does after it. So
+# tapping is refused.
+
+# The root's list without what the pages read for D18 do not have.
+[dialect]
+remove_g_codes = ["G87", "G88", "G92.2", "G92.3"]
+remove_m_codes = ["M48", "M49"]

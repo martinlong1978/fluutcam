@@ -747,3 +747,63 @@ fn the_linuxcnc_family_accepts_what_each_controller_documents() {
     fault(&pathpilot, "%");
     fault(&planetcnc, "%");
 }
+
+/// The codes the posts for Mach3, Mach4 and UCCNC accept and refuse (#38,
+/// D18).
+#[test]
+fn mach_and_uccnc_accept_what_each_controller_documents() {
+    let mach3 = builtin("fluut/mach3");
+    let mach4 = builtin("fluut/mach4");
+    let uccnc = builtin("fluut/uccnc");
+    for p in [&mach3, &mach4, &uccnc] {
+        for l in [
+            "G28 Z0",
+            "G53 G0 Z0",
+            "G61",
+            "G64",
+            "G43 H2",
+            "G89 X1 Z-5 R2 P1 F100",
+        ] {
+            ok(p, l);
+        }
+        // Absolute arc centres would change every arc after them; G38.2 is
+        // not there, nor G43.1, a clamp code or `%`.
+        for l in [
+            "G90.1",
+            "G38.2 Z-5 F50",
+            "G43.1 Z5",
+            "M10",
+            "M11",
+            "%",
+            "G59.1",
+        ] {
+            fault(p, l);
+        }
+        fault(p, "G0 X1 ;move");
+    }
+    ok(&mach3, "G91.1");
+    ok(&mach3, "G59 P7");
+    ok(&mach3, "G84 X1 Z-5 R2 F450");
+    for l in ["M60", "G97", "G61.1", "G54.1 P1"] {
+        fault(&mach3, l);
+    }
+    ok(&mach4, "G91.1");
+    ok(&mach4, "G54.1 P248");
+    ok(&mach4, "G97");
+    for l in ["M60", "G61.1", "G86 X1 Z-5 R2 P1 F100", "M48"] {
+        fault(&mach4, l);
+    }
+    // UCCNC has no unit codes and no code for the arc centres.
+    ok(&uccnc, "G61.1");
+    ok(&uccnc, "M60");
+    for l in [
+        "G91.1",
+        "G30",
+        "G84 X1 Z-5 R2 K1 Q9",
+        "G54.1 P1",
+        "G97",
+        "G92.2",
+    ] {
+        fault(&uccnc, l);
+    }
+}

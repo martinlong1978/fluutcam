@@ -25,6 +25,10 @@ use std::sync::Arc;
 #[path = "families/grbl.rs"]
 mod grbl_family;
 
+/// The Mach3, Mach4 and UCCNC posts (#38).
+#[path = "families/mach.rs"]
+mod mach_family;
+
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
 
@@ -82,14 +86,15 @@ fn golden_job(
 }
 
 /// The warnings each post gives on the reference program: none, except the
-/// grbl family, which has no mist coolant by default, and grbl and FluidNC,
-/// which ignore M1 (#83).
+/// grbl family, which has no mist coolant by default, grbl and FluidNC,
+/// which ignore M1, and UCCNC, whose M1 always stops (#83).
 fn fallbacks(id: &str) -> Vec<WarningKind> {
     let mist = WarningKind::CoolantDropped;
     let stops = WarningKind::OptionalStopsAsStops;
     match id {
         "fluut/grbl" | "fluut/fluidnc" | "fluut/fluidnc-4x" => vec![mist, stops],
         "fluut/grblhal" | "fluut/grblhal-4x" => vec![mist],
+        "fluut/uccnc" | "fluut/uccnc-4x" => vec![stops],
         _ => Vec::new(),
     }
 }
@@ -912,7 +917,7 @@ fn tapping_words() {
 #[test]
 fn a_tap_is_refused_where_the_post_has_no_tapping_cycle() {
     let s = builtin_store();
-    for id in ["fluut/gcode", "fluut/grbl"] {
+    for id in ["fluut/gcode", "fluut/grbl", "fluut/uccnc"] {
         let (cp, job) = reference(&s, id, tapping);
         let e = post(&job, &cp).unwrap_err().to_string();
         assert_eq!(
@@ -1010,6 +1015,10 @@ fn inch_programs() {
         "pathpilot",
         "pathpilot-4x",
         "planetcnc",
+        "mach3",
+        "mach3-4x",
+        "mach4",
+        "mach4-4x",
     ] {
         let mut s = builtin_store();
         let id = format!("test/{parent}-inch");

@@ -1,0 +1,102 @@
+(FluutCAM 0.2.0-beta.2)
+(Project: Reference suite)
+(Post: fluut/uccnc)
+(Layers: fluut/gcode@1.10, fluut/uccnc@1.0)
+(Post hash:)
+(sha256:8ba966e2536d2aed2fdf49c095ac7750147d43fe3fc888e1e3150b41546d2898)
+(Unit G21: G21 is mm, G20 is inch. UCCNC must be set up in it)
+(Dwells in ms: UCCNC must not be set to dwells in seconds)
+G94
+G17 G40 G49 G80 G90
+(Setup: Top)
+G54
+(Tool T1: 6 mm flat)
+S18000 M3
+M8
+(Toolpath: Profile)
+G0 X0 Y0 Z25
+G0 Z5
+G1 Z-1 F300
+G1 X10 F1200
+G1 Y10
+G1 X0 Z-2
+G17 G3 X0.001 Y9.913 I5 J0.014
+G2 X5.001 Y14.913 I5 J0
+G3 X15 Y14.825 I5 J0
+G2 X24.999 Y14.738 I5 J0
+G3 X25 Y14.825 I5 J-0.014
+G2 X25 Y14.825 I5 J0
+G18 G2 X28 Z-5 I3 K0
+G19 G3 Y17.825 Z-8 J3 K0
+G17 G3 X28.01 Y17.815 I0.01 J0
+G2 X28.086 Y35.269 I2000 J0.019
+G2 X28.086 Y35.269 Z-9 I4 J0
+G2 X28.086 Y35.269 Z-10 I4 J0
+G1 X12.001 Y3 Z-4
+G1 X0
+G1 X1.234 Y2.675
+G1 X1.235 Y-0.001
+G0 Z5
+G0 X30 Y0
+G1 Z-1 F300
+G41 D1
+G1 X40 Y0 Z-1 F1200
+G1 Y10
+G1 X30
+G1 Y0
+G40
+G0 X30 Y0 Z5
+M9
+M5
+G53 G0 Z0
+G53 G0 X0 Y0
+M0 (Change to T2: 5 mm drill)
+M0 (Set Z zero for T2: 5 mm drill)
+S2500 M3
+M8
+(Toolpath: Holes)
+G0 X50 Y0 Z25
+G0 Z2
+G99 G81 Z-6 R2 F150
+X60
+G80
+G0 X70 Y0 Z2
+G99 G83 Z-6 R2 Q2.5
+X80
+G80
+G0 X90 Y0 Z2
+G99 G73 Z-6 R2 Q2
+G80
+G0 X100 Y0 Z2
+G99 G82 Z-6 R2 P500
+G80
+G0 X110 Y0 Z2
+G99 G85 Z-6 R2
+G80
+G0 X120 Y0 Z2
+G1 Z-6
+G1 Z2
+G0 Z25
+M9
+M5
+G53 G0 Z0
+G53 G0 X0 Y0
+M0 (Change to T1: 6 mm flat)
+M0 (Set Z zero for T1: 6 mm flat)
+S20000 M3
+M7
+(Toolpath: Finish)
+G0 X0 Y0 Z25
+(Note: Check clamps)
+M0
+S20000 M3
+G0 X0 Y20 Z5
+G1 Z-0.5 F400
+G1 X20 F1500
+G4 P2000
+G0 X20 Y20 Z25
+M0
+S20000 M3
+M9
+M5
+M30

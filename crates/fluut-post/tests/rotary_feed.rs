@@ -39,6 +39,9 @@ fn four_axis_posts(inch: bool, extra: &str) -> Vec<(&'static str, CompiledPost)>
         "fluut/pathpilot-4x",
         "fluut/grblhal-4x",
         "fluut/fluidnc-4x",
+        "fluut/mach3-4x",
+        "fluut/mach4-4x",
+        "fluut/uccnc-4x",
     ]
     .into_iter()
     .map(|base| {

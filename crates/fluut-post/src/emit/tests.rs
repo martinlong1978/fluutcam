@@ -2434,6 +2434,35 @@ fn optional_stops_follow_the_controller() {
     assert_eq!(kinds(&out.warnings), [WarningKind::OptionalStopsDropped]);
 }
 
+/// A stop that stops the spindle too (Mach4's M0 and M1) is followed by a
+/// spindle start, with its delay: else the next cut has a spindle at rest.
+/// Not while the spindle is off, and not after other manual NC items.
+#[test]
+fn the_spindle_starts_again_after_a_stop_that_stops_it() {
+    let marks = |kind: MarkerKind| {
+        let mut segs = pocket().segments().cloned().collect::<Vec<_>>();
+        segs.push(Segment::Marker { kind });
+        one_pass(segs)
+    };
+    let again = "[spindle]\nrestart_after_stop = true";
+    let delay = "[options.spindle_start_delay]\ntype = 'number'\ndefault = 0\nmin = 0\n\
+        help = 'Seconds.'\nvalue = 2.5\n[blocks.dwell]\nlines = ['G4 P[DWELL]']";
+    for (kind, code) in [(MarkerKind::Stop, "M0"), (MarkerKind::OptionalStop, "M1")] {
+        let l = all_lines(&[NC_MS, again, delay], marks(kind.clone()));
+        let i = l.iter().position(|x| x == code).unwrap();
+        assert_eq!(l[i + 1..i + 3], ["M3 S12000", "G4 P2.5"], "{l:?}");
+        // Unless the post says so, a stop leaves the spindle as it is.
+        let l = all_lines(&[NC_MS, delay], marks(kind.clone()));
+        assert_eq!(l.iter().filter(|x| x.starts_with("M3 ")).count(), 1);
+        // A toolpath of stops alone, before the spindle has started.
+        let only = one_pass(vec![Segment::Marker { kind }]);
+        let l = all_lines(&[NC_MS, again, delay], only);
+        assert!(!l.iter().any(|x| x.starts_with("M3 ")), "{l:?}");
+    }
+    let l = all_lines(&[NC_MS, again], marks(MarkerKind::Dwell(1.0)));
+    assert_eq!(l.iter().filter(|x| x.starts_with("M3 ")).count(), 1);
+}
+
 /// A feed above the controller's highest is written at it, with a warning
 /// per move.
 #[test]
