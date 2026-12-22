@@ -77,6 +77,65 @@ mod tests {
         assert_eq!(r.set_stock(&device, None), 1);
     }
 
+    /// An out of date toolpath (#109) is drawn fainter than a current one,
+    /// in both themes, selected or not, and can still be picked.
+    #[test]
+    fn stale_toolpaths_are_faded() {
+        let Some((device, queue)) = render::headless() else {
+            eprintln!("no wgpu adapter: stale_toolpaths_are_faded skipped");
+            return;
+        };
+        let mut j = opened("boss");
+        j.calculate(CalcTargets::All);
+        j.wait();
+        let s = j.snapshot.clone().unwrap();
+        let path = &s.paths["t1"];
+        let mut r = Renderer::new(&device);
+        let (w, h) = (320, 240);
+        r.ensure_size(&device, w, h);
+        let mut camera = Camera::fit(path.bounds.as_ref());
+        camera.pitch = 1.5;
+        for dark in [true, false] {
+            let f = |toolpath| FrameState {
+                camera,
+                dark,
+                face: None,
+                toolpath,
+                stock_colour: Default::default(),
+                section: None,
+            };
+            // How far the picture is from the empty background, in all.
+            let contrast = |r: &mut Renderer, stale: Option<bool>, sel: Option<u32>| {
+                r.set_toolpaths(&device, &[]);
+                r.render(&device, &queue, &f(None));
+                let empty = r.read_pixels(&device, &queue).unwrap();
+                r.set_toolpaths(&device, &[Some(&path.lines)]);
+                r.set_stale(stale.into_iter().collect());
+                r.render(&device, &queue, &f(sel));
+                let px = r.read_pixels(&device, &queue).unwrap();
+                px.iter()
+                    .zip(&empty)
+                    .flat_map(|(a, b)| (0..3).map(|i| u64::from(a[i].abs_diff(b[i]))))
+                    .sum::<u64>()
+            };
+            let current = contrast(&mut r, None, None);
+            assert_eq!(contrast(&mut r, Some(false), None), current);
+            let stale = contrast(&mut r, Some(true), None);
+            let selected = contrast(&mut r, Some(true), Some(0));
+            assert!(stale > 0, "still drawn");
+            assert!(stale * 10 < current * 7, "{dark}: {stale} of {current}");
+            assert!(
+                stale < selected && selected < current,
+                "{dark}: {stale} {selected} {current}"
+            );
+            let hit = (0..h)
+                .step_by(2)
+                .flat_map(|y| (0..w).step_by(2).map(move |x| (x, y)))
+                .any(|(x, y)| r.pick(&device, &queue, &f(None), x, y) == Pick::Toolpath(0));
+            assert!(hit, "picked");
+        }
+    }
+
     /// Picks an edge and a face of the boss from above, then tints them:
     /// the tinted pixels appear without an upload. Skips without an adapter.
     #[test]

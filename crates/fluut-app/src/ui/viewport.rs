@@ -34,7 +34,8 @@ use std::sync::Arc;
 struct Uploaded {
     setup: String,
     scene: usize,
-    paths: Vec<usize>,
+    /// With whether each is out of date: the same lines are then dimmed.
+    paths: Vec<(usize, bool)>,
     frame: PathFrame,
 }
 
@@ -286,7 +287,10 @@ fn upload(
         scene: Arc::as_ptr(scene) as usize,
         paths: ids
             .iter()
-            .map(|id| s.paths.get(id).map_or(0, |p| Arc::as_ptr(p) as usize))
+            .map(|id| {
+                s.drawn(id)
+                    .map_or((0, false), |(p, old)| (Arc::as_ptr(p) as usize, old))
+            })
             .collect(),
         frame,
     };
@@ -309,9 +313,14 @@ fn upload(
     }
     let lines: Vec<Option<&crate::scene::Lines>> = ids
         .iter()
-        .map(|id| s.paths.get(id).map(|p| p.get(frame)))
+        .map(|id| s.drawn(id).map(|(p, _)| p.get(frame)))
         .collect();
     r.set_toolpaths(&rs.device, &lines);
+    r.set_stale(
+        ids.iter()
+            .map(|id| s.stale_paths.contains_key(id))
+            .collect(),
+    );
     if vs.fitted.as_deref() != Some(setup) {
         vs.camera = Camera::fit(scene.bounds.as_ref());
         vs.fitted = Some(setup.to_owned());
