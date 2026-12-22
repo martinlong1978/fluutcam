@@ -33,6 +33,7 @@ mod posting;
 mod reach;
 mod recovery;
 mod setup_edit;
+mod shortcuts;
 mod templates;
 mod timeline;
 mod tool_import;

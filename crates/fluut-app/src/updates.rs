@@ -13,6 +13,7 @@
 
 use fluut_core::settings::{Settings, UpdateSettings, settings_path};
 use fluut_core::update::{self, Channel, Offer, Outcome, UpdateError, UreqFetch};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -159,6 +160,19 @@ impl Updates {
     pub fn set_timeline_folded(&mut self, folded: bool) {
         if self.settings.timeline.folded != folded {
             self.settings.timeline.folded = folded;
+            self.save();
+        }
+    }
+
+    /// The keyboard shortcuts the user changed.
+    pub fn shortcuts(&self) -> &BTreeMap<String, Vec<String>> {
+        &self.settings.shortcuts
+    }
+
+    /// Remembers the changed keyboard shortcuts.
+    pub fn set_shortcuts(&mut self, shortcuts: BTreeMap<String, Vec<String>>) {
+        if self.settings.shortcuts != shortcuts {
+            self.settings.shortcuts = shortcuts;
             self.save();
         }
     }

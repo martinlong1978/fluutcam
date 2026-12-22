@@ -575,3 +575,55 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Close the palette. Make a change (for example **Duplicate** a toolpath), then close the window so the unsaved-changes question shows, and press **Ctrl+K**.
 - **Expected:** In step 1 **Undo** is greyed out with "There is nothing to undo.", as on the ribbon button, and **Enter** does nothing: the palette stays open. In step 2 the New project dialog does not open. In step 3 the question shows and the palette does not open; answer **Cancel**.
 - [ ] Pass
+
+### UAT-TP-55 Go to an object from the palette
+
+- **Preconditions:** The `block` project is open, in the **Model** stage.
+- **Steps:**
+  1. Press **Ctrl+K** and type the name of the second toolpath. Click its **Go to** row.
+  2. Press **Ctrl+K**, type the name of the Setup and choose its **Go to** row with **Enter**.
+  3. Press **Ctrl+K**, type the name of a tool of a built-in library and choose its **Go to** row.
+  4. Add a second Setup, give it the same name as the first, and type that name in the palette.
+- **Expected:** In step 1 the Toolpaths stage opens with the toolpath selected and in view in the Browser. In step 2 the Setup stage opens with the Setup selected. In step 3 the Tools window opens with that tool shown. In step 4 the two rows read "Setup, number 1" and "Setup, number 2".
+- [ ] Pass
+
+### UAT-TP-56 Go to a fixture, a model and a body
+
+- **Preconditions:** A project with a rotary Setup that has a chuck, and an imported model.
+- **Steps:**
+  1. Close the Setup and **Model** groups of the Browser.
+  2. With the palette, go to "Chuck 1", then to the model by its file name, then to a body by its name.
+- **Expected:** The chuck selects its Setup in the Setup stage and marks **Fixtures** in the inspector. The model and the body open the **Model** group and show the row in the Model stage.
+- [ ] Pass
+
+### UAT-TP-57 Change a shortcut and put it back
+
+- **Preconditions:** The `block` project is open.
+- **Steps:**
+  1. In the **Library** stage click **Keyboard shortcuts**. Search for `stock`, click **Change** and press **Ctrl+R**.
+  2. Close the window and press **Ctrl+R**. Hover the **Stock** button.
+  3. Close FluutCAM, start it again and press **Ctrl+R** in the project.
+  4. Open the window and click **Default** on **Stock**.
+- **Expected:** In step 2 the Setup is selected with the stock marked, and the tooltip shows **Ctrl+R**. In step 3 the key still works. In step 4 **Stock** reads "None" and **Ctrl+R** does nothing.
+- [ ] Pass
+
+### UAT-TP-58 A key in use, a reserved key, and typing
+
+- **Preconditions:** As UAT-TP-57.
+- **Steps:**
+  1. **Change** the keys of **Stock** and press **Ctrl+O**.
+  2. Click **Use it for Stock**, then **Reset all to defaults**.
+  3. **Change** again and press **Ctrl+C**, then **Change** and press **Esc**.
+  4. Give **Stock** the key **Q**. Click in a number box of the inspector and type `q`.
+- **Expected:** In step 1 the window says Open has the keys and nothing opens. In step 2 the keys move to Stock and Open reads "None", and the reset puts both back. In step 3 **Ctrl+C** is refused with the reason, and **Esc** changes nothing. In step 4 the box receives the letter and Stock does not run.
+- [ ] Pass
+
+### UAT-TP-59 The undo history
+
+- **Preconditions:** The `block` project is open.
+- **Steps:**
+  1. Duplicate a toolpath three times. Click **History** beside Undo and Redo.
+  2. Click **Start of the history**, then the second step.
+  3. Start **Calculate all** and look at the window while it runs.
+- **Expected:** In step 1 the three steps are listed by name, the last one marked. In step 2 all three copies go at once, then two come back; the step after them is dimmed. In step 3 the window says a job is running and no step can be clicked.
+- [ ] Pass

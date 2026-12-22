@@ -10,6 +10,7 @@
 use crate::crash;
 use crate::update::Channel;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -85,6 +86,9 @@ pub struct Settings {
     pub update: UpdateSettings,
     pub guide: GuideSettings,
     pub timeline: TimelineSettings,
+    /// The keyboard shortcuts the user changed: command id to chords such
+    /// as `Ctrl+Shift+S`; an empty list is no key (spec 08 section 8.8).
+    pub shortcuts: BTreeMap<String, Vec<String>>,
 }
 
 impl Settings {

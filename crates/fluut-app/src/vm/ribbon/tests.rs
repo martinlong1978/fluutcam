@@ -4,6 +4,7 @@ use super::*;
 use crate::jobs::CalcTargets;
 use crate::scene::PathFrame;
 use crate::session::tests::opened;
+use crate::vm::shortcuts::Keymap;
 use crate::vm::timeline::Strip;
 use std::collections::BTreeSet;
 
@@ -17,6 +18,7 @@ fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
             strip: Strip::default(),
+            keys: &Keymap::default(),
         },
     )
 }
@@ -119,6 +121,8 @@ fn ids_are_pinned_and_unique() {
         (Command::Timeline, "view.timeline"),
         (Command::NewFromTemplate, "template.new_from"),
         (Command::SaveAsTemplate, "template.save_as"),
+        (Command::History, "edit.history"),
+        (Command::Shortcuts, "view.shortcuts"),
     ];
     assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
     for (c, id) in pinned {
@@ -164,6 +168,7 @@ fn stages_hold_their_commands() {
             "view.section",
             "edit.undo",
             "edit.redo",
+            "edit.history",
             "job.cancel"
         ]
     );
@@ -188,6 +193,7 @@ fn stages_hold_their_commands() {
             "selection.delete",
             "edit.undo",
             "edit.redo",
+            "edit.history",
             "job.cancel"
         ]
     );
@@ -202,6 +208,7 @@ fn stages_hold_their_commands() {
             "view.timeline",
             "edit.undo",
             "edit.redo",
+            "edit.history",
             "job.cancel"
         ]
     );
@@ -212,6 +219,7 @@ fn stages_hold_their_commands() {
             "post.choose",
             "edit.undo",
             "edit.redo",
+            "edit.history",
             "job.cancel"
         ]
     );
@@ -225,8 +233,10 @@ fn stages_hold_their_commands() {
             "library.machines",
             "setup.edit_machine",
             "library.posts",
+            "view.shortcuts",
             "edit.undo",
             "edit.redo",
+            "edit.history",
             "job.cancel"
         ]
     );
@@ -373,27 +383,25 @@ fn reimport_needs_geometry_and_a_setup_needs_a_selection_to_be_based_on() {
 
 #[test]
 fn shortcuts_are_pinned_and_say_cmd_on_macos() {
-    let key = |c: Command| c.shortcut().map(|s| s.text_for(false));
-    assert_eq!(key(Command::NewProject).as_deref(), Some("Ctrl+N"));
-    assert_eq!(key(Command::SaveAs).as_deref(), Some("Ctrl+Shift+S"));
-    assert_eq!(key(Command::ImportModel).as_deref(), Some("Ctrl+I"));
-    assert_eq!(key(Command::Undo).as_deref(), Some("Ctrl+Z"));
-    assert_eq!(key(Command::Redo).as_deref(), Some("Ctrl+Y"));
+    let key = |c: Command| {
+        let chords = c.default_chords();
+        chords.iter().map(|k| k.text_for(false)).collect::<Vec<_>>()
+    };
+    assert_eq!(key(Command::NewProject), ["Ctrl+N"]);
+    assert_eq!(key(Command::SaveAs), ["Ctrl+Shift+S"]);
+    assert_eq!(key(Command::ImportModel), ["Ctrl+I"]);
+    assert_eq!(key(Command::Undo), ["Ctrl+Z"]);
+    assert_eq!(key(Command::Redo), ["Ctrl+Y", "Ctrl+Shift+Z"]);
     assert_eq!(
-        Command::Redo.alt_shortcut().map(|s| s.text_for(false)),
-        Some("Ctrl+Shift+Z".to_owned())
-    );
-    assert_eq!(
-        Command::SaveAs.shortcut().unwrap().text_for(true),
+        Command::SaveAs.default_chords()[0].text_for(true),
         "Cmd+Shift+S"
     );
-    let unique: BTreeSet<_> = Command::all()
+    let all: Vec<_> = Command::all()
         .into_iter()
-        .flat_map(|c| [c.shortcut(), c.alt_shortcut()])
-        .flatten()
-        .map(|s| s.text_for(false))
+        .flat_map(Command::default_chords)
+        .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(unique.len(), 8);
+    assert_eq!(all.len(), 10);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);
@@ -591,6 +599,7 @@ fn vm_framed(j: &Jobs, stage: Stage, selection: &Selection, frame: PathFrame) ->
             path_frame: frame,
             display: &Display::default(),
             strip: Strip::default(),
+            keys: &Keymap::default(),
         },
     )
 }
@@ -673,6 +682,7 @@ fn the_timeline_is_a_toggle_of_the_simulate_stage() {
                 path_frame: PathFrame::Part,
                 display: &Display::default(),
                 strip,
+                keys: &Keymap::default(),
             },
         )
     };
@@ -932,6 +942,7 @@ fn vm_shown(j: &Jobs, selection: &Selection, display: &Display) -> RibbonVm {
             path_frame: PathFrame::Part,
             display,
             strip: Strip::default(),
+            keys: &Keymap::default(),
         },
     )
 }

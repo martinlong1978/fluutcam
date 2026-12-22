@@ -68,6 +68,8 @@ Closing the window, **New project** and **Open** (the ribbon, **Ctrl+N** and **C
 
 **Undo** (**Ctrl+Z**) and **Redo** (**Ctrl+Y**, or **Ctrl+Shift+Z**) are in the **Edit** group on every stage of the ribbon. They step back and forward through your changes. On macOS use Cmd in place of Ctrl. The status bar names the change: "Undid Add geometry".
 
+**History**, beside Undo and Redo, lists the steps by name, the oldest first, with the one you are at marked. Click a step to go back or forward to the state just after it, in one go; **Start of the history** undoes all of them. Steps you have undone are dimmed until you make a new change, which drops them. While a calculation or another job runs, the steps cannot be chosen, as Undo cannot, and the window says so.
+
 Each of these is one undo step:
 
 - importing a model;
