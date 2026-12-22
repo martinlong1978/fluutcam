@@ -64,7 +64,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Select "Parallel 1". Open the **Passes** tab.
   2. Change **Stepover** to a different value and press Enter.
   3. Look at the Browser icon.
-- **Expected:** The setting shows **Reset to default**. The toolpath icon becomes an amber ring with a dot (out of date). The title shows `*`. Clicking **Calculate all** makes it green again.
+- **Expected:** The setting shows **Reset to default**. The toolpath icon becomes an amber ring with a dot (out of date), and its old passes stay in the viewport, faded. The title shows `*`. Clicking **Calculate all** makes it green again.
 - [ ] Pass
 
 ### UAT-TP-07 A setting that only changes the G-code does not mark it out of date
@@ -170,12 +170,12 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** The job ends at once: nothing needs calculating (the status bar says "Calculated 0 toolpaths" or similar). The paths do not change.
 - [ ] Pass
 
-### UAT-TP-19 Results are not kept after closing
+### UAT-TP-19 Results are kept after closing
 
 - **Preconditions:** `block` calculated and saved.
 - **Steps:**
   1. Open `block.fluut` again (click **Open**; discard changes if asked).
-- **Expected:** The toolpaths show as not calculated (hollow grey circles). Calculating again gives the same result. (Saving results is planned: see [Known limits](Known-Limits).)
+- **Expected:** The toolpaths are marked done and drawn at once, without calculating (see [Calculated toolpaths are kept](Save-Undo-Recover#calculated-toolpaths-are-kept)).
 - [ ] Pass
 
 ### UAT-TP-20 The number box explains what it accepts

@@ -40,8 +40,8 @@ use fluut_model::tools::ToolStore;
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};
 use fluut_model::{Diagnostic, Severity};
 use fluut_path::{PathStats, ToolpathResult};
+use std::collections::BTreeMap;
 use std::collections::VecDeque;
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -132,6 +132,10 @@ pub struct Snapshot {
     pub all_bodies: Option<Arc<SetupScene>>,
     /// Per toolpath id, for current results only.
     pub paths: BTreeMap<String, Arc<ToolpathLines>>,
+    /// The last result of each toolpath that is stale or broken, to draw
+    /// dimmed (S 08 §8.6). For looking at only: it no longer fits the
+    /// project, so it has no time, no lengths and no part in a simulation.
+    pub stale_paths: BTreeMap<String, Arc<ToolpathLines>>,
     /// Why the last edit was refused, if it was.
     pub edit_error: Option<String>,
     /// Estimated machining time per toolpath with a current result, s.
@@ -329,6 +333,12 @@ impl Snapshot {
     pub fn diagnostics(&self, toolpath: &str) -> &[Diagnostic] {
         self.diagnostics.get(toolpath).map_or(&[], Vec::as_slice)
     }
+
+    /// What the view draws of a toolpath, and whether it is out of date.
+    pub fn drawn(&self, toolpath: &str) -> Option<(&Arc<ToolpathLines>, bool)> {
+        let stale = || self.stale_paths.get(toolpath).map(|p| (p, true));
+        self.paths.get(toolpath).map(|p| (p, false)).or_else(stale)
+    }
 }
 
 fn file_name(p: &Path) -> String {
@@ -416,8 +426,6 @@ struct Report {
 struct State {
     session: Session,
     path: PathBuf,
-    /// Toolpaths calculated at least once, so a missing result is stale.
-    calculated: BTreeSet<String>,
     reports: BTreeMap<String, Report>,
     lines: BTreeMap<String, (Arc<ToolpathResult>, Arc<ToolpathLines>)>,
     /// Scenes by Setup id, with the Setup node hash they were built for.
@@ -832,8 +840,9 @@ impl Worker {
             Ok(mut session) => {
                 session.warnings.extend(notes);
                 let mut st = State::new(session, path.clone());
-                // Results saved in the cache that are still current
-                // (OQ-03): the project opens with them.
+                // Results saved in the cache (OQ-03): the project opens
+                // with those that are still current, and shows the others
+                // as stale.
                 st.load_results();
                 self.replace_state(st);
                 cx.progress.advance();
@@ -878,10 +887,11 @@ impl Worker {
                 if let Some(l) = lock {
                     session.attach_lock(l);
                 }
-                if self.persist
-                    && let Err(d) = session.start_journal()
-                {
-                    session.warnings.push(d);
+                if self.persist {
+                    session.start_cache();
+                    if let Err(d) = session.start_journal() {
+                        session.warnings.push(d);
+                    }
                 }
                 let file = session.path.clone().unwrap_or_else(|| path.to_path_buf());
                 let name = file_name(&file);
@@ -1120,7 +1130,6 @@ impl Worker {
             }
             for report in reports.into_iter().filter(|r| r.toolpath == id) {
                 if let JobState::Done { .. } = report.state {
-                    st.calculated.insert(report.toolpath.clone());
                     count += 1;
                 }
                 st.reports.insert(
@@ -1236,7 +1245,8 @@ fn push_unique(v: &mut Vec<Diagnostic>, d: Diagnostic) {
 
 impl State {
     /// Takes the results the cache holds for the project as it is now,
-    /// with their reports, as if calculated.
+    /// with their reports, as if calculated, and the last ones of the other
+    /// toolpaths to show as stale (#109).
     fn load_results(&mut self) {
         let graph = self.session.graph();
         for report in self.session.load_results() {
@@ -1244,7 +1254,6 @@ impl State {
                 .hash(&NodeId::Result(report.toolpath.clone()))
                 .unwrap_or_default()
                 .to_owned();
-            self.calculated.insert(report.toolpath.clone());
             self.reports
                 .insert(report.toolpath.clone(), Report { hash, report });
         }
@@ -1254,7 +1263,6 @@ impl State {
         State {
             session,
             path,
-            calculated: BTreeSet::new(),
             reports: BTreeMap::new(),
             lines: BTreeMap::new(),
             scenes: BTreeMap::new(),
@@ -1385,6 +1393,7 @@ impl State {
         let mut diagnostics = BTreeMap::new();
         let mut stats = BTreeMap::new();
         let mut paths = BTreeMap::new();
+        let mut stale_paths = BTreeMap::new();
         let mut broken = BTreeMap::new();
         for s in &project.setups {
             for t in &s.toolpaths {
@@ -1404,22 +1413,30 @@ impl State {
                     .get(&t.id)
                     .filter(|r| r.hash == hash)
                     .map(|r| &r.report);
-                if let Some(r) = report {
-                    // The machine checks above are newer than the
-                    // calculation's, whose hash does not cover the machine.
-                    for d in r
-                        .diagnostics
-                        .iter()
-                        .filter(|d| !MACHINE_CHECKS.contains(&d.code.as_str()))
-                    {
-                        push_unique(&mut diags, d.clone());
+                // The calculation's messages. A result that fits again after
+                // an edit or undo, or that a copy shares, has no report of
+                // its own: its messages are kept with it. The machine checks
+                // above are newer than either's, whose hash does not cover
+                // feeds and speeds.
+                let kept = report.map_or_else(
+                    || self.session.saved_diagnostics(hash),
+                    |r| r.diagnostics.as_slice(),
+                );
+                for d in kept
+                    .iter()
+                    .filter(|d| !MACHINE_CHECKS.contains(&d.code.as_str()))
+                {
+                    let mut d = d.clone();
+                    if d.toolpath.is_some() {
+                        d = d.on(&t.id);
                     }
+                    push_unique(&mut diags, d);
                 }
                 let broken_picks = self.session.broken_picks(&t.id);
                 for b in &broken_picks {
                     push_unique(&mut diags, b.diagnostic(&t.name));
                 }
-                let result = self.session.result(&t.id);
+                let result = self.session.result_for(hash);
                 let has_error = diags.iter().any(|d| d.severity == Severity::Error)
                     || report.is_some_and(|r| r.state == JobState::Failed);
                 let st = if !t.is_enabled() {
@@ -1428,6 +1445,27 @@ impl State {
                     ToolpathStatus::Broken
                 } else if let Some(res) = &result {
                     stats.insert(t.id.clone(), *res.stats());
+                    if diags.iter().any(|d| d.severity == Severity::Warning) {
+                        ToolpathStatus::Warning
+                    } else {
+                        ToolpathStatus::Done
+                    }
+                } else if has_error {
+                    ToolpathStatus::Error
+                } else if self.session.old_result(&t.id).is_some() {
+                    ToolpathStatus::Stale
+                } else {
+                    ToolpathStatus::NotCalculated
+                };
+                let (seen, drawn) = match st {
+                    ToolpathStatus::Done | ToolpathStatus::Warning => (result, &mut paths),
+                    ToolpathStatus::Stale | ToolpathStatus::Broken => {
+                        let old = || self.session.old_result(&t.id);
+                        (result.or_else(old), &mut stale_paths)
+                    }
+                    _ => (None, &mut paths),
+                };
+                if let Some(res) = &seen {
                     // A rotary toolpath is drawn wrapped round the part, to
                     // the display chord of the Setup's bodies (#44).
                     let rotary = cx.setup_kind == SetupKind::Rotary;
@@ -1444,19 +1482,8 @@ impl State {
                             l
                         }
                     };
-                    paths.insert(t.id.clone(), lines);
-                    if diags.iter().any(|d| d.severity == Severity::Warning) {
-                        ToolpathStatus::Warning
-                    } else {
-                        ToolpathStatus::Done
-                    }
-                } else if has_error {
-                    ToolpathStatus::Error
-                } else if self.calculated.contains(&t.id) {
-                    ToolpathStatus::Stale
-                } else {
-                    ToolpathStatus::NotCalculated
-                };
+                    drawn.insert(t.id.clone(), lines);
+                }
                 status.insert(t.id.clone(), st);
                 diagnostics.insert(t.id.clone(), diags);
                 if !broken_picks.is_empty() {
@@ -1532,6 +1559,7 @@ impl State {
             scenes,
             all_bodies,
             paths,
+            stale_paths,
             edit_error: self.edit_error.clone(),
             times,
             sims,

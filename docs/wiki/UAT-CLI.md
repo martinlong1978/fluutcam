@@ -240,3 +240,12 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   5. Run `fluut calc block.fluut --user-dir`.
 - **Expected:** Step 1: an error, exit status 1: the tool library `shop` is not found. Steps 2 and 3: the toolpaths are calculated, exit status 0: the user folder `mine` has the library. Step 4: the first run calculates (the data folder is the user folder); the second fails as in step 1. Step 5: `--user-dir needs a value` and the usage, exit status 2.
 - [ ] Pass
+
+### UAT-CLI-29 The command line never uses an out-of-date result
+
+- **Preconditions:** Steps 1 and 2 of UAT-PRJ-47 done, FluutCAM closed. A copy of the work folder without its `block.fluut-cache` folder.
+- **Steps:**
+  1. Run `fluut post block.fluut -o out.nc --date 2026-01-01 --time 12:00:00` in both folders and compare the two `out.nc` files.
+  2. Run `fluut calc block.fluut` in the first folder.
+- **Expected:** Step 1: "Pocket" says `calculated` in both folders, and the two programs are the same. Step 2: every toolpath says `up to date`.
+- [ ] Pass

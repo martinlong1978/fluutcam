@@ -51,7 +51,7 @@ The Browser lists each Setup, with its kind (for example `three_axis`) beside it
 | Hollow grey circle | Not calculated yet |
 | Ring that fills | Calculating |
 | Green filled circle | Calculated |
-| Amber ring with a dot | Inputs changed since it was calculated: calculate again |
+| Amber ring with a dot | Inputs changed since it was calculated: calculate again. The viewport shows its old passes faded |
 | Amber triangle outline | Calculated, with warnings |
 | Red filled triangle | Cannot be calculated: see Messages |
 | Grey circle with a slash | Disabled |
