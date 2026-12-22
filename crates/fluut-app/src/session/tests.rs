@@ -996,3 +996,18 @@ fn an_edit_works_out_only_the_times_it_changes() {
     assert_eq!(after.times["t2"], before.times["t2"]);
     assert_eq!(after.times["t3"], before.times["t3"]);
 }
+
+/// Snapshots keep the posts they loaded (#123).
+#[test]
+fn an_edit_loads_no_post_again() {
+    let mut j = opened("block");
+    let before = j.snapshot.clone().unwrap();
+    j.edit(Edit::ReloadDefinitions);
+    let mut after = before.clone();
+    while after.revision == before.revision {
+        assert!(j.wait_event());
+        after = j.snapshot.clone().unwrap();
+    }
+    assert_eq!(after.posts, before.posts);
+    assert_eq!(after.posts_loaded, before.posts_loaded);
+}
