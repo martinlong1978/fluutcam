@@ -175,6 +175,20 @@ fn lin4(c: Rgb, scale: f32) -> [f32; 4] {
     [r * scale, g * scale, b * scale, 1.0]
 }
 
+/// How far an out of date toolpath is mixed with the background, and the
+/// selected one.
+const STALE_FADE: f32 = 0.7;
+const STALE_FADE_SELECTED: f32 = 0.4;
+
+/// The background's colours at the top and the bottom of the view.
+fn background(dark: bool) -> ([f32; 4], [f32; 4]) {
+    if dark {
+        (lin4(brand::RAISED, 1.0), lin4(brand::INK, 0.9))
+    } else {
+        (lin4(brand::FLUTE_WHITE, 1.0), lin4(brand::LIGHT_LINE, 0.9))
+    }
+}
+
 /// Line colours by tag: rapid, cut, plunge/ramp, lead; edge, wire, stock,
 /// fixture.
 fn palette(dark: bool) -> [[f32; 4]; 8] {
@@ -263,6 +277,8 @@ pub struct Renderer {
     stock: Option<Vec<StockBlock>>,
     edges: Option<GpuLines>,
     toolpaths: Vec<Option<GpuLines>>,
+    /// Which of them are out of date: faded towards the background.
+    stale: Vec<bool>,
     /// Vertex ranges of faces and edges, by pick index.
     face_ranges: Vec<[u32; 2]>,
     edge_ranges: Vec<[u32; 2]>,
@@ -472,6 +488,7 @@ impl Renderer {
             stock: None,
             edges: None,
             toolpaths: Vec::new(),
+            stale: Vec::new(),
             face_ranges: Vec::new(),
             edge_ranges: Vec::new(),
             hidden_faces: Vec::new(),
@@ -643,6 +660,13 @@ impl Renderer {
             .iter()
             .map(|l| l.and_then(|l| upload_lines(device, l, |t| t)))
             .collect();
+        self.stale.clear();
+    }
+
+    /// Says which of the toolpaths set last are out of date (S 08 §8.6):
+    /// those are drawn faded, the selected one less than the others.
+    pub fn set_stale(&mut self, stale: Vec<bool>) {
+        self.stale = stale;
     }
 
     /// Makes the output `width × height` (at least 1 × 1). Returns `true`
@@ -704,6 +728,7 @@ impl Renderer {
     }
 
     fn write_uniforms(&self, queue: &wgpu::Queue, f: &FrameState, t: &Targets) {
+        let (bg_top, bg_bottom) = background(f.dark);
         let u = Uniforms {
             view_proj: f
                 .camera
@@ -712,22 +737,8 @@ impl Renderer {
             eye: f.camera.eye().extend(1.0).into(),
             base: lin4(brand::STOCK_GREY, 1.0),
             accent: lin4(brand::CUTTER_ORANGE, 1.0),
-            bg_top: lin4(
-                if f.dark {
-                    brand::RAISED
-                } else {
-                    brand::FLUTE_WHITE
-                },
-                1.0,
-            ),
-            bg_bottom: lin4(
-                if f.dark {
-                    brand::INK
-                } else {
-                    brand::LIGHT_LINE
-                },
-                0.9,
-            ),
+            bg_top,
+            bg_bottom,
             palette: palette(f.dark),
             rest: brand::REST_COLOURS.map(|c| lin4(c, 1.0)),
             clips: std::array::from_fn(|i| {
@@ -773,12 +784,19 @@ impl Renderer {
         );
         for i in 0..self.toolpaths.len() as u32 {
             let lit = f.toolpath.is_none_or(|s| s == i);
+            // Out of date: mixed with the background, in both themes.
+            let fade = match self.stale.get(i as usize) {
+                Some(true) if f.toolpath == Some(i) => STALE_FADE_SELECTED,
+                Some(true) => STALE_FADE,
+                _ => 0.0,
+            };
+            let [r, g, b, _] = background(f.dark).0;
             put(
                 1 + u64::from(i),
                 Draw {
                     style: [if lit { 1.0 } else { 0.35 }, 0.0, 0.0, 0.0],
                     id: [Pick::Toolpath(i).encode(), 0, 0, 0],
-                    tint: [0.0; 4],
+                    tint: [r, g, b, fade],
                 },
             );
         }
