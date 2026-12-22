@@ -98,6 +98,168 @@ fn a_project_opens_with_its_saved_results() {
     assert_eq!(j.snapshot.clone().unwrap().stats, before.stats);
 }
 
+/// Calculates and saves `file`, then changes its first toolpath in the
+/// file itself. Returns the snapshot before and the id of that toolpath.
+fn saved_then_changed(
+    file: &std::path::Path,
+) -> (std::sync::Arc<crate::session::Snapshot>, String) {
+    let mut j = Jobs::start_with(|| {}, true);
+    j.open(file.to_path_buf());
+    j.wait();
+    j.calculate(CalcTargets::All);
+    assert!(matches!(j.wait(), Some(Outcome::Calculated { .. })));
+    j.save();
+    j.wait();
+    let before = j.snapshot.clone().unwrap();
+    drop(j);
+    let text = std::fs::read_to_string(file).unwrap();
+    let mut project = fluut_model::project::read(&text).unwrap().project;
+    let id = ids(&before)[0].clone();
+    project
+        .toolpath_mut(&id)
+        .unwrap()
+        .params
+        .set(
+            "passes.stock_to_leave",
+            Some(fluut_model::PValue::Num(fluut_model::Num::float(0.7))),
+        )
+        .unwrap();
+    std::fs::write(file, fluut_model::project::write(&project)).unwrap();
+    (before, id)
+}
+
+#[test]
+fn a_saved_result_that_no_longer_fits_opens_stale_and_dimmed() {
+    let file = block("lock_stale_results");
+    let (before, id) = saved_then_changed(&file);
+    let mut h = persisting();
+    h.step();
+    open(&mut h, file.clone());
+    settle(&mut h);
+    let s = snapshot(&mut h);
+    assert_eq!(s.status(&id), ToolpathStatus::Stale);
+    // Its old passes are drawn, marked as old, and count for nothing.
+    let (lines, old) = s.drawn(&id).unwrap();
+    assert!(old);
+    assert_eq!(lines.lines.points, before.paths[&id].lines.points);
+    assert!(!s.paths.contains_key(&id));
+    assert!(!s.stats.contains_key(&id) && !s.times.contains_key(&id));
+    assert!(s.sims.is_empty());
+    let all = crate::vm::timeline::Program::new(&s);
+    let clip = all.clips.iter().find(|c| c.toolpath == id).unwrap();
+    assert_eq!(clip.status, crate::vm::tree::RowStatus::Stale);
+    let calculated: f64 = s.times.values().sum();
+    assert!(calculated < before.times.values().sum::<f64>());
+    // The Browser says so.
+    assert!(
+        h.query_all_by_label_contains("Inputs changed: recalculate")
+            .next()
+            .is_some()
+    );
+    // Calculated again, it is drawn as usual.
+    app(&mut h).jobs.calculate(CalcTargets::All);
+    settle(&mut h);
+    let s = snapshot(&mut h);
+    assert!(!s.drawn(&id).unwrap().1);
+    assert!(s.stale_paths.is_empty());
+}
+
+/// Post and Simulate straight after the open calculate first: the same
+/// program and simulation as a project with no saved results.
+#[test]
+fn post_and_simulate_do_not_use_a_stale_result() {
+    let file = block("lock_stale_used");
+    let (before, id) = saved_then_changed(&file);
+    let program = |persist: bool, name: &str| {
+        let out = file.with_file_name(name);
+        let mut j = Jobs::start_with(|| {}, persist);
+        j.open(file.clone());
+        j.wait();
+        let s = j.snapshot.clone().unwrap();
+        assert_eq!(s.status(&id) == ToolpathStatus::Stale, persist);
+        j.post(crate::jobs::PostRequest {
+            post: "fluut/linuxcnc".into(),
+            output: Some(out.clone()),
+            date: "2026-12-22".into(),
+            time: "12:00:00".into(),
+        });
+        assert!(
+            matches!(j.wait(), Some(Outcome::Posted { .. })),
+            "{:?}",
+            j.last
+        );
+        let paths = |s: &crate::session::Snapshot| s.paths[&id].lines.points.clone();
+        assert_ne!(
+            paths(&j.snapshot.clone().unwrap()),
+            before.paths[&id].lines.points
+        );
+        std::fs::read_to_string(out).unwrap()
+    };
+    // Without the saved results first: the second run stores new ones.
+    let want = program(false, "fresh.nc");
+    assert_eq!(program(true, "saved.nc"), want);
+
+    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    let file = block("lock_stale_used");
+    let (_, id) = saved_then_changed(&file);
+    let simulated = |persist: bool| {
+        let mut j = Jobs::start_with(|| {}, persist);
+        j.open(file.clone());
+        j.wait();
+        assert!(j.snapshot.clone().unwrap().sims.is_empty());
+        j.simulate("s1");
+        assert!(
+            matches!(j.wait(), Some(Outcome::Simulated { .. })),
+            "{:?}",
+            j.last
+        );
+        let s = j.snapshot.clone().unwrap();
+        assert!(!s.drawn(&id).unwrap().1);
+        (s.sims["s1"].duration, s.times[&id])
+    };
+    let want = simulated(false);
+    assert_eq!(simulated(true), want);
+}
+
+/// A new project keeps its results from its first calculation on.
+#[test]
+fn a_new_project_keeps_its_results() {
+    let dir = block("lock_new_results").parent().unwrap().to_owned();
+    let file = dir.join("new.fluut");
+    // Left there by another project of that name.
+    let cache = fluut_core::cache::DiskCache::for_project(&file);
+    cache
+        .put_index(&[("t1".to_owned(), "sha256:01".to_owned())].into())
+        .unwrap();
+    let mut j = Jobs::start_with(|| {}, true);
+    j.new_project(
+        file,
+        fluut_model::project::DisplayUnit::Mm,
+        "fluut/generic-3axis-router@1",
+    );
+    assert!(
+        matches!(j.wait(), Some(Outcome::Created { .. })),
+        "{:?}",
+        j.last
+    );
+    assert!(cache.index().is_empty());
+    j.add_setup(fluut_model::project::SetupKind::ThreeAxis, None);
+    j.wait();
+    j.add_toolpath("s1", fluut_model::ToolpathTypeId::ManualNc);
+    assert!(matches!(
+        j.wait(),
+        Some(Outcome::ToolpathAdded { ref id, .. }) if id == "t1"
+    ));
+    j.calculate(CalcTargets::All);
+    assert_eq!(
+        j.wait(),
+        Some(Outcome::Calculated { count: 1 }),
+        "{:?}",
+        j.snapshot.clone().unwrap().diagnostics("t1")
+    );
+    assert!(cache.has(&cache.index()["t1"]));
+}
+
 #[test]
 fn a_second_window_is_asked_and_opens_read_only() {
     let file = block("lock_second");

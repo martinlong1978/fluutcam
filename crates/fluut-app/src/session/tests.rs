@@ -156,6 +156,9 @@ fn an_r_edit_makes_the_toolpath_stale() {
     assert_eq!(s.edit_error, None);
     assert_eq!(s.status("t1"), ToolpathStatus::Stale);
     assert!(!s.paths.contains_key("t1"));
+    // Drawn from the old result, dimmed (S 08 §8.6), with no time.
+    assert!(s.drawn("t1").unwrap().1);
+    assert!(!s.stats.contains_key("t1") && !s.times.contains_key("t1"));
     // A P field (feed) keeps the result (D15 §1.8).
     j.calculate(CalcTargets::All);
     j.wait();
@@ -166,6 +169,8 @@ fn an_r_edit_makes_the_toolpath_stale() {
     });
     let s = j.wait_snapshot().unwrap();
     assert_eq!(s.status("t1"), ToolpathStatus::Done);
+    assert!(!s.drawn("t1").unwrap().1);
+    assert!(s.stale_paths.is_empty());
 }
 
 #[test]
@@ -661,6 +666,8 @@ fn a_linked_model_is_shown_with_its_link_and_updated_with_a_report() {
     let s = j.snapshot.clone().unwrap();
     assert_eq!(s.status("t1"), ToolpathStatus::Broken);
     assert_eq!(s.broken["t1"][0].name, "F2:floor");
+    // Never calculated: nothing to show.
+    assert!(s.drawn("t1").is_none());
     assert!(
         s.diagnostics("t1")
             .iter()

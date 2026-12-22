@@ -271,6 +271,43 @@ fn a_coarser_parent_tolerance_does_not_bring_the_face_pass_back() {
     assert!(at_face < 1.0, "{at_face} mm cut at the face");
 }
 
+/// A saved result of the parent that no longer fits is shown after a
+/// reopen (#109), and is never the stock its child starts from.
+#[test]
+fn an_out_of_date_parent_is_not_the_stock_of_its_child() {
+    let mut s = two_sides("indexed-saved-stale", 90.0);
+    let path = s.path.clone().unwrap();
+    drop(s);
+    let opts = fluut_core::OpenOptions {
+        cache: true,
+        ..Default::default()
+    };
+    s = Session::open_with(&path, &opts).unwrap();
+    all_done(&mut s);
+    let old = (s.result("r1").unwrap(), s.result("r2").unwrap());
+    drop(s);
+    // Both roughs in one replace would change both: only the parent's.
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text.replacen("stock_to_leave = 0.5", "stock_to_leave = 3.0", 1);
+    std::fs::write(&path, text).unwrap();
+    let mut fresh = Session::open(&path, &[]).unwrap();
+    all_done(&mut fresh);
+
+    let mut s = Session::open_with(&path, &opts).unwrap();
+    assert!(s.load_results().is_empty());
+    assert_eq!(*s.last_result("r1").unwrap(), *old.0);
+    assert_eq!(*s.last_result("r2").unwrap(), *old.1);
+    // Nor is it simulated, or the start of the child's simulation.
+    for setup in ["s1", "s2"] {
+        assert!(s.simulate(setup, &coarse(), &Quiet).is_err());
+    }
+    s.calculate(&Targets::Toolpaths(vec!["r2".into()]));
+    let r2 = s.result("r2").unwrap();
+    assert_eq!(*r2, *fresh.result("r2").unwrap());
+    assert_ne!(*r2, *old.1, "the parent leaves more now");
+    assert_eq!(*s.result("r1").unwrap(), *fresh.result("r1").unwrap());
+}
+
 #[test]
 fn changing_the_parents_tolerance_makes_the_rest_of_the_child_stale() {
     use fluut_model::params::{Num, PValue};

@@ -102,6 +102,14 @@ fn free_id(p: &Project, prefix: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The first `prefix<n>` that is not taken.
+fn next_id(taken: &BTreeSet<String>, prefix: &str) -> String {
+    (1..)
+        .map(|n| format!("{prefix}{n}"))
+        .find(|id| !taken.contains(id))
+        .unwrap_or_default()
+}
+
 /// `a/b/c.step` with `/` separators.
 fn slashed(p: &Path) -> String {
     p.components()
@@ -644,7 +652,7 @@ impl Session {
                 format!("Setup `{setup}` is not in the project"),
             ));
         }
-        let id = free_id(&self.project, "t");
+        let id = next_id(&self.taken_ids(), "t");
         let tool = default_tool(kind);
         let tool = if self.tools.get(tool).is_some() {
             tool
@@ -682,12 +690,9 @@ impl Session {
         let bad = |m: String| Diagnostic::error("template.apply", m);
         let r = DefRef::parse(template).map_err(|e| bad(format!("`{template}`: {e}")))?;
         let t = self.library.template(&r).map_err(|e| bad(e.to_string()))?;
-        let mut taken: BTreeSet<String> = self.project.ids().map(str::to_owned).collect();
+        let mut taken = self.taken_ids();
         let fresh = |prefix: &str, taken: &mut BTreeSet<String>| {
-            let id = (1..)
-                .map(|n| format!("{prefix}{n}"))
-                .find(|id| !taken.contains(id))
-                .unwrap_or_default();
+            let id = next_id(taken, prefix);
             taken.insert(id.clone());
             id
         };
@@ -751,7 +756,7 @@ impl Session {
     /// Copies toolpath `id` to just after itself, named `name`, one undo
     /// step. Returns the copy's id.
     pub fn duplicate_toolpath(&mut self, id: &str, name: &str) -> Result<String, Diagnostic> {
-        let new_id = free_id(&self.project, "t");
+        let new_id = next_id(&self.taken_ids(), "t");
         let Some((_, t)) = self.project.toolpath(id) else {
             return Err(Diagnostic::error(
                 "toolpath.missing",
@@ -790,9 +795,10 @@ impl Session {
         let mut copy: Setup = (*self.project.setups[at]).clone();
         copy.id = free_id(&self.project, "s");
         copy.name = name.to_owned();
+        let taken = self.taken_ids();
         let free = (1..)
             .map(|n| format!("t{n}"))
-            .filter(|t| !self.project.ids().any(|x| x == t));
+            .filter(|t| !taken.contains(t));
         for (t, new_id) in copy.toolpaths.iter_mut().zip(free) {
             t.id = new_id;
         }

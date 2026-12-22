@@ -57,9 +57,9 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **A toolpath shows an amber triangle.** It calculated, with warnings. Read them; some, such as "the tool cuts the fixture" below the stock, may be what you meant.
 
-**A toolpath shows an amber ring with a dot.** Its inputs changed after it was calculated. Click **Calculate all**.
+**A toolpath shows an amber ring with a dot.** Its inputs changed after it was calculated, in this session or since the project was last open. The faded passes in the viewport are the old ones; they are never posted or simulated. Click **Calculate all**.
 
-**I opened my project and the toolpaths are not calculated.** FluutCAM keeps calculated toolpaths in the folder `name.fluut-cache` beside the project ([Calculated toolpaths are kept](Save-Undo-Recover#calculated-toolpaths-are-kept)). They are not used when a setting, a tool, the model or the machine has changed, when the folder was not copied with the project, or the first time you open the project in another build of FluutCAM. Calculate again.
+**I opened my project and the toolpaths are not calculated.** FluutCAM keeps calculated toolpaths in the folder `name.fluut-cache` beside the project ([Calculated toolpaths are kept](Save-Undo-Recover#calculated-toolpaths-are-kept)). They are not there when the folder was not copied with the project, or the first time you open the project in another build of FluutCAM. (When only a setting, a tool, the model or the machine has changed, the toolpath shows an amber ring instead, with its old passes faded.) Calculate again.
 
 **The path has gaps or leaves material in narrow places.** A tool larger than a narrow feature cannot cut it. The warning `... narrower than the tool` says so. Use a smaller tool for those places, in a second toolpath.
 
