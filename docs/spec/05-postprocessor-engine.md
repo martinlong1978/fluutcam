@@ -325,6 +325,7 @@ g53 = true                                 # G53 G0 in machine coordinates
 needs_z_top = false                        # G53 only where the machine gives its Z travel top:
                                            # machine Z zero can be the table; else the retract
                                            # is in work coordinates, with a warning (#39)
+g53_alone = false                          # G53 is a rapid by itself: no G0 beside it (#40)
 
 [park]                                     # #80, D18 "Park and home"
 g28      = "stored"                        # stored | homing | none
@@ -451,6 +452,8 @@ words         = ["I", "J", "F", "S", "T", "P", "N"]  # letters besides G, M and 
 integer_words = ["N", "T"]                 # a decimal is refused
 max_digits    = 0                          # most digits in one number; 0 = no limit
 max_angle     = 0                          # largest A, B or C either way, degrees; 0 = no limit
+# tool_numbers = [1, 100]                  # the first and last T of the spindle's tools, where the
+                                           # others mean something else (Masso, #40); unset = no limit
 percent       = false                      # a `%` line the post's own blocks write
 one_code_per_line = false                  # a second G or M code in a line is refused (#39)
 quoted_strings    = false                  # a word's value can be text in double quotes (#39)
@@ -513,7 +516,8 @@ Any other kind is expanded into rapids, feeds and dwells, and so is one whose ac
 write `[CYCLE_Z]`, or have no word for the dwell the toolpath asks for. Tapping is never expanded:
 it is refused, naming the Setup and the toolpath.
 
-- **Placeholders.** `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]` (the peck; for a tap a whole number
+- **Placeholders.** `[CYCLE_X]` and `[CYCLE_Y]` (the hole, always written, where `[X]` and `[Y]`
+  leave out what does not change; #40), `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]` (the peck; for a tap a whole number
   above the depth from the R plane, so that it is one pass), `[CYCLE_P]` and `[CYCLE_P_MS]` (0 for no dwell), `[CYCLE_GAP]` (the back-off between
   pecks: `chip_break_retract`, or 0.5 mm for a peck, and at most half the peck), `[CYCLE_F]`,
   `[CYCLE_PITCH]` and `[CYCLE_RETURN]` (G98 or G99). Conditions read `cycle.kind` and

@@ -2949,3 +2949,19 @@ fn options_in_mm_are_written_in_the_programs_unit() {
     let t = post(&j, &builtin("fluut/gcode", &inch)).unwrap().files[0].clone();
     assert!(t.contains("\nG1 Z0.5 F100\nG4 P2\n"), "{t}");
 }
+
+/// A controller whose G53 is a rapid of its own (Centroid, #40): the engine
+/// writes no G0 beside it, in the retract and in the park.
+#[test]
+fn g53_moves_alone_where_the_post_says_so() {
+    let body = "[machine_moves]\ng53_alone = true\n[park]\nmethod = 'g53'\nposition = [10, 20]";
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.machine.park_at_end = true;
+    j.machine.z_top = Some(-2.0);
+    let out = post(&j, &builtin("fluut/gcode", body)).unwrap();
+    assert!(
+        out.files[0].contains("\nM5\nG53 Z-2\nG53 X10 Y20\nM30\n"),
+        "{}",
+        out.files[0]
+    );
+}

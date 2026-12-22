@@ -414,6 +414,7 @@ integer_words = ["N", "T"]
 - `integer_words`: letters that take only a whole number, such as `T1` (`T1.5` stops the post).
 - `max_digits`: the most digits a number may have, where the controller has a limit (0, the default, is no limit).
 - `max_angle`: the largest angle in an `A`, `B` or `C` word, either way from zero, in degrees, where it is not known what the controller does with a larger one (0, the default, is no limit).
+- `tool_numbers`: the first and the last number of the tools in the spindle, such as `[1, 100]`, where the controller gives other numbers another meaning (Masso). A `T` outside them stops the post. Not set: no limit.
 - `percent`: a line of `%` alone, for a post that writes it in its own blocks.
 - `one_code_per_line`: `true` where the controller reads one G or M code in each line and takes the rest as its parameters (Marlin). A second code stops the post; `G53` before a move is allowed.
 - `quoted_strings`: `true` where the value of a word can be text in double quotes, such as `M291 P"Change the tool"` (RepRapFirmware). A quote in a name is doubled there, as the controller reads it.
@@ -425,7 +426,7 @@ Comments in the forms the post lists in `comments.styles` are skipped ([Program 
 
 - a G or M code the controller does not accept, such as `G90.1` on Grbl, or `G81` on a post without drilling cycles;
 - a word the controller has no letter for, such as `A90` on a post without an A axis;
-- a decimal where the controller needs a whole number (`T1.5`), a number with more digits than `max_digits`, and an angle beyond `max_angle`;
+- a decimal where the controller needs a whole number (`T1.5`), a number with more digits than `max_digits`, an angle beyond `max_angle`, and a `T` outside `tool_numbers`;
 - anything that is not a word: a stray bracket, a letter with no number (`G28 X Y` is the exception, where `park.g28 = "homing"`), a comment left open;
 - a comment in a form the post does not list, such as `;note` on `fluut/gcode`, and a parenthesis inside a comment in parentheses where the controller does not nest them;
 - a character the controller does not read (`output.characters`), and a line longer than `output.max_line_length` once its comments are shortened.
@@ -725,6 +726,7 @@ The blocks are `cycle_drill`, `cycle_spot` (the toolpath's `spot` and `dwell`), 
 | In the line | Is |
 |---|---|
 | `[CYCLE_RETURN]` | `G99` or `G98`, by the option `cycle_return` |
+| `[CYCLE_X]`, `[CYCLE_Y]` | The hole. They are always written, where `[X]` and `[Y]` leave out what does not change |
 | `[CYCLE_Z]`, `[CYCLE_R]` | The bottom of the hole, and the R plane |
 | `[CYCLE_Q]` | The depth of a peck. For a tap, a whole number above its depth from the R plane, so that it goes down in one pass |
 | `[CYCLE_P]`, `[CYCLE_P_MS]` | The dwell at the bottom in seconds and in milliseconds, 0 for none |
@@ -849,6 +851,7 @@ m6_note = ""          # shown in the Machines window with an M6 style
 [machine_moves]
 g53         = true    # G53 G0 moves in machine coordinates
 needs_z_top = false   # true: only when the machine gives its Z travel
+g53_alone   = false   # true: G53 without G0 beside it (Centroid)
 
 [park]
 g28      = "stored"   # stored (a stored position), homing (the homing cycle) or none

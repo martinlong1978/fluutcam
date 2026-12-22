@@ -669,6 +669,29 @@ fn only_the_posts_own_unit_word_is_accepted() {
     );
 }
 
+/// The tool numbers that are tools of the spindle (#40): on Masso, T0 is a
+/// laser pointer and the numbers above 100 are other heads.
+#[test]
+fn a_tool_number_of_another_head_is_refused() {
+    let p = post_over("fluut/gcode", "[dialect]\ntool_numbers = [1, 100]");
+    ok(&p, "T1 M6");
+    ok(&p, "T100 M6");
+    ok(&p, "G43 H101");
+    for (line, code) in [("T0 M6", "T0"), ("T101 M6", "T101")] {
+        let f = fault(&p, line);
+        assert_eq!(f.code, code);
+        assert_eq!(
+            f.why,
+            "the controller's tools for the spindle are T1 to T100 \
+             (dialect.tool_numbers): give the tool another number"
+        );
+    }
+    ok(&builtin("fluut/gcode"), "T101 M6");
+    let mut d = p.dialect.clone().unwrap();
+    d.tool_numbers = Some([5, 4]);
+    assert!(declaration_errors(&d)[0].contains("tool_numbers"));
+}
+
 /// `G28` with bare axis letters homes them (RepRapFirmware), C as well.
 #[test]
 fn homing_names_any_axis() {

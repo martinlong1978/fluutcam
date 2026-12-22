@@ -1029,12 +1029,14 @@ impl<'a> Emitter<'a> {
     /// park by the post's park method, with a warning where the post has
     /// neither. `no_g53` and `no_park` are the reasons' catalogue ids.
     fn retract_and_park(&mut self, no_g53: &'static str, no_park: &'static str) {
-        let moves = &self.cp.post.machine_moves;
+        let cp = self.cp;
+        let moves = &cp.post.machine_moves;
+        let g53 = if moves.g53_alone { "G53" } else { "G53 G0" };
         let top = self.job.machine.z_top;
         if moves.g53 && (top.is_some() || !moves.needs_z_top) {
             let z = top.unwrap_or(0.0) * self.unit;
             let z = self.word_text("Z", z);
-            self.engine_line(format!("G53 G0 {z}"));
+            self.engine_line(format!("{g53} {z}"));
         } else {
             // In work coordinates, to the highest safe Z of the program.
             let zh = match self.base.get("ZH") {
@@ -1049,7 +1051,6 @@ impl<'a> Emitter<'a> {
             self.after_block();
             self.fall_back(WarningKind::RetractsInWorkCoordinates, Reason::msg(no_g53));
         }
-        let cp = self.cp;
         let park = &cp.post.park;
         let (x0, y0) = (self.word_text("X", 0.0), self.word_text("Y", 0.0));
         let lines = match (park.method, park.g28) {
@@ -1062,7 +1063,7 @@ impl<'a> Emitter<'a> {
                     self.word_text("X", x * self.unit),
                     self.word_text("Y", y * self.unit),
                 );
-                vec![format!("G53 G0 {x} {y}")]
+                vec![format!("{g53} {x} {y}")]
             }
             (ParkMethod::None, _) => {
                 self.fall_back(WarningKind::ParksDropped, Reason::msg(no_park));
@@ -2275,6 +2276,8 @@ impl<'a> Emitter<'a> {
         };
         let u = self.unit;
         let mut extra = vec![
+            ("CYCLE_X", Val::Num(at.xyz.x() * u)),
+            ("CYCLE_Y", Val::Num(at.xyz.y() * u)),
             ("CYCLE_Z", Val::Num(c.depth_z * u)),
             ("CYCLE_R", Val::Num(c.retract_z * u)),
         ];

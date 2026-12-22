@@ -869,6 +869,8 @@ pub struct MachineMoves {
     /// work coordinates, with a warning. Without it, a machine that does not
     /// give its travel retracts to machine zero.
     pub needs_z_top: bool,
+    /// G53 is a rapid move of its own, written without G0 (Centroid, #40).
+    pub g53_alone: bool,
 }
 
 /// A probing cycle to a touch plate: the re-probe of a pause, where the
@@ -1184,6 +1186,11 @@ pub struct Dialect {
     /// whose documentation does not say what it does with a larger one
     /// (#36): posting stops there.
     pub max_angle: f64,
+    /// The first and the last number of the tools in the spindle, where the
+    /// controller gives the others another meaning (Masso, #40: T0 and the
+    /// numbers above 100 are lasers and other heads). A `T` outside them
+    /// stops posting. Unset for no limit.
+    pub tool_numbers: Option<[u32; 2]>,
     /// A line of `%` alone, for a post that writes it from its own blocks
     /// (`program.percent` declares it where the engine writes it).
     pub percent: bool,

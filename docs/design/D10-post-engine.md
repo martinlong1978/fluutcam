@@ -261,7 +261,7 @@ and make `Missing` safe with one file per tool or a pause with a Z re-probe.
 
 Codes live in the post's `cycle_<kind>` blocks and `cycle_point`, not in the engine (#86). A block
 with lines declares the kind. The engine supplies `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]`,
-`[CYCLE_P]`, `[CYCLE_P_MS]`, `[CYCLE_F]`, `[CYCLE_GAP]`, `[CYCLE_PITCH]` and `[CYCLE_RETURN]`. A
+`[CYCLE_X]`, `[CYCLE_Y]`, `[CYCLE_P]`, `[CYCLE_P_MS]`, `[CYCLE_F]`, `[CYCLE_GAP]`, `[CYCLE_PITCH]` and `[CYCLE_RETURN]`. A
 kind in `cycles.every_hole` is written in full at each hole.
 
 While a cycle is in effect, rapids at or above the R plane are held back. At the next hole with
