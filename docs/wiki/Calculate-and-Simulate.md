@@ -20,7 +20,7 @@ When it ends the status bar says "Calculated 3 toolpaths". Each toolpath gets an
 | Amber triangle outline | Calculated, with warnings: select it and read the messages |
 | Red filled triangle | Could not be calculated: the toolpath is skipped, and the Messages tab says why |
 
-The calculated paths are drawn over the model in the viewport. The selected toolpath is bright orange. Rapid moves, cutting moves, ramps and leads are drawn in different colours.
+The calculated paths are drawn over the model in the viewport. The selected toolpath is bright orange. Rapid moves, cutting moves, ramps and leads are drawn in different colours. A toolpath that is out of date keeps its old passes, drawn faded towards the background: they show where it went before the change, and are never posted or simulated.
 
 ![A calculated toolpath](images/calculated.png)
 

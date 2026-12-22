@@ -176,7 +176,13 @@ impl Session {
     /// The toolpath's current result, or else the last one this session
     /// had, for viewing a stale or broken toolpath.
     pub fn last_result(&self, id: &str) -> Option<std::sync::Arc<fluut_path::ToolpathResult>> {
-        self.result(id).or_else(|| self.last.get(id).cloned())
+        self.result(id).or_else(|| self.old_result(id))
+    }
+
+    /// The last result alone, whether or not it is current: for one that
+    /// [`Session::result_for`] does not find, without a new graph.
+    pub fn old_result(&self, id: &str) -> Option<std::sync::Arc<fluut_path::ToolpathResult>> {
+        self.last.get(id).cloned()
     }
 
     /// `edit`, with names for the face and edge picks it makes on named

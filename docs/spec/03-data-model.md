@@ -191,9 +191,21 @@ Serialization of computed toolpaths **[DECIDED — OQ-03]**: a sidecar folder
 encoding (e.g. `postcard`). Each file holds a schema version and a hash of every input (geometry
 hashes, Setup, the Toolpath parameters that affect the result, tool, FluutCAM version).
 Feeds, spindle speed and other parameters applied only at post time are not in this hash: changing
-them invalidates the post output, not the ToolpathResult (D15 §1.8). On load, a missing file, version
-mismatch or hash mismatch means "not calculated" (08 §8.6). The cache is disposable: deleting it
-loses nothing but calculation time. The project file stays small and diffable.
+them invalidates the post output, not the ToolpathResult (D15 §1.8). The cache is disposable: deleting
+it loses nothing but calculation time. The project file stays small and diffable.
+
+The folder also keeps an index: for each toolpath, the hash of its last result. On load, each toolpath
+gets one of these states (08 §8.6):
+
+- **Done**: the cache has a result for the toolpath's inputs as they are now.
+- **Stale**: it does not, but it has the result the index names. That result is drawn dimmed, as after
+  an edit in a running session, until the toolpath is calculated again.
+- **Not calculated**: the cache has neither. A file or an index that is missing, damaged or from another
+  FluutCAM build counts as absent.
+
+A stale result is for looking at only. It MUST NOT be posted, simulated, used as the stock a later
+toolpath or Setup starts from, or counted in a machining time. The index only says which result to
+show: only the hash of the inputs makes a result current.
 
 ## 3.5 Re-import and identity
 
