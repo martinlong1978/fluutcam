@@ -258,7 +258,11 @@ fn a_wide_shank_above_a_short_flute_length_is_trimmed() {
 /// The test shaft in W: Ø30 from X 0 to 30, a 20 × 20 square to 55, Ø16
 /// to 80.
 fn shaft() -> SetupGeometry {
-    let g = load(&step::shaft([0.0; 3]));
+    along_x(load(&step::shaft([0.0; 3])))
+}
+
+/// A part along Z turned to lie along X, its X side up.
+fn along_x(g: SetupGeometry) -> SetupGeometry {
     let m = glam::DMat3::from_cols(
         glam::DVec3::new(0.0, 0.0, 1.0),
         glam::DVec3::new(0.0, -1.0, 0.0),
@@ -804,7 +808,16 @@ fn bridges_clear_the_stock(
         let z = a.xyz.z();
         for (rad, bot) in [(rc, 0.0), (rh, bottom)] {
             let t = if map.kind == MapKind::Cylindrical {
-                map.radius_near(a.xyz.x(), b.xyz.x(), rad - 1e-3)
+                // The stock under the part at 200 steps of the move, turned
+                // by the A there.
+                (0..=200)
+                    .filter_map(|k| {
+                        let t = f64::from(k) / 200.0;
+                        let p = a.xyz.lerp(b.xyz, t);
+                        let deg = a.a.unwrap() + t * (b.a.unwrap() - a.a.unwrap());
+                        map.machine_top(p.x(), p.y(), rad - 1e-3, deg)
+                    })
+                    .reduce(f64::max)
             } else {
                 let p = |q: &fluut_path::AxisPos| fluut_geom::Point2::new(q.xyz.x(), q.xyz.y());
                 let m = map.top_along(p(&a), p(&b), rad - 1e-3);
@@ -1023,4 +1036,139 @@ fn after_a_bridge_the_tool_plunges_no_higher_than_the_type_does() {
     assert!(!trimmed(&r).is_empty());
     let (p, q) = (highest_plunge(&plain), highest_plunge(&r));
     assert!(q <= p + 1e-6, "{q} above {p}");
+}
+
+// ── Bridges beside a feature of a rotary part (#104) ───────────────────
+
+/// The highest point of the finned bar under a part of radius `rho` on the
+/// move from `a` to `b`: at 400 steps of it, the fin's cross-section (Y
+/// ±1.5, Z 0 to 30) turned by the A there and cut to as far as the part
+/// reaches along Y at the fin's distance along X, and the Ø16 bar. With
+/// `beside`, the fin counts wherever it is along Y, as before #104.
+fn finned_top_along(
+    a: &fluut_path::AxisPos,
+    b: &fluut_path::AxisPos,
+    rho: f64,
+    beside: bool,
+) -> f64 {
+    let mut m = 8.0f64;
+    for k in 0..=400 {
+        let t = f64::from(k) / 400.0;
+        let p = a.xyz.lerp(b.xyz, t);
+        let deg = a.a.unwrap() + t * (b.a.unwrap() - a.a.unwrap());
+        let dx = (30.0 - p.x()).max(p.x() - 50.0).max(0.0);
+        if dx > rho {
+            continue;
+        }
+        let w = if beside {
+            f64::INFINITY
+        } else {
+            (rho * rho - dx * dx).sqrt()
+        };
+        let (s, c) = libm::sincos(deg.to_radians());
+        let turned = |(y, z): (f64, f64)| (y * c - z * s, y * s + z * c);
+        let ring = [(-1.5, 0.0), (1.5, 0.0), (1.5, 30.0), (-1.5, 30.0)].map(turned);
+        for i in 0..4 {
+            let ((y0, z0), (y1, z1)) = (ring[i], ring[(i + 1) % 4]);
+            for (y, z) in [(y0, z0), (y1, z1)] {
+                if y.abs() <= w {
+                    m = m.max(z);
+                }
+            }
+            for e in [-w, w] {
+                if (y0 - e) * (y1 - e) < 0.0 {
+                    m = m.max(z0 + (e - y0) / (y1 - y0) * (z1 - z0));
+                }
+            }
+        }
+    }
+    m
+}
+
+/// `rotary_along_x` with `tool_id` on the finned bar, every 5°, with the
+/// in-process stock `s` or no stock.
+fn finned(tool_id: &str, s: Option<&fluut_cam::stock::LayeredStock>) -> Generated {
+    let mut g = SetupGeometry { bodies: Vec::new() };
+    for (i, text) in step::finned_bar().iter().enumerate() {
+        for mut b in along_x(load(text)).bodies {
+            b.id = format!("{}-{i}", b.id);
+            g.bodies.push(b);
+        }
+    }
+    let t = tp("rotary_along_x", tool_id, "[passes]\nstepover_deg = 5\n");
+    let tl = tool(tool_id);
+    calculate(&StrategyInput {
+        setup_kind: SetupKind::Rotary,
+        env: HeightEnv {
+            setup_clearance: 45.0,
+            stock_top: 32.0,
+            stock_bottom: 0.0,
+            model_top: 30.0,
+            model_bottom: 8.0,
+            selection: None,
+        },
+        rotary: Some(RotaryInfo {
+            stock_radius: if s.is_some() { 32.0 } else { 0.0 },
+            stock_x: (-1.0, 81.0),
+            model_x: (0.0, 80.0),
+            machine_axis: Some(RotaryAxisInfo {
+                continuous: true,
+                reversed: false,
+                limits_deg: None,
+            }),
+        }),
+        in_process: s,
+        ..input(&g, &t, &tl, None)
+    })
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn a_rotary_bridge_beside_a_fin_stays_beside_it() {
+    use fluut_cam::stock::{LayeredStock, Profile};
+    // The holder (Ø20, 5 mm up) meets the fin where it leans over beside
+    // the cutter, and the pieces of the pass before and after it are joined
+    // by a move past the fin: it is only as high as the holder needs where
+    // it reaches the fin, not as high as the fin's tip, which is beside it.
+    let need = |a: &fluut_path::AxisPos, b: &fluut_path::AxisPos, beside: bool| {
+        finned_top_along(a, b, 2.98, beside).max(finned_top_along(a, b, 10.0, beside) - 5.0)
+    };
+    // (The type's own links are at radius 37.)
+    let check = |r: &Generated, exact: bool| -> f64 {
+        assert!(!trimmed(r).is_empty());
+        let segs: Vec<&Segment> = r.result.segments().collect();
+        let mut most = 0.0f64;
+        for (i, a, b) in bridges(r, 36.9) {
+            let z = a.xyz.z();
+            let true_need = need(&a, &b, false);
+            assert!(
+                z >= true_need + 1.0 - 1e-6,
+                "below the need {true_need}: {a:?} {b:?}"
+            );
+            let (from, to) = gap_ends(&segs, i);
+            let ends = (true_need + 1.0).max(from).max(to);
+            // What the bridge was when the fin counted wherever it is in Y.
+            let before = (need(&a, &b, true) + 1.0).max(from).max(to).min(45.0);
+            if exact {
+                assert!(z <= ends + 0.05, "above the need {ends}: {a:?} {b:?}");
+                assert!(z <= before + 1e-9, "above {before}: {a:?} {b:?}");
+            }
+            most = most.max(before - z);
+        }
+        most
+    };
+    // The model alone.
+    let r = finned("f6-short", None);
+    let most = check(&r, true);
+    assert!(most > 10.0, "{most} lower at most");
+    // After the same toolpath with no holder: the stock it left has the fin
+    // too, and is beside the tool as the fin is.
+    let mut s = LayeredStock::cylindrical(32.0, -1.0, 81.0);
+    s.carve(&finned("f6", None).result, &Profile::of(&tool("f6")));
+    let r = finned("f6-short", Some(&s));
+    let most = check(&r, false);
+    assert!(most > 10.0, "{most} lower at most");
+    let map = s.map().unwrap().clone();
+    let n = bridges_clear_the_stock(&r, &tool("f6-short"), (map, None), 36.9, (2.98, 10.0, 5.0));
+    assert!(n > 0);
 }

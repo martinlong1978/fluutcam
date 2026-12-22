@@ -45,7 +45,8 @@
 //!   them by at most that. A frame within 1e-4 mm of the axis counts as on
 //!   it, with what it is off added.
 //!
-//! A plane face is not covered by its own pieces: within any X slab the
+//! For the first bound below a plane face is not covered by pieces of its
+//! own: within any X slab the
 //! highest point of a plane region at a given A is on its boundary (a
 //! linear function on a compact plane set is largest at an extreme point
 //! of the set's hull, and a point inside the region and inside the slab, or
@@ -63,13 +64,70 @@
 //! the part can reach it; every point of the model is in some piece, so no
 //! part whose bottom is above the largest bound meets the model on the
 //! move. The tool's offset along Y is not used: a point beside the part
-//! counts as under it, which only errs high. Where X and A both change, a
-//! piece's slab and A range are each its share of the whole move, so the
-//! move is searched by branch and bound in pieces down to
-//! [`BRIDGE_STEP`].
+//! counts as under it, which only errs high (the check's first bound; the
+//! bridges use the next one). Where X and A both change, a piece's slab and
+//! A range are each its share of the whole move, so the move is searched by
+//! branch and bound in pieces down to [`BRIDGE_STEP`].
+//!
+//! **The bound in the part's band** ([`Radii::need_in_band`], #104), for the
+//! bridges. The part is a cylinder about the tool's axis, so a point meets it
+//! at `t` only if `(x − x(t))² + (Y − y(t))² ≤ ρ²`, with
+//! `Y = y·cos A − z·sin A = r·sin(γ − A)` its machine Y. With `d` the least
+//! distance along X between the piece and the tool over `T`, that leaves
+//! `|Y − y(t)| ≤ w = √(ρ² − d²) ≤ ρ`: over `T`, a **band** from the least
+//! `y(t) − w` to the largest `y(t) + w`. The piece counts at the highest its
+//! points in the slab and in the band come, over the A of `T`, by one of
+//! these bounds (the least of those that apply, each being at least the true
+//! height):
+//!
+//! - *The sector*: a point at angle `γ` of the piece's arc and radius at most
+//!   `r` is at `φ = γ − A` from the top, with `φ` in the arc less the A
+//!   range. [`sector_top`] is the highest such a point in the band can be,
+//!   for all those `φ` at once. It is the only one for turned pieces, with
+//!   the meridian's largest radius in the slab.
+//! - *The cut hull*, at the middle `A` of `T`: the hull cut to the slab, then
+//!   to the band ([`band_top`]). While A is within `δ` of that middle, a point
+//!   at most `r` from the axis is within `e = r·δ` (an arc is longer than its
+//!   chord) of where it is at the middle. So a point that is in the band at
+//!   *any* A of `T` is, at the middle A, in the band grown by `e`, and is at
+//!   most `e` higher than there: the hull is cut to the grown band and `e` is
+//!   added. The same goes for the `g` that the piece stands off its hull.
+//! - *The first bound*, without the band ([`Radii::z_max`]).
+//!
+//! Then, as above, no part whose bottom is above the largest bound meets the
+//! model on the move. In particular:
+//!
+//! - **What comes into the band on the way.** Nothing is sampled: `T`, the
+//!   band and the A range are intervals, and the pieces of the move that the
+//!   search bounds cover it end to end. A feature beside the tool at both
+//!   ends of a piece of the move, and under it for an instant between them, is
+//!   in the band of that piece at an A of its range.
+//! - **The inside of a plane face.** In an X slab the highest point of a
+//!   plane face is on its boundary (above), but in a slab *and* a band it can
+//!   be at a corner of the two, in the middle of the face. So here the face
+//!   counts by its inside too: trapezoids that tile the region its trim loops
+//!   bound ([`flat_pieces`]), grown by the trim chord for the slivers between
+//!   the loops and the true edges. All other pieces hold all of their
+//!   surface, not only its boundary. The highest point of a solid in a slab
+//!   and a band is on its surface, so the surfaces are enough.
+//! - **Rounding.** Bands are widened by [`BAND_EPS`] (1e-9 mm), far more than
+//!   the rounding of a turned point; the height at a band's edge is the least
+//!   of several lines each of which is above the hull, with its own rounding
+//!   added ([`edge_top`]). The bridge is the safety distance above all this.
+//! - **Never higher than the first bound.** Every piece's bound is at most its
+//!   first one, and the answer is never above [`Radii::need`]: where the band
+//!   takes no more than [`BRIDGE_TOL`] off that, it is that to the bit.
+//! - **The stock** is not in the model's pieces: what earlier toolpaths and
+//!   the moves before the gap left is a map of cells, with its own bound in
+//!   the band ([`TopMap::top_in_band`](crate::stock::TopMap::top_in_band)).
+//! - **What is not proven** keeps the first bound: a model with a coordinate
+//!   that is not finite (+∞), and a move that turns A by a half turn or more,
+//!   where a controller may go the other way round
+//!   ([`short_turn`](super::short_turn)).
 
 use super::{BRIDGE_STEP, BRIDGE_TOL};
 use crate::cutter::geom::{Prim, QueryGeometry, curve_box, second_derivative_bounds, surface_box};
+use crate::radial::{BAND_EPS, sector_top};
 use crate::surface::SurfaceQuery;
 use fluut_geom::{Aabb3, BSplineSurface, Curve3, Frame, Interval, Point3, Surface, UvBox, Vec3};
 use fluut_path::AxisPos;
@@ -84,6 +142,8 @@ const COAX: f64 = 1e-4;
 /// The most cells one face primitive (a face, or a Bézier patch) is cut
 /// into.
 const MAX_CELLS: usize = 4096;
+/// The most trapezoids the inside of one plane face is cut into.
+const MAX_FLAT: usize = 16384;
 /// The most pieces one curve is cut into.
 const MAX_ARCS: usize = 1024;
 
@@ -104,6 +164,8 @@ pub(super) struct Radii {
     bins: Vec<Vec<u32>>,
     bin_r: Vec<f64>,
     bin_slack: Vec<f64>,
+    /// The largest radius of the pieces.
+    reach: f64,
     /// A piece is not known: every bound is +∞.
     unknown: bool,
 }
@@ -123,6 +185,9 @@ struct Piece {
     /// `r·cos(γ − A)` high where that is positive, else at most 0.
     arc: Option<(f64, f64)>,
     slack: f64,
+    /// The inside of a plane face: only [`Radii::need_in_band`] needs it
+    /// (module notes).
+    inside: bool,
     kind: Kind,
 }
 
@@ -131,6 +196,12 @@ impl Piece {
     fn quick(&self, al: f64, ah: f64) -> f64 {
         let c = self.arc.map_or(1.0, |(g0, g1)| maxcos(g0 - ah, g1 - al));
         self.r * c.max(0.0) + self.slack
+    }
+
+    /// As [`Piece::quick`], of its points at machine Y from `y0` to `y1`.
+    fn quick_in(&self, (al, ah): (f64, f64), (y0, y1): (f64, f64)) -> f64 {
+        let s = self.slack;
+        sector_top(self.r, seen_from(self.arc, al, ah), (y0 - s, y1 + s)) + s
     }
 }
 
@@ -257,10 +328,18 @@ fn maxcos(lo: f64, hi: f64) -> f64 {
     libm::cos(lo).max(libm::cos(hi))
 }
 
-/// A move as the pieces see it: X and A (radians) at its ends.
+/// The angles from the top of the points at angles `arc` (`None`: any) as A
+/// goes from `al` to `ah`.
+fn seen_from(arc: Option<(f64, f64)>, al: f64, ah: f64) -> (f64, f64) {
+    arc.map_or((-PI, PI), |(g0, g1)| (g0 - ah, g1 - al))
+}
+
+/// A move as the pieces see it: X, Y and A (radians) at its ends.
 struct Move {
     xa: f64,
     xb: f64,
+    ya: f64,
+    yb: f64,
     aa: f64,
     ab: f64,
 }
@@ -270,6 +349,8 @@ impl Move {
         Move {
             xa: a.xyz.x(),
             xb: b.xyz.x(),
+            ya: a.xyz.y(),
+            yb: b.xyz.y(),
             aa: a.a.unwrap_or(0.0).to_radians(),
             ab: b.a.unwrap_or(0.0).to_radians(),
         }
@@ -291,10 +372,13 @@ impl Move {
     /// The part of the move from `t0` to `t1`.
     fn part(&self, t0: f64, t1: f64) -> Move {
         let x = |t: f64| self.xa + t * (self.xb - self.xa);
+        let y = |t: f64| self.ya + t * (self.yb - self.ya);
         let a = |t: f64| self.aa + t * (self.ab - self.aa);
         Move {
             xa: x(t0),
             xb: x(t1),
+            ya: y(t0),
+            yb: y(t1),
             aa: a(t0),
             ab: a(t1),
         }
@@ -317,6 +401,15 @@ impl Move {
         );
         (p.min(q), p.max(q))
     }
+
+    /// The Y range from `t0` to `t1`, low first.
+    fn ys(&self, t0: f64, t1: f64) -> (f64, f64) {
+        let (p, q) = (
+            self.ya + t0 * (self.yb - self.ya),
+            self.ya + t1 * (self.yb - self.ya),
+        );
+        (p.min(q), p.max(q))
+    }
 }
 
 impl Radii {
@@ -329,6 +422,7 @@ impl Radii {
         let unknown = pieces.iter().any(|p| matches!(p.kind, Kind::Everywhere));
         pieces.retain(|p| !matches!(p.kind, Kind::Everywhere));
         pieces.sort_by(|p, q| q.r.total_cmp(&p.r));
+        let reach = pieces.iter().find(|p| !p.inside).map_or(0.0, |p| p.r);
         let lo = pieces.iter().map(|p| p.x0).fold(f64::INFINITY, f64::min);
         let hi = pieces
             .iter()
@@ -348,6 +442,7 @@ impl Radii {
             bins: vec![Vec::new(); n * SECTORS],
             bin_r: vec![f64::NEG_INFINITY; n * SECTORS],
             bin_slack: vec![0.0; n * SECTORS],
+            reach: reach.max(1e-3),
             unknown,
         };
         let sw = TAU / SECTORS as f64;
@@ -397,12 +492,11 @@ impl Radii {
     /// bound holds for all of it.
     pub(super) fn need(&self, a: &AxisPos, b: &AxisPos, parts: &[(f64, f64)]) -> f64 {
         let mv = Move::new(a, b);
-        let reach = self.pieces.first().map_or(0.0, |p| p.r).max(1e-3);
         if self.unknown {
             return f64::INFINITY;
         }
         let small = |m: &Move| {
-            (m.xb - m.xa).abs() <= BRIDGE_STEP && (m.ab - m.aa).abs() * reach <= BRIDGE_STEP
+            (m.xb - m.xa).abs() <= BRIDGE_STEP && (m.ab - m.aa).abs() * self.reach <= BRIDGE_STEP
         };
         let mut seen = Seen {
             at: vec![0; self.pieces.len()],
@@ -479,6 +573,9 @@ impl Radii {
                     continue;
                 }
                 seen.at[i as usize] = seen.stamp;
+                if p.inside {
+                    continue;
+                }
                 let q = p.quick(al, ah);
                 for &(rho, bottom) in parts {
                     if q - bottom > best
@@ -512,6 +609,238 @@ impl Radii {
             Kind::Everywhere => f64::INFINITY,
         })
     }
+
+    /// As [`Radii::need`], with each part as wide in Y as it is: what is
+    /// beside a part at the A the move has there does not count for it.
+    /// Never below the true need, and never above [`Radii::need`], which it
+    /// is to the bit where the band leaves at most [`BRIDGE_TOL`] off it.
+    ///
+    /// The search is that of [`Radii::need`], with [`Radii::bound_in_band`]
+    /// as its bound. A piece of a move whose tool goes along Y is halved
+    /// until that is short too.
+    pub(super) fn need_in_band(&self, a: &AxisPos, b: &AxisPos, parts: &[(f64, f64)]) -> f64 {
+        let any = self.need(a, b, parts);
+        if !any.is_finite() {
+            return any;
+        }
+        let mv = Move::new(a, b);
+        let small = |m: &Move| {
+            (m.xb - m.xa).abs() <= BRIDGE_STEP
+                && (m.yb - m.ya).abs() <= BRIDGE_STEP
+                && (m.ab - m.aa).abs() * self.reach <= BRIDGE_STEP
+        };
+        let mut seen = Seen {
+            at: vec![0; self.pieces.len()],
+            stamp: 0,
+        };
+        let mut best = self
+            .bound_in_band(&mv.part(0.0, 0.0), parts, &mut seen)
+            .max(self.bound_in_band(&mv.part(1.0, 1.0), parts, &mut seen));
+        let mut out = best;
+        let mut stack = vec![(0.0f64, 1.0f64, 0u32)];
+        while let Some((t0, t1, depth)) = stack.pop() {
+            // Nothing to gain any more.
+            if out.max(best) + BRIDGE_TOL >= any {
+                return any;
+            }
+            let m = mv.part(t0, t1);
+            let u = self.bound_in_band(&m, parts, &mut seen);
+            if u <= best + BRIDGE_TOL || small(&m) || depth >= 40 {
+                out = out.max(u);
+                continue;
+            }
+            let tm = 0.5 * (t0 + t1);
+            best = best.max(self.bound_in_band(&mv.part(tm, tm), parts, &mut seen));
+            stack.push((tm, t1, depth + 1));
+            stack.push((t0, tm, depth + 1));
+        }
+        let out = out.max(best);
+        if out + BRIDGE_TOL >= any { any } else { out }
+    }
+
+    /// As [`Radii::bound`], of the points in each part's band along Y. The
+    /// bins and pieces are ordered and left out in the same way, by the
+    /// highest their sectors come within the widest part's band.
+    fn bound_in_band(&self, mv: &Move, parts: &[(f64, f64)], seen: &mut Seen) -> f64 {
+        if parts.is_empty() {
+            return f64::NEG_INFINITY;
+        }
+        let low = parts.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let rho = parts.iter().map(|p| p.0).fold(0.0, f64::max);
+        let (xl, xh) = mv.xs(0.0, 1.0);
+        let (xl, xh) = (xl - rho, xh + rho);
+        let n = self.bins.len() / SECTORS;
+        if !(xh >= self.x0 && xl <= self.x0 + n as f64 * self.w) {
+            return f64::NEG_INFINITY;
+        }
+        let (al, ah) = mv.angles(0.0, 1.0);
+        let (yl, yh) = mv.ys(0.0, 1.0);
+        let widest = (yl - rho, yh + rho);
+        let sw = TAU / SECTORS as f64;
+        let mut order: Vec<(f64, usize)> = Vec::new();
+        for xb in self.bin(xl)..=self.bin(xh) {
+            for k in 0..SECTORS {
+                let at = xb * SECTORS + k;
+                if self.bins[at].is_empty() {
+                    continue;
+                }
+                let arc = (k as f64 * sw - ah, (k + 1) as f64 * sw - al);
+                let s = self.bin_slack[at];
+                let top = sector_top(self.bin_r[at], arc, (widest.0 - s, widest.1 + s));
+                order.push((top + s, at));
+            }
+        }
+        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        seen.stamp += 1;
+        let mut best = f64::NEG_INFINITY;
+        for (ub, at) in order {
+            if ub - low <= best {
+                break;
+            }
+            for &i in &self.bins[at] {
+                let p = &self.pieces[i as usize];
+                if p.r + self.bin_slack[at] - low <= best {
+                    break;
+                }
+                if seen.at[i as usize] == seen.stamp {
+                    continue;
+                }
+                seen.at[i as usize] = seen.stamp;
+                if p.quick_in((al, ah), widest) - low <= best {
+                    continue;
+                }
+                for &(rho, bottom) in parts {
+                    if let Some(z) = self.z_max_in_band(p, mv, rho) {
+                        best = best.max(z - bottom);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// As [`Radii::z_max`], of the points of the piece within reach along Y
+    /// too: within `√(ρ² − d²)` of the tool's axis, `d` the least distance
+    /// along X from the piece to where the move has the tool.
+    fn z_max_in_band(&self, p: &Piece, mv: &Move, rho: f64) -> Option<f64> {
+        let any = self.z_max(p, mv, rho)?;
+        let (t0, t1) = mv.within(p.x0 - rho, p.x1 + rho)?;
+        let (al, ah) = mv.angles(t0, t1);
+        let (xl, xh) = mv.xs(t0, t1);
+        let (yl, yh) = mv.ys(t0, t1);
+        let d = (p.x0 - xh).max(xl - p.x1).max(0.0);
+        let w = (rho * rho - d * d).max(0.0).sqrt();
+        let (yl, yh) = (yl - w, yh + w);
+        let z = match p.kind {
+            Kind::Hull { start, end, grow } => {
+                let quick = p.quick_in((al, ah), (yl, yh));
+                // Over the A range each point of the hull (at most `p.r` from
+                // the axis) is within `e` of where it is at the middle A.
+                let e = p.r * 0.5 * (ah - al);
+                let g = grow + e;
+                let ps = &self.pts[start as usize..end as usize];
+                let x = (xl - rho - grow, xh + rho + grow);
+                let top = band_top(ps, x, 0.5 * (al + ah), (yl - g, yh + g))? + g;
+                quick.min(top)
+            }
+            Kind::Turned { m, arc, margin } => {
+                let top = m.top(xl - rho - margin, xh + rho + margin)?;
+                let band = (yl - margin, yh + margin);
+                sector_top(top, seen_from(arc, al, ah), band) + margin
+            }
+            Kind::Everywhere => f64::INFINITY,
+        };
+        Some(z.min(any))
+    }
+}
+
+/// The highest point at A `a` of the hull of `ps` cut to X from `x.0` to
+/// `x.1` and to machine Y from `y.0` to `y.1` (`None` when the cut is
+/// empty).
+///
+/// The hull cut along X is the hull of the points between the planes and of
+/// where the segments between two points cross them, as in [`hull_top`];
+/// turned by `a` and seen along X it is the hull of those points in the
+/// (Y, Z) plane. If its highest point is outside the band, the highest in the
+/// band is on the band's near edge ([`edge_top`]), the hull being convex.
+fn band_top(ps: &[Point3], x: (f64, f64), a: f64, y: (f64, f64)) -> Option<f64> {
+    let (s, c) = libm::sincos(a);
+    let (y0, y1) = (y.0 - BAND_EPS, y.1 + BAND_EPS);
+    let mut flat: Vec<(f64, f64)> = Vec::with_capacity(2 * ps.len());
+    let mut add = |y: f64, z: f64| flat.push((y * c - z * s, y * s + z * c));
+    for (i, p) in ps.iter().enumerate() {
+        if p.x() >= x.0 && p.x() <= x.1 {
+            add(p.y(), p.z());
+        }
+        for q in &ps[i + 1..] {
+            for k in [x.0, x.1] {
+                if (p.x() - k) * (q.x() - k) < 0.0 {
+                    let t = (k - p.x()) / (q.x() - p.x());
+                    add(p.y() + t * (q.y() - p.y()), p.z() + t * (q.z() - p.z()));
+                }
+            }
+        }
+    }
+    let &(hy, hz) = flat.iter().max_by(|p, q| p.1.total_cmp(&q.1))?;
+    if hy < y0 {
+        edge_top(&flat, y0, 1.0)
+    } else if hy > y1 {
+        edge_top(&flat, y1, -1.0)
+    } else {
+        Some(hz)
+    }
+}
+
+/// The highest point of the hull of the (Y, Z) points `ps` where Y is `k`;
+/// `None` when they are all on one side of it. `side` is 1 when the hull's
+/// highest point is at a smaller Y, −1 when at a larger one.
+///
+/// For any slope `m`, every point of the hull is on or below the line of that
+/// slope through the point of `ps` that is highest over it, so that line's
+/// height at `k` is an upper bound; the least over all slopes is the hull's
+/// own height. The search takes the line through a point on each side, and
+/// while a point is above it swaps it in. The answer is the lowest line seen,
+/// so it is an upper bound wherever the search stops.
+fn edge_top(ps: &[(f64, f64)], k: f64, side: f64) -> Option<f64> {
+    // Steeper than this only the rounding grows.
+    const STEEP: f64 = 1e6;
+    // Points on the near side (with the highest point) and the far side.
+    let highest = |near: bool| {
+        ps.iter()
+            .filter(|p| ((k - p.0) * side > 0.0) == near)
+            .max_by(|p, q| p.1.total_cmp(&q.1))
+            .copied()
+    };
+    let mut far = highest(false)?;
+    let Some(mut near) = highest(true) else {
+        return Some(far.1);
+    };
+    let size = ps
+        .iter()
+        .map(|p| p.0.abs().max(p.1.abs()))
+        .fold(k.abs(), f64::max);
+    let mut best = f64::INFINITY;
+    for _ in 0..64 {
+        let m = ((far.1 - near.1) / (far.0 - near.0)).clamp(-STEEP, STEEP);
+        let m = if m.is_finite() { m } else { 0.0 };
+        let over = |p: &(f64, f64)| p.1 + m * (k - p.0);
+        let top = ps
+            .iter()
+            .max_by(|p, q| over(p).total_cmp(&over(q)))
+            .copied()?;
+        let round = 1e-15 * size * (1.0 + m.abs());
+        let was = best;
+        best = best.min(over(&top) + round);
+        if over(&top) <= over(&near).max(over(&far)) + round || best >= was {
+            break;
+        }
+        if (k - top.0) * side > 0.0 {
+            near = top;
+        } else {
+            far = top;
+        }
+    }
+    Some(best)
 }
 
 /// The highest point at A from `al` to `ah` of the hull of `ps` cut to X
@@ -594,12 +923,17 @@ impl Acc {
             r: f64::INFINITY,
             arc: None,
             slack: 0.0,
+            inside: false,
             kind: Kind::Everywhere,
         });
     }
 
     /// A piece within `grow` of the hull of `ps`.
     fn hull(&mut self, ps: &[Point3], grow: f64) {
+        self.hull_of(ps, grow, false);
+    }
+
+    fn hull_of(&mut self, ps: &[Point3], grow: f64, inside: bool) {
         if ps.is_empty() {
             return;
         }
@@ -620,6 +954,7 @@ impl Acc {
             r: r + grow,
             arc: cone_arc(ps, grow),
             slack: 0.0,
+            inside,
             kind: Kind::Hull {
                 start,
                 end: self.pts.len() as u32,
@@ -654,6 +989,7 @@ impl Acc {
             r,
             arc,
             slack: margin,
+            inside: false,
             kind: Kind::Turned { m, arc, margin },
         });
     }
@@ -706,6 +1042,12 @@ impl Acc {
                         for w in rim.pts.windows(2) {
                             self.hull(&[w[0].2, w[1].2], 0.0);
                         }
+                    }
+                    // Its inside, for the bounds in a band. The face's true
+                    // edges stand off the loops by at most the trim chord.
+                    let loops: Vec<&[Uvp]> = f.rim.iter().map(|r| r.pts.as_slice()).collect();
+                    for ps in flat_pieces(&loops, MAX_FLAT, &|u, v| s.eval(u, v)) {
+                        self.hull_of(&ps, chord, true);
                     }
                 }
                 _ => self.boxed(bx),
@@ -964,6 +1306,107 @@ impl Acc {
             self.hull(&ps, grow);
         }
     }
+}
+
+/// A point `(u, v, S(u, v))` of a trim loop.
+type Uvp = (f64, f64, Point3);
+/// `S(u, v)`.
+type Eval2<'a> = dyn Fn(f64, f64) -> Point3 + 'a;
+
+/// The closed trim loops of a plane, cut into pieces whose hulls cover the region they bound (even–odd, as
+/// [`Trim`](crate::cutter::trim::Trim) has it).
+///
+/// Between two neighbouring values of `u` of the loops' points no segment
+/// starts or ends, so the segments there cut the strip into trapezoids that
+/// are inside and outside by turns: the pieces are the inside ones, exactly.
+/// Where the segments cross each other or do not pair up, the hull of them
+/// all is the piece. When there would be more than `max` pieces, the region
+/// is covered by 256 strips instead, each from its lowest to its highest `v`.
+/// Values of `u` within 1e-9 count as one.
+fn flat_pieces(loops: &[&[Uvp]], max: usize, point: &Eval2) -> Vec<Vec<Point3>> {
+    const SAME: f64 = 1e-9;
+    // Segments from the smaller u to the larger; none along v.
+    let mut segs: Vec<(Uvp, Uvp)> = Vec::new();
+    let mut us: Vec<f64> = Vec::new();
+    for l in loops {
+        for w in l.windows(2) {
+            us.extend([w[0].0, w[1].0]);
+            if (w[0].0 - w[1].0).abs() > SAME {
+                segs.push(if w[0].0 < w[1].0 {
+                    (w[0], w[1])
+                } else {
+                    (w[1], w[0])
+                });
+            }
+        }
+    }
+    segs.sort_by(|p, q| p.0.0.total_cmp(&q.0.0));
+    us.sort_by(f64::total_cmp);
+    us.dedup_by(|b, a| *b - *a <= SAME);
+    let at = |(p, q): &(Uvp, Uvp), u: f64| -> (f64, Point3) {
+        let t = ((u - p.0) / (q.0 - p.0)).clamp(0.0, 1.0);
+        (p.1 + t * (q.1 - p.1), p.2.lerp(q.2, t))
+    };
+    let mut out: Vec<Vec<Point3>> = Vec::new();
+    let mut next = 0;
+    let mut open: Vec<(Uvp, Uvp)> = Vec::new();
+    for w in us.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        while next < segs.len() && segs[next].0.0 <= a + SAME {
+            open.push(segs[next]);
+            next += 1;
+        }
+        open.retain(|s| s.1.0 >= b - SAME);
+        let mut row: Vec<[(f64, Point3); 2]> = open.iter().map(|s| [at(s, a), at(s, b)]).collect();
+        row.sort_by(|p, q| (p[0].0 + p[1].0).total_cmp(&(q[0].0 + q[1].0)));
+        let ordered = row
+            .windows(2)
+            .all(|r| r[0][0].0 <= r[1][0].0 + SAME && r[0][1].0 <= r[1][1].0 + SAME);
+        if ordered && row.len().is_multiple_of(2) {
+            for r in row.chunks(2) {
+                out.push(vec![r[0][0].1, r[0][1].1, r[1][0].1, r[1][1].1]);
+            }
+        } else {
+            out.push(row.iter().flat_map(|r| [r[0].1, r[1].1]).collect());
+        }
+        if out.len() > max {
+            return flat_strips(&segs, &us, point);
+        }
+    }
+    out
+}
+
+/// [`flat_pieces`] in at most 256 strips.
+fn flat_strips(segs: &[(Uvp, Uvp)], us: &[f64], point: &Eval2) -> Vec<Vec<Point3>> {
+    const N: usize = 256;
+    let (lo, hi) = (us[0], us[us.len() - 1]);
+    let w = (hi - lo) / N as f64;
+    // Per strip, the loops' points with the lowest and the highest v at each
+    // of its sides and inside it: the corners of a box round them, from the
+    // plane's own axes.
+    let mut range = vec![(f64::INFINITY, f64::NEG_INFINITY); N];
+    for (p, q) in segs {
+        let k = |u: f64| (((u - lo) / w).floor().max(0.0) as usize).min(N - 1);
+        // One strip more each side, against rounding.
+        let (k0, k1) = (k(p.0).saturating_sub(1), (k(q.0) + 1).min(N - 1));
+        for (i, r) in range.iter_mut().enumerate().take(k1 + 1).skip(k0) {
+            let (a, b) = (lo + i as f64 * w, lo + (i + 1) as f64 * w);
+            for u in [a, b] {
+                let t = ((u - p.0) / (q.0 - p.0)).clamp(0.0, 1.0);
+                let v = p.1 + t * (q.1 - p.1);
+                *r = (r.0.min(v), r.1.max(v));
+            }
+        }
+    }
+    range
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.0 <= r.1)
+        .map(|(i, r)| {
+            let (a, b) = (lo + i as f64 * w, lo + (i + 1) as f64 * w);
+            vec![point(a, r.0), point(b, r.0), point(a, r.1), point(b, r.1)]
+        })
+        .collect()
 }
 
 /// `iv` cut to the share from `a` to `b` of its length.
@@ -1229,6 +1672,154 @@ impl Axial {
             m,
             v0,
             v1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(u: f64, v: f64) -> Point3 {
+        Point3::new(u, v, 0.0)
+    }
+
+    fn ring(ps: &[(f64, f64)]) -> Vec<Uvp> {
+        let mut out: Vec<Uvp> = ps.iter().map(|&(u, v)| (u, v, point(u, v))).collect();
+        out.push(out[0]);
+        out
+    }
+
+    /// Whether `p` is in the hull of `ps` (in XY, to 1e-9).
+    fn holds(ps: &[Point3], p: (f64, f64)) -> bool {
+        // The hull's top and bottom at the point's X.
+        let flat: Vec<(f64, f64)> = ps.iter().map(|q| (q.x(), q.y())).collect();
+        let down: Vec<(f64, f64)> = flat.iter().map(|q| (q.0, -q.1)).collect();
+        let top = |f: &[(f64, f64)]| edge_top(f, p.0, 1.0);
+        match (top(&flat), top(&down)) {
+            (Some(t), Some(b)) => {
+                flat.iter().any(|q| q.0 <= p.0 + 1e-9) && p.1 <= t + 1e-9 && -p.1 <= b + 1e-9
+            }
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn a_flat_face_is_cut_into_the_trapezoids_that_tile_it() {
+        // An L with a round hole in one arm and a square one in the other.
+        let l = ring(&[
+            (0.0, 0.0),
+            (40.0, 0.0),
+            (40.0, 12.0),
+            (14.0, 12.0),
+            (14.0, 30.0),
+            (0.0, 30.0),
+        ]);
+        let hole: Vec<(f64, f64)> = (0..40)
+            .map(|k| {
+                let (s, c) = libm::sincos(-TAU * k as f64 / 40.0);
+                (30.0 + 4.0 * c, 6.0 + 4.0 * s)
+            })
+            .collect();
+        let (hole, square) = (
+            ring(&hole),
+            ring(&[(3.0, 20.0), (3.0, 26.0), (9.0, 26.0), (9.0, 20.0)]),
+        );
+        let loops: [&[Uvp]; 3] = [&l, &hole, &square];
+        let inside = |u: f64, v: f64| {
+            let mut odd = false;
+            for r in loops {
+                for w in r.windows(2) {
+                    let (p, q) = (w[0], w[1]);
+                    if (p.0 > u) != (q.0 > u) && v < p.1 + (u - p.0) / (q.0 - p.0) * (q.1 - p.1) {
+                        odd = !odd;
+                    }
+                }
+            }
+            odd
+        };
+        let exact = flat_pieces(&loops, MAX_FLAT, &point);
+        let coarse = flat_pieces(&loops, 1, &point);
+        assert!(exact.len() > 1 && coarse.len() == 256, "{}", coarse.len());
+        // The trapezoids have the region's own area.
+        let area = |loops: &[&[Uvp]]| -> f64 {
+            loops
+                .iter()
+                .map(|l| {
+                    l.windows(2)
+                        .map(|w| 0.5 * (w[0].0 * w[1].1 - w[1].0 * w[0].1))
+                        .sum::<f64>()
+                })
+                .sum()
+        };
+        let cut: f64 = exact
+            .iter()
+            .map(|p| 0.5 * (p[1].x() - p[0].x()) * ((p[2].y() - p[0].y()) + (p[3].y() - p[1].y())))
+            .sum();
+        assert!((cut - area(&loops)).abs() < 1e-9, "{cut} {}", area(&loops));
+        // Every point of the region is in a piece, and with the trapezoids
+        // no point well outside it is.
+        for i in 0..=120 {
+            for j in 0..=90 {
+                let (u, v) = (0.0101 + i as f64 / 3.0, 0.0103 + j as f64 / 3.0);
+                let is = inside(u, v);
+                let found = |ps: &[Vec<Point3>]| ps.iter().any(|p| holds(p, (u, v)));
+                assert_eq!(found(&exact), is, "{u} {v}");
+                assert!(!is || found(&coarse), "{u} {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_band_cuts_a_hull_at_its_edges() {
+        // A square standing on its corner: top (0, 10), sides (±10, 0).
+        let sq = [
+            Point3::new(0.0, 0.0, 10.0),
+            Point3::new(0.0, 10.0, 0.0),
+            Point3::new(0.0, 0.0, -10.0),
+            Point3::new(0.0, -10.0, 0.0),
+        ];
+        let x = (-1.0, 1.0);
+        let top = |a: f64, y: (f64, f64)| band_top(&sq, x, a, y);
+        assert_eq!(top(0.0, (-1.0, 2.0)), Some(10.0));
+        for (y, want) in [((4.0, 6.0), 6.0), ((-9.0, -3.0), 7.0), ((9.5, 20.0), 0.5)] {
+            let got = top(0.0, y).unwrap();
+            assert!((got - want).abs() < 1e-8, "{got} {want}");
+        }
+        assert_eq!(top(0.0, (10.1, 12.0)), None);
+        // Turned by 45° it lies flat: the same height all over.
+        let got = top(0.25 * PI, (3.0, 4.0)).unwrap();
+        assert!((got - 50f64.sqrt()).abs() < 1e-8, "{got}");
+        // An upright side: just past it nothing, on it its top.
+        let got = top(0.25 * PI, (50f64.sqrt(), 20.0)).unwrap();
+        assert!((got - 50f64.sqrt()).abs() < 1e-8, "{got}");
+        assert_eq!(top(0.25 * PI, (50f64.sqrt() + 1e-6, 20.0)), None);
+    }
+
+    #[test]
+    fn a_sector_counts_at_its_highest_point_in_the_band() {
+        use crate::radial::sector_top;
+        // Against every point of the sector on a fine grid.
+        let mut lcg = crate::cutter::synth::Lcg(3);
+        for _ in 0..2000 {
+            let mut u = || lcg.uniform();
+            let r = 1.0 + 20.0 * u();
+            let p0 = 40.0 * (u() - 0.5);
+            let p1 = p0 + 7.0 * u() * u();
+            let y0 = 50.0 * (u() - 0.5);
+            let y1 = y0 + 20.0 * u() * u();
+            let got = sector_top(r, (p0, p1), (y0, y1));
+            let mut want = 0.0f64;
+            for i in 0..=100 {
+                let (s, c) = libm::sincos(p0 + (p1 - p0) * i as f64 / 100.0);
+                for j in 0..=50 {
+                    let d = r * j as f64 / 50.0;
+                    if (y0..=y1).contains(&(d * s)) {
+                        want = want.max(d * c);
+                    }
+                }
+            }
+            assert!(got >= want - 1e-12 && got <= r, "{got} {want}");
         }
     }
 }

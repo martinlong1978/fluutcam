@@ -711,6 +711,23 @@ pub fn shaft(shift: [f64; 3]) -> String {
     w.finish("shaft")
 }
 
+/// A bar with a fin for rotary Setups, as two solids: Ø16 along Z from Z 0
+/// to 80, and a plate 3 thick from Z 30 to 50 that stands out to X 30.
+pub fn finned_bar() -> [String; 2] {
+    let mut w = Writer::new([0.0; 3]);
+    let bar = Profile::circle(0.0, 0.0, 8.0);
+    w.walls(&bar, 0.0, 80.0, true);
+    w.cap(&bar, &[], 0.0, false);
+    w.cap(&bar, &[], 80.0, true);
+    let bar = w.finish("bar");
+    let mut w = Writer::new([0.0; 3]);
+    let fin = Profile::rect(0.0, -1.5, 30.0, 1.5);
+    w.walls(&fin, 30.0, 50.0, true);
+    w.cap(&fin, &[], 30.0, false);
+    w.cap(&fin, &[], 50.0, true);
+    [bar, w.finish("fin")]
+}
+
 /// An 80 × 50 × 16 plate on the X axis (x 0…80, y −25…25, z −8…8) for
 /// two-sided indexed Setups: a 25 × 24 pocket in the top (corner radius 4,
 /// floor at z 2), a 21 × 16 pocket in the bottom (corner radius 4, floor at

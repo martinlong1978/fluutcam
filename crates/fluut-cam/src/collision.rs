@@ -39,8 +39,8 @@
 //!   longer join, the tool goes up to the lowest height from which the
 //!   whole tool clears the model and the stock across the gap, plus the
 //!   toolpath's safety distance ([`Bridges`], #92; in a rotary Setup at
-//!   the A the move turns through, [`Radii`], #97), across, and plunges
-//!   down; to the toolpath's top (its clearance) when nothing lower clears.
+//!   the A the move turns through, [`Radii`], #97, and only over what is
+//!   within the part's width in Y, #104), across, and plunges down; to the toolpath's top (its clearance) when nothing lower clears.
 //!   Straight up and down is clear where its ends are, because a part that
 //!   clears the model at one height clears it higher up too.
 //! - **Report.** One warning per part with the number of places, the length
@@ -716,9 +716,15 @@ const BRIDGE_TOL: f64 = 0.02;
 /// started from, lowered by every move kept before the gap.
 ///
 /// In a rotary Setup the move across turns A. The model counts at the A it
-/// turns through while it is in reach, at its true radius ([`Radii`], #97);
-/// the stock at every angle, its map's largest radius near the move's X
-/// range.
+/// turns through while it is in reach, at its true radius ([`Radii`], #97),
+/// and only where it is not beside the part along Y
+/// ([`Radii::need_in_band`], #104). So does the stock
+/// ([`TopMap::top_in_band`]), over the whole ranges of X, Y and A of the
+/// move, so that no part meets it even if the axes do not move together. As
+/// the model is inside the stock but where a cut went into it, that holds for
+/// the model too. A move that turns A by a half turn or more
+/// ([`short_turn`]) counts what is beside the part as well, and the stock at
+/// every angle: some controllers turn it the other way round.
 struct Bridges<'w> {
     /// The check's parts and, last, the cutter: from the tip up, as wide as
     /// the tool.
@@ -904,11 +910,6 @@ impl<'w> Bridges<'w> {
         let Some((map, layers)) = &self.stock else {
             return f64::NEG_INFINITY;
         };
-        let s = Stock {
-            layers: *layers,
-            map,
-            rotary: self.rotary,
-        };
         let planar = !self.rotary && map.kind == MapKind::Planar;
         let (pa, pb) = (xy(a), xy(b));
         self.parts
@@ -924,8 +925,12 @@ impl<'w> Bridges<'w> {
                             .map(|t| t.min(m)),
                         None => Some(m),
                     })
+                } else if short_turn(a, b) {
+                    // Only at the A the move turns through, and only what
+                    // is not beside the part.
+                    map.top_in_band(a, b, p.radius)
                 } else {
-                    Some(s.bound(a, b, p.radius))
+                    map.radius_near(a.xyz.x(), b.xyz.x(), p.radius)
                 };
                 top.unwrap_or(f64::NEG_INFINITY) - p.bottom
             })
@@ -940,7 +945,11 @@ impl<'w> Bridges<'w> {
             Some(Model::Rotary(r)) => {
                 let parts: Vec<(f64, f64)> =
                     self.parts.iter().map(|p| (p.radius, p.bottom)).collect();
-                r.radii().need(a, b, &parts)
+                if short_turn(a, b) {
+                    r.radii().need_in_band(a, b, &parts)
+                } else {
+                    r.radii().need(a, b, &parts)
+                }
             }
             Some(Model::Flat(f)) => self.flat_need(&f.q, xy(a), xy(b)),
         }
@@ -1460,6 +1469,14 @@ impl PassOut {
             ..PassOut::default()
         }
     }
+}
+
+/// Whether the move from `a` to `b` turns A by less than a half turn, so
+/// that a controller that takes the shorter way round (a setting of Mach3,
+/// UCCNC with a rollover: D18, rotary angles) turns through the same angles.
+fn short_turn(a: &AxisPos, b: &AxisPos) -> bool {
+    // Under 180° by more than a post rounds.
+    (b.a.unwrap_or(0.0) - a.a.unwrap_or(0.0)).abs() <= 179.9
 }
 
 fn xy(p: &AxisPos) -> Point2 {

@@ -656,3 +656,64 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Select the second Setup and look at the inspector's buttons.
 - **Expected:** In step 1 the inspector shows **Import model**, **Re-import**, **Update linked model** and **Show all**, and lists each model file with its number of bodies. In step 2 the menu has the same commands. In step 3 the inspector has **Move up**, **Move down** and **Detach from parent**, greyed out with a reason where they cannot run.
 - [ ] Pass
+
+### UAT-TP-63 A rotary gap is crossed beside what the tool passes by
+
+- **Preconditions:** A copy of the `flipside` project (a plate 80 × 50 × 16 mm with pockets). In its `tools/shop.toml` add a second tool:
+
+  ```toml
+  [[tool]]
+  id             = "flat-6h"
+  name           = "6 mm flat, short"
+  number         = 2
+  shape          = "flat"
+  diameter       = 6.0
+  flute_length   = 25
+  overall_length = 5
+  holder         = { diameter = 14, length = 40 }
+
+    [[tool.preset]]
+    material  = "MDF"
+    rpm       = 18000
+    feed      = 2000
+    plunge    = 600
+  ```
+
+  In `flipside.fluut` replace both Setups with this one:
+
+  ```toml
+  [[setup]]
+  id          = "s1"
+  name        = "Turn"
+  kind        = "rotary"
+  material    = "MDF"
+  orientation = { rotary_axis = "+X" }
+  stock       = { kind = "cylinder", radius = 27, length = 82 }
+  zero        = { x = "stock_left" }
+
+    [[setup.toolpath]]
+    id   = "t1"
+    name = "Long tool"
+    type = "rotary_along_x"
+    tool = "shop#flat-6"
+
+      [setup.toolpath.passes]
+      machining_tolerance = 0.05
+      stepover_deg        = 5
+
+    [[setup.toolpath]]
+    id   = "t2"
+    name = "Short tool"
+    type = "rotary_along_x"
+    tool = "shop#flat-6h"
+
+      [setup.toolpath.passes]
+      machining_tolerance = 0.05
+      stepover_deg        = 5
+  ```
+- **Steps:**
+  1. Run `fluut calc flipside.fluut` in the work folder.
+  2. Open the project in the window, click **Calculate all**, select "Short tool" and look along the X axis at the links over its gaps.
+  3. Simulate the Setup.
+- **Expected:** In step 1 "Short tool" has the warning "the holder would touch the model and the stock in 237 places: 2719.2 mm of cutting moves were left out ..." and cuts 5604.2 mm with 1638.5 mm of rapids. (When the plate's edges counted wherever they were beside the tool, and the stock at every angle, it was 6539.6 mm with 2573.2 mm of rapids, for the same places: the tool went further out over each gap, and fed further down after it.) "Long tool" cuts 8439.8 mm with 473.4 mm of rapids and has no warning. In step 2, where the plate leans over beside the tool, the links stay near the part and do not go out to the plate's edge. In step 3 there is no gouge, no rapid in the stock and no holder finding.
+- [ ] Pass
