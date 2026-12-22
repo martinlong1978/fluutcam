@@ -17,7 +17,7 @@ mod tests;
 
 /// Built-in placeholders (spec 05 §5.4.2, D10 §5), used when no word of the
 /// same name is defined.
-pub const PLACEHOLDERS: [&str; 71] = [
+pub const PLACEHOLDERS: [&str; 73] = [
     "X",
     "Y",
     "Z",
@@ -67,6 +67,8 @@ pub const PLACEHOLDERS: [&str; 71] = [
     "UNCLAMP_CODE",
     "POST_ID",
     "FLUUT_VERSION",
+    "CYCLE_X",
+    "CYCLE_Y",
     "CYCLE_Z",
     "CYCLE_R",
     "CYCLE_Q",

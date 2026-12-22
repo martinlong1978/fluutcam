@@ -344,6 +344,10 @@ fn the_built_in_options_have_labels() {
         "fluut/reprap",
         "fluut/reprap-4x",
         "fluut/marlin",
+        "fluut/masso",
+        "fluut/masso-4x",
+        "fluut/centroid",
+        "fluut/centroid-4x",
     ] {
         let r = resolve_post(&store, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;

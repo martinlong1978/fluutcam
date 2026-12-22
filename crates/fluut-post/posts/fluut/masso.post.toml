@@ -1,0 +1,180 @@
+# Masso G3 (#40; D18, from Masso's documentation site). Masso skips a whole
+# line when it cannot read one code in it, and goes on with the next. So each
+# mode of the header has a line of its own, and nothing is written that its
+# documentation does not name (see the wiki page for these controllers).
+format  = "fluut.post/1"
+id      = "fluut/masso"
+version = "1.0"
+name    = "Masso G3"
+extends = "fluut/gcode@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# The longest line is not documented: comments stay within 80 characters.
+[output]
+max_line_length = 80
+
+# I, J and K are always from the start of the arc, and R is for arcs of up to
+# 90 degrees. The documentation does not describe a full circle, or which way
+# an arc turns in the XZ and YZ planes: an arc is at most half a circle, and
+# one in those planes is written as lines.
+[arcs]
+planes        = ["XY"]
+max_sweep_deg = { ijk_incremental = 180, ijk_absolute = 0, r = 90 }
+
+# G61 and G64 are not in the list of codes.
+[path_control]
+codes     = []
+tolerance = "none"
+
+[work_offsets]
+codes    = ["G54", "G55", "G56", "G57", "G58", "G59"]
+numbered = [{ prefix = "G54.1 P", first = 1, last = 100 }]
+
+# G53 is one move in machine coordinates. Where machine Z zero lies is a
+# setting of the axis, so the retract uses G53 only where the machine gives
+# its Z travel.
+[machine_moves]
+g53         = true
+needs_z_top = true
+
+# G30 moves every axis to the parking table, in an order that changed with
+# software 6.00, and G28 takes an axis through a point on the way. A park
+# goes to machine coordinates instead: X0 Y0, or the park.position of a
+# machine or a post.
+[park]
+method   = "g53"
+position = [0, 0]
+
+# The target of G38.2 is in machine coordinates on Masso, and L20 of G10
+# chooses the offsets of G54.1. So the touch plate lines of the root would
+# be wrong here.
+[probe]
+g38_2 = false
+
+# There is no G43: M6 uses the length of Masso's own tool table.
+[tool_length]
+method            = "none"
+m6_applies_length = true
+
+# No pause and no touch off in a program. After a stop, Masso takes each axis
+# that was jogged back to where it stood (Jog Back), and the documentation
+# does not say that a zero can be set during M0.
+[tool_change]
+styles  = ["one_file_per_tool", "m6_tool_table"]
+m6_note = "Masso uses the length of its own tool table (F4), so there is no G43. With a manual tool changer it stops at M6 and waits for Cycle Start; with Auto Tool Zero it measures the tool too. It ignores M6 for the tool it holds already. The program stops after each M6 so that you can check (the option Stop after M6). Tool numbers must be 1 to 100."
+
+# The documentation does not say whether the spindle keeps turning at M0 and
+# M1: the program starts it again after them.
+[spindle]
+restart_after_stop = true
+
+# On by default: Masso ignores M6 for the tool that it holds in its memory,
+# also after the power was off.
+[options.stop_after_m6]
+type    = "bool"
+default = true
+label   = "Stop after M6"
+help    = "Stop with M0 after each tool change with M6, so that you can check the tool before the spindle starts. Turn it off only when your Masso is known to change the tool, or to stop by itself, at each M6. It ignores M6 for the tool that it remembers, also after the power was off."
+
+[blocks.header]
+lines = [
+  { id = "units", line = "[UNITS]" },
+  { id = "plane", line = "G17" },
+  { id = "comp_off", line = "G40" },
+  { id = "cycle_off", line = "G80" },
+  { id = "absolute", line = "G90" },
+  { id = "feed_mode", line = "G94" },
+]
+
+# A comment has a line of its own: the documentation does not describe one
+# after a code. MSG is a command there, so FluutCAM's own words come first.
+[blocks.setup_start]
+lines = ["(Setup: [SETUP_NAME])", "[WORK_OFFSET]"]
+
+[blocks.tool_change]
+lines = [
+  { id = "comment", line = "(Tool: [TOOLNAME])" },
+  { id = "change", line = "T[T] M6" },
+  { id = "ask", when = "option.stop_after_m6", line = "(Check T[T] is in and measured, else reset)" },
+  { id = "check", when = "option.stop_after_m6", line = "M0" },
+]
+
+[blocks.toolpath_start]
+lines = ["(Toolpath: [TOOLPATH_NAME])"]
+
+[blocks.arc_cw]
+lines = ["[PLANE]", "G2 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
+
+[blocks.arc_ccw]
+lines = ["[PLANE]", "G3 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
+
+[blocks.helix_cw]
+lines = ["[PLANE]", "G2 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
+
+[blocks.helix_ccw]
+lines = ["[PLANE]", "G3 [X] [Y] [Z] [I] [J] [K] [R] [F]"]
+
+# G4 P and the P of G82 are milliseconds. A decimal is not documented.
+[words.DWELL_MS]
+decimals = 0
+
+[words.CYCLE_P_MS]
+decimals = 0
+
+[blocks.dwell]
+lines = [{ id = "dwell", line = "G4 P[DWELL_MS]" }]
+
+[blocks.manual_nc]
+lines = [
+  { id = "stop", when = "marker.kind == 'stop'", line = "M0" },
+  { id = "optional_stop", when = "marker.kind == 'optional_stop'", line = "M1" },
+  { id = "comment", when = "marker.kind == 'comment'", line = "(Note: [COMMENT])" },
+  { id = "pass_through", when = "marker.kind == 'pass_through'", line = "[COMMENT]" },
+  { id = "dwell", when = "marker.kind == 'dwell'", line = "G4 P[DWELL_MS]" },
+]
+
+# G73, G81, G82 and G83 are the only cycles. Each example names the first
+# hole, so X and Y are always written there. G73 backs off 1 mm at each peck,
+# whatever the toolpath says.
+[blocks.cycle_drill]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G81 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] [F]" }]
+
+[blocks.cycle_spot]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G82 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P_MS] [F]" }]
+
+[blocks.cycle_peck]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G83 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" }]
+
+[blocks.cycle_chip_break]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G73 X[CYCLE_X] Y[CYCLE_Y] Z[CYCLE_Z] R[CYCLE_R] Q[CYCLE_Q] [F]" }]
+
+[blocks.cycle_ream]
+mode = "remove"
+
+[blocks.cycle_bore]
+mode = "remove"
+
+# G41 and G42 have no D, are an extra of Masso, and forbid Z moves and other
+# codes while they are on: a toolpath that asks for them is refused.
+[blocks.cutter_comp_left]
+mode = "remove"
+
+[blocks.cutter_comp_right]
+mode = "remove"
+
+[blocks.cutter_comp_off]
+mode = "remove"
+
+# The root's list without what the documentation does not name. T0 is the dry
+# run laser, and the numbers above 100 are other spindles, lasers, torches
+# and pens.
+[dialect]
+remove_g_codes       = ["G49", "G87", "G88", "G89", "G92.2", "G92.3"]
+remove_m_codes       = ["M48", "M49", "M60"]
+remove_words         = ["H", "D"]
+remove_integer_words = ["D", "H"]
+tool_numbers         = [1, 100]

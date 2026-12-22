@@ -26,6 +26,7 @@
 - [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC)
 - [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC)
 - [RepRapFirmware and Marlin](RepRapFirmware-and-Marlin)
+- [Masso and Centroid](Masso-and-Centroid)
 - [Tools](Tools)
 - [Toolpath types](Toolpath-Types)
 - [Diagnostics](Diagnostics)

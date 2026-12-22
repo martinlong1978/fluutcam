@@ -152,9 +152,11 @@ A spiral turns the axis many times, so the program writes large angles such as `
 - **`fluut/pathpilot-4x`**: Tormach does not say what PathPilot does with a large angle, so posting stops at one beyond 360 degrees ([Tormach PathPilot](LinuxCNC-PathPilot-and-PlanetCNC#tormach-pathpilot)).
 - **`fluut/reprap-4x`**: Duet does not say it either, so posting stops there too ([RepRapFirmware](RepRapFirmware-and-Marlin#reprapfirmware)).
 - **`fluut/mach3-4x`, `fluut/mach4-4x` and `fluut/uccnc-4x`**: a rollover setting of the controller would turn the axis the wrong way, so posting stops at an angle beyond 360 degrees until you have checked it ([Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC#rotary-and-indexed-setups)).
+- **`fluut/masso-4x`**: Masso counts on beyond 360 degrees, but does not run a move beyond the travel limits of the axis, so they must hold the largest angle ([Masso and Centroid](Masso-and-Centroid#rotary-and-indexed-setups)).
+- **`fluut/centroid-4x`**: we could not read what CNC12 does with a larger angle, so posting stops at one beyond 360 degrees (the same page).
 - **`fluut/gcode`**: no controller is named. Check that your controller takes a large A as written.
 - **`fluut/grblhal-4x` and `fluut/fluidnc-4x`**: the controllers take A as written, but do not say how large it may be. See [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC#rotary-and-indexed-setups).
-- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc`, `fluut/grbl`, `fluut/grblhal`, `fluut/fluidnc`, `fluut/mach3`, `fluut/mach4`, `fluut/uccnc`, `fluut/reprap` and `fluut/marlin`** have no rotary axis in their programs, so this does not apply.
+- **`fluut/linuxcnc`, `fluut/pathpilot`, `fluut/planetcnc`, `fluut/grbl`, `fluut/grblhal`, `fluut/fluidnc`, `fluut/mach3`, `fluut/mach4`, `fluut/uccnc`, `fluut/reprap`, `fluut/marlin`, `fluut/masso` and `fluut/centroid`** have no rotary axis in their programs, so this does not apply.
 
 Every Setup writes its A in its own work coordinate system, and no post sets an A offset, so the angles are the same under every work offset. The clamp codes stand before each turn, including a turn back between toolpaths. Each file of a [split program](#several-files) writes where the axis is in its first position, so a later file starts at the right A.
 

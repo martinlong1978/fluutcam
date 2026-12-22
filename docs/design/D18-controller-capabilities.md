@@ -75,7 +75,7 @@ record how many axes each controller supports and whether A can be rotary: stock
 | Capability | LinuxCNC 2.9 | Tormach PathPilot docs as of Nov 2026 | grbl 1.1 (repository master) | grblHAL core build 20261129 | FluidNC main, Nov 2026 | Mach3 Mill manual R1.84 | Mach4 Mill guide 1.0 | UCCNC manual 1.0047, software 1.2113 | RepRapFirmware 3.x main, Nov 2026 | Marlin 2.1.x docs, Nov 2026 | Masso G3 docs as of Nov 2026 | Centroid CNC12 5.42+ (Acorn, Hickory, Oak) | PlanetCNC TNG docs as of Nov 2026 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Arcs G2/G3 in XY (G17) | yes LC2 | yes PP1 | yes GR1,GR2 | yes GH5 | yes FN1 | yes MX3 | yes MX4 | yes UC1 | yes RR5,RR1 | depends on build option ARC_SUPPORT MA1,MA9 | yes MS1 | yes CE1 | yes PL1 |
-| Arcs in XZ and YZ (G18, G19) | yes LC2 | yes PP1 | yes GR1 | yes GH5 | yes FN1 | yes MX3 | yes MX4 | yes UC1 | yes RR1,RR2 | depends on build option CNC_WORKSPACE_PLANES MA1,MA8 | yes MS1 | yes CE1 | yes PL1 |
+| Arcs in XZ and YZ (G18, G19) | yes LC2 | yes PP1 | yes GR1 | yes GH5 | yes FN1 | yes MX3 | yes MX4 | yes UC1 | yes RR1,RR2 | depends on build option CNC_WORKSPACE_PLANES MA1,MA8 | partial MS1 | yes CE1 | yes PL1 |
 | Arc centre forms (IJK incremental, R) | yes LC2 | partial PP1,PP2 | yes GR2 | yes GH4,GH5 | yes FN1 | yes MX3 | yes MX4 | yes UC1 | yes RR2 | yes MA1 | partial MS1 | yes CE1 | yes PL1 |
 | Arc centre IJK absolute (G90.1) | yes LC2 | partial PP2 | no GR3,GR1 | no GH5 | no FN1 | depends on IJ mode setting MX3 | yes MX4 | no UC1 | no RR1 | not documented | no MS1 | depends on parameter 2 bit 0 CE1 | yes PL1,PL3 |
 | Helix (arc plus linear axis) | yes LC2 | partial PP2 | yes GR6 | yes GH1,GH5 | yes FN1 | yes MX3 | yes MX4 | yes UC1 | yes RR1 | yes MA1 | yes MS1 | yes CE1 | yes PL1 |
@@ -161,8 +161,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **UCCNC**: yes: six axes X Y Z A B C; A, B and C can be set to rotary in the axis setup, which leaves them out of the feed along the path. "Roll over on 360°" counts the axis from 0 to 360 and always takes the shorter way (UC1 §2 (axis settings), §4.1.1)
 - **RepRapFirmware**: depends on configuration: axes X Y Z, and more made with M584 in config.g. A, B, C and D are rotational by default (R1 or S1 says otherwise), in degrees (RR1 (case 453), RR5 (M584))
 - **Marlin**: depends on firmware build: X Y Z plus extra named axes (A B C and more, since 2.0.9) when their drivers are defined; whether an axis is rotary: not documented (MA1 (parameters)). The source has a build option for it, AXIS4_ROTATES (MA9)
-- **Masso**: partial: linear axes plus A and B words are named (G28 lists X Y Z A B); rotary behaviour is covered by a separate rotary quick start not read here (MS1 (G28))
-- **Centroid CNC12**: partial: the manual lists the models and covers a fifth axis and rotary axis settings; the axis count depends on the model and parameters (CE1 Ch.12 (G43.3), Ch.15)
+- **Masso**: partial: linear axes plus A and B words are named (G28 lists X Y Z A B) (MS1 (G28)). An axis is rotary, in degrees, with the setting Angular Axis; a 4th axis gets large travel limits to go on turning (MS3)
+- **Centroid CNC12**: partial: the manual lists the models and covers a fifth axis and rotary axis settings; the axis count depends on the model and parameters (CE1 Ch.12 (G43.3), Ch.15). Parameters 91 to 94 are the axes 1 to 4 and 166 to 169 the axes 5 to 8: bit 0 makes the axis rotary (CE2)
 - **PlanetCNC**: yes: up to nine motors, each linear or rotational; A, B and C in degrees. A kinematics setting, such as a rotary 4th axis A, changes what the axis words mean (PL6)
 
 ### Rotary axis clamp
@@ -173,6 +173,8 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **Mach3**: no built-in M10 or M11: an M code that Mach3 does not have runs a macro file of that name, if there is one (MX3 §10.9)
 - **Mach4**: not documented; M codes of the user are macros of the profile (MX5 Ch.5)
 - **UCCNC**: not documented as a clamp; M10 and M11 switch outputs in step with the motion on some of its motion controllers (UC1 §4)
+- **Masso**: yes: M10 and M11 clamp and release a chuck or a rotary table. The clamp does not open while the spindle runs, and with it open the spindle does not start and the program goes on (MS2 (M10)). An index turn may come with the spindle on, so the post does not accept them (#40)
+- **Centroid CNC12**: yes: M10 clamp on, M11 clamp off (CE2)
 - The others: not looked up yet. M10 (clamp) and M11 (unclamp) are the common pair; a post accepts them only where its dialect lists them
 
 ### Rotary angles beyond 360 degrees and wrapped axes
@@ -192,6 +194,8 @@ Added with #120, for the four built-in posts of that time; #36 adds PathPilot an
 - **`fluut/mach3-4x`** (#38): two settings decide. With "Rot 360 rollover" off, the axis counts on past 360 degrees; with it on, it is measured from 0 to 360. "Ang Short Rot on G0" takes the angle of a G0 modulo 360 and turns the short way (MX3b §5.6.6). A program cannot set or see them, so the post sets `dialect.max_angle = 360`, names both in a comment, and a machine with both off lifts the limit in its overrides.
 - **`fluut/mach4-4x`** (#38): the guides leave out rotary moves (MX4, MX5 Ch.2). The same limit and a comment.
 - **`fluut/uccnc-4x`** (#38): with "Roll over on 360°" the axis stays within 0 to 360 and always turns the shorter way (UC1 §2). The same limit and a comment.
+- **`fluut/masso-4x`** (#40): Masso's axis settings say to give a 4th axis large travel limits "to allow continuous rotation", and its G28 page warns of the many turns back from a large angle, so an angle counts on beyond 360 degrees and the post has no limit (MS3, MS1 (G28)). Angular Axis must be on, and a move beyond the travel limits is not run (MS3): both are comments in the header. `G93` with an A word and an F on each line is documented (MS1 (G93)).
+- **`fluut/centroid-4x`** (#40): what was read does not say how CNC12 turns to an angle beyond 360 degrees. The release notes show a display that is set back to 0 to 360 with M151 and an axis that would else turn all the way back (CE3), which suggests that it counts on, but not that it always does. The post sets `dialect.max_angle = 360`, and a header comment names the parameter that makes the axis rotary.
 
 Also read for #37: in a canned cycle grblHAL moves to the X and Y of each line (absolute mode) and refuses a cycle in `G93` or with a rotary axis word (GH5, GH9); `M6` with no changer and `$341 = 4` is silently ignored (GH5, GH2); `G43` without a tool table is an error (GH5). FluidNC's `M6` runs the spindle's `atc` section or `m6_macro`, and with neither only sets the tool number (FN6).
 
@@ -257,7 +261,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: yes: G17, G18, G19 (UC1 §4.1.1)
 - **RepRapFirmware**: yes: G17, G18, G19 select XY, ZX, YZ (RR1 (case 17 to 19), RR2)
 - **Marlin**: depends on build option CNC_WORKSPACE_PLANES: G17, G18, G19 (MA1, MA8)
-- **Masso**: yes: G17, G18, G19 (MS1 (G02))
+- **Masso**: partial: G17, G18, G19 are listed (MS1 (G02)), but the pages do not say which way G2 turns in G18 and G19: the post writes these arcs as lines (#40)
 - **Centroid CNC12**: yes: G17, G18, G19 (note that G2 in G18 turns counter-clockwise as seen in that plane, a documented viewing convention) (CE1 §12.3, §12.7)
 - **PlanetCNC**: yes: G17, G18, G19 (PL1 (G02))
 
@@ -273,7 +277,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: yes: IJK (I J for XY, I K for XZ, J K for YZ) or R (positive up to 180 degrees) (UC1 §4.1.1)
 - **RepRapFirmware**: yes: R takes precedence over IJ; R too small is tolerated by up to 1 percent (RR2 (DoArcMove))
 - **Marlin**: yes: IJ form or R form (not mixed); the given end point is not error-checked in IJ form (MA1)
-- **Masso**: partial: IJK always incremental; R is limited to arcs up to 90 degrees (MS1 (G02))
+- **Masso**: partial: IJK always incremental; R is limited to arcs up to 90 degrees (MS1 (G02)). A full circle and the tolerance of the end point are not documented: the post keeps to 180 degrees (#40)
 - **Centroid CNC12**: yes: R (positive for the small arc, negative for the large) or IJK incremental from the start point (CE1 §12.3)
 - **PlanetCNC**: yes: IJK centre format, or R radius format, which the page calls deprecated for tolerance reasons (PL1 (G02))
 
@@ -321,7 +325,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: yes: G93 inverse time, G94 (UC1 §4.1.1)
 - **RepRapFirmware**: yes, from 3.5: G93 inverse time with F on every line of a cut, G94 (RR5 (G93))
 - **Marlin**: no: G93 is not in the G-code list (MA8 (command pages))
-- **Masso**: yes: F required on every G1, G2, G3 while active (MS1 (G93))
+- **Masso**: yes: F required on every G1, G2, G3 while active, also with a rotary word (`G01 X1 A1 F30`); a move takes 1/F minutes (MS1 (G93))
 - **Centroid CNC12**: yes: G93 inverse time on, G94 off; G93.1 for smoothed inverse time data (CE1 §12.41, §12.42)
 - **PlanetCNC**: yes: F required on every motion line while active (PL1 (G93))
 
@@ -369,7 +373,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: yes: G4 P in milliseconds, or in seconds with a general setting; the P of G82 is given in milliseconds (UC1 §4.1.1 (G4, G82), §3)
 - **RepRapFirmware**: yes: G4 with S in seconds or P in milliseconds (RR5, RR2 (DoDwell))
 - **Marlin**: yes: G4 P in milliseconds, S in seconds (MA2)
-- **Masso**: yes: G4 P in milliseconds, P required (MS1 (G04))
+- **Masso**: yes: G4 P in milliseconds, P required; a decimal is not documented (MS1 (G04))
 - **Centroid CNC12**: yes: G4 P in seconds, minimum 0.01 and maximum 327.67 seconds (CE1 §12.4)
 - **PlanetCNC**: yes: G4 P in seconds (PL1 (G04))
 
@@ -450,7 +454,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **RepRapFirmware**: no (RR1)
 - **Marlin**: no (MA4)
 - **Masso**: no: not listed (MS1 (index))
-- **Centroid CNC12**: yes: G84 tapping, G74 counter-tapping (CE1 Ch.12)
+- **Centroid CNC12**: yes: G84 tapping, G74 counter-tapping (CE1 Ch.12). The spindle turns back at the bottom and forward again after the hole; F over S is the lead, and Q gives it in the line, which rigid tapping needs in each one (CE2)
 - **PlanetCNC**: yes: right-hand tapping with K as the pitch and no F; the feed comes from the spindle speed, or from the spindle where synchronisation is on in the settings. The spindle is off after the cycle (PL1 (G84), PL4)
 
 ### G85 bore, feed out
@@ -482,7 +486,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **RepRapFirmware**: no (RR1)
 - **Marlin**: no (MA4)
 - **Masso**: no (MS1 (index))
-- **Centroid CNC12**: no: not in the G-code list (G76 fine bore and G85, G89 are) (CE1 Ch.12)
+- **Centroid CNC12**: no: not in the G-code list (G76 fine bore and G85, G89 are; G89 is G85 with a dwell) (CE1 Ch.12)
 - **PlanetCNC**: yes: feed in, dwell with P, spindle off, rapid out, spindle on (PL4)
 
 ### G89 bore with dwell
@@ -529,7 +533,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: yes: G40, G41, G42, with a warning list for invalid entry moves (UC1 §4.1.1, cutter compensation warnings)
 - **RepRapFirmware**: no: G40, G41, G42 not in the dispatcher (RR1)
 - **Marlin**: no: there are no G40, G41, G42 pages (MA8)
-- **Masso**: yes: G40, G41, G42 with the radius from the tool table (no D word), XY plane with linear lead in and out (MS1 (G41))
+- **Masso**: yes: G40, G41, G42 with the radius from the tool table (no D word), XY plane with linear lead in and out. An extra of Masso, with no Z move and no other code while it is on (MS1 (G41)): the post refuses it (#40)
 - **Centroid CNC12**: yes: G40, G41, G42 (CE1 Ch.12)
 - **PlanetCNC**: yes: G40, G41, G42, plus dynamic G41.1 and G42.1; D tool number or P diameter (PL1 (G41))
 
@@ -545,8 +549,8 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: depends on the setting for M6: ignore M6, stop and wait for the operator, or run the M6 macro (a text file in the profile; M6 T2 selects tool 2) (UC1 §3 (general settings), §4 (macros, Tool change M6))
 - **RepRapFirmware**: depends on tool setup: T, alone on its line, selects a tool and runs the macros tfree, tpre and tpost for it. A tool that config.g does not define only deselects the one in use, and the job goes on. M6 is not implemented (RR5 (T), RR6)
 - **Marlin**: no: M6: T selects a tool (physical or virtual) and the change is controlled by the tool change settings, which are aimed at extruders (MA8 (T page))
-- **Masso**: yes: T before M06 (T5 M06); stop the spindle first; the tool numbers are T0 to T118 on G3; M06.1 unloads. How it moves to a change position is set in tool changer settings not read here (MS2 (M06), MS1 (T))
-- **Centroid CNC12**: depends on Parameter 6: M6 moves Z to home, stops spindle and coolant, then either commands an automatic tool changer (Parameter 6 set to 1) or prompts the operator and waits for Cycle Start (set to 0); the T word only prompts or selects (CE1 §13.9, §11.2.11)
+- **Masso**: yes: T before M06 (T5 M06); stop the spindle first; the tool numbers are T0 to T118 on G3; M06.1 unloads. M06 for the tool that is loaded already is ignored, and Masso remembers the tool when it is switched off (MS2 (M06)). T0 is the dry run laser, T1 to T100 the main spindle, T101 to T104 extra spindles, T111 to T118 lasers, torches and pens (MS1 (T)). A manual changer lifts Z, goes to the change position and waits for Cycle Start; Auto Tool Zero then measures the tool, and without it the length in the F4 table is used (MS4)
+- **Centroid CNC12**: depends on Parameter 6: M6 moves Z to home, stops spindle and coolant, then either commands an automatic tool changer (Parameter 6 set to 1) or prompts the operator and waits for Cycle Start (set to 0); the T word only prompts or selects (CE1 §13.9, §11.2.11). A macro `mfunc6.mac` replaces this (CE2)
 - **PlanetCNC**: depends on the M6 script and tool change settings: M6 sets the tool chosen by T as current, and the procedure can be customised in the M6.gcode script (PL2 (M6))
 
 ### Tool length offset G43 H and G49
@@ -594,7 +598,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **RepRapFirmware**: yes: G54 to G59.3 (nine coordinate systems); G10 L2 and L20 set them, for the one in use where P is left out (RR5, RR4)
 - **Marlin**: depends on build option CNC_COORDINATE_SYSTEMS: G54 to G59.3 (nine). Selecting one leaves the zero that G92 set before it (MA3)
 - **Masso**: yes: G54 to G59 and G54.1 P1 to P100 on G3 (106 in all) (MS1 (G54 to G59, G54.1))
-- **Centroid CNC12**: yes: G54 to G59 (six), and E1 to E18 select up to 18 coordinate systems; G54.1 is not listed (CE1 §11.2.2, §12.22 (G54 to G59))
+- **Centroid CNC12**: yes: G54 to G59 (six), and E1 to E18 select up to 18 coordinate systems; G54.1 is not listed (CE1 §11.2.2, §12.22 (G54 to G59)). The number depends on the licence: the free one has G54 alone (CE3)
 - **PlanetCNC**: yes: G54 to G59.3 and G54.1 P (the page example uses P500) (PL1 (G54.1, index))
 
 ### Machine coordinate moves G53
@@ -609,8 +613,8 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: yes: needs G0 or G1 active (UC1 §4.1.1 (G53))
 - **RepRapFirmware**: yes: G53, for its own line only (RR5). Where machine Z zero is depends on the configuration of the machine: it can be the table
 - **Marlin**: depends on build option CNC_COORDINATE_SYSTEMS: G53 as a modifier or alone (MA3)
-- **Masso**: yes: non-modal, with G0 or G1 (MS1 (G53))
-- **Centroid CNC12**: yes: rapid position in machine coordinates (CE1 Ch.12)
+- **Masso**: yes: non-modal, with G0 or G1 (MS1 (G53)). Machine Z zero is usually the top, but is a setting (MS3)
+- **Centroid CNC12**: yes: rapid position in machine coordinates, for one line and in G90 only; shown as `G53 X15 Y4 Z0`, with no G0 (CE1 Ch.12)
 - **PlanetCNC**: yes: machine coordinate system (PL1 (index))
 
 ### Park and home G28, G30
@@ -689,8 +693,8 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: yes: M0, M1 and M60 all stop the program (M1 is not conditional on an optional-stop switch) (UC1 §4 (Program stop))
 - **RepRapFirmware**: partial: M0, M1 and M2 all end the job; none is a pause. M291 S3 shows a message and waits for OK, or ends the job on Cancel; it needs Duet Web Control or a PanelDue, and does not wait for the moves before it, which M400 does. M226 pauses the job (RR5)
 - **Marlin**: partial: M0 pauses and waits; M1 is a deprecated alias of M0, so it always stops. A build with neither a display controller nor EMERGENCY_PARSER ignores both. S and P are a time after which the program goes on, and the source finds them inside the message too (MA5, MA9)
-- **Masso**: yes: M0 always; M1 only when Optional Stop is switched on (MS2 (M00, M01))
-- **Centroid CNC12**: yes: M0 stops for operator; M1 pauses only if optional stops are turned on (CE1 §13.3, §13.4)
+- **Masso**: yes: M0 always; M1 only when Optional Stop is switched on (MS2 (M00, M01)). What the spindle does is not documented. Axes jogged in a pause go back to where they stood at Cycle Start (MS4)
+- **Centroid CNC12**: yes: M0 stops for operator; M1 pauses only if optional stops are turned on (CE1 §13.3, §13.4). What the spindle does is not documented. Jogging in M0 needs bit 5 of parameter 10 (CE3)
 - **PlanetCNC**: yes: M0 pause; M1 pause only if Optional Pause is enabled (PL2 (M0, M1))
 
 ### Program end M2, M30
@@ -769,7 +773,7 @@ Work offsets (G54 to G59): the posts write A in the work coordinate system and n
 - **UCCNC**: partial: round brackets are mentioned as comments only inside expressions; program comments are not described in the pages read (UC1 §4.2)
 - **RepRapFirmware**: yes: semicolon to end of line in every mode, and parentheses in CNC mode (RR5, RR3). A whole-line comment that starts with some words a slicer writes is read for the job's progress (RR3)
 - **Marlin**: yes: semicolon to end of line; parentheses with build option PAREN_COMMENTS (MA8 (G-code overview, Comments), MA9)
-- **Masso**: yes: parentheses only (no nesting); semicolon not documented (MS1 (Comments))
+- **Masso**: yes: parentheses only (no nesting); semicolon, and a comment on a line of codes, not documented. MSG is a command, not a comment (MS1 (Comments, MSG))
 - **Centroid CNC12**: yes: a colon as the first character makes a visible comment line shown on screen; a semicolon starts an internal comment; parentheses are not described (CE1 §11.2.12, §11.2.13)
 - **PlanetCNC**: partial: the pages show text in parentheses, and commands that are written as such a comment, for example `(print,text)`, `(msg,text)` and `(clear)`; no other form is described (PL5)
 
@@ -878,11 +882,15 @@ Each source id is a controller prefix and a number. Every source is the controll
 ### Masso
 
 - **MS1**: https://docs.masso.com.au/supported-g-codes (index and the per-code pages under it: g02, g04, g10, g28, g30, g41, g53, g54-to-g59, g54.1, g73, g81, g82, g83, g93, g98, g20, t-tool-number, s-speed, f-feed-rate, n-number, comments, invalid-gcodes)
-- **MS2**: https://docs.masso.com.au/supported-m-codes (per-code pages under it: m00, m01, m02, m03, m04, m06-tool-change, m07, m08, m09, m30, m98-and-m99)
+- **MS2**: https://docs.masso.com.au/supported-m-codes (per-code pages under it: m00, m01, m02, m03, m04, m06-tool-change, m07, m08, m09, m10, m30, m98-and-m99), read again in December 2026 (#40)
+- **MS3**: https://docs.masso.com.au/masso-settings/axis-settings and https://docs.masso.com.au/quick-start-guides/rotary-axis, read in December 2026
+- **MS4**: https://docs.masso.com.au/wiring-and-setup/tool-changers/mill-tool-changers/manual-tool-changer, https://docs.masso.com.au/wiring-and-setup/automatic-tool-length-calibration and https://docs.masso.com.au/getting-started-guides/machining-with-masso/keyboard-and-key-shortcuts/jog-back, read in December 2026
 
 ### Centroid CNC12
 
 - **CE1**: https://www.centroidcnc.com/centroid_diy/downloads/operator_manuals/centroid-cnc12-mill-operator-manual.pdf (CNC12 Mill Operator's Manual, CNC12 V.5.42 and later; models Acorn, AcornSix, Hickory, Oak, Allin1DC, MPU11, M400, M39). Chapter 11 (program codes), chapter 12 (G-codes), chapter 13 (M-codes), chapter 15 (parameters)
+- **CE2**: extracts of the CNC12 mill operator's manuals 4.12 to 4.20 and of the macro guide on https://www.centroidcnc.com, as a search engine shows them, December 2026: the documents themselves are files, which were not downloaded for #40
+- **CE3**: extracts of the CNC12 release notes (5.10, 5.42) and of the table of licences on https://www.centroidcnc.com, read in the same way
 
 ### PlanetCNC
 
@@ -987,8 +995,8 @@ fluut/gcode                RS-274/NGC core
 ├─ fluut/uccnc             moved to the root: not under Mach3 (built in #38)
 ├─ fluut/reprap            confirmed, with a 4-axis version (built, #39)
 ├─ fluut/marlin            confirmed (built, #39)
-├─ fluut/masso             confirmed
-└─ fluut/centroid          confirmed
+├─ fluut/masso             confirmed, with a 4-axis version (built, #40)
+└─ fluut/centroid          confirmed, with a 4-axis version (built, #40)
 ```
 
 - **PathPilot under LinuxCNC: confirmed.** The supported lists match, and so does the G64 P and Q
@@ -1041,8 +1049,8 @@ The names are sketches for the builder.
 | UCCNC | `m6_mode` (ignore, wait, macro), `spindle_pulley_range`, `g73_backoff`, `tap_pitch_word` (built in #38: `dwell_units`, which the manual has a setting for, and `stop_after_m6`) |
 | RepRapFirmware | Built in #39: `cnc_mode` (M453 first), `spindle_number`, `stop_after_tool_change`. Coolant by macros is a machine override (`coolant.kinds` and `dialect.add_m_codes`); a stop is M291, since M0 and M1 end the job |
 | Marlin | Built in #39: `rapid_feed` (the F of every G0), `spindle_control` (a prompt, or M3 S in rev/min), `work_offset_codes`. Each other build option is a machine override (`arcs.enabled`, `helix.enabled`, `coolant.kinds`, `work_offsets.codes`), all off by default. Percent and PWM units of S are not offered: a post cannot calculate them |
-| Masso | `arc_form` (IJK above 90 degrees), `tool_number_range` (T0 to T118), `extended_offsets` (G54.1 P to 100), `strict_dialect` (an invalid line is skipped silently), `no_tool_length`; dwell is fixed to milliseconds |
-| Centroid | `parameter_6_atc`, `ij_absolute_parameter`, `extended_offsets_e` (E1 to E18), `dwell_range` (0.01 to 327.67 s), `program_end` (M2 restarts, M30 empty), `comment_style` |
+| Masso | Built in #40: `stop_after_m6`. The rest is fixed: IJK from the start, tool numbers 1 to 100 (`dialect.tool_numbers`), `G54.1 P` to 100, no tool length code, dwells in milliseconds, and each mode on a line of its own |
+| Centroid | Built in #40: `arc_form` (parameter 2) and `stop_after_m6` (instead of one for parameter 6). The rest is fixed: E1 to E18, a dwell of 0.01 to 327.67 s, no end code, `;` and `:` comments |
 | PlanetCNC | `m3_m6_scripts` (the controller's M3 and M6 script files), `extended_offsets` (G54.1 P), `rigid_tap_sync` (a setting), `peck_cycle_words` (H, Q, E, D, P) |
 
 ## Interpreters for CI
@@ -1089,11 +1097,14 @@ These are the cells most worth a second look before a post relies on them.
   spindle, and how the rotary setting works with G93, should be read in it.
 - **Mach4 dwells:** the two editions of the programming guide disagree on a P without a decimal
   point. No code or setting is named that chooses.
-- **Masso:** the G41 notes rest on a summary of the page, not on the page text. The pages carry no
+- **Masso:** what G2 does in G18 and G19, full circles, the spindle at M0 and the longest line are
+  not documented (#40). The pages carry no
   firmware version except where a cell says so.
 - **Centroid:** the M2 and M30 cell reads the manual literally (M2 restarts the program, M30 does
   nothing by default). It is the most surprising result and should be tested on the maintainer's
-  machine before the post ships.
+  machine before the post ships. The post writes neither code (#40). Its cells and what #40 added
+  rest on extracts (CE2, CE3), not on the whole manual: angles beyond 360 degrees, a `G43 H` with
+  no move, `Q` in a tap that is not rigid and the spindle at M0 should be read in it.
 - **Not said for #39:** whether RepRapFirmware's M226 keeps a zero that is set while the job is
   paused (the post does not use M226); whether an M291 message shows where no screen is
   connected; what an axis does at an angle beyond 360 degrees; whether Marlin lets the operator

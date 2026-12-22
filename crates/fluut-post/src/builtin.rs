@@ -8,7 +8,7 @@
 use fluut_model::MemStore;
 
 /// `(id, file text)` of every built-in post.
-pub const BUILTIN_POSTS: [(&str, &str); 24] = [
+pub const BUILTIN_POSTS: [(&str, &str); 28] = [
     (
         "fluut/gcode",
         include_str!("../posts/fluut/gcode.post.toml"),
@@ -21,6 +21,14 @@ pub const BUILTIN_POSTS: [(&str, &str); 24] = [
     (
         "fluut/grblhal-4x",
         include_str!("../posts/fluut/grblhal-4x.post.toml"),
+    ),
+    (
+        "fluut/centroid",
+        include_str!("../posts/fluut/centroid.post.toml"),
+    ),
+    (
+        "fluut/centroid-4x",
+        include_str!("../posts/fluut/centroid-4x.post.toml"),
     ),
     (
         "fluut/fluidnc",
@@ -57,6 +65,14 @@ pub const BUILTIN_POSTS: [(&str, &str); 24] = [
     (
         "fluut/marlin",
         include_str!("../posts/fluut/marlin.post.toml"),
+    ),
+    (
+        "fluut/masso",
+        include_str!("../posts/fluut/masso.post.toml"),
+    ),
+    (
+        "fluut/masso-4x",
+        include_str!("../posts/fluut/masso-4x.post.toml"),
     ),
     (
         "fluut/pathpilot",

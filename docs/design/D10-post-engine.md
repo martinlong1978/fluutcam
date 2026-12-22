@@ -261,7 +261,7 @@ and make `Missing` safe with one file per tool or a pause with a Z re-probe.
 
 Codes live in the post's `cycle_<kind>` blocks and `cycle_point`, not in the engine (#86). A block
 with lines declares the kind. The engine supplies `[CYCLE_Z]`, `[CYCLE_R]`, `[CYCLE_Q]`,
-`[CYCLE_P]`, `[CYCLE_P_MS]`, `[CYCLE_F]`, `[CYCLE_GAP]`, `[CYCLE_PITCH]` and `[CYCLE_RETURN]`. A
+`[CYCLE_X]`, `[CYCLE_Y]`, `[CYCLE_P]`, `[CYCLE_P_MS]`, `[CYCLE_F]`, `[CYCLE_GAP]`, `[CYCLE_PITCH]` and `[CYCLE_RETURN]`. A
 kind in `cycles.every_hole` is written in full at each hole.
 
 While a cycle is in effect, rapids at or above the R plane are held back. At the next hole with
@@ -400,7 +400,8 @@ in [S 05 §5.10.3].
 ## 7. Built-in library (v1)
 
 Root `fluut/gcode`; dialects `fluut/fanuc`, `fluut/haas`, `fluut/linuxcnc`, `fluut/grbl`,
-`fluut/reprap`, `fluut/marlin`, `fluut/mach3` (also Mach4/UCCNC), `fluut/masso`, `fluut/centroid`; mixins
+`fluut/reprap`, `fluut/marlin`, `fluut/mach3`, `fluut/mach4`, `fluut/uccnc`, `fluut/masso`,
+`fluut/centroid` (the whole tree is in D18, "Layer tree check"); mixins
 `rotary-a`, `atc`, `no-arcs`, `coolant-m7-m8`, `cutter-comp`. Machines:
 generic 3-axis router, generic 4-axis router, generic VMC. Each built-in post has golden output
 files for the reference suite.

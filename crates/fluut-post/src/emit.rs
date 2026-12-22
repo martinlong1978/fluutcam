@@ -350,6 +350,10 @@ struct Emitter<'a> {
     /// The angle of the rotary axis as last written, in the program's own
     /// terms. Where the axis stands: a file does not reset it.
     a_at: Option<f64>,
+    /// A stop may have stopped the spindle too (`restart_after_stop`): it
+    /// starts again before the next move, or not at all where the program
+    /// switches it off first.
+    spindle_stopped: bool,
     /// G93 in effect (spec 05 §5.7).
     inverse_time: bool,
     /// Parameters of the canned cycle in effect, and its last hole.
@@ -431,6 +435,7 @@ impl<'a> Emitter<'a> {
             moved: false,
             wind: 0.0,
             a_at: None,
+            spindle_stopped: false,
             inverse_time: false,
             cycle_open: None,
             cycle_hole: None,
@@ -1024,12 +1029,14 @@ impl<'a> Emitter<'a> {
     /// park by the post's park method, with a warning where the post has
     /// neither. `no_g53` and `no_park` are the reasons' catalogue ids.
     fn retract_and_park(&mut self, no_g53: &'static str, no_park: &'static str) {
-        let moves = &self.cp.post.machine_moves;
+        let cp = self.cp;
+        let moves = &cp.post.machine_moves;
+        let g53 = if moves.g53_alone { "G53" } else { "G53 G0" };
         let top = self.job.machine.z_top;
         if moves.g53 && (top.is_some() || !moves.needs_z_top) {
             let z = top.unwrap_or(0.0) * self.unit;
             let z = self.word_text("Z", z);
-            self.engine_line(format!("G53 G0 {z}"));
+            self.engine_line(format!("{g53} {z}"));
         } else {
             // In work coordinates, to the highest safe Z of the program.
             let zh = match self.base.get("ZH") {
@@ -1044,7 +1051,6 @@ impl<'a> Emitter<'a> {
             self.after_block();
             self.fall_back(WarningKind::RetractsInWorkCoordinates, Reason::msg(no_g53));
         }
-        let cp = self.cp;
         let park = &cp.post.park;
         let (x0, y0) = (self.word_text("X", 0.0), self.word_text("Y", 0.0));
         let lines = match (park.method, park.g28) {
@@ -1057,7 +1063,7 @@ impl<'a> Emitter<'a> {
                     self.word_text("X", x * self.unit),
                     self.word_text("Y", y * self.unit),
                 );
-                vec![format!("G53 G0 {x} {y}")]
+                vec![format!("{g53} {x} {y}")]
             }
             (ParkMethod::None, _) => {
                 self.fall_back(WarningKind::ParksDropped, Reason::msg(no_park));
@@ -1367,6 +1373,7 @@ impl<'a> Emitter<'a> {
     }
 
     fn stop_spindle_and_coolant(&mut self) {
+        self.spindle_stopped = false;
         if self.coolant != Coolant::Off {
             self.block("coolant_off");
             self.coolant = Coolant::Off;
@@ -1394,6 +1401,7 @@ impl<'a> Emitter<'a> {
     /// block, then the post's start delay as a dwell. A controller that
     /// does not switch the spindle gets the `spindle_prompt` block instead.
     fn start_spindle(&mut self) {
+        self.spindle_stopped = false;
         let post = &self.cp.post;
         if !post.spindle.controlled {
             self.spindle_prompt();
@@ -1413,6 +1421,14 @@ impl<'a> Emitter<'a> {
         };
         if delay > 0.0 {
             self.dwell(delay, "post-reason-start-delay-no-dwell");
+        }
+    }
+
+    /// Starts the spindle again after a stop that may have stopped it
+    /// (`restart_after_stop`), before what may cut.
+    fn restart_spindle(&mut self) {
+        if self.spindle_stopped {
+            self.start_spindle();
         }
     }
 
@@ -1600,6 +1616,7 @@ impl<'a> Emitter<'a> {
             self.update_state_cx();
             self.start_spindle();
         }
+        self.restart_spindle();
         let coolant = self.coolant_for(tp.coolant);
         if self.coolant != coolant {
             let off = coolant == Coolant::Off;
@@ -1654,6 +1671,9 @@ impl<'a> Emitter<'a> {
                         "controller compensation needs the post's cutter_comp blocks",
                     )));
                 }
+                if pass.comp.is_some() {
+                    self.restart_spindle();
+                }
                 self.set_comp(pass.comp);
             }
             for (gi, seg) in pass.segments.iter().enumerate() {
@@ -1707,6 +1727,9 @@ impl<'a> Emitter<'a> {
                 _ => false,
             };
             self.close_cycle(!up);
+        }
+        if !matches!(seg, Segment::Marker { .. }) {
+            self.restart_spindle();
         }
         if self.leaves_descent(seg) {
             self.descent_left = true;
@@ -2253,6 +2276,8 @@ impl<'a> Emitter<'a> {
         };
         let u = self.unit;
         let mut extra = vec![
+            ("CYCLE_X", Val::Num(at.xyz.x() * u)),
+            ("CYCLE_Y", Val::Num(at.xyz.y() * u)),
             ("CYCLE_Z", Val::Num(c.depth_z * u)),
             ("CYCLE_R", Val::Num(c.retract_z * u)),
         ];
@@ -2455,6 +2480,11 @@ impl<'a> Emitter<'a> {
             MarkerKind::Dwell(d) => ("dwell", None, Some(*d)),
             MarkerKind::PassThrough(t) => ("pass_through", Some(t.clone()), None),
         };
+        // The dwell may be for the spindle to come up to speed, and a typed
+        // code may cut.
+        if matches!(name, "dwell" | "pass_through") {
+            self.restart_spindle();
+        }
         self.cx
             .insert("marker.kind".into(), Value::Str(name.into()));
         self.event.clear();
@@ -2471,15 +2501,15 @@ impl<'a> Emitter<'a> {
         self.pass_through = false;
         self.event.clear();
         self.cx.remove("marker.kind");
-        // Where the stop stops the spindle too, the program starts it again:
-        // the next move may be a cut (#38).
+        // Where the stop stops the spindle too, the program starts it again
+        // before the next move, which may be a cut (#38).
         let spindle = &self.cp.post.spindle;
         if spindle.restart_after_stop
             && spindle.controlled
             && matches!(name, "stop" | "optional_stop")
             && self.spindle.is_some_and(|rpm| rpm > 0.0)
         {
-            self.start_spindle();
+            self.spindle_stopped = true;
         }
     }
 

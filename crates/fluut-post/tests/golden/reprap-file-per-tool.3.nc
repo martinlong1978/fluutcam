@@ -24,7 +24,6 @@ G4 P2000
 G0 X20 Y20 Z25
 M400
 M291 P"Press OK to go on" R"Stop" S3
-M3 P0 S20000
 M5 P0
 M5
 M2
