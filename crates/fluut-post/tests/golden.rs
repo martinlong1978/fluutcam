@@ -25,6 +25,10 @@ use std::sync::Arc;
 #[path = "families/grbl.rs"]
 mod grbl_family;
 
+/// The Mach3, Mach4 and UCCNC posts (#38).
+#[path = "families/mach.rs"]
+mod mach_family;
+
 const ROTARY_LEAF: &str = "id = 'test/linuxcnc-rotary-a'\nversion = '1.0'\n\
     extends = 'fluut/linuxcnc@1'\nmixins = ['fluut/mixin/rotary-a@1']";
 
@@ -82,14 +86,19 @@ fn golden_job(
 }
 
 /// The warnings each post gives on the reference program: none, except the
-/// grbl family, which has no mist coolant by default, and grbl and FluidNC,
-/// which ignore M1 (#83).
+/// grbl family, which has no mist coolant by default, grbl and FluidNC,
+/// which ignore M1, and UCCNC, whose M1 always stops (#83). RepRapFirmware
+/// has no coolant codes, and its M1 ends the job (#39).
 fn fallbacks(id: &str) -> Vec<WarningKind> {
     let mist = WarningKind::CoolantDropped;
     let stops = WarningKind::OptionalStopsAsStops;
     match id {
-        "fluut/grbl" | "fluut/fluidnc" | "fluut/fluidnc-4x" => vec![mist, stops],
+        "fluut/grbl" | "fluut/fluidnc" | "fluut/fluidnc-4x" | "fluut/reprap"
+        | "fluut/reprap-4x" => {
+            vec![mist, stops]
+        }
         "fluut/grblhal" | "fluut/grblhal-4x" => vec![mist],
+        "fluut/uccnc" | "fluut/uccnc-4x" => vec![stops],
         _ => Vec::new(),
     }
 }
@@ -250,6 +259,9 @@ fn builtin_length_methods() {
         ("fluut/pathpilot", LengthMethod::G43H, true),
         ("fluut/pathpilot-4x", LengthMethod::G43H, true),
         ("fluut/planetcnc", LengthMethod::G43H, true),
+        ("fluut/reprap", LengthMethod::None, false),
+        ("fluut/reprap-4x", LengthMethod::None, false),
+        ("fluut/marlin", LengthMethod::None, false),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -376,12 +388,28 @@ fn builtin_tool_change_styles() {
         ("fluut/pathpilot", &S::ALL[..], true),
         ("fluut/pathpilot-4x", &S::ALL[..], true),
         ("fluut/planetcnc", &S::ALL[..], true),
+        (
+            "fluut/reprap",
+            &[S::OneFilePerTool, S::Pause, S::M6ToolTable][..],
+            true,
+        ),
+        (
+            "fluut/reprap-4x",
+            &[S::OneFilePerTool, S::Pause, S::M6ToolTable][..],
+            true,
+        ),
+        // M0 can be ignored there, so no pause (#39).
+        ("fluut/marlin", &[S::OneFilePerTool][..], false),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
         assert_eq!(p.tool_change.styles, want, "{id}");
         assert_eq!(!p.tool_change.m6_note.is_empty(), note, "{id}");
-        assert!(p.machine_moves.g53, "{id}");
+        // G53 is a build option of Marlin.
+        assert_eq!(p.machine_moves.g53, id != "fluut/marlin", "{id}");
+        // Machine Z zero can be the table on a Duet machine.
+        let table = id.starts_with("fluut/reprap");
+        assert_eq!(p.machine_moves.needs_z_top, table, "{id}");
         // A probing cycle for a touch plate: LinuxCNC and grbl have G38.2
         // and G10 L20 P0; the root does not assume them, and PathPilot and
         // PlanetCNC do not document the P0 (#36).
@@ -427,6 +455,9 @@ fn builtin_controller_codes() {
         ("fluut/pathpilot", &[C::Flood, C::Mist][..], M::Native),
         ("fluut/pathpilot-4x", &[C::Flood, C::Mist][..], M::Native),
         ("fluut/planetcnc", &[C::Flood, C::Mist][..], M::Native),
+        ("fluut/reprap", &[][..], M::Stop),
+        ("fluut/reprap-4x", &[][..], M::Stop),
+        ("fluut/marlin", &[][..], M::Stop),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -637,6 +668,8 @@ fn builtin_text_forms() {
             99_999_999,
         ),
         ("fluut/planetcnc", 80, &[C::Parentheses][..], 99_999),
+        ("fluut/reprap", 255, &[C::Semicolon][..], 99_999),
+        ("fluut/marlin", 95, &[C::Semicolon][..], 99_999),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
@@ -803,10 +836,15 @@ fn builtin_arc_forms_and_path_control() {
         ("fluut/grbl", planes, &[][..], T::None),
         ("fluut/pathpilot", planes, all, T::Inch),
         ("fluut/planetcnc", planes, &["G61", "G64"][..], T::Program),
+        ("fluut/reprap", planes, &[][..], T::None),
+        ("fluut/marlin", &[P::XY][..], &[][..], T::None),
     ] {
         let r = resolve_post(&s, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;
         assert_eq!(p.arcs.centre_mode, M::IjkIncremental, "{id}");
+        // Arcs are a build option of Marlin (#39).
+        let arcs = id != "fluut/marlin";
+        assert_eq!((p.arcs.enabled, p.helix.enabled), (arcs, arcs), "{id}");
         let limits = M::ALL.map(|m| p.arcs.max_sweep_deg.of(m));
         assert_eq!(limits, [360.0, 0.0, 180.0], "{id}");
         assert_eq!(p.helix.planes, helix, "{id}");
@@ -912,7 +950,13 @@ fn tapping_words() {
 #[test]
 fn a_tap_is_refused_where_the_post_has_no_tapping_cycle() {
     let s = builtin_store();
-    for id in ["fluut/gcode", "fluut/grbl"] {
+    for id in [
+        "fluut/gcode",
+        "fluut/grbl",
+        "fluut/uccnc",
+        "fluut/reprap",
+        "fluut/marlin",
+    ] {
         let (cp, job) = reference(&s, id, tapping);
         let e = post(&job, &cp).unwrap_err().to_string();
         assert_eq!(
@@ -976,6 +1020,9 @@ fn builtin_axes() {
     assert_eq!(axes("fluut/pathpilot"), "XYZ");
     assert_eq!(axes("fluut/pathpilot-4x"), "XYZA");
     assert_eq!(axes("fluut/planetcnc"), "XYZ");
+    assert_eq!(axes("fluut/reprap"), "XYZ");
+    assert_eq!(axes("fluut/reprap-4x"), "XYZA");
+    assert_eq!(axes("fluut/marlin"), "XYZ");
 }
 
 /// The rotary mixins B and C on a machine whose axis has that name (#88).
@@ -996,7 +1043,7 @@ fn linuxcnc_rotary_b_and_c() {
 
 /// Posts with the inch mixin (#88): the header sets G20, and the words have
 /// the decimals an inch needs. Every word is the one of the program in mm,
-/// in inches.
+/// in inches. Marlin's inches are a build option (`golden_reprap_marlin.rs`).
 #[test]
 fn inch_programs() {
     for parent in [
@@ -1010,6 +1057,12 @@ fn inch_programs() {
         "pathpilot",
         "pathpilot-4x",
         "planetcnc",
+        "mach3",
+        "mach3-4x",
+        "mach4",
+        "mach4-4x",
+        "reprap",
+        "reprap-4x",
     ] {
         let mut s = builtin_store();
         let id = format!("test/{parent}-inch");

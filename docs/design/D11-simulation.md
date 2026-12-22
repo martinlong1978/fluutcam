@@ -43,6 +43,26 @@ they were not adopted ([S5 follow-ups](../plan/spikes/s5-simulation.md#follow-up
 The use of a grid here is allowed: simulation is not toolpath computation (DC-02). Verification
 compares against **exact** faces (§5), so verdicts do not depend on the grid alone.
 
+**Stock carried on to another angle (2026-12-22, #107).** A `from_previous` Setup starts from the
+final stock of its parent's simulation. When their angles differ by a multiple of 90°, the rays map
+onto the child's rays (`TriDexel::turned_quarter`). At any other angle they do not, and sampling one
+set of rays from another would lose or invent up to a ray spacing of material per Setup. So the
+child does not resample (`fluut_sim::carried`): its rays, at its own resolution, are filled with the
+raw stock of the first Setup of the chain, turned, and cut again by the chords of every earlier
+Setup, turned the same way.
+- *Error.* The chords are exact volumes, so the start stock is as good as a simulation in that frame,
+  and a chain adds nothing. The line test on a tilted tool is good to 1e-4 mm, so the tools that cut
+  again are 2e-4 mm smaller on every side: the stock errs to more material, by at most 3e-4 mm and
+  the `f32` rounding.
+- *Speed.* A long shank at an angle reaches most of the rays, nearly all in air. A vertical tool is
+  therefore cut off a ray spacing above the highest material near its chord, read from the Z rays of
+  the checkpoint before it. That can only leave more material: the upper part of a free-standing wall
+  thinner than the ray spacing that no Z ray met. Level chords of flat tools have a closed form at
+  any angle (`Method::Level`).
+- *Cost.* A 300 × 100 × 100 mm block, roughed and finished by 174 000 chords at 0.2 mm rays, on a
+  computer busy with other work: the parent took 9.7 s, the start stock 22.7 s at 45° and 22.0 s at
+  30°. The full stock it replaces took 0.1 s. Memory is that of one stock (60 MB).
+
 ## 3. Material removal
 
 All supported tools are convex solids of revolution: `disk(R − r) ⊕ axis segment ⊕ ball(r)`
@@ -234,7 +254,7 @@ Code: `fluut-sim` (`motion::Chorder`, `verify::around`, `RadialHeights`, `Turned
   - *Why lines from the axis, not more views.* The quarter views of #45 saw a face squarely only when it faced one of them; a slot at 45° deeper than half its width hid its floor from both views next to it, so its rest was a guess and a gouge there was missed. More views move the seams but keep them, and turning the tri-dexel by angles other than quarter turns would resample it. Lines from the axis measure every angle the same way, along the radius the rotary tool cuts along, against the exact radial drop of the part.
   - *Limit.* A line from the axis does not reach a surface hidden from the axis, such as the floor beside the walls of a deep slot whose walls are parallel: a 4 mm slot 5 mm deep at radius 10 shows the lines only the middle half of its floor. Where such a slot faces a quarter view squarely, that view checks its whole floor for gouges; between the quarters, the floor beside the walls is not checked, and its rest is not measured at any angle.
 - **Paint (§10):** `RadialHeights` keeps the part's radius on every line; a vertex's class is its radius against the part's on the line nearest it (its column and the nearest angle), so it depends on the vertex alone. The clearance refinement of 2026-11-04 is not used for rotary stock.
-- **Carried stock:** a Setup based on a rotary one starts from its final stock, turned by the index angle in quarter turns as for indexed Setups. A carried stock that reaches beyond a rotary Setup's cylinder by more than a ray spacing widens the tool's reach (`run::widened`).
+- **Carried stock:** a Setup based on a rotary one starts from its final stock, turned by the index angle as for indexed Setups (below). A carried stock that reaches beyond a rotary Setup's cylinder by more than a ray spacing widens the tool's reach (`run::widened`).
 - **Fixtures:** clamps turn with A (above); chucks and tailstocks are solids of revolution and need no turn.
 - **Playback:** frames carry the tip in the stock frame and in machine coordinates; the viewport places the marker on the drawing that is shown.
 - **Not built:** the stock mesh turning under a fixed tool in the Machine axes view (the issue's optional machine view): it needs a transform of the stock blocks per frame in the renderer.

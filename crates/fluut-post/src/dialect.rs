@@ -29,6 +29,11 @@
 //! declare, a parenthesis nested in a comment where the controller does not
 //! nest them, a character the controller does not read
 //! (`output.characters`) and a line longer than `output.max_line_length`.
+//!
+//! Three keys of `[dialect]` describe controllers that do not read a line as
+//! RS-274/NGC words (#39): text in double quotes as the value of a word
+//! (`quoted_strings`), a message after a code (`message_codes`), and one
+//! code in each line (`one_code_per_line`).
 
 use crate::capability::Capability;
 use crate::options::OptionType;
@@ -181,7 +186,7 @@ pub fn governed(post: &Post) -> Vec<Governed> {
         m("M6"),
         Capability::ToolChange,
         "tool_change.styles",
-        post.tool_change.styles.iter().any(|s| s.is_m6()),
+        post.tool_change.styles.iter().any(|s| s.is_m6()) && writes_m6(post),
     );
     // Work offsets (#82): the codes RS-274/NGC and its extensions use for
     // them, accepted where the post offers them, and any other G code its
@@ -251,6 +256,16 @@ const CYCLE_CODES: [(&str, CycleName, &str); 11] = [
     ("G86", CycleName::Bore, "blocks.cycle_bore"),
 ];
 
+/// The post's tool change writes M6. RepRapFirmware changes a tool with T
+/// alone, and its M6 is not a code (#39).
+fn writes_m6(post: &Post) -> bool {
+    post.blocks.get("tool_change").is_some_and(|b| {
+        b.lines
+            .iter()
+            .any(|l| codes_of('M', &l.line).iter().any(|c| c == "M6"))
+    })
+}
+
 /// The codes the post's cycle blocks write.
 fn cycle_codes(post: &Post) -> BTreeSet<String> {
     CycleName::ALL
@@ -264,9 +279,14 @@ fn cycle_codes(post: &Post) -> BTreeSet<String> {
 /// The G codes a template line writes itself, normalised: not those in its
 /// comments in parentheses, nor what its placeholders give.
 pub(crate) fn codes_in(line: &str) -> Vec<String> {
+    codes_of('G', line)
+}
+
+/// As [`codes_in`], for the codes of `letter`.
+fn codes_of(letter: char, line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = line;
-    while let Some(i) = rest.find(['G', 'g', '(', '[']) {
+    while let Some(i) = rest.find([letter, letter.to_ascii_lowercase(), '(', '[']) {
         let after = &rest[i + 1..];
         let close = match rest.as_bytes()[i] {
             b'(' => Some(')'),
@@ -337,6 +357,19 @@ pub fn declaration_errors(d: &Dialect) -> Vec<String> {
             }
         }
     }
+    for c in &d.message_codes {
+        let listed = normalise_code(c).is_some_and(|n| {
+            n.starts_with('M')
+                && d.m_codes
+                    .iter()
+                    .any(|m| normalise_code(m) == Some(n.clone()))
+        });
+        if !listed {
+            e.push(format!(
+                "dialect.message_codes: `{c}` is not one of dialect.m_codes"
+            ));
+        }
+    }
     let axis = |a: &String| a.len() == 1 && a.starts_with(AXES);
     for a in d.axes.iter().filter(|a| !axis(a)) {
         e.push(format!(
@@ -400,6 +433,10 @@ pub struct Checker {
     max_digits: u32,
     max_angle: f64,
     percent: bool,
+    quoted_strings: bool,
+    /// The codes with a message after them, normalised.
+    messages: BTreeSet<String>,
+    one_code_per_line: bool,
     /// `G28 X Y`: G28 homes the axes named with no number (RepRapFirmware
     /// and Marlin), as the engine writes it for `park.g28 = "homing"`.
     bare_axes_on_g28: bool,
@@ -435,6 +472,9 @@ impl Checker {
             max_digits: d.max_digits,
             max_angle: d.max_angle,
             percent: d.percent,
+            quoted_strings: d.quoted_strings,
+            messages: codes(&d.message_codes),
+            one_code_per_line: d.one_code_per_line,
             bare_axes_on_g28: post.park.g28 == G28Meaning::Homing,
             refused: BTreeMap::new(),
             comments: post.comments.clone(),
@@ -530,13 +570,102 @@ impl Checker {
                 })
             };
         }
+        if let Some((code, message)) = self.message(text) {
+            self.word(&code, false)?;
+            return self.message_text(message);
+        }
         let words = self.words(text, true)?;
+        if self.one_code_per_line {
+            let codes: Vec<&Word> = words
+                .iter()
+                .filter(|w| matches!(w.letter, 'G' | 'M'))
+                .collect();
+            let g53 = codes.first().is_some_and(|w| w.code == "G53");
+            let moves = |w: &Word| matches!(normalise_code(&w.code).as_deref(), Some("G0" | "G1"));
+            let second = if g53 && codes.get(1).is_some_and(|w| moves(w)) {
+                codes.get(2)
+            } else {
+                codes.get(1)
+            };
+            if let Some(w) = second {
+                return Err(Fault {
+                    code: w.text.clone(),
+                    why: "the controller reads one code in a line and takes the rest as its \
+                          parameters (dialect.one_code_per_line): put each code in its own line"
+                        .to_owned(),
+                });
+            }
+        }
         let homing = self.bare_axes_on_g28
             && words
                 .iter()
                 .any(|w| w.letter == 'G' && normalise_code(&w.code).as_deref() == Some("G28"));
         for w in &words {
             self.word(w, homing)?;
+        }
+        Ok(())
+    }
+
+    /// The code and the message of a line that is a code of
+    /// `dialect.message_codes` with text after it. A line whose code has
+    /// words or nothing after it is read as words.
+    fn message<'t>(&self, text: &'t str) -> Option<(Word, &'t str)> {
+        if self.messages.is_empty() {
+            return None;
+        }
+        let line = text.trim_start();
+        let end = line
+            .char_indices()
+            .skip(1)
+            .find(|(_, c)| !c.is_ascii_digit())
+            .map_or(line.len(), |(i, _)| i);
+        let code = normalise_code(&line[..end]).filter(|c| self.messages.contains(c))?;
+        // A semicolon ends the message: the controller drops the comment.
+        let rest = match line[end..].find(';') {
+            Some(i) if self.comments.styles.contains(&CommentStyle::Semicolon) => {
+                &line[end..end + i]
+            }
+            _ => &line[end..],
+        };
+        let message = rest.trim();
+        let mut cs = message.chars();
+        let letter = cs.next()?;
+        if !letter.is_ascii_alphabetic() || self.number_len(cs.as_str().trim_start()) > 0 {
+            return None;
+        }
+        let word = Word {
+            end,
+            joined: false,
+            string: false,
+            letter: 'M',
+            text: line[..end].to_owned(),
+            number: code[1..].to_owned(),
+            code,
+        };
+        Some((word, message))
+    }
+
+    /// A message to the operator: it may hold no word the controller knows,
+    /// since it looks for them there too.
+    fn message_text(&self, message: &str) -> Result<(), Fault> {
+        for (i, c) in message.char_indices() {
+            if !self.letters.contains(&c) {
+                continue;
+            }
+            let after = &message[i + 1..];
+            let gap = after.len() - after.trim_start().len();
+            let len = self.number_len(&after[gap..]);
+            if len > 0 {
+                let word = &message[i..=i + gap + len];
+                return Err(Fault {
+                    code: word.to_owned(),
+                    why: format!(
+                        "the message holds `{word}`, which the controller reads as a word of \
+                         the code, not as text (dialect.message_codes): leave the number out, \
+                         or put the text in a comment"
+                    ),
+                });
+            }
         }
         Ok(())
     }
@@ -580,10 +709,29 @@ impl Checker {
             // Blanks may stand between a letter and its number (`H 1`), as
             // the controllers that document it allow.
             let after = &rest[1..];
+            let letter = c.to_ascii_uppercase();
+            if self.quoted_strings && strict && after.starts_with('"') {
+                let Some(len) = quoted_len(after) else {
+                    return Err(Fault {
+                        code: rest.to_owned(),
+                        why: "text in quotes is not closed with `\"`".to_owned(),
+                    });
+                };
+                out.push(Word {
+                    end: text.len() - rest.len() + 1 + len,
+                    joined: false,
+                    string: true,
+                    letter,
+                    text: rest[..=len].to_owned(),
+                    code: letter.to_string(),
+                    number: String::new(),
+                });
+                rest = &after[len..];
+                continue;
+            }
             let gap = after.len() - after.trim_start().len();
             let len = self.number_len(&after[gap..]);
             let gap = if len == 0 { 0 } else { gap };
-            let letter = c.to_ascii_uppercase();
             let number = after[gap..gap + len].to_owned();
             let joined = out
                 .last()
@@ -591,6 +739,7 @@ impl Checker {
             out.push(Word {
                 end: text.len() - rest.len() + 1 + gap + len,
                 joined,
+                string: false,
                 letter,
                 text: rest[..1 + gap + len].to_owned(),
                 code: format!("{letter}{number}"),
@@ -694,7 +843,7 @@ impl Checker {
             })
         };
         let digits = w.number.chars().filter(char::is_ascii_digit).count();
-        if digits == 0 {
+        if digits == 0 && !(w.string && !matches!(w.letter, 'G' | 'M')) {
             if homing && AXES.contains(&w.letter) {
                 return Ok(());
             }
@@ -833,6 +982,19 @@ enum Comment {
     Closed(usize),
 }
 
+/// The bytes of the text in double quotes at the start of `s`, with its
+/// quotes; a quote written twice is part of the text.
+fn quoted_len(s: &str) -> Option<usize> {
+    let mut i = 1;
+    loop {
+        i += s[i..].find('"')? + 1;
+        if !s[i..].starts_with('"') {
+            return Some(i);
+        }
+        i += 1;
+    }
+}
+
 /// One word of a line: its letter (upper case), the text as written, the
 /// letter and number without blanks, and the number.
 struct Word {
@@ -841,6 +1003,8 @@ struct Word {
     /// It follows a letter with no number and no blank (`RPM18000`): part
     /// of a text word, not a code.
     joined: bool,
+    /// Its value is text in double quotes, not a number.
+    string: bool,
     letter: char,
     text: String,
     code: String,
@@ -961,6 +1125,7 @@ pub fn of_templates(post: &Post) -> Dialect {
         max_digits: 0,
         max_angle: 0.0,
         percent,
+        ..Dialect::default()
     }
 }
 

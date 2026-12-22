@@ -1321,7 +1321,22 @@ impl Session {
             .setup_bodies(&rs)
             .and_then(|b| SetupFrame::new(&rs, b))
             .map_err(|d| vec![d])?;
-        let (start, mut notes) = self.carried_sim_stock(&rs, settings, monitor)?;
+        // A rotary Setup's stock is its cylinder on X, in the frame before
+        // the A turn (D11 §2).
+        let cylinder = match (&fr.rotary, fr.index.and_then(|i| i.cylinder)) {
+            (Some(r), _) => Some((r.stock_radius, r.stock_x)),
+            (None, c) => c,
+        };
+        let stock = match cylinder {
+            Some((radius, (x0, x1))) => fluut_sim::Stock::Cylinder { x0, x1, radius },
+            None => fluut_sim::Stock::Box {
+                min: fr.stock.min,
+                max: fr.stock.max,
+            },
+        };
+        let res = fluut_sim::resolution(&stock, settings.error, settings.budget);
+        let start = self.carried_sim_stock(&rs, settings, res, monitor)?;
+        let mut notes = Vec::new();
         let mut missing = Vec::new();
         let mut inputs = Vec::new();
         let mut warned: Vec<String> = Vec::new();
@@ -1363,19 +1378,6 @@ impl Session {
                 format!("calculate first: {}", missing.join(", ")),
             ));
         }
-        // A rotary Setup's stock is its cylinder on X, in the frame before
-        // the A turn (D11 §2).
-        let cylinder = match (&fr.rotary, fr.index.and_then(|i| i.cylinder)) {
-            (Some(r), _) => Some((r.stock_radius, r.stock_x)),
-            (None, c) => c,
-        };
-        let stock = match cylinder {
-            Some((radius, (x0, x1))) => fluut_sim::Stock::Cylinder { x0, x1, radius },
-            None => fluut_sim::Stock::Box {
-                min: fr.stock.min,
-                max: fr.stock.max,
-            },
-        };
         // The gouge tolerance is the toolpaths' machining tolerance.
         let tol = inputs
             .iter()
@@ -1393,7 +1395,7 @@ impl Session {
             })
             .collect();
         let run = fluut_sim::Settings {
-            res: fluut_sim::resolution(&stock, settings.error, settings.budget),
+            res,
             rotary,
             kinematics: kinematics(&machine),
             tol,
@@ -1521,41 +1523,54 @@ impl Session {
 
     /// The simulated stock a `from_previous` Setup starts from: its
     /// parent's final stock, simulated first, turned by the difference of
-    /// their index angles when that is a multiple of 90°. Otherwise `None`
-    /// (the Setup's full stock) with the warning `sim.stock.full`.
+    /// their index angles. A multiple of 90° maps its rays onto the child's.
+    /// At any other angle the raw stock and the cuts of every Setup it
+    /// carries on from are turned and cut into rays at spacing `res`
+    /// ([`fluut_sim::carried`], #107). `None` for a Setup with a stock of
+    /// its own.
     fn carried_sim_stock(
         &mut self,
         rs: &ResolvedSetup,
         settings: &SimSettings,
+        res: f64,
         monitor: &dyn fluut_sim::Monitor,
-    ) -> Result<(Option<fluut_sim::TriDexel>, Vec<Diagnostic>), Vec<Diagnostic>> {
-        let Some(pid) = carried_from(rs).map(str::to_owned) else {
-            return Ok((None, Vec::new()));
-        };
-        let full = |why: &str| {
-            Ok((
-                None,
-                vec![Diagnostic::warning(
-                    "sim.stock.full",
-                    format!(
-                        "Setup `{}` starts from its full stock, not from `{pid}`'s: {why}",
-                        rs.id
-                    ),
-                )],
-            ))
-        };
-        let pr = fluut_model::setup::resolve_setup(&self.project, &pid).map_err(|d| vec![d])?;
-        let turn = setup_angle(rs) - setup_angle(&pr);
-        let quarters = turn / 90.0;
-        if quarters != quarters.round() {
-            return full("its angle is not a multiple of 90° from the parent's");
+    ) -> Result<Option<fluut_sim::TriDexel>, Vec<Diagnostic>> {
+        // The Setups it carries on from, the nearest first.
+        let mut chain: Vec<ResolvedSetup> = Vec::new();
+        while let Some(id) = carried_from(chain.last().unwrap_or(rs)) {
+            let r = fluut_model::setup::resolve_setup(&self.project, id).map_err(|d| vec![d])?;
+            chain.push(r);
         }
-        let parent = self.simulate(&pid, settings, monitor)?;
-        let mut d = parent.sim.stock_final().clone();
-        for _ in 0..(quarters.round() as i64).rem_euclid(4) {
-            d = d.turned_quarter();
+        let Some(pr) = chain.first() else {
+            return Ok(None);
+        };
+        let parent = self.simulate(&pr.id, settings, monitor)?;
+        let quarters = (setup_angle(rs) - setup_angle(pr)) / 90.0;
+        if quarters == quarters.round() {
+            let mut d = parent.sim.stock_final().clone();
+            for _ in 0..(quarters.round() as i64).rem_euclid(4) {
+                d = d.turned_quarter();
+            }
+            return Ok(Some(d));
         }
-        Ok((Some(d), Vec::new()))
+        let mut sims = Vec::new();
+        for r in chain.iter().rev() {
+            let turn = fluut_sim::Turn::degrees(setup_angle(rs) - setup_angle(r));
+            sims.push((self.simulate(&r.id, settings, monitor)?, turn));
+        }
+        let earlier: Vec<fluut_sim::Earlier> = sims
+            .iter()
+            .map(|(r, turn)| fluut_sim::Earlier {
+                sim: &r.sim,
+                turn: *turn,
+            })
+            .collect();
+        fluut_sim::carried(&earlier, res, monitor).map_err(|_| {
+            vec![Diagnostic::error(
+                "sim.cancelled",
+                "the simulation was cancelled",
+            )]
+        })
     }
 
     fn setup_bodies(&self, s: &ResolvedSetup) -> Result<Vec<SetupBody>, Diagnostic> {

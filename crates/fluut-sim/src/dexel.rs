@@ -11,7 +11,7 @@
 //! changes, so checkpoints are cheap (D11 §4).
 
 use crate::stock::Stock;
-use fluut_geom::Point3;
+use fluut_geom::{Aabb3, Point3};
 use glam::DVec3;
 use smallvec::SmallVec;
 use std::sync::Arc;
@@ -219,8 +219,18 @@ impl TriDexel {
     /// Rays at spacing `res` over the stock's bounding box, filled with the
     /// stock's material.
     pub fn new(stock: &Stock, res: f64) -> TriDexel {
+        TriDexel::filled(&stock.bbox(), res, |p, k| stock.chord(p, k))
+    }
+
+    /// Rays at spacing `res` over the box `b`. `chord` gives the material of
+    /// the ray along axis `k` that starts at `p` on the box's minimum face,
+    /// as offsets from there.
+    pub(crate) fn filled(
+        b: &Aabb3,
+        res: f64,
+        chord: impl Fn(DVec3, usize) -> Option<(f64, f64)>,
+    ) -> TriDexel {
         assert!(res > 0.0, "resolution must be positive");
-        let b = stock.bbox();
         let origin = b.min.0;
         let size = b.max.0 - b.min.0;
         let n = |k: usize| ((size[k] / res).ceil() as usize).max(1);
@@ -244,7 +254,7 @@ impl TriDexel {
                     for i in 0..g.nu {
                         let p = g.ray_origin(&d, i, j);
                         let mut spans = Spans::new();
-                        if let Some((lo, hi)) = stock.chord(p, k) {
+                        if let Some((lo, hi)) = chord(p, k) {
                             spans.push(Span {
                                 lo: lo as f32,
                                 hi: hi as f32,

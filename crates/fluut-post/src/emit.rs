@@ -785,6 +785,9 @@ impl<'a> Emitter<'a> {
             }
             out = r;
         }
+        if ctx == Place::Quoted {
+            out = text::in_quotes(&out);
+        }
         out
     }
 
@@ -1021,8 +1024,10 @@ impl<'a> Emitter<'a> {
     /// park by the post's park method, with a warning where the post has
     /// neither. `no_g53` and `no_park` are the reasons' catalogue ids.
     fn retract_and_park(&mut self, no_g53: &'static str, no_park: &'static str) {
-        if self.cp.post.machine_moves.g53 {
-            let z = self.job.machine.z_top.unwrap_or(0.0) * self.unit;
+        let moves = &self.cp.post.machine_moves;
+        let top = self.job.machine.z_top;
+        if moves.g53 && (top.is_some() || !moves.needs_z_top) {
+            let z = top.unwrap_or(0.0) * self.unit;
             let z = self.word_text("Z", z);
             self.engine_line(format!("G53 G0 {z}"));
         } else {
@@ -2466,6 +2471,16 @@ impl<'a> Emitter<'a> {
         self.pass_through = false;
         self.event.clear();
         self.cx.remove("marker.kind");
+        // Where the stop stops the spindle too, the program starts it again:
+        // the next move may be a cut (#38).
+        let spindle = &self.cp.post.spindle;
+        if spindle.restart_after_stop
+            && spindle.controlled
+            && matches!(name, "stop" | "optional_stop")
+            && self.spindle.is_some_and(|rpm| rpm > 0.0)
+        {
+            self.start_spindle();
+        }
     }
 
     /// Writes `seg` as line moves within its own tolerance.
@@ -2709,7 +2724,15 @@ impl<'a> Emitter<'a> {
             if !full && e2 == s2 {
                 return Err("post-reason-arc-too-short");
             }
-            let c2 = corrected_centre(s2, e2, [c[iu], c[iv]], d);
+            let mut c2 = corrected_centre(s2, e2, [c[iu], c[iv]], d);
+            // The start can have more decimals than this arc, after one that
+            // needed them: check the centre that I, J and K write (#39).
+            if form == CentreMode::IjkIncremental {
+                for (k, idx) in [iu, iv].into_iter().enumerate() {
+                    let di = if d > d0 { d } else { self.decimals(INC[idx]) };
+                    c2[k] = s2[k] + round_dec(c2[k] - s2[k], di);
+                }
+            }
             // An arc in the R form gives no centre to check: `r_pieces` did.
             if form == CentreMode::R || radius_error(s2, e2, c2) <= tol {
                 chosen = Some((d, e2, c2));
@@ -2893,6 +2916,7 @@ impl<'a> Emitter<'a> {
             let mut lit = String::new();
             let mut words = 0;
             let mut shown = 0;
+            let mut options = 0;
             let mut changed: Vec<(String, String, Option<f64>)> = Vec::new();
             for t in &l.toks {
                 match t {
@@ -2933,14 +2957,21 @@ impl<'a> Emitter<'a> {
                         changed.push((key.clone(), s.clone(), rounded));
                         text.push_str(&s);
                     }
-                    // Options are written as given: never unit-converted.
+                    // An option in mm or mm/min is a length or a feed, in the
+                    // program's unit (#39); others are written as given.
                     Tok::Option(name) => match self.cp.options.get(name) {
                         Some(OptionValue::Num(n)) => {
-                            shown += 1;
-                            text.push_str(&format_number(*n, &default_fmt, dc));
+                            options += 1;
+                            strip_attached(&mut lit);
+                            let u = match post.options.get(name).map(|o| o.unit.as_str()) {
+                                Some("mm" | "mm/min") => self.unit,
+                                _ => 1.0,
+                            };
+                            text.push_str(&format_number(n * u, &default_fmt, dc));
                         }
                         Some(OptionValue::Text(s)) => {
-                            shown += 1;
+                            options += 1;
+                            strip_attached(&mut lit);
                             text.push_str(s);
                         }
                         Some(OptionValue::Bool(_)) | None => {}
@@ -2970,12 +3001,14 @@ impl<'a> Emitter<'a> {
                 }
             }
             // D10 §3.1: drop a line whose words are all suppressed and whose
-            // literal text is at most the motion code already in effect.
+            // literal text is at most the motion code already in effect. An
+            // option keeps a line, except the feed of a rapid that moves
+            // nothing (#39).
             let lit_code = motion_code(&lit);
             let lit_trim = lit.trim();
             if words > 0
                 && shown == 0
-                && (lit_trim.is_empty()
+                && ((lit_trim.is_empty() && options == 0)
                     || (lit_code.is_some()
                         && lit_code == self.motion_code
                         && lit_trim.split_whitespace().count() == 1))

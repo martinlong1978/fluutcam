@@ -1234,3 +1234,98 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   1. Run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc` and open `out.ngc`.
 - **Expected:** The header has `G17 G40 G49 G80 G90 G91.1 G94 G97`. After the `G84` and `G80` of each hole stands `M3`.
 - [ ] Pass
+
+### UAT-PST-89 A program for RepRapFirmware
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/reprap -o out.gcode` and open `out.gcode`.
+  2. In the window, open the project and the Machines window at `shop/router`. Choose `fluut/reprap@1` in **Default post** and look at **Post options**.
+  3. Turn off **Stop after each tool change**, click **Save** and post the project with `fluut/reprap`.
+  4. In `machines/router.machine.toml`, set `style = "pause"` in a table `[tool_changer]` and post again.
+  5. In the window, add a manual NC item **Pass through** with the text `M0` and post again.
+- **Expected:** Step 1: exit status 0, and a line that says the post is untested. The header has `G21`, `M453` and `G17 G90 G94`. After `T1` stand `M400` and `M291 P"Check that T1 is in the spindle: 12 mm flat" R"Tool change" S3`, then `M3 P0 S16000`. The last line is `M2`. There is no `M6`, `M30` or `G43`. Step 2: the list has **Switch to CNC mode** (yes), **Spindle number** (0) and **Stop after each tool change** (yes), each with its help. Step 3: `M3 P0 S16000` stands right after `T1`. Step 4: there is no `T` line; before the second tool the program has a message that asks for the tool, one that asks you to jog to Z zero, and `G10 L20 Z0`. Step 5: no file is written, and the message says that the controller does not accept `M0`.
+- [ ] Pass
+
+### UAT-PST-90 A rotary program for RepRapFirmware stops beyond 360 degrees
+
+- **Preconditions:** A copy of `shaft` in a work folder.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/reprap-4x -o out.gcode`.
+  2. Run `fluut post shaft.fluut --post fluut/marlin -o out.gcode`.
+- **Expected:** Step 1: exit status 1 and no `out.gcode`; the error says `A turns beyond 360 degrees, the most the controller is known to read (dialect.max_angle)`, and lists the first lines at fault. Step 2: exit status 1 and no file; the error says that the post `fluut/marlin` has no A axis.
+- [ ] Pass
+
+### UAT-PST-91 A program for Marlin
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/marlin -o out.gcode`.
+  2. In `machines/router.machine.toml`, set `style = "one_file_per_tool"` in a table `[tool_changer]` and run step 1 again. Open the two files.
+- **Expected:** Step 1: exit status 1 and no file; the error says that the post cannot write the style `m6_tool_table`, and that it offers `one_file_per_tool`. Step 2: two files, `out.gcode` and `out.2.gcode`, and the warnings "arcs written as lines" and "helixes written as lines". Each file has `G21` and `G90` on lines of their own, `M0 Start the spindle: … rpm` before the first move, and ends with `M0 Stop the spindle` and `M400`. Every `G0` ends with `F1500` and every `G1` has an `F` too. There is no `G2`, `G3`, `G54`, `T` or `M30`.
+- [ ] Pass
+
+### UAT-PST-92 Marlin with more build options
+
+- **Preconditions:** The project of UAT-PST-91 after step 2.
+- **Steps:**
+  1. Add to `machines/router.machine.toml`:
+
+     ```toml
+     [post_overrides]
+     "arcs.enabled" = true
+     "helix.enabled" = true
+     "options.spindle_control.value" = "rpm"
+     "options.rapid_feed.value" = 3000
+     ```
+
+  2. Run `fluut post holes.fluut --post fluut/marlin -o out.gcode` and open `out.gcode`.
+- **Expected:** No warning about arcs or helixes. `G17` stands on a line of its own before the first `G3`. The spindle starts with `M3 S16000` and stops with `M5`. Every `G0` ends with `F3000`.
+- [ ] Pass
+
+### UAT-PST-95 A program for Mach3
+
+- **Preconditions:** A copy of `holes` in a work folder.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/mach3 -o out.nc` and open `out.nc`.
+  2. In the window, open the project and the Machines window at `shop/router`. Choose `fluut/mach3@1` in **Default post**, and read **Dwell unit** and **Stop after M6** in **Post options**, with their help.
+  3. Set **Dwell unit** to **Milliseconds**, **Spindle start delay** to 2 and **Stop after M6** to No, click **Save**, and post the project with `fluut/mach3`.
+- **Expected:** Step 1: exit status 0, and a line that says the post is untested. The header has `G21`, `G17 G40 G49 G80 G90 G94`, `G91.1` and the comment `(Dwells in seconds: G04 Dwell param in Milliseconds must be off)`. Each `T<n> M6` is followed by `M0 (Check T<n> is in and measured, else reset)`, then `G43 H<n>`, then the spindle start. The comments start with `Setup: `, `Tool: ` and `Toolpath: `. Step 2: the choices are **Seconds** and **Milliseconds**, and the help names the box in Mach3's configuration. Step 3: the comment says `Dwells in ms` and `must be on`, each `M3` is followed by `G4 P2000`, and the `M0` after `M6` is gone.
+- [ ] Pass
+
+### UAT-PST-96 A program for Mach4
+
+- **Preconditions:** A copy of `holes` in a work folder, with `cycle        = "peck"` changed to `cycle        = "tap"` and the line `pitch = 0.8` below it.
+- **Steps:**
+  1. In `machines/router.machine.toml`, add `"options.spindle_start_delay.value" = 2` in a table `[post_overrides]`.
+  2. Run `fluut post holes.fluut --post fluut/mach4 -o out.nc` and open `out.nc`.
+- **Expected:** The header has `G17 G40 G49 G80 G90 G94 G97` and `G91.1`, and no comment about dwells. Each tool change is `T<n>` and `M6` on two lines, then the `M0`. Each spindle start is followed by `G4 P2.000`, with its decimal point. The holes are tapped with `G84` and an `F` of 0.8 times the spindle speed.
+- [ ] Pass
+
+### UAT-PST-97 A program for UCCNC
+
+- **Preconditions:** The copy of `holes` of UAT-PST-96, and an unchanged one.
+- **Steps:**
+  1. Run `fluut post holes.fluut --post fluut/uccnc -o out.nc` in the unchanged one and open `out.nc`.
+  2. Run the same in the copy that taps.
+- **Expected:** Step 1: there is no `G20`, `G21` or `G91.1` outside comments. The header has the comments `(Unit G21: G21 is mm, G20 is inch. UCCNC must be set up in it)` and `(Dwells in ms: UCCNC must not be set to dwells in seconds)`. Each `T<n> M6` is followed by the `M0`. Step 2: an error that the post cannot tap, and no new `out.nc`.
+- [ ] Pass
+
+### UAT-PST-98 Rotary programs for Mach3, Mach4 and UCCNC
+
+- **Preconditions:** A copy of `shaft` in a work folder.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/mach3-4x -o out.nc`, then with `fluut/mach4-4x` and `fluut/uccnc-4x`.
+  2. At the end of `machines/router-4x.machine.toml`, add a table `[post_overrides]` with the line `"dialect.max_angle" = 0`. Run the three commands again, and read the top of each program.
+- **Expected:** Step 1: exit status 1 and no `out.nc`, with `A turns beyond 360 degrees, the most the controller is known to read (dialect.max_angle)`. Step 2: exit status 0. The top of the Mach3 program says that `Rot 360 rollover` and `Ang Short Rot on G0` must be off, the Mach4 program that the rollover must be off, and the UCCNC program that `Roll over on 360` must be off. The rotary cuts are between `G93` and `G94`, each with an `F`.
+- [ ] Pass
+
+### UAT-PST-99 The Mach3, Mach4 and UCCNC posts on a machine
+
+- **Preconditions:** A machine or a simulator with one of these controllers, and its settings checked against [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC#check-these-settings-first).
+- **Steps:**
+  1. Post `holes` for the controller, and run it with no tool, well above the table.
+  2. Watch the first arc, the tool change and the stop after it, and the drilling cycle.
+  3. With a rotary axis, run a rotary program the same way, and compare the way the part turns with the Setup.
+- **Expected:** The controller accepts every line. The arcs are where the preview shows them. The program stops after each `M6`. The axis turns the way the Setup shows. Note the controller, its version and its settings, and report the result.
+- [ ] Pass
