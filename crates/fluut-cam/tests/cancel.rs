@@ -394,3 +394,40 @@ fn two_d_types_report_and_cancel_inside_their_loops() {
     let engrave = tp("engrave", "v90", w);
     check_family("engrave", 4, &with_stock(&rect, &engrave, wire_stock));
 }
+
+/// `chamfer_2d` needs a V tool and the walls whose top edges it follows.
+#[test]
+fn chamfer_2d_reports_and_cancels_inside_its_loops() {
+    let holes = load(&step::holes([0.0; 3]));
+    let stock = Stock::new([0.0, 0.0, 0.0], [80.0, 50.0, 15.0]);
+    // The counterbore.
+    let id = |f| face_id(&holes.bodies[0].id, f);
+    let t = tp(
+        "chamfer_2d",
+        "v90",
+        &format!(
+            "[geometry]\ndrive_faces = [{{ face = \"{}\" }}, {{ face = \"{}\" }}]\n\
+             [passes]\nside = \"inside\"\nchamfer_width = 1.5\ntip_offset = 0.3\n",
+            id(10),
+            id(11)
+        ),
+    );
+    check_family("chamfer_2d", 4, &with_stock(&holes, &t, stock));
+    check_stops_early("chamfer_2d", &with_stock(&holes, &t, stock));
+    // The boss's walls, a longer path.
+    let boss = load(&step::boss([0.0; 3]));
+    let walls: Vec<String> = (0..8)
+        .map(|f| format!("{{ face = \"{}\" }}", face_id(&boss.bodies[0].id, f)))
+        .collect();
+    let t = tp(
+        "chamfer_2d",
+        "v90",
+        &format!(
+            "[geometry]\ndrive_faces = [{}]\n[passes]\nchamfer_width = 1.5\n",
+            walls.join(", ")
+        ),
+    );
+    let stock = Stock::new([-5.0, -5.0, 0.0], [45.0, 35.0, 10.0]);
+    check_family("chamfer_2d boss", 4, &with_stock(&boss, &t, stock));
+    check_stops_early("chamfer_2d boss", &with_stock(&boss, &t, stock));
+}
