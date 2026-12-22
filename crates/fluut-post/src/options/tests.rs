@@ -328,6 +328,9 @@ fn the_built_in_options_have_labels() {
         "fluut/grbl",
         "fluut/linuxcnc",
         "fluut/linuxcnc-4x",
+        "fluut/pathpilot",
+        "fluut/pathpilot-4x",
+        "fluut/planetcnc",
     ] {
         let r = resolve_post(&store, &DefRef::parse(id).unwrap(), None).unwrap();
         let p = Post::load(&r).unwrap().post;

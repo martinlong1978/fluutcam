@@ -1,7 +1,10 @@
 # LinuxCNC with a rotary A axis parallel to X (spec 05 §5.2.1 mixins).
+# LinuxCNC has no M10 or M11: a clamp on the rotary axis is switched with a
+# digital output, M64 P- (on) and M65 P- (off), in the machine's clamp and
+# unclamp codes (#69, D18). fluut/linuxcnc accepts both.
 format  = "fluut.post/1"
 id      = "fluut/linuxcnc-4x"
-version = "1.3"
+version = "1.4"
 name    = "LinuxCNC, 4 axes"
 extends = "fluut/linuxcnc@1"
 mixins  = ["fluut/mixin/rotary-a"]
@@ -10,10 +13,3 @@ mixins  = ["fluut/mixin/rotary-a"]
 # or none (#88). The window marks a post with none as untested.
 [tested]
 by = "none"
-
-# LinuxCNC has no M10 or M11: a clamp on the rotary axis is switched with a
-# digital output, M64 P- (on) and M65 P- (off), in the machine's clamp and
-# unclamp codes (#69, D18). M62 and M63 switch only with the next move, so
-# they are not listed: the axis would start to turn against its clamp.
-[dialect]
-add_m_codes = ["M64", "M65"]

@@ -1,0 +1,88 @@
+# Tormach PathPilot, for the mills (#36; D18, from Tormach's G-code
+# reference and post processor guidelines). PathPilot shares its interpreter
+# with LinuxCNC, so this post keeps LinuxCNC's and changes what Tormach
+# documents otherwise. Tormach's routers read fewer codes: no G43, G73, G84,
+# G33.1, M8 or M9.
+format  = "fluut.post/1"
+id      = "fluut/pathpilot"
+version = "1.0"
+name    = "Tormach PathPilot mill"
+extends = "fluut/linuxcnc@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+[output]
+extension = "nc"
+
+# N up to 99999999. Lines of 256 characters and both comment forms, as
+# LinuxCNC. Tormach says not to use `%`, and none is written.
+[line_numbering]
+maximum = 99999999
+
+# P of G64 is always in inches.
+[path_control]
+tolerance = "inch"
+
+# G54 to G59.3, as LinuxCNC, and G54.1 P1 to P500 (P1 is G54).
+[work_offsets]
+numbered = [{ prefix = "G54.1 P", first = 1, last = 500 }]
+
+# PathPilot refuses G28 and G30 in G91, the form FluutCAM parks with. A
+# pause, and the end of the program where the machine asks for it, park in
+# machine coordinates instead: X0 Y0, the position G30 starts out with, or
+# the park.position of a machine or a post.
+[park]
+method   = "g53"
+position = [0, 0]
+
+# Tormach documents G38.2, but not that P0 of G10 L20 is the work offset in
+# use: a pause asks for Z zero, also on a machine with a touch plate, with a
+# warning.
+[probe]
+g38_2 = false
+
+[tool_change]
+m6_note = "With an automatic tool changer, PathPilot changes the tools stored in it, and asks for the others. Without one, M6 stops the program and asks for the tool."
+
+# Tormach recommends G30 before each tool change. Z goes up on its own
+# first, to the machine's Z0, as Tormach's own G37.1 does.
+[options.clear_before_tool_change]
+type    = "bool"
+default = true
+label   = "Go to G30 before a tool change"
+help    = "Before each M6, the tool goes up to the machine's Z zero (G53 G0 Z0), then to the G30 position, as Tormach recommends. Set the G30 position in PathPilot first. Turn this off to change tools where the last toolpath ended."
+
+[options.tapping]
+choice_labels = { floating = "Floating holder (G84)", rigid = "Rigid (G33.1)" }
+help          = "How the program taps a thread. Floating holder: the feed is worked out from the spindle speed and the pitch, and a tap holder that gives takes up the difference. Rigid: the feed follows the spindle, which needs a mill whose spindle PathPilot can follow."
+
+[blocks.tool_change]
+lines = [
+  { id = "comment", line = "([TOOLNAME])" },
+  { id = "up", when = "option.clear_before_tool_change", line = "G53 G0 Z0" },
+  { id = "g30", when = "option.clear_before_tool_change", line = "G30" },
+  { id = "change", line = "T[T] M6" },
+]
+
+# Bore (G86): one Tormach page ends the cycle with another move down after
+# the spindle has started again, the others do not. FluutCAM writes the bore
+# as moves instead, and feeds out.
+[blocks.cycle_bore]
+mode = "remove"
+
+# As LinuxCNC, but a tap with no dwell leaves P out: PathPilot then waits as
+# long as the spindle needs to reverse, half a second per 1000 rev/min.
+[blocks.cycle_tap]
+lines = [
+  { id = "floating", when = "option.tapping == 'floating' && cycle.dwell == 0", line = "[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" },
+  { id = "floating_dwell", when = "option.tapping == 'floating' && cycle.dwell > 0", line = "[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" },
+  { id = "rigid", when = "option.tapping == 'rigid'", line = "G33.1 Z[CYCLE_Z] K[CYCLE_PITCH]" },
+]
+
+# LinuxCNC's list without M68: Tormach's pages disagree on it.
+[dialect]
+remove_m_codes = ["M68"]
+remove_words   = ["E"]
