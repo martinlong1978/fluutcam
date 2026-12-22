@@ -314,12 +314,12 @@ With the quarter views' gouge check added back (2026-12-12, a busier machine, so
 
 The quarter views add 0.15 to 0.7 s: they query the part only on cut rays and keep no rest. Totals are within the run-to-run spread.
 
-**Checks face by face (#128, 2026-12-22)**, release build, `cargo run -p fluut-core --example m7 --release -- file`, two runs each, interleaved, on a busy machine: Simulate in seconds, before → after. `shaft-mesh` is a waved shaft of 31 020 triangles with a roughing and a spiral (one run):
+**Checks face by face (#128, 2026-12-22)**, release build, `cargo run -p fluut-core --example m7 --release -- file`, on a machine shared with other builds. Simulate in seconds, the median of three runs before and after, interleaved; the last columns are the checks alone, measured inside one build (median of three). `shaft-mesh` is a waved shaft of 31 020 triangles with a roughing and a spiral (one run):
 
-| Case | res (mm) | Before | After |
-|---|---|---|---|
-| `shaft` | 0.2 | 4.33, 4.62 | 4.74, 4.70 |
-| `shaft` | 0.1 | 18.7, 20.0 | 19.4, 17.2 |
-| `shaft-mesh` | 0.2 | 20.9 | 18.9 |
+| Case | res (mm) | Simulate, before → after | Lines and quarter views | Face by face |
+|---|---|---|---|---|
+| `shaft` | 0.2 | 5.1 → 6.1 | 0.67 | 0.13 |
+| `shaft` | 0.1 | 18.7 → 21.1 | 2.88 | 0.58 |
+| `shaft-mesh` | 0.2 | 19.2 → 20.4 | 17.4 | 0.55 |
 
-The difference is within the run-to-run spread: a face is asked for its nearest surface only where stock is missing behind it or left on it.
+The totals differ by 50 % and more from run to run on such a machine; what the check itself adds is about 3 % of a simulation. It is cheap because a face is asked for its nearest surface only where stock is missing behind it or left on it.
