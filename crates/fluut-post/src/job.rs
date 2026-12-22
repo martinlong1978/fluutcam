@@ -61,7 +61,9 @@ pub struct MachineInfo {
     /// where the post has no tool length offset.
     pub reprobe_z: bool,
     /// The top of the machine's Z travel (machine coordinates, mm): where
-    /// the safe retract before a pause goes with G53. 0 when unknown.
+    /// the safe retract before a pause goes with G53. When unknown, that is
+    /// 0, or a height in work coordinates where the post sets
+    /// `machine_moves.needs_z_top`.
     pub z_top: Option<f64>,
     /// The touch plate the re-probe of a pause goes down to, if the machine
     /// re-probes with one.

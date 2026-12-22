@@ -130,6 +130,19 @@ fn scan(program: &str, letter: Option<char>, strict: bool) -> (Vec<Cut>, Vec<Cut
     let mut at: [Option<f64>; 4] = [None; 4];
     let mut cuts = Vec::new();
     for (line, text) in program.lines().enumerate() {
+        // UCCNC has no unit codes: its programs name the unit in a comment.
+        if text.starts_with("(Unit G20:") {
+            unit = Some(25.4);
+        } else if text.starts_with("(Unit G21:") {
+            unit = Some(1.0);
+        }
+        // Marlin's operator switches the spindle where M0 asks for it, and
+        // the feed there is always in units per minute (#39).
+        if text.starts_with("M0 Start the spindle: ") {
+            spindle = true;
+            mode = Some(Mode::PerMinute);
+        }
+        spindle &= text != "M0 Stop the spindle";
         let text = code(text);
         let fail = |why: &str| -> ! { panic!("line {}: `{text}`: {why}", line + 1) };
         let mut to = at;

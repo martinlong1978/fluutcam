@@ -742,9 +742,21 @@ fn tidy_message(m: &str) -> String {
     out.replace("}}", "}").replace("  ", " ")
 }
 
+/// `src` up to its test module. Other items that only tests have, such as a
+/// field or a match arm, do not end the file.
+fn without_test_module(src: &str) -> &str {
+    const TEST: &str = "#[cfg(test)]";
+    let module = src.match_indices(TEST).find(|(at, _)| {
+        let mut rest = src[at + TEST.len()..].lines().map(str::trim);
+        rest.find(|l| !l.is_empty() && !l.starts_with("#["))
+            .is_some_and(|l| l.split(' ').take(2).any(|w| w == "mod"))
+    });
+    module.map_or(src, |(at, _)| &src[..at])
+}
+
 /// Codes and messages of the `Diagnostic` constructor calls in one file.
 fn scan_source(src: &str) -> Vec<Found> {
-    let src = src.split("#[cfg(test)]").next().unwrap_or(src);
+    let src = without_test_module(src);
     let lits = literals(src);
     let mut out = Vec::new();
     for (n, (start, end, text)) in lits.iter().enumerate() {
@@ -1095,6 +1107,17 @@ mod tests {
                 .is_empty()
         );
         assert!(scan_source(r#"x("tool.diameter"); y("post.all")"#).is_empty());
+    }
+
+    #[test]
+    fn a_test_only_item_does_not_end_the_file() {
+        let f = scan_source(
+            "struct S {\n    #[cfg(test)]\n    n: u64,\n}\n\
+             fn f() { Diagnostic::error(\"cam.a.b\", \"text with space\") }\n\
+             #[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod t { \"cam.c.d\" }",
+        );
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].code, "cam.a.b");
     }
 
     #[test]

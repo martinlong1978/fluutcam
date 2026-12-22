@@ -1,0 +1,144 @@
+# Mach3 Mill (#38; D18, from Artsoft's Mach3Mill manuals). Several of its
+# codes do what a setting of Mach3 says. What a code can set is set in the
+# program (G91.1); the rest is an option here, or stated in a comment at the
+# top of the program (see the wiki page for these controllers).
+format  = "fluut.post/1"
+id      = "fluut/mach3"
+version = "1.0"
+name    = "Mach3 Mill"
+extends = "fluut/gcode@1"
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# Helixes in all three planes. Lines of 256 characters, N up to 99999 and
+# comments in parentheses, as the root has them. Mach3 also reads `//`.
+[helix]
+planes = ["XY", "XZ", "YZ"]
+
+# G61 stops at the end of each move and G64 keeps the speed up ("constant
+# velocity"). Neither takes a P: how far Mach3 rounds a corner is set in
+# Mach3 itself. Nothing is written unless the option asks for it.
+[path_control]
+codes     = ["G61", "G64"]
+tolerance = "none"
+
+# G54 to G59, and the numbered offsets from 7: G59 P1 to P6 are G54 to G59.
+[work_offsets]
+codes    = ["G54", "G55", "G56", "G57", "G58", "G59"]
+numbered = [{ prefix = "G59 P", first = 7, last = 254 }]
+
+# G28 and G30 go to the home position, and the manual does not say that an
+# axis left out of the line stays where it is. A park goes to machine
+# coordinates instead: X0 Y0, or the park.position of a machine or a post.
+[park]
+method   = "g53"
+position = [0, 0]
+
+# Mach3 probes with G31, not G38.2, and its G10 has no L20: a pause asks for
+# Z zero, also on a machine with a touch plate, with a warning.
+[probe]
+g38_2 = false
+
+# The manual does not say whether the spindle keeps turning at M0 and M1:
+# the program starts it again after them.
+[spindle]
+restart_after_stop = true
+
+# The setting "G04 Dwell param in Milliseconds" says how Mach3 reads the P
+# of G4; no code can set it. The manual gives the P of the drilling cycles
+# in seconds and does not say that the setting changes it: with milliseconds
+# chosen, those cycles are written as moves, with a G4 for the dwell.
+[options.dwell_units]
+type          = "choice"
+choices       = ["seconds", "milliseconds"]
+default       = "seconds"
+label         = "Dwell unit"
+choice_labels = { seconds = "Seconds", milliseconds = "Milliseconds" }
+help          = "How Mach3 reads the time of a dwell (G4 P). It must agree with \"G04 Dwell param in Milliseconds\" in Mach3's configuration: Seconds when the box is not ticked, Milliseconds when it is. With the wrong choice a wait is a thousand times too short or too long. With Milliseconds, drilling cycles with a dwell are written as moves."
+
+# The two parts of the manual do not agree on which of M7 and M8 is flood.
+[options.coolant_flood_code]
+help = "The code that switches flood coolant on. Mach3's manual names M7 and M8 both ways round: try which one switches your flood coolant."
+
+[options.coolant_mist_code]
+help = "The code that switches mist coolant on. Mach3's manual names M7 and M8 both ways round: try which one switches your mist coolant."
+
+# On by default: with "Ignore Tool Change", Mach3 goes on with the old tool.
+# The spindle is off here, and starts after the stop.
+[options.stop_after_m6]
+type    = "bool"
+default = true
+label   = "Stop after M6"
+help    = "Stop with M0 after each tool change with M6, so that you can check the tool before the spindle starts. Turn it off only when Mach3 is known to change the tool, or to stop by itself, at M6: its configuration has \"Stop Spindle, Wait for Cycle Start\" or \"Auto Tool Changer\", not \"Ignore Tool Change\"."
+
+[tool_change]
+m6_note = "Mach3 does on M6 what its configuration says: Ignore Tool Change, Stop Spindle and Wait for Cycle Start, or Auto Tool Changer (the macros M6Start and M6End). If it ignores M6 it cuts on with the old tool, so the program stops after each M6 (the option Stop after M6). For the tool table style, each length must be in Mach3's tool table."
+
+# M6 makes the tool the current one; G43 H applies its length.
+[blocks.tool_length]
+lines = [{ id = "length", line = "G43 H[T]" }]
+
+# Centres of arcs from the start point, whatever the IJ mode of Mach3 is
+# set to: read the other way, each arc would be another arc. G97 is not in
+# the manual's list, so it is not written.
+[blocks.header]
+mode  = "append"
+lines = [
+  { id = "arc_centres", line = "G91.1" },
+  { id = "dwell_seconds", when = "option.dwell_units == 'seconds'", line = "(Dwells in seconds: G04 Dwell param in Milliseconds must be off)" },
+  { id = "dwell_ms", when = "option.dwell_units == 'milliseconds'", line = "(Dwells in ms: G04 Dwell param in Milliseconds must be on)" },
+]
+
+# A comment that starts with MSG, is a message on Mach3's screen. FluutCAM's
+# own words come first, so a name can never be one.
+[blocks.setup_start]
+lines = ["(Setup: [SETUP_NAME])", "[WORK_OFFSET]"]
+
+[blocks.tool_change]
+lines = [
+  { id = "comment", line = "(Tool: [TOOLNAME])" },
+  { id = "change", line = "T[T] M6" },
+  { id = "check", when = "option.stop_after_m6", line = "M0 (Check T[T] is in and measured, else reset)" },
+]
+
+[blocks.toolpath_start]
+lines = ["(Toolpath: [TOOLPATH_NAME])"]
+
+[blocks.dwell]
+lines = [
+  { id = "dwell", when = "option.dwell_units == 'seconds'", line = "G4 P[DWELL]" },
+  { id = "dwell_ms", when = "option.dwell_units == 'milliseconds'", line = "G4 P[DWELL_MS]" },
+]
+
+[blocks.manual_nc]
+lines = [
+  { id = "stop", when = "marker.kind == 'stop'", line = "M0" },
+  { id = "optional_stop", when = "marker.kind == 'optional_stop'", line = "M1" },
+  { id = "comment", when = "marker.kind == 'comment'", line = "(Note: [COMMENT])" },
+  { id = "pass_through", when = "marker.kind == 'pass_through'", line = "[COMMENT]" },
+  { id = "dwell", when = "marker.kind == 'dwell' && option.dwell_units == 'seconds'", line = "G4 P[DWELL]" },
+  { id = "dwell_ms", when = "marker.kind == 'dwell' && option.dwell_units == 'milliseconds'", line = "G4 P[DWELL_MS]" },
+]
+
+# The cycles with a dwell: see the option dwell_units. G86 starts the
+# spindle again by itself at the end of each hole.
+[blocks.cycle_spot]
+lines = [{ id = "cycle", when = "option.dwell_units == 'seconds'", line = "[CYCLE_RETURN] G82 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" }]
+
+[blocks.cycle_bore]
+lines = [{ id = "cycle", when = "option.dwell_units == 'seconds'", line = "[CYCLE_RETURN] G86 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] P[CYCLE_P] [F]" }]
+
+# Tapping with a floating holder: F is the spindle speed times the pitch.
+# Mach3 turns the spindle back, and forward again, by itself.
+[blocks.cycle_tap]
+lines = [{ id = "cycle", line = "[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]" }]
+
+# The root's list without M60, which Mach3 does not have. An M code it does
+# not know, such as M10, runs a macro of that name if there is one: a post
+# or a machine that uses one adds it to add_m_codes.
+[dialect]
+add_g_codes    = ["G91.1"]
+remove_m_codes = ["M60"]

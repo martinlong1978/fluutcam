@@ -1,0 +1,24 @@
+# UCCNC with a rotary A axis along X (#38).
+format  = "fluut.post/1"
+id      = "fluut/uccnc-4x"
+version = "1.0"
+name    = "UCCNC, 4 axes"
+extends = "fluut/uccnc@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# With "Roll over on 360" in its axis setup, UCCNC counts the axis from 0 to
+# 360 only and always turns the short way. A spiral would go wrong, so
+# posting stops at an angle beyond 360 degrees. On a machine with the
+# setting off, set "dialect.max_angle" = 0 (no limit) in its
+# [post_overrides].
+[dialect]
+max_angle = 360
+
+[blocks.header]
+mode  = "append"
+lines = [{ id = "rotary", line = "(Rotary A: Roll over on 360 must be off in the axis setup)" }]

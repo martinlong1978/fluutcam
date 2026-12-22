@@ -1,0 +1,20 @@
+# RepRapFirmware 3 with a rotary A axis parallel to X (#39).
+format  = "fluut.post/1"
+id      = "fluut/reprap-4x"
+version = "1.0"
+name    = "RepRapFirmware 3 (Duet), 4 axes"
+extends = "fluut/reprap@1"
+mixins  = ["fluut/mixin/rotary-a"]
+
+# Who has run its programs: a controller's interpreter in a test, a tester,
+# or none (#88). The window marks a post with none as untested.
+[tested]
+by = "none"
+
+# M584 makes an A axis, which is a rotary one in degrees unless it says
+# otherwise, and G93 is inverse time (D18). The dictionary does not say what
+# happens to an angle beyond 360 degrees, which a spiral needs, and M208
+# limits the axis: posting stops there. A post for a machine that is known
+# to take such angles as written sets this to 0, no limit.
+[dialect]
+max_angle = 360
