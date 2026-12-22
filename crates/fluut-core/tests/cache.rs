@@ -358,20 +358,10 @@ fn save_collects_garbage_and_resets_the_journal() {
     let mut s = Session::open_with(&path, &opts()).unwrap();
     s.calculate(&Targets::All);
     let cache = DiskCache::for_project(&path);
-    let n = std::fs::read_dir(cache.dir()).unwrap().count();
-    assert_eq!(n, 2);
+    assert_eq!(results(&path), 2);
     // A stale file from an earlier edit, unused for 8 days.
     let stale = cache.file("sha256:dead");
-    std::fs::copy(
-        std::fs::read_dir(cache.dir())
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path(),
-        &stale,
-    )
-    .unwrap();
+    std::fs::copy(cache.file(&cache.index()["t1"]), &stale).unwrap();
     std::fs::File::options()
         .append(true)
         .open(&stale)
@@ -382,7 +372,7 @@ fn save_collects_garbage_and_resets_the_journal() {
     assert_eq!(Session::pending_recovery(&path), Some(1));
     s.save().unwrap();
     assert!(!stale.exists());
-    assert_eq!(std::fs::read_dir(cache.dir()).unwrap().count(), 2);
+    assert_eq!(results(&path), 2);
     // Saved: nothing to recover; the file has the edit.
     assert_eq!(Session::pending_recovery(&path), None);
     let text = std::fs::read_to_string(&path).unwrap();
@@ -567,6 +557,7 @@ fn a_damaged_or_old_cache_opens_cleanly() {
     let files: Vec<PathBuf> = std::fs::read_dir(cache.dir())
         .unwrap()
         .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "tpr"))
         .collect();
     assert_eq!(files.len(), 2);
     // One file cut short, the other from an older schema.
@@ -729,4 +720,423 @@ fn files_of_another_build_are_misses() {
     let crc = crc32fast::hash(&other);
     other.extend_from_slice(&crc.to_le_bytes());
     assert!(decode(&other, "sha256:ab").is_none());
+}
+
+/// The names in the project's cache folder that end with `.tpr`.
+fn results(path: &std::path::Path) -> usize {
+    std::fs::read_dir(DiskCache::for_project(path).dir())
+        .unwrap()
+        .filter(|e| {
+            let p = e.as_ref().unwrap().path();
+            p.extension().is_some_and(|x| x == "tpr")
+        })
+        .count()
+}
+
+/// Changes the project file outside FluutCAM.
+fn rewrite(path: &std::path::Path, from: &str, to: &str) {
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(text.contains(from), "{from}");
+    std::fs::write(path, text.replace(from, to)).unwrap();
+}
+
+/// Makes the file of `hash` look unused for 8 days.
+fn age(path: &std::path::Path, hash: &str) {
+    std::fs::File::options()
+        .append(true)
+        .open(DiskCache::for_project(path).file(hash))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(8 * 24 * 3600))
+        .unwrap();
+}
+
+/// The project calculated and saved, then `t2` changed in its file: the
+/// saved result of `t2` no longer fits. Returns that result.
+fn with_stale_t2(name: &str) -> (PathBuf, std::sync::Arc<ToolpathResult>) {
+    let path = workspace(name);
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    s.calculate(&Targets::All);
+    let old = s.result("t2").unwrap();
+    s.save().unwrap();
+    s.close();
+    rewrite(&path, "step_down = 2.0", "step_down = 3.0");
+    (path, old)
+}
+
+fn reopen(path: &std::path::Path) -> Session {
+    let mut s = Session::open_with(path, &window()).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    s.load_results();
+    s
+}
+
+/// What the project posts with no cache at all.
+fn fresh_program(path: &std::path::Path) -> String {
+    let mut s = Session::open(path, &[]).unwrap();
+    program(&mut s)
+}
+
+fn program(s: &mut Session) -> String {
+    let store = s.library.mem_store(fluut_model::library::DefKind::Post);
+    let opts = fluut_core::PostOptions {
+        date: "2026-12-22".into(),
+        time: "12:00:00".into(),
+        notes: String::new(),
+    };
+    let (out, _) = s.post("fluut/linuxcnc", &store, &opts).unwrap();
+    out.files.concat()
+}
+
+#[test]
+fn an_out_of_date_result_is_there_to_look_at_after_a_reopen() {
+    let (path, old) = with_stale_t2("stale-reopen");
+    let s = reopen(&path);
+    // Only for looking at: it is no result, and has no time.
+    assert_eq!(*s.last_result("t2").unwrap(), *old);
+    assert!(s.is_stale("t2"));
+    assert!(s.result("t2").is_none());
+    assert_eq!(s.time_estimate("t2"), None);
+    assert!(!s.is_stale("t1"));
+    assert!(s.time_estimate("t1").is_some());
+}
+
+#[test]
+fn an_out_of_date_result_is_never_simulated() {
+    let (path, _) = with_stale_t2("stale-simulate");
+    let mut s = reopen(&path);
+    let st = fluut_core::SimSettings {
+        error: 0.25,
+        ..fluut_core::SimSettings::default()
+    };
+    let e = s
+        .simulate("s1", &st, &fluut_core::fluut_sim::Quiet)
+        .unwrap_err();
+    assert_eq!(e[0].code, "sim.result.missing", "{e:?}");
+    assert!(e[0].message.contains("t2"), "{e:?}");
+    assert!(s.simulation("s1", &st).is_none());
+}
+
+#[test]
+fn an_out_of_date_result_is_never_posted() {
+    let (path, old) = with_stale_t2("stale-post");
+    let want = fresh_program(&path);
+    let mut s = reopen(&path);
+    assert_eq!(program(&mut s), want);
+    // Calculated for it, not taken from the old result.
+    assert_eq!(s.calculated, 1);
+    assert_ne!(*s.result("t2").unwrap(), *old);
+}
+
+#[test]
+fn an_out_of_date_result_is_not_the_stock_of_a_later_toolpath() {
+    // t2 links above the stock t1 leaves, so an old t1 must not reach it.
+    let path = workspace("stale-stock");
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    s.calculate(&Targets::All);
+    let old = s.result("t1").unwrap();
+    s.save().unwrap();
+    s.close();
+    // t1 leaves 2 mm more on the walls.
+    rewrite(
+        &path,
+        "  [[setup.toolpath]]\n  id   = \"t2\"",
+        "    [setup.toolpath.passes]\n    stock_to_leave = 2.0\n\n  [[setup.toolpath]]\n  id   = \"t2\"",
+    );
+    let mut fresh = Session::open(&path, &[]).unwrap();
+    fresh.calculate(&Targets::All);
+    let mut s = reopen(&path);
+    assert_eq!(*s.last_result("t1").unwrap(), *old);
+    assert!(s.is_stale("t1") && s.is_stale("t2"));
+    let only = Targets::Toolpaths(vec!["t2".into()]);
+    let r = s.calculate(&only);
+    // t1 is calculated for its stock.
+    assert_eq!(states(&r), [JobState::Done { cached: false }; 2], "{r:?}");
+    assert_eq!(*s.result("t2").unwrap(), *fresh.result("t2").unwrap());
+    assert_eq!(*s.result("t1").unwrap(), *fresh.result("t1").unwrap());
+}
+
+#[test]
+fn putting_the_old_value_back_makes_the_old_result_current() {
+    let (path, old) = with_stale_t2("stale-put-back");
+    let mut s = reopen(&path);
+    s.apply(Edit::set_toolpath_field(
+        "t2",
+        "passes.step_down",
+        Some("2.0"),
+    ))
+    .unwrap();
+    assert_eq!(*s.result("t2").unwrap(), *old);
+    assert_eq!(s.calculated, 0);
+}
+
+/// The index only says where to look: a hash that is another toolpath's,
+/// or wrong, never makes a result current.
+#[test]
+fn the_index_never_makes_a_result_current() {
+    let (path, _) = with_stale_t2("stale-forged");
+    let cache = DiskCache::for_project(&path);
+    let mut index = cache.index();
+    assert_eq!(index.len(), 2, "{index:?}");
+    let t1 = index["t1"].clone();
+    index.insert("t2".into(), t1);
+    cache.put_index(&index).unwrap();
+    let want = fresh_program(&path);
+    let mut s = reopen(&path);
+    assert!(s.is_stale("t2"));
+    assert_eq!(program(&mut s), want);
+}
+
+#[test]
+fn a_bad_index_opens_quietly_without_the_old_results() {
+    let (path, _) = with_stale_t2("stale-bad-index");
+    let cache = DiskCache::for_project(&path);
+    let good = std::fs::read_to_string(cache.index_file()).unwrap();
+    let t2 = cache.index()["t2"].clone();
+    let shown = |s: &Session| (s.is_stale("t1"), s.last_result("t2").is_some());
+    let mut bad = vec![
+        String::new(),
+        good[..good.len() / 2].to_owned(),
+        "not an index".to_owned(),
+        good.replace("fluut.results/1", "fluut.results/0"),
+        good.replace("[last]", "last = 3\n[other]"),
+        good.replace(&t2, "sha256:00"),
+        good.replace(&t2, "../../p.fluut"),
+    ];
+    for text in bad.drain(..) {
+        std::fs::write(cache.index_file(), &text).unwrap();
+        assert_eq!(shown(&reopen(&path)), (false, false), "{text}");
+    }
+    std::fs::write(cache.index_file(), &good).unwrap();
+    assert_eq!(shown(&reopen(&path)), (false, true));
+    // The result file itself is damaged, or gone.
+    std::fs::write(cache.file(&t2), "damaged").unwrap();
+    assert_eq!(shown(&reopen(&path)), (false, false));
+    std::fs::write(cache.index_file(), &good).unwrap();
+    std::fs::remove_file(cache.file(&t2)).unwrap();
+    assert_eq!(shown(&reopen(&path)), (false, false));
+    // No index, or a folder in its place: calculating still works.
+    let _ = std::fs::remove_file(cache.index_file());
+    assert_eq!(shown(&reopen(&path)), (false, false));
+    std::fs::create_dir(cache.index_file()).unwrap();
+    let mut s = reopen(&path);
+    assert_eq!(shown(&s), (false, false));
+    let r = s.calculate(&Targets::All);
+    assert!(r.iter().all(|r| matches!(r.state, JobState::Done { .. })));
+    s.save().unwrap();
+}
+
+#[test]
+fn a_crash_keeps_the_index_of_the_results_written() {
+    let path = workspace("stale-crash");
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    s.calculate(&Targets::Toolpaths(vec!["t1".into()]));
+    let t1 = s.result("t1").unwrap();
+    drop(s);
+    rewrite(
+        &path,
+        "  [[setup.toolpath]]\n  id   = \"t2\"",
+        "    [setup.toolpath.passes]\n    step_down = 1.5\n\n  [[setup.toolpath]]\n  id   = \"t2\"",
+    );
+    let s = reopen(&path);
+    assert_eq!(*s.last_result("t1").unwrap(), *t1);
+    assert!(s.is_stale("t1"));
+    assert!(s.last_result("t2").is_none());
+}
+
+#[test]
+fn a_deleted_toolpaths_result_is_not_another_toolpaths() {
+    let (path, old) = with_stale_t2("stale-delete");
+    let mut s = reopen(&path);
+    s.apply(Edit::RemoveToolpath("t2".into())).unwrap();
+    // A new toolpath does not take the id of the old one's result.
+    let new = s
+        .add_toolpath(
+            "s1",
+            fluut_model::params::ToolpathTypeId::Contour2d,
+            "Another",
+        )
+        .unwrap();
+    assert_ne!(new, "t2");
+    assert!(s.last_result(&new).is_none());
+    s.undo().unwrap();
+    s.undo().unwrap();
+    assert_eq!(*s.last_result("t2").unwrap(), *old);
+    assert!(s.is_stale("t2"));
+    // An edit that does reuse the id starts without a result.
+    let (_, t) = s.project.toolpath("t2").unwrap();
+    let mut t = t.clone();
+    t.name = "Reused".into();
+    s.apply(Edit::RemoveToolpath("t2".into())).unwrap();
+    s.apply(Edit::add_toolpath("s1", None, &t)).unwrap();
+    assert!(s.last_result("t2").is_none());
+    s.save().unwrap();
+    s.close();
+    assert_eq!(
+        DiskCache::for_project(&path)
+            .index()
+            .into_keys()
+            .collect::<Vec<_>>(),
+        ["t1"]
+    );
+    assert!(reopen(&path).last_result("t2").is_none());
+}
+
+#[test]
+fn a_saved_delete_takes_the_toolpath_out_of_the_index() {
+    let (path, old) = with_stale_t2("stale-delete-saved");
+    let hash = DiskCache::for_project(&path).index()["t2"].clone();
+    age(&path, &hash);
+    let mut s = reopen(&path);
+    age(&path, &hash);
+    s.apply(Edit::RemoveToolpath("t2".into())).unwrap();
+    s.save().unwrap();
+    let cache = DiskCache::for_project(&path);
+    assert!(!cache.index().contains_key("t2"));
+    assert!(!cache.has(&hash), "cleaned by the 7 day rule");
+    // Undone after the save: there again, and saved again.
+    s.undo().unwrap();
+    assert_eq!(*s.last_result("t2").unwrap(), *old);
+    s.save().unwrap();
+    s.close();
+    assert_eq!(*reopen(&path).last_result("t2").unwrap(), *old);
+}
+
+#[test]
+fn a_renamed_toolpath_keeps_its_old_result_and_a_copy_has_its_own() {
+    let (path, old) = with_stale_t2("stale-copy");
+    let mut s = reopen(&path);
+    s.apply(Edit::set_toolpath_field("t2", "name", Some("\"Fine\"")))
+        .unwrap();
+    // A copy was never calculated: the result of the original is not its
+    // last one.
+    let copy = s.duplicate_toolpath("t2", "Copy of Finish").unwrap();
+    assert!(s.last_result(&copy).is_none());
+    // In the place of its original, a copy has the inputs of the original
+    // result, so that one is its own.
+    let other = s.duplicate_toolpath("t1", "Copy of Profile").unwrap();
+    s.apply(Edit::RemoveToolpath("t1".into())).unwrap();
+    let current = s.result(&other).unwrap();
+    s.save().unwrap();
+    s.close();
+    let mut s = reopen(&path);
+    assert_eq!(*s.last_result("t2").unwrap(), *old);
+    assert!(s.is_stale("t2"));
+    assert!(s.last_result(&copy).is_none());
+    assert_eq!(*s.result(&other).unwrap(), *current);
+    s.apply(Edit::set_toolpath_field(
+        &other,
+        "passes.step_down",
+        Some("1.0"),
+    ))
+    .unwrap();
+    assert!(s.is_stale(&other));
+    assert_eq!(*s.last_result(&other).unwrap(), *current);
+}
+
+/// The last result is the one last up to date, not the one last calculated.
+#[test]
+fn undo_takes_the_last_result_back_with_it() {
+    let path = workspace("stale-undo");
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    s.calculate(&Targets::All);
+    let first = s.result("t2").unwrap();
+    let step = |s: &mut Session, v: &str| {
+        s.apply(Edit::set_toolpath_field("t2", "passes.step_down", Some(v)))
+            .unwrap();
+    };
+    step(&mut s, "1.0");
+    assert_eq!(*s.last_result("t2").unwrap(), *first);
+    s.calculate(&Targets::All);
+    let second = s.result("t2").unwrap();
+    assert_ne!(*first, *second);
+    s.undo().unwrap();
+    assert_eq!(*s.result("t2").unwrap(), *first);
+    step(&mut s, "3.0");
+    assert_eq!(*s.last_result("t2").unwrap(), *first);
+    s.save().unwrap();
+    s.close();
+    let mut s = reopen(&path);
+    assert!(s.is_stale("t2"));
+    assert_eq!(*s.last_result("t2").unwrap(), *first);
+    // Undo does not reach into the last session.
+    assert!(s.undo().is_none());
+}
+
+#[test]
+fn save_as_takes_the_out_of_date_results_along() {
+    let (path, old) = with_stale_t2("stale-save-as");
+    let mut s = reopen(&path);
+    let copy = path.with_file_name("copy.fluut");
+    // Another project was there before, with an index of its own.
+    DiskCache::for_project(&copy)
+        .put_index(&[("t9".to_owned(), "sha256:09".to_owned())].into())
+        .unwrap();
+    s.save_as(&copy).unwrap();
+    s.close();
+    let index = DiskCache::for_project(&copy).index();
+    assert_eq!(index.keys().collect::<Vec<_>>(), ["t1", "t2"]);
+    for p in [&path, &copy] {
+        let s = reopen(p);
+        assert!(!s.is_stale("t1"));
+        assert!(s.is_stale("t2"));
+        assert_eq!(*s.last_result("t2").unwrap(), *old);
+    }
+}
+
+#[test]
+fn the_cache_keeps_the_last_result_until_there_is_a_newer_one() {
+    let (path, old) = with_stale_t2("stale-gc");
+    let cache = DiskCache::for_project(&path);
+    let hash = cache.index()["t2"].clone();
+    let mut s = reopen(&path);
+    age(&path, &hash);
+    s.apply(Edit::SetName("Saved".into())).unwrap();
+    s.save().unwrap();
+    assert!(cache.has(&hash), "the index names it");
+    assert_eq!(*s.last_result("t2").unwrap(), *old);
+    // A newer result takes its place, and the old file goes by its age.
+    s.calculate(&Targets::All);
+    assert_ne!(cache.index()["t2"], hash);
+    assert!(cache.has(&hash));
+    s.save().unwrap();
+    assert!(!cache.has(&hash));
+    assert_eq!(results(&path), 2);
+}
+
+#[test]
+fn a_toolpath_switched_off_at_open_has_its_result_when_switched_on() {
+    let (path, old) = with_stale_t2("stale-disabled");
+    rewrite(
+        &path,
+        "  name = \"Finish\"",
+        "  name = \"Finish\"\n  enabled = false",
+    );
+    let mut s = Session::open_with(&path, &window()).unwrap();
+    // No report for it: it is off.
+    let r = s.load_results();
+    assert_eq!(r.len(), 1, "{r:?}");
+    s.apply(Edit::set_toolpath_field("t2", "enabled", Some("true")))
+        .unwrap();
+    assert!(s.is_stale("t2"));
+    assert_eq!(*s.last_result("t2").unwrap(), *old);
+}
+
+#[test]
+fn a_read_only_window_leaves_the_owners_index_alone() {
+    let (path, old) = with_stale_t2("stale-read-only");
+    let owner = Session::open_with(&path, &window()).unwrap();
+    let cache = DiskCache::for_project(&path);
+    let before = std::fs::read(cache.index_file()).unwrap();
+    let ro = OpenOptions {
+        read_only: true,
+        ..window()
+    };
+    let mut b = Session::open_with(&path, &ro).unwrap();
+    b.load_results();
+    assert_eq!(*b.last_result("t2").unwrap(), *old);
+    b.calculate(&Targets::All);
+    b.apply(Edit::RemoveToolpath("t2".into())).unwrap();
+    assert_eq!(std::fs::read(cache.index_file()).unwrap(), before);
+    drop(b);
+    owner.close();
 }

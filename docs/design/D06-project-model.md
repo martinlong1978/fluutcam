@@ -368,7 +368,7 @@ scrubbing a value) merge into one entry.
 |---|---|
 | `name.fluut` | project TOML [S 02 §2.1] |
 | `name.fluut.bak` | previous saved version |
-| `name.fluut-cache/` | `*.tpr` toolpath results, `*.bodies` imported bodies, `index.toml` |
+| `name.fluut-cache/` | `*.tpr` toolpath results, `index.toml` the last result of each toolpath (§7.5), `*.bodies` imported bodies |
 | `name.fluut-autosave` | edit journal (§7.3) |
 | `name.fluut.lock` | lock (§7.4) |
 
@@ -500,8 +500,7 @@ unchanged by `UnitVec3::new`) is not cached. The session uses the cache and the 
 when `OpenOptions` asks for them. The hash stays SHA-256 (D01 §4).
 
 As built (#66): the window opens projects with the cache and takes every saved result that is
-still current at open (`Session::load_results`), so a project opens with its results; others are
-"not calculated". The body is deflated (schema 2), and the
+still current at open (`Session::load_results`), so a project opens with its results. The body is deflated (schema 2), and the
 version in each file names the git commit of the build, since two builds of one version may
 calculate differently. The result hash now also covers the project's
 machine as resolved (its limits and rotary axes change results). Results are written after each
@@ -511,6 +510,30 @@ which are made again when a cached result is used. Garbage collection also delet
 unreferenced files beyond 256 MB. A read-only session reads the cache and writes none. `fluut
 calc`, `sim` and `post` use the cache only when the folder already exists (made by the window),
 so the command line still starts nothing beside a project.
+
+As built (#109): `index.toml` maps each toolpath id to the node hash of its last result:
+
+```toml
+format = "fluut.results/1"
+
+[last]
+t1 = "sha256:…"
+```
+
+- `load_results` reads the file the index names for each toolpath without a current result, and keeps
+  it for `Session::last_result`, which only the drawing uses. The toolpath is stale. In memory the
+  result is stored under its own hash, so an edit that brings the old inputs back makes it current, as
+  in a running session, and nothing else can: `Session::result`, which posting, simulation, the
+  in-process stock and the time estimate use, looks up the hash of the inputs as they are now.
+- The index is written after each calculated toolpath and on Save, whole and in one step, after the
+  result files it names. An index that cannot be read, or has another `format`, is empty. An entry
+  whose toolpath is gone or whose file is no use (damaged, or from another build) is dropped at open.
+- The last result is the one that was last current: undo takes it back with the project. A new
+  toolpath never takes the id of one deleted in the session, so undo finds the right result; Save
+  leaves deleted toolpaths out of the file. Save as writes the results and the index to the new
+  folder.
+- Garbage collection keeps the files the index names as well as the current ones.
+- A new project gets the cache when it is made, not at its first reopen.
 
 ## 8. Tests
 

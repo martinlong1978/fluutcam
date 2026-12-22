@@ -3,7 +3,7 @@
 //! The session (D01 §5): one project, its definitions and geometry, the
 //! result cache, and calculation and post jobs.
 
-use crate::cache::DiskCache;
+use crate::cache::{DiskCache, Index};
 use crate::frame::SetupFrame;
 use crate::graph::{Graph, NodeId};
 use crate::lock::{LockError, ProjectLock};
@@ -30,7 +30,7 @@ use fluut_post::{
     CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryLetter,
     RotaryOut, SetupJob, ToolInfo, ToolpathJob, post::CycleName, resolve_post,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -197,8 +197,12 @@ pub struct Session {
     /// The last simulation of each Setup, with the key it was made for.
     sims: BTreeMap<String, (String, Arc<SimResult>)>,
     /// The last result of each toolpath, kept for viewing once it is stale
-    /// or broken.
+    /// or broken. Never an input to anything: [`Session::result`] is.
     pub(crate) last: BTreeMap<String, Arc<ToolpathResult>>,
+    /// The node hash of each toolpath's last result, as the cache folder's
+    /// index has it. It also names toolpaths deleted in this session, for
+    /// undo; [`Session::save`] leaves those out of the file.
+    index: Index,
     /// Where each pick lost by a re-import was, by pick id.
     pub(crate) places: BTreeMap<String, [f64; 3]>,
     /// Model versions replaced by re-imports, `(source id, version)`, for
@@ -230,6 +234,7 @@ impl Session {
             next_job: 1,
             sims: BTreeMap::new(),
             last: BTreeMap::new(),
+            index: Index::new(),
             places: BTreeMap::new(),
             history: Vec::new(),
         }
@@ -308,7 +313,9 @@ impl Session {
         s.read_only = opts.read_only;
         s.locking = opts.lock || opts.read_only;
         if opts.cache {
-            s.disk = Some(DiskCache::for_project(path));
+            let disk = DiskCache::for_project(path);
+            s.index = disk.index();
+            s.disk = Some(disk);
         }
         let hash = file_hash(&bytes);
         // Read the old journal before a new one replaces it. A read-only
@@ -435,11 +442,30 @@ impl Session {
         self.locking = true;
     }
 
+    /// Starts the result cache for a new project, as
+    /// [`OpenOptions::cache`] does at open. Does nothing when the cache is
+    /// on or the session has no project file. A folder left by another
+    /// project of that name loses its index: those results are not this
+    /// project's.
+    pub fn start_cache(&mut self) {
+        if let (None, Some(path)) = (&self.disk, &self.path) {
+            let disk = DiskCache::for_project(path);
+            let other = disk.index() != self.index;
+            self.disk = Some(disk);
+            if other {
+                self.write_index(&self.index);
+            }
+        }
+    }
+
     /// Takes the results of the project's toolpaths that are saved in the
     /// result cache and still current, so a project opens with them (OQ-03).
-    /// A file that is missing, damaged, from another FluutCAM version or for
-    /// other inputs is not used: its toolpath is not calculated. One report
-    /// per toolpath taken, in project order.
+    /// One report per enabled toolpath taken, in project order.
+    ///
+    /// A toolpath without a current result gets the one the cache's index
+    /// names as its last, for [`Session::last_result`] only (#109): it stays
+    /// stale. A file that is missing, damaged or from another FluutCAM
+    /// version is not used: its toolpath is not calculated.
     pub fn load_results(&mut self) -> Vec<JobReport> {
         let Some(disk) = self.disk.clone() else {
             return Vec::new();
@@ -450,28 +476,31 @@ impl Session {
         let graph = self.graph();
         let project = self.project.clone();
         let resolved = resolve_all(&project);
+        let saved = std::mem::take(&mut self.index);
         let mut reports = Vec::new();
         for (s, rs) in project.setups.iter().zip(&resolved) {
-            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+            for t in &s.toolpaths {
                 let Some(hash) = graph.hash(&NodeId::Result(t.id.clone())) else {
                     continue;
                 };
-                if !self.cache.contains_key(hash) {
-                    let Some((result, diagnostics)) = disk.get(hash) else {
-                        continue;
-                    };
-                    self.cache.insert(
-                        hash.to_owned(),
-                        Cached {
-                            result: Arc::new(result),
-                            diagnostics,
-                        },
-                    );
+                if !self.take_saved(&disk, hash) {
+                    // Kept under its own hash, so it is no result of the
+                    // toolpath as it is now.
+                    if let Some(old) = saved.get(&t.id)
+                        && self.take_saved(&disk, old)
+                    {
+                        let r = self.cache[old].result.clone();
+                        self.set_last(&t.id, old, r);
+                    }
+                    continue;
                 }
-                let c = &self.cache[hash];
-                self.last.insert(t.id.clone(), c.result.clone());
+                let c = self.cache[hash].clone();
+                self.set_last(&t.id, hash, c.result.clone());
+                if !t.is_enabled() {
+                    continue;
+                }
                 let stats = Some(*c.result.stats());
-                let mut diagnostics = c.diagnostics.clone();
+                let mut diagnostics = c.diagnostics;
                 if let Ok(rs) = rs {
                     self.machine_checks(t, rs, &mut diagnostics);
                 }
@@ -486,7 +515,90 @@ impl Session {
                 });
             }
         }
+        // Entries of toolpaths that are gone, or whose file is no use, go
+        // now: a later toolpath must not find another one's result.
+        if saved.keys().any(|id| !self.index.contains_key(id)) {
+            self.write_index(&self.index);
+        }
         reports
+    }
+
+    /// Whether the result for `hash` is in memory, after reading it from
+    /// the cache folder if it is not.
+    fn take_saved(&mut self, disk: &DiskCache, hash: &str) -> bool {
+        if !self.cache.contains_key(hash) {
+            let Some((result, diagnostics)) = disk.get(hash) else {
+                return false;
+            };
+            self.cache.insert(
+                hash.to_owned(),
+                Cached {
+                    result: Arc::new(result),
+                    diagnostics,
+                },
+            );
+        }
+        true
+    }
+
+    /// Makes `r`, the result for `hash`, the last one of toolpath `id`.
+    /// Whether that is a change.
+    fn set_last(&mut self, id: &str, hash: &str, r: Arc<ToolpathResult>) -> bool {
+        self.last.insert(id.to_owned(), r);
+        self.index
+            .insert(id.to_owned(), hash.to_owned())
+            .is_none_or(|h| h != hash)
+    }
+
+    /// As [`Session::set_last`] for a calculation, with the index file. The
+    /// result's own file is written before.
+    fn calculated_last(&mut self, id: &str, hash: &str, r: Arc<ToolpathResult>) {
+        if self.set_last(id, hash, r) {
+            self.write_index(&self.index);
+        }
+    }
+
+    /// Writes `index` to the cache folder; a read-only session does not.
+    /// Without it, old results are not shown: nothing else depends on it.
+    fn write_index(&self, index: &Index) {
+        if let Some(d) = self.disk.as_ref().filter(|_| !self.read_only)
+            && let Err(e) = d.put_index(index)
+        {
+            log::info!(
+                "result cache: cannot write {}: {e}",
+                d.index_file().display()
+            );
+        }
+    }
+
+    /// After a change of the project or its tools: every toolpath with a
+    /// current result has that one as its last. So undo takes the last
+    /// result back with it, and a copy that is up to date has its own.
+    fn keep_last(&mut self) {
+        if self.cache.is_empty() {
+            return;
+        }
+        let graph = self.graph();
+        for (k, n) in &graph.nodes {
+            if let NodeId::Result(id) = k
+                && let Some(r) = self.cache.get(&n.hash).map(|c| c.result.clone())
+            {
+                self.set_last(id, &n.hash, r);
+            }
+        }
+    }
+
+    /// The ids of the project's toolpaths.
+    fn toolpath_ids(&self) -> BTreeSet<String> {
+        let all = self.project.setups.iter().flat_map(|s| s.toolpaths.iter());
+        all.map(|t| t.id.clone()).collect()
+    }
+
+    /// The ids a new toolpath may not take: those of the project, and those
+    /// of toolpaths deleted in this session, whose results undo brings back.
+    pub(crate) fn taken_ids(&self) -> BTreeSet<String> {
+        let project = self.project.ids().map(str::to_owned);
+        project.chain(self.index.keys().cloned()).collect()
     }
 
     /// Replaces the machine speed and feed checks in `diags`, a cached
@@ -551,22 +663,38 @@ impl Session {
         }
     }
 
-    /// Writes the current results that the cache folder does not have yet,
-    /// as after Save as into another folder. Errors only cost time later.
-    fn flush_results(&self) {
+    /// Writes the current and the last results that the cache folder does
+    /// not have yet, as after Save as into another folder, then the index.
+    /// Returns the hashes the project still needs. Errors only cost time
+    /// later.
+    fn flush_results(&self) -> BTreeSet<String> {
         let Some(disk) = &self.disk else {
-            return;
+            return BTreeSet::new();
         };
+        let ids = self.toolpath_ids();
+        let mut index = self.index.clone();
+        index.retain(|id, _| ids.contains(id));
+        let mut wanted: BTreeSet<String> = index.values().cloned().collect();
         let graph = self.graph();
-        for (hash, c) in &self.cache {
-            let current = graph
+        wanted.extend(
+            graph
                 .nodes
                 .iter()
-                .any(|(k, n)| matches!(k, NodeId::Result(_)) && n.hash == *hash);
-            if current && !disk.has(hash) {
+                .filter(|(k, _)| matches!(k, NodeId::Result(_)))
+                .map(|(_, n)| n.hash.clone()),
+        );
+        for hash in &wanted {
+            if let Some(c) = self.cache.get(hash)
+                && !disk.has(hash)
+            {
                 put(disk, hash, &c.result, &c.diagnostics);
             }
         }
+        index.retain(|_, h| disk.has(h));
+        if index != disk.index() {
+            self.write_index(&index);
+        }
+        wanted
     }
 
     /// Applies an edit: one undo step, journalled when the journal is on
@@ -585,9 +713,20 @@ impl Session {
     /// [`Session::apply`] without naming picks.
     fn apply_as_is(&mut self, edit: Edit) -> Result<Outcome, EditError> {
         self.sync_doc();
+        let before = self.toolpath_ids();
         let out = self.doc.apply(edit)?;
         self.project = self.doc.project().clone();
         self.sync_tool_libraries();
+        // A new toolpath has no result yet, whatever had its id before.
+        let mut dropped = false;
+        for id in self.toolpath_ids().difference(&before) {
+            self.last.remove(id);
+            dropped |= self.index.remove(id).is_some();
+        }
+        if dropped {
+            self.write_index(&self.index);
+        }
+        self.keep_last();
         Ok(out)
     }
 
@@ -618,6 +757,7 @@ impl Session {
             !d.code.starts_with("project.tools.") && !d.code.starts_with("model.tools.")
         });
         self.warnings.extend(found);
+        self.keep_last();
     }
 
     /// Loads the user-layer and project-layer posts, machines and templates
@@ -635,6 +775,7 @@ impl Session {
         found.extend(self.library.load_defs_dir(&self.dir, LayerKind::Project));
         self.warnings.retain(|d| !d.code.starts_with("def."));
         self.warnings.extend(found);
+        self.keep_last();
     }
 
     fn sync_tool_libraries(&mut self) {
@@ -680,6 +821,7 @@ impl Session {
         self.restore_versions();
         self.sync_store();
         self.sync_tool_libraries();
+        self.keep_last();
         Some(out)
     }
 
@@ -690,6 +832,7 @@ impl Session {
         self.restore_versions();
         self.sync_store();
         self.sync_tool_libraries();
+        self.keep_last();
         Some(out)
     }
 
@@ -771,15 +914,8 @@ impl Session {
                 )
             })?;
         }
-        self.flush_results();
+        let referenced = self.flush_results();
         if let Some(d) = &self.disk {
-            let g = self.graph();
-            let referenced = g
-                .nodes
-                .iter()
-                .filter(|(k, _)| matches!(k, NodeId::Result(_)))
-                .map(|(_, n)| n.hash.clone())
-                .collect();
             // The project is saved; a cache folder that cannot be cleaned
             // only takes room.
             if let Err(e) = d.gc(&referenced, std::time::SystemTime::now()) {
@@ -1090,6 +1226,13 @@ impl Session {
         let h = self.graph();
         let hash = h.hash(&NodeId::Result(toolpath.to_owned()))?;
         self.cache.get(hash).map(|c| c.result.clone())
+    }
+
+    /// The messages kept with the result for `hash`, a result node's; none
+    /// when it is not in memory. Without those that depend on the post or
+    /// on feeds and speeds when it came from the cache folder.
+    pub fn saved_diagnostics(&self, hash: &str) -> &[Diagnostic] {
+        self.cache.get(hash).map_or(&[], |c| &c.diagnostics)
     }
 
     pub fn is_stale(&self, toolpath: &str) -> bool {
@@ -1520,20 +1663,11 @@ impl Session {
                     .hash(&NodeId::Result(t.id.clone()))
                     .unwrap_or_default()
                     .to_owned();
-                if !self.cache.contains_key(&hash)
-                    && let Some((result, diagnostics)) =
-                        self.disk.as_ref().and_then(|d| d.get(&hash))
-                {
-                    self.cache.insert(
-                        hash.clone(),
-                        Cached {
-                            result: Arc::new(result),
-                            diagnostics,
-                        },
-                    );
+                if let Some(d) = self.disk.clone() {
+                    self.take_saved(&d, &hash);
                 }
-                if let Some(c) = self.cache.get(&hash) {
-                    self.last.insert(t.id.clone(), c.result.clone());
+                if let Some(c) = self.cache.get(&hash).cloned() {
+                    self.calculated_last(&t.id, &hash, c.result.clone());
                     if feeds_stock
                         && let (Some(st), Some(tool), Ok(rs)) =
                             (stock.as_mut(), self.tools.get(t.tool_ref()), &rs)
@@ -1541,7 +1675,7 @@ impl Session {
                         update_stock(st, &c.result, t, tool, rs);
                     }
                     let st = *c.result.stats();
-                    let mut diagnostics = c.diagnostics.clone();
+                    let mut diagnostics = c.diagnostics;
                     if let Ok(rs) = rs {
                         self.machine_checks(t, rs, &mut diagnostics);
                     }
@@ -1576,7 +1710,7 @@ impl Session {
                             }
                             let st = *g.result.stats();
                             let result = Arc::new(g.result);
-                            self.last.insert(t.id.clone(), result.clone());
+                            self.calculated_last(&t.id, &hash, result.clone());
                             self.cache.insert(
                                 hash,
                                 Cached {
@@ -1643,7 +1777,7 @@ impl Session {
                         }
                         let st = *g.result.stats();
                         let result = Arc::new(g.result);
-                        self.last.insert(t.id.clone(), result.clone());
+                        self.calculated_last(&t.id, &hash, result.clone());
                         self.cache.insert(
                             hash,
                             Cached {

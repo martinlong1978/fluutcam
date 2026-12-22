@@ -16,6 +16,11 @@
 //! rebuilds the result with `ToolpathResult::new`, which checks every
 //! invariant again.
 //!
+//! `index.toml` beside them names the last result of each toolpath, so an
+//! out of date one can still be shown (#109). It says which file to look
+//! at and nothing more: whether a result is current is decided by its hash
+//! alone.
+//!
 //! Deflate (fast) stores a result in about a quarter of its postcard size
 //! (the reference projects: 1.2 MB to 0.33 MB), as neighbouring segments
 //! share their end points.
@@ -27,7 +32,7 @@ use fluut_path::{
     PassKind, PersistId, Segment, ToolpathResult,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -40,6 +45,9 @@ pub const KEEP_UNUSED: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Unreferenced files beyond this many bytes are deleted, oldest first,
 /// however recent. Files of the project's current results are always kept.
 pub const KEEP_BYTES: u64 = 256 * 1024 * 1024;
+/// The name of the index file, and the format it must state.
+pub const INDEX: &str = "index.toml";
+pub const INDEX_FORMAT: &str = "fluut.results/1";
 /// A decoded file larger than this is refused (a damaged length field must
 /// not exhaust memory).
 const MAX_DECODED: u64 = 4 * 1024 * 1024 * 1024;
@@ -481,6 +489,22 @@ pub fn decode(bytes: &[u8], hash: &str) -> Option<Entry> {
     Some((result, diags))
 }
 
+/// The index: the node hash of each toolpath's last result, by toolpath id.
+pub type Index = BTreeMap<String, String>;
+
+#[derive(Serialize, Deserialize)]
+struct IndexFile {
+    format: String,
+    #[serde(default)]
+    last: Index,
+}
+
+/// Whether `h` is a node hash, so that it names a file of the folder.
+fn is_hash(h: &str) -> bool {
+    h.strip_prefix("sha256:")
+        .is_some_and(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// The cache folder of one project.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DiskCache {
@@ -539,22 +563,72 @@ impl DiskCache {
         let Some(bytes) = encode(hash, r, diags) else {
             return Ok(false);
         };
+        self.write(&self.file(hash), &bytes)?;
+        Ok(true)
+    }
+
+    /// The index file of the folder.
+    pub fn index_file(&self) -> PathBuf {
+        self.dir.join(INDEX)
+    }
+
+    /// The last result of each toolpath, as [`DiskCache::put_index`] wrote
+    /// it. A file that is missing, damaged or of another format is an empty
+    /// index.
+    pub fn index(&self) -> Index {
+        let path = self.index_file();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                if e.kind() != io::ErrorKind::NotFound {
+                    log::info!("result cache: cannot read {}: {e}", path.display());
+                }
+                return Index::new();
+            }
+        };
+        match toml::from_str::<IndexFile>(&text) {
+            Ok(mut f) if f.format == INDEX_FORMAT => {
+                f.last.retain(|_, h| is_hash(h));
+                f.last
+            }
+            _ => {
+                log::info!(
+                    "result cache: {} is damaged or of another format; it is not used",
+                    path.display()
+                );
+                Index::new()
+            }
+        }
+    }
+
+    /// Writes the index, whole.
+    pub fn put_index(&self, last: &Index) -> io::Result<()> {
+        let f = IndexFile {
+            format: INDEX_FORMAT.to_owned(),
+            last: last.clone(),
+        };
+        let text = toml::to_string(&f).map_err(io::Error::other)?;
+        self.write(&self.index_file(), text.as_bytes())
+    }
+
+    /// Writes a file of the folder in one step: a reader sees the old file
+    /// or the new one.
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
-        let path = self.file(hash);
-        // Unique, so two processes writing one result do not mix.
+        // Unique, so two processes writing one file do not mix.
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
         let written = (|| {
             let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&bytes)?;
+            f.write_all(bytes)?;
             drop(f);
-            std::fs::rename(&tmp, &path)
+            std::fs::rename(&tmp, path)
         })();
         if written.is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
-        written.map(|()| true)
+        written
     }
 
     /// Whether the file of `hash` is there (not whether it is sound).
