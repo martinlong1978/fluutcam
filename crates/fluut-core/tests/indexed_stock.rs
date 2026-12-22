@@ -214,8 +214,10 @@ fn volume(d: &fluut_core::fluut_sim::TriDexel) -> f64 {
 #[test]
 fn simulate_at_any_angle_starts_from_the_stock_left() {
     // #107: the start stock of the second Setup is the first one's final
-    // stock, turned, and no full block.
-    for angle in [45.0, 30.0] {
+    // stock, turned, and no full block. The turned part has edges and faces
+    // that lean out between two levels, and neither rough cuts into them
+    // (#124), from the stock left and from the full block.
+    for angle in [30.0, 45.0, 60.0] {
         let mut s = two_sides(&format!("indexed-sim-{angle}"), angle);
         all_done(&mut s);
         let st = coarse();
@@ -223,6 +225,7 @@ fn simulate_at_any_angle_starts_from_the_stock_left() {
         let codes = sim_codes(&r);
         assert!(!codes.contains(&"sim.stock.full"), "{codes:?}");
         assert!(!codes.contains(&"sim.rapid_in_stock"), "{codes:?}");
+        assert!(!codes.contains(&"sim.gouge"), "{angle}: {codes:?}");
         let parent = s.simulation("s1", &st).expect("simulated first");
         let full = volume(parent.sim.stock_initial());
         let left = volume(parent.sim.stock_final());
@@ -235,6 +238,8 @@ fn simulate_at_any_angle_starts_from_the_stock_left() {
         s.project.toolpath_mut("r1").unwrap().enabled = Some(false);
         all_done(&mut s);
         let alone = s.simulate("s2", &st, &Quiet).unwrap();
+        let codes = sim_codes(&alone);
+        assert!(!codes.contains(&"sim.gouge"), "{angle} alone: {codes:?}");
         let alone = alone.sim.rest.unwrap().off_part;
         assert!(rest < 0.9 * alone, "{rest} {alone}");
     }
