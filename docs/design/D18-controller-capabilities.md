@@ -170,7 +170,7 @@ The detail behind each cell, by capability. The source ids are listed in the Sou
 - **LinuxCNC**: no M10 or M11 in its list of M codes. Digital outputs switch a clamp: M64 P- (on) and M65 P- (off) act at once; M62 P- and M63 P- act with the next move, too late for an unclamp. M100 to M199 are programs of the user (LC3)
 - **Tormach PathPilot**: no: M10 and M11 are the collet closer and the dust shoe, not a clamp. M64 P- and M65 P- switch the outputs of the USB I/O kit at once, P0 to P3 (PP4)
 - **PlanetCNC**: no: M10 switches the motors and M11 the limits. M62 P- Q- switches a digital output, M63 one with PWM, M64 the ExtOut board; M65 and M66 are serial and I2C (PL7)
-- **Mach3**: no built-in M10 or M11: an M code that Mach3 does not have runs a macro file of that name, if there is one (MX3 §10.8)
+- **Mach3**: no built-in M10 or M11: an M code that Mach3 does not have runs a macro file of that name, if there is one (MX3 §10.9)
 - **Mach4**: not documented; M codes of the user are macros of the profile (MX5 Ch.5)
 - **UCCNC**: not documented as a clamp; M10 and M11 switch outputs in step with the motion on some of its motion controllers (UC1 §4)
 - The others: not looked up yet. M10 (clamp) and M11 (unclamp) are the common pair; a post accepts them only where its dialect lists them
