@@ -18,6 +18,7 @@ use crate::jobs::{
     CalcTargets, Edit, Event, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Program,
     Recovery, RecoveryOffer, Request,
 };
+use crate::posts::LibraryPosts;
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
@@ -113,6 +114,8 @@ pub struct Snapshot {
     pub tool_entries: Vec<fluut_model::library::ToolEntry>,
     /// The posts Post can use: the built-in ones and the project's own.
     pub posts: Vec<crate::posts::PostChoice>,
+    /// [`LibraryPosts::loaded`] so far: what a test counts (#123).
+    pub posts_loaded: usize,
     /// The post the programs are written with (#69): the one chosen in the
     /// project, else the machine's. `None` when the machine names none.
     pub post: Option<fluut_core::PostInUse>,
@@ -140,6 +143,8 @@ pub struct Snapshot {
     pub edit_error: Option<String>,
     /// Estimated machining time per toolpath with a current result, s.
     pub times: BTreeMap<String, f64>,
+    /// [`Session::times_worked_out`] so far: what a test counts (#123).
+    pub times_worked: usize,
     /// Current simulations, by Setup id.
     pub sims: BTreeMap<String, Arc<SimView>>,
     /// The project differs from its file (the title shows `*`).
@@ -439,6 +444,8 @@ struct State {
     frame_errors: BTreeMap<String, Diagnostic>,
     edit_error: Option<String>,
     sim_settings: SimSettings,
+    /// The posts offered, kept while their definitions stay.
+    posts: LibraryPosts,
     /// Views of the simulations, with the result they show.
     sim_views: BTreeMap<String, Arc<SimView>>,
     /// The stock shown per Setup, with the result it plays.
@@ -1190,10 +1197,10 @@ impl Worker {
         };
         let Some(first) = &req.output else {
             let id = req.post.split('@').next().unwrap_or(&req.post);
-            let posts = crate::posts::library_choices(&st.session.library);
+            let posts = st.posts.choices(&st.session.library);
             return Outcome::Programmed(Box::new(Program {
                 post: req.post.clone(),
-                extension: crate::posts::extension_in(&posts, id),
+                extension: crate::posts::extension_in(posts, id),
                 files: output.files,
                 warnings: output.warnings,
                 project: st.session.project.clone(),
@@ -1292,6 +1299,7 @@ impl State {
             frame_errors: BTreeMap::new(),
             edit_error: None,
             sim_settings: SimSettings::default(),
+            posts: LibraryPosts::default(),
             sim_views: BTreeMap::new(),
             players: BTreeMap::new(),
         }
@@ -1513,12 +1521,10 @@ impl State {
                 }
             }
         }
-        let mut times = BTreeMap::new();
-        for id in paths.keys() {
-            if let Some(t) = self.session.time_estimate(id) {
-                times.insert(id.clone(), t);
-            }
-        }
+        // All at once, with this graph; only what an edit changed is worked
+        // out again (#123).
+        let timed = paths.keys().map(String::as_str).collect();
+        let times = self.session.time_estimates(&graph, &timed);
         let mut sims = BTreeMap::new();
         for s in &project.setups {
             let Some(r) = self.session.simulation(&s.id, &self.sim_settings) else {
@@ -1567,7 +1573,8 @@ impl State {
                 .into_iter()
                 .cloned()
                 .collect(),
-            posts: crate::posts::library_choices(&self.session.library),
+            posts: self.posts.choices(&self.session.library).to_vec(),
+            posts_loaded: self.posts.loaded(),
             post: self.session.post_in_use().ok(),
             machine_post: self
                 .session
@@ -1584,6 +1591,7 @@ impl State {
             stale_paths,
             edit_error: self.edit_error.clone(),
             times,
+            times_worked: self.session.times_worked_out(),
             sims,
             dirty: self.session.is_dirty(),
             read_only: self.session.is_read_only(),

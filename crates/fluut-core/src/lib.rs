@@ -22,6 +22,7 @@ pub mod session;
 pub mod settings;
 pub mod sim;
 pub mod store;
+mod times;
 pub mod update;
 pub mod user_dir;
 pub mod watch;

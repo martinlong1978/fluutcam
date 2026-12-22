@@ -997,3 +997,43 @@ fn travel_goes_several_steps_at_once_and_waits_for_a_job() {
     assert!(matches!(j.wait(), Some(Outcome::Redone { .. })));
     assert_eq!(j.snapshot.as_ref().unwrap().project, end);
 }
+
+/// An edit works out again only the machining time it can change (#123).
+#[test]
+fn an_edit_works_out_only_the_times_it_changes() {
+    let mut j = opened("block");
+    j.calculate(CalcTargets::All);
+    j.wait();
+    let before = j.snapshot.clone().unwrap();
+    assert_eq!(before.times.len(), 3);
+    assert_eq!(before.times_worked, 3);
+    j.edit(Edit::SetParam {
+        toolpath: "t1".into(),
+        path: "tool_params.feed.cut".into(),
+        value: Some(PValue::Num(Num::int(123))),
+    });
+    let mut after = before.clone();
+    while after.revision == before.revision {
+        assert!(j.wait_event());
+        after = j.snapshot.clone().unwrap();
+    }
+    assert_eq!(after.times_worked, 4);
+    assert!(after.times["t1"] > before.times["t1"]);
+    assert_eq!(after.times["t2"], before.times["t2"]);
+    assert_eq!(after.times["t3"], before.times["t3"]);
+}
+
+/// Snapshots keep the posts they loaded (#123).
+#[test]
+fn an_edit_loads_no_post_again() {
+    let mut j = opened("block");
+    let before = j.snapshot.clone().unwrap();
+    j.edit(Edit::ReloadDefinitions);
+    let mut after = before.clone();
+    while after.revision == before.revision {
+        assert!(j.wait_event());
+        after = j.snapshot.clone().unwrap();
+    }
+    assert_eq!(after.posts, before.posts);
+    assert_eq!(after.posts_loaded, before.posts_loaded);
+}
