@@ -4,14 +4,14 @@
 //! (mixins do not), with the extension of the files each writes.
 
 use crate::text::{tr, tr_args};
-use fluut_model::library::{DefKind, Library};
+use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::machine::ToolChangeStyle;
-use fluut_model::{DefRef, DefStore, MemStore};
+use fluut_model::{Def, DefRef, DefStore, MemStore};
 use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::post::{LengthMethod, WorkOffsets};
 use fluut_post::{Post, PostOption, RotaryLetter, Tested, resolve_post};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// A post to choose.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,17 +47,57 @@ pub fn choices() -> &'static [PostChoice] {
     CHOICES.get_or_init(|| from_store(&builtin_store(), BUILTIN_POSTS.iter().map(|(id, _)| *id)))
 }
 
-/// The posts of `library` that load as a post (mixins do not), built-in and
-/// the project's own, ordered by id.
-pub fn library_choices(library: &Library) -> Vec<PostChoice> {
-    let store = library.mem_store(DefKind::Post);
-    let ids: BTreeSet<&str> = library
-        .entries()
-        .iter()
-        .filter(|e| e.kind == DefKind::Post)
-        .map(|e| e.def.id.as_str())
-        .collect();
-    from_store(&store, ids.into_iter())
+/// The posts of a library that load as a post (mixins do not), built-in and
+/// the project's own, ordered by id: kept from one snapshot to the next,
+/// since loading them costs more than the rest of one (#123).
+#[derive(Debug, Default)]
+pub struct LibraryPosts {
+    /// The post definitions `choices` was made from; `None` before the
+    /// first time.
+    from: Option<Vec<(LayerKind, Arc<Def>)>>,
+    choices: Vec<PostChoice>,
+    /// Posts loaded, leaving out those of [`choices`].
+    loaded: usize,
+}
+
+impl LibraryPosts {
+    /// The choices of `library`. The built-in posts never change, so they
+    /// are loaded once in the program's life: no other layer can take their
+    /// place, the `fluut/` namespace being theirs. Those of the user's and
+    /// the project's folders are loaded again when a definition differs
+    /// from last time.
+    pub fn choices(&mut self, library: &Library) -> &[PostChoice] {
+        let posts = library.entries().iter().filter(|e| e.kind == DefKind::Post);
+        let from: Vec<_> = posts.map(|e| (e.layer, e.def.clone())).collect();
+        if self.from.as_ref() != Some(&from) {
+            self.choices = self.load(library, &from);
+            self.from = Some(from);
+        }
+        &self.choices
+    }
+
+    /// How many posts of the libraries given have been loaded, in all.
+    pub fn loaded(&self) -> usize {
+        self.loaded
+    }
+
+    fn load(&mut self, library: &Library, from: &[(LayerKind, Arc<Def>)]) -> Vec<PostChoice> {
+        let (built_in, own): (Vec<_>, Vec<_>) =
+            from.iter().partition(|(l, _)| *l == LayerKind::BuiltIn);
+        let built_in: BTreeSet<&str> = built_in.iter().map(|(_, d)| d.id.as_str()).collect();
+        let own: BTreeSet<&str> = own.iter().map(|(_, d)| d.id.as_str()).collect();
+        let kept = choices()
+            .iter()
+            .filter(|c| built_in.contains(c.id.as_str()));
+        let mut list: Vec<PostChoice> = kept.cloned().collect();
+        if !own.is_empty() {
+            self.loaded += own.len();
+            let store = library.mem_store(DefKind::Post);
+            list.extend(from_store(&store, own.into_iter()));
+        }
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        list
+    }
 }
 
 /// The post `r` of `store` as a choice, or why it does not load as a post
@@ -135,6 +175,45 @@ pub fn extension(id: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every post of `library`, loaded from nothing.
+    fn all(library: &Library) -> Vec<PostChoice> {
+        let posts = library.entries().iter().filter(|e| e.kind == DefKind::Post);
+        let ids: BTreeSet<&str> = posts.map(|e| e.def.id.as_str()).collect();
+        from_store(&library.mem_store(DefKind::Post), ids.into_iter())
+    }
+
+    /// The built-in library with the project's post `id`, which extends
+    /// `fluut/gcode` and writes files of `extension`.
+    fn with_post(id: &str, extension: &str) -> Library {
+        let mut l = fluut_core::session::builtin_library();
+        let text = format!(
+            "format = 'fluut.post/1'\nid = '{id}'\nversion = '9.0'\n\
+             extends = 'fluut/linuxcnc@1'\n[output]\nextension = '{extension}'\n"
+        );
+        l.add(DefKind::Post, LayerKind::Project, "own", &text)
+            .unwrap();
+        l
+    }
+
+    #[test]
+    fn posts_are_loaded_again_only_when_a_definition_differs() {
+        let mut kept = LibraryPosts::default();
+        let built_in = fluut_core::session::builtin_library();
+        assert_eq!(kept.choices(&built_in), all(&built_in));
+        assert_eq!(kept.loaded(), 0);
+
+        // The project's own post is loaded, once however often it is read.
+        let own = with_post("test/own", "one");
+        assert_eq!(kept.choices(&own), all(&own));
+        assert_eq!(kept.choices(&with_post("test/own", "one")), all(&own));
+        assert_eq!(kept.loaded(), 1);
+
+        // Its file changed.
+        let edited = with_post("test/own", "two");
+        assert_eq!(extension_in(kept.choices(&edited), "test/own"), "two");
+        assert_eq!(kept.loaded(), 2);
+    }
 
     #[test]
     fn the_choices_are_the_posts_and_not_the_mixins() {
