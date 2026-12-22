@@ -127,6 +127,8 @@ pub struct UiState {
     pub templates: crate::vm::templates::TemplatesWindow,
     /// The program Post made, until it is written (#69).
     pub posting: Option<posting::Posting>,
+    /// The program was out of date: make it again once no job runs.
+    pub post_again: bool,
     /// The warnings of the last post, while their window shows (#78).
     pub post_warnings: crate::vm::post_warnings::PostWarnings,
     /// The browser's "Add tool library…" button was pressed; the frame
@@ -211,6 +213,7 @@ impl Default for UiState {
             library_posts: Default::default(),
             templates: Default::default(),
             posting: None,
+            post_again: false,
             post_warnings: Default::default(),
             add_tool_library: false,
             tool_lib_note: None,

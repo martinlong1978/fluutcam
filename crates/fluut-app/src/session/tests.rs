@@ -415,7 +415,7 @@ fn new_import_setup_toolpath_calculate_post_save() {
     assert_eq!(j.wait(), Some(Outcome::Calculated { count: 1 }));
     let out = d.join("np.ngc");
     j.post(crate::jobs::PostRequest {
-        post: "fluut/linuxcnc".into(),
+        post: Some("fluut/linuxcnc".into()),
         output: Some(out.clone()),
         date: "2026-11-04".into(),
         time: "12:00:00".into(),
@@ -1036,4 +1036,82 @@ fn an_edit_loads_no_post_again() {
     }
     assert_eq!(after.posts, before.posts);
     assert_eq!(after.posts_loaded, before.posts_loaded);
+}
+
+/// Post as the window asks for it: no post named, nothing to write yet.
+fn post_in_use(j: &mut Jobs) {
+    j.post(crate::jobs::PostRequest {
+        post: None,
+        output: None,
+        date: "d".into(),
+        time: "t".into(),
+    });
+}
+
+fn choose(j: &mut Jobs, post: &str) {
+    let e = fluut_model::edit::Edit::SetPost(Some(post.into()));
+    j.edit(crate::jobs::Edit::Model(e));
+}
+
+fn made(j: &mut Jobs) -> crate::jobs::Program {
+    assert!(matches!(j.wait(), Some(Outcome::Programmed(_))));
+    j.program.take().unwrap()
+}
+
+fn is_linuxcnc(p: &crate::jobs::Program) {
+    assert_eq!((p.post.as_str(), p.named), ("fluut/linuxcnc@1", false));
+    assert_eq!(p.extension, "ngc");
+    assert!(
+        p.files[0].contains("(Post: fluut/linuxcnc"),
+        "{}",
+        p.files[0]
+    );
+}
+
+#[test]
+fn a_post_job_uses_the_post_chosen_just_before_it() {
+    let mut j = opened("block");
+    choose(&mut j, "fluut/linuxcnc@1");
+    post_in_use(&mut j);
+    is_linuxcnc(&made(&mut j));
+}
+
+#[test]
+fn a_post_chosen_while_a_job_runs_is_the_one_posted() {
+    let mut j = opened("block");
+    j.calculate(CalcTargets::All);
+    choose(&mut j, "fluut/linuxcnc@1");
+    j.wait().unwrap();
+    post_in_use(&mut j);
+    is_linuxcnc(&made(&mut j));
+}
+
+#[test]
+fn a_program_is_not_written_when_its_project_has_changed() {
+    let mut j = opened("block");
+    post_in_use(&mut j);
+    let p = made(&mut j);
+    let out = temp("stale-write").join("out.nc");
+    choose(&mut j, "fluut/linuxcnc@1");
+    j.write_program(p, vec![out.clone()]);
+    assert_eq!(j.wait(), Some(Outcome::Stale));
+    assert!(j.stale_program);
+    assert!(!out.exists());
+}
+
+#[test]
+fn a_post_that_is_not_there_is_an_error_and_no_other_is_used() {
+    let mut j = opened("block");
+    j.post(crate::jobs::PostRequest {
+        post: Some("no/such@1".into()),
+        output: None,
+        date: "d".into(),
+        time: "t".into(),
+    });
+    let Some(Outcome::Failed(d)) = j.wait() else {
+        panic!("posted");
+    };
+    assert_eq!(d[0].code, "post.load");
+    assert!(d[0].message.contains("no/such@1"), "{}", d[0].message);
+    assert!(j.program.is_none());
 }

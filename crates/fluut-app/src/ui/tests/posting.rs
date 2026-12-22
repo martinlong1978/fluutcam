@@ -156,7 +156,7 @@ fn a_change_behind_the_dialog_makes_the_program_again() {
     // The program is made, and the edit comes before a place is chosen.
     let j = &mut app(&mut h).jobs;
     j.post(crate::jobs::PostRequest {
-        post: "fluut/gcode".into(),
+        post: Some("fluut/gcode".into()),
         output: None,
         date: "d".into(),
         time: "t".into(),
@@ -171,6 +171,77 @@ fn a_change_behind_the_dialog_makes_the_program_again() {
     settle(&mut h);
     let asked = scripted(&mut h).asked();
     assert_eq!(asked.iter().filter(|a| a.kind == FOLDER).count(), 2);
+    let text = std::fs::read_to_string(out.join("holes.nc")).unwrap();
+    assert!(text.contains("(Project: Renamed)"), "{text}");
+}
+
+/// `block` open at the Post stage, with its machine's post (`fluut/gcode`).
+fn one_file() -> Harness<'static, State> {
+    let mut h = harness();
+    h.step();
+    open(&mut h, project("block"));
+    app(&mut h).ui.clock = fixed_clock;
+    stage(&mut h, "POST");
+    h
+}
+
+/// Sends the choice of `fluut/linuxcnc` and no frame or wait follows: the
+/// window has not seen it yet.
+fn choose_linuxcnc_unseen(h: &mut Harness<'static, State>) {
+    let e = fluut_model::edit::Edit::SetPost(Some("fluut/linuxcnc@1".into()));
+    app(h).jobs.edit(crate::jobs::Edit::Model(e));
+}
+
+/// Posts at once, as the Post command does, and checks that the program and
+/// the name asked for are LinuxCNC's (#127).
+fn posts_linuxcnc(mut h: Harness<'static, State>, name: &str) {
+    let out = temp(name).join("out.ngc");
+    scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
+    let a = app(&mut h);
+    crate::ui::posting::start(&mut a.jobs, &a.ui);
+    settle(&mut h);
+    let asked = scripted(&mut h).asked().last().cloned().unwrap();
+    assert_eq!(asked.name, "block.ngc");
+    let text = std::fs::read_to_string(&out).unwrap();
+    assert!(text.contains("(Post: fluut/linuxcnc"), "{text}");
+}
+
+#[test]
+fn post_at_once_uses_the_post_just_chosen() {
+    let mut h = one_file();
+    choose_linuxcnc_unseen(&mut h);
+    posts_linuxcnc(h, "post_at_once");
+}
+
+#[test]
+fn a_post_chosen_during_a_job_is_the_one_posted() {
+    let mut h = one_file();
+    app(&mut h).jobs.calculate(crate::jobs::CalcTargets::All);
+    choose_linuxcnc_unseen(&mut h);
+    // The job ends before the worker reads the choice.
+    app(&mut h).jobs.wait().unwrap();
+    posts_linuxcnc(h, "post_after_job");
+}
+
+/// The project changed behind the question before files are replaced: what
+/// is written is made from the project as it is.
+#[test]
+fn a_change_behind_the_replace_question_makes_the_program_again() {
+    let (mut h, out) = two_files("post_stale_replace");
+    std::fs::write(out.join("holes.nc"), "old").unwrap();
+    scripted(&mut h).answer(FOLDER, out.clone());
+    h.get_by_label("Post").click();
+    settle(&mut h);
+    h.get_by_label("Replace these files?");
+    let rename = fluut_model::edit::Edit::SetName("Renamed".into());
+    app(&mut h).jobs.edit(crate::jobs::Edit::Model(rename));
+    scripted(&mut h).answer(FOLDER, out.clone());
+    sync(&mut h);
+    h.get_by_label("Replace").click();
+    settle(&mut h);
+    // The program made again is asked about again.
+    h.get_by_label("Replace").click();
+    settle(&mut h);
     let text = std::fs::read_to_string(out.join("holes.nc")).unwrap();
     assert!(text.contains("(Project: Renamed)"), "{text}");
 }

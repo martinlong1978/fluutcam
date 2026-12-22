@@ -146,8 +146,10 @@ pub struct LinkRead {
 /// What to post and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PostRequest {
-    /// Post id, e.g. `fluut/linuxcnc`.
-    pub post: String,
+    /// Post id, e.g. `fluut/linuxcnc`. `None`: the post of the project as
+    /// it is when the program is made, its own or its machine's (#127).
+    /// The window always passes `None`: what it shows may be behind.
+    pub post: Option<String>,
     /// First output file; more files get `.2`, `.3`, … before the extension.
     /// `None`: make the program only ([`Outcome::Programmed`]), so the user
     /// can be asked where its files go (#69).
@@ -160,8 +162,10 @@ pub struct PostRequest {
 /// A program that is made and not written yet.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
-    /// Post reference, for the status line.
+    /// The post it was made with: its reference.
     pub post: String,
+    /// The request named the post; it is not the project's to change.
+    pub named: bool,
     /// The extension of the post's files, without the dot.
     pub extension: String,
     /// The text of each file.
@@ -389,6 +393,9 @@ pub enum Outcome {
         findings: usize,
     },
     Cancelled,
+    /// Not written: the project or its post changed after the program was
+    /// made. It is to be made again.
+    Stale,
     /// The diagnostics that stopped it.
     Failed(Vec<Diagnostic>),
 }
@@ -402,6 +409,11 @@ pub enum Event {
     Step {
         job: JobId,
         toolpath: String,
+    },
+    /// A post job started, with the post it uses.
+    Posting {
+        job: JobId,
+        post: String,
     },
     /// The document or its results changed.
     Snapshot(Arc<Snapshot>),
@@ -449,6 +461,9 @@ pub struct Jobs {
     pub link_read: Option<LinkRead>,
     /// The last program made and not written, until the UI takes it.
     pub program: Option<Program>,
+    /// A program was not written because it was out of date, until the UI
+    /// takes this and makes it again.
+    pub stale_program: bool,
     /// Unsaved changes a crash left for a project that was to be opened,
     /// until the user answers.
     pub recovery: Option<RecoveryOffer>,
@@ -536,6 +551,7 @@ impl Jobs {
             updated: None,
             link_read: None,
             program: None,
+            stale_program: false,
             recovery: None,
             locked: None,
             finished: 0,
@@ -870,7 +886,13 @@ impl Jobs {
         if self.is_busy() || self.snapshot.is_none() {
             return;
         }
-        let subject = req.post.clone();
+        // Shown until the worker says which post it uses.
+        let shown = self.snapshot.as_ref().and_then(|s| s.post.as_ref());
+        let subject = req
+            .post
+            .clone()
+            .or_else(|| shown.map(|p| p.reference.clone()))
+            .unwrap_or_default();
         self.start_job(JobKind::Post, subject, |cx| Request::Post(cx, req));
     }
 
@@ -983,6 +1005,11 @@ impl Jobs {
                     r.toolpath = Some(toolpath);
                 }
             }
+            Event::Posting { job, post } => {
+                if let Some(r) = self.running.as_mut().filter(|r| r.cx.id == job) {
+                    r.subject = post;
+                }
+            }
             Event::Snapshot(s) => self.snapshot = Some(s),
             Event::Frame(f) => {
                 self.scrubbing = self.scrubbing.saturating_sub(f.requests);
@@ -1001,6 +1028,7 @@ impl Jobs {
                     }
                     Outcome::LinkRead(l) => self.link_read = Some(l.clone()),
                     Outcome::Programmed(p) => self.program = Some((**p).clone()),
+                    Outcome::Stale => self.stale_program = true,
                     Outcome::RecoveryOffered(o) => self.recovery = Some(o.clone()),
                     Outcome::LockOffered(o) => self.locked = Some(o.clone()),
                     _ => {}

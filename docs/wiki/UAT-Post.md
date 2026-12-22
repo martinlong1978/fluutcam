@@ -1397,3 +1397,12 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   2. From the project post's menu choose **Delete post**, then keep it.
 - **Expected:** The project post's menu has the copy buttons, **Open in text editor** and **Delete post**; a built-in post's has only the copies. **Delete post** asks first.
 - [ ] Pass
+
+### UAT-PST-107 A change of post is the one posted
+
+- **Preconditions:** A copy of `block` in a work folder, open at the Post stage.
+- **Steps:**
+  1. In the **Post** list choose `fluut/linuxcnc`, and click **Post** straight away.
+  2. Save the program, and open the file in a text editor.
+- **Expected:** The dialog offers `block.ngc`, and the `(Post: …)` line at the top of the program names `fluut/linuxcnc`, never the post chosen before.
+- [ ] Pass

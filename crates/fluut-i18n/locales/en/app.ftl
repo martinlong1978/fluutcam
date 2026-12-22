@@ -653,6 +653,7 @@ job-opened-read-only = Opened { $file } read-only: another FluutCAM has it open
 job-lock-offered = { $file } is open in another FluutCAM
 job-calculated = Calculated { $count } toolpaths
 job-cancelled = Cancelled
+job-post-stale = The project changed: making the program again
 job-programmed = The program is ready: choose where it goes
 job-posted = Wrote { $files }
 job-posted-warning = Wrote { $files } with 1 warning

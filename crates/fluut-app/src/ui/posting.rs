@@ -33,14 +33,12 @@ enum Step {
 }
 
 /// Post: makes the program with the project's post; [`prompt`] then asks
-/// where it goes.
+/// where it goes. The worker says which post that is: the window's copy of
+/// the project may not have the last choice yet (#127).
 pub fn start(jobs: &mut Jobs, state: &UiState) {
-    let Some(post) = jobs.snapshot.as_ref().and_then(|s| s.post.clone()) else {
-        return;
-    };
     let (date, time) = (state.clock)();
     jobs.post(PostRequest {
-        post: post.reference,
+        post: None,
         output: None,
         date,
         time,
@@ -81,7 +79,7 @@ pub fn picked(jobs: &mut Jobs, state: &mut UiState, p: Picked, confirmed: bool) 
         .is_none_or(|s| s.project != w.program.project)
     {
         state.posting = None;
-        start(jobs, state);
+        state.post_again = true;
         return;
     }
     let count = w.program.files.len();
@@ -109,6 +107,11 @@ pub fn picked(jobs: &mut Jobs, state: &mut UiState, p: Picked, confirmed: bool) 
 /// The steps from a program to its files: the dialog, the question before
 /// files are replaced, and the writing.
 pub fn prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
+    state.post_again |= std::mem::take(&mut jobs.stale_program);
+    if state.post_again && !jobs.is_busy() {
+        state.post_again = false;
+        start(jobs, state);
+    }
     if let Some(program) = jobs.program.take() {
         state.posting = Some(Posting {
             program,
