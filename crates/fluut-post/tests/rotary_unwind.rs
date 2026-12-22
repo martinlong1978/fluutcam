@@ -205,6 +205,7 @@ fn the_grbl_family_takes_the_nearest_angle_after_a_spiral() {
     for base in ["fluut/grblhal", "fluut/fluidnc"] {
         let mut j = job(false);
         continuous(&mut j);
+        j.machine.tool_change = fluut_model::machine::ToolChangeStyle::Pause;
         let out = post(&j, &leaf_of(base, "")).unwrap_or_else(|e| panic!("{base}: {e}"));
         let next = first_of(&out, 1);
         assert!((next.a - 31320.0).abs() <= 180.0, "{base}: `{}`", next.text);
