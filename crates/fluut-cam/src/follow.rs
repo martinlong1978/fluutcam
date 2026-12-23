@@ -62,6 +62,16 @@ pub struct Setup<'a> {
 /// of `ty` (D15 §5, D15b §5): empty drive faces mean every face. Errors
 /// are tagged with the toolpath.
 pub fn setup<'a>(input: &StrategyInput<'a>, ty: &str) -> Result<Setup<'a>, CamError> {
+    setup_off(input, ty, 0.0)
+}
+
+/// [`setup`] with drops that keep `more` than the stock to leave off the
+/// part.
+pub(crate) fn setup_off<'a>(
+    input: &StrategyInput<'a>,
+    ty: &str,
+    more: f64,
+) -> Result<Setup<'a>, CamError> {
     let tp = input.toolpath;
     let fail = |d: Vec<Diagnostic>| CamError::Invalid(tag(d, tp));
     let r0 = resolve(&tp.params, input.tool, input.material);
@@ -136,7 +146,7 @@ pub fn setup<'a>(input: &StrategyInput<'a>, ty: &str) -> Result<Setup<'a>, CamEr
         );
         return Err(fail(diags));
     }
-    let stl = prep.params.passes.stock_to_leave;
+    let stl = prep.params.passes.stock_to_leave + more;
     let Some(q) = SurfaceQuery::new(g, &sets, cutter, stl) else {
         diags.push(
             Diagnostic::error(

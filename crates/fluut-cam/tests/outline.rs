@@ -205,6 +205,27 @@ fn horizontal_goes_round_three_blocks_with_narrow_gaps() {
 }
 
 #[test]
+fn horizontal_beside_a_slot_as_wide_as_the_tool() {
+    // To a micron, one trace can go through and another turn back.
+    for more in [0.0, 1e-7, 3e-7, 1e-6, 1.07e-6, 3e-6, 1e-5, 1e-4] {
+        for gap in [6.0 - more, 6.0 + more] {
+            let part = Prisms(vec![
+                plate(),
+                block([25.8, 6.0], [31.8, 15.0], 12.0),
+                block([28.4, 15.0 + gap], [45.4, 30.0], 12.0),
+            ]);
+            for geo in [
+                "",
+                "boundary = { curves = [{ body = \"b-w\" }], tool_containment = \"centre\" }\n",
+            ] {
+                let deep = deepest(&part, "horizontal", geo, "stepover = 3\n");
+                assert!(deep <= TOL, "{gap}: {deep}");
+            }
+        }
+    }
+}
+
+#[test]
 fn horizontal_keeps_off_a_block_across_the_boundary() {
     // The corner of the boundary is in the block: the outline comes in over
     // one side of the boundary and leaves over the next.
@@ -407,7 +428,7 @@ fn random_blocks_and_wedges() {
             let res = match try_run_with(&g, &t, stock, None) {
                 Ok(res) => res,
                 Err(e) => {
-                    refused.push(format!("{name}: {e:?}"));
+                    refused.push(format!("{name}: refused, {e:?}"));
                     continue;
                 }
             };
@@ -417,7 +438,7 @@ fn random_blocks_and_wedges() {
                 bad.push(format!("{name}: {deep:.4} in the part at {at:?}"));
             }
             if codes(&res).iter().any(|c| c.ends_with(".outline_lost")) {
-                lost.push(format!("{name}: {:?}", res.diagnostics));
+                lost.push(format!("{name}: lost, {:?}", res.diagnostics));
             }
             // What the tool can reach.
             let cuts = Cuts::at(&res, 4.0);
@@ -444,7 +465,14 @@ fn random_blocks_and_wedges() {
                 }
             } else if corner == 0.0 {
                 let ps = part.0[1..].iter().flat_map(|b| b.round(r + 1e-3, 0.5));
-                let far = (ps.filter(|&p| free(p, -1e-4) && within(p, 0.05)))
+                let seen = |&p: &[f64; 2]| {
+                    free(p, -1e-4)
+                        && within(p, 0.05)
+                        && !between_seeds(p, 0.5 * r, |q| {
+                            within(q, 0.0) && free(q, if q == p { -1e-4 } else { 0.0 })
+                        })
+                };
+                let far = (ps.filter(seen))
                     .map(|p| (cuts.distance(p), p))
                     .max_by(|a, b| a.0.total_cmp(&b.0));
                 if let Some((d, p)) = far.filter(|x| x.0 > 0.05) {
@@ -453,13 +481,9 @@ fn random_blocks_and_wedges() {
             }
         }
     }
+    // A lost outline is the cause of what is not cut: both are told.
+    bad.extend(lost);
+    bad.extend(refused);
     assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
-    assert!(lost.is_empty(), "{} lost:\n{}", lost.len(), lost.join("\n"));
-    assert!(
-        refused.is_empty(),
-        "{} refused:\n{}",
-        refused.len(),
-        refused.join("\n")
-    );
     eprintln!("{made} toolpaths");
 }

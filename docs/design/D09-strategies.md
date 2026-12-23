@@ -380,6 +380,10 @@ back in. One that stops inside the region is not joined to anything: every area 
 out, with `cam.horizontal.outline_lost`. Each area is also checked against the samples of the seed
 lines, which owe nothing to the traces: an area with material inside it is left out in the same
 way.
+Before that, the flat is tried again with the tool kept tol/4 and then tol/2 further off the
+walls. A gap as wide as the tool to within a micron, such as a 6 mm slot for a 6 mm tool, is open
+to one trace and shut to the next, and the contours then do not fit together; a little further off
+there is no gap.
 
 ### 4.6 `spiral`
 
