@@ -124,7 +124,7 @@ Ray ∩ V uses the cheapest exact method (S5 measured the cost per ray):
 | Flute length | cutting contact height above tip > flute length | warning |
 | Faces of a rotary part | every face for itself, where the rays cross it (§11, #128); one that cannot be checked is named with the reason | gouges and rest as above; warning `sim.face.unchecked` |
 | Index turn | before an indexed Setup: the start stock turned a full revolution about X (per Z ray its largest radius + the ray spacing) against the tool assembly where the post leaves it for the turn, as a vertical cylinder of its largest radius from the tip up | error `sim.index_turn` on the Setup's first toolpath |
-| Fixture | indexed and rotary Setups: the cutter (and a wider shank) from the tip up, and the holder from the overall length up, as vertical cylinders, against the Setup's fixtures that turn with A (in a rotary Setup a clamp is the box of the clamp turned by the A at that place); every move over its whole length, with a bound of 0.001 mm (below) | error `sim.fixture` on the toolpath |
+| Fixture | the cutter from the tip up, a wider shank from the flute length up, and the holder from the overall length up, as vertical cylinders, against the Setup's fixtures: chuck, tailstock, clamps and the jaws of vises (in a rotary Setup a box that turns with A is the box of the box turned by the A at that place; one with `turns = false`, and every box of a `three_axis` or indexed Setup, stands still); every move over its whole length, with a bound of 0.001 mm (below) | error `sim.fixture` on the toolpath |
 
 **The fixture check covers the whole length of a move (2026-12-22, #129).** Code: `fluut-core`,
 `fixture::check`. It sampled the ends of arcs and helices, lines every millimetre and turns of A
@@ -143,6 +143,10 @@ of a turning corner between two samples, and a drilling cycle was checked where 
 - *Moves.* Lines and rotary moves with or without a turn of A, arcs and helices in every plane (also
   when they turn A), splines as lines within 0.000125 mm with that much added, and drilling cycles
   from the retract height to the depth.
+- *Also used by the calculation* (2026-12-23): a toolpath whose cuts meet a fixture has the warning
+  `cam.fixture.cut` as soon as it is calculated (D08 §7).
+- *Test.* Random boxes and moves against dense samples made on their own: no sampled hit may be
+  missed. `fixture::clear` has the same test over every toolpath of the sample projects.
 
 Gouge and rest checks use exact geometry for the distance, and the dexel resolution only for
 where samples are taken [S 04 §4.10].
@@ -280,7 +284,7 @@ Code: `fluut-sim` (`motion::Chorder`, `verify::around`, `RadialHeights`, `Turned
     - *Limits.* A gouge narrower than the rays are apart, or in a part thinner than about twice the threshold, can be missed. The sight of a hidden face is by samples; a face wrongly taken as seen is checked, never left out. The paint still goes by the lines from the axis, so the floor of a clean deep slot beside its walls can have the gouge colour.
 - **Paint (§10):** `RadialHeights` keeps the part's radius on every line; a vertex's class is its radius against the part's on the line nearest it (its column and the nearest angle), so it depends on the vertex alone. The clearance refinement of 2026-11-04 is not used for rotary stock.
 - **Carried stock:** a Setup based on a rotary one starts from its final stock, turned by the index angle as for indexed Setups (below). A carried stock that reaches beyond a rotary Setup's cylinder by more than a ray spacing widens the tool's reach (`run::widened`).
-- **Fixtures:** clamps turn with A (above); chucks and tailstocks are solids of revolution and need no turn.
+- **Fixtures:** clamps and vises turn with A unless `turns = false` (above); chucks and tailstocks are solids of revolution and need no turn.
 - **Playback:** frames carry the tip in the stock frame and in machine coordinates; the viewport places the marker on the drawing that is shown.
 - **Not built:** the stock mesh turning under a fixed tool in the Machine axes view (the issue's optional machine view): it needs a transform of the stock blocks per frame in the renderer.
 

@@ -32,7 +32,7 @@ Select a Setup in the Browser and use its inspector. The lists offer only choice
 - **Work zero.** A 3-axis Setup offers the four top corners, the centre of the top, the four bottom corners, and a point on the model. A rotary or indexed Setup offers the left end, the right end, or a position along the axis.
 - **Inherited values.** In a Setup based on another, each list starts with the inheritance, "From Setup 1 (value)", shown muted while the value is the parent's. Choose another entry to override it, and the first entry to take the parent's back. An inherited number or check box is muted with "from Setup 1" under it; one of the Setup's own has **Use Setup 1's value**. "Material left by Setup 1" in the **Stock** list is a kind of stock (the material the parent's toolpaths left), not the inheritance of the parent's stock.
 
-- **Fixtures.** A rotary or indexed Setup has a **Fixtures** group: add a chuck, a tailstock or a clamp, and edit or remove each one. See [Fixtures](#fixtures) below.
+- **Fixtures.** What holds the stock: add a clamp or a vise, and in a rotary or indexed Setup a chuck or a tailstock, and edit or remove each one. See [Fixtures](#fixtures) below.
 - **Handles.** Drag the work zero, the block margins or size, a cylinder's radius and length, and the index angle of an indexed Setup on the model. The work zero also snaps to the model's vertices and the centres of its arcs and circles. See [Add a Setup](Add-a-Setup).
 
 Lengths follow the project unit. Each change is one undo step.
@@ -101,37 +101,58 @@ Rotary and indexed zeros always lie on the rotary axis in Y and Z. Putting the z
 
 ## Fixtures
 
-A rotary or indexed Setup can list the **fixtures that turn with the part**, so that the tool rises high enough before the part turns. Add them in the **Fixtures** group of the inspector (a 3-axis Setup does not show the group), or write them in the project file or set `fixtures` from a script. The X positions are in the Setup's work frame, where X runs along the rotary axis from the work zero.
+Tell FluutCAM what holds the stock, and every toolpath of the Setup goes over it between cuts. **Calculate** and **Simulate** say when a cut would run into it. A Setup can have several fixtures:
 
-![The Fixtures group, the fixtures drawn as wire frames and the index angle dial](images/setup-fixtures.png)
+| Fixture | In | What it is |
+|---|---|---|
+| **Clamp** | every Setup | A box between two corners |
+| **Vise** | every Setup | Two jaws, on both sides of the stock |
+| **Chuck** | rotary and indexed Setups | A cylinder about the axis against the start of the stock |
+| **Tailstock** | rotary and indexed Setups | A cylinder or a cone about the axis against the end of the stock |
 
-**In the window.** The group starts with **In use** (how many fixtures, and where the list comes from), the **Add** list (Chuck, Tailstock, Clamp) and **Remove all fixtures**. Below come the fixtures in order, each with a **Remove** button and its fields, in the project unit:
+**To add one,** click **Add fixture** on the Setup tab of the ribbon, in the menu of the Setup or in its inspector, or use the **Add** list of the **Fixtures** group. It starts at a size that fits the stock. Change the numbers to match yours.
 
-- Chuck: **Diameter** and **Length**.
+![A 3-axis Setup held in a vise](images/setup-vise.png)
+
+**In the inspector.** The group starts with **In use** (how many fixtures, and where the list comes from), the **Add** list and **Remove all fixtures**. Below come the fixtures in order, each with a **Remove** button and its fields, in the project unit:
+
+- Clamp: **Min X**, **Min Y**, **Min Z** and **Max X**, **Max Y**, **Max Z**, the two corners of the box in the Setup's work frame. A new one stands against the +Y side of the stock.
+- Vise: **Opens** is the direction the jaws move in, along X or along Y. **Opening** is the distance between them; leave it empty and they close on the stock, also when you change the stock. **Jaw width**, **Jaw height** and **Jaw thickness** are the size of each jaw. **Holds** is how much of the stock's height the jaws hold, from its bottom up. A new one holds the lower 10 mm of the stock, or half its height if the stock is thin, on the two sides that are nearest to each other.
+- Chuck: **Diameter** and **Length**. A new one is three times the stock's radius wide.
 - Tailstock: **Diameter**, **Length** and **Tip diameter** (leave it empty for a plain cylinder).
-- Clamp: **Min X**, **Min Y**, **Min Z** and **Max X**, **Max Y**, **Max Z**, the two corners of the box at A = 0.
 
-A new fixture starts with a size that fits the stock and does not touch it: a chuck three times the stock's radius wide and 40 % of its length long, a tailstock the stock's radius wide, and a clamp beside the stock on the +Y side. Change the numbers to match your fixture. An entry is checked as the project file is: sizes must be above 0, the tip diameter must not be negative, and each maximum of a clamp must be above its minimum; a refused entry shows the reason under the row and changes nothing. Each add, remove and edit is one undo step.
+An entry is checked as the project file is: sizes must be above 0, the tip diameter must not be negative, and each maximum of a clamp must be above its minimum. A refused entry shows the reason under the row and changes nothing. Each add, remove and edit is one undo step.
+
+**Turns with A.** In a rotary or indexed Setup a clamp and a vise have this switch. On means that the fixture turns with the part; its position is the one at A = 0. Off means that it stands on the machine table and stays there when the part turns: a stand, or a vise beside the rotary axis. A new clamp has it on, a new vise off. A chuck and a tailstock always turn.
+
+![Fixtures of an indexed Setup, drawn as wire frames, and the index angle dial](images/setup-fixtures.png)
 
 The list is inherited as a whole. In a Setup based on another that has no list of its own, **In use** and the fixtures are muted, with "from" and the parent's name. Editing any of them, or clicking **Make a local copy**, gives the Setup its own copy; **Remove all fixtures** gives it an empty list, which overrides the parent's. **Use Top's value** (with the parent's name) under **In use** takes the parent's list back.
 
-The viewport draws the fixtures of the selected Setup as blue wire frames in the Setup's frame, at its index angle: a drum for a chuck, a cylinder or cone for a tailstock, and a box for a clamp, which turns with the part. They are drawings for orientation, not solids; you cannot pick them.
+The viewport draws the fixtures of the selected Setup as blue wire frames. They are drawings for orientation, not solids; you cannot pick them.
+
+**What the toolpaths do.** Between two cuts the tool goes over a fixture that is in its way, higher than the fixture by the toolpath's **Safety distance**, and comes straight down again. The holder and the shank count too. Every toolpath starts and ends above all the fixtures of its Setup. If the clearance height is not above them, the toolpath starts and ends higher than you set, and has a warning (`cam.fixture.clearance`).
+
+The cuts themselves do not change. If a cut, a lead or a plunge runs into a fixture, the toolpath has a warning (`cam.fixture.cut`) after **Calculate**, and **Simulate** gives an error with the place (`sim.fixture`).
+
+Before the part turns, the tool rises to the largest distance from the axis of the stock, the part and any turning fixture it can reach, or to the top of a fixture on the table if that is higher, plus the clearance offset. The tool can reach a turning fixture when the fixture lies within the stock's length, widened at both ends by the tool's radius.
 
 **In the file.** Sizes are in millimetres.
 
 ```toml
 fixtures = [
+  { kind = "vise", opens = "Y", width = 100, height = 40, thickness = 20, depth = 8 },
+  { kind = "clamp", min = [40, -35, -6], max = [55, 35, 6], turns = false },
   { kind = "chuck", diameter = 120, length = 40 },
   { kind = "tailstock", diameter = 30, length = 25, tip_diameter = 8 },
-  { kind = "clamp", min = [40, -35, -6], max = [55, 35, 6] },
 ]
 ```
 
-- A **chuck** is a cylinder about the axis against the start face of the stock (the lowest X), reaching `length` outward.
-- A **tailstock** is a cylinder, or a cone with `tip_diameter`, against the end face of the stock (the highest X). `diameter` is its width at the far end.
-- A **clamp** is a box between two corners, given at A = 0. In an indexed Setup it turns with the index angle.
+- `depth` of a vise is **Holds**. `opening` is optional: without it the jaws touch the stock.
+- `turns = false` is **Turns with A** switched off. Without `turns` a clamp or a vise turns. In a 3-axis Setup it makes no difference.
+- A chuck reaches `length` out from the lowest X of the stock, a tailstock from the highest X. `diameter` of a tailstock is its width at the far end.
 
-The tool rises to the largest distance from the axis of the stock, the part and any fixture it can reach, plus the clearance offset. The tool can reach a fixture when the fixture lies within the stock's length, widened at both ends by the tool's radius. A fixture further away, or smaller than the part, changes nothing. FluutCAM writes the list on one line when it saves the project. A Setup based on another takes the parent's list unless it has its own (an empty list, `fixtures = []`, means none). Fixtures are ignored, with a warning, in a 3-axis Setup. For an indexed or rotary Setup, **Simulate** reports a toolpath that meets a fixture anywhere along its moves (`sim.fixture`).
+FluutCAM writes the list on one line when it saves the project. An empty list, `fixtures = []`, means none, also in a Setup based on one with fixtures. A chuck and a tailstock in a 3-axis Setup are ignored, with a warning. Scripts can set `fixtures` too.
 
 ## Index angle
 

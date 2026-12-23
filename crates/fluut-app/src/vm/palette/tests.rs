@@ -96,6 +96,8 @@ fn every_command_is_listed_once() {
     assert_eq!(runs.len(), unique.len());
     // A menu of other entries is not a command of its own.
     assert!(!runs.contains(&Command::AddToolpathMenu.id()));
+    assert!(!runs.contains(&Command::AddFixtureMenu.id()));
+    assert!(runs.contains(&"setup.add_fixture:vise"));
 }
 
 #[test]
@@ -182,9 +184,9 @@ fn the_tab_and_group_names_match_too() {
     let sel = Selection::Setup("s1".into());
     // The Simulate tab holds Play or pause.
     assert!(labels(&palette(&j, &sel, "simulate pl")).contains(&"Play or pause"));
-    // The Workpiece group holds Stock and Work zero.
+    // The Workpiece group holds Stock, Work zero and the fixtures.
     let p = palette(&j, &sel, "workpiece");
-    assert_eq!(labels(&p), ["Stock", "Work zero"]);
+    assert_eq!(labels(&p), ["Stock", "Work zero", "Add clamp", "Add vise"]);
     // Toolpath types are found by "add".
     assert!(
         labels(&palette(&j, &sel, "add par"))

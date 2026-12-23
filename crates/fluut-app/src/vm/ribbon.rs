@@ -9,7 +9,7 @@
 //! saying it is coming.
 
 use super::playback::{Playback, PlaybackVm, StockColour};
-use super::setup::based_on;
+use super::setup::{FixtureKind, based_on};
 use super::shortcuts::{Chord, Keymap};
 use super::timeline::Strip;
 use super::tree;
@@ -155,6 +155,10 @@ pub enum Command {
     Detach,
     Stock,
     WorkZero,
+    /// The menu of the fixtures the current Setup can have (#129).
+    AddFixtureMenu,
+    /// Add a fixture that fits the stock to the current Setup.
+    AddFixture(FixtureKind),
     AddToolpath(ToolpathTypeId),
     CalculateSelected,
     Calculate,
@@ -289,7 +293,9 @@ impl Command {
             Command::Detach,
             Command::Stock,
             Command::WorkZero,
+            Command::AddFixtureMenu,
         ]);
+        v.extend(FixtureKind::ALL.map(Command::AddFixture));
         v.extend(ToolpathTypeId::ALL.map(Command::AddToolpath));
         v.extend([
             Command::CalculateSelected,
@@ -356,7 +362,10 @@ impl Command {
             | Command::EditMachine => &[T::Setup],
             // The project's, shown with its machine.
             Command::ChoosePost => &[T::Setup, T::Background],
-            Command::Stock | Command::WorkZero => &[T::Setup, T::Face, T::Edge, T::Background],
+            Command::Stock
+            | Command::WorkZero
+            | Command::AddFixtureMenu
+            | Command::AddFixture(_) => &[T::Setup, T::Face, T::Edge, T::Background],
             Command::Rename
             | Command::Duplicate
             | Command::MoveUp
@@ -417,6 +426,13 @@ impl Command {
             Command::Detach => "setup.detach",
             Command::Stock => "setup.stock",
             Command::WorkZero => "setup.work_zero",
+            Command::AddFixtureMenu => "setup.add_fixture_menu",
+            Command::AddFixture(k) => match k {
+                FixtureKind::Chuck => "setup.add_fixture:chuck",
+                FixtureKind::Tailstock => "setup.add_fixture:tailstock",
+                FixtureKind::Clamp => "setup.add_fixture:clamp",
+                FixtureKind::Vise => "setup.add_fixture:vise",
+            },
             Command::AddToolpath(t) => match t {
                 T::Contour2d => "toolpath.add:contour_2d",
                 T::Pocket2d => "toolpath.add:pocket_2d",
@@ -486,6 +502,9 @@ impl Command {
         if let Command::AddToolpath(t) = self {
             return tr(&format!("toolpath-type-{}", t.as_str()));
         }
+        if let Command::AddFixture(k) = self {
+            return tr(&format!("ribbon-add-{}", k.as_str()));
+        }
         tr(match self {
             Command::NewProject => "ribbon-new-project",
             Command::Open => "ribbon-open",
@@ -506,6 +525,7 @@ impl Command {
             Command::Detach => "ribbon-detach",
             Command::Stock => "ribbon-stock",
             Command::WorkZero => "ribbon-work-zero",
+            Command::AddFixtureMenu => "ribbon-add-fixture",
             Command::CalculateSelected => "ribbon-calculate-selected",
             Command::Calculate => "ribbon-calculate-all",
             Command::Simulate => "ribbon-simulate",
@@ -544,7 +564,7 @@ impl Command {
             Command::History => "ribbon-history",
             Command::RemoveToolLibrary => "ribbon-remove-tool-library",
             Command::Shortcuts => "ribbon-shortcuts",
-            Command::AddToolpath(_) => unreachable!("returned above"),
+            Command::AddToolpath(_) | Command::AddFixture(_) => unreachable!("returned above"),
         })
     }
 
@@ -571,6 +591,7 @@ impl Command {
             Command::Detach => "detach",
             Command::Stock => "stock",
             Command::WorkZero => "work-zero",
+            Command::AddFixtureMenu | Command::AddFixture(_) => "add-fixture",
             Command::AddToolpath(t) => match t {
                 T::Contour2d => "tp-contour-2d",
                 T::Pocket2d => "tp-pocket-2d",
@@ -653,12 +674,16 @@ impl Command {
     }
 
     /// A command that is only a menu of other entries and does nothing by
-    /// itself: Add toolpath (its entries are the toolpath types), Base on
-    /// (its entries are the Setups) and Post processor (the posts). A list of commands offers the entries.
+    /// itself: Add toolpath (its entries are the toolpath types), Add
+    /// fixture (the kinds of fixture), Base on (the Setups) and Post
+    /// processor (the posts). A list of commands offers the entries.
     pub fn menu_only(self) -> bool {
         matches!(
             self,
-            Command::AddToolpathMenu | Command::BaseOn | Command::ChoosePost
+            Command::AddToolpathMenu
+                | Command::AddFixtureMenu
+                | Command::BaseOn
+                | Command::ChoosePost
         )
     }
 
@@ -676,6 +701,10 @@ impl Command {
                 | Command::NewBasedOn(_)
                 | Command::BaseOn
                 | Command::Detach
+                | Command::Stock
+                | Command::WorkZero
+                | Command::AddFixtureMenu
+                | Command::AddFixture(_)
                 | Command::AddToolpath(_)
                 | Command::StepBack
                 | Command::StepForward
@@ -1074,7 +1103,10 @@ impl RibbonVm {
                     ],
                 ),
                 (GroupId::BasedOn, vec![C::BaseOn, C::Detach]),
-                (GroupId::Workpiece, vec![C::Stock, C::WorkZero]),
+                (
+                    GroupId::Workpiece,
+                    vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
+                ),
                 (
                     GroupId::Templates,
                     vec![C::NewFromTemplate, C::SaveAsTemplate],
@@ -1286,6 +1318,7 @@ impl RibbonVm {
             Command::RemoveToolLibrary => Some("why-no-library"),
             Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
             Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
+            Command::AddFixture(k) if !no_setup && !self.takes(k) => Some("why-no-rotary-axis"),
             Command::MachineAxes => Some("why-not-rotary"),
             Command::Timeline => Some("timeline-low"),
             Command::Post if !self.has_post() => Some("why-no-post"),
@@ -1302,6 +1335,8 @@ impl RibbonVm {
             | Command::Stock
             | Command::WorkZero
             | Command::EditMachine
+            | Command::AddFixtureMenu
+            | Command::AddFixture(_)
             | Command::AddToolpathMenu
             | Command::AddToolpath(_)
                 if no_setup =>
@@ -1322,6 +1357,8 @@ impl RibbonVm {
                 | Command::LibraryTools
                 | Command::LibraryPosts
                 | Command::EditMachine
+                | Command::AddFixtureMenu
+                | Command::AddFixture(_)
                 | Command::Rename
                 | Command::MoveUp
                 | Command::MoveDown
@@ -1359,6 +1396,21 @@ impl RibbonVm {
                     }
                 };
                 Some(kinds.into_iter().map(item).collect())
+            }
+            Command::AddFixtureMenu => {
+                let item = |k| {
+                    let c = Command::AddFixture(k);
+                    MenuItemVm {
+                        label: c.label(),
+                        tooltip: self.tooltip(c),
+                        enabled: self.enabled(c),
+                        checked: false,
+                        badge: None,
+                        action: MenuAction::Run(c),
+                    }
+                };
+                let kinds = FixtureKind::ALL.into_iter().filter(|k| self.takes(*k));
+                Some(kinds.map(item).collect())
             }
             Command::BaseOn => {
                 let ready = self.open && !self.busy;
@@ -1435,6 +1487,7 @@ impl RibbonVm {
                 C::CalculateSelected,
                 C::Simulate,
                 C::NewSetupBasedOn,
+                C::AddFixtureMenu,
                 C::NewFromTemplate,
                 C::SaveAsTemplate,
                 C::EditMachine,
@@ -1503,7 +1556,13 @@ impl RibbonVm {
             ],
             Target::Setup => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
-                vec![C::Stock, C::WorkZero, C::EditMachine, C::ChoosePost],
+                vec![
+                    C::Stock,
+                    C::WorkZero,
+                    C::AddFixtureMenu,
+                    C::EditMachine,
+                    C::ChoosePost,
+                ],
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
                 vec![C::NewFromTemplate, C::SaveAsTemplate],
                 vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
@@ -1523,7 +1582,7 @@ impl RibbonVm {
             ],
             Target::Face | Target::Edge => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
-                vec![C::Stock, C::WorkZero],
+                vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
                 vec![C::NewFromTemplate],
                 vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
             ],
@@ -1535,7 +1594,7 @@ impl RibbonVm {
                     C::Post,
                     C::ChoosePost,
                 ],
-                vec![C::Stock, C::WorkZero],
+                vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
                 vec![C::NewFromTemplate],
                 vec![C::ShowAllBodies],
             ],
@@ -1574,6 +1633,7 @@ impl RibbonVm {
     pub fn offered(&self, c: Command) -> bool {
         match c {
             Command::MachineAxes => self.setup_kind == Some(SetupKind::Rotary),
+            Command::AddFixture(k) => self.takes(k),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
                 Category::ALL
                     .into_iter()
@@ -1581,6 +1641,12 @@ impl RibbonVm {
             }),
             _ => true,
         }
+    }
+
+    /// Whether the current Setup can have a fixture of this kind: a chuck
+    /// and a tailstock need a rotary axis.
+    fn takes(&self, k: FixtureKind) -> bool {
+        self.setup_kind.is_none_or(|s| k.fits(s))
     }
 
     /// The commands of a context menu, with those in its submenus.
@@ -1622,6 +1688,8 @@ impl RibbonVm {
             Command::Detach => ready && self.based_on.is_some(),
             Command::Stock | Command::WorkZero => ready && self.setup.is_some(),
             // Edits, not jobs: a row can be changed while one runs.
+            Command::AddFixtureMenu => self.open && self.setup.is_some(),
+            Command::AddFixture(k) => self.open && self.setup.is_some() && self.takes(k),
             Command::Rename => self.open && self.place.is_some(),
             Command::MoveUp => self.open && self.can_move_up,
             Command::MoveDown => self.open && self.can_move_down,

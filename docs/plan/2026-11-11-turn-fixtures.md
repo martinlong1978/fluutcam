@@ -93,6 +93,6 @@ None. No reference project has `fixtures`, and with none the turn radius, the re
 
 - The Setup inspector in the window has no fixture fields (a list of tables; the inspector is being changed in parallel). Known-Limits says so.
 - Fixtures in rotary Setups are not simulated (rotary Setups are not simulated at all).
-- A machine-level fixture, and fixtures that do not turn with A, are not modelled.
+- A machine-level fixture is not modelled. (Fixtures that do not turn with A, vises, and fixtures in 3-axis Setups came with #129, 2026-12-23: spec 03 §3.9.8, D08 §7.)
 - The X range is the stock's widened by the largest tool radius, not the X range of the actual toolpath results; a tool that never goes near the stock's end still counts the fixture at that end.
 - `sim.fixture` checks a box as its bounding box. (It checked arcs and helices at their ends only until #129, 2026-12-22.)

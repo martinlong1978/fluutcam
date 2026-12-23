@@ -2,9 +2,11 @@
 
 //! The fixture check over the whole length of a move (#129).
 
+use super::super::Held;
 use super::*;
-use fluut_geom::{Point3, UnitVec3, Vec3};
+use fluut_geom::{Aabb3, Point3, UnitVec3, Vec3};
 use fluut_model::params::Num;
+use fluut_model::project::Fixture;
 use fluut_path::{
     AxisPos, CycleKind, CycleParams, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment,
 };
@@ -32,13 +34,29 @@ fn line(a: AxisPos, b: AxisPos) -> Segment {
 
 /// A clamp in W, with corners `min` and `max`.
 fn clamp(min: [f64; 3], max: [f64; 3]) -> FixtureShape {
-    FixtureShape::of(&fixture(min, max), (0.0, 100.0), 0.0)
+    shape(&fixture(min, max), 0.0)
+}
+
+/// The shape of `f`, which has one, on an axis with the stock from x = 0 to
+/// 80, at the index angle `deg`.
+fn shape(f: &Fixture, deg: f64) -> FixtureShape {
+    let stock = Aabb3 {
+        min: Point3::new(0.0, -20.0, -20.0),
+        max: Point3::new(80.0, 20.0, 20.0),
+    };
+    let held = Held {
+        index_deg: deg,
+        axis: true,
+        ..Held::flat(stock)
+    };
+    FixtureShape::of(f, &held).remove(0)
 }
 
 fn fixture(min: [f64; 3], max: [f64; 3]) -> Fixture {
     Fixture::Clamp {
         min: min.map(Num::float),
         max: max.map(Num::float),
+        turns: true,
     }
 }
 
@@ -94,7 +112,7 @@ fn place(d: &Diagnostic) -> [f64; 3] {
 }
 
 fn fixed(shapes: &[FixtureShape], s: Segment, a: &Assembly) -> Option<Diagnostic> {
-    finding(shapes, &path(s), a, None).map(|n| n.diagnostic)
+    finding(shapes, &path(s), a, false).map(|h| h.note().diagnostic)
 }
 
 #[test]
@@ -149,7 +167,7 @@ fn the_middle_of_an_arc_meets_a_chuck() {
         diameter: Num::float(80.0),
         length: Num::float(20.0),
     };
-    let c = FixtureShape::of(&chuck, (0.0, 100.0), 0.0);
+    let c = shape(&chuck, 0.0);
     let s = |x: f64| arc([x, -30.0, 5.0], [x, 0.0, 5.0], UnitVec3::Z, -PI, 0.0);
     let d = fixed(std::slice::from_ref(&c), s(32.0), &cutter()).expect("a hit");
     assert!(d.message.contains("chuck"), "{}", d.message);
@@ -225,24 +243,23 @@ fn a_turn_brings_the_corner_of_a_clamp_up_between_two_angles() {
     // mm below it.
     let (s, c) = libm::sincos(1f64.to_radians());
     let (y, z) = (50.0 * s, 50.0 * c);
-    let fx = [fixture([40.0, y - 5.0, -10.0], [60.0, y, z])];
-    let turning = Some((&fx[..], (0.0, 100.0)));
+    let fx = fixture([40.0, y - 5.0, -10.0], [60.0, y, z]);
     let turn = |z: f64, x: f64| {
         path(line(
             turned([50.0, 0.0, z], 0.0),
             turned([50.0 + x, 0.0, z], 2.0),
         ))
     };
-    let shapes = [FixtureShape::of(&fx[0], (0.0, 100.0), 0.0)];
+    let shapes = [shape(&fx, 0.0)];
     for x in [0.0, 0.5] {
-        let d = finding(&shapes, &turn(49.996, x), &cutter(), turning);
+        let d = finding(&shapes, &turn(49.996, x), &cutter(), true);
         // They meet first where the corner comes up to the tip. The place is
         // the tip on the part at A = 0: turned back by that A.
-        let at = d.unwrap().place.unwrap();
+        let at = d.unwrap().place;
         let (s, c) = libm::sincos(1f64.to_radians() - libm::acos(49.996 / 50.0));
         let off = (at[1] - 49.996 * s, at[2] - 49.996 * c);
         assert!(off.0.abs() < 0.06 && off.1.abs() < 1e-3, "{at:?}");
-        assert!(finding(&shapes, &turn(50.002, x), &cutter(), turning).is_none());
+        assert!(finding(&shapes, &turn(50.002, x), &cutter(), true).is_none());
     }
     // The same on an arc that turns A.
     let mut s = arc(
@@ -256,7 +273,7 @@ fn a_turn_brings_the_corner_of_a_clamp_up_between_two_angles() {
         a.a = Some(0.0);
         b.a = Some(2.0);
     }
-    assert!(finding(&shapes, &path(s), &cutter(), turning).is_some());
+    assert!(finding(&shapes, &path(s), &cutter(), true).is_some());
 }
 
 #[test]
@@ -359,8 +376,7 @@ fn no_hit_is_missed_and_none_is_invented() {
             holder: Some((8.0, 25.0, 50.0)),
             ..Assembly::bare(Tool::flat(1.5))
         };
-        let stock_x = (0.0, 80.0);
-        let shapes = |deg: f64| fx.clone().map(|f| FixtureShape::of(&f, stock_x, deg));
+        let shapes = |deg: f64| fx.clone().map(|f| shape(&f, deg));
         // `grow` mm more on every side of the tool.
         let sampled = |grow: f64| {
             const N: usize = 4000;
@@ -395,8 +411,7 @@ fn no_hit_is_missed_and_none_is_invented() {
                 })
             })
         };
-        let turning = turn.then_some((&fx[..], stock_x));
-        let found = finding(&shapes(0.0), &path(s.clone()), &tool, turning).is_some();
+        let found = finding(&shapes(0.0), &path(s.clone()), &tool, turn).is_some();
         if sampled(0.0) {
             assert!(found, "{k}: a hit is missed: {s:?} {fx:?}");
             hits += 1;

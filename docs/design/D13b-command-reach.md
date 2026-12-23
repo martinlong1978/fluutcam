@@ -24,7 +24,7 @@ This page lists every command and where it can be reached. `Y` means reachable; 
 | Tool | Tool combo in the toolpath inspector; tool libraries list | Row under "Tool libraries" | No | Tool combo |
 | Post | Post combo in the Post stage of the ribbon | None | No | None |
 | Machine | Machines window | None | No | Machine combo in the Setup editor |
-| Fixture | Not an object yet: the project has no fixture type | - | - | - |
+| Fixture | Not selectable (#56): a row block of its Setup's inspector | - | - | The Fixtures group of the Setup |
 | Viewport background | Right-click empty space | - | Menu | - |
 
 ## 2. Commands, as audited
@@ -53,6 +53,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 | New Setup based on this (kind) | Setup | Setup / New Setup | Browser | Y | - | none (#26) |
 | Base on…, Detach from parent | Setup | Setup / Based on | Browser | Based on row; Detach not offered | - | gap, filled (§5) inspector Detach (the Based on row is a different control) |
 | Stock, Work zero | Setup | Setup / Workpiece | - | The rows themselves | - | gap, filled (§5) Setup menu |
+| Add fixture (chuck, tailstock, clamp, vise) | Setup | Setup / Workpiece | Browser, viewport | Y, and the group's Add list | - | none (#129) |
 | Edit machine… | Setup | Library / Machines (opens at no Setup) | Browser | Machine combo only | - | gap, filled (§5) ribbon Setup stage and inspector |
 | Rename | Setup | - | Browser | - | F2, double-click | gap, filled (§5) ribbon, inspector |
 | Move up, Move down | Setup | - | Browser | - | drag | gap, filled (§5) ribbon, inspector |
@@ -143,7 +144,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 
 - Add a toolpath from a picked face, and selecting edges on their own.
 - Tool libraries, tools and posts as selectable objects with their own menus and inspectors.
-- Fixtures: there is no fixture object in the project yet.
+- Fixtures: not selectable objects yet (#56).
 - A Library stage that lists Tools and Posts (greyed out in the ribbon today).
 
 ## 5. What changed
@@ -168,4 +169,10 @@ Left as follow-ups (features, not wiring): add a toolpath from a picked face; se
 - **Model.** `Selection::Model`: the Browser's Model row selects it, and it has an inspector.
 - **Tool libraries.** `Selection::ToolLibrary` and `Target::ToolLibrary`, with `Command::RemoveToolLibrary`. Tools and posts are selected in their own windows, whose rows now have menus with the buttons of their panes.
 - **Move up, Move down, Detach** are in the inspector: they change the object.
-- **Still open:** fixtures as objects, which waits for #56.
+- **Add fixture (#129).** `Command::AddFixtureMenu` is a menu of the `Command::AddFixture(kind)` the
+  Setup can have (a 3-axis Setup has clamps and vises only), in the Setup stage's Workpiece group, on
+  the menus of the Setup, a face, an edge and the background, and in the Setup's inspector; the
+  palette and the keyboard shortcuts list the kinds. It is the same edit as the **Add** list of the
+  Fixtures group, `fixtures.add` through `Change::Setup`, and shows that group. Workpiece is a column
+  of small buttons now, so that the stage is no wider.
+- **Still open:** fixtures as objects (select, drag, a menu of their own), which waits for #56.

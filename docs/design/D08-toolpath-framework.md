@@ -417,13 +417,36 @@ retract is in the post, not in the results: the toolpaths and their cache keys d
 the next Setup. The machine's Z travel limits the spindle gauge line, not the tip (spec 02
 §2.3, 2026-11-03): when the turn height + the gauge length of the tool in the spindle
 (overall length + holder length) is above the travel the post fails
-(`setup.clearance.index_travel`). Fixtures that turn with A (spec 03 §3.9.8: chuck, tailstock, clamps) count in the turn radius
+(`setup.clearance.index_travel`). Fixtures that turn with A (spec 03 §3.9.8: chuck, tailstock, clamps, vises) count in the turn radius
 over the X range the tools of the Setup reach: the stock's range widened by the largest cutter
 radius (`SetupFrame::turn_radius_reaching`). The session passes that reach; the frame's own
 `turn_radius` uses the stock's range alone. A fixture beyond the range, or smaller than the part,
 changes nothing. In
 a rotary Setup A turns on rapids at the clearance cylinder, which the post cannot change, so a
 clearance cylinder not larger than the turn radius is refused (`setup.clearance.index_unsafe`).
+A fixture that does not turn (`turns = false`) is not in the turn radius; the turn clearance is the
+offset above its top where that is higher.
+
+**Moves between cuts over the fixtures (2026-12-23, #129).** Code: `fluut-core`, `fixture::clear`, a
+pass over the finished result of any toolpath type in any Setup kind, so that no strategy knows of
+fixtures. The result it changes is the one that is cached, simulated and posted.
+- *Raised.* Rapids, retracts and stay-down links that go sideways. Those that follow each other are
+  one way. When the tool (cutter, shank from the flute length up, holder) would meet a fixture on it,
+  the whole way is made at one height, the toolpath's `safety_distance` above every fixture under it,
+  between a move straight up and one straight down. X, Y and A stay as they are and Z only grows, so
+  what was clear of the model and the stock still is.
+- *How near.* A rapid keeps the safety distance beside a fixture too. A link follows the wall that was
+  just cut, so it is raised only when it would meet the fixture. It comes down at the rapid rate to
+  the safety distance above the stock top, and at the plunge feed from there.
+- *Ends.* A toolpath starts and ends at least the safety distance above the highest fixture of the
+  Setup: what comes before and after it goes from there. Where the toolpath's clearance height is not
+  above the fixtures that stand still, the user gets the warning `cam.fixture.clearance`. It is no
+  error, since the toolpath is safe.
+- *Kept.* Cuts, ramps, leads, plunges and drilling cycles. `fixture::check` (D11 §5) then goes over
+  the result, and a hit is the warning `cam.fixture.cut`. It is a warning here because a post refuses
+  a project with errors and the check errs towards a hit; Simulate reports the same hit as an error.
+- *Shapes.* A fixture counts as an upright block: its box, or for one that turns about the axis in a
+  rotary Setup, its largest radius to both sides and up at every A.
 
 ## 7.1 Machinable region at a level
 

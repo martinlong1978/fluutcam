@@ -9,7 +9,7 @@
 //! an `indexed` Setup about X. The frame is built from the resolved Setup, so inherited
 //! fields count (D06 §2).
 
-use crate::fixture::{self, FixtureShape};
+use crate::fixture::{self, FixtureShape, Held};
 use fluut_cam::RotaryInfo;
 use fluut_cam::geometry::{EdgeRef, SetupBody, SetupGeometry};
 use fluut_cam::stock::{LayeredStock, sin_cos_deg};
@@ -44,11 +44,13 @@ pub struct SetupFrame {
     /// it, at any moment (spec 03 §3.9.5). A tool that reaches beyond the
     /// stock's ends sees more fixtures: see [`SetupFrame::turn_radius_reaching`].
     pub turn_radius: Option<f64>,
-    /// The turn radius + the clearance offset: the Z in W the tool rises
-    /// to before A turns.
+    /// The turn radius, or the top of a higher fixture that does not turn,
+    /// + the clearance offset: the Z in W the tool rises to before A turns.
     pub turn_clearance: Option<f64>,
-    /// The Setup's fixtures that turn with A, in W (spec 03 §3.9.8).
+    /// The Setup's fixtures, in W (spec 03 §3.9.8).
     pub fixtures: Vec<FixtureShape>,
+    /// How the fixtures lie by the stock, to draw them.
+    pub held: Held,
     /// The turn radius without fixtures.
     turn_base: Option<f64>,
     /// The clearance offset added to the turn radius.
@@ -303,6 +305,8 @@ impl SetupFrame {
             min: stock.min + shift,
             max: stock.max + shift,
         };
+        let held = Held::flat(stock);
+        let fixtures = fixture_shapes(s, &held);
         let offset = s
             .clearance
             .as_ref()
@@ -325,7 +329,8 @@ impl SetupFrame {
             model,
             turn_radius: None,
             turn_clearance: None,
-            fixtures: Vec::new(),
+            fixtures,
+            held,
             turn_base: None,
             turn_offset: 0.0,
             rotary: None,
@@ -345,11 +350,11 @@ impl SetupFrame {
     }
 
     /// The turn clearance when the tool reaches `reach` mm beyond the
-    /// stock's ends: [`SetupFrame::turn_radius_reaching`] + the clearance
-    /// offset.
+    /// stock's ends: [`SetupFrame::turn_radius_reaching`], or the top of a
+    /// higher fixture that does not turn, + the clearance offset.
     pub fn turn_clearance_reaching(&self, reach: f64) -> Option<f64> {
         self.turn_radius_reaching(reach)
-            .map(|r| r + self.turn_offset)
+            .map(|r| over_still(&self.fixtures, r) + self.turn_offset)
     }
 
     /// The Setup stock as in-process stock, before any toolpath (D08 §7):
@@ -518,14 +523,17 @@ fn box_radius(b: &Aabb3) -> f64 {
     (y * y + z * z).sqrt()
 }
 
-/// The Setup's fixtures in W for a stock spanning `stock_x`, turned by the
-/// index angle `index_deg` (0 for a rotary Setup). Fixtures fixed to the
-/// table outside the rotary do not turn and do not belong here.
-fn fixture_shapes(s: &ResolvedSetup, stock_x: (f64, f64), index_deg: f64) -> Vec<FixtureShape> {
+/// The Setup's fixtures in W, for the stock as it is `held`.
+fn fixture_shapes(s: &ResolvedSetup, held: &Held) -> Vec<FixtureShape> {
     s.fixtures
         .iter()
-        .map(|f| FixtureShape::of(f, stock_x, index_deg))
+        .flat_map(|f| FixtureShape::of(f, held))
         .collect()
+}
+
+/// The turn radius `r`, or the top of a higher fixture that stands still.
+fn over_still(fixtures: &[FixtureShape], r: f64) -> f64 {
+    fixture::still_top(fixtures).map_or(r, |top| r.max(top))
 }
 
 /// The Setup's clearance offset: the plane's, else the default.
@@ -648,7 +656,15 @@ fn rotary_frame(
     };
     let (x0, x1) = (x0 - zx, x1 - zx);
     // Fixtures turning with A sweep the same cylinder between Setups.
-    let fixtures = fixture_shapes(s, (x0, x1), 0.0);
+    let stock = Aabb3 {
+        min: Point3::new(x0, -radius, -radius),
+        max: Point3::new(x1, radius, radius),
+    };
+    let held = Held {
+        axis: true,
+        ..Held::flat(stock)
+    };
+    let fixtures = fixture_shapes(s, &held);
     let base = radius.max(model_r.1);
     let turn = fixture::radius_within(&fixtures, x0, x1).map_or(base, |f| base.max(f));
     // A turns on the rapids at the clearance cylinder (spec 03 §3.9.2).
@@ -666,15 +682,13 @@ fn rotary_frame(
     Ok(SetupFrame {
         to_work,
         geometry,
-        stock: Aabb3 {
-            min: Point3::new(x0, -radius, -radius),
-            max: Point3::new(x1, radius, radius),
-        },
+        stock,
         model,
         clearance,
         turn_radius: Some(turn),
-        turn_clearance: Some(turn + clearance_offset(s)),
+        turn_clearance: Some(over_still(&fixtures, turn) + clearance_offset(s)),
         fixtures,
+        held,
         turn_base: Some(base),
         turn_offset: clearance_offset(s),
         rotary: Some(RotaryFrame {
@@ -773,7 +787,13 @@ fn indexed_frame(
     let turn_radius = cylinder
         .unwrap_or_else(|| box_radius(&at_zero))
         .max(box_radius(mb));
-    let fixtures = fixture_shapes(s, (stock.min.x(), stock.max.x()), s.index_angle);
+    let held = Held {
+        at_zero,
+        stock,
+        index_deg: s.index_angle,
+        axis: true,
+    };
+    let fixtures = fixture_shapes(s, &held);
     let base = turn_radius;
     let turn_radius = fixture::radius_within(&fixtures, stock.min.x(), stock.max.x())
         .map_or(base, |f| base.max(f));
@@ -784,8 +804,9 @@ fn indexed_frame(
         model,
         clearance,
         turn_radius: Some(turn_radius),
-        turn_clearance: Some(turn_radius + clearance_offset(s)),
+        turn_clearance: Some(over_still(&fixtures, turn_radius) + clearance_offset(s)),
         fixtures,
+        held,
         turn_base: Some(base),
         turn_offset: clearance_offset(s),
         rotary: None,

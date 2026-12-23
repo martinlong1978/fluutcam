@@ -62,6 +62,7 @@ orientation = { rotary_axis = { face = "f-12" }, a_zero_toward = "+Z" }   # 03 ย
 stock       = { kind = "cylinder", radius = 26, length = 120 }
 zero        = { x = "stock_left" }             # Y, Z fixed on rotary axis for rotary/indexed
 clearance   = { kind = "cylinder", radius = 35 }
+fixtures    = [{ kind = "chuck", diameter = 80, length = 40 }]   # what holds the stock (03 ยง3.9.8)
 
   [[setup.toolpath]]
   id   = "t1"
