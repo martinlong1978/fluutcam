@@ -124,6 +124,7 @@ Built (2026-11-01, [plan](../plan/2026-11-01-medial-axis-engrave.md)):
 - Corner branches are cut back while the material they alone remove is thinner than the tolerance: ρ·(1 / cos(φ/2) − 1), where φ is the angle between the two feet. This drops the long branches of nearly flat corners in fitted curves.
 - The exact axis reaches every convex corner. So corner sharpening applies to flat areas: it adds the branches from a flat area's edge to a convex corner.
 - Step-down levels stop at the deepest point of the path.
+- The depth follows from the clearance, so a wrong clearance would cut into the walls. After sampling, every piece of the path is checked against the boundary segments alone (`region::medial::overcut`). More than about `machining_tolerance` past the edge is the error `cam.engrave.medial_axis`, and no path.
 
 ### 2.7 `chamfer_2d`
 

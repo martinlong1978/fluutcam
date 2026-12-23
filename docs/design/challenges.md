@@ -452,6 +452,29 @@ Time, best of 5 runs on one thread (`cargo run -p fluut-cam --example medial_axi
 
 Text grows linearly. The badge grows faster, because its sites are dense and many lie near each empty disc. The edges are exact. Only `engrave` samples them, within `machining_tolerance / 4` in X, Y and depth.
 
+**Corrected (2026-12-23, issue #133).** Long random runs against brute-force distances found wrong axes. The clearance came out too large on some branches, so `engrave` cut too deep; other shapes were left uncut, or the calculation did not end. There were two kinds of cause:
+- *Steps left out.* A site touched a vertex within one tolerance, but events nearer to the start of an edge than four tolerances were ignored. When a foot left its site in that range, the edge went on with the wrong pair of sites. A seed at the centre of a round end made no edges at all. An edge now goes on to the next site first and starts where that bisector starts, and seeds keep away from arc centres.
+- *Lost digits.* The equations of three sites lost all digits with nearly straight arcs (r² of a radius of 1e6). They are now scaled to coefficients of about 1 and taken relative to the smallest circle nearby. At a corner that turns by θ a rounding error ε moves a branch by about ε / θ², so with the nearly tangent joints of a drawing with rounded numbers no edge could be followed. Branches that would add less than 2e-7 of the size are now left out, and steep ones are evaluated from the chord.
+
+Tolerances, as fractions of the region's size: distances within 1e-9 are equal; boundary details and branches below 2e-7 are left out, so the clearance is right to about that. Edges are also matched to the vertex they reach by their sites and not only by direction.
+
+A detail left out at the tip of a thin slit can make its two sides cross. The angle at such a joint is therefore taken from the boundary as drawn: it decides whether the joint is the tip of a slit, which is a site, or of a spike, which is not.
+
+Two checks do not use the axis code:
+- `brute_tests` compares the clearance along every edge with the distance to every segment, checks that the discs cover the region, and counts the cycles. It has seven kinds of random shapes, among them shapes with whole-number sizes, near-touching holes, very short edges, and drawings with rounded numbers. A few of each kind run in CI. `many_random_shapes` is the long run (`cargo test --release -p fluut-cam --lib many_random_shapes -- --ignored`).
+- `overcut` checks the sampled path of every `engrave` toolpath against the boundary, and the toolpath gives an error instead of a path that cuts past the edge.
+
+The same runs found two faults in `engrave` itself, both small. Beside a neck narrower than the tip, the move from depth 0 to the next sample was up to 0.09 mm too deep in the middle (with a tip of 0.2 mm; the error is less than the tip radius); the path now has a point where the clearance passes the tip radius. A shape exactly as wide as the V at `max_depth` could be taken for a flat area by rounding, and stayed uncut.
+
+Times before and after, the best of 3 runs of the example above on one desktop computer in use:
+
+| Shape | Before | After |
+|---|---|---|
+| Text, 1 group | 0.28 ms | 0.35 ms |
+| Text, 40 groups | 42 ms | 62 ms |
+| Scalloped badge, 300 arcs | 14 ms | 30 ms |
+| Scalloped badge, 1 500 arcs | 586 ms | 809 ms |
+
 ### CH-18 Scallop variable-distance offsetting
 
 **Problem.** Constant 3-D stepover needs a 2-D offset whose distance varies with slope. The

@@ -18,20 +18,36 @@
 //! leaves its site (the edge goes on with the next site), or at a convex
 //! corner (a leaf with clearance 0).
 
+mod overcut;
 mod site;
 
+pub use overcut::overcut;
 pub use site::{Geom, dir, equidistant, equidistant_where};
 
-use super::{Region2, Seg2};
+use super::{Loop2, Region2, Seg2};
 use crate::path2::seg_tangent;
 use fluut_geom::{Point2, Vec2};
 use std::collections::{BTreeMap, VecDeque};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use std::fmt;
 
 /// Joints that turn by less than this (radians) are tangent: no branch
-/// starts there and no point site is made.
-const TANGENT: f64 = 1e-9;
+/// starts there and no point site is made. What a branch into such a
+/// corner would add is thinner than a rounding error.
+const TANGENT: f64 = 0.5 * site::ASIDE;
+
+/// Distances within this fraction of the region's size are equal.
+///
+/// Where the feet of a vertex are close together, points up to about
+/// √`TOL` of the size away still have equal distances to a fourth site, so
+/// a large value joins vertices that are apart.
+const TOL: f64 = 1e-9;
+
+/// Details of the boundary below this fraction of the region's size are
+/// left out, and so are branches that would add less. The foot of a point
+/// on two sites this far apart is known to about 1e-16 / `DETAIL` of the
+/// size, which must be less than `TOL`.
+const DETAIL: f64 = 2e-7;
 
 /// Intervals an edge is split into for the search of third sites.
 const SPANS: usize = 16;
@@ -47,6 +63,10 @@ pub struct Site {
     /// corner.
     pub next: Option<usize>,
     pub prev: Option<usize>,
+    /// The next site beyond a convex corner.
+    pub corner: Option<usize>,
+    /// The site before a convex corner at the start.
+    pub start: Option<usize>,
     /// `(min, max)` corners of the site's bounding box.
     pub bbox: (Point2, Point2),
 }
@@ -63,13 +83,16 @@ pub struct Node {
 }
 
 /// An edge: the points at equal distance from sites `left` and `right`
-/// whose foot on `right` has a parameter in `[u0, u1]`.
+/// whose foot on `right` has a parameter in `[u0, u1]`. On a `steep` edge
+/// that foot hardly moves, and a parameter stands for the same fraction of
+/// the way between the nodes instead.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Edge {
     pub left: usize,
     pub right: usize,
     pub u0: f64,
     pub u1: f64,
+    pub steep: bool,
     /// Nodes at `u0` and `u1`.
     pub a: usize,
     pub b: usize,
@@ -103,16 +126,23 @@ impl fmt::Display for MedialError {
 /// The medial axis of a region.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MedialAxis {
+    /// The sites, in coordinates relative to `origin`.
     pub sites: Vec<Site>,
+    /// The middle of the region. Far from it the calculation would lose
+    /// digits.
+    pub origin: Vec2,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     /// Distance tolerance used by the trace.
     pub tol: f64,
+    /// Smaller details of the boundary are left out. The clearance is off
+    /// by up to this near them.
+    pub detail: f64,
 }
 
 impl MedialAxis {
-    /// The point of edge `e` whose foot on its right site is at `u`, and
-    /// its clearance radius. The ends are the nodes, bit for bit.
+    /// The point of edge `e` at parameter `u` (see [`Edge`]) and its
+    /// clearance radius. The ends are the nodes, bit for bit.
     pub fn eval(&self, e: &Edge, u: f64) -> (Point2, f64) {
         if u == e.u0 {
             let n = &self.nodes[e.a];
@@ -122,35 +152,40 @@ impl MedialAxis {
             let n = &self.nodes[e.b];
             return (n.p, n.radius);
         }
+        let (p, rho) = self.eval_inside(e, u);
+        (p + self.origin, rho.max(0.0))
+    }
+
+    /// [`MedialAxis::eval`] between the nodes, relative to `origin`.
+    fn eval_inside(&self, e: &Edge, u: f64) -> (Point2, f64) {
+        let f = (u - e.u0) / (e.u1 - e.u0);
+        let (a, b) = (&self.nodes[e.a], &self.nodes[e.b]);
+        let pa = a.p + self.origin * -1.0;
+        let on_chord = pa + (b.p - a.p) * f;
+        let mid = (on_chord, a.radius + (b.radius - a.radius) * f);
         let r = &self.sites[e.right].geom;
         let l = &self.sites[e.left].geom;
         if let (Geom::Line { .. }, Geom::Line { .. }) = (l, r) {
             // Point and radius are affine in u: interpolate the nodes,
             // which is exact and stays accurate between nearly parallel
             // lines.
-            let f = (u - e.u0) / (e.u1 - e.u0);
-            let (a, b) = (&self.nodes[e.a], &self.nodes[e.b]);
-            return (a.p + (b.p - a.p) * f, a.radius + (b.radius - a.radius) * f);
+            return mid;
         }
-        match r.bisector_at(l, u, f64::INFINITY) {
-            Some((p, rho)) => (p, rho.max(0.0)),
-            None => {
-                // Not reached on a traced edge; interpolate the ends.
-                let f = (u - e.u0) / (e.u1 - e.u0);
-                let (a, b) = (&self.nodes[e.a], &self.nodes[e.b]);
-                (a.p + (b.p - a.p) * f, a.radius + (b.radius - a.radius) * f)
-            }
+        if e.steep {
+            return site::onto_bisector(l, r, on_chord);
         }
+        // There is always a point on a traced edge.
+        r.bisector_at(l, u, f64::INFINITY).unwrap_or(mid)
     }
 
     /// The feet of the point at `u` on the left and right sites.
     pub fn feet(&self, e: &Edge, u: f64) -> (Point2, Point2) {
-        let (p, _) = self.eval(e, u);
+        let p = self.eval(e, u).0 + self.origin * -1.0;
         let l = &self.sites[e.left].geom;
         let r = &self.sites[e.right].geom;
         let ul = l.param(p).clamp(0.0, l.len());
-        let ur = u.clamp(0.0, r.len());
-        (l.foot(ul), r.foot(ur))
+        let ur = if e.steep { r.param(p) } else { u }.clamp(0.0, r.len());
+        (l.foot(ul) + self.origin, r.foot(ur) + self.origin)
     }
 
     /// The kind of curve edge `e` lies on.
@@ -237,15 +272,23 @@ pub fn medial_axis_monitored(
         region.bbox()
     };
     let scale = (hi.x() - lo.x()).max(hi.y() - lo.y()).max(1.0);
-    let tol = 1e-8 * scale;
-    let sites = build_sites(region, tol);
-    let mut t = Tracer::new(sites, region.loops.len(), lo, hi, tol);
+    let (tol, detail) = (TOL * scale, DETAIL * scale);
+    let mid = lo + (hi - lo) * 0.5;
+    let origin = Vec2::new(mid.x(), mid.y());
+    let (lo, hi) = (lo + origin * -1.0, hi + origin * -1.0);
+    let sites = build_sites(&region.translated(origin * -1.0), detail);
+    let mut t = Tracer::new(sites, region.loops.len(), lo, hi, tol, detail);
     t.run(mon)?;
+    for n in &mut t.nodes {
+        n.p = n.p + origin;
+    }
     Ok(MedialAxis {
         sites: t.sites,
+        origin,
         nodes: t.nodes,
         edges: t.edges,
         tol,
+        detail,
     })
 }
 
@@ -259,12 +302,79 @@ fn left(v: Vec2) -> Vec2 {
     Vec2::new(-v.y(), v.x())
 }
 
+/// The segments of a loop without details smaller than `detail`: vertices
+/// nearer than that to the one before are left out, and arcs that stand
+/// off their chord by less than half of it become the chord. Both would
+/// give sites whose bisectors cannot be computed to the tolerance of the
+/// trace: the feet of a point on two very short sites are the same within
+/// rounding, and the centre of a very flat arc is too far away.
+///
+/// With each segment comes the angle by which the boundary turns at its
+/// start, the details left out there included. It tells the tip of a thin
+/// spike of the region from the tip of a slit in it: without the detail at
+/// the tip the sides can cross.
+fn clean(l: &Loop2, detail: f64) -> Vec<(Seg2, f64)> {
+    let mut out: Vec<(Seg2, f64)> = Vec::with_capacity(l.verts.len());
+    // The segment before, as drawn.
+    let mut before: Option<Seg2> = None;
+    // Whether the last segment is too short to end at a vertex.
+    let mut short = false;
+    for s in l.segs() {
+        let chord = s.a.distance(s.b);
+        // The largest extent of an arc over a half circle is its diameter.
+        let b = s.bulge.abs().max(1.0);
+        let is_short = |s: &Seg2| s.a.distance(s.b) * (0.5 * (b + 1.0 / b)) <= detail;
+        let s = if 0.5 * s.bulge.abs() * chord <= 0.5 * detail {
+            Seg2 { bulge: 0.0, ..s }
+        } else {
+            s
+        };
+        if chord == 0.0 {
+            continue;
+        }
+        let turn = before.map_or(0.0, |q| turn_between(&q, &s));
+        before = Some(s);
+        match out.last_mut() {
+            Some((q, sum)) if short => {
+                *q = Seg2 { a: q.a, ..s };
+                *sum += turn;
+                short = is_short(q);
+            }
+            _ => {
+                short = is_short(&s);
+                out.push((s, turn));
+            }
+        }
+    }
+    // A short rest goes to the segment before it.
+    let mut rest = 0.0;
+    if short
+        && let Some((q, sum)) = out.pop()
+        && let Some((p, _)) = out.last_mut()
+    {
+        p.b = q.b;
+        rest = sum;
+    }
+    let first = l.segs().find(|s| s.a != s.b);
+    if let (Some(q), Some(s), Some(o)) = (before, first, out.first_mut()) {
+        o.1 += rest + turn_between(&q, &s);
+    }
+    out
+}
+
+/// The angle from the direction at the end of `a` to that at the start of
+/// `b`, positive to the left.
+fn turn_between(a: &Seg2, b: &Seg2) -> f64 {
+    let (t_in, t_out) = (seg_tangent(a, 1.0), seg_tangent(b, 0.0));
+    libm::atan2(t_in.perp_dot(t_out), t_in.dot(t_out))
+}
+
 /// Sites of every loop, in boundary order: for each segment, the reflex
 /// point at its start (if any), then the segment.
-fn build_sites(region: &Region2, tol: f64) -> Vec<Site> {
+fn build_sites(region: &Region2, detail: f64) -> Vec<Site> {
     let mut out: Vec<Site> = Vec::new();
     for (li, l) in region.loops.iter().enumerate() {
-        let segs: Vec<Seg2> = l.segs().filter(|s| s.a.distance(s.b) > tol).collect();
+        let segs = clean(l, detail);
         let n = segs.len();
         if n == 0 {
             continue;
@@ -274,11 +384,15 @@ fn build_sites(region: &Region2, tol: f64) -> Vec<Site> {
         let mut joint_site: Vec<Option<usize>> = Vec::with_capacity(n);
         let mut tangent = Vec::with_capacity(n);
         for i in 0..n {
-            let prev = &segs[(i + n - 1) % n];
-            let s = &segs[i];
+            let prev = &segs[(i + n - 1) % n].0;
+            let (s, drawn) = &segs[i];
             let t_in = seg_tangent(prev, 1.0);
-            let t_out = seg_tangent(s, 0.0);
-            let turn = libm::atan2(t_in.perp_dot(t_out), t_in.dot(t_out));
+            let turn = match turn_between(prev, s) {
+                // Folded back: see `clean`.
+                t if t > 0.75 * PI && *drawn < 0.0 => t - TAU,
+                t if t < -0.75 * PI && *drawn > 0.0 => t + TAU,
+                t => t,
+            };
             tangent.push(turn.abs() <= TANGENT);
             if turn < -TANGENT {
                 let nin = left(t_in);
@@ -292,6 +406,8 @@ fn build_sites(region: &Region2, tol: f64) -> Vec<Site> {
                     loop_ix: li,
                     next: None,
                     prev: None,
+                    corner: None,
+                    start: None,
                     bbox: (s.a, s.a),
                 });
                 joint_site.push(Some(out.len() - 1));
@@ -320,6 +436,8 @@ fn build_sites(region: &Region2, tol: f64) -> Vec<Site> {
                 loop_ix: li,
                 next: None,
                 prev: None,
+                corner: None,
+                start: None,
                 bbox: bbox_of(s),
             });
             seg_site.push(out.len() - 1);
@@ -335,6 +453,9 @@ fn build_sites(region: &Region2, tol: f64) -> Vec<Site> {
             } else if tangent[i] {
                 out[a].next = Some(b);
                 out[b].prev = Some(a);
+            } else {
+                out[a].corner = Some(b);
+                out[b].start = Some(a);
             }
         }
     }
@@ -352,8 +473,8 @@ struct Grid {
 }
 
 impl Grid {
-    fn new(sites: &[Site], lo: Point2, hi: Point2) -> Grid {
-        let n = sites.len().max(1);
+    fn new(boxes: impl ExactSizeIterator<Item = (Point2, Point2)>, lo: Point2, hi: Point2) -> Grid {
+        let n = boxes.len().max(1);
         let k = ((n as f64).sqrt().ceil() as usize).clamp(1, 256);
         let span = (hi.x() - lo.x()).max(hi.y() - lo.y()).max(1e-9);
         let cell = span / k as f64 * (1.0 + 1e-9);
@@ -364,8 +485,8 @@ impl Grid {
             ny: k,
             cells: vec![Vec::new(); k * k],
         };
-        for (i, s) in sites.iter().enumerate() {
-            let (x0, y0, x1, y1) = g.range(s.bbox.0, s.bbox.1);
+        for (i, b) in boxes.enumerate() {
+            let (x0, y0, x1, y1) = g.range(b.0, b.1);
             for y in y0..=y1 {
                 for x in x0..=x1 {
                     g.cells[y * g.nx + x].push(i);
@@ -423,7 +544,8 @@ struct Gap {
 #[derive(Debug, Clone, Copy)]
 enum Event {
     ExitR,
-    At(Point2, f64),
+    /// A point where L ends or a third site (given) comes as near.
+    At(Point2, f64, Option<usize>),
     Node(usize),
 }
 
@@ -438,11 +560,15 @@ struct Tracer {
     tried: Vec<usize>,
     traces: usize,
     tol: f64,
+    /// Branches that add less than this to the shape are left out.
+    detail: f64,
     nodes: Vec<Node>,
     gaps: Vec<Vec<Gap>>,
     edges: Vec<Edge>,
     queue: VecDeque<(usize, usize)>,
     at: BTreeMap<(i64, i64), Vec<usize>>,
+    /// Nodes that touch each site.
+    touching: Vec<Vec<usize>>,
     /// Nodes in the middle of an edge (seeds): node and its two sites.
     seeds: Vec<(usize, usize, usize)>,
     lo: Point2,
@@ -450,8 +576,15 @@ struct Tracer {
 }
 
 impl Tracer {
-    fn new(sites: Vec<Site>, loops: usize, lo: Point2, hi: Point2, tol: f64) -> Tracer {
-        let grid = Grid::new(&sites, lo, hi);
+    fn new(
+        sites: Vec<Site>,
+        loops: usize,
+        lo: Point2,
+        hi: Point2,
+        tol: f64,
+        detail: f64,
+    ) -> Tracer {
+        let grid = Grid::new(sites.iter().map(|s| s.bbox), lo, hi);
         let n = sites.len();
         Tracer {
             sites,
@@ -462,11 +595,13 @@ impl Tracer {
             tried: vec![0; n],
             traces: 0,
             tol,
+            detail,
             nodes: Vec::new(),
             gaps: Vec::new(),
             edges: Vec::new(),
             queue: VecDeque::new(),
             at: BTreeMap::new(),
+            touching: vec![Vec::new(); n],
             seeds: Vec::new(),
             lo,
             hi,
@@ -493,20 +628,33 @@ impl Tracer {
                     .iter()
                     .any(|s| s.loop_ix == li && s.geom.len() > 0.0)
         }) {
-            let seed_site = (0..self.sites.len())
-                .filter(|&i| self.sites[i].loop_ix == li)
-                .max_by(|&i, &j| {
-                    arc_len(&self.sites[i].geom)
-                        .total_cmp(&arc_len(&self.sites[j].geom))
-                        .then(j.cmp(&i))
-                });
-            let Some(ss) = seed_site else {
-                covered[li] = true;
-                continue;
-            };
-            let found = [0.5, 0.3, 0.7, 0.1, 0.9, 0.4, 0.6]
-                .iter()
-                .find_map(|&f| self.seed(ss, f));
+            // Not from a joint: where the boundary hardly turns there, the
+            // sites beside it are as near as the joint over some length,
+            // and no branch goes out from it.
+            let mut from: Vec<usize> = (0..self.sites.len())
+                .filter(|&i| self.sites[i].loop_ix == li && !is_point(&self.sites[i].geom))
+                .collect();
+            from.sort_by(|&i, &j| {
+                arc_len(&self.sites[j].geom)
+                    .total_cmp(&arc_len(&self.sites[i].geom))
+                    .then(i.cmp(&j))
+            });
+            // Beside the centre of a round end or corner the directions of
+            // the branches are uncertain: start elsewhere if possible.
+            let mut found = None;
+            for s in from.into_iter().take(8) {
+                for f in [0.5, 0.3, 0.7, 0.1, 0.9, 0.4, 0.6] {
+                    let at = self.seed(s, f);
+                    if at.is_some_and(|(p, _)| !self.beside_centre(p)) {
+                        found = at;
+                        break;
+                    }
+                    found = found.or(at);
+                }
+                if found.is_some_and(|(p, _)| !self.beside_centre(p)) {
+                    break;
+                }
+            }
             match found {
                 None => covered[li] = true,
                 Some((p, rho)) => {
@@ -586,6 +734,14 @@ impl Tracer {
         ((clear - best).abs() <= tol).then_some((p, best))
     }
 
+    /// Whether `p` is very near the centre of a concave arc.
+    fn beside_centre(&self, p: Point2) -> bool {
+        self.sites.iter().any(|s| {
+            matches!(s.geom, Geom::Circle { c, r, .. }
+                if s.geom.is_concave() && p.distance(c) < 1e-3 * r)
+        })
+    }
+
     fn key(&self, p: Point2) -> (i64, i64) {
         let cell = 4.0 * self.tol;
         ((p.x() / cell).floor() as i64, (p.y() / cell).floor() as i64)
@@ -628,9 +784,17 @@ impl Tracer {
             .fold(f64::INFINITY, f64::min)
             .max(0.0);
         let rho = if rho.is_finite() { rho } else { rho_hint };
+        // The point can be past a site by a few rounding errors. The sites
+        // it was found for touch it all the same.
+        let past = rho_hint - rho;
+        let reach = if past > 0.0 && past <= 8.0 * tol {
+            past + tol
+        } else {
+            tol
+        };
         let touching: Vec<usize> = ds
             .iter()
-            .filter(|d| (d.1 - rho).abs() <= tol)
+            .filter(|d| (d.1 - rho).abs() <= reach)
             .map(|d| d.0)
             .collect();
         let id = self.nodes.len();
@@ -668,7 +832,16 @@ impl Tracer {
                     let off = if k >= m { TAU } else { 0.0 };
                     let (a0, a1) = (f.0 + off, f.1 + off);
                     let width = a0 - end;
-                    if k >= m && width * rho > 4.0 * tol && (f.2 != right || m == 1) {
+                    // One arc about the node can be on both sides of the gap,
+                    // when the feet beside its ends fall within it by
+                    // rounding.
+                    let ends = f.2 != right || m == 1 || f.1 > f.0;
+                    if k >= m
+                        && width * rho > 4.0 * tol
+                        && ends
+                        && !self.negligible(p, rho, (right, ur), (f.2, f.3))
+                        && !(width < 1e-3 && self.negligible(p, rho, (f.2, f.3), (right, ur)))
+                    {
                         gaps.push(Gap {
                             right,
                             left: f.2,
@@ -696,14 +869,166 @@ impl Tracer {
         if rho > tol {
             let k = self.key(p);
             self.at.entry(k).or_default().push(id);
+            for &s in &self.nodes[id].sites {
+                self.touching[s].push(id);
+            }
         }
         id
     }
 
-    /// Marks the gap of node `w` that the edge arriving from `back` (a
-    /// point on that edge) came through.
-    fn arrive(&mut self, w: usize, back: Point2) {
+    /// Whether the boundary from the foot `a` (site and parameter) forward
+    /// to the foot `b` stays within `detail` of the disc about `p` that
+    /// touches both. A branch between these feet would add nothing to the
+    /// shape. At corners that hardly turn and near the centres of arcs it
+    /// could not be traced either: at a corner that turns by θ, a rounding
+    /// error ε moves the points of the branch by about ε / θ².
+    fn negligible(&self, p: Point2, rho: f64, a: (usize, f64), b: (usize, f64)) -> bool {
+        let limit = rho + self.detail;
+        let (mut i, mut u) = a;
+        for _ in 0..64 {
+            let s = &self.sites[i];
+            if i == b.0 && b.1 >= u {
+                return s.geom.farthest(p, u, b.1) <= limit;
+            }
+            if s.geom.farthest(p, u, s.geom.len()) > limit {
+                return false;
+            }
+            match s.next.or(s.corner) {
+                Some(n) => (i, u) = (n, 0.0),
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Whether `a` and `b` follow each other smoothly.
+    fn linked(&self, a: usize, b: usize) -> bool {
+        self.sites[a].next == Some(b) || self.sites[a].prev == Some(b)
+    }
+
+    /// Points nearer than this to a node of clearance `rho` are the node:
+    /// where the boundary is taken as tangent, the ends of the bisectors on
+    /// both sides of the joint are this far apart.
+    fn near(&self, rho: f64) -> f64 {
+        4.0 * self.tol + 2.0 * site::ASIDE * rho
+    }
+
+    /// The centre of a concave arc next to one of the sites `from`, if it is
+    /// near `p` and as far from those sites as from its arc.
+    fn centre_near(&self, p: Point2, rho: f64, from: [Option<usize>; 3]) -> Option<(Point2, f64)> {
+        let tol = self.tol;
+        let centre = |i: usize| match self.sites[i].geom {
+            Geom::Circle { c, r, .. }
+                if self.sites[i].geom.is_concave()
+                    && c.distance(p) <= self.near(rho)
+                    && from.iter().flatten().all(|&j| {
+                        let d = self.sites[j].geom.cone_dist(c, tol);
+                        d.is_some_and(|d| (d - r).abs() <= tol)
+                    }) =>
+            {
+                Some((c, r))
+            }
+            _ => None,
+        };
+        from.into_iter().flatten().find_map(|i| {
+            let s = &self.sites[i];
+            [
+                Some(i),
+                s.next,
+                s.next.and_then(|j| self.sites[j].next),
+                s.prev,
+                s.prev.and_then(|j| self.sites[j].prev),
+            ]
+            .into_iter()
+            .flatten()
+            .find_map(centre)
+        })
+    }
+
+    /// The open gap of node `w` that an edge with `l` on its left and `r`
+    /// on its right arrives through: seen from `w` the sides are swapped.
+    /// At a joint both sites have the same foot, so either may be named.
+    fn gap_of(&self, w: usize, l: usize, r: usize) -> Option<usize> {
+        self.exact_gap(w, l, r).or_else(|| self.loose_gap(w, l, r))
+    }
+
+    fn exact_gap(&self, w: usize, l: usize, r: usize) -> Option<usize> {
+        self.gaps[w]
+            .iter()
+            .position(|g| !g.done && g.right == l && g.left == r)
+    }
+
+    fn loose_gap(&self, w: usize, l: usize, r: usize) -> Option<usize> {
+        self.gaps[w]
+            .iter()
+            .position(|g| !g.done && self.same_foot(w, g.right, l) && self.same_foot(w, g.left, r))
+    }
+
+    /// Whether `a` and `b` are the same site or have the same foot at a
+    /// joint, seen from node `w`.
+    fn same_foot(&self, w: usize, a: usize, b: usize) -> bool {
+        // The feet may differ by as much as two points of one vertex (see
+        // `known`).
+        let (p, rho) = (self.nodes[w].p, self.nodes[w].radius);
+        let touches = |i: usize| {
+            let d = self.sites[i].geom.cone_dist(p, self.spread(rho));
+            d.is_some_and(|d| (d - rho).abs() <= 4.0 * self.tol)
+        };
+        // Around a joint point both its neighbours can be named.
+        let beside = || {
+            let s = &self.sites[a];
+            [s.next, s.prev]
+                .into_iter()
+                .flatten()
+                .any(|j| j == b || is_point(&self.sites[j].geom) && self.linked(j, b))
+        };
+        a == b || beside() && touches(a) && touches(b)
+    }
+
+    /// The two gaps of node `w` that stand for the one an edge from node
+    /// `v` between `l` and `r` came through, when a third site that touched
+    /// `v` is still within the tolerance at `w`. It lies behind.
+    fn split_gap(&self, w: usize, v: usize, l: usize, r: usize) -> Option<(usize, usize)> {
+        let (n, m) = (&self.nodes[w], &self.nodes[v]);
+        if n.p.distance(m.p) > self.spread(n.radius) {
+            return None;
+        }
+        let gaps = &self.gaps[w];
+        let first = gaps.iter().position(|g| {
+            !g.done && self.same_foot(w, g.right, l) && m.sites.binary_search(&g.left).is_ok()
+        })?;
+        let second = gaps
+            .iter()
+            .position(|g| !g.done && g.right == gaps[first].left && self.same_foot(w, g.left, r))?;
+        Some((first, second))
+    }
+
+    /// Marks the gap of node `w` that the edge between `l` and `r` arriving
+    /// node `v` arrived through; `back` is a point on that edge.
+    fn arrive(&mut self, w: usize, back: Point2, (v, l, r): (usize, usize, usize)) {
+        if let Some(k) = self.exact_gap(w, l, r) {
+            self.gaps[w][k].done = true;
+            return;
+        }
         let p = self.nodes[w].p;
+        // No gap was made there if its branch would add nothing. Another
+        // gap must not be closed in its place: that would lose a branch.
+        let foot = |i: usize| {
+            let g = &self.sites[i].geom;
+            (i, g.param(p).clamp(0.0, g.len()))
+        };
+        if self.negligible(p, self.nodes[w].radius, foot(l), foot(r)) {
+            return;
+        }
+        if let Some(k) = self.loose_gap(w, l, r) {
+            self.gaps[w][k].done = true;
+            return;
+        }
+        if let Some((i, j)) = self.split_gap(w, v, l, r) {
+            self.gaps[w][i].done = true;
+            self.gaps[w][j].done = true;
+            return;
+        }
         let a = libm::atan2(back.y() - p.y(), back.x() - p.x()).rem_euclid(TAU);
         let gaps = &mut self.gaps[w];
         let mut best: Option<(f64, usize)> = None;
@@ -722,21 +1047,78 @@ impl Tracer {
                 best = Some((off, k));
             }
         }
-        if let Some((_, k)) = best {
+        if let Some((off, k)) = best
+            && off < 0.1
+        {
             gaps[k].done = true;
         }
     }
 
-    fn find_or_make(&mut self, p: Point2, rho: f64, back: Point2) -> usize {
+    /// How far apart two points found for one vertex of clearance `rho` can
+    /// be: where feet are close together, the distances to four sites agree
+    /// within the tolerance over this length.
+    fn spread(&self, rho: f64) -> f64 {
+        4.0 * (self.tol * rho).sqrt()
+    }
+
+    /// The node where the edge between `l` and `r` meets site `c`, when
+    /// another edge found it already: edges from different sides can stop
+    /// at different points of the same vertex (see `spread`).
+    fn known(&self, p: Point2, rho: f64, l: usize, r: usize, c: usize) -> Option<usize> {
+        let tol = self.tol;
+        let reach = self.spread(rho);
+        let mut best: Option<(f64, usize)> = None;
+        for &w in &self.touching[c] {
+            let n = &self.nodes[w];
+            let d = n.p.distance(p);
+            if d > reach || best.is_some_and(|b| b.0 <= d) || self.gap_of(w, l, r).is_none() {
+                continue;
+            }
+            let near = [0.25, 0.5, 0.75].iter().all(|&f| {
+                let q = p + (n.p - p) * f;
+                let ds = [l, r, c].map(|i| self.sites[i].geom.cone_dist(q, reach));
+                let (lo, hi) = ds.iter().fold((f64::INFINITY, 0.0f64), |(a, b), d| {
+                    let d = d.unwrap_or(f64::INFINITY);
+                    (a.min(d), b.max(d))
+                });
+                hi - lo <= 4.0 * tol
+            });
+            if near {
+                best = Some((d, w));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// The node at the end of an edge between `l` and `r` that left node
+    /// `v`: where it meets the third site `c`, if any.
+    fn find_or_make(
+        &mut self,
+        p: Point2,
+        rho: f64,
+        back: Point2,
+        (v, l, r): (usize, usize, usize),
+        c: Option<usize>,
+    ) -> usize {
         // Leaves are never shared: loops may touch at a corner.
-        if rho > self.tol
-            && let Some(w) = self.lookup(p)
-        {
-            self.arrive(w, back);
-            return w;
+        if rho > self.tol {
+            let known = c.and_then(|c| self.known(p, rho, l, r, c));
+            let near = self.nodes[v].p.distance(p) <= self.near(rho);
+            // A node without one of the sites is another vertex close by.
+            let whole = |w: usize| {
+                [Some(l), Some(r), c].into_iter().flatten().all(|i| {
+                    let sites = &self.nodes[w].sites;
+                    sites.iter().any(|&j| self.same_foot(w, j, i))
+                })
+            };
+            let found = known.or_else(|| self.lookup(p).filter(|&w| !(near && w == v) && whole(w)));
+            if let Some(w) = found {
+                self.arrive(w, back, (v, l, r));
+                return w;
+            }
         }
         let w = self.make_node(p, rho);
-        self.arrive(w, back);
+        self.arrive(w, back, (v, l, r));
         for k in 0..self.gaps[w].len() {
             if !self.gaps[w][k].done {
                 self.queue.push_back((w, k));
@@ -755,33 +1137,37 @@ impl Tracer {
         let g = self.gaps[v][k];
         let (mut l, mut r, mut ul, mut ur) = (g.left, g.right, g.ul, g.ur);
         let p0 = self.nodes[v].p;
+        // Points nearer than this to p0 are taken as p0.
+        let near = self.near(self.nodes[v].radius);
+        let near0 = near;
         // A foot already at the end of its site goes on to the next site.
         for _ in 0..8 {
             let rg = self.sites[r].geom;
             let lg = self.sites[l].geom;
-            if ur >= rg.len() - rg.ptol(p0, tol) {
-                match self.sites[r].next {
-                    Some(n) => {
-                        r = n;
-                        ur = 0.0;
-                        continue;
-                    }
+            // The foot leaves its site at p0, or so near it that the point
+            // where it does is the same node. At a convex corner that is
+            // the end of the edge if the other foot arrives there too.
+            let same = |q: Option<(Point2, f64)>| q.is_some_and(|q| q.0.distance(p0) <= near);
+            let (after, before) = (&self.sites[r], &self.sites[l]);
+            if ur >= rg.len() - rg.slack(p0, tol) || same(rg.bisector_at(&lg, rg.len(), tol)) {
+                match after.next.or(after.corner.filter(|&n| n != l)) {
+                    Some(n) => (r, ur) = (n, 0.0),
                     None => return,
                 }
+                continue;
             }
-            if ul <= lg.ptol(p0, tol) {
-                match self.sites[l].prev {
-                    Some(n) => {
-                        l = n;
-                        ul = self.sites[n].geom.len();
-                        continue;
-                    }
+            if ul <= lg.slack(p0, tol) || same(lg.bisector_at(&rg, 0.0, tol)) {
+                match before.prev.or(before.start.filter(|&n| n != r)) {
+                    Some(n) => (l, ul) = (n, self.sites[n].geom.len()),
                     None => return,
                 }
+                continue;
             }
             break;
         }
-        if l == r {
+        // Between neighbours there is nothing: all points as near to both
+        // have their feet at the joint.
+        if l == r || self.sites[r].next == Some(l) {
             return;
         }
         let rg = self.sites[r].geom;
@@ -789,13 +1175,19 @@ impl Tracer {
         let len_r = rg.len();
         let mut ev_u = len_r;
         let mut ev = Event::ExitR;
-        let ahead = |u: f64, q: Point2| u > ur && q.distance(p0) > 4.0 * tol;
+        let ahead = |u: f64, q: Point2| u > ur && q.distance(p0) > near;
+        // R and L meet in a convex corner: the edge ends there, unless a
+        // third site cuts it off.
+        let corner = self.sites[r].corner.filter(|&c| c == l);
         // The foot on L reaches the start of L.
-        if let Some((q, rho)) = lg.bisector_at(&rg, 0.0, tol) {
+        let before = self.sites[l].prev.or(self.sites[l].start);
+        if corner.is_none()
+            && let Some((q, rho)) = lg.bisector_at(&rg, 0.0, tol)
+        {
             let u = rg.param(q);
             if ahead(u, q) && u < ev_u {
                 ev_u = u;
-                ev = Event::At(q, rho.max(0.0));
+                ev = Event::At(q, rho.max(0.0), before);
             }
         }
         // The edge passes through the centre of a concave L.
@@ -806,7 +1198,7 @@ impl Tracer {
             let u = rg.param(c);
             if ahead(u, c) && u < ev_u {
                 ev_u = u;
-                ev = Event::At(c, rad);
+                ev = Event::At(c, rad, None);
             }
         }
         // A seed in the middle of this edge.
@@ -868,6 +1260,14 @@ impl Tracer {
                     continue;
                 }
                 let cg = self.sites[c].geom;
+                // A site that does not touch p0 can come as near at any
+                // distance from it; one that does is met there already.
+                let met = self.nodes[v].sites.binary_search(&c).is_ok();
+                // The bisector can start beside p0 by a rounding error, and
+                // so beyond the point where this site comes as near.
+                let passed = !met
+                    && discs[0]
+                        .is_some_and(|(q, rho)| cg.cone_dist(q, tol).is_some_and(|d| d < rho));
                 // A site clear of both discs (grown to cover the discs
                 // between them) cannot become as near here.
                 if !near.is_empty() && !near.iter().any(|&(q, reach)| cg.distance_lb(q) <= reach) {
@@ -886,26 +1286,58 @@ impl Tracer {
                     && cg.is_concave()
                 {
                     pts.push((cc, rad));
+                    // Close beside the centre the distance to the arc
+                    // hardly changes along the edge, and the solution above
+                    // can miss the cone. The edge meets the arc no later
+                    // than where its foot comes onto the arc.
+                    for end in [0.0, cg.len()] {
+                        pts.extend(cg.bisector_at(&lg, end, tol));
+                        pts.extend(cg.bisector_at(&rg, end, tol));
+                    }
                 }
                 for (q, rho) in pts {
                     if rho < -tol {
                         continue;
                     }
-                    let ok = |g: &Geom| g.cone_dist(q, tol).is_some_and(|d| (d - rho).abs() <= tol);
-                    if !(ok(&lg) && ok(&rg) && ok(&cg)) {
+                    let ok = |g: &Geom, slack: f64| {
+                        g.cone_dist(q, slack)
+                            .is_some_and(|d| (d - rho).abs() <= tol)
+                    };
+                    // The feet on L and R can start as far as this outside
+                    // their sites.
+                    if !(ok(&lg, near0) && ok(&rg, near0) && ok(&cg, tol)) {
+                        continue;
+                    }
+                    // A site that is as near a little after p0, but from
+                    // then on farther away than L and R, was met at p0: that
+                    // is still the vertex there.
+                    let centre = matches!(cg, Geom::Circle { c, .. } if q.distance(c) <= near0);
+                    let leaves = !centre
+                        && q.distance(p0) <= self.spread(rho)
+                        && site::moves_away(&lg, &rg, &cg, q);
+                    if leaves {
                         continue;
                     }
                     let u = rg.param(q);
-                    if ahead(u, q) && u < ev_u {
-                        ev_u = u;
-                        ev = Event::At(q, rho.max(0.0));
+                    let behind = passed
+                        && discs[0].is_some_and(|(s, rho)| q.distance(s) <= self.spread(rho));
+                    if (ahead(u, q) || !met && u > ur || behind) && u < ev_u {
+                        ev_u = u.max(ur);
+                        ev = Event::At(q, rho.max(0.0), Some(c));
                     }
                 }
             }
         }
+        // The third site at the end of the edge, and whether it does not
+        // touch p0.
+        let mut third = None;
         let (pe, rhoe, node) = match ev {
             Event::Node(n) => (self.nodes[n].p, self.nodes[n].radius, Some(n)),
-            Event::At(q, rho) => (q, rho, None),
+            Event::At(q, rho, c) => {
+                third = c;
+                (q, rho, None)
+            }
+            Event::ExitR if corner.is_some() => (rg.foot(len_r), 0.0, None),
             Event::ExitR => match rg.bisector_at(&lg, len_r, tol) {
                 Some((q, rho)) => (q, rho.max(0.0), None),
                 None => {
@@ -928,13 +1360,25 @@ impl Tracer {
                 }
             },
         };
+        if let Event::ExitR = ev {
+            third = self.sites[r].next.or(self.sites[r].corner);
+        }
+        let new_site = third.is_some_and(|c| {
+            !linked.contains(&Some(c)) && self.nodes[v].sites.binary_search(&c).is_err()
+        });
+        // At a rounded corner or end the edge stops at the centre of the
+        // arc, which the exits next to it only approach.
+        let (pe, rhoe) = match self.centre_near(pe, rhoe, [Some(l), Some(r), third]) {
+            Some(q) if node.is_none() && q.0.distance(p0) > near => q,
+            _ => (pe, rhoe),
+        };
         // A leaf is a corner of the boundary: take it exactly.
         let (pe, rhoe) = if rhoe <= tol && node.is_none() {
             (rg.foot(ev_u.clamp(0.0, len_r)), 0.0)
         } else {
             (pe, rhoe)
         };
-        if pe.distance(p0) <= 4.0 * tol {
+        if pe.distance(p0) <= near && !new_site {
             return;
         }
         let back = rg
@@ -942,12 +1386,14 @@ impl Tracer {
             .map_or(p0, |b| b.0);
         let w = match node {
             Some(n) => {
-                self.arrive(n, back);
+                self.arrive(n, back, (v, l, r));
                 n
             }
-            None => self.find_or_make(pe, rhoe, back),
+            None => self.find_or_make(pe, rhoe, back, (v, l, r), third),
         };
+        let steep = steep(&lg, &rg, ev_u - ur, p0, self.nodes[w].p);
         self.edges.push(Edge {
+            steep,
             left: l,
             right: r,
             u0: ur,
@@ -958,6 +1404,27 @@ impl Tracer {
     }
 }
 
+/// Whether the edge from `p0` to `p1`, along which the parameter on `r`
+/// grows by `du`, runs almost straight away from its feet. The foot on `r`
+/// then tells badly where on the edge a point is: at a corner that turns by
+/// θ, an error ε of the foot moves the point by about ε / θ².
+fn steep(l: &Geom, r: &Geom, du: f64, p0: Point2, p1: Point2) -> bool {
+    let turn = |g: &Geom, du: f64| match g {
+        Geom::Line { .. } => 0.0,
+        Geom::Circle { .. } => du.abs(),
+    };
+    let across = match *r {
+        Geom::Line { .. } => du,
+        Geom::Circle { c, .. } => du * p0.distance(c).max(p1.distance(c)),
+    };
+    p0.distance(p1) > 30.0 * across && turn(r, du) < 0.1 && turn(l, l.param(p1) - l.param(p0)) < 0.1
+}
+
+/// Whether the site is a joint of the boundary.
+fn is_point(g: &Geom) -> bool {
+    matches!(*g, Geom::Circle { r: 0.0, .. })
+}
+
 /// Length of a site along the boundary (0 for points).
 fn arc_len(g: &Geom) -> f64 {
     match *g {
@@ -966,5 +1433,7 @@ fn arc_len(g: &Geom) -> f64 {
     }
 }
 
+#[cfg(test)]
+mod brute_tests;
 #[cfg(test)]
 mod tests;

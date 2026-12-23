@@ -140,6 +140,10 @@ match = "cam.collision.compensation"
 text = "Part of the tool that does not cut would touch the model or the stock (the warning beside this error says which part, and how much longer the tool must be). With `computer` compensation those moves are left out. With `control` that is not safe: the machine cannot move the tool to the side in the middle of a pass. Use a tool that sticks out further, or choose `computer` compensation."
 
 [[advice]]
+match = "cam.engrave.medial_axis"
+text = "FluutCAM could not work out a safe V-carving path for the shape, so it made none. Look at the place the message gives for curves that cross, lie on each other or are drawn twice. If there are none, please report the drawing as an issue."
+
+[[advice]]
 match = "cam.collision.trimmed"
 text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model or the stock, so those cutting moves were left out and the tool goes round them above the part, and material is left there. The stock is what the earlier toolpaths and this toolpath's own earlier passes left. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, cut the stock there first with another toolpath, or machine that area from another Setup."
 
