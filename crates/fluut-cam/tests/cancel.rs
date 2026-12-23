@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Progress and cancel inside the toolpath types (#33, #41): 3-D roughing,
-//! the waterline types and the 2-D types report progress through their long
-//! loops and stop at the first check after a cancel.
+//! Progress and cancel inside the toolpath types (#33, #41, #42): 3-D
+//! roughing, the waterline types, the types that sample the surface and the
+//! 2-D types report progress through their long loops and stop at the first
+//! check after a cancel.
 //!
 //! The tests count what happens rather than time it, so a slow runner
 //! cannot fail them: the number of checks a calculation makes says how
@@ -74,6 +75,9 @@ impl Monitor for Gauge {
 
 type Run<'a> = dyn Fn(Option<&dyn Monitor>) -> Result<Generated, CamError> + 'a;
 
+/// A [`Run`] that a pool of threads can take.
+type SyncRun<'a> = dyn Fn(Option<&dyn Monitor>) -> Result<Generated, CamError> + Sync + 'a;
+
 /// Runs `go` quietly, with a monitor that never cancels, and with ones that
 /// cancel half way through its checks and at the first.
 fn check_family(name: &str, min_checks: u64, go: &Run) {
@@ -134,6 +138,70 @@ fn check_family_with(name: &str, min_checks: u64, min_steps: usize, go: &Run) {
     }
 }
 
+/// Runs `go` on pools of one and of many threads: the bar rises from 0 to
+/// its end without ever stepping back or changing its total inside the
+/// type, takes at least `min_steps` different values, and never jumps by
+/// more than `max_jump` of its length.
+fn check_bar(name: &str, min_steps: usize, max_jump: f64, go: &SyncRun) {
+    for threads in [1, 8] {
+        let name = format!("{name}, {threads} threads");
+        let full = Gauge::new(u64::MAX);
+        let r = pool(threads).install(|| go(Some(&full)));
+        assert!(r.is_ok(), "{name}: {:?}", r.err());
+        let bar = bar(&name, &full.reports());
+        let mut seen = bar.clone();
+        seen.dedup();
+        assert!(seen.len() >= min_steps, "{name}: {} steps", seen.len());
+        assert_eq!((bar[0], bar[bar.len() - 1]), (0.0, 1.0), "{name}");
+        let jump = seen.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+        assert!(jump <= max_jump, "{name}: a jump of {jump:.3}");
+    }
+}
+
+/// On one and on many threads, a cancel half way through the checks of `go`
+/// stops it with the bar well before its end.
+fn check_stops_early(name: &str, go: &SyncRun) {
+    for threads in [1, 8] {
+        let name = format!("{name}, {threads} threads");
+        let full = Gauge::new(u64::MAX);
+        assert!(pool(threads).install(|| go(Some(&full))).is_ok(), "{name}");
+        let half = Gauge::new(full.checks() / 2);
+        let r = pool(threads).install(|| go(Some(&half)));
+        assert!(matches!(r, Err(CamError::Cancelled)), "{name}");
+        let bar = bar(&name, &half.reports());
+        assert!(bar[bar.len() - 1] < 0.9, "{name}: ran to the end");
+    }
+}
+
+fn pool(threads: usize) -> rayon::ThreadPool {
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap()
+}
+
+/// The reports as fractions, checked never to fall. The type and the check
+/// after it (the last tenth) count in units of their own, so the total may
+/// change once, there.
+fn bar(name: &str, reports: &[(u64, u64)]) -> Vec<f64> {
+    let mut totals: Vec<u64> = reports.iter().map(|r| r.1).collect();
+    totals.dedup();
+    assert!(totals.len() <= 2, "{name}: the total changes: {totals:?}");
+    let bar: Vec<f64> = reports.iter().map(|r| r.0 as f64 / r.1 as f64).collect();
+    if let Some(w) = bar.windows(2).find(|w| w[1] < w[0]) {
+        panic!("{name}: the bar falls from {} to {}", w[0], w[1]);
+    }
+    if totals.len() == 2 {
+        let at = reports.iter().position(|r| r.1 == totals[1]).unwrap();
+        assert!(
+            bar[at - 1] >= 0.899,
+            "{name}: the type ends at {}",
+            bar[at - 1]
+        );
+    }
+    bar
+}
+
 /// A calculation with the harness of `support::cam` (a stock box).
 fn with_stock<'a>(
     g: &'a SetupGeometry,
@@ -190,6 +258,66 @@ fn rough3d_reports_and_cancels_inside_its_levels() {
         8,
         &with_stock(&block, &ol, block_stock),
     );
+}
+
+#[test]
+fn sampler_types_report_and_cancel_inside_their_passes() {
+    let g = finish::dome();
+    for (kind, passes) in [
+        (
+            "parallel",
+            "stepover = 2\n[linking]\nretract = \"stay_down\"",
+        ),
+        ("scallop", "stepover = 2"),
+        (
+            "scallop",
+            "stepover = 2\ndirection = \"inside_out\"\ncontinuous = true",
+        ),
+        ("spiral", "stepover = 2\ndirection = \"inside_out\""),
+        (
+            "spiral",
+            "stepover = 2\ndirection = \"outside_in\"\nmachine_corners = true",
+        ),
+    ] {
+        let t = finish::tp(kind, "b6", &format!("[passes]\n{passes}\n"));
+        let name = format!("{kind} {passes}");
+        check_family_with(&name, 50, 20, &on_model(&g, &t));
+        // No part of the calculation is one long step.
+        check_bar(&name, 20, 0.2, &on_model(&g, &t));
+        check_stops_early(&name, &on_model(&g, &t));
+    }
+}
+
+/// The total is known from the start, also where levels are added on the way
+/// (a scallop height) or counted late (`trace`): the bar never steps back.
+#[test]
+fn the_total_is_fixed() {
+    let g = finish::dome();
+    for (kind, passes) in [
+        ("contour", "step_down = 4\nscallop_height = 0.05"),
+        (
+            "steep_and_shallow",
+            "threshold_deg = 30\nsteep = { step_down = 4, scallop_height = 0.05 }\n\
+             shallow = { stepover = 3 }",
+        ),
+    ] {
+        let t = finish::tp(kind, "b6", &format!("[passes]\n{passes}\n"));
+        check_bar(kind, 20, 0.5, &on_model(&g, &t));
+    }
+    let rect = support::cam::wire(&[
+        [0.0, 0.0, 20.0],
+        [40.0, 0.0, 20.0],
+        [40.0, 30.0, 20.0],
+        [0.0, 0.0, 20.0],
+    ]);
+    let trace = tp(
+        "trace",
+        "v90",
+        "[geometry]\ndrive_curves = [{ body = \"b-w\" }]\n\
+         [heights]\nbottom = { ref = \"stock_top\", offset = -8 }\n[passes]\nstep_down = 1\n",
+    );
+    let stock = Stock::new([-20.0, -20.0, 0.0], [60.0, 60.0, 20.0]);
+    check_bar("trace", 8, 0.2, &with_stock(&rect, &trace, stock));
 }
 
 #[test]
@@ -265,4 +393,41 @@ fn two_d_types_report_and_cancel_inside_their_loops() {
     check_family("trace", 4, &with_stock(&rect, &trace, wire_stock));
     let engrave = tp("engrave", "v90", w);
     check_family("engrave", 4, &with_stock(&rect, &engrave, wire_stock));
+}
+
+/// `chamfer_2d` needs a V tool and the walls whose top edges it follows.
+#[test]
+fn chamfer_2d_reports_and_cancels_inside_its_loops() {
+    let holes = load(&step::holes([0.0; 3]));
+    let stock = Stock::new([0.0, 0.0, 0.0], [80.0, 50.0, 15.0]);
+    // The counterbore.
+    let id = |f| face_id(&holes.bodies[0].id, f);
+    let t = tp(
+        "chamfer_2d",
+        "v90",
+        &format!(
+            "[geometry]\ndrive_faces = [{{ face = \"{}\" }}, {{ face = \"{}\" }}]\n\
+             [passes]\nside = \"inside\"\nchamfer_width = 1.5\ntip_offset = 0.3\n",
+            id(10),
+            id(11)
+        ),
+    );
+    check_family("chamfer_2d", 4, &with_stock(&holes, &t, stock));
+    check_stops_early("chamfer_2d", &with_stock(&holes, &t, stock));
+    // The boss's walls, a longer path.
+    let boss = load(&step::boss([0.0; 3]));
+    let walls: Vec<String> = (0..8)
+        .map(|f| format!("{{ face = \"{}\" }}", face_id(&boss.bodies[0].id, f)))
+        .collect();
+    let t = tp(
+        "chamfer_2d",
+        "v90",
+        &format!(
+            "[geometry]\ndrive_faces = [{}]\n[passes]\nchamfer_width = 1.5\n",
+            walls.join(", ")
+        ),
+    );
+    let stock = Stock::new([-5.0, -5.0, 0.0], [45.0, 35.0, 10.0]);
+    check_family("chamfer_2d boss", 4, &with_stock(&boss, &t, stock));
+    check_stops_early("chamfer_2d boss", &with_stock(&boss, &t, stock));
 }
