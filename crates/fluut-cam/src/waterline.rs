@@ -60,7 +60,7 @@ pub struct WPoint {
 pub enum End {
     /// On the region boundary.
     Region,
-    /// Tracing gave up inside the region (`cam.contour.loop_open`).
+    /// Tracing gave up inside the region (`cam.<type>.outline_lost`).
     Lost,
 }
 
@@ -869,7 +869,8 @@ impl<'a> Waterline<'a> {
             };
         }
         let mut out: Vec<Loop2> = (self.region.loops.iter().zip(&free))
-            .filter_map(|(l, &f)| f.then(|| l.clone()))
+            .filter(|(_, f)| **f)
+            .map(|(l, _)| l.clone())
             .chain(loops)
             .collect();
         match joined(&open, &ends, &edges) {

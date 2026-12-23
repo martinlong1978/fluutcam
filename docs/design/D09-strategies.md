@@ -356,6 +356,10 @@ the material side, and a cusp on the open side wherever two discs cross.
 - *The last chord* of a loop goes to its seed, and keeps the chord rule like the others.
 - *Open contours.* A contour that stops inside the region is never closed, and what uses it says
   so (`outline_lost`) with the place.
+- *Twice.* A second open trace along the first, from the seed line on the region's edge, is
+  dropped.
+- *Slots as wide as the tool.* When a gap differs from the tool's width by less than 0.1 µm, a
+  trace can still stop in it, with the warning. `horizontal` gets round it (§4.5).
 - *Links at a level* (`contour`, `steep_and_shallow`) were checked against the contours only. A
   link that starts on a contour, cuts across the corner of the wall and ends on the contour again
   crosses none away from its ends. Drops along the link, as close as above, now decide.

@@ -494,6 +494,10 @@ higher than the plain one. The drill's R plane and `bore`'s approach use it per 
 between holes at the R plane still check against the stock top. The result hash of these types
 includes the earlier stock-updating toolpaths of the Setup and of its `from_previous` ancestors.
 
+**Finishing links at a level (2026-12-23, #155).** `contour` and `steep_and_shallow` stay down
+between passes only where drops along the straight link, close enough together that nothing deeper
+than tol/4 fits between them, all stay below the level, and the link crosses no outline (D09 §4.4).
+
 **Finishing links over the stock (2026-11-03).** The 3-D finishing types (`parallel`, `contour`,
 `horizontal`, `spiral`, `scallop`, `steep_and_shallow`) get the in-process stock too
 (`links_over_stock`; their result hash includes the earlier stock-updating toolpaths, as above). The
