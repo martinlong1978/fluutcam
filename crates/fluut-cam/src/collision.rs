@@ -232,7 +232,7 @@ impl<'a> Check<'a> {
         out
     }
 
-    fn apply_with(&self, g: Generated, steps: &Progress) -> Result<Generated, CamError> {
+    fn apply_with(&self, mut g: Generated, steps: &Progress) -> Result<Generated, CamError> {
         let stats = *g.result.stats();
         if stats.bounds.is_empty() {
             return Ok(g);
@@ -241,7 +241,13 @@ impl<'a> Check<'a> {
         let top = stats.bounds.max.z();
         // How far the model reaches is not known with a face that cannot be
         // seen, so this is before the cut-off below.
-        blind::check(self.geometry, |id| self.excluded.contains(id))?;
+        let left_out = match blind::check(self.geometry) {
+            Ok(()) => None,
+            Err(b) => match b.split(|id| self.excluded.contains(id)) {
+                [_, Some(needed)] => return Err(needed.into()),
+                [left_out, None] => left_out,
+            },
+        };
         // Only parts that can reach the model or the stock at the lowest
         // tip.
         let model = self.geometry.bounds(0.1);
@@ -268,6 +274,7 @@ impl<'a> Check<'a> {
             .filter(|p| low + p.bottom < reach)
             .collect();
         if parts.is_empty() {
+            g.diagnostics.extend(left_out.map(|b| b.unchecked()));
             return Ok(g);
         }
         let world = World::new(self.geometry, &parts, self.rotary, None)?;

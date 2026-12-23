@@ -8,14 +8,16 @@
 //! [`QueryGeometry`](crate::cutter::QueryGeometry) and
 //! [`SurfaceQuery`](crate::surface::SurfaceQuery) are not built then: they
 //! return the faces instead, and the calculation stops with the error
-//! `cam.geometry.face_unusable`.
+//! `cam.geometry.face_unusable` or `cam.geometry.face_open`.
 
-use crate::cutter::trim::Trim;
+use crate::cutter::trim::{Trim, TrimError};
 use crate::cutter::{BlindFace, BuildOptions};
+use crate::drive::face_open;
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
 use fluut_geom::{Affine, Point3};
 use fluut_model::Diagnostic;
 use fluut_topo::BrepBody;
+use rayon::prelude::*;
 use std::fmt;
 
 /// Faces named in the message; the others are counted.
@@ -25,7 +27,7 @@ const NAMED: usize = 3;
 #[derive(Clone, PartialEq, Debug)]
 pub struct BlindFaces {
     /// The id of each face as the user picks it, a place on it, and why.
-    faces: Vec<(String, Point3, String)>,
+    faces: Vec<(String, Point3, TrimError)>,
 }
 
 /// Why a [`SurfaceQuery`](crate::surface::SurfaceQuery) cannot be made.
@@ -45,12 +47,12 @@ impl From<BlindFaces> for QueryError {
 impl BlindFaces {
     /// The faces `found` on body `id`, or `None` if there are none.
     pub fn of(id: &str, body: &BrepBody, found: Vec<BlindFace>) -> Option<BlindFaces> {
-        let mut faces: Vec<(String, Point3, String)> = Vec::new();
+        let mut faces: Vec<(String, Point3, TrimError)> = Vec::new();
         for f in found {
             let name = face_id(id, body.pick_id(f.face));
             // A pick on a mesh is many faces.
             if faces.last().is_none_or(|x| x.0 != name) {
-                faces.push((name, f.at, f.why.to_string()));
+                faces.push((name, f.at, f.why));
             }
         }
         (!faces.is_empty()).then_some(BlindFaces { faces })
@@ -76,16 +78,36 @@ impl BlindFaces {
         self
     }
 
+    /// Those `apart` picks by id, and the others.
+    pub fn split(self, apart: impl Fn(&str) -> bool) -> [Option<BlindFaces>; 2] {
+        let (a, b): (Vec<_>, Vec<_>) = self.faces.into_iter().partition(|f| apart(&f.0));
+        [a, b].map(|faces| (!faces.is_empty()).then_some(BlindFaces { faces }))
+    }
+
     /// Each face as its id and a place on it.
     pub fn places(&self) -> impl Iterator<Item = (&str, Point3)> {
         self.faces.iter().map(|f| (f.0.as_str(), f.1))
     }
 
-    /// The error `cam.geometry.face_unusable`.
+    /// The error `cam.geometry.face_unusable`, or `cam.geometry.face_open` if
+    /// gaps in the edges are all that is wrong.
     pub fn diagnostic(&self) -> Diagnostic {
+        if self.faces.iter().all(|f| matches!(f.2, TrimError::Open(_))) {
+            return face_open(&self.faces[0].0, self.faces[0].1);
+        }
         Diagnostic::error(
             "cam.geometry.face_unusable",
             format!("{self}, so a tool would cut through it: repair the model"),
+        )
+    }
+
+    /// The warning `cam.geometry.face_unchecked`, for faces the user left out
+    /// of the toolpath: the cutter may touch them, but the holder may not, and
+    /// their edges are all that is known of how high they are.
+    pub fn unchecked(&self) -> Diagnostic {
+        Diagnostic::warning(
+            "cam.geometry.face_unchecked",
+            format!("{self}, so the holder and shank are checked against its edges only"),
         )
     }
 
@@ -113,13 +135,13 @@ impl fmt::Display for BlindFaces {
     }
 }
 
-/// Whether every face of `g` can be seen, but for those whose id `skip` names.
-/// For work that needs the faces without a query, or that may turn out to need
-/// none: how far the model reaches depends on its faces too.
+/// Whether every face of `g` can be seen. For work that needs the faces without
+/// a query, or that may turn out to need none: how far the model reaches
+/// depends on its faces too.
 ///
 /// # Errors
 /// The faces that cannot be seen.
-pub fn check(g: &SetupGeometry, skip: impl Fn(&str) -> bool) -> Result<(), BlindFaces> {
+pub fn check(g: &SetupGeometry) -> Result<(), BlindFaces> {
     let chord = BuildOptions::default().trim_chord;
     let mut all = None;
     for b in &g.bodies {
@@ -131,7 +153,7 @@ pub fn check(g: &SetupGeometry, skip: impl Fn(&str) -> bool) -> Result<(), Blind
             continue;
         }
         let found = (0..body.faces.len() as u32)
-            .filter(|&f| !skip(&face_id(&b.id, body.pick_id(f))))
+            .into_par_iter()
             .filter_map(|f| {
                 let why = Trim::build(body, f, chord).err()?;
                 Some(BlindFace::new(body, f, why))

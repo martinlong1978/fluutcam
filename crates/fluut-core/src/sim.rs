@@ -242,7 +242,7 @@ impl<'a> TurningPart<'a> {
     /// The faces the simulation could not see, once it has run ([`blind`]).
     pub fn blind(&self) -> Option<BlindFaces> {
         let turned = self.blind.lock().unwrap_or_else(PoisonError::into_inner);
-        fluut_cam::blind::check(self.geometry, |_| false)
+        fluut_cam::blind::check(self.geometry)
             .err()
             .or_else(|| turned.values().next().cloned())
     }

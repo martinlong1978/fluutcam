@@ -202,15 +202,30 @@ fn flat_types_stop_where_they_ask_for_the_height() {
     mill(&blind, &t).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
-/// A face the user leaves out is not asked for: its edges do not matter.
+/// A face the user leaves out is not asked for. Only the holder and shank keep
+/// off it, and its edges are all they can be checked against.
 #[test]
 fn an_excluded_face_stops_nothing() {
     let g = plate_and_bar(1);
     let skip = format!("[geometry]\nexcluded_faces = [{{ face = \"{BAR}\" }}]\n");
     for (kind, tool, passes) in SURFACE.into_iter().take(6) {
         let t = tp(kind, tool, &format!("{skip}{passes}"));
-        mill(&g, &t).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        let r = mill(&g, &t).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        let d: Vec<_> = r
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains(BAR))
+            .collect();
+        assert_eq!(d.len(), 1, "{kind}: {:?}", r.diagnostics);
+        assert_eq!(d[0].code, "cam.geometry.face_unchecked", "{kind}");
     }
+    // A holder low enough to meet it stops the toolpath.
+    let t = tp(
+        "horizontal",
+        "f6-short",
+        &format!("{skip}[passes]\nstepover = 3\n"),
+    );
+    assert_stops("holder", mill(&g, &t));
 }
 
 fn turn(ends: usize, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
