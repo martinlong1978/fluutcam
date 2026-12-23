@@ -833,6 +833,15 @@ impl Session {
         self.doc.redo_labels().map(str::to_owned).collect()
     }
 
+    /// What names each undo step and each redo step, in the order of
+    /// [`Session::undo_labels`] and [`Session::redo_labels`].
+    pub fn history_ids(&self) -> (Vec<u64>, Vec<u64>) {
+        if *self.doc.project() != self.project {
+            return (Vec::new(), Vec::new());
+        }
+        (self.doc.undo_ids().collect(), self.doc.redo_ids().collect())
+    }
+
     pub fn undo(&mut self) -> Option<Outcome> {
         self.sync_doc();
         let out = self.doc.undo()?;

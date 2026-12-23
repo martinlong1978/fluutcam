@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::*;
+use crate::change;
 use crate::jobs::{CalcTargets, Edit, Jobs, Outcome};
-use fluut_model::{Num, PValue};
+use crate::vm::Selection;
+use crate::vm::pick::{PickMode, SetupPick, remove_edit, selected};
+use fluut_model::project::Fixture;
+use fluut_model::{Num, PValue, Sel, ToolpathTypeId};
 
 /// Puts the project file `file` on a machine of its folder that extends the
 /// generic 3-axis router and changes tools by `style` (#80, #95), as a post
@@ -345,7 +349,6 @@ fn step_controls_and_incremental_frames() {
 // --- Project operations (plan 2026-11-04-app-project-ops) -----------------
 
 use crate::jobs::Created;
-use fluut_model::ToolpathTypeId;
 use fluut_model::project::{DisplayUnit, SetupKind};
 
 fn temp(name: &str) -> PathBuf {
@@ -745,6 +748,7 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
         tx,
         wake: Box::new(|| {}),
         state: None,
+        last: None,
         revision: 0,
         persist: false,
         user_dir: None,
@@ -1114,4 +1118,293 @@ fn a_post_that_is_not_there_is_an_error_and_no_other_is_used() {
     assert_eq!(d[0].code, "post.load");
     assert!(d[0].message.contains("no/such@1"), "{}", d[0].message);
     assert!(j.program.is_none());
+}
+
+// Two edits from the same snapshot, made while a job waits to run: the
+// window has not seen the first when it makes the second (#131).
+
+const FACES: &str = "geometry.drive_faces";
+const CURVES: &str = "geometry.drive_curves";
+
+/// Waits until the worker has done all it was sent.
+fn idle(j: &mut Jobs) -> std::sync::Arc<Snapshot> {
+    let n = j.sync();
+    while j.synced < n {
+        assert!(j.wait_event());
+    }
+    j.snapshot.clone().unwrap()
+}
+
+/// A project with a new toolpath of `kind` at the end of `s1`.
+fn with_toolpath(name: &str, kind: ToolpathTypeId) -> (Jobs, String) {
+    let mut j = opened(name);
+    j.add_toolpath("s1", kind);
+    j.wait();
+    let s = idle(&mut j);
+    let id = s.project.setups[0].toolpaths.last().unwrap().id.clone();
+    (j, id)
+}
+
+/// Starts a calculation that waits, sends what `edits` makes of the snapshot
+/// the window has, then lets all of it run.
+fn during_a_job(
+    j: &mut Jobs,
+    edits: impl FnOnce(&Snapshot) -> Vec<Edit>,
+) -> std::sync::Arc<Snapshot> {
+    let seen = j.snapshot.clone().unwrap();
+    let hold = j.hold();
+    j.calculate(CalcTargets::All);
+    for e in edits(&seen) {
+        j.edit(e);
+    }
+    drop(hold);
+    j.wait();
+    idle(j)
+}
+
+fn pick(s: &Snapshot, kind: ToolpathTypeId, id: &str, path: &str, sel: &Sel) -> Edit {
+    PickMode::new(kind, id, path).hit(s, sel).unwrap()
+}
+
+fn face(n: u32) -> Sel {
+    Sel::Face(format!("f-588.{n}"))
+}
+
+#[test]
+fn two_faces_picked_during_a_job_both_hold() {
+    let k = ToolpathTypeId::Pocket2d;
+    let (mut j, id) = with_toolpath("plate2d", k);
+    let s = during_a_job(&mut j, |s| {
+        vec![
+            pick(s, k, &id, FACES, &face(14)),
+            pick(s, k, &id, FACES, &face(0)),
+        ]
+    });
+    assert_eq!(selected(&s, &id, FACES), [face(14), face(0)]);
+    // Each pick is its own undo step.
+    j.undo();
+    j.wait();
+    let s = idle(&mut j);
+    assert_eq!(selected(&s, &id, FACES), [face(14)]);
+}
+
+#[test]
+fn faces_removed_and_added_during_a_job_both_hold() {
+    let k = ToolpathTypeId::Pocket2d;
+    let (mut j, id) = with_toolpath("plate2d", k);
+    for f in [14, 0] {
+        let s = idle(&mut j);
+        j.edit(pick(&s, k, &id, FACES, &face(f)));
+    }
+    idle(&mut j);
+    // A click on a picked face removes it; so does Remove; the add stays.
+    let s = during_a_job(&mut j, |s| {
+        vec![
+            pick(s, k, &id, FACES, &face(14)),
+            pick(s, k, &id, FACES, &face(1)),
+            remove_edit(&id, FACES, &face(0)),
+        ]
+    });
+    assert_eq!(selected(&s, &id, FACES), [face(1)]);
+}
+
+#[test]
+fn two_faces_to_avoid_picked_during_a_job_both_hold() {
+    let k = ToolpathTypeId::Parallel;
+    let (mut j, id) = with_toolpath("plate2d", k);
+    let path = "geometry.check_faces";
+    let s = during_a_job(&mut j, |s| {
+        vec![
+            pick(s, k, &id, path, &face(0)),
+            pick(s, k, &id, path, &face(1)),
+        ]
+    });
+    assert_eq!(selected(&s, &id, path), [face(0), face(1)]);
+}
+
+#[test]
+fn edges_picked_and_a_loop_accepted_during_a_job_all_hold() {
+    let k = ToolpathTypeId::Contour2d;
+    let (mut j, id) = with_toolpath("plate2d", k);
+    let edge = |n: u32| Sel::Edge(format!("e-588.{n}"));
+    let mut loop_len = 0;
+    let s = during_a_job(&mut j, |s| {
+        let mut m = PickMode::new(k, &id, CURVES);
+        let first = m.hit(s, &edge(16)).unwrap();
+        loop_len = m.offer.len() + 1;
+        let rest = m.accept_offer().unwrap();
+        vec![first, rest, pick(s, k, &id, CURVES, &face(14))]
+    });
+    let items = selected(&s, &id, CURVES);
+    assert_eq!(items.len(), loop_len + 1, "{items:?}");
+    assert!(items.contains(&edge(16)) && items.contains(&face(14)));
+}
+
+#[test]
+fn a_body_left_out_and_a_scale_typed_during_a_job_both_hold() {
+    let mut j = opened("plate");
+    let s = during_a_job(&mut j, |s| {
+        let mut m = PickMode::for_setup("s1", SetupPick::Bodies);
+        vec![
+            m.hit(s, &Sel::Edge("e-2.0".into())).unwrap(),
+            change::setup_entry(s, "s1", "scale.0", "2").unwrap(),
+        ]
+    });
+    let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
+    assert_eq!(g.bodies, Some(vec!["b-1".to_owned()]));
+    assert_eq!(g.scale.map(|k| k[0].v), Some(2.0));
+}
+
+#[test]
+fn the_last_body_stays_when_both_are_left_out_during_a_job() {
+    let mut j = opened("plate");
+    let s = during_a_job(&mut j, |s| {
+        ["bodies.b-1", "bodies.b-2"]
+            .map(|k| change::setup_entry(s, "s1", k, "false").unwrap())
+            .into()
+    });
+    let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
+    assert_eq!(g.bodies, Some(vec!["b-2".to_owned()]));
+    assert!(s.edit_error.is_some());
+}
+
+#[test]
+fn two_stock_margins_typed_during_a_job_both_hold() {
+    let mut j = opened("block");
+    let s = during_a_job(&mut j, |s| {
+        [("stock.margin.0", "7"), ("stock.margin.1", "9")]
+            .map(|(k, v)| change::setup_entry(s, "s1", k, v).unwrap())
+            .into()
+    });
+    let Some(StockSpec::Block {
+        margin: Some(m), ..
+    }) = &s.project.setup("s1").unwrap().stock
+    else {
+        panic!("a block with margins");
+    };
+    assert_eq!((m[0].v, m[1].v), (7.0, 9.0));
+}
+
+#[test]
+fn a_heights_reference_and_offset_changed_during_a_job_both_hold() {
+    let mut j = opened("block");
+    let path = "heights.retract";
+    let s = during_a_job(&mut j, |s| {
+        vec![
+            change::height(s, "t1", path, Some("model_top"), None).unwrap(),
+            change::height(s, "t1", path, None, Some("7")).unwrap(),
+        ]
+    });
+    let t = s.project.toolpath("t1").unwrap().1;
+    let Some(PValue::Height(h)) = t.params.get(path) else {
+        panic!("a height");
+    };
+    assert_eq!((h.reference.as_str(), h.offset()), ("model_top", 7.0));
+}
+
+fn fixtures(s: &Snapshot) -> Vec<&'static str> {
+    let f = s.project.setup("s1").unwrap().fixtures.clone();
+    f.unwrap_or_default().iter().map(|f| f.kind()).collect()
+}
+
+#[test]
+fn fixtures_added_and_removed_during_a_job_both_hold() {
+    let mut j = opened("shaft");
+    let add = |s: &Snapshot, kind| change::setup_entry(s, "s1", "fixtures.add", kind).unwrap();
+    let s = during_a_job(&mut j, |s| vec![add(s, "chuck"), add(s, "tailstock")]);
+    assert_eq!(fixtures(&s), ["chuck", "tailstock"]);
+
+    // Removing the first and then editing the second: the second is still
+    // the tailstock the user saw.
+    let s = during_a_job(&mut j, |s| {
+        [("fixtures.0.remove", "true"), ("fixtures.1.length", "31")]
+            .map(|(k, v)| change::setup_entry(s, "s1", k, v).unwrap())
+            .into()
+    });
+    assert_eq!(fixtures(&s), ["tailstock"]);
+    let Some(Fixture::Tailstock { length, .. }) = s
+        .project
+        .setup("s1")
+        .unwrap()
+        .fixtures
+        .as_ref()
+        .map(|f| &f[0])
+    else {
+        panic!("a tailstock");
+    };
+    assert_eq!(length.v, 31.0);
+}
+
+#[test]
+fn a_fixture_removed_twice_during_a_job_removes_no_other() {
+    let mut j = opened("shaft");
+    for kind in ["chuck", "tailstock"] {
+        let s = idle(&mut j);
+        j.edit(change::setup_entry(&s, "s1", "fixtures.add", kind).unwrap());
+    }
+    idle(&mut j);
+    let s = during_a_job(&mut j, |s| {
+        let e = change::setup_entry(s, "s1", "fixtures.0.remove", "true").unwrap();
+        vec![e.clone(), e]
+    });
+    assert_eq!(fixtures(&s), ["tailstock"]);
+    assert!(s.edit_error.is_some());
+}
+
+fn order(s: &Snapshot) -> Vec<&str> {
+    let t = &s.project.setups[0].toolpaths;
+    t.iter().map(|t| t.id.as_str()).collect()
+}
+
+#[test]
+fn a_second_move_that_no_longer_fits_is_refused() {
+    let mut j = opened("block");
+    let t3 = Selection::Toolpath("t3".into());
+    let s = during_a_job(&mut j, |s| {
+        let up = change::step(s, &t3, true).unwrap();
+        vec![up.clone(), up]
+    });
+    assert_eq!(order(&s), ["t1", "t3", "t2"]);
+    assert!(s.edit_error.is_some());
+    let status = crate::vm::status::StatusVm::new(&j);
+    assert!(status.failed, "{}", status.text);
+}
+
+#[test]
+fn moves_of_two_toolpaths_during_a_job_both_hold() {
+    let mut j = opened("block");
+    let t = |id: &str| Selection::Toolpath(id.into());
+    let s = during_a_job(&mut j, |s| {
+        vec![
+            change::step(s, &t("t1"), false).unwrap(),
+            change::drop(s, &t("t3"), &t("t1")).unwrap(),
+        ]
+    });
+    assert_eq!(order(&s), ["t2", "t3", "t1"]);
+}
+
+#[test]
+fn a_step_of_the_history_is_gone_to_by_name() {
+    let (mut j, _d) = fresh("travel-by-name");
+    for name in ["One", "Two"] {
+        j.edit(Edit::Model(fluut_model::edit::Edit::SetName(name.into())));
+    }
+    idle(&mut j);
+    // An edit the window has not seen: the step chosen is still "One".
+    j.edit(Edit::Model(fluut_model::edit::Edit::SetName(
+        "Three".into(),
+    )));
+    j.travel(-1);
+    j.wait();
+    assert_eq!(idle(&mut j).project.name, "One");
+
+    // Redo was cut off by a new edit: the step is gone, so it is refused.
+    assert!(j.snapshot.as_ref().unwrap().can_redo);
+    j.edit(Edit::Model(fluut_model::edit::Edit::SetName("Four".into())));
+    j.travel(1);
+    let Some(Outcome::Failed(d)) = j.wait() else {
+        panic!("went to a step that is gone");
+    };
+    assert_eq!(d[0].code, "app.history.gone");
+    assert_eq!(idle(&mut j).project.name, "Four");
 }

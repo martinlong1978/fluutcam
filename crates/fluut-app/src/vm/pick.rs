@@ -5,12 +5,13 @@
 //! highlights. Selections hold the persistent ids of spec 03 §3.5, never
 //! pick indices, so re-import keeps them.
 
+use crate::change;
 use crate::jobs::Edit;
 use crate::scene::{FaceGeom, FaceKind, SetupScene};
 use crate::session::Snapshot;
 use crate::vm::Selection;
 use crate::vm::inspector::value_edit;
-use crate::vm::setup::{setup_axis_edit, setup_pick_edit};
+use crate::vm::setup::{setup_axis_change, setup_pick_change};
 use fluut_model::project::{AxisDir, AxisPick, Orientation, StockSpec};
 use fluut_model::setup::resolve_setup;
 use fluut_model::{PValue, Params, Sel, ToolpathTypeId};
@@ -235,18 +236,15 @@ impl PickMode {
             return None;
         }
         if let Some((setup, role)) = &self.setup {
-            let e = setup_pick_edit(s, setup, *role, sel);
             let single = role.single();
-            let e = self.take(e)?;
+            let e = self.take(setup_pick_change(s, setup, *role, sel))?;
             self.done = single;
-            return Some(Edit::Model(e));
+            return Some(e);
         }
         let mut items = selected(s, &self.toolpath, &self.path);
         let added = !items.contains(sel);
         if added {
             items.push(sel.clone());
-        } else {
-            items.retain(|x| x != sel);
         }
         self.offer = match (sel, added, self.scene(s)) {
             (Sel::Edge(id), true, Some(scene)) => loop_of(scene, id)
@@ -255,7 +253,12 @@ impl PickMode {
                 .collect(),
             _ => Vec::new(),
         };
-        Some(with_items(&self.toolpath, &self.path, items))
+        let (add, remove) = if added {
+            (vec![sel.clone()], Vec::new())
+        } else {
+            (Vec::new(), vec![sel.clone()])
+        };
+        Some(change::select(&self.toolpath, &self.path, add, remove))
     }
 
     /// Whether this picks a Setup's direction, which an axis of the model
@@ -268,17 +271,14 @@ impl PickMode {
     /// sets the direction to it, as the dropdown does. It ends the pick.
     pub fn hit_axis(&mut self, s: &Snapshot, dir: AxisDir) -> Option<Edit> {
         let (setup, role) = self.setup.as_ref().filter(|_| self.picks_direction())?;
-        let e = setup_axis_edit(s, setup, *role, dir);
+        let e = setup_axis_change(s, setup, *role, dir);
         let e = self.take(e)?;
         self.done = true;
-        Some(Edit::Model(e))
+        Some(e)
     }
 
     /// The edit of a Setup pick, or `None` with why it was refused.
-    fn take(
-        &mut self,
-        e: Result<fluut_model::edit::Edit, String>,
-    ) -> Option<fluut_model::edit::Edit> {
+    fn take(&mut self, e: Result<Edit, String>) -> Option<Edit> {
         match e {
             Ok(e) => {
                 self.refused = None;
@@ -292,17 +292,12 @@ impl PickMode {
     }
 
     /// Takes up the offer: the edit that adds the rest of the loop.
-    pub fn accept_offer(&mut self, s: &Snapshot) -> Option<Edit> {
+    pub fn accept_offer(&mut self) -> Option<Edit> {
         if self.offer.is_empty() || self.setup.is_some() {
             return None;
         }
-        let mut items = selected(s, &self.toolpath, &self.path);
-        for e in std::mem::take(&mut self.offer) {
-            if !items.contains(&e) {
-                items.push(e);
-            }
-        }
-        Some(with_items(&self.toolpath, &self.path, items))
+        let add = std::mem::take(&mut self.offer);
+        Some(change::select(&self.toolpath, &self.path, add, Vec::new()))
     }
 }
 
@@ -335,16 +330,9 @@ pub fn selected(s: &Snapshot, toolpath: &str, path: &str) -> Vec<Sel> {
     }
 }
 
-fn with_items(toolpath: &str, path: &str, items: Vec<Sel>) -> Edit {
-    let v = (!items.is_empty()).then_some(PValue::Selection(items));
-    value_edit(toolpath, path, v)
-}
-
 /// The edit that removes one item.
-pub fn remove_edit(s: &Snapshot, toolpath: &str, path: &str, sel: &Sel) -> Edit {
-    let mut items = selected(s, toolpath, path);
-    items.retain(|x| x != sel);
-    with_items(toolpath, path, items)
+pub fn remove_edit(toolpath: &str, path: &str, sel: &Sel) -> Edit {
+    change::select(toolpath, path, Vec::new(), vec![sel.clone()])
 }
 
 /// The edit that empties a selection.

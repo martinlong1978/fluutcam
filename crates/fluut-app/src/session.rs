@@ -15,11 +15,12 @@
 //! the journal, this is the file that changes.
 
 use crate::jobs::{
-    CalcTargets, Edit, Event, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Program,
-    Recovery, RecoveryOffer, Request,
+    CalcTargets, Edit, Event, HistoryStep, JobCx, LockChoice, LockOffer, Outcome, PostRequest,
+    Program, Recovery, RecoveryOffer, Request,
 };
 use crate::posts::LibraryPosts;
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
+use crate::text::tr;
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
 use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
@@ -160,6 +161,9 @@ pub struct Snapshot {
     /// (the history list, #112).
     pub undo_labels: Vec<String>,
     pub redo_labels: Vec<String>,
+    /// What names each of those steps, in the same order.
+    pub undo_ids: Vec<u64>,
+    pub redo_ids: Vec<u64>,
     /// The linked models, for the Model panel.
     pub links: Vec<LinkView>,
     /// The linked models' files and the hashes the project holds, for
@@ -375,6 +379,7 @@ pub(crate) fn spawn(
                 tx: ev_tx,
                 wake,
                 state: None,
+                last: None,
                 revision: 0,
                 persist,
                 user_dir,
@@ -456,6 +461,8 @@ struct Worker {
     tx: Sender<Event>,
     wake: Box<dyn Fn() + Send>,
     state: Option<State>,
+    /// The snapshot last sent: the project as it is, for [`Edit::Change`].
+    last: Option<Arc<Snapshot>>,
     revision: u64,
     /// Whether edits are journalled (issue #65), results cached and the
     /// project locked (issue #66).
@@ -599,22 +606,8 @@ impl Worker {
                 });
                 self.finish(&cx, outcome);
             }
-            Request::Travel(cx, steps) => {
-                let outcome = self.change(|s| {
-                    let mut last = None;
-                    for _ in 0..steps.unsigned_abs() {
-                        let out = if steps < 0 { s.undo() } else { s.redo() };
-                        let Some(out) = out else {
-                            break;
-                        };
-                        last = Some(out.label);
-                    }
-                    Ok(match last {
-                        None => Outcome::Cancelled,
-                        Some(label) if steps < 0 => Outcome::Undone { label },
-                        Some(label) => Outcome::Redone { label },
-                    })
-                });
+            Request::Travel(cx, to) => {
+                let outcome = self.change(|s| travel(s, to));
                 self.finish(&cx, outcome);
             }
             Request::Calculate(cx, targets) => {
@@ -641,6 +634,12 @@ impl Worker {
             Request::Edit(e) => self.edit(e),
             #[cfg(test)]
             Request::Sync(_) => {}
+            #[cfg(test)]
+            Request::Hold(wait) => {
+                if let Ok(wait) = wait.lock() {
+                    let _ = wait.recv();
+                }
+            }
         }
     }
 
@@ -1088,6 +1087,24 @@ impl Worker {
     }
 
     fn edit(&mut self, e: Edit) {
+        // Made now, from the project as it is (#131).
+        let e = match e {
+            Edit::Change(c) => {
+                let Some(now) = &self.last else {
+                    return;
+                };
+                match c.edit(now) {
+                    Ok(Some(e)) => e,
+                    refused => {
+                        if let Some(st) = self.state.as_mut() {
+                            st.edit_error = refused.err();
+                        }
+                        return self.snapshot();
+                    }
+                }
+            }
+            e => e,
+        };
         let Some(st) = self.state.as_mut() else {
             return;
         };
@@ -1111,6 +1128,8 @@ impl Worker {
                 st.session.reload_definitions();
                 None
             }
+            // Made into one of the others above.
+            Edit::Change(_) => None,
         };
         self.snapshot();
     }
@@ -1251,8 +1270,9 @@ impl Worker {
             return;
         };
         self.revision += 1;
-        let snap = st.snapshot(self.revision);
-        self.send(Event::Snapshot(Arc::new(snap)));
+        let snap = Arc::new(st.snapshot(self.revision));
+        self.last = Some(snap.clone());
+        self.send(Event::Snapshot(snap));
     }
 }
 
@@ -1278,6 +1298,33 @@ impl fluut_cam::Monitor for JobMonitor<'_> {
     fn progress(&self, done: u64, total: u64) {
         self.0.progress.set_part(done, total);
     }
+}
+
+/// Undoes or redoes until the project is in the state `to` names.
+fn travel(s: &mut Session, to: HistoryStep) -> Result<Outcome, Diagnostic> {
+    let (undo, redo) = s.history_ids();
+    let at = |list: &[u64]| list.iter().position(|x| *x == to.id);
+    // Steps back are negative.
+    let steps = match (at(&undo), at(&redo)) {
+        (Some(i), _) => -((i + usize::from(!to.after)) as isize),
+        (None, Some(i)) => (i + usize::from(to.after)) as isize,
+        (None, None) => {
+            return Err(Diagnostic::error("app.history.gone", tr("history-gone")));
+        }
+    };
+    let mut last = None;
+    for _ in 0..steps.unsigned_abs() {
+        let out = if steps < 0 { s.undo() } else { s.redo() };
+        let Some(out) = out else {
+            break;
+        };
+        last = Some(out.label);
+    }
+    Ok(match last {
+        None => Outcome::Cancelled,
+        Some(label) if steps < 0 => Outcome::Undone { label },
+        Some(label) => Outcome::Redone { label },
+    })
 }
 
 fn no_project() -> Diagnostic {
@@ -1635,6 +1682,8 @@ impl State {
             undo_label: self.session.undo_label(),
             undo_labels: self.session.undo_labels(),
             redo_labels: self.session.redo_labels(),
+            undo_ids: self.session.history_ids().0,
+            redo_ids: self.session.history_ids().1,
             links: self.links(),
             linked_files: self.session.linked_files(),
             broken,

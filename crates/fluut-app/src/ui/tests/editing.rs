@@ -907,7 +907,7 @@ fn a_contour_of_wire_curves_from_a_picked_loop() {
     let s = snapshot(&mut h);
     let r = s.revision;
     let a = app(&mut h);
-    let e = a.ui.pick.as_mut().unwrap().accept_offer(&s).unwrap();
+    let e = a.ui.pick.as_mut().unwrap().accept_offer().unwrap();
     a.jobs.edit(e);
     newer(&mut h, r);
     let n = crate::vm::pick::selected(&snapshot(&mut h), &id, path).len();

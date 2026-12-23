@@ -6,9 +6,10 @@
 //! path text box: the paths come from the system dialog only.
 
 use super::UiState;
+use crate::change;
 use crate::dialogs::{DialogKind, Dialogs, Picked};
-use crate::jobs::{Edit, Jobs};
-use crate::vm::tool_libs::{self, AddError};
+use crate::jobs::Jobs;
+use crate::vm::tool_libs::AddError;
 use std::path::{Path, PathBuf};
 
 /// The folder of the open project's file.
@@ -47,17 +48,17 @@ pub enum Used {
 /// Adds a reference to `file`. A file the project lists already is read
 /// again instead.
 pub fn add(jobs: &mut Jobs, state: &mut UiState, file: &Path) -> Used {
-    let (Some(snap), Some(dir)) = (jobs.snapshot.clone(), project_dir(jobs)) else {
+    let Some(snap) = jobs.snapshot.clone() else {
         return Used::Refused;
     };
     state.tool_lib_note = None;
-    match tool_libs::add_edit(&snap.project, &dir, file) {
-        Ok(e) => {
-            jobs.edit(Edit::Model(e));
+    match change::add_library(&snap, file) {
+        Ok((e, false)) => {
+            jobs.edit(e);
             Used::Added
         }
-        Err(AddError::Listed) => {
-            jobs.edit(Edit::ReloadToolLibraries);
+        Ok((e, true)) => {
+            jobs.edit(e);
             state.tool_lib_note = Some(AddError::Listed.text());
             Used::Reloaded
         }
@@ -74,7 +75,7 @@ pub fn remove(jobs: &mut Jobs, state: &mut UiState, index: usize) {
     let Some(snap) = jobs.snapshot.clone() else {
         return;
     };
-    if let Some(e) = tool_libs::remove_edit(&snap.project, index) {
-        jobs.edit(Edit::Model(e));
+    if let Some(e) = change::remove_library(&snap, index) {
+        jobs.edit(e);
     }
 }
