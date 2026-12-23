@@ -456,24 +456,6 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
-        name: "setup-vise",
-        shows: "A 3-axis Setup held in a vise: the Fixtures group of the inspector with the numbers of the vise, and its two jaws as wire frames against the stock",
-        crop: None,
-        run: |r| {
-            r.open_sample("block");
-            r.add_fixtures(&["vise"]);
-            r.settle();
-            r.click("SETUP");
-            r.app().ui.selection = Selection::Setup("s1".into());
-            r.app().ui.inspector_focus = Some("setup-fixtures");
-            r.h.run_steps(4);
-            r.app().view.camera.distance *= 1.3;
-            r.h.run_steps(4);
-            r.app().ui.inspector_focus = None;
-            r.h.run_steps(2);
-        },
-    },
-    Shot {
         name: "machines-window",
         shows: "The Machines window: the built-in machines and the project's own, the Setups that use each, and the form of the project's machine with its rotary axis",
         crop: None,
@@ -959,6 +941,31 @@ enabled = false
             r.ask(DialogKind::PostFolder { files: 2 }, "holes/nc");
             r.click("Post");
             r.settle();
+        },
+    },
+    Shot {
+        name: "setup-vise",
+        shows: "A 3-axis Setup held in a vise: the Fixtures group of the inspector with the numbers of the vise, and its two jaws as wire frames against the stock",
+        crop: None,
+        run: |r| {
+            // The shot before left a question open, on a project it changed.
+            r.h.key_press(Key::Escape);
+            r.settle();
+            r.open_sample("block");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            r.add_fixtures(&["vise"]);
+            r.settle();
+            r.click("SETUP");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.app().ui.inspector_focus = Some("setup-fixtures");
+            r.h.run_steps(4);
+            r.app().view.camera.distance *= 1.3;
+            r.h.run_steps(4);
+            r.app().ui.inspector_focus = None;
+            r.h.run_steps(2);
         },
     },
 ];
