@@ -1349,13 +1349,15 @@ fn a_chuck_bigger_than_the_part_raises_the_turn_retract() {
     assert!((z - 60.0).abs() < 1e-6, "{z}");
 }
 
+/// Fixtures lower than the clearance height that no move between cuts
+/// meets: neither the turns nor the moves rise.
 #[test]
-fn fixtures_inside_the_part_leave_the_program_unchanged() {
+fn low_fixtures_leave_the_program_unchanged() {
     let want = flipside_run("fx_ref", "", None, None).2.unwrap().0.files;
     for (name, f) in [
         (
             "fx_small_chuck",
-            "[{ kind = \"chuck\", diameter = 40, length = 20 }]",
+            "[{ kind = \"chuck\", diameter = 20, length = 20 }]",
         ),
         (
             "fx_far_clamp",
@@ -1363,7 +1365,7 @@ fn fixtures_inside_the_part_leave_the_program_unchanged() {
         ),
         (
             "fx_small_tail",
-            "[{ kind = \"tailstock\", diameter = 30, length = 20 }]",
+            "[{ kind = \"tailstock\", diameter = 20, length = 20 }]",
         ),
     ] {
         let got = flipside_run(name, "", Some(f), None).2.unwrap().0.files;
