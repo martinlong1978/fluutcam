@@ -267,7 +267,11 @@ pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
             ..*input
         };
         let g = ty.generate(&inner)?;
-        check.apply(g, input.monitor).map_err(CamError::Path)
+        let g = check.apply(g, input.monitor).map_err(CamError::Path)?;
+        if g.diagnostics.iter().any(Diagnostic::is_error) {
+            return Err(CamError::Invalid(tag(g.diagnostics, input.toolpath)));
+        }
+        Ok(g)
     })
 }
 
