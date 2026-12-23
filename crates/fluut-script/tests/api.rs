@@ -544,6 +544,31 @@ fn setup_fixtures_are_set_and_read_from_a_script() {
     assert_eq!(l, ["1", "chuck", "rejected", "1"]);
 }
 
+/// A 3-axis Setup holds its stock with a vise and a clamp (#129).
+#[test]
+fn a_vise_is_set_and_read_from_a_script() {
+    let (s, _, perm) = open("block", "setup_vise");
+    let (o, c) = on(
+        r#"
+        let top = fluut.project.setups[0];
+        top.fixtures = [
+            #{ kind: "vise", opens: "Y", width: 100, height: 40, thickness: 20, depth: 5 },
+            #{ kind: "clamp", min: [0, 90, -10], max: [20, 110, 0], turns: false },
+        ];
+        let vise = top.fixtures[0];
+        print(`${vise.kind} ${vise.opens} ${vise.depth}`);
+        print(top.fixtures[1].turns);
+        try { vise.opens = "Z"; top.fixtures = [vise] } catch (e) { print("rejected") }
+        print(top.fixtures.len);
+        "#,
+        s,
+        perm,
+    );
+    ok(&o, &c);
+    let l: Vec<String> = c.lines().into_iter().map(|(_, l)| l).collect();
+    assert_eq!(l, ["vise Y 5", "false", "rejected", "2"]);
+}
+
 #[path = "../../fluut-io-craftx/tests/support/craftx.rs"]
 mod craftx;
 #[path = "../../fluut-cam/tests/support/step.rs"]

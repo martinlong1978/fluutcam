@@ -96,6 +96,7 @@ fn rows_show_the_setup_in_the_project_unit() {
             "setup-stock",
             "setup-zero",
             "setup-clearance",
+            "setup-fixtures",
             "setup-geometry"
         ]
     );

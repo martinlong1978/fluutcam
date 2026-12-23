@@ -564,7 +564,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Clear the box and type `se`. Press **Down** twice, then **Up** once.
   3. Press **Esc**. Open the palette again and click outside it.
   4. Click in a number box of the inspector, open the palette, press **Esc**, and type.
-- **Expected:** In step 1 `workpiece` lists **Stock** and **Work zero**; `SIMULATE PL` lists **Play or pause**; `add par` lists the **Parallel** toolpath types, with the tab and group beside each; `zzz` says no command matches. In step 2 names that start with a word beginning `se` come before those that only have the tab or group name matching, and the highlight moves one row each press and stops at the first and last rows. In step 3 both close the palette. In step 4 the typing goes back to the number box.
+- **Expected:** In step 1 `workpiece` lists **Stock**, **Work zero** and an **Add** command for each kind of fixture the Setup can have; `SIMULATE PL` lists **Play or pause**; `add par` lists the **Parallel** toolpath types, with the tab and group beside each; `zzz` says no command matches. In step 2 names that start with a word beginning `se` come before those that only have the tab or group name matching, and the highlight moves one row each press and stops at the first and last rows. In step 3 both close the palette. In step 4 the typing goes back to the number box.
 - [ ] Pass
 
 ### UAT-TP-54 A command that cannot run, and the palette over a question

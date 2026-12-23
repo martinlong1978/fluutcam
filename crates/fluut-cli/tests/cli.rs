@@ -1349,6 +1349,56 @@ fn a_chuck_bigger_than_the_part_raises_the_turn_retract() {
     assert!((z - 60.0).abs() < 1e-6, "{z}");
 }
 
+/// UAT-SET-93: a clamp that stands on the table is not turned, and the tool
+/// rises over its top before A turns. Both Setups are told that their
+/// clearance height is below it, and no toolpath meets it.
+#[test]
+fn a_turn_goes_over_a_fixture_that_stands_on_the_table() {
+    let clamp = "[{ kind = \"clamp\", min = [0, 60, -30], max = [90, 80, 70], turns = false }]";
+    let (mut s, reports, posted) = flipside_run("fx_table", "", Some(clamp), None);
+    let z = z_before_the_second_turn(&posted.unwrap().0);
+    assert!((z - 80.0).abs() < 1e-6, "{z}");
+    for r in &reports {
+        let codes: Vec<&str> = r.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains(&"cam.fixture.clearance"), "{codes:?}");
+        assert!(!codes.contains(&"cam.fixture.cut"), "{codes:?}");
+    }
+    let st = fluut_core::SimSettings {
+        error: 0.25,
+        ..Default::default()
+    };
+    for id in ["s1", "s2"] {
+        let r = s.simulate(id, &st, &fluut_core::fluut_sim::Quiet).unwrap();
+        assert!(
+            r.diagnostics.iter().all(|d| d.code != "sim.fixture"),
+            "{:?}",
+            r.diagnostics
+        );
+    }
+}
+
+/// A clamp above the axis is met in `s1` (A = 0). In `s2` (A = 180) it is
+/// under the part when it turns, and met again when it stands still.
+#[test]
+fn a_fixture_that_stands_still_is_met_at_every_index_angle() {
+    let st = fluut_core::SimSettings {
+        error: 0.25,
+        ..Default::default()
+    };
+    for (turns, met) in [(true, [true, false]), (false, [true, true])] {
+        let clamp = format!(
+            "[{{ kind = \"clamp\", min = [0, -30, 1], max = [90, 30, 9], turns = {turns} }}]"
+        );
+        let name = format!("fx_still_{turns}");
+        let (mut s, _, _) = flipside_run(&name, "", Some(&clamp), None);
+        let got = ["s1", "s2"].map(|id| {
+            let r = s.simulate(id, &st, &fluut_core::fluut_sim::Quiet).unwrap();
+            r.diagnostics.iter().any(|d| d.code == "sim.fixture")
+        });
+        assert_eq!(got, met, "turns = {turns}");
+    }
+}
+
 /// Fixtures lower than the clearance height that no move between cuts
 /// meets: neither the turns nor the moves rise.
 #[test]
@@ -1499,6 +1549,94 @@ fn the_simulation_finds_a_fixture_in_the_middle_of_a_helix() {
         .unwrap_or_else(|| panic!("{:?}", r.diagnostics));
     assert_eq!(d.toolpath.as_deref(), Some("t1"));
     assert!(d.message.ends_with("segment 2"), "{}", d.message);
+}
+
+/// A copy of the sample `project` whose first Setup, a 3-axis one, has
+/// `fixtures` (the value of the key), and the arguments before its path.
+fn with_fixtures(name: &str, project: &str, fixtures: &str) -> String {
+    let d = tmp(name);
+    copy_dir(&here(&format!("projects/{project}")), &d);
+    let p = d.join(format!("{project}.fluut"));
+    let text = std::fs::read_to_string(&p).unwrap();
+    let kind = "kind     = \"three_axis\"\n";
+    assert!(text.contains(kind));
+    let text = text.replacen(kind, &format!("{kind}fixtures = {fixtures}\n"), 1);
+    std::fs::write(&p, text).unwrap();
+    p.to_str().unwrap().to_owned()
+}
+
+/// UAT-CLI: a clamp between two drilled holes of a 3-axis Setup. The canned
+/// cycles end before it, the tool rises over it and comes down again.
+#[test]
+fn a_posted_drill_goes_over_a_clamp_between_two_holes() {
+    let clamp = "[{ kind = \"clamp\", min = [5, 22, -5], max = [25, 28, 20] }]";
+    let p = with_fixtures("fx_drill", "holes", clamp);
+    let out = tmp("fx_drill_out").join("out.ngc");
+    let o = fluut(&["post", &p, "-o", out.to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(o.status.success(), "{err}");
+    // The clearance height is 10: the user is told that it is too low.
+    assert!(err.contains("cam.fixture.clearance"), "{err}");
+    assert!(!err.contains("cam.fixture.cut"), "{err}");
+    let g = std::fs::read_to_string(&out).unwrap();
+    let drill = &g[g.find("(Drill 5 mm)").unwrap()..];
+    let (mut y, mut z) = (f64::NAN, f64::NAN);
+    let mut over = 0;
+    for l in drill.lines().filter(|l| !l.starts_with('(')) {
+        let word = |c: char| {
+            l.split(' ')
+                .find_map(|w| w.strip_prefix(c)?.parse::<f64>().ok())
+        };
+        let cycle = l.contains("G83") || l.starts_with('Y');
+        let (ny, nz) = (word('Y').unwrap_or(y), word('Z').unwrap_or(z));
+        // The tool is 5 wide; the clamp covers y 22 to 28 at x 15.
+        if y.max(ny) > 19.5 && y.min(ny) < 30.5 && y != ny {
+            assert!(z >= 21.0 && nz >= 21.0, "{l} in {drill}");
+            over += 1;
+        }
+        y = ny;
+        z = if cycle { word('R').unwrap_or(z) } else { nz };
+    }
+    assert!(over >= 1, "{drill}");
+}
+
+/// UAT-CLI: a vise low on the stock is clear of a pocket, and its jaws are
+/// in the way of the cut round the part: Calculate and Simulate say so.
+#[test]
+fn a_cut_through_a_vise_is_reported_and_a_clear_one_is_not() {
+    let vise = "[{ kind = \"vise\", opens = \"Y\", width = 80, height = 40, \
+                thickness = 20, depth = 5 }]";
+    let p = with_fixtures("fx_vise", "block", vise);
+    let o = fluut(&["calc", &p]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(o.status.success(), "{err}");
+    let cuts: Vec<&str> = err
+        .lines()
+        .filter(|l| l.contains("cam.fixture.cut"))
+        .collect();
+    assert_eq!(cuts.len(), 1, "{err}");
+    assert!(
+        cuts[0].contains("Cut out") && cuts[0].contains("vise"),
+        "{err}"
+    );
+    let mut s = Session::open(std::path::Path::new(&p), &[]).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    s.calculate(&Targets::All);
+    let st = fluut_core::SimSettings {
+        error: 0.25,
+        ..Default::default()
+    };
+    let r = s
+        .simulate("s1", &st, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let hits: Vec<_> = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "sim.fixture")
+        .collect();
+    assert_eq!(hits.len(), 1, "{:?}", r.diagnostics);
+    assert_eq!(hits[0].toolpath.as_deref(), Some("t3"));
+    assert!(hits[0].message.contains("vise"), "{}", hits[0].message);
 }
 
 /// A copy of `boss` with the post file `post` in its `posts` folder.
