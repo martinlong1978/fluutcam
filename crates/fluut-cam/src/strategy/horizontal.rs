@@ -142,13 +142,7 @@ impl ToolpathType for Horizontal {
             // Nothing is known of an area with a wall whose outline is not
             // whole.
             if reach.region.is_empty() {
-                left_out.extend(
-                    reach
-                        .broken
-                        .iter()
-                        .flat_map(|c| c.stops())
-                        .map(|p| lift(p, *z)),
-                );
+                left_out.extend(reach.places().map(|p| lift(p, *z)));
             }
             for a in areas(&area) {
                 let bad = reach

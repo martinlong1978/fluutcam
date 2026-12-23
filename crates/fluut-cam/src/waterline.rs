@@ -105,6 +105,12 @@ pub struct Reach {
 }
 
 impl Reach {
+    /// A place on each broken contour: where it stops, if it does.
+    pub fn places(&self) -> impl Iterator<Item = Point2> + '_ {
+        (self.broken.iter())
+            .filter_map(|c| c.stops().first().copied().or(c.pts.first().map(|w| w.p)))
+    }
+
     /// A place where a broken contour passes through `area` or along its
     /// edge (within `tol`): an end of the contour, if one is there.
     pub fn broken_in(&self, area: &Region2, tol: f64) -> Option<Point2> {

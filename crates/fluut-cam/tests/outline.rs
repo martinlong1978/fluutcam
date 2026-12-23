@@ -12,7 +12,7 @@ use fluut_cam::Generated;
 use fluut_cam::cutter::synth::Lcg;
 use fluut_cam::follow::setup;
 use fluut_cam::geometry::{SetupGeometry, face_id};
-use fluut_cam::waterline::{Contour, Waterline};
+use fluut_cam::waterline::{Contour, End, Waterline};
 use fluut_geom::Point3;
 use fluut_path::Motion;
 use support::cam::{Stock, codes, run, tool, tp, try_run_with, wire};
@@ -114,6 +114,52 @@ fn outlines_do_not_step_over_a_corner_beside_a_straight_wall() {
             assert_closed(&format!("{short} short at {at}"), &part, n);
         }
     }
+}
+
+#[test]
+fn an_outline_that_stops_is_not_closed() {
+    let part = Prisms(vec![
+        plate(),
+        block([10.0, 10.0], [20.0, 20.0], 12.0),
+        block([35.0, 25.0], [50.0, 35.0], 12.0),
+    ]);
+    let g = part.geometry();
+    let t = finish::tp("contour", "f6", "[passes]\nstep_down = 6\n");
+    let tl = finish::tool("f6");
+    let input = finish::input(&g, &t, &tl);
+    let mut st = setup(&input, "contour").unwrap();
+    let region = st.region(&input, 3.0 + TOL).unwrap();
+    let wl = Waterline::new(&st.q, &region, TOL, 1.5, 1.5, None);
+    let mut cs = wl.level(4.0);
+    assert_eq!(cs.len(), 2);
+    let whole = wl.reach(&cs, 4.0);
+    assert!(whole.broken.is_empty());
+    assert_eq!(whole.broken_in(&whole.region, TOL), None);
+    assert_eq!(wl.material_in(&whole.region, 4.0), None);
+    // The check that does not go by the outlines sees a block that no
+    // outline goes round.
+    let one = wl.reach(&cs[1..], 4.0);
+    assert!(wl.material_in(&one.region, 4.0).is_some());
+
+    // A part of one is missing: the area it goes through is known to be
+    // wrong, and where.
+    let n = cs[0].pts.len();
+    cs[0].pts.truncate(2 * n / 3);
+    cs[0].closed = false;
+    cs[0].ends = (End::Lost, End::Lost);
+    let stops = cs[0].stops();
+    let part_of = wl.reach(&cs, 4.0);
+    assert_eq!(part_of.broken.len(), 1);
+    assert_eq!(part_of.broken_in(&part_of.region, TOL), Some(stops[0]));
+    assert_eq!(part_of.places().collect::<Vec<_>>(), stops[..1]);
+
+    // Ends that do not pair up on the edge of the region: nothing is known,
+    // and there is a place to name.
+    cs[0].ends = (End::Region, End::Region);
+    let twice = [cs[0].clone(), cs[0].clone()];
+    let none = wl.reach(&twice, 4.0);
+    assert!(none.region.is_empty());
+    assert_eq!(none.places().count(), 2);
 }
 
 /// A block from its lowest to its highest corner, up to `top`.
