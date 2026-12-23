@@ -136,7 +136,7 @@ fn deepest(part: &Prisms, kind: &str, geo: &str, passes: &str) -> f64 {
         ),
     );
     let r = run(&g, &t, Stock::new([0.0, 0.0, 0.0], [60.0, 45.0, 20.0]));
-    assert!(!r.result.passes.is_empty());
+    assert!(!r.result.passes().is_empty());
     assert_eq!(codes(&r), Vec::<String>::new());
     part.deepest(&r, 3.0, 0.0).0
 }
