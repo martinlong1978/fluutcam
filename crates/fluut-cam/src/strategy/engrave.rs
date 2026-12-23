@@ -10,7 +10,7 @@
 use super::contour::places;
 use super::contour_2d::selection_z;
 use super::depths::heights_at;
-use crate::chain::chain_pieces;
+use crate::chain::{chain_pieces, crossing};
 use crate::drive::{areas, curve_pieces, nest};
 use crate::gouge::{self, Own};
 use crate::layout::levels;
@@ -88,6 +88,7 @@ fn setup(input: &StrategyInput) -> Result<Setup, CamError> {
             "the drive selection gives no curves to engrave",
         ));
     }
+    errors.extend(crossing(&chains, 0.5 * tol));
     for ch in &chains {
         if !ch.path.closed {
             errors.push(Diagnostic::error(

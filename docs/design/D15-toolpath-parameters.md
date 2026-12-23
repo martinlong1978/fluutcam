@@ -222,6 +222,7 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | `param.geometry.overlap` | E | a face is in more than one of `drive_faces`, `check_faces`, `excluded_faces` |
 | `param.geometry.boundary.open` | E | a `boundary` chain is not closed |
 | `cam.geometry.chain_self_intersects` | E | a chain intersects itself (at calculation start) |
+| `cam.geometry.chains_cross` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, cross each other by more than half of `machining_tolerance`; the message names the places (#159) |
 
 ### 2.4 Heights group — `heights`
 

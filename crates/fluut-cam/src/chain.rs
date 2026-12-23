@@ -4,9 +4,11 @@
 //! plane of W and joined end to end (D15 §2.3.1).
 
 use crate::path2::{Path2, seg_reversed};
-use crate::region::{Loop2, Seg2};
+use crate::region::{Inside, Loop2, Region2, Seg2};
+use crate::strategy::places;
 use cavalier_contours::polyline::{PlineSegIntr, PlineVertex, pline_seg_intr};
 use fluut_geom::{Curve3, FitSeg, Interval, Point2, Point3, UnitVec3, fit_points};
+use fluut_model::Diagnostic;
 use std::f64::consts::PI;
 
 /// One projected curve: segments in XY and the Z range of the 3-D curve.
@@ -268,6 +270,93 @@ impl Chain {
     }
 }
 
+/// An error when closed chains cross each other, with the places (#159). Then
+/// it is not clear which side of them is the shape. Loops that are apart, one
+/// inside the other, or touch are fine, and so are those that cross by less
+/// than `tol`: curves are followed within it.
+pub fn crossing(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
+    let loops: Vec<(&Chain, Region2)> = (chains.iter())
+        .filter(|c| c.path.closed)
+        .map(|c| {
+            let loops = vec![c.ccw_loop()];
+            (c, Region2 { loops })
+        })
+        .collect();
+    let mut at = Vec::new();
+    for (i, (a, ra)) in loops.iter().enumerate() {
+        for (b, rb) in &loops[..i] {
+            let ((a0, a1), (b0, b1)) = (ra.bbox(), rb.bbox());
+            if a0.x() > b1.x() || b0.x() > a1.x() || a0.y() > b1.y() || b0.y() > a1.y() {
+                continue;
+            }
+            if let Some(p) = cross_at(&a.path, &b.path, rb, tol) {
+                at.push(Point3::new(p.x(), p.y(), a.z.hi));
+            }
+        }
+    }
+    (!at.is_empty()).then(|| {
+        Diagnostic::error(
+            "cam.geometry.chains_cross",
+            format!(
+                "two closed curves cross each other, so it is not clear what is inside: about {}",
+                places(&at)
+            ),
+        )
+    })
+}
+
+/// Where loop `a` goes from one side of loop `b`, which bounds `inside`, to
+/// the other, further than `tol` from it on both.
+fn cross_at(a: &Path2, b: &Path2, inside: &Region2, tol: f64) -> Option<Point2> {
+    let v = |p: Point2, b: f64| PlineVertex::new(p.x(), p.y(), b);
+    // Where the loops meet, as lengths along `a`.
+    let mut hits = vec![0.0];
+    let mut from = 0.0;
+    for s in &a.segs {
+        for t in &b.segs {
+            let mut hit = |x: f64, y: f64| {
+                let one = Path2::open(vec![*s]);
+                hits.push(from + one.closest(Point2::new(x, y)).0);
+            };
+            match pline_seg_intr(
+                v(s.a, s.bulge),
+                v(s.b, 0.0),
+                v(t.a, t.bulge),
+                v(t.b, 0.0),
+                1e-9,
+            ) {
+                PlineSegIntr::NoIntersect => {}
+                PlineSegIntr::TangentIntersect { point } | PlineSegIntr::OneIntersect { point } => {
+                    hit(point.x, point.y);
+                }
+                PlineSegIntr::TwoIntersects { point1, point2 }
+                | PlineSegIntr::OverlappingLines { point1, point2 }
+                | PlineSegIntr::OverlappingArcs { point1, point2 } => {
+                    hit(point1.x, point1.y);
+                    hit(point2.x, point2.y);
+                }
+            }
+        }
+        from += s.length();
+    }
+    hits.push(from);
+    hits.sort_by(f64::total_cmp);
+    // Between two of them `a` stays on one side.
+    let mut before: Option<bool> = None;
+    for w in hits.windows(2) {
+        let side = [0.25, 0.5, 0.75].iter().find_map(|k| {
+            let p = a.at(w[0] + (w[1] - w[0]) * k).0;
+            (inside.boundary_distance(p) > tol).then(|| inside.contains(p) == Inside::In)
+        });
+        let Some(side) = side else { continue };
+        if before.is_some_and(|b| b != side) {
+            return Some(a.at(w[0]).0);
+        }
+        before = Some(side);
+    }
+    None
+}
+
 /// Whether `p` is the joint of adjacent segments `a` and `b`.
 fn is_shared(a: &Seg2, b: &Seg2, p: Point2) -> bool {
     let near = |q: Point2| q.distance(p) <= 1e-7;
@@ -380,6 +469,50 @@ mod tests {
         // Clockwise seen from +Z: the frame's axis points down.
         assert!(ch[0].path.to_loop().area() < 0.0);
         assert!((ch[0].ccw_loop().area() - 16.0 * PI).abs() < 1e-9);
+    }
+
+    fn closed(r: Region2) -> Chain {
+        Chain {
+            path: Path2::from_loop(&r.loops[0]),
+            z: Interval { lo: 0.0, hi: 0.0 },
+        }
+    }
+
+    #[test]
+    fn loops_that_cross_are_told_from_those_that_touch() {
+        let rect = |x0, y0, x1, y1| closed(Region2::rect(x0, y0, x1, y1));
+        let circle = |x, y, r| closed(Region2::circle(x, y, r));
+        let a = rect(0.0, 0.0, 10.0, 10.0);
+        let crosses = |b: Chain| {
+            let both = [
+                crossing(&[a.clone(), b.clone()], 0.005),
+                crossing(&[b, a.clone()], 0.005),
+            ];
+            assert_eq!(both[0].is_some(), both[1].is_some());
+            both[0].is_some()
+        };
+        assert!(crosses(rect(5.0, 5.0, 15.0, 15.0)));
+        assert!(crosses(rect(5.0, 0.0, 15.0, 10.0)), "along two sides");
+        assert!(crosses(rect(4.0, -5.0, 6.0, 15.0)), "right across");
+        assert!(crosses(circle(10.0, 5.0, 3.0)));
+        assert!(crosses(circle(10.0, 10.0, 3.0)), "over a corner");
+        assert!(!crosses(rect(20.0, 0.0, 30.0, 10.0)), "apart");
+        assert!(!crosses(rect(2.0, 2.0, 8.0, 8.0)), "inside");
+        assert!(!crosses(rect(10.0, 0.0, 20.0, 10.0)), "a side in common");
+        assert!(!crosses(rect(0.0, 0.0, 5.0, 10.0)), "inside, along sides");
+        assert!(!crosses(circle(5.0, 5.0, 5.0)), "touches from inside");
+        assert!(!crosses(circle(15.0, 5.0, 5.0)), "touches from outside");
+        assert!(!crosses(a.clone()), "twice the same");
+        assert!(
+            !crosses(rect(9.999, 2.0, 20.0, 8.0)),
+            "within the tolerance"
+        );
+        let d = crossing(&[a.clone(), rect(5.0, 5.0, 15.0, 15.0)], 0.005).unwrap();
+        assert!(
+            d.message.contains("(10.000, 5.000") || d.message.contains("(5.000, 10.000"),
+            "{}",
+            d.message
+        );
     }
 
     #[test]

@@ -8,7 +8,7 @@ use super::boundary::{apply_boundary, boundary_region};
 use super::contour::places;
 use super::contour_2d::selection_z;
 use super::depths::{Level, Pocket, in_order, pockets};
-use crate::chain::chain_pieces;
+use crate::chain::{chain_pieces, crossing};
 use crate::drive::{areas, curve_pieces, floor_regions};
 use crate::gouge::{self, Own};
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
@@ -92,6 +92,7 @@ impl ToolpathType for OptimisedLoad2d {
             ));
         };
         let mut errors = Vec::new();
+        errors.extend(crossing(&chains, 0.5 * tol));
         for ch in &chains {
             if !ch.path.closed {
                 errors.push(Diagnostic::error(

@@ -3,7 +3,7 @@
 //! The `boundary` of the Geometry group (D15 §2.3.2): closed chains that
 //! limit a tool-centre region, offset by the tool containment.
 
-use crate::chain::chain_pieces;
+use crate::chain::{chain_pieces, crossing};
 use crate::drive::{curve_pieces, nest};
 use crate::region::Region2;
 use crate::toolpath::StrategyInput;
@@ -33,6 +33,9 @@ pub fn boundary_region(
             )
             .at("geometry.boundary.curves"),
         ]);
+    }
+    if let Some(d) = crossing(&bc, 0.5 * tol) {
+        return Err(vec![d.at("geometry.boundary.curves")]);
     }
     Ok(Some(nest(bc.iter().map(|c| c.ccw_loop()).collect())))
 }

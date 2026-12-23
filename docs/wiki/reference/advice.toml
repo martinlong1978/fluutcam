@@ -112,6 +112,10 @@ match = "cam.geometry.drive.empty"
 text = "The selected faces gave no area to machine. Select other faces, or clear the selection to use every face."
 
 [[advice]]
+match = "cam.geometry.chains_cross"
+text = "Two closed curves of the drawing cross each other, at the place the message gives, so FluutCAM cannot tell what is inside the shape. Join them to one outline where the drawing was made, move them apart, or give each its own toolpath. Curves that lie inside each other, or only touch, are fine."
+
+[[advice]]
 match = "cam.geometry.face_open"
 text = "The model has a gap in the edges of a flat, at the place the message gives (X, Y and Z in the Setup's frame). FluutCAM cannot tell whether the gap belongs to the foot of something that stands on the flat, so it does not cut there. Repair the model where it was made and import it again. You can also draw a closed curve round the area and pick that in place of the face, if nothing stands inside it."
 

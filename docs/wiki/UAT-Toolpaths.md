@@ -893,3 +893,10 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:** Add a **2D contour** toolpath inside the walls of the pocket, with a step-down of 0.5 mm and a **profile** ramp of 80°. Calculate and simulate. Set the angle to 3° and calculate again.
 - **Expected:** Both calculate. Each level starts with a ramp along the wall that is not steeper than the angle, and the simulation reports no gouge.
 - [ ] Pass
+
+### UAT-TP-99 Curves of a drawing that cross
+
+- **Preconditions:** A drawing with two squares that cross each other, and one with two squares beside each other. A project for each with a block as stock.
+- **Steps:** In the first project add a **2D pocket** toolpath, pick both squares and set a depth. Calculate. Do the same with **2D optimised load** and with **Engrave** and a V tool. Then do all three in the second project.
+- **Expected:** In the first project each gives the error `cam.geometry.chains_cross` with a place where the squares cross, and no path. In the second project all three calculate.
+- [ ] Pass

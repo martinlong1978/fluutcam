@@ -6,7 +6,7 @@
 use super::contour::places;
 use super::contour_2d::selection_z;
 use super::depths::{Level, Pocket, in_order, pockets};
-use crate::chain::chain_pieces;
+use crate::chain::{chain_pieces, crossing};
 use crate::drive::{areas, curve_pieces, floor_regions, nest};
 use crate::gouge::{self, Own};
 use crate::layout::{layout_even, layout_fixed};
@@ -85,6 +85,7 @@ impl ToolpathType for Pocket2d {
             return Err(CamError::Unavailable("not a pocket_2d toolpath".into()));
         };
         let mut errors = Vec::new();
+        errors.extend(crossing(&chains, 0.5 * tol));
         for ch in &chains {
             if !ch.path.closed {
                 errors.push(Diagnostic::error(
@@ -117,6 +118,7 @@ impl ToolpathType for Pocket2d {
                     .at("geometry.boundary.curves"),
                 );
             }
+            errors.extend(crossing(&bc, 0.5 * tol).map(|d| d.at("geometry.boundary.curves")));
             boundary = Some(nest(
                 bc.iter()
                     .filter(|c| c.path.closed)
