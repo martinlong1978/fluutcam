@@ -3,10 +3,11 @@
 //! The drop query (D07 §2–§3): highest tool position along −Z, by
 //! best-first branch and bound over the primitive BVH.
 
-use super::geom::{Prim, QueryGeometry, SUB_GRID, SubBox};
+use super::geom::{Prim, QueryGeometry, SubBox};
 use super::profile::Cutter;
+use super::proof::{self, Bowl};
 use super::solve::{self, Axis, Contact, ContactOn, Seeding, SolveStats};
-use fluut_geom::{Aabb3, UvBox};
+use fluut_geom::Aabb3;
 
 /// Options of a drop query.
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -65,7 +66,7 @@ pub fn sub_bound(subs: &[SubBox], ax: Axis, c: &Cutter) -> f64 {
     best
 }
 
-fn cell_bound(b: &SubBox, ax: Axis, c: &Cutter) -> f64 {
+pub(super) fn cell_bound(b: &SubBox, ax: Axis, c: &Cutter) -> f64 {
     let dx = (f64::from(b.min_x) - ax.x)
         .max(ax.x - f64::from(b.max_x))
         .max(0.0);
@@ -83,74 +84,6 @@ fn cell_bound(b: &SubBox, ax: Axis, c: &Cutter) -> f64 {
     } else {
         f64::NEG_INFINITY
     }
-}
-
-/// [`sub_bound`] over only the cells of patch `uv` that lie along the
-/// boundary of its face `face_uv` (−∞ for a patch inside the face).
-fn face_edge_bound(subs: &[SubBox], uv: UvBox, face_uv: UvBox, ax: Axis, c: &Cutter) -> f64 {
-    let n = SUB_GRID;
-    let on = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + b.abs());
-    let (u0, u1) = (on(uv.u.lo, face_uv.u.lo), on(uv.u.hi, face_uv.u.hi));
-    let (v0, v1) = (on(uv.v.lo, face_uv.v.lo), on(uv.v.hi, face_uv.v.hi));
-    let mut best = f64::NEG_INFINITY;
-    for (k, b) in subs.iter().enumerate() {
-        let (i, j) = (k / n, k % n);
-        if (u0 && i == 0) || (u1 && i == n - 1) || (v0 && j == 0) || (v1 && j == n - 1) {
-            best = best.max(cell_bound(b, ax, c));
-        }
-    }
-    best
-}
-
-/// Newton starts of a patch solved again (see [`drop`]).
-pub const RESCUE_STARTS: usize = 8;
-
-/// The parameters of the centres of the (at most [`RESCUE_STARTS`]) cells
-/// of patch `uv` with the highest bounds above `floor`, highest first.
-fn rescue_starts(subs: &[SubBox], uv: UvBox, ax: Axis, c: &Cutter, floor: f64) -> Vec<(f64, f64)> {
-    let n = SUB_GRID;
-    let mut cells: Vec<(f64, usize)> = subs
-        .iter()
-        .enumerate()
-        .map(|(k, b)| (cell_bound(b, ax, c), k))
-        .filter(|&(cb, _)| cb > floor)
-        .collect();
-    // Ties in cell order, so the starts do not depend on the sort.
-    cells.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    cells
-        .into_iter()
-        .take(RESCUE_STARTS)
-        .map(|(_, k)| {
-            let (i, j) = (k / n, k % n);
-            (
-                uv.u.at((i as f64 + 0.5) / n as f64),
-                uv.v.at((j as f64 + 0.5) / n as f64),
-            )
-        })
-        .collect()
-}
-
-/// The parameters of the centres of the cells of patch `uv` whose XY box
-/// holds `p`.
-fn cells_at(subs: &[SubBox], uv: UvBox, p: fluut_geom::Point3) -> Vec<(f64, f64)> {
-    let n = SUB_GRID;
-    let e = 1e-9;
-    subs.iter()
-        .enumerate()
-        .filter(|(_, b)| {
-            p.x() >= f64::from(b.min_x) - e
-                && p.x() <= f64::from(b.max_x) + e
-                && p.y() >= f64::from(b.min_y) - e
-                && p.y() <= f64::from(b.max_y) + e
-        })
-        .map(|(k, _)| {
-            let (i, j) = (k / n, k % n);
-            (
-                uv.u.at((i as f64 + 0.5) / n as f64),
-                uv.v.at((j as f64 + 0.5) / n as f64),
-            )
-        })
-        .collect()
 }
 
 /// Highest contact on primitive `i`.
@@ -191,10 +124,11 @@ pub fn drop(
 ) -> Option<Contact> {
     let ax = Axis { x, y };
     let mut best: Option<Contact> = None;
+    // Face primitives that may hold a higher contact than their solve gave,
+    // with their faces.
+    let mut open: Vec<(u32, u32)> = Vec::new();
     // Faces whose highest stationary point is outside their trim, with its τ.
     let mut trimmed: Vec<(u32, f64)> = Vec::new();
-    // B-spline patches solved, with the τ each gave (−∞ for none).
-    let mut patches: Vec<(u32, f64)> = Vec::new();
     g.bvh.best_first_refined(
         opts.floor,
         |b| bound(b, ax, c) - opts.slack,
@@ -213,7 +147,7 @@ pub fn drop(
         |i, _| {
             let r = match g.prims[i as usize] {
                 Prim::Face { face, uv } => {
-                    let (r, t) = solve::face_trimmed(
+                    let (r, seen) = solve::face_trimmed(
                         g,
                         face,
                         uv,
@@ -223,12 +157,11 @@ pub fn drop(
                         &opts.seeding,
                         stats,
                     );
-                    if t > r.map_or(f64::NEG_INFINITY, |r| r.tau) {
-                        trimmed.push((face, t));
+                    if !seen.settled {
+                        open.push((i, face));
                     }
-                    if !g.sub_boxes(i).is_empty() {
-                        let tau = r.map_or(f64::NEG_INFINITY, |r| r.tau);
-                        patches.push((i, tau));
+                    if seen.trimmed > r.map_or(f64::NEG_INFINITY, |r| r.tau) {
+                        trimmed.push((face, seen.trimmed));
                     }
                     r
                 }
@@ -245,72 +178,7 @@ pub fn drop(
             })
         },
     );
-    // A patch beside the boundary of its face whose own solve gave nothing,
-    // or less than the best contact, while its sub-boxes along that
-    // boundary still allow more, may have missed a contact there (Newton
-    // from its seeds can fail or stop short beside the boundary, and
-    // neighbouring patches, which used to be solved as well, no longer
-    // cover for it). It is solved again, with Newton started from the
-    // centres of its cells whose bounds beat the best contact, highest
-    // first: starts where a better contact may be.
     let have = |best: Option<Contact>| best.map_or(opts.floor, |b| b.tau.max(opts.floor));
-    if have(best) < opts.ceiling {
-        for &(i, tau) in &patches {
-            let Prim::Face { face, uv } = g.prims[i as usize] else {
-                continue;
-            };
-            let Some(q) = g.faces[face as usize].as_ref() else {
-                continue;
-            };
-            if tau >= have(best)
-                || face_edge_bound(g.sub_boxes(i), uv, q.uv, ax, c) - opts.slack <= have(best)
-            {
-                continue;
-            }
-            stats.rescues += 1;
-            let starts = rescue_starts(g.sub_boxes(i), uv, ax, c, have(best) + opts.slack);
-            let (r, t) = solve::face_from(g, face, ax, c, &starts, stats);
-            if t > r.map_or(f64::NEG_INFINITY, |r| r.tau) {
-                trimmed.push((face, t));
-            }
-            if let Some(r) = r
-                && r.tau > opts.floor
-                && best.is_none_or(|b| r.tau > b.tau)
-            {
-                best = Some(r);
-            }
-        }
-    }
-    // A flat tool whose best contact is an edge or vertex on its rim: the
-    // faces beside it may hold a higher point of the rim close by, which
-    // their patches' own Newton runs missed (the contact map fails beside
-    // the face's boundary as beside a nearly level spot; see
-    // `solve::rim_ascent`). The rim is climbed on every patch solved from
-    // the centres of its cells over the contact.
-    if c.corner() == 0.0
-        && let Some(b) = best
-        && !matches!(b.on, ContactOn::Face { .. })
-        && ax.lateral(b.point) >= c.radius() * (1.0 - 1e-9)
-        && b.tau < opts.ceiling
-    {
-        for &(i, _) in &patches {
-            let Prim::Face { face, uv } = g.prims[i as usize] else {
-                continue;
-            };
-            for start in cells_at(g.sub_boxes(i), uv, b.point) {
-                let (r, t) = solve::face_climb_from(g, face, ax, c, &[start], stats);
-                if t > r.map_or(f64::NEG_INFINITY, |r| r.tau) {
-                    trimmed.push((face, t));
-                }
-                if let Some(r) = r
-                    && r.tau > opts.floor
-                    && best.is_none_or(|b| r.tau > b.tau)
-                {
-                    best = Some(r);
-                }
-            }
-        }
-    }
     // The boundary of such a face, where it beats every contact by more
     // than the trim chord: the edges missed it (a model gap).
     let floor = best.map_or(opts.floor, |b| b.tau.max(opts.floor));
@@ -333,7 +201,56 @@ pub fn drop(
             }
         }
     }
+    // The rest is proof: no face solved from seeds has a contact higher
+    // than the best, or that contact is taken (see `proof`).
+    for (i, face) in open {
+        if have(best) >= opts.ceiling {
+            break;
+        }
+        if let Some(r) = prove(g, i, face, ax, c, have(best), best.as_ref(), stats) {
+            stats.missed += 1;
+            best = Some(r);
+        }
+    }
     best
+}
+
+/// The contact of face primitive `i` above `floor` that its solve missed, if
+/// there is one ([`proof::above`]).
+#[allow(clippy::too_many_arguments)]
+fn prove(
+    g: &QueryGeometry,
+    i: u32,
+    face: u32,
+    ax: Axis,
+    c: &Cutter,
+    floor: f64,
+    best: Option<&Contact>,
+    stats: &mut SolveStats,
+) -> Option<Contact> {
+    let q = g.faces[face as usize].as_ref()?;
+    let surface = |f: u32| &g.body.surfaces[g.body.faces[f as usize].surface as usize];
+    let bowl = best.and_then(|b| {
+        let on = match b.on {
+            ContactOn::Face { face, .. } => Some(surface(face)),
+            _ => None,
+        };
+        Bowl::at(b, on, ax, c)
+    });
+    let (starts, subs) = (g.starts(i), g.sub_boxes(i));
+    proof::above(
+        q,
+        face,
+        surface(face),
+        starts,
+        subs,
+        ax,
+        c,
+        floor,
+        best,
+        bowl,
+        stats,
+    )
 }
 
 /// As [`drop`], but solves every primitive (no pruning); for tests.
@@ -350,6 +267,14 @@ pub fn drop_all(
     for i in 0..g.prims.len() as u32 {
         if let Some(r) = solve_prim(g, i, ax, c, seeding, stats)
             && best.is_none_or(|b| r.tau > b.tau)
+        {
+            best = Some(r);
+        }
+    }
+    for i in 0..g.prims.len() as u32 {
+        if let Prim::Face { face, .. } = g.prims[i as usize]
+            && let floor = best.map_or(f64::NEG_INFINITY, |b| b.tau)
+            && let Some(r) = prove(g, i, face, ax, c, floor, best.as_ref(), stats)
         {
             best = Some(r);
         }
