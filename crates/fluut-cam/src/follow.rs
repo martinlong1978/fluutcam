@@ -16,7 +16,7 @@ use crate::leads::drop_spacing;
 use crate::link::{StockFloor, stock_rapid_floor};
 use crate::monitor::{Share, Steps, check};
 use crate::moves::{Mv, Out};
-use crate::region::{Inside, Loop2, Region2, Seg2};
+use crate::region::{Inside, Loop2, Region2, Seg2, Vertex};
 use crate::scallop::{FaceCurvature, face_curvature, is_mesh, scallop_stepover};
 use crate::stock::StockFrame;
 use crate::surface::{FaceSets, Hit, SurfaceQuery};
@@ -62,6 +62,16 @@ pub struct Setup<'a> {
 /// of `ty` (D15 §5, D15b §5): empty drive faces mean every face. Errors
 /// are tagged with the toolpath.
 pub fn setup<'a>(input: &StrategyInput<'a>, ty: &str) -> Result<Setup<'a>, CamError> {
+    setup_off(input, ty, 0.0)
+}
+
+/// [`setup`] with drops that keep `more` than the stock to leave off the
+/// part.
+pub(crate) fn setup_off<'a>(
+    input: &StrategyInput<'a>,
+    ty: &str,
+    more: f64,
+) -> Result<Setup<'a>, CamError> {
     let tp = input.toolpath;
     let fail = |d: Vec<Diagnostic>| CamError::Invalid(tag(d, tp));
     let r0 = resolve(&tp.params, input.tool, input.material);
@@ -136,7 +146,7 @@ pub fn setup<'a>(input: &StrategyInput<'a>, ty: &str) -> Result<Setup<'a>, CamEr
         );
         return Err(fail(diags));
     }
-    let stl = prep.params.passes.stock_to_leave;
+    let stl = prep.params.passes.stock_to_leave + more;
     let Some(q) = SurfaceQuery::new(g, &sets, cutter, stl) else {
         diags.push(
             Diagnostic::error(
@@ -333,6 +343,38 @@ impl LoopDrive {
 
     pub fn length(&self) -> f64 {
         self.cum[self.cum.len() - 1]
+    }
+
+    /// The loop from the length `a` on to `b` as vertices, each with the
+    /// bulge of the piece it starts, without the end; past the loop's start
+    /// when `b` is less than `a`.
+    pub fn between(&self, a: f64, b: f64) -> Vec<Vertex> {
+        let mut out = Vec::new();
+        let ends = if a <= b {
+            vec![(a, b)]
+        } else {
+            vec![(a, self.length()), (0.0, b)]
+        };
+        for (a, b) in ends {
+            for (s, w) in self.segs.iter().zip(self.cum.windows(2)) {
+                let (lo, hi) = (a.max(w[0]), b.min(w[1]));
+                if hi <= lo {
+                    continue;
+                }
+                // The bulge is tan(sweep / 4).
+                let part = (hi - lo) / (w[1] - w[0]);
+                let bulge = if part >= 1.0 {
+                    s.bulge
+                } else {
+                    libm::tan(libm::atan(s.bulge) * part)
+                };
+                out.push(Vertex {
+                    p: self.at(lo),
+                    bulge,
+                });
+            }
+        }
+        out
     }
 }
 

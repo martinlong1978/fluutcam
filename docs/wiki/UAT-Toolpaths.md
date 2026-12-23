@@ -774,3 +774,15 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Set its lead-in and lead-out to **none**, and calculate.
 - **Expected:** The simulation reports no gouge at any step. Where a lead has no room, the toolpath shows a warning that says how many leads were made shorter or turned, or were left out, and the leads you see in the viewport stay off the walls. In step 5 there is no such warning.
 - [ ] Pass
+
+### UAT-TP-80 Horizontal and Contour keep off walls that meet in sharp corners
+
+- **Preconditions:** A model of a flat plate, about 100 × 80 mm, with two blocks standing on it side by side. The gap between them is a little narrower than the tool, for example 5 mm for a 6 mm flat tool. One block is turned by about 20°, so that it comes nearer to the other at one end. A project with the model and one Setup.
+- **Steps:**
+  1. Add a **Horizontal** toolpath with the 6 mm flat tool. Calculate it and simulate the Setup.
+  2. Look at the passes on the plate, near both ends of the gap.
+  3. Add a **Contour** toolpath with the same tool and a step-down of 3 mm. Under **Linking**, set **Retract** to **stay down**. Calculate and simulate.
+  4. Set **Retract** to **minimum**. Calculate and simulate again.
+  5. Set a boundary for the Horizontal toolpath that crosses one of the blocks. Calculate and simulate.
+- **Expected:** The simulation reports no gouge at any step. The passes go round both blocks as one, into the corner at each end of the gap and out again, and none goes through the gap. No toolpath shows a warning whose code ends in `outline_lost`. In step 5 the plate is cut right up to the boundary and round the part of the block inside it.
+- [ ] Pass

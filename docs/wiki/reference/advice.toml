@@ -112,6 +112,22 @@ match = "cam.*.empty"
 text = "Nothing was cut. Check the slope limits, the heights and the boundary: they may leave no area."
 
 [[advice]]
+match = "cam.<type>.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
+match = "cam.contour.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
+match = "cam.horizontal.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
+match = "cam.steep_and_shallow.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
 match = "cam.linking.lead.changed"
 text = "The lead you set did not fit everywhere, so a shorter or a turned one was made there. It is safe as it is. To get the lead you set, make it smaller, move the start point away from corners, or choose no lead."
 

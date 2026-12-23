@@ -5,5 +5,6 @@
 pub mod blocks;
 pub mod cam;
 pub mod finish;
+pub mod prisms;
 pub mod step;
 pub mod turned;
