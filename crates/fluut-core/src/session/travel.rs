@@ -428,7 +428,7 @@ impl Session {
         let mut before: Option<&str> = None;
         for (si, (s, r)) in used.iter() {
             let name = if s.name.is_empty() { &s.id } else { &s.name };
-            let first = s.toolpaths.iter().filter(cutting).next();
+            let first = s.toolpaths.iter().find(cutting);
             if let (fluut_model::project::SetupKind::Indexed, Some(a), Some(first)) =
                 (r.kind, axis, first)
                 && !a.continuous
