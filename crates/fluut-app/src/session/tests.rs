@@ -1153,7 +1153,8 @@ fn during_a_job(
 ) -> std::sync::Arc<Snapshot> {
     let seen = j.snapshot.clone().unwrap();
     let hold = j.hold();
-    j.calculate(CalcTargets::All);
+    // A job with nothing to work out: only that it waits matters.
+    j.calculate(CalcTargets::Toolpaths(Vec::new()));
     for e in edits(&seen) {
         j.edit(e);
     }

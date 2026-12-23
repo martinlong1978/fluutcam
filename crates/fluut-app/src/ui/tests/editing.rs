@@ -940,3 +940,48 @@ fn the_setup_menu_duplicates_the_setup_and_selects_the_copy() {
         assert_eq!(copy.toolpaths.len(), first.toolpaths.len());
     }
 }
+
+/// Two picks in the window while a job waits to run: the second is made from
+/// a view that does not have the first (#131).
+fn two_clicks_during_a_job(h: &mut Harness<'static, State>, sels: &[Sel]) {
+    let hold = app(h).jobs.hold();
+    app(h)
+        .jobs
+        .calculate(crate::jobs::CalcTargets::Toolpaths(Vec::new()));
+    for sel in sels {
+        let s = snapshot(h);
+        let a = app(h);
+        let e = a.ui.pick.as_mut().unwrap().hit(&s, sel).unwrap();
+        a.jobs.edit(e);
+        h.step();
+    }
+    drop(hold);
+    settle(h);
+}
+
+#[test]
+fn picks_made_during_a_job_all_hold() {
+    use ToolpathTypeId as T;
+    let face = |n: u32| Sel::Face(format!("f-588.{n}"));
+    let edge = |n: u32| Sel::Edge(format!("e-588.{n}"));
+    for (kind, path, sels) in [
+        (T::Pocket2d, "geometry.drive_faces", [face(14), face(0)]),
+        (T::Contour2d, "geometry.drive_curves", [edge(16), edge(17)]),
+        (T::Parallel, "geometry.check_faces", [face(0), face(1)]),
+    ] {
+        let mut h = harness();
+        h.step();
+        let id = pocket_on_plate(&mut h);
+        app(&mut h).jobs.add_toolpath("s1", kind);
+        settle(&mut h);
+        let Selection::Toolpath(other) = app(&mut h).ui.selection.clone() else {
+            panic!("the new toolpath is selected");
+        };
+        assert_ne!(other, id);
+        app(&mut h).ui.pick = Some(PickMode::new(kind, &other, path));
+        h.run_steps(2);
+        two_clicks_during_a_job(&mut h, &sels);
+        let got = crate::vm::pick::selected(&snapshot(&mut h), &other, path);
+        assert_eq!(got, sels, "{path}");
+    }
+}

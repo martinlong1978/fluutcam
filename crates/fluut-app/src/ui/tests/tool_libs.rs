@@ -246,7 +246,8 @@ fn library_changes_made_during_a_job_all_hold() {
     // Two added.
     let a = app(&mut h);
     let hold = a.jobs.hold();
-    a.jobs.calculate(crate::jobs::CalcTargets::All);
+    a.jobs
+        .calculate(crate::jobs::CalcTargets::Toolpaths(Vec::new()));
     crate::ui::tool_libs::add(&mut a.jobs, &mut a.ui, &first);
     crate::ui::tool_libs::add(&mut a.jobs, &mut a.ui, &second);
     drop(hold);
@@ -256,7 +257,8 @@ fn library_changes_made_during_a_job_all_hold() {
     // One removed and one added: the removed one does not come back.
     let a = app(&mut h);
     let hold = a.jobs.hold();
-    a.jobs.calculate(crate::jobs::CalcTargets::All);
+    a.jobs
+        .calculate(crate::jobs::CalcTargets::Toolpaths(Vec::new()));
     crate::ui::tool_libs::remove(&mut a.jobs, &mut a.ui, 0);
     crate::ui::tool_libs::add(&mut a.jobs, &mut a.ui, &third);
     drop(hold);
