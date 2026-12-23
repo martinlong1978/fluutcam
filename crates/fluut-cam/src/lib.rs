@@ -9,6 +9,7 @@ pub mod cutter;
 pub mod drive;
 pub mod follow;
 pub mod geometry;
+mod gouge;
 pub mod holes;
 pub mod layout;
 pub mod leads;

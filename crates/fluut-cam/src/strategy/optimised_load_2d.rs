@@ -10,6 +10,7 @@ use super::contour_2d::selection_z;
 use super::depths::{Level, Pocket, in_order, pockets};
 use crate::chain::chain_pieces;
 use crate::drive::{areas, curve_pieces, floor_regions};
+use crate::gouge::{self, Own};
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::optimised_load::{self, Cleared, Params};
@@ -306,6 +307,11 @@ impl ToolpathType for OptimisedLoad2d {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

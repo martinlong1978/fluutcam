@@ -12,6 +12,7 @@ use super::contour_2d::selection_z;
 use super::depths::heights_at;
 use crate::chain::chain_pieces;
 use crate::drive::{areas, curve_pieces, nest};
+use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
@@ -244,6 +245,11 @@ impl ToolpathType for Engrave {
         steps.tick();
         let p = &s.prep.params.passes;
         let passes = finish(passes, p.output_arcs, p.max_segment_length, s.tol);
+        let own = Own {
+            below: Some(top),
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, s.tol, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

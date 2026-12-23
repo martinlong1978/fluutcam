@@ -180,6 +180,14 @@ match = "cam.linking.clearance.raised"
 text = "The clearance height you typed is not above the material, and the tool may come from anywhere at the start of a toolpath. It starts and ends above the material instead. Raise the clearance height above the stock and the clamps."
 
 [[advice]]
+match = "cam.model.cut_into"
+text = "The toolpath follows what you picked, and cuts something else of the model on the way: a wall beside the path, or something that hangs over it. The message gives the greatest depth and where the tip of the tool is. If the model shows the part as you want it, use a smaller tool, pick less, or change the depth. If you cut something on purpose that the model does not have, such as a pocket from a drawing, you can leave it as it is."
+
+[[advice]]
+match = "cam.model.overhang"
+text = "The model hangs over the cutter beside the narrower shank, as the lips of a T-slot do. FluutCAM looks at the model from above and cannot see walls under the overhang, so it did not check them. Simulate the toolpath before you cut."
+
+[[advice]]
 match = "cam.linking.ramp_fallback"
 text = "The ramp you chose did not fit at some starts, so a plain plunge or smaller ramp was used there. Use a smaller ramp angle or radius, or accept the fallback."
 

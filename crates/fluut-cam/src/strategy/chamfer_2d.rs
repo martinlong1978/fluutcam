@@ -9,6 +9,7 @@ use super::depths::heights_at;
 use crate::chain::chain_pieces;
 use crate::cutter::profile::Cutter;
 use crate::drive::{curve_pieces, wall_edges};
+use crate::gouge::{self, Own};
 use crate::leads::Model;
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, link_over};
 use crate::moves::finish;
@@ -174,6 +175,11 @@ impl ToolpathType for Chamfer2d {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            edge: c.chamfer_width,
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

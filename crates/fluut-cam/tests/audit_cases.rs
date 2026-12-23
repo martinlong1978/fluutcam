@@ -178,7 +178,6 @@ fn facing_down_to_a_picked_shelf_keeps_what_is_higher() {
 
 /// A plate with a low and a high boss, 4 mm apart.
 #[test]
-#[ignore = "#171"]
 fn contour_2d_round_a_boss_keeps_off_the_next_one() {
     let mut p = Part::new();
     let outer = Profile::rect(0.0, 0.0, 60.0, 40.0);
@@ -218,7 +217,6 @@ fn t_slot() -> (SetupGeometry, Cloud, Vec<u32>, u32) {
 }
 
 #[test]
-#[ignore = "#171"]
 fn pocket_2d_keeps_off_what_hangs_over_its_floor() {
     let (g, c, walls, floor) = t_slot();
     let all = [
@@ -323,7 +321,6 @@ fn the_round_corners_of_a_pocket_are_not_holes_to_drill() {
 
 /// The chamfer of a low edge beside a high wall.
 #[test]
-#[ignore = "#171"]
 fn chamfer_2d_keeps_its_flank_off_a_high_wall() {
     let mut p = Part::new();
     let outer = Profile::rect(0.0, 0.0, 60.0, 40.0);

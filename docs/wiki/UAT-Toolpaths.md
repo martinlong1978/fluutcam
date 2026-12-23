@@ -875,3 +875,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Do step 1 with **Drill** and two holes in the block.
 - **Expected:** Step 1 gives the warning `cam.linking.retract.raised` with both heights, and the rapid from one pocket to the other goes over the block: the simulation reports no rapid in the material. Step 2 adds the warning `cam.linking.clearance.raised`, and the toolpath starts and ends above the block. In step 3 both warnings are gone, and the rapids are at the heights you typed. Step 4 gives the warning of step 1.
 - [ ] Pass
+
+### UAT-TP-97 A 2-D toolpath that cuts into the model gives a warning
+
+- **Preconditions:** A model of a plate, 60 × 40 × 5 mm, with two bosses on it, one 12 mm and one 20 mm high, 4 mm apart. A second model of a block with a T-slot. A project for each.
+- **Steps:**
+  1. Add a **2D contour** toolpath with the 6 mm flat tool and pick the walls of the low boss. Calculate and simulate.
+  2. Take the 3 mm flat tool instead. Calculate.
+  3. Add a **2D chamfer** toolpath with a 12 mm V tool of 90° and pick the upper edges of the low boss. Set the width to 1 mm. Calculate.
+  4. In the second project add a **2D pocket** toolpath with the 6 mm flat tool, and pick the floor of the slot. Calculate.
+- **Expected:** Step 1 gives the warning `cam.model.cut_into` with a depth of 2 mm and a place between the bosses, and the simulation reports a gouge there. Step 2 gives no such warning. Step 3 gives it for the side of the tool against the high boss, and step 4 for the lips over the floor.
+- [ ] Pass

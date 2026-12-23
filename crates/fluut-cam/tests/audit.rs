@@ -143,10 +143,25 @@ impl Found {
 /// steps.
 const TOUCH: f64 = 0.02;
 
+/// A cut into another feature that must be told, mm.
+const UNTOLD: f64 = 0.05;
+
 fn judge(part: &Cloud, stock: Stock, t: &Try, r: &Generated) -> Report {
     let s = Shape::of(&t.tool);
     let mut left = Columns::block(stock.min, stock.max, 0.31);
     let mut rep = follow(r, &s, &t.keep, part, t.tol, Some(&mut left));
+    if t.own.is_some() && !t.what.starts_with("drill") {
+        // What a type that follows a shape cuts of another one is told, and
+        // nothing else is (#171).
+        let told = codes(r).iter().any(|c| c == "cam.model.cut_into");
+        let deep = rep.part.iter().map(|w| w.deep).fold(0.0, f64::max);
+        if !told && deep > UNTOLD {
+            return rep;
+        }
+        if told && deep == 0.0 {
+            rep.false_alarm = true;
+        }
+    }
     if let Some(own) = &t.own
         && (rep.part.iter().any(|w| w.motion == Motion::Cut) || t.what.starts_with("drill"))
     {
@@ -190,6 +205,12 @@ fn check(k: &Known, cloud: &Cloud, stock: Stock, head: &str, t: &Try) -> Found {
                 "{:.4} in the part on a {:?}, tip {:.3?}, at {:.3?}: {head}, {}; told {told:?}",
                 w.deep, w.motion, w.tip, w.at, t.what
             ),
+        ));
+    }
+    if rep.false_alarm {
+        f.bad.push((
+            0.0,
+            format!("told of a cut that is not there: {head}, {}", t.what),
         ));
     }
     if let Some(w) = rep.rapid.filter(|w| w.deep > TOUCH) {

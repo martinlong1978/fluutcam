@@ -7,6 +7,7 @@ use super::contour_2d::{offset_open, selection_z};
 use super::depths::{bottom_at, by_level};
 use crate::chain::chain_pieces;
 use crate::drive::{curve_pieces, curve_points};
+use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::leads::Model;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
@@ -220,6 +221,11 @@ impl ToolpathType for Trace {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            below: Some(top_z),
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

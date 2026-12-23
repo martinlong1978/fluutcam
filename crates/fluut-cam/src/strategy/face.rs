@@ -4,6 +4,7 @@
 //! with straight passes that run `overlap` beyond the area.
 
 use crate::drive::floor_regions;
+use crate::gouge::{self, Own};
 use crate::layout::{layout_even, layout_fixed, levels};
 use crate::leads::Model;
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
@@ -186,6 +187,11 @@ impl ToolpathType for Face {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            into: -p.passes.stock_to_leave_axial,
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

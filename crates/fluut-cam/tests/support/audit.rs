@@ -306,6 +306,8 @@ pub struct Worst {
 
 #[derive(Clone, Debug, Default)]
 pub struct Report {
+    /// A warning of a cut into the part that is not there.
+    pub false_alarm: bool,
     /// The deepest cut into the part, for each kind of move that goes in.
     pub part: Vec<Worst>,
     /// The deepest that a rapid move goes into what is left of the stock.

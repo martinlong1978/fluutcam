@@ -6,6 +6,7 @@
 use super::depths::{bottom_at, by_level};
 use crate::chain::{Chain, chain_pieces};
 use crate::drive::{curve_pieces, wall_pieces};
+use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::leads::{Model, Tab};
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over, tool_normal};
@@ -317,6 +318,12 @@ impl ToolpathType for Contour2d {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
+            offset_by,
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

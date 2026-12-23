@@ -3,6 +3,7 @@
 //! `bore` (D09 §2.8, D15b §2.6): helical milling of cylindrical holes and
 //! bosses, with an even pitch that ends exactly at the bottom.
 
+use crate::gouge::{self, Own};
 use crate::holes::{Access, Cyl, blocked, by_hand, find, shortest_order};
 use crate::leads::{Fitted, Joint, Model, Room};
 use crate::link::{
@@ -319,6 +320,11 @@ impl ToolpathType for Bore {
         report_leads(changed, dropped, false, &mut diags);
         raised.report(h0.retract, "Z", &mut diags);
         let passes = finish(out.passes, p.passes.output_arcs, None, tol);
+        let own = Own {
+            into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

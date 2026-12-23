@@ -332,6 +332,8 @@ All Linking fields are class **R**.
 | `cam.linking.lead.compensation` | E | `contour_2d` with `control` compensation has no room for a lead, or an entry or exit without one |
 | `cam.linking.retract.raised` | W | `heights.retract` is not above the material on the way between two cuts: that rapid goes `safety_distance` above the material (#177) |
 | `cam.linking.clearance.raised` | W | `heights.clearance` is not above the material: the toolpath starts and ends `safety_distance` above its top (#177) |
+| `cam.model.cut_into` | W | a 2-D type (`contour_2d`, `pocket_2d`, `optimised_load_2d`, `trace`, `chamfer_2d`, `engrave`, `face`, `bore`) cuts into the model by more than 1.5 times `machining_tolerance`, apart from a negative stock to leave and the chamfer itself; the message gives the depth and the places. `trace` and `engrave` count only what is above their top (#171) |
+| `cam.model.overhang` | W | the model hangs over the tool beside a shank narrower than the cutter, so what is below the overhang was not checked (#171) |
 | `param.linking.ramp.angle` | E | angle outside (0, 90] |
 | `param.linking.ramp.plunge_tool` | W | `plunge` ramp with a tool that has `centre_cutting = false` [S 02 §2.4] |
 
