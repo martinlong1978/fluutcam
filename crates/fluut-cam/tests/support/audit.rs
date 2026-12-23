@@ -407,3 +407,161 @@ pub fn follow(
     out.link = link;
     out
 }
+
+/// Points round a rotary axis along X, in slices of 0.5 mm along it, the
+/// farthest from the axis first.
+#[derive(Clone, Debug)]
+pub struct Around {
+    x0: f64,
+    /// x, distance from the axis, y and z.
+    slices: Vec<Vec<[f64; 4]>>,
+}
+
+const SLICE: f64 = 0.5;
+
+impl Around {
+    pub fn new(points: &[[f64; 3]]) -> Around {
+        let x0 = points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+        let mut slices = Vec::new();
+        for p in points {
+            let i = ((p[0] - x0) / SLICE) as usize;
+            if slices.len() <= i {
+                slices.resize(i + 1, Vec::new());
+            }
+            slices[i].push([p[0], libm::hypot(p[1], p[2]), p[1], p[2]]);
+        }
+        for s in &mut slices {
+            s.sort_by(|a: &[f64; 4], b| b[1].total_cmp(&a[1]));
+        }
+        Around { x0, slices }
+    }
+
+    /// The points of a block of stock, a cylinder of radius `r`.
+    pub fn stock(x: (f64, f64), r: f64, step: f64) -> Around {
+        let mut points = Vec::new();
+        let n = (r / step) as i64;
+        let mut at = x.0 + 0.013;
+        while at < x.1 {
+            for j in -n..=n {
+                for k in -n..=n {
+                    let (y, z) = (j as f64 * step + 0.0071, k as f64 * step + 0.0053);
+                    if libm::hypot(y, z) < r {
+                        points.push([at, y, z]);
+                    }
+                }
+            }
+            at += step;
+        }
+        Around::new(&points)
+    }
+
+    fn near(&self, x: f64, r: f64) -> std::ops::Range<usize> {
+        let at = |x: f64| ((x - self.x0) / SLICE).max(0.0) as usize;
+        let hi = if x + r < self.x0 { 0 } else { at(x + r) + 1 };
+        at(x - r).min(self.slices.len())..hi.min(self.slices.len())
+    }
+
+    /// The point deepest in the tool with its tip at `p`, the part turned by
+    /// `a` degrees about X, where it is deeper than `than`. The point as it
+    /// is on the part.
+    pub fn deepest(&self, s: &Shape, p: [f64; 3], a: f64, than: f64) -> Option<(f64, [f64; 3])> {
+        let (sin, cos) = libm::sincos(a.to_radians());
+        let mut best = (than, None);
+        for i in self.near(p[0], s.r) {
+            for &[x, far, y, z] in &self.slices[i] {
+                // The highest that the point gets, on the tool's axis.
+                if s.depth(0.0, far - p[2]) <= best.0 {
+                    break;
+                }
+                // Turned by +a about X.
+                let (ty, tz) = (y * cos - z * sin, y * sin + z * cos);
+                let deep = s.depth(libm::hypot(x - p[0], ty - p[1]), tz - p[2]);
+                if deep > best.0 {
+                    best = (deep, Some([x, y, z]));
+                }
+            }
+        }
+        best.1.map(|q| (best.0, q))
+    }
+
+    /// Takes away the points in the tool.
+    fn take(&mut self, s: &Shape, p: [f64; 3], a: f64) {
+        let (sin, cos) = libm::sincos(a.to_radians());
+        for i in self.near(p[0], s.r) {
+            let v = &mut self.slices[i];
+            let n = v.partition_point(|q| q[1] > p[2]);
+            let mut k = 0;
+            v.retain(|&[x, _, y, z]| {
+                k += 1;
+                k > n || {
+                    let (ty, tz) = (y * cos - z * sin, y * sin + z * cos);
+                    s.depth(libm::hypot(x - p[0], ty - p[1]), tz - p[2]) <= 0.0
+                }
+            });
+        }
+    }
+}
+
+/// [`follow`] for a rotary Setup: the part turns about X by the A of the
+/// path, which goes evenly along each move with X, Y and Z.
+pub fn follow_turned(
+    res: &Generated,
+    s: &Shape,
+    grown: &Shape,
+    part: &Around,
+    allowed: f64,
+    mut stock: Option<&mut Around>,
+) -> Report {
+    let mut out = Report::default();
+    for seg in res.result.segments() {
+        let Some(info) = seg.motion() else { continue };
+        let ends = [seg.start().unwrap(), seg.end().unwrap()];
+        let [(p, a), (q, b)] = ends.map(|e| (e.xyz, e.a.unwrap_or(0.0)));
+        let turn = (b - a).abs().to_radians() * p.z().max(q.z());
+        let away = matches!(info.motion, Motion::Rapid | Motion::Retract);
+        let way = p.distance(q).max(turn);
+        // Small tools need small steps to see a sharp edge at its deepest.
+        let n = (way / (0.05 * s.r).clamp(0.02, STEP)).ceil().max(1.0) as usize;
+        let mut gone = f64::INFINITY;
+        for k in 0..=n {
+            let t = k as f64 / n as f64;
+            let (at, a) = (p.lerp(q, t), a + (b - a) * t);
+            let at = [at.x(), at.y(), at.z()];
+            let i = out.part.iter().position(|w| w.motion == info.motion);
+            let than = i.map_or(allowed, |i| out.part[i].deep);
+            let tool = if away { s } else { grown };
+            if let Some((deep, on)) = part.deepest(tool, at, a, than) {
+                let w = Worst {
+                    deep,
+                    motion: info.motion,
+                    tip: [at[0], a, at[2]],
+                    at: on,
+                };
+                match i {
+                    Some(i) => out.part[i] = w,
+                    None => out.part.push(w),
+                }
+            }
+            let Some(left) = stock.as_deref_mut() else {
+                continue;
+            };
+            if info.feed == FeedRef::Rapid {
+                let than = out.rapid.map_or(0.0, |w| w.deep);
+                if let Some((deep, on)) = left.deepest(s, at, a, than) {
+                    out.rapid = Some(Worst {
+                        deep,
+                        motion: info.motion,
+                        tip: [at[0], a, at[2]],
+                        at: on,
+                    });
+                }
+            }
+            gone += way / n as f64;
+            if gone > 0.25 * s.r || k == n {
+                left.take(s, at, a);
+                gone = 0.0;
+            }
+        }
+    }
+    out
+}

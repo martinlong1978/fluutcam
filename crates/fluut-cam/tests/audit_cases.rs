@@ -10,9 +10,10 @@ use fluut_cam::Generated;
 use fluut_cam::geometry::{SetupGeometry, face_id};
 use fluut_model::project::Toolpath;
 use support::audit::{Cloud, Columns, Report, Shape, follow};
-use support::cam::{Stock, codes, load, tool, tp, try_run_with};
-use support::parts::round;
+use support::cam::{Stock, codes, load, tool, tp, try_run_with, wire};
+use support::parts::{lying, round, turned_body};
 use support::step::{Profile, Writer};
+use support::turned::To;
 
 /// A solid of stacked outlines, and points on its upper edges.
 struct Part {
@@ -400,4 +401,73 @@ fn drill_goes_from_hole_to_hole_over_the_stock() {
         ),
     );
     rapids_clear(&g, &c, block(), &[t]);
+}
+
+/// Along the inside of a narrow outline, with leads that are longer than the
+/// room to the other side. The outline is a drawing, not in the model.
+#[test]
+#[ignore = "#187"]
+fn the_leads_of_trace_keep_off_the_curve_beside_it() {
+    let (x0, y0, x1, y1) = (10.0, 5.0, 20.0, 35.0);
+    let line = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+    let g = wire(&line.map(|p| [p[0], p[1], 20.0]));
+    let p = Profile::rect(x0, y0, x1, y1);
+    let mut points = Vec::new();
+    for q in round(&p, 0.05) {
+        points.extend([[q[0], q[1], 14.0], [q[0], q[1], 20.0]]);
+    }
+    let all = ["linear", "arc"].map(|kind| {
+        tp(
+            "trace",
+            "f6",
+            &format!(
+                "[geometry]\ndrive_curves = [{{ body = \"b-w\" }}]\n\
+                 [heights]\nbottom = {{ ref = \"stock_top\", offset = -6 }}\n\
+                 [passes]\nside_offset = -3\nstep_down = 6\n[linking]\n\
+                 lead_in = {{ kind = \"{kind}\", radius = 6, length = 6 }}\n"
+            ),
+        )
+    });
+    kept_or_told(&g, &Cloud::new(&points), block(), &all);
+}
+
+/// Passes along the top of a round bar that lies along X.
+#[test]
+#[ignore = "#188"]
+fn finishing_goes_over_the_top_of_a_lying_round_bar() {
+    let mut bad = Vec::new();
+    for i in 0..60 {
+        let r = 3.0 + 0.25 * f64::from(i);
+        let steps = [To::Line(r, 0.0), To::Line(r, 30.0), To::Line(0.0, 30.0)];
+        let k = lying(&turned_body([0.0; 2], 0.0, &steps, 1.0));
+        for turn in 0..12 {
+            let k = k.moved([1.0, 0.0, 0.0], 30.0 * f64::from(turn));
+            let s = Stock::new([0.0; 3], [30.0, 2.0 * r, 2.0 * r]);
+            let t = tp(
+                "parallel",
+                "b6",
+                &format!("[passes]\nstepover = {}\npass_angle_deg = 0\n", r / 6.0),
+            );
+            let res = try_run_with(&k.geometry, &t, s, None).unwrap();
+            // Over the axis the tip is at the top of the bar.
+            for m in res.result.segments() {
+                let Some(p) = m.end().map(|e| e.xyz) else {
+                    continue;
+                };
+                if (p.y() - r).abs() < 0.01
+                    && (3.0..27.0).contains(&p.x())
+                    && p.z() < 2.0 * r - 0.02
+                {
+                    bad.push(format!(
+                        "radius {r} turned {}: {:?}, {:?}",
+                        30 * turn,
+                        p,
+                        codes(&res)
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad.join("\n"));
 }

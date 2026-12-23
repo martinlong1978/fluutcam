@@ -227,6 +227,10 @@ fn random_profile(rng: &mut Rng, lo: f64, hi: f64) -> (Profile, Option<f64>) {
     }
 }
 
+/// An outline, its radius if it is a circle, and points round it: close
+/// together, and far apart.
+type Hole = (Profile, Option<f64>, Vec<[f64; 2]>, Vec<[f64; 2]>);
+
 struct Plate {
     w: Writer,
     faces: u32,
@@ -253,7 +257,7 @@ impl Plate {
             }
         }
         let size = (hi[0] - lo[0]).min(hi[1] - lo[1]);
-        let mut holes: Vec<(Profile, Option<f64>, Vec<[f64; 2]>, Vec<[f64; 2]>)> = Vec::new();
+        let mut holes: Vec<Hole> = Vec::new();
         let want = if deep == 0 {
             2 + rng.pick(5)
         } else {
@@ -802,4 +806,195 @@ pub fn mesh_blocks(rng: &mut Rng, dense: f64) -> Known {
         flats: Vec::new(),
         walls: Vec::new(),
     }
+}
+
+/// A shaft along X of up to `n` lengths, each its own body and as a rule
+/// about the axis: bars of any outline, thin blades, turned ones.
+pub fn bar(rng: &mut Rng, n: usize, dense: f64) -> Known {
+    let mut out = Known {
+        name: "bar".into(),
+        geometry: SetupGeometry { bodies: vec![] },
+        points: Vec::new(),
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    let mut x = 0.0;
+    for _ in 0..1 + rng.pick(n) {
+        let long = rng.size(0.5, 20.0);
+        let c = if rng.chance(0.7) {
+            [0.0; 2]
+        } else {
+            [rng.at(-3.0, 3.0), rng.at(-3.0, 3.0)]
+        };
+        let (what, geometry, points) = match rng.pick(5) {
+            0 => {
+                let r = rng.size(3.0, 15.0);
+                let t = random_turned(rng, [0.0; 2], 0.0, r, long, dense);
+                (t.name, t.geometry, t.points)
+            }
+            k => {
+                let ring = match k {
+                    1 => {
+                        let half = rng.size(3.0, 10.0);
+                        Prism::block([0.0; 2], 2.0 * half, 2.0 * half, 0.0, 1.0).outline
+                    }
+                    2 => {
+                        let (w, t) = (rng.size(8.0, 28.0), rng.at(0.3, 2.0));
+                        let by = [rng.at(-2.0, 2.0), rng.at(-2.0, 2.0)];
+                        Prism::block(by, w, t, rng.at(0.0, 180.0), 1.0).outline
+                    }
+                    _ => {
+                        let r = rng.at(3.0, 14.0);
+                        random_ring(rng, c, r)
+                    }
+                };
+                let g = super::prisms::Prisms(vec![Prism::new(&ring, long)]).geometry();
+                (
+                    format!("{ring:.3?}"),
+                    g,
+                    prism_points(&ring, 0.0, long, dense),
+                )
+            }
+        };
+        out.name = format!("{}, {long:.3} of {what}", out.name);
+        lay(&mut out, &geometry, &points, x);
+        x += long;
+    }
+    out
+}
+
+/// Lays the upright length `g` with its points down along X from `x` on,
+/// about the axis X, and adds it to `out`: its Z goes to X, its X to Z.
+fn lay(out: &mut Known, g: &SetupGeometry, points: &[[f64; 3]], x: f64) {
+    let m = glam::DMat3::from_cols(glam::DVec3::Z, -glam::DVec3::Y, glam::DVec3::X);
+    let to = Affine::from_mat3_translation(m, Vec3::new(x, 0.0, 0.0));
+    let g = SetupGeometry::transformed(&g.bodies, &to).unwrap();
+    for mut b in g.bodies {
+        b.id = format!("b-{}", out.geometry.bodies.len() + 1);
+        out.geometry.bodies.push(b);
+    }
+    (out.points).extend(points.iter().map(|p| [p[2] + x, -p[1], p[0]]));
+}
+
+/// A shaft along X of prisms with the outlines and lengths `of`, each from
+/// where the one before it ends. The first coordinate of an outline is
+/// upwards at A = 0.
+pub fn shaft_of(of: &[(&[[f64; 2]], f64)], dense: f64) -> Known {
+    let mut out = Known {
+        name: "shaft".into(),
+        geometry: SetupGeometry { bodies: vec![] },
+        points: Vec::new(),
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    let mut x = 0.0;
+    for (ring, long) in of {
+        let g = super::prisms::Prisms(vec![Prism::new(ring, *long)]).geometry();
+        lay(&mut out, &g, &prism_points(ring, 0.0, *long, dense), x);
+        x += long;
+    }
+    out
+}
+
+/// The upright part `k` laid down along X from 0, about the axis X.
+pub fn lying(k: &Known) -> Known {
+    let mut out = Known {
+        name: format!("{} lying", k.name),
+        geometry: SetupGeometry { bodies: vec![] },
+        points: Vec::new(),
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    lay(&mut out, &k.geometry, &k.points, 0.0);
+    out
+}
+
+/// A closed outline of straight lines about `c`, up to `r` from it, that can
+/// be seen as a whole from `c`: a star, a gear, a polygon, a round shape in
+/// short lines.
+fn star(rng: &mut Rng, c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
+    let (n, low) = match rng.pick(4) {
+        0 => (2 * (3 + rng.pick(5)), rng.at(0.25, 0.9)),
+        1 => (3 + rng.pick(5), 1.0),
+        2 => (120, 1.0),
+        _ => (5 + rng.pick(20), 0.0),
+    };
+    let turn = rng.of(&[0.0, 0.3, 1.1]);
+    (0..n)
+        .map(|k| {
+            let q = match low {
+                0.0 => rng.at(0.3, 1.0),
+                l if k % 2 == 1 => l,
+                _ => 1.0,
+            };
+            let (s, co) = libm::sincos(turn + TAU * k as f64 / n as f64);
+            [c[0] + q * r * co, c[1] + q * r * s]
+        })
+        .collect()
+}
+
+/// The top of a sign: a slab with closed curves on it, some with a second
+/// one inside. Each curve is a wire body, named by `faces` of a wall, and
+/// its `pocket` says that it is not inside another. The points are the
+/// curves and the top outside the shapes.
+pub fn sign(rng: &mut Rng, dense: f64) -> Known {
+    let (w, d, z) = (60.0, 44.0, 10.0);
+    let slab = vec![[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]];
+    let mut out = Known {
+        name: "sign".into(),
+        geometry: super::prisms::Prisms(vec![Prism::new(&slab, z)]).geometry(),
+        points: vec![[0.0; 3], [w, d, 0.0]],
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    out.geometry.bodies[0].id = "b-1".into();
+    for c in [[12.0, 11.0], [36.0, 11.0], [12.0, 33.0], [40.0, 32.0]] {
+        if !out.walls.is_empty() && rng.chance(0.3) {
+            continue;
+        }
+        let ring = {
+            let r = rng.at(1.0, 9.0);
+            star(rng, c, r)
+        };
+        let mut rings = vec![ring.clone()];
+        if rng.chance(0.4) {
+            let f = rng.at(0.2, 0.85);
+            let at = |p: &[f64; 2]| [c[0] + f * (p[0] - c[0]), c[1] + f * (p[1] - c[1])];
+            rings.push(ring.iter().map(at).collect());
+        }
+        for (i, ring) in rings.into_iter().enumerate() {
+            let mut line: Vec<_> = ring.iter().map(|p| [p[0], p[1], z]).collect();
+            if rng.chance(0.5) {
+                line.reverse();
+            }
+            line.push(line[0]);
+            let mut body = super::cam::wire(&line).bodies.remove(0);
+            body.id = format!("b-w{}", out.walls.len());
+            out.walls.push(Wall {
+                faces: vec![body.id.clone()],
+                low: z,
+                high: z,
+                pocket: i == 0,
+                round: None,
+                profile: Profile {
+                    kinds: vec![Kind::Line; ring.len()],
+                    pts: ring,
+                },
+            });
+            out.geometry.bodies.push(body);
+        }
+    }
+    for w in &out.walls {
+        (out.points).extend(round(&w.profile, 0.05).iter().map(|p| [p[0], p[1], z]));
+    }
+    for i in 0..=(w / dense) as usize {
+        for j in 0..=(d / dense) as usize {
+            let q = [i as f64 * dense, j as f64 * dense];
+            let n = (out.walls.iter()).filter(|w| inside(&w.profile.pts, q));
+            if n.count() % 2 == 0 {
+                out.points.push([q[0], q[1], z]);
+            }
+        }
+    }
+    out
 }
