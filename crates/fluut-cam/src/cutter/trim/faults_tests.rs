@@ -366,3 +366,230 @@ fn a_face_that_its_edges_do_not_bound_has_no_trim() {
     b.face(Surface::plane(Frame::world_xy()), true, &[vec![(e, true)]]);
     assert!(matches!(why(&b.build()), TrimError::Off(_)));
 }
+
+/// Faces that go all the way round, each with values of the other parameter
+/// (`v`, or `u` where the last item says so) on it and off it.
+type Round = (&'static str, BrepBody, Vec<f64>, Vec<f64>, bool);
+
+/// A band of `s` between the lines `v = lo` and `v = hi`, or the same in `u`,
+/// with an edge along it or without one.
+fn band(s: &Surface, (lo, hi): (f64, f64), seam: bool, swap: bool) -> BrepBody {
+    let turn = iv(0.0, TAU);
+    let mut b = Builder::new("band");
+    // Both curves of a face turned about Z.
+    let ring = |x: f64| {
+        let p = s.eval(0.0, x);
+        let z = Vec3::new(0.0, 0.0, 1.0);
+        let f = Frame::new(Point3::new(0.0, 0.0, p.z()), z, Vec3::new(1.0, 0.0, 0.0));
+        Curve3::circle(f.unwrap(), p.x()).unwrap()
+    };
+    let line = |x: f64, r: Interval| match s {
+        Surface::Revolution { .. } => Some((ring(x), r)),
+        _ if swap => iso_u(s, x, r),
+        _ => iso_v(s, x, r),
+    };
+    let cross = |r: Interval| match s {
+        Surface::Revolution { profile, .. } => Some(((**profile).clone(), r)),
+        _ if swap => iso_v(s, 0.0, r),
+        _ => iso_u(s, 0.0, r),
+    };
+    let mut edge = |(c, r): (Curve3, Interval)| {
+        let p = c.eval(r.lo);
+        b.edge(Some(c), r, p)
+    };
+    let (low, high) = (edge(line(lo, turn).unwrap()), edge(line(hi, turn).unwrap()));
+    let (f, g) = (!swap, swap);
+    let loops = if seam {
+        let side = edge(cross(iv(lo, hi)).unwrap());
+        let mut l = vec![(low, true), (side, true), (high, false), (side, false)];
+        if swap {
+            l.reverse();
+            l.iter_mut().for_each(|x| x.1 = !x.1);
+        }
+        vec![l]
+    } else {
+        vec![vec![(low, f)], vec![(high, g)]]
+    };
+    b.face(s.clone(), true, &loops);
+    b.build()
+}
+
+fn round_faces() -> Vec<Round> {
+    let w = Frame::world_xy;
+    let profile = Curve3::circle(
+        Frame::new(
+            Point3::new(9.0, 0.0, 0.0),
+            Vec3::new(0.0, -1.0, 0.0),
+            Vec3::new(1.0, 0.0, 0.0),
+        )
+        .unwrap(),
+        2.0,
+    )
+    .unwrap();
+    let axis = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
+    let mut out: Vec<Round> = Vec::new();
+    for seam in [false, true] {
+        for r in [3.5, 14.0, 14.75, 16.75] {
+            let s = Surface::cylinder(w(), r).unwrap();
+            let on = vec![0.5, 15.0, 29.5];
+            out.push((
+                "cylinder",
+                band(&s, (0.0, 30.0), seam, false),
+                on,
+                vec![-3.0, 33.0],
+                false,
+            ));
+        }
+        let s = Surface::cone(w(), 5.0, 0.5).unwrap();
+        out.push((
+            "cone",
+            band(&s, (1.0, 8.0), seam, false),
+            vec![1.5, 7.5],
+            vec![0.5, 9.0],
+            false,
+        ));
+        let s = Surface::sphere(w(), 5.0).unwrap();
+        out.push((
+            "sphere",
+            band(&s, (-1.0, 1.2), seam, false),
+            vec![-0.5, 1.0],
+            vec![-1.3, 1.4],
+            false,
+        ));
+        let s = Surface::torus(w(), 8.0, 3.0).unwrap();
+        for swap in [false, true] {
+            let body = band(&s, (1.0, 5.5), seam, swap);
+            out.push(("ring", body, vec![1.5, 4.0, 5.0], vec![0.5, 6.0], swap));
+        }
+        let s = Surface::revolution(profile.clone(), Point3::new(0.0, 0.0, 0.0), axis);
+        out.push((
+            "revolution",
+            band(&s, (1.0, 2.5), seam, false),
+            vec![1.5, 2.0],
+            vec![0.5, 3.0],
+            false,
+        ));
+        out.push((
+            "spline",
+            tube(0.0, false, seam),
+            vec![0.3, 0.5, 0.7],
+            vec![0.1, 0.9],
+            false,
+        ));
+    }
+    out
+}
+
+/// `x` and the numbers next to it.
+fn beside(x: f64) -> [f64; 7] {
+    let (mut up, mut down) = (x, x);
+    let mut out = [x; 7];
+    for i in 0..3 {
+        (up, down) = (up.next_up(), down.next_down());
+        out[2 * i + 1] = up;
+        out[2 * i + 2] = down;
+    }
+    out
+}
+
+/// A place exactly at a corner of the outline is on the face as the places
+/// beside it are. Rounding put it on neither of the two segments that meet
+/// there, and a ball went through a round bar (#188).
+#[test]
+fn a_corner_of_the_outline_is_no_gap_in_a_round_face() {
+    let mut wrong: std::collections::BTreeMap<String, usize> = Default::default();
+    for (what, body, on, off, swap) in round_faces() {
+        let t = Trim::build(&body, 0, 1e-3).unwrap();
+        let k = usize::from(swap);
+        let per = periods(&body.surfaces[0])[k].0.unwrap();
+        let mut corners: Vec<f64> = t
+            .loops_uv()
+            .iter()
+            .flatten()
+            .map(|p| [p.0, p.1][k])
+            .collect();
+        corners.extend(
+            t.loops
+                .iter()
+                .flatten()
+                .map(|p| p[usize::from(swap != t.swap)]),
+        );
+        // The turns a solver may give.
+        for x in corners {
+            for n in [-1.0, 0.0, 1.0] {
+                for x in beside(x + n * per) {
+                    for (ys, want) in [(&on, true), (&off, false)] {
+                        for &y in ys {
+                            let (u, v) = if swap { (y, x) } else { (x, y) };
+                            if t.contains(u, v) != want {
+                                *wrong.entry(format!("{what} {want}")).or_default() += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// A whole ring whose one loop goes along both its seams: every place is on it,
+/// at the seams too.
+#[test]
+fn a_ring_with_two_seams_has_no_gap_at_them() {
+    let s = Surface::torus(Frame::world_xy(), 8.0, 3.0).unwrap();
+    let mut b = Builder::new("ring");
+    let turn = iv(0.0, TAU);
+    let c = whole(&mut b, iso_v(&s, 0.0, turn).unwrap().0);
+    let d = whole(&mut b, iso_u(&s, 0.0, turn).unwrap().0);
+    b.face(
+        s,
+        true,
+        &[vec![(c, true), (d, true), (c, false), (d, false)]],
+    );
+    let t = Trim::build(&b.build(), 0, 1e-3).unwrap();
+    for x in [-TAU, 0.0, TAU, 2.0 * TAU].into_iter().flat_map(beside) {
+        for y in (0..40)
+            .map(|i| f64::from(i) * TAU / 37.0)
+            .chain(beside(0.0))
+            .chain(beside(TAU))
+        {
+            assert!(t.contains(x, y) && t.contains(y, x), "{x} {y}");
+        }
+    }
+}
+
+/// A ball over the axis of a lying bar stands on it, whatever the size of the
+/// bar and however it is turned about its axis.
+#[test]
+fn a_ball_stands_on_a_bar_of_any_size_and_turn() {
+    let ball = Cutter::ball(6.0).unwrap();
+    let mut wrong = Vec::new();
+    for i in 0..60 {
+        let r = 3.0 + 0.25 * f64::from(i);
+        for seam in [false, true] {
+            for turn in 0..72 {
+                let (s, c) = libm::sincos(f64::from(turn) * 5.0 * PI / 180.0);
+                let x = Vec3::new(1.0, 0.0, 0.0);
+                let f = Frame::new(Point3::new(0.0, 0.0, 0.0), x, Vec3::new(0.0, s, c)).unwrap();
+                let bar = Surface::cylinder(f, r).unwrap();
+                let body = band(&bar, (0.0, 30.0), seam, false);
+                let q = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
+                for x in [3.0, 15.0, 22.7] {
+                    let o = DropOptions::default();
+                    let tau = drop(&q, &ball, x, 0.0, &o, &mut Default::default());
+                    let tau = tau.map_or(f64::NEG_INFINITY, |c| c.tau);
+                    if tau < r - 1e-6 {
+                        wrong.push((2.0 * r, turn * 5, seam, tau));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} {:?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(8)]
+    );
+}
