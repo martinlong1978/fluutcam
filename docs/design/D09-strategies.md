@@ -80,6 +80,12 @@ Path points are designed (not contact points), so the DC-02 requirement applies 
 limits: start/end points on the C boundary are exact, and K is updated with exact arc geometry
 (no pixel grid, unlike common implementations).
 
+**Outside corners of the part (2026-12-23, #155).** The points of a pass lie in the tool-centre
+region, but the straight moves between them do not have to: round an outside corner of a wall the
+region's edge is an arc of the tool's radius, and a step of R/4 across it is R/128 deep (0.02 mm
+for a 6 mm tool, 0.05 mm for 12 mm). A move that leaves the region by more than tol/4 now gets
+points on the edge.
+
 ### 2.4 `contour_2d`
 
 ```
@@ -90,7 +96,8 @@ depths: layout(top, bottom, Δz) when multiple depths; finishing passes: offsets
 tabs: intervals along the path (positions as curve parameters, from param or evenly spaced);
       within a tab interval, below tab height, the path rises to tab top:
       z(t) = max(level z, tab_top) inside, with ramps at tab_angle at both ends; tab ends exact
-leads: from linking group (D08 §8.3): as far from every chain as the pass, off the model and the tabs
+leads: from linking group (D08 §8.3): as far from every chain as the pass, off the model and the tabs;
+    control: both leads are needed, each with a straight part longer than R (D15 §3.2)
 ```
 
 Open curves are machined end to end; closed curves start at the point nearest the previous end
@@ -334,6 +341,31 @@ emits an arc directly (D08 §4.3).
   material, is closed across it. A lost trace lying on a closed contour of the same level
   (traced later from another seed) is dropped.
 
+**Corners and gaps (2026-12-23, #155).** The set {τ > z} is a union of discs: for a flat tool of
+its own radius, about every point of the part above the level. Its outline has no sharp corner on
+the material side, and a cusp on the open side wherever two discs cross.
+- *Corners.* The trace only looked ahead, within 75° of its direction. An inside corner of up to
+  about 105° was passed, and a sharper one, where the contour turns back by more, ended the trace.
+  Such cusps stand at both ends of every gap narrower than the tool. When no point is found within
+  the smallest step, a line from the last point, a little to the open side of its direction, now
+  meets the other wall; the open side narrows to nothing ahead, so it always does. The trace goes
+  on from there with the other wall's normal.
+- *Other walls.* A chord along a straight wall could step over a second wall that shuts the way
+  over a short length. Each chord is now checked by drops just off the contour on the open side,
+  √(2ρ·tol) apart (ρ the larger of the tool's flat radius and corner radius). Material over a
+  shorter length than that is passed over, from whichever side the trace comes to it, so that all
+  traces of a level agree; the tool goes at most tol/4 into it.
+- *The last chord* of a loop goes to its seed, and keeps the chord rule like the others.
+- *Open contours.* A contour that stops inside the region is never closed, and what uses it says
+  so (`outline_lost`) with the place.
+- *Twice.* A second open trace along the first, from the seed line on the region's edge, is
+  dropped.
+- *Slots as wide as the tool.* When a gap differs from the tool's width by less than 0.1 µm, a
+  trace can still stop in it, with the warning. `horizontal` gets round it (§4.5).
+- *Links at a level* (`contour`, `steep_and_shallow`) were checked against the contours only. A
+  link that starts on a contour, cuts across the corner of the wall and ends on the contour again
+  crosses none away from its ends. Drops along the link, as close as above, now decide.
+
 ### 4.5 `horizontal`
 
 ```
@@ -346,6 +378,18 @@ per flat (grouped by equal height): area = face region offset by −R (tool stay
 **M6 (2026-11-01).** The walls come from the waterline just above the flat with the cutter
 grown by the stock to leave, not from a section offset by R ([plan](../plan/2026-11-01-m6-3d-finishing.md)). That is exact for
 sloped walls too. Raster as well as offset; the 2-D linker.
+
+**Outlines that are not whole (2026-12-23, #155).** Where the tool may stand at a flat
+(`Waterline::reach`) comes from whole contours only. One that leaves the region is carried on along
+the region's boundary, with the open side on the left as for the contour, to where a contour comes
+back in. One that stops inside the region is not joined to anything: every area it touches is left
+out, with `cam.horizontal.outline_lost`. Each area is also checked against the samples of the seed
+lines, which owe nothing to the traces: an area with material inside it is left out in the same
+way.
+Before that, the flat is tried again with the tool kept tol/4 and then tol/2 further off the
+walls. A gap as wide as the tool to within a micron, such as a 6 mm slot for a 6 mm tool, is open
+to one trace and shut to the next, and the contours then do not fit together; a little further off
+there is no gap.
 
 ### 4.6 `spiral`
 

@@ -1172,3 +1172,35 @@ fn a_rotary_bridge_beside_a_fin_stays_beside_it() {
     let n = bridges_clear_the_stock(&r, &tool("f6-short"), (map, None), 36.9, (2.98, 10.0, 5.0));
     assert!(n > 0);
 }
+
+/// With `control` compensation a pass cannot be cut up: after a gap the
+/// control would put the tool down on the edge (#156).
+#[test]
+fn a_pass_that_the_control_offsets_is_not_cut_up() {
+    let g = pocket();
+    let floor = fluut_cam::geometry::face_id(&g.bodies[0].id, 10);
+    let run = |tool_id: &str, comp: &str| {
+        let t = support::finish::tp(
+            "contour_2d",
+            tool_id,
+            &format!(
+                "[geometry]\ndrive_curves = [{{ face = \"{floor}\" }}]\n\
+                 [passes]\nside = \"inside\"\nstep_down = 40\ncompensation = \"{comp}\"\n\
+                 start_point = [30, 15, 0]\n[linking]\n\
+                 lead_in = {{ kind = \"arc\", radius = 4, length = 4 }}\n"
+            ),
+        );
+        let tl = tool(tool_id);
+        calculate(&input(&g, &t, &tl, None))
+    };
+    assert_eq!(trimmed(&run("f6-20", "computer").unwrap()).len(), 1);
+    assert!(run("f6-long", "control").is_ok());
+    let Err(CamError::Invalid(d)) = run("f6-20", "control") else {
+        panic!("expected an error");
+    };
+    let errors: Vec<_> = d.iter().filter(|d| d.is_error()).collect();
+    assert_eq!(errors.len(), 1, "{d:?}");
+    assert_eq!(errors[0].code, "cam.collision.compensation");
+    assert_eq!(errors[0].toolpath.as_deref(), Some("t"));
+    assert!(d.iter().any(|d| d.code == "cam.collision.trimmed"));
+}

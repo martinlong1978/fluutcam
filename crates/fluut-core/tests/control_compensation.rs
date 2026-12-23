@@ -1,0 +1,656 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! What a control does with a 2D contour that leaves the offset to it
+//! (`control` compensation, #156). The posted program is read back and run
+//! through a small model of G41, G42 and G40 with one block of look-ahead:
+//! the tool never comes nearer to the curve than its radius. A setting for
+//! which the control could not do that is refused.
+
+use fluut_core::{PostOptions, Session, Targets};
+use fluut_post::builtin::builtin_store;
+use std::path::PathBuf;
+
+/// The tool radius.
+const R: f64 = 3.0;
+/// Stock beside the curve; the work zero is a corner of the stock's top.
+const MARGIN: f64 = 30.0;
+
+type P = [f64; 2];
+
+fn sub(a: P, b: P) -> P {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn along(a: P, d: P, s: f64) -> P {
+    [a[0] + d[0] * s, a[1] + d[1] * s]
+}
+
+fn cross(a: P, b: P) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+fn dot(a: P, b: P) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+fn len(a: P) -> f64 {
+    libm::hypot(a[0], a[1])
+}
+
+fn unit(a: P) -> P {
+    [a[0] / len(a), a[1] / len(a)]
+}
+
+/// A line, or an arc with its centre and signed sweep.
+#[derive(Copy, Clone, Debug)]
+struct Seg {
+    a: P,
+    b: P,
+    arc: Option<(P, f64)>,
+}
+
+impl Seg {
+    fn at(&self, t: f64) -> P {
+        match self.arc {
+            None => along(self.a, sub(self.b, self.a), t),
+            Some((c, sweep)) => {
+                let v = sub(self.a, c);
+                let (s, k) = libm::sincos(sweep * t);
+                [c[0] + v[0] * k - v[1] * s, c[1] + v[0] * s + v[1] * k]
+            }
+        }
+    }
+
+    fn tangent(&self, t: f64) -> P {
+        match self.arc {
+            None => unit(sub(self.b, self.a)),
+            Some((c, sweep)) => {
+                let v = unit(sub(self.at(t), c));
+                let s = sweep.signum();
+                [-v[1] * s, v[0] * s]
+            }
+        }
+    }
+
+    fn length(&self) -> f64 {
+        match self.arc {
+            None => len(sub(self.b, self.a)),
+            Some((c, sweep)) => len(sub(self.a, c)) * sweep.abs(),
+        }
+    }
+
+    /// The point `r` to the left (`side` 1) or right (-1) of `at(t)`.
+    fn aside(&self, t: f64, side: f64) -> P {
+        let d = self.tangent(t);
+        along(self.at(t), [-d[1] * side, d[0] * side], R)
+    }
+}
+
+/// Distance from `p` to a curve of segments.
+fn distance(curve: &[Seg], p: P) -> f64 {
+    let one = |s: &Seg| match s.arc {
+        None => {
+            let d = sub(s.b, s.a);
+            let t = (dot(sub(p, s.a), d) / dot(d, d)).clamp(0.0, 1.0);
+            len(sub(p, s.at(t)))
+        }
+        Some((c, sweep)) => {
+            let v = sub(p, c);
+            let from = sub(s.a, c);
+            let mut turn = libm::atan2(cross(from, v), dot(from, v)) * sweep.signum();
+            if turn < 0.0 {
+                turn += std::f64::consts::TAU;
+            }
+            if turn <= sweep.abs() {
+                (len(v) - len(from)).abs()
+            } else {
+                len(sub(p, s.a)).min(len(sub(p, s.b)))
+            }
+        }
+    };
+    curve.iter().map(one).fold(f64::INFINITY, f64::min)
+}
+
+// --- the program ------------------------------------------------------------
+
+#[derive(Copy, Clone, Debug)]
+struct Block {
+    /// The modal motion code.
+    g: u32,
+    seg: Seg,
+    z: [f64; 2],
+    /// 1 for G41, -1 for G42, 0 for G40.
+    side: f64,
+    /// The modal motion code where the compensation last changed.
+    g_at_switch: u32,
+}
+
+/// The motion blocks of a program with X, Y, Z absolute and I, J from the
+/// start of the arc.
+fn blocks(program: &str) -> Vec<Block> {
+    let (mut g, mut side, mut g_at_switch) = (0, 0.0, 0);
+    let mut at = [f64::NAN; 3];
+    let mut out = Vec::new();
+    for line in program.lines() {
+        let mut code = String::new();
+        let mut depth = 0;
+        for c in line.chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ if depth == 0 => code.push(c),
+                _ => {}
+            }
+        }
+        let words: Vec<(char, f64)> = code
+            .split_whitespace()
+            .filter_map(|w| Some((w.chars().next()?, w.get(1..)?.parse().ok()?)))
+            .collect();
+        let codes: Vec<f64> = words.iter().filter(|w| w.0 == 'G').map(|w| w.1).collect();
+        if codes
+            .iter()
+            .any(|c| [28.0, 30.0, 53.0, 10.0, 92.0].contains(c))
+        {
+            at = [f64::NAN; 3];
+            continue;
+        }
+        for c in codes {
+            match c as u32 {
+                m @ 0..=3 if c.fract() == 0.0 => g = m,
+                40..=42 => {
+                    side = [0.0, 1.0, -1.0][c as usize - 40];
+                    g_at_switch = g;
+                }
+                _ => {}
+            }
+        }
+        let word = |l: char| words.iter().find(|w| w.0 == l).map(|w| w.1);
+        let to = ['X', 'Y', 'Z'].map(word);
+        if to.iter().all(Option::is_none) && word('I').is_none() && word('J').is_none() {
+            continue;
+        }
+        let from = at;
+        for k in 0..3 {
+            at[k] = to[k].unwrap_or(at[k]);
+        }
+        let (a, b) = ([from[0], from[1]], [at[0], at[1]]);
+        let arc = (g >= 2).then(|| {
+            let c = along(a, [word('I').unwrap_or(0.0), word('J').unwrap_or(0.0)], 1.0);
+            let (u, v) = (sub(a, c), sub(b, c));
+            let mut sweep = libm::atan2(cross(u, v), dot(u, v));
+            let ccw = g == 3;
+            if ccw && sweep <= 1e-9 {
+                sweep += std::f64::consts::TAU;
+            } else if !ccw && sweep >= -1e-9 {
+                sweep -= std::f64::consts::TAU;
+            }
+            (c, sweep)
+        });
+        out.push(Block {
+            g,
+            seg: Seg { a, b, arc },
+            z: [from[2], at[2]],
+            side,
+            g_at_switch,
+        });
+    }
+    out
+}
+
+// --- the control ------------------------------------------------------------
+
+/// How a control goes back to the programmed point after G40, where the next
+/// block has no X or Y.
+#[derive(Copy, Clone, PartialEq, Debug)]
+enum Cancel {
+    /// On the next block, whatever it moves: a retract goes up aslant.
+    NextBlock,
+    /// On the next block with X or Y: a retract goes straight up.
+    NextMoveInPlane,
+}
+
+/// Where the tool goes: points every 0.05 mm at most. `Err` where a control
+/// would stop.
+fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    let mut go = |s: &Seg, z: [f64; 2]| {
+        let n = (s.length().max((z[1] - z[0]).abs()) / 0.05).ceil().max(1.0);
+        for k in 0..=n as usize {
+            let t = k as f64 / n;
+            let p = s.at(t);
+            out.push([p[0], p[1], z[0] + (z[1] - z[0]) * t]);
+        }
+    };
+    let line = |a: P, b: P| Seg { a, b, arc: None };
+    let mut tool = [f64::NAN; 2];
+    let mut i = 0;
+    while i < blocks.len() {
+        let b = blocks[i];
+        if b.seg.a[0].is_nan() || b.seg.a[1].is_nan() || b.z[0].is_nan() {
+            // Not known where the tool comes from: it is far above.
+            tool = b.seg.b;
+            i += 1;
+            continue;
+        }
+        if b.side == 0.0 {
+            let moves = len(sub(b.seg.b, b.seg.a)) > 1e-9 || b.g >= 2;
+            let aside = len(sub(tool, b.seg.a)) > 1e-9;
+            if aside && b.g_at_switch >= 2 {
+                return Err("G40 where an arc is the modal move".into());
+            }
+            let to = if moves || cancel == Cancel::NextBlock {
+                b.seg.b
+            } else {
+                tool
+            };
+            if b.g >= 2 {
+                if aside {
+                    return Err("an arc after G40".into());
+                }
+                go(&b.seg, b.z);
+            } else {
+                go(&line(tool, to), b.z);
+            }
+            tool = to;
+            i += 1;
+            continue;
+        }
+        // The blocks up to G40, each beside its programmed move.
+        let n = blocks[i..].iter().take_while(|c| c.side == b.side).count();
+        let part = &blocks[i..i + n];
+        i += n;
+        if b.g_at_switch >= 2 || b.g >= 2 {
+            return Err("compensation starts on an arc".into());
+        }
+        if b.seg.length() <= R {
+            return Err(format!("the first move is {} mm long", b.seg.length()));
+        }
+        let mut way: Vec<Seg> = Vec::new();
+        for (k, c) in part.iter().enumerate() {
+            if c.seg.length() < 1e-9 {
+                return Err("a move without X or Y".into());
+            }
+            let arc = match c.seg.arc {
+                None => None,
+                Some((o, sweep)) => {
+                    let inside = sweep.signum() == c.side;
+                    if inside && len(sub(c.seg.a, o)) <= R {
+                        return Err("an inside arc not wider than the tool".into());
+                    }
+                    Some((o, sweep))
+                }
+            };
+            way.push(Seg {
+                a: if k == 0 {
+                    tool
+                } else {
+                    c.seg.aside(0.0, c.side)
+                },
+                b: c.seg.aside(1.0, c.side),
+                arc,
+            });
+        }
+        for k in 0..part.len() {
+            // An outside corner is rounded, an inside one cut short.
+            let mut corner = None;
+            if k + 1 < part.len() {
+                let (u, v) = (part[k].seg.tangent(1.0), part[k + 1].seg.tangent(0.0));
+                let turn = libm::atan2(cross(u, v), dot(u, v));
+                if turn * b.side > 0.02 {
+                    if part[k].g >= 2 || part[k + 1].g >= 2 {
+                        return Err("an inside corner beside an arc: not modelled".into());
+                    }
+                    let (p, q) = (way[k].b, way[k + 1].a);
+                    let x = along(p, u, cross(sub(q, p), v) / cross(u, v));
+                    way[k].b = x;
+                    way[k + 1].a = x;
+                } else {
+                    let o = part[k].seg.b;
+                    corner = Some(if turn.abs() > 0.02 {
+                        Seg {
+                            a: way[k].b,
+                            b: way[k + 1].a,
+                            arc: Some((o, turn)),
+                        }
+                    } else {
+                        line(way[k].b, way[k + 1].a)
+                    });
+                }
+            }
+            let back = |t: f64| dot(way[k].tangent(t), part[k].seg.tangent(t)) <= 0.0;
+            if way[k].length() > 1e-9 && way[k].arc.is_none() && k > 0 && back(0.5) {
+                return Err("a move shorter than its corners need".into());
+            }
+            go(&way[k], part[k].z);
+            if let Some(c) = corner {
+                go(&c, [part[k].z[1]; 2]);
+            }
+        }
+        tool = way[way.len() - 1].b;
+    }
+    Ok(out)
+}
+
+// --- the project ------------------------------------------------------------
+
+/// A 40 × 30 rectangle with corners of 5 mm, and an open corner.
+fn curve(closed: bool) -> Vec<Seg> {
+    let line = |a: P, b: P| Seg { a, b, arc: None };
+    if !closed {
+        return vec![
+            line([0.0, 0.0], [40.0, 0.0]),
+            line([40.0, 0.0], [40.0, 30.0]),
+        ];
+    }
+    let arc = |a: P, c: P, b: P| Seg {
+        a,
+        b,
+        arc: Some((c, std::f64::consts::FRAC_PI_2)),
+    };
+    vec![
+        line([5.0, 0.0], [35.0, 0.0]),
+        arc([35.0, 0.0], [35.0, 5.0], [40.0, 5.0]),
+        line([40.0, 5.0], [40.0, 25.0]),
+        arc([40.0, 25.0], [35.0, 25.0], [35.0, 30.0]),
+        line([35.0, 30.0], [5.0, 30.0]),
+        arc([5.0, 30.0], [5.0, 25.0], [0.0, 25.0]),
+        line([0.0, 25.0], [0.0, 5.0]),
+        arc([0.0, 5.0], [5.0, 5.0], [5.0, 0.0]),
+    ]
+}
+
+fn dxf(curve: &[Seg]) -> String {
+    let mut s = String::from("0\nSECTION\n2\nENTITIES\n");
+    for e in curve {
+        match e.arc {
+            None => {
+                s += &format!(
+                    "0\nLINE\n8\ncut\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+                    e.a[0], e.a[1], e.b[0], e.b[1]
+                )
+            }
+            Some((c, _)) => {
+                let deg = |p: P| {
+                    let v = sub(p, c);
+                    libm::atan2(v[1], v[0]).to_degrees().rem_euclid(360.0)
+                };
+                s += &format!(
+                    "0\nARC\n8\ncut\n10\n{}\n20\n{}\n40\n{}\n50\n{}\n51\n{}\n",
+                    c[0],
+                    c[1],
+                    len(sub(e.a, c)),
+                    deg(e.a),
+                    deg(e.b)
+                );
+            }
+        }
+    }
+    s + "0\nENDSEC\n0\nEOF\n"
+}
+
+/// A 2D contour along [`curve`] at two depths, 3 and 6 mm, with `control`
+/// compensation, and with `passes` and `linking` added to its tables.
+fn session(name: &str, closed: bool, passes: &str, linking: &str) -> Session {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("control")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("tools")).unwrap();
+    std::fs::write(dir.join("c.dxf"), dxf(&curve(closed))).unwrap();
+    std::fs::write(
+        dir.join("tools/shop.toml"),
+        "format = \"fluut.tools/1\"\nid = \"shop\"\n[[tool]]\nid = \"flat-6\"\n\
+         name = \"6 mm flat\"\nnumber = 1\nshape = \"flat\"\ndiameter = 6\n\
+         flute_length = 25\n[[tool.preset]]\nmaterial = \"MDF\"\nrpm = 18000\n\
+         feed = 2000\nplunge = 600\nstepover = 2.4\nstep_down = 3\n",
+    )
+    .unwrap();
+    let text = format!(
+        "format = \"fluut.project/1\"\nname = \"Control\"\nunits = \"mm\"\n\
+         machine = \"fluut/generic-3axis-router@1\"\n\
+         [[geometry]]\nid = \"g1\"\npath = \"c.dxf\"\nkind = \"dxf\"\nunit = \"mm\"\n\
+         [[setup]]\nid = \"s1\"\nname = \"Top\"\nkind = \"three_axis\"\nmaterial = \"MDF\"\n\
+         stock = {{ kind = \"block\", margin = [{MARGIN}, {MARGIN}, 10] }}\n\
+         zero = {{ method = \"stock_top_corner\", corner = \"front_left\" }}\n\
+         [[setup.toolpath]]\nid = \"t1\"\nname = \"Edge\"\ntype = \"contour_2d\"\n\
+         tool = \"shop#flat-6\"\n\
+         [setup.toolpath.geometry]\ndrive_curves = [{{ body = \"b-1\" }}]\n\
+         [setup.toolpath.heights]\nbottom = {{ ref = \"stock_top\", offset = -6 }}\n\
+         [setup.toolpath.passes]\ncompensation = \"control\"\n{passes}\n\
+         [setup.toolpath.linking]\n{linking}\n"
+    );
+    std::fs::write(dir.join("p.fluut"), text).unwrap();
+    let s = Session::open(&dir.join("p.fluut"), &[]).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    s
+}
+
+/// The program, or the codes of the errors.
+fn program(s: &mut Session) -> Result<String, Vec<String>> {
+    let r = s.calculate(&Targets::All);
+    let errors: Vec<String> = r[0]
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| d.code.clone())
+        .collect();
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let opts = PostOptions {
+        date: "2026-12-23".into(),
+        time: "12:00:00".into(),
+        notes: String::new(),
+    };
+    let (out, _) = s
+        .post("fluut/linuxcnc", &builtin_store(), &opts)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    Ok(out.files.concat())
+}
+
+/// What is wrong with a program on the two kinds of control: they stop, the
+/// tool goes nearer to the curve than its radius, or a part of the curve is
+/// not cut to the full depth (looked at where `whole`: no tabs, and no inside
+/// corner that the tool does not reach).
+fn faults(program: &str, closed: bool, whole: bool) -> Vec<String> {
+    let c: Vec<Seg> = curve(closed)
+        .iter()
+        .map(|s| {
+            let by = |p: P| [p[0] + MARGIN, p[1] + MARGIN];
+            Seg {
+                a: by(s.a),
+                b: by(s.b),
+                arc: s.arc.map(|(o, w)| (by(o), w)),
+            }
+        })
+        .collect();
+    let b = blocks(program);
+    assert!(b.iter().any(|b| b.side != 0.0), "no G41 or G42:\n{program}");
+    let mut out = Vec::new();
+    for cancel in [Cancel::NextBlock, Cancel::NextMoveInPlane] {
+        let way = match run(&b, cancel) {
+            Ok(w) => w,
+            Err(e) => {
+                out.push(format!("{cancel:?}: the control stops: {e}"));
+                continue;
+            }
+        };
+        let low = way.iter().filter(|p| p[2] < -1e-6);
+        let near = low
+            .map(|p| (distance(&c, [p[0], p[1]]), p))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        if near.0 < R - 0.011 {
+            let deep = R - near.0;
+            out.push(format!(
+                "{cancel:?}: {deep:.3} mm into the part at {:?}",
+                near.1
+            ));
+        }
+        let deep: Vec<P> = way
+            .iter()
+            .filter(|p| p[2] < -6.0 + 1e-6)
+            .map(|p| [p[0], p[1]])
+            .collect();
+        let mut edge = c.iter().flat_map(|s| {
+            let n = (s.length() / 0.5).ceil();
+            (0..=n as usize).map(move |k| s.at(k as f64 / n))
+        });
+        if whole && let Some(p) = edge.find(|p| !deep.iter().any(|q| len(sub(*p, *q)) < R + 0.02)) {
+            out.push(format!("{cancel:?}: not cut at {p:?}"));
+        }
+    }
+    out
+}
+
+/// Sides and directions, for a closed curve and for an open one.
+fn sides() -> Vec<(bool, String)> {
+    let mut v = Vec::new();
+    for (closed, side) in [
+        (true, "outside"),
+        (true, "inside"),
+        (false, "left"),
+        (false, "right"),
+    ] {
+        for dir in ["climb", "conventional"] {
+            v.push((
+                closed,
+                format!("side = \"{side}\"\ndirection = \"{dir}\"\n"),
+            ));
+        }
+    }
+    v
+}
+
+fn both(lead: &str) -> String {
+    format!("lead_in = {lead}\nlead_out = {lead}\n")
+}
+
+/// Leads with an arc and a straight part that are longer than the tool
+/// radius are what a control needs.
+#[test]
+fn a_control_keeps_the_tool_beside_the_curve() {
+    let mut bad = Vec::new();
+    for (i, (closed, side)) in sides().into_iter().enumerate() {
+        for (j, more) in [
+            "",
+            "finishing_pass_count = 1\nfinishing_stepover = 0.5\nspring_pass_count = 1\n",
+            "tabs = { mode = \"points\", points = [POINTS], width = 4, height = 2 }\n",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (k, lead) in [
+                "{ kind = \"arc\", radius = 3.01, length = 3.01 }",
+                "{ kind = \"arc\", radius = 4, length = 5 }",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                // Away from the start and the ends.
+                let at = if closed {
+                    "[20, 30, 0], [0, 15, 0]"
+                } else {
+                    "[20, 0, 0], [40, 15, 0]"
+                };
+                let more = more.replace("POINTS", at);
+                let start = if closed {
+                    "start_point = [20, 0, 0]\n"
+                } else {
+                    ""
+                };
+                let name = format!("good-{i}-{j}-{k}");
+                let mut s = session(&name, closed, &format!("{side}{start}{more}"), &both(lead));
+                match program(&mut s) {
+                    Err(e) => bad.push(format!("{side}{more}{lead}: refused: {e:?}")),
+                    Ok(p) => {
+                        let whole = !more.contains("tabs") && !side.contains("left");
+                        for f in faults(&p, closed, whole) {
+                            bad.push(format!("{side}{more}{lead}: {f}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Whatever the leads, the ramp and the start: the program is safe, or there
+/// is none.
+#[test]
+fn a_control_never_goes_down_on_the_edge() {
+    let arc = "{ kind = \"arc\", radius = 4, length = 4 }";
+    let links = [
+        ("default leads", String::new()),
+        ("no leads", both("{ kind = \"none\" }")),
+        ("arc only", both("{ kind = \"arc\", radius = 5 }")),
+        (
+            "arc of the tool radius",
+            both("{ kind = \"arc\", radius = 3, length = 4 }"),
+        ),
+        (
+            "small arc",
+            both("{ kind = \"arc\", radius = 1, length = 5 }"),
+        ),
+        (
+            "short straight",
+            both("{ kind = \"arc\", radius = 4, length = 2.9 }"),
+        ),
+        ("linear", both("{ kind = \"linear\" }")),
+        ("long linear", both("{ kind = \"linear\", length = 10 }")),
+        (
+            "no lead-in",
+            format!("lead_in = {{ kind = \"none\" }}\nlead_out = {arc}\n"),
+        ),
+        (
+            "no lead-out",
+            format!("lead_in = {arc}\nlead_out = {{ kind = \"none\" }}\n"),
+        ),
+        (
+            "arc only out",
+            format!("lead_in = {arc}\nlead_out = {{ kind = \"arc\", length = 0 }}\n"),
+        ),
+        (
+            "ramp",
+            format!(
+                "{}ramp = {{ kind = \"profile\", angle_deg = 5 }}\n",
+                both(arc)
+            ),
+        ),
+        (
+            "big leads",
+            both("{ kind = \"arc\", radius = 9, length = 12 }"),
+        ),
+    ];
+    let mut bad = Vec::new();
+    let mut made = 0;
+    for (i, (closed, side)) in sides().into_iter().enumerate() {
+        for (j, (name, linking)) in links.iter().enumerate() {
+            for (k, more) in [
+                "",
+                "start_point = [38.5, 1.5, 0]\n",
+                "max_segment_length = 2\n",
+                "output_arcs = false\n",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                // Climb is enough for the rest: it takes a while.
+                if k > 0 && i % 2 == 1 {
+                    continue;
+                }
+                let dir = format!("any-{i}-{j}-{k}");
+                let mut s = session(&dir, closed, &format!("{side}{more}"), linking);
+                if let Ok(p) = program(&mut s) {
+                    made += 1;
+                    for f in faults(&p, closed, false) {
+                        bad.push(format!("{name}, {side}{more}: {f}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
+    assert!(made >= 16, "only {made} programs");
+}

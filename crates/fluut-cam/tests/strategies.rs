@@ -334,7 +334,7 @@ fn contour_control_compensation() {
     let t = tp(
         "contour_2d",
         &format!(
-            "{}[passes]\nstep_down = 20\ncompensation = \"control\"\n[linking]\nlead_in = {{ kind = \"arc\", radius = 4, length = 3 }}\n",
+            "{}[passes]\nstep_down = 20\ncompensation = \"control\"\n[linking]\nlead_in = {{ kind = \"arc\", radius = 4, length = 4 }}\n",
             walls(&g)
         ),
     );
@@ -361,7 +361,7 @@ fn contour_control_compensation() {
     assert!(
         wear.diagnostics
             .iter()
-            .any(|d| d.code == "param.contour_2d.compensation.lead")
+            .any(|d| d.code == "param.contour_2d.compensation.wear_lead")
     );
 }
 

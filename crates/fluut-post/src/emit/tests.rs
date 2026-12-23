@@ -1081,6 +1081,38 @@ fn cutter_comp_around_pass() {
     assert_eq!(l[g40 - 1], "G0 Z5");
 }
 
+/// A post must have the block for the side and the one that ends it (#156).
+#[test]
+fn cutter_comp_needs_its_blocks() {
+    let passes = pocket().passes().to_vec().into_iter();
+    let res = passes.map(|p| p.with_comp(fluut_path::CompSide::Left));
+    let res = Arc::new(ToolpathResult::new(res.collect()).unwrap());
+    let left = "[blocks.cutter_comp_left]\nlines=['G41 D[T]']\n";
+    let right = "[blocks.cutter_comp_right]\nlines=['G42 D[T]']\n";
+    let off = "[blocks.cutter_comp_off]\nlines=['G40']\n";
+    for blocks in [
+        String::new(),
+        left.into(),
+        off.into(),
+        format!("{right}{off}"),
+    ] {
+        let r = post(
+            &job(vec![toolpath("A", 1, res.clone())]),
+            &compiled_stack(&[&blocks]),
+        );
+        assert!(
+            matches!(
+                r,
+                Err(EmitError::Refused {
+                    capability: Capability::CutterComp,
+                    ..
+                })
+            ),
+            "{blocks}"
+        );
+    }
+}
+
 #[test]
 fn long_lines_split() {
     let l = all_lines(&["[output]\nmax_segment_length = 3.0"], pocket());

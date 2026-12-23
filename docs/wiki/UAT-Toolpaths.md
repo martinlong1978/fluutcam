@@ -774,3 +774,28 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Set its lead-in and lead-out to **none**, and calculate.
 - **Expected:** The simulation reports no gouge at any step. Where a lead has no room, the toolpath shows a warning that says how many leads were made shorter or turned, or were left out, and the leads you see in the viewport stay off the walls. In step 5 there is no such warning.
 - [ ] Pass
+
+### UAT-TP-80 Horizontal and Contour keep off walls that meet in sharp corners
+
+- **Preconditions:** A model of a flat plate, about 100 × 80 mm, with two blocks standing on it side by side. The gap between them is a little narrower than the tool, for example 5 mm for a 6 mm flat tool. One block is turned by about 20°, so that it comes nearer to the other at one end. A project with the model and one Setup.
+- **Steps:**
+  1. Add a **Horizontal** toolpath with the 6 mm flat tool. Calculate it and simulate the Setup.
+  2. Look at the passes on the plate, near both ends of the gap.
+  3. Add a **Contour** toolpath with the same tool and a step-down of 3 mm. Under **Linking**, set **Retract** to **stay down**. Calculate and simulate.
+  4. Set **Retract** to **minimum**. Calculate and simulate again.
+  5. Set a boundary for the Horizontal toolpath that crosses one of the blocks. Calculate and simulate.
+- **Expected:** The simulation reports no gouge at any step. The passes go round both blocks as one, into the corner at each end of the gap and out again, and none goes through the gap. No toolpath shows a warning whose code ends in `outline_lost`. In step 5 the plate is cut right up to the boundary and round the part of the block inside it.
+- [ ] Pass
+
+### UAT-TP-85 Compensation in the control needs leads
+
+- **Preconditions:** A copy of the `block` project, opened: a block with a rectangular pocket and a boss in it. The post is `fluut/linuxcnc`. In its Setup, every toolpath is deleted.
+- **Steps:**
+  1. Add a **2D contour** toolpath round the outer edge of the block with the 6 mm flat tool and the side **outside**. Set its compensation to `control` and leave the leads as they are. Calculate it.
+  2. Set the lead-in to **none**. Calculate.
+  3. Set the lead-in to **arc** with a radius of 4 mm and a length of 4 mm, and the lead-out to **none**. Calculate.
+  4. Set the lead-out to **arc** too, with a radius of 4 mm and a length of 4 mm. Calculate, and post.
+  5. Set the ramp to **profile**. Calculate.
+  6. Choose the post `fluut/grbl` and post.
+- **Expected:** Steps 1 to 3 give an error, `param.contour_2d.compensation.lead`, and no path: in step 1 for the radius and the length of the lead-in, in step 2 because there is no lead-in, and in step 3 because there is no lead-out. The message says to set at least 3.01 mm. Step 4 gives a path that starts and ends beside the block. In the program each depth has `G41 D` and the tool number after the plunge, then a straight `G1`, then an arc; it ends with an arc, a straight `G1` and `G40`, before the tool goes up. In step 5 the toolpath has the warning `cam.linking.ramp_fallback`, and the tool plunges beside the block. In step 6 nothing is written, and the message says that the post has no `cutter_comp` blocks.
+- [ ] Pass

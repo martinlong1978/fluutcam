@@ -4,6 +4,7 @@
 //! common fields (and the parameter-only parallel rules): one passing and
 //! one failing case each (D15 §6).
 
+use fluut_model::Diagnostic;
 use fluut_model::project::{SetupKind, Toolpath, read};
 use fluut_model::resolve::ResolvedHeights;
 use fluut_model::tools::{Tool, ToolLibrary};
@@ -105,7 +106,7 @@ impl Default for Cx {
     }
 }
 
-fn codes(t: &Toolpath, c: &Cx) -> Vec<String> {
+fn diags(t: &Toolpath, c: &Cx) -> Vec<Diagnostic> {
     let cx = ValidateCx {
         tool: c.tool.as_ref(),
         material: c.material,
@@ -118,8 +119,11 @@ fn codes(t: &Toolpath, c: &Cx) -> Vec<String> {
     validate(t, &cx)
         .into_iter()
         .inspect(|d| assert_eq!(d.toolpath.as_deref(), Some("t")))
-        .map(|d| d.code)
         .collect()
+}
+
+fn codes(t: &Toolpath, c: &Cx) -> Vec<String> {
+    diags(t, c).into_iter().map(|d| d.code).collect()
 }
 
 /// `code` is absent for `pass` and present for `fail`.
@@ -502,15 +506,15 @@ fn contour_2d_codes() {
         },
     );
     params_case(
-        "param.contour_2d.compensation.lead",
+        "param.contour_2d.compensation.wear_lead",
         "contour_2d",
         &format!(
             "{}[linking]\nlead_in = {{ kind = \"arc\", length = 3 }}\n",
-            p("compensation = \"control\"")
+            p("compensation = \"wear\"")
         ),
         &format!(
             "{}[linking]\nlead_in = {{ kind = \"arc\", length = 2.9 }}\n",
-            p("compensation = \"control\"")
+            p("compensation = \"wear\"")
         ),
     );
     params_case(
@@ -597,5 +601,78 @@ fn parallel_codes() {
         "parallel",
         &p("max_slope_deg = 90"),
         &p("max_slope_deg = 91"),
+    );
+}
+
+/// `control` compensation needs an arc and a straight part, both longer than
+/// the tool radius (3 mm here), into and out of the cut (#156).
+#[test]
+fn control_compensation_needs_both_leads() {
+    let faults = |passes: &str, linking: &str| -> Vec<String> {
+        let t = tp(
+            "contour_2d",
+            &format!(
+                "{DRIVE}[passes]\ncompensation = \"control\"\n{passes}\n[linking]\n{linking}\n"
+            ),
+        );
+        diags(&t, &Cx::default())
+            .into_iter()
+            .filter(|d| d.code == "param.contour_2d.compensation.lead")
+            .map(|d| {
+                assert!(d.is_error(), "{d:?}");
+                d.field.unwrap()
+            })
+            .collect()
+    };
+    let good = "{ kind = \"arc\", radius = 3.01, length = 3.01 }";
+    let none: [&str; 0] = [];
+    assert_eq!(faults("", &format!("lead_in = {good}")), none);
+    assert_eq!(
+        faults("", &format!("lead_in = {good}\nlead_out = {good}")),
+        none
+    );
+    // The default is an arc of the tool radius, with no straight part.
+    let both = ["linking.lead_in.radius", "linking.lead_in.length"];
+    assert_eq!(faults("", ""), both);
+    let equal = "{ kind = \"arc\", radius = 3, length = 3 }";
+    assert_eq!(faults("", &format!("lead_in = {equal}")), both);
+    let off = "{ kind = \"none\" }";
+    assert_eq!(
+        faults("", &format!("lead_in = {off}")),
+        ["linking.lead_in.kind"]
+    );
+    assert_eq!(
+        faults("", &format!("lead_in = {good}\nlead_out = {off}")),
+        ["linking.lead_out.kind"]
+    );
+    assert_eq!(
+        faults("", &format!("lead_in = {off}\nlead_out = {good}")),
+        ["linking.lead_in.kind"]
+    );
+    assert_eq!(
+        faults(
+            "",
+            &format!("lead_in = {good}\nlead_out = {{ kind = \"arc\", length = 1 }}")
+        ),
+        ["linking.lead_out.length"]
+    );
+    assert_eq!(
+        faults("", "lead_in = { kind = \"linear\", length = 3 }"),
+        ["linking.lead_in.length"]
+    );
+    // Pieces of the straight part are too short as well.
+    assert_eq!(
+        faults(
+            "max_segment_length = 3",
+            "lead_in = { kind = \"arc\", radius = 4, length = 6 }"
+        ),
+        ["passes.max_segment_length"]
+    );
+    assert_eq!(
+        faults(
+            "max_segment_length = 4",
+            "lead_in = { kind = \"arc\", radius = 4, length = 4 }"
+        ),
+        none
     );
 }

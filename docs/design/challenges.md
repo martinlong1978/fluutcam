@@ -152,6 +152,11 @@ plane sections ([plan](../plan/2026-11-01-m6-3d-finishing.md)). Findings:
 - *Inside corners.* Correcting along the contact direction finds no boundary just before a
   sharp inside corner. A circle search around the last point (from the open side to the
   material side) fixes it.
+- *Sharper corners (2026-12-23, #155).* That search looks ahead only, so it did not find the way
+  out of a corner of less than about 75°, which every gap narrower than the tool has at its two
+  ends. The trace stopped, and `horizontal` closed what it had with a chord, through whatever stood
+  there. A line a little to the open side of the direction of travel meets the other wall
+  (D09 §4.4, "Corners and gaps").
 
 Plane sections (D03 §5.1) are still owed for `pocket_3d` and `optimised_load_3d`; these findings
 apply to them too.

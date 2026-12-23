@@ -64,6 +64,14 @@ match = "param.*.depths.both"
 text = "Set a step-down or a depth count, not both. Reset one of them."
 
 [[advice]]
+match = "param.contour_2d.compensation.lead"
+text = "With `control` compensation the program is the edge itself, and the machine moves the tool to the side on the lead-in and back after the lead-out. Without them the tool goes down, or comes up, on the edge and cuts into the part. Set the lead-in to `arc` with a radius and a length a little more than the tool radius (3.01 mm or more for a 6 mm tool), and leave the lead-out empty so that it is the same. Make both longer if you will enter a bigger radius at the machine. Or choose `computer` compensation."
+
+[[advice]]
+match = "param.contour_2d.compensation.wear_lead"
+text = "Most controls switch compensation on only on a straight move, and stop at an arc. Give the lead-in a length, or accept the warning if you know that your control does not need it."
+
+[[advice]]
 match = "param.contour_2d.compensation.*"
 text = "Controller compensation needs a post that supports it, and a side other than `on`. Choose `computer` compensation to put the tool radius into the path instead."
 
@@ -112,6 +120,22 @@ match = "cam.*.empty"
 text = "Nothing was cut. Check the slope limits, the heights and the boundary: they may leave no area."
 
 [[advice]]
+match = "cam.<type>.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
+match = "cam.contour.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
+match = "cam.horizontal.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
+match = "cam.steep_and_shallow.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or use a slightly smaller tool: a slot exactly as wide as the tool can cause this. If there is no such slot, please report the project."
+
+[[advice]]
 match = "cam.linking.lead.changed"
 text = "The lead you set did not fit everywhere, so a shorter or a turned one was made there. It is safe as it is. To get the lead you set, make it smaller, move the start point away from corners, or choose no lead."
 
@@ -121,11 +145,15 @@ text = "At some places not even a short lead fits, so the tool goes straight dow
 
 [[advice]]
 match = "cam.linking.lead.compensation"
-text = "With the compensation 'control' the machine moves the tool to the side of the path on the lead, so there must be room for one. Move the start point to the middle of a side, away from corners and other walls, make the lead smaller but not below the tool radius, or use the compensation 'computer'."
+text = "With the compensation 'control' the machine moves the tool to the side of the path on the lead, so there must be room for one. Move the start point to the middle of a side, away from corners and other walls, make the lead smaller but keep its radius and its length above the tool radius, or use the compensation 'computer'."
 
 [[advice]]
 match = "cam.linking.ramp_fallback"
 text = "The ramp you chose did not fit at some starts, so a plain plunge or smaller ramp was used there. Use a smaller ramp angle or radius, or accept the fallback."
+
+[[advice]]
+match = "cam.collision.compensation"
+text = "Part of the tool that does not cut would touch the model or the stock (the warning beside this error says which part, and how much longer the tool must be). With `computer` compensation those moves are left out. With `control` that is not safe: the machine cannot move the tool to the side in the middle of a pass. Use a tool that sticks out further, or choose `computer` compensation."
 
 [[advice]]
 match = "cam.engrave.medial_axis"

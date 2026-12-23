@@ -316,7 +316,8 @@ types. `stock_to_leave_axial` applies to floors and is used by 2-D types only.
   A ramp starts at the level above (the top for the first level); above that the tool plunges
   in cleared material. `profile` follows the pass backwards from its start (closed chains) or
   goes out and back along it (open chains), so it replaces the lead-in of that entry; over
-  tabs it falls back to `plunge`.
+  tabs it falls back to `plunge`. With `control` compensation every ramp does: the control is not
+  yet beside the path, so the ramp would run on the edge.
 - `retract`: `stay_down` keeps the tool down when the straight link stays inside the area's
   tool-centre region at the same level; `minimum` does so only for links up to one tool
   diameter, else retracts as below; `full` always retracts to `retract`.
@@ -328,7 +329,7 @@ All Linking fields are class **R**.
 | `param.linking.lead.radius` | E | `arc` lead with radius ≤ 0 |
 | `cam.linking.lead.changed` | W | some leads did not fit and were made shorter or turned (2-D types, `horizontal` and 3-D roughing) |
 | `cam.linking.lead.dropped` | W | some leads did not fit at any size or turn and were left out (the same types) |
-| `cam.linking.lead.compensation` | E | `contour_2d` with `control` compensation has no room for a lead |
+| `cam.linking.lead.compensation` | E | `contour_2d` with `control` compensation has no room for a lead, or an entry or exit without one |
 | `param.linking.ramp.angle` | E | angle outside (0, 90] |
 | `param.linking.ramp.plunge_tool` | W | `plunge` ramp with a tool that has `centre_cutting = false` [S 02 §2.4] |
 
@@ -338,6 +339,7 @@ Every type's result is checked against the parts of the tool that do not cut (S 
 | Code | Sev | Rule |
 |---|---|---|
 | `cam.collision.trimmed` | W | the cutter above its flute length, a wider shank or the holder would meet the model (those cutting moves were left out and linked round) or the stock (left out and linked round the same way; the stock follows every earlier toolpath and the toolpath's own earlier passes, #47) |
+| `cam.collision.compensation` | E | moves would be left out of a pass with `control` compensation (after the gap the control would put the tool down on the edge) |
 
 ## 3. `contour_2d`
 
@@ -401,8 +403,23 @@ and `direction` is not used; open chains are then cut in selection direction.
 - **Spring passes** repeat the final pass at the final level, unchanged.
 - **Compensation.** `computer`: the offset is in the path. `control`: the path is the chain
   offset by `stock_to_leave` only, and the post emits `cutter_comp_left/right` on the lead-in and
-  `cutter_comp_off` on the lead-out (D10 §4.6). `wear`: as `computer`, and the post also emits
+  `cutter_comp_off` after the lead-out (D10 §4.6). `wear`: as `computer`, and the post also emits
   the compensation events, so the operator can adjust wear.
+- **Leads with `control`** (#156). The tool goes down with its centre on the start of the
+  program's path, and the control moves it aside on the first move after G41. So the path must
+  start and end away from the edge. Both leads must have a straight part, and an arc a radius, of at
+  least the tool radius + 0.01 mm (rounded up to 0.01 mm); anything else is an error, also the
+  default lead, an arc of the tool radius. The reasons, from the controls' own documents:
+  - LinuxCNC refuses a first move that is not longer than the tool radius, and an inside arc that
+    is not wider than it. It allows a first move on an arc, but moves the arc.
+  - Fanuc controls stop with an alarm when the offset starts or is cancelled in G2 or G3 (alarm
+    34), so an arc alone is not enough at either end.
+  - After G40 LinuxCNC takes the programmed point as its position, so a retract straight up goes
+    back to that point aslant; other controls go back with the next X or Y move. The end of the
+    lead-out must be clear for both, so a missing lead-out is an error too: the tool would come up
+    over the edge and mark the part.
+  - Grbl has no G41, and its posts refuse the toolpath.
+  `max_segment_length` may not cut the straight part into pieces that are too short.
 - **Tabs.** `count` places tabs evenly by arc length on each closed chain (and on each open
   chain, from its ends inward). `distance` places one tab every `distance` along each chain.
   `points` stores model-frame points; each snaps to the nearest point of the projected chains.
@@ -421,7 +438,8 @@ All `contour_2d` fields are class **R**.
 | `param.contour_2d.depth.flute` | W | top − bottom > tool flute length |
 | `param.contour_2d.compensation.on` | E | `compensation` ≠ `computer` with `side = "on"` |
 | `param.contour_2d.compensation.post` | E | `control` or `wear` and the resolved post has no `cutter_comp_*` blocks |
-| `param.contour_2d.compensation.lead` | W | `control` or `wear` and the straight part of the lead-in is shorter than the tool radius (most controls need a linear move to start compensation) |
+| `param.contour_2d.compensation.lead` | E | `control` and the lead-in or the lead-out is `none`, or its straight part or arc radius is not more than the tool radius (the control moves the tool aside on it) |
+| `param.contour_2d.compensation.wear_lead` | W | `wear` and the straight part of the lead-in is shorter than the tool radius (most controls need a linear move to start compensation) |
 | `param.contour_2d.finishing_stepover.max` | E | `finishing_stepover` > tool diameter |
 | `param.contour_2d.tabs.height` | E | `tabs.height` > top − bottom |
 | `param.contour_2d.tabs.points.empty` | E | `tabs.mode = "points"` with no points |

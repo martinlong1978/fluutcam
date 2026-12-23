@@ -537,6 +537,10 @@ higher than the plain one. The drill's R plane and `bore`'s approach use it per 
 between holes at the R plane still check against the stock top. The result hash of these types
 includes the earlier stock-updating toolpaths of the Setup and of its `from_previous` ancestors.
 
+**Finishing links at a level (2026-12-23, #155).** `contour` and `steep_and_shallow` stay down
+between passes only where drops along the straight link, close enough together that nothing deeper
+than tol/4 fits between them, all stay below the level, and the link crosses no outline (D09 §4.4).
+
 **Finishing links over the stock (2026-11-03).** The 3-D finishing types (`parallel`, `contour`,
 `horizontal`, `spiral`, `scallop`, `steep_and_shallow`) get the in-process stock too
 (`links_over_stock`; their result hash includes the earlier stock-updating toolpaths, as above). The
@@ -589,9 +593,13 @@ cleared region alone can reach across an island.
     `cam.linking.lead.dropped` count them. The entry (ramp, helix or plunge), the lift after a
     lead-out and stay-down links start from the lead that was made.
   - With `control` compensation the path is not the way of the tool: the check follows the tool
-    as the control moves it aside along the straight part of the lead. An arc is not made
-    smaller than the tool radius. Without a lead the tool would go down on the edge, so where none
-    fits the toolpath is refused (`cam.linking.lead.compensation`).
+    as the control moves it aside along the straight part of the lead-in, and beside the
+    lead-out to its end and from there back to the programmed point. An arc stays wider than the
+    tool. The control moves the tool aside on a straight move only, so both leads must have one
+    (D15 §3.2, `param.contour_2d.compensation.lead`). Without a lead the tool would go down on the edge, so where none
+    fits the toolpath is refused (`cam.linking.lead.compensation`). A ramp comes before the
+    control moves the tool aside, so it falls back to a plunge at the start of the lead-in. A pass
+    that the holder check (§4.4) would cut up is refused (`cam.collision.compensation`).
   - The stock after a level counts the passes only, not the leads: never less than what is left.
 - Ramps for entries into stock (roughing): helix (preferred; radius from param, clipped to the
   region), zig-zag along the first pass, profile ramp along the region boundary, or plunge.

@@ -57,6 +57,7 @@ use crate::toolpath::{Generated, StrategyInput};
 use fluut_geom::{Aabb3, Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::project::SetupKind;
+use fluut_model::resolve::Compensation;
 use fluut_model::tools::{Tool, ToolShape};
 use fluut_path::{
     AxisPos, CompSide, FeedRef, Motion, MotionInfo, Pass, PassKind, PathError, Segment,
@@ -168,6 +169,8 @@ pub struct Check<'a> {
     tool: &'a Tool,
     /// How far above the material the tool crosses a gap, mm.
     safety: f64,
+    /// The control offsets the path (`control` compensation).
+    control: bool,
 }
 
 impl<'a> Check<'a> {
@@ -180,6 +183,8 @@ impl<'a> Check<'a> {
             .any(|b| matches!(b.geom, BodyGeom::Brep(_)));
         let rotary = input.setup_kind == SetupKind::Rotary;
         let stock = StockStart::of(input, rotary);
+        let params =
+            fluut_model::resolve::resolve(&input.toolpath.params, input.tool, input.material);
         (!parts.is_empty() && (breps || stock.is_some())).then_some(Check {
             geometry: input.geometry,
             parts,
@@ -187,14 +192,10 @@ impl<'a> Check<'a> {
             stock,
             profile: Profile::of(input.tool),
             tool: input.tool,
-            safety: fluut_model::resolve::resolve(
-                &input.toolpath.params,
-                input.tool,
-                input.material,
-            )
-            .linking
-            .safety_distance
-            .max(0.0),
+            safety: params.linking.safety_distance.max(0.0),
+            control: params
+                .contour()
+                .is_some_and(|c| c.compensation == Compensation::Control),
         })
     }
 
@@ -288,6 +289,23 @@ impl<'a> Check<'a> {
             let mut g = g;
             g.diagnostics
                 .extend(report(&parts, &[], &kept, self.rotary));
+            return Ok(g);
+        }
+        // The control cannot move the tool aside in the middle of a pass:
+        // after a gap it would go down on the edge (#156).
+        let cut_up = |(p, c): (&Pass, &PassOut)| p.comp.is_some() && c.changed;
+        if self.control && passes.iter().zip(&checked).any(cut_up) {
+            let (zones, kept): (Vec<_>, Vec<_>) =
+                checked.into_iter().map(|c| (c.zones, c.kept)).unzip();
+            let mut g = g;
+            g.diagnostics
+                .extend(report(&parts, &zones.concat(), &kept.concat(), self.rotary));
+            g.diagnostics.push(Diagnostic::error(
+                "cam.collision.compensation",
+                "moves must be left out to keep the tool clear, and with `control` compensation \
+                 the control cannot start again in the middle of a pass: use a longer tool, or \
+                 the compensation `computer`",
+            ));
             return Ok(g);
         }
         // The type rapids down to its plunges: the highest place it starts
