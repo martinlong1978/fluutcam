@@ -112,7 +112,19 @@ match = "cam.*.empty"
 text = "Nothing was cut. Check the slope limits, the heights and the boundary: they may leave no area."
 
 [[advice]]
-match = "cam.*.outline_lost"
+match = "cam.<type>.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or try a slightly different tolerance or tool. Please report the project: this should not happen."
+
+[[advice]]
+match = "cam.contour.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or try a slightly different tolerance or tool. Please report the project: this should not happen."
+
+[[advice]]
+match = "cam.horizontal.outline_lost"
+text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or try a slightly different tolerance or tool. Please report the project: this should not happen."
+
+[[advice]]
+match = "cam.steep_and_shallow.outline_lost"
 text = "The way round the walls could not be followed at the places the message gives (X, Y and Z in the Setup's frame), so material is left there. The path that was made keeps clear of the part. Machine that place with another toolpath type, such as Parallel or 2D contour, or try a slightly different tolerance or tool. Please report the project: this should not happen."
 
 [[advice]]
