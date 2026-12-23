@@ -524,7 +524,32 @@ cleared region alone can reach across an island.
 ### 8.3 Leads and ramps
 
 - Lead-in/out: tangent arc of the given radius in the plane of the pass (or vertical arc for
-  3-D finishing), checked for gouge; shortened or dropped if it gouges (diagnostic).
+  3-D finishing), checked for gouge; shortened, turned or dropped if it gouges (diagnostic).
+  Vertical leads are checked by drops along them and dropped (`cam.<type>.lead.dropped`).
+- **Leads in the plane of the pass** (`leads.rs`, #132). Until 2026-12-23 they were not checked at
+  all, for any type. Each lead now has to pass two checks, within half the machining tolerance:
+  - *From above:* the tool centre stays in the region the strategy cleared or may clear at that
+    level (`pocket_2d`, `optimised_load_2d`, `horizontal`, `pocket_3d`, `optimised_load_3d`, and
+    `face` with a boundary), or as far from every selected curve as the pass is from its own
+    (`contour_2d`, `chamfer_2d`, a boss of `bore`). The distance to a region or a curve changes by
+    no more than the way along the lead, so steps as long as the room left check every point. A
+    lead starts on the right side of a curve and cannot get behind it without coming too near.
+  - *Against the model:* drops of the tool along the lead, for the types that only know what was
+    picked: `contour_2d`, `trace`, `chamfer_2d`, `face`, `bore`. The lead may go no further down
+    into the model than the pass does where it joins it, since these types can cut the model on
+    purpose. A V tool counts as a stack of discs that holds the cone.
+  - A lead of an optimised-load pass also stays in what is cleared already, since the tool
+    goes down at its start without a ramp. A contour's leads keep off its tabs.
+  - A lead that does not fit is tried at 1/2 and 1/4 of its size, then turned about the point where
+    it joins the pass by 30°, 60° and 90° towards the side the tool is on (in a corner only a
+    turned one fits), at the same three sizes, and then left out. `cam.linking.lead.changed` and
+    `cam.linking.lead.dropped` count them. The entry (ramp, helix or plunge), the lift after a
+    lead-out and stay-down links start from the lead that was made.
+  - With `control` compensation the path is not the way of the tool: the check follows the tool
+    as the control moves it aside along the straight part of the lead. An arc is not made
+    smaller than the tool radius. Without a lead the tool would go down on the edge, so where none
+    fits the toolpath is refused (`cam.linking.lead.compensation`).
+  - The stock after a level counts the passes only, not the leads: never less than what is left.
 - Ramps for entries into stock (roughing): helix (preferred; radius from param, clipped to the
   region), zig-zag along the first pass, profile ramp along the region boundary, or plunge.
   Ramp angle from linking group.

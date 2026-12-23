@@ -130,7 +130,7 @@ impl<'a> Model<'a> {
             return None;
         }
         let tool = input.tool;
-        let r = tool.radius() + stl - 0.5 * ALLOW * tol;
+        let r = (tool.radius() + stl - 0.5 * ALLOW * tol).max(0.01);
         let cone = tool
             .cone_height()
             .filter(|h| matches!(tool.shape, ToolShape::V | ToolShape::Taper) && *h > 0.0);

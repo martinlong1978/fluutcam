@@ -767,7 +767,7 @@ fn random_parts_and_leads() {
     let cases = std::env::var("LEADS_CASES").map_or(6, |n| n.parse().unwrap());
     let mut rng = Lcg(132);
     let mut bad = Vec::new();
-    let (mut made, mut told_of, mut in_part) = (0, 0, 0);
+    let (mut made, mut told_of, mut in_part, mut refused) = (0, 0, 0, 0);
     for case in 0..cases {
         let part = random_part(&mut rng);
         let mut g = part.geometry();
@@ -880,19 +880,26 @@ fn random_parts_and_leads() {
             };
             let (i, o) = (random_lead(&mut rng), random_lead(&mut rng));
             let retract = ["full", "minimum", "stay_down"][(3.0 * rng.uniform()) as usize];
-            let t = tp(
-                kind,
-                tl,
-                &format!(
-                    "[geometry]\n{geo}[passes]\n{passes}{left}[linking]\nretract = \"{retract}\"\n\
-                     lead_in = {i}\nlead_out = {o}\n"
-                ),
-            );
-            let r = match support::cam::try_run_with(&g, &t, stock, None) {
+            let of = |i: &str, o: &str| {
+                let t = tp(
+                    kind,
+                    tl,
+                    &format!(
+                        "[geometry]\n{geo}[passes]\n{passes}{left}[linking]\n\
+                         retract = \"{retract}\"\nlead_in = {i}\nlead_out = {o}\n"
+                    ),
+                );
+                support::cam::try_run_with(&g, &t, stock, None)
+            };
+            let r = match of(&i, &o) {
                 Ok(r) => r,
-                // Nothing to cut, or a round that the tool has no room for.
+                // A toolpath that cannot be made is not one because of its
+                // leads.
                 Err(e) => {
-                    eprintln!("case {case} {kind}: {e:?}");
+                    let none = "{ kind = \"none\" }";
+                    let plain = of(none, none).map(|_| ());
+                    assert_eq!(plain, Err(e), "case {case} {kind}");
+                    refused += 1;
                     continue;
                 }
             };
@@ -937,7 +944,8 @@ fn random_parts_and_leads() {
     }
     assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
     eprintln!(
-        "{made} leads, {told_of} toolpaths with leads that did not fit, {in_part} that cut the part"
+        "{made} leads, {told_of} toolpaths with leads that did not fit, {in_part} that cut the \
+         part, {refused} that cannot be made with or without leads"
     );
     assert!(made > 50 * cases / 6 && told_of > 0, "{made} {told_of}");
 }
