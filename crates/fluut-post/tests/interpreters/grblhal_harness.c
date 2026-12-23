@@ -12,6 +12,7 @@
 #include "driver.h"
 #include "grbl/hal.h"
 #include "grbl/gcode.h"
+#include "grbl/nuts_bolts.h"
 #include "grbl/planner.h"
 #include "grbl/system.h"
 
@@ -73,7 +74,9 @@ bool __wrap_plan_buffer_line(float *target, plan_line_data_t *pl)
   return true;
 }
 
-void __wrap_mc_dwell(float seconds)
+/* Every dwell, of G4 and of a canned cycle, ends here. */
+void __wrap_delay_sec(float seconds, delaymode_t mode)
 {
-  printf("@ D %.6f\n", (double)seconds);
+  if (mode == DelayMode_Dwell)
+    printf("@ D %.6f\n", (double)seconds);
 }

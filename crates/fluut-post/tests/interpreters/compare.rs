@@ -139,8 +139,8 @@ struct Checker<'a> {
     rules: Rules,
     /// A stop with the spindle and coolant off since the last cut.
     stopped: bool,
-    /// The first event after the last cut, hole or dwell matched.
-    marked: usize,
+    /// A hole left the tool higher than its R plane (G98).
+    high: bool,
     /// The tool changed, and nothing has cut with the new one yet.
     changed: bool,
 }
@@ -226,7 +226,12 @@ impl<'a> Checker<'a> {
                 show(to)
             ));
         }
-        if !up && low < self.rules.clear_z - TOL {
+        // After a cycle that returned high (G98): straight down again to
+        // where the toolpath has the tool, above the hole it has made.
+        let back = self.high
+            && self.path_at.is_some_and(|p| dist(p, to) <= TOL)
+            && dist(from, [to[0], to[1], from[2], to[3]]) <= TOL;
+        if !up && !back && low < self.rules.clear_z - TOL {
             return Err(format!(
                 "a rapid that the toolpath has not: {} to {}",
                 show(from),
@@ -316,6 +321,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.path_at = Some(to);
+        self.high = false;
         Ok(())
     }
 
@@ -359,7 +365,6 @@ impl<'a> Checker<'a> {
         }
         self.path_at = Some(path[path.len() - 1]);
         self.stopped = false;
-        self.marked = self.next;
         Ok(())
     }
 
@@ -485,14 +490,10 @@ impl<'a> Checker<'a> {
         if tap && !reversed_up {
             return Err("the tap comes out without the spindle turning back".into());
         }
-        let out = self.at.unwrap_or(at);
         self.path_at = Some([at[0], at[1], c.retract_z, at[3]]);
         // A cycle may leave the tool higher than the R plane (G98).
-        if out[2] > c.retract_z + TOL {
-            self.path_at = Some(out);
-        }
+        self.high = self.at.is_some_and(|p| p[2] > c.retract_z + TOL);
         self.stopped = false;
-        self.marked = self.next;
         Ok(())
     }
 
@@ -517,42 +518,44 @@ impl<'a> Checker<'a> {
                 feed,
                 want,
             } => self.hole(*at, cycle, *feed, *want),
-            Item::Dwell(s) => {
-                self.pass_over()?;
-                // The dwell was passed over with what moves nothing.
-                let from = self.marked;
-                self.marked = self.next;
-                if self.events[from..self.next]
-                    .iter()
-                    .any(|e| matches!(e, Event::Dwell(d) if (d - s).abs() < 1e-3))
-                {
-                    Ok(())
-                } else {
-                    Err(format!("no dwell of {s} s"))
-                }
-            }
+            Item::Dwell(s) => self.until(
+                |e| matches!(e, Event::Dwell(d) if (d - s).abs() < 1e-3),
+                &format!("dwell of {s} s"),
+            ),
             Item::Stop { optional } => {
                 let optional = *optional && !self.rules.optional_as_stop;
-                loop {
-                    match self.peek() {
-                        Some(Event::Stop { optional: o, state }) if *o == optional => {
-                            self.note_stop(state);
-                            self.next += 1;
-                            break Ok(());
-                        }
-                        Some(Event::Move {
-                            path, feed: None, ..
-                        }) => {
-                            let to = path[path.len() - 1];
-                            if let Some(from) = self.at {
-                                self.added_rapid(from, to)?;
-                            }
-                            self.at = Some(to);
-                            self.next += 1;
-                        }
-                        other => break Err(format!("no stop (optional {optional}): {other:?}")),
-                    }
+                self.until(
+                    |e| matches!(e, Event::Stop { optional: o, .. } if *o == optional),
+                    &format!("stop (optional {optional})"),
+                )
+            }
+        }
+    }
+
+    /// Goes on to the event a manual NC item asks for, past nothing but the
+    /// rapids the program may add.
+    fn until(&mut self, wanted: impl Fn(&Event) -> bool, what: &str) -> Result<(), String> {
+        loop {
+            let event = self.peek();
+            if let Some(Event::Stop { state, .. }) = event {
+                self.note_stop(state);
+            }
+            match event {
+                Some(e) if wanted(e) => {
+                    self.next += 1;
+                    return Ok(());
                 }
+                Some(Event::Move {
+                    path, feed: None, ..
+                }) => {
+                    let to = path[path.len() - 1];
+                    if let Some(from) = self.at {
+                        self.added_rapid(from, to)?;
+                    }
+                    self.at = Some(to);
+                    self.next += 1;
+                }
+                other => return Err(format!("no {what}: {other:?}")),
             }
         }
     }
@@ -587,7 +590,7 @@ pub fn compare(items: &[Item], events: &[Event], rules: Rules) -> Result<(), Str
         path_at: None,
         rules,
         stopped: false,
-        marked: 0,
+        high: false,
         changed: false,
     };
     for (i, item) in items.iter().enumerate() {

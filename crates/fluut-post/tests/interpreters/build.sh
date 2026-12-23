@@ -45,7 +45,7 @@ for axes in 3 4; do
   # A static library for CMake's compiler test: the harness does not link alone.
   cmake -S "$work/sim" -B "$work/sim-build-$axes" -DCMAKE_C_FLAGS="$flags -DN_AXIS=$axes" \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DCMAKE_EXE_LINKER_FLAGS="$work/harness-$axes.o -Wl,--wrap=driver_init,--wrap=plan_buffer_line,--wrap=mc_dwell" \
+    -DCMAKE_EXE_LINKER_FLAGS="$work/harness-$axes.o -Wl,--wrap=driver_init,--wrap=plan_buffer_line,--wrap=delay_sec" \
     > /dev/null
   cmake --build "$work/sim-build-$axes" --target grblHAL_validator -j4
   cp "$work/sim-build-$axes/grblHAL_validator" "$work/grblhal-check-$axes"
