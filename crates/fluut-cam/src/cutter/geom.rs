@@ -246,7 +246,7 @@ impl Default for BuildOptions {
 #[derive(Debug)]
 pub struct QueryGeometry<'a> {
     pub body: Cow<'a, BrepBody>,
-    /// Per face; `None` when its trim could not be built (see `issues`).
+    /// Per face; `None` when it is not in the query.
     pub faces: Vec<Option<QueryFace>>,
     pub prims: Vec<Prim>,
     /// Per primitive: the sub-boxes of a B-spline patch, else empty.
@@ -260,9 +260,34 @@ pub struct QueryGeometry<'a> {
     pub bvh: Bvh,
     /// The trim chord ([`BuildOptions::trim_chord`]).
     pub trim_chord: f64,
-    /// Faces left out of the query, with the reason. Their edges and
-    /// vertices are still queried.
-    pub issues: Vec<(u32, TrimError)>,
+}
+
+/// A face whose trim could not be built, so that no query sees it: a tool
+/// goes through it (#165).
+#[derive(Clone, PartialEq, Debug)]
+pub struct BlindFace {
+    pub face: u32,
+    /// A place on it: on an edge, or of its surface when it has none.
+    pub at: Point3,
+    pub why: TrimError,
+}
+
+impl BlindFace {
+    pub fn new(body: &BrepBody, face: u32, why: TrimError) -> BlindFace {
+        let f = &body.faces[face as usize];
+        let edge = f
+            .loops
+            .iter()
+            .flat_map(|&l| &body.loops[l as usize].coedges)
+            .map(|&c| &body.edges[body.coedges[c as usize].edge as usize])
+            .next();
+        let at = match (&why, edge) {
+            (TrimError::Open(p) | TrimError::Off(p), _) => *p,
+            (_, Some(e)) => body.vertices[e.v0 as usize].p,
+            (_, None) => body.surfaces[f.surface as usize].eval(0.0, 0.0),
+        };
+        BlindFace { face, at, why }
+    }
 }
 
 fn iv(lo: f64, hi: f64) -> Interval {
@@ -412,25 +437,43 @@ fn intersect(a: Interval, b: Interval) -> Option<Interval> {
 }
 
 impl<'a> QueryGeometry<'a> {
-    pub fn new(body: &'a BrepBody, opts: &BuildOptions) -> QueryGeometry<'a> {
+    /// The query geometry of the whole body, or the faces it could not see.
+    pub fn new(
+        body: &'a BrepBody,
+        opts: &BuildOptions,
+    ) -> Result<QueryGeometry<'a>, Vec<BlindFace>> {
         QueryGeometry::with_faces(body, opts, |_| true)
     }
 
     /// The query geometry of the faces for which `keep` is true, with the
-    /// edges and vertices that bound them. Other faces are `None` in
-    /// `faces`, without an issue.
+    /// edges and vertices that bound them, or those of them it could not
+    /// see. Other faces are `None` in `faces`.
     pub fn with_faces(
         body: &'a BrepBody,
         opts: &BuildOptions,
         keep: impl Fn(u32) -> bool,
-    ) -> QueryGeometry<'a> {
+    ) -> Result<QueryGeometry<'a>, Vec<BlindFace>> {
+        let (q, blind) = QueryGeometry::partial(body, opts, keep);
+        if blind.is_empty() { Ok(q) } else { Err(blind) }
+    }
+
+    /// As [`QueryGeometry::with_faces`], but the faces it cannot see come
+    /// beside a query that lacks them (their edges and vertices are in it).
+    /// Only for a caller that tells the user about each of them, and drives
+    /// no tool by the answers: those go through the faces.
+    #[must_use]
+    pub fn partial(
+        body: &'a BrepBody,
+        opts: &BuildOptions,
+        keep: impl Fn(u32) -> bool,
+    ) -> (QueryGeometry<'a>, Vec<BlindFace>) {
         let mut prims = Vec::new();
         let mut subs: Vec<Box<[SubBox]>> = Vec::new();
         let mut pieces: Vec<Box<[Start]>> = Vec::new();
         let mut face_prims: Vec<(u32, u32)> = vec![(0, 0); body.faces.len()];
         let mut boxes = Vec::new();
         let mut faces = Vec::with_capacity(body.faces.len());
-        let mut issues = Vec::new();
+        let mut blind = Vec::new();
         let mut edge_used = vec![false; body.edges.len()];
         for (fi, f) in body.faces.iter().enumerate() {
             if !keep(fi as u32) {
@@ -460,7 +503,7 @@ impl<'a> QueryGeometry<'a> {
             let trim = match Trim::build(body, fi, opts.trim_chord) {
                 Ok(t) => t,
                 Err(e) => {
-                    issues.push((fi, e));
+                    blind.push(BlindFace::new(body, fi, e));
                     faces.push(None);
                     continue;
                 }
@@ -507,7 +550,7 @@ impl<'a> QueryGeometry<'a> {
                             let puv = UvBox::new(u, v);
                             prims.push(Prim::Face { face: fi, uv: puv });
                             subs.push(patch_sub_boxes(s, puv, bx));
-                            pieces.push(starts(s, puv, uv).into());
+                            pieces.push(starts(s, puv, uv, trim.closes(uv)).into());
                             boxes.push(*bx);
                         }
                     }
@@ -517,7 +560,7 @@ impl<'a> QueryGeometry<'a> {
                     subs.push(Box::default());
                     pieces.push(match s {
                         Surface::Plane { .. } => Box::default(),
-                        _ => starts(s, uv, uv).into(),
+                        _ => starts(s, uv, uv, trim.closes(uv)).into(),
                     });
                     boxes.push(surface_box(s, uv, opts.box_slack).expand(opts.trim_chord));
                 }
@@ -551,7 +594,7 @@ impl<'a> QueryGeometry<'a> {
             boxes.push(Aabb3::from_points(&[v.p]));
         }
         pieces.resize(prims.len(), Box::default());
-        QueryGeometry {
+        let q = QueryGeometry {
             body: Cow::Borrowed(body),
             faces,
             bvh: Bvh::new(&boxes),
@@ -560,8 +603,8 @@ impl<'a> QueryGeometry<'a> {
             subs,
             starts: pieces,
             face_prims,
-            issues,
-        }
+        };
+        (q, blind)
     }
 
     /// The same geometry with its own copy of the body, for a query that
@@ -576,7 +619,6 @@ impl<'a> QueryGeometry<'a> {
             face_prims: self.face_prims,
             bvh: self.bvh,
             trim_chord: self.trim_chord,
-            issues: self.issues,
         }
     }
 
@@ -725,8 +767,7 @@ mod tests {
     #[test]
     fn query_geometry_of_a_tile_model() {
         let body = tiled(2, false);
-        let g = QueryGeometry::new(&body, &BuildOptions::default());
-        assert!(g.issues.is_empty(), "{:?}", g.issues);
+        let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
         assert_eq!(body.faces.len(), 32);
         // Every face's primitive boxes contain dense samples of the trimmed face.
         for (i, p) in g.prims.iter().enumerate() {
@@ -753,7 +794,7 @@ mod tests {
         let (s, bd) = bspline_square(Point3::ORIGIN, 10.0, 6, |i, j| ((i * j) % 3) as f64);
         b.bspline_patch(s, bd);
         let body = b.build();
-        let g = QueryGeometry::new(&body, &BuildOptions::default());
+        let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
         let n = g
             .prims
             .iter()

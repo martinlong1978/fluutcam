@@ -1,0 +1,1 @@
+/* Stands in for the AVR header of the same name. */

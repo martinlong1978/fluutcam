@@ -1,10 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/masso-4x)
-(Layers: fluut/gcode@1.10, fluut/masso@1.0, fluut/mixin/rotary-a@1.2,)
+(Layers: fluut/gcode@1.11, fluut/masso@1.0, fluut/mixin/rotary-a@1.2,)
 (fluut/masso-4x@1.0)
 (Post hash:)
-(sha256:78244c09c01265b97881644f576848cbfa4a5d7ba6342331a7effc827dc9ffec)
+(sha256:947a5ff640c7221a94dfc67fb6837258a93bf5139334652981689ab76148adb4)
 G21
 G17
 G40

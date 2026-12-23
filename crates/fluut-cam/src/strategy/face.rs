@@ -166,7 +166,7 @@ impl ToolpathType for Face {
                 "the area to face is empty",
             ));
         }
-        let model = Model::of(input, &p.linking, 0.0, tol);
+        let model = Model::of(input, &p.linking, 0.0, tol)?;
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(h.top),

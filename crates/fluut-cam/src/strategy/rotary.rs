@@ -8,6 +8,7 @@
 //! grid whose step keeps the chord within the tolerance at the top radius
 //! (spec 04 §4.7.4). CL radii below `bottom` are raised to it.
 
+use crate::blind::QueryError;
 use crate::cutter::Cutter;
 use crate::drive::faces;
 use crate::geometry::BodyGeom;
@@ -247,11 +248,14 @@ impl<'a> Cx<'a> {
         let (cutter, stl) = (self.cutter()?, self.p.passes.stock_to_leave);
         Radial::with_steps(t, &self.sets, cutter, stl, Some(steps))
             .map(|q| q.with_base(self.input.geometry))
-            .ok_or_else(|| {
-                vec![Diagnostic::error(
-                    "cam.rotary.tool",
-                    "stock to leave is too negative for the tool",
-                )]
+            .map_err(|e| {
+                vec![match e {
+                    QueryError::Cutter => Diagnostic::error(
+                        "cam.rotary.tool",
+                        "stock to leave is too negative for the tool",
+                    ),
+                    QueryError::Blind(b) => b.diagnostic(),
+                }]
             })
     }
 

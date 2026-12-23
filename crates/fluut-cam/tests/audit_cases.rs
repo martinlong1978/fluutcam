@@ -432,7 +432,6 @@ fn the_leads_of_trace_keep_off_the_curve_beside_it() {
 
 /// Passes along the top of a round bar that lies along X.
 #[test]
-#[ignore = "#188"]
 fn finishing_goes_over_the_top_of_a_lying_round_bar() {
     let mut bad = Vec::new();
     for i in 0..60 {

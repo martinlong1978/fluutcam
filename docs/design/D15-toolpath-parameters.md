@@ -681,6 +681,10 @@ change recalculates the later toolpaths that read the stock.
 - Code added with #161: `cam.geometry.face_open` (E, the edges of a drive face do not close in
   the model, so what may stand on it is not known; `pocket_2d`, `optimised_load_2d`, `face` and
   curves taken from a mesh face). The message names the face and the place.
+- Codes added with #165: `cam.geometry.face_unusable` (E, a face of the model cannot be seen by the
+  height queries because its edges do not bound it; every type, `face_open` instead when gaps in
+  the edges are all that is wrong), `cam.geometry.face_unchecked` (W, such a face is in
+  `excluded_faces`, so only its edges count for the heights and for the holder and shank).
 - `parallel` in M3: `param.parallel.drive_faces.mesh_scallop` treats a body whose faces are
   all planar triangles as a mesh; `cam.parallel.scallop.concave` is checked for every
   `parallel` toolpath, with or without a scallop height. The scallop stepover is the chord

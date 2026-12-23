@@ -157,7 +157,7 @@ impl ToolpathType for Bore {
                 Path2::from_loop(&rim.loops[0])
             })
             .collect();
-        let model = Model::of(input, &p.linking, stl, tol);
+        let model = Model::of(input, &p.linking, stl, tol)?;
         let (mut changed, mut dropped) = (0, 0);
         // The lead of `kind` into or out of `path` at `z`: the half circle
         // `hole` from or to the centre of a hole as it is or not at all, or

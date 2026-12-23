@@ -553,8 +553,8 @@ struct Fault {
 fn check(seed: u64, only: Option<&str>, stats: &mut SolveStats) -> (usize, Vec<Fault>) {
     let mut rng = Rng::new(seed);
     let p = part(&mut rng, only);
-    let q = QueryGeometry::new(&p.body, &BuildOptions::default());
-    assert!(q.issues.is_empty(), "part {seed}: {:?}", q.issues);
+    let q = QueryGeometry::new(&p.body, &BuildOptions::default())
+        .unwrap_or_else(|e| panic!("part {seed}: {e:?}"));
     for (k, f) in p.known.iter().zip(&q.faces) {
         let t = &f.as_ref().unwrap().trim;
         let mut bad = 0;
@@ -765,7 +765,7 @@ fn no_drop_is_below_a_known_point_of_a_mesh() {
         let bodies = to_breps(&m);
         let parts: Vec<_> = bodies
             .iter()
-            .map(|b| QueryGeometry::new(b, &BuildOptions::default()))
+            .map(|b| QueryGeometry::new(b, &BuildOptions::default()).unwrap())
             .collect();
         for _ in 0..60 {
             let t = m.tris[rng.pick(m.tris.len())].map(|i| m.positions[i as usize]);

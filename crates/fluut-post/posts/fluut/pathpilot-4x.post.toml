@@ -9,7 +9,8 @@ mixins  = ["fluut/mixin/rotary-a"]
 # Who has run its programs: a controller's interpreter in a test, a tester,
 # or none (#88). The window marks a post with none as untested.
 [tested]
-by = "none"
+by   = "interpreter"
+with = "LinuxCNC 2.9.4 rs274 (not PathPilot itself)"
 
 # Tormach documents A in degrees with G0 and G1, and inverse time (G93) for
 # cuts that move an axis while A turns (D18). It does not say what

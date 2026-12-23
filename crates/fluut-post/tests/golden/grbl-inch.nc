@@ -1,10 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/grbl-inch)
-(Layers: fluut/gcode@1.10, fluut/grbl@1.9, fluut/mixin/inch@1.0,)
+(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/mixin/inch@1.0,)
 (test/grbl-inch@1.0)
 (Post hash:)
-(sha256:ff48a157043dea473ecf1b70f493d4683fb58f7558565d452b77e00213e7fdf8)
+(sha256:25e44441926a101b9ff81690bb743a6d629e336157549cbe1fd0899a5bf79377)
 G20
 G17 G90 G94
 (Top)
@@ -23,7 +23,8 @@ G17 G3 X0 Y0.3903 I0.1969 J-0.0017
 G2 X0.1969 Y0.5871 I0.1969 J-0.0001
 G3 X0.5906 Y0.5837 I0.1969 J0
 G2 X0.9842 Y0.5802 I0.1968 J0
-G3 X0.9843 Y0.5837 I0.1968 J-0.0039
+G3 X1.37792 Y0.57853 I0.19686 J0.00004
+G3 X0.9843 Y0.5837 I-0.1968 J0.0017
 G2 X0.9843 Y0.5837 I0.1968 J0
 G18 G2 X1.1024 Z-0.1969 I0.1181 K-0.0001
 G19 G3 Y0.7018 Z-0.315 J0.1181 K0

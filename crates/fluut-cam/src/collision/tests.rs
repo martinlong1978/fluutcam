@@ -639,7 +639,7 @@ mod rotary_bridges {
         // angles are between: only a turn of less than a half goes the way
         // the bridge has it.
         let g = finned_shaft();
-        let world = World::new(&g, &[], true, None);
+        let world = World::new(&g, &[], true, None).unwrap();
         // A Ø40 stock cut down to 8 all round but for 60° either side of A 0.
         let mut map = TopMap::cylindrical(20.0, 0.0, 80.0);
         let turned = |a: f64| {
@@ -812,7 +812,7 @@ mod rotary_bridges {
             radius: 10.0,
             bottom: 5.0,
         }];
-        let world = World::new(&g, &parts, true, None);
+        let world = World::new(&g, &parts, true, None).unwrap();
         // Key underneath (A 180°): shaft top 8, holder bottom at 4 + 5 = 9:
         // clear. (The old any-angle box radius of the key, 13.3, said no.)
         assert!(world.clear(&tip(35.0, 4.0, 180.0), &tip(45.0, 4.0, 180.0)));

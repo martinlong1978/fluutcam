@@ -44,7 +44,7 @@ impl ToolpathType for Parallel {
         };
         let tool = input.tool;
         // Curvature of the drive faces (scallop stepover, rest warning).
-        let (curv, mesh) = st.curvature(input);
+        let (curv, mesh) = st.curvature(input)?;
         if curv.concave > 0.0 && 1.0 / curv.concave <= tool.radius() {
             st.diags.push(Diagnostic::warning(
                 "cam.parallel.scallop.concave",

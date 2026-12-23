@@ -995,3 +995,12 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. Set `limits_deg = [-200, 200]` and add `z = [-90, 200]` to `[travel]`, with `centre = [0, 200, -100]`. Give the tool `overall_length = 5` in `tools/shop.toml`. Post.
 - **Expected:** Step 1: the post stops: the Setup goes to a Y from the rotary axis which stands at machine Y 500.000, outside 0.000 to 400.000 (`setup.travel.outside`). Step 2: it stops: "Setup `Bottom` turns A to 180°, beyond the limits of the axis, -90° to 90°" (`setup.travel.angle`). Step 3: it stops: a toolpath takes the spindle below the Z travel even with the whole length of the tool (`setup.travel.outside`).
 - [ ] Pass
+
+### UAT-SET-103 A second rotary axis listed first changes nothing about A
+
+- **Preconditions:** A copy of `flipside`, closed in FluutCAM. In `machines/router-4x.machine.toml` add `[travel]` with `z = [-200, 80]`. Before the `[[axis.rotary]]` table of A add a second one: `name = "B"`, `parallel_to = "Y"`, `centre = [0, 0, -100]`. Give the tool `overall_length = 60` and `holder = { diameter = 20, length = 40 }` in `tools/shop.toml`.
+- **Steps:**
+  1. Open the project, calculate all and post.
+  2. Set the travel to `z = [-200, 150]` and the `centre` of B to `[0, 0, 100]`. Open and post again.
+- **Expected:** Step 1: the post stops: "A turns with the tool tip at Z 41.321 … the machine's Z travel ends at Z 80.000" (`setup.clearance.index_travel`). Step 2: the program is made. The B axis, which does not turn the part, makes no difference.
+- [ ] Pass

@@ -2,7 +2,7 @@
 
 The built-in posts for the three controllers of the Grbl family, what each writes, and what you must set where the controller's behaviour depends on its build or its settings.
 
-All of these posts are **untested** ([Untested posts](Machines-and-Posts#untested-posts)): the tests check the programs against the codes each controller documents, not with the controller. Check a program in a simulator and run it above the work first. Please report how it went.
+No one has run these posts on a machine yet: all are marked **untested** ([Untested posts](Machines-and-Posts#untested-posts)). The tests run the programs of the Grbl and grblHAL posts through the firmwares' own g-code parsers on a PC, and check the FluidNC posts only against the codes it documents. Check a program in a simulator and run it above the work first. Please report how it went.
 
 | Post | For |
 |---|---|

@@ -368,7 +368,6 @@ fn the_way_to_the_next_ring_keeps_off_a_sharp_collar() {
 
 /// The height of a tool on a plain round bar along X, turned to many angles.
 #[test]
-#[ignore = "#188"]
 fn a_tool_on_a_round_bar_is_never_too_low() {
     use fluut_cam::cutter::Cutter;
     use fluut_cam::radial::{Radial, Turned};
@@ -399,7 +398,6 @@ fn a_tool_on_a_round_bar_is_never_too_low() {
 
 /// Whole toolpaths on plain round bars.
 #[test]
-#[ignore = "#188"]
 fn round_bars_of_many_sizes_are_kept() {
     let n = var("AUDIT_CASES").unwrap_or(40);
     let bad: Vec<String> = (0..n)

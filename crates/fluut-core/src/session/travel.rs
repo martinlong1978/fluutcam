@@ -373,7 +373,7 @@ impl Session {
         post: &PostMoves,
         out: &mut Vec<Found>,
     ) -> (Vec<SetupPlaces>, Option<String>) {
-        let axis = super::a_axis(m);
+        let axis = m.turning_axis();
         let used: Vec<(usize, _)> = self
             .project
             .setups

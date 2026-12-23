@@ -16,7 +16,7 @@ use crate::cutter::Cutter;
 use crate::leads::drop_spacing;
 use crate::monitor::{Share, Steps};
 use crate::strategy::places;
-use crate::surface::{FaceSets, SurfaceQuery};
+use crate::surface::SurfaceQuery;
 use crate::toolpath::StrategyInput;
 use fluut_geom::{Point2, Point3};
 use fluut_model::Diagnostic;
@@ -176,7 +176,7 @@ pub(crate) fn warn(
     // chords and steps that add half of it.
     let least = own.into.max(0.0) + own.edge + 1.5 * tol;
     let Some(q) = Cutter::flat(2.0 * r)
-        .and_then(|c| SurfaceQuery::new(input.geometry, &FaceSets::default(), c, 0.0))
+        .and_then(|c| SurfaceQuery::of_seen(input.geometry, c))
         .filter(|_| least < r)
     else {
         steps.add(STEPS);

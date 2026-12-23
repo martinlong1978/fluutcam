@@ -141,6 +141,7 @@ fn misses(g: &QueryGeometry, c: &Cutter, seeding: Seeding, n: usize, seed: u64) 
                             ..Default::default()
                         },
                     )
+                    .unwrap()
                 });
                 let ft = drop(f, c, x, y, &o, &mut st).map_or(f64::NEG_INFINITY, |r| r.tau);
                 let fw = reference(f, c, Axis { x, y }, dens).unwrap_or(f64::NEG_INFINITY);
@@ -170,19 +171,18 @@ fn print_misses(label: &str, m: &Misses) {
 
 fn measure(name: &str, body: &BrepBody, raster_n: (usize, usize), miss_n: usize) {
     let t = Instant::now();
-    let g = QueryGeometry::new(body, &BuildOptions::default());
+    let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
     let build = t.elapsed().as_secs_f64();
     let b = body_box(body);
     println!(
-        "{name}: {} faces, {} edges, {} primitives, {:.0} × {:.0} × {:.0} mm, build {:.2} s, {} faces without trim",
+        "{name}: {} faces, {} edges, {} primitives, {:.0} × {:.0} × {:.0} mm, build {:.2} s",
         body.faces.len(),
         body.edges.len(),
         g.prims.len(),
         b.max.x() - b.min.x(),
         b.max.y() - b.min.y(),
         b.max.z() - b.min.z(),
-        build,
-        g.issues.len()
+        build
     );
     for (label, c) in cutters() {
         let run = raster(&g, &c, &DropOptions::default(), raster_n.0, raster_n.1);
@@ -195,7 +195,7 @@ fn measure(name: &str, body: &BrepBody, raster_n: (usize, usize), miss_n: usize)
 
 /// Seeding study (CH-12): miss rates and speed of the face solver.
 fn seeding_study(name: &str, body: &BrepBody, n: usize) {
-    let g = QueryGeometry::new(body, &BuildOptions::default());
+    let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
     println!("seeding on {name} ({n} reference points per tool):");
     for seeding in [
         Seeding {
@@ -353,10 +353,10 @@ fn corpus(dir: &str) {
     let mut kinds = std::collections::BTreeMap::<String, (usize, usize)>::new();
     for (name, b) in &bodies {
         let t = Instant::now();
-        let g = QueryGeometry::new(b, &BuildOptions::default());
+        let (g, blind) = QueryGeometry::partial(b, &BuildOptions::default(), |_| true);
         secs += t.elapsed().as_secs_f64();
         faces += b.faces.len();
-        no_trim += g.issues.len();
+        no_trim += blind.len();
         prims += g.prims.len();
         for (fi, f) in b.faces.iter().enumerate() {
             let k = kinds
@@ -365,8 +365,8 @@ fn corpus(dir: &str) {
             k.0 += 1;
             k.1 += g.faces[fi].is_none() as usize;
         }
-        for (f, e) in &g.issues {
-            println!("  no trim: {name} face {f}: {e:?}");
+        for f in &blind {
+            println!("  no trim: {name} face {}: {}", f.face, f.why);
         }
     }
     println!(
@@ -402,7 +402,7 @@ fn corpus_drops(bodies: &[(String, BrepBody)]) {
             if bi % shards != shard {
                 continue;
             }
-            let g = QueryGeometry::new(b, &BuildOptions::default());
+            let g = QueryGeometry::new(b, &BuildOptions::default()).unwrap();
             let r = raster(&g, &c, &DropOptions::default(), 60, 30);
             times.extend(r.times_us);
             stats.faces_numeric += r.stats.faces_numeric;

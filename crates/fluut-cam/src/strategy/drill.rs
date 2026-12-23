@@ -3,6 +3,7 @@
 //! `drill` (D09 §3.1, D15b §3.1): one canned cycle per hole, holes from
 //! coaxial cylinder stacks or circles, in shortest or selection order.
 
+use crate::blind::{BlindFaces, QueryError};
 use crate::cutter::profile::Cutter;
 use crate::holes::{Access, Stack, blocked, by_hand, find, open_stacks, shortest_order};
 use crate::link::{LinkCx, Raised, StockFloor, material_along, rapid_floor_at};
@@ -126,7 +127,7 @@ impl ToolpathType for Drill {
             DepthTo::Tip => 0.0,
             DepthTo::FullDiameter => 0.5 * d / libm::tan(0.5 * point),
         };
-        let blocks = LinkCheck::new(input, d);
+        let blocks = LinkCheck::new(input, d)?;
         let mut out = Out::new(tol);
         let mut raised = Raised::default();
         let mut mismatch = false;
@@ -255,13 +256,18 @@ struct LinkCheck<'a> {
 }
 
 impl<'a> LinkCheck<'a> {
-    fn new(input: &'a StrategyInput, d: f64) -> LinkCheck<'a> {
+    fn new(input: &'a StrategyInput, d: f64) -> Result<LinkCheck<'a>, BlindFaces> {
         let query = Cutter::flat(d)
+            .ok_or(QueryError::Cutter)
             .and_then(|c| SurfaceQuery::new(input.geometry, &FaceSets::default(), c, 0.0));
-        LinkCheck {
-            query,
+        Ok(LinkCheck {
+            query: match query {
+                Ok(q) => Some(q),
+                Err(QueryError::Cutter) => None,
+                Err(QueryError::Blind(b)) => return Err(b),
+            },
             stock_top: input.env.stock_top,
-        }
+        })
     }
 
     fn blocked(&self, a: Point2, b: Point2, z: f64) -> bool {

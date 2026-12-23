@@ -2,7 +2,7 @@
 
 The posts for LinuxCNC, for the Tormach mills with PathPilot, and for PlanetCNC TNG: what each one writes, what to set up on the controller, and what is not known. [Machines and posts](Machines-and-Posts) explains the options and the settings of a machine.
 
-**No one has run these posts on a machine yet.** They are written from the controllers' own documentation and are marked **untested** ([Untested posts](Machines-and-Posts#untested-posts)). Run the first program with the tool well above the part, with your hand on the feed hold, and tell us how it went.
+**No one has run these posts on a machine yet.** They are written from the controllers' own documentation. The tests run the LinuxCNC and PathPilot programs through LinuxCNC's interpreter (`rs274`), which is not PathPilot itself; PlanetCNC has no such check. All are marked **untested** ([Untested posts](Machines-and-Posts#untested-posts)). Run the first program with the tool well above the part, with your hand on the feed hold, and tell us how it went.
 
 | Post | For |
 |---|---|

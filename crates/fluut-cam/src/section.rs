@@ -95,7 +95,7 @@ impl<'a> Sectioner<'a> {
                 // horizontal edges that 3-D roughing takes sections (#43).
                 let trim = Trim::build(body, fi as u32, TRIM_CHORD).map_err(|e| {
                     format!(
-                        "face {} cannot be sectioned: {e:?}",
+                        "face {} cannot be sectioned: {e}",
                         face_id(&b.id, body.pick_id(fi as u32))
                     )
                 })?;

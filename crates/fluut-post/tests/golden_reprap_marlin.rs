@@ -245,7 +245,8 @@ fn reprap_arcs_have_one_radius_as_written() {
             }
             at = to;
         }
-        assert_eq!(arcs, 12);
+        // 13: the turn of 359 degrees is written as two halves (#130).
+        assert_eq!(arcs, 13);
     }
 }
 

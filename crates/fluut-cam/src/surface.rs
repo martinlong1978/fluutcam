@@ -4,6 +4,7 @@
 //! drive, check and excluded faces, the stock to leave as a grown cutter
 //! profile, the slope at a contact, and a bound for links.
 
+use crate::blind::{BlindFaces, QueryError};
 use crate::cutter::geom::{BuildOptions, QueryGeometry, curve_box};
 use crate::cutter::solve::{Contact, ContactOn, SolveStats};
 use crate::cutter::{Cutter, DropOptions, drop};
@@ -111,20 +112,48 @@ impl FaceSets {
 const FLAT_EPS: f64 = 1e-9;
 
 impl<'a> SurfaceQuery<'a> {
+    /// The whole model for `cutter`, but for the faces that cannot be seen.
+    /// `None` if the cutter is not valid.
+    ///
+    /// Only for work inside [`crate::toolpath::calculate`]: that has refused
+    /// every such face but the ones the user left out, and has the warning
+    /// about those (#165).
+    pub(crate) fn of_seen(g: &'a SetupGeometry, cutter: Cutter) -> Option<SurfaceQuery<'a>> {
+        let mut sets = FaceSets::default();
+        match SurfaceQuery::new(g, &sets, cutter, 0.0) {
+            Ok(q) => return Some(q),
+            Err(QueryError::Cutter) => return None,
+            Err(QueryError::Blind(b)) => {
+                sets.excluded = b.places().map(|(id, _)| id.to_string()).collect();
+            }
+        }
+        match SurfaceQuery::new(g, &sets, cutter, 0.0) {
+            Ok(q) => Some(q),
+            Err(QueryError::Cutter) => None,
+            Err(QueryError::Blind(b)) => b.raise(),
+        }
+    }
+
     /// `cutter` is the tool; `stock` the stock to leave, above `−corner`
-    /// (or ≥ 0 for a flat tool). `None` if the grown cutter is not valid.
+    /// (or ≥ 0 for a flat tool).
+    ///
+    /// # Errors
+    /// The grown cutter is not valid, or the query cannot see one of its
+    /// faces: a tool would go through it (#165). Every caller has to say so.
     pub fn new(
         g: &'a SetupGeometry,
         sets: &FaceSets,
         cutter: Cutter,
         stock: f64,
-    ) -> Option<SurfaceQuery<'a>> {
+    ) -> Result<SurfaceQuery<'a>, QueryError> {
         if cutter.corner() + stock < 0.0 {
-            return None;
+            return Err(QueryError::Cutter);
         }
-        let grown = Cutter::new(2.0 * (cutter.radius() + stock), cutter.corner() + stock)?;
+        let grown = Cutter::new(2.0 * (cutter.radius() + stock), cutter.corner() + stock)
+            .ok_or(QueryError::Cutter)?;
         let opts = BuildOptions::default();
         let mut bodies = Vec::new();
+        let mut blind = None;
         for b in &g.bodies {
             let BodyGeom::Brep(body) = &b.geom else {
                 continue;
@@ -139,7 +168,13 @@ impl<'a> SurfaceQuery<'a> {
                     drive_face[f as usize] = drive;
                 }
             }
-            let q = QueryGeometry::with_faces(body, &opts, |f| queried[f as usize]);
+            let q = match QueryGeometry::with_faces(body, &opts, |f| queried[f as usize]) {
+                Ok(q) => q,
+                Err(found) => {
+                    blind = BlindFaces::join(blind, BlindFaces::of(&b.id, body, found));
+                    continue;
+                }
+            };
             let mut drive_edge = vec![false; body.edges.len()];
             for (fi, f) in body.faces.iter().enumerate() {
                 if !drive_face[fi] {
@@ -165,7 +200,10 @@ impl<'a> SurfaceQuery<'a> {
                 drive_vertex,
             });
         }
-        Some(SurfaceQuery {
+        if let Some(b) = blind {
+            return Err(b.into());
+        }
+        Ok(SurfaceQuery {
             bodies,
             cutter: grown,
             stock,

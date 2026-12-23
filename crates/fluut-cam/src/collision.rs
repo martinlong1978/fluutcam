@@ -47,21 +47,22 @@
 //!   of cutting moves left out, the first place, and the stick-out (holder)
 //!   or flute length (flute, shank) that would clear every place.
 
+use crate::blind::{BlindFaces, QueryError};
 use crate::cutter::Cutter;
 use crate::geometry::{BodyGeom, SetupGeometry};
 use crate::monitor::{Cancelled, Monitor, Steps};
 use crate::radial::turn_x;
 use crate::stock::{LayeredStock, MapKind, Profile, StockFrame, TopMap};
 use crate::surface::{FaceSets, SurfaceQuery};
-use crate::toolpath::{Generated, StrategyInput};
+use crate::toolpath::{CamError, Generated, StrategyInput};
 use fluut_geom::{Aabb3, Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::project::SetupKind;
 use fluut_model::resolve::Compensation;
 use fluut_model::tools::{Tool, ToolShape};
 use fluut_path::{
-    AxisPos, CompSide, FeedRef, Motion, MotionInfo, Pass, PassKind, PathError, Segment,
-    ToolpathResult, linearize,
+    AxisPos, CompSide, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment, ToolpathResult,
+    linearize,
 };
 use radii::Radii;
 use rayon::prelude::*;
@@ -205,7 +206,7 @@ impl<'a> Check<'a> {
         &self,
         g: Generated,
         monitor: Option<&dyn Monitor>,
-    ) -> Result<Generated, PathError> {
+    ) -> Result<Generated, CamError> {
         let tail = monitor.map(Tail);
         let m = tail.as_ref().map(|t| t as &dyn Monitor);
         // The model, then the stock.
@@ -221,7 +222,7 @@ impl<'a> Check<'a> {
         out
     }
 
-    fn apply_with(&self, g: Generated, steps: &Progress) -> Result<Generated, PathError> {
+    fn apply_with(&self, g: Generated, steps: &Progress) -> Result<Generated, CamError> {
         let stats = *g.result.stats();
         if stats.bounds.is_empty() {
             return Ok(g);
@@ -256,7 +257,7 @@ impl<'a> Check<'a> {
         if parts.is_empty() {
             return Ok(g);
         }
-        let world = World::new(self.geometry, &parts, self.rotary, None);
+        let world = World::new(self.geometry, &parts, self.rotary, None)?;
         if world.model.is_none() && map.is_none() {
             return Ok(g);
         }
@@ -339,7 +340,7 @@ impl<'a> Check<'a> {
             b.flush();
         }
         b.finish();
-        let result = ToolpathResult::new(b.passes)?;
+        let result = ToolpathResult::new(b.passes).map_err(CamError::Path)?;
         let mut diagnostics = g.diagnostics;
         diagnostics.extend(report(&parts, &zones, &kept, self.rotary));
         Ok(Generated {
@@ -526,14 +527,15 @@ struct Frame<'g> {
 }
 
 impl<'g> Frame<'g> {
-    fn new(g: &'g SetupGeometry, parts: &[Part], widen: f64) -> Option<Frame<'g>> {
+    fn new(g: &'g SetupGeometry, parts: &[Part], widen: f64) -> Result<Frame<'g>, QueryError> {
         let cutters = parts
             .iter()
             .map(|p| Cutter::flat(2.0 * (p.radius + widen)))
-            .collect::<Option<Vec<_>>>()?;
-        let pin = Cutter::flat(2.0 * PIN)?;
+            .collect::<Option<Vec<_>>>()
+            .ok_or(QueryError::Cutter)?;
+        let pin = Cutter::flat(2.0 * PIN).ok_or(QueryError::Cutter)?;
         let q = SurfaceQuery::new(g, &FaceSets::default(), pin, 0.0)?;
-        Some(Frame { q, cutters, pin })
+        Ok(Frame { q, cutters, pin })
     }
 
     fn into_owned(self) -> Frame<'static> {
@@ -590,10 +592,14 @@ impl Rotary<'_> {
         let i = ((a / self.step).round() as usize) % n;
         self.slots[i]
             .get_or_init(|| {
-                let g =
-                    SetupGeometry::transformed(&self.base.bodies, &turn_x(i as f64 * self.step))
-                        .ok()?;
-                Frame::new(&g, parts, self.shift).map(Frame::into_owned)
+                let turn = i as f64 * self.step;
+                let g = SetupGeometry::transformed(&self.base.bodies, &turn_x(turn)).ok()?;
+                match Frame::new(&g, parts, self.shift) {
+                    Ok(f) => Some(f.into_owned()),
+                    Err(QueryError::Cutter) => None,
+                    // Seen before it was turned, but not now.
+                    Err(QueryError::Blind(b)) => b.moved(&turn_x(-turn)).raise(),
+                }
             })
             .as_ref()
     }
@@ -1042,14 +1048,18 @@ impl<'g> World<'g> {
         parts: &[Part],
         rotary: bool,
         stock: Option<Stock<'g>>,
-    ) -> World<'g> {
-        World {
+    ) -> Result<World<'g>, BlindFaces> {
+        Ok(World {
             parts: parts.to_vec(),
-            model: Model::new(g, parts, rotary),
+            model: match Model::new(g, parts, rotary) {
+                Ok(m) => m,
+                Err(QueryError::Cutter) => None,
+                Err(QueryError::Blind(b)) => return Err(b),
+            },
             stock,
             rotary,
             step: step_of(parts),
-        }
+        })
     }
 }
 
@@ -1063,11 +1073,16 @@ fn step_of(parts: &[Part]) -> f64 {
 }
 
 impl<'g> Model<'g> {
-    fn new(g: &'g SetupGeometry, parts: &[Part], rotary: bool) -> Option<Model<'g>> {
-        Some(if rotary {
+    fn new(
+        g: &'g SetupGeometry,
+        parts: &[Part],
+        rotary: bool,
+    ) -> Result<Option<Model<'g>>, QueryError> {
+        Ok(Some(if rotary {
             // The model's largest radius, from the primitive boxes, for
             // the A grid step.
-            let q = SurfaceQuery::new(g, &FaceSets::default(), Cutter::flat(2.0 * PIN)?, 0.0)?;
+            let pin = Cutter::flat(2.0 * PIN).ok_or(QueryError::Cutter)?;
+            let q = SurfaceQuery::new(g, &FaceSets::default(), pin, 0.0)?;
             let mut rmax = 0.0f64;
             for b in q.boxes() {
                 let y = b.min.y().abs().max(b.max.y().abs());
@@ -1075,7 +1090,7 @@ impl<'g> Model<'g> {
                 rmax = rmax.max((y * y + z * z).sqrt());
             }
             if rmax <= 0.0 {
-                return None;
+                return Ok(None);
             }
             // Steps that move the model by at most ROTARY_SHIFT within
             // half a step, between 0.01° and 1°.
@@ -1092,7 +1107,7 @@ impl<'g> Model<'g> {
             })
         } else {
             Model::Flat(Frame::new(g, parts, 0.0)?)
-        })
+        }))
     }
 }
 

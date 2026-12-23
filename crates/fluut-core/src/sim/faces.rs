@@ -106,7 +106,9 @@ impl<'a> ModelFaces<'a> {
             }
             let pieces = face.iter().enumerate().filter(|(_, p)| **p != u32::MAX);
             out.pieces.extend(pieces.map(|(f, &p)| (at, f as u32, p)));
-            let q = QueryGeometry::new(body, &opts);
+            // The faces it lacks count as not checked, and are an error of the
+            // simulation (`super::blind`).
+            let (q, _) = QueryGeometry::partial(body, &opts, |_| true);
             out.bodies.push(Body {
                 out: outside(&q),
                 q,

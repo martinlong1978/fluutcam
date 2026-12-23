@@ -1047,12 +1047,19 @@ fn an_untested_post_has_a_badge_and_a_note() {
     let item = vm(&j, Stage::Post).item(Command::ChoosePost);
     for m in item.menu.as_ref().unwrap() {
         assert_eq!(m.badge.as_deref(), Some("untested"), "{}", m.label);
-        assert!(m.tooltip.contains("is untested"), "{}", m.tooltip);
+        // Whether an interpreter has read them or not, no machine has (#130).
+        assert!(
+            m.tooltip.contains("no one has told us yet") || m.tooltip.contains("No one has told"),
+            "{}",
+            m.tooltip
+        );
+        assert!(m.tooltip.contains("run on a machine"), "{}", m.tooltip);
         assert!(m.tooltip.contains("report how it ran"), "{}", m.tooltip);
     }
     // The list itself says it of the post in use.
     assert!(
-        item.tooltip.contains("The post fluut/gcode is untested"),
+        item.tooltip
+            .contains("Programs of the post fluut/gcode pass"),
         "{}",
         item.tooltip
     );

@@ -117,7 +117,15 @@ text = "Two closed curves of the drawing cross each other, at the place the mess
 
 [[advice]]
 match = "cam.geometry.face_open"
-text = "The model has a gap in the edges of a flat, at the place the message gives (X, Y and Z in the Setup's frame). FluutCAM cannot tell whether the gap belongs to the foot of something that stands on the flat, so it does not cut there. Repair the model where it was made and import it again. You can also draw a closed curve round the area and pick that in place of the face, if nothing stands inside it."
+text = "The model has a gap in the edges of a face, at the place the message gives (X, Y and Z in the Setup's frame). FluutCAM cannot tell where the face ends, or whether the gap belongs to the foot of something that stands on it, so it does not make the toolpath. Repair the model where it was made and import it again. For a flat that you picked, you can also draw a closed curve round the area and pick that in place of the face, if nothing stands inside it."
+
+[[advice]]
+match = "cam.geometry.face_unusable"
+text = "The model is damaged: the edges of this face do not say where it ends. FluutCAM cannot tell how low a tool may go there, so the toolpath is not made. The message gives the face and a place on it (X, Y and Z in the Setup's frame). Repair the model where it was made and import it again. If the tool may cut into the face, you can add it to the toolpath's Excluded faces instead."
+
+[[advice]]
+match = "cam.geometry.face_unchecked"
+text = "You left this damaged face out of the toolpath, so the cutter may go into it. The holder, the shank and the moves between the cuts are kept off its edges, but how high the face is between them is not known. Look at the place the message gives, and make sure that they are above it, or repair the model and import it again."
 
 [[advice]]
 match = "cam.horizontal.flat_open"
@@ -458,6 +466,10 @@ text = "Calculate the toolpaths first, then simulate."
 [[advice]]
 match = "sim.part.turn"
 text = "A rotary Setup's part is checked all round, and the model could not be turned for that. Check that the model is a clean solid and import it again; the Setup can still be calculated and posted."
+
+[[advice]]
+match = "sim.part.face_unusable"
+text = "The model is damaged: the edges of this face do not say where it ends. The simulation leaves the face out, so it does not show a gouge there even if a tool cuts through it. The message gives the face and a place on it. Repair the model where it was made, import it again and simulate again before you cut."
 
 [[advice]]
 match = "sim.face.unchecked"

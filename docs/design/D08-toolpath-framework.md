@@ -417,7 +417,8 @@ retract is in the post, not in the results: the toolpaths and their cache keys d
 the next Setup. The machine's Z travel limits the spindle gauge line, not the tip (spec 02
 §2.3, 2026-11-03): when the turn height + the gauge length of the tool in the spindle
 (overall length + holder length) is above the travel the post fails
-(`setup.clearance.index_travel`). Fixtures that turn with A (spec 03 §3.9.8: chuck, tailstock, clamps, vises) count in the turn radius
+(`setup.clearance.index_travel`). The axis is the first one parallel to X, as for the toolpaths, the
+simulation and the post, wherever the machine file lists it (`Machine::turning_axis`, #164). Fixtures that turn with A (spec 03 §3.9.8: chuck, tailstock, clamps, vises) count in the turn radius
 over the X range the tools of the Setup reach: the stock's range widened by the largest cutter
 radius (`SetupFrame::turn_radius_reaching`). The session passes that reach; the frame's own
 `turn_radius` uses the stock's range alone. A fixture beyond the range, or smaller than the part,

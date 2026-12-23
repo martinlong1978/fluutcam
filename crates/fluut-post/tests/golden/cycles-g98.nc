@@ -1,14 +1,15 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/g98)
-(Layers: fluut/gcode@1.10, test/g98@1.0)
-(Post hash: sha256:598ff1a06e37f5d094ee7fa4b834b9dde7989cd714cee6b7e3cdc683c14dbc99)
+(Layers: fluut/gcode@1.11, test/g98@1.0)
+(Post hash: sha256:ec5a55fbc9a4ac96cddaef383977835754180580f4e5463849fdf789e908bab1)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
 G54
 (6 mm flat)
 T1 M6
+G43 H1
 S18000 M3
 M8
 (Profile)
@@ -22,7 +23,8 @@ G17 G3 X0.001 Y9.913 I5 J0.014
 G2 X5.001 Y14.913 I5 J0
 G3 X15 Y14.825 I5 J0
 G2 X24.999 Y14.738 I5 J0
-G3 X25 Y14.825 I5 J-0.014
+G3 X34.999 Y14.695 I5 J0
+G3 X25 Y14.825 I-5 J0.043
 G2 X25 Y14.825 I5 J0
 G18 G2 X28 Z-5 I3 K0
 G19 G3 Y17.825 Z-8 J3 K0
@@ -48,6 +50,7 @@ M9
 M5
 (5 mm drill)
 T2 M6
+G43 H2
 S2500 M3
 M8
 (Holes)
@@ -79,6 +82,7 @@ M9
 M5
 (6 mm flat)
 T1 M6
+G43 H1
 S20000 M3
 M7
 (Finish)

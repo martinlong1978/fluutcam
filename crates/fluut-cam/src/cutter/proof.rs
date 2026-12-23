@@ -182,8 +182,9 @@ fn creased(s: &Surface, at: impl Fn(f64, f64) -> (f64, f64)) -> bool {
 }
 
 /// The smooth pieces of `s` over `uv`, a part of the box `whole` of the
-/// face.
-pub fn starts(s: &Surface, uv: UvBox, whole: UvBox) -> Vec<Start> {
+/// face. `closes` says of `u` and of `v` whether the two ends of `whole` are one
+/// line of the surface, which the face goes across.
+pub fn starts(s: &Surface, uv: UvBox, whole: UvBox, closes: [bool; 2]) -> Vec<Start> {
     let axis = match s {
         Surface::Cylinder { frame, .. }
         | Surface::Cone { frame, .. }
@@ -223,11 +224,37 @@ pub fn starts(s: &Surface, uv: UvBox, whole: UvBox) -> Vec<Start> {
                 |edge: f64| can(edge, false) && creased(s, |e, x| (edge + e * eu, c.v.at(x)));
             let along_u =
                 |edge: f64| can(edge, true) && creased(s, |e, x| (c.u.at(x), edge + e * ev));
+            // Where the ends meet, across from one to the other.
+            let across = |r: Interval, step: f64, e: f64| {
+                if e < 0.0 {
+                    r.hi + e * step
+                } else {
+                    r.lo + e * step
+                }
+            };
+            let end_u = || creased(s, |e, x| (across(whole.u, eu, e), c.v.at(x)));
+            let end_v = || creased(s, |e, x| (c.u.at(x), across(whole.v, ev, e)));
+            let side_u = |at: f64, inside: bool| {
+                pieces
+                    && if inside {
+                        along_v(at)
+                    } else {
+                        closes[0] && end_u()
+                    }
+            };
+            let side_v = |at: f64, inside: bool| {
+                pieces
+                    && if inside {
+                        along_u(at)
+                    } else {
+                        closes[1] && end_v()
+                    }
+            };
             let crease = [
-                pieces && c.u.lo > whole.u.lo + eu && along_v(c.u.lo),
-                pieces && c.u.hi < whole.u.hi - eu && along_v(c.u.hi),
-                pieces && c.v.lo > whole.v.lo + ev && along_u(c.v.lo),
-                pieces && c.v.hi < whole.v.hi - ev && along_u(c.v.hi),
+                side_u(c.u.lo, c.u.lo > whole.u.lo + eu),
+                side_u(c.u.hi, c.u.hi < whole.u.hi - eu),
+                side_v(c.v.lo, c.v.lo > whole.v.lo + ev),
+                side_v(c.v.hi, c.v.hi < whole.v.hi - ev),
             ];
             out.push(Start {
                 uv: c,

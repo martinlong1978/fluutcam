@@ -396,6 +396,17 @@ impl Machine {
         self.resolved.layers.last()
     }
 
+    /// The rotary axis that turns the part: the first one parallel to X,
+    /// wherever the file lists it. Rotary and indexed Setups are
+    /// calculated, checked, simulated and posted for this axis (#164).
+    pub fn turning_axis(&self) -> Option<&RotaryAxis> {
+        self.fields
+            .axis
+            .rotary
+            .iter()
+            .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
+    }
+
     pub fn has_rotary(&self) -> bool {
         !self.fields.axis.rotary.is_empty()
     }

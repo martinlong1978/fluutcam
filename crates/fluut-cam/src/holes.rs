@@ -15,7 +15,7 @@ use crate::drive::{curve_pieces, faces};
 use crate::geometry::{BodyGeom, SetupGeometry, face_z_range};
 use crate::leads::drop_spacing;
 use crate::strategy::places;
-use crate::surface::{FaceSets, SurfaceQuery};
+use crate::surface::SurfaceQuery;
 use fluut_geom::{Interval, Point2, Point3, Surface};
 use fluut_model::resolve::GeometryGroup;
 use fluut_model::{Diagnostic, Sel};
@@ -441,7 +441,7 @@ pub struct Access<'a> {
 impl<'a> Access<'a> {
     pub fn new(g: &'a SetupGeometry, tol: f64) -> Access<'a> {
         Access {
-            q: Cutter::flat(1.0).and_then(|c| SurfaceQuery::new(g, &FaceSets::default(), c, 0.0)),
+            q: Cutter::flat(1.0).and_then(|c| SurfaceQuery::of_seen(g, c)),
             tol,
             slack: (2.0 * tol).max(10.0 * g.tol_model()),
         }
