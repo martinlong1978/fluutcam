@@ -770,7 +770,7 @@ fn random_parts_and_leads() {
     let cases = std::env::var("LEADS_CASES").map_or(6, |n| n.parse().unwrap());
     let mut rng = Lcg(132);
     let mut bad = Vec::new();
-    let (mut made, mut told_of, mut in_part, mut refused, mut already) = (0, 0, 0, 0, 0);
+    let (mut made, mut told_of, mut in_part, mut refused) = (0, 0, 0, 0);
     for case in 0..cases {
         let part = random_part(&mut rng);
         let mut g = part.geometry();
@@ -911,13 +911,14 @@ fn random_parts_and_leads() {
             // How far in sideways, or once the cuts of a 2-D type are in the
             // part, how far down.
             let own = matches!(kind, "contour_2d" | "trace" | "face");
-            let mut cut = f64::NEG_INFINITY;
+            let mut cut = (f64::NEG_INFINITY, None);
             along(&r, |p, m| {
-                if own && m == Motion::Cut {
-                    cut = cut.max(part.depth(p, radius + stl));
+                let deep = part.depth(p, radius + stl);
+                if m == Motion::Cut && deep > cut.0 {
+                    cut = (deep, Some(p));
                 }
             });
-            let down = cut > TOL;
+            let down = own && cut.0 > TOL;
             in_part += usize::from(down);
             let into = |p| {
                 if down {
@@ -936,15 +937,22 @@ fn random_parts_and_leads() {
                     other = (into(p), Some(m));
                 }
             });
-            // The outlines of `horizontal` and `contour` can stop in a sharp
-            // inside corner, and then their passes or links cut the part
-            // with no lead at all. That is not for the leads to mend, but
-            // they must not make it deeper.
-            if other.0 > may + 1e-9 && matches!(kind, "horizontal" | "contour") {
-                let plain = part.deepest(&of(none, none).unwrap(), radius).0;
-                if plain > TOL {
-                    already += 1;
-                    may = plain + TOL;
+            // Nor may a cut of a type that finds its own way, or any move of
+            // the types that go by outlines without leads (#155).
+            if !own && cut.0 > TOL + 1e-9 {
+                bad.push(format!(
+                    "case {case}, {kind} {tl} {passes:?}, {retract}, {stl} mm left: a cut {:.3} in \
+                     the part at {:?}",
+                    cut.0, cut.1
+                ));
+            }
+            if matches!(kind, "horizontal" | "contour") {
+                let (deep, m) = part.deepest(&of(none, none).unwrap(), radius);
+                if deep > TOL + 1e-9 {
+                    bad.push(format!(
+                        "case {case}, {kind} {tl} {passes:?} with no leads, {retract}: {deep:.3} \
+                         ({m:?})"
+                    ));
                 }
             }
             if other.0 > may + 1e-9 {
@@ -959,8 +967,7 @@ fn random_parts_and_leads() {
     assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
     eprintln!(
         "{made} leads, {told_of} toolpaths with leads that did not fit, {in_part} that cut the \
-         part, {refused} that cannot be made and {already} that cut too deep, with or without leads"
+         part and {refused} that cannot be made"
     );
-    assert!(cases > 6 || already == 0, "{already}");
     assert!(made > 50 * cases / 6 && told_of > 0, "{made} {told_of}");
 }
