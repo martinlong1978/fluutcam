@@ -426,6 +426,8 @@ fn contour_2d_of_bare_curves_keeps_off_the_curves() {
     ]);
     let stock = Stock::new([-10.0, -10.0, 0.0], [20.0, 24.0, 10.0]);
     let mut cases = Vec::new();
+    // What the control needs to move the tool aside.
+    let control = linking("{ kind = \"arc\", radius = 3.5, length = 3.5 }", "");
     let of = |comp: &str, start: &str| {
         tp(
             "contour_2d",
@@ -434,7 +436,8 @@ fn contour_2d_of_bare_curves_keeps_off_the_curves() {
                 "[geometry]\ndrive_curves = [{{ body = \"b-w\" }}]\n\
                  [heights]\nbottom = {{ ref = \"stock_top\", offset = -5 }}\n\
                  [passes]\nside = \"inside\"\ncompensation = \"{comp}\"\n\
-                 start_point = {start}\n"
+                 start_point = {start}\n{}",
+                if comp == "control" { &control } else { "" }
             ),
         )
     };

@@ -30,7 +30,7 @@ use crate::region::{Inside, Region2, Seg2};
 use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::StrategyInput;
 use fluut_geom::{Point2, Vec2};
-use fluut_model::resolve::{Lead, LeadKind, LinkingGroup};
+use fluut_model::resolve::{Lead, LeadKind, LinkingGroup, control_lead_min};
 use fluut_model::tools::ToolShape;
 
 /// How far a lead may go in, as a part of the machining tolerance.
@@ -246,8 +246,8 @@ impl Joint<'_> {
     }
 
     /// `lead` at a part of its size. Where the control offsets the path, an
-    /// arc keeps the tool radius at least and the straight part, on which
-    /// the control moves the tool aside, its length.
+    /// arc stays wider than the tool and the straight part, on which the
+    /// control moves the tool aside, keeps its length.
     fn sized(&self, lead: &Lead, size: f64) -> Lead {
         match self.offset_by {
             None => Lead {
@@ -256,7 +256,7 @@ impl Joint<'_> {
                 ..*lead
             },
             Some(r) => Lead {
-                radius: (lead.radius * size).max(lead.radius.min(r)),
+                radius: (lead.radius * size).max(lead.radius.min(control_lead_min(r))),
                 ..*lead
             },
         }
@@ -308,7 +308,10 @@ impl Joint<'_> {
         };
         // The control moves the tool aside along the first straight part, so
         // the tool stands on the path itself where the lead begins. An arc
-        // on its own is taken to be reached by a straight move.
+        // on its own is taken to be reached by a straight move. The way out
+        // is beside the path to its end: G40 comes after the lead-out, and
+        // the tool goes back onto the path from there, on the retract or
+        // above it.
         let aside = |s: &Seg2, t: f64| s.point_at(t) + tool_normal(seg_tangent(s, t), side) * r;
         let mut segs = Vec::new();
         let mut at = path.start();
@@ -319,7 +322,7 @@ impl Joint<'_> {
             }
         };
         for (i, s) in path.segs.iter().enumerate() {
-            if i > 0 || !s.is_line() {
+            if i > 0 || !into || !s.is_line() {
                 to(aside(s, 0.0), 0.0);
             }
             to(aside(s, 1.0), s.bulge);

@@ -217,7 +217,9 @@ pub(crate) fn report_leads(
             "cam.linking.lead.compensation",
             format!(
                 "there is no room for {}, and the control needs them to move the tool to the \
-                 side: move the start point, or use the compensation `computer`",
+                 side: move the start point to the middle of a side, use an arc lead with a \
+                 straight part, both a little more than the tool radius, or use the \
+                 compensation `computer`",
                 leads(dropped)
             ),
         ));
@@ -250,9 +252,12 @@ pub fn link_over(
     let mut prev: Option<&Cut> = None;
     let leads = fit_leads(cuts, cx);
     let (mut changed, mut dropped) = (0, 0);
+    // The control needs a lead at every entry and exit, also where none is
+    // set.
+    let offset = cx.offset_by.is_some();
     let mut count = |f: &Fitted| match f.path {
         Some(_) if f.changed => changed += 1,
-        None if f.changed => dropped += 1,
+        None if f.changed || offset => dropped += 1,
         _ => {}
     };
     for (cut, (into, out_of)) in cuts.iter().zip(&leads) {
@@ -333,7 +338,7 @@ pub fn link_over(
             "the chosen ramp did not fit at some entries; a fallback ramp was used",
         ));
     }
-    report_leads(changed, dropped, cx.offset_by.is_some(), diags);
+    report_leads(changed, dropped, offset, diags);
     out.passes
 }
 
@@ -588,6 +593,14 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
     let dz = cut.ramp_from - z0;
     if r.kind == RampKind::Plunge || dz <= EPS {
         return plain;
+    }
+    if cx.offset_by.is_some() {
+        // The control moves the tool aside only after the ramp, on the
+        // lead-in: a ramp along the path would run on the edge.
+        return RampPlan {
+            fell_back: true,
+            ..plain
+        };
     }
     let tan = libm::tan(r.angle_deg.to_radians());
     let dir = lead_in.map_or_else(|| cut.path.start_tangent(), Path2::start_tangent);

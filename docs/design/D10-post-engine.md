@@ -171,8 +171,10 @@ than 1 %). `keep_digits` raises the decimals of F where 0.1 % needs it.
 
 `contour_2d` with compensation "in control" or "wear" (D09 §2.4) uses the events
 `cutter_comp_left`, `cutter_comp_right`, `cutter_comp_off` [S 05 §5.4.1] (Vectric equivalents
-`CUTTER_COMP_LEFT/RIGHT/OFF`), fired on the lead-in and lead-out of compensated passes (CH-20,
-resolved).
+`CUTTER_COMP_LEFT/RIGHT/OFF`), fired before the lead-in and after the lead-out of compensated
+passes (CH-20, resolved). With "in control" both leads are there and end in a straight move (D15
+§3.2), so the modal move is G1 at both events. A post without the block for the side, or without
+`cutter_comp_off`, refuses the toolpath.
 
 ### 4.7 Output
 
