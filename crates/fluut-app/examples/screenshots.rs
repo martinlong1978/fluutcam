@@ -439,21 +439,7 @@ const SHOTS: &[Shot] = &[
         crop: None,
         run: |r| {
             r.open_sample("flipside");
-            for kind in ["chuck", "tailstock", "clamp"] {
-                let snap = r.app().jobs.snapshot.clone().expect("a project is open");
-                let edit = fluut_app::vm::setup::setup_edit(&snap, "s1", "fixtures.add", kind)
-                    .expect("the fixture is added");
-                r.app().jobs.edit(fluut_app::jobs::Edit::Model(edit));
-                // The edit makes a newer snapshot; wait for it.
-                for _ in 0..4000 {
-                    r.h.step();
-                    let now = r.app().jobs.snapshot.as_ref().map(|s| s.revision);
-                    if now > Some(snap.revision) {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-            }
+            r.add_fixtures(&["chuck", "tailstock", "clamp"]);
             r.settle();
             r.click("SETUP");
             r.app().ui.selection = Selection::Setup("s1".into());
@@ -464,6 +450,24 @@ const SHOTS: &[Shot] = &[
             r.app().view.camera.yaw = -0.9;
             r.app().view.camera.pitch = 0.5;
             r.app().view.camera.distance *= 1.4;
+            r.h.run_steps(4);
+            r.app().ui.inspector_focus = None;
+            r.h.run_steps(2);
+        },
+    },
+    Shot {
+        name: "setup-vise",
+        shows: "A 3-axis Setup held in a vise: the Fixtures group of the inspector with the numbers of the vise, and its two jaws as wire frames against the stock",
+        crop: None,
+        run: |r| {
+            r.open_sample("block");
+            r.add_fixtures(&["vise"]);
+            r.settle();
+            r.click("SETUP");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.app().ui.inspector_focus = Some("setup-fixtures");
+            r.h.run_steps(4);
+            r.app().view.camera.distance *= 1.3;
             r.h.run_steps(4);
             r.app().ui.inspector_focus = None;
             r.h.run_steps(2);
@@ -1006,6 +1010,16 @@ impl Rig {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("a job did not finish");
+    }
+
+    /// Adds a fixture of each of `kinds` to the first Setup.
+    fn add_fixtures(&mut self, kinds: &[&str]) {
+        for kind in kinds {
+            let snap = self.app().jobs.snapshot.clone().expect("a project is open");
+            let edit = fluut_app::vm::setup::setup_edit(&snap, "s1", "fixtures.add", kind)
+                .expect("the fixture is added");
+            self.edit(Edit::Model(edit));
+        }
     }
 
     /// Makes an edit, and waits until the window has it.

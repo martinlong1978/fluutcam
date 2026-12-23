@@ -726,12 +726,131 @@ fn apply_to(j: &mut Jobs, id: &str, key: &str, text: &str) -> Arc<Snapshot> {
     j.wait_snapshot().unwrap()
 }
 
+/// The kinds the Add list of a Setup offers.
+fn kinds_to_add(v: &SetupVm) -> Vec<String> {
+    let mut o = offered(v, "fixtures.add");
+    o.retain(|k| !k.is_empty());
+    o
+}
+
 #[test]
-fn a_three_axis_setup_has_no_fixtures_group() {
-    let j = opened("block");
+fn a_three_axis_setup_takes_clamps_and_vises() {
+    use fluut_model::project::{Fixture, Opens};
+    let mut j = opened("block");
     let s = j.snapshot.clone().unwrap();
-    assert!(vm(&s, "s1").groups.iter().all(|g| g.id != "setup-fixtures"));
-    assert!(setup_edit(&s, "s1", "fixtures.add", "chuck").is_err());
+    assert_eq!(kinds_to_add(&vm(&s, "s1")), ["clamp", "vise"]);
+    assert_eq!(fixture_points(&s, "s1"), 0);
+    for kind in ["chuck", "tailstock"] {
+        assert!(setup_edit(&s, "s1", "fixtures.add", kind).is_err());
+    }
+    let stock = s.scenes["s1"].stock.unwrap();
+    // A new clamp stands against the stock, no higher than it.
+    let s = apply_to(&mut j, "s1", "fixtures.add", "clamp");
+    let Fixture::Clamp { min, max, .. } = fixtures_of(&s, "s1").unwrap()[0].clone() else {
+        panic!()
+    };
+    assert!((min[1].v - f64::from(stock.max[1])).abs() < 0.06);
+    assert!((max[2].v - f64::from(stock.max[2])).abs() < 0.06);
+    // A new vise closes on the stock, and is drawn as two jaws.
+    let s = apply_to(&mut j, "s1", "fixtures.add", "vise");
+    assert_eq!(fixture_points(&s, "s1"), 12 + 24);
+    let v = vm(&s, "s1");
+    assert_eq!(v.row("fixtures.1.remove").unwrap().label, "Vise 2");
+    assert_eq!(v.row("fixtures.1.opening").unwrap().value, "");
+    assert_eq!(offered(&v, "fixtures.1.opens"), ["X", "Y"]);
+    // Nothing turns here.
+    for key in ["fixtures.0.turns", "fixtures.1.turns"] {
+        assert!(v.row(key).is_none());
+        assert_eq!(setup_edit(&s, "s1", key, "false").unwrap_err(), NO_FIELD);
+    }
+    assert!(
+        s.warnings.iter().all(|w| !w.code.contains("fixture")),
+        "{:?}",
+        s.warnings
+    );
+    // Every field.
+    apply_to(&mut j, "s1", "fixtures.1.opens", "X");
+    for (field, text) in [
+        ("opening", "70"),
+        ("width", "125"),
+        ("height", "50"),
+        ("thickness", "18"),
+        ("depth", "6"),
+    ] {
+        apply_to(&mut j, "s1", &format!("fixtures.1.{field}"), text);
+    }
+    let s = j.snapshot.clone().unwrap();
+    let Fixture::Vise {
+        opens,
+        width,
+        height,
+        thickness,
+        depth,
+        opening,
+        ..
+    } = fixtures_of(&s, "s1").unwrap()[1].clone()
+    else {
+        panic!()
+    };
+    assert_eq!(opens, Opens::X);
+    assert_eq!(opening.map(|o| o.v), Some(70.0));
+    let sizes = [width, height, thickness, depth].map(|n| n.v);
+    assert_eq!(sizes, [125.0, 50.0, 18.0, 6.0]);
+    let s = apply_to(&mut j, "s1", "fixtures.1.opening", "");
+    assert_eq!(vm(&s, "s1").row("fixtures.1.opening").unwrap().value, "");
+    // The rules of the project file.
+    for field in ["opening", "width", "height", "thickness", "depth"] {
+        let e = setup_edit(&s, "s1", &format!("fixtures.1.{field}"), "0").unwrap_err();
+        assert_eq!(e, "Must be above 0.", "{field}");
+    }
+    assert!(setup_edit(&s, "s1", "fixtures.1.opens", "Z").is_err());
+}
+
+#[test]
+fn a_new_vise_closes_on_the_nearest_sides_and_stands_still() {
+    use fluut_model::project::{Fixture, Opens};
+    let mut j = opened("flipside");
+    let s = apply_to(&mut j, "s1", "fixtures.add", "vise");
+    let b = s.scenes["s1"].stock.unwrap();
+    let Fixture::Vise {
+        opens,
+        depth,
+        turns,
+        ..
+    } = fixtures_of(&s, "s1").unwrap()[0].clone()
+    else {
+        panic!()
+    };
+    let size = [0, 1, 2].map(|a| b.max[a] - b.min[a]);
+    assert_eq!(
+        opens,
+        if size[0] < size[1] {
+            Opens::X
+        } else {
+            Opens::Y
+        }
+    );
+    assert!(depth.v > 0.0 && depth.v < f64::from(size[2]));
+    // It stands on the table, so it is not turned with the child's 180
+    // degrees; switched on, it is.
+    assert!(!turns);
+    let row = vm(&s, "s1").row("fixtures.0.turns").unwrap().clone();
+    assert_eq!(
+        (row.widget, row.value.as_str()),
+        (RowWidget::Check, "false")
+    );
+    let top = |s: &Snapshot, id: &str| fixture_bounds(s, id).max[2];
+    for id in ["s1", "s2"] {
+        let b = s.scenes[id].stock.unwrap();
+        let low = b.min[2] + depth.v as f32;
+        assert!((top(&s, id) - low).abs() < 1e-3, "{}", top(&s, id));
+    }
+    let s = apply_to(&mut j, "s1", "fixtures.0.turns", "true");
+    let b = s.scenes["s2"].stock.unwrap();
+    assert!(top(&s, "s2") > b.max[2], "{}", top(&s, "s2"));
+    // A clamp turns until it is told not to.
+    let s = apply_to(&mut j, "s1", "fixtures.add", "clamp");
+    assert_eq!(vm(&s, "s1").row("fixtures.1.turns").unwrap().value, "true");
 }
 
 #[test]
@@ -745,11 +864,7 @@ fn a_rotary_setup_lists_adds_edits_and_removes_fixtures() {
     assert_eq!(g.rows[0].key, "fixtures");
     assert_eq!(g.rows[0].value, "None");
     assert_eq!(g.rows[0].origin, OriginVm::default());
-    let RowWidget::Choice(add) = &v.row("fixtures.add").unwrap().widget else {
-        panic!()
-    };
-    let kinds: Vec<&str> = add.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(kinds, ["", "chuck", "tailstock", "clamp"]);
+    assert_eq!(kinds_to_add(&v), ["chuck", "tailstock", "clamp", "vise"]);
     // Nothing to remove yet.
     assert!(v.row("fixtures.clear").is_none());
     let before = s.clone();
@@ -863,7 +978,7 @@ fn fixture_entries_follow_the_rules_of_the_project_file() {
         assert_eq!(setup_edit(&s, &id, k, "1").unwrap_err(), NO_FIELD, "{k}");
     }
     assert_eq!(
-        setup_edit(&s, &id, "fixtures.add", "vise").unwrap_err(),
+        setup_edit(&s, &id, "fixtures.add", "magnet").unwrap_err(),
         NO_FIELD
     );
     // A refused entry changed nothing.
@@ -936,6 +1051,19 @@ fn fixture_points(s: &Snapshot, id: &str) -> usize {
         / 2
 }
 
+/// The box round the lines of a Setup's fixtures.
+fn fixture_bounds(s: &Snapshot, id: &str) -> crate::scene::Bounds {
+    let e = &s.scenes[id].edges;
+    let pts: Vec<[f32; 3]> = e
+        .points
+        .iter()
+        .zip(&e.tag)
+        .filter(|(_, t)| **t == crate::scene::FIXTURE_TAG)
+        .map(|(p, _)| *p)
+        .collect();
+    crate::scene::Bounds::of(&pts)
+}
+
 #[test]
 fn fixtures_are_drawn_in_the_scene_and_follow_the_index_angle() {
     let mut j = opened("flipside");
@@ -945,17 +1073,7 @@ fn fixtures_are_drawn_in_the_scene_and_follow_the_index_angle() {
     // A clamp is a box of twelve lines; the child inherits and shows it.
     assert_eq!(fixture_points(&s, "s1"), 12);
     assert_eq!(fixture_points(&s, "s2"), 12);
-    let bounds = |s: &Snapshot, id: &str| {
-        let e = &s.scenes[id].edges;
-        let pts: Vec<[f32; 3]> = e
-            .points
-            .iter()
-            .zip(&e.tag)
-            .filter(|(_, t)| **t == crate::scene::FIXTURE_TAG)
-            .map(|(p, _)| *p)
-            .collect();
-        crate::scene::Bounds::of(&pts)
-    };
+    let bounds = fixture_bounds;
     let (b1, b2) = (bounds(&s, "s1"), bounds(&s, "s2"));
     // The box is at +Y of the stock at A = 0; at 180 degrees it is at -Y.
     assert!(b1.min[1] > 0.0, "{b1:?}");
@@ -973,9 +1091,8 @@ fn fixtures_are_drawn_in_the_scene_and_follow_the_index_angle() {
     undo(&mut j);
     undo(&mut j);
     assert_eq!(fixture_points(&j.snapshot.clone().unwrap(), "s1"), 0);
-    // A three_axis Setup draws none even if its file lists some.
+    // A three_axis Setup does not draw a chuck that its file lists.
     let mut j = opened("block");
-    let s = j.snapshot.clone().unwrap();
     let e = fluut_model::edit::Edit::set_setup_field(
         "s1",
         "fixtures",
@@ -984,7 +1101,7 @@ fn fixtures_are_drawn_in_the_scene_and_follow_the_index_angle() {
     j.edit(JobEdit::Model(e));
     let s2 = j.wait_snapshot().unwrap();
     assert_eq!(fixture_points(&s2, "s1"), 0);
-    // The Setup says why, and offers no group for them.
+    // The Setup says why, and lists it so that it can be removed.
     let v = vm(&s2, "s1");
     assert!(
         v.diagnostics
@@ -993,8 +1110,7 @@ fn fixtures_are_drawn_in_the_scene_and_follow_the_index_angle() {
         "{:?}",
         v.diagnostics
     );
-    assert!(v.groups.iter().all(|g| g.id != "setup-fixtures"));
-    let _ = s;
+    assert!(v.row("fixtures.0.remove").is_some());
 }
 
 // --- Rotary orientation (#23) ----------------------------------------------
@@ -1330,11 +1446,12 @@ fn every_setup_row_has_help() {
     ] {
         missing.extend(rows_without_help(&apply(&mut j, key, text)));
     }
+    missing.extend(rows_without_help(&apply(&mut j, "fixtures.add", "vise")));
     let mut j = opened("plate");
     missing.extend(rows_without_help(&apply(&mut j, "stock.kind", "body")));
     // Rotary with every fixture and a typed zero; indexed and based-on.
     let mut j = opened("shaft");
-    for kind in ["chuck", "tailstock", "clamp"] {
+    for kind in ["chuck", "tailstock", "clamp", "vise"] {
         apply(&mut j, "fixtures.add", kind);
     }
     missing.extend(rows_without_help(&apply(&mut j, "zero.choice", "at")));
