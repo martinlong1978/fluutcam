@@ -803,3 +803,104 @@ pub fn mesh_blocks(rng: &mut Rng, dense: f64) -> Known {
         walls: Vec::new(),
     }
 }
+
+/// A shaft along X of up to `n` lengths, each its own body and as a rule
+/// about the axis: bars of any outline, thin blades, turned ones.
+pub fn bar(rng: &mut Rng, n: usize, dense: f64) -> Known {
+    let mut out = Known {
+        name: "bar".into(),
+        geometry: SetupGeometry { bodies: vec![] },
+        points: Vec::new(),
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    let mut x = 0.0;
+    for _ in 0..1 + rng.pick(n) {
+        let long = rng.size(0.5, 20.0);
+        let c = if rng.chance(0.7) {
+            [0.0; 2]
+        } else {
+            [rng.at(-3.0, 3.0), rng.at(-3.0, 3.0)]
+        };
+        let (what, geometry, points) = match rng.pick(5) {
+            0 => {
+                let r = rng.size(3.0, 15.0);
+                let t = random_turned(rng, [0.0; 2], 0.0, r, long, dense);
+                (t.name, t.geometry, t.points)
+            }
+            k => {
+                let ring = match k {
+                    1 => {
+                        let half = rng.size(3.0, 10.0);
+                        Prism::block([0.0; 2], 2.0 * half, 2.0 * half, 0.0, 1.0).outline
+                    }
+                    2 => {
+                        let (w, t) = (rng.size(8.0, 28.0), rng.at(0.3, 2.0));
+                        let by = [rng.at(-2.0, 2.0), rng.at(-2.0, 2.0)];
+                        Prism::block(by, w, t, rng.at(0.0, 180.0), 1.0).outline
+                    }
+                    _ => {
+                        let r = rng.at(3.0, 14.0);
+                        random_ring(rng, c, r)
+                    }
+                };
+                let g = super::prisms::Prisms(vec![Prism::new(&ring, long)]).geometry();
+                (
+                    format!("{ring:.3?}"),
+                    g,
+                    prism_points(&ring, 0.0, long, dense),
+                )
+            }
+        };
+        out.name = format!("{}, {long:.3} of {what}", out.name);
+        lay(&mut out, &geometry, &points, x);
+        x += long;
+    }
+    out
+}
+
+/// Lays the upright length `g` with its points down along X from `x` on,
+/// about the axis X, and adds it to `out`: its Z goes to X, its X to Z.
+fn lay(out: &mut Known, g: &SetupGeometry, points: &[[f64; 3]], x: f64) {
+    let m = glam::DMat3::from_cols(glam::DVec3::Z, -glam::DVec3::Y, glam::DVec3::X);
+    let to = Affine::from_mat3_translation(m, Vec3::new(x, 0.0, 0.0));
+    let g = SetupGeometry::transformed(&g.bodies, &to).unwrap();
+    for mut b in g.bodies {
+        b.id = format!("b-{}", out.geometry.bodies.len() + 1);
+        out.geometry.bodies.push(b);
+    }
+    (out.points).extend(points.iter().map(|p| [p[2] + x, -p[1], p[0]]));
+}
+
+/// A shaft along X of prisms with the outlines and lengths `of`, each from
+/// where the one before it ends. The first coordinate of an outline is
+/// upwards at A = 0.
+pub fn shaft_of(of: &[(&[[f64; 2]], f64)], dense: f64) -> Known {
+    let mut out = Known {
+        name: "shaft".into(),
+        geometry: SetupGeometry { bodies: vec![] },
+        points: Vec::new(),
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    let mut x = 0.0;
+    for (ring, long) in of {
+        let g = super::prisms::Prisms(vec![Prism::new(ring, *long)]).geometry();
+        lay(&mut out, &g, &prism_points(ring, 0.0, *long, dense), x);
+        x += long;
+    }
+    out
+}
+
+/// The upright part `k` laid down along X from 0, about the axis X.
+pub fn lying(k: &Known) -> Known {
+    let mut out = Known {
+        name: format!("{} lying", k.name),
+        geometry: SetupGeometry { bodies: vec![] },
+        points: Vec::new(),
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    lay(&mut out, &k.geometry, &k.points, 0.0);
+    out
+}
