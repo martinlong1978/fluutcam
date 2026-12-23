@@ -19,10 +19,12 @@
 //!   makes τ = z on an area. Every level is classified against z + δ
 //!   ([`DELTA`]): the section just above.
 
-use crate::follow::CUTOFF;
+use crate::cutter::Cutter;
+use crate::drive::nest;
+use crate::follow::{CUTOFF, Drive, LoopDrive};
 use crate::layout::layout_even;
 use crate::monitor::Steps;
-use crate::region::{Inside, Region2};
+use crate::region::{Inside, Loop2, Region2, Seg2, Vertex, seg_distance};
 use crate::surface::{Probe, Side, SurfaceQuery};
 use fluut_geom::{Point2, Vec2};
 use rayon::prelude::*;
@@ -72,6 +74,58 @@ pub struct Contour {
     pub ends: (End, End),
 }
 
+impl Contour {
+    /// Where the trace stopped inside the region.
+    pub fn stops(&self) -> Vec<Point2> {
+        let n = self.pts.len();
+        if self.closed || n == 0 {
+            return Vec::new();
+        }
+        [(self.ends.0, 0), (self.ends.1, n - 1)]
+            .into_iter()
+            .filter(|(e, _)| *e == End::Lost)
+            .map(|(_, i)| self.pts[i].p)
+            .collect()
+    }
+
+    /// Whether the trace stopped inside the region at either end.
+    pub fn lost(&self) -> bool {
+        !self.stops().is_empty()
+    }
+}
+
+/// Where the tool may stand at a level ([`Waterline::reach`]).
+#[derive(Clone, Debug)]
+pub struct Reach {
+    /// The region without the material, by the contours that are whole.
+    pub region: Region2,
+    /// The contours that are not. `region` takes no account of them, so it
+    /// is wrong wherever one of them passes.
+    pub broken: Vec<Contour>,
+}
+
+impl Reach {
+    /// A place where a broken contour passes through `area` or along its
+    /// edge (within `tol`): an end of the contour, if one is there.
+    pub fn broken_in(&self, area: &Region2, tol: f64) -> Option<Point2> {
+        let at = |p: Point2| area.contains(p) != Inside::Out || area.boundary_distance(p) <= tol;
+        self.broken.iter().find_map(|c| {
+            let on = c.pts.iter().map(|w| w.p).find(|&p| at(p)).or_else(|| {
+                (c.pts.windows(2)).find_map(|w| {
+                    let d = w[1].p - w[0].p;
+                    let hits = area.clip_line(w[0].p, d);
+                    hits.iter()
+                        .find(|&&(a, b)| a <= 1.0 && b >= 0.0)
+                        .map(|&(a, _)| w[0].p + d * a.max(0.0))
+                })
+            })?;
+            let stops = c.stops();
+            let near = |p: &&Point2| at(**p);
+            Some(*stops.iter().find(near).or(stops.first()).unwrap_or(&on))
+        })
+    }
+}
+
 /// The τ profile of one seed line.
 #[derive(Clone, Debug)]
 struct SeedLine {
@@ -90,6 +144,9 @@ pub struct Waterline<'a> {
     pub max_step: f64,
     /// Progress and cancel: a step per seed line and per level.
     steps: Option<&'a Steps<'a>>,
+    /// Material on the contour over a length up to this is passed over: the
+    /// tool goes at most `tol/4` into it.
+    pinch: f64,
     lines: Vec<SeedLine>,
     y0: f64,
     dy: f64,
@@ -122,6 +179,7 @@ impl<'a> Waterline<'a> {
             tol,
             max_step,
             steps,
+            pinch: pinch(q.cutter(), tol).min(max_step),
             lines: Vec::new(),
             y0: 0.0,
             dy: 1.0,
@@ -425,6 +483,84 @@ impl<'a> Waterline<'a> {
         None
     }
 
+    /// Whether the chord from `a` to `b`, which leaves the contour by up
+    /// to `sag` on the material side (`n`), meets no other material: the
+    /// outline of a second wall that the trace would step over. Material
+    /// over a length up to [`Waterline::pinch`] may be missed.
+    fn chord_clear(&self, a: Point2, b: Point2, n: Vec2, sag: f64, z: f64) -> bool {
+        let d = b - a;
+        let len = d.length();
+        let k = (len / self.pinch).ceil() as usize;
+        // Just off the contour, on the open side.
+        let off = n * (-1.5 * sag - (0.02 * self.tol).min(1e-3 * len));
+        (1..k).all(|i| {
+            let p = a + d * (i as f64 / k as f64) + off;
+            !self
+                .q
+                .above(p.x(), p.y(), z + DELTA, 0.25 * self.tol)
+                .inside
+        })
+    }
+
+    /// The contour beyond other material on the line ahead of `cur`, no
+    /// longer than [`Waterline::pinch`]: two walls whose outlines overlap by
+    /// `tol/4` at most.
+    fn over_pinch(&self, cur: &WPoint, t: Vec2, z: f64) -> Option<WPoint> {
+        let mut l = self.pinch;
+        for _ in 0..4 {
+            if let Some((p, pin)) = self.locate(cur.p + t * l, cur.n, z, 0.25 * self.tol, l) {
+                let nxt = self.point(p, &pin, cur.n, z);
+                let d = nxt.p - cur.p;
+                let len = d.length();
+                let turn = libm::atan2(cur.n.perp_dot(nxt.n), cur.n.dot(nxt.n));
+                if d.dot(t) > 0.5 * len
+                    && len <= 1.1 * self.pinch
+                    && 0.125 * len * libm::fabs(turn) <= 0.26 * self.tol
+                {
+                    return Some(nxt);
+                }
+            }
+            l *= 0.5;
+        }
+        None
+    }
+
+    /// The next wall round an inside corner at `cur`, where the outlines of
+    /// two walls cross and the contour turns back by more than a step along
+    /// `t` can follow (up to a half turn, in the cusp between two walls
+    /// little less than the tool's width apart). The open side narrows to
+    /// nothing ahead, so a line from `cur` a little to the open side of `t`
+    /// meets the other wall, and stays in the open until it does.
+    fn corner(&self, cur: &WPoint, t: Vec2, z: f64) -> Option<WPoint> {
+        // `t` is as good as the contact direction, a few 1e-4 rad.
+        for tilt in [2e-3, 0.05, 0.3, 0.8] {
+            let (sn, cs) = libm::sincos(tilt);
+            let u = t * cs - cur.n * sn;
+            let mut near = (cur.p, self.side(cur.p, z));
+            if near.1.inside {
+                return None;
+            }
+            let mut s = 8.0 * CUTOFF;
+            while s <= 4.0 * self.tol {
+                let m = cur.p + u * s;
+                let sm = self.side(m, z);
+                if !sm.inside {
+                    near = (m, sm);
+                    s *= 2.0;
+                    continue;
+                }
+                let (p, pin) = self.bisect(m, near.0, z, sm, near.1)?;
+                let nxt = self.point(p, &pin, cur.n, z);
+                if nxt.n.dot(cur.n) < 0.5 && nxt.p != cur.p {
+                    return Some(nxt);
+                }
+                // The wall the contour is on: more to the open side.
+                break;
+            }
+        }
+        None
+    }
+
     /// A contour point at `p` from the probe just inside. At a cliff (τ
     /// jumps: a vertical wall), the probe touches the top of the wall, so
     /// the slope and drive flag come from the wall face at the level.
@@ -511,7 +647,7 @@ impl<'a> Waterline<'a> {
     /// wall's top edge a micron above the flat it meets (a model gap).
     /// Leaving it uncut leaves less than the tolerance.
     fn thin(&self, c: &Contour, z: f64) -> bool {
-        if c.closed || (c.ends.0 != End::Lost && c.ends.1 != End::Lost) {
+        if !c.lost() {
             return false;
         }
         c.pts.iter().all(|w| {
@@ -604,8 +740,29 @@ impl<'a> Waterline<'a> {
                     return None;
                 }
                 let turn = libm::atan2(cur.n.perp_dot(nxt.n), cur.n.dot(nxt.n));
+                // Every bit of material is round and wider than a step: a
+                // sharp turn to its side is another wall across a gap.
+                if turn * sign < -1.0 {
+                    return None;
+                }
                 let sag = 0.125 * len * libm::fabs(turn);
-                (sag <= 0.25 * self.tol || step <= min_step).then_some((nxt, len, sag, turn))
+                if step > min_step
+                    && (sag > 0.25 * self.tol || !self.chord_clear(cur.p, nxt.p, cur.n, sag, z))
+                {
+                    return None;
+                }
+                Some((nxt, len, sag, turn))
+            });
+            // Nothing within the smallest step: a corner, or a pinch.
+            let ok = ok.or_else(|| {
+                if step > min_step {
+                    return None;
+                }
+                let nxt = self
+                    .over_pinch(&cur, t, z)
+                    .or_else(|| self.corner(&cur, t, z))?;
+                let turn = libm::atan2(cur.n.perp_dot(nxt.n), cur.n.dot(nxt.n));
+                Some((nxt, (nxt.p - cur.p).length(), 0.0, turn))
             });
             let Some((mut nxt, len, sag, turn)) = ok else {
                 if step <= min_step {
@@ -637,8 +794,19 @@ impl<'a> Waterline<'a> {
                 && seg_dist(seed.p, cur.p, nxt.p) <= (0.5 * self.tol).max(0.25 * len)
                 && seed.n.dot(nxt.n) > 0.5
             {
-                pts.push(seed);
-                return (pts, None);
+                // The last chord goes to the seed, not to the point found:
+                // it keeps the chord rule too.
+                let last = (seed.p - cur.p).length();
+                let turn = libm::atan2(cur.n.perp_dot(seed.n), cur.n.dot(seed.n));
+                let sag = 0.125 * last * libm::fabs(turn);
+                if step <= min_step
+                    || (sag <= 0.25 * self.tol && self.chord_clear(cur.p, seed.p, cur.n, sag, z))
+                {
+                    pts.push(seed);
+                    return (pts, None);
+                }
+                step = (0.5 * step).max(min_step);
+                continue;
             }
             travelled += len;
             miss = (nxt.p - c).length();
@@ -659,6 +827,107 @@ impl<'a> Waterline<'a> {
                 step = step.min(fit).max(min_step);
             }
         }
+    }
+
+    /// Where the tool may stand at level `z`, whose contours are `cs`: the
+    /// region without the material they go round. A contour that leaves the
+    /// region goes on along the region's boundary, with the material on the
+    /// right, to where one comes back in. A contour that stops inside the
+    /// region is never closed, by a chord or otherwise: it is handed back.
+    pub fn reach(&self, cs: &[Contour], z: f64) -> Reach {
+        let (broken, whole): (Vec<&Contour>, Vec<&Contour>) = cs.iter().partition(|c| c.lost());
+        let mut broken: Vec<Contour> = broken.into_iter().cloned().collect();
+        let line = |c: &Contour| c.pts.iter().map(|w| w.p).collect::<Vec<_>>();
+        let loops: Vec<Loop2> = whole
+            .iter()
+            .filter(|c| c.closed && c.pts.len() >= 3)
+            .filter_map(|c| polygon(&line(c)))
+            .collect();
+        let open: Vec<&Contour> = whole.into_iter().filter(|c| !c.closed).collect();
+        let edges: Vec<LoopDrive> = self.region.loops.iter().map(LoopDrive::new).collect();
+        // The region's own loops that no contour meets are in the open or in
+        // the material as a whole.
+        let ends: Vec<[(usize, f64); 2]> = open
+            .iter()
+            .map(|c| [c.pts[0].p, c.pts[c.pts.len() - 1].p].map(|p| self.on_edge(p)))
+            .collect();
+        let met = |i: usize| ends.iter().flatten().any(|e| e.0 == i);
+        let clear = |d: &LoopDrive| !self.side(d.at(0.0), z).inside;
+        let free: Vec<bool> = (edges.iter().enumerate())
+            .map(|(i, d)| !met(i) && clear(d))
+            .collect();
+        if open.is_empty() && free.iter().all(|&f| f) {
+            return Reach {
+                region: self.region.subtract(&nest(loops)),
+                broken,
+            };
+        }
+        let mut out: Vec<Loop2> = (self.region.loops.iter().zip(&free))
+            .filter_map(|(l, &f)| f.then(|| l.clone()))
+            .chain(loops)
+            .collect();
+        match joined(&open, &ends, &edges) {
+            Some(v) => out.extend(v),
+            None => {
+                // The ends do not pair up (a contour was missed, or stops):
+                // nothing is known.
+                out.clear();
+                broken.extend(open.into_iter().cloned());
+            }
+        }
+        Reach {
+            region: Region2 { loops: out }.intersect(self.region),
+            broken,
+        }
+    }
+
+    /// The loop of the region nearest to `p`, and how far along it.
+    fn on_edge(&self, p: Point2) -> (usize, f64) {
+        let mut best = (f64::INFINITY, 0, 0.0);
+        for (i, l) in self.region.loops.iter().enumerate() {
+            let mut at = 0.0;
+            for s in l.segs() {
+                let d = seg_distance(&s, p);
+                let len = s.length();
+                if d < best.0 {
+                    best = (d, i, at + len * seg_param(&s, p));
+                }
+                at += len;
+            }
+        }
+        (best.1, best.2)
+    }
+
+    /// A seed-line sample well inside `area` (more than `tol` from its
+    /// edge) that is above level `z` by more than `tol`: a check of areas
+    /// that owes nothing to the traces.
+    pub fn material_in(&self, area: &Region2, z: f64) -> Option<Point2> {
+        if area.is_empty() {
+            return None;
+        }
+        let (lo, hi) = area.bbox();
+        let lines = self
+            .lines
+            .iter()
+            .filter(|l| l.y > lo.y() + self.tol && l.y < hi.y() - self.tol);
+        for l in lines {
+            let mut above = l.prof.iter().filter(|(_, t)| *t > z + self.tol).peekable();
+            if above.peek().is_none() {
+                continue;
+            }
+            let spans = area.clip_line(Point2::new(0.0, l.y), Vec2::new(1.0, 0.0));
+            for &(x, _) in above {
+                let p = Point2::new(x, l.y);
+                if spans
+                    .iter()
+                    .any(|&(a, b)| x > a + self.tol && x < b - self.tol)
+                    && area.boundary_distance(p) > self.tol
+                {
+                    return Some(p);
+                }
+            }
+        }
+        None
     }
 
     /// The point where the classification `cut` changes between contour
@@ -696,6 +965,17 @@ impl<'a> Waterline<'a> {
     }
 }
 
+/// The length of contour over which other material goes unseen, so that the
+/// tool cuts at most `tol/4` into it. What the tool must keep out of is a
+/// union of discs. For a flat tool they have its radius, and one that covers
+/// a chord `s` reaches `s²/8R` over it. For a ball, one of diameter `s` is
+/// where a peak stands `s²/8R` above the level. A bull nose tool has the
+/// one or the other for the larger of its flat and corner radius.
+fn pinch(c: &Cutter, tol: f64) -> f64 {
+    let r = c.corner().max(c.radius() - c.corner());
+    libm::sqrt(2.0 * r * tol)
+}
+
 fn closed(pts: Vec<WPoint>) -> Contour {
     Contour {
         pts,
@@ -726,7 +1006,7 @@ fn join(fwd: Vec<WPoint>, f_end: End, mut back: Vec<WPoint>, b_end: Option<End>)
 /// `tol / 2`): a trace that stopped where another, seeded later, passed
 /// and closed the loop.
 fn drop_retraced(cs: Vec<Contour>, tol: f64) -> Vec<Contour> {
-    let lost = |c: &Contour| !c.closed && (c.ends.0 == End::Lost || c.ends.1 == End::Lost);
+    let lost = Contour::lost;
     if !cs.iter().any(lost) {
         return cs;
     }
@@ -756,6 +1036,94 @@ fn meeting(c: &Contour, tol: f64) -> Option<Point2> {
         && c.pts.len() >= 3
         && (a - b).length() <= 0.25 * tol)
         .then(|| b + (a - b) * 0.5)
+}
+
+/// A closed polyline as a loop of lines, in its own direction.
+fn polygon(pts: &[Point2]) -> Option<Loop2> {
+    let mut pts = pts.to_vec();
+    pts.dedup();
+    if pts.len() > 1 && pts.first() == pts.last() {
+        pts.pop();
+    }
+    let verts = pts.iter().map(|&p| Vertex { p, bulge: 0.0 }).collect();
+    (pts.len() >= 3).then_some(Loop2 { verts })
+}
+
+/// The loops that `open` contours make with the loops `edges` of the region:
+/// from the end of each along the edge to the next start. `ends` holds the
+/// edge and the length along it of each start and end. `None` when starts
+/// and ends do not take turns along an edge.
+fn joined(
+    open: &[&Contour],
+    ends: &[[(usize, f64); 2]],
+    edges: &[LoopDrive],
+) -> Option<Vec<Loop2>> {
+    // Per contour, the one that comes back in after it.
+    let mut next = vec![0; open.len()];
+    for i in 0..edges.len() {
+        let mut on: Vec<(f64, bool, usize)> = (ends.iter().enumerate())
+            .flat_map(|(k, e)| [(e[0], true, k), (e[1], false, k)])
+            .filter(|(e, ..)| e.0 == i)
+            .map(|(e, start, k)| (e.1, start, k))
+            .collect();
+        on.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (k, a) in on.iter().enumerate() {
+            let b = on[(k + 1) % on.len()];
+            if a.1 == b.1 {
+                return None;
+            }
+            if !a.1 {
+                next[a.2] = b.2;
+            }
+        }
+    }
+    let mut done = vec![false; open.len()];
+    let mut out = Vec::new();
+    for first in 0..open.len() {
+        let mut pts: Vec<Vertex> = Vec::new();
+        let mut k = first;
+        while !done[k] {
+            done[k] = true;
+            pts.extend(open[k].pts.iter().map(|w| Vertex { p: w.p, bulge: 0.0 }));
+            let ((e, from), (_, to)) = (ends[k][1], ends[next[k]][0]);
+            // The edge's segments between the two, whole or in part.
+            pts.pop();
+            pts.extend(edges[e].between(from, to));
+            k = next[k];
+        }
+        if pts.len() >= 2 {
+            out.push(Loop2 { verts: pts });
+        }
+    }
+    Some(out)
+}
+
+/// How far along `s`, 0 to 1, its point nearest to `p` is.
+fn seg_param(s: &Seg2, p: Point2) -> f64 {
+    match s.arc() {
+        None => {
+            let d = s.b - s.a;
+            let l2 = d.dot(d);
+            if l2 > 0.0 {
+                ((p - s.a).dot(d) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        }
+        Some(g) => {
+            let (a, v) = (s.a - g.centre, p - g.centre);
+            let turn = libm::atan2(a.perp_dot(v), a.dot(v)) * g.sweep.signum();
+            let all = g.sweep.abs();
+            // Beyond the ends: to the nearer one.
+            let spare = 0.5 * (std::f64::consts::TAU - all);
+            let t = if turn < -spare {
+                turn + std::f64::consts::TAU
+            } else {
+                turn
+            };
+            (t / all).clamp(0.0, 1.0)
+        }
+    }
 }
 
 /// How far from `a` along `u` (unit) the point `p` leaves the disc of

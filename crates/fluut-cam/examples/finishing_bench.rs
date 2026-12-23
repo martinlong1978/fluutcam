@@ -8,7 +8,7 @@
 //! rough S2 tiles, the analytic `dome` and `rough3d` test parts, and with
 //! `FLUUT_STEP_CORPUS=<dir>` the corpus body with the most B-spline
 //! surfaces. Types `parallel` (0°), `spiral`, `scallop`, `contour`
-//! (waterline) and `steep_and_shallow`, with Ø6 flat, ball and bull r1
+//! (waterline), `horizontal` and `steep_and_shallow`, with Ø6 flat, ball and bull r1
 //! tools, stepover and step-down 0.5 mm, tolerance 0.01 mm. Each case runs
 //! on one thread and on all threads (`rayon` pools).
 //!
@@ -402,6 +402,7 @@ fn main() {
         ("spiral", format!("stepover = {stepover}")),
         ("scallop", format!("stepover = {stepover}")),
         ("contour", format!("step_down = {sd}")),
+        ("horizontal", format!("stepover = {stepover}")),
         (
             "steep_and_shallow",
             format!("steep = {{ step_down = {sd} }}\nshallow = {{ stepover = {stepover} }}"),

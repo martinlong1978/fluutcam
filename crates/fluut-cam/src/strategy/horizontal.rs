@@ -13,8 +13,8 @@
 //! the axial stock with offset rings (outside in) or a raster, as
 //! `pocket_2d`, and linked with the 2-D linker.
 
-use super::contour::waterline_grow;
-use crate::drive::{areas, flat_region, is_horizontal_plane, nest};
+use super::contour::{lift, places, waterline_grow};
+use crate::drive::{areas, flat_region, is_horizontal_plane};
 use crate::follow::setup;
 use crate::layout::{layout_even, layout_fixed};
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
@@ -24,7 +24,7 @@ use crate::region::{Inside, Loop2, Region2, Seg2};
 use crate::scallop::is_mesh;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
 use crate::waterline::Waterline;
-use fluut_geom::{Point2, Surface, Vec2};
+use fluut_geom::{Point2, Point3, Surface, Vec2};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::resolve::{CutDirection, PassLayout, Pattern};
@@ -126,6 +126,7 @@ impl ToolpathType for Horizontal {
         let mut prev_end: Option<Point2> = None;
         let zs: Vec<f64> = flats.iter().map(|(z, _)| z + stl).collect();
         let walls = wl.levels(&zs);
+        let mut left_out: Vec<Point3> = Vec::new();
         for ((z, parts), walls) in flats.iter().zip(walls) {
             steps.check();
             let mut flat = Region2::empty();
@@ -135,17 +136,28 @@ impl ToolpathType for Horizontal {
                 flat = if flat.is_empty() { f } else { flat.union(&f) };
             }
             // Where the tool reaches the flat's height (+ stock).
-            let material = nest(
-                walls
-                    .iter()
-                    .filter(|c| c.pts.len() >= 3)
-                    .map(|c| polygon(c.pts.iter().map(|w| w.p)))
-                    .collect(),
-            );
-            let reach = region.subtract(&material);
-            let area = flat.offset(-r).intersect(&reach);
+            let reach = wl.reach(&walls, z + stl);
+            let area = flat.offset(-r).intersect(&reach.region);
             let zc = z + axial;
+            // Nothing is known of an area with a wall whose outline is not
+            // whole.
+            if reach.region.is_empty() {
+                left_out.extend(
+                    reach
+                        .broken
+                        .iter()
+                        .flat_map(|c| c.stops())
+                        .map(|p| lift(p, *z)),
+                );
+            }
             for a in areas(&area) {
+                let bad = reach
+                    .broken_in(&a, tol)
+                    .or_else(|| wl.material_in(&a, z + stl));
+                if let Some(p) = bad {
+                    left_out.push(lift(p, *z));
+                    continue;
+                }
                 let ai = safe.len();
                 let mut paths: Vec<Path2> = match hz.pattern {
                     Pattern::Offset => offset_rings(&a, stepover, tol, input.monitor)
@@ -182,6 +194,16 @@ impl ToolpathType for Horizontal {
         }
         let p = &st.params;
         let mut diags = std::mem::take(&mut st.diags);
+        if !left_out.is_empty() {
+            diags.push(Diagnostic::warning(
+                "cam.horizontal.outline_lost",
+                format!(
+                    "the outline of the walls on a flat could not be followed, and that part of the \
+                     flat is left out: {}",
+                    places(&left_out)
+                ),
+            ));
+        }
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(h.top),
@@ -251,17 +273,6 @@ fn faces_up(s: &Surface, same_sense: bool) -> bool {
     let sign = if same_sense { 1.0 } else { -1.0 };
     matches!(s, Surface::Plane { frame } if frame.z.get().z() * sign > 0.0)
         && is_horizontal_plane(s)
-}
-
-/// A closed polyline as a loop of lines.
-fn polygon(pts: impl Iterator<Item = Point2>) -> Loop2 {
-    let mut pts: Vec<(f64, f64)> = pts.map(|p| (p.x(), p.y())).collect();
-    pts.dedup();
-    if pts.len() > 1 && pts.first() == pts.last() {
-        pts.pop();
-    }
-    let mut r = Region2::polygon(&pts);
-    r.loops.pop().unwrap_or(Loop2 { verts: Vec::new() })
 }
 
 /// Zig-zag raster lines across `a` at `angle_deg` (D15 §4.1).

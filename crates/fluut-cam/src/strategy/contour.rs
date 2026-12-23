@@ -13,11 +13,13 @@
 use crate::drive::is_horizontal_plane;
 use crate::follow::{Linker, Run, Sampler, Setup, merge, setup};
 use crate::layout::levels;
+use crate::leads::drop_spacing;
 use crate::link::StockFloor;
 use crate::monitor::{Share, Steps};
 use crate::moves::finish;
+use crate::surface::SurfaceQuery;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
-use crate::waterline::{End, WPoint, Waterline};
+use crate::waterline::{WPoint, Waterline};
 use fluut_geom::{Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
@@ -54,20 +56,24 @@ impl ToolpathType for Contour {
         let wl = waterline(&st, input, &region, &steps);
         let LevelRuns {
             runs,
-            lost,
+            cut_short,
+            stops,
             outlines,
         } = settings.runs(&st, input, &wl, &steps);
         let mut diags = std::mem::take(&mut st.diags);
-        if lost {
+        if cut_short {
             diags.push(loop_open());
         }
+        diags.extend(outline_lost("contour", &stops));
         if runs.is_empty() {
             diags.push(Diagnostic::warning(
                 "cam.contour.empty",
                 "no part of the region is cut: check the slope limits, heights and boundary",
             ));
         }
-        let clear = |a: Point3, b: Point3| outlines.clear(&st.q, a, b);
+        let clear = |a: Point3, b: Point3| {
+            outlines.clear(&st.q, a, b, st.params.passes.machining_tolerance)
+        };
         let out = link_runs(
             &st,
             input,
@@ -93,16 +99,21 @@ pub(crate) struct Outlines {
 
 impl Outlines {
     /// Whether the horizontal move from `a` to `b` (at `a`'s Z, a level)
-    /// stays out of the material: `b` is not inside it and the move
-    /// crosses no contour of the level away from `a`.
-    pub fn clear(&self, q: &crate::surface::SurfaceQuery, a: Point3, b: Point3) -> bool {
+    /// stays out of the material: `b` is not inside it, the move crosses no
+    /// contour of the level away from `a`, and the drops along it, close
+    /// enough together to see anything the tool would go into by `tol/4`,
+    /// are not above it. The contours alone will not do: one may be open, or
+    /// too small for the seed lines.
+    pub fn clear(&self, q: &SurfaceQuery, a: Point3, b: Point3, tol: f64) -> bool {
         let z = a.z();
         let Some((_, lines)) = self.levels.iter().find(|(lz, _)| (lz - z).abs() <= 1e-9) else {
             return false;
         };
-        if q.drop(b.x(), b.y())
-            .is_some_and(|h| h.tip > z + crate::waterline::DELTA)
-        {
+        let inside = |p: Point3| {
+            q.drop(p.x(), p.y())
+                .is_some_and(|h| h.tip > z + crate::waterline::DELTA)
+        };
+        if inside(b) {
             return false;
         }
         let (pa, pb) = (Point2::new(a.x(), a.y()), Point2::new(b.x(), b.y()));
@@ -115,7 +126,8 @@ impl Outlines {
                 }
             }
         }
-        true
+        let n = ((pb - pa).length() / drop_spacing(q.radius(), tol)).ceil() as usize;
+        !(1..n).any(|k| inside(lift(pa + (pb - pa) * (k as f64 / n as f64), z)))
     }
 }
 
@@ -135,8 +147,12 @@ fn crossing(a: Point2, b: Point2, c: Point2, d: Point2) -> Option<Point2> {
 /// Runs of a waterline type, and what linking needs.
 pub(crate) struct LevelRuns {
     pub runs: Vec<Run>,
-    /// A contour ends inside the region (`cam.contour.loop_open`).
-    pub lost: bool,
+    /// A contour ends at a slope or drive-face limit inside the region
+    /// (`cam.contour.loop_open`).
+    pub cut_short: bool,
+    /// Where the trace of a contour stopped inside the region
+    /// (`cam.contour.outline_lost`).
+    pub stops: Vec<Point3>,
     pub outlines: Outlines,
 }
 
@@ -146,6 +162,36 @@ pub(crate) fn loop_open() -> Diagnostic {
         "cam.contour.loop_open",
         "a contour ends inside the region and is linked over",
     )
+}
+
+/// `cam.<ty>.outline_lost` (D15b §5.1), when the trace of a contour stopped
+/// at any place.
+pub(crate) fn outline_lost(ty: &str, stops: &[Point3]) -> Option<Diagnostic> {
+    (!stops.is_empty()).then(|| {
+        Diagnostic::warning(
+            &format!("cam.{ty}.outline_lost"),
+            format!(
+                "the outline of the walls could not be followed all round; the passes stop, and \
+                 what is beyond may be left uncut: {}",
+                places(stops)
+            ),
+        )
+    })
+}
+
+/// The first few places of a message, and how many more there are.
+pub(crate) fn places(at: &[Point3]) -> String {
+    const MOST: usize = 3;
+    let mut s = at
+        .iter()
+        .take(MOST)
+        .map(|p| format!("({:.3}, {:.3}, {:.3})", p.x(), p.y(), p.z()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if at.len() > MOST {
+        s += &format!(" and {} more", at.len() - MOST);
+    }
+    s
 }
 
 /// The region margin of waterline types: contours around the drive faces
@@ -377,12 +423,17 @@ impl Levels {
             traced.extend(added);
             traced.sort_by(|a, b| b.z.total_cmp(&a.z));
         }
-        // A contour that ends inside the region: lost by the trace, or cut
-        // short at a slope or drive-face limit (linked over).
-        let mut lost = traced
+        // The contours lost by the trace, and whether one is cut short at a
+        // slope or drive-face limit (linked over).
+        let stops: Vec<Point3> = traced
             .iter()
-            .flat_map(|t| &t.contours)
-            .any(|c| !c.closed && (c.ends.0 == End::Lost || c.ends.1 == End::Lost));
+            .flat_map(|t| {
+                t.contours
+                    .iter()
+                    .flat_map(|c| c.stops().into_iter().map(|p| lift(p, t.z)))
+            })
+            .collect();
+        let mut cut_short = false;
         // Runs per contour, per level.
         let mut groups: Vec<Group> = Vec::new();
         let mut k = (8.0 * input.tool.corner_radius() * self.scallop_height.unwrap_or(0.0)).sqrt();
@@ -396,7 +447,7 @@ impl Levels {
                     && c.pts.iter().any(|p| self.cut(p))
                     && c.pts.iter().any(|p| !self.cut(p))
                 {
-                    lost = true;
+                    cut_short = true;
                 }
                 let mut rs = split(wl, c, t.z, &cut, tol);
                 if rs.is_empty() {
@@ -430,7 +481,8 @@ impl Levels {
         };
         LevelRuns {
             runs: order(groups, self.order, traced.len()),
-            lost,
+            cut_short,
+            stops,
             outlines,
         }
     }
@@ -576,7 +628,7 @@ fn split(
     keep(runs, tol)
 }
 
-fn lift(p: Point2, z: f64) -> Point3 {
+pub(crate) fn lift(p: Point2, z: f64) -> Point3 {
     Point3::new(p.x(), p.y(), z)
 }
 
