@@ -58,6 +58,17 @@ impl Tested {
     pub fn is_untested(&self) -> bool {
         self.by == TestedBy::None
     }
+
+    /// A person has run the programs, on a machine or the controller's own
+    /// simulator. An interpreter in a test is not such a run (#130).
+    pub fn run_on_a_machine(&self) -> bool {
+        self.by == TestedBy::Tester
+    }
+
+    /// What ran the programs, where only an interpreter has.
+    pub fn interpreted(&self) -> Option<&str> {
+        (self.by == TestedBy::Interpreter).then_some(self.with.as_str())
+    }
 }
 
 #[cfg(test)]
@@ -80,6 +91,12 @@ mod tests {
         assert_eq!((t.by, t.with.as_str()), (TestedBy::Tester, "grblHAL 1.1f"));
         let t = of("[tested]\nby = 'interpreter'\nwith = 'rs274'").unwrap();
         assert!(!t.is_untested());
+        // An interpreter is not a machine: the window still asks for a run.
+        assert!(!t.run_on_a_machine());
+        assert_eq!(t.interpreted(), Some("rs274"));
+        let t = of("[tested]\nby = 'tester'\nwith = 'x'").unwrap();
+        assert!(t.run_on_a_machine() && t.interpreted().is_none());
+        assert!(!of("").unwrap().run_on_a_machine());
         // A claim that says nothing, or cannot be read, is none.
         for bad in [
             "[tested]\nby = 'tester'",

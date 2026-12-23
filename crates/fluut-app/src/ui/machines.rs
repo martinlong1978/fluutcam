@@ -11,7 +11,7 @@
 use super::{UiState, help};
 use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
-use crate::posts::{PostChoice, badge, untested_note};
+use crate::posts::{PostChoice, badge, untested_note, untested_short};
 use crate::text::{data, tr, tr_args};
 use crate::vm::machines::options::{OptionEntry, OptionRow};
 use crate::vm::machines::{
@@ -300,9 +300,9 @@ fn form(
         ui.label(RichText::new(tr("machines-id-locked")).weak());
     }
     dropped_note(ui, e, posts);
-    if let Some(note) = untested_note(posts, &e.form.post) {
-        let id = e.form.post.split('@').next().unwrap_or_default();
-        let short = tr_args("post-untested-short", &[("post", id)]);
+    if let Some(note) = untested_note(posts, &e.form.post)
+        && let Some(short) = untested_short(posts, &e.form.post)
+    {
         ui.label(RichText::new(short).weak()).on_hover_text(note);
     }
 

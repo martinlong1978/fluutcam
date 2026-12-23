@@ -61,6 +61,8 @@ bool __wrap_driver_init(void)
 
 bool __wrap_plan_buffer_line(float *target, plan_line_data_t *pl)
 {
+  /* The optional stop switch is on, so that M1 shows. */
+  sys.flags.optional_stop_enable = On;
   char kind = pl->condition.rapid_motion ? 'r' : pl->condition.inverse_time ? 'i' : 'f';
   float p[4] = {0};
   for (uint_fast8_t i = 0; i < N_AXIS && i < 4; i++)

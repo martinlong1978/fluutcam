@@ -266,6 +266,9 @@ fn output(mut command: Command) -> Result<String, String> {
 }
 
 fn rs274(dir: &Path, program: &str) -> Result<Vec<Event>, String> {
+    // One at a time: two runs together were seen to die with SIGBUS.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let file = |name: &str, text: &str| {
         let p = dir.join(name);
         std::fs::write(&p, text).unwrap();

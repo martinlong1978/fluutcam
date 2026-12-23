@@ -38,7 +38,7 @@ gcc "$work"/grbl-build/*.o -Wl,--wrap=mc_dwell -lm -o "$work/grbl-check"
 fetch "$work/sim" https://github.com/grblHAL/Simulator "$SIMULATOR"
 git -C "$work/sim" submodule update -q --init --depth 1
 # -std=c11: newer C libraries declare a powr() that the core also has.
-flags="-std=c11 -D_DEFAULT_SOURCE -fcommon -w"
+flags="-std=c11 -D_DEFAULT_SOURCE -fcommon -w -g"
 for axes in 3 4; do
   gcc $flags -c -DN_AXIS=$axes -DF_CPU=16000000 -DPLATFORM_LINUX \
     -I"$work/sim/src" -I"$work/sim/src/grbl" "$here/grblhal_harness.c" -o "$work/harness-$axes.o"
