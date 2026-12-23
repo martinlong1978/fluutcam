@@ -4,7 +4,7 @@
 //! approach from clearance, retracts per policy, stay-down links, leads,
 //! ramps with fallback, and the final retract.
 
-use crate::leads::{Fitted, Joint, Model, Room, wanted};
+use crate::leads::{Fitted, Joint, Model, Room, Tab, wanted};
 use crate::moves::{Mv, Out};
 use crate::path2::{Path2, left, unit};
 use crate::region::{Inside, Region2, Seg2};
@@ -72,8 +72,8 @@ pub struct Cut {
     /// where links may stay down and helix or zig-zag ramps may move.
     pub area: Option<usize>,
     pub lead_room: LeadRoom,
-    /// Discs that the tool centre keeps out of on a lead: the tabs.
-    pub tabs: Vec<(Point2, f64)>,
+    /// The tabs the pass goes over, which its leads keep off.
+    pub tabs: Vec<Tab>,
 }
 
 impl Cut {
@@ -174,7 +174,7 @@ fn fit_leads(cuts: &[Cut], cx: &LinkCx) -> Vec<(Fitted, Fitted)> {
             z,
             room,
             cleared,
-            discs: &cut.tabs,
+            tabs: &cut.tabs,
             model: cx.model,
             offset_by: cx.offset_by,
             tol: cx.tol,

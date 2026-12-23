@@ -40,9 +40,40 @@ const SIZES: [f64; 3] = [1.0, 0.5, 0.25];
 /// The turns tried, degrees.
 const TURNS: [f64; 4] = [0.0, 30.0, 60.0, 90.0];
 
+/// Spacing of drops along a lead for a round tool of radius `r`. Between two
+/// of them the tool can go past a corner by step² / 8r sideways at most: a
+/// quarter of the tolerance.
+pub fn drop_spacing(r: f64, tol: f64) -> f64 {
+    (2.0 * r * tol).sqrt().max(0.01)
+}
+
 /// Whether the settings ask for any lead.
 pub fn wanted(l: &LinkingGroup) -> bool {
     l.lead_in.kind != LeadKind::None || l.lead_out.kind != LeadKind::None
+}
+
+/// A tab of a contour, seen from above: `half[0]` to each side of `at` along
+/// the pass and `half[1]` across it. A tool of radius `r` keeps off it.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct Tab {
+    pub at: Point2,
+    /// Unit direction of the pass there.
+    pub along: Vec2,
+    pub half: [f64; 2],
+    pub r: f64,
+}
+
+impl Tab {
+    /// How far a tool at `q` is in the tab; less than 0 off it.
+    fn inside(&self, q: Point2) -> f64 {
+        let v = q - self.at;
+        let (x, y) = (
+            v.dot(self.along).abs() - self.half[0],
+            v.perp_dot(self.along).abs() - self.half[1],
+        );
+        let away = Vec2::new(x.max(0.0), y.max(0.0)).length();
+        self.r - away
+    }
 }
 
 /// Where the tool centre may go on a lead, seen from above.
@@ -121,12 +152,11 @@ impl<'a> Model<'a> {
                 }
             }
         }
-        // Between two drops a round tool of radius r can miss a corner by
-        // step² / 8r at most: a quarter of the tolerance.
+        // The tip of a cone is too narrow to go by the radius.
         let step = if cone.is_some() {
             0.05f64.max(5.0 * tol)
         } else {
-            (2.0 * r * tol).sqrt().max(0.01)
+            drop_spacing(r, tol)
         };
         let q = SurfaceQuery::new(input.geometry, &FaceSets::default(), discs[0].1, 0.0)?;
         Some(Model { q, discs, step })
@@ -155,8 +185,8 @@ pub struct Joint<'a> {
     /// Where the material is gone already, for a lead that should not cut:
     /// it goes no further out than the pass where it joins it.
     pub cleared: Option<&'a Region2>,
-    /// Discs that the tool centre keeps out of: the tabs.
-    pub discs: &'a [(Point2, f64)],
+    /// The tabs left at `z`.
+    pub tabs: &'a [Tab],
     pub model: Option<&'a Model<'a>>,
     /// The tool radius when the control offsets the path (`control`
     /// compensation), so that `path` is not the way of the tool centre.
@@ -305,9 +335,9 @@ impl Joint<'_> {
             return false;
         }
         let room = |q: Point2| {
-            self.discs
+            self.tabs
                 .iter()
-                .map(|(c, r)| r - q.distance(*c))
+                .map(|t| t.inside(q))
                 .fold(self.room.outside(q), f64::max)
         };
         let cleared = |q: Point2| {

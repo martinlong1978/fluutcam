@@ -136,7 +136,7 @@ impl ToolpathType for Bore {
                     },
                 },
                 cleared: None,
-                discs: &[],
+                tabs: &[],
                 model: model.as_ref(),
                 offset_by: None,
                 tol,

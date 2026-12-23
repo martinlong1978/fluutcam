@@ -9,11 +9,13 @@
 mod support;
 
 use fluut_cam::Generated;
+use fluut_cam::cutter::synth::Lcg;
 use fluut_cam::geometry::face_id;
 use fluut_cam::stock::LayeredStock;
 use fluut_path::Motion;
 use support::blocks::{Blocks, along};
-use support::cam::{Stock, after, codes, end, moves, run, run_err, run_rest, start, tp};
+use support::cam::{Stock, after, codes, end, moves, run, run_err, run_rest, start, tp, wire};
+use support::finish;
 use support::turned::{Turned, mushroom, round_lip, sloped_lip};
 
 /// The machining tolerance, the most a lead may go into the part.
@@ -61,7 +63,7 @@ fn leads(r: &Generated) -> usize {
 
 #[test]
 fn bore_of_a_hole_with_a_pin() {
-    // A Ø20 hole with a Ø6 pin in the middle, where the half circles of the
+    // A Ø20 hole with a Ø4 pin in the middle, where the half circles of the
     // leads start and end.
     use support::step::{Profile, Writer};
     let mut w = Writer::new([0.0; 3]);
@@ -449,10 +451,10 @@ fn contour_2d_of_bare_curves_keeps_off_the_curves() {
     let (deep, m) = walls.deepest(&r, 0.0);
     cases.push(("control, the path".into(), deep, m));
     for s in moves(&r, Motion::Plunge) {
-        cases.push(("control, in".into(), walls.into(end(s), 3.0), None));
+        cases.push(("control, in".into(), walls.depth(end(s), 3.0), None));
     }
     for s in moves(&r, Motion::Retract) {
-        cases.push(("control, out".into(), walls.into(start(s), 3.0), None));
+        cases.push(("control, out".into(), walls.depth(start(s), 3.0), None));
     }
     report(cases);
     // In the corner the control would put the tool in the next wall, with
@@ -482,13 +484,13 @@ fn contour_2d_leads_keep_off_the_tabs() {
                 ),
             );
             let r = run(&part.geometry(), &t, stock);
-            // A sixth of the slot beside the wall may go: the pass itself
-            // rounds the ends of the tab with the tool radius.
+            // The tab fills the slot beside the wall; the pass goes down to
+            // where the tool touches its ends.
             let tab = Blocks(vec![([27.0, -6.0, 0.0], [33.0, 0.0, 3.0])]);
             let mut deep = f64::NEG_INFINITY;
             along(&r, |p, m| {
                 if matches!(m, Motion::LeadIn | Motion::LeadOut) {
-                    deep = deep.max(tab.into(p, 3.0));
+                    deep = deep.max(tab.depth(p, 3.0));
                 }
             });
             cases.push((format!("{name} from {start}"), deep, None));
@@ -652,4 +654,290 @@ fn a_lead_that_fits_is_made_as_set_and_nothing_is_said() {
         assert_eq!(l.len(), 1);
         assert!((l[0].length() - 1.5 * std::f64::consts::PI).abs() < 1e-9);
     }
+}
+
+/// The finishing types, whose leads are upright and checked by drops of the
+/// tool, among the walls of the room.
+#[test]
+fn finishing_leads_beside_walls() {
+    let part = room();
+    let g = part.geometry();
+    let mut cases = Vec::new();
+    let mut made = 0;
+    for (kind, passes) in [
+        ("contour", "step_down = 6\n"),
+        ("parallel", "stepover = 3\npass_angle_deg = 20\n"),
+        ("scallop", "stepover = 3\n"),
+        ("spiral", "stepover = 3\n"),
+        (
+            "steep_and_shallow",
+            "steep = { step_down = 6 }\nshallow = { stepover = 3 }\n",
+        ),
+    ] {
+        for (name, lead) in [LEADS[0], LEADS[2], LEADS[4], LEADS[5]] {
+            let t = finish::tp(
+                kind,
+                "f6",
+                &format!("[passes]\n{passes}{}", linking(lead, "")),
+            );
+            let r = finish::run(&g, &t);
+            made += leads(&r);
+            let mut worst = (f64::NEG_INFINITY, None);
+            along(&r, |p, m| {
+                let deep = part.depth(p, 3.0);
+                // The cuts have their own tests.
+                if m != Motion::Cut && deep > worst.0 {
+                    worst = (deep, Some(m));
+                }
+            });
+            cases.push((format!("{kind} {name}"), worst.0, worst.1));
+        }
+    }
+    assert!(made > 20, "{made}");
+    report(cases);
+}
+
+#[test]
+fn long_finishing_leads_see_a_thin_fin() {
+    // The tool passes a fin 0.2 mm wide, 0.2 mm too near to it, somewhere
+    // along a lead of 100 mm.
+    let plate = ([0.0, 0.0, 0.0], [20.0, 40.0, 5.0]);
+    let passes = "[passes]\nstepover = 3\ndirection = \"climb\"\n";
+    let lead = "{ kind = \"linear\", length = 100 }";
+    let of = |g: &fluut_cam::geometry::SetupGeometry| {
+        let top = face_id("b-0", 1);
+        let t = finish::tp(
+            "parallel",
+            "f6",
+            &format!(
+                "[geometry]\ndrive_faces = [{{ face = \"{top}\" }}]\n{passes}{}",
+                linking(lead, "")
+            ),
+        );
+        finish::run(g, &t)
+    };
+    let alone = of(&Blocks(vec![plate]).geometry());
+    let out = moves(&alone, Motion::LeadOut);
+    let l = out[out.len() / 2];
+    let (y, side) = (end(l).y(), (end(l).x() - 10.0).signum());
+    let mut cases = Vec::new();
+    for k in 0..20 {
+        let x = 10.0 + side * (50.0 + 0.31 * f64::from(k));
+        let part = Blocks(vec![
+            plate,
+            ([x - 0.1, y + 2.8, 0.0], [x + 0.1, y + 2.9, 15.0]),
+        ]);
+        let r = of(&part.geometry());
+        let (deep, m) = part.deepest(&r, 3.0);
+        cases.push((format!("fin at x {x:.2}"), deep, m));
+    }
+    report(cases);
+}
+
+/// Random blocks on a plate, of heights from 6 to 20 above Z 0, up to 60 mm
+/// apart, with gaps of any width.
+fn random_part(rng: &mut Lcg) -> Blocks {
+    let mut u = |a: f64, b: f64| a + (b - a) * rng.uniform();
+    let mut v = vec![([0.0, 0.0, 0.0], [60.0, 45.0, 4.0])];
+    for _ in 0..4 {
+        let (w, d) = (u(3.0, 25.0), u(3.0, 25.0));
+        let (x, y) = (u(0.0, 60.0 - w), u(0.0, 45.0 - d));
+        v.push(([x, y, 0.0], [x + w, y + d, u(6.0, 20.0)]));
+    }
+    Blocks(v)
+}
+
+/// A random lead table.
+fn random_lead(rng: &mut Lcg) -> String {
+    let (r, l) = (0.3 + 9.0 * rng.uniform(), 12.0 * rng.uniform());
+    if rng.uniform() < 0.6 {
+        let l = if rng.uniform() < 0.5 { 0.0 } else { l };
+        format!("{{ kind = \"arc\", radius = {r}, length = {l} }}")
+    } else {
+        format!("{{ kind = \"linear\", length = {l} }}")
+    }
+}
+
+/// Every type with leads on random parts, tools and leads: no move is in
+/// the part grown by the stock to leave by more than the tolerance; where a
+/// 2-D type is told to cut the part, no lead goes further in than its cuts.
+/// `LEADS_CASES` sets the number of parts.
+#[test]
+fn random_parts_and_leads() {
+    let cases = std::env::var("LEADS_CASES").map_or(6, |n| n.parse().unwrap());
+    let mut rng = Lcg(132);
+    let mut bad = Vec::new();
+    let (mut made, mut told_of, mut in_part) = (0, 0, 0);
+    for case in 0..cases {
+        let part = random_part(&mut rng);
+        let mut g = part.geometry();
+        let mut at = |s: f64| s * rng.uniform();
+        let (a, b) = ([at(60.0), at(45.0), 5.0], [at(60.0), at(45.0), 5.0]);
+        g.bodies.extend(wire(&[a, b]).bodies);
+        // A rectangle for the pocket types, and the walls it stands for.
+        let (w, d) = (8.0 + at(20.0), 8.0 + at(20.0));
+        let mut rect = wire(&[
+            [5.0, 5.0, 20.0],
+            [5.0 + w, 5.0, 20.0],
+            [5.0 + w, 5.0 + d, 20.0],
+            [5.0, 5.0 + d, 20.0],
+            [5.0, 5.0, 20.0],
+        ])
+        .bodies;
+        rect[0].id = "b-r".into();
+        g.bodies.extend(rect);
+        let walls = Blocks(vec![
+            ([-99.0, -99.0, 0.0], [5.0, 99.0, 20.0]),
+            ([5.0 + w, -99.0, 0.0], [99.0, 99.0, 20.0]),
+            ([-99.0, -99.0, 0.0], [99.0, 5.0, 20.0]),
+            ([-99.0, 5.0 + d, 0.0], [99.0, 99.0, 20.0]),
+        ]);
+        let pocket = "drive_curves = [{ body = \"b-r\" }]\n\
+                      [heights]\nbottom = { ref = \"stock_top\", offset = -6 }\n";
+        let any = ["f6", "f3", "b6", "r6"][case % 4];
+        let flat = ["f6", "f3"][case % 2];
+        let stock = Stock::new([0.0, 0.0, 0.0], [60.0, 45.0, 20.0]);
+        let sel = sides(1 + case % 4);
+        let z = 4.0 + 10.0 * rng.uniform();
+        for (kind, tl, geo, passes) in [
+            ("pocket_3d", any, String::new(), "step_down = 5\n"),
+            (
+                "pocket_3d",
+                any,
+                String::new(),
+                "step_down = 5\npattern = \"raster\"\npass_angle_deg = 25\n",
+            ),
+            (
+                "optimised_load_3d",
+                "f6",
+                String::new(),
+                "step_down = 8\noptimal_load = 2.4\n",
+            ),
+            (
+                "contour_2d",
+                flat,
+                format!(
+                    "drive_faces = [{sel}]\n[heights]\nbottom = {{ ref = \"stock_bottom\", offset = {z} }}\n"
+                ),
+                "step_down = 5\n",
+            ),
+            (
+                "trace",
+                flat,
+                format!(
+                    "drive_curves = [{{ body = \"b-w\" }}]\n[heights]\nbottom = {{ ref = \"stock_bottom\", offset = {z} }}\n"
+                ),
+                "step_down = 20\n",
+            ),
+            (
+                "face",
+                "f6",
+                format!(
+                    "[heights]\nbottom = {{ ref = \"stock_bottom\", offset = {} }}\n",
+                    z + 6.0
+                ),
+                "step_down = 20\n",
+            ),
+            ("pocket_2d", any, pocket.into(), "step_down = 5\n"),
+            (
+                "pocket_2d",
+                any,
+                pocket.into(),
+                "step_down = 5\npattern = \"raster\"\npass_angle_deg = 40\n",
+            ),
+            (
+                "optimised_load_2d",
+                "f6",
+                pocket.into(),
+                "step_down = 8\noptimal_load = 2.4\n",
+            ),
+            (
+                "contour_2d",
+                any,
+                pocket.into(),
+                "step_down = 5\nside = \"inside\"\n",
+            ),
+            ("horizontal", "f6", String::new(), "stepover = 3\n"),
+            ("contour", "f6", String::new(), "step_down = 6\n"),
+            ("parallel", "f6", String::new(), "stepover = 6\n"),
+        ] {
+            // The search for its passes is slow.
+            if kind == "optimised_load_3d" && case % 6 != 0 {
+                continue;
+            }
+            let part = if geo == pocket { &walls } else { &part };
+            let radius = support::cam::tool(tl).radius();
+            // The types that go by levels keep the flank off by the stock.
+            let stl = match kind {
+                "pocket_3d" | "optimised_load_3d" | "contour_2d" | "pocket_2d"
+                | "optimised_load_2d" => [0.0, 0.4][usize::from(rng.uniform() < 0.5)],
+                _ => 0.0,
+            };
+            let left = if stl > 0.0 {
+                format!("stock_to_leave = {stl}\n")
+            } else {
+                String::new()
+            };
+            let (i, o) = (random_lead(&mut rng), random_lead(&mut rng));
+            let retract = ["full", "minimum", "stay_down"][(3.0 * rng.uniform()) as usize];
+            let t = tp(
+                kind,
+                tl,
+                &format!(
+                    "[geometry]\n{geo}[passes]\n{passes}{left}[linking]\nretract = \"{retract}\"\n\
+                     lead_in = {i}\nlead_out = {o}\n"
+                ),
+            );
+            let r = match support::cam::try_run_with(&g, &t, stock, None) {
+                Ok(r) => r,
+                // Nothing to cut, or a round that the tool has no room for.
+                Err(e) => {
+                    eprintln!("case {case} {kind}: {e:?}");
+                    continue;
+                }
+            };
+            made += leads(&r);
+            told_of += usize::from(told(&r));
+            // How far in sideways, or once the cuts of a 2-D type are in the
+            // part, how far down.
+            let own = matches!(kind, "contour_2d" | "trace" | "face");
+            let mut cut = f64::NEG_INFINITY;
+            along(&r, |p, m| {
+                if own && m == Motion::Cut {
+                    cut = cut.max(part.depth(p, radius + stl));
+                }
+            });
+            let down = cut > TOL;
+            in_part += usize::from(down);
+            let into = |p| {
+                if down {
+                    part.above(p, radius + stl - TOL)
+                } else {
+                    part.depth(p, radius + stl)
+                }
+            };
+            let (mut may, mut other) = (TOL, (f64::NEG_INFINITY, None));
+            along(&r, |p, m| {
+                if m == Motion::Cut {
+                    if down {
+                        may = may.max(into(p) + TOL);
+                    }
+                } else if into(p) > other.0 {
+                    other = (into(p), Some(m));
+                }
+            });
+            if other.0 > may + 1e-9 {
+                bad.push(format!(
+                    "case {case}, {kind} {tl} {passes:?} in {i} out {o}, {retract}, {stl} mm left: \
+                     {:.3} ({:?}), allowed {may:.3}",
+                    other.0, other.1
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
+    eprintln!(
+        "{made} leads, {told_of} toolpaths with leads that did not fit, {in_part} that cut the part"
+    );
+    assert!(made > 50 * cases / 6 && told_of > 0, "{made} {told_of}");
 }

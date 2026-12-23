@@ -44,7 +44,7 @@ impl Blocks {
 
     /// How far a cylinder of radius `r` that stands on `p` and has no top
     /// goes into the part sideways: over 0 when it does.
-    pub fn into(&self, p: Point3, r: f64) -> f64 {
+    pub fn depth(&self, p: Point3, r: f64) -> f64 {
         self.0
             .iter()
             .filter(|(_, hi)| hi[2] > p.z() + CLEAR)
@@ -62,12 +62,23 @@ impl Blocks {
             .fold(f64::NEG_INFINITY, f64::max)
     }
 
+    /// How far the part stands above the tip of a flat tool of radius `r` at
+    /// `p`; 0 when it does not.
+    pub fn above(&self, p: Point3, r: f64) -> f64 {
+        let one = |b: &Block| Blocks(vec![*b]).depth(p, r) > 0.0;
+        self.0
+            .iter()
+            .filter(|b| one(b))
+            .map(|(_, hi)| hi[2] - p.z())
+            .fold(0.0, f64::max)
+    }
+
     /// The deepest that a tool of radius `r` goes into the part along the
     /// moves of `res`, and the motion it does so on.
     pub fn deepest(&self, res: &Generated, r: f64) -> (f64, Option<Motion>) {
         let mut worst = (f64::NEG_INFINITY, None);
         along(res, |p, m| {
-            let deep = self.into(p, r);
+            let deep = self.depth(p, r);
             if deep > worst.0 {
                 worst = (deep, Some(m));
             }

@@ -6,7 +6,7 @@
 use crate::chain::{Chain, chain_pieces};
 use crate::drive::{curve_pieces, wall_pieces};
 use crate::layout::levels;
-use crate::leads::Model;
+use crate::leads::{Model, Tab};
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over, tool_normal};
 use crate::moves::finish;
 use crate::path2::Path2;
@@ -197,7 +197,7 @@ impl ToolpathType for Contour2d {
                         path = path.rotated(path.closest(q).0, 1e-9);
                     }
                     let mut profile = Vec::new();
-                    let mut discs = Vec::new();
+                    let mut left = Vec::new();
                     if tab_on && z < tab_top && !tabs.is_empty() {
                         let (pp, pr, ov) = tab_profile(
                             &path,
@@ -210,11 +210,16 @@ impl ToolpathType for Contour2d {
                         path = pp;
                         profile = pr;
                         overlap |= ov;
-                        // The tool centre as far from a tab as on the pass.
-                        discs.extend(tabs.iter().map(|&t| {
+                        // A tab fills the slot that the pass cuts.
+                        left.extend(tabs.iter().map(|&t| {
                             let (q, dir) = path.at(path.closest(t).0);
                             let aside = tool_normal(dir, *turn) * offset_by.unwrap_or(0.0);
-                            (q + aside, 0.5 * (c.tabs.width + d))
+                            Tab {
+                                at: q + aside,
+                                along: dir,
+                                half: [0.5 * c.tabs.width, r],
+                                r,
+                            }
                         }));
                     }
                     prev_end = Some(path.end());
@@ -232,7 +237,7 @@ impl ToolpathType for Contour2d {
                             by if !on && by > 0.0 => LeadRoom::Off(by),
                             _ => LeadRoom::Free,
                         },
-                        tabs: discs,
+                        tabs: left,
                     });
                 }
             }
