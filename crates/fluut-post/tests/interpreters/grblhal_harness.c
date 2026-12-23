@@ -55,12 +55,20 @@ static bool suspend_read(bool suspend)
   return suspend;
 }
 
+/* Nothing in the validator listens for the new tool; the core calls it. */
+static void tool_changed(tool_data_t *tool)
+{
+  (void)tool;
+}
+
 status_code_t __real_gc_execute_block(char *block);
 
 status_code_t __wrap_gc_execute_block(char *block)
 {
   if (!hal.stream.suspend_read)
     hal.stream.suspend_read = suspend_read;
+  if (!grbl.on_tool_changed)
+    grbl.on_tool_changed = tool_changed;
   return __real_gc_execute_block(block);
 }
 
