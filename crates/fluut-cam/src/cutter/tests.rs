@@ -62,8 +62,7 @@ fn assert_real(g: &QueryGeometry, c: &Cutter, ax: Axis, r: &Contact) {
 /// reference is a lower bound, weakest on the footprint rim), but its
 /// contact must be a real point.
 fn check_against_reference(body: &BrepBody, n: usize, density: Density) {
-    let g = QueryGeometry::new(body, &BuildOptions::default());
-    assert!(g.issues.is_empty(), "{:?}", g.issues);
+    let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
     let bx = body_box(body);
     for c in cutters() {
         let rad = c.radius();
@@ -243,7 +242,7 @@ fn cube_top_edges_and_vertices() {
         Point3::new(10.0, 8.0, 5.0),
     );
     let body = b.build();
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let mut st = SolveStats::default();
     for c in cutters() {
         let o = DropOptions::default();
@@ -266,7 +265,7 @@ fn cube_top_edges_and_vertices() {
 #[test]
 fn tile_model_branch_and_bound_matches_full_scan() {
     let body = tiled(2, false);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let mut rng = Lcg(11);
     for c in cutters() {
         for _ in 0..60 {
@@ -311,7 +310,7 @@ fn freeform_tile_against_reference() {
 #[test]
 fn freeform_tiles_hard_points() {
     let body = tiled(6, true);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     for (x, y, corner) in [
         (21.049039427582667, 51.53632464093423, 0.0),
         (21.049039427582667, 51.53632464093423, 1.0),
@@ -338,7 +337,7 @@ fn freeform_tiles_hard_points() {
 #[test]
 fn window_drop_classifies_like_the_full_drop() {
     let body = tiled(2, false);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let mut rng = Lcg(5);
     for c in cutters() {
         for _ in 0..80 {
@@ -415,7 +414,7 @@ fn drafted_band(gap: f64) -> BrepBody {
 #[test]
 fn drafted_wall_with_a_model_gap_has_no_cracks() {
     let body = drafted_band(3e-3);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let c = Cutter::ball(6.0).unwrap();
     let o = DropOptions::default();
     let mut st = SolveStats::default();
@@ -457,7 +456,7 @@ fn drafted_wall_with_a_model_gap_has_no_cracks() {
 #[test]
 fn rim_finds_contacts_between_its_points() {
     let body = drafted_band(3e-3);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let c = Cutter::ball(6.0).unwrap();
     let lp = g.faces[0]
         .as_ref()
@@ -506,7 +505,7 @@ fn wall() -> BrepBody {
 #[test]
 fn a_small_ball_finds_the_same_contacts_with_split_edges_and_without_rims() {
     let body = wall();
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let ball = Cutter::ball(0.02).unwrap();
     let plain = DropOptions::default();
     let fast = DropOptions {
@@ -543,7 +542,7 @@ fn a_small_ball_finds_the_same_contacts_with_split_edges_and_without_rims() {
 #[test]
 fn smooth_bspline_drops_match_the_full_scan_in_any_order() {
     let body = sculpted(8, 3.0, 5);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let mut rng = Lcg(21);
     let mut pts: Vec<(f64, f64)> = (0..50)
         .map(|_| (-3.0 + 30.0 * rng.uniform(), -3.0 + 30.0 * rng.uniform()))
@@ -606,7 +605,7 @@ fn smooth_bspline_drops_match_the_full_scan_in_any_order() {
 #[test]
 fn flat_tool_rim_contacts_are_not_turned_away() {
     let body = sculpted(8, 3.0, 5);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let c = Cutter::flat(6.0).unwrap();
     for (x, y) in [
         (1.8801872184682518, 14.772201211271422),
@@ -631,7 +630,7 @@ fn flat_tool_rim_contacts_are_not_turned_away() {
 #[test]
 fn patch_sub_boxes_contain_the_patch() {
     let body = tiled(2, true);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let mut rng = Lcg(5);
     let mut patches = 0;
     for i in 0..g.prims.len() as u32 {
@@ -673,7 +672,7 @@ fn patch_sub_boxes_contain_the_patch() {
 #[test]
 fn edge_sub_boxes_contain_the_curve() {
     let body = sculpted(2, 12.0, 9);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let mut curves = 0;
     for i in 0..g.prims.len() as u32 {
         let Prim::Edge(e) = g.prims[i as usize] else {
@@ -708,7 +707,7 @@ fn contacts_beside_a_face_boundary_are_not_missed() {
         (tiled(4, true), 16.310242393116383, 42.75744430749068),
     ];
     for (body, x, y) in cases {
-        let g = QueryGeometry::new(&body, &BuildOptions::default());
+        let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
         let mut st = SolveStats::default();
         let all = drop_all(&g, &c, x, y, &Seeding::default(), &mut st).unwrap();
         let got = drop(&g, &c, x, y, &DropOptions::default(), &mut st).unwrap();
@@ -731,7 +730,7 @@ fn contacts_beside_a_face_boundary_are_not_missed() {
 #[test]
 fn tiles_rim_and_corner_contacts() {
     let body = tiled(8, true);
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let flat = Cutter::flat(6.0).unwrap();
     let bull = Cutter::new(6.0, 1.0).unwrap();
     let cases = [
@@ -845,8 +844,7 @@ fn rim_contacts_along_a_shared_edge_are_not_missed() {
         (&roof, &roof_z, (21.0, 39.0)),
     ];
     for (body, want, (y0, y1)) in cases {
-        let g = QueryGeometry::new(body, &BuildOptions::default());
-        assert!(g.issues.is_empty(), "{:?}", g.issues);
+        let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
         let mut misses = Vec::new();
         for x in [40.0 - 0.37, 40.0 - 1e-3, 40.0, 40.0 + 1e-3, 40.0 + 0.37] {
             for i in 0..=200 {
@@ -890,7 +888,7 @@ fn a_box_with_a_point_of_the_face_meets_its_trim() {
         ),
     ];
     for body in &faces {
-        let g = QueryGeometry::new(body, &BuildOptions::default());
+        let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
         let f = g.faces[0].as_ref().unwrap();
         let (mut met, mut missed) = (0, 0);
         let whole = UvBox::new(
@@ -941,8 +939,7 @@ fn an_edge_that_leaves_the_footprint_for_a_moment_holds_the_tool() {
     )];
     b.face(Surface::plane(turned), true, &[outer, inner]);
     let body = b.build();
-    let g = QueryGeometry::new(&body, &BuildOptions::default());
-    assert!(g.issues.is_empty(), "{:?}", g.issues);
+    let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let mut rng = Lcg(153);
     let mut low = Vec::new();
     for i in 0..400 {

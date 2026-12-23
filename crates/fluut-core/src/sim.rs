@@ -17,6 +17,7 @@
 mod faces;
 
 use faces::ModelFaces;
+use fluut_cam::blind::BlindFaces;
 use fluut_cam::cutter::solve::SolveStats;
 use fluut_cam::cutter::{BuildOptions, Cutter, DropOptions, QueryGeometry, Seeding, drop};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
@@ -29,8 +30,9 @@ use fluut_sim::faces::PartFaces;
 use fluut_sim::{
     Assembly, Check, Clearance, Feeds, Kinematics, Part, Simulation, Tool, TurnedPart,
 };
+use std::collections::BTreeMap;
 use std::f64::consts::FRAC_PI_2;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// How fine a simulation is.
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -172,20 +174,26 @@ pub struct DropPart {
 
 impl DropPart {
     /// Keeps its own copy of the Setup's bodies, so that the simulation can
-    /// keep the part's distance query after the geometry is gone.
-    pub fn new(g: &SetupGeometry) -> DropPart {
+    /// keep the part's distance query after the geometry is gone. With it come
+    /// the faces it cannot see: a tool can cut through them and the simulation
+    /// finds nothing, so the user must be told ([`blind`], #165).
+    pub fn new(g: &SetupGeometry) -> (DropPart, Option<BlindFaces>) {
         let opts = BuildOptions::default();
-        DropPart {
-            bodies: g
-                .bodies
-                .iter()
-                .filter_map(|b| match &b.geom {
-                    BodyGeom::Brep(body) => Some(QueryGeometry::new(body, &opts).into_owned()),
-                    BodyGeom::Wire(_) => None,
-                })
-                .collect(),
-            cutter: Cutter::flat(1e-3).expect("a valid cutter"),
+        let mut blind = None;
+        let mut bodies = Vec::new();
+        for b in &g.bodies {
+            let BodyGeom::Brep(body) = &b.geom else {
+                continue;
+            };
+            let (q, found) = QueryGeometry::partial(body, &opts, |_| true);
+            blind = BlindFaces::join(blind, BlindFaces::of(&b.id, body, found));
+            bodies.push(q.into_owned());
         }
+        let part = DropPart {
+            bodies: bodies.into(),
+            cutter: Cutter::flat(1e-3).expect("a valid cutter"),
+        };
+        (part, blind)
     }
 
     /// A part with no bodies.
@@ -205,6 +213,9 @@ impl DropPart {
 pub struct TurningPart<'a> {
     geometry: &'a SetupGeometry,
     faces: ModelFaces<'a>,
+    /// The faces a turned part could not see, by the lowest such angle, with
+    /// places on the part at A = 0.
+    blind: Mutex<BTreeMap<u64, BlindFaces>>,
 }
 
 impl<'a> TurningPart<'a> {
@@ -214,7 +225,16 @@ impl<'a> TurningPart<'a> {
         Some(TurningPart {
             geometry: g,
             faces: ModelFaces::new(g),
+            blind: Mutex::default(),
         })
+    }
+
+    /// The faces the simulation could not see, once it has run ([`blind`]).
+    pub fn blind(&self) -> Option<BlindFaces> {
+        let turned = self.blind.lock().unwrap_or_else(PoisonError::into_inner);
+        fluut_cam::blind::check(self.geometry)
+            .err()
+            .or_else(|| turned.values().next().cloned())
     }
 
     /// The warning `sim.face.unchecked` that names the faces `sim` did not
@@ -226,14 +246,22 @@ impl<'a> TurningPart<'a> {
 
 impl TurnedPart for TurningPart<'_> {
     fn turned(&self, theta: f64) -> Box<dyn Part + '_> {
-        if theta == 0.0 {
-            return Box::new(DropPart::new(self.geometry));
-        }
-        // `new` turned them once; a turn that fails now has no part.
-        Box::new(
+        let (part, blind) = if theta == 0.0 {
+            DropPart::new(self.geometry)
+        } else {
+            // `new` turned them once; a turn that fails now has no part.
             SetupGeometry::transformed(&self.geometry.bodies, &turn_x(theta))
-                .map_or_else(|_| DropPart::empty(), |g| DropPart::new(&g)),
-        )
+                .map_or_else(|_| (DropPart::empty(), None), |g| DropPart::new(&g))
+        };
+        if let Some(b) = blind {
+            // Angles are from 0 up: their bits are in the same order.
+            self.blind
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(theta.to_bits())
+                .or_insert_with(|| b.moved(&turn_x(-theta)));
+        }
+        Box::new(part)
     }
 
     fn faces(&self) -> &dyn PartFaces {
@@ -290,6 +318,21 @@ impl Clearance for BallClearance {
             .filter_map(|q| drop(q, &ball, x, y, &opts, &mut st))
             .map(|c| c.tau + r)
             .reduce(f64::max)
+    }
+}
+
+/// The error `sim.part.face_unusable`, at the first of `faces`: the simulation
+/// is clean there whatever the tools do.
+pub fn blind(faces: &BlindFaces) -> SimNote {
+    SimNote {
+        diagnostic: Diagnostic::error(
+            "sim.part.face_unusable",
+            format!(
+                "{faces}, so the simulation cannot see it, and does not find a tool that cuts \
+                 through it: repair the model"
+            ),
+        ),
+        place: faces.places().next().map(|(_, p)| [p.x(), p.y(), p.z()]),
     }
 }
 

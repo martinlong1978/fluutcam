@@ -13,7 +13,7 @@ pub mod synth;
 pub mod trim;
 
 pub use drop::{DropOptions, drop};
-pub use geom::{BuildOptions, QueryGeometry};
+pub use geom::{BlindFace, BuildOptions, QueryGeometry};
 pub use profile::Cutter;
 pub use solve::{Contact, ContactOn, Seeding};
 

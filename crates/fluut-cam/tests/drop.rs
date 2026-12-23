@@ -21,8 +21,7 @@ const SHIFT: [f64; 3] = [5.0, 5.0, 0.0];
 #[test]
 fn the_needle_finds_the_dome_along_its_centre_line() {
     let g = load_step(&step::dome(SHIFT));
-    let q = QueryGeometry::new(brep(&g), &BuildOptions::default());
-    assert!(q.issues.is_empty(), "{:?}", q.issues);
+    let q = QueryGeometry::new(brep(&g), &BuildOptions::default()).unwrap();
     let c = Cutter::flat(1e-3).unwrap();
     let rf = c.radius();
     let (cx, cy) = (DOME_CENTRE[0] + SHIFT[0], DOME_CENTRE[1] + SHIFT[1]);
@@ -60,7 +59,7 @@ fn the_needle_finds_the_dome_along_its_centre_line() {
 #[test]
 fn tools_find_the_dome_along_its_centre_line() {
     let g = load_step(&step::dome(SHIFT));
-    let q = QueryGeometry::new(brep(&g), &BuildOptions::default());
+    let q = QueryGeometry::new(brep(&g), &BuildOptions::default()).unwrap();
     let (cx, cy) = (DOME_CENTRE[0] + SHIFT[0], DOME_CENTRE[1] + SHIFT[1]);
     let r = DOME_RADIUS;
     for (c, corner) in [
