@@ -100,7 +100,6 @@ struct SetupPlaces {
 /// A finding, with the toolpath that carries it when it is a warning.
 pub(super) type Found = (String, Diagnostic);
 
-const AXES: [&str; 3] = ["x", "y", "z"];
 const LETTERS: [&str; 3] = ["X", "Y", "Z"];
 
 impl Session {
@@ -136,7 +135,7 @@ impl Session {
                     out.push((
                         s.first.clone(),
                         Diagnostic::error(
-                            &format!("setup.travel.{}", AXES[i]),
+                            "setup.travel.span",
                             format!(
                                 "Setup `{}` goes from {l} {lo:.3} ({lo_at}) to {l} {hi:.3} ({hi_at}), \
                                  {:.3} mm, and the {l} travel of machine `{name}` is {:.3} mm (machine \
@@ -164,7 +163,7 @@ impl Session {
                     out.push((
                         s.first.clone(),
                         Diagnostic::error(
-                            "setup.travel.z",
+                            "setup.travel.span",
                             format!(
                                 "Setup `{}`: tool `{tool}` goes from Z {lo:.3} ({lo_at}) to Z {hi:.3} \
                                  ({hi_at}), {:.3} mm, and the Z travel of machine `{name}` is {:.3} mm \
@@ -191,7 +190,7 @@ impl Session {
                         out.push((
                             s.first.clone(),
                             Diagnostic::error(
-                                "setup.travel.y",
+                                "setup.travel.outside",
                                 format!(
                                     "Setup `{}` goes to Y {y:.3} ({at}) from the rotary axis, which \
                                      stands at machine Y {cy:.3}: that is machine Y {to:.3}, and the Y \
@@ -220,7 +219,8 @@ impl Session {
                 );
                 let mut error = |m: String| {
                     failed[2] = true;
-                    out.push((s.first.clone(), Diagnostic::error("setup.travel.z", m)));
+                    let d = Diagnostic::error("setup.travel.outside", m);
+                    out.push((s.first.clone(), d));
                 };
                 // The tip alone is above the travel.
                 if cz + hi > max + SLACK {
@@ -266,7 +266,7 @@ impl Session {
                     out.push((
                         s.first.clone(),
                         Diagnostic::warning(
-                            "setup.travel.z",
+                            "setup.travel.stickout",
                             format!(
                                 "{head}: {}. Measure it at the machine before you run the program",
                                 needs.join(", and ")
@@ -323,7 +323,7 @@ impl Session {
                 out.push((
                     first.to_owned(),
                     Diagnostic::warning(
-                        &format!("setup.travel.{}", AXES[i]),
+                        "setup.travel.zero",
                         format!(
                             "work offset {offset} (Setup {}): {l} goes from {lo:.3} to {hi:.3}, \
                              {:.3} mm of the {:.3} mm of {l} travel of machine `{name}`, and \
@@ -345,7 +345,7 @@ impl Session {
                     out.push((
                         first.clone(),
                         Diagnostic::error(
-                            &format!("setup.travel.{}", AXES[i]),
+                            "setup.travel.outside",
                             format!(
                                 "the program goes to the park position at machine {l} {:.3}, and \
                                  the {l} travel of machine `{name}` is {min:.3} to {max:.3}. Set the \
@@ -444,7 +444,7 @@ impl Session {
                     out.push((
                         first.id.clone(),
                         Diagnostic::error(
-                            "setup.travel.a",
+                            "setup.travel.angle",
                             format!(
                                 "Setup `{name}` turns {} to {deg}°, beyond the limits of the axis, \
                                  {min}° to {max}°. Change the index angle of the Setup",

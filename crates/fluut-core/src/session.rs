@@ -528,6 +528,7 @@ impl Session {
             self.write_index(&self.index);
         }
         self.add_table_warnings(&mut reports);
+        self.add_travel_warnings(&mut reports);
         reports
     }
 
@@ -1856,6 +1857,7 @@ impl Session {
         // A program can have fewer Setups: the post looks at its own.
         if post.is_none() {
             self.add_table_warnings(&mut reports);
+            self.add_travel_warnings(&mut reports);
         }
         reports
     }
@@ -1874,6 +1876,31 @@ impl Session {
                 .find(|r| Some(&r.toolpath) == n.toolpath.as_ref())
             {
                 rep.diagnostics.push(n.diagnostic(false));
+            }
+        }
+    }
+
+    /// The warnings about the travel of the machine ([`travel`]) for a
+    /// program of every Setup, so that they show where a calculation's
+    /// messages do. What no work zero can put right is for the post, which
+    /// stops with it.
+    fn add_travel_warnings(&self, reports: &mut [JobReport]) {
+        let Ok(machine) = self.project_machine() else {
+            return;
+        };
+        let turns = self.turn_heights().0;
+        let table = self.table(&|_| true);
+        let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
+        let moves = travel::PostMoves {
+            no_g53: false,
+            park: None,
+        };
+        let notes = self.travel_notes(&machine, &|_| true, &turns, &approaches, &moves);
+        for (t, d) in notes {
+            if d.severity == Severity::Warning
+                && let Some(rep) = reports.iter_mut().find(|r| r.toolpath == t)
+            {
+                rep.diagnostics.push(d.on(&t));
             }
         }
     }

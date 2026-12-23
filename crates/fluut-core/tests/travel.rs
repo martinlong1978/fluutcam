@@ -141,7 +141,7 @@ fn heights_further_apart_than_the_z_travel_stop_the_post() {
     let travel = hi - lo - 1.0;
     let r = block("span", &format!("z = [{}, 0]", -travel), "");
     assert!(r.posted.is_none());
-    let m = r.one("setup.travel.z", Severity::Error);
+    let m = r.one("setup.travel.span", Severity::Error);
     for part in [
         "Setup `Top`".to_owned(),
         "tool `flat-6`".to_owned(),
@@ -160,7 +160,7 @@ fn heights_that_need_most_of_the_z_travel_are_a_warning_with_the_numbers() {
     let travel = (hi - lo) * 1.5;
     let r = block("most", &format!("z = [{}, 0]", -travel), "");
     assert!(r.posted.is_some(), "{:#?}", r.found);
-    let m = r.one("setup.travel.z", Severity::Warning);
+    let m = r.one("setup.travel.zero", Severity::Warning);
     // The machine Z the spindle may stand at with the tool tip at Z zero.
     for part in [
         format!("{:.3}", -travel - lo),
@@ -175,10 +175,16 @@ fn heights_that_need_most_of_the_z_travel_are_a_warning_with_the_numbers() {
 fn a_program_wider_than_the_x_or_y_travel_stops_the_post() {
     let r = block("x", "x = [0, 20]", "");
     assert!(r.posted.is_none());
-    assert!(r.one("setup.travel.x", Severity::Error).contains("20.000"));
+    assert!(
+        r.one("setup.travel.span", Severity::Error)
+            .contains("20.000")
+    );
     let r = block("y", "y = [0, 20]", "");
     assert!(r.posted.is_none());
-    assert!(r.one("setup.travel.y", Severity::Error).contains("20.000"));
+    assert!(
+        r.one("setup.travel.span", Severity::Error)
+            .contains("20.000")
+    );
 }
 
 /// The two-sided `flipside` project (indexed, about the A axis) with the
@@ -229,7 +235,7 @@ fn a_rotary_height_below_the_z_travel_stops_the_post() {
     let m = r.travel();
     assert!(
         m.iter().any(|d| d.severity == Severity::Error
-            && d.code == "setup.travel.z"
+            && d.code == "setup.travel.outside"
             && d.message.contains("-90.000")),
         "{m:#?}"
     );
@@ -255,7 +261,7 @@ fn a_rotary_height_that_only_the_tool_length_takes_past_the_travel_is_a_warning(
         Some(&["s1".to_owned()]),
     );
     assert!(r.posted.is_some(), "{:#?}", r.found);
-    let m = r.one("setup.travel.z", Severity::Warning);
+    let m = r.one("setup.travel.stickout", Severity::Warning);
     assert!(
         m.contains("stick out at most") && m.contains("100.000"),
         "{m}"
@@ -270,7 +276,7 @@ fn a_rotary_y_outside_the_travel_stops_the_post() {
     assert!(
         !m.is_empty()
             && m.iter().all(|d| d.severity == Severity::Error
-                && d.code == "setup.travel.y"
+                && d.code == "setup.travel.outside"
                 && d.message.contains("400.000")),
         "{m:#?}"
     );
@@ -280,7 +286,7 @@ fn a_rotary_y_outside_the_travel_stops_the_post() {
 fn an_index_angle_beyond_the_axis_limits_stops_the_post() {
     let r = flipside("index", "[0, 0, 0]", "", "limits_deg = [-90, 90]", "");
     assert!(r.posted.is_none(), "{:#?}", r.found);
-    let m = r.one("setup.travel.a", Severity::Error);
+    let m = r.one("setup.travel.angle", Severity::Error);
     assert!(m.contains("180") && m.contains("Bottom"), "{m}");
 }
 
@@ -292,7 +298,10 @@ fn a_park_position_outside_the_travel_stops_the_post() {
         "[park]\nat_end = true\n\n[post_overrides]\n\"park.method\" = \"g53\"\n\"park.position\" = [0, 0]",
     );
     assert!(r.posted.is_none(), "{:#?}", r.found);
-    assert!(r.one("setup.travel.x", Severity::Error).contains("park"));
+    assert!(
+        r.one("setup.travel.outside", Severity::Error)
+            .contains("park")
+    );
 }
 
 #[test]
@@ -331,9 +340,28 @@ fn two_setups_of_one_work_offset_that_need_more_than_the_travel_are_a_warning() 
     machine(width * 1.5);
     let r = post(&d, "block.fluut", "fluut/gcode");
     assert!(r.posted.is_some(), "{:#?}", r.found);
-    let m = r.one("setup.travel.x", Severity::Warning);
+    let m = r.one("setup.travel.zero", Severity::Warning);
     assert!(
         m.contains("`Top`, `Again`") && m.contains("set again"),
         "{m}"
     );
+}
+
+#[test]
+fn a_calculation_shows_the_warnings_too() {
+    // The window shows the messages of calculations, not those of a post.
+    let free = block("calc-free", "", "");
+    let (lo, hi) = z_words(free.posted.as_ref().unwrap());
+    let travel = (hi - lo) * 1.5;
+    block("calc", &format!("z = [{}, 0]", -travel), "");
+    let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join("travel-calc/block.fluut");
+    let warnings = |reports: Vec<fluut_core::JobReport>| {
+        reports
+            .into_iter()
+            .flat_map(|r| r.diagnostics)
+            .filter(|d| d.code.starts_with("setup.travel."))
+            .count()
+    };
+    let mut s = Session::open(&project, &[]).unwrap();
+    assert_eq!(warnings(s.calculate(&fluut_core::Targets::All)), 1);
 }
