@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Drop cost on B-spline-heavy models, in raster order (the order a toolpath
+//! Drop cost on B-spline-heavy models and one analytic one, in raster order (the order a toolpath
 //! queries in): `cargo run -p fluut-cam --example drop_bench --release`.
 //! With `FLUUT_STEP_CORPUS=<dir>` it also runs on the corpus bodies that
 //! have B-spline faces. `S2_QUICK=1` shrinks the rasters.
@@ -110,14 +110,15 @@ fn report(label: &str, runs: &[Run]) {
     let s = &run.stats;
     let [median, p99, mean] = best_of(runs);
     println!(
-        "  {label}: {} drops, median {median:.1} µs, p99 {p99:.1} µs, mean {mean:.1} µs; per drop: {:.2} numeric faces, {:.2} closed form, {:.2} edges, Newton {:.1} runs, {:.3} rescue solves, {:.3} climbs",
+        "  {label}: {} drops, median {median:.1} µs, p99 {p99:.1} µs, mean {mean:.1} µs; per drop: {:.2} numeric faces, {:.2} closed form, {:.2} edges, Newton {:.1} runs, {:.2} proofs, {:.1} proof cells, {:.4} missed",
         run.times_us.len(),
         s.faces_numeric as f64 / n,
         s.faces_closed_form as f64 / n,
         s.edges as f64 / n,
         s.newton_runs as f64 / n,
-        s.rescues as f64 / n,
-        s.climbs as f64 / n,
+        s.proofs as f64 / n,
+        s.proof_cells as f64 / n,
+        s.missed as f64 / n,
     );
 }
 
@@ -239,10 +240,7 @@ fn verify(name: &str, body: &BrepBody, n: usize) {
                 writeln!(f, "{name}|{label}|{k}|{got:?}").expect("dump write");
             }
         }
-        println!(
-            "  {label}: {below} below (worst {worst:.2e} mm), {above} above; {} rescue solves",
-            st.rescues
-        );
+        println!("  {label}: {below} below (worst {worst:.2e} mm), {above} above",);
         if window.is_some() {
             println!("  {label}: {win_bad} windowed drops wrong");
         }
@@ -379,6 +377,12 @@ fn main() {
     }
     let (cols, rows) = if q { (150, 40) } else { (500, 120) };
     measure(
+        "synthetic 5 000 faces, most analytic (S2 tiles)",
+        &tiled(25, false),
+        cols,
+        rows,
+    );
+    measure(
         "synthetic 5 000 faces, B-spline, rough (S2 tiles)",
         &tiled(25, true),
         cols,
@@ -403,6 +407,7 @@ fn main() {
     let mut files = Vec::new();
     step_files(Path::new(&dir), &mut files);
     let mut free: Vec<(usize, String, BrepBody)> = Vec::new();
+    let mut analytic: Vec<(String, BrepBody)> = Vec::new();
     for f in &files {
         let Ok(src) = std::fs::read(f) else { continue };
         let Ok(m) = fluut_io_step::parse(&src) else {
@@ -424,12 +429,24 @@ fn main() {
                 .iter()
                 .filter(|s| matches!(s, Surface::BSpline(_)))
                 .count();
-            if n > 0 {
+            if n == 0 {
+                analytic.push((format!("{name}#{k}"), mb.body));
+            } else {
                 free.push((n, format!("{name}#{k}"), mb.body));
             }
         }
     }
     free.sort_by_key(|f| std::cmp::Reverse(f.0));
+    // `DB_CORPUS=<n>`: also the n bodies with the most faces and no
+    // B-spline.
+    let most = std::env::var("DB_CORPUS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    analytic.sort_by_key(|f| std::cmp::Reverse(f.1.faces.len()));
+    for (name, body) in analytic.iter().take(most) {
+        measure(name, body, cols / 2, rows);
+    }
     println!("corpus bodies with B-spline faces: {}", free.len());
     for (n, name, body) in free.iter().take(2) {
         measure(

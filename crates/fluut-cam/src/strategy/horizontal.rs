@@ -13,7 +13,7 @@
 //! the axial stock with offset rings (outside in) or a raster, as
 //! `pocket_2d`, and linked with the 2-D linker.
 
-use super::contour::{lift, places, waterline_grow};
+use super::contour::{lift, places, pocket_missed, waterline_grow};
 use crate::drive::{areas, flat_region, is_horizontal_plane};
 use crate::follow::{setup, setup_off};
 use crate::layout::{layout_even, layout_fixed};
@@ -23,7 +23,7 @@ use crate::path2::Path2;
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use crate::scallop::is_mesh;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
-use crate::waterline::Waterline;
+use crate::waterline::{Closely, Waterline};
 use fluut_geom::{Point2, Point3, Surface, Vec2};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
@@ -115,8 +115,10 @@ impl ToolpathType for Horizontal {
             ));
         }
         let region = st.region(input, waterline_grow(&st, input))?;
-        // Steps: the seed lines, the flats' levels, then the linking.
-        let steps = input.steps(Waterline::seed_lines(&region, 0.5 * r) + flats.len() as u64 + 1);
+        // Steps: the seed lines, the flats' levels, the search for what the
+        // lines miss at each, then the linking.
+        let levels = 2 * flats.len() as u64;
+        let steps = input.steps(Waterline::seed_lines(&region, 0.5 * r) + levels + 1);
         let wl = Waterline::new(&st.q, &region, tol, 0.5 * r, 0.5 * r, Some(&steps));
         let climb = hz.direction == CutDirection::Climb;
         let turn = if climb { Turn::Left } else { Turn::Right };
@@ -124,37 +126,78 @@ impl ToolpathType for Horizontal {
         let mut safe: Vec<Region2> = Vec::new();
         let mut cuts: Vec<Cut> = Vec::new();
         let mut prev_end: Option<Point2> = None;
-        // Where the tool may go at each flat, and places on outlines that are
-        // not whole: nothing is known of an area with one.
+        // A flat whose edges do not close is left out: a gap can be in the
+        // foot of an island.
+        let mut open: Vec<Point3> = Vec::new();
         let regions: Vec<Region2> = flats
             .iter()
             .map(|(_, parts)| {
                 parts.iter().fold(Region2::empty(), |flat, part| {
-                    let (f, _) =
-                        flat_region(part.body, &part.faces, tol / 4.0, g.tol_model().max(1e-5));
-                    if flat.is_empty() { f } else { flat.union(&f) }
+                    match flat_region(part.body, &part.faces, tol / 4.0, g.tol_model().max(1e-5)) {
+                        Ok((f, _)) if flat.is_empty() => f,
+                        Ok((f, _)) => flat.union(&f),
+                        Err(at) => {
+                            open.push(at);
+                            flat
+                        }
+                    }
                 })
             })
             .collect();
-        let find = |wl: &Waterline, at: &[usize], stl: f64| -> Vec<(Vec<Region2>, Vec<Point3>)> {
+        // Where the tool stays on each flat.
+        let inner: Vec<Region2> = regions
+            .iter()
+            .map(|f| f.offset(-r).intersect(&region))
+            .collect();
+        let closely = Closely {
+            bumps: true,
+            beside: r / 32.0,
+            alone: r / 32.0,
+        };
+        let find = |wl: &Waterline, at: &[usize], stl: f64| -> Vec<Areas> {
             let zs: Vec<f64> = at.iter().map(|&i| flats[i].0 + stl).collect();
             let walls = wl.levels(&zs);
             at.iter()
                 .zip(zs)
                 .zip(walls)
                 .map(|((&i, z), walls)| {
-                    let reach = wl.reach(&walls, z);
+                    let mut walls = [walls];
+                    let unsure = wl.seek(&[z], &mut walls, &inner[i], closely, 1);
+                    let reach = wl.reach(&walls[0], z);
                     let mut lost: Vec<Point2> = Vec::new();
                     if reach.region.is_empty() {
                         lost.extend(reach.places());
                     }
-                    let mut good = areas(&regions[i].offset(-r).intersect(&reach.region));
+                    let mut good = areas(&inner[i].intersect(&reach.region));
                     good.retain(|a| {
-                        let bad = (reach.broken_in(a, tol)).or_else(|| wl.material_in(a, z));
+                        let bump = || {
+                            let near = |p: Point2| {
+                                a.contains(p) != Inside::Out || a.boundary_distance(p) <= tol
+                            };
+                            unsure.iter().find(|s| s.bump && near(s.p)).map(|s| s.p)
+                        };
+                        let bad = (reach.broken_in(a, tol))
+                            .or_else(bump)
+                            .or_else(|| wl.material_in(a, z));
                         lost.extend(bad);
                         bad.is_none()
                     });
-                    (good, lost.iter().map(|p| lift(*p, flats[i].0)).collect())
+                    let mut missed: Vec<Point2> = (unsure.iter())
+                        .filter(|s| !s.bump && !good.iter().any(|a| a.contains(s.p) != Inside::Out))
+                        .map(|s| s.p)
+                        .collect();
+                    missed.extend(
+                        areas(&inner[i])
+                            .iter()
+                            .filter_map(|a| wl.room_left(a, z, &good, &[&lost, &missed]))
+                            .collect::<Vec<_>>(),
+                    );
+                    let at = |v: Vec<Point2>| v.iter().map(|p| lift(*p, flats[i].0)).collect();
+                    Areas {
+                        good,
+                        lost: at(lost),
+                        missed: at(missed),
+                    }
                 })
                 .collect()
         };
@@ -167,7 +210,7 @@ impl ToolpathType for Horizontal {
             let again: Vec<usize> = all
                 .iter()
                 .copied()
-                .filter(|&i| !found[i].1.is_empty())
+                .filter(|&i| !found[i].lost.is_empty())
                 .collect();
             if again.is_empty() {
                 break;
@@ -175,17 +218,19 @@ impl ToolpathType for Horizontal {
             let off = setup_off(input, "horizontal", k * tol)?;
             let wl = Waterline::new(&off.q, &region, tol, 0.5 * r, 0.5 * r, Some(&steps));
             for (i, new) in again.iter().zip(find(&wl, &again, stl + k * tol)) {
-                if new.1.is_empty() {
+                if new.lost.is_empty() {
                     found[*i] = new;
                 }
             }
         }
         let mut left_out: Vec<Point3> = Vec::new();
-        for ((z, _), (good, lost)) in flats.iter().zip(found) {
+        let mut missed: Vec<Point3> = Vec::new();
+        for ((z, _), found) in flats.iter().zip(found) {
             steps.check();
             let zc = z + axial;
-            left_out.extend(lost);
-            for a in good {
+            left_out.extend(found.lost);
+            missed.extend(found.missed);
+            for a in found.good {
                 let ai = safe.len();
                 let mut paths: Vec<Path2> = match hz.pattern {
                     Pattern::Offset => offset_rings(&a, stepover, tol, input.monitor)
@@ -222,6 +267,16 @@ impl ToolpathType for Horizontal {
         }
         let p = &st.params;
         let mut diags = std::mem::take(&mut st.diags);
+        if !open.is_empty() {
+            diags.push(Diagnostic::warning(
+                "cam.horizontal.flat_open",
+                format!(
+                    "the edges of a flat do not close, so what stands on it is not known, and it \
+                     is left out: {}",
+                    places(&open)
+                ),
+            ));
+        }
         if !left_out.is_empty() {
             diags.push(Diagnostic::warning(
                 "cam.horizontal.outline_lost",
@@ -232,6 +287,7 @@ impl ToolpathType for Horizontal {
                 ),
             ));
         }
+        diags.extend(pocket_missed("horizontal", &missed));
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(h.top),
@@ -260,6 +316,17 @@ impl ToolpathType for Horizontal {
     }
 }
 
+/// What there is to cut of a flat.
+struct Areas {
+    /// Where the middle of the tool may go.
+    good: Vec<Region2>,
+    /// Places on outlines that are not whole, or where the outlines are
+    /// wrong: nothing is known of an area with one, and it is left out.
+    lost: Vec<Point3>,
+    /// Places with room for the tool that are not in an area.
+    missed: Vec<Point3>,
+}
+
 /// Faces of one body that make up a flat or a part of one: one face of an
 /// exact body, or triangles of a mesh.
 struct Part<'a> {
@@ -277,7 +344,11 @@ fn add_flat<'a>(
     faces: &[u32],
 ) {
     let i = match flats.iter().position(|(fz, _)| (fz - z).abs() <= ztol) {
-        Some(i) => i,
+        // At the higher of the two: neither is cut into, nor taken for a wall.
+        Some(i) => {
+            flats[i].0 = flats[i].0.max(z);
+            i
+        }
         None => {
             flats.push((z, Vec::new()));
             flats.len() - 1

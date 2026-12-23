@@ -140,6 +140,145 @@ impl Prism {
     }
 }
 
+/// The block (0, 0, 0) to (60, 45, 4), body `b-0`, with the convex outline
+/// `ring` (counter-clockwise) raised out of its top by `h`, or sunk into it
+/// where `h` is below 0. Face 5 is the top, whose hole the outline is; the
+/// outline's first edge in the top starts `gap` late, as in a faulty file.
+pub fn embossed(ring: &[[f64; 2]], h: f64, gap: f64) -> SetupGeometry {
+    let mut b = Builder::new("b-0");
+    let p = |v: [f64; 2], z: f64| Point3::new(v[0], v[1], z);
+    let edge = |b: &mut Builder, p: Point3, q: Point3| {
+        let (c, r) = line(p, q).unwrap();
+        b.edge(Some(c), r, p)
+    };
+    let face = |b: &mut Builder, pts: [Point3; 3], loops: &[Vec<(u32, bool)>]| {
+        let x = pts[1] - pts[0];
+        let f = Frame::new(pts[0], x.cross(pts[2] - pts[1]), x).unwrap();
+        b.face(Surface::plane(f), true, loops);
+    };
+    let out = [[0.0, 0.0], [60.0, 0.0], [60.0, 45.0], [0.0, 45.0]];
+    let around = |b: &mut Builder, ring: &[[f64; 2]], z: f64| {
+        let n = ring.len();
+        (0..n)
+            .map(|i| edge(b, p(ring[i], z), p(ring[(i + 1) % n], z)))
+            .collect::<Vec<u32>>()
+    };
+    let low = around(&mut b, &out, 0.0);
+    let top = around(&mut b, &out, 4.0);
+    let up: Vec<u32> = (out.iter())
+        .map(|&v| edge(&mut b, p(v, 0.0), p(v, 4.0)))
+        .collect();
+    let rev = |e: &[u32]| e.iter().rev().map(|&e| (e, false)).collect::<Vec<_>>();
+    let fwd = |e: &[u32]| e.iter().map(|&e| (e, true)).collect::<Vec<_>>();
+    face(
+        &mut b,
+        [p(out[2], 0.0), p(out[1], 0.0), p(out[0], 0.0)],
+        &[rev(&low)],
+    );
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        face(
+            &mut b,
+            [p(out[i], 0.0), p(out[j], 0.0), p(out[j], 4.0)],
+            &[vec![
+                (low[i], true),
+                (up[j], true),
+                (top[i], false),
+                (up[i], false),
+            ]],
+        );
+    }
+    let n = ring.len();
+    let foot = around(&mut b, ring, 4.0);
+    let mut hole = rev(&foot);
+    if gap > 0.0 {
+        let (a, c) = (p(ring[0], 4.0), p(ring[1], 4.0));
+        let late = a + (c - a) * (gap / a.distance(c));
+        hole[n - 1] = (edge(&mut b, late, c), false);
+    }
+    let flat = |z: f64| [p(ring[0], z), p(ring[1], z), p(ring[2], z)];
+    face(&mut b, flat(4.0), &[fwd(&top), hole]);
+    let cap = around(&mut b, ring, 4.0 + h);
+    face(&mut b, flat(4.0 + h), &[fwd(&cap)]);
+    let side: Vec<u32> = (ring.iter())
+        .map(|&v| edge(&mut b, p(v, 4.0), p(v, 4.0 + h)))
+        .collect();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        face(
+            &mut b,
+            [p(ring[i], 4.0), p(ring[j], 4.0), p(ring[j], 4.0 + h)],
+            &[vec![
+                (foot[i], true),
+                (side[j], true),
+                (cap[i], false),
+                (side[i], false),
+            ]],
+        );
+    }
+    SetupGeometry {
+        bodies: vec![SetupBody {
+            id: "b-0".into(),
+            geom: BodyGeom::Brep(b.build()),
+        }],
+    }
+}
+
+/// The block (0, 0, 0) to (`w`, `d`, …), body `b-s`, whose top rises along X
+/// from `h` at `slope`.
+pub fn sloped(w: f64, d: f64, h: f64, slope: f64) -> SetupBody {
+    let mut b = Builder::new("b-s");
+    let top = |x: f64| h + slope * x;
+    let at = |x: f64, y: f64, up: bool| Point3::new(x, y, if up { top(x) } else { 0.0 });
+    let xy = [[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]];
+    let edge = |b: &mut Builder, p: Point3, q: Point3| {
+        let (c, r) = line(p, q).unwrap();
+        b.edge(Some(c), r, p)
+    };
+    let ring = |b: &mut Builder, up: bool| {
+        (0..4)
+            .map(|i| {
+                let (u, v) = (xy[i], xy[(i + 1) % 4]);
+                edge(b, at(u[0], u[1], up), at(v[0], v[1], up))
+            })
+            .collect::<Vec<u32>>()
+    };
+    let (low, high) = (ring(&mut b, false), ring(&mut b, true));
+    let up: Vec<u32> = (xy.iter())
+        .map(|v| edge(&mut b, at(v[0], v[1], false), at(v[0], v[1], true)))
+        .collect();
+    let mut face = |p: [Point3; 3], l: Vec<(u32, bool)>| {
+        let x = p[1] - p[0];
+        let f = Frame::new(p[0], x.cross(p[2] - p[1]), x).unwrap();
+        b.face(Surface::plane(f), true, &[l]);
+    };
+    let c = |i: usize, up: bool| at(xy[i][0], xy[i][1], up);
+    face(
+        [c(2, false), c(1, false), c(0, false)],
+        low.iter().rev().map(|&e| (e, false)).collect(),
+    );
+    face(
+        [c(0, true), c(1, true), c(2, true)],
+        high.iter().map(|&e| (e, true)).collect(),
+    );
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        face(
+            [c(i, false), c(j, false), c(j, true)],
+            vec![
+                (low[i], true),
+                (up[j], true),
+                (high[i], false),
+                (up[i], false),
+            ],
+        );
+    }
+    SetupBody {
+        id: "b-s".into(),
+        geom: BodyGeom::Brep(b.build()),
+    }
+}
+
 /// A part of prisms; body `b-<i>` is prism `i`.
 #[derive(Clone, Debug)]
 pub struct Prisms(pub Vec<Prism>);
@@ -179,6 +318,42 @@ impl Prisms {
             .fold(f64::NEG_INFINITY, f64::max)
     }
 
+    /// How far such a tool with its tip at `p` is in the part, up or
+    /// sideways, whichever is the shorter way out: what a tool does to a bump
+    /// lower than its corner radius. Over 0 when it is in the part.
+    pub fn gouge(&self, p: Point3, r: f64, corner: f64) -> f64 {
+        (self.0.iter())
+            .map(|b| {
+                let d = b.distance(p.x(), p.y());
+                let e = (d - (r - corner)).max(0.0);
+                if b.top <= p.z() || d >= r {
+                    return b.top.min(p.z()) - p.z();
+                }
+                let under = corner - (corner * corner - e * e).max(0.0).sqrt();
+                let up = b.top - p.z() - under;
+                let h = (corner - (b.top - p.z())).max(0.0);
+                up.min(r - corner + (corner * corner - h * h).max(0.0).sqrt() - d)
+            })
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// As [`Prisms::deepest`], by [`Prisms::gouge`].
+    pub fn worst_gouge(
+        &self,
+        res: &Generated,
+        r: f64,
+        corner: f64,
+    ) -> (f64, Option<(Motion, Point3)>) {
+        let mut worst = (f64::NEG_INFINITY, None);
+        along(res, |p, m| {
+            let deep = self.gouge(p, r, corner);
+            if deep > worst.0 {
+                worst = (deep, Some((m, p)));
+            }
+        });
+        worst
+    }
+
     /// The deepest that such a tool goes into the part along the moves of
     /// `res`, the motion it does so on, and where.
     pub fn deepest(&self, res: &Generated, r: f64, corner: f64) -> (f64, Option<(Motion, Point3)>) {
@@ -190,5 +365,39 @@ impl Prisms {
             }
         });
         worst
+    }
+}
+
+/// The cuts of a toolpath at one Z.
+pub struct Cuts(Vec<(Point3, Point3)>);
+
+impl Cuts {
+    pub fn at(r: &Generated, z: f64) -> Cuts {
+        Cuts(
+            r.result
+                .segments()
+                .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Cut))
+                .flat_map(|s| fluut_path::linearize(s, 1e-3))
+                .map(|l| (l.start().unwrap().xyz, l.end().unwrap().xyz))
+                .filter(|(a, b)| (a.z() - z).abs() < 1e-6 && (b.z() - z).abs() < 1e-6)
+                .collect(),
+        )
+    }
+
+    /// How far `p` is from them.
+    pub fn distance(&self, p: [f64; 2]) -> f64 {
+        (self.0.iter())
+            .map(|(a, b)| {
+                let (dx, dy) = (b.x() - a.x(), b.y() - a.y());
+                let (px, py) = (p[0] - a.x(), p[1] - a.y());
+                let l2 = dx * dx + dy * dy;
+                let t = if l2 > 0.0 {
+                    ((px * dx + py * dy) / l2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                libm::hypot(px - t * dx, py - t * dy)
+            })
+            .fold(f64::INFINITY, f64::min)
     }
 }

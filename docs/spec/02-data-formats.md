@@ -287,7 +287,8 @@ declare and the old one did are removed, after the window names them; every othe
 Travel limits and the rotary `centre` are machine coordinates of the **spindle gauge line**, the
 point where a tool of zero length would have its tip, as the soft limits of most controls. Tool
 length compensation moves the tip below the gauge line by the tool's gauge length (§2.4); it does
-not change the limits.
+not change the limits. Posting compares the program with them (D08 §7, #163): it refuses what no
+place of the work zero can hold, and warns where it depends on that place or on the tool.
 
 ## 2.4 Tool library
 

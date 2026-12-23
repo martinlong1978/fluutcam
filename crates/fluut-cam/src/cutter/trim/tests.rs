@@ -288,3 +288,163 @@ fn domain_loops_wind_once_round_the_face() {
     }
     assert!(inside > 1000 && outside > 50, "{inside} {outside}");
 }
+
+/// Beside coarse polylines the edges decide: `may_hold` agrees with a trim
+/// from edge points a thousand times closer, on both sides of the edges.
+#[test]
+fn beside_the_polylines_the_edges_decide() {
+    let sphere = Surface::sphere(Frame::world_xy(), 5.0).unwrap();
+    let mut bodies = vec![crate::cutter::synth::tiled(3, true)];
+    for same in [true, false] {
+        // A disc with a hole, a cap, and a notched plate of a round edge and
+        // straight ones, with convex and reflex corners.
+        let ring = |b: &mut Builder, r: f64, z: f64, on: bool| {
+            let f = Frame::new(
+                Point3::new(0.0, 0.0, z),
+                Vec3::new(0.0, 0.0, 1.0),
+                Vec3::new(1.0, 0.0, 0.0),
+            )
+            .unwrap();
+            let c = Curve3::circle(f, r).unwrap();
+            let p = c.eval(0.0);
+            vec![(b.edge(Some(c), iv(0.0, TAU), p), on)]
+        };
+        let mut b = Builder::new("disc");
+        let (outer, hole) = (ring(&mut b, 6.0, 0.0, same), ring(&mut b, 2.0, 0.0, !same));
+        b.face(Surface::plane(Frame::world_xy()), same, &[outer, hole]);
+        bodies.push(b.build());
+        let mut b = Builder::new("cap");
+        let rim = ring(&mut b, 4.0, 3.0, same);
+        b.face(sphere.clone(), same, &[rim]);
+        bodies.push(b.build());
+        let mut b = Builder::new("notched");
+        let c = Curve3::circle(Frame::world_xy(), 6.0).unwrap();
+        let arc = b.edge(Some(c), iv(0.0, 1.5 * PI), Point3::new(6.0, 0.0, 0.0));
+        let mut sides = vec![(arc, same)];
+        for (p, q) in [
+            (Point3::new(0.0, -6.0, 0.0), Point3::new(0.5, 0.5, 0.0)),
+            (Point3::new(0.5, 0.5, 0.0), Point3::new(6.0, 0.0, 0.0)),
+        ] {
+            let d = q - p;
+            let l = Curve3::line(p, UnitVec3::new(d).unwrap());
+            sides.push((b.edge(Some(l), iv(0.0, d.length()), p), same));
+        }
+        if !same {
+            sides.reverse();
+        }
+        b.face(Surface::plane(Frame::world_xy()), same, &[sides]);
+        bodies.push(b.build());
+    }
+    let mut rng = crate::cutter::synth::Lcg(153);
+    let (mut taken, mut left_out) = (0, 0);
+    for body in &bodies {
+        for f in 0..body.faces.len() as u32 {
+            let s = &body.surfaces[body.faces[f as usize].surface as usize];
+            let coarse = Trim::build(body, f, 1e-2).unwrap();
+            let fine = Trim::build(body, f, 1e-5).unwrap();
+            let pts: Vec<(f64, f64)> = fine.loops_uv().concat();
+            for _ in 0..400 {
+                let (u, v) = pts[(rng.uniform() * pts.len() as f64) as usize];
+                let d = s.derivs(u, v);
+                let mut off = |l: f64| 0.02 * (rng.uniform() - 0.5) / l.max(1e-3);
+                let (u, v) = (u + off(d.su.length()), v + off(d.sv.length()));
+                if let Surface::BSpline(b) = s
+                    && !(b.domain().u.contains(u) && b.domain().v.contains(v))
+                {
+                    // The surface ends there: no point of it is outside.
+                    continue;
+                }
+                let (h, k) = (1e-4 / d.su.length(), 1e-4 / d.sv.length());
+                let is = fine.contains(u, v);
+                let beside = [(h, 0.0), (-h, 0.0), (0.0, k), (0.0, -k)];
+                if coarse.contains(u, v)
+                    || beside.iter().any(|x| fine.contains(u + x.0, v + x.1) != is)
+                {
+                    continue;
+                }
+                *if is { &mut taken } else { &mut left_out } += 1;
+                assert_eq!(
+                    coarse.may_hold(s, u, v),
+                    is,
+                    "{} face {f} at ({u}, {v})",
+                    body.name
+                );
+            }
+        }
+    }
+    assert!(taken > 300 && left_out > 1000, "{taken} {left_out}");
+}
+
+/// The points of a small circle round a pole are up to a quarter turn apart,
+/// and the search for the next one can step over the pole.
+#[test]
+fn sphere_with_a_very_small_hole_at_the_pole() {
+    for r in [0.2516631904966889, 5.0, 40.0] {
+        for hole in [5e-4, 8e-4, 2e-3, 1e-2, 0.1] {
+            let s = Surface::sphere(Frame::world_xy(), r).unwrap();
+            for sign in [-1.0, 1.0] {
+                let v = FRAC_PI_2 - hole / r;
+                let band = if sign < 0.0 { iv(-v, -0.1) } else { iv(0.1, v) };
+                let mut b = Builder::new("ball with a hole");
+                b.patch(s.clone(), UvBox::new(iv(0.0, TAU), band));
+                let t = Trim::build(&b.build(), 0, 0.001).unwrap();
+                for i in 0..60 {
+                    let (u, w) = (0.1 * f64::from(i) + 0.05, f64::from(i % 10) / 10.0);
+                    let v = band.at(0.05 + 0.9 * w);
+                    assert!(t.contains(u, v), "{r} {hole} {sign}: ({u}, {v})");
+                    assert!(!t.contains(u, -v), "{r} {hole} {sign}: ({u}, {v})");
+                }
+            }
+        }
+    }
+}
+
+/// A thin tube that leans, swept along a line, with its seam on the side it
+/// leans to: a coarse search over both its parameters ends exactly opposite.
+#[test]
+fn leaning_thin_tubes_have_their_own_trims() {
+    let mut rng = crate::cutter::synth::Lcg(35);
+    for k in 0..300 {
+        let mut at = |lo: f64, hi: f64| lo + (hi - lo) * rng.uniform();
+        let r = 0.02 * libm::pow(100.0, at(0.0, 1.0));
+        let c = Curve3::circle(Frame::world_xy(), r).unwrap();
+        let dir = UnitVec3::new(Vec3::new(at(-0.6, 0.6), 0.0, 1.0)).unwrap();
+        let s = Surface::extrusion(c.clone(), dir);
+        let h = at(0.1, 4.0);
+        let u = iv(0.0, TAU);
+        let mut b = Builder::new("tube");
+        let rim = |b: &mut Builder, z: f64| {
+            let f = Frame::new(
+                Point3::new(0.0, 0.0, 0.0) + dir.get() * z,
+                Vec3::new(0.0, 0.0, 1.0),
+                Vec3::new(1.0, 0.0, 0.0),
+            )
+            .unwrap();
+            let c = Curve3::circle(f, r).unwrap();
+            let p = c.eval(u.lo);
+            b.edge(Some(c), u, p)
+        };
+        let (low, high) = (rim(&mut b, -h), rim(&mut b, h));
+        let p = c.eval(u.lo) + dir.get() * -h;
+        let seam = b.edge(Some(Curve3::line(p, dir)), iv(0.0, 2.0 * h), p);
+        b.face(
+            s,
+            true,
+            &[vec![
+                (low, true),
+                (seam, true),
+                (high, false),
+                (seam, false),
+            ]],
+        );
+        let t = Trim::build(&b.build(), 0, 0.001).unwrap();
+        for i in 0..40 {
+            let (u, v) = (at(0.0, TAU), at(-0.95, 0.95) * h);
+            assert!(t.contains(u, v), "{k} {i}: ({u}, {v}), r {r}, h {h}");
+            assert!(
+                !t.contains(u, v + 2.0 * h * v.signum()),
+                "{k} {i}: ({u}, {v})"
+            );
+        }
+    }
+}

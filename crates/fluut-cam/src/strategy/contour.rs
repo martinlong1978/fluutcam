@@ -19,7 +19,7 @@ use crate::monitor::{Share, Steps};
 use crate::moves::finish;
 use crate::surface::SurfaceQuery;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
-use crate::waterline::{WPoint, Waterline};
+use crate::waterline::{self, Closely, WPoint, Waterline};
 use fluut_geom::{Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
@@ -58,6 +58,7 @@ impl ToolpathType for Contour {
             runs,
             cut_short,
             stops,
+            missed,
             outlines,
         } = settings.runs(&st, input, &wl, &steps);
         let mut diags = std::mem::take(&mut st.diags);
@@ -65,6 +66,7 @@ impl ToolpathType for Contour {
             diags.push(loop_open());
         }
         diags.extend(outline_lost("contour", &stops));
+        diags.extend(pocket_missed("contour", &missed));
         if runs.is_empty() {
             diags.push(Diagnostic::warning(
                 "cam.contour.empty",
@@ -153,6 +155,9 @@ pub(crate) struct LevelRuns {
     /// Where the trace of a contour stopped inside the region
     /// (`cam.contour.outline_lost`).
     pub stops: Vec<Point3>,
+    /// Where the tool has room and no contour goes round it
+    /// (`cam.contour.pocket_missed`).
+    pub missed: Vec<Point3>,
     pub outlines: Outlines,
 }
 
@@ -174,6 +179,21 @@ pub(crate) fn outline_lost(ty: &str, stops: &[Point3]) -> Option<Diagnostic> {
                 "the outline of the walls could not be followed all round; the passes stop, and \
                  what is beyond may be left uncut: {}",
                 places(stops)
+            ),
+        )
+    })
+}
+
+/// `cam.<ty>.pocket_missed` (D15b §5.1), when there is room for the tool at
+/// any place that the contours take for material.
+pub(crate) fn pocket_missed(ty: &str, at: &[Point3]) -> Option<Diagnostic> {
+    (!at.is_empty()).then(|| {
+        Diagnostic::warning(
+            &format!("cam.{ty}.pocket_missed"),
+            format!(
+                "a pocket hardly wider than the tool is left uncut, since the way round it could \
+                 not be found: {}",
+                places(at)
             ),
         )
     })
@@ -213,7 +233,8 @@ pub(crate) fn waterline<'a>(
     Waterline::new(&st.q, region, tol, 0.5 * r, 0.5 * r, Some(steps))
 }
 
-/// The steps of a waterline type: the seed lines, the levels, those a
+/// The steps of a waterline type: the seed lines, the levels, the search for
+/// what the lines miss at them, the levels a
 /// scallop height may add ([`Levels::added_steps`]) and the linking.
 pub(crate) fn waterline_steps<'a>(
     st: &Setup,
@@ -224,7 +245,7 @@ pub(crate) fn waterline_steps<'a>(
     let r = input.tool.radius();
     let zs = levels.zs(st);
     let n = Waterline::seed_lines(region, 0.5 * r)
-        + zs.len() as u64
+        + 2 * zs.len() as u64
         + levels.added_steps(st, input, &zs)
         + 1;
     Steps::new(input.monitor, 0, n)
@@ -290,6 +311,26 @@ pub(crate) fn link_runs(
         result,
         diagnostics: tag(diags, input.toolpath),
     })
+}
+
+/// Adds the contours of the pockets the seed lines stepped over at the
+/// levels `zs`; the places of those that have none. `units` of the steps are
+/// for it.
+fn pockets(
+    wl: &Waterline,
+    zs: &[f64],
+    cs: &mut [Vec<waterline::Contour>],
+    units: u64,
+) -> Vec<Point3> {
+    let r = wl.q.radius();
+    let how = Closely {
+        bumps: false,
+        beside: 0.125 * r,
+        alone: 0.125 * r,
+    };
+    (wl.seek(zs, cs, wl.region, how, units).iter())
+        .map(|s| lift(s.p, zs[s.level]))
+        .collect()
 }
 
 /// Waterline settings: `contour`, or the steep part of
@@ -397,9 +438,11 @@ impl Levels {
     ) -> LevelRuns {
         let tol = st.params.passes.machining_tolerance;
         let zs = self.zs(st);
+        let mut contours = wl.levels(&zs);
+        let mut missed = pockets(wl, &zs, &mut contours, zs.len() as u64);
         let mut traced: Vec<Traced> = zs
             .iter()
-            .zip(wl.levels(&zs))
+            .zip(contours)
             .map(|(&z, contours)| Traced {
                 z,
                 contours,
@@ -420,6 +463,14 @@ impl Levels {
                 self.refine(&refine, &w[0], &w[1], GAP, &mut added);
             }
             share.finish();
+            let zs: Vec<f64> = added.iter().map(|t| t.z).collect();
+            let mut contours: Vec<_> = (added.iter_mut())
+                .map(|t| std::mem::take(&mut t.contours))
+                .collect();
+            missed.extend(pockets(wl, &zs, &mut contours, 0));
+            for (t, c) in added.iter_mut().zip(contours) {
+                t.contours = c;
+            }
             traced.extend(added);
             traced.sort_by(|a, b| b.z.total_cmp(&a.z));
         }
@@ -483,6 +534,7 @@ impl Levels {
             runs: order(groups, self.order, traced.len()),
             cut_short,
             stops,
+            missed,
             outlines,
         }
     }

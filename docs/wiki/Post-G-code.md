@@ -122,6 +122,8 @@ A program with several Setups does not stop between them, unless a Setup ends or
 
 **To change fixtures by hand** between two Setups, add a Manual NC toolpath of the kind **Stop** at the end of the first or at the start of the second. Without a stop you get the warning `setup.fixtures.change` when the clamps or vises are not the same, because the program leaves no time for it. The tool then goes over the fixtures of both. At a stop at the start of the second Setup the tool is already up, and the part has turned if the Setup turns it.
 
+**The travel of the machine.** Before it writes a program, the post compares every height, the depths, and X and Y with the travel of the machine, and refuses a program that no work zero can hold ([Travel: what is checked](Machines-and-Posts#travel-what-is-checked)).
+
 **The post stops** when the part would turn into a fixture that stands on the table (`setup.fixtures.turn`). The message says which stop to add. Or make a program for each Setup.
 
 The way to the first Setup of a program starts wherever the tool is. Move the tool above the fixtures before you start.

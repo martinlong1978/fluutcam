@@ -138,6 +138,11 @@ box reaches the footprint; local minima of `d` within a sample spacing of the ri
 so that a curve grazing the footprint is not missed; rim crossings use false position. The
 spike includes the range ends instead of relying on §4.1.
 
+**Edges near the rim (2026-12-23, #153).** The half chord of a line that a tool only grazes is
+measured from the line's point nearest the axis; from the line's origin it was lost in rounding.
+A dip of a curve into the footprint is also looked for between an end and the first sample, and so
+is the opposite, an edge that leaves the footprint between two samples that are both inside.
+
 ### 4.3 Face interior (2-D)
 
 Maximise `F(u,v) = S(u,v)·a − h(d(S(u,v)))` over the face, interior points only (boundary maxima
@@ -180,8 +185,8 @@ emitting a gouging point [S 04 §4.2.4].
   part (`d ≤ R − r`, where `G` is singular). Solved as a stationary point of `z − ε·d²` with a
   tiny ε, so that a horizontal ridge (singular Hessian of z) gives its point nearest the axis.
 - *Any face point is a valid answer.* Every candidate is a real point p of the face in the
-  footprint, scored `τ = p_z − h(d(p))`. A solver can therefore miss a contact but never place
-  the tool too high, and extra candidates (both signs of the ball offset, minima of F) are
+  footprint, scored `τ = p_z − h(d(p))`. A solver can therefore miss a contact (then the tool is
+  too low: the reason for §4.5) but never place the tool too high, and extra candidates (both signs of the ball offset, minima of F) are
   harmless. Closed forms built: planes (all tools), ball on sphere and cylinder; the rest use
   Newton.
 - *Seeding (replaces 1 and 2 above).* Targets in the footprint (the axis point and two rings of
@@ -189,7 +194,7 @@ emitting a gouging point [S 04 §4.2.4].
   analytic faces the closed-form closest point to the target at the top of the primitive's box,
   retried from mid and bottom height if the projection does not converge; for B-spline patches
   the nearest of a 4 × 4 sample. Projections that do not converge are dropped. Newton runs from
-  the 3 candidates (projections and samples) with the highest `τ`, points outside the footprint
+  the candidate (projection or sample; the 3 best before #153) with the highest `τ`, points outside the footprint
   ranked down. Four seeding bugs found on the corpus show where this is fragile: a sample of the
   whole face misses small tools on large faces; a start at mid height lands on the underside of
   a horizontal cone; a start on the vertical side of a torus fillet is singular for the
@@ -197,8 +202,8 @@ emitting a gouging point [S 04 §4.2.4].
   0.3–30 mm before it was fixed ([S2 report](../plan/spikes/s2-cutter-queries.md) §3).
 - *Non-convergence is normal.* About half of all Newton runs do not converge, because most
   candidate primitives have no interior contact (it is on an edge). Non-convergence alone
-  therefore cannot raise `NoConvergence`; the rule is suspended until a test separating "no
-  interior contact" from "missed contact" exists (CH-12).
+  therefore cannot raise `NoConvergence`. Until #153 such a face was left out without a word;
+  the test that separates "no interior contact" from "missed contact" is now §4.5 (CH-12).
 
 **M6 (2026-11-01).** Flat and bull tools on the outside of a sphere now have a closed form:
 the sphere grown by r touches the flat disc of radius R − r. The numeric seeding missed the
@@ -228,12 +233,80 @@ reference. Exact edge geometry near the boundary (or p-curves, M4) removes this.
 edge curve lies off its face (a model gap, S1 §1), the highest face point near the boundary
 can be above the edge, and the drop misses by up to the gap (2.8e-5 mm seen).
 
-**Drop misses (2026-11-12,** [plan](../plan/2026-11-12-drop-misses.md)**).** Where a B-spline face is nearly level at a contact on a flat tool's rim, or on a bull-nose's corner just beyond its flat (beside a bump whose top is just outside), the contact map's `(R − r)·∂n̂_xy` grows as `κ/|∇z|` and Newton fails from every start. Two climbs cover it: `rim_ascent` follows the curve `d = R` on the face (Newton on `d = R`, then Newton steps for `z` along the curve with the Lagrangian's Hessian) and `tip_ascent` climbs `z − h(d)`, smooth across the flat's edge. They start from a stationary point of the flat-bottom Newton beyond the flat (the bump's top), and, for a flat tool whose best contact is an edge or vertex on its rim, from the patch cells over that contact. Like every solver here they return real face points only.
+**Projection of the edges (2026-12-23, #153).** Three things put a part of a face outside its own
+trim, so that contacts there were thrown away: a search that stopped at the side of its box just
+across the seam from the point; a search on a B-spline that stopped at another nearest point, up to
+2.9 mm off; and loops that run round a whole sphere or a whole ring. A projected point farther from
+its edge point than ten chords (plus the model's own gap) is now looked for again, across the seam
+and then in the cells of the B-spline nearest to the point first. A sphere whose loop goes up and
+down its one seam is the whole sphere, not an empty lune: the direction of the loop decides. A search
+that steps over a pole is brought back to a latitude of the sphere. The parameters of a cone end at
+its apex, or a contact on its other half would count as the face's own highest place. A
+contact just outside a polyline, by no more than its chord, is held against the edges themselves
+(`Trim::may_hold`): it is on the face if it lies on the face's side of the nearest edge. Straight
+edges of a plane need no such question, as their polylines are exact. A contact just inside a
+polyline is still taken as on the face, so beside a hollow edge a drop can be too high by up to
+`chord × slope`, never too low.
+
+**Drop misses (2026-11-12,** [plan](../plan/2026-11-12-drop-misses.md)**).** Where a B-spline face is
+nearly level at a contact on a flat tool's rim, or on a bull-nose's corner just beyond its flat, the
+contact map's `(R − r)·∂n̂_xy` grows as `κ/|∇z|` and Newton fails from every start. Two climbs from
+chosen places covered it until #153. §4.5 finds these contacts too, so the climbs are gone.
 
 ### 4.4 Triangles (mesh bodies)
 
 Classic drop-cutter cases: triangle plane (closed form per tool), three edges (§4.2 line cases),
 three vertices (§4.1). Barycentric test for the plane contact.
+
+### 4.5 Proof that nothing is higher (2026-12-23, #153)
+
+A face solve starts Newton from a seed, and no seed need lead to the highest contact. Where Newton
+failed, the drop took the next best contact of the whole part, however far below. On a round bar
+with a slot, a flat tool of radius 0.5 mm beside the slot's edge came to rest on the lower side of
+the bar: the seed on the upper side did not converge, the slot's edge was outside the tool's small
+footprint, and no vertex was near. Nothing told the caller.
+
+So the seeds now only give a good first guess, and `cutter/proof.rs` proves it. After the search of
+§3, each face that was solved from seeds (and whose bound is over the best contact) is covered with
+cells in (u, v), first the pieces between the knots and their sub-boxes. A cell is let go when, over
+the whole cell,
+
+1. it is outside the footprint (exactly along one side of the cell, so that a tool a few
+   nanometres beside the straight side of a bar is seen to miss it in tens of cells, not thousands);
+2. no point of it can hold the tool more than 1e-7 mm above the best contact;
+3. no point of it can be a contact, because by its normals the tool's axis would have to be
+   elsewhere (`G` of §4.3 with the normal's cone); the highest point is then on the side of the cell
+   or on an edge, which others look at; or
+4. it does not meet the face's trim.
+
+Other cells are halved along the side that loosens the bounds more, each bound counted by how much
+of what it misses the way across the cell can make up. A cell whose middle holds the
+tool higher than the best contact raises it, and Newton runs from there.
+
+*The bounds.* All come from the point and the first derivatives at the cell's middle and a bound of
+the second derivatives over the cell: from the radii for cylinder, cone, sphere and torus, from the
+profile for swept surfaces, from the Bézier points for B-splines (`derivative_bounds`; the bounds of
+a small part of a patch are taken again as the cells get smaller). Near the contact itself bound 2
+only shrinks with the size of the cell, and thousands of cells would be needed. There the tool's
+profile is replaced by the paraboloid about the axis that touches it at the contact and lies below
+it everywhere (`Bowl`; `h` is convex in `d²`). Height minus paraboloid is a quadratic to third order,
+with its top at the contact, so a cell of a hundredth of the radius goes at once.
+
+*When it is not needed.* A plane, a ball on a sphere or cylinder and any tool on the outside of a
+sphere have closed forms. On the outside of a cylinder or cone `z − h(d)` is concave over the upper
+side, so a contact Newton found there is the only one. The proof still runs if the place is at the
+point of a cone, where the derivatives along the circles vanish and a false top can come out, or if
+the surface under the flat bottom is not level to 1e-8 mm over the tool's width. An upright cylinder
+or extrusion has no contact above its edges.
+
+*When it does not end.* After 40 000 cells the highest bound of what is left is the answer: the tool
+is then too high, not too low. It goes on with the highest bound first for the second half, so this
+is close. In the random test (§9) it has not happened in 3.9 million drops.
+
+*Not proven.* Offset surfaces and B-splines of a degree above 7 have no such derivative bounds; twice
+the largest of a grid of samples stands in for them. The turn of a B-spline surface at a crease is
+looked for at 12 places along it. The cells are held against the trim's polylines, so of a strip of
+the face outside them, at most a chord wide, only the edge and the contacts Newton finds are known.
 
 ## 5. Transitions between contacts
 
@@ -356,6 +429,8 @@ The targets are 2.3× and 16× away. The cost model is about 2 primitive solves 
 on short lines, 0.48 patch solves per drop): 54 µs per drop before the patch-solve change,
 46 µs after; a patch solve 51–57 µs before, 40 µs after.
 
+**2026-12-23 (#153):** the proof of §4.5 on every face solved from seeds. `drop_bench`, one thread, the least of 5 runs in turn with the version before: the mean time of a drop is 1.24 times as long on average, from 0.87 times (rough synthetic B-splines, flat 6, 34 to 29 µs) to 1.8 times (`sculpted` with 12 mm faces, ball 6, 47 to 84 µs); on a NIST body with free-form faces 1.0 to 1.4 times (10 to 20 µs). Newton runs per drop fall to about a quarter, as the richer seeds and the climbs are gone, and 10 to 80 proof cells per drop take their place. In the random test a proof takes about 55 cells. Finishing toolpaths take about as long as before (`finishing_bench`, one thread): `parallel` 0.5 to 1.6 times, the most on the sculpted model, and `contour` 0.65 to 1.1 times.
+
 ## 9. Tests
 
 - Brute-force reference: dense sampling of every primitive (10⁶ points) for τ; solver result
@@ -372,7 +447,16 @@ on short lines, 0.48 patch solves per drop): 54 µs per drop before the patch-so
 - Mesh vs B-rep: a fine tessellation of a B-rep part gives τ within chord error of the B-rep τ.
 - Transition: synthetic two-face cases with known kink positions.
 - Gouge property: for random q, no geometry point lies strictly inside the tool at τ (sampled).
+  **As built (#153):** `tests/drop_random.rs`. Random parts of every kind of surface, in every
+  direction and cut by parameter lines, often with a window, so that the points of a face are known
+  without the program's trims; random meshes; flat, ball and bull-nose tools of a radius from 0.0005
+  to 40 mm. The tool is set over a known point, most often where it would rest on just that point.
+  Each point gives a lower bound of the drop with no solver. The drop must also name a contact that
+  is on the part, at the height it gives. `DROP_RANDOM_CASES` sets the number of parts.
+  The solver before the proof, with 146 000 drops of this test: more than 0.01 mm too low in 12 of
+  1000 for tools under 0.5 mm, 5 for 0.5 to 1 mm and 3 for each band above (1 to 3, 3 to 6, 6 to
+  12, over 12 mm); on spheres 50 down to 19. Flat, ball and bull-nose tools were alike.
 
 ## 10. Challenges
 
-- CH-12 Free-form face contact convergence and seeding (deferred).
+- CH-12 Face contact convergence and seeding (resolved: §4.5).
