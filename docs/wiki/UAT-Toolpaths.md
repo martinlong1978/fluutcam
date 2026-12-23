@@ -731,19 +731,6 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** The simulation reports no gouge at any angle. The material under the leaning walls is left standing: the tool goes past the lowest edge that hangs over it, not in below it. The 3D pocket may show "part of a level is narrower than the tool, or lies under an overhang, and is left uncut".
 - [ ] Pass
 
-<<<<<<< HEAD
-### UAT-TP-67 Changes made during a calculation all hold
-
-- **Preconditions:** A project with a 3D toolpath that takes at least half a minute to calculate, a 2D pocket with no drive faces, and two tool library files outside the project folder.
-- **Steps:**
-  1. Start **Calculate all**. While it runs, pick a face for the pocket's drive faces, then a second face.
-  2. Add the first tool library, then the second.
-  3. Type a new X stock margin for the Setup, then a new Y margin.
-  4. Right-click the last toolpath and choose **Move up**, twice.
-  5. Wait for the calculation to end.
-  6. Press **Undo** once.
-- **Expected:** The window shows the changes only when the calculation ends. Then the pocket has both faces, both libraries are listed, both margins are as typed, and the toolpath has moved up one place: the status bar says "Not changed" because the list changed before the second move was made. **Undo** takes back one change only.
-=======
 ### UAT-TP-65 Progress of a long Parallel, Scallop and Spiral toolpath
 
 - **Preconditions:** A project with a large curved model and a 3-axis Setup. Add a Parallel, a Scallop and a Spiral toolpath, each with a ball tool, a stepover of 0.2 mm or less and a machining tolerance of 0.002 mm, so that each takes many seconds.
@@ -761,5 +748,17 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Select the Contour toolpath and click **Calculate selected**. Watch the progress bar until it ends.
   2. Do the same with the Trace toolpath.
 - **Expected:** The bar only moves forward, from 0% to its end, in both. It may move faster in one part than in another.
->>>>>>> origin/main
+- [ ] Pass
+
+### UAT-TP-67 Changes made during a calculation all hold
+
+- **Preconditions:** A project with a 3D toolpath that takes at least half a minute to calculate, a 2D pocket with no drive faces, and two tool library files outside the project folder.
+- **Steps:**
+  1. Start **Calculate all**. While it runs, pick a face for the pocket's drive faces, then a second face.
+  2. Add the first tool library, then the second.
+  3. Type a new X stock margin for the Setup, then a new Y margin.
+  4. Right-click the last toolpath and choose **Move up**, twice.
+  5. Wait for the calculation to end.
+  6. Press **Undo** once.
+- **Expected:** The window shows the changes only when the calculation ends. Then the pocket has both faces, both libraries are listed, both margins are as typed, and the toolpath has moved up one place: the status bar says "Not changed" because the list changed before the second move was made. **Undo** takes back one change only.
 - [ ] Pass
