@@ -294,7 +294,7 @@ pub enum Request {
     Calculate(JobCx, CalcTargets),
     Post(JobCx, PostRequest),
     /// Writes a program to these files.
-    WriteProgram(JobCx, Program, Vec<PathBuf>),
+    WriteProgram(JobCx, Box<Program>, Vec<PathBuf>),
     /// Calculates what is stale in the Setup, then simulates it.
     Simulate(JobCx, String),
     /// The stock of a simulated Setup at a program time, s. Only the
@@ -923,7 +923,7 @@ impl Jobs {
         }
         let subject = program.post.clone();
         self.start_job(JobKind::Post, subject, |cx| {
-            Request::WriteProgram(cx, program, files)
+            Request::WriteProgram(cx, Box::new(program), files)
         });
     }
 
