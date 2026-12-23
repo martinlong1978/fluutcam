@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: fluut/reprap-4x
-;Layers: fluut/gcode@1.10, fluut/reprap@1.0, fluut/mixin/rotary-a@1.2, fluut/reprap-4x@1.0
-;Post hash: sha256:6ca8b68d99d7c3f406c72a28cef175329ec6a623315a29228ef6a0d1388dd328
+;Layers: fluut/gcode@1.11, fluut/reprap@1.0, fluut/mixin/rotary-a@1.2, fluut/reprap-4x@1.0
+;Post hash: sha256:c48945d59294a9cbf86a9f3fff6ae474b99472bb10e86ec4b56301eb78eca831
 G21
 M453
 G17 G90 G94

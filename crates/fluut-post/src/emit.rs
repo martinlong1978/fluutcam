@@ -879,8 +879,10 @@ impl<'a> Emitter<'a> {
         self.block("setup_start");
         // The header may cancel the length offset (`G49`) while the tool
         // stays loaded: apply it again.
-        if self.tool.is_some() && self.length_at_change() == LengthAtChange::Offset {
-            self.block("tool_length");
+        if let Some(tool) = self.tool
+            && self.length_at_change() == LengthAtChange::Offset
+        {
+            self.apply_tool_length(tool);
         }
         self.setup_rotary(setup);
         if self.cuts_turning {
@@ -936,6 +938,18 @@ impl<'a> Emitter<'a> {
             ToolChangeStyle::Pause => offset_if(!self.reprobe() && tl.method == LengthMethod::G43H),
             ToolChangeStyle::M6TouchOff => offset_if(tl.touch_off_g43),
             ToolChangeStyle::M6ToolTable => offset_if(tl.method == LengthMethod::G43H),
+        }
+    }
+
+    /// The stored length of tool `tool` takes effect: the post's
+    /// `tool_length` block, or, where it has none and says so
+    /// (`tool_length.write_g43_h`), `G43 H`. Only for
+    /// [`LengthAtChange::Offset`], which only `g43_h` posts reach.
+    fn apply_tool_length(&mut self, tool: u32) {
+        if self.has("tool_length") {
+            self.block("tool_length");
+        } else if self.cp.post.tool_length.write_g43_h {
+            self.push_line(format!("G43 H{tool}"), false, true);
         }
     }
 
@@ -1602,7 +1616,7 @@ impl<'a> Emitter<'a> {
                 }
             }
             if length == LengthAtChange::Offset {
-                self.block("tool_length");
+                self.apply_tool_length(tp.tool.number);
             }
             self.tool = Some(tp.tool.number);
             self.tool_name = tp.tool.name.clone();

@@ -1,10 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/uccnc-4x)
-(Layers: fluut/gcode@1.10, fluut/uccnc@1.0, fluut/mixin/rotary-a@1.2,)
+(Layers: fluut/gcode@1.11, fluut/uccnc@1.0, fluut/mixin/rotary-a@1.2,)
 (fluut/uccnc-4x@1.0)
 (Post hash:)
-(sha256:043bec511e1e71355ffe06d54ccf52a8e9c33c4e3f75f4c51ae6e1748f3376b6)
+(sha256:9cff54b18403b240eeabf483c73c2c7ba44e3038051d226eb1929d5ba89665f0)
 (Unit G21: G21 is mm, G20 is inch. UCCNC must be set up in it)
 (Dwells in ms: UCCNC must not be set to dwells in seconds)
 G94

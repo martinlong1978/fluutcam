@@ -832,6 +832,10 @@ pub struct ToolLength {
     /// With "M6, automatic with a tool table" and no length offset: M6
     /// applies the stored length by itself (Masso). Needs `none`.
     pub m6_applies_length: bool,
+    /// Where the stored length is meant to apply and the post has no
+    /// `tool_length` block, the engine writes `G43 H` after the tool change
+    /// (`fluut/gcode`, #130): M6 alone applies no length in RS-274/NGC.
+    pub write_g43_h: bool,
 }
 
 /// The tool change styles a controller can do (issue #80). The machine's

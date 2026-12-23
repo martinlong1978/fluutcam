@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/pathpilot-inch)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.7, fluut/pathpilot@1.0, fluut/mixin/inch@1.0, test/pathpilot-inch@1.0)
-(Post hash: sha256:deae879ea89a4a985e1bd1e3cce2e7fc4b35bce2ca15683eacf68d59f27d4dec)
+(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/pathpilot@1.0, fluut/mixin/inch@1.0, test/pathpilot-inch@1.0)
+(Post hash: sha256:271115eedf0a6826c6dd9511b715f41d8cda178061b3f89a3238ca8f1cf72177)
 G20
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.000394

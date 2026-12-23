@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/grblhal-4x)
-(Layers: fluut/gcode@1.10, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/rotary-a@1.2, fluut/grblhal-4x@1.0)
-(Post hash: sha256:6c5bdf18c64531baae6a98762c70274fe66b5c77eb545d95b76ba1eb08517bf1)
+(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/rotary-a@1.2, fluut/grblhal-4x@1.0)
+(Post hash: sha256:10284eebf39f276947df356e151fb79c1b86440e57593f3786ef6321160c0c13)
 G21
 G17 G90 G94
 (Rotary A: it must be a rotary axis in $376 of grblHAL)

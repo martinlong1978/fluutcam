@@ -1,9 +1,9 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/own
-;Layers: fluut/gcode@1.10, fluut/centroid@1.0, test/own@1.0
+;Layers: fluut/gcode@1.11, fluut/centroid@1.0, test/own@1.0
 ;Post hash:
-;sha256:d08a22b185cf75b4fac64badb0d8a869b7c6fbfdff4dae1cbbca63f052b64e43
+;sha256:e6bf70b139223335f5b71ffb463a9b50bef9d8e2173eaf48c0abf037bf999bc1
 G21
 G17 G40 G49 G80 G90 G94
 ;Setup: Top

@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/reprap-inch
-;Layers: fluut/gcode@1.10, fluut/reprap@1.0, fluut/mixin/inch@1.0, test/reprap-inch@1.0
-;Post hash: sha256:9a712bf731d503162d4d7f4d3edbc3a2adcfc3c95b10acfc76dcfe84635c021a
+;Layers: fluut/gcode@1.11, fluut/reprap@1.0, fluut/mixin/inch@1.0, test/reprap-inch@1.0
+;Post hash: sha256:4c3b1950b8d50cfdb247d0218d24b97e8e685fb43e014a6c6c1bdb8b34a9a85d
 G20
 M453
 G17 G90 G94

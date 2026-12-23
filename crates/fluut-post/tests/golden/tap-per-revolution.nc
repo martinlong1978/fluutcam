@@ -1,14 +1,15 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/tap-per-rev)
-(Layers: fluut/gcode@1.10, test/tap-per-rev@1.0)
-(Post hash: sha256:0560234067c2ab2609f7c5e8da1e93a6b400efcb0a1ee5f27b074c98675e348b)
+(Layers: fluut/gcode@1.11, test/tap-per-rev@1.0)
+(Post hash: sha256:562d8c9f4f977cba0f902f334ce764c69038478e2b169ac78cd043264ae75ea2)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
 G54
 (M6 tap)
 T2 M6
+G43 H2
 S450 M3
 M8
 (Tap M6)
@@ -31,6 +32,7 @@ M9
 M5
 (6 mm flat)
 T1 M6
+G43 H1
 S18000 M3
 M8
 (Profile)

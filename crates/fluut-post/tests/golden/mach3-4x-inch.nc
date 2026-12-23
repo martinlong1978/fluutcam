@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/mach3-4x-inch)
-(Layers: fluut/gcode@1.10, fluut/mach3@1.0, fluut/mixin/rotary-a@1.2, fluut/mach3-4x@1.0, fluut/mixin/inch@1.0, test/mach3-4x-inch@1.0)
-(Post hash: sha256:983dcefec5cb1f1ddcdb7b044d0236b2f1c58c84c9ba5d048284e18feb25d86c)
+(Layers: fluut/gcode@1.11, fluut/mach3@1.0, fluut/mixin/rotary-a@1.2, fluut/mach3-4x@1.0, fluut/mixin/inch@1.0, test/mach3-4x-inch@1.0)
+(Post hash: sha256:fe4b450a6caf5654064cf69862d6d250f63c5fe206e37c8b3b72e85957b009b0)
 G20
 G17 G40 G49 G80 G90 G94
 G91.1

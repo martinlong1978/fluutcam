@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/fluidnc-4x-inch)
-(Layers: fluut/gcode@1.10, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/rotary-a@1.2, fluut/fluidnc-4x@1.0, fluut/mixin/inch@1.0, test/fluidnc-4x-inch@1.0)
-(Post hash: sha256:54c27b7948a1fff6329bcca2174bcc55f9a7f729f50550b2bdd5da02380c2df5)
+(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/rotary-a@1.2, fluut/fluidnc-4x@1.0, fluut/mixin/inch@1.0, test/fluidnc-4x-inch@1.0)
+(Post hash: sha256:9bb0d6ff28f2a3142fff7e8d7c323f776a1e16355feed26f1e7a924a061466c0)
 G20
 G17 G90 G94
 (Top)

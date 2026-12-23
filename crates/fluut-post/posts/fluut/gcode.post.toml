@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.10"
+version = "1.11"
 name    = "RS-274/NGC G-code"
 
 # Who has run its programs: a controller's interpreter in a test, a tester,
@@ -97,11 +97,13 @@ planes  = ["XY"]
 every_hole = []
 tap_feed   = "per_minute"
 
-# RS-274/NGC has a tool table and G43 H (#81). The root writes no length
-# code itself: a post that wants the stored length applied after each tool
-# change sets the `tool_length` block, as LinuxCNC does.
+# RS-274/NGC has a tool table and G43 H (#81): M6 changes the tool and does
+# not apply its stored length. Where the stored length is meant to apply, the
+# engine writes `G43 H` after the change (write_g43_h, #130); a post that says
+# it otherwise sets the `tool_length` block, as LinuxCNC does.
 [tool_length]
-method = "g43_h"
+method      = "g43_h"
+write_g43_h = true
 
 # The tool change styles a machine can choose (#80). RS-274/NGC has M6 and a
 # tool table, so all four; a child for a controller without them lists fewer.

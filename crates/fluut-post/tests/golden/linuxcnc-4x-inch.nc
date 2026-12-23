@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/linuxcnc-4x-inch)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.7, fluut/mixin/rotary-a@1.2, fluut/linuxcnc-4x@1.4, fluut/mixin/inch@1.0, test/linuxcnc-4x-inch@1.0)
-(Post hash: sha256:53bb4146a5268bee88234ab64be820e798e81ad76c3bc3985bff400e59ce4096)
+(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/mixin/rotary-a@1.2, fluut/linuxcnc-4x@1.4, fluut/mixin/inch@1.0, test/linuxcnc-4x-inch@1.0)
+(Post hash: sha256:00fe83c9e0130eae7a108eb411105d2827b589c0726f35066d5a5e4433d7bfa1)
 G20
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.000394

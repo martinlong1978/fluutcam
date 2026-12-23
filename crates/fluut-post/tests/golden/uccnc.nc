@@ -1,9 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/uccnc)
-(Layers: fluut/gcode@1.10, fluut/uccnc@1.0)
+(Layers: fluut/gcode@1.11, fluut/uccnc@1.0)
 (Post hash:)
-(sha256:8ba966e2536d2aed2fdf49c095ac7750147d43fe3fc888e1e3150b41546d2898)
+(sha256:bcae31844fed4ccdfc37dc9db0cf6edcc98ecd8e9ce0c060bbc397a1bcd25603)
 (Unit G21: G21 is mm, G20 is inch. UCCNC must be set up in it)
 (Dwells in ms: UCCNC must not be set to dwells in seconds)
 G94
