@@ -31,6 +31,43 @@ flute_length = 25
   stepover = 2.4
   step_down = 4
 [[tool]]
+id = "f3"
+shape = "flat"
+diameter = 3
+flute_length = 25
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 18000
+  feed = 2000
+  plunge = 500
+  stepover = 1.2
+  step_down = 4
+[[tool]]
+id = "b6"
+shape = "ball"
+diameter = 6
+flute_length = 25
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 18000
+  feed = 2000
+  plunge = 500
+  stepover = 1.5
+  step_down = 4
+[[tool]]
+id = "r6"
+shape = "bull"
+diameter = 6
+corner_radius = 1
+flute_length = 25
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 18000
+  feed = 2000
+  plunge = 500
+  stepover = 1.5
+  step_down = 4
+[[tool]]
 id = "f20"
 shape = "flat"
 diameter = 20

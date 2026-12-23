@@ -210,6 +210,7 @@ their outline joins the area and the highest one sets `selection`), `boundary`; 
 | Code | Sev | Rule |
 |---|---|---|
 | `param.face.overlap.short` | W | `overlap` < tool radius: the tool does not clear the stock edge at pass ends |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 | `param.face.final_step_down.range` | E | `final_step_down` > `step_down` |
 | `param.face.tool_shape` | W | tool is not `flat` or `bull` (the face will be scalloped) |
 | `param.passes.stepover.max` | E | `stepover` > tool diameter |
@@ -285,6 +286,7 @@ direction changes (D09 §2.3). Roughing type.
 | `cam.optimised_load_2d.region.unreachable` | W | part of a region is narrower than the tool and is left uncut |
 | `cam.optimised_load_2d.incomplete` | W | material above tolerance is left after the path search stops (CH-16) |
 | `cam.linking.ramp_fallback` | W | the helix does not fit and a plunge was used |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
 #### Example
 
@@ -348,7 +350,8 @@ Follows curves at their own Z, or at depths set by the heights, with an optional
   `curve` mode the Z at each point is the chain's Z at the nearest point.
 - **Direction.** `any` lets the linker reverse open chains to shorten links. `selection` and
   `reversed` fix the travel direction for every chain.
-- No gouge check against the model in v1 (D15 §7, decision 5).
+- No gouge check of the passes against the model in v1 (D15 §7, decision 5). The leads are
+  checked: they go no deeper into the model than the pass where they join it (D08 §8.3).
 
 #### Validation
 
@@ -358,6 +361,7 @@ Follows curves at their own Z, or at depths set by the heights, with an optional
 | `param.trace.curve_depth.unused` | W | `curve_depth` set with `depth_mode = "heights"` (ignored) |
 | `cam.trace.offset_empty` | W | a closed chain vanishes under a negative `side_offset` |
 | `cam.trace.below_stock` | W | in `curve` mode, the path goes below `stock_bottom` |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
 #### Example
 
@@ -488,6 +492,7 @@ curves), `drive_faces` (vertical wall faces: their top edges); `clearance`, `ret
 | `param.geometry.drive_faces.kind` | E | a drive face is not a vertical wall |
 | `cam.chamfer_2d.edge.not_horizontal` | E | a drive chain is not at constant Z |
 | `cam.chamfer_2d.tip_gouge` | E | the tip at depth d would touch the model below the edge (reduce `tip_offset`) |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
 #### Example
 
@@ -544,6 +549,8 @@ heights (per hole, §1.6); `machining_tolerance`, `output_arcs`, `stock_to_leave
 - `bottom_circle` adds a full circle at the bottom. `finishing_pass` adds a full circle at the
   final radius at the bottom, after the bottom circle.
 - The tool enters above the hole centre (hole) or outside the boss, and leaves the same way.
+  In a hole the lead is a half circle from or to the centre. It is left out where the model has
+  something in the way, as a pin; round a boss the leads go by D08 §8.3.
 
 #### Validation
 
@@ -555,6 +562,7 @@ heights (per hole, §1.6); `machining_tolerance`, `output_arcs`, `stock_to_leave
 | `cam.bore.not_circle` | E | a drive curve is not a full circle |
 | `param.bore.finishing_stepover.max` | E | `finishing_stepover` > tool diameter |
 | `param.bore.helix.post` | W | the resolved post has no helix support; helices are linearized |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
 #### Example
 
@@ -733,6 +741,7 @@ stock) are entered from outside.
 | `cam.optimised_load_3d.incomplete` | W | material above tolerance is left after the path search stops (CH-16) |
 | `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
 | `cam.linking.ramp_fallback` | W | the helix does not fit and a plunge was used |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
 #### Example
 
@@ -789,6 +798,7 @@ use a ramp where clear(z) cannot be reached from outside the stock (D09 §4.1).
 | `cam.pocket_3d.region.unreachable` | W | part of a level is narrower than the tool, or lies under an overhang, and is left uncut |
 | `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
 | `cam.linking.ramp_fallback` | W | the ramp does not fit and a fallback was used |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
 #### Example
 
@@ -918,6 +928,7 @@ gap kept from walls. **Not used:** `order`.
 | `param.passes.stepover.max` | E | `stepover` > tool diameter |
 | `param.passes.stepover.flat_width` | W | `stepover` > D − 2·corner radius |
 | `cam.horizontal.no_flats` | W | no flat faces in the selection between bottom and top |
+| `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 | `param.horizontal.drive_faces.mesh` | W | mesh drive faces: flats are found by the mesh heuristic [S 04 §4.4] |
 
 #### Example

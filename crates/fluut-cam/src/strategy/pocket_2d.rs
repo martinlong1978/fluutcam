@@ -248,6 +248,9 @@ impl ToolpathType for Pocket2d {
             tool_diameter: d,
             tol,
             safe: &safe,
+            curves: &[],
+            model: None,
+            offset_by: None,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);

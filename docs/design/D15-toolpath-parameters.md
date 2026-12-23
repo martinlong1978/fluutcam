@@ -306,6 +306,9 @@ types. `stock_to_leave_axial` applies to floors and is used by 2-D types only.
   a `lead_out` table that sets only some keys takes the others from the resolved `lead_in`
   (`length` only when the kinds match). The arc comes from the side the tool is on, away from
   the material.
+- A lead that would go into the part, or out of the area being cleared, is made shorter (1/2,
+  1/4), turned towards the tool's side (30°, 60°, 90°) or left out (D08 §8.3). So the settings give the
+  largest lead, not one that is always made.
 - `safety_distance` is the clearance above the highest drop along a link for `minimum` retracts
   (D08 §8.2).
 - Ramps apply to entries into material. If the chosen ramp does not fit the region, the
@@ -323,6 +326,9 @@ All Linking fields are class **R**.
 | Code | Sev | Rule |
 |---|---|---|
 | `param.linking.lead.radius` | E | `arc` lead with radius ≤ 0 |
+| `cam.linking.lead.changed` | W | some leads did not fit and were made shorter or turned (2-D types, `horizontal` and 3-D roughing) |
+| `cam.linking.lead.dropped` | W | some leads did not fit at any size or turn and were left out (the same types) |
+| `cam.linking.lead.compensation` | E | `contour_2d` with `control` compensation has no room for a lead |
 | `param.linking.ramp.angle` | E | angle outside (0, 90] |
 | `param.linking.ramp.plunge_tool` | W | `plunge` ramp with a tool that has `centre_cutting = false` [S 02 §2.4] |
 
@@ -420,6 +426,7 @@ All `contour_2d` fields are class **R**.
 | `param.contour_2d.tabs.height` | E | `tabs.height` > top − bottom |
 | `param.contour_2d.tabs.points.empty` | E | `tabs.mode = "points"` with no points |
 | `cam.contour_2d.tabs.overlap` | W | tabs plus their ramps overlap on a chain; overlapping tabs merge |
+| `cam.linking.lead.compensation` | E | `control` and no lead fits where the path starts or ends (the control moves the tool aside on the lead) |
 | `cam.contour_2d.offset_empty` | W | an inside offset vanishes (chain too small for the tool) |
 | `param.contour_2d.side.closure` | E | `inside`/`outside` used with an open chain, or `left`/`right` with a closed chain |
 | `cam.contour_2d.tabs.moved` | W | a `points` tab snapped more than one tool diameter from its stored point (the chain changed; §7, decision 13) |

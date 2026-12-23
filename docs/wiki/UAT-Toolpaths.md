@@ -762,3 +762,15 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   6. Press **Undo** once.
 - **Expected:** The window shows the changes only when the calculation ends. Then the pocket has both faces, both libraries are listed, both margins are as typed, and the toolpath has moved up one place: the status bar says "Not changed" because the list changed before the second move was made. **Undo** takes back one change only.
 - [ ] Pass
+
+### UAT-TP-70 Leads keep out of the part
+
+- **Preconditions:** A copy of the `block` project, opened: a block with a rectangular pocket and a boss in it. In its Setup, every toolpath is deleted.
+- **Steps:**
+  1. Add a **3D pocket** toolpath with the 6 mm flat tool. Under **Linking**, set the lead-in and the lead-out to **arc** with a radius of 3 mm. Calculate it and simulate the Setup.
+  2. Set both leads to **linear** with a length of 10 mm. Calculate and simulate again.
+  3. Do steps 1 and 2 with a **3D optimised load** toolpath, with an optimal load of 1.5 mm, in place of the 3D pocket.
+  4. Delete it. Add a **2D contour** toolpath along the outer edge of the pocket's floor (not round the boss that stands in it), with the side **inside**, and leave the leads as they are. Calculate and simulate.
+  5. Set its lead-in and lead-out to **none**, and calculate.
+- **Expected:** The simulation reports no gouge at any step. Where a lead has no room, the toolpath shows a warning that says how many leads were made shorter or turned, or were left out, and the leads you see in the viewport stay off the walls. In step 5 there is no such warning.
+- [ ] Pass
