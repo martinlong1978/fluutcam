@@ -5,31 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
-  rs274:
-    runs-on: ubuntu-latest
-    container: debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-    steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates linuxcnc-uspace=1:2.9.4-2+deb13u1
-      - uses: actions/checkout@v4
-      - run: |
-          which rs274; rs274 -h || true
-          d=crates/fluut-post/tests/golden
-          printf 'T1 P1 Z50 D1\nT2 P2 Z75 D5\n' > /tmp/t.tbl
-          printf '5181 0\n5182 0\n5183 0\n5221 0\n5222 0\n5223 -200\n' > /tmp/v.var
-          for f in linuxcnc linuxcnc-4x-inch linuxcnc-tap linuxcnc-tap-rigid; do
-            echo "=== $f"; cp /tmp/v.var /tmp/run.var
-            rs274 -g -t /tmp/t.tbl -v /tmp/run.var $d/$f.nc 2>&1 | head -${f/linuxcnc*/120} || true
-            echo "exit ${PIPESTATUS[0]}"
-          done
-        shell: bash
   grbl:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          git init -q g && cd g && git fetch -q --depth 1 https://github.com/gnea/grbl 40eb439bf2afc4c6f3003836c396e183ba72c45b && git checkout -q FETCH_HEAD
-          ls grbl; sed -n '/^void protocol_main_loop/,$p' grbl/protocol.c; grep -n 'mc_line\|mc_arc\|mc_dwell\|mc_probe\|system_\|report_\|settings_\|spindle\|coolant\|protocol_\|plan_\|limits' grbl/gcode.c | head -80
-          grep -n 'plan_\|system_\|st_\|protocol_\|limits\|sys\.' grbl/motion_control.c | head -40
-      - run: |
           git init -q s && cd s && git fetch -q --depth 1 https://github.com/grblHAL/Simulator e95f5c0982898d501623046c4dbae8152d2c744a && git checkout -q FETCH_HEAD && git submodule update -q --init --depth 1
-          cat CMakeLists.txt; cat src/validator.c; grep -n 'mc_\|plan_\|check\|gc_execute' src/validator_driver.c src/main.c | head -40
-          cmake -B build . > /dev/null && cmake --build build -j4 2>&1 | tail -20; find build -maxdepth 1 -type f -executable
+          cat src/validator_driver.c
+          sed -n '/typedef union {/,/} plan_line_data_t;/p' src/grbl/planner.h
+          grep -n -B12 '} parser_state_t;' src/grbl/gcode.h
+          sed -n '/} gc_modal_t;/,-60p' src/grbl/gcode.h
+          grep -n -B8 '} spindle_t;\|} coolant_state_t;\|} planner_cond_t;' src/grbl/gcode.h src/grbl/planner.h src/grbl/spindle_control.h src/grbl/coolant_control.h
+          grep -n 'plan_buffer_line\|^status_code_t mc_\|^bool mc_\|^void mc_' src/grbl/motion_control.c src/grbl/planner.h
+          sed -n '/M0\|program_flow/p' src/grbl/gcode.c | head -40
+      - run: |
+          git init -q g && cd g && git fetch -q --depth 1 https://github.com/gnea/grbl 40eb439bf2afc4c6f3003836c396e183ba72c45b && git checkout -q FETCH_HEAD
+          sed -n '/typedef struct {/,/} plan_line_data_t;/p;/PL_COND/p' grbl/planner.h
+          cat grbl/grbl.h | grep include
+          mkdir -p ../f/avr ../f/util
+          for h in avr/io.h avr/pgmspace.h avr/interrupt.h avr/wdt.h util/delay.h; do echo '' > ../f/$h; done
+          echo '#define PROGMEM
+          #define PSTR(s) (s)
+          #define pgm_read_byte_near(p) (*(p))
+          #define pgm_read_byte(p) (*(p))' > ../f/avr/pgmspace.h
+          echo '#define _delay_ms(x)
+          #define _delay_us(x)' > ../f/util/delay.h
+          for f in gcode motion_control nuts_bolts protocol; do gcc -c -w -I../f -Igrbl grbl/$f.c -o $f.o || true; done
+          ls *.o; nm -u *.o | grep ' U ' | awk '{print $2}' | sort -u | tr '\n' ' '; echo; nm *.o | grep ' [TBDC] ' | awk '{print $3}' | tr '\n' ' '
