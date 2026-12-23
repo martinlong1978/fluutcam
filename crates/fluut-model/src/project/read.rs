@@ -272,6 +272,10 @@ impl<'a> Cx<'a> {
         }
     }
 
+    fn flag(&self, t: &Table, k: &str, default: bool) -> R<bool> {
+        t.get(k).map_or(Ok(default), |v| self.bool_of(k, v))
+    }
+
     fn num(&self, v: &Value, k: &str) -> R<Num> {
         match v {
             Value::Integer(i) => Ok(Num::int(*i)),
@@ -699,8 +703,39 @@ impl<'a> Cx<'a> {
                         tip_diameter: tip,
                     }
                 }
+                "vise" => {
+                    cx.unknown(
+                        t,
+                        &[
+                            "kind",
+                            "opens",
+                            "width",
+                            "height",
+                            "thickness",
+                            "depth",
+                            "opening",
+                            "turns",
+                        ],
+                    );
+                    let opens = cx.req_str(t, "opens")?;
+                    cx.one_of("opens", &opens, &Opens::ALL)?;
+                    let size = |cx: &Cx, k: &str| -> R<Num> { positive(cx, k, cx.req_num(t, k)?) };
+                    let opening = cx
+                        .opt_num(t, "opening")?
+                        .map(|n| positive(&cx, "opening", n))
+                        .transpose()?;
+                    Fixture::Vise {
+                        opens: Opens::parse(&opens).unwrap_or(Opens::Y),
+                        width: size(&cx, "width")?,
+                        height: size(&cx, "height")?,
+                        thickness: size(&cx, "thickness")?,
+                        depth: size(&cx, "depth")?,
+                        opening,
+                        turns: cx.flag(t, "turns", true)?,
+                    }
+                }
                 _ => {
-                    cx.unknown(t, &["kind", "min", "max"]);
+                    cx.unknown(t, &["kind", "min", "max", "turns"]);
                     let min = cx.num3(t.get("min"), "min")?;
                     let max = cx.num3(t.get("max"), "max")?;
                     if (0..3).any(|a| max[a].v <= min[a].v) {
@@ -709,7 +744,11 @@ impl<'a> Cx<'a> {
                             cx.key("max")
                         ));
                     }
-                    Fixture::Clamp { min, max }
+                    Fixture::Clamp {
+                        min,
+                        max,
+                        turns: cx.flag(t, "turns", true)?,
+                    }
                 }
             });
         }
