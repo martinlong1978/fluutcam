@@ -965,3 +965,33 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. Take the clamp out, and do step 2 again.
 - **Expected:** Step 1: a warning that the fixtures change and the program does not stop, "only in Setup `s1`: clamp" (`setup.fixtures.change`). Step 2: the tool is at Z 31 or more before the tool change. After it the first `G0` goes to that same height, the next one to X15 Y15 at that height, and then one straight down. Step 3: `G53 G0 Z0` comes before `G55` and again after the tool change; then `G0 X15 Y15` without a Z, then a `G0 Z`. Step 4: one `G0 X15 Y15 Z10` and no `G53`.
 - [ ] Pass
+
+### UAT-SET-100 A program deeper than the Z travel is not posted
+
+- **Preconditions:** A copy of `block` open. In **Machines**, a copy of the generic 3-axis router, chosen as the project's machine.
+- **Steps:**
+  1. Set **Z travel** to -150 and 0, **Calculate** all, read the warnings, and post.
+  2. Set **Z travel** to -20 and 0, save the machine, calculate all and post.
+  3. Empty both **Z travel** fields, save, calculate all and post.
+- **Expected:** Step 1: no message about the travel, and the program is made. Step 2: the post stops with "Setup `Top`: tool `flat-6` goes from Z … (toolpath `…`) to Z … (…)", the travel of 20.000 mm, and what to change (`setup.travel.span`); no file is written. Step 3: the program is made, with no message about the travel.
+- [ ] Pass
+
+### UAT-SET-101 A program that takes most of the Z travel names what to check
+
+- **Preconditions:** As UAT-SET-100. Note the lowest and the highest `Z` of the program of step 1 there.
+- **Steps:**
+  1. Set **Z travel** so that it is about one and a half times the distance between those two, with 0 as its top. Save, calculate all and read the warnings.
+  2. Post.
+  3. On a machine, or a simulator of the controller: set the work zero, touch it with the tool tip and compare the machine Z with the two numbers in the message.
+- **Expected:** Step 1: the first toolpath has a warning, "work offset G54 (Setup `Top`): Z goes from … to …", with "machine Z must read from A to B" (`setup.travel.zero`). A is the lower end of the travel less the lowest Z of the program, B the upper end less the highest. Step 2: the program is made. Step 3: with the reading between A and B no move of the program leaves the travel.
+- [ ] Pass
+
+### UAT-SET-102 The rotary axis, the travel and the index angle
+
+- **Preconditions:** A copy of `flipside`, closed in FluutCAM. In `machines/router-4x.machine.toml` add `[travel]` with `y = [0, 400]` and set the `centre` of the axis to `[0, 500, 0]`.
+- **Steps:**
+  1. Open the project, calculate all and post.
+  2. Set `centre = [0, 200, 0]`, and set the axis to `continuous = false` with `limits_deg = [-90, 90]`. Open and post again.
+  3. Set `limits_deg = [-200, 200]` and add `z = [-90, 200]` to `[travel]`, with `centre = [0, 200, -100]`. Give the tool `overall_length = 5` in `tools/shop.toml`. Post.
+- **Expected:** Step 1: the post stops: the Setup goes to a Y from the rotary axis which stands at machine Y 500.000, outside 0.000 to 400.000 (`setup.travel.outside`). Step 2: it stops: "Setup `Bottom` turns A to 180°, beyond the limits of the axis, -90° to 90°" (`setup.travel.angle`). Step 3: it stops: a toolpath takes the spindle below the Z travel even with the whole length of the tool (`setup.travel.outside`).
+- [ ] Pass

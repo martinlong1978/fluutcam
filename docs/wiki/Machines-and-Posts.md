@@ -33,7 +33,29 @@ machine = "fluut/generic-3axis-router@1"
 
 A project file without this line is not opened. The status bar (or the command line) says: "the project has no machine: add a line such as `machine = "fluut/generic-3axis-router@1"` after `units`, naming a built-in machine or one in the project's `machines` folder". A project whose machine cannot be loaded (its file is not in the `machines/` folder, or has an error) is not opened either: the error `project.machine.unknown` names the machine and what is wrong ([Diagnostics](Diagnostics)). A `machine` line in a Setup is not read: FluutCAM warns "unknown key `setup[0].machine` ignored" and the Setup uses the project's machine. A machine file removed while the project is open stops **Calculate**, **Simulate** and **Post** with the same error.
 
-What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and enough travel, and checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip). The machine also names the post that the window, the command line and scripts use, unless you choose another ([Which post is used](Post-G-code#which-post-is-used)).
+What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and that A stays within its limits, checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip), and checks where the program goes against the travel ([Travel](#travel-what-is-checked)). The machine also names the post that the window, the command line and scripts use, unless you choose another ([Which post is used](Post-G-code#which-post-is-used)).
+
+## Travel: what is checked
+
+A machine without soft limits runs into its end stop when a program asks for a place it does not have. **Give your machine its real travel**: the built-in machines only guess it, and an axis with no travel in the definition is not checked.
+
+FluutCAM does not know where your work zero is in the machine. So it can only refuse what no work zero can put right, and warn about the rest with the numbers to check.
+
+**Post refuses** (an error):
+
+| What | Code |
+|---|---|
+| In one Setup, one tool goes from a lowest to a highest Z (cuts, clearance heights, the retract before a turn, the way over fixtures) that are further apart than the Z travel. For X and Y, all the tools of the Setup count. | `setup.travel.span` |
+| In a rotary or indexed Setup the zero is on the rotary axis, so the `centre` of the axis says where Y and Z are. A place outside the travel whatever the tool is: Y outside, the tool tip alone above the Z travel, or the spindle below it even with the tool out by its whole length. | `setup.travel.outside` |
+| The post parks with `G53` at a machine X or Y outside the travel. | `setup.travel.outside` |
+| The index angle of a Setup is beyond the limits of the rotary axis. | `setup.travel.angle` |
+
+**A warning**, after **Calculate** and in a post:
+
+- **The zero is not known** (`setup.travel.zero`): the Setups of one work offset use more than half of the Z travel, or more than 90 % of the X or Y travel. The message gives two numbers. Set your work zero, jog the tool tip to it (for X and Y, the spindle) and read the machine position: it must lie between them. For Z, do this with each tool. Where the Setups together need more than the whole travel, the program runs only if you set the zero again between them.
+- **How far the tool sticks out** (`setup.travel.stickout`): about the rotary axis, a height that the machine reaches only with a tool that sticks out enough, or not too far. Part of a tool sits in the collet, so FluutCAM does not take its overall length as the answer. Measure it.
+
+A smaller program says nothing. It can still hit an end stop if you set the work zero near the end of the travel.
 
 ## The Machines window
 

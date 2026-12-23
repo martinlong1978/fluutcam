@@ -107,6 +107,8 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 - The Masso and Centroid posts have no pause to change a tool within a program: one file per tool, or `M6` with the lengths in the controller. The Masso post writes arcs in the XZ and YZ planes as lines, and refuses the clamp codes of a rotary axis ([Masso and Centroid](Masso-and-Centroid)).
 - A project that uses a machine, post or tool library from your user folder does not find it on a computer where that folder lacks it.
 
+- **Travel** ([what is checked](Machines-and-Posts#travel-what-is-checked)). FluutCAM does not know where the work zero is in the machine, so a program that passes can still run into an end stop: set your soft limits where the controller has them. A program that takes half of the Z travel or less, and 90 % of X and Y or less, has no warning. Not compared: the moves that a post's own lines write in machine coordinates or to a stored position (`G28`, `G30`, a footer of your own); how far controller compensation moves the tool beside the wall (`G41`, `G42`); the probing move to a touch plate; the first move of a program, which starts wherever the tool is; and the angles that a turn adds up to on an axis that turns without limit. About a rotary axis, the check trusts the `centre` in the machine definition.
+
 ## Saving and recovery
 
 - The undo history is not saved with the project.
