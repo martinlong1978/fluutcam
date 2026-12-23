@@ -5,7 +5,9 @@
 
 use crate::holes::{Access, Cyl, blocked, by_hand, find, shortest_order};
 use crate::leads::{Fitted, Joint, Model, Room};
-use crate::link::{LinkCx, StockFloor, Turn, link_height, rapid_floor_at, report_leads};
+use crate::link::{
+    LinkCx, Raised, StockFloor, Turn, link_height, material_along, rapid_floor_at, report_leads,
+};
 use crate::moves::{Mv, Out, finish};
 use crate::path2::Path2;
 use crate::region::{Region2, Seg2};
@@ -196,6 +198,7 @@ impl ToolpathType for Bore {
         };
         let mut out = Out::new(tol);
         let h0 = prep.heights;
+        let mut raised = Raised::default();
         // Steps: the holes.
         let steps = input.steps(order.len() as u64);
         for (k, &i) in order.iter().enumerate() {
@@ -245,10 +248,15 @@ impl ToolpathType for Bore {
             let entry = lead_in.as_ref().map_or(s, Path2::start);
             // Approach.
             match out.cur() {
-                None => out.start(Point3::new(entry.x(), entry.y(), h.clearance)),
+                None => out.start(Point3::new(entry.x(), entry.y(), h0.clearance)),
                 Some(q) => {
                     let z = link_height(q.z().max(h.top), &link_cx)
                         .max(link_height(h0.top.max(h.top), &link_cx));
+                    // Never below the material on the way (#177).
+                    let from = Point2::new(q.x(), q.y());
+                    let top =
+                        material_along(StockFloor::of(input), from, entry, link_cx.material_top);
+                    let z = raised.over(z, top, p.linking.safety_distance);
                     out.line(Point3::new(q.x(), q.y(), z), Mv::Retract);
                     out.line(Point3::new(entry.x(), entry.y(), z), Mv::Rapid);
                 }
@@ -304,11 +312,12 @@ impl ToolpathType for Bore {
             if k + 1 == order.len()
                 && let Some(q) = out.cur()
             {
-                out.line(Point3::new(q.x(), q.y(), h.clearance), Mv::Retract);
+                out.line(Point3::new(q.x(), q.y(), h0.clearance), Mv::Retract);
                 out.pass(PassKind::Retract, None);
             }
         }
         report_leads(changed, dropped, false, &mut diags);
+        raised.report(h0.retract, "Z", &mut diags);
         let passes = finish(out.passes, p.passes.output_arcs, None, tol);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {

@@ -172,6 +172,14 @@ match = "cam.linking.lead.compensation"
 text = "With the compensation 'control' the machine moves the tool to the side of the path on the lead, so there must be room for one. Move the start point to the middle of a side, away from corners and other walls, make the lead smaller but keep its radius and its length above the tool radius, or use the compensation 'computer'."
 
 [[advice]]
+match = "cam.linking.retract.raised"
+text = "The retract height you typed is below material that the tool crosses between two cuts. The tool goes over it, so the toolpath is safe as it is. Raise the retract height above the stock, or cut the material on the way first."
+
+[[advice]]
+match = "cam.linking.clearance.raised"
+text = "The clearance height you typed is not above the material, and the tool may come from anywhere at the start of a toolpath. It starts and ends above the material instead. Raise the clearance height above the stock and the clamps."
+
+[[advice]]
 match = "cam.linking.ramp_fallback"
 text = "The ramp you chose did not fit at some starts, so a plain plunge or smaller ramp was used there. Use a smaller ramp angle or radius, or accept the fallback."
 

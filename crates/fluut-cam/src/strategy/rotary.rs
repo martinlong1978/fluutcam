@@ -12,13 +12,14 @@ use crate::cutter::Cutter;
 use crate::drive::faces;
 use crate::geometry::BodyGeom;
 use crate::layout::{layout_even, layout_fixed, levels};
+use crate::link::Raised;
 use crate::monitor::Steps;
 use crate::radial::{FineDrops, RLinks, RPos, Radial, RotOut, Turned, face_extent, grid_count};
 use crate::region::{Inside, Region2};
 use crate::stock::{LayeredStock, union_all, wrap};
 use crate::surface::FaceSets;
 use crate::toolpath::{
-    CamError, Generated, Role, RotaryInfo, StrategyInput, ToolpathType, prepare, tag,
+    CamError, Generated, Role, RotaryInfo, StrategyInput, ToolpathType, material_top, prepare, tag,
 };
 use fluut_geom::{Point2, Surface, Vec2};
 use fluut_model::Diagnostic;
@@ -147,6 +148,14 @@ impl<'a> Cx<'a> {
             e => e,
         })?;
         let mut diags = prep.warnings;
+        // Rapids between cuts stay over the material, those down to a cut
+        // stop above it (#177).
+        let (mut raised, safety) = (Raised::default(), prep.params.linking.safety_distance);
+        let mut heights = prep.heights;
+        let material = Some(material_top(input));
+        heights.retract = raised.over(heights.retract, material, safety);
+        raised.report(prep.heights.retract, "radius", &mut diags);
+        heights.feed = Raised::default().over(heights.feed, material, safety);
         let Some(info) = input.rotary else {
             diags.push(Diagnostic::error(
                 "cam.rotary.setup",
@@ -201,7 +210,7 @@ impl<'a> Cx<'a> {
                 .at("geometry.x_start"),
             );
         }
-        let mut h = prep.heights;
+        let mut h = heights;
         h.bottom = h.bottom.max(0.0);
         Ok(Cx {
             input,

@@ -5,7 +5,7 @@
 
 use crate::cutter::profile::Cutter;
 use crate::holes::{Access, Stack, blocked, by_hand, find, open_stacks, shortest_order};
-use crate::link::{LinkCx, StockFloor, rapid_floor_at};
+use crate::link::{LinkCx, Raised, StockFloor, material_along, rapid_floor_at};
 use crate::moves::{Mv, Out};
 use crate::region::Inside;
 use crate::strategy::boundary::boundary_region;
@@ -128,6 +128,7 @@ impl ToolpathType for Drill {
         };
         let blocks = LinkCheck::new(input, d);
         let mut out = Out::new(tol);
+        let mut raised = Raised::default();
         let mut mismatch = false;
         let mut deep = false;
         let mut prev: Option<(Point2, f64)> = None;
@@ -181,16 +182,25 @@ impl ToolpathType for Drill {
             );
             match prev {
                 None => {
-                    out.start(Point3::new(c.x(), c.y(), h.clearance));
-                    out.line(Point3::new(c.x(), c.y(), h.retract), Mv::Rapid);
+                    out.start(Point3::new(c.x(), c.y(), prep.heights.clearance));
+                    out.line(Point3::new(c.x(), c.y(), h.retract.max(r_z)), Mv::Rapid);
                 }
                 Some((q, r_plane)) => {
                     // Between holes: at the retract height (G98), or at the
                     // R plane (G99) unless something is in the way.
+                    let low = r_plane.max(r_z);
                     let z = match dr.retract_mode {
-                        RetractMode::Retract => h.retract,
-                        RetractMode::Feed if blocks.blocked(q, c, r_plane.max(r_z)) => h.retract,
-                        RetractMode::Feed => r_plane.max(r_z),
+                        RetractMode::Feed if !blocks.blocked(q, c, low) => low,
+                        // Never below the material on the way (#177).
+                        _ => {
+                            let top = material_along(
+                                StockFloor::of(input),
+                                q,
+                                c,
+                                input.env.stock_top.max(h.top),
+                            );
+                            (raised.over(h.retract, top, p.linking.safety_distance)).max(low)
+                        }
                     };
                     out.line(Point3::new(q.x(), q.y(), z), Mv::Rapid);
                     out.line(Point3::new(c.x(), c.y(), z), Mv::Rapid);
@@ -216,6 +226,7 @@ impl ToolpathType for Drill {
             );
             out.pass(PassKind::Retract, None);
         }
+        raised.report(prep.heights.retract, "Z", &mut diags);
         if mismatch {
             diags.push(Diagnostic::warning(
                 "cam.drill.diameter_mismatch",

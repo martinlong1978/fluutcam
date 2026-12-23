@@ -5,7 +5,7 @@
 use crate::geometry::SetupGeometry;
 use crate::monitor::{Cancelled, Monitor};
 use crate::region::RegionFailure;
-use crate::stock::LayeredStock;
+use crate::stock::{LayeredStock, StockFrame};
 use crate::strategy::{
     Bore, Chamfer2d, Contour, Contour2d, Drill, Engrave, Face, Horizontal, ManualNc,
     OptimisedLoad2d, OptimisedLoad3d, Parallel, Pocket2d, Pocket3d, RotaryAlongX, RotaryAroundA,
@@ -330,15 +330,50 @@ pub fn prepare(input: &StrategyInput, selection: Option<(f64, f64)>) -> Result<P
     if diags.iter().any(|d| d.severity == Severity::Error) {
         return Err(CamError::Invalid(diags));
     }
-    let Some(heights) = heights else {
+    let Some(mut heights) = heights else {
         let e = params.heights.resolve(&env).err().into_iter();
         return Err(CamError::Invalid(diags.into_iter().chain(e).collect()));
     };
+    // Toolpaths start and end at the clearance height, so the way from one
+    // to the next may be over any of the material (#177).
+    let mut warnings = diags;
+    let top = material_top(input);
+    if tp.kind() != ToolpathTypeId::ManualNc && heights.clearance <= top + 1e-9 {
+        let up = top + params.linking.safety_distance;
+        let z = if tp.kind().is_rotary() { "radius" } else { "Z" };
+        warnings.push(
+            Diagnostic::warning(
+                "cam.linking.clearance.raised",
+                format!(
+                    "the clearance height ({z} {:.3}) is not above the material, whose top is at \
+                     {z} {top:.3}: the toolpath starts and ends at {z} {up:.3}. Raise the \
+                     clearance height",
+                    heights.clearance
+                ),
+            )
+            .at("heights.clearance"),
+        );
+        heights.clearance = up;
+    }
     Ok(Prepared {
         params,
         heights,
-        warnings: diags,
+        warnings,
     })
+}
+
+/// The top of the material when the toolpath starts, a radius in rotary
+/// types: of the in-process stock when it is known, else of the stock.
+pub(crate) fn material_top(input: &StrategyInput) -> f64 {
+    let frame = if input.toolpath.kind().is_rotary() {
+        StockFrame::Cylindrical
+    } else {
+        StockFrame::Planar
+    };
+    match input.in_process.filter(|s| s.frame == frame) {
+        None => input.env.stock_top,
+        Some(s) => s.highest().unwrap_or(f64::NEG_INFINITY),
+    }
 }
 
 /// Tags diagnostics with the toolpath id.

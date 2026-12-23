@@ -864,3 +864,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Do steps 1 to 3 with a **Bore** toolpath and a 3 mm flat tool.
 - **Expected:** Step 1 drills the through hole and the hole under the counterbore. The warning `cam.drill.left_out` names the place of the hole from below, and nothing is drilled in the corners of the pocket. Step 2 gives the error `cam.drill.blocked` with the place, step 3 the error `cam.drill.corner` with the place. Step 4 drills the hole with no message and no gouge. **Bore** does the same, with the codes `cam.bore.left_out`, `cam.bore.blocked` and `cam.bore.corner`.
 - [ ] Pass
+
+### UAT-TP-96 Rapids stay over the material when the heights are typed too low
+
+- **Preconditions:** A project with a block, 60 × 40 × 20 mm, that has two pockets 10 mm deep, and one Setup. The stock is as high as the block.
+- **Steps:**
+  1. Add a **2D pocket** toolpath with both floors picked. Set the heights, all from `stock_top`: top -8, feed -7, retract -6. Set **Retract** to `full`. Calculate and simulate.
+  2. Set the clearance height to `stock_top` with the offset -5. Calculate.
+  3. Put a **Face** toolpath that takes 8 mm off before it. Calculate both.
+  4. Do step 1 with **Drill** and two holes in the block.
+- **Expected:** Step 1 gives the warning `cam.linking.retract.raised` with both heights, and the rapid from one pocket to the other goes over the block: the simulation reports no rapid in the material. Step 2 adds the warning `cam.linking.clearance.raised`, and the toolpath starts and ends above the block. In step 3 both warnings are gone, and the rapids are at the heights you typed. Step 4 gives the warning of step 1.
+- [ ] Pass

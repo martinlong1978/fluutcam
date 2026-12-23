@@ -284,6 +284,16 @@ impl LayeredStock {
         self.levels.keys().next_back().map_or(self.bottom, |k| k.0)
     }
 
+    /// The highest material anywhere, `None` when there is none.
+    pub fn highest(&self) -> Option<f64> {
+        let layers = (self.levels.iter().rev()).find(|(_, r)| !r.is_empty())?;
+        let l = layers.0.0;
+        match &self.map {
+            Some(m) => m.high().map(|h| h.min(l)),
+            None => Some(l),
+        }
+    }
+
     /// The level keys, from the bottom up.
     pub fn keys(&self) -> Vec<f64> {
         self.levels.keys().map(|k| k.0).collect()

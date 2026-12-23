@@ -234,6 +234,65 @@ pub(crate) fn report_leads(
     }
 }
 
+/// Rapids between cuts that go higher than the retract height, since that is
+/// below material on their way (#177).
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct Raised {
+    moves: usize,
+    highest: Option<f64>,
+}
+
+impl Raised {
+    /// The height of a rapid planned at `h` whose way goes over material up
+    /// to `top`: `h`, or `safety` above the material if `h` is not above it.
+    pub fn over(&mut self, h: f64, top: Option<f64>, safety: f64) -> f64 {
+        let Some(top) = top.filter(|t| h <= *t + EPS) else {
+            return h;
+        };
+        let up = top + safety;
+        self.moves += 1;
+        self.highest = Some(self.highest.map_or(up, |z| z.max(up)));
+        up
+    }
+
+    /// Says so; `retract` is the height as set, and `z` its axis: `Z`, or
+    /// `radius` in rotary types.
+    pub fn report(&self, retract: f64, z: &str, diags: &mut Vec<Diagnostic>) {
+        let Some(highest) = self.highest else { return };
+        let moves = if self.moves == 1 {
+            "1 rapid move goes".into()
+        } else {
+            format!("{} rapid moves go", self.moves)
+        };
+        diags.push(
+            Diagnostic::warning(
+                "cam.linking.retract.raised",
+                format!(
+                    "the retract height ({z} {retract:.3}) is below the material on the way \
+                     between cuts: {moves} higher, up to {z} {highest:.3}. Raise the retract \
+                     height"
+                ),
+            )
+            .at("heights.retract"),
+        );
+    }
+}
+
+/// The highest material on the way from `a` to `b`, lift and descent
+/// included: the in-process material within the tool radius when it is known,
+/// but no higher than `plain`, else `plain`. `None` where there is none.
+pub(crate) fn material_along(
+    floor: Option<StockFloor>,
+    a: Point2,
+    b: Point2,
+    plain: f64,
+) -> Option<f64> {
+    match floor.filter(|f| f.stock.frame == StockFrame::Planar) {
+        None => Some(plain),
+        Some(f) => (f.stock.top_along(a, b, f.radius)).map(|t| t.min(plain)),
+    }
+}
+
 /// Links `cuts` in order into passes, from clearance back to clearance.
 pub fn link(cuts: &[Cut], cx: &LinkCx, diags: &mut Vec<Diagnostic>) -> Vec<Pass> {
     link_over(cuts, cx, None, diags)
@@ -249,6 +308,7 @@ pub fn link_over(
 ) -> Vec<Pass> {
     let mut out = Out::new(cx.tol);
     let mut fell_back = false;
+    let mut raised = Raised::default();
     let mut prev: Option<&Cut> = None;
     let leads = fit_leads(cuts, cx);
     let (mut changed, mut dropped) = (0, 0);
@@ -289,8 +349,10 @@ pub fn link_over(
                     cx.heights.clearance
                 }
                 Some(p) => {
-                    let h =
-                        link_height_over(p.z().max(z0), cx, floor, Point2::new(p.x(), p.y()), e);
+                    let from = Point2::new(p.x(), p.y());
+                    let h = link_height_over(p.z().max(z0), cx, floor, from, e);
+                    let top = material_along(floor, from, e, cx.material_top);
+                    let h = raised.over(h, top, cx.linking.safety_distance);
                     out.line(Point3::new(p.x(), p.y(), h), Mv::Retract);
                     out.line(Point3::new(e.x(), e.y(), h), Mv::Rapid);
                     out.pass(PassKind::Link, None);
@@ -339,6 +401,7 @@ pub fn link_over(
         ));
     }
     report_leads(changed, dropped, offset, diags);
+    raised.report(cx.heights.retract, "Z", diags);
     out.passes
 }
 

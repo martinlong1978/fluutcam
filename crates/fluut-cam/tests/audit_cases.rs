@@ -366,7 +366,6 @@ fn a_steep_profile_ramp_down_a_small_step_does_not_stop_the_program() {
 
 /// Heights typed below the stock: the rapids between two holes, two pockets.
 #[test]
-#[ignore = "#177"]
 fn a_retract_height_below_the_stock_top_is_not_taken() {
     let (g, c, [(_, a), (_, b)]) = two_pockets();
     let h = "[heights]\ntop = { ref = \"stock_top\", offset = -8 }\n\
@@ -380,7 +379,6 @@ fn a_retract_height_below_the_stock_top_is_not_taken() {
 }
 
 #[test]
-#[ignore = "#177"]
 fn drill_goes_from_hole_to_hole_over_the_stock() {
     let mut p = Part::new();
     let outer = Profile::rect(0.0, 0.0, 60.0, 40.0);

@@ -330,6 +330,8 @@ All Linking fields are class **R**.
 | `cam.linking.lead.changed` | W | some leads did not fit and were made shorter or turned (2-D types, `horizontal` and 3-D roughing) |
 | `cam.linking.lead.dropped` | W | some leads did not fit at any size or turn and were left out (the same types) |
 | `cam.linking.lead.compensation` | E | `contour_2d` with `control` compensation has no room for a lead, or an entry or exit without one |
+| `cam.linking.retract.raised` | W | `heights.retract` is not above the material on the way between two cuts: that rapid goes `safety_distance` above the material (#177) |
+| `cam.linking.clearance.raised` | W | `heights.clearance` is not above the material: the toolpath starts and ends `safety_distance` above its top (#177) |
 | `param.linking.ramp.angle` | E | angle outside (0, 90] |
 | `param.linking.ramp.plunge_tool` | W | `plunge` ramp with a tool that has `centre_cutting = false` [S 02 §2.4] |
 
