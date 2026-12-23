@@ -302,6 +302,31 @@ fn bore_keeps_off_the_neck_and_the_pin() {
     kept_or_told(&g, &c, block(), &all);
 }
 
+/// A pocket with corners of radius 2.5 and a square island 3 mm from its
+/// sides: a drill of 5 mm in a corner meets the island.
+#[test]
+#[ignore = "#184"]
+fn the_round_corners_of_a_pocket_are_not_holes_to_drill() {
+    let mut p = Part::new();
+    let outer = Profile::rect(0.0, 0.0, 60.0, 40.0);
+    let pocket = Profile::rounded_rect(5.0, 5.0, 35.0, 35.0, 2.5);
+    let island = Profile::rect(8.0, 8.0, 32.0, 32.0);
+    p.walls(&outer, 0.0, 20.0, true);
+    p.cap(&outer, &[], 0.0, false);
+    p.cap(&outer, std::slice::from_ref(&pocket), 20.0, true);
+    p.walls(&pocket, 8.0, 20.0, false);
+    p.cap(&pocket, std::slice::from_ref(&island), 8.0, true);
+    p.walls(&island, 8.0, 20.0, true);
+    p.cap(&island, &[], 20.0, true);
+    let (g, c) = p.done();
+    let t = tp(
+        "drill",
+        "d5",
+        "[geometry]\nhole_diameter = { min = 4.9, max = 5.1 }\n",
+    );
+    kept_or_told(&g, &c, block(), &[t]);
+}
+
 /// The chamfer of a low edge beside a high wall.
 #[test]
 #[ignore = "#171"]
