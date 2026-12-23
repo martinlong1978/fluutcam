@@ -68,6 +68,43 @@ flute_length = 25
   stepover = 1.5
   step_down = 4
 [[tool]]
+id = "b2"
+shape = "ball"
+diameter = 2
+flute_length = 25
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 18000
+  feed = 2000
+  plunge = 500
+  stepover = 0.5
+  step_down = 4
+[[tool]]
+id = "b12"
+shape = "ball"
+diameter = 12
+flute_length = 25
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 18000
+  feed = 2000
+  plunge = 500
+  stepover = 0.5
+  step_down = 4
+[[tool]]
+id = "r6b"
+shape = "bull"
+diameter = 6
+corner_radius = 2.5
+flute_length = 25
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 18000
+  feed = 2000
+  plunge = 500
+  stepover = 0.5
+  step_down = 4
+[[tool]]
 id = "f20"
 shape = "flat"
 diameter = 20
@@ -256,6 +293,20 @@ pub fn run_err(g: &SetupGeometry, t: &Toolpath, s: Stock) -> Vec<String> {
 
 pub fn codes(r: &Generated) -> Vec<String> {
     r.diagnostics.iter().map(|d| d.code.clone()).collect()
+}
+
+/// Whether a message of `r` names a place within `near` of `p`.
+pub fn named(r: &Generated, p: [f64; 2], near: f64) -> bool {
+    let number = |s: &str| s.trim().parse::<f64>().ok();
+    r.diagnostics.iter().any(|d| {
+        d.message.split('(').skip(1).any(|s| {
+            let mut v = s.split([',', ')']).map(number);
+            let (Some(Some(x)), Some(Some(y))) = (v.next(), v.next()) else {
+                return false;
+            };
+            libm::hypot(x - p[0], y - p[1]) <= near
+        })
+    })
 }
 
 /// Segments with motion `m`, in order.

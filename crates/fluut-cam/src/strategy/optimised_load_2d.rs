@@ -5,6 +5,7 @@
 //! each level. The search is in [`crate::optimised_load`].
 
 use super::boundary::{apply_boundary, boundary_region};
+use super::contour::places;
 use super::contour_2d::selection_z;
 use crate::chain::chain_pieces;
 use crate::drive::{areas, curve_pieces, floor_regions, nest};
@@ -94,7 +95,10 @@ impl ToolpathType for OptimisedLoad2d {
             if !ch.path.closed {
                 errors.push(Diagnostic::error(
                     "cam.pocket_2d.region.open",
-                    "a drive chain is not closed and cannot bound a region",
+                    format!(
+                        "a drive chain is not closed and cannot bound a region: it stops at {}",
+                        places(&[ch.stop()])
+                    ),
                 ));
             } else if ch.self_intersects() {
                 errors.push(Diagnostic::error(

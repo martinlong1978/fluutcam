@@ -126,13 +126,21 @@ impl ToolpathType for Horizontal {
         let mut prev_end: Option<Point2> = None;
         // Where the tool may go at each flat, and places on outlines that are
         // not whole: nothing is known of an area with one.
+        // One whose edges do not close is left out: a gap can be in the foot
+        // of an island.
+        let mut open: Vec<Point3> = Vec::new();
         let regions: Vec<Region2> = flats
             .iter()
             .map(|(_, parts)| {
                 parts.iter().fold(Region2::empty(), |flat, part| {
-                    let (f, _) =
-                        flat_region(part.body, &part.faces, tol / 4.0, g.tol_model().max(1e-5));
-                    if flat.is_empty() { f } else { flat.union(&f) }
+                    match flat_region(part.body, &part.faces, tol / 4.0, g.tol_model().max(1e-5)) {
+                        Ok((f, _)) if flat.is_empty() => f,
+                        Ok((f, _)) => flat.union(&f),
+                        Err(at) => {
+                            open.push(at);
+                            flat
+                        }
+                    }
                 })
             })
             .collect();
@@ -222,6 +230,16 @@ impl ToolpathType for Horizontal {
         }
         let p = &st.params;
         let mut diags = std::mem::take(&mut st.diags);
+        if !open.is_empty() {
+            diags.push(Diagnostic::warning(
+                "cam.horizontal.flat_open",
+                format!(
+                    "the edges of a flat do not close, so what stands on it is not known, and it \
+                     is left out: {}",
+                    places(&open)
+                ),
+            ));
+        }
         if !left_out.is_empty() {
             diags.push(Diagnostic::warning(
                 "cam.horizontal.outline_lost",
@@ -277,7 +295,11 @@ fn add_flat<'a>(
     faces: &[u32],
 ) {
     let i = match flats.iter().position(|(fz, _)| (fz - z).abs() <= ztol) {
-        Some(i) => i,
+        // At the higher of the two: neither is cut into, nor taken for a wall.
+        Some(i) => {
+            flats[i].0 = flats[i].0.max(z);
+            i
+        }
         None => {
             flats.push((z, Vec::new()));
             flats.len() - 1
