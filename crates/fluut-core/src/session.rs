@@ -36,6 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod table;
+mod travel;
 
 /// What to calculate.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -527,6 +528,7 @@ impl Session {
             self.write_index(&self.index);
         }
         self.add_table_warnings(&mut reports);
+        self.add_travel_warnings(&mut reports);
         reports
     }
 
@@ -1855,6 +1857,7 @@ impl Session {
         // A program can have fewer Setups: the post looks at its own.
         if post.is_none() {
             self.add_table_warnings(&mut reports);
+            self.add_travel_warnings(&mut reports);
         }
         reports
     }
@@ -1873,6 +1876,31 @@ impl Session {
                 .find(|r| Some(&r.toolpath) == n.toolpath.as_ref())
             {
                 rep.diagnostics.push(n.diagnostic(false));
+            }
+        }
+    }
+
+    /// The warnings about the travel of the machine ([`travel`]) for a
+    /// program of every Setup, so that they show where a calculation's
+    /// messages do. What no work zero can put right is for the post, which
+    /// stops with it.
+    fn add_travel_warnings(&self, reports: &mut [JobReport]) {
+        let Ok(machine) = self.project_machine() else {
+            return;
+        };
+        let turns = self.turn_heights().0;
+        let table = self.table(&|_| true);
+        let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
+        let moves = travel::PostMoves {
+            no_g53: false,
+            park: None,
+        };
+        let notes = self.travel_notes(&machine, &|_| true, &turns, &approaches, &moves);
+        for (t, d) in notes {
+            if d.severity == Severity::Warning
+                && let Some(rep) = reports.iter_mut().find(|r| r.toolpath == t)
+            {
+                rep.diagnostics.push(d.on(&t));
             }
         }
     }
@@ -2096,6 +2124,25 @@ impl Session {
             return Err(errors);
         }
         let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
+        // Where the program goes against the travel of the machine.
+        let park = &cp.post.park;
+        let moves = travel::PostMoves {
+            no_g53: !cp.post.machine_moves.g53,
+            park: (park.method == fluut_post::post::ParkMethod::G53)
+                .then(|| park.position.unwrap_or([0.0, 0.0])),
+        };
+        let notes = self.travel_notes(&machine, &chosen, &turns, &approaches, &moves);
+        let (errors, warnings): (Vec<_>, Vec<_>) = notes
+            .into_iter()
+            .partition(|(_, d)| d.severity == Severity::Error);
+        if !errors.is_empty() {
+            return Err(errors.into_iter().map(|(t, d)| d.on(&t)).collect());
+        }
+        for (t, d) in warnings {
+            if let Some(rep) = reports.iter_mut().find(|r| r.toolpath == t) {
+                rep.diagnostics.push(d.on(&t));
+            }
+        }
         let mut job = self.post_job(&resolved, &r.id, opts, &machine, &turns, &approaches);
         if setups.is_some() {
             let names: Vec<&str> = project

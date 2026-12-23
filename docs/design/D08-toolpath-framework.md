@@ -468,6 +468,24 @@ its own Setup only, and the straight way between two Setups could pass through a
 - *Test.* Programs of random clamps are read back from their text, and the tool is placed every
   0.05 mm from the last move of the one Setup to the first cut of the next.
 
+**Against the travel of the machine (2026-12-23, #163).** Code: `fluut-core`, `session::travel`,
+after the approaches are known. `travel` limits the gauge line (spec 02 §2.3); the gauge line is
+above the tip by what the tool sticks out, more than 0 and at most `overall_length` + holder; the
+place of the work zero is not known, but for Y and Z of a rotary or indexed Setup, which is the
+axis's `centre`.
+- *Errors, only what nothing can put right.* `setup.travel.span`: in one Setup, the Z of one tool
+  (results with their arcs and cycles, the turn height, the approach, `[ZH]` where the post writes
+  it) or the X or Y of all tools further apart than the travel. `setup.travel.outside`: about the
+  axis, Y outside; the tip alone above the Z travel; the gauge line below it with the whole length
+  out; a `G53` park position outside X or Y. `setup.travel.angle`: an index angle beyond
+  `limits_deg`.
+- *Warnings.* `setup.travel.zero`: the Setups of one work offset take more than half of the Z travel
+  or 90 % of X or Y; it gives the range the machine position may read at the work zero, which holds
+  for any tool length. `setup.travel.stickout`: about the axis, a height that depends on how far the
+  tool sticks out. Warnings also go on a calculation, which is what the window shows.
+- *Across Setups* of one offset there is no error: the operator may set the zero again between them.
+- *No travel* for an axis: nothing is checked for it.
+
 ## 7.1 Machinable region at a level
 
 `machinable(z)` = region where the tool can reach depth z without gouging = complement of

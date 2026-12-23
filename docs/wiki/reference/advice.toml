@@ -212,6 +212,26 @@ match = "setup.clearance.index_travel"
 text = "The machine's Z travel is too short to clear the stock when it turns. Use a smaller stock, a shorter tool, or a machine definition with the right travel."
 
 [[advice]]
+match = "setup.travel.span"
+text = "The program moves further in one direction than the machine can, so no place of the work zero holds it. Bring the heights nearer (clearance height, safety distance, depth), cut a smaller area or lay the part the other way, or use a machine with more travel. If the machine has the travel, correct it in the machine definition."
+
+[[advice]]
+match = "setup.travel.outside"
+text = "A place of the program is outside the travel of the machine: about the rotary axis, whose place the machine definition gives, or at the park position of the post. Check the travel, the `centre` of the axis and the park position in the machine definition, or change the heights, the stock or the tool."
+
+[[advice]]
+match = "setup.travel.angle"
+text = "The index angle of the Setup is beyond the limits of the rotary axis. Change the angle, or correct `limits_deg` in the machine definition."
+
+[[advice]]
+match = "setup.travel.zero"
+text = "The program takes much of a travel, and FluutCAM does not know where your work zero is. Before you run it, set the work zero, jog the tool tip to it and read the machine position: it must lie between the two numbers in the message. For Z do this with each tool."
+
+[[advice]]
+match = "setup.travel.stickout"
+text = "Whether the machine reaches a height about the rotary axis depends on how far the tool sticks out below the spindle. Measure it, and set it within the number in the message."
+
+[[advice]]
 match = "setup.clearance.index_unsafe"
 text = "The clearance cylinder of a rotary Setup must be larger than the stock. Increase its radius."
 
