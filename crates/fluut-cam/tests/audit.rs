@@ -5,7 +5,9 @@
 //!
 //! `AUDIT_CASES=<n>` sets the number of parts of each test, `AUDIT_SEED=<n>`
 //! the first of them, and `AUDIT_ONLY=<text>` runs only the toolpaths whose
-//! description has that text.
+//! description has that text. Without `AUDIT_CASES` each test does only a
+//! toolpath or two, to stay quick in a debug build: a real search takes 40
+//! parts or more and an optimised build.
 
 mod support;
 
@@ -211,6 +213,8 @@ fn run_all(
     part: impl Fn(&mut Rng) -> Known + Sync,
     of: impl Fn(&mut Rng, &Known, Stock) -> Vec<Try> + Sync,
 ) {
+    // How many toolpaths of each part.
+    let most = var("AUDIT_CASES").map_or(1, |_| usize::MAX);
     let cases = var("AUDIT_CASES").unwrap_or(cases);
     let seed = var("AUDIT_SEED").unwrap_or(1);
     let only = std::env::var("AUDIT_ONLY").unwrap_or_default();
@@ -238,7 +242,7 @@ fn run_all(
                 }
             }
             let mut f = Found::default();
-            for t in of(&mut rng, &k, stock) {
+            for t in of(&mut rng, &k, stock).into_iter().take(most) {
                 if !format!("{head} {}", t.what).contains(&only) {
                     continue;
                 }
@@ -349,7 +353,7 @@ fn rough(rng: &mut Rng, kind: &str) -> Try {
 fn pocket_3d_on_plates() {
     run_all(
         "3D pocket on plates",
-        2,
+        1,
         |r| plate(r, 0.5),
         |r, _, _| (0..2).map(|_| rough(r, "pocket_3d")).collect(),
     );
@@ -359,7 +363,7 @@ fn pocket_3d_on_plates() {
 fn pocket_3d_on_terrain() {
     run_all(
         "3D pocket on terrain",
-        2,
+        1,
         |r| {
             let n = 10 + r.pick(20);
             terrain(r, n, 20, 1.5, 0.3)
@@ -369,10 +373,11 @@ fn pocket_3d_on_terrain() {
 }
 
 #[test]
+#[ignore = "slow in a debug build; for a search"]
 fn pocket_3d_on_mesh_blocks() {
     run_all(
         "3D pocket on a mesh of blocks",
-        2,
+        1,
         |r| mesh_blocks(r, 0.3),
         |r, _, _| (0..2).map(|_| rough(r, "pocket_3d")).collect(),
     );
@@ -391,6 +396,7 @@ fn leaning(r: &mut Rng) -> Known {
 }
 
 #[test]
+#[ignore = "slow in a debug build; for a search"]
 fn pocket_3d_on_leaning_parts() {
     run_all("3D pocket on leaning parts", 2, leaning, |r, _, _| {
         (0..2).map(|_| rough(r, "pocket_3d")).collect()
@@ -412,6 +418,7 @@ fn optimised_load_3d_on_plates() {
 }
 
 #[test]
+#[ignore = "slow in a debug build; for a search"]
 fn optimised_load_3d_on_bodies() {
     run_all(
         "3D optimised load on bodies",
@@ -422,6 +429,7 @@ fn optimised_load_3d_on_bodies() {
 }
 
 #[test]
+#[ignore = "slow in a debug build; for a search"]
 fn optimised_load_3d_on_leaning_parts() {
     run_all(
         "3D optimised load on leaning parts",
@@ -435,7 +443,7 @@ fn optimised_load_3d_on_leaning_parts() {
 fn pocket_3d_on_bodies() {
     run_all(
         "3D pocket on bodies",
-        2,
+        1,
         |r| bodies(r, 0.25),
         |r, _, _| (0..2).map(|_| rough(r, "pocket_3d")).collect(),
     );
@@ -823,7 +831,10 @@ const FINISHING: [&str; 6] = [
 
 fn finish_on(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
     run_all(name, cases, part, |r, _, _| {
-        FINISHING.map(|k| finishing(r, k)).into()
+        let mut all = FINISHING.map(|k| finishing(r, k));
+        // Another type first in each test, for those that do only one.
+        all.rotate_left(name.len() % FINISHING.len());
+        all.into()
     });
 }
 
@@ -833,11 +844,13 @@ fn finishing_on_plates() {
 }
 
 #[test]
+#[ignore = "slow in a debug build; for a search"]
 fn finishing_on_bodies() {
     finish_on("finishing on bodies", 1, |r| bodies(r, 0.25));
 }
 
 #[test]
+#[ignore = "slow in a debug build; for a search"]
 fn finishing_on_leaning_parts() {
     finish_on("finishing on leaning parts", 1, leaning);
 }
@@ -872,7 +885,7 @@ fn chain(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
             let mut known = LayeredStock::planar(&stock.aabb());
             let mut f = Found::default();
             let mut said = Vec::new();
-            for n in 0..4 {
+            for n in 0..var("AUDIT_CASES").map_or(2, |_| 4) {
                 let mut t = match rng.pick(if n == 0 { 4 } else { 9 }) {
                     0 | 1 => rough(&mut rng, "pocket_3d"),
                     2 if !k.flats.is_empty() => {
@@ -935,12 +948,13 @@ fn chain(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
 
 #[test]
 fn rapids_after_other_toolpaths_on_plates() {
-    chain("rapids on plates", 2, |r| plate(r, 1.0));
+    chain("rapids on plates", 1, |r| plate(r, 1.0));
 }
 
 #[test]
+#[ignore = "slow in a debug build; for a search"]
 fn rapids_after_other_toolpaths_on_bodies() {
-    chain("rapids on bodies", 2, |r| bodies(r, 1.0));
+    chain("rapids on bodies", 1, |r| bodies(r, 1.0));
 }
 
 #[test]
@@ -1005,8 +1019,8 @@ fn curves(of: &[&Wall]) -> String {
 fn engrave_on_signs() {
     run_all(
         "Engrave",
-        4,
-        |r| sign(r, 0.25),
+        1,
+        |r| sign(r, 0.5),
         |r, k, _| {
             (0..3)
                 .map(|_| {

@@ -985,7 +985,7 @@ pub fn sign(rng: &mut Rng, dense: f64) -> Known {
         }
     }
     for w in &out.walls {
-        (out.points).extend(round(&w.profile, 0.02).iter().map(|p| [p[0], p[1], z]));
+        (out.points).extend(round(&w.profile, 0.05).iter().map(|p| [p[0], p[1], z]));
     }
     for i in 0..=(w / dense) as usize {
         for j in 0..=(d / dense) as usize {

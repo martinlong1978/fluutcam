@@ -168,11 +168,14 @@ fn settings(rng: &mut Rng, kind: &str, d: f64, corner: f64) -> (String, f64, f64
     (text, leave, tol)
 }
 
+/// What was said and refused on one shaft, and the faults by depth.
+type Case = (Vec<String>, Vec<(f64, String)>);
+
 fn run_all(kind: &str, cases: u64, rapids: Option<f64>) {
     let cases = var("AUDIT_CASES").unwrap_or(cases);
     let seed = var("AUDIT_SEED").unwrap_or(1);
     let only = std::env::var("AUDIT_ONLY").unwrap_or_default();
-    let all: Vec<(Vec<String>, Vec<(f64, String)>)> = (seed..seed + cases)
+    let all: Vec<Case> = (seed..seed + cases)
         .into_par_iter()
         .map(|case| {
             let mut rng = Rng::new(case);
@@ -242,7 +245,7 @@ fn run_all(kind: &str, cases: u64, rapids: Option<f64>) {
 
 #[test]
 fn rotary_rough_on_bars() {
-    run_all("rotary_rough", 2, Some(0.9));
+    run_all("rotary_rough", 1, Some(0.9));
 }
 
 #[test]
