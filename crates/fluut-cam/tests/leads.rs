@@ -767,7 +767,7 @@ fn random_parts_and_leads() {
     let cases = std::env::var("LEADS_CASES").map_or(6, |n| n.parse().unwrap());
     let mut rng = Lcg(132);
     let mut bad = Vec::new();
-    let (mut made, mut told_of, mut in_part, mut refused) = (0, 0, 0, 0);
+    let (mut made, mut told_of, mut in_part, mut refused, mut already) = (0, 0, 0, 0, 0);
     for case in 0..cases {
         let part = random_part(&mut rng);
         let mut g = part.geometry();
@@ -891,12 +891,12 @@ fn random_parts_and_leads() {
                 );
                 support::cam::try_run_with(&g, &t, stock, None)
             };
+            let none = "{ kind = \"none\" }";
             let r = match of(&i, &o) {
                 Ok(r) => r,
                 // A toolpath that cannot be made is not one because of its
                 // leads.
                 Err(e) => {
-                    let none = "{ kind = \"none\" }";
                     let plain = of(none, none).map(|_| ());
                     assert_eq!(plain, Err(e), "case {case} {kind}");
                     refused += 1;
@@ -933,6 +933,17 @@ fn random_parts_and_leads() {
                     other = (into(p), Some(m));
                 }
             });
+            // The outlines of `horizontal` and `contour` can stop in a sharp
+            // inside corner, and then their passes or links cut the part
+            // with no lead at all. That is not for the leads to mend, but
+            // they must not make it deeper.
+            if other.0 > may + 1e-9 && matches!(kind, "horizontal" | "contour") {
+                let plain = part.deepest(&of(none, none).unwrap(), radius).0;
+                if plain > TOL {
+                    already += 1;
+                    may = plain + TOL;
+                }
+            }
             if other.0 > may + 1e-9 {
                 bad.push(format!(
                     "case {case}, {kind} {tl} {passes:?} in {i} out {o}, {retract}, {stl} mm left: \
@@ -945,7 +956,8 @@ fn random_parts_and_leads() {
     assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
     eprintln!(
         "{made} leads, {told_of} toolpaths with leads that did not fit, {in_part} that cut the \
-         part, {refused} that cannot be made with or without leads"
+         part, {refused} that cannot be made and {already} that cut too deep, with or without leads"
     );
+    assert!(cases > 6 || already == 0, "{already}");
     assert!(made > 50 * cases / 6 && told_of > 0, "{made} {told_of}");
 }
