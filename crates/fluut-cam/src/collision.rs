@@ -47,9 +47,8 @@
 //!   of cutting moves left out, the first place, and the stick-out (holder)
 //!   or flute length (flute, shank) that would clear every place.
 
-use crate::blind::{self, BlindFaces, QueryError};
+use crate::blind::{BlindFaces, QueryError};
 use crate::cutter::Cutter;
-use crate::drive::faces;
 use crate::geometry::{BodyGeom, SetupGeometry};
 use crate::monitor::{Cancelled, Monitor, Steps};
 use crate::radial::turn_x;
@@ -67,7 +66,6 @@ use fluut_path::{
 };
 use radii::Radii;
 use rayon::prelude::*;
-use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -174,8 +172,6 @@ pub struct Check<'a> {
     safety: f64,
     /// The control offsets the path (`control` compensation).
     control: bool,
-    /// Ids of the faces the user left out. The parts still keep off them.
-    excluded: BTreeSet<String>,
 }
 
 impl<'a> Check<'a> {
@@ -201,12 +197,6 @@ impl<'a> Check<'a> {
             control: params
                 .contour()
                 .is_some_and(|c| c.compensation == Compensation::Control),
-            // The type itself reports one that is not there.
-            excluded: faces(input.geometry, &params.geometry.excluded_faces, &[], "")
-                .unwrap_or_default()
-                .into_iter()
-                .map(|f| f.2)
-                .collect(),
         })
     }
 
@@ -232,22 +222,13 @@ impl<'a> Check<'a> {
         out
     }
 
-    fn apply_with(&self, mut g: Generated, steps: &Progress) -> Result<Generated, CamError> {
+    fn apply_with(&self, g: Generated, steps: &Progress) -> Result<Generated, CamError> {
         let stats = *g.result.stats();
         if stats.bounds.is_empty() {
             return Ok(g);
         }
         let low = stats.bounds.min.z();
         let top = stats.bounds.max.z();
-        // How far the model reaches is not known with a face that cannot be
-        // seen, so this is before the cut-off below.
-        let left_out = match blind::check(self.geometry) {
-            Ok(()) => None,
-            Err(b) => match b.split(|id| self.excluded.contains(id)) {
-                [_, Some(needed)] => return Err(needed.into()),
-                [left_out, None] => left_out,
-            },
-        };
         // Only parts that can reach the model or the stock at the lowest
         // tip.
         let model = self.geometry.bounds(0.1);
@@ -274,7 +255,6 @@ impl<'a> Check<'a> {
             .filter(|p| low + p.bottom < reach)
             .collect();
         if parts.is_empty() {
-            g.diagnostics.extend(left_out.map(|b| b.unchecked()));
             return Ok(g);
         }
         let world = World::new(self.geometry, &parts, self.rotary, None)?;

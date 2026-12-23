@@ -121,7 +121,7 @@ text = "The model is damaged: the edges of this face do not say where it ends. F
 
 [[advice]]
 match = "cam.geometry.face_unchecked"
-text = "You left this damaged face out of the toolpath, so the cutter may go into it. The holder and the shank are kept off its edges, but how high the face is between them is not known. Look at the place the message gives, and make sure that the holder and shank are above it, or repair the model and import it again."
+text = "You left this damaged face out of the toolpath, so the cutter may go into it. The holder, the shank and the moves between the cuts are kept off its edges, but how high the face is between them is not known. Look at the place the message gives, and make sure that they are above it, or repair the model and import it again."
 
 [[advice]]
 match = "cam.horizontal.flat_open"

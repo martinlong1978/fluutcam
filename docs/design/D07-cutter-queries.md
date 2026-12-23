@@ -238,8 +238,10 @@ it is has no trim, and drops passed through it with nothing but a list that no c
 `QueryGeometry::new` and `SurfaceQuery::new` are not built with such a face: they return the faces
 (`BlindFaces`), and the calculation stops with `cam.geometry.face_unusable`. A query built late, for
 a turned part, stops it by unwinding, as a failed region does. Only `QueryGeometry::partial` gives a
-query that lacks faces, and it returns them beside it: the simulation uses it and reports them. The
-holder check looks for them before its cut-off by the height of the model, which depends on them.
+query that lacks faces, and it returns them beside it: the simulation uses it and reports them.
+`calculate` also looks at every face before any type runs (`blind::check`), so a type without a query
+stops as well: the height of the model, and so of the moves and of the holder check, depends on its
+faces. Only faces in `excluded_faces` may be blind, with the warning `cam.geometry.face_unchecked`.
 
 The reasons are: an edge missing at an end that is not a point (the end of a tube was taken for a
 pole), loops in both directions, no loops on a surface without an end, edges that end more than

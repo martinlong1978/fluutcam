@@ -60,9 +60,15 @@ fn plate_and_bar(ends: usize) -> SetupGeometry {
     g
 }
 
-/// The tools of the other tests, and a flat one with a holder low enough to
-/// meet the bar.
+/// The tools of the other tests, a flat one with a holder low enough to meet
+/// the bar, and one with nothing but its diameter.
 fn tool(id: &str) -> Tool {
+    if id == "f6-bare" {
+        let lib = "format = \"fluut.tools/1\"\nid = \"lib\"\n[[tool]]\nid = \"f6-bare\"\n\
+                   shape = \"flat\"\ndiameter = 6\n[[tool.preset]]\nmaterial = \"MDF\"\n\
+                   rpm = 18000\nfeed = 2000\nplunge = 500\nstepover = 2\nstep_down = 4\n";
+        return ToolLibrary::parse(lib).unwrap().0.tools.remove(0);
+    }
     if id == "f6-short" {
         let lib = "format = \"fluut.tools/1\"\nid = \"lib\"\n[[tool]]\nid = \"f6-short\"\n\
                    shape = \"flat\"\ndiameter = 6\noverall_length = 9\nflute_length = 9\n\
@@ -165,9 +171,9 @@ fn surface_types_stop_at_a_face_they_cannot_see() {
 }
 
 /// The other types ask for the height of the tool in their links, leads and
-/// checks.
+/// checks, and the height of the model is that of its faces for all.
 #[test]
-fn flat_types_stop_where_they_ask_for_the_height() {
+fn flat_types_stop_at_a_face_they_cannot_see() {
     let [sound, blind] = [2, 1].map(|ends| {
         let mut g = plate_and_bar(ends);
         g.bodies.extend(wire_circle(5.0, 5.0, 4.0, 2.5).bodies);
@@ -178,8 +184,9 @@ fn flat_types_stop_where_they_ask_for_the_height() {
     for (what, kind, tool, groups) in [
         ("leads", "contour_2d", "f6", format!("{border}{leads}")),
         ("holder", "contour_2d", "f6-short", border.to_owned()),
-        // How high the bar is, and so whether the shank meets it, is not known.
         ("shank", "contour_2d", "f6", border.to_owned()),
+        // Nothing asks here, but how high the moves must be is not known.
+        ("heights", "contour_2d", "f6-bare", border.to_owned()),
         (
             "tip",
             "chamfer_2d",

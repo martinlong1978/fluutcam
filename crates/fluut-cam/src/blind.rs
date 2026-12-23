@@ -107,7 +107,7 @@ impl BlindFaces {
     pub fn unchecked(&self) -> Diagnostic {
         Diagnostic::warning(
             "cam.geometry.face_unchecked",
-            format!("{self}, so the holder and shank are checked against its edges only"),
+            format!("{self}, so only its edges count for the heights and for the holder and shank"),
         )
     }
 
@@ -135,9 +135,8 @@ impl fmt::Display for BlindFaces {
     }
 }
 
-/// Whether every face of `g` can be seen. For work that needs the faces without
-/// a query, or that may turn out to need none: how far the model reaches
-/// depends on its faces too.
+/// Whether every face of `g` can be seen. For work without a query too: how far
+/// the model reaches, and so the heights of the moves, depends on its faces.
 ///
 /// # Errors
 /// The faces that cannot be seen.

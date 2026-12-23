@@ -255,25 +255,64 @@ pub fn find(id: ToolpathTypeId) -> &'static dyn ToolpathType {
 /// Calculates one toolpath with its type. Every type's result is then
 /// checked against the parts of the tool that do not cut, and trimmed where
 /// they would meet the model (spec 04 §4.14, [`crate::collision`]).
+///
+/// No type is calculated on a model with a face that no height query can see
+/// (#165), so that none can forget to ask. Only the faces the user left out
+/// may be such, with a warning.
 pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
     guarded(input.toolpath, || {
-        let ty = find(input.toolpath.kind());
-        let Some(check) = crate::collision::Check::new(input) else {
-            return ty.generate(input);
-        };
-        // The type fills 90 % of the progress, the check the rest.
-        let head = input.monitor.map(crate::collision::Head);
-        let inner = StrategyInput {
-            monitor: head.as_ref().map(|h| h as &dyn Monitor),
-            ..*input
-        };
-        let g = ty.generate(&inner)?;
-        let g = check.apply(g, input.monitor)?;
-        if g.diagnostics.iter().any(Diagnostic::is_error) {
-            return Err(CamError::Invalid(tag(g.diagnostics, input.toolpath)));
-        }
+        let left_out = left_out(input)?;
+        let mut g = generate(input)?;
+        g.diagnostics.extend(left_out.map(|b| b.unchecked()));
         Ok(g)
     })
+}
+
+/// The faces the user left out that cannot be seen.
+///
+/// # Errors
+/// The other faces that cannot be seen.
+fn left_out(input: &StrategyInput) -> Result<Option<BlindFaces>, BlindFaces> {
+    if input.toolpath.kind() == ToolpathTypeId::ManualNc {
+        // It has no geometry.
+        return Ok(None);
+    }
+    let Err(blind) = crate::blind::check(input.geometry) else {
+        return Ok(None);
+    };
+    let params = resolve(&input.toolpath.params, input.tool, input.material);
+    // The type itself reports a face that is not there.
+    let excluded = crate::drive::faces(
+        input.geometry,
+        &params.geometry.excluded_faces,
+        &[],
+        "geometry.excluded_faces",
+    )
+    .unwrap_or_default();
+    match blind.split(|id| excluded.iter().any(|f| f.2 == id)) {
+        [_, Some(needed)] => Err(needed),
+        [left_out, None] => Ok(left_out),
+    }
+}
+
+/// The type's result, checked against the parts of the tool.
+fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
+    let ty = find(input.toolpath.kind());
+    let Some(check) = crate::collision::Check::new(input) else {
+        return ty.generate(input);
+    };
+    // The type fills 90 % of the progress, the check the rest.
+    let head = input.monitor.map(crate::collision::Head);
+    let inner = StrategyInput {
+        monitor: head.as_ref().map(|h| h as &dyn Monitor),
+        ..*input
+    };
+    let g = ty.generate(&inner)?;
+    let g = check.apply(g, input.monitor)?;
+    if g.diagnostics.iter().any(Diagnostic::is_error) {
+        return Err(CamError::Invalid(tag(g.diagnostics, input.toolpath)));
+    }
+    Ok(g)
 }
 
 /// Runs `f`, turning a [`RegionFailure`] or [`BlindFaces`] raised in it (also
