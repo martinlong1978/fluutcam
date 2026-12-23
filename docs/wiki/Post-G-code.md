@@ -116,7 +116,7 @@ FluutCAM is early software. Before you put a tool in material:
 
 A program with several Setups does not stop between them, unless a Setup ends or starts with a **Manual NC** stop. The tool goes on to the next Setup like this:
 
-- **Fixtures in the way.** When a fixture of the two Setups is as high as the straight way, or higher, the tool first rises straight up, higher than all the fixtures of both by the **Safety distance**. Then it changes the tool or turns the part if the Setup needs it, goes across at that height, and only then comes straight down. This is the same from a 3-axis Setup to a 3-axis Setup and with a rotary axis.
+- **Fixtures in the way.** When a fixture of the two Setups is as high as the straight way, or higher, the tool first rises straight up, higher than all the fixtures of both by the **Safety distance**. Then it changes the tool or turns the part if the Setup needs it, goes across at that height, and only then comes straight down. After a tool change or a stop it goes straight to that height first, since you may have moved it. This is the same from a 3-axis Setup to a 3-axis Setup and with a rotary axis.
 - **Another work offset.** The heights of one work offset say nothing in another. If one of the two Setups has fixtures, the tool goes to the top of the machine's Z travel (`G53 G0 Z0`, or the top that the machine definition gives) before the new offset, goes across there, and comes down. A post with no `G53` goes to the highest safe Z of the program instead, and you get a warning.
 - **Low fixtures or none.** The program goes straight to the next start point.
 

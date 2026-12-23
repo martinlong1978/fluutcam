@@ -928,6 +928,23 @@ fn the_way_to_the_next_setup_goes_up_across_and_down() {
     assert!(top.warnings.is_empty(), "{:?}", top.warnings);
     let top = way(&top);
     assert_eq!(top, ["G53 G0 Z0", "G0 X0 Y0", "G0 Z10", "G0 Z5"]);
+    // After a tool change or a stop nobody knows where the tool is: up again.
+    let changed = |approach| {
+        let mut j = job(vec![toolpath("A", 1, pocket())]);
+        j.setups.push(SetupJob {
+            approach: Some(approach),
+            ..job(vec![toolpath("B", 2, pocket())]).setups[0].clone()
+        });
+        way(&post(&j, &builtin("fluut/gcode", "")).unwrap())
+    };
+    assert_eq!(
+        changed(Approach::Over(42.5))[1..],
+        ["G0 Z42.5", "G0 Z42.5", "G0 X0 Y0", "G0 Z10", "G0 Z5"]
+    );
+    assert_eq!(
+        changed(Approach::Top),
+        ["G53 G0 Z0", "G53 G0 Z0", "G0 X0 Y0", "G0 Z10", "G0 Z5"]
+    );
     // Without machine coordinates: the program's highest Z, with a warning.
     let out = run("[machine_moves]\ng53 = false", Some(Approach::Top));
     assert!(!out.files[0].contains("G53"), "{}", out.files[0]);

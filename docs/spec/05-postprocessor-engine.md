@@ -586,6 +586,7 @@ for setup in setups:                                          // machining order
             if length_at_change == offset: emit block tool_length
         emit block toolpath_start
         if tp is the first of the Setup that moves and setup.approach:
+            after a tool change, a manual NC item or a new file: rise as at the Setup start
             emit rapid to X Y (and A) of its start, at approach.over or with no Z   // then down
         // rotary_unclamp and rotary_clamp around the turns of tp: see "Clamp" below
         for pass in tp.result.passes:

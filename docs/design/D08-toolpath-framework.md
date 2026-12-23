@@ -456,7 +456,8 @@ its own Setup only, and the straight way between two Setups could pass through a
 - *Over.* With T the highest top of these, and s the `safety_distance` of the first toolpath, the way
   changes when the end before, the start after or the turn height is below T + s. The tool then rises
   to the highest of the three and T + s before anything else (a tool change, a turn), goes across at
-  that height, and comes straight down. A fixture that turns with A counts by its largest radius where
+  that height, and comes straight down. After a tool change, a manual NC item or in a new file it
+  first goes to that height again: the operator may have moved it. A fixture that turns with A counts by its largest radius where
   it turns under the tool, else by its top at the angle it stands at.
 - *Top.* With another work offset no height of the one Setup is known in the other (unless both have
   the same rotary axis, where Z is the height above it): `G53` to the top of the travel, before the

@@ -400,6 +400,10 @@ struct Emitter<'a> {
     in_setup: Option<usize>,
     /// The way to the Setup's first toolpath, until it is there.
     approach: Option<Approach>,
+    /// The tool still is where the rise for the [`Approach`] left it: no
+    /// tool change, stop or new file since then, where the operator or the
+    /// changer may have moved it.
+    risen: bool,
     /// A manual NC item's text passed through as code is being written: it
     /// is not reshaped for a comment, nor given the post's replacements.
     pass_through: bool,
@@ -460,6 +464,7 @@ impl<'a> Emitter<'a> {
             rejected: DialectError { groups: Vec::new() },
             in_setup: None,
             approach: None,
+            risen: false,
             pass_through: false,
         };
         e.init_program_values();
@@ -590,6 +595,7 @@ impl<'a> Emitter<'a> {
             // The tool rises before the work offset changes: the height may
             // be one of the Setup before.
             self.approach = setup.approach;
+            self.risen = self.moved;
             let at_top = setup.approach == Some(Approach::Top)
                 && self.moved
                 && self.safe_retract("post-reason-retract-setup");
@@ -1613,6 +1619,7 @@ impl<'a> Emitter<'a> {
         // A toolpath of markers only (`manual_nc`) emits its blocks and
         // nothing else: no tool change, spindle or toolpath blocks.
         if tp.result.segments().all(|s| s.start().is_none()) {
+            self.risen = false;
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
                     self.marker(kind);
@@ -1638,6 +1645,7 @@ impl<'a> Emitter<'a> {
                 });
             }
             let length = self.length_at_change();
+            self.risen = false;
             self.stop_spindle_and_coolant();
             match (self.style, self.tool) {
                 (ToolChangeStyle::OneFilePerTool, None) => {}
@@ -1697,14 +1705,24 @@ impl<'a> Emitter<'a> {
                 m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
             };
             self.clamp_for(&to_start);
-            // From the Setup before: across above the fixtures of both, and
-            // only then down.
+            // From the Setup before: up, where the tool may not be up any
+            // more, across above the fixtures of both, and only then down.
             match self.approach.take() {
-                Some(Approach::Over(z)) if z > start.xyz.z() + SAME => {
-                    self.motion("rapid", &at_z(&start, z), None, Vec::new());
+                Some(Approach::Over(z)) => {
+                    if !self.risen {
+                        self.rapid_to(None, Some(z));
+                    }
+                    if z > start.xyz.z() + SAME {
+                        self.motion("rapid", &at_z(&start, z), None, Vec::new());
+                    }
                 }
-                Some(Approach::Top) => self.rapid_to(Some(&start), None),
-                _ => {}
+                Some(Approach::Top) => {
+                    if !self.risen {
+                        self.safe_retract("post-reason-retract-setup");
+                    }
+                    self.rapid_to(Some(&start), None);
+                }
+                None => {}
             }
             self.motion("rapid", &start, None, Vec::new());
         }

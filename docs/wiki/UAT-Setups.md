@@ -963,5 +963,5 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Post both Setups, and read the program from the end of "Bore 22 mm" to the first hole of "Drill 5 mm".
   3. Set `work_offset = "G55"` in the second Setup, and do step 2 again.
   4. Take the clamp out, and do step 2 again.
-- **Expected:** Step 1: a warning that the fixtures change and the program does not stop, "only in Setup `s1`: clamp" (`setup.fixtures.change`). Step 2: the tool is at Z 31 or more before the tool change. After it the first `G0` goes to X15 Y15 at that same height, and the next one straight down. Step 3: `G53 G0 Z0` comes before `G55`; then `G0 X15 Y15` without a Z, then a `G0 Z`. Step 4: one `G0 X15 Y15 Z10` and no `G53`.
+- **Expected:** Step 1: a warning that the fixtures change and the program does not stop, "only in Setup `s1`: clamp" (`setup.fixtures.change`). Step 2: the tool is at Z 31 or more before the tool change. After it the first `G0` goes to that same height, the next one to X15 Y15 at that height, and then one straight down. Step 3: `G53 G0 Z0` comes before `G55` and again after the tool change; then `G0 X15 Y15` without a Z, then a `G0 Z`. Step 4: one `G0 X15 Y15 Z10` and no `G53`.
 - [ ] Pass
