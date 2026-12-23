@@ -35,6 +35,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod table;
+
 /// What to calculate.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Targets {
@@ -524,6 +526,7 @@ impl Session {
         if saved.keys().any(|id| !self.index.contains_key(id)) {
             self.write_index(&self.index);
         }
+        self.add_table_warnings(&mut reports);
         reports
     }
 
@@ -1277,8 +1280,22 @@ impl Session {
         let g = self.graph();
         let h = g.hash(&NodeId::Simulation(setup.to_owned()))?;
         let machine = self.project_machine().ok()?;
+        // Where A stands before this Setup is only known from the results of
+        // the Setups before it, and those may come later.
+        let setups = &self.project.setups;
+        let fixtures = setups.iter().any(|s| s.fixtures.is_some());
+        let missing: Vec<&str> = setups
+            .iter()
+            .take_while(|s| s.id != setup && fixtures)
+            .flat_map(|s| s.toolpaths.iter().filter(|t| t.is_enabled()))
+            .filter(|t| {
+                let r = g.hash(&NodeId::Result(t.id.clone()));
+                r.is_none_or(|r| self.result_for(r).is_none())
+            })
+            .map(|t| t.id.as_str())
+            .collect();
         Some(format!(
-            "{h}\n{}machine = {:?}\n",
+            "{h}\n{}machine = {:?}\nnot calculated = {missing:?}\n",
             settings.text(),
             machine.fields
         ))
@@ -1412,6 +1429,13 @@ impl Session {
             if let Some(hit) = crate::fixture::check::finding(&fr.fixtures, r, a, rotary) {
                 notes.push(hit.note().on(id));
             }
+        }
+        if let Some(si) = self.project.setup_index(setup)
+            && let Some(table) = self.table(&|_| true)
+        {
+            let found = table.notes(Some((si, start.as_ref())));
+            let found = found.iter().filter(|n| n.setup == si);
+            notes.extend(found.filter_map(table::TableNote::sim_note));
         }
         // A rotary part is checked along the radius at every angle (D11 §5).
         let (part, turning);
@@ -1828,7 +1852,29 @@ impl Session {
             }
         }
         self.add_length_warnings(&mut reports);
+        // A program can have fewer Setups: the post looks at its own.
+        if post.is_none() {
+            self.add_table_warnings(&mut reports);
+        }
         reports
+    }
+
+    /// The findings about the fixtures from one Setup to the next and about
+    /// the turns of A past those on the table ([`table`]), as if all Setups
+    /// ran in one program. Warnings, as every finding about a fixture is in
+    /// a calculation: the toolpaths themselves are good.
+    fn add_table_warnings(&self, reports: &mut [JobReport]) {
+        let Some(table) = self.table(&|_| true) else {
+            return;
+        };
+        for n in table.notes(None) {
+            if let Some(rep) = reports
+                .iter_mut()
+                .find(|r| Some(&r.toolpath) == n.toolpath.as_ref())
+            {
+                rep.diagnostics.push(n.diagnostic(false));
+            }
+        }
     }
 
     /// The warning `cam.tool.length_missing`, once per tool, on the first report
@@ -2021,9 +2067,24 @@ impl Session {
             .filter(|d| d.severity == Severity::Error)
             .cloned()
             .collect();
+        // The fixtures of this program: what is sure to happen stops the
+        // post, the rest are warnings.
+        let table = self.table(&chosen);
+        let mut met = Vec::new();
+        for n in table.iter().flat_map(|t| t.notes(None)) {
+            if n.sure > table::Sure::Maybe {
+                met.push(n.diagnostic(true));
+            } else if let Some(rep) = reports
+                .iter_mut()
+                .find(|r| Some(&r.toolpath) == n.toolpath.as_ref())
+            {
+                rep.diagnostics.push(n.diagnostic(false));
+            }
+        }
         let (turns, travel, _) = self.turn_heights();
         let errors: Vec<Diagnostic> = errors
             .into_iter()
+            .chain(met)
             .chain(
                 travel
                     .into_iter()
@@ -2034,7 +2095,8 @@ impl Session {
         if !errors.is_empty() {
             return Err(errors);
         }
-        let mut job = self.post_job(&resolved, &r.id, opts, &machine, &turns);
+        let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
+        let mut job = self.post_job(&resolved, &r.id, opts, &machine, &turns, &approaches);
         if setups.is_some() {
             let names: Vec<&str> = project
                 .setups
@@ -2176,6 +2238,7 @@ impl Session {
         opts: &PostOptions,
         m: &Machine,
         turns: &[Option<f64>],
+        approaches: &[Option<fluut_post::Approach>],
     ) -> PostJob {
         let mut setups = Vec::new();
         let setups_r = resolve_all(&self.project);
@@ -2273,6 +2336,7 @@ impl Session {
                 work_offset: rs.work_offset.clone(),
                 index_a: (rs.kind == SetupKind::Indexed).then_some(rs.index_angle),
                 turn_z: turns.get(si).copied().flatten(),
+                approach: approaches.get(si).copied().flatten(),
                 toolpaths,
             });
         }

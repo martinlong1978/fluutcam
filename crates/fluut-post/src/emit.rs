@@ -22,7 +22,7 @@ use crate::capability::{Capability, Fallbacks, PostWarning, Reason, WarningKind}
 use crate::dialect::Checker;
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
-use crate::job::{Coolant, PostJob, RotaryLetter, SetupJob, SetupKind, ToolpathJob};
+use crate::job::{Approach, Coolant, PostJob, RotaryLetter, SetupJob, SetupKind, ToolpathJob};
 use crate::options::OptionValue;
 use crate::post::{
     ArcPlane, BLEND_TOLERANCE, BlendTolerance, CYCLE_RETURN, CentreMode, CommentStyle, CoolantKind,
@@ -398,6 +398,12 @@ struct Emitter<'a> {
     rejected: DialectError,
     /// The Setup being written, for the dialect check.
     in_setup: Option<usize>,
+    /// The way to the Setup's first toolpath, until it is there.
+    approach: Option<Approach>,
+    /// The tool still is where the rise for the [`Approach`] left it: no
+    /// tool change, stop or new file since then, where the operator or the
+    /// changer may have moved it.
+    risen: bool,
     /// A manual NC item's text passed through as code is being written: it
     /// is not reshaped for a comment, nor given the post's replacements.
     pass_through: bool,
@@ -457,6 +463,8 @@ impl<'a> Emitter<'a> {
             checker: Checker::new(&cp.post),
             rejected: DialectError { groups: Vec::new() },
             in_setup: None,
+            approach: None,
+            risen: false,
             pass_through: false,
         };
         e.init_program_values();
@@ -499,6 +507,10 @@ impl<'a> Emitter<'a> {
             .iter()
             .flat_map(|s| &s.toolpaths)
             .map(|t| t.safe_z)
+            .chain(j.setups.iter().filter_map(|s| match s.approach {
+                Some(Approach::Over(z)) => Some(z),
+                _ => None,
+            }))
             .fold(0.0_f64, f64::max);
         for (k, v) in [("XH", 0.0), ("YH", 0.0), ("ZH", home_z * self.unit)] {
             self.base.insert(k, Val::Num(v));
@@ -580,8 +592,15 @@ impl<'a> Emitter<'a> {
             self.in_setup = Some(si);
             self.setup_values(si, setup)?;
             self.needs_axis(setup)?;
+            // The tool rises before the work offset changes: the height may
+            // be one of the Setup before.
+            self.approach = setup.approach;
+            self.risen = self.moved;
+            let at_top = setup.approach == Some(Approach::Top)
+                && self.moved
+                && self.safe_retract("post-reason-retract-setup");
             self.block("setup_start");
-            self.setup_rotary(setup);
+            self.setup_rotary(setup, at_top);
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
             }
@@ -882,7 +901,7 @@ impl<'a> Emitter<'a> {
         if self.tool.is_some() && self.length_at_change() == LengthAtChange::Offset {
             self.block("tool_length");
         }
-        self.setup_rotary(setup);
+        self.setup_rotary(setup, false);
         if self.cuts_turning {
             self.unclamp_axis();
         }
@@ -974,7 +993,7 @@ impl<'a> Emitter<'a> {
         self.header();
         // A program of its own: its Setup's work offset and index again.
         self.block("setup_start");
-        self.setup_rotary(setup);
+        self.setup_rotary(setup, false);
     }
 
     /// The pause before the next tool (#80): safe retract, park, the stop
@@ -1025,32 +1044,49 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// The words of a rapid in machine coordinates.
+    fn g53(&self) -> &'static str {
+        if self.cp.post.machine_moves.g53_alone {
+            "G53"
+        } else {
+            "G53 G0"
+        }
+    }
+
+    /// The safe retract: G53 Z to the top of the machine's travel. Whether
+    /// the tool is there; a post without G53 goes to the highest safe Z in
+    /// work coordinates, with a warning whose reason is `no_g53`.
+    fn safe_retract(&mut self, no_g53: &'static str) -> bool {
+        let moves = &self.cp.post.machine_moves;
+        let top = self.job.machine.z_top;
+        if moves.g53 && (top.is_some() || !moves.needs_z_top) {
+            let z = top.unwrap_or(0.0) * self.unit;
+            let line = format!("{} {}", self.g53(), self.word_text("Z", z));
+            self.engine_line(line);
+            return true;
+        }
+        // In work coordinates, to the highest safe Z of the program.
+        let zh = match self.base.get("ZH") {
+            Some(Val::Num(z)) => *z,
+            _ => 0.0,
+        };
+        self.event.clear();
+        self.event.insert("Z", Val::Num(zh));
+        self.last_word.remove("Z");
+        self.render("rapid", true);
+        self.event.clear();
+        self.after_block();
+        self.fall_back(WarningKind::RetractsInWorkCoordinates, Reason::msg(no_g53));
+        false
+    }
+
     /// The safe retract (G53 Z to the top of the machine's travel) and the
     /// park by the post's park method, with a warning where the post has
     /// neither. `no_g53` and `no_park` are the reasons' catalogue ids.
     fn retract_and_park(&mut self, no_g53: &'static str, no_park: &'static str) {
+        self.safe_retract(no_g53);
         let cp = self.cp;
-        let moves = &cp.post.machine_moves;
-        let g53 = if moves.g53_alone { "G53" } else { "G53 G0" };
-        let top = self.job.machine.z_top;
-        if moves.g53 && (top.is_some() || !moves.needs_z_top) {
-            let z = top.unwrap_or(0.0) * self.unit;
-            let z = self.word_text("Z", z);
-            self.engine_line(format!("{g53} {z}"));
-        } else {
-            // In work coordinates, to the highest safe Z of the program.
-            let zh = match self.base.get("ZH") {
-                Some(Val::Num(z)) => *z,
-                _ => 0.0,
-            };
-            self.event.clear();
-            self.event.insert("Z", Val::Num(zh));
-            self.last_word.remove("Z");
-            self.render("rapid", true);
-            self.event.clear();
-            self.after_block();
-            self.fall_back(WarningKind::RetractsInWorkCoordinates, Reason::msg(no_g53));
-        }
+        let g53 = self.g53();
         let park = &cp.post.park;
         let (x0, y0) = (self.word_text("X", 0.0), self.word_text("Y", 0.0));
         let lines = match (park.method, park.g28) {
@@ -1233,21 +1269,46 @@ impl<'a> Emitter<'a> {
         ))
     }
 
+    /// A rapid along X, Y and the rotary axis to `over`, or along Z to `z`,
+    /// with the words of those axes only.
+    fn rapid_to(&mut self, over: Option<&AxisPos>, z: Option<f64>) {
+        self.event.clear();
+        if let Some(p) = over {
+            self.event.insert("X", Val::Num(p.xyz.x() * self.unit));
+            self.event.insert("Y", Val::Num(p.xyz.y() * self.unit));
+            if let Some(a) = p.a {
+                let letter = self.job.machine.rotary.letter.as_str();
+                let w = self.nearest_a(self.a_word(a) + self.wind);
+                self.a_at = Some(w);
+                self.event.insert(letter, Val::Num(w));
+            }
+        }
+        if let Some(z) = z {
+            self.event.insert("Z", Val::Num(z * self.unit));
+        }
+        self.render("rapid", true);
+        self.prev_event = Some("rapid".to_owned());
+        self.event.clear();
+    }
+
     /// Rotary state at a Setup start (spec 05 §5.6), and again at the start
     /// of each later file of the Setup. The axis turns here (an
     /// index) or on the first move (a rotary Setup): once the tool has
     /// moved, it first rises to the Setup's turn height, clear of
-    /// everything that turns.
-    fn setup_rotary(&mut self, s: &SetupJob) {
-        if let Some(z) = s.turn_z
+    /// everything that turns, and over the fixtures on its way from the
+    /// Setup before ([`Approach`]). `at_top`: it is above everything
+    /// already.
+    fn setup_rotary(&mut self, s: &SetupJob, at_top: bool) {
+        let turn = s.turn_z.filter(|_| s.kind != SetupKind::ThreeAxis);
+        let over = match self.approach {
+            Some(Approach::Over(z)) => Some(z),
+            _ => None,
+        };
+        if let Some(z) = turn.into_iter().chain(over).reduce(f64::max)
             && self.moved
-            && s.kind != SetupKind::ThreeAxis
+            && !at_top
         {
-            self.event.clear();
-            self.event.insert("Z", Val::Num(z * self.unit));
-            self.render("rapid", true);
-            self.prev_event = Some("rapid".to_owned());
-            self.event.clear();
+            self.rapid_to(None, Some(z));
         }
         let letter = self.job.machine.rotary.letter;
         match s.kind {
@@ -1558,6 +1619,7 @@ impl<'a> Emitter<'a> {
         // A toolpath of markers only (`manual_nc`) emits its blocks and
         // nothing else: no tool change, spindle or toolpath blocks.
         if tp.result.segments().all(|s| s.start().is_none()) {
+            self.risen = false;
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
                     self.marker(kind);
@@ -1583,6 +1645,7 @@ impl<'a> Emitter<'a> {
                 });
             }
             let length = self.length_at_change();
+            self.risen = false;
             self.stop_spindle_and_coolant();
             match (self.style, self.tool) {
                 (ToolChangeStyle::OneFilePerTool, None) => {}
@@ -1642,6 +1705,25 @@ impl<'a> Emitter<'a> {
                 m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
             };
             self.clamp_for(&to_start);
+            // From the Setup before: up, where the tool may not be up any
+            // more, across above the fixtures of both, and only then down.
+            match self.approach.take() {
+                Some(Approach::Over(z)) => {
+                    if !self.risen {
+                        self.rapid_to(None, Some(z));
+                    }
+                    if z > start.xyz.z() + SAME {
+                        self.motion("rapid", &at_z(&start, z), None, Vec::new());
+                    }
+                }
+                Some(Approach::Top) => {
+                    if !self.risen {
+                        self.safe_retract("post-reason-retract-setup");
+                    }
+                    self.rapid_to(Some(&start), None);
+                }
+                None => {}
+            }
             self.motion("rapid", &start, None, Vec::new());
         }
         for (pi, pass) in tp.result.passes().iter().enumerate() {

@@ -27,8 +27,8 @@ pub use emit::{
     DialectError, DialectGroup, DialectLine, EmitError, LineMapEntry, PostOutput, post,
 };
 pub use job::{
-    Coolant, Feeds, MachineInfo, PostJob, Provenance, RotaryLetter, RotaryOut, SetupJob, SetupKind,
-    ToolInfo, ToolpathJob,
+    Approach, Coolant, Feeds, MachineInfo, PostJob, Provenance, RotaryLetter, RotaryOut, SetupJob,
+    SetupKind, ToolInfo, ToolpathJob,
 };
 pub use merge::{POST_FORMAT, PostMerger, flatten, resolve_post};
 pub use options::{OptionProblem, OptionType, OptionValue, PostOption};

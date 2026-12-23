@@ -25,18 +25,18 @@ pub const BOUND: f64 = 1e-3;
 
 /// The widest ranges of a piece that is not halved again, mm. The tool's
 /// and the clamp's ranges can both be this far out.
-const WIDTH: f64 = 0.5 * BOUND;
+pub(super) const WIDTH: f64 = 0.5 * BOUND;
 
 /// Overlap that is still a touch: rounding, mm.
-const TOUCH: f64 = 1e-9;
+pub(super) const TOUCH: f64 = 1e-9;
 
 /// Halvings after which a piece is as small as an `f64` tells apart.
-const MAX_HALVINGS: u32 = 52;
+pub(super) const MAX_HALVINGS: u32 = 52;
 
 type Range = (f64, f64);
 
 /// The range of `u·cos θ + v·sin θ` for θ between `from` and `to`.
-fn wave(u: f64, v: f64, from: f64, to: f64) -> Range {
+pub(super) fn wave(u: f64, v: f64, from: f64, to: f64) -> Range {
     if u == 0.0 && v == 0.0 {
         return (0.0, 0.0);
     }

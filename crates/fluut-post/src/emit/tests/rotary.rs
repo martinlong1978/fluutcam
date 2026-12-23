@@ -88,6 +88,7 @@ fn setup(kind: SetupKind, index_a: Option<f64>, tps: Vec<ToolpathJob>) -> SetupJ
         kind,
         index_a,
         turn_z: Some(42.5),
+        approach: None,
         toolpaths: tps,
         ..SetupJob::default()
     }

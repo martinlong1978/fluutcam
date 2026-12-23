@@ -428,3 +428,22 @@ pub fn index_turn(stock: &TriDexel, tool: &Assembly, tip: DVec3) -> Option<f64> 
     }
     (worst > reach).then_some(worst - reach)
 }
+
+/// The material of `stock` whose X lies within `x`, as columns along Z: the
+/// X and the Y of each ray and the Z range of the material on it. A ray
+/// stands for the material half the spacing of the rays to every side.
+pub fn columns(
+    stock: &TriDexel,
+    x: (f64, f64),
+) -> impl Iterator<Item = (f64, f64, (f64, f64))> + '_ {
+    let g = &stock.grids[2];
+    let half = 0.5 * stock.res;
+    (0..g.nu)
+        .flat_map(move |i| (0..g.nv).map(move |j| (i, j)))
+        .flat_map(move |(i, j)| {
+            let o = g.ray_origin(stock, i, j);
+            let within = o.x + half > x.0 && o.x - half < x.1;
+            let spans = within.then(|| g.ray(i, j).iter()).into_iter().flatten();
+            spans.map(move |s| (o.x, o.y, (o.z + f64::from(s.lo), o.z + f64::from(s.hi))))
+        })
+}
