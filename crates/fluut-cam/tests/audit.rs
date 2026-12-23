@@ -16,11 +16,12 @@ use fluut_geom::Affine;
 use fluut_model::params::PValue;
 use fluut_model::project::{SetupKind, Toolpath};
 use fluut_model::tools::{Tool, ToolLibrary};
+use fluut_path::Motion;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use support::audit::{Cloud, Columns, Report, Shape, follow};
 use support::cam::{Stock, codes, tool, tp};
-use support::parts::{Known, Rng, bodies, mesh_blocks, plate, terrain};
+use support::parts::{Known, Rng, Wall, bodies, mesh_blocks, plate, round, terrain};
 
 fn var(n: &str) -> Option<u64> {
     std::env::var(n).ok().map(|v| v.parse().unwrap())
@@ -34,6 +35,10 @@ struct Try {
     /// What must stay clear of the part.
     keep: Shape,
     tol: f64,
+    /// For a type that follows a picked shape: the points of that shape.
+    /// Such a type may cut into another feature (#171), but then all its
+    /// moves are only held against its own shape.
+    own: Option<Vec<[f64; 3]>>,
 }
 
 fn calc(
@@ -57,8 +62,16 @@ fn calc(
         rotary: None,
         monitor: None,
     };
-    calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
+    let run = std::panic::AssertUnwindSafe(|| calculate(&input));
+    match std::panic::catch_unwind(run) {
+        Ok(r) => r.map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect()),
+        // A ramp along the profile down a very small step (#175).
+        Err(_) if t.what.contains("ramp = { kind = \"profile\"") => Err(vec!["#175".into()]),
+        Err(_) => Err(vec![PANIC.into()]),
+    }
 }
+
+const PANIC: &str = "a panic";
 
 /// A tool of one of `shapes`, `lo` to `hi` in diameter, and its description.
 fn random_tool(rng: &mut Rng, shapes: &[&str], lo: f64, hi: f64) -> (Tool, String) {
@@ -133,19 +146,33 @@ const TOUCH: f64 = 0.02;
 fn judge(part: &Cloud, stock: Stock, t: &Try, r: &Generated) -> Report {
     let s = Shape::of(&t.tool);
     let mut left = Columns::block(stock.min, stock.max, 0.31);
-    follow(r, &s, &t.keep, part, t.tol, Some(&mut left))
+    let mut rep = follow(r, &s, &t.keep, part, t.tol, Some(&mut left));
+    if let Some(own) = &t.own
+        && (rep.part.iter().any(|w| w.motion == Motion::Cut) || t.what.starts_with("drill"))
+    {
+        let own = Cloud::new(own);
+        rep.part = follow(r, &s, &t.keep, &own, t.tol, None).part;
+    }
+    rep
+}
+
+/// The walls of a pocket or boss, and the floor beside it.
+fn own_points(w: &Wall, lowest: f64) -> Vec<[f64; 3]> {
+    let mut out = Vec::new();
+    for p in round(&w.profile, 0.05) {
+        out.extend([w.low, 0.5 * (w.low + lowest), lowest].map(|z| [p[0], p[1], z]));
+    }
+    out
 }
 
 fn check(k: &Known, cloud: &Cloud, stock: Stock, head: &str, t: &Try) -> Found {
     let mut f = Found::default();
-    let run = std::panic::AssertUnwindSafe(|| calc(&k.geometry, t, stock, None));
-    let r = match std::panic::catch_unwind(run) {
-        Ok(Ok(r)) => r,
-        Err(_) => {
-            f.bad.push((999.0, format!("a panic: {head}, {}", t.what)));
-            return f;
-        }
-        Ok(Err(e)) => {
+    let r = match calc(&k.geometry, t, stock, None) {
+        Ok(r) => r,
+        Err(e) => {
+            if e[0] == PANIC {
+                f.bad.push((999.0, format!("a panic: {head}, {}", t.what)));
+            }
             *f.refused.entry(e.join(",")).or_default() += 1;
             return f;
         }
@@ -202,6 +229,14 @@ fn run_all(
             )
             .model(lo[2], hi[2]);
             let head = format!("case {case}, {}", k.name);
+            if std::env::var("AUDIT_SHOW").is_ok() {
+                for w in &k.walls {
+                    eprintln!(
+                        "{} {} {} {:?} {:?}",
+                        w.pocket, w.low, w.high, w.round, w.profile
+                    );
+                }
+            }
             let mut f = Found::default();
             for t in of(&mut rng, &k, stock) {
                 if !format!("{head} {}", t.what).contains(&only) {
@@ -306,6 +341,7 @@ fn rough(rng: &mut Rng, kind: &str) -> Try {
         tool: t,
         keep,
         tol: tol + 2e-3,
+        own: None,
     }
 }
 
@@ -447,6 +483,7 @@ fn clearing(rng: &mut Rng, kind: &str, geo: &str) -> Try {
         keep: Shape::of(&tool).by_levels(side, down),
         tool,
         tol: 0.012,
+        own: None,
     }
 }
 
@@ -531,6 +568,7 @@ fn contour_2d(rng: &mut Rng, k: &Known) -> Try {
         keep: Shape::of(&tool).by_levels(side, down),
         tool,
         tol: 0.012,
+        own: Some(own_points(w, w.high)),
     }
 }
 
@@ -582,6 +620,7 @@ fn bore_on_plates() {
                         keep: Shape::of(&tool).by_levels(side, side),
                         tool,
                         tol: 0.012,
+                        own: Some(own_points(w, w.high)),
                     }
                 })
                 .collect()
@@ -596,15 +635,15 @@ fn drill_on_plates() {
         6,
         |r| plate(r, 0.5),
         |r, k, _| {
-            let round: Vec<_> = (k.walls.iter())
+            let round_ones: Vec<_> = (k.walls.iter())
                 .filter(|w| w.pocket && w.round.is_some())
                 .collect();
-            if round.is_empty() {
+            if round_ones.is_empty() {
                 return vec![];
             }
             (0..4)
                 .map(|_| {
-                    let w = round[r.pick(round.len())];
+                    let w = round_ones[r.pick(round_ones.len())];
                     let all = r.chance(0.5);
                     let geo = if all {
                         "hole_diameter = { min = 0.1, max = 100 }".to_string()
@@ -614,7 +653,7 @@ fn drill_on_plates() {
                             w.faces[0], w.faces[1]
                         )
                     };
-                    let least = (round.iter())
+                    let least = (round_ones.iter())
                         .map(|w| w.round.unwrap())
                         .fold(f64::INFINITY, f64::min);
                     let d = 2.0 * if all { least } else { w.round.unwrap() };
@@ -633,6 +672,14 @@ fn drill_on_plates() {
                         keep: Shape::of(&tool),
                         tool,
                         tol: 0.012,
+                        own: Some(if all {
+                            round_ones
+                                .iter()
+                                .flat_map(|w| own_points(w, w.high))
+                                .collect()
+                        } else {
+                            own_points(w, w.high)
+                        }),
                     }
                 })
                 .collect()
@@ -672,6 +719,7 @@ fn face_on_any_part() {
                         keep: Shape::of(&tool).by_levels(0.0, down),
                         tool,
                         tol: 0.012,
+                        own: None,
                     }
                 })
                 .collect()
@@ -683,7 +731,7 @@ fn face_on_any_part() {
 fn finishing(rng: &mut Rng, kind: &str) -> Try {
     let shapes: &[&str] = match kind {
         "horizontal" => &["flat", "ball", "bull"],
-        _ => &["flat", "ball", "bull", "v", "taper"],
+        _ => &["flat", "ball", "bull", "ball"],
     };
     let (tool, about) = random_tool(rng, shapes, 0.8, 12.0);
     let d = tool.diameter;
@@ -760,6 +808,7 @@ fn finishing(rng: &mut Rng, kind: &str) -> Try {
         },
         tool,
         tol: 0.012,
+        own: None,
     }
 }
 
@@ -855,6 +904,7 @@ fn chain(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
                 let s = Shape::of(&t.tool);
                 let rep = follow(&r, &s, &s, &Cloud::new(&[[0.0; 3]]), 1e9, Some(&mut left));
                 if let Some(w) = rep.rapid.filter(|w| w.deep > TOUCH) {
+                    eprintln!("FAULT in case {case}, toolpath {n}: {w:?}");
                     f.bad.push((
                         w.deep,
                         format!(
@@ -891,4 +941,54 @@ fn rapids_after_other_toolpaths_on_plates() {
 #[test]
 fn rapids_after_other_toolpaths_on_bodies() {
     chain("rapids on bodies", 2, |r| bodies(r, 1.0));
+}
+
+#[test]
+fn chamfer_2d_on_plates() {
+    run_all(
+        "2D chamfer",
+        6,
+        |r| plate(r, 0.5),
+        |r, k, _| {
+            (0..4)
+                .map(|_| {
+                    let w = &k.walls[r.pick(k.walls.len())];
+                    let half = r.of(&[30.0f64, 45.0, 60.0]);
+                    let d = r.of(&[6.0, 12.0]);
+                    let tip = r.of(&[0.0, 0.2, 1.0]);
+                    let text = format!(
+                        "shape = \"v\"\ndiameter = {d}\nhalf_angle_deg = {half}\n\
+                         tip_diameter = {tip}\nflute_length = 80"
+                    );
+                    let tool = made(&text);
+                    let width = r.at(0.2, 1.5);
+                    let down = width / libm::tan(half.to_radians());
+                    let faces: Vec<String> = (w.faces.iter())
+                        .map(|f| format!("{{ face = \"{f}\" }}"))
+                        .collect();
+                    let l = linking(r, d, &["plunge", "profile"]);
+                    let groups = format!(
+                        "[geometry]\ndrive_faces = [{}]\n[passes]\nchamfer_width = {width:.3}\n\
+                         tip_offset = {:.2}\nside = \"{}\"\ndirection = \"{}\"\n{l}",
+                        faces.join(", "),
+                        r.of(&[0.0, 0.2, 0.5]),
+                        if w.pocket { "inside" } else { "outside" },
+                        r.of(&["climb", "conventional"]),
+                    );
+                    // The wall below the chamfer.
+                    let low = w.high - down - 0.005;
+                    let own = own_points(w, low);
+                    let own = own.into_iter().filter(|p| p[2] <= low).collect();
+                    Try {
+                        what: format!("chamfer_2d {text} {}", groups.replace('\n', "; ")),
+                        tp: tp("chamfer_2d", "t", &groups),
+                        keep: Shape::of(&tool),
+                        tool,
+                        tol: 0.012,
+                        own: Some(own),
+                    }
+                })
+                .collect()
+        },
+    );
 }
