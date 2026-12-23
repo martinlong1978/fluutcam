@@ -30,6 +30,7 @@ mod trace;
 pub use bore::Bore;
 pub use chamfer_2d::Chamfer2d;
 pub use contour::Contour;
+pub(crate) use contour::places;
 pub use contour_2d::Contour2d;
 pub use drill::Drill;
 pub use engrave::Engrave;

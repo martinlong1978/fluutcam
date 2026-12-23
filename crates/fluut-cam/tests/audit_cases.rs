@@ -273,7 +273,6 @@ fn holes() -> (SetupGeometry, Cloud, [Vec<u32>; 3]) {
 }
 
 #[test]
-#[ignore = "#173"]
 fn drill_keeps_off_a_hole_that_is_closed_above() {
     let (g, c, [a, ..]) = holes();
     let t = tp("drill", "d5", &picks(&a));
@@ -281,7 +280,6 @@ fn drill_keeps_off_a_hole_that_is_closed_above() {
 }
 
 #[test]
-#[ignore = "#173"]
 fn drill_by_diameter_leaves_out_a_hole_that_is_closed_above() {
     let (g, c, _) = holes();
     let t = tp(
@@ -293,7 +291,6 @@ fn drill_by_diameter_leaves_out_a_hole_that_is_closed_above() {
 }
 
 #[test]
-#[ignore = "#173"]
 fn bore_keeps_off_the_neck_and_the_pin() {
     let (g, c, [_, b, d]) = holes();
     let all = [b, d].map(|w| tp("bore", "f6", &format!("{}[passes]\npitch = 1\n", picks(&w))));
@@ -303,7 +300,6 @@ fn bore_keeps_off_the_neck_and_the_pin() {
 /// A pocket with corners of radius 2.5 and a square island 3 mm from its
 /// sides: a drill of 5 mm in a corner meets the island.
 #[test]
-#[ignore = "#184"]
 fn the_round_corners_of_a_pocket_are_not_holes_to_drill() {
     let mut p = Part::new();
     let outer = Profile::rect(0.0, 0.0, 60.0, 40.0);

@@ -4,7 +4,7 @@
 
 Type id `bore` · category: 2-D · runs in Setups of kind: three_axis, indexed
 
-Mills a round hole, or the outside of a round boss, with a helical path, so one tool can cut holes of different sizes. A finishing type.
+Mills a round hole, or the outside of a round boss, with a helical path, so one tool can cut holes of different sizes. A hole must be open from above: if the part is closed or narrower above it, or something stands in the way of the tool, you get an error. A finishing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
@@ -35,7 +35,7 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 | Drive curves | `geometry.drive_curves` | selection of bodies, faces or edges | not set | The curves this toolpath follows or fills. 2-D types need curves or faces. In the app, click Pick, then click edges, wire curves or flat faces on the model. After an edge, the inspector offers its closed loop as one button. Allowed: edges, wire curves, planar faces. Depends on: Setup `geometry`. |
 | Hole diameter | `geometry.hole_diameter` | group of settings (below) |  |  |
 | Min | `geometry.hole_diameter.min` | mm | not set | Smallest hole diameter to pick up automatically. |
-| Max | `geometry.hole_diameter.max` | mm | not set | Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size. |
+| Max | `geometry.hole_diameter.max` | mm | not set | Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size that is open from above. Rounded corners of pockets are not holes. |
 
 ## Heights
 

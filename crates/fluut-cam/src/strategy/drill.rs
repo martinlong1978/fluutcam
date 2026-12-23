@@ -4,14 +4,15 @@
 //! coaxial cylinder stacks or circles, in shortest or selection order.
 
 use crate::cutter::profile::Cutter;
-use crate::holes::{Stack, find, shortest_order, stacks};
+use crate::holes::{Access, Stack, blocked, by_hand, find, open_stacks, shortest_order};
 use crate::link::{LinkCx, StockFloor, rapid_floor_at};
 use crate::moves::{Mv, Out};
 use crate::region::Inside;
 use crate::strategy::boundary::boundary_region;
+use crate::strategy::depths::heights_at;
 use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
-use fluut_geom::{Point2, Point3};
+use fluut_geom::{Interval, Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::resolve::{
@@ -37,18 +38,46 @@ impl ToolpathType for Drill {
         let r0 = resolve(&tp.params, input.tool, input.material);
         let tol = r0.passes.machining_tolerance.max(1e-4);
         let d = input.tool.diameter;
-        let found =
+        let mut found =
             find(input.geometry, &r0.geometry, "drill", tol, false).map_err(|e| fail(vec![e]))?;
-        let mut holes = stacks(&found.cyls, d, tol);
         // `boundary` keeps the holes whose axis is inside (D15b §3.1).
         if let (Some(b), Some(bp)) = (
             boundary_region(input, &r0, tol).map_err(fail)?,
             &r0.geometry.boundary,
         ) {
-            holes.retain(|h| {
+            found.cyls.retain(|h| {
                 let inside = b.contains(h.centre) != Inside::Out;
                 inside == (bp.side == BoundarySide::Inside)
             });
+        }
+        // Holes that the tool cannot get into from above (#173).
+        let by_hand = by_hand(&r0.geometry);
+        let access = Access::new(input.geometry, tol);
+        let low = |h: &Stack| {
+            let z = Interval {
+                lo: h.bottom,
+                hi: h.top,
+            };
+            heights_at(input, &r0, z).map_or(h.bottom, |z| z.bottom.max(h.bottom))
+        };
+        let (holes, shut) = open_stacks(&found.cyls, d, tol, &access, !by_hand, low);
+        if !shut.is_empty() {
+            let d = blocked("drill", &shut, by_hand);
+            if by_hand {
+                found.errors.push(d);
+            } else {
+                found.warnings.push(d);
+            }
+        }
+        if holes.is_empty() {
+            if found.errors.is_empty() {
+                found.errors.push(Diagnostic::error(
+                    "cam.geometry.drive.empty",
+                    "the selection gives no holes to drill",
+                ));
+            }
+            found.warnings.extend(found.errors);
+            return Err(fail(found.warnings));
         }
         let sel = holes.iter().fold(None, |acc: Option<(f64, f64)>, h| {
             Some(match acc {
@@ -70,15 +99,8 @@ impl ToolpathType for Drill {
         let Some(dr) = p.drill().cloned() else {
             return Err(CamError::Unavailable("not a drill toolpath".into()));
         };
-        let mut errors = found.errors;
-        if holes.is_empty() {
-            errors.push(Diagnostic::error(
-                "cam.geometry.drive.empty",
-                "the selection gives no holes to drill",
-            ));
-        }
-        if !errors.is_empty() {
-            diags.extend(errors);
+        if !found.errors.is_empty() {
+            diags.extend(found.errors);
             return Err(fail(diags));
         }
         let order: Vec<usize> = match dr.hole_order {

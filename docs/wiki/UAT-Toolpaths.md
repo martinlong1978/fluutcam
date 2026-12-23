@@ -852,3 +852,15 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Set the bottom height back to `selection`, and the top height to `stock_top` with the offset -6. Calculate.
 - **Expected:** In steps 1 to 3 every pocket is cut to its own floor, and the simulation reports no gouge. In step 3 the higher floor is cleared right up to the step, and the lower one up to the wall below it. In step 4 both sides are cut 4 mm deep. Step 5 gives the error `param.heights.order`, which names the floor at Z 15 (from the bottom of the block), and no path.
 - [ ] Pass
+
+### UAT-TP-95 Holes must be open from above, and corners are not holes
+
+- **Preconditions:** A model of a block, 60 × 40 × 20 mm, with: a 5 mm hole all the way through; a 5 mm hole from below that ends 10 mm under the top; a 5 mm hole under a counterbore of 10 mm; a pocket, 12 mm deep, with corners of radius 2.5 mm. A project with one Setup and the 5 mm drill.
+- **Steps:**
+  1. Add a **Drill** toolpath, pick nothing and set the hole diameter from 4.9 to 5.1. Calculate.
+  2. Pick the wall of the hole from below. Calculate.
+  3. Pick one round corner of the pocket instead. Calculate.
+  4. Pick the wall of the through hole. Calculate and simulate.
+  5. Do steps 1 to 3 with a **Bore** toolpath and a 3 mm flat tool.
+- **Expected:** Step 1 drills the through hole and the hole under the counterbore. The warning `cam.drill.left_out` names the place of the hole from below, and nothing is drilled in the corners of the pocket. Step 2 gives the error `cam.drill.blocked` with the place, step 3 the error `cam.drill.corner` with the place. Step 4 drills the hole with no message and no gouge. **Bore** does the same, with the codes `cam.bore.left_out`, `cam.bore.blocked` and `cam.bore.corner`.
+- [ ] Pass

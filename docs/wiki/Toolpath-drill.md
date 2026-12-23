@@ -4,7 +4,7 @@
 
 Type id `drill` · category: Holes · runs in Setups of kind: three_axis, indexed
 
-Drills holes with the drilling cycles of the machine: drill, spot, dwell, peck, chip-break, tap, ream and bore. Holes come from the round faces of the model, or from circles. If the post has no such cycle, FluutCAM writes the moves out instead.
+Drills holes with the drilling cycles of the machine: drill, spot, dwell, peck, chip-break, tap, ream and bore. Holes come from the round faces of the model, or from circles. A hole must be open from above: one that you pick and that is closed or narrower above gives an error, and with a hole diameter range it is left out with a warning. A circle of a drawing may be drilled into solid material. If the post has no such cycle, FluutCAM writes the moves out instead.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
@@ -35,7 +35,7 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 | Drive curves | `geometry.drive_curves` | selection of bodies, faces or edges | not set | The curves this toolpath follows or fills. 2-D types need curves or faces. In the app, click Pick, then click edges, wire curves or flat faces on the model. After an edge, the inspector offers its closed loop as one button. Allowed: edges, wire curves, planar faces. Depends on: Setup `geometry`. |
 | Hole diameter | `geometry.hole_diameter` | group of settings (below) |  |  |
 | Min | `geometry.hole_diameter.min` | mm | not set | Smallest hole diameter to pick up automatically. |
-| Max | `geometry.hole_diameter.max` | mm | not set | Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size. |
+| Max | `geometry.hole_diameter.max` | mm | not set | Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size that is open from above. Rounded corners of pockets are not holes. |
 | Boundary | `geometry.boundary` | group of settings (below) |  |  |
 | Curves | `geometry.boundary.curves` | selection of bodies, faces or edges | not set | Closed curves that limit where the toolpath may work. Pick them on the model like drive curves. Allowed: closed chains. |
 | Side | `geometry.boundary.side` | `inside`, `outside` | `inside` | Whether the toolpath works inside or outside the boundary. Depends on: `boundary.curves`. |

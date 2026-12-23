@@ -28,7 +28,7 @@ help-geometry-boundary-side = Whether the toolpath works inside or outside the b
 help-geometry-boundary-tool_containment = Where the tool stays relative to the boundary: its edge inside, its centre on the line, or its edge outside.
 help-geometry-rest_from = `previous` starts from the material left after the earlier toolpaths in the Setup (rest machining). `off` starts from the full stock.
 help-geometry-hole_diameter-min = Smallest hole diameter to pick up automatically.
-help-geometry-hole_diameter-max = Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size.
+help-geometry-hole_diameter-max = Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size that is open from above. Rounded corners of pockets are not holes.
 help-geometry-x_start = Where along the rotary axis the toolpath starts.
 help-geometry-x_end = Where along the rotary axis the toolpath ends. It must be beyond the start.
 

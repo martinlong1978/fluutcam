@@ -3,14 +3,15 @@
 //! `bore` (D09 §2.8, D15b §2.6): helical milling of cylindrical holes and
 //! bosses, with an even pitch that ends exactly at the bottom.
 
-use crate::holes::{find, shortest_order};
+use crate::holes::{Access, Cyl, blocked, by_hand, find, shortest_order};
 use crate::leads::{Fitted, Joint, Model, Room};
 use crate::link::{LinkCx, StockFloor, Turn, link_height, rapid_floor_at, report_leads};
 use crate::moves::{Mv, Out, finish};
 use crate::path2::Path2;
 use crate::region::{Region2, Seg2};
+use crate::strategy::depths::heights_at;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
-use fluut_geom::{Point2, Point3, UnitVec3};
+use fluut_geom::{Interval, Point2, Point3, UnitVec3};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::resolve::{BoreFeature, CutDirection, HeightEnv, LeadKind, resolve};
@@ -34,12 +35,64 @@ impl ToolpathType for Bore {
         let fail = |d: Vec<Diagnostic>| CamError::Invalid(tag(d, tp));
         let r0 = resolve(&tp.params, input.tool, input.material);
         let tol = r0.passes.machining_tolerance.max(1e-4);
-        let found =
+        let mut found =
             find(input.geometry, &r0.geometry, "bore", tol, true).map_err(|d| fail(vec![d]))?;
-        let mut cyls = found.cyls;
+        let mut cyls = std::mem::take(&mut found.cyls);
         let feature = r0.bore().map_or(BoreFeature::Hole, |b| b.feature);
         for c in cyls.iter_mut().filter(|c| c.circle) {
             c.boss = feature == BoreFeature::Boss;
+        }
+        let r = input.tool.radius();
+        let stl = r0.passes.stock_to_leave;
+        let fs = r0
+            .bore()
+            .filter(|b| b.finishing_pass)
+            .map_or(0.0, |b| b.finishing_stepover);
+        // Helix and final radii.
+        let radii_of = |c: &Cyl| {
+            if c.boss {
+                (c.radius + r + stl + fs, c.radius + r + stl)
+            } else {
+                (c.radius - r - stl - fs, c.radius - r - stl)
+            }
+        };
+        // Holes that the tool cannot get into from above (#173).
+        let by_hand = by_hand(&r0.geometry);
+        let access = Access::new(input.geometry, tol);
+        let shut = |c: &Cyl| -> Option<Point3> {
+            let (helix, last) = radii_of(c);
+            if c.boss || c.drawn || helix <= 0.0 {
+                return None;
+            }
+            let z = Interval { lo: c.lo, hi: c.hi };
+            let low = heights_at(input, &r0, z).map_or(c.lo, |z| z.bottom.max(c.lo));
+            (access.above_ring(c.centre, helix, r, low)).or_else(|| {
+                access
+                    .above_ring(c.centre, last, r, low)
+                    .filter(|_| fs > 0.0)
+            })
+        };
+        let at: Vec<Option<Point3>> = cyls.iter().map(shut).collect();
+        let places: Vec<Point3> = at.iter().flatten().copied().collect();
+        if !places.is_empty() {
+            let d = blocked("bore", &places, by_hand);
+            if by_hand {
+                found.errors.push(d);
+            } else {
+                found.warnings.push(d);
+                let mut open = at.iter().map(Option::is_none);
+                cyls.retain(|_| open.next().unwrap_or(true));
+            }
+        }
+        if cyls.is_empty() {
+            if found.errors.is_empty() {
+                found.errors.push(Diagnostic::error(
+                    "cam.geometry.drive.empty",
+                    "the selection gives no holes or bosses to bore",
+                ));
+            }
+            found.warnings.extend(found.errors);
+            return Err(fail(found.warnings));
         }
         let sel = cyls.iter().fold(None, |acc: Option<(f64, f64)>, c| {
             Some(match acc {
@@ -50,6 +103,7 @@ impl ToolpathType for Bore {
         let prep = prepare(input, sel).map_err(|e| match e {
             CamError::Invalid(mut d) => {
                 d.extend(found.errors.iter().cloned());
+                d.extend(found.warnings.iter().cloned());
                 fail(d)
             }
             e => e,
@@ -61,27 +115,9 @@ impl ToolpathType for Bore {
             return Err(CamError::Unavailable("not a bore toolpath".into()));
         };
         let mut errors = found.errors;
-        if cyls.is_empty() {
-            errors.push(Diagnostic::error(
-                "cam.geometry.drive.empty",
-                "the selection gives no holes or bosses to bore",
-            ));
-        }
-        let r = input.tool.radius();
-        let stl = p.passes.stock_to_leave;
-        let fs = if b.finishing_pass {
-            b.finishing_stepover
-        } else {
-            0.0
-        };
-        // Helix and final radii per cylinder.
         let mut radii = Vec::new();
         for c in &cyls {
-            let (helix, last) = if c.boss {
-                (c.radius + r + stl + fs, c.radius + r + stl)
-            } else {
-                (c.radius - r - stl - fs, c.radius - r - stl)
-            };
+            let (helix, last) = radii_of(c);
             if !c.boss && helix <= 0.0 {
                 errors.push(Diagnostic::error(
                     "cam.bore.hole_small",
