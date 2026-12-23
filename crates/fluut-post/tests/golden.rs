@@ -1138,10 +1138,7 @@ fn gcode_applies_the_tool_table_after_each_change() {
         job.machine.reprobe_z = false;
         let text = post(&job, &cp).unwrap().files.remove(0);
         let lines: Vec<&str> = text.lines().collect();
-        let changes: Vec<&[&str]> = lines
-            .windows(2)
-            .filter(|w| w[0].contains(change))
-            .collect();
+        let changes: Vec<&[&str]> = lines.windows(2).filter(|w| w[0].contains(change)).collect();
         assert!(changes.len() >= 2, "{text}");
         for w in changes {
             let tool: String = w[0]
