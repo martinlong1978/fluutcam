@@ -36,6 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod table;
+mod travel;
 
 /// What to calculate.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -2096,6 +2097,25 @@ impl Session {
             return Err(errors);
         }
         let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
+        // Where the program goes against the travel of the machine.
+        let park = &cp.post.park;
+        let moves = travel::PostMoves {
+            no_g53: !cp.post.machine_moves.g53,
+            park: (park.method == fluut_post::post::ParkMethod::G53)
+                .then(|| park.position.unwrap_or([0.0, 0.0])),
+        };
+        let notes = self.travel_notes(&machine, &chosen, &turns, &approaches, &moves);
+        let (errors, warnings): (Vec<_>, Vec<_>) = notes
+            .into_iter()
+            .partition(|(_, d)| d.severity == Severity::Error);
+        if !errors.is_empty() {
+            return Err(errors.into_iter().map(|(t, d)| d.on(&t)).collect());
+        }
+        for (t, d) in warnings {
+            if let Some(rep) = reports.iter_mut().find(|r| r.toolpath == t) {
+                rep.diagnostics.push(d.on(&t));
+            }
+        }
         let mut job = self.post_job(&resolved, &r.id, opts, &machine, &turns, &approaches);
         if setups.is_some() {
             let names: Vec<&str> = project
