@@ -65,7 +65,7 @@ pub struct ResolvedSetup {
     pub region: Option<Region>,
     /// `None` only for a rotary or indexed root without a clearance.
     pub clearance: Option<ClearanceSpec>,
-    /// Fixtures that turn with A (empty when none are given).
+    /// What holds the part (empty when nothing is given).
     pub fixtures: Vec<Fixture>,
     pub origins: BTreeMap<&'static str, FieldOrigin>,
     /// Rule findings that do not stop resolution (`from_previous`, kinds).
@@ -357,12 +357,12 @@ fn check(r: &ResolvedSetup, parent: Option<&ResolvedSetup>) -> Vec<Diagnostic> {
             .at("zero"),
         );
     }
-    if !r.kind.is_rotary() && !r.fixtures.is_empty() {
+    if !r.kind.is_rotary() && r.fixtures.iter().any(|f| Fixture::needs_axis(f.kind())) {
         out.push(
             Diagnostic::warning(
                 "setup.fixtures.ignored",
                 format!(
-                    "Setup `{}`: fixtures turn with the rotary axis; a three_axis Setup has none, so they are ignored",
+                    "Setup `{}`: a three_axis Setup has no rotary axis, so its chuck and tailstock fixtures are ignored",
                     r.id
                 ),
             )

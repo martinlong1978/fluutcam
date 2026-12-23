@@ -1337,6 +1337,25 @@ fn fixtures_added_and_removed_during_a_job_both_hold() {
 }
 
 #[test]
+fn a_vise_added_to_a_three_axis_setup_during_a_job_holds_with_its_edits() {
+    let mut j = opened("block");
+    let s = during_a_job(&mut j, |s| {
+        vec![change::setup_entry(s, "s1", "fixtures.add", "vise").unwrap()]
+    });
+    assert_eq!(fixtures(&s), ["vise"]);
+    let s = during_a_job(&mut j, |s| {
+        [("fixtures.0.depth", "3"), ("fixtures.0.opens", "X")]
+            .map(|(k, v)| change::setup_entry(s, "s1", k, v).unwrap())
+            .into()
+    });
+    let f = s.project.setup("s1").unwrap().fixtures.clone().unwrap();
+    let Fixture::Vise { depth, opens, .. } = &f[0] else {
+        panic!("a vise");
+    };
+    assert_eq!((depth.v, opens.as_str()), (3.0, "X"));
+}
+
+#[test]
 fn a_fixture_removed_twice_during_a_job_removes_no_other() {
     let mut j = opened("shaft");
     for kind in ["chuck", "tailstock"] {

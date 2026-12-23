@@ -603,7 +603,7 @@ orientation = { rotary_axis = "+X" }
 stock       = { kind = "cylinder", radius = 20, length = 90.5 }
 zero        = { x = -3.5 }
 clearance   = { kind = "cylinder", radius = 30 }
-fixtures    = [{ kind = "chuck", diameter = 120, length = 40 }, { kind = "tailstock", diameter = 60, length = 30, tip_diameter = 10 }, { kind = "clamp", min = [10, -30, -5.5], max = [20, 30, 5] }]
+fixtures    = [{ kind = "chuck", diameter = 120, length = 40 }, { kind = "tailstock", diameter = 60, length = 30, tip_diameter = 10 }, { kind = "clamp", min = [10, -30, -5.5], max = [20, 30, 5] }, { kind = "clamp", min = [0, 25, -40], max = [90, 45, -10], turns = false }, { kind = "vise", opens = "Y", width = 100, height = 40, thickness = 20.5, depth = 8, opening = 60, turns = false }]
 
 [[setup]]
 id          = "s4"
@@ -653,7 +653,11 @@ fn every_setup_form_round_trips() {
     );
     assert_eq!(p.setups[4].kind, None);
     let fx = p.setups[2].fixtures.as_ref().unwrap();
-    assert_eq!(fx.len(), 3);
+    assert_eq!(fx.len(), 5);
+    assert_eq!(
+        fx.iter().map(Fixture::turns).collect::<Vec<_>>(),
+        [true, true, true, false, false]
+    );
     assert_eq!(
         fx[0],
         Fixture::Chuck {
@@ -677,9 +681,9 @@ fn fixtures_are_inherited_as_a_list_and_reset_by_an_empty_one() {
     use crate::setup::{FieldOrigin, resolve_setup};
     let l = read(FORMS).unwrap();
     let mut p = l.project;
-    // `s4` is based on `s3`: it takes its three fixtures.
+    // `s4` is based on `s3`: it takes its five fixtures.
     let r = resolve_setup(&p, "s4").unwrap();
-    assert_eq!(r.fixtures.len(), 3);
+    assert_eq!(r.fixtures.len(), 5);
     assert_eq!(r.origin("fixtures"), &FieldOrigin::Inherited("s3".into()));
     // Its own list replaces the parent's.
     let one = Fixture::Chuck {
@@ -702,7 +706,7 @@ fn bad_fixtures_are_load_errors() {
     for (value, want) in [
         (
             "[{ kind = \"vice\" }]",
-            "is not one of chuck, tailstock, clamp",
+            "is not one of chuck, tailstock, clamp, vise",
         ),
         (
             "[{ kind = \"chuck\", diameter = 0, length = 5 }]",
@@ -715,6 +719,18 @@ fn bad_fixtures_are_load_errors() {
         (
             "[{ kind = \"clamp\", min = [0, 0, 0], max = [1, 0, 1] }]",
             "every coordinate of `max` must be above `min`",
+        ),
+        (
+            "[{ kind = \"clamp\", min = [0, 0, 0], max = [1, 1, 1], turns = 1 }]",
+            "expected true or false",
+        ),
+        (
+            "[{ kind = \"vise\", opens = \"Z\", width = 1, height = 1, thickness = 1, depth = 1 }]",
+            "is not one of X, Y",
+        ),
+        (
+            "[{ kind = \"vise\", opens = \"X\", width = 1, height = 1, thickness = 1, depth = 0 }]",
+            "`setup[0].fixtures[0].depth` must be above 0",
         ),
         ("\"chuck\"", "expected an array of fixtures"),
     ] {
@@ -729,6 +745,40 @@ fixtures = {value}
         let e = read(&src).unwrap_err();
         assert!(e.0.contains(want), "{value}: {}", e.0);
     }
+}
+
+#[test]
+fn a_vise_stands_on_both_sides_of_the_stock() {
+    let vise = |opens: &str, opening: &str| {
+        let src = format!(
+            "format = \"fluut.project/1\"
+machine = \"fluut/generic-3axis-router@1\"
+[[setup]]
+id = \"s\"
+fixtures = [{{ kind = \"vise\", opens = \"{opens}\", width = 100, height = 40, thickness = 20, depth = 8{opening} }}]
+"
+        );
+        let p = read(&src).unwrap().project;
+        let f = p.setups[0].fixtures.as_ref().unwrap()[0].clone();
+        assert!(f.turns(), "it turns unless the file says otherwise");
+        f.boxes(([10.0, -30.0, -20.0], [90.0, 10.0, 0.0]))
+    };
+    // The jaws touch the stock's faces at y -30 and 10, and hold it 8 deep.
+    assert_eq!(
+        vise("Y", ""),
+        [
+            ([0.0, -50.0, -52.0], [100.0, -30.0, -12.0]),
+            ([0.0, 10.0, -52.0], [100.0, 30.0, -12.0]),
+        ]
+    );
+    // Opened wider, about the middle of the stock.
+    assert_eq!(
+        vise("X", ", opening = 100"),
+        [
+            ([-20.0, -60.0, -52.0], [0.0, 40.0, -12.0]),
+            ([100.0, -60.0, -52.0], [120.0, 40.0, -12.0]),
+        ]
+    );
 }
 
 #[test]

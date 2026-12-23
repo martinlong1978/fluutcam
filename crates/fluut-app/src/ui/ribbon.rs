@@ -591,6 +591,17 @@ pub(super) fn run(
                 });
             }
         }
+        // The new fixture shows in the inspector, where its numbers are.
+        Command::AddFixture(kind) => {
+            if let (Some(id), Some(s)) = (&vm.setup, jobs.snapshot.clone()) {
+                match crate::change::setup_entry(&s, id, "fixtures.add", kind.as_str()) {
+                    Ok(e) => jobs.edit(e),
+                    Err(why) => log::warn!("{why}"),
+                }
+                state.selection = Selection::Setup(id.clone());
+                state.inspector_focus = Some("setup-fixtures");
+            }
+        }
         Command::AddToolpath(t) => {
             if let Some(setup) = &vm.setup {
                 // From a picked face or edge, the toolpath holds it (#72).
@@ -696,7 +707,7 @@ pub(super) fn run(
             }
         }
         // Only the menu of its entries, which run the types.
-        Command::AddToolpathMenu => {}
+        Command::AddToolpathMenu | Command::AddFixtureMenu => {}
         _ => {}
     }
 }

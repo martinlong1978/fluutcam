@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Fixtures that turn with A (spec 03 section 3.9.8) reduced to the shapes
-//! the turn clearance and the simulation need: solids of revolution about
-//! the rotary axis (a chuck, a tailstock) and boxes (clamps), in the work
-//! frame W, whose X is the rotary axis.
+//! The fixtures of a Setup (spec 03 section 3.9.8) reduced to the shapes
+//! that the calculation, the turn clearance and the simulation need: solids
+//! of revolution about the rotary axis (a chuck, a tailstock) and boxes (a
+//! clamp, the jaws of a vise), in the work frame W, whose X is the rotary
+//! axis where there is one.
 
 use fluut_cam::stock::sin_cos_deg;
+use fluut_geom::{Aabb3, Point3};
 use fluut_model::project::Fixture;
 
 pub(crate) mod check;
+pub(crate) mod clear;
 
 /// A fixture in W.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,27 +25,74 @@ pub enum FixtureShape {
     },
     /// A box. `min` and `max` are the box in W (the bounding box of the
     /// box as turned by the index angle); `radius` is the largest distance
-    /// of the box from the axis, which a turn does not change.
+    /// of the box from the axis, which a turn does not change. With `turns`
+    /// it turns with A; else it stands still, as every box does in a
+    /// `three_axis` Setup.
     Box {
+        kind: &'static str,
         min: [f64; 3],
         max: [f64; 3],
         radius: f64,
+        turns: bool,
     },
 }
 
+/// How a Setup holds its stock, for the fixtures placed by it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Held {
+    /// The stock's box in W at A = 0, which a fixture that turns goes by.
+    pub at_zero: Aabb3,
+    /// The stock's box in W as the Setup is cut.
+    pub stock: Aabb3,
+    /// The index angle of an indexed Setup, degrees; 0 in the others.
+    pub index_deg: f64,
+    /// Whether X is a rotary axis: a `three_axis` Setup has none.
+    pub axis: bool,
+}
+
+impl Held {
+    /// A `three_axis` Setup with `stock`.
+    pub fn flat(stock: Aabb3) -> Held {
+        Held {
+            at_zero: stock,
+            stock,
+            index_deg: 0.0,
+            axis: false,
+        }
+    }
+
+    /// Whether `f` turns with A.
+    pub fn turns(&self, f: &Fixture) -> bool {
+        self.axis && f.turns()
+    }
+
+    /// What the boxes of `f` go by: the stock at A = 0 and the index angle
+    /// for one that turns, else the stock as it is cut and no turn.
+    pub fn by(&self, f: &Fixture) -> (Aabb3, f64) {
+        if self.turns(f) {
+            (self.at_zero, self.index_deg)
+        } else {
+            (self.stock, 0.0)
+        }
+    }
+}
+
 impl FixtureShape {
-    /// The shape of `f` for a stock that spans `stock_x` in W. A clamp is
-    /// given at A = 0; in an indexed Setup it is bounded after the index
-    /// turn of `index_deg` degrees about X.
-    pub fn of(f: &Fixture, stock_x: (f64, f64), index_deg: f64) -> FixtureShape {
+    /// The shapes of `f`, one for each of its boxes. A clamp or a vise that
+    /// turns is given at A = 0; in an indexed Setup it is bounded after the
+    /// index turn. A chuck and a tailstock need a rotary axis: without one
+    /// they have no shape.
+    pub fn of(f: &Fixture, held: &Held) -> Vec<FixtureShape> {
+        let kind = f.kind();
+        let revolved = |x: (f64, f64), r: (f64, f64)| {
+            let shape = FixtureShape::Revolved { kind, x, r };
+            if held.axis { vec![shape] } else { Vec::new() }
+        };
         match f {
             Fixture::Chuck { diameter, length } => {
                 let r = 0.5 * diameter.v;
-                FixtureShape::Revolved {
-                    kind: "chuck",
-                    x: (stock_x.0 - length.v, stock_x.0),
-                    r: (r, r),
-                }
+                let x = held.at_zero.min.x();
+                revolved((x - length.v, x), (r, r))
             }
             Fixture::Tailstock {
                 diameter,
@@ -51,34 +101,28 @@ impl FixtureShape {
             } => {
                 let r = 0.5 * diameter.v;
                 let tip = tip_diameter.map_or(r, |t| 0.5 * t.v);
-                FixtureShape::Revolved {
-                    kind: "tailstock",
-                    x: (stock_x.1, stock_x.1 + length.v),
-                    r: (tip, r),
-                }
+                let x = held.at_zero.max.x();
+                revolved((x, x + length.v), (tip, r))
             }
-            Fixture::Clamp { min, max } => {
-                let min = [min[0].v, min[1].v, min[2].v];
-                let max = [max[0].v, max[1].v, max[2].v];
-                let y = min[1].abs().max(max[1].abs());
-                let z = min[2].abs().max(max[2].abs());
-                let (sn, cs) = sin_cos_deg(index_deg);
-                let mut tmin = [min[0], f64::INFINITY, f64::INFINITY];
-                let mut tmax = [max[0], f64::NEG_INFINITY, f64::NEG_INFINITY];
-                for py in [min[1], max[1]] {
-                    for pz in [min[2], max[2]] {
-                        let (ty, tz) = (cs * py - sn * pz, sn * py + cs * pz);
-                        tmin[1] = tmin[1].min(ty);
-                        tmax[1] = tmax[1].max(ty);
-                        tmin[2] = tmin[2].min(tz);
-                        tmax[2] = tmax[2].max(tz);
-                    }
-                }
-                FixtureShape::Box {
-                    min: tmin,
-                    max: tmax,
-                    radius: libm::hypot(y, z),
-                }
+            Fixture::Clamp { .. } | Fixture::Vise { .. } => {
+                let turns = held.turns(f);
+                let (stock, deg) = held.by(f);
+                let corner = |p: Point3| [p.x(), p.y(), p.z()];
+                f.boxes((corner(stock.min), corner(stock.max)))
+                    .into_iter()
+                    .map(|(min, max)| {
+                        let y = min[1].abs().max(max[1].abs());
+                        let z = min[2].abs().max(max[2].abs());
+                        let (min, max) = turned(min, max, deg);
+                        FixtureShape::Box {
+                            kind,
+                            min,
+                            max,
+                            radius: libm::hypot(y, z),
+                            turns,
+                        }
+                    })
+                    .collect()
             }
         }
     }
@@ -86,8 +130,7 @@ impl FixtureShape {
     /// The kind of fixture, as in the project file.
     pub fn kind(&self) -> &'static str {
         match self {
-            FixtureShape::Revolved { kind, .. } => kind,
-            FixtureShape::Box { .. } => "clamp",
+            FixtureShape::Revolved { kind, .. } | FixtureShape::Box { kind, .. } => kind,
         }
     }
 
@@ -99,10 +142,22 @@ impl FixtureShape {
         }
     }
 
+    /// Whether a turn of A moves the fixture, or passes along its surface.
+    pub fn turns(&self) -> bool {
+        match self {
+            FixtureShape::Revolved { .. } => true,
+            FixtureShape::Box { turns, .. } => *turns,
+        }
+    }
+
     /// The largest distance from the axis of the part of the fixture whose
     /// X lies in `lo..=hi`; `None` when it does not reach into that range
-    /// (a fixture that only touches it does not count).
+    /// (a fixture that only touches it does not count), and for one that
+    /// does not turn.
     pub fn radius_within(&self, lo: f64, hi: f64) -> Option<f64> {
+        if !self.turns() {
+            return None;
+        }
         let (a, b) = self.x_range();
         let (from, to) = (a.max(lo), b.min(hi));
         if from >= to {
@@ -116,6 +171,36 @@ impl FixtureShape {
             FixtureShape::Box { radius, .. } => *radius,
         })
     }
+}
+
+/// The box `min` to `max` turned by `deg` degrees about X: its bounding box.
+fn turned(min: [f64; 3], max: [f64; 3], deg: f64) -> ([f64; 3], [f64; 3]) {
+    let (sn, cs) = sin_cos_deg(deg);
+    let mut tmin = [min[0], f64::INFINITY, f64::INFINITY];
+    let mut tmax = [max[0], f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for py in [min[1], max[1]] {
+        for pz in [min[2], max[2]] {
+            let (ty, tz) = (cs * py - sn * pz, sn * py + cs * pz);
+            tmin[1] = tmin[1].min(ty);
+            tmax[1] = tmax[1].max(ty);
+            tmin[2] = tmin[2].min(tz);
+            tmax[2] = tmax[2].max(tz);
+        }
+    }
+    (tmin, tmax)
+}
+
+/// The Z of the top of the highest of `fixtures` that stands still.
+pub fn still_top(fixtures: &[FixtureShape]) -> Option<f64> {
+    fixtures
+        .iter()
+        .filter_map(|f| match f {
+            FixtureShape::Box {
+                max, turns: false, ..
+            } => Some(max[2]),
+            _ => None,
+        })
+        .reduce(f64::max)
 }
 
 /// The largest distance from the axis of any of `fixtures` within the X

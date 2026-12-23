@@ -177,7 +177,7 @@ text = "The clearance cylinder of a rotary Setup must be larger than the stock. 
 
 [[advice]]
 match = "setup.fixtures.ignored"
-text = "Fixtures turn with the rotary axis, and a 3-axis Setup has none. Remove the fixtures from this Setup, or make it a rotary or indexed Setup."
+text = "A chuck and a tailstock need a rotary axis. Remove them from this Setup, or make it a rotary or indexed Setup. Clamps and vises work in every Setup."
 
 [[advice]]
 match = "setup.stock.unsupported"
@@ -373,7 +373,15 @@ text = "When the stock turns for this Setup, material reaches the tool where the
 
 [[advice]]
 match = "sim.fixture"
-text = "The tool meets a chuck, tailstock or clamp that turns with the part. Move the toolpath, shorten the tool or its holder, or correct the fixture's size or position in the Setup."
+text = "The tool meets a chuck, a tailstock, a clamp or a vise. Move the fixture or the toolpath, use a longer tool, or correct the fixture's size or position in the Setup."
+
+[[advice]]
+match = "cam.fixture.cut"
+text = "A cut, a lead or a plunge of this toolpath goes through a fixture. FluutCAM moves only what lies between the cuts. Move the fixture, cut less deep or somewhere else, or use a longer tool. Simulate shows the place."
+
+[[advice]]
+match = "cam.fixture.clearance"
+text = "The fixtures reach up to the toolpath's clearance height or above it. The toolpath starts and ends higher, so it is safe. To remove the warning, raise the clearance of the Setup or the toolpath, or correct the height of the fixture."
 
 [[advice]]
 match = "cam.tool.length_missing"

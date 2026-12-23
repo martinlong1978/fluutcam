@@ -585,21 +585,16 @@ fn based_on_row(s: &Snapshot, r: &ResolvedSetup) -> RowVm {
 /// The groups of a Setup's rows, without where their values come from.
 fn plain_groups(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Vec<GroupVm> {
     let unit = s.project.units;
-    let mut groups = vec![
+    vec![
         general_group(s, r, post),
         bodies_group(s, r),
         orientation_group(s, r),
         stock_group(s, r, unit),
         zero_group(r, unit),
         clearance_group(r, unit),
-    ];
-    // A three_axis Setup has nothing that turns (the model warns
-    // `setup.fixtures.ignored` for a list it has).
-    if r.kind.is_rotary() {
-        groups.push(fixtures::group(r, unit));
-    }
-    groups.push(geometry_group(s, r));
-    groups
+        fixtures::group(r, unit),
+        geometry_group(s, r),
+    ]
 }
 
 impl SetupVm {
@@ -677,6 +672,7 @@ fn row_help(key: &str, rotary: bool) -> Option<&'static str> {
         ["clearance", "radius"] => "help-setup-clearance-radius",
         ["fixtures"] => "help-setup-fixtures",
         ["fixtures", "local"] => "help-setup-fixtures-local",
+        ["fixtures", "add"] if rotary => "help-setup-fixtures-add-rotary",
         ["fixtures", "add"] => "help-setup-fixtures-add",
         ["fixtures", "clear"] => "help-setup-fixtures-clear",
         ["fixtures", _, "remove"] => "help-setup-fixtures-remove",
@@ -685,6 +681,13 @@ fn row_help(key: &str, rotary: bool) -> Option<&'static str> {
         ["fixtures", _, "tip_diameter"] => "help-setup-fixture-tip_diameter",
         ["fixtures", _, "min", _] => "help-setup-fixture-min",
         ["fixtures", _, "max", _] => "help-setup-fixture-max",
+        ["fixtures", _, "opens"] => "help-setup-fixture-opens",
+        ["fixtures", _, "opening"] => "help-setup-fixture-opening",
+        ["fixtures", _, "width"] => "help-setup-fixture-width",
+        ["fixtures", _, "height"] => "help-setup-fixture-height",
+        ["fixtures", _, "thickness"] => "help-setup-fixture-thickness",
+        ["fixtures", _, "depth"] => "help-setup-fixture-depth",
+        ["fixtures", _, "turns"] => "help-setup-fixture-turns",
         ["scale", "all"] => "help-setup-scale-all",
         ["scale", _] => "help-setup-scale-axis",
         ["mirror", _] => "help-setup-mirror-axis",
@@ -1668,6 +1671,7 @@ pub fn reset_edit(setup: &str, field: &str) -> Edit {
 
 pub mod based_on;
 mod fixtures;
+pub use fixtures::FixtureKind;
 
 #[cfg(test)]
 mod tests;

@@ -86,6 +86,7 @@ fn ids_are_pinned_and_unique() {
         (Command::Detach, "setup.detach"),
         (Command::Stock, "setup.stock"),
         (Command::WorkZero, "setup.work_zero"),
+        (Command::AddFixtureMenu, "setup.add_fixture_menu"),
         (Command::CalculateSelected, "toolpath.calculate_selected"),
         (Command::Calculate, "toolpath.calculate_all"),
         (Command::Simulate, "simulation.run"),
@@ -125,7 +126,16 @@ fn ids_are_pinned_and_unique() {
         (Command::Shortcuts, "view.shortcuts"),
         (Command::RemoveToolLibrary, "library.remove_tool_library"),
     ];
-    assert_eq!(all.len(), pinned.len() + ToolpathTypeId::ALL.len());
+    assert_eq!(
+        all.len(),
+        pinned.len() + ToolpathTypeId::ALL.len() + FixtureKind::ALL.len()
+    );
+    for k in FixtureKind::ALL {
+        assert_eq!(
+            Command::AddFixture(k).id(),
+            format!("setup.add_fixture:{}", k.as_str())
+        );
+    }
     for (c, id) in pinned {
         assert_eq!(c.id(), id);
     }
@@ -184,6 +194,7 @@ fn stages_hold_their_commands() {
             "setup.detach",
             "setup.stock",
             "setup.work_zero",
+            "setup.add_fixture_menu",
             "template.new_from",
             "template.save_as",
             "selection.rename",
@@ -750,6 +761,7 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                     .into_iter()
                     .any(|g| g.types().contains(&t) && g.allowed_in(kind)),
                 Command::NewBasedOn(k) => based_on::child_kinds(kind).contains(&k),
+                Command::AddFixture(k) => k.fits(kind),
                 // Only a rotary Setup's toolpaths have two drawings.
                 Command::MachineAxes => kind == SetupKind::Rotary,
                 _ => true,
@@ -1217,4 +1229,43 @@ fn the_inspector_moves_and_detaches() {
         assert!(c.contains(&Command::MoveUp) && c.contains(&Command::MoveDown));
     }
     assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::Detach));
+}
+
+/// Add fixture (#129): a menu of the kinds the Setup can have, on the Setup
+/// stage, the menus and the inspector. A job does not stop it.
+#[test]
+fn add_fixture_offers_the_kinds_the_setup_can_have() {
+    use FixtureKind as F;
+    let kinds = |r: &RibbonVm| {
+        let mut out = Vec::new();
+        let item = r.item(Command::AddFixtureMenu);
+        super::menu_commands(item.menu.as_deref().unwrap_or_default(), &mut out);
+        out
+    };
+    let mut block = opened("block");
+    let sel = Selection::Setup("s1".into());
+    let r = vm_with(&block, Stage::Setup, &sel);
+    assert!(ids(&r).contains(&"setup.add_fixture_menu"));
+    assert_eq!(kinds(&r), [F::Clamp, F::Vise].map(Command::AddFixture));
+    assert_eq!(r.item(Command::AddFixture(F::Vise)).label, "Add vise");
+    let chuck = r.item(Command::AddFixture(F::Chuck));
+    assert!(!chuck.enabled && !r.offered(Command::AddFixture(F::Chuck)));
+    assert!(
+        chuck.tooltip.contains("rotary or indexed"),
+        "{}",
+        chuck.tooltip
+    );
+    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::AddFixtureMenu));
+    block.calculate(CalcTargets::All);
+    let r = vm_with(&block, Stage::Setup, &sel);
+    assert!(r.enabled(Command::AddFixture(F::Clamp)));
+    block.wait();
+    for name in ["shaft", "flipside"] {
+        let j = opened(name);
+        let r = vm_with(&j, Stage::Setup, &Selection::None);
+        assert_eq!(kinds(&r), F::ALL.map(Command::AddFixture), "{name}");
+    }
+    let none = Jobs::start(|| {});
+    let item = vm(&none, Stage::Setup).item(Command::AddFixtureMenu);
+    assert!(!item.enabled && item.tooltip.contains("Open a project"));
 }
