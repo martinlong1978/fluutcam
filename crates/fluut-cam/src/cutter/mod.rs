@@ -6,6 +6,7 @@
 pub mod drop;
 pub mod geom;
 pub mod profile;
+pub mod proof;
 pub mod reference;
 pub mod solve;
 pub mod synth;

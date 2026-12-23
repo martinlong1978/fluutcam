@@ -472,6 +472,20 @@ impl BSplineSurface {
         (breaks(&self.knots_u, d.u), breaks(&self.knots_v, d.v))
     }
 
+    /// Whether the surface can have a corner across the line `u = at` (or
+    /// `v = at` with `along_u`): only where a knot is there as often as the
+    /// degree.
+    pub fn can_crease(&self, at: f64, along_u: bool) -> bool {
+        let (knots, deg) = if along_u {
+            (&self.knots_v, self.deg_v)
+        } else {
+            (&self.knots_u, self.deg_u)
+        };
+        let first = knots.partition_point(|&k| k < at);
+        let last = knots.partition_point(|&k| k <= at);
+        last - first >= usize::from(deg)
+    }
+
     /// Point and derivatives to second order. Parameters outside the domain are
     /// clamped to it.
     pub fn derivs(&self, u: f64, v: f64) -> SurfDerivs {
@@ -610,6 +624,11 @@ impl BSplineSurface {
     /// Calls `f(k, q)` for every Bézier point `q` of cell `k` of the `n × n`
     /// cells of `uv` (in one Bézier patch). `None` without a Bézier form.
     fn cell_points(&self, uv: UvBox, n: usize, mut f: impl FnMut(usize, Point3)) -> Option<()> {
+        self.cell_hom(uv, n, |k, q| f(k, Point3(q.truncate() / q.w)))
+    }
+
+    /// As [`BSplineSurface::cell_points`], homogeneous: `(w·P, w)`.
+    fn cell_hom(&self, uv: UvBox, n: usize, mut f: impl FnMut(usize, DVec4)) -> Option<()> {
         let bz = self.bezier.as_ref()?;
         let (pu, pv) = (self.deg_u as usize, self.deg_v as usize);
         let (cu, cv) = uv.centre();
@@ -645,13 +664,99 @@ impl BSplineSurface {
                         for (x, &c) in row.iter().zip(mrow.iter()).take(pv + 1) {
                             q += *x * c;
                         }
-                        f(k, Point3(q.truncate() / q.w));
+                        f(k, q);
                     }
                 }
                 k += 1;
             }
         }
         Some(())
+    }
+
+    /// Proven bounds of `|Suu|`, `|Suv|`, `|Svv|` and of `|Suuu|`, `|Suuv|`,
+    /// `|Suvv|`, `|Svvv|` over `uv`, which must lie in one Bézier patch: the
+    /// derivatives are Bézier patches themselves, whose points bound them
+    /// (convex hull property), and for a rational surface the quotient rule
+    /// bounds them from those of the numerator and the weight, both taken
+    /// about the middle of `uv`. `None` without a Bézier form (degrees
+    /// above 7).
+    pub fn derivative_bounds(&self, uv: UvBox) -> Option<([f64; 3], [f64; 4])> {
+        let (pu, pv) = (self.deg_u as usize, self.deg_v as usize);
+        let (nu, nv) = (pu + 1, pv + 1);
+        let n = nu * nv;
+        // The Bézier points of `uv` itself, as (w·P, w).
+        let mut cut = [DVec4::ZERO; SMALL * SMALL];
+        let mut k = 0;
+        self.cell_hom(uv, 1, |_, q| {
+            cut[k] = q;
+            k += 1;
+        })?;
+        let cut = &mut cut[..n];
+        let (iu, iv) = (1.0 / uv.u.length(), 1.0 / uv.v.length());
+        if !(iu.is_finite() && iv.is_finite()) {
+            return None;
+        }
+        let mid = cut.iter().map(|q| q.truncate() / q.w).sum::<DVec3>() / n as f64;
+        for q in cut.iter_mut() {
+            *q = (q.truncate() - mid * q.w).extend(q.w);
+        }
+        let hom: &[DVec4] = cut;
+        // The points of the derivative along u or v of a grid of points.
+        let along_u = |g: &[DVec4], nu: usize, nv: usize| -> Vec<DVec4> {
+            let f = nu.saturating_sub(1) as f64 * iu;
+            (0..nu.saturating_sub(1) * nv)
+                .map(|k| (g[k + nv] - g[k]) * f)
+                .collect()
+        };
+        let along_v = |g: &[DVec4], nu: usize, nv: usize| -> Vec<DVec4> {
+            let f = nv.saturating_sub(1) as f64 * iv;
+            (0..nu)
+                .flat_map(|i| (1..nv).map(move |j| i * nv + j))
+                .map(|k| (g[k] - g[k - 1]) * f)
+                .collect()
+        };
+        // The largest vector part and the largest weight part.
+        let most = |g: &[DVec4]| {
+            g.iter().fold((0.0f64, 0.0f64), |(x, y), q| {
+                (x.max(q.truncate().length()), y.max(q.w.abs()))
+            })
+        };
+        let gu = along_u(hom, nu, nv);
+        let gv = along_v(hom, nu, nv);
+        let (du, wu) = most(&gu);
+        let (dv, wv) = most(&gv);
+        let guu = along_u(&gu, nu - 1, nv);
+        let gvv = along_v(&gv, nu, nv - 1);
+        let (duu, wuu) = most(&guu);
+        let (duv, wuv) = most(&along_v(&gu, nu - 1, nv));
+        let (dvv, wvv) = most(&gvv);
+        // No third (or second) derivative along a side of low degree.
+        let (nuu, nvv) = (nu.saturating_sub(2), nv.saturating_sub(2));
+        let (duuu, wuuu) = most(&along_u(&guu, nuu, nv));
+        let (duuv, wuuv) = most(&along_v(&guu, nuu, nv));
+        let (duvv, wuvv) = most(&along_u(&gvv, nu, nvv));
+        let (dvvv, wvvv) = most(&along_v(&gvv, nu, nvv));
+        let wmin = hom.iter().map(|q| q.w).fold(f64::INFINITY, f64::min);
+        let d = hom
+            .iter()
+            .map(|q| q.truncate().length() / q.w)
+            .fold(0.0f64, f64::max);
+        let su = (du + wu * d) / wmin;
+        let sv = (dv + wv * d) / wmin;
+        let suu = (duu + 2.0 * wu * su + wuu * d) / wmin;
+        let suv = (duv + wu * sv + wv * su + wuv * d) / wmin;
+        let svv = (dvv + 2.0 * wv * sv + wvv * d) / wmin;
+        let third = [
+            duuu + 3.0 * (wu * suu + wuu * su) + wuuu * d,
+            duuv + 2.0 * (wu * suv + wuv * su) + wuu * sv + wv * suu + wuuv * d,
+            duvv + 2.0 * (wv * suv + wuv * sv) + wvv * su + wu * svv + wuvv * d,
+            dvvv + 3.0 * (wv * svv + wvv * sv) + wvvv * d,
+        ];
+        let grown = 1.0 + 1e-9;
+        Some((
+            [suu, suv, svv].map(|x| x * grown),
+            third.map(|x| x / wmin * grown),
+        ))
     }
 
     fn compute_patches(&self) -> Vec<(UvBox, Aabb3)> {
@@ -699,6 +804,117 @@ impl BSplineSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn derivative_bounds_hold_and_are_close() {
+        let mut x = 0x5eedu64;
+        let mut next = || {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for (pu, pv, rational) in [(3, 3, false), (3, 2, true), (1, 3, false), (5, 3, true)] {
+            let (nu, nv) = (pu + 3, pv + 2);
+            let knots = |n: usize, p: usize| {
+                let m = n - p;
+                let mut k = vec![0.0; p + 1];
+                k.extend((1..m).map(|i| i as f64 / m as f64));
+                k.extend(vec![1.0; p + 1]);
+                k
+            };
+            let mut poles = Vec::new();
+            for i in 0..nu {
+                for j in 0..nv {
+                    poles.push(Point3::new(
+                        40.0 + 3.0 * i as f64 + next(),
+                        3.0 * j as f64 + next(),
+                        4.0 * next(),
+                    ));
+                }
+            }
+            let w = rational.then(|| poles.iter().map(|_| 0.7 + next()).collect());
+            let s = BSplineSurface::new(
+                pu as u8,
+                pv as u8,
+                knots(nu, pu),
+                knots(nv, pv),
+                poles,
+                nu,
+                nv,
+                w,
+            )
+            .unwrap();
+            for (uv, _) in s.patches() {
+                let part = UvBox::new(
+                    Interval {
+                        lo: uv.u.at(0.3),
+                        hi: uv.u.at(0.6),
+                    },
+                    Interval {
+                        lo: uv.v.at(0.5),
+                        hi: uv.v.at(1.0),
+                    },
+                );
+                let (whole, less) = (
+                    s.derivative_bounds(*uv).unwrap(),
+                    s.derivative_bounds(part).unwrap(),
+                );
+                assert!((0..3).all(|k| less.0[k] <= whole.0[k] * (1.0 + 1e-9) + 1e-9));
+                for (uv, (b, third)) in [(uv, whole), (&part, less)] {
+                    let mut most = [0.0f64; 3];
+                    for i in 0..=20 {
+                        for j in 0..=20 {
+                            // Inside the patch: a knot belongs to the next one.
+                            let at = |i: i32| 1e-9 + (1.0 - 2e-9) * f64::from(i) / 20.0;
+                            let d = s.derivs(uv.u.at(at(i)), uv.v.at(at(j)));
+                            for (m, x) in most.iter_mut().zip([d.suu, d.suv, d.svv]) {
+                                *m = m.max(x.length());
+                            }
+                        }
+                    }
+                    // The third derivatives, as differences of the second.
+                    let mut most3 = [0.0f64; 4];
+                    let e = 1e-4;
+                    for i in 0..10 {
+                        for j in 0..10 {
+                            let at = |i: i32| 1e-9 + 0.99 * f64::from(i) / 9.0;
+                            let d = |u: f64, v: f64| s.derivs(uv.u.at(u), uv.v.at(v));
+                            let (u, v) = (at(i), at(j));
+                            let (o, x, y) = (d(u, v), d(u + e, v), d(u, v + e));
+                            let (eu, ev) = (e * uv.u.length(), e * uv.v.length());
+                            for (m, x) in most3.iter_mut().zip([
+                                (x.suu - o.suu) / eu,
+                                (y.suu - o.suu) / ev,
+                                (x.svv - o.svv) / eu,
+                                (y.svv - o.svv) / ev,
+                            ]) {
+                                *m = m.max(x.length());
+                            }
+                        }
+                    }
+                    for k in 0..4 {
+                        assert!(
+                            most3[k] <= third[k] * (1.0 + 1e-6) + 1e-4,
+                            "{pu} {pv} third {k}: {most3:?} {third:?}"
+                        );
+                    }
+                    for k in 0..3 {
+                        assert!(
+                            most[k] <= b[k] * (1.0 + 1e-6) + 1e-9,
+                            "{pu} {pv} {k}: {most:?} {b:?}"
+                        );
+                        if !rational {
+                            assert!(
+                                b[k] <= 4.0 * most[k] + 1e-9,
+                                "{pu} {pv} {k}: {most:?} {b:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /// A pseudo-random number in [0, 1) from a counter (no state shared
     /// between tests).

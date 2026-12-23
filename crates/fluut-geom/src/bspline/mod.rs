@@ -9,7 +9,7 @@ use crate::bounds::{Aabb3, Interval};
 use crate::transform::Affine;
 use crate::types::{Point3, Vec3};
 use basis::{MAX_DEGREE, SMALL, ders_basis_funs_n, find_span};
-use glam::DVec4;
+use glam::{DVec3, DVec4};
 use smallvec::SmallVec;
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, thiserror::Error)]
@@ -361,6 +361,45 @@ impl BSplineCurve3 {
         Some(())
     }
 
+    /// Proven bounds of `|C″|` and `|C‴|` over the span that holds `t`, from the
+    /// Bézier points of the second derivative (for a rational curve with
+    /// the quotient rule, as `BSplineSurface::derivative_bounds`).
+    /// `None` without a Bézier form (degrees above 7).
+    pub fn derivative_bounds(&self, t: f64) -> Option<[f64; 2]> {
+        let bz = self.bezier.as_ref()?;
+        let p = self.degree as usize;
+        let s = bz.brk[1..bz.brk.len() - 1].partition_point(|&x| x <= t);
+        let pts = &bz.pts[s * (p + 1)..(s + 1) * (p + 1)];
+        let mid = pts.iter().map(|q| q.truncate() / q.w).sum::<DVec3>() / (p + 1) as f64;
+        let hom: Vec<DVec4> = pts
+            .iter()
+            .map(|q| (q.truncate() - mid * q.w).extend(q.w))
+            .collect();
+        let der = |g: &[DVec4]| -> Vec<DVec4> {
+            let f = g.len().saturating_sub(1) as f64 * bz.inv[s];
+            g.windows(2).map(|w| (w[1] - w[0]) * f).collect()
+        };
+        let most = |g: &[DVec4]| {
+            g.iter().fold((0.0f64, 0.0f64), |(x, y), q| {
+                (x.max(q.truncate().length()), y.max(q.w.abs()))
+            })
+        };
+        let g = der(&hom);
+        let (d1, w1) = most(&g);
+        let g = der(&g);
+        let (d2, w2) = most(&g);
+        let (d3, w3) = most(&der(&g));
+        let wmin = pts.iter().map(|q| q.w).fold(f64::INFINITY, f64::min);
+        let d = hom
+            .iter()
+            .map(|q| q.truncate().length() / q.w)
+            .fold(0.0f64, f64::max);
+        let c1 = (d1 + w1 * d) / wmin;
+        let c2 = (d2 + 2.0 * w1 * c1 + w2 * d) / wmin;
+        let c3 = (d3 + 3.0 * (w1 * c2 + w2 * c1) + w3 * d) / wmin;
+        Some([c2, c3].map(|x| x * (1.0 + 1e-9)))
+    }
+
     /// Point at `t`. `t` outside the domain is clamped to it.
     pub fn eval(&self, t: f64) -> Point3 {
         Point3(self.derivs(t, 0)[0].0)
@@ -531,6 +570,37 @@ mod tests {
             BSplineCurve3::new(0, knots, poles, None),
             Err(BSplineError::DegreeZeroOrTooHigh)
         );
+    }
+
+    #[test]
+    fn the_derivative_bounds_hold() {
+        let w = [None, Some(vec![1.0, 0.6, 1.7, 0.9, 1.0])];
+        for w in w {
+            let c = BSplineCurve3::new(
+                3,
+                vec![0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.0, 1.0, 1.0],
+                vec![
+                    p(50., 0., 0.),
+                    p(51., 2., 0.),
+                    p(53., -1., 1.),
+                    p(54., 1., 2.),
+                    p(55., 0., 0.),
+                ],
+                w,
+            )
+            .unwrap();
+            for (lo, hi) in [(0.0, 0.4), (0.4, 1.0)] {
+                let b = c.derivative_bounds(0.5 * (lo + hi)).unwrap();
+                for n in [2, 3] {
+                    let most = (0..=100)
+                        .map(|i| lo + (hi - lo) * (0.001 + 0.998 * f64::from(i) / 100.0))
+                        .map(|t| c.derivs(t, n)[n].length())
+                        .fold(0.0f64, f64::max);
+                    let b = b[n - 2];
+                    assert!(most <= b && b < 20.0 * most, "{n}: {most} {b}");
+                }
+            }
+        }
     }
 
     fn polyline() -> BSplineCurve3 {
