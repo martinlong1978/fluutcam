@@ -367,3 +367,37 @@ impl Prisms {
         worst
     }
 }
+
+/// The cuts of a toolpath at one Z.
+pub struct Cuts(Vec<(Point3, Point3)>);
+
+impl Cuts {
+    pub fn at(r: &Generated, z: f64) -> Cuts {
+        Cuts(
+            r.result
+                .segments()
+                .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Cut))
+                .flat_map(|s| fluut_path::linearize(s, 1e-3))
+                .map(|l| (l.start().unwrap().xyz, l.end().unwrap().xyz))
+                .filter(|(a, b)| (a.z() - z).abs() < 1e-6 && (b.z() - z).abs() < 1e-6)
+                .collect(),
+        )
+    }
+
+    /// How far `p` is from them.
+    pub fn distance(&self, p: [f64; 2]) -> f64 {
+        (self.0.iter())
+            .map(|(a, b)| {
+                let (dx, dy) = (b.x() - a.x(), b.y() - a.y());
+                let (px, py) = (p[0] - a.x(), p[1] - a.y());
+                let l2 = dx * dx + dy * dy;
+                let t = if l2 > 0.0 {
+                    ((px * dx + py * dy) / l2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                libm::hypot(px - t * dx, py - t * dy)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+}

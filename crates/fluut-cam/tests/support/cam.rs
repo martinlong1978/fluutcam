@@ -95,7 +95,7 @@ flute_length = 25
 id = "r6b"
 shape = "bull"
 diameter = 6
-corner_radius = 2.5
+corner_radius = 2.8
 flute_length = 25
   [[tool.preset]]
   material = "MDF"

@@ -13,7 +13,9 @@
 //! - **Shallow:** `parallel` or `scallop` inside that region, with no slope
 //!   limit.
 
-use super::contour::{Levels, link_runs, outline_lost, waterline, waterline_grow, waterline_steps};
+use super::contour::{
+    Levels, link_runs, outline_lost, pocket_missed, waterline, waterline_grow, waterline_steps,
+};
 use super::parallel::parallel_runs;
 use super::scallop::Loops;
 use crate::follow::{Run, Sampler, setup};
@@ -132,6 +134,7 @@ impl ToolpathType for SteepAndShallow {
         };
         let mut diags = std::mem::take(&mut st.diags);
         diags.extend(outline_lost("steep_and_shallow", &lr.stops));
+        diags.extend(pocket_missed("steep_and_shallow", &lr.missed));
         if runs.is_empty() {
             diags.push(Diagnostic::warning(
                 "cam.steep_and_shallow.empty",
