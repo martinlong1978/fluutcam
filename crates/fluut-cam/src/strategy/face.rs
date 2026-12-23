@@ -5,7 +5,8 @@
 
 use crate::drive::floor_regions;
 use crate::layout::{layout_even, layout_fixed, levels};
-use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
+use crate::leads::Model;
+use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::{Region2, Seg2};
@@ -134,6 +135,12 @@ impl ToolpathType for Face {
             })
             .collect();
         let safe = [grown.clone()];
+        // Leads run off the area, which is off the stock, unless a boundary
+        // holds the tool in.
+        let lead_room = match (&boundary, &p.geometry.boundary) {
+            (Some(_), Some(_)) => LeadRoom::Within(0),
+            _ => LeadRoom::Free,
+        };
         let mut cuts = Vec::new();
         for (li, &z) in zs.iter().enumerate() {
             steps.tick();
@@ -147,6 +154,7 @@ impl ToolpathType for Face {
                 };
                 cuts.push(Cut {
                     area: zigzag.then_some(0),
+                    lead_room,
                     ..Cut::flat(path, z, Turn::Left, ramp_from)
                 });
             }
@@ -157,6 +165,7 @@ impl ToolpathType for Face {
                 "the area to face is empty",
             ));
         }
+        let model = Model::of(input, &p.linking, 0.0, tol);
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(h.top),
@@ -164,6 +173,9 @@ impl ToolpathType for Face {
             tool_diameter: d,
             tol,
             safe: &safe,
+            curves: &[],
+            model: model.as_ref(),
+            offset_by: None,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);

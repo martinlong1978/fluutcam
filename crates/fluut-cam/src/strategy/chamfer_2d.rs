@@ -8,7 +8,8 @@ use super::contour_2d::{offset_chain, selection_z};
 use crate::chain::chain_pieces;
 use crate::cutter::profile::Cutter;
 use crate::drive::{curve_pieces, wall_edges};
-use crate::link::{Cut, LinkCx, StockFloor, link_over};
+use crate::leads::Model;
+use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::surface::{FaceSets, SurfaceQuery};
@@ -137,8 +138,19 @@ impl ToolpathType for Chamfer2d {
                 path = path.rotated(path.closest(q).0, 1e-9);
             }
             prev_end = Some(path.end());
-            cuts.push(Cut::flat(path, z, turn, top));
+            // As far from every edge as the pass, a lead cuts none of them
+            // deeper than the chamfer.
+            cuts.push(Cut {
+                lead_room: if o > 0.0 {
+                    LeadRoom::Off(o)
+                } else {
+                    LeadRoom::Free
+                },
+                ..Cut::flat(path, z, turn, top)
+            });
         }
+        let curves: Vec<_> = chains.iter().map(|ch| ch.path.clone()).collect();
+        let model = Model::of(input, &p.linking, 0.0, tol);
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(top),
@@ -146,6 +158,9 @@ impl ToolpathType for Chamfer2d {
             tool_diameter: input.tool.diameter,
             tol,
             safe: &[],
+            curves: &curves,
+            model: model.as_ref(),
+            offset_by: None,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);

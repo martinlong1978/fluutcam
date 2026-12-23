@@ -191,6 +191,9 @@ impl ToolpathType for Engrave {
             tool_diameter: input.tool.diameter,
             tol: s.tol,
             safe: &[],
+            curves: &[],
+            model: None,
+            offset_by: None,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);

@@ -11,6 +11,7 @@ pub mod follow;
 pub mod geometry;
 pub mod holes;
 pub mod layout;
+pub mod leads;
 pub mod link;
 pub mod monitor;
 pub mod moves;

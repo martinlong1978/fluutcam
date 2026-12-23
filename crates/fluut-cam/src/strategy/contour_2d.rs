@@ -6,7 +6,8 @@
 use crate::chain::{Chain, chain_pieces};
 use crate::drive::{curve_pieces, wall_pieces};
 use crate::layout::levels;
-use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
+use crate::leads::Model;
+use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over, tool_normal};
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::{Region2, RegionOp, Seg2, guard};
@@ -176,12 +177,14 @@ impl ToolpathType for Contour2d {
         let last = zs.len() - 1;
         let tab_on = c.tabs.mode != TabMode::Off;
         let ramp_len = |z: f64| (tab_top - z) / libm::tan(c.tabs.ramp_angle_deg.to_radians());
+        let offset_by = (c.compensation == Compensation::Control).then_some(r);
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
         let mut overlap = false;
         let mut emit = |ci: usize, li: usize, fin: &[usize], cuts: &mut Vec<Cut>| {
             steps.tick();
             let (offs, tabs) = &per_chain[ci];
+            let on = side_of(&c, &chains[ci]) == Side::On;
             let z = zs[li];
             let ramp_from = if li == 0 { h.top } else { zs[li - 1] };
             for &i in fin {
@@ -194,6 +197,7 @@ impl ToolpathType for Contour2d {
                         path = path.rotated(path.closest(q).0, 1e-9);
                     }
                     let mut profile = Vec::new();
+                    let mut discs = Vec::new();
                     if tab_on && z < tab_top && !tabs.is_empty() {
                         let (pp, pr, ov) = tab_profile(
                             &path,
@@ -206,6 +210,12 @@ impl ToolpathType for Contour2d {
                         path = pp;
                         profile = pr;
                         overlap |= ov;
+                        // The tool centre as far from a tab as on the pass.
+                        discs.extend(tabs.iter().map(|&t| {
+                            let (q, dir) = path.at(path.closest(t).0);
+                            let aside = tool_normal(dir, *turn) * offset_by.unwrap_or(0.0);
+                            (q + aside, 0.5 * (c.tabs.width + d))
+                        }));
                     }
                     prev_end = Some(path.end());
                     cuts.push(Cut {
@@ -216,6 +226,13 @@ impl ToolpathType for Contour2d {
                         comp: comp(*turn),
                         ramp_from,
                         area: None,
+                        // On a curve the tool is where the user put it;
+                        // beside one it stays as far off as the pass.
+                        lead_room: match r + stl + i as f64 * c.finishing_stepover {
+                            by if !on && by > 0.0 => LeadRoom::Off(by),
+                            _ => LeadRoom::Free,
+                        },
+                        tabs: discs,
                     });
                 }
             }
@@ -258,6 +275,8 @@ impl ToolpathType for Contour2d {
                 "tabs and their ramps overlap; overlapping tabs were merged",
             ));
         }
+        let curves: Vec<Path2> = chains.iter().map(|ch| ch.path.clone()).collect();
+        let model = Model::of(input, &p.linking, stl, tol);
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(h.top),
@@ -265,9 +284,15 @@ impl ToolpathType for Contour2d {
             tool_diameter: d,
             tol,
             safe: &[],
+            curves: &curves,
+            model: model.as_ref(),
+            offset_by,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
+        if diags.iter().any(Diagnostic::is_error) {
+            return Err(fail(diags));
+        }
         steps.tick();
         let passes = finish(
             passes,

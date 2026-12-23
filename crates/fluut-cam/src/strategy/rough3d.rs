@@ -30,7 +30,7 @@ use crate::chain::Piece;
 use crate::drive::{areas, faces, is_horizontal_plane};
 use crate::geometry::{BodyGeom, face_z_range};
 use crate::layout::levels;
-use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
+use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::optimised_load::Params as OlParams;
 use crate::overhang::{Above, beyond};
@@ -333,6 +333,9 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         tool_diameter: d,
         tol,
         safe: &safe,
+        curves: &[],
+        model: None,
+        offset_by: None,
         monitor: input.monitor,
     };
     let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
@@ -530,12 +533,14 @@ fn emit_plan(plan: &AreaPlan, l: &Level, turn: Turn, cuts: &mut Vec<Cut>) {
     if let Some((path, s)) = &plan.entry {
         cuts.push(Cut {
             area: Some(*s),
+            lead_room: LeadRoom::Cleared(plan.whole),
             ..Cut::flat(path.clone(), l.z, turn, l.from)
         });
     }
     for (path, s) in &plan.passes {
         cuts.push(Cut {
             area: Some(*s),
+            lead_room: LeadRoom::Cleared(plan.whole),
             ..Cut::flat(path.clone(), l.z, turn, l.z)
         });
     }
@@ -548,6 +553,7 @@ fn emit_plan(plan: &AreaPlan, l: &Level, turn: Turn, cuts: &mut Vec<Cut>) {
         prev_end = Some(path.end());
         cuts.push(Cut {
             area: Some(*s),
+            lead_room: LeadRoom::Cleared(plan.whole),
             ..Cut::flat(path, l.z, turn, l.z)
         });
     }

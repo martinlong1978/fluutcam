@@ -4,6 +4,7 @@
 //! approach from clearance, retracts per policy, stay-down links, leads,
 //! ramps with fallback, and the final retract.
 
+use crate::leads::{Fitted, Joint, Model, Room, wanted};
 use crate::moves::{Mv, Out};
 use crate::path2::{Path2, left, unit};
 use crate::region::{Inside, Region2, Seg2};
@@ -15,6 +16,7 @@ use fluut_model::resolve::{
     Lead, LeadKind, LinkingGroup, RampKind, ResolvedHeights, RetractPolicy,
 };
 use fluut_path::{CompSide, Pass, PassKind};
+use rayon::prelude::*;
 use std::f64::consts::{PI, TAU};
 
 /// Which side of the travel direction the tool is on, away from the
@@ -23,6 +25,33 @@ use std::f64::consts::{PI, TAU};
 pub enum Turn {
     Left,
     Right,
+}
+
+impl Turn {
+    /// The other side: that of the same path travelled the other way.
+    pub fn other(self) -> Turn {
+        match self {
+            Turn::Left => Turn::Right,
+            Turn::Right => Turn::Left,
+        }
+    }
+}
+
+/// Where the leads of a cut may go, seen from above (see [`crate::leads`]).
+#[derive(Copy, Clone, PartialEq, Debug, Default)]
+pub enum LeadRoom {
+    /// In the cut's [`Cut::area`]; without one as `Free`.
+    #[default]
+    Area,
+    /// In this region of [`LinkCx::safe`].
+    Within(usize),
+    /// In this region of [`LinkCx::safe`], and in the cut's area, which is
+    /// what is cleared already, as far as the pass is where the lead joins.
+    Cleared(usize),
+    /// Anywhere, as far as the part ([`LinkCx::model`]) lets them.
+    Free,
+    /// No nearer than this to any of [`LinkCx::curves`].
+    Off(f64),
 }
 
 /// One cutting pass, before linking.
@@ -42,6 +71,9 @@ pub struct Cut {
     /// Index into [`LinkCx::safe`]: the tool-centre region at this level,
     /// where links may stay down and helix or zig-zag ramps may move.
     pub area: Option<usize>,
+    pub lead_room: LeadRoom,
+    /// Discs that the tool centre keeps out of on a lead: the tabs.
+    pub tabs: Vec<(Point2, f64)>,
 }
 
 impl Cut {
@@ -54,6 +86,8 @@ impl Cut {
             comp: None,
             ramp_from,
             area: None,
+            lead_room: LeadRoom::Area,
+            tabs: Vec::new(),
         }
     }
 
@@ -75,6 +109,12 @@ pub struct LinkCx<'a> {
     pub tool_diameter: f64,
     pub tol: f64,
     pub safe: &'a [Region2],
+    /// The curves that are cut along, for [`LeadRoom::Off`].
+    pub curves: &'a [Path2],
+    /// The part, for leads that no region holds.
+    pub model: Option<&'a Model<'a>>,
+    /// The tool radius when the control offsets the passes.
+    pub offset_by: Option<f64>,
     /// Where the linking checks for cancel.
     pub monitor: Option<&'a dyn crate::Monitor>,
 }
@@ -104,6 +144,94 @@ impl<'a> StockFloor<'a> {
 
 const EPS: f64 = 1e-9;
 
+/// The leads into and out of each of `cuts`, where they fit.
+fn fit_leads(cuts: &[Cut], cx: &LinkCx) -> Vec<(Fitted, Fitted)> {
+    if !wanted(cx.linking) {
+        return vec![Default::default(); cuts.len()];
+    }
+    let one = |cut: &Cut| {
+        crate::monitor::check(cx.monitor);
+        if cut.path.is_empty() {
+            return Default::default();
+        }
+        let region = |i: usize| cx.safe.get(i).map_or(Room::Free, Room::Within);
+        let room = match cut.lead_room {
+            LeadRoom::Area => cut.area.map_or(Room::Free, region),
+            LeadRoom::Within(i) | LeadRoom::Cleared(i) => region(i),
+            LeadRoom::Free => Room::Free,
+            LeadRoom::Off(by) => Room::Off {
+                curves: cx.curves,
+                by,
+            },
+        };
+        let cleared = match cut.lead_room {
+            LeadRoom::Cleared(_) => cut.area.and_then(|a| cx.safe.get(a)),
+            _ => None,
+        };
+        let joint = |z: f64| Joint {
+            path: &cut.path,
+            side: cut.tool_side,
+            z,
+            room,
+            cleared,
+            discs: &cut.tabs,
+            model: cx.model,
+            offset_by: cx.offset_by,
+            tol: cx.tol,
+        };
+        (
+            joint(cut.start_z()).fit(&cx.linking.lead_in, true),
+            joint(cut.end_z()).fit(&cx.linking.lead_out, false),
+        )
+    };
+    cuts.par_iter().map(one).collect()
+}
+
+/// Says that `changed` leads are not as set and `dropped` were left out.
+/// Where the control offsets the passes that is an error: it moves the tool
+/// to the side on the lead, and without one the tool goes down on the edge.
+pub(crate) fn report_leads(
+    changed: usize,
+    dropped: usize,
+    offset: bool,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let leads = |n: usize| {
+        if n == 1 {
+            "1 lead".into()
+        } else {
+            format!("{n} leads")
+        }
+    };
+    if changed > 0 {
+        diags.push(Diagnostic::warning(
+            "cam.linking.lead.changed",
+            format!(
+                "{} would have gone into the part or out of the area to cut: made shorter or turned",
+                leads(changed)
+            ),
+        ));
+    }
+    if dropped > 0 && offset {
+        diags.push(Diagnostic::error(
+            "cam.linking.lead.compensation",
+            format!(
+                "there is no room for {}, and the control needs them to move the tool to the \
+                 side: move the start point, or use the compensation `computer`",
+                leads(dropped)
+            ),
+        ));
+    } else if dropped > 0 {
+        diags.push(Diagnostic::warning(
+            "cam.linking.lead.dropped",
+            format!(
+                "{} would have gone into the part or out of the area to cut: left out",
+                leads(dropped)
+            ),
+        ));
+    }
+}
+
 /// Links `cuts` in order into passes, from clearance back to clearance.
 pub fn link(cuts: &[Cut], cx: &LinkCx, diags: &mut Vec<Diagnostic>) -> Vec<Pass> {
     link_over(cuts, cx, None, diags)
@@ -120,13 +248,20 @@ pub fn link_over(
     let mut out = Out::new(cx.tol);
     let mut fell_back = false;
     let mut prev: Option<&Cut> = None;
-    for cut in cuts {
+    let leads = fit_leads(cuts, cx);
+    let (mut changed, mut dropped) = (0, 0);
+    let mut count = |f: &Fitted| match f.path {
+        Some(_) if f.changed => changed += 1,
+        None if f.changed => dropped += 1,
+        _ => {}
+    };
+    for (cut, (into, out_of)) in cuts.iter().zip(&leads) {
         crate::monitor::check(cx.monitor);
         if cut.path.is_empty() {
             continue;
         }
-        let lead_in = lead_in_path(&cut.path, cut.tool_side, &cx.linking.lead_in);
-        let plain_entry = lead_in.as_ref().map_or(cut.path.start(), Path2::start);
+        let lead_in = into.path.as_ref();
+        let plain_entry = lead_in.map_or(cut.path.start(), Path2::start);
         let z0 = cut.start_z();
         let stay = match (prev, out.cur()) {
             (Some(p), Some(e)) => can_stay(p, e, cut, plain_entry, z0, cx),
@@ -137,7 +272,7 @@ pub fn link_over(
             out.line(Point3::new(plain_entry.x(), plain_entry.y(), z0), Mv::Link);
             out.pass(PassKind::Link, None);
         } else {
-            let plan = plan_ramp(cut, lead_in.as_ref(), plain_entry, z0, cx);
+            let plan = plan_ramp(cut, lead_in, plain_entry, z0, cx);
             if plan.fell_back {
                 fell_back = true;
             }
@@ -174,14 +309,16 @@ pub fn link_over(
             }
             out.pass(PassKind::Ramp, None);
         }
-        if let Some(li) = &lead_in
-            && !skip_lead
-        {
-            out.path(li, Mv::LeadIn);
+        if !skip_lead {
+            count(into);
+            if let Some(li) = lead_in {
+                out.path(li, Mv::LeadIn);
+            }
         }
         cut_moves(&mut out, cut);
-        if let Some(lo) = lead_out_path(&cut.path, cut.tool_side, &cx.linking.lead_out) {
-            out.path(&lo, Mv::LeadOut);
+        count(out_of);
+        if let Some(lo) = &out_of.path {
+            out.path(lo, Mv::LeadOut);
         }
         out.pass(PassKind::Cut, cut.comp);
         prev = Some(cut);
@@ -196,6 +333,7 @@ pub fn link_over(
             "the chosen ramp did not fit at some entries; a fallback ramp was used",
         ));
     }
+    report_leads(changed, dropped, cx.offset_by.is_some(), diags);
     out.passes
 }
 
@@ -404,7 +542,7 @@ pub fn lead_out_path(path: &Path2, side: Turn, lead: &Lead) -> Option<Path2> {
     Some(Path2::open(segs))
 }
 
-fn tool_normal(t: Vec2, side: Turn) -> Vec2 {
+pub(crate) fn tool_normal(t: Vec2, side: Turn) -> Vec2 {
     match side {
         Turn::Left => left(t),
         Turn::Right => left(t) * -1.0,
@@ -695,6 +833,9 @@ mod tests {
             tool_diameter: 6.0,
             tol: 0.01,
             safe,
+            curves: &[],
+            model: None,
+            offset_by: None,
             monitor: None,
         };
         let mut d = Vec::new();
@@ -772,6 +913,9 @@ mod tests {
                 tool_diameter: 6.0,
                 tol: 0.01,
                 safe: &safe,
+                curves: &[],
+                model: None,
+                offset_by: None,
                 monitor: None,
             };
             let r = ToolpathResult::new(link(&cuts, &cx, &mut Vec::new())).unwrap();
@@ -821,6 +965,9 @@ mod tests {
             tool_diameter: 6.0,
             tol: 0.01,
             safe: &[],
+            curves: &[],
+            model: None,
+            offset_by: None,
             monitor: None,
         };
         let plunges = |floor: Option<StockFloor>| -> Vec<f64> {
@@ -893,6 +1040,9 @@ mod tests {
                 tool_diameter: 6.0,
                 tol: 0.01,
                 safe: &[],
+                curves: &[],
+                model: None,
+                offset_by: None,
                 monitor: None,
             };
             let r = ToolpathResult::new(link_over(&cuts, &cx, floor, &mut Vec::new())).unwrap();
@@ -957,6 +1107,9 @@ mod tests {
             tool_diameter: 6.0,
             tol: 0.01,
             safe: &[],
+            curves: &[],
+            model: None,
+            offset_by: None,
             monitor: None,
         };
         let mut stock = LayeredStock::planar(&Aabb3 {
