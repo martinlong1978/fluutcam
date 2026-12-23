@@ -1665,7 +1665,8 @@ impl<'a> Emitter<'a> {
                     Some(CompSide::Right) => "cutter_comp_right",
                     None => "cutter_comp_off",
                 };
-                if !self.has(need) {
+                // One that cannot be switched off again is no use either.
+                if !self.has(need) || !self.has("cutter_comp_off") {
                     return Err(err(refuse(
                         Capability::CutterComp,
                         "controller compensation needs the post's cutter_comp blocks",
