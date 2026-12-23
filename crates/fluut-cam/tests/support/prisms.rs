@@ -145,6 +145,19 @@ impl Prism {
 pub struct Prisms(pub Vec<Prism>);
 
 impl Prisms {
+    /// Whether two of the prisms are `w` apart, to within `by`.
+    pub fn slot(&self, w: f64, by: f64) -> bool {
+        let to = |a: &Prism, b: &Prism| {
+            (a.outline.iter())
+                .map(|p| b.distance(p[0], p[1]))
+                .fold(f64::INFINITY, f64::min)
+        };
+        self.0
+            .iter()
+            .enumerate()
+            .any(|(i, a)| (self.0[..i].iter()).any(|b| (to(a, b).min(to(b, a)) - w).abs() < by))
+    }
+
     pub fn geometry(&self) -> SetupGeometry {
         SetupGeometry {
             bodies: (self.0.iter().enumerate())

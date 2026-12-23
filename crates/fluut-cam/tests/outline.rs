@@ -437,7 +437,10 @@ fn random_blocks_and_wedges() {
             if deep > TOL + 1e-9 {
                 bad.push(format!("{name}: {deep:.4} in the part at {at:?}"));
             }
-            if codes(&res).iter().any(|c| c.ends_with(".outline_lost")) {
+            // A gap within 0.1 µm of the tool's width is neither open nor
+            // shut: a contour may stop there, and says so.
+            let slot = kind == "contour" && part.slot(2.0 * r, 1e-4);
+            if !slot && codes(&res).iter().any(|c| c.ends_with(".outline_lost")) {
                 lost.push(format!("{name}: lost, {:?}", res.diagnostics));
             }
             // What the tool can reach.

@@ -1008,24 +1008,29 @@ fn join(fwd: Vec<WPoint>, f_end: End, mut back: Vec<WPoint>, b_end: Option<End>)
     }
 }
 
-/// `cs` without the lost contours that lie on a closed one (within
-/// `tol / 2`): a trace that stopped where another, seeded later, passed
-/// and closed the loop.
+/// `cs` without the open contours that lie on a whole one (within
+/// `tol / 2`, with the material on the same side): a trace that stopped
+/// where another, seeded later, passed, or one from the seed line on the
+/// region's edge, which the first trace ends on and does not cross.
 fn drop_retraced(cs: Vec<Contour>, tol: f64) -> Vec<Contour> {
-    let lost = Contour::lost;
-    if !cs.iter().any(lost) {
+    if cs.iter().all(|c| c.closed) {
         return cs;
     }
     let on = |c: &Contour, d: &Contour| {
         c.pts.iter().all(|w| {
-            d.pts
-                .windows(2)
-                .any(|s| seg_dist(w.p, s[0].p, s[1].p) <= 0.5 * tol)
+            d.pts.windows(2).any(|s| {
+                seg_dist(w.p, s[0].p, s[1].p) <= 0.5 * tol && s.iter().any(|v| v.n.dot(w.n) > 0.0)
+            })
         })
     };
-    let keep: Vec<bool> = cs
-        .iter()
-        .map(|c| !lost(c) || !cs.iter().any(|d| d.closed && on(c, d)))
+    let keep: Vec<bool> = (cs.iter().enumerate())
+        .map(|(i, c)| {
+            c.closed
+                || !(cs.iter().enumerate()).any(|(k, d)| {
+                    // Of two that lie on each other, the first stays.
+                    i != k && !d.lost() && on(c, d) && (k < i || c.lost() || !on(d, c))
+                })
+        })
         .collect();
     cs.into_iter()
         .zip(keep)
@@ -1219,6 +1224,28 @@ mod tests {
         };
         let cs = drop_retraced(vec![off.clone(), square.clone()], 0.01);
         assert_eq!(cs, vec![off, square]);
+    }
+
+    #[test]
+    fn an_open_contour_traced_twice_is_kept_once() {
+        // From the seed line on the region's edge, which the first trace
+        // ends on: the ends are a micron apart.
+        let open = |dx: f64, side: f64| Contour {
+            pts: vec![wp(0.0, 0.0), wp(4.0, 4.0), wp(8.0 + dx, 0.0)]
+                .into_iter()
+                .map(|w| WPoint {
+                    n: Vec2::new(0.0, side),
+                    ..w
+                })
+                .collect(),
+            closed: false,
+            ends: (End::Region, End::Region),
+        };
+        let cs = drop_retraced(vec![open(0.0, 1.0), open(0.001, 1.0)], 0.01);
+        assert_eq!(cs, vec![open(0.0, 1.0)]);
+        // The other side of a narrow gap is another contour.
+        let two = vec![open(0.0, 1.0), open(0.001, -1.0)];
+        assert_eq!(drop_retraced(two.clone(), 0.01), two);
     }
 
     #[test]
