@@ -178,6 +178,8 @@ fn flat_types_stop_where_they_ask_for_the_height() {
     for (what, kind, tool, groups) in [
         ("leads", "contour_2d", "f6", format!("{border}{leads}")),
         ("holder", "contour_2d", "f6-short", border.to_owned()),
+        // How high the bar is, and so whether the shank meets it, is not known.
+        ("shank", "contour_2d", "f6", border.to_owned()),
         (
             "tip",
             "chamfer_2d",
@@ -197,9 +199,6 @@ fn flat_types_stop_where_they_ask_for_the_height() {
         mill(&sound, &t).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert_stops(what, mill(&blind, &t));
     }
-    // Without any of these it only follows its curves.
-    let t = tp("contour_2d", "f6", border);
-    mill(&blind, &t).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
 /// A face the user leaves out is not asked for. Only the holder and shank keep

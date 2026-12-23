@@ -255,10 +255,9 @@ fn wide_flat_tools_are_not_too_low_on_a_bar_with_a_slot() {
 fn patch(s: Surface, uv: UvBox) -> QueryGeometry<'static> {
     let mut b = Builder::new("patch");
     b.patch(s, uv);
-    let q = QueryGeometry::new(&b.build(), &BuildOptions::default())
+    QueryGeometry::new(&b.build(), &BuildOptions::default())
         .unwrap()
-        .into_owned();
-    q
+        .into_owned()
 }
 
 fn upright(o: Point3) -> Frame {
@@ -316,10 +315,9 @@ fn with_window(s: &Surface, uv: UvBox, w: UvBox) -> QueryGeometry<'static> {
             vec![(l1, true), (t1, true), (r1, false), (b1, false)],
         ],
     );
-    let q = QueryGeometry::new(&b.build(), &BuildOptions::default())
+    QueryGeometry::new(&b.build(), &BuildOptions::default())
         .unwrap()
-        .into_owned();
-    q
+        .into_owned()
 }
 
 /// A ring whose face goes all the way round the tube, with a window in it.

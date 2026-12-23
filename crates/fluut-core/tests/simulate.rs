@@ -477,8 +477,19 @@ fn a_face_the_simulation_cannot_see_is_an_error() {
     // One edge of an outside wall is gone from the model.
     let open = ("(#48,#56,#62,#63)", "(#48,#56,#62)");
     let mut s = edited("block", "sim-blind", open);
-    // The toolpaths that ask for the height of the part stop.
-    for r in s.calculate(&Targets::All) {
+    // The pockets leave that wall out; the toolpath along it stops.
+    for t in ["t1", "t2"] {
+        let wall = fluut_model::params::Sel::Face("f-494.1".into());
+        set(
+            &mut s,
+            t,
+            "geometry.excluded_faces",
+            PValue::Selection(vec![wall]),
+        );
+    }
+    let rep = s.calculate(&Targets::All);
+    assert_eq!(rep.iter().filter(|r| r.stats.is_none()).count(), 1);
+    for r in rep {
         let e: Vec<_> = r.diagnostics.iter().filter(|d| d.is_error()).collect();
         assert_eq!(e.len(), usize::from(r.stats.is_none()), "{e:?}");
         for e in e {

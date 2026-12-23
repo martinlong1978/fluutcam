@@ -233,6 +233,33 @@ reference. Exact edge geometry near the boundary (or p-curves, M4) removes this.
 edge curve lies off its face (a model gap, S1 §1), the highest face point near the boundary
 can be above the edge, and the drop misses by up to the gap (2.8e-5 mm seen).
 
+**Faces without a trim (2026-12-23, #165).** A face whose loops do not say which part of the surface
+it is has no trim, and drops passed through it with nothing but a list that no caller read. Now
+`QueryGeometry::new` and `SurfaceQuery::new` are not built with such a face: they return the faces
+(`BlindFaces`), and the calculation stops with `cam.geometry.face_unusable`. A query built late, for
+a turned part, stops it by unwinding, as a failed region does. Only `QueryGeometry::partial` gives a
+query that lacks faces, and it returns them beside it: the simulation uses it and reports them. The
+holder check looks for them before its cut-off by the height of the model, which depends on them.
+
+The reasons are: an edge missing at an end that is not a point (the end of a tube was taken for a
+pole), loops in both directions, no loops on a surface without an end, edges that end more than
+0.1 mm apart, and edges farther than that from the surface (0.05 mm is the most in the corpus). The
+last two gave a trim before, of any shape.
+
+These faces of sound models had a trim that was empty or lacked a part, and are whole now:
+- *Splines that are closed without saying so* (6 in the corpus). The two ends of the domain meet, but
+  the surface is not flagged periodic and the face has no edge there. Its loops now unwrap over the
+  domain as over a period; the parameters stay inside it, and a crease where the ends meet counts as
+  one (`proof::starts`).
+- *Loops beside a pole* (16 half cones in the corpus, whose edges end 3e-6 mm from the apex). A turn
+  round the pole shorter than 1e-4 mm is at the pole, and a loop gets more points where the straight
+  way in (u,v) leaves its edge.
+- *All of a closed surface but a hole in its side.* The direction of the largest loop decides
+  between the inside of the loops and the rest.
+- *A ring between two circles round its tube*, where the face lies across the start of the window.
+
+The tests compare the area of each trim with the area known from the shape.
+
 **Projection of the edges (2026-12-23, #153).** Three things put a part of a face outside its own
 trim, so that contacts there were thrown away: a search that stopped at the side of its box just
 across the seam from the point; a search on a B-spline that stopped at another nearest point, up to
