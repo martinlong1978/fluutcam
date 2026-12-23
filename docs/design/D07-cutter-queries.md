@@ -233,6 +233,14 @@ reference. Exact edge geometry near the boundary (or p-curves, M4) removes this.
 edge curve lies off its face (a model gap, S1 §1), the highest face point near the boundary
 can be above the edge, and the drop misses by up to the gap (2.8e-5 mm seen).
 
+**Corners of the outline (2026-12-23, #188).** On a periodic face the place and the loops can be whole
+periods apart. The turns to look at came from one sum and the test against each segment from another,
+so by rounding a place exactly at a corner could be on neither of the two segments that meet there,
+and count as off the face. Now each corner is in one turn as seen from the place, the same for both its
+segments. That leaves corners that are one place on the surface but a period apart in the loop, at a
+seam. So a place within 1e-9 turns of a corner, or of a segment in a periodic `b`, is on the face if
+the places 1e-8 turns to either side are. `Trim::meets` takes its box larger by the same 1e-9 turns.
+
 **Faces without a trim (2026-12-23, #165).** A face whose loops do not say which part of the surface
 it is has no trim, and drops passed through it with nothing but a list that no caller read. Now
 `QueryGeometry::new` and `SurfaceQuery::new` are not built with such a face: they return the faces

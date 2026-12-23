@@ -1280,10 +1280,19 @@ impl Trim {
         if self.contains(u, v) {
             return true;
         }
+        // A little more than the box, as the loops come to it by whole periods
+        // and rounding may take them past its side.
+        let more = |i: Interval, period: Option<f64>| {
+            let e = 1e-9 * period.unwrap_or(0.0);
+            Interval {
+                lo: i.lo - e,
+                hi: i.hi + e,
+            }
+        };
         let (a, b) = if self.swap {
-            (uv.v, uv.u)
+            (more(uv.v, self.period_a), more(uv.u, self.period_b))
         } else {
-            (uv.u, uv.v)
+            (more(uv.u, self.period_a), more(uv.v, self.period_b))
         };
         // The places, whole periods apart, where `lo..=hi` reaches `i`.
         let places = |lo: f64, hi: f64, i: Interval, period: Option<f64>| match period {
@@ -1317,49 +1326,103 @@ impl Trim {
     /// [`Trim::contains`]; `skip` leaves out the runs of segments that a
     /// vertical line at `a` cannot cross (without it, every segment is
     /// looked at, to test that).
+    ///
+    /// Where the surface comes back to itself, the place and the loops can be
+    /// turns apart, and rounding decides on which side of a corner, or of a
+    /// seam that the loops follow twice, the place is. It was then on neither,
+    /// and a ball went through a round bar (#188). So a place that close to
+    /// one is on the face if the places just beside it on either side are:
+    /// those are too far from it for rounding to matter.
     fn scan(&self, u: f64, v: f64, skip: bool) -> bool {
+        /// How far beside, in turns. More than one, as another corner can be
+        /// there.
+        const BESIDE: [f64; 3] = [1e-8, 2.3e-8, 5.1e-8];
         if self.all {
             return true;
         }
-        let (a, mut b) = if self.swap { (v, u) } else { (u, v) };
+        let (a, b) = if self.swap { (v, u) } else { (u, v) };
+        let at = self.count(a, b, skip);
+        if at.near == [false; 2] {
+            return at.inside;
+        }
+        // One side of the place in one or both of the coordinates.
+        let side = |sa: f64, sb: f64| {
+            let mut last = at.inside;
+            for d in BESIDE {
+                let c = self.count(
+                    a + sa * d * self.period_a.unwrap_or(0.0),
+                    b + sb * d * self.period_b.unwrap_or(0.0),
+                    skip,
+                );
+                last = c.inside;
+                if !(c.near[0] && sa != 0.0 || c.near[1] && sb != 0.0) {
+                    break;
+                }
+            }
+            last
+        };
+        let sides = |near: bool| if near { &[-1.0, 1.0][..] } else { &[0.0][..] };
+        sides(at.near[0])
+            .iter()
+            .any(|&sa| sides(at.near[1]).iter().any(|&sb| side(sa, sb)))
+    }
+
+    /// Whether `(a, b)` is inside the loops by the crossings of a vertical line
+    /// up from it, and whether rounding may decide that.
+    fn count(&self, a: f64, mut b: f64, skip: bool) -> Count {
+        /// Closer than this to a corner or a segment, in turns, is near.
+        const NEAR: f64 = 1e-9;
+        let (mut near_a, mut near_b) = (false, false);
         if let Some(pb) = self.period_b {
+            let t = (b - self.b_lo) / pb;
+            near_b = beside_turn(t, NEAR);
             b = self.b_lo + (b - self.b_lo).rem_euclid(pb);
         }
         let mut count = usize::from(self.top_inside);
+        let by = self.period_b.map(|p| NEAR * p);
+        let mut up = |p0: [f64; 2], p1: [f64; 2], x: f64| {
+            let t = ((x - p0[0]) / (p1[0] - p0[0])).clamp(0.0, 1.0);
+            let y = p0[1] + t * (p1[1] - p0[1]);
+            count += usize::from(y > b);
+            near_b |= by.is_some_and(|e| (y - b).abs() < e);
+        };
         let mut run = |l: usize, start: usize, end: usize| {
-            for w in self.loops[l][start..=end].windows(2) {
-                let (p0, p1) = (w[0], w[1]);
-                let (lo, hi) = if p0[0] <= p1[0] {
-                    (p0[0], p1[0])
-                } else {
-                    (p1[0], p0[0])
-                };
-                let mut cross = |x: f64| {
+            let pts = &self.loops[l][start..=end];
+            let Some(pa) = self.period_a else {
+                for w in pts.windows(2) {
+                    let (p0, p1) = (w[0], w[1]);
                     // Half-open in a, so a shared vertex counts once.
-                    if (p0[0] <= x && x < p1[0]) || (p1[0] <= x && x < p0[0]) {
-                        let t = (x - p0[0]) / (p1[0] - p0[0]);
-                        if p0[1] + t * (p1[1] - p0[1]) > b {
-                            count += 1;
-                        }
-                    }
-                };
-                match self.period_a {
-                    None => cross(a),
-                    Some(pa) => {
-                        let k0 = ((lo - a) / pa).ceil() as i64;
-                        let k1 = ((hi - a) / pa).floor() as i64;
-                        for k in k0..=k1 {
-                            cross(a + k as f64 * pa);
-                        }
+                    if (p0[0] <= a && a < p1[0]) || (p1[0] <= a && a < p0[0]) {
+                        up(p0, p1, a);
                     }
                 }
+                return;
+            };
+            // Each corner is in one turn as seen from `a`, the same for both
+            // its segments. A segment crosses the line once for each turn
+            // between its ends.
+            let turn = |p: [f64; 2]| (p[0] - a) / pa;
+            let mut t0 = turn(pts[0]);
+            near_a |= beside_turn(t0, NEAR);
+            for w in pts.windows(2) {
+                let t1 = turn(w[1]);
+                near_a |= beside_turn(t1, NEAR);
+                let (k0, k1) = (t0.floor() as i64, t1.floor() as i64);
+                for k in k0.min(k1) + 1..=k0.max(k1) {
+                    up(w[0], w[1], a + k as f64 * pa);
+                }
+                t0 = t1;
             }
         };
         if skip {
             for c in &self.chunks {
                 let possible = match self.period_a {
                     None => c.lo <= a && a <= c.hi,
-                    Some(pa) => ((c.lo - a) / pa).ceil() <= ((c.hi - a) / pa).floor(),
+                    Some(pa) => {
+                        let (lo, hi) = ((c.lo - a) / pa, (c.hi - a) / pa);
+                        // Without a corner near the line, or one on each side.
+                        lo.floor() != hi.floor() || beside_turn(lo, NEAR) || beside_turn(hi, NEAR)
+                    }
                 };
                 if possible {
                     run(c.l, c.start, c.end);
@@ -1372,8 +1435,26 @@ impl Trim {
                 }
             }
         }
-        count % 2 == 1
+        Count {
+            inside: count % 2 == 1,
+            near: [near_a, near_b],
+        }
     }
+}
+
+/// What [`Trim::count`] found.
+struct Count {
+    inside: bool,
+    /// Whether the place is by rounding beside a corner of the loops in `a`,
+    /// and beside a segment above or below it in `b`. Only in a coordinate that
+    /// has a period.
+    near: [bool; 2],
+}
+
+/// Whether `t` turns are a whole number of them, but for `eps`.
+fn beside_turn(t: f64, eps: f64) -> bool {
+    let part = t - t.floor();
+    part < eps || part > 1.0 - eps
 }
 
 #[cfg(test)]
