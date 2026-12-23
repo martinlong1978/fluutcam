@@ -195,8 +195,8 @@ impl ToolpathType for Pocket2d {
         // Per pocket and level: indices into `safe` and the passes of each
         // area.
         let mut plans: Vec<Vec<LevelPlan>> = Vec::new();
-        // Steps: the levels, then the linking.
-        let steps = input.steps(lays.iter().map(Vec::len).sum::<usize>() as u64 + 1);
+        // Steps: the levels, the linking, then the check of the cuts.
+        let steps = input.steps(lays.iter().map(Vec::len).sum::<usize>() as u64 + 1 + gouge::STEPS);
         for ((k, lay), centres) in pockets.iter().zip(&lays).zip(&centres) {
             let windows = windows(k, lay);
             let mut own: Vec<LevelPlan> = Vec::new();
@@ -278,7 +278,7 @@ impl ToolpathType for Pocket2d {
             into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, tol, &mut diags);
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

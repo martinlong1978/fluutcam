@@ -131,8 +131,8 @@ impl ToolpathType for Chamfer2d {
         }
         let mut cuts = Vec::new();
         let mut prev_end = None;
-        // Steps: the paths, then the linking.
-        let steps = input.steps(paths.len() as u64 + 1);
+        // Steps: the paths, the linking, then the check of the cuts.
+        let steps = input.steps(paths.len() as u64 + 1 + gouge::STEPS);
         for (path, turn, top) in paths {
             steps.tick();
             let mut path = path;
@@ -179,7 +179,7 @@ impl ToolpathType for Chamfer2d {
             edge: c.chamfer_width,
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, tol, &mut diags);
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

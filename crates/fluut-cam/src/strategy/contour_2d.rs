@@ -151,8 +151,9 @@ impl ToolpathType for Contour2d {
         let n_fin = c.finishing_pass_count.clamp(0, 10) as usize;
         let start_point = c.start_point.map(|q| input.point_xy(q));
         // Offset paths per chain and finishing index (0 = final offset).
-        // Steps: the offsets of each chain, its levels, then the linking.
-        let steps = input.steps(lays.iter().map(|zs| zs.len() + 1).sum::<usize>() as u64 + 1);
+        // Steps: the offsets of each chain, its levels, the linking, then the check of the cuts.
+        let steps = input
+            .steps(lays.iter().map(|zs| zs.len() + 1).sum::<usize>() as u64 + 1 + gouge::STEPS);
         let mut per_chain = Vec::new();
         for ch in &chains {
             steps.tick();
@@ -323,7 +324,7 @@ impl ToolpathType for Contour2d {
             offset_by,
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, tol, &mut diags);
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

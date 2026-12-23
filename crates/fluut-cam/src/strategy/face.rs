@@ -104,8 +104,8 @@ impl ToolpathType for Face {
             PassLayout::Even => layout_even(a, b, stepover),
             PassLayout::FixedFromEdge => layout_fixed(a, b, stepover),
         };
-        // Steps: the lines, the levels, then the linking.
-        let steps = input.steps((pos.len() + zs.len()) as u64 + 1);
+        // Steps: the lines, the levels, the linking, then the check of the cuts.
+        let steps = input.steps((pos.len() + zs.len()) as u64 + 1 + gouge::STEPS);
         let mut lines: Vec<Path2> = Vec::new();
         for off in pos {
             steps.tick();
@@ -191,7 +191,7 @@ impl ToolpathType for Face {
             into: -p.passes.stock_to_leave_axial,
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, tol, &mut diags);
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

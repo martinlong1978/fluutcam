@@ -201,7 +201,7 @@ impl ToolpathType for Bore {
         let h0 = prep.heights;
         let mut raised = Raised::default();
         // Steps: the holes.
-        let steps = input.steps(order.len() as u64);
+        let steps = input.steps(order.len() as u64 + gouge::STEPS);
         for (k, &i) in order.iter().enumerate() {
             steps.tick();
             let c = cyls[i];
@@ -324,7 +324,7 @@ impl ToolpathType for Bore {
             into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, tol, &mut diags);
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

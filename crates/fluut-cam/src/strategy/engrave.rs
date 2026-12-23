@@ -217,8 +217,9 @@ impl ToolpathType for Engrave {
         }
         let top = plans.iter().map(|p| p.0).fold(s.prep.heights.top, f64::max);
         let mut cuts = Vec::new();
-        // Steps: the levels, then the linking.
-        let steps = input.steps(plans.iter().map(|p| p.2.len()).sum::<usize>() as u64 + 1);
+        // Steps: the levels, the linking, then the check of the cuts.
+        let steps =
+            input.steps(plans.iter().map(|p| p.2.len()).sum::<usize>() as u64 + 1 + gouge::STEPS);
         for (top, items, zs) in &plans {
             for &z in zs {
                 steps.tick();
@@ -250,7 +251,7 @@ impl ToolpathType for Engrave {
             below: Some(top),
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, s.tol, &mut diags);
+        gouge::warn(input, &passes, own, s.tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

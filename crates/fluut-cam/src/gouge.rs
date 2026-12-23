@@ -14,7 +14,7 @@
 
 use crate::cutter::Cutter;
 use crate::leads::drop_spacing;
-use crate::monitor;
+use crate::monitor::{Share, Steps};
 use crate::strategy::places;
 use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::StrategyInput;
@@ -60,6 +60,8 @@ enum Way {
 
 /// Most discs a tool with a cone is taken as.
 const DISCS: f64 = 60.0;
+/// Steps of the progress that the check takes.
+pub(crate) const STEPS: u64 = 48;
 /// Most places that are told apart.
 const PLACES: usize = 50;
 
@@ -158,12 +160,14 @@ fn along(s: &Segment, chord: f64, step: f64, side: Option<f64>, out: &mut Vec<Po
 }
 
 /// Warns where `passes` cut into the model by more than the machining
-/// tolerance `tol`, apart from what is the toolpath's [`Own`].
+/// tolerance `tol`, apart from what is the toolpath's [`Own`]. Takes [`STEPS`]
+/// of `steps`.
 pub(crate) fn warn(
     input: &StrategyInput,
     passes: &[Pass],
     own: Own,
     tol: f64,
+    steps: &Steps,
     diags: &mut Vec<Diagnostic>,
 ) {
     let tool = input.tool;
@@ -175,6 +179,7 @@ pub(crate) fn warn(
         .and_then(|c| SurfaceQuery::new(input.geometry, &FaceSets::default(), c, 0.0))
         .filter(|_| least < r)
     else {
+        steps.add(STEPS);
         return;
     };
     let neck = match (tool.shank_diameter, tool.flute_length) {
@@ -209,14 +214,18 @@ pub(crate) fn warn(
     }
     at.dedup_by(|a, b| (*a - *b).length() < 1e-9);
     let cutters = held.smaller(least);
-    let ways: Vec<Way> = (at.par_iter().enumerate())
-        .map(|(k, p)| {
-            if k % 64 == 0 {
-                monitor::check(input.monitor);
-            }
-            held.way(&cutters, *p)
+    let block = at.len().div_ceil(STEPS as usize).max(64);
+    let share = Share::new(steps, STEPS, at.len() as u64);
+    let ways: Vec<Way> = (at.par_chunks(block))
+        .flat_map_iter(|block| {
+            // A cancel stops every block that has not begun.
+            steps.check();
+            let ways: Vec<Way> = block.iter().map(|p| held.way(&cutters, *p)).collect();
+            share.add(block.len() as u64);
+            ways
         })
         .collect();
+    share.finish();
     let near = 2.0 * tool.diameter;
     // The deepest place of each part of the toolpath that is in the part.
     let mut found: Vec<(Point3, f64)> = Vec::new();

@@ -95,8 +95,9 @@ impl ToolpathType for Trace {
         }
         // Passes per chain: the projected chain offset to the side.
         let mut per_chain: Vec<Vec<(Path2, Turn)>> = Vec::new();
-        // Steps: the offsets of each chain, its levels, then the linking.
-        let prog = input.steps(lays.iter().map(|zs| zs.len() + 1).sum::<usize>() as u64 + 1);
+        // Steps: the offsets of each chain, its levels, the linking, then the check of the cuts.
+        let prog = input
+            .steps(lays.iter().map(|zs| zs.len() + 1).sum::<usize>() as u64 + 1 + gouge::STEPS);
         for ch in &chains {
             prog.tick();
             let d = t.side_offset;
@@ -225,7 +226,7 @@ impl ToolpathType for Trace {
             below: Some(top_z),
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, tol, &mut diags);
+        gouge::warn(input, &passes, own, tol, &prog, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

@@ -194,8 +194,8 @@ impl ToolpathType for OptimisedLoad2d {
         let all: Vec<(usize, usize, Level)> = all
             .flat_map(|(ki, lay)| lay.iter().enumerate().map(move |(li, l)| (ki, li, *l)))
             .collect();
-        // Steps: the levels, then the linking.
-        let steps = input.steps(all.len() as u64 + 1);
+        // Steps: the levels, the linking, then the check of the cuts.
+        let steps = input.steps(all.len() as u64 + 1 + gouge::STEPS);
         for (ki, li, l) in all {
             steps.tick();
             let w = windows[ki].as_ref().map(|w| w[li].clone());
@@ -312,7 +312,7 @@ impl ToolpathType for OptimisedLoad2d {
             into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
             ..Own::default()
         };
-        gouge::warn(input, &passes, own, tol, &mut diags);
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,
