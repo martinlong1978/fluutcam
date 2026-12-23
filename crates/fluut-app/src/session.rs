@@ -227,6 +227,17 @@ pub struct FindingView {
     pub depth: f64,
 }
 
+/// What a simulation reports besides its findings (#152): a fixture in the
+/// tool's way, a face that was not checked.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SimNoteView {
+    /// Its Setup, and its toolpath when it is on one.
+    pub place: String,
+    pub diagnostic: Diagnostic,
+    /// Where to look, in the Setup's work frame, where that is known.
+    pub position: Option<[f32; 3]>,
+}
+
 /// What the UI shows of a Setup's simulation.
 #[derive(Clone, Debug)]
 pub struct SimView {
@@ -235,6 +246,7 @@ pub struct SimView {
     pub duration: f64,
     pub clips: Vec<ClipView>,
     pub findings: Vec<FindingView>,
+    pub notes: Vec<SimNoteView>,
     /// Rest material on the part, mm³, and its thickest point, mm.
     pub rest: Option<(f64, f64)>,
     result: Arc<SimResult>,
@@ -275,6 +287,19 @@ impl SimView {
                         position: f.position.as_vec3().to_array(),
                         depth: f.depth,
                     }
+                })
+                .collect(),
+            notes: r
+                .notes
+                .iter()
+                .map(|n| SimNoteView {
+                    place: n.diagnostic.place(project).unwrap_or_else(|| {
+                        let name = project.setup(&r.setup).map(|s| s.name.trim());
+                        let name = name.filter(|n| !n.is_empty()).unwrap_or(&r.setup);
+                        format!("Setup \"{name}\"")
+                    }),
+                    diagnostic: n.diagnostic.clone(),
+                    position: n.place.map(|p| p.map(|v| v as f32)),
                 })
                 .collect(),
             rest: sim.rest.map(|x| (x.on_part, x.max)),
@@ -670,7 +695,7 @@ impl Worker {
         let settings = st.sim_settings;
         let outcome = match st.session.simulate(setup, &settings, &JobMonitor(cx)) {
             Ok(r) => Outcome::Simulated {
-                findings: r.sim.findings.len(),
+                findings: r.sim.findings.len() + r.notes.len(),
             },
             Err(_) if cx.cancel.is_cancelled() => Outcome::Cancelled,
             Err(d) => Outcome::Failed(d),

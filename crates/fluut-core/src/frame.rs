@@ -352,13 +352,6 @@ impl SetupFrame {
             .map(|r| r + self.turn_offset)
     }
 
-    /// The first fixture that a tool with a cutter of radius `tool_r` and
-    /// its tip at `tip` in W meets, if any.
-    pub fn fixture_hit(&self, tip: Point3, tool_r: f64) -> Option<&FixtureShape> {
-        let p = [tip.x(), tip.y(), tip.z()];
-        self.fixtures.iter().find(|f| f.hit_by(p, tool_r))
-    }
-
     /// The Setup stock as in-process stock, before any toolpath (D08 §7):
     /// cylindrical layers in a rotary Setup, planar slices of the cylinder
     /// in an indexed Setup with cylinder stock.

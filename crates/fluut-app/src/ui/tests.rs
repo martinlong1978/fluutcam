@@ -14,6 +14,7 @@ use std::time::Duration;
 mod based_on;
 mod crash;
 mod editing;
+mod findings;
 mod fixtures;
 mod guide;
 mod help;

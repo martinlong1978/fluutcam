@@ -112,8 +112,11 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 | Holder touches the stock | The tool holder reaches into the material by more than 0.001 mm |
 | Shank touches the stock | The part of the tool above the flutes reaches into the material by more than 0.001 mm |
 | Cuts above the flute length | The cut is deeper than the flutes |
+| The tool meets the clamp, chuck or tailstock | A move takes the tool, its shank or its holder into a fixture. These come first in the list |
 
-"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your vise or your machine's limits. In rotary and indexed Setups it does check the chuck, tailstock and clamps of the Setup's **Fixtures** group ("The tool meets the clamp at ...").
+The simulation's other errors and warnings are in the list too, for example faces of the part that were not checked. Each names its Setup, and its toolpath when it belongs to one. One that has no place in the viewport cannot be clicked. The number in the status bar ("Simulated: 3 findings") counts everything in the list, every place of a grouped row included.
+
+"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your vise or your machine's limits. In rotary and indexed Setups it does check the chuck, tailstock and clamps of the Setup's **Fixtures** group ("The tool meets the clamp at ..."): the cutter, the shank and the holder, over the whole length of every move, arcs, helices and drilling included. The place named is where they first meet.
 
 ### Rotary Setups
 
@@ -121,7 +124,8 @@ A rotary Setup simulates like any other: select it and click **Simulate**. The s
 
 - **Playback goes round the part.** The model and the stock stay still and the tool travels round them, on the toolpath as it is drawn wrapped round the part. A turn of A moves the tool round the stock.
 - **Machine axes** moves the tool marker onto the machine-axes drawing of the path, so you can follow the X and Z travel. The stock does not turn with A in that view; turn **Machine axes** off to see the tool on the stock again.
-- **Findings and rest** are checked all round the part, at every angle: a gouge or rest is measured along the radius, out from the rotary axis, and places in the Findings list are given on the part as it lies at A = 0. A slot or a flat between the top and a side is checked as well as one on top. **Colour: Rest material** colours the stock by how far it is from the part along the radius.
+- **Findings and rest** are checked all round the part, at every angle: a gouge or rest is measured along the radius, out from the rotary axis, and places in the Findings list are given on the part as it lies at A = 0. A slot or a flat between the top and a side is checked as well as one on top. Then every face of the model is checked for itself, whichever way it faces, so a gouge or rest beside the walls of a deep, narrow slot is found too. **Colour: Rest material** colours the stock by how far it is from the part along the radius.
+- **Faces that were not checked are named.** When a face cannot be checked, the Findings list has a warning with the faces and the reason (`sim.face.unchecked` in [`fluut sim`](Command-Line)): no tool can reach them at any angle of A, they are outside the stock, they are too small or too thin, or their shape cannot be read.
 - **The next Setup carries on.** A Setup based on the rotary one with stock "from previous", for example an indexed Setup for flats, starts from the stock the rotary Setup left, turned to its index angle.
 - The chuck, tailstock and clamps of the Setup turn with A: a clamp that comes round under the tool during a turn is found.
 

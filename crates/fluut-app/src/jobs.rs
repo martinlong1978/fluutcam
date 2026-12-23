@@ -402,6 +402,7 @@ pub enum Outcome {
         /// The post's warnings, one per kind (issue #78).
         warnings: Vec<fluut_post::PostWarning>,
     },
+    /// How many findings and other diagnostics the simulation has.
     Simulated {
         findings: usize,
     },

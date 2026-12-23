@@ -217,39 +217,64 @@ fn attribute(
         .collect()
 }
 
-/// The gouges of both checks, each place once: a finding of the quarter
-/// views within `near` of one along the radius is the same gouge, kept
-/// with the larger depth (and that finding's place and chord). Deepest
-/// first.
-pub(crate) fn merge(radial: Vec<Finding>, quarters: Vec<Finding>, near: f64) -> Vec<Finding> {
-    let cell = |p: DVec3| (p / near).floor().as_ivec3().to_array();
-    let mut grid: std::collections::BTreeMap<[i32; 3], Vec<usize>> = Default::default();
-    for (n, f) in radial.iter().enumerate() {
-        grid.entry(cell(f.position)).or_default().push(n);
+/// Findings by where they are, for the nearest within a distance.
+pub(crate) struct Places {
+    near: f64,
+    at: Vec<DVec3>,
+    grid: std::collections::BTreeMap<[i32; 3], Vec<usize>>,
+}
+
+impl Places {
+    pub fn new(f: &[Finding], near: f64) -> Places {
+        let mut p = Places {
+            near,
+            at: f.iter().map(|f| f.position).collect(),
+            grid: Default::default(),
+        };
+        for (n, &q) in p.at.iter().enumerate() {
+            let c = (q / near).floor().as_ivec3().to_array();
+            p.grid.entry(c).or_default().push(n);
+        }
+        p
     }
-    // Matched by where the radial findings were, whichever is kept.
-    let at: Vec<DVec3> = radial.iter().map(|f| f.position).collect();
-    let mut out = radial;
-    for q in quarters {
-        let c = cell(q.position);
+
+    /// The finding nearest to `p`, within the distance.
+    pub fn nearest(&self, p: DVec3) -> Option<usize> {
+        if self.at.is_empty() {
+            return None;
+        }
+        let c = (p / self.near).floor().as_ivec3().to_array();
         let mut best: Option<(f64, usize)> = None;
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
-                    let Some(ns) = grid.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) else {
+                    let Some(ns) = self.grid.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) else {
                         continue;
                     };
                     for &n in ns {
-                        let d = (at[n] - q.position).length();
-                        if d <= near && best.is_none_or(|(b, m)| (d, n) < (b, m)) {
+                        let d = (self.at[n] - p).length();
+                        if d <= self.near && best.is_none_or(|(b, m)| (d, n) < (b, m)) {
                             best = Some((d, n));
                         }
                     }
                 }
             }
         }
-        match best {
-            Some((_, n)) => {
+        best.map(|(_, n)| n)
+    }
+}
+
+/// The gouges of both checks, each place once: a finding of the quarter
+/// views within `near` of one along the radius is the same gouge, kept
+/// with the larger depth (and that finding's place and chord). Deepest
+/// first.
+pub(crate) fn merge(radial: Vec<Finding>, quarters: Vec<Finding>, near: f64) -> Vec<Finding> {
+    // Matched by where the radial findings were, whichever is kept.
+    let places = Places::new(&radial, near);
+    let mut out = radial;
+    for q in quarters {
+        match places.nearest(q.position) {
+            Some(n) => {
                 if q.depth > out[n].depth {
                     out[n] = q;
                 }

@@ -473,11 +473,11 @@ outside that range is never near the tool and does not raise the turn. A fixture
 but smaller than the part changes nothing. A fixture that only touches the stock's end face is not
 in the range of a tool that stays within the stock.
 
-**Simulation.** In an indexed Setup `Session::simulate` checks the tool against the fixtures,
+**Simulation.** In an indexed or rotary Setup `Session::simulate` checks the tool against the fixtures,
 reporting `sim.fixture` (an error on the toolpath) where the cutter, a wider shank, or the holder
-(a vertical cylinder from the overall length up) meets one. The check samples the ends of every
-segment and lines every millimetre, and takes a box as its bounding box and the tool as a
-cylinder, so it errs towards a hit. Rotary Setups are not simulated.
+(a vertical cylinder from the overall length up) meets one. The check covers every move over its
+whole length, arcs, helices, turns of A and drilling cycles too, and misses no hit; it takes a box
+as its bounding box and the tool as a cylinder, so it errs towards a hit (D11 §5).
 
 ## 3.10 Toolpath types and parameters
 
