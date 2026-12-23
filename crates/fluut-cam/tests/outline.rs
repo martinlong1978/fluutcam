@@ -8,16 +8,14 @@
 
 mod support;
 
-use fluut_cam::Generated;
 use fluut_cam::cutter::synth::Lcg;
 use fluut_cam::follow::setup;
 use fluut_cam::geometry::{SetupGeometry, face_id};
 use fluut_cam::waterline::{Contour, End, Waterline};
 use fluut_geom::Point3;
-use fluut_path::Motion;
 use support::cam::{Stock, codes, run, tool, tp, try_run_with, wire};
 use support::finish;
-use support::prisms::{Prism, Prisms};
+use support::prisms::{Cuts, Prism, Prisms};
 
 /// The machining tolerance, the most a tool may go into the part.
 const TOL: f64 = 0.01;
@@ -294,43 +292,10 @@ fn random_part(rng: &mut Lcg, d: f64) -> Prisms {
     Prisms(v)
 }
 
-/// How far the place `p` is from the cuts of `r` at `z`.
-struct Cuts(Vec<(Point3, Point3)>);
-
-impl Cuts {
-    fn at(r: &Generated, z: f64) -> Cuts {
-        Cuts(
-            r.result
-                .segments()
-                .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Cut))
-                .flat_map(|s| fluut_path::linearize(s, 1e-3))
-                .map(|l| (l.start().unwrap().xyz, l.end().unwrap().xyz))
-                .filter(|(a, b)| (a.z() - z).abs() < 1e-6 && (b.z() - z).abs() < 1e-6)
-                .collect(),
-        )
-    }
-
-    fn distance(&self, p: [f64; 2]) -> f64 {
-        (self.0.iter())
-            .map(|(a, b)| {
-                let (dx, dy) = (b.x() - a.x(), b.y() - a.y());
-                let (px, py) = (p[0] - a.x(), p[1] - a.y());
-                let l2 = dx * dx + dy * dy;
-                let t = if l2 > 0.0 {
-                    ((px * dx + py * dy) / l2).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                libm::hypot(px - t * dx, py - t * dy)
-            })
-            .fold(f64::INFINITY, f64::min)
-    }
-}
-
 /// Whether the place about `p` where `free` holds is less than `gap` wide in
-/// Y: it can lie between two seed lines, and is then left uncut (a known
-/// limit, on the safe side).
-fn between_seeds(p: [f64; 2], gap: f64, free: impl Fn([f64; 2]) -> bool) -> bool {
+/// Y: too small a place next to a cut to be looked for (a known limit, on the
+/// safe side).
+fn too_narrow(p: [f64; 2], gap: f64, free: impl Fn([f64; 2]) -> bool) -> bool {
     let at = |i: i32, j: i32| [p[0] + 0.05 * f64::from(i), p[1] + 0.05 * f64::from(j)];
     let mut seen = std::collections::BTreeSet::from([(0, 0)]);
     let mut open = vec![(0, 0)];
@@ -457,7 +422,7 @@ fn random_blocks_and_wedges() {
                             && within(p, 0.05)
                             && free(p, 0.05)
                             && cuts.distance(p) > r
-                            && !between_seeds(p, 0.5 * r, |q| within(q, 0.0) && free(q, 0.0))
+                            && !too_narrow(p, 0.05 * r, |q| within(q, 0.0) && free(q, 0.0))
                         {
                             left = Some(p);
                         }
@@ -471,7 +436,7 @@ fn random_blocks_and_wedges() {
                 let seen = |&p: &[f64; 2]| {
                     free(p, -1e-4)
                         && within(p, 0.05)
-                        && !between_seeds(p, 0.5 * r, |q| {
+                        && !too_narrow(p, 0.125 * r, |q| {
                             within(q, 0.0) && free(q, if q == p { -1e-4 } else { 0.0 })
                         })
                 };

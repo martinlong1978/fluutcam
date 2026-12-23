@@ -112,6 +112,30 @@ match = "cam.geometry.drive.empty"
 text = "The selected faces gave no area to machine. Select other faces, or clear the selection to use every face."
 
 [[advice]]
+match = "cam.geometry.face_open"
+text = "The model has a gap in the edges of a flat, at the place the message gives (X, Y and Z in the Setup's frame). FluutCAM cannot tell whether the gap belongs to the foot of something that stands on the flat, so it does not cut there. Repair the model where it was made and import it again. You can also draw a closed curve round the area and pick that in place of the face, if nothing stands inside it."
+
+[[advice]]
+match = "cam.horizontal.flat_open"
+text = "The model has a gap in the edges of a flat, at the place the message gives (X, Y and Z in the Setup's frame). FluutCAM cannot tell whether the gap belongs to the foot of something that stands on the flat, so it does not cut there. Repair the model where it was made and import it again."
+
+[[advice]]
+match = "cam.<type>.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
+match = "cam.contour.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
+match = "cam.horizontal.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
+match = "cam.steep_and_shallow.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
 match = "cam.*.region.unreachable"
 text = "Part of the area is narrower than the tool, so it stays uncut. Use a smaller tool for those parts, with a second toolpath that uses rest machining."
 
@@ -186,6 +210,26 @@ text = "Import a model before adding a rotary or indexed Setup: its stock is siz
 [[advice]]
 match = "setup.clearance.index_travel"
 text = "The machine's Z travel is too short to clear the stock when it turns. Use a smaller stock, a shorter tool, or a machine definition with the right travel."
+
+[[advice]]
+match = "setup.travel.span"
+text = "The program moves further in one direction than the machine can, so no place of the work zero holds it. Bring the heights nearer (clearance height, safety distance, depth), cut a smaller area or lay the part the other way, or use a machine with more travel. If the machine has the travel, correct it in the machine definition."
+
+[[advice]]
+match = "setup.travel.outside"
+text = "A place of the program is outside the travel of the machine: about the rotary axis, whose place the machine definition gives, or at the park position of the post. Check the travel, the `centre` of the axis and the park position in the machine definition, or change the heights, the stock or the tool."
+
+[[advice]]
+match = "setup.travel.angle"
+text = "The index angle of the Setup is beyond the limits of the rotary axis. Change the angle, or correct `limits_deg` in the machine definition."
+
+[[advice]]
+match = "setup.travel.zero"
+text = "The program takes much of a travel, and FluutCAM does not know where your work zero is. Before you run it, set the work zero, jog the tool tip to it and read the machine position: it must lie between the two numbers in the message. For Z do this with each tool."
+
+[[advice]]
+match = "setup.travel.stickout"
+text = "Whether the machine reaches a height about the rotary axis depends on how far the tool sticks out below the spindle. Measure it, and set it within the number in the message."
 
 [[advice]]
 match = "setup.clearance.index_unsafe"

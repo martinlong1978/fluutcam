@@ -45,7 +45,9 @@ fn assert_real(g: &QueryGeometry, c: &Cutter, ax: Axis, r: &Contact) {
         ContactOn::Face { face, u, v } => {
             let s = &g.body.surfaces[g.body.faces[face as usize].surface as usize];
             assert!(s.eval(u, v).distance(r.point) < 1e-9);
-            assert!(g.faces[face as usize].as_ref().unwrap().trim.contains(u, v));
+            // On the face: in its polylines, or on its side of the edges.
+            let q = g.faces[face as usize].as_ref().unwrap();
+            assert!(q.trim.may_hold(s, u, v));
         }
         ContactOn::Edge { edge, t } => {
             let e = &g.body.edges[edge as usize];
@@ -867,4 +869,126 @@ fn rim_contacts_along_a_shared_edge_are_not_missed() {
             &misses[..misses.len().min(5)]
         );
     }
+}
+
+/// `Trim::meets` may say yes for a box beside the face, but never no for one
+/// with a point of the face in it.
+#[test]
+fn a_box_with_a_point_of_the_face_meets_its_trim() {
+    let mut rng = Lcg(31);
+    let turned = frame((3.0, 4.0, 0.0), (0.3, 0.2, 1.0), (1.0, 0.0, 0.0));
+    let faces = [
+        single(
+            "tube",
+            Surface::cylinder(turned, 5.0).unwrap(),
+            UvBox::new(iv(-0.4, 5.1), iv(-3.0, 9.0)),
+        ),
+        single(
+            "ring",
+            Surface::torus(turned, 9.0, 2.0).unwrap(),
+            UvBox::new(iv(1.0, 7.0), iv(-2.0, 2.5)),
+        ),
+    ];
+    for body in &faces {
+        let g = QueryGeometry::new(body, &BuildOptions::default());
+        let f = g.faces[0].as_ref().unwrap();
+        let (mut met, mut missed) = (0, 0);
+        let whole = UvBox::new(
+            iv(f.uv.u.at(-0.2), f.uv.u.at(1.2)),
+            iv(f.uv.v.at(-0.2), f.uv.v.at(1.2)),
+        );
+        for _ in 0..2000 {
+            let (u, v) = (whole.u.at(rng.uniform()), whole.v.at(rng.uniform()));
+            let size = 0.2 * rng.uniform() * rng.uniform();
+            let (a, b) = (size * whole.u.length(), size * whole.v.length());
+            let bx = UvBox::new(iv(u - a, u + a), iv(v - b, v + b));
+            let inside = (0..=8).any(|i| {
+                (0..=8).any(|j| {
+                    f.trim
+                        .contains(bx.u.at(f64::from(i) / 8.0), bx.v.at(f64::from(j) / 8.0))
+                })
+            });
+            let meets = f.trim.meets(bx);
+            assert!(meets || !inside, "{bx:?}");
+            met += usize::from(meets);
+            missed += usize::from(!meets);
+        }
+        assert!(met > 200 && missed > 200, "{met} {missed}");
+    }
+}
+
+/// A hollow edge that leaves the footprint for a moment, between two samples
+/// that are both inside. A flat tool then hangs on one of the two places
+/// where the edge crosses its rim.
+#[test]
+fn an_edge_that_leaves_the_footprint_for_a_moment_holds_the_tool() {
+    let turned = frame((0.0, 0.0, 0.0), (-0.5, 0.1, 1.0), (1.0, 0.0, 0.0));
+    let hole = Curve3::circle(turned, 1.0).unwrap();
+    let mut b = Builder::new("plate with a hole");
+    let at = |u: f64, v: f64| turned.origin + turned.x.get() * u + turned.y().get() * v;
+    let corners = [at(-9.0, -9.0), at(9.0, -9.0), at(9.0, 9.0), at(-9.0, 9.0)];
+    let outer = (0..4)
+        .map(|i| {
+            let (p, q) = (corners[i], corners[(i + 1) % 4]);
+            let (c, r) = crate::cutter::synth::line(p, q).unwrap();
+            (b.edge(Some(c), r, p), true)
+        })
+        .collect();
+    let p = hole.eval(0.0);
+    let inner = vec![(
+        b.edge(Some(hole.clone()), iv(0.0, std::f64::consts::TAU), p),
+        false,
+    )];
+    b.face(Surface::plane(turned), true, &[outer, inner]);
+    let body = b.build();
+    let g = QueryGeometry::new(&body, &BuildOptions::default());
+    assert!(g.issues.is_empty(), "{:?}", g.issues);
+    let mut rng = Lcg(153);
+    let mut low = Vec::new();
+    for i in 0..400 {
+        let c = Cutter::flat(4.0 + 8.0 * rng.uniform()).unwrap();
+        let r = c.radius();
+        // The axis from a point `top` of the edge, so that the edge is `out`
+        // beyond the rim there and nearer to the axis on both sides.
+        let top = 0.8 * (rng.uniform() - 0.5);
+        let out = 1e-2 * libm::pow(10.0, -5.0 * rng.uniform());
+        let d = hole.derivs(top, 1);
+        let l = libm::hypot(d[1].x(), d[1].y());
+        let (nx, ny) = (d[1].y() / l, -d[1].x() / l);
+        let ax = Axis {
+            x: d[0].x() - nx * (r + out),
+            y: d[0].y() - ny * (r + out),
+        };
+        let crossing = |mut a: f64, mut b: f64| {
+            for _ in 0..60 {
+                let m = 0.5 * (a + b);
+                if ax.lateral(hole.eval(m)) <= r {
+                    b = m;
+                } else {
+                    a = m;
+                }
+            }
+            hole.eval(b).z()
+        };
+        // Or on the plate, where the rim is highest beside the hole.
+        let n = turned.z.get();
+        let on_plate = (0..4000).filter_map(|k| {
+            let (s, co) = libm::sincos(f64::from(k) * std::f64::consts::TAU / 4000.0);
+            let (x, y) = (ax.x + r * co, ax.y + r * s);
+            let z = -(n.x() * x + n.y() * y) / n.z();
+            (Point3::new(x, y, z).distance(turned.origin) > 1.0).then_some(z)
+        });
+        let want = crossing(top, top - 0.9)
+            .max(crossing(top, top + 0.9))
+            .max(on_plate.fold(f64::NEG_INFINITY, f64::max));
+        let mut st = SolveStats::default();
+        let got = drop(&g, &c, ax.x, ax.y, &DropOptions::default(), &mut st);
+        let got = got.expect("on the plate").tau;
+        if got < want - 1e-7 {
+            low.push((want - got, i, r, out));
+        }
+        assert!(got < want + 1e-3, "{i}: {got}, {want}");
+    }
+    low.sort_by(|a, b| b.0.total_cmp(&a.0));
+    assert!(low.is_empty(), "{} low, {:?}", low.len(), low.first());
 }

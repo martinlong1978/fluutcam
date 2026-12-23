@@ -3,6 +3,7 @@
 //! Query geometry (D07 §2): a body's faces, edges and vertices as
 //! primitives with conservative boxes in a best-first BVH (D03 §4).
 
+use super::proof::{Start, starts};
 use super::trim::{Trim, TrimError};
 use fluut_geom::{Aabb3, Curve3, Interval, Point3, Surface, UvBox, Vec3};
 use fluut_topo::{BrepBody, Bvh};
@@ -250,6 +251,9 @@ pub struct QueryGeometry<'a> {
     pub prims: Vec<Prim>,
     /// Per primitive: the sub-boxes of a B-spline patch, else empty.
     subs: Vec<Box<[SubBox]>>,
+    /// Per primitive: the smooth pieces of a face that is solved by Newton
+    /// from seeds with some tool, else empty.
+    starts: Vec<Box<[Start]>>,
     /// Per face: its first primitive and how many (a face's patches are
     /// contiguous).
     face_prims: Vec<(u32, u32)>,
@@ -422,6 +426,7 @@ impl<'a> QueryGeometry<'a> {
     ) -> QueryGeometry<'a> {
         let mut prims = Vec::new();
         let mut subs: Vec<Box<[SubBox]>> = Vec::new();
+        let mut pieces: Vec<Box<[Start]>> = Vec::new();
         let mut face_prims: Vec<(u32, u32)> = vec![(0, 0); body.faces.len()];
         let mut boxes = Vec::new();
         let mut faces = Vec::with_capacity(body.faces.len());
@@ -472,6 +477,16 @@ impl<'a> QueryGeometry<'a> {
                 )
                 .unwrap_or(uv.v);
             }
+            if let Surface::Cone { r, semi_angle, .. } = s {
+                // Not past the apex: a contact on the cone's other half
+                // looks like the face's own (#153).
+                let apex = -r / libm::tan(*semi_angle);
+                if t.v.lo + gv >= apex {
+                    uv.v.lo = uv.v.lo.max(apex);
+                } else if t.v.hi - gv <= apex {
+                    uv.v.hi = uv.v.hi.min(apex);
+                }
+            }
             match s {
                 Surface::BSpline(b) => {
                     let d = b.domain();
@@ -492,6 +507,7 @@ impl<'a> QueryGeometry<'a> {
                             let puv = UvBox::new(u, v);
                             prims.push(Prim::Face { face: fi, uv: puv });
                             subs.push(patch_sub_boxes(s, puv, bx));
+                            pieces.push(starts(s, puv, uv).into());
                             boxes.push(*bx);
                         }
                     }
@@ -499,6 +515,10 @@ impl<'a> QueryGeometry<'a> {
                 _ => {
                     prims.push(Prim::Face { face: fi, uv });
                     subs.push(Box::default());
+                    pieces.push(match s {
+                        Surface::Plane { .. } => Box::default(),
+                        _ => starts(s, uv, uv).into(),
+                    });
                     boxes.push(surface_box(s, uv, opts.box_slack).expand(opts.trim_chord));
                 }
             }
@@ -530,6 +550,7 @@ impl<'a> QueryGeometry<'a> {
             subs.push(Box::default());
             boxes.push(Aabb3::from_points(&[v.p]));
         }
+        pieces.resize(prims.len(), Box::default());
         QueryGeometry {
             body: Cow::Borrowed(body),
             faces,
@@ -537,6 +558,7 @@ impl<'a> QueryGeometry<'a> {
             trim_chord: opts.trim_chord,
             prims,
             subs,
+            starts: pieces,
             face_prims,
             issues,
         }
@@ -550,11 +572,18 @@ impl<'a> QueryGeometry<'a> {
             faces: self.faces,
             prims: self.prims,
             subs: self.subs,
+            starts: self.starts,
             face_prims: self.face_prims,
             bvh: self.bvh,
             trim_chord: self.trim_chord,
             issues: self.issues,
         }
+    }
+
+    /// The smooth pieces of face primitive `i` (empty for planes, edges and
+    /// vertices).
+    pub(super) fn starts(&self, i: u32) -> &[Start] {
+        &self.starts[i as usize]
     }
 
     /// Sub-boxes of B-spline patch primitive `i` (empty for other kinds).

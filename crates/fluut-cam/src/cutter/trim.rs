@@ -8,9 +8,9 @@
 //! filled in at poles. Points are classified even–odd with a ray along one
 //! parameter direction ("b"); the other ("a") may be periodic.
 
-use fluut_geom::{Interval, Point3, Surface, Tol, UvBox};
+use fluut_geom::{Curve3, Interval, Point3, Surface, Tol, UvBox, Vec3};
 use fluut_topo::BrepBody;
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TrimError {
@@ -43,12 +43,55 @@ pub struct Trim {
     /// Runs of [`CHUNK`] segments with their range of `a`, so that
     /// [`Trim::contains`] skips the runs a vertical line cannot cross.
     chunks: Vec<Chunk>,
+    /// How far the polylines may be from the edges.
+    chord: f64,
+    /// The edges in loop order, to decide exactly beside the polylines.
+    /// Empty where the polylines are exact: straight edges of a plane.
+    edges: Vec<TrimEdge>,
+}
+
+/// An edge of a face, as its loop runs along it.
+#[derive(Debug, Clone)]
+struct TrimEdge {
+    curve: Curve3,
+    range: Interval,
+    /// +1 where the face is to the left of the curve's own direction, seen
+    /// against `Su × Sv`; −1 where it is to the right.
+    left: f64,
+    forward: bool,
+}
+
+/// The edges of face `f`, or none if its polylines are exact.
+fn trim_edges(body: &BrepBody, f: u32) -> Vec<TrimEdge> {
+    let face = &body.faces[f as usize];
+    let sense = if face.same_sense { 1.0 } else { -1.0 };
+    let edges: Vec<TrimEdge> = face
+        .loops
+        .iter()
+        .flat_map(|&l| &body.loops[l as usize].coedges)
+        .filter_map(|&c| {
+            let ce = &body.coedges[c as usize];
+            let e = &body.edges[ce.edge as usize];
+            Some(TrimEdge {
+                curve: body.curves[e.curve? as usize].clone(),
+                range: e.range,
+                left: if ce.forward { sense } else { -sense },
+                forward: ce.forward,
+            })
+        })
+        .collect();
+    let flat = matches!(body.surfaces[face.surface as usize], Surface::Plane { .. });
+    if flat && edges.iter().all(|e| matches!(e.curve, Curve3::Line { .. })) {
+        return Vec::new();
+    }
+    edges
 }
 
 /// Segments per [`Chunk`].
 const CHUNK: usize = 16;
 
-/// Segments `start..end` of loop `l`, which lie within `lo..=hi` in `a`.
+/// Segments `start..end` of loop `l`, which lie within `lo..=hi` in `a` and
+/// `b_lo..=b_hi` in `b`.
 #[derive(Debug, Clone, Copy)]
 struct Chunk {
     l: usize,
@@ -56,6 +99,8 @@ struct Chunk {
     end: usize,
     lo: f64,
     hi: f64,
+    b_lo: f64,
+    b_hi: f64,
 }
 
 fn chunks(loops: &[Vec<[f64; 2]>]) -> Vec<Chunk> {
@@ -66,9 +111,12 @@ fn chunks(loops: &[Vec<[f64; 2]>]) -> Vec<Chunk> {
         while start < n {
             let end = (start + CHUNK).min(n);
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            let (mut b_lo, mut b_hi) = (f64::INFINITY, f64::NEG_INFINITY);
             for p in &pts[start..=end] {
                 lo = lo.min(p[0]);
                 hi = hi.max(p[0]);
+                b_lo = b_lo.min(p[1]);
+                b_hi = b_hi.max(p[1]);
             }
             out.push(Chunk {
                 l,
@@ -76,11 +124,34 @@ fn chunks(loops: &[Vec<[f64; 2]>]) -> Vec<Chunk> {
                 end,
                 lo,
                 hi,
+                b_lo,
+                b_hi,
             });
             start = end;
         }
     }
     out
+}
+
+/// Whether the segment from `p` to `q` meets the box `a × b`.
+fn segment_meets(p: [f64; 2], q: [f64; 2], a: Interval, b: Interval) -> bool {
+    if p[0].max(q[0]) < a.lo
+        || p[0].min(q[0]) > a.hi
+        || p[1].max(q[1]) < b.lo
+        || p[1].min(q[1]) > b.hi
+    {
+        return false;
+    }
+    // All four corners on one side of the segment's line: they miss.
+    let (da, db) = (q[0] - p[0], q[1] - p[1]);
+    let side = |x: f64, y: f64| da * (y - p[1]) - db * (x - p[0]);
+    let s = [
+        side(a.lo, b.lo),
+        side(a.hi, b.lo),
+        side(a.lo, b.hi),
+        side(a.hi, b.hi),
+    ];
+    !(s.iter().all(|&x| x > 0.0) || s.iter().all(|&x| x < 0.0))
 }
 
 /// Twice the signed area of a closed loop.
@@ -160,6 +231,35 @@ fn search_box(s: &Surface, pts: &[Point3]) -> UvBox {
     }
 }
 
+/// `(u, v)` moved to the side of the domain of `s` where it is beyond it. A
+/// B-spline stays at its end point there, so a search that steps over the end
+/// thinks it has arrived, and the trim would get a band of no width in space.
+/// A search beside the pole of a sphere can step over it: the same point then
+/// has a latitude beyond a quarter turn, and the loop ran round the sphere on
+/// the wrong side.
+fn into_domain(s: &Surface, (u, v): (f64, f64)) -> (f64, f64) {
+    if matches!(s, Surface::Sphere { .. }) {
+        let v = v - TAU * (v / TAU).round();
+        return if v.abs() > FRAC_PI_2 {
+            (u + PI, PI.copysign(v) - v)
+        } else {
+            (u, v)
+        };
+    }
+    let (pu, pv) = s.periodicity();
+    let (iu, iv) = match s {
+        Surface::BSpline(b) => (Some(b.domain().u), Some(b.domain().v)),
+        Surface::Extrusion { profile, .. } => (profile.natural_range(), None),
+        Surface::Revolution { profile, .. } => (None, profile.natural_range()),
+        _ => (None, None),
+    };
+    let into = |x: f64, i: Option<Interval>, period: Option<f64>| match (i, period) {
+        (Some(i), None) => x.clamp(i.lo, i.hi),
+        _ => x,
+    };
+    (into(u, iu, pu), into(v, iv, pv))
+}
+
 /// Gauss–Newton projection of `p` from `start`; `None` if it does not
 /// converge to within `tol` of the closest point condition.
 fn project_from(s: &Surface, p: Point3, start: (f64, f64), tol: f64) -> Option<(f64, f64)> {
@@ -183,10 +283,139 @@ fn project_from(s: &Surface, p: Point3, start: (f64, f64), tol: f64) -> Option<(
             // At the closest point the residual is along the normal.
             let res = p - q;
             let tangential = res.length_squared() - sq(res.dot(n)) / n.length_squared();
-            return (tangential.max(0.0).sqrt() < 10.0 * tol + 1e-9).then_some((u, v));
+            return (tangential.max(0.0).sqrt() < 10.0 * tol + 1e-9)
+                .then(|| into_domain(s, (u, v)));
         }
     }
     None
+}
+
+/// Where to look for `p` on a swept surface, the nearest first. One parameter
+/// follows from the other, which goes along the profile. A grid over both is
+/// far too coarse for a thin tube.
+fn swept_starts(s: &Surface, p: Point3, sbox: UvBox) -> Vec<(f64, f64)> {
+    let (profile, range) = match s {
+        Surface::Extrusion { profile, .. } => (profile, sbox.u),
+        Surface::Revolution { profile, .. } => (profile, sbox.v),
+        _ => return Vec::new(),
+    };
+    let start = |t: f64| match s {
+        Surface::Extrusion { dir, .. } => (t, (p - profile.eval(t)).dot(dir.get())),
+        Surface::Revolution {
+            axis_origin, axis, ..
+        } => {
+            let out = |q: Point3| {
+                let w = q - *axis_origin;
+                w - axis.get() * w.dot(axis.get())
+            };
+            let (from, to) = (out(profile.eval(t)), out(p));
+            let turn = libm::atan2(axis.get().dot(from.cross(to)), from.dot(to));
+            (turn, t)
+        }
+        _ => unreachable!("not swept"),
+    };
+    let mut at: Vec<((f64, f64), f64)> = Vec::new();
+    for w in profile.breaks(range).windows(2) {
+        for i in 0..=16 {
+            let st = start(w[0] + (w[1] - w[0]) * f64::from(i) / 16.0);
+            at.push((st, s.eval(st.0, st.1).distance(p)));
+        }
+    }
+    let mut lows: Vec<((f64, f64), f64)> = (0..at.len())
+        .filter(|&i| {
+            (i == 0 || at[i].1 <= at[i - 1].1) && (i + 1 == at.len() || at[i].1 <= at[i + 1].1)
+        })
+        .map(|i| at[i])
+        .collect();
+    lows.sort_by(|a, b| a.1.total_cmp(&b.1));
+    lows.into_iter().map(|x| x.0).collect()
+}
+
+/// The parameters of edge point `p` on `s`, from those of the point before
+/// it if there is one. `off` is how far that point was from the surface.
+fn project(
+    s: &Surface,
+    p: Point3,
+    prev: Option<(f64, f64)>,
+    off: f64,
+    sbox: UvBox,
+    chord: f64,
+) -> (f64, f64) {
+    let gtol = Tol::for_machining(1e-7, 1e-4);
+    let ptol = 1e-3 * chord.max(1e-6);
+    let miss = |(u, v): (f64, f64)| s.eval(u, v).distance(p);
+    // An edge lies on its surface, or all of it is about as far off in a
+    // loose model: farther off than this, the search most likely stopped at
+    // another nearest point (#153).
+    let far = 10.0 * chord + 2.0 * off;
+    let mut best: Option<(f64, f64)> = None;
+    let take = |best: &mut Option<(f64, f64)>, r: (f64, f64)| {
+        if best.is_none_or(|b| miss(r) < miss(b)) {
+            *best = Some(r);
+        }
+        best.filter(|&b| miss(b) <= far)
+    };
+    if let Some(r) = prev.and_then(|st| project_from(s, p, st, ptol))
+        && let Some(r) = take(&mut best, r)
+    {
+        return r;
+    }
+    let search = |best: &mut Option<(f64, f64)>, sbox: UvBox| {
+        let c = s.closest(p, sbox, &gtol);
+        let c = (c.u, c.v);
+        if s.periodicity() != (None, None)
+            && let Some(r) = project_from(s, p, c, ptol)
+        {
+            // The search can stop at the side of its box just across the
+            // seam from the point.
+            take(best, r);
+        }
+        take(best, c)
+    };
+    if let Some(r) = search(&mut best, sbox) {
+        return r;
+    }
+    for start in swept_starts(s, p, sbox) {
+        if let Some(r) = project_from(s, p, start, ptol)
+            && let Some(r) = take(&mut best, r)
+        {
+            return r;
+        }
+    }
+    if let Surface::BSpline(b) = s {
+        // The cells nearest to the point first, each a quarter of the one
+        // it is part of.
+        let mut cells: Vec<(f64, UvBox)> = b
+            .patches()
+            .iter()
+            .map(|(uv, bx)| (bx.distance(p), *uv))
+            .collect();
+        for _ in 0..200 {
+            let Some(k) = (0..cells.len()).min_by(|&i, &j| cells[i].0.total_cmp(&cells[j].0))
+            else {
+                break;
+            };
+            let (near, uv) = cells.swap_remove(k);
+            if best.is_some_and(|b| near >= miss(b) - far) {
+                break;
+            }
+            if let Some(r) = search(&mut best, uv) {
+                return r;
+            }
+            let Some(boxes) = b.cell_bounds(uv, 2) else {
+                break;
+            };
+            let half = |r: Interval, i: usize| Interval {
+                lo: r.at(i as f64 / 2.0),
+                hi: r.at((i + 1) as f64 / 2.0),
+            };
+            cells.extend(boxes.iter().enumerate().map(|(k, bx)| {
+                let part = UvBox::new(half(uv.u, k / 2), half(uv.v, k % 2));
+                (bx.distance(p), part)
+            }));
+        }
+    }
+    best.unwrap_or_else(|| sbox.centre())
 }
 
 fn sq(x: f64) -> f64 {
@@ -276,6 +505,60 @@ fn unwrap(pts: &mut [[f64; 2]], free: &[bool], k: usize, period: f64) -> f64 {
     drift
 }
 
+/// Puts right a loop that runs from one pole to the other and back, `uv`
+/// with its `free` points and `out` with those filled in.
+///
+/// At a pole the turn is free, so [`unwrap`] cannot tell a lune from the
+/// rest of the sphere, and takes the narrower. A whole sphere, whose loop
+/// runs up and down its one seam, is a lune of no width that way: the face
+/// was empty, and drops went through it (#153). The loop's direction
+/// decides: the face lies on its left (on its right with `sense` −1). If
+/// the loop goes round the wrong way, its second side is a turn further.
+fn open_lune(uv: &mut [[f64; 2]], free: &[Free], out: &mut Vec<[f64; 2]>, per: f64, sense: f64) {
+    let n = uv.len();
+    let pole = |i: usize| free[i % n] == Free::U;
+    // The sides: runs between poles, in travel order.
+    let starts: Vec<usize> = (0..n).filter(|&i| pole(i) && !pole(i + 1)).collect();
+    if starts.len() != 2 || signed_area(out) * sense > 1e-9 {
+        return;
+    }
+    let second = starts[1] + 1;
+    let mut side = Vec::new();
+    for i in second..second + n {
+        if pole(i) {
+            break;
+        }
+        side.push(i % n);
+    }
+    let fill = |uv: &[[f64; 2]]| {
+        let mut o = Vec::with_capacity(n + 4);
+        for i in 0..n {
+            if !pole(i) {
+                o.push(uv[i]);
+                continue;
+            }
+            let side = |step: usize| (1..n).map(|j| (i + step * j) % n).find(|&m| !pole(m));
+            if let (Some(a), Some(b)) = (side(n - 1), side(1)) {
+                o.push([uv[a][0], uv[i][1]]);
+                o.push([uv[b][0], uv[i][1]]);
+            }
+        }
+        o
+    };
+    for by in [per, -per] {
+        let mut t = uv.to_vec();
+        for &i in &side {
+            t[i][0] += by;
+        }
+        let o = fill(&t);
+        if signed_area(&o) * sense > 1e-9 {
+            uv.copy_from_slice(&t);
+            *out = o;
+            return;
+        }
+    }
+}
+
 /// The parameter value of a pole of `s` at the high (`top`) or low end of
 /// coordinate `k` (0 = u, 1 = v), if it has one there.
 fn pole(s: &Surface, k: usize, top: bool) -> Option<f64> {
@@ -305,9 +588,8 @@ impl Trim {
     pub fn build(body: &BrepBody, f: u32, chord: f64) -> Result<Trim, TrimError> {
         let face = &body.faces[f as usize];
         let s = &body.surfaces[face.surface as usize];
+        let edges = trim_edges(body, f);
         let (pu, pv) = s.periodicity();
-        let gtol = Tol::for_machining(1e-7, 1e-4);
-        let ptol = 1e-3 * chord.max(1e-6);
         let mut loops: Vec<Vec<[f64; 2]>> = Vec::new();
         let mut drifts: Vec<[f64; 2]> = Vec::new();
         for &l in &face.loops {
@@ -320,13 +602,10 @@ impl Trim {
             let mut uv: Vec<[f64; 2]> = Vec::with_capacity(pts3.len());
             let mut free: Vec<Free> = Vec::with_capacity(pts3.len());
             let mut prev: Option<(f64, f64)> = None;
+            let mut off = 0.0;
             for &p in &pts3 {
-                let r = prev
-                    .and_then(|st| project_from(s, p, st, ptol))
-                    .unwrap_or_else(|| {
-                        let c = s.closest(p, sbox, &gtol);
-                        (c.u, c.v)
-                    });
+                let r = project(s, p, prev, off, sbox, chord);
+                off = s.eval(r.0, r.1).distance(p);
                 let fp = free_param(s, r.0, r.1);
                 free.push(fp);
                 uv.push([r.0, r.1]);
@@ -369,6 +648,12 @@ impl Trim {
                     out.push(p);
                 }
             }
+            if let Some(per) = pu
+                && drift[0] == 0.0
+            {
+                let sense = if face.same_sense { 1.0 } else { -1.0 };
+                open_lune(&mut uv, &free, &mut out, per, sense);
+            }
             // Close explicitly: a wrapping loop ends one period from its start.
             if let Some(&first) = out.first() {
                 out.push([first[0] + drift[0], first[1] + drift[1]]);
@@ -398,6 +683,8 @@ impl Trim {
                 _ => return Err(TrimError::Unbounded),
             };
             return Ok(Trim {
+                chord,
+                edges,
                 chunks: Vec::new(),
                 loops,
                 swap: false,
@@ -416,9 +703,36 @@ impl Trim {
         // Bring the loops into one b window (they may have been projected
         // a period apart).
         if let Some(pb) = period_b {
+            let range = |l: &[[f64; 2]]| {
+                l.iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                        (lo.min(p[1]), hi.max(p[1]))
+                    })
+            };
+            // The loop round the others is the longest.
+            let outer = ab
+                .iter()
+                .map(|l| range(l))
+                .fold(
+                    (0.0, 0.0),
+                    |a: (f64, f64), r| {
+                        if r.1 - r.0 > a.1 - a.0 { r } else { a }
+                    },
+                );
             let ref_b = ab[0][0][1];
             for l in &mut ab {
-                let shift = pb * ((ref_b - l[0][1]) / pb).round();
+                let (lo, hi) = range(l);
+                // Into the outer loop's range where it fits: beside a loop
+                // that goes a whole turn, the nearest place may stick out
+                // of it at one end, and then a band of the face was
+                // outside its own trim (#153).
+                let eps = 1e-9 * pb;
+                let up = pb * ((outer.0 - eps - lo) / pb).ceil();
+                let shift = if wu + wv == 0 && hi + up <= outer.1 + eps {
+                    up
+                } else {
+                    pb * ((ref_b - l[0][1]) / pb).round()
+                };
                 for p in l.iter_mut() {
                     p[1] += shift;
                 }
@@ -475,6 +789,8 @@ impl Trim {
             UvBox::new(ia, ib)
         };
         Ok(Trim {
+            chord,
+            edges,
             chunks: chunks(&ab),
             loops: ab,
             swap,
@@ -618,6 +934,119 @@ impl Trim {
     /// within about the projection chord of the boundary may go either way.
     pub fn contains(&self, u: f64, v: f64) -> bool {
         self.scan(u, v, true)
+    }
+
+    /// As [`Trim::contains`], but a point of the surface `s` just outside
+    /// the polylines (by no more than their chord) is held against the
+    /// edges themselves: it may be on the face, and a tool must rest on it
+    /// then.
+    pub fn may_hold(&self, s: &Surface, u: f64, v: f64) -> bool {
+        if self.contains(u, v) {
+            return true;
+        }
+        if self.edges.is_empty() {
+            return false;
+        }
+        let d = s.derivs(u, v);
+        // At a pole the chord is any part of a turn: a radian will do.
+        let side = |along: Vec3| {
+            let half = (self.chord / along.length().max(1e-9)).min(1.0);
+            move |x: f64| Interval {
+                lo: x - half,
+                hi: x + half,
+            }
+        };
+        self.meets(UvBox::new(side(d.su)(u), side(d.sv)(v)))
+            && self.beside_edges(s.eval(u, v), d.su.cross(d.sv))
+    }
+
+    /// Whether the face is on `p`'s side of the edge nearest to `p`, a point
+    /// of the surface with normal `Su × Sv` = `n`, close to an edge. Where
+    /// the edges do not say, it is.
+    fn beside_edges(&self, p: Point3, n: Vec3) -> bool {
+        /// Closer than this is on the edge, or equally close, in mm.
+        const SAME: f64 = 1e-9;
+        let tol = Tol::for_machining(1e-7, 1e-4);
+        let near: Vec<(f64, f64)> = self
+            .edges
+            .iter()
+            .map(|e| e.curve.closest(p, e.range, &tol))
+            .collect();
+        let least = near.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
+        let len = n.length();
+        if least <= SAME || least > 4.0 * self.chord || len < 1e-12 {
+            return true;
+        }
+        // Each nearest edge: its direction along the loop, and whether `p`
+        // is on the face's side of it.
+        let mut nearest = Vec::new();
+        for (e, &(t, dist)) in self.edges.iter().zip(&near) {
+            if dist > least + SAME {
+                continue;
+            }
+            let d = e.curve.derivs(t, 1);
+            let along = d[1] * if e.forward { 1.0 } else { -1.0 };
+            let off = p.to_vec() - d[0];
+            let left = e.left * n.cross(d[1]).dot(off);
+            nearest.push((along, left >= -SAME * len * d[1].length(), e, t));
+        }
+        if nearest.windows(2).all(|w| w[0].1 == w[1].1) {
+            return nearest[0].1;
+        }
+        // At a corner the sides may differ. What is nearest to the corner
+        // itself is on the face if the face is the larger part around it.
+        let [x, y] = &nearest[..] else {
+            return true;
+        };
+        let ends = |e: &TrimEdge, t: f64| t == if e.forward { e.range.hi } else { e.range.lo };
+        let (from, to) = match (ends(x.2, x.3), ends(y.2, y.3)) {
+            (true, false) => (x.0, y.0),
+            (false, true) => (y.0, x.0),
+            _ => return true,
+        };
+        let sense = x.2.left * if x.2.forward { 1.0 } else { -1.0 };
+        sense * from.cross(to).dot(n) <= 0.0
+    }
+
+    /// Whether any of the box `uv` is inside the trimmed face: its middle
+    /// is, or a loop passes through it.
+    pub fn meets(&self, uv: UvBox) -> bool {
+        let (u, v) = uv.centre();
+        if self.contains(u, v) {
+            return true;
+        }
+        let (a, b) = if self.swap {
+            (uv.v, uv.u)
+        } else {
+            (uv.u, uv.v)
+        };
+        // The places, whole periods apart, where `lo..=hi` reaches `i`.
+        let places = |lo: f64, hi: f64, i: Interval, period: Option<f64>| match period {
+            None => (0, i64::from(lo <= i.hi && hi >= i.lo) - 1),
+            Some(p) => (
+                ((i.lo - hi) / p).ceil() as i64,
+                ((i.hi - lo) / p).floor() as i64,
+            ),
+        };
+        let (pa, pb) = (self.period_a.unwrap_or(0.0), self.period_b.unwrap_or(0.0));
+        for c in &self.chunks {
+            let (i0, i1) = places(c.lo, c.hi, a, self.period_a);
+            let (j0, j1) = places(c.b_lo, c.b_hi, b, self.period_b);
+            for i in i0..=i1 {
+                for j in j0..=j1 {
+                    let (da, db) = (i as f64 * pa, j as f64 * pb);
+                    let pts = &self.loops[c.l][c.start..=c.end];
+                    if pts.windows(2).any(|w| {
+                        let p = [w[0][0] + da, w[0][1] + db];
+                        let q = [w[1][0] + da, w[1][1] + db];
+                        segment_meets(p, q, a, b)
+                    }) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// [`Trim::contains`]; `skip` leaves out the runs of segments that a

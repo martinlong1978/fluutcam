@@ -878,6 +878,7 @@ even).
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.contour.loop_open` | W | a contour ends at a slope or drive-face limit inside the region (linked over) |
 | `cam.contour.outline_lost` | W | the trace of a contour stopped inside the region: the pass is open there (never closed by a chord), and the message names the places |
+| `cam.contour.pocket_missed` | W | the tool has room in a pocket that no contour could be made for: it is left uncut, and the message names the places |
 
 #### Example
 
@@ -930,6 +931,8 @@ gap kept from walls. **Not used:** `order`.
 | `param.passes.stepover.flat_width` | W | `stepover` > D − 2·corner radius |
 | `cam.horizontal.no_flats` | W | no flat faces in the selection between bottom and top |
 | `cam.horizontal.outline_lost` | W | the outline of the walls on a flat is not whole: that part of the flat is left out, and the message names the places |
+| `cam.horizontal.pocket_missed` | W | as `cam.contour.pocket_missed`, for a pocket with a flat floor |
+| `cam.horizontal.flat_open` | W | the edges of a flat do not close in the model: the flat is left out, and the message names the places |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 | `param.horizontal.drive_faces.mesh` | W | mesh drive faces: flats are found by the mesh heuristic [S 04 §4.4] |
 
@@ -1095,6 +1098,7 @@ shallow settings are inline tables; each key is optional on its own.
 | `param.steep_and_shallow.scallop.range` | E | a scallop height ≥ corner radius |
 | `param.steep_and_shallow.shallow.direction` | E | `shallow.direction = "zigzag"` with `shallow.pattern = "scallop"` |
 | `cam.steep_and_shallow.outline_lost` | W | as `cam.contour.outline_lost`, for the steep passes |
+| `cam.steep_and_shallow.pocket_missed` | W | as `cam.contour.pocket_missed`, for the steep passes |
 | `param.passes.stepover.max` | E | given or computed shallow stepover > tool diameter |
 
 #### Example

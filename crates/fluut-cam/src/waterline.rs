@@ -15,6 +15,8 @@
 //!   which τ rises) by a bracketed root search to [`CUTOFF`]. No gradient is
 //!   needed, so a flat tool against a wall, where τ jumps, is traced too.
 //!   Each point is on the τ ≤ z side.
+//! - **What the seed lines miss.** [`Waterline::seek`] looks between them for
+//!   low bumps and for small pockets.
 //! - **Tangent levels (CH-03).** A level at the Z of a horizontal face
 //!   makes τ = z on an area. Every level is classified against z + δ
 //!   ([`DELTA`]): the section just above.
@@ -29,6 +31,9 @@ use crate::surface::{Probe, Side, SurfaceQuery};
 use fluut_geom::{Point2, Vec2};
 use rayon::prelude::*;
 use std::f64::consts::FRAC_PI_2;
+
+mod seek;
+pub use seek::{Closely, Spot};
 
 /// A probe this far above the level just inside the contour is on top of a
 /// cliff (τ jumps), mm.

@@ -7,6 +7,7 @@
 //! `max_depth`, and the area is reported (`cam.engrave.flat_area`) for a
 //! clearing toolpath.
 
+use super::contour::places;
 use super::contour_2d::selection_z;
 use crate::chain::chain_pieces;
 use crate::drive::{curve_pieces, nest};
@@ -83,7 +84,10 @@ fn setup(input: &StrategyInput) -> Result<Setup, CamError> {
         if !ch.path.closed {
             errors.push(Diagnostic::error(
                 "cam.pocket_2d.region.open",
-                "a drive chain is not closed and cannot bound a shape",
+                format!(
+                    "a drive chain is not closed and cannot bound a shape: it stops at {}",
+                    places(&[ch.stop()])
+                ),
             ));
         } else if ch.self_intersects() {
             errors.push(Diagnostic::error(

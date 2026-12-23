@@ -366,6 +366,32 @@ the material side, and a cusp on the open side wherever two discs cross.
   link that starts on a contour, cuts across the corner of the wall and ends on the contour again
   crosses none away from its ends. Drops along the link, as close as above, now decide.
 
+**What the seed lines miss (2026-12-23, #161).** The seed lines are R/2 apart, and so are the
+samples on them. Two things are smaller than that. A *bump* of height b over the level holds a ball
+up over a disc of radius √(2Rb) only: 0.24 mm for 0.01 mm under a 6 mm ball. And a pocket hardly
+wider than the tool leaves the middle of the tool very little *room*. `Waterline::seek` looks for
+both after the trace, by squares that it splits in four, from the tool's diameter down.
+- *Done* is a square that no contour passes through and that is known all over. It is open when
+  nothing under the tool anywhere in it stands higher than the level (by the boxes of the faces). It
+  is closed when a tool smaller all round by e, half the square's diagonal, is held up at its centre
+  by e more than the level: that tool is inside the real one wherever the axis is in the square.
+- *Bumps* are looked for down to squares that lie within the disc of a bump `tol` high, and along
+  the edges of the region and the area. One lower than tol/4 is left alone. So no bump that stands
+  `tol` above the level is missed.
+- *Room* is looked for down to squares of `tol` between upright walls, R/32 (`horizontal`) or R/8
+  (`contour`, `steep_and_shallow`) next to a known contour, and the same between slopes.
+- *What is found* is a seed. The contour from it is traced like any other, and the search is done
+  again until it finds nothing. A contour round some room counts only if it is whole. Where there
+  is none, `horizontal` leaves the area with a bump out (`outline_lost`), and a pocket is named
+  (`pocket_missed`).
+- *Noise.* At the level of a flat the first contours can go round noise in the drops. Room that is
+  joined to the open but for less than tol/4 is passed over.
+- *Cost.* On the largest body of the test parts (663 faces, 680 × 860 × 400 mm, 6 mm tool) 14 %
+  more drops for `contour` and 15 % for `horizontal`.
+
+`contour` looks for room only. Its passes stay on the contours and its links are checked by drops,
+so a missed bump is not cut, only left.
+
 ### 4.5 `horizontal`
 
 ```
@@ -390,6 +416,12 @@ Before that, the flat is tried again with the tool kept tol/4 and then tol/2 fur
 walls. A gap as wide as the tool to within a micron, such as a 6 mm slot for a 6 mm tool, is open
 to one trace and shut to the next, and the contours then do not fit together; a little further off
 there is no gap.
+
+**Edges that do not close (2026-12-23, #161).** The edge loops of a flat are joined within the
+model tolerance, or else within tol/4. A loop that does not close even so may be the foot of an
+island. The flat is then left out with `cam.horizontal.flat_open`; `pocket_2d`,
+`optimised_load_2d` and `face` stop with `cam.geometry.face_open`. The border of a mesh region is
+treated the same.
 
 ### 4.6 `spiral`
 
