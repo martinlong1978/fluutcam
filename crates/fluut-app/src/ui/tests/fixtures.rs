@@ -141,15 +141,43 @@ fn a_based_on_setup_shows_the_inherited_fixtures_and_can_replace_or_reset_them()
 }
 
 #[test]
-fn a_three_axis_setup_has_no_fixtures_in_the_inspector() {
+fn a_vise_is_added_to_a_three_axis_setup_from_the_ribbon_and_edited() {
     let mut h = harness();
     h.step();
     open(&mut h, project("block"));
     stage(&mut h, "SETUP");
     app(&mut h).ui.selection = Selection::Setup("s1".into());
     h.run_steps(3);
-    assert!(h.query_by_label("Fixtures").is_none());
-    assert!(h.query_by_label("Add a fixture...").is_none());
+    // The ribbon's button and the inspector's: a menu of two kinds.
+    let r = snapshot(&mut h).revision;
+    h.get_all_by_label("Add fixture").next().unwrap().click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Add chuck").is_none());
+    h.get_by_label("Add clamp");
+    h.get_by_label("Add vise").click();
+    newer_from(&mut h, r, "Add vise");
+    assert!(matches!(
+        fixtures(&mut h, "s1").unwrap()[..],
+        [Fixture::Vise { .. }]
+    ));
+    // Its numbers are in view in the inspector.
+    h.run_steps(4);
+    h.get_by_label("Vise 1");
+    assert!(h.query_by_label("Turns with A").is_none());
+    let r = snapshot(&mut h).revision;
+    enter(&mut h, "Holds", "4");
+    newer(&mut h, r);
+    let r = snapshot(&mut h).revision;
+    choose(&mut h, "Opens", "Along X");
+    newer(&mut h, r);
+    let Fixture::Vise { depth, opens, .. } = fixtures(&mut h, "s1").unwrap()[0].clone() else {
+        panic!()
+    };
+    assert_eq!((depth.v, opens.as_str()), (4.0, "X"));
+    for _ in 0..3 {
+        press(&mut h, "Undo");
+    }
+    assert_eq!(fixtures(&mut h, "s1"), None);
 }
 
 fn dial_ring(h: &mut Harness<'static, State>, setup: &str) -> dial::Ring {
@@ -267,7 +295,7 @@ fn fixtures_reach_the_viewport_without_a_problem() {
     open(&mut h, project("flipside"));
     select(&mut h, "s1");
     let before = snapshot(&mut h).scenes["s1"].clone();
-    for kind in ["Chuck", "Tailstock", "Clamp"] {
+    for kind in ["Chuck", "Tailstock", "Clamp", "Vise"] {
         add(&mut h, kind);
     }
     h.run_steps(4);

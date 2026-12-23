@@ -4,7 +4,7 @@
 //! whole length of every move (#129, D11 §5).
 //!
 //! A move is not sampled. For a piece of it, the ranges of the tip's X, Y
-//! and Z and of a turned clamp's sides are known in closed form: a line is
+//! and Z and of a turning box's sides are known in closed form: a line is
 //! linear, an arc or a helix a sine wave and a linear part, and a clamp
 //! that turns with A a sine wave in each corner. A piece whose ranges keep
 //! the tool on one side of the fixture is clear, all of it. Any other piece
@@ -16,7 +16,6 @@
 use super::FixtureShape;
 use crate::sim::SimNote;
 use fluut_model::Diagnostic;
-use fluut_model::project::Fixture;
 use fluut_path::{AxisPos, Segment, ToolpathResult, linearize};
 use std::f64::consts::{PI, TAU};
 
@@ -183,16 +182,43 @@ impl Way {
 enum Obstacle {
     /// It stands still, or turning changes nothing.
     Still(FixtureShape),
-    /// A clamp that turns with A: its X range and its corners `(y, z)` at
+    /// A box that turns with A: its X range and its corners `(y, z)` at
     /// A = 0. At each A it counts as its bounding box.
-    Turning { x: Range, corners: [(f64, f64); 4] },
+    Turning {
+        kind: &'static str,
+        x: Range,
+        corners: [(f64, f64); 4],
+    },
 }
 
 impl Obstacle {
+    /// `f` in a Setup whose moves turn A (`turning`), or in another one.
+    fn of(f: &FixtureShape, turning: bool) -> Obstacle {
+        match f {
+            FixtureShape::Box {
+                kind,
+                min,
+                max,
+                turns: true,
+                ..
+            } if turning => Obstacle::Turning {
+                kind,
+                x: (min[0], max[0]),
+                corners: [
+                    (min[1], min[2]),
+                    (max[1], min[2]),
+                    (min[1], max[2]),
+                    (max[1], max[2]),
+                ],
+            },
+            _ => Obstacle::Still(f.clone()),
+        }
+    }
+
     fn kind(&self) -> &'static str {
         match self {
             Obstacle::Still(f) => f.kind(),
-            Obstacle::Turning { .. } => "clamp",
+            Obstacle::Turning { kind, .. } => kind,
         }
     }
 
@@ -230,7 +256,7 @@ impl Obstacle {
             Obstacle::Still(FixtureShape::Box { min, max, .. }) => {
                 ([(min[0], max[0]), (min[1], max[1]), (min[2], max[2])], 0.0)
             }
-            Obstacle::Turning { x, corners } => Obstacle::bounds(*x, corners, a),
+            Obstacle::Turning { x, corners, .. } => Obstacle::bounds(*x, corners, a),
         };
         let beside =
             |i: usize| tip[i].1 + r <= sides[i].0 + TOUCH || tip[i].0 - r >= sides[i].1 - TOUCH;
@@ -242,71 +268,80 @@ impl Obstacle {
     }
 }
 
-/// The error `sim.fixture` for the first place where the tool of `a`,
-/// moving as `result` says, meets one of `fixtures`, which turn with A.
-/// The tool is its cutter (and a wider shank) from the tip up, and the
-/// holder from the overall length up, each a vertical cylinder that counts
-/// as a square against a clamp. Every move is checked over its whole
-/// length, a drilling cycle down to its depth.
+/// The parts of the tool `a`, each a vertical cylinder without end: its
+/// radius, and its bottom above the tip. The cutter, a wider shank from the
+/// flute length up, and the holder from the overall length up.
+pub(super) fn parts(a: &fluut_sim::Assembly) -> Vec<(f64, f64)> {
+    std::iter::once((a.tool.radius, 0.0))
+        .chain(a.shank.map(|r| (r, a.flute_length.unwrap_or(0.0))))
+        .chain(a.holder.map(|(r, from, _)| (r, from)))
+        .collect()
+}
+
+/// Where a tool first meets a fixture.
+#[derive(Debug)]
+pub(crate) struct Hit {
+    pub kind: &'static str,
+    /// The tip as the machine has it.
+    pub tip: [f64; 3],
+    /// The tip on the part at A = 0: back by the A of the hit.
+    pub place: [f64; 3],
+    /// The number of the segment in the toolpath.
+    pub segment: usize,
+}
+
+impl Hit {
+    /// The place in words.
+    pub fn text(&self) -> String {
+        let [x, y, z] = self.tip;
+        format!(
+            "the {} at ({x:.3}, {y:.3}, {z:.3}), segment {}",
+            self.kind, self.segment
+        )
+    }
+
+    /// The error `sim.fixture`.
+    pub fn note(&self) -> SimNote {
+        SimNote {
+            diagnostic: Diagnostic::error("sim.fixture", format!("the tool meets {}", self.text())),
+            place: Some(self.place),
+        }
+    }
+}
+
+/// The first place where the tool of `a`, moving as `result` says, meets
+/// one of `fixtures`. Each of its [`parts`] counts as a square against a
+/// box. Every move is checked over its whole length, a drilling cycle down
+/// to its depth.
 ///
-/// A rotary Setup (`turning`: its fixtures and the stock's X in W) turns
-/// them with A: at each A a clamp is the bounding box of the clamp turned
-/// by it (#45). The message gives the tip as the machine has it, and the
-/// note's place is where that is on the part at A = 0.
+/// In a rotary Setup (`turning`) a fixture that turns does so with the A of
+/// the moves: at each A a box is the bounding box of the box turned by it
+/// (#45).
 pub(crate) fn finding(
     fixtures: &[FixtureShape],
     result: &ToolpathResult,
     a: &fluut_sim::Assembly,
-    turning: Option<(&[Fixture], (f64, f64))>,
-) -> Option<SimNote> {
-    let obstacles: Vec<Obstacle> = match turning {
-        None => fixtures.iter().cloned().map(Obstacle::Still).collect(),
-        Some((fx, stock_x)) => fx
-            .iter()
-            .map(|f| match f {
-                Fixture::Clamp { min, max } => Obstacle::Turning {
-                    x: (min[0].v, max[0].v),
-                    corners: [
-                        (min[1].v, min[2].v),
-                        (max[1].v, min[2].v),
-                        (min[1].v, max[2].v),
-                        (max[1].v, max[2].v),
-                    ],
-                },
-                _ => Obstacle::Still(FixtureShape::of(f, stock_x, 0.0)),
-            })
-            .collect(),
-    };
+    turning: bool,
+) -> Option<Hit> {
+    let obstacles: Vec<Obstacle> = fixtures.iter().map(|f| Obstacle::of(f, turning)).collect();
     if obstacles.is_empty() {
         return None;
     }
-    // Each part of the tool: its radius and its bottom above the tip.
-    let cutter = a.tool.radius.max(a.shank.unwrap_or(0.0));
-    let parts: Vec<(f64, f64)> = std::iter::once((cutter, 0.0))
-        .chain(a.holder.map(|(r, from, _)| (r, from)))
-        .collect();
+    let parts = parts(a);
     let pairs: Vec<(&Obstacle, (f64, f64))> = obstacles
         .iter()
         .flat_map(|o| parts.iter().map(move |&p| (o, p)))
         .collect();
-    for (n, seg) in result.segments().enumerate() {
-        for way in Way::of(seg, turning.is_some()) {
+    for (segment, seg) in result.segments().enumerate() {
+        for way in Way::of(seg, turning) {
             if let Some((t, o)) = first_hit(&way, &pairs) {
-                let p = way.at(t);
-                // On the part at A = 0: back by the A of the hit.
+                let tip = way.at(t);
                 let (s, c) = libm::sincos(way.angles((t, t)).0);
-                return Some(SimNote {
-                    diagnostic: Diagnostic::error(
-                        "sim.fixture",
-                        format!(
-                            "the tool meets the {} at ({:.3}, {:.3}, {:.3}), segment {n}",
-                            o.kind(),
-                            p[0],
-                            p[1],
-                            p[2]
-                        ),
-                    ),
-                    place: Some([p[0], p[1] * c + p[2] * s, p[2] * c - p[1] * s]),
+                return Some(Hit {
+                    kind: o.kind(),
+                    tip,
+                    place: [tip[0], tip[1] * c + tip[2] * s, tip[2] * c - tip[1] * s],
+                    segment,
                 });
             }
         }

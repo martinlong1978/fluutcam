@@ -328,19 +328,19 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 ### UAT-SET-35 A small fixture changes nothing
 
-- **Preconditions:** As UAT-SET-34, with `fixtures = [{ kind = "chuck", diameter = 40, length = 20 }]`.
+- **Preconditions:** As UAT-SET-34, with `fixtures = [{ kind = "chuck", diameter = 20, length = 20 }]`.
 - **Steps:**
   1. Calculate and post as in UAT-SET-34.
-- **Expected:** The program is the same as for the project without fixtures: the line above `G0 A180` is `G0 Z41.321`.
+- **Expected:** The program is the same as for the project without fixtures: the line above `G0 A180` is `G0 Z41.321`. (The chuck is also lower than the clearance height, so the toolpaths do not start higher.)
 - [ ] Pass
 
-### UAT-SET-36 Fixtures in a 3-axis Setup, and a bad fixture
+### UAT-SET-36 A chuck in a 3-axis Setup, and a bad fixture
 
 - **Preconditions:** A copy of `block`. Close the project in FluutCAM.
 - **Steps:**
   1. Add `fixtures = [{ kind = "chuck", diameter = 50, length = 20 }]` to the Setup, and open the project.
   2. Close it. Change the fixture to `{ kind = "vice" }` and open the project again.
-- **Expected:** Step 1: the Setup resolves with the warning `setup.fixtures.ignored` (fixtures turn with the rotary axis and a 3-axis Setup has none). Step 2: the project does not open; the message says that `kind` is not one of chuck, tailstock, clamp.
+- **Expected:** Step 1: the Setup resolves with the warning `setup.fixtures.ignored` (a 3-axis Setup has no rotary axis, so its chuck and tailstock are ignored). Step 2: the project does not open; the message says that `kind` is not one of chuck, tailstock, clamp, vise.
 - [ ] Pass
 
 ### UAT-SET-37 Drag the handles of a block of a fixed size
@@ -452,13 +452,14 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Expected:** Step 1: **In use** says "2 fixtures" with "from Top" under it, the fixtures' sizes are muted, the two fixtures are listed, and the viewport draws them. Step 2 gives `s2` its own list with the new length; "from Top" goes and **Use Top's value** shows. Step 3 brings back the parent's list and "from Top". Step 4 makes `s2` have no fixtures (**In use** says "None", the viewport shows none) while `s1` keeps its two. After step 5 the list is `s2`'s own copy, equal to `s1`'s, and **Make a local copy** is gone. `s1` has no "from" line and no **Make a local copy**.
 - [ ] Pass
 
-### UAT-SET-47 No Fixtures group in a 3-axis Setup
+### UAT-SET-47 A chuck in a 3-axis Setup in the inspector
 
 - **Preconditions:** A copy of `block`. Close the project in FluutCAM. In a text editor add `fixtures = [{ kind = "chuck", diameter = 50, length = 20 }]` to the Setup, and open the project.
 - **Steps:**
-  1. Select the Setup and look through the inspector.
+  1. Select the Setup and look through the inspector. Open the **Add** list of the **Fixtures** group.
   2. Look at the viewport.
-- **Expected:** The inspector has no **Fixtures** group and no **Add** list; the Setup shows the warning that fixtures turn with the rotary axis and a 3-axis Setup has none (`setup.fixtures.ignored`). The viewport draws no fixture. Changing **Kind** to Indexed or Rotary (with a machine that has a rotary axis) shows the group, and the chuck.
+  3. Click **Remove** beside "Chuck 1".
+- **Expected:** Step 1: the Setup shows the warning that a 3-axis Setup has no rotary axis and that its chuck and tailstock are ignored (`setup.fixtures.ignored`). The group lists the chuck; the **Add** list has Clamp and Vise only. Step 2: the viewport draws no fixture. Step 3: the warning goes.
 - [ ] Pass
 
 ### UAT-SET-48 Fixtures follow the index angle in the viewport
@@ -766,7 +767,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. Right-click "Top" and choose **Stock**.
   4. Right-click "Top". Hover **Move up** and **Detach from parent**.
   5. In the Setup stage of the ribbon with "Top" selected, compare each name with the menu.
-- **Expected:** Step 1: the menu has, in groups: **Add toolpath**, **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Move up**, **Move down**; **Delete**. Step 2: the galleries are 2D, Holes, 3D and Utility (no Rotary for a 3-axis Setup), and the toolpath is added to "Top" and selected. Step 3: the inspector shows the Setup with the Stock group outlined. Step 4: the greyed-out entries say why in their tooltips ("It is the first in its list.", "This Setup is not based on another."). Step 5: every command has the same name, tooltip text and enabled state in the ribbon and the menu.
+- **Expected:** Step 1: the menu has, in groups: **Add toolpath**, **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Add fixture**, **Edit machine…**; **New Setup based on selected**, **Base on…**, **Detach from parent**; **Rename**, **Move up**, **Move down**; **Delete**. Step 2: the galleries are 2D, Holes, 3D and Utility (no Rotary for a 3-axis Setup), and the toolpath is added to "Top" and selected. Step 3: the inspector shows the Setup with the Stock group outlined. Step 4: the greyed-out entries say why in their tooltips ("It is the first in its list.", "This Setup is not based on another."). Step 5: every command has the same name, tooltip text and enabled state in the ribbon and the menu.
 - [ ] Pass
 
 ### UAT-SET-76 Right-click in the viewport
@@ -777,7 +778,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Right-click a toolpath line.
   3. Right-click empty space.
   4. Drag with the right button.
-- **Expected:** Step 1: the face is selected and the menu has **Add toolpath**, **Calculate selected**, **Simulate**, **Stock**, **Work zero** and the two roll commands. Step 2: the toolpath is selected and the menu has its commands (**Calculate selected**, **Simulate**, **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down**, **Delete**) and the roll commands. Step 3: the selection stays and the menu has **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero** and the roll commands. Step 4: the view pans and no menu opens.
+- **Expected:** Step 1: the face is selected and the menu has **Add toolpath**, **Calculate selected**, **Simulate**, **Stock**, **Work zero**, **Add fixture** and the two roll commands. Step 2: the toolpath is selected and the menu has its commands (**Calculate selected**, **Simulate**, **Rename**, **Duplicate**, **Disable**, **Move up**, **Move down**, **Delete**) and the roll commands. Step 3: the selection stays and the menu has **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Stock**, **Work zero** and the roll commands. Step 4: the view pans and no menu opens.
 - [ ] Pass
 
 ### UAT-SET-77 The inspector offers the commands of the selection
@@ -897,4 +898,48 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   5. Set its **Rest from** to `off` and calculate it again, then set it back to `previous`.
   6. Change the index angle to `30` and click **Calculate all**.
 - **Expected:** Step 4: the toolpath cuts mainly where "Top" could not reach, and it does not go again over the faces and the pocket that "Top" roughed. Step 5: with **Rest from** `off` it is many times longer. Step 6: the toolpath is calculated again for the new angle and is again much shorter than one with **Rest from** `off`.
+- [ ] Pass
+
+### UAT-SET-90 Add a vise to a 3-axis Setup
+
+- **Preconditions:** A copy of `block` open, its Setup selected.
+- **Steps:**
+  1. On the Setup tab of the ribbon click **Add fixture**, then **Add vise**.
+  2. Look at the viewport and at the **Fixtures** group of the inspector.
+  3. Type `4` in **Holds** and press Enter. Choose Along X in **Opens**.
+  4. Type `100` in **Opening** and press Enter. Then clear the field and press Enter.
+  5. Change the **Margin X** of the stock to `15`.
+  6. Type `0` in **Jaw height** and press Enter.
+  7. Click **Undo** until the fixture is gone.
+- **Expected:** Step 1: the menu has Add clamp and Add vise, not a chuck or a tailstock. Step 2: two blue boxes stand against two opposite sides of the stock; their top is above the bottom of the stock. The inspector shows "Vise 1" with **Opens**, **Opening** (empty), **Jaw width**, **Jaw height**, **Jaw thickness** and **Holds**, and no **Turns with A**. Step 3: the tops go down to 4 mm above the bottom of the stock, then the jaws stand on the X sides. Step 4: the jaws are 100 mm apart, then touch the stock again. Step 5: the jaws move out with the stock. Step 6 is refused with "Must be above 0.". Each change is one undo step.
+- [ ] Pass
+
+### UAT-SET-91 Add fixture from every place
+
+- **Preconditions:** Copies of `block` and `flipside`.
+- **Steps:**
+  1. In `block`, right-click the Setup in the Browser and look at **Add fixture**. Right-click an empty place in the viewport and do the same. Look at the buttons under the heading of the Setup's inspector.
+  2. Press Ctrl+K and type `add vise`. Press Enter.
+  3. Start **Calculate all** and, while it runs, choose **Add fixture**, **Add clamp**.
+  4. Open `flipside`, select "Top" and open **Add fixture**.
+- **Expected:** Step 1: **Add fixture** is in all three, with Add clamp and Add vise. Step 2 adds a vise and shows it in the inspector. Step 3: the clamp is added and is still there when the calculation has ended. Step 4: the menu also has Add chuck and Add tailstock.
+- [ ] Pass
+
+### UAT-SET-92 A fixture that stands on the table
+
+- **Preconditions:** A copy of `flipside` open. "Bottom" is based on "Top" and turned by 180 degrees.
+- **Steps:**
+  1. Add a clamp to "Top". Look at it in "Top" and in "Bottom".
+  2. In "Top" switch **Turns with A** off. Look at both Setups again.
+  3. Remove the clamp and add a vise to "Top". Look at **Turns with A** and at both Setups.
+  4. Close the project after saving it and look at the `fixtures` line in the file.
+- **Expected:** Step 1: **Turns with A** is on. The clamp is on the +Y side in "Top" and on the -Y side in "Bottom". Step 2: it is on the +Y side in both. Step 3: the switch is off, and in both Setups the jaws hold the lower part of the stock as it lies there. Step 4: the vise has `turns = false`.
+- [ ] Pass
+
+### UAT-SET-93 The turn rises over a fixture on the table
+
+- **Preconditions:** A copy of `flipside`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [0, 60, -30], max = [90, 80, 70], turns = false }]` under the `zero` line of Setup `s1`.
+- **Steps:**
+  1. Open it, calculate all and post as in UAT-SET-34. Read the line above `G0 A180`.
+- **Expected:** The line is `G0 Z80`: the top of the clamp, 70, plus the 10 mm clearance offset. Both Setups' toolpaths have the warning that the clearance height is not above the fixtures.
 - [ ] Pass

@@ -21,7 +21,7 @@ Project
    ├─ zero               work-coordinate origin on model or stock            (§3.9.3)
    ├─ workOffset         G54 … (controller work offset)
    ├─ region, clearance  machining box / clearance plane or cylinder
-   ├─ fixtures           chuck, tailstock, clamps that turn with A           (§3.9.8)
+   ├─ fixtures           chuck, tailstock, clamps and vises               (§3.9.8)
    └─ Toolpath[]         ordered                                            
       ├─ type            fixed at creation, e.g. optimised_load_3d, parallel     
       ├─ parameters      common groups + the type's own group (§3.10)      
@@ -453,31 +453,49 @@ offset. The project file form is in 02 §2.1.
 
 ### 3.9.8 Fixtures
 
-A `rotary` or `indexed` Setup may list the **fixtures that turn with A**: `fixtures = [ ... ]`.
-Positions are in the Setup's work frame W (X along the rotary axis, the zero on the axis), sizes
-in mm. The list is inherited as a whole (§3.9.4); an empty list says "none".
+A Setup lists what holds its stock: `fixtures = [ ... ]`, any number of them. Positions are in the
+Setup's work frame W, sizes in mm. The list is inherited as a whole (§3.9.4); an empty list says
+"none".
 
-| Kind | Keys | Shape |
-|---|---|---|
-| `chuck` | `diameter`, `length` | a cylinder about the axis against the stock's start face (its lowest X), reaching `length` outward |
-| `tailstock` | `diameter`, `length`, optional `tip_diameter` | a cylinder, or a cone, about the axis against the stock's end face (its highest X); `diameter` is the width at the far end, `tip_diameter` (default `diameter`) the width at the stock |
-| `clamp` | `min`, `max` | a box between two corners in W at A = 0; in an indexed Setup it turns with the index angle |
+| Kind | Setup kinds | Keys | Shape |
+|---|---|---|---|
+| `chuck` | `rotary`, `indexed` | `diameter`, `length` | a cylinder about the axis against the stock's start face (its lowest X), reaching `length` outward |
+| `tailstock` | `rotary`, `indexed` | `diameter`, `length`, optional `tip_diameter` | a cylinder, or a cone, about the axis against the stock's end face (its highest X); `diameter` is the width at the far end, `tip_diameter` (default `diameter`) the width at the stock |
+| `clamp` | all | `min`, `max`, optional `turns` | a box between two corners in W |
+| `vise` | all | `opens` (`"X"` or `"Y"`), `width`, `height`, `thickness`, `depth`, optional `opening`, optional `turns` | two boxes, the jaws, on both sides of the middle of the stock |
 
-A fixture fixed to the table, outside the rotary, does not turn and is not listed here. A
-`three_axis` Setup has no fixtures; the list is ignored with the warning `setup.fixtures.ignored`.
+**Vise.** The jaws move along `opens`. Each is `width` long across that direction, `thickness` thick
+along it and `height` high. Their top is `depth` above the bottom of the stock: that much of the stock
+they hold. `opening` is the distance between them; without it they touch the stock, so the vise
+follows a change of the stock. All sizes are above 0. A vise resolves to its two boxes
+(`Fixture::boxes`), and everything after that knows only boxes. The bed and the screw are not part of
+it.
+
+**Turning with A.** In a `rotary` or `indexed` Setup a fixture turns with the part: a clamp or a vise
+is given at A = 0, and in an `indexed` Setup it turns with the index angle. With `turns = false` a
+clamp or a vise stands on the table: it is given as the Setup is cut, it stays where it is when A
+turns, and a vise goes by the stock as it lies at the index angle. `turns` says nothing in a
+`three_axis` Setup, where nothing turns; its chuck and tailstock are ignored with the warning
+`setup.fixtures.ignored`.
 
 **Turn radius.** The turn radius is the larger of the stock and bodies radius and the radius
-(largest distance from the axis) of every fixture **over the X range the tool visits**: the stock's
-X range widened at both ends by the largest cutter radius of the Setup's toolpaths. A fixture
+(largest distance from the axis) of every fixture that turns **over the X range the tool visits**: the
+stock's X range widened at both ends by the largest cutter radius of the Setup's toolpaths. A fixture
 outside that range is never near the tool and does not raise the turn. A fixture within the range
 but smaller than the part changes nothing. A fixture that only touches the stock's end face is not
-in the range of a tool that stays within the stock.
+in the range of a tool that stays within the stock. The turn clearance is the clearance offset above
+the turn radius, or above the top of a fixture that stands still where that is higher.
 
-**Simulation.** In an indexed or rotary Setup `Session::simulate` checks the tool against the fixtures,
-reporting `sim.fixture` (an error on the toolpath) where the cutter, a wider shank, or the holder
-(a vertical cylinder from the overall length up) meets one. The check covers every move over its
-whole length, arcs, helices, turns of A and drilling cycles too, and misses no hit; it takes a box
-as its bounding box and the tool as a cylinder, so it errs towards a hit (D11 §5).
+**Calculation.** Every toolpath goes over the fixtures between its cuts, by its safety distance, and
+starts and ends above all of them, whatever its clearance height (D08 §7). A clearance height that is
+not above the fixtures that stand still gives the warning `cam.fixture.clearance`. A move that cuts is
+never changed: where one meets a fixture the toolpath has the warning `cam.fixture.cut`.
+
+**Simulation.** `Session::simulate` checks the tool against the fixtures, reporting `sim.fixture` (an
+error on the toolpath) where the cutter, a wider shank (from the flute length up) or the holder (a
+vertical cylinder from the overall length up) meets one. The check covers every move over its whole
+length, arcs, helices, turns of A and drilling cycles too, and misses no hit; it takes a box as its
+bounding box and the tool as a cylinder, so it errs towards a hit (D11 §5).
 
 ## 3.10 Toolpath types and parameters
 

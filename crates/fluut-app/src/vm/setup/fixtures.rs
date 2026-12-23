@@ -1,20 +1,58 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Fixtures group of the Setup inspector (spec 03 §3.9.8): the chucks,
-//! tailstocks and clamps of a rotary or indexed Setup, one block of rows
-//! each, with Add and Remove. The list is inherited as a whole, so editing
-//! any row of an inherited list writes the whole list to the Setup.
+//! tailstocks, clamps and vises of a Setup, one block of rows each, with
+//! Add and Remove. A 3-axis Setup has clamps and vises only. The list is
+//! inherited as a whole, so editing any row of an inherited list writes the
+//! whole list to the Setup.
 
 use super::{GroupVm, NO_FIELD, OriginVm, ResolvedSetup, RowVm, RowWidget, Snapshot};
 use crate::text::{tr, tr_args};
 use fluut_model::edit::{Edit, setup_field_text};
 use fluut_model::params::Num;
-use fluut_model::project::{DisplayUnit, Fixture, Setup};
+use fluut_model::project::{DisplayUnit, Fixture, Opens, Setup, SetupKind};
 
 const AXES: [&str; 3] = ["X", "Y", "Z"];
 
 /// Smallest width of a default fixture, mm.
 const MIN_DEFAULT: f64 = 10.0;
+
+/// How high the jaws of a new vise are, how thick, and how deep they hold
+/// the stock at most, mm.
+const JAW: (f64, f64, f64) = (40.0, 20.0, 10.0);
+
+/// A kind of fixture (S 03 §3.9.8).
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+pub enum FixtureKind {
+    Chuck,
+    Tailstock,
+    Clamp,
+    Vise,
+}
+
+impl FixtureKind {
+    pub const ALL: [FixtureKind; 4] = [
+        FixtureKind::Chuck,
+        FixtureKind::Tailstock,
+        FixtureKind::Clamp,
+        FixtureKind::Vise,
+    ];
+
+    /// Its name in the project file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FixtureKind::Chuck => "chuck",
+            FixtureKind::Tailstock => "tailstock",
+            FixtureKind::Clamp => "clamp",
+            FixtureKind::Vise => "vise",
+        }
+    }
+
+    /// Whether a Setup of kind `setup` can have it.
+    pub fn fits(self, setup: SetupKind) -> bool {
+        setup.is_rotary() || !Fixture::needs_axis(self.as_str())
+    }
+}
 
 fn row(key: String, label: String, widget: RowWidget, value: String) -> RowVm {
     RowVm {
@@ -43,8 +81,7 @@ fn title(f: &Fixture, n: usize) -> String {
     )
 }
 
-/// The group, for rotary and indexed Setups. Its first row says where the
-/// list comes from and resets it.
+/// The group. Its first row says where the list comes from and resets it.
 pub(super) fn group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
     let list = &r.fixtures;
     let summary = match list.len() {
@@ -77,8 +114,10 @@ pub(super) fn group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
         RowWidget::Choice(
             std::iter::once((String::new(), tr("fixtures-add-prompt")))
                 .chain(
-                    Fixture::KINDS
+                    FixtureKind::ALL
                         .into_iter()
+                        .filter(|k| k.fits(r.kind))
+                        .map(FixtureKind::as_str)
                         .map(|k| (k.to_owned(), tr(&format!("fixture-kind-{k}")))),
                 )
                 .collect(),
@@ -138,7 +177,7 @@ pub(super) fn group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
                     unit,
                 ));
             }
-            Fixture::Clamp { min, max } => {
+            Fixture::Clamp { min, max, .. } => {
                 for (what, p) in [("min", min), ("max", max)] {
                     for (a, name) in AXES.iter().enumerate() {
                         rows.push(number(
@@ -150,6 +189,41 @@ pub(super) fn group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
                     }
                 }
             }
+            Fixture::Vise {
+                opens,
+                width,
+                height,
+                thickness,
+                depth,
+                opening,
+                ..
+            } => {
+                let ways = Opens::ALL.map(|o| {
+                    let way = tr_args("fixture-opens-along", &[("axis", o)]);
+                    (o.to_owned(), way)
+                });
+                rows.push(row(
+                    at("opens"),
+                    tr("fixture-opens"),
+                    RowWidget::Choice(ways.into()),
+                    opens.as_str().to_owned(),
+                ));
+                for (field, v) in [
+                    ("opening", opening.as_ref()),
+                    ("width", Some(width)),
+                    ("height", Some(height)),
+                    ("thickness", Some(thickness)),
+                    ("depth", Some(depth)),
+                ] {
+                    let label = tr(&format!("fixture-{field}"));
+                    rows.push(number(at(field), label, v.map(|v| v.v), unit));
+                }
+            }
+        }
+        // A chuck and a tailstock always turn with A.
+        if r.kind.is_rotary() && !Fixture::needs_axis(f.kind()) {
+            let on = f.turns();
+            rows.push(super::check_row(at("turns"), tr("fixture-turns"), on, None));
         }
     }
     GroupVm {
@@ -159,10 +233,60 @@ pub(super) fn group(r: &ResolvedSetup, unit: DisplayUnit) -> GroupVm {
     }
 }
 
-/// A new fixture of `kind` beside the stock of the Setup: sizes follow the
-/// stock's radius and length so it is visible and does not touch the part.
-fn new_fixture(snap: &Snapshot, setup: &str, kind: &str) -> Option<Fixture> {
-    let b = snap.scenes.get(setup).and_then(|c| c.stock);
+/// A new vise for the stock from `lo` to `hi`: it closes on the two sides
+/// that are nearest to each other, with jaws as wide as those sides, and
+/// holds the lower part of the stock.
+fn new_vise(lo: [f64; 3], hi: [f64; 3], turns: bool) -> Fixture {
+    let size = [0, 1, 2].map(|a| (hi[a] - lo[a]).max(0.1));
+    let (opens, wide) = if size[0] < size[1] {
+        (Opens::X, size[1])
+    } else {
+        (Opens::Y, size[0])
+    };
+    let (height, thickness, deepest) = JAW;
+    Fixture::Vise {
+        opens,
+        width: rounded(wide.max(MIN_DEFAULT)),
+        height: rounded(height),
+        thickness: rounded(thickness),
+        depth: rounded(deepest.min(size[2] * 0.5).max(0.1)),
+        opening: None,
+        turns,
+    }
+}
+
+/// `mm` to a tenth.
+fn rounded(mm: f64) -> Num {
+    Num::float((mm * 10.0).round() / 10.0)
+}
+
+/// A new fixture of `kind` beside the stock of Setup `r`: sizes follow the
+/// stock's, so it is visible and does not reach into the stock. A vise
+/// stands on the table; a clamp turns with the part where there is an A
+/// axis.
+fn new_fixture(snap: &Snapshot, r: &ResolvedSetup, kind: &str) -> Option<Fixture> {
+    let kind = FixtureKind::ALL.into_iter().find(|k| k.as_str() == kind)?;
+    if !kind.fits(r.kind) {
+        return None;
+    }
+    let b = snap.scenes.get(&r.id).and_then(|c| c.stock);
+    let (lo, hi) = b.map_or(([0.0; 3], [50.0, 50.0, 10.0]), |b| {
+        (b.min.map(f64::from), b.max.map(f64::from))
+    });
+    if kind == FixtureKind::Vise {
+        return Some(new_vise(lo, hi, !r.kind.is_rotary()));
+    }
+    if !r.kind.is_rotary() {
+        // A block against the +Y side of the stock, as high as it and a
+        // fifth of its length wide.
+        let mid = 0.5 * (lo[0] + hi[0]);
+        let w = ((hi[0] - lo[0]) * 0.1).max(MIN_DEFAULT * 0.5);
+        return Some(Fixture::Clamp {
+            min: [mid - w, hi[1], lo[2]].map(rounded),
+            max: [mid + w, hi[1] + MIN_DEFAULT * 2.0, hi[2]].map(rounded),
+            turns: true,
+        });
+    }
     let (x0, x1, radius) = b.map_or((0.0, 50.0, 25.0), |b| {
         let r = [b.min[1], b.max[1], b.min[2], b.max[2]]
             .iter()
@@ -170,18 +294,18 @@ fn new_fixture(snap: &Snapshot, setup: &str, kind: &str) -> Option<Fixture> {
         (f64::from(b.min[0]), f64::from(b.max[0]), f64::from(r))
     });
     let radius = radius.max(MIN_DEFAULT * 0.5);
-    let round = |v: f64| Num::float((v * 10.0).round() / 10.0);
+    let round = rounded;
     Some(match kind {
-        "chuck" => Fixture::Chuck {
+        FixtureKind::Chuck => Fixture::Chuck {
             diameter: round(3.0 * radius),
             length: round(((x1 - x0) * 0.4).max(MIN_DEFAULT)),
         },
-        "tailstock" => Fixture::Tailstock {
+        FixtureKind::Tailstock => Fixture::Tailstock {
             diameter: round(radius),
             length: round(((x1 - x0) * 0.3).max(MIN_DEFAULT)),
             tip_diameter: None,
         },
-        "clamp" => {
+        FixtureKind::Clamp => {
             // A block against the +Y side of the stock, a fifth of its
             // length wide, at A = 0.
             let mid = 0.5 * (x0 + x1);
@@ -193,9 +317,10 @@ fn new_fixture(snap: &Snapshot, setup: &str, kind: &str) -> Option<Fixture> {
                     round(radius + MIN_DEFAULT * 2.0),
                     round(radius * 0.5),
                 ],
+                turns: true,
             }
         }
-        _ => return None,
+        FixtureKind::Vise => return None,
     })
 }
 
@@ -213,16 +338,13 @@ pub(super) fn edit(
     text: &str,
     length: &dyn Fn() -> Result<Num, String>,
 ) -> Result<Edit, String> {
-    if !r.kind.is_rotary() {
-        return Err(NO_FIELD.to_owned());
-    }
     let rest = key.strip_prefix("fixtures.").ok_or(NO_FIELD)?;
     let mut list = r.fixtures.clone();
     match rest {
         // The same list, written to this Setup: replaces the inherited one.
         "local" => {}
         "clear" => list.clear(),
-        "add" => list.push(new_fixture(snap, &r.id, text).ok_or(NO_FIELD)?),
+        "add" => list.push(new_fixture(snap, r, text).ok_or(NO_FIELD)?),
         _ => {
             let mut parts = rest.split('.');
             let i: usize = parts
@@ -235,6 +357,9 @@ pub(super) fn edit(
             if field == "remove" {
                 list.remove(i);
             } else {
+                if field == "turns" && !r.kind.is_rotary() {
+                    return Err(NO_FIELD.to_owned());
+                }
                 change(&mut list[i], field, axis, text, length)?;
             }
         }
@@ -284,7 +409,25 @@ fn change(
                 Some(v)
             };
         }
-        (Fixture::Clamp { min, max }, "min" | "max") => {
+        (Fixture::Vise { opens, .. }, "opens") => {
+            *opens = Opens::parse(text).ok_or(NO_FIELD)?;
+        }
+        (Fixture::Vise { width, .. }, "width") => *width = positive()?,
+        (Fixture::Vise { height, .. }, "height") => *height = positive()?,
+        (Fixture::Vise { thickness, .. }, "thickness") => *thickness = positive()?,
+        (Fixture::Vise { depth, .. }, "depth") => *depth = positive()?,
+        (Fixture::Vise { opening, .. }, "opening") => {
+            // Empty is as wide as the stock.
+            *opening = if text.is_empty() {
+                None
+            } else {
+                Some(positive()?)
+            };
+        }
+        (Fixture::Clamp { turns, .. } | Fixture::Vise { turns, .. }, "turns") => {
+            *turns = text == "true";
+        }
+        (Fixture::Clamp { min, max, .. }, "min" | "max") => {
             let a: usize = axis
                 .and_then(|a| a.parse().ok())
                 .filter(|a| *a < 3)

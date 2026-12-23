@@ -13,6 +13,7 @@
 
 use fluut_cam::drive::is_horizontal_plane;
 use fluut_cam::geometry::{BodyGeom, SetupGeometry, edge_id, face_id};
+use fluut_core::fixture::{FixtureShape, Held};
 use fluut_geom::{Aabb3, Curve3, Point2, Point3, Surface, Vec3};
 use fluut_model::project::Fixture;
 use fluut_path::{Motion, Segment, ToolpathResult, linearize};
@@ -626,86 +627,91 @@ const FIXTURE_SEGMENTS: usize = 48;
 const FIXTURE_RIBS: usize = 8;
 
 impl SetupScene {
-    /// Adds the wire frames of a rotary or indexed Setup's `fixtures` in W:
-    /// a chuck at the start of the stock (`stock_x.0`), a tailstock at its
-    /// end, and each clamp as its box turned by the index angle `deg`, the
-    /// way the part is. They are not pickable and not in the bounds.
-    pub fn add_fixtures(&mut self, fixtures: &[Fixture], stock_x: (f64, f64), deg: f64) {
+    /// Adds the wire frames of a Setup's `fixtures` in W, for the stock as
+    /// it is `held`: a chuck at the start of the stock, a tailstock at its
+    /// end, each clamp as its box and each vise as its two jaws. Those that
+    /// turn with A are turned by the index angle, the way the part is. They
+    /// are not pickable and not in the bounds.
+    pub fn add_fixtures(&mut self, fixtures: &[Fixture], held: &Held) {
         self.edges
             .points
-            .extend(fixture_lines(fixtures, stock_x, deg).points);
+            .extend(fixture_lines(fixtures, held).points);
         self.edges.tag.resize(self.edges.points.len(), FIXTURE_TAG);
     }
 }
 
 /// The line list (pairs of points) of the fixtures; see
 /// [`SetupScene::add_fixtures`].
-pub fn fixture_lines(fixtures: &[Fixture], stock_x: (f64, f64), deg: f64) -> Lines {
+pub fn fixture_lines(fixtures: &[Fixture], held: &Held) -> Lines {
     let mut out = Lines::default();
-    let revolved = |out: &mut Lines, x: (f64, f64), r: (f64, f64)| {
-        let ring = |x: f64, r: f64, k: usize| {
-            let a = k as f64 * std::f64::consts::TAU / FIXTURE_SEGMENTS as f64;
-            [
-                x as f32,
-                (r * libm::cos(a)) as f32,
-                (r * libm::sin(a)) as f32,
-            ]
-        };
-        for k in 0..FIXTURE_SEGMENTS {
-            out.push(ring(x.0, r.0, k), ring(x.0, r.0, k + 1), FIXTURE_TAG);
-            out.push(ring(x.1, r.1, k), ring(x.1, r.1, k + 1), FIXTURE_TAG);
-        }
-        for k in 0..FIXTURE_RIBS {
-            let k = k * FIXTURE_SEGMENTS / FIXTURE_RIBS;
-            out.push(ring(x.0, r.0, k), ring(x.1, r.1, k), FIXTURE_TAG);
-        }
-    };
     for f in fixtures {
-        match f {
-            Fixture::Chuck { diameter, length } => {
-                let r = 0.5 * diameter.v;
-                revolved(&mut out, (stock_x.0 - length.v, stock_x.0), (r, r));
+        for shape in FixtureShape::of(f, held) {
+            if let FixtureShape::Revolved { x, r, .. } = shape {
+                revolved_lines(&mut out, x, r);
             }
-            Fixture::Tailstock {
-                diameter,
-                length,
-                tip_diameter,
-            } => {
-                let r = 0.5 * diameter.v;
-                let tip = tip_diameter.map_or(r, |t| 0.5 * t.v);
-                revolved(&mut out, (stock_x.1, stock_x.1 + length.v), (tip, r));
-            }
-            Fixture::Clamp { min, max } => {
-                let (sn, cs) = fluut_cam::stock::sin_cos_deg(deg);
-                let corner = |i: usize| {
-                    let p = |a: usize| if i >> a & 1 == 0 { min[a].v } else { max[a].v };
-                    let (y, z) = (p(1), p(2));
-                    [
-                        p(0) as f32,
-                        (cs * y - sn * z) as f32,
-                        (sn * y + cs * z) as f32,
-                    ]
-                };
-                for (a, b) in [
-                    (0, 1),
-                    (2, 3),
-                    (4, 5),
-                    (6, 7),
-                    (0, 2),
-                    (1, 3),
-                    (4, 6),
-                    (5, 7),
-                    (0, 4),
-                    (1, 5),
-                    (2, 6),
-                    (3, 7),
-                ] {
-                    out.push(corner(a), corner(b), FIXTURE_TAG);
-                }
-            }
+        }
+        // The boxes as they are, not the boxes that bound them once turned.
+        let (stock, deg) = held.by(f);
+        for (min, max) in f.boxes((arr64(stock.min), arr64(stock.max))) {
+            box_lines(&mut out, min, max, deg);
         }
     }
     out
+}
+
+fn arr64(p: Point3) -> [f64; 3] {
+    [p.x(), p.y(), p.z()]
+}
+
+/// A cylinder or cone about X between `x.0` and `x.1`, of radius `r.0` at
+/// the first and `r.1` at the second.
+fn revolved_lines(out: &mut Lines, x: (f64, f64), r: (f64, f64)) {
+    let ring = |x: f64, r: f64, k: usize| {
+        let a = k as f64 * std::f64::consts::TAU / FIXTURE_SEGMENTS as f64;
+        [
+            x as f32,
+            (r * libm::cos(a)) as f32,
+            (r * libm::sin(a)) as f32,
+        ]
+    };
+    for k in 0..FIXTURE_SEGMENTS {
+        out.push(ring(x.0, r.0, k), ring(x.0, r.0, k + 1), FIXTURE_TAG);
+        out.push(ring(x.1, r.1, k), ring(x.1, r.1, k + 1), FIXTURE_TAG);
+    }
+    for k in 0..FIXTURE_RIBS {
+        let k = k * FIXTURE_SEGMENTS / FIXTURE_RIBS;
+        out.push(ring(x.0, r.0, k), ring(x.1, r.1, k), FIXTURE_TAG);
+    }
+}
+
+/// The twelve edges of a box turned by `deg` degrees about X.
+fn box_lines(out: &mut Lines, min: [f64; 3], max: [f64; 3], deg: f64) {
+    let (sn, cs) = fluut_cam::stock::sin_cos_deg(deg);
+    let corner = |i: usize| {
+        let p = |a: usize| if i >> a & 1 == 0 { min[a] } else { max[a] };
+        let (y, z) = (p(1), p(2));
+        [
+            p(0) as f32,
+            (cs * y - sn * z) as f32,
+            (sn * y + cs * z) as f32,
+        ]
+    };
+    for (a, b) in [
+        (0, 1),
+        (2, 3),
+        (4, 5),
+        (6, 7),
+        (0, 2),
+        (1, 3),
+        (4, 6),
+        (5, 7),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
+    ] {
+        out.push(corner(a), corner(b), FIXTURE_TAG);
+    }
 }
 
 /// The vertices and circle or arc centres of the exact bodies of `g`, in
@@ -1458,6 +1464,7 @@ mod tests {
     #[test]
     fn fixtures_are_wire_frames_in_the_setup_frame() {
         use fluut_model::params::Num;
+        use fluut_model::project::Opens;
         let n = Num::float;
         let list = [
             Fixture::Chuck {
@@ -1472,9 +1479,25 @@ mod tests {
             Fixture::Clamp {
                 min: [n(10.0), n(20.0), n(-5.0)],
                 max: [n(20.0), n(30.0), n(5.0)],
+                turns: true,
             },
         ];
-        let l = fixture_lines(&list, (0.0, 100.0), 0.0);
+        let stock = |y: f64, z: f64| Aabb3 {
+            min: Point3::new(0.0, -y, -z),
+            max: Point3::new(100.0, y, z),
+        };
+        // A stock 20 wide and 10 high, on edge at 90 degrees.
+        let held = |deg: f64| Held {
+            at_zero: stock(10.0, 5.0),
+            stock: if deg == 0.0 {
+                stock(10.0, 5.0)
+            } else {
+                stock(5.0, 10.0)
+            },
+            index_deg: deg,
+            axis: true,
+        };
+        let l = fixture_lines(&list, &held(0.0));
         let per_revolved = FIXTURE_SEGMENTS * 2 + FIXTURE_RIBS;
         assert_eq!(l.segment_count(), 2 * per_revolved + 12);
         assert!(l.tag.iter().all(|t| *t == FIXTURE_TAG));
@@ -1492,12 +1515,40 @@ mod tests {
         assert!((r - 2.0).abs() < 1e-4, "{r}");
         // The clamp turns with the index angle: 90 degrees takes its
         // y 20..30 to z -30..-20 (and z -5..5 to y 5..-5).
-        let l = fixture_lines(&list[2..], (0.0, 100.0), 90.0);
+        let l = fixture_lines(&list[2..], &held(90.0));
         let b = Bounds::of(&l.points);
         assert!((b.min[1] + 5.0).abs() < 1e-4 && (b.max[1] - 5.0).abs() < 1e-4);
         assert!((b.min[2] - 20.0).abs() < 1e-4 && (b.max[2] - 30.0).abs() < 1e-4);
+        // One that does not turn stays where it is; without an axis only
+        // the clamp is left.
+        let mut still = list[2].clone();
+        if let Fixture::Clamp { turns, .. } = &mut still {
+            *turns = false;
+        }
+        let l = fixture_lines(&[still], &held(90.0));
+        assert_eq!(Bounds::of(&l.points).min, [10.0, 20.0, -5.0]);
+        let l = fixture_lines(&list, &Held::flat(stock(10.0, 5.0)));
+        assert_eq!(l.segment_count(), 12);
+        // A vise is two jaws at the sides of the stock as it lies.
+        let vise = |turns| Fixture::Vise {
+            opens: Opens::Y,
+            width: n(60.0),
+            height: n(8.0),
+            thickness: n(15.0),
+            depth: n(2.0),
+            opening: None,
+            turns,
+        };
+        let l = fixture_lines(&[vise(false)], &held(90.0));
+        assert_eq!(l.segment_count(), 24);
+        let b = Bounds::of(&l.points);
+        assert_eq!((b.min, b.max), ([20.0, -20.0, -16.0], [80.0, 20.0, -8.0]));
+        // One that turns goes by the stock at A = 0, y -25..25, z -11..-3.
+        let b = Bounds::of(&fixture_lines(&[vise(true)], &held(90.0)).points);
+        assert!((b.min[1] - 3.0).abs() < 1e-4 && (b.max[1] - 11.0).abs() < 1e-4);
+        assert!((b.min[2] + 25.0).abs() < 1e-4 && (b.max[2] - 25.0).abs() < 1e-4);
         let mut s = SetupScene::default();
-        s.add_fixtures(&list, (0.0, 100.0), 0.0);
+        s.add_fixtures(&list, &held(0.0));
         assert_eq!(s.edges.points.len(), s.edges.tag.len());
         assert!(s.bounds.is_none(), "fixtures stay out of the bounds");
     }

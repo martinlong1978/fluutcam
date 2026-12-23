@@ -335,7 +335,29 @@ fn kind_rules() {
 }
 
 #[test]
-fn fixtures_in_a_three_axis_setup_are_ignored_with_a_warning() {
+fn a_three_axis_setup_takes_clamps_and_vises_but_no_chuck() {
+    let clamp = "{ kind = \"clamp\", min = [0, 0, 0], max = [1, 1, 1] }";
+    let vise =
+        "{ kind = \"vise\", opens = \"X\", width = 9, height = 9, thickness = 9, depth = 9 }";
+    let src = format!(
+        "format = \"fluut.project/1\"
+machine = \"fluut/generic-3axis-router@1\"
+[[setup]]
+id = \"s1\"
+kind = \"three_axis\"
+fixtures = [{clamp}, {vise}]
+"
+    );
+    let p = read(&src).unwrap().project;
+    let r = resolve_setup(&p, "s1").unwrap();
+    assert_eq!(r.fixtures.len(), 2);
+    assert!(
+        r.diagnostics
+            .iter()
+            .all(|d| d.code != "setup.fixtures.ignored"),
+        "{:?}",
+        r.diagnostics
+    );
     let src = "format = \"fluut.project/1\"
 machine = \"fluut/generic-3axis-router@1\"
 [[setup]]
