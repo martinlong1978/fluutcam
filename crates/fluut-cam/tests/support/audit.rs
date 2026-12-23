@@ -1,0 +1,407 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A separate measure of whole toolpaths, for any part (#166).
+//!
+//! A part is known by points that are on it by construction. A tool at a
+//! place is a convex shape without a top, so how deep a point is in it is a
+//! distance to a few planes and one rounded edge. The deepest point in the
+//! tool along the whole path is then a lower bound of the deepest cut: a
+//! fault that this measure finds is real, whatever the program thinks. It
+//! uses nothing of the program but the path itself: no drops, no regions, no
+//! sections, no stock and no linking code.
+//!
+//! The stock is a set of upright columns, each a point in XY with the height
+//! that is left on it. Each move takes from a column what the tool reaches
+//! on its way, so what a rapid move goes through is known at each column.
+
+#![allow(dead_code)]
+
+use fluut_cam::Generated;
+use fluut_geom::Point3;
+use fluut_model::tools::{Tool, ToolShape};
+use fluut_path::{FeedRef, Motion, Segment};
+
+/// The cutting part of a tool, without a top.
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    pub r: f64,
+    /// Corner radius; the radius for a ball.
+    pub corner: f64,
+    /// Tip radius, sine and cosine of the half angle.
+    pub cone: Option<(f64, f64, f64)>,
+    /// How far the shape goes below the tip that the path is of.
+    pub low: f64,
+}
+
+impl Shape {
+    pub fn of(t: &Tool) -> Shape {
+        let r = 0.5 * t.diameter;
+        let cone = |half: f64, tip: f64| {
+            let (s, c) = libm::sincos(half.to_radians());
+            Some((0.5 * tip, s, c))
+        };
+        let (corner, cone) = match t.shape {
+            ToolShape::Ball => (r, None),
+            ToolShape::Bull => (t.corner_radius.unwrap(), None),
+            ToolShape::V | ToolShape::Taper => (
+                0.0,
+                cone(t.half_angle_deg.unwrap(), t.tip_diameter.unwrap_or(0.0)),
+            ),
+            ToolShape::Drill => (0.0, cone(0.5 * t.point_angle_deg.unwrap_or(118.0), 0.0)),
+            _ => (0.0, None),
+        };
+        Shape {
+            r,
+            corner,
+            cone,
+            low: 0.0,
+        }
+    }
+
+    /// The tool that must stay clear of the part when `side` is to be left
+    /// on walls and `down` on floors, by a type that goes by levels.
+    pub fn by_levels(self, side: f64, down: f64) -> Shape {
+        Shape {
+            r: self.r + side,
+            corner: if self.corner > 0.0 {
+                (self.corner + side).max(0.0)
+            } else {
+                0.0
+            },
+            low: down,
+            ..self
+        }
+    }
+
+    /// The tool grown by `s` in every direction: what must stay clear when a
+    /// 3-D finishing type leaves that much.
+    pub fn grown(self, s: f64) -> Shape {
+        Shape {
+            r: self.r + s,
+            corner: self.corner + s,
+            low: s,
+            ..self
+        }
+    }
+
+    /// How deep a point is in the tool, `rho` from its axis and `up` above
+    /// its tip: the distance to the tool's surface, below 0 outside. It
+    /// grows with `up` and falls with `rho`.
+    pub fn depth(&self, rho: f64, up: f64) -> f64 {
+        let up = up + self.low;
+        if let Some((tip, s, c)) = self.cone {
+            return (self.r - rho).min(up).min(up * s - (rho - tip) * c);
+        }
+        let (k, core) = (self.corner, self.r - self.corner);
+        if up >= k {
+            if rho <= core {
+                up.min(self.r - rho)
+            } else {
+                self.r - rho
+            }
+        } else if rho <= core {
+            up
+        } else {
+            k - libm::hypot(rho - core, k - up)
+        }
+    }
+}
+
+const CELL: f64 = 1.0;
+
+/// Points in square cells of 1 mm, the highest first.
+#[derive(Clone, Debug)]
+pub struct Cloud {
+    lo: [f64; 2],
+    n: [usize; 2],
+    cells: Vec<Vec<[f64; 3]>>,
+}
+
+impl Cloud {
+    pub fn new(points: &[[f64; 3]]) -> Cloud {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in points {
+            for i in 0..2 {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+        let n = [0, 1].map(|i| ((hi[i] - lo[i]) / CELL) as usize + 1);
+        let mut cells = vec![Vec::new(); n[0] * n[1]];
+        for p in points {
+            let [i, j] = [0, 1].map(|i| (((p[i] - lo[i]) / CELL) as usize).min(n[i] - 1));
+            cells[j * n[0] + i].push(*p);
+        }
+        for c in &mut cells {
+            c.sort_by(|a: &[f64; 3], b| b[2].total_cmp(&a[2]));
+        }
+        Cloud { lo, n, cells }
+    }
+
+    /// Calls `f` with the cells within `r` of `(x, y)` and how far each is.
+    fn near(&self, x: f64, y: f64, r: f64, mut f: impl FnMut(usize, f64)) {
+        let at = [x, y];
+        let mut span = [(0usize, 0usize); 2];
+        for i in 0..2 {
+            let a = (at[i] - r - self.lo[i]) / CELL;
+            let b = (at[i] + r - self.lo[i]) / CELL;
+            if b < 0.0 || a >= self.n[i] as f64 {
+                return;
+            }
+            span[i] = (a.max(0.0) as usize, (b as usize).min(self.n[i] - 1));
+        }
+        for j in span[1].0..=span[1].1 {
+            for i in span[0].0..=span[0].1 {
+                let off = |k: usize, c: usize| {
+                    let a = self.lo[k] + c as f64 * CELL;
+                    (a - at[k]).max(at[k] - a - CELL).max(0.0)
+                };
+                let d = libm::hypot(off(0, i), off(1, j));
+                if d <= r {
+                    f(j * self.n[0] + i, d);
+                }
+            }
+        }
+    }
+
+    /// The point deepest in the tool `s` with its tip at `p`, where it is
+    /// deeper than `than`.
+    pub fn deepest(&self, s: &Shape, p: Point3, than: f64) -> Option<(f64, [f64; 3])> {
+        let mut best = (than, None);
+        self.near(p.x(), p.y(), s.r - than.min(0.0), |c, d| {
+            for q in &self.cells[c] {
+                if s.depth(d, q[2] - p.z()) <= best.0 {
+                    break;
+                }
+                let rho = libm::hypot(q[0] - p.x(), q[1] - p.y());
+                let deep = s.depth(rho, q[2] - p.z());
+                if deep > best.0 {
+                    best = (deep, Some(*q));
+                }
+            }
+        });
+        best.1.map(|q| (best.0, q))
+    }
+
+    /// The highest point within a cylinder of radius `r` about `(x, y)`.
+    pub fn top(&self, x: f64, y: f64, r: f64) -> Option<f64> {
+        let mut top = None::<f64>;
+        self.near(x, y, r, |c, _| {
+            for q in &self.cells[c] {
+                if top.is_some_and(|t| q[2] <= t) {
+                    break;
+                }
+                if libm::hypot(q[0] - x, q[1] - y) <= r {
+                    top = Some(q[2]);
+                }
+            }
+        });
+        top
+    }
+}
+
+/// What is left of a block of stock, on columns `step` apart.
+#[derive(Clone, Debug)]
+pub struct Columns {
+    lo: [f64; 2],
+    n: [usize; 2],
+    step: f64,
+    pub top: Vec<f64>,
+}
+
+impl Columns {
+    pub fn block(min: [f64; 3], max: [f64; 3], step: f64) -> Columns {
+        // Off the round numbers, so that no column is on a wall or a line.
+        let lo = [min[0] + 0.0137, min[1] + 0.0171];
+        let n = [0, 1].map(|i| ((max[i] - lo[i]) / step) as usize + 1);
+        Columns {
+            lo,
+            n,
+            step,
+            top: vec![max[2]; n[0] * n[1]],
+        }
+    }
+
+    pub fn at(&self, k: usize) -> [f64; 2] {
+        [
+            self.lo[0] + (k % self.n[0]) as f64 * self.step,
+            self.lo[1] + (k / self.n[0]) as f64 * self.step,
+        ]
+    }
+
+    fn near(&self, a: Point3, b: Point3, r: f64, mut f: impl FnMut(usize)) {
+        let mut span = [(0usize, 0usize); 2];
+        for (i, (p, q)) in [(a.x(), b.x()), (a.y(), b.y())].into_iter().enumerate() {
+            let lo = ((p.min(q) - r - self.lo[i]) / self.step).ceil();
+            let hi = ((p.max(q) + r - self.lo[i]) / self.step).floor();
+            if hi < 0.0 || lo >= self.n[i] as f64 {
+                return;
+            }
+            span[i] = (lo.max(0.0) as usize, (hi as usize).min(self.n[i] - 1));
+        }
+        for j in span[1].0..=span[1].1 {
+            for i in span[0].0..=span[0].1 {
+                f(j * self.n[0] + i);
+            }
+        }
+    }
+
+    /// How deep the tool goes into the stock on its way from `a` to `b`, and
+    /// at which column; the move then takes it away.
+    fn sweep(&mut self, s: &Shape, a: Point3, b: Point3) -> (f64, [f64; 2]) {
+        let mut worst = (f64::NEG_INFINITY, [0.0; 2]);
+        let d = b - a;
+        let flat = d.x() * d.x() + d.y() * d.y();
+        let mut hit = Vec::new();
+        self.near(a, b, s.r, |k| hit.push(k));
+        for k in hit {
+            let c = self.at(k);
+            let top = self.top[k];
+            if top <= a.z().min(b.z()) {
+                continue;
+            }
+            // Where the axis passes nearest, and the ends.
+            let t = if flat > 0.0 {
+                (((c[0] - a.x()) * d.x() + (c[1] - a.y()) * d.y()) / flat).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let mut left = top;
+            for t in [0.0, t, 1.0] {
+                let p = a.lerp(b, t);
+                let rho = libm::hypot(c[0] - p.x(), c[1] - p.y());
+                let deep = s.depth(rho, top - p.z());
+                if deep > worst.0 {
+                    worst = (deep, c);
+                }
+                if rho < s.r {
+                    left = left.min(p.z() + under(s, rho));
+                }
+            }
+            self.top[k] = left;
+        }
+        worst
+    }
+}
+
+/// The height of the tool's lower side above its tip, `rho` from the axis.
+fn under(s: &Shape, rho: f64) -> f64 {
+    if let Some((tip, sin, cos)) = s.cone {
+        return ((rho - tip) * cos / sin).max(0.0);
+    }
+    let e = (rho - (s.r - s.corner)).max(0.0);
+    s.corner - (s.corner * s.corner - e * e).max(0.0).sqrt()
+}
+
+/// The worst of one kind of move.
+#[derive(Clone, Copy, Debug)]
+pub struct Worst {
+    pub deep: f64,
+    pub motion: Motion,
+    /// The tip of the tool.
+    pub tip: [f64; 3],
+    /// The point of the part, or the column of the stock.
+    pub at: [f64; 3],
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    /// The deepest cut into the part, for each kind of move that goes in.
+    pub part: Vec<Worst>,
+    /// The deepest that a rapid move goes into what is left of the stock.
+    pub rapid: Option<Worst>,
+    /// The deepest that a link in the feed goes into it.
+    pub link: Option<Worst>,
+}
+
+impl Report {
+    pub fn deepest(&self) -> Option<Worst> {
+        (self.part.iter().copied()).max_by(|a, b| a.deep.total_cmp(&b.deep))
+    }
+}
+
+/// The longest step along a move, mm.
+const STEP: f64 = 0.1;
+
+/// Follows the whole path of `res`. A place where the part is more than
+/// `allowed` in the tool `grown` counts as a cut into the part. `stock` is
+/// what the tool `s` meets, and is cut as the path goes on.
+pub fn follow(
+    res: &Generated,
+    s: &Shape,
+    grown: &Shape,
+    part: &Cloud,
+    allowed: f64,
+    mut stock: Option<&mut Columns>,
+) -> Report {
+    let mut out = Report::default();
+    let mut look = |p: Point3, m: Motion| {
+        let i = out.part.iter().position(|w| w.motion == m);
+        let than = i.map_or(allowed, |i| out.part[i].deep);
+        // What is to be left is no matter to a tool that does not cut.
+        let away = matches!(m, Motion::Rapid | Motion::Retract);
+        let tool = if away { s } else { grown };
+        if let Some((deep, at)) = part.deepest(tool, p, than) {
+            let w = Worst {
+                deep,
+                motion: m,
+                tip: [p.x(), p.y(), p.z()],
+                at,
+            };
+            match i {
+                Some(i) => out.part[i] = w,
+                None => out.part.push(w),
+            }
+        }
+    };
+    let mut rapid = None::<Worst>;
+    let mut link = None::<Worst>;
+    for seg in res.result.segments() {
+        // A cycle goes straight down and up again.
+        if let Segment::Cycle { at, cycle, .. } = seg {
+            let p = at.xyz;
+            let low = Point3::new(p.x(), p.y(), cycle.depth_z);
+            look(low, Motion::Plunge);
+            if let Some(c) = stock.as_deref_mut() {
+                c.sweep(s, p, low);
+            }
+            continue;
+        }
+        let Some(info) = seg.motion() else { continue };
+        for l in fluut_path::linearize(seg, 1e-3) {
+            let (a, b) = (l.start().unwrap().xyz, l.end().unwrap().xyz);
+            let n = (a.distance(b) / STEP).ceil().max(1.0) as usize;
+            // Straight up or down, and level over nothing, is quick to see.
+            for k in 0..=n {
+                look(a.lerp(b, k as f64 / n as f64), info.motion);
+            }
+            let Some(c) = stock.as_deref_mut() else {
+                continue;
+            };
+            let parts = if a.z() == b.z() { 1 } else { n };
+            for k in 0..parts {
+                let at = |k: usize| a.lerp(b, k as f64 / parts as f64);
+                let (deep, col) = c.sweep(s, at(k), at(k + 1));
+                let w = Worst {
+                    deep,
+                    motion: info.motion,
+                    tip: [at(k + 1).x(), at(k + 1).y(), at(k + 1).z()],
+                    at: [col[0], col[1], f64::NAN],
+                };
+                let slot = if info.feed == FeedRef::Rapid {
+                    &mut rapid
+                } else if info.motion == Motion::Link {
+                    &mut link
+                } else {
+                    continue;
+                };
+                if slot.is_none_or(|x| x.deep < deep) {
+                    *slot = Some(w);
+                }
+            }
+        }
+    }
+    out.rapid = rapid;
+    out.link = link;
+    out
+}

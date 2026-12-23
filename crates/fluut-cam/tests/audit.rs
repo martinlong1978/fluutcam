@@ -1,0 +1,894 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Every toolpath type against parts that are known by construction, along
+//! the whole path (#166). See [`support::audit`] for the measure.
+//!
+//! `AUDIT_CASES=<n>` sets the number of parts of each test, `AUDIT_SEED=<n>`
+//! the first of them, and `AUDIT_ONLY=<text>` runs only the toolpaths whose
+//! description has that text.
+
+mod support;
+
+use fluut_cam::geometry::SetupGeometry;
+use fluut_cam::stock::{LayeredStock, Sweep};
+use fluut_cam::{Generated, StrategyInput, calculate};
+use fluut_geom::Affine;
+use fluut_model::params::PValue;
+use fluut_model::project::{SetupKind, Toolpath};
+use fluut_model::tools::{Tool, ToolLibrary};
+use rayon::prelude::*;
+use std::collections::BTreeMap;
+use support::audit::{Cloud, Columns, Report, Shape, follow};
+use support::cam::{Stock, codes, tool, tp};
+use support::parts::{Known, Rng, bodies, mesh_blocks, plate, terrain};
+
+fn var(n: &str) -> Option<u64> {
+    std::env::var(n).ok().map(|v| v.parse().unwrap())
+}
+
+/// One toolpath to try on a part.
+struct Try {
+    what: String,
+    tp: Toolpath,
+    tool: Tool,
+    /// What must stay clear of the part.
+    keep: Shape,
+    tol: f64,
+}
+
+fn calc(
+    g: &SetupGeometry,
+    t: &Try,
+    s: Stock,
+    in_process: Option<&LayeredStock>,
+) -> Result<Generated, Vec<String>> {
+    let input = StrategyInput {
+        toolpath: &t.tp,
+        geometry: g,
+        tool: &t.tool,
+        material: Some("MDF"),
+        setup_kind: SetupKind::ThreeAxis,
+        env: s.env(),
+        stock: Some(s.aabb()),
+        to_work: Affine::identity(),
+        machine: None,
+        post: None,
+        in_process,
+        rotary: None,
+        monitor: None,
+    };
+    calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
+}
+
+/// A tool of one of `shapes`, `lo` to `hi` in diameter, and its description.
+fn random_tool(rng: &mut Rng, shapes: &[&str], lo: f64, hi: f64) -> (Tool, String) {
+    let shape = rng.of(shapes);
+    let d = rng.size(lo, hi);
+    let own = match shape {
+        "bull" => format!("corner_radius = {:.3}", rng.at(0.05, 0.48) * d),
+        "v" | "taper" => format!(
+            "half_angle_deg = {:.1}\ntip_diameter = {:.3}",
+            if shape == "v" {
+                rng.of(&[15.0, 30.0, 45.0, 60.0])
+            } else {
+                rng.at(2.0, 10.0)
+            },
+            rng.of(&[0.0, 0.1, 0.3]) * d
+        ),
+        _ => String::new(),
+    };
+    let text = format!("shape = \"{shape}\"\ndiameter = {d}\n{own}\nflute_length = 80");
+    (made(&text), text.replace('\n', "; "))
+}
+
+/// The tool of the lines `text`.
+fn made(text: &str) -> Tool {
+    let lib = format!(
+        "format = \"fluut.tools/1\"\nid = \"lib\"\n[[tool]]\nid = \"t\"\n{text}\n\
+         [[tool.preset]]\nmaterial = \"MDF\"\nrpm = 10000\nfeed = 1000\nplunge = 300\n\
+         stepover = 1\nstep_down = 3\n"
+    );
+    ToolLibrary::parse(&lib).unwrap().0.tools.remove(0)
+}
+
+/// What a test found, by the kind of fault, worst first.
+#[derive(Default)]
+struct Found {
+    paths: usize,
+    refused: BTreeMap<String, usize>,
+    told: BTreeMap<String, usize>,
+    bad: Vec<(f64, String)>,
+}
+
+impl Found {
+    fn add(&mut self, o: Found) {
+        self.paths += o.paths;
+        for (k, n) in o.refused {
+            *self.refused.entry(k).or_default() += n;
+        }
+        for (k, n) in o.told {
+            *self.told.entry(k).or_default() += n;
+        }
+        self.bad.extend(o.bad);
+    }
+
+    fn end(mut self, name: &str) {
+        self.bad.sort_by(|a, b| b.0.total_cmp(&a.0));
+        eprintln!(
+            "{name}: {} toolpaths, {} faults; refused {:?}; told {:?}",
+            self.paths,
+            self.bad.len(),
+            self.refused,
+            self.told
+        );
+        let list: Vec<&str> = self.bad.iter().take(40).map(|b| b.1.as_str()).collect();
+        assert!(list.is_empty(), "{name}:\n{}", list.join("\n"));
+    }
+}
+
+/// Material that a rapid move may touch, mm: the columns are taken away in
+/// steps.
+const TOUCH: f64 = 0.02;
+
+fn judge(part: &Cloud, stock: Stock, t: &Try, r: &Generated) -> Report {
+    let s = Shape::of(&t.tool);
+    let mut left = Columns::block(stock.min, stock.max, 0.31);
+    follow(r, &s, &t.keep, part, t.tol, Some(&mut left))
+}
+
+fn check(k: &Known, cloud: &Cloud, stock: Stock, head: &str, t: &Try) -> Found {
+    let mut f = Found::default();
+    let run = std::panic::AssertUnwindSafe(|| calc(&k.geometry, t, stock, None));
+    let r = match std::panic::catch_unwind(run) {
+        Ok(Ok(r)) => r,
+        Err(_) => {
+            f.bad.push((999.0, format!("a panic: {head}, {}", t.what)));
+            return f;
+        }
+        Ok(Err(e)) => {
+            *f.refused.entry(e.join(",")).or_default() += 1;
+            return f;
+        }
+    };
+    f.paths = 1;
+    let told = codes(&r);
+    for c in &told {
+        *f.told.entry(c.clone()).or_default() += 1;
+    }
+    let rep = judge(cloud, stock, t, &r);
+    for w in &rep.part {
+        f.bad.push((
+            w.deep,
+            format!(
+                "{:.4} in the part on a {:?}, tip {:.3?}, at {:.3?}: {head}, {}; told {told:?}",
+                w.deep, w.motion, w.tip, w.at, t.what
+            ),
+        ));
+    }
+    if let Some(w) = rep.rapid.filter(|w| w.deep > TOUCH) {
+        f.bad.push((
+            w.deep,
+            format!(
+                "{:.4} in the stock on a rapid {:?}, tip {:.3?}, at {:.3?}: {head}, {}; told {told:?}",
+                w.deep, w.motion, w.tip, w.at, t.what
+            ),
+        ));
+    }
+    f
+}
+
+/// Runs `cases` parts, each with the toolpaths that `of` makes for it.
+fn run_all(
+    name: &str,
+    cases: u64,
+    part: impl Fn(&mut Rng) -> Known + Sync,
+    of: impl Fn(&mut Rng, &Known, Stock) -> Vec<Try> + Sync,
+) {
+    let cases = var("AUDIT_CASES").unwrap_or(cases);
+    let seed = var("AUDIT_SEED").unwrap_or(1);
+    let only = std::env::var("AUDIT_ONLY").unwrap_or_default();
+    let all: Vec<Found> = (seed..seed + cases)
+        .into_par_iter()
+        .map(|case| {
+            let mut rng = Rng::new(case);
+            let k = part(&mut rng);
+            let cloud = k.cloud();
+            let (lo, hi) = k.bounds();
+            let more = rng.of(&[0.0, 1.0, 4.0]);
+            let up = rng.of(&[0.0, 0.0, 1.5]);
+            let stock = Stock::new(
+                [lo[0] - more, lo[1] - more, lo[2]],
+                [hi[0] + more, hi[1] + more, hi[2] + up],
+            )
+            .model(lo[2], hi[2]);
+            let head = format!("case {case}, {}", k.name);
+            let mut f = Found::default();
+            for t in of(&mut rng, &k, stock) {
+                if !format!("{head} {}", t.what).contains(&only) {
+                    continue;
+                }
+                let one = check(&k, &cloud, stock, &head, &t);
+                // At once: a long run may be stopped.
+                one.bad.iter().for_each(|b| eprintln!("FAULT {}", b.1));
+                f.add(one);
+            }
+            f
+        })
+        .collect();
+    let mut f = Found::default();
+    for x in all {
+        f.add(x);
+    }
+    f.end(name);
+}
+
+fn lead(rng: &mut Rng, d: f64) -> String {
+    match rng.pick(3) {
+        0 => "{ kind = \"none\" }".into(),
+        1 => format!(
+            "{{ kind = \"arc\", radius = {:.3}, length = {:.3} }}",
+            rng.at(0.1, 1.2) * d,
+            rng.of(&[0.0, 0.5, 1.0]) * d
+        ),
+        _ => format!(
+            "{{ kind = \"linear\", length = {:.3} }}",
+            rng.at(0.1, 2.0) * d
+        ),
+    }
+}
+
+/// The linking group, with leads now and then and a ramp of `ramps`.
+fn linking(rng: &mut Rng, d: f64, ramps: &[&str]) -> String {
+    let mut s = format!(
+        "[linking]\nretract = \"{}\"\nsafety_distance = {}\n",
+        rng.of(&["full", "minimum", "stay_down"]),
+        rng.of(&["1", "0.2", "3"])
+    );
+    if rng.chance(0.4) {
+        let (i, o) = (lead(rng, d), lead(rng, d));
+        s += &format!("lead_in = {i}\nlead_out = {o}\n");
+    }
+    if !ramps.is_empty() {
+        s += &format!(
+            "ramp = {{ kind = \"{}\", angle_deg = {:.2}, radius = {:.3} }}\n",
+            rng.of(ramps),
+            rng.of(&[1.0, 3.0, 10.0, 45.0]),
+            rng.at(0.1, 1.5) * d
+        );
+    }
+    s
+}
+
+fn rough(rng: &mut Rng, kind: &str) -> Try {
+    let tl = if kind == "pocket_3d" {
+        rng.of(&["f6", "f3", "b6", "r6", "b2", "f20", "b12"])
+    } else {
+        rng.of(&["f6", "f3", "f20", "r6"])
+    };
+    let t = tool(tl);
+    let d = t.diameter;
+    let side = rng.of(&[0.0, 0.0, 0.3, 1.0]);
+    let down = if rng.chance(0.3) { 0.0 } else { side };
+    let tol = rng.of(&[0.01, 0.01, 0.05]);
+    let mut p = format!(
+        "[passes]\nmachining_tolerance = {tol}\nstep_down = {:.3}\nstock_to_leave = {side}\n\
+         stock_to_leave_axial = {down}\ndirection = \"{}\"\nflat_detection = {}\n",
+        rng.size(1.5, 9.0),
+        rng.of(&["climb", "conventional"]),
+        rng.chance(0.7)
+    );
+    if kind == "pocket_3d" {
+        p += &format!(
+            "stepover = {:.3}\npattern = \"{}\"\npass_angle_deg = {:.1}\noffset_order = \"{}\"\n",
+            rng.at(0.2, 0.9) * d,
+            rng.of(&["offset", "raster"]),
+            rng.of(&[0.0, 45.0, 90.0, 27.3]),
+            rng.of(&["inside_out", "outside_in"]),
+        );
+    } else {
+        p += &format!("optimal_load = {:.3}\n", rng.at(0.1, 0.45) * d);
+        if rng.chance(0.4) {
+            p += &format!("fine_step_down = {:.3}\n", rng.at(0.5, 1.4));
+        }
+    }
+    let ramps: &[&str] = if kind == "pocket_3d" {
+        &["plunge", "zigzag", "helix", "profile"]
+    } else {
+        &["plunge", "helix"]
+    };
+    let l = linking(rng, d, ramps);
+    let order = rng.of(&["by_level", "by_area"]);
+    let groups = format!("{p}{l}order = \"{order}\"\n");
+    let keep = Shape::of(&t).by_levels(side, down);
+    Try {
+        what: format!("{kind} {tl} {}", groups.replace('\n', "; ")),
+        tp: tp(kind, tl, &groups),
+        tool: t,
+        keep,
+        tol: tol + 2e-3,
+    }
+}
+
+#[test]
+fn pocket_3d_on_plates() {
+    run_all(
+        "3D pocket on plates",
+        2,
+        |r| plate(r, 0.5),
+        |r, _, _| (0..2).map(|_| rough(r, "pocket_3d")).collect(),
+    );
+}
+
+#[test]
+fn pocket_3d_on_terrain() {
+    run_all(
+        "3D pocket on terrain",
+        2,
+        |r| {
+            let n = 10 + r.pick(20);
+            terrain(r, n, 20, 1.5, 0.3)
+        },
+        |r, _, _| (0..2).map(|_| rough(r, "pocket_3d")).collect(),
+    );
+}
+
+#[test]
+fn pocket_3d_on_mesh_blocks() {
+    run_all(
+        "3D pocket on a mesh of blocks",
+        2,
+        |r| mesh_blocks(r, 0.3),
+        |r, _, _| (0..2).map(|_| rough(r, "pocket_3d")).collect(),
+    );
+}
+
+/// Any part, turned any way: walls lean and hang over.
+fn leaning(r: &mut Rng) -> Known {
+    let k = match r.pick(3) {
+        0 => plate(r, 0.25),
+        1 => bodies(r, 0.25),
+        _ => mesh_blocks(r, 0.3),
+    };
+    let axis = r.of(&[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.3, 0.8, 0.5]]);
+    let deg = r.of(&[180.0, 90.0, 30.0, 45.0, 7.0, 113.7]);
+    k.moved(axis, deg)
+}
+
+#[test]
+fn pocket_3d_on_leaning_parts() {
+    run_all("3D pocket on leaning parts", 2, leaning, |r, _, _| {
+        (0..2).map(|_| rough(r, "pocket_3d")).collect()
+    });
+}
+
+fn optimised(r: &mut Rng) -> Vec<Try> {
+    vec![rough(r, "optimised_load_3d")]
+}
+
+#[test]
+fn optimised_load_3d_on_plates() {
+    run_all(
+        "3D optimised load on plates",
+        1,
+        |r| plate(r, 0.5),
+        |r, _, _| optimised(r),
+    );
+}
+
+#[test]
+fn optimised_load_3d_on_bodies() {
+    run_all(
+        "3D optimised load on bodies",
+        1,
+        |r| bodies(r, 0.25),
+        |r, _, _| optimised(r),
+    );
+}
+
+#[test]
+fn optimised_load_3d_on_leaning_parts() {
+    run_all(
+        "3D optimised load on leaning parts",
+        1,
+        leaning,
+        |r, _, _| optimised(r),
+    );
+}
+
+#[test]
+fn pocket_3d_on_bodies() {
+    run_all(
+        "3D pocket on bodies",
+        2,
+        |r| bodies(r, 0.25),
+        |r, _, _| (0..2).map(|_| rough(r, "pocket_3d")).collect(),
+    );
+}
+
+/// Parameters of the 2-D types that clear an area.
+fn clearing(rng: &mut Rng, kind: &str, geo: &str) -> Try {
+    let shapes: &[&str] = if kind == "pocket_2d" {
+        &["flat", "ball", "bull"]
+    } else {
+        &["flat", "bull"]
+    };
+    let (tool, about) = random_tool(rng, shapes, 0.8, 8.0);
+    let d = tool.diameter;
+    let side = rng.of(&[0.0, 0.0, 0.2, 0.7]);
+    let down = rng.of(&[0.0, 0.1]);
+    let mut p = format!(
+        "[passes]\nstep_down = {:.3}\nstock_to_leave = {side}\nstock_to_leave_axial = {down}\n\
+         direction = \"{}\"\n",
+        rng.size(1.5, 9.0),
+        rng.of(&["climb", "conventional"]),
+    );
+    if kind == "pocket_2d" {
+        p += &format!(
+            "stepover = {:.3}\npattern = \"{}\"\npass_angle_deg = {:.1}\noffset_order = \"{}\"\n",
+            rng.at(0.2, 0.95) * d,
+            rng.of(&["offset", "raster"]),
+            rng.of(&[0.0, 45.0, 90.0, 27.3]),
+            rng.of(&["inside_out", "outside_in"]),
+        );
+    } else {
+        p += &format!("optimal_load = {:.3}\n", rng.at(0.1, 0.45) * d);
+    }
+    let ramps: &[&str] = if kind == "pocket_2d" {
+        &["plunge", "zigzag", "helix", "profile"]
+    } else {
+        &["plunge", "helix"]
+    };
+    let l = linking(rng, d, ramps);
+    let order = rng.of(&["by_level", "by_area"]);
+    let groups = format!("[geometry]\n{geo}{p}{l}order = \"{order}\"\n");
+    Try {
+        what: format!("{kind} {about} {}", groups.replace('\n', "; ")),
+        tp: tp(kind, "t", &groups),
+        keep: Shape::of(&tool).by_levels(side, down),
+        tool,
+        tol: 0.012,
+    }
+}
+
+fn floor(rng: &mut Rng, k: &Known) -> String {
+    let f = &k.flats[rng.pick(k.flats.len())];
+    format!("drive_faces = [{{ face = \"{}\" }}]\n", f.0)
+}
+
+#[test]
+fn pocket_2d_on_plates() {
+    run_all(
+        "2D pocket",
+        6,
+        |r| plate(r, 0.5),
+        |r, k, _| {
+            (0..4)
+                .map(|_| {
+                    let f = floor(r, k);
+                    clearing(r, "pocket_2d", &f)
+                })
+                .collect()
+        },
+    );
+}
+
+#[test]
+fn optimised_load_2d_on_plates() {
+    run_all(
+        "2D optimised load",
+        3,
+        |r| plate(r, 0.5),
+        |r, k, _| {
+            (0..2)
+                .map(|_| {
+                    let f = floor(r, k);
+                    clearing(r, "optimised_load_2d", &f)
+                })
+                .collect()
+        },
+    );
+}
+
+/// 2D contour round one boss, or the inside of one pocket.
+fn contour_2d(rng: &mut Rng, k: &Known) -> Try {
+    let w = &k.walls[rng.pick(k.walls.len())];
+    let (tool, about) = random_tool(rng, &["flat", "ball", "bull"], 0.8, 8.0);
+    let d = tool.diameter;
+    let side = rng.of(&[0.0, 0.0, 0.2, 0.7]);
+    let down = rng.of(&[0.0, 0.1]);
+    let faces: Vec<String> = (w.faces.iter())
+        .map(|f| format!("{{ face = \"{f}\" }}"))
+        .collect();
+    let mut p = format!(
+        "[geometry]\ndrive_faces = [{}]\n[passes]\nside = \"{}\"\nstep_down = {:.3}\n\
+         stock_to_leave = {side}\nstock_to_leave_axial = {down}\ndirection = \"{}\"\n\
+         finishing_pass_count = {}\nfinishing_stepover = {:.3}\nfinish_every_level = {}\n\
+         spring_pass_count = {}\n",
+        faces.join(", "),
+        if w.pocket { "inside" } else { "outside" },
+        rng.size(1.5, 9.0),
+        rng.of(&["climb", "conventional"]),
+        rng.of(&[0, 0, 1, 2]),
+        rng.at(0.05, 0.3) * d,
+        rng.chance(0.5),
+        rng.of(&[0, 0, 1])
+    );
+    if rng.chance(0.4) {
+        p += &format!(
+            "tabs = {{ mode = \"count\", count = {}, width = {:.2}, height = {:.2}, ramp_angle_deg = {:.1} }}\n",
+            1 + rng.pick(5),
+            rng.at(0.5, 8.0),
+            rng.at(0.3, 4.0),
+            rng.of(&[20.0, 45.0, 90.0])
+        );
+    }
+    let l = linking(rng, d, &["plunge", "profile"]);
+    let order = rng.of(&["by_level", "by_area"]);
+    let groups = format!("{p}{l}order = \"{order}\"\n");
+    Try {
+        what: format!("contour_2d {about} {}", groups.replace('\n', "; ")),
+        tp: tp("contour_2d", "t", &groups),
+        keep: Shape::of(&tool).by_levels(side, down),
+        tool,
+        tol: 0.012,
+    }
+}
+
+#[test]
+fn contour_2d_on_plates() {
+    run_all(
+        "2D contour",
+        6,
+        |r| plate(r, 0.5),
+        |r, k, _| (0..6).map(|_| contour_2d(r, k)).collect(),
+    );
+}
+
+#[test]
+fn bore_on_plates() {
+    run_all(
+        "Bore",
+        6,
+        |r| plate(r, 0.5),
+        |r, k, _| {
+            let round: Vec<_> = k.walls.iter().filter(|w| w.round.is_some()).collect();
+            if round.is_empty() {
+                return vec![];
+            }
+            (0..4)
+                .map(|_| {
+                    let w = round[r.pick(round.len())];
+                    let faces: Vec<String> = (w.faces.iter())
+                        .map(|f| format!("{{ face = \"{f}\" }}"))
+                        .collect();
+                    let hi = (1.6 * w.round.unwrap()).clamp(0.9, 8.0);
+                    let (tool, about) = random_tool(r, &["flat", "ball", "bull"], 0.8, hi);
+                    let d = tool.diameter;
+                    let side = r.of(&[0.0, 0.0, 0.2]);
+                    let l = linking(r, d, &[]);
+                    let groups = format!(
+                        "[geometry]\ndrive_faces = [{}]\n[passes]\npitch = {:.3}\n\
+                         direction = \"{}\"\nfinishing_pass = {}\nbottom_circle = {}\n\
+                         stock_to_leave = {side}\n{l}",
+                        faces.join(", "),
+                        r.at(0.1, 2.0),
+                        r.of(&["climb", "conventional"]),
+                        r.chance(0.5),
+                        r.chance(0.5)
+                    );
+                    Try {
+                        what: format!("bore {about} {}", groups.replace('\n', "; ")),
+                        tp: tp("bore", "t", &groups),
+                        keep: Shape::of(&tool).by_levels(side, side),
+                        tool,
+                        tol: 0.012,
+                    }
+                })
+                .collect()
+        },
+    );
+}
+
+#[test]
+fn drill_on_plates() {
+    run_all(
+        "Drill",
+        6,
+        |r| plate(r, 0.5),
+        |r, k, _| {
+            let round: Vec<_> = (k.walls.iter())
+                .filter(|w| w.pocket && w.round.is_some())
+                .collect();
+            if round.is_empty() {
+                return vec![];
+            }
+            (0..4)
+                .map(|_| {
+                    let w = round[r.pick(round.len())];
+                    let all = r.chance(0.5);
+                    let geo = if all {
+                        "hole_diameter = { min = 0.1, max = 100 }".to_string()
+                    } else {
+                        format!(
+                            "drive_faces = [{{ face = \"{}\" }}, {{ face = \"{}\" }}]",
+                            w.faces[0], w.faces[1]
+                        )
+                    };
+                    let least = (round.iter())
+                        .map(|w| w.round.unwrap())
+                        .fold(f64::INFINITY, f64::min);
+                    let d = 2.0 * if all { least } else { w.round.unwrap() };
+                    let text = format!("shape = \"drill\"\ndiameter = {d}\nflute_length = 80");
+                    let tool = made(&text);
+                    let cycle = r.of(&["drill", "peck", "chip_break", "ream", "dwell"]);
+                    let groups = format!(
+                        "[geometry]\n{geo}\n[passes]\ncycle = \"{cycle}\"\n\
+                         retract_mode = \"{}\"\nhole_order = \"{}\"\n",
+                        r.of(&["retract", "feed"]),
+                        r.of(&["shortest", "selection"]),
+                    );
+                    Try {
+                        what: format!("drill Ø{d} {}", groups.replace('\n', "; ")),
+                        tp: tp("drill", "t", &groups),
+                        keep: Shape::of(&tool),
+                        tool,
+                        tol: 0.012,
+                    }
+                })
+                .collect()
+        },
+    );
+}
+
+#[test]
+fn face_on_any_part() {
+    run_all(
+        "Face",
+        6,
+        |r| {
+            if r.chance(0.5) {
+                plate(r, 0.5)
+            } else {
+                leaning(r)
+            }
+        },
+        |r, _, _| {
+            (0..3)
+                .map(|_| {
+                    let (tool, about) = random_tool(r, &["flat", "bull"], 2.0, 20.0);
+                    let l = linking(r, tool.diameter, &[]);
+                    let down = r.of(&[0.0, 0.3]);
+                    let groups = format!(
+                        "[passes]\nstepover = {:.3}\ndirection = \"{}\"\npass_angle_deg = {:.1}\n\
+                         step_down = {:.2}\nstock_to_leave_axial = {down}\n{l}",
+                        r.at(0.3, 0.9) * tool.diameter,
+                        r.of(&["zigzag", "climb", "conventional"]),
+                        r.of(&[0.0, 90.0, 33.0]),
+                        r.at(0.3, 2.0)
+                    );
+                    Try {
+                        what: format!("face {about} {}", groups.replace('\n', "; ")),
+                        tp: tp("face", "t", &groups),
+                        keep: Shape::of(&tool).by_levels(0.0, down),
+                        tool,
+                        tol: 0.012,
+                    }
+                })
+                .collect()
+        },
+    );
+}
+
+/// One of the 3-D finishing types.
+fn finishing(rng: &mut Rng, kind: &str) -> Try {
+    let shapes: &[&str] = match kind {
+        "horizontal" => &["flat", "ball", "bull"],
+        _ => &["flat", "ball", "bull", "v", "taper"],
+    };
+    let (tool, about) = random_tool(rng, shapes, 0.8, 12.0);
+    let d = tool.diameter;
+    let s = if tool.corner_radius() > 0.0 {
+        rng.of(&[0.0, 0.0, 0.3])
+    } else {
+        0.0
+    };
+    let step = rng.at(1.0, 3.0);
+    let two = |r: &mut Rng| r.of(&["climb", "conventional"]);
+    let three = |r: &mut Rng| r.of(&["zigzag", "climb", "conventional"]);
+    let angle = rng.of(&[0.0, 90.0, 37.0]);
+    let slopes = if rng.chance(0.3) {
+        let a = rng.at(0.0, 60.0);
+        format!(
+            "min_slope_deg = {a:.1}\nmax_slope_deg = {:.1}\n",
+            rng.at(a + 5.0, 90.0)
+        )
+    } else {
+        String::new()
+    };
+    let p = match kind {
+        "parallel" => format!(
+            "stepover = {step:.3}\npass_angle_deg = {angle}\ndirection = \"{}\"\n{slopes}",
+            three(rng)
+        ),
+        "contour" => format!(
+            "step_down = {step:.3}\ndirection = \"{}\"\n{slopes}",
+            two(rng)
+        ),
+        "scallop" => format!(
+            "stepover = {step:.3}\ndirection = \"{}\"\ncut_direction = \"{}\"\ncontinuous = {}\n",
+            rng.of(&["outside_in", "inside_out"]),
+            two(rng),
+            rng.chance(0.4)
+        ),
+        "spiral" => format!(
+            "stepover = {step:.3}\ndirection = \"{}\"\nrotation = \"{}\"\nmachine_corners = {}\n",
+            rng.of(&["outside_in", "inside_out"]),
+            rng.of(&["cw", "ccw"]),
+            rng.chance(0.5)
+        ),
+        "steep_and_shallow" => format!(
+            "threshold_deg = {:.1}\noverlap = {:.2}\nregion_order = \"{}\"\n\
+             steep = {{ step_down = {step:.3}, direction = \"{}\" }}\n\
+             shallow = {{ pattern = \"{}\", stepover = {:.3}, pass_angle_deg = {angle} }}\n",
+            rng.at(20.0, 70.0),
+            rng.at(0.0, 2.0),
+            rng.of(&["steep_first", "shallow_first"]),
+            two(rng),
+            rng.of(&["parallel", "scallop"]),
+            rng.at(1.0, 3.0)
+        ),
+        _ => format!(
+            "stepover = {:.3}\npattern = \"{}\"\npass_angle_deg = {angle}\ndirection = \"{}\"\n",
+            rng.at(0.2, 0.8) * d,
+            rng.of(&["offset", "raster"]),
+            two(rng)
+        ),
+    };
+    let mut l = linking(rng, d, &[]);
+    if rng.chance(0.4) {
+        l += "transitions = \"smooth\"\n";
+    }
+    let groups = format!("[passes]\nstock_to_leave = {s}\n{p}{l}");
+    let shape = Shape::of(&tool);
+    Try {
+        what: format!("{kind} {about} {}", groups.replace('\n', "; ")),
+        tp: tp(kind, "t", &groups),
+        keep: if kind == "horizontal" {
+            shape.by_levels(s, s)
+        } else {
+            shape.grown(s)
+        },
+        tool,
+        tol: 0.012,
+    }
+}
+
+const FINISHING: [&str; 6] = [
+    "parallel",
+    "contour",
+    "scallop",
+    "spiral",
+    "steep_and_shallow",
+    "horizontal",
+];
+
+fn finish_on(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
+    run_all(name, cases, part, |r, _, _| {
+        FINISHING.map(|k| finishing(r, k)).into()
+    });
+}
+
+#[test]
+fn finishing_on_plates() {
+    finish_on("finishing on plates", 1, |r| plate(r, 0.5));
+}
+
+#[test]
+fn finishing_on_bodies() {
+    finish_on("finishing on bodies", 1, |r| bodies(r, 0.25));
+}
+
+#[test]
+fn finishing_on_leaning_parts() {
+    finish_on("finishing on leaning parts", 1, leaning);
+}
+
+#[test]
+fn finishing_on_mesh_blocks() {
+    finish_on("finishing on a mesh of blocks", 1, |r| mesh_blocks(r, 0.3));
+}
+
+/// Several toolpaths after each other, each told what the ones before left,
+/// as in a project. The columns say what is really left.
+fn chain(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
+    let cases = var("AUDIT_CASES").unwrap_or(cases);
+    let seed = var("AUDIT_SEED").unwrap_or(1);
+    let only = std::env::var("AUDIT_ONLY").unwrap_or_default();
+    let all: Vec<Found> = (seed..seed + cases)
+        .into_par_iter()
+        .filter(|case| format!("case {case},").contains(&only))
+        .map(|case| {
+            let mut rng = Rng::new(case);
+            let k = part(&mut rng);
+            let cloud = k.cloud();
+            let (lo, hi) = k.bounds();
+            let more = rng.of(&[0.0, 1.0, 4.0]);
+            let up = rng.of(&[0.0, 1.5]);
+            let stock = Stock::new(
+                [lo[0] - more, lo[1] - more, lo[2]],
+                [hi[0] + more, hi[1] + more, hi[2] + up],
+            )
+            .model(lo[2], hi[2]);
+            let mut left = Columns::block(stock.min, stock.max, 0.31);
+            let mut known = LayeredStock::planar(&stock.aabb());
+            let mut f = Found::default();
+            let mut said = Vec::new();
+            for n in 0..4 {
+                let mut t = match rng.pick(if n == 0 { 4 } else { 9 }) {
+                    0 | 1 => rough(&mut rng, "pocket_3d"),
+                    2 if !k.flats.is_empty() => {
+                        let geo = floor(&mut rng, &k);
+                        clearing(&mut rng, "pocket_2d", &geo)
+                    }
+                    3 if !k.walls.is_empty() => contour_2d(&mut rng, &k),
+                    _ => {
+                        let kind = rng.of(&FINISHING);
+                        finishing(&mut rng, kind)
+                    }
+                };
+                if n > 0 && rng.chance(0.5) && t.what.starts_with("pocket") {
+                    t.tp.params
+                        .set("geometry.rest_from", Some(PValue::Enum("previous".into())))
+                        .expect("rest");
+                    t.what += "rest_from = previous";
+                }
+                said.push(t.what.clone());
+                let r = match calc(&k.geometry, &t, stock, Some(&known)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        *f.refused.entry(e.join(",")).or_default() += 1;
+                        continue;
+                    }
+                };
+                f.paths += 1;
+                // Only the rapids: the part is the business of other tests.
+                let s = Shape::of(&t.tool);
+                let rep = follow(&r, &s, &s, &Cloud::new(&[[0.0; 3]]), 1e9, Some(&mut left));
+                if let Some(w) = rep.rapid.filter(|w| w.deep > TOUCH) {
+                    f.bad.push((
+                        w.deep,
+                        format!(
+                            "{:.4} in the stock on a rapid {:?}, tip {:.3?}, at {:.3?}: case {case}, \
+                             {}, told {:?}, after\n   {}",
+                            w.deep,
+                            w.motion,
+                            w.tip,
+                            w.at,
+                            k.name,
+                            codes(&r),
+                            said.join("\n   ")
+                        ),
+                    ));
+                }
+                known.apply(&r.result, Sweep::of(&t.tool), 0.01);
+            }
+            let _ = &cloud;
+            f
+        })
+        .collect();
+    let mut f = Found::default();
+    for x in all {
+        f.add(x);
+    }
+    f.end(name);
+}
+
+#[test]
+fn rapids_after_other_toolpaths_on_plates() {
+    chain("rapids on plates", 2, |r| plate(r, 1.0));
+}
+
+#[test]
+fn rapids_after_other_toolpaths_on_bodies() {
+    chain("rapids on bodies", 2, |r| bodies(r, 1.0));
+}

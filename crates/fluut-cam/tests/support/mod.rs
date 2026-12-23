@@ -2,9 +2,11 @@
 
 //! Test support shared by the integration tests.
 
+pub mod audit;
 pub mod blocks;
 pub mod cam;
 pub mod finish;
+pub mod parts;
 pub mod prisms;
 pub mod step;
 pub mod turned;
