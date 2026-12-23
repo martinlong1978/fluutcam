@@ -41,6 +41,8 @@ pub struct Params {
     /// Caps on steps per pass and on passes.
     pub max_steps: usize,
     pub max_passes: usize,
+    /// How far the line between two points may leave the centre region.
+    pub sag: f64,
 }
 
 impl Params {
@@ -55,6 +57,7 @@ impl Params {
             climb: true,
             max_steps: 100_000,
             max_passes: 20_000,
+            sag: 0.0025,
         }
     }
 }
@@ -154,6 +157,7 @@ pub fn clear(
             &mut cutting,
             mon,
         );
+        let path = keep_in(path, centres, &cen, p.sag);
         if path.len() < 2 {
             dead.push(start);
             if dead.len() > p.max_passes {
@@ -190,6 +194,46 @@ pub fn clear(
         cleared: k,
         stats,
     }
+}
+
+/// `path` with points added where a line between two of its points leaves
+/// `centres` by more than `sag`, as it does round an outside corner of the
+/// part, where the edge of the region is an arc: the points of a pass are
+/// in the region, but R/4 apart, which is R/128 deep at the middle.
+fn keep_in(path: Vec<Point2>, centres: &Region2, cen: &Indexed, sag: f64) -> Vec<Point2> {
+    fn between(a: Point2, b: Point2, r: &Region2, cen: &Indexed, sag: f64, out: &mut Vec<Point2>) {
+        // The nearest point of the edge to the point of the line furthest out.
+        let out_at = [0.5, 0.25, 0.75].into_iter().filter_map(|t| {
+            let q = a + (b - a) * t;
+            if cen.contains(q) != Inside::Out {
+                return None;
+            }
+            r.segs()
+                .map(|s| s.point_at(crate::path2::seg_closest(&s, q)))
+                .map(|e| (e.distance(q), e))
+                .min_by(|x, y| x.0.total_cmp(&y.0))
+        });
+        let Some((_, e)) = out_at
+            .max_by(|x, y| x.0.total_cmp(&y.0))
+            .filter(|x| x.0 > sag)
+        else {
+            return;
+        };
+        if e.distance(a) <= 2.0 * sag || e.distance(b) <= 2.0 * sag {
+            return;
+        }
+        between(a, e, r, cen, sag, out);
+        out.push(e);
+        between(e, b, r, cen, sag, out);
+    }
+    let mut out = Vec::with_capacity(path.len());
+    for (i, &q) in path.iter().enumerate() {
+        if i > 0 {
+            between(path[i - 1], q, centres, cen, sag, &mut out);
+        }
+        out.push(q);
+    }
+    out
 }
 
 /// `r` shrunk by `d` > 0: each outer loop shrunk, minus each hole grown
@@ -761,5 +805,34 @@ mod tests {
         let left = reach.subtract(&c.cleared).area();
         assert!(left < 0.02 * reach.area(), "{left} of {}", reach.area());
         assert!(c.stats.rms_err < 20f64.to_radians(), "{:?}", c.stats);
+    }
+
+    #[test]
+    fn passes_go_round_an_island_without_cutting_its_corners() {
+        // The corners of an island are arcs in the centre region, and a step
+        // of R/4 across one is R/128 deep.
+        let deepest = |sag: f64| {
+            let mut deep = 0.0f64;
+            for (x, y) in [(10.0, 9.0), (13.0, 8.0), (16.0, 12.0)] {
+                let island = Region2::rect(x, y, x + 8.0, y + 6.0);
+                let material = Region2::rect(0.0, 0.0, 40.0, 30.0).subtract(&island);
+                let centres = material.offset(-3.0);
+                let k0 = Region2::rect(0.0, 24.0, 40.0, 30.0);
+                let p = Params {
+                    sag,
+                    ..Params::new(3.0, 2.4)
+                };
+                let c = clear(&material, &centres, k0, Point2::new(20.0, 27.0), &p, None);
+                for w in c.passes.iter().flat_map(|q| q.pts.windows(2)) {
+                    for i in 0..=8 {
+                        let q = w[0] + (w[1] - w[0]) * (f64::from(i) / 8.0);
+                        deep = deep.max(3.0 - island.boundary_distance(q));
+                    }
+                }
+            }
+            deep
+        };
+        assert!(deepest(1.0) > 0.01, "{}", deepest(1.0));
+        assert!(deepest(0.0025) <= 0.003, "{}", deepest(0.0025));
     }
 }

@@ -141,6 +141,7 @@ impl ToolpathType for OptimisedLoad2d {
         let params = Params {
             min_radius: ad.min_cutting_radius,
             climb,
+            sag: 0.25 * tol,
             ..Params::new(r, ad.optimal_load)
         };
         let box_stock = input

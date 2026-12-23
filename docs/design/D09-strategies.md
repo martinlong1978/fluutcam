@@ -80,6 +80,12 @@ Path points are designed (not contact points), so the DC-02 requirement applies 
 limits: start/end points on the C boundary are exact, and K is updated with exact arc geometry
 (no pixel grid, unlike common implementations).
 
+**Outside corners of the part (2026-12-23, #155).** The points of a pass lie in the tool-centre
+region, but the straight moves between them do not have to: round an outside corner of a wall the
+region's edge is an arc of the tool's radius, and a step of R/4 across it is R/128 deep (0.02 mm
+for a 6 mm tool, 0.05 mm for 12 mm). A move that leaves the region by more than tol/4 now gets
+points on the edge.
+
 ### 2.4 `contour_2d`
 
 ```

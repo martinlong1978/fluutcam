@@ -374,6 +374,7 @@ fn method(
         let params = OlParams {
             min_radius: a.min_cutting_radius,
             climb: a.direction == CutDirection::Climb,
+            sag: 0.25 * p.passes.machining_tolerance.max(1e-4),
             ..OlParams::new(r, a.optimal_load)
         };
         return Ok((

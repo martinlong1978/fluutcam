@@ -15,7 +15,7 @@ use fluut_cam::geometry::{SetupGeometry, face_id};
 use fluut_cam::waterline::{Contour, Waterline};
 use fluut_geom::Point3;
 use fluut_path::Motion;
-use support::cam::{Stock, codes, run, tool, tp, wire};
+use support::cam::{Stock, codes, run, tool, tp, try_run_with, wire};
 use support::finish;
 use support::prisms::{Prism, Prisms};
 
@@ -291,6 +291,7 @@ fn random_blocks_and_wedges() {
     let (cases, only) = (env("OUTLINE_CASES", 12), env("OUTLINE_ONLY", usize::MAX));
     let mut bad = Vec::new();
     let mut lost = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
     let mut made = 0;
     for case in 0..cases {
         if only != usize::MAX && case != only {
@@ -356,9 +357,15 @@ fn random_blocks_and_wedges() {
                      lead_in = {{ kind = \"none\" }}\nlead_out = {{ kind = \"none\" }}\n"
                 ),
             );
-            let res = run(&g, &t, stock);
-            made += 1;
             let name = format!("case {case} {kind} {tl} {retract} {passes:?} {edge:?}");
+            let res = match try_run_with(&g, &t, stock, None) {
+                Ok(res) => res,
+                Err(e) => {
+                    refused.push(format!("{name}: {e:?}"));
+                    continue;
+                }
+            };
+            made += 1;
             let (deep, at) = part.deepest(&res, r, corner);
             if deep > TOL + 1e-9 {
                 bad.push(format!("{name}: {deep:.4} in the part at {at:?}"));
@@ -402,5 +409,11 @@ fn random_blocks_and_wedges() {
     }
     assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
     assert!(lost.is_empty(), "{} lost:\n{}", lost.len(), lost.join("\n"));
+    assert!(
+        refused.is_empty(),
+        "{} refused:\n{}",
+        refused.len(),
+        refused.join("\n")
+    );
     eprintln!("{made} toolpaths");
 }
