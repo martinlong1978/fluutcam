@@ -775,6 +775,17 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** The simulation reports no gouge at any step. Where a lead has no room, the toolpath shows a warning that says how many leads were made shorter or turned, or were left out, and the leads you see in the viewport stay off the walls. In step 5 there is no such warning.
 - [ ] Pass
 
+### UAT-TP-75 A small tool does not go into a round part beside a slot
+
+- **Preconditions:** A STEP file, drawn in your CAD program, of a round bar of 20 mm diameter and 40 mm length that lies along X, with a slot along its whole length: 4 mm wide, its flat floor 5 mm from the bar's axis, turned 50° about the axis from straight up. A second STEP file of a plain ball of 16 mm diameter. A tool library with a flat tool of 1 mm diameter and a ball nose tool of 6 mm.
+- **Steps:**
+  1. Make a project from the bar with a 3-axis Setup. Add a **Contour** toolpath with the 1 mm flat tool and a step-down of 1.5 mm. Calculate it and look along the X axis.
+  2. Add a **Steep and shallow**, a **Spiral** and a **Parallel** toolpath with the same tool and a stepover of 0.7 mm. Calculate them.
+  3. Simulate the Setup.
+  4. Make a project from the ball with a 3-axis Setup. Add a **Contour** toolpath with the 6 mm ball nose tool and a step-down of 0.6 mm. Calculate and simulate it.
+- **Expected:** In steps 1 and 2 no toolpath goes through the bar: beside the slot's edge on the side of the bar the tool stays outside the round face. The simulation reports no gouge. In step 4 the toolpath goes round the ball, not through it, and the simulation reports no gouge.
+- [ ] Pass
+
 ### UAT-TP-80 Horizontal and Contour keep off walls that meet in sharp corners
 
 - **Preconditions:** A model of a flat plate, about 100 × 80 mm, with two blocks standing on it side by side. The gap between them is a little narrower than the tool, for example 5 mm for a 6 mm flat tool. One block is turned by about 20°, so that it comes nearer to the other at one end. A project with the model and one Setup.
