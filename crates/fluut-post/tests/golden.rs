@@ -1123,19 +1123,35 @@ fn positions(text: &str, scale: f64) -> Vec<[f64; 3]> {
     out
 }
 
-/// "M6, automatic with a tool table" means that the stored length is applied
-/// after each change (#130). RS-274/NGC applies it with `G43 H`, not with M6:
-/// without it `rs274` cut with no tool length offset at all.
+/// "M6, automatic with a tool table", and a pause with no re-probe, mean
+/// that the stored length is applied after each change (#130). RS-274/NGC
+/// applies it with `G43 H`, not with M6: without it `rs274` cut with no tool
+/// length offset at all.
 #[test]
-fn gcode_applies_the_tool_table_after_each_m6() {
-    let (cp, mut job) = reference(&builtin_store(), "fluut/gcode", |_| {});
-    job.machine.tool_change = ToolChangeStyle::M6ToolTable;
-    let text = post(&job, &cp).unwrap().files.remove(0);
-    let lines: Vec<&str> = text.lines().collect();
-    let changes: Vec<&[&str]> = lines.windows(2).filter(|w| w[0].ends_with(" M6")).collect();
-    assert_eq!(changes.len(), 3, "{text}");
-    for w in changes {
-        let tool = w[0].trim_start_matches('T').trim_end_matches(" M6");
-        assert_eq!(w[1], format!("G43 H{tool}"), "{text}");
+fn gcode_applies_the_tool_table_after_each_change() {
+    for (style, change) in [
+        (ToolChangeStyle::M6ToolTable, " M6"),
+        (ToolChangeStyle::Pause, "M0 (Change to T"),
+    ] {
+        let (cp, mut job) = reference(&builtin_store(), "fluut/gcode", |_| {});
+        job.machine.tool_change = style;
+        job.machine.reprobe_z = false;
+        let text = post(&job, &cp).unwrap().files.remove(0);
+        let lines: Vec<&str> = text.lines().collect();
+        let changes: Vec<&[&str]> = lines
+            .windows(2)
+            .filter(|w| w[0].contains(change))
+            .collect();
+        assert!(changes.len() >= 2, "{text}");
+        for w in changes {
+            let tool: String = w[0]
+                .split_once('T')
+                .unwrap()
+                .1
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            assert_eq!(w[1], format!("G43 H{tool}"), "{text}");
+        }
     }
 }
