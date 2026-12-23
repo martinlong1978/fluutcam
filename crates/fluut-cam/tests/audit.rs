@@ -67,8 +67,6 @@ fn calc(
     let run = std::panic::AssertUnwindSafe(|| calculate(&input));
     match std::panic::catch_unwind(run) {
         Ok(r) => r.map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect()),
-        // A ramp along the profile down a very small step (#175).
-        Err(_) if t.what.contains("ramp = { kind = \"profile\"") => Err(vec!["#175".into()]),
         Err(_) => Err(vec![PANIC.into()]),
     }
 }

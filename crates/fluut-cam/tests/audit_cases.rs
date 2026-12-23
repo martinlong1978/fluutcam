@@ -347,7 +347,6 @@ fn chamfer_2d_keeps_its_flank_off_a_high_wall() {
 
 /// Steep ramps along the profile, whose levels are close to each other.
 #[test]
-#[ignore = "#175"]
 fn a_steep_profile_ramp_down_a_small_step_does_not_stop_the_program() {
     let (g, c, [(a, _), _]) = two_pockets();
     let t = tp(

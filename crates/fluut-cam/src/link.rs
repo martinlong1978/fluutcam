@@ -710,15 +710,20 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
         }
         let path = &cut.path;
         let total = path.length();
-        if total <= 10.0 * cx.tol {
+        let least = 10.0 * cx.tol;
+        if total <= least {
             return None;
         }
         let need = dz / tan;
         if path.closed {
-            let laps = (need / total).floor();
-            let rem = need - laps * total;
+            // A step this small would need less of the path than can be
+            // followed (#175): a longer ramp is only less steep.
+            let need = need.max(least);
+            let laps = (need / total + 1e-9).floor();
+            let mut rem = need - laps * total;
             let mut segs = Vec::new();
-            if rem > 10.0 * cx.tol {
+            if rem > 1e-6 {
+                rem = rem.max(least);
                 segs.extend(path.rotated(total - rem, 1e-9).sub(0.0, rem, 1e-9).segs);
                 let k = segs.len() - 1;
                 segs[k].b = path.start();
@@ -735,7 +740,7 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
                 ..plain_clone(&plain)
             })
         } else {
-            let leg = path.sub(0.0, total.min(0.5 * need), 1e-9);
+            let leg = path.sub(0.0, total.min((0.5 * need).max(least)), 1e-9);
             let mut legs = (need / leg.length() - 1e-9).ceil().max(2.0) as usize;
             legs += legs % 2;
             Some(RampPlan {
@@ -1325,6 +1330,41 @@ mod tests {
         let (r, d) = run(&[c], &l, &[Region2::circle(0.0, 0.0, 2.5)]);
         assert_eq!(d.len(), 1);
         assert!(!motions(&r).contains(&Motion::Ramp));
+    }
+
+    #[test]
+    fn a_profile_ramp_down_any_step_keeps_the_angle() {
+        // #175: a very small step left the ramp with no moves, which stopped
+        // the program.
+        let mut open = square(0.0, 10.0);
+        open.closed = false;
+        for path in [square(0.0, 10.0), square(0.0, 0.1), open] {
+            for angle in [0.5, 3.0, 45.0, 80.0] {
+                for dz in [1e-8, 1e-6, 1e-4, 0.004, 0.01, 0.3, 2.097, 5.0] {
+                    let mut l = linking(RetractPolicy::Full, LeadKind::None, RampKind::Profile);
+                    l.ramp.angle_deg = angle;
+                    let z = 20.0 - dz;
+                    let (r, d) = run(&[Cut::flat(path.clone(), z, Turn::Left, 20.0)], &l, &[]);
+                    assert!(d.is_empty(), "{angle} {dz}");
+                    let most = libm::tan((angle + 0.01f64).to_radians());
+                    let (mut flat, mut end) = (0.0, None);
+                    for s in r
+                        .segments()
+                        .filter(|s| s.motion().unwrap().motion == Motion::Ramp)
+                    {
+                        let (a, b) = (s.start().unwrap().xyz, s.end().unwrap().xyz);
+                        let long = libm::hypot(b.x() - a.x(), b.y() - a.y());
+                        flat += long;
+                        end = Some(b);
+                        assert!(a.z() - b.z() <= long * most + 1e-9, "{angle} {dz}: {s:?}");
+                    }
+                    assert!(flat * most >= dz - 1e-9, "{angle} {dz}: {flat}");
+                    let at = path.start();
+                    let end = end.unwrap();
+                    assert!((end - Point3::new(at.x(), at.y(), z)).length() < 1e-9);
+                }
+            }
+        }
     }
 
     #[test]

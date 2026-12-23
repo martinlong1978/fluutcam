@@ -886,3 +886,10 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. In the second project add a **2D pocket** toolpath with the 6 mm flat tool, and pick the floor of the slot. Calculate.
 - **Expected:** Step 1 gives the warning `cam.model.cut_into` with a depth of 2 mm and a place between the bosses, and the simulation reports a gouge there. Step 2 gives no such warning. Step 3 gives it for the side of the tool against the high boss, and step 4 for the lips over the floor.
 - [ ] Pass
+
+### UAT-TP-98 A steep profile ramp down small steps
+
+- **Preconditions:** A project with a block that has a pocket, and one Setup.
+- **Steps:** Add a **2D contour** toolpath inside the walls of the pocket, with a step-down of 0.5 mm and a **profile** ramp of 80°. Calculate and simulate. Set the angle to 3° and calculate again.
+- **Expected:** Both calculate. Each level starts with a ramp along the wall that is not steeper than the angle, and the simulation reports no gouge.
+- [ ] Pass
