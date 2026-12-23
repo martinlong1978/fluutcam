@@ -365,7 +365,7 @@ pub fn parse_harness(text: &str) -> Result<Vec<Event>, String> {
             "P" => {
                 let v = numbers(rest);
                 events.push(Event::Stop {
-                    optional: false,
+                    optional: v.get(3).is_some_and(|o| *o != 0.0),
                     state: State {
                         spindle: v[0] as i8,
                         flood: v[1] != 0.0,

@@ -34,11 +34,18 @@ static void set_bits(volatile uint_fast16_t *ptr, uint_fast16_t bits)
     if (bits & EXEC_FEED_HOLD) {
       int dir, flood, mist;
       state_words(&dir, &flood, &mist);
-      printf("@ P %d %d %d\n", dir, flood, mist);
+      printf("@ P %d %d %d %d\n", dir, flood, mist,
+             gc_state.modal.program_flow == ProgramFlow_OptionalStop);
     }
     bits &= ~(uint_fast16_t)(EXEC_FEED_HOLD | EXEC_TOOL_CHANGE);
   }
   real_set_bits(ptr, bits);
+}
+
+/* The validator has no tool changer: the core's answer for none. */
+static atc_status_t no_atc(void)
+{
+  return ATC_None;
 }
 
 static void completed(program_flow_t flow, bool check_mode)
@@ -56,6 +63,8 @@ bool __wrap_driver_init(void)
   real_set_bits = hal.set_bits_atomic;
   hal.set_bits_atomic = set_bits;
   grbl.on_program_completed = completed;
+  if (!hal.tool.atc_get_state)
+    hal.tool.atc_get_state = no_atc;
   return ok;
 }
 

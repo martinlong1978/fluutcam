@@ -518,6 +518,12 @@ fn an_untested_post_asks_for_a_report() {
     let note = "note: the post shop/mine is untested: no one has told us yet";
     assert!(run("").contains(note));
     assert!(run("[tested]\nby = 'none'").contains(note));
+    // An interpreter in a test is said, and is not a run on a machine (#130).
+    let err = run("[tested]\nby = 'interpreter'\nwith = 'rs274'");
+    assert!(
+        err.contains("note: programs of the post shop/mine pass rs274"),
+        "{err}"
+    );
     let err = run("[tested]\nby = 'tester'\nwith = 'LinuxCNC 2.9'");
     assert!(!err.contains("untested"), "{err}");
     // A claim that does not say what ran it is none.

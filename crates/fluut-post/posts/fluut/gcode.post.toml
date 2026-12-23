@@ -8,7 +8,8 @@ name    = "RS-274/NGC G-code"
 # Who has run its programs: a controller's interpreter in a test, a tester,
 # or none (#88). The window marks a post with none as untested.
 [tested]
-by = "none"
+by   = "interpreter"
+with = "LinuxCNC 2.9.4 rs274"
 
 # The program text form (#84, D18 gap 7). Lines of at most 256 characters
 # (LinuxCNC, Mach3, grblHAL, FluidNC): a longer comment is shortened, or left

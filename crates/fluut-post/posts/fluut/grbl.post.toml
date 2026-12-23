@@ -10,7 +10,8 @@ extends = "fluut/gcode@1"
 # Who has run its programs: a controller's interpreter in a test, a tester,
 # or none (#88). The window marks a post with none as untested.
 [tested]
-by = "none"
+by   = "interpreter"
+with = "the g-code parser of Grbl 1.1h"
 
 # Grbl 1.1 reads lines of 80 characters (LINE_BUFFER_SIZE, a build option;
 # D18), and comments in parentheses or after a semicolon (#84).

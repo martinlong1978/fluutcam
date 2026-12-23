@@ -125,12 +125,21 @@ mod tests {
         assert!(!r.table.contains_key("tested"));
     }
 
-    /// No test of this repository runs a program through a controller's
-    /// interpreter, and no tester has reported a run: every built-in post
-    /// says so itself. Change this test with the test, or the report, that
-    /// the new claim rests on.
+    /// The posts `tests/interpreters.rs` runs through an interpreter say so,
+    /// and no more: no built-in post claims a run on a machine. Change this
+    /// test with the test, or the report, that the new claim rests on.
     #[test]
-    fn the_builtin_posts_claim_no_run() {
+    fn the_builtin_posts_claim_what_was_run_and_no_more() {
+        const INTERPRETED: [&str; 8] = [
+            "fluut/gcode",
+            "fluut/linuxcnc",
+            "fluut/linuxcnc-4x",
+            "fluut/pathpilot",
+            "fluut/pathpilot-4x",
+            "fluut/grbl",
+            "fluut/grblhal",
+            "fluut/grblhal-4x",
+        ];
         let s = builtin_store();
         for (id, text) in BUILTIN_POSTS {
             let def = s.lookup(&DefRef::parse(id).unwrap()).unwrap();
@@ -139,7 +148,13 @@ mod tests {
                 !id.contains("/mixin/"),
                 "{id}"
             );
-            assert!(Tested::of(&def).unwrap().is_untested(), "{id}: {text}");
+            let tested = Tested::of(&def).unwrap();
+            assert!(!tested.run_on_a_machine(), "{id}: {text}");
+            assert_eq!(
+                tested.interpreted().is_some(),
+                INTERPRETED.contains(&id.split('@').next().unwrap_or(id)),
+                "{id}"
+            );
         }
     }
 }
