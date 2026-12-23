@@ -673,6 +673,9 @@ change recalculates the later toolpaths that read the stock.
 - Codes added with `parallel` (M3): `cam.parallel.tool_shape` (E, the tool is not flat, ball
   or bull-nose), `cam.parallel.lead.dropped` (W, a lead would gouge and is left out),
   `cam.parallel.empty` (W, nothing in the region is cut).
+- Code added with #161: `cam.geometry.face_open` (E, the edges of a drive face do not close in
+  the model, so what may stand on it is not known; `pocket_2d`, `optimised_load_2d`, `face` and
+  curves taken from a mesh face). The message names the face and the place.
 - `parallel` in M3: `param.parallel.drive_faces.mesh_scallop` treats a body whose faces are
   all planar triangles as a mesh; `cam.parallel.scallop.concave` is checked for every
   `parallel` toolpath, with or without a scallop height. The scallop stepover is the chord

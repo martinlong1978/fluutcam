@@ -799,3 +799,33 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   6. Choose the post `fluut/grbl` and post.
 - **Expected:** Steps 1 to 3 give an error, `param.contour_2d.compensation.lead`, and no path: in step 1 for the radius and the length of the lead-in, in step 2 because there is no lead-in, and in step 3 because there is no lead-out. The message says to set at least 3.01 mm. Step 4 gives a path that starts and ends beside the block. In the program each depth has `G41 D` and the tool number after the plunge, then a straight `G1`, then an arc; it ends with an arc, a straight `G1` and `G40`, before the tool goes up. In step 5 the toolpath has the warning `cam.linking.ramp_fallback`, and the tool plunges beside the block. In step 6 nothing is written, and the message says that the post has no `cutter_comp` blocks.
 - [ ] Pass
+
+### UAT-TP-90 Horizontal goes round low bumps
+
+- **Preconditions:** A model of a flat plate, about 60 × 45 mm, and on it, as separate bodies, three small square posts of 0.1 × 0.1 mm that stand 0.02 mm, 0.05 mm and 0.1 mm above the plate, at least 12 mm apart and from the edges. A project with the model and one Setup.
+- **Steps:**
+  1. Add a **Horizontal** toolpath with a 6 mm ball tool and a stepover of 1 mm. Calculate it.
+  2. Zoom in on each post, from above.
+  3. Set the pattern to `raster` and calculate again.
+  4. Change the tool to a 6 mm bull nose tool with a corner radius of 0.5 mm and a stepover of 2 mm. Calculate.
+- **Expected:** The passes go round every post, and none goes over it, in all the steps. The way round is a small circle: with the ball tool its radius is about 0.35 mm at the lowest post, 0.55 mm at the middle one and 0.77 mm at the highest. The rest of the plate is cut. There is no warning other than those on the shape of the tool and the stepover.
+- [ ] Pass
+
+### UAT-TP-91 Pockets hardly wider than the tool are cut
+
+- **Preconditions:** A model of a block, 60 × 45 × 12 mm, with a rectangular pocket 6.3 × 6.4 mm and 8 mm deep near its middle, and another of 7 × 12 mm. A project with the model and one Setup.
+- **Steps:**
+  1. Add a **Horizontal** toolpath with a 6 mm flat tool. Calculate it.
+  2. Add a **Contour** toolpath with the same tool and a step-down of 2 mm. Calculate it and simulate the Setup.
+- **Expected:** Both toolpaths go down into both pockets: Horizontal cuts their floors, and Contour goes round their walls at every step. The simulation reports no gouge. If a pocket is not cut, the toolpath has a warning whose code ends in `pocket_missed` and that gives its place.
+- [ ] Pass
+
+### UAT-TP-92 A flat whose edges do not close is not cut
+
+- **Preconditions:** A STEP model with a fault: a plate with a boss on it, where one edge round the foot of the boss starts 0.05 mm away from the end of the edge before it. A project with the model and one Setup.
+- **Steps:**
+  1. Add a **2D pocket** toolpath with the 6 mm flat tool and pick the flat round the boss as its drive face. Calculate.
+  2. Do the same with **2D optimised load** and with **Face**.
+  3. Add a **Horizontal** toolpath with the same tool. Calculate.
+- **Expected:** Steps 1 and 2 give the error `cam.geometry.face_open` and no path. The message gives the place of the gap, at the foot of the boss. In step 3 the toolpath has the warning `cam.horizontal.flat_open` with the same place, and no pass on that flat; other flats are cut.
+- [ ] Pass

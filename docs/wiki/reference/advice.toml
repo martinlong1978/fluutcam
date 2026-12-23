@@ -112,6 +112,30 @@ match = "cam.geometry.drive.empty"
 text = "The selected faces gave no area to machine. Select other faces, or clear the selection to use every face."
 
 [[advice]]
+match = "cam.geometry.face_open"
+text = "The model has a gap in the edges of a flat, at the place the message gives (X, Y and Z in the Setup's frame). FluutCAM cannot tell whether the gap belongs to the foot of something that stands on the flat, so it does not cut there. Repair the model where it was made and import it again. You can also draw a closed curve round the area and pick that in place of the face, if nothing stands inside it."
+
+[[advice]]
+match = "cam.horizontal.flat_open"
+text = "The model has a gap in the edges of a flat, at the place the message gives (X, Y and Z in the Setup's frame). FluutCAM cannot tell whether the gap belongs to the foot of something that stands on the flat, so it does not cut there. Repair the model where it was made and import it again."
+
+[[advice]]
+match = "cam.<type>.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
+match = "cam.contour.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
+match = "cam.horizontal.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
+match = "cam.steep_and_shallow.pocket_missed"
+text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
+
+[[advice]]
 match = "cam.*.region.unreachable"
 text = "Part of the area is narrower than the tool, so it stays uncut. Use a smaller tool for those parts, with a second toolpath that uses rest machining."
 
