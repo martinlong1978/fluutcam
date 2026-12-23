@@ -335,3 +335,35 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   2. Set the length back to `82`, calculate and simulate again.
 - **Expected:** Step 1: the list has the warning "Setup "Turn": 2 of the part's 12 faces are not checked for gouges and rest; they are outside the stock: f-354.2, f-354.11". The click does nothing: the warning has no one place. Step 2: no such row.
 - [ ] Pass
+
+### UAT-SIM-36 The toolpaths go over a clamp between their cuts
+
+- **Preconditions:** A copy of `holes`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [5, 22, -5], max = [25, 28, 20] }]` under the `kind` line of its Setup. Open it and calculate all.
+- **Steps:**
+  1. Look at "Drill 5 mm" in the viewport from the side.
+  2. Look at the warnings of the toolpaths.
+  3. Simulate the Setup.
+  4. Post it, and look at "Drill 5 mm" in the program.
+  5. Change **Max Z** of the clamp to `5`, and calculate all.
+- **Expected:** Step 1: between the first two holes the tool goes straight up, over the clamp and straight down. Step 2: every toolpath has a warning that the clearance height (Z 10) is not above the fixtures, whose top is at Z 20, and says the height it starts and ends at instead (`cam.fixture.clearance`). Step 3: no row names the clamp. Step 4: the drilling cycle ends with `G80` before the clamp, a `G0 Z` of 21 or more follows, and the cycle starts again at the next hole. Step 5: the warnings are gone.
+- [ ] Pass
+
+### UAT-SIM-37 A cut that runs into a vise
+
+- **Preconditions:** A copy of `block` open. Add a vise to its Setup (UAT-SET-90) and calculate all.
+- **Steps:**
+  1. Look at the marks of the toolpaths in the Browser and at the Messages.
+  2. Click **Simulate**, look at the **Findings** and click the row about the vise.
+  3. Take the toolpath "Cut out" out with **Disable**, and simulate again.
+- **Expected:** Step 1: "Cut out", which cuts round the part down to the bottom of the stock, has the warning "the tool meets the vise at …: only the moves between cuts go over a fixture" (`cam.fixture.cut`). The two pocket toolpaths have none. Step 2: the first row is an error that names "Cut out" and the vise; the click goes to the place. Step 3: no row names the vise.
+- [ ] Pass
+
+### UAT-SIM-38 The holder meets a tall clamp
+
+- **Preconditions:** A copy of `block` open. In the Tools window give the 6 mm flat tool an overall length of 30 and a holder 40 wide and 30 long.
+- **Steps:**
+  1. Add a clamp to the Setup. Set its **Max Z** to `40`.
+  2. Calculate all and simulate.
+  3. Set **Max Z** to `0` and do the same.
+- **Expected:** Step 2: the toolpaths that cut closer to the clamp than the holder is wide have the warning, and Simulate reports them, although the cutter itself does not touch the clamp. Step 3: "Cut out" is reported only if the cutter itself reaches the clamp.
+- [ ] Pass

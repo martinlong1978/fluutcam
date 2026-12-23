@@ -476,9 +476,38 @@ impl ClearanceSpec {
     }
 }
 
-/// A fixture that turns with the rotary axis of a rotary or indexed Setup
-/// (spec 03 section 3.9.8). Positions are in the Setup's work frame W,
-/// whose X is the rotary axis; sizes are in mm.
+/// The way a vise opens: its jaws stand on both sides of the stock along
+/// this axis of W.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Opens {
+    X,
+    Y,
+}
+
+impl Opens {
+    pub const ALL: [&'static str; 2] = ["X", "Y"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Opens::X => "X",
+            Opens::Y => "Y",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Opens> {
+        match s {
+            "X" => Some(Opens::X),
+            "Y" => Some(Opens::Y),
+            _ => None,
+        }
+    }
+}
+
+/// What holds the part of a Setup (spec 03 section 3.9.8). Positions are in
+/// the Setup's work frame W, whose X is the rotary axis in a rotary or
+/// indexed Setup; sizes are in mm. A `three_axis` Setup takes clamps and
+/// vises. In a rotary or indexed Setup a fixture turns with A, unless its
+/// `turns` is false: then it stands on the table.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Fixture {
     /// A cylinder about the axis against the stock's start face (its lowest
@@ -493,18 +522,90 @@ pub enum Fixture {
         length: Num,
         tip_diameter: Option<Num>,
     },
-    /// A box with corners `min` and `max` in W.
-    Clamp { min: [Num; 3], max: [Num; 3] },
+    /// A box with corners `min` and `max` in W (at A = 0 when it turns).
+    Clamp {
+        min: [Num; 3],
+        max: [Num; 3],
+        turns: bool,
+    },
+    /// Two jaws on both sides of the stock's box, centred on it.
+    Vise {
+        opens: Opens,
+        /// The jaws' width, across the way they open.
+        width: Num,
+        /// The jaws' height, down from their top.
+        height: Num,
+        /// The jaws' thickness, along the way they open.
+        thickness: Num,
+        /// How deep the jaws hold the stock: their top above its bottom.
+        depth: Num,
+        /// The distance between the jaws; `None` is the stock's size.
+        opening: Option<Num>,
+        turns: bool,
+    },
 }
 
 impl Fixture {
-    pub const KINDS: [&'static str; 3] = ["chuck", "tailstock", "clamp"];
+    pub const KINDS: [&'static str; 4] = ["chuck", "tailstock", "clamp", "vise"];
 
     pub fn kind(&self) -> &'static str {
         match self {
             Fixture::Chuck { .. } => "chuck",
             Fixture::Tailstock { .. } => "tailstock",
             Fixture::Clamp { .. } => "clamp",
+            Fixture::Vise { .. } => "vise",
+        }
+    }
+
+    /// Whether a fixture of `kind` can stand in a `three_axis` Setup; a
+    /// chuck and a tailstock need a rotary axis.
+    pub fn needs_axis(kind: &str) -> bool {
+        matches!(kind, "chuck" | "tailstock")
+    }
+
+    /// Whether the fixture turns with A in a rotary or indexed Setup.
+    pub fn turns(&self) -> bool {
+        match self {
+            Fixture::Chuck { .. } | Fixture::Tailstock { .. } => true,
+            Fixture::Clamp { turns, .. } | Fixture::Vise { turns, .. } => *turns,
+        }
+    }
+
+    /// The boxes of a clamp or a vise as `(min, max)` in W, for a stock
+    /// whose box is `stock`; none for a chuck or a tailstock.
+    pub fn boxes(&self, stock: ([f64; 3], [f64; 3])) -> Vec<([f64; 3], [f64; 3])> {
+        match self {
+            Fixture::Chuck { .. } | Fixture::Tailstock { .. } => Vec::new(),
+            Fixture::Clamp { min, max, .. } => vec![(min.map(|n| n.v), max.map(|n| n.v))],
+            Fixture::Vise {
+                opens,
+                width,
+                height,
+                thickness,
+                depth,
+                opening,
+                ..
+            } => {
+                let (o, w) = match opens {
+                    Opens::X => (0, 1),
+                    Opens::Y => (1, 0),
+                };
+                let (lo, hi) = stock;
+                let mid = |i: usize| 0.5 * (lo[i] + hi[i]);
+                // The stock's own faces, not its middle and half its size:
+                // the jaws then touch it to the last bit.
+                let (low, high) =
+                    opening.map_or((lo[o], hi[o]), |g| (mid(o) - 0.5 * g.v, mid(o) + 0.5 * g.v));
+                let top = lo[2] + depth.v;
+                let jaw = |from: f64, to: f64| {
+                    let (mut min, mut max) = ([0.0; 3], [0.0; 3]);
+                    (min[o], max[o]) = (from, to);
+                    (min[w], max[w]) = (mid(w) - 0.5 * width.v, mid(w) + 0.5 * width.v);
+                    (min[2], max[2]) = (top - height.v, top);
+                    (min, max)
+                };
+                vec![jaw(low - thickness.v, low), jaw(high, high + thickness.v)]
+            }
         }
     }
 }
@@ -555,7 +656,7 @@ pub struct Setup {
     pub zero: Option<ZeroSpec>,
     pub region: Option<Region>,
     pub clearance: Option<ClearanceSpec>,
-    /// Fixtures that turn with A; inherited as a whole list.
+    /// What holds the part; inherited as a whole list.
     pub fixtures: Option<Vec<Fixture>>,
     pub toolpaths: Vec<Toolpath>,
 }

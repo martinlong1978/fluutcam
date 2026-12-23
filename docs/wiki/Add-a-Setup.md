@@ -189,7 +189,7 @@ Handles hide while you pick on the model.
 
 ## Fixtures
 
-A rotary or indexed Setup has a **Fixtures** group in the inspector, after **Clearance**: **Add** a chuck, a tailstock or a clamp, edit their sizes, and **Remove** one or all. The viewport draws them as blue wire frames. See [Setups, stock and zero](Setups-Stock-and-Zero#fixtures).
+Add what holds the stock with **Add fixture** on the Setup tab, or in the **Fixtures** group of the inspector, after **Clearance**: a clamp or a vise, and in a rotary or indexed Setup a chuck or a tailstock. It starts at a size that fits the stock. The toolpaths then go over it between cuts, and Simulate reports a cut that meets it. The viewport draws fixtures as blue wire frames. See [Setups, stock and zero](Setups-Stock-and-Zero#fixtures).
 
 ## What you cannot do in the window yet
 

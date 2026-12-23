@@ -140,7 +140,9 @@ fn a_clamp_is_bounded_after_the_index_turn() {
     let c = "[{ kind = \"clamp\", min = [40, -45, -5], max = [60, 45, 5] }]";
     let f = indexed("fx_clamp_turned", 90.0, c);
     match &f.fixtures[0] {
-        fluut_core::fixture::FixtureShape::Box { min, max, radius } => {
+        fluut_core::fixture::FixtureShape::Box {
+            min, max, radius, ..
+        } => {
             assert_eq!((min[1], max[1]), (-5.0, 5.0));
             assert_eq!((min[2], max[2]), (-45.0, 45.0));
             assert!((radius - libm::hypot(45.0, 5.0)).abs() < 1e-9);

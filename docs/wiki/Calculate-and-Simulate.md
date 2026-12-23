@@ -112,11 +112,11 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 | Holder touches the stock | The tool holder reaches into the material by more than 0.001 mm |
 | Shank touches the stock | The part of the tool above the flutes reaches into the material by more than 0.001 mm |
 | Cuts above the flute length | The cut is deeper than the flutes |
-| The tool meets the clamp, chuck or tailstock | A move takes the tool, its shank or its holder into a fixture. These come first in the list |
+| The tool meets the clamp, vise, chuck or tailstock | A move takes the tool, its shank or its holder into a fixture. These come first in the list |
 
 The simulation's other errors and warnings are in the list too, for example faces of the part that were not checked. Each names its Setup, and its toolpath when it belongs to one. One that has no place in the viewport cannot be clicked. The number in the status bar ("Simulated: 3 findings") counts everything in the list, every place of a grouped row included.
 
-"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know about your vise or your machine's limits. In rotary and indexed Setups it does check the chuck, tailstock and clamps of the Setup's **Fixtures** group ("The tool meets the clamp at ..."): the cutter, the shank and the holder, over the whole length of every move, arcs, helices and drilling included. The place named is where they first meet.
+"No findings" means none of these happened. It does not mean the program is safe: the simulation does not know your machine's limits, and it knows only the fixtures you gave the Setup. Add your vise and clamps in the **Fixtures** group of the Setup (see [Fixtures](Setups-Stock-and-Zero#fixtures)). Simulate then checks the cutter, the shank and the holder against them, over the whole length of every move, arcs, helices and drilling included ("The tool meets the clamp at ..."). The place named is where they first meet.
 
 ### Rotary Setups
 

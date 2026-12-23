@@ -4,6 +4,7 @@
 //! result cache, and calculation and post jobs.
 
 use crate::cache::{DiskCache, Index};
+use crate::fixture::clear::Clear;
 use crate::frame::SetupFrame;
 use crate::graph::{Graph, NodeId};
 use crate::lock::{LockError, ProjectLock};
@@ -1408,12 +1409,8 @@ impl Session {
             });
         }
         for (id, r, a, _) in &inputs {
-            let turning = fr
-                .rotary
-                .as_ref()
-                .map(|f| (rs.fixtures.as_slice(), f.stock_x));
-            if let Some(d) = crate::fixture::check::finding(&fr.fixtures, r, a, turning) {
-                notes.push(d.on(id));
+            if let Some(hit) = crate::fixture::check::finding(&fr.fixtures, r, a, rotary) {
+                notes.push(hit.note().on(id));
             }
         }
         // A rotary part is checked along the radius at every angle (D11 §5).
@@ -1794,7 +1791,7 @@ impl Session {
                     }),
                     monitor: Some(monitor),
                 };
-                match fluut_cam::calculate(&input) {
+                match fluut_cam::calculate(&input).and_then(|g| over_fixtures(g, &input, fr)) {
                     Ok(g) => {
                         self.calculated += 1;
                         if feeds_stock && let Some(st) = stock.as_mut() {
@@ -2526,6 +2523,65 @@ fn update_stock(
         stock.apply(result, Sweep::of(tool), tol);
     }
     stock.carve(result, &Profile::of(tool));
+}
+
+/// The moves of `g` between cuts over the fixtures of its Setup, with a
+/// warning where a move that cuts meets one, and one where the toolpath's
+/// clearance height is not above them ([`crate::fixture::clear`]).
+fn over_fixtures(
+    mut g: fluut_cam::Generated,
+    input: &StrategyInput,
+    fr: &SetupFrame,
+) -> Result<fluut_cam::Generated, fluut_cam::CamError> {
+    let Some(tool) = assembly(input.tool) else {
+        return Ok(g);
+    };
+    let turning = fr.rotary.is_some();
+    let safety = resolve(&input.toolpath.params, input.tool, input.material)
+        .linking
+        .safety_distance;
+    let clear = Clear::new(&fr.fixtures, turning, &tool, safety, input.env.stock_top);
+    let Some(clear) = clear else {
+        return Ok(g);
+    };
+    let mut warn = |code: &str, m: String| {
+        g.diagnostics
+            .push(Diagnostic::warning(code, m).on(&input.toolpath.id));
+    };
+    let ends = |r: &ToolpathResult| {
+        let first = r.segments().find_map(|s| s.start().map(|p| p.xyz.z()));
+        let last = r.segments().filter_map(|s| s.end()).last();
+        first
+            .into_iter()
+            .chain(last.map(|p| p.xyz.z()))
+            .reduce(f64::min)
+    };
+    // One that turns with A raises them as it raises the turn: no news.
+    if let (Some(z), Some(top)) = (ends(&g.result), crate::fixture::still_top(&fr.fixtures))
+        && z <= top
+    {
+        warn(
+            "cam.fixture.clearance",
+            format!(
+                "the clearance height (Z {z:.3}) is not above the fixtures, whose top is at Z \
+                 {top:.3}: the toolpath starts and ends at Z {:.3} instead",
+                clear.over_all()
+            ),
+        );
+    }
+    if let Some(r) = clear.apply(&g.result).map_err(fluut_cam::CamError::Path)? {
+        g.result = r;
+    }
+    if let Some(hit) = crate::fixture::check::finding(&fr.fixtures, &g.result, &tool, turning) {
+        warn(
+            "cam.fixture.cut",
+            format!(
+                "the tool meets {}: only the moves between cuts go over a fixture",
+                hit.text()
+            ),
+        );
+    }
+    Ok(g)
 }
 
 /// Stores a result in the cache folder, without the diagnostics that

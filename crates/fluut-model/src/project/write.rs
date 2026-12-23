@@ -202,6 +202,8 @@ pub(crate) fn setup_value(s: &Setup, k: &str) -> Option<String> {
             ]),
         }),
         "fixtures" => s.fixtures.as_ref().map(|list| {
+            // `turns` is written only for a fixture that does not turn.
+            let stands = |turns: bool| (!turns).then(|| "false".to_owned());
             let items: Vec<String> = list
                 .iter()
                 .map(|f| match f {
@@ -220,10 +222,29 @@ pub(crate) fn setup_value(s: &Setup, k: &str) -> Option<String> {
                         ("length", Some(length.to_toml())),
                         ("tip_diameter", tip_diameter.map(Num::to_toml)),
                     ]),
-                    Fixture::Clamp { min, max } => inline(&[
+                    Fixture::Clamp { min, max, turns } => inline(&[
                         ("kind", Some(quote("clamp"))),
                         ("min", Some(num3(min))),
                         ("max", Some(num3(max))),
+                        ("turns", stands(*turns)),
+                    ]),
+                    Fixture::Vise {
+                        opens,
+                        width,
+                        height,
+                        thickness,
+                        depth,
+                        opening,
+                        turns,
+                    } => inline(&[
+                        ("kind", Some(quote("vise"))),
+                        ("opens", Some(quote(opens.as_str()))),
+                        ("width", Some(width.to_toml())),
+                        ("height", Some(height.to_toml())),
+                        ("thickness", Some(thickness.to_toml())),
+                        ("depth", Some(depth.to_toml())),
+                        ("opening", opening.map(Num::to_toml)),
+                        ("turns", stands(*turns)),
                     ]),
                 })
                 .collect();
