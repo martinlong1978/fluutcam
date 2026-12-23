@@ -8,7 +8,7 @@ use crate::cutter::geom::{BuildOptions, QueryGeometry, curve_box};
 use crate::cutter::solve::{Contact, ContactOn, SolveStats};
 use crate::cutter::{Cutter, DropOptions, drop};
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
-use fluut_geom::{Aabb3, Curve3, Interval, Point2, Point3, Vec2};
+use fluut_geom::{Aabb3, Curve3, Interval, Point2, Point3, Surface, Vec2};
 use std::collections::BTreeSet;
 use std::f64::consts::FRAC_PI_2;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -348,6 +348,57 @@ impl<'a> SurfaceQuery<'a> {
         (d <= r).then(|| p.z() - self.cutter.h(d) + self.stock)
     }
 
+    /// A height the tip is not below with the axis anywhere up to `e` from
+    /// `(x, y)`: by a drop of a tool smaller by `e` all round, which is inside
+    /// the tool at every such place when its tip is `e` higher. −∞ if nothing
+    /// is under that tool.
+    pub fn held(&self, x: f64, y: f64, e: f64) -> f64 {
+        let (r, corner) = (self.cutter.radius() - e, self.cutter.corner());
+        // Less than the corner is left of a small corner: a flat tool from the
+        // top of the corner up.
+        let up = e.min(corner);
+        Cutter::new(2.0 * r, (corner - e).max(0.0))
+            .and_then(|c| self.best_for(&c, x, y, &self.opts))
+            .map_or(f64::NEG_INFINITY, |(_, c)| c.tau + self.stock - up)
+    }
+
+    /// Whether the tip is at `tip` or lower with the axis anywhere in the box
+    /// from `lo` to `hi`, since nothing under the tool stands higher. By the
+    /// boxes of the primitives, so `false` may be wrong; level planes count at
+    /// their own height.
+    pub fn none_above(&self, lo: Point2, hi: Point2, tip: f64) -> bool {
+        let (r, z) = (self.cutter.radius(), tip - self.stock);
+        let bx = Aabb3 {
+            min: Point3::new(lo.x() - r, lo.y() - r, z),
+            max: Point3::new(hi.x() + r, hi.y() + r, f64::INFINITY),
+        };
+        self.bodies.iter().all(|b| {
+            b.q.bvh.query(&bx).into_iter().all(|i| {
+                let level = match b.q.prims[i as usize] {
+                    crate::cutter::geom::Prim::Face { face, .. } => {
+                        let f = &b.q.body.faces[face as usize];
+                        match &b.q.body.surfaces[f.surface as usize] {
+                            Surface::Plane { frame }
+                                if frame.z.get().x() == 0.0 && frame.z.get().y() == 0.0 =>
+                            {
+                                Some(frame.origin.z())
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                // A leaf's items are not all in the box.
+                let of = b.q.prim_box(i);
+                level.unwrap_or(of.max.z()) <= z
+                    || of.min.x() > bx.max.x()
+                    || of.max.x() < bx.min.x()
+                    || of.min.y() > bx.max.y()
+                    || of.max.y() < bx.min.y()
+            })
+        })
+    }
+
     /// Radius of the cutter grown by the stock to leave.
     pub fn radius(&self) -> f64 {
         self.cutter.radius()
@@ -360,14 +411,15 @@ impl<'a> SurfaceQuery<'a> {
     fn best_with(&self, x: f64, y: f64, opts: &DropOptions) -> Option<(&BodyQuery<'a>, Contact)> {
         #[cfg(feature = "bench-stats")]
         let t0 = std::time::Instant::now();
-        let r = self.best_untimed(x, y, opts);
+        let r = self.best_for(&self.cutter, x, y, opts);
         #[cfg(feature = "bench-stats")]
         stats::add(t0, x, y, r.as_ref().map(|(_, c)| c.tau + self.stock));
         r
     }
 
-    fn best_untimed(
+    fn best_for(
         &self,
+        cutter: &Cutter,
         x: f64,
         y: f64,
         opts: &DropOptions,
@@ -376,7 +428,7 @@ impl<'a> SurfaceQuery<'a> {
         let mut best: Option<(&BodyQuery, Contact)> = None;
         let mut st = SolveStats::default();
         for b in &self.bodies {
-            let Some(c) = drop(&b.q, &self.cutter, x, y, opts, &mut st) else {
+            let Some(c) = drop(&b.q, cutter, x, y, opts, &mut st) else {
                 continue;
             };
             if best.is_none_or(|(_, t)| c.tau > t.tau) {

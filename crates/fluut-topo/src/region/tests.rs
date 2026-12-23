@@ -390,3 +390,22 @@ fn a_pick_is_a_face_of_an_exact_body_and_a_region_of_a_mesh() {
     assert!(b.pick_surface(&b.pick_face(3).unwrap()).is_some());
     assert!(b.pick_face(b.faces.len() as u32).is_none());
 }
+
+#[test]
+fn a_border_that_does_not_close_is_told() {
+    let p = |x: f64, y: f64| Point3::new(x, y, 0.0);
+    let (a, b) = (p(0.0, 0.0), p(10.0, 0.0));
+    // Two triangles on one side of the edge they share: it is run along twice
+    // the same way, and only one of them gets its ring.
+    let twice = body(&[[a, b, p(5.0, 8.0)], [a, b, p(5.0, 4.0)]]);
+    let all: Vec<u32> = (0..twice.faces.len() as u32).collect();
+    assert!(outline(&twice, &all).len() < 2);
+    assert_eq!(loose_ends(&twice, &all), [a]);
+    // Either on its own, and a sound flat, have none.
+    assert!(loose_ends(&twice, &all[..1]).is_empty());
+    let block = body(&cuboid([0.0; 3], [40.0, 30.0, 20.0]));
+    for f in block.pick_faces() {
+        assert_eq!(outline(&block, &f.faces).len(), 1);
+        assert!(loose_ends(&block, &f.faces).is_empty());
+    }
+}

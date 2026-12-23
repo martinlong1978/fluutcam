@@ -3,13 +3,13 @@
 //! Drive geometry of the 2-D types from the Geometry group (D15 §2.3, §3,
 //! §4): curve selections, vertical wall faces and planar floor faces.
 
-use crate::chain::{Piece, chain_pieces, project_curve};
+use crate::chain::{Chain, Piece, chain_pieces, project_curve};
 use crate::geometry::{BodyGeom, EdgeRef, SetupGeometry, edge_points, face_id, face_z_range};
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use fluut_geom::{Interval, Point2, Point3, Surface};
 use fluut_model::{Diagnostic, Sel};
 use fluut_topo::BrepBody;
-use fluut_topo::region::{PickFace, outline};
+use fluut_topo::region::{PickFace, loose_ends, outline};
 
 /// Below this, a normal component counts as zero (vertical walls) or a unit
 /// one as exactly ±1 (horizontal faces).
@@ -150,14 +150,38 @@ fn ring_piece(ring: &[Point3]) -> Piece {
     Piece { segs, z }
 }
 
-/// The border of a picked face: its loops, edge by edge, or the outline of
-/// a region of a mesh, a piece per ring.
-fn border_pieces(b: &BrepBody, faces: &[u32], tol: f64) -> Vec<Piece> {
+/// `cam.geometry.face_open` at the first of `places`: the edges of the face
+/// `id` do not close there.
+pub fn face_open(id: &str, at: Point3) -> Diagnostic {
+    Diagnostic::error(
+        "cam.geometry.face_open",
+        format!(
+            "the edges of face `{id}` do not close at ({:.3}, {:.3}, {:.3}), so where it ends, \
+             and what stands on it, is not known",
+            at.x(),
+            at.y(),
+            at.z()
+        ),
+    )
+}
+
+/// The border of the picked face `id`: its loops, edge by edge, or the
+/// outline of a region of a mesh, a piece per ring. The pieces of an exact
+/// body are not chained here: whether they close is for the caller to see.
+fn border_pieces(
+    b: &BrepBody,
+    faces: &[u32],
+    id: &str,
+    tol: f64,
+) -> Result<Vec<Piece>, Diagnostic> {
     if b.from_mesh {
-        return outline(b, faces).iter().map(|r| ring_piece(r)).collect();
+        if let Some(&at) = loose_ends(b, faces).first() {
+            return Err(face_open(id, at));
+        }
+        return Ok(outline(b, faces).iter().map(|r| ring_piece(r)).collect());
     }
     let loops = faces.iter().flat_map(|&f| &b.faces[f as usize].loops);
-    loops.flat_map(|&l| loop_pieces(b, l, tol)).collect()
+    Ok(loops.flat_map(|&l| loop_pieces(b, l, tol)).collect())
 }
 
 /// The horizontal planar faces of a body, as picks.
@@ -183,7 +207,7 @@ pub fn curve_pieces(
             }
             Sel::Face(id) => {
                 let (b, p) = g.face(id).ok_or_else(|| missing(id, field))?;
-                out.extend(border_pieces(b, &p.faces, tol));
+                out.extend(border_pieces(b, &p.faces, id, tol)?);
             }
             Sel::Body(id) => match &g.body(id).ok_or_else(|| missing(id, field))?.geom {
                 BodyGeom::Wire(w) => {
@@ -193,7 +217,7 @@ pub fn curve_pieces(
                 }
                 BodyGeom::Brep(b) => {
                     for p in horizontal_picks(b) {
-                        out.extend(border_pieces(b, &p.faces, tol));
+                        out.extend(border_pieces(b, &p.faces, &face_id(id, p.id), tol)?);
                     }
                 }
             },
@@ -352,41 +376,73 @@ pub fn floor_regions(
             )
             .at("geometry.drive_faces"));
         }
-        out.push(flat_region(body, &pick.faces, tol, join));
+        let flat = flat_region(body, &pick.faces, tol, join);
+        out.push(flat.map_err(|at| face_open(&id, at).at("geometry.drive_faces"))?);
     }
     Ok(out)
 }
 
 /// The region and Z of a horizontal face of an exact body, or of any set of
-/// horizontal triangles of a mesh. Edges that meet within `join` close.
-pub fn flat_region(b: &BrepBody, faces: &[u32], tol: f64, join: f64) -> (Region2, Interval) {
-    let mut loops = Vec::new();
-    let mut z = Interval {
-        lo: f64::INFINITY,
-        hi: f64::NEG_INFINITY,
-    };
-    let mut add = |pieces: Vec<Piece>| {
-        for ch in chain_pieces(pieces, join) {
-            if ch.path.closed {
-                z = Interval {
-                    lo: z.lo.min(ch.z.lo),
-                    hi: z.hi.max(ch.z.hi),
-                };
-                loops.push(ch.ccw_loop());
-            }
-        }
-    };
+/// horizontal triangles of a mesh. Edges that meet within `join` close, and
+/// those of one loop within `tol` where they do not otherwise.
+///
+/// An edge loop that does not close is an error, the place where it stops: it
+/// may be the foot of an island, and without it the island is part of the
+/// region.
+pub fn flat_region(
+    b: &BrepBody,
+    faces: &[u32],
+    tol: f64,
+    join: f64,
+) -> Result<(Region2, Interval), Point3> {
+    let mut chains: Vec<Chain> = Vec::new();
     if b.from_mesh {
+        if let Some(&at) = loose_ends(b, faces).first() {
+            return Err(at);
+        }
         // A ring is closed as it is.
         for ring in outline(b, faces) {
-            add(vec![ring_piece(&ring)]);
+            chains.extend(closed_chains(vec![ring_piece(&ring)], tol, join)?);
         }
     } else {
         for &l in faces.iter().flat_map(|&f| &b.faces[f as usize].loops) {
-            add(loop_pieces(b, l, tol));
+            chains.extend(closed_chains(loop_pieces(b, l, tol), tol, join)?);
         }
     }
-    (nest(loops), z)
+    let z = chains.iter().fold(
+        Interval {
+            lo: f64::INFINITY,
+            hi: f64::NEG_INFINITY,
+        },
+        |z, c| Interval {
+            lo: z.lo.min(c.z.lo),
+            hi: z.hi.max(c.z.hi),
+        },
+    );
+    Ok((nest(chains.iter().map(Chain::ccw_loop).collect()), z))
+}
+
+/// The pieces of one loop joined where they meet within `join`, or else
+/// within `tol`; the place where they do not close if neither does. An open
+/// chain no longer than the distance joined across is left over from the
+/// joints and is nothing.
+fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, Point3> {
+    let mut stops = None;
+    for d in [join, join.max(tol)] {
+        let (closed, open): (Vec<Chain>, Vec<Chain>) = chain_pieces(pieces.clone(), d)
+            .into_iter()
+            .partition(|c| c.path.closed);
+        match open.iter().find(|c| c.path.length() > d) {
+            None => return Ok(closed),
+            Some(c) => {
+                stops.get_or_insert(c.stop());
+            }
+        }
+    }
+    match stops {
+        Some(at) => Err(at),
+        None => Ok(Vec::new()),
+    }
 }
 
 /// A region from simple, non-crossing loops: a loop inside an odd number of

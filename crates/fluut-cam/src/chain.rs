@@ -218,6 +218,13 @@ fn nearest(
 const SAME: f64 = 1e-9;
 
 impl Chain {
+    /// The end of the chain, at the top of its curves: where one that should
+    /// close does not.
+    pub fn stop(&self) -> Point3 {
+        let p = self.path.end();
+        Point3::new(p.x(), p.y(), self.z.hi)
+    }
+
     /// The chain as a loop, counter-clockwise. Closed chains only.
     pub fn ccw_loop(&self) -> Loop2 {
         let l = self.path.to_loop();

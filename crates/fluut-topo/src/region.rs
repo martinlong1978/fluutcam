@@ -727,9 +727,23 @@ pub fn outline(b: &BrepBody, faces: &[u32]) -> Vec<Vec<Point3>> {
         .collect()
 }
 
+/// Where the border of a group of mesh faces stops without closing, so that
+/// [`outline`] lacks a ring: at an edge that more than two triangles share, or
+/// that two run along the same way. Empty for a sound mesh.
+pub fn loose_ends(b: &BrepBody, faces: &[u32]) -> Vec<Point3> {
+    let ends = trace(b, faces).1;
+    ends.iter().map(|&v| b.vertices[v as usize].p).collect()
+}
+
 /// The rings of [`outline`] with every edge: the vertex each edge starts at
 /// and the edge.
 pub fn rings(b: &BrepBody, faces: &[u32]) -> Vec<Vec<(u32, u32)>> {
+    trace(b, faces).0
+}
+
+/// The closed rings of the border of `faces`, and the vertices where runs of
+/// it stop that do not close.
+fn trace(b: &BrepBody, faces: &[u32]) -> (Vec<Vec<(u32, u32)>>, Vec<u32>) {
     let p = |v: u32| b.vertices[v as usize].p;
     let mut faces = faces.to_vec();
     faces.sort_unstable();
@@ -769,7 +783,7 @@ pub fn rings(b: &BrepBody, faces: &[u32]) -> Vec<Vec<(u32, u32)>> {
         }
     }
     let n = area(b, &faces).map_or(Vec3::new(0.0, 0.0, 1.0), |x| x.1);
-    let mut out = Vec::new();
+    let (mut out, mut loose) = (Vec::new(), Vec::new());
     for first in 0..edges.len() {
         if used[first] {
             continue;
@@ -796,9 +810,11 @@ pub fn rings(b: &BrepBody, faces: &[u32]) -> Vec<Vec<(u32, u32)>> {
         }
         if at == start {
             out.push(ring);
+        } else {
+            loose.push(at);
         }
     }
-    out
+    (out, loose)
 }
 
 /// How far clockwise about `n` from `a` to `d` is, as a number in (0, 4]

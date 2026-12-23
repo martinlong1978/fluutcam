@@ -3,6 +3,7 @@
 //! `pocket_2d` (D09 §2.2, D15 §4): clears closed regions in Z steps with
 //! offset rings or a zig-zag raster and a final contour.
 
+use super::contour::places;
 use super::contour_2d::selection_z;
 use crate::chain::chain_pieces;
 use crate::drive::{areas, curve_pieces, floor_regions, nest};
@@ -86,7 +87,10 @@ impl ToolpathType for Pocket2d {
             if !ch.path.closed {
                 errors.push(Diagnostic::error(
                     "cam.pocket_2d.region.open",
-                    "a drive chain is not closed and cannot bound a pocket",
+                    format!(
+                        "a drive chain is not closed and cannot bound a pocket: it stops at {}",
+                        places(&[ch.stop()])
+                    ),
                 ));
             } else if ch.self_intersects() {
                 errors.push(Diagnostic::error(
