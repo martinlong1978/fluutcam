@@ -58,12 +58,43 @@ impl SimSettings {
     }
 }
 
+/// A diagnostic of a simulation that is not one of its findings: a fixture
+/// in the tool's way, a face that was not checked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SimNote {
+    pub diagnostic: Diagnostic,
+    /// Where it is in the Setup's work frame, where one place is known. On a
+    /// rotary part it is the place on the part as it lies at A = 0, as for a
+    /// finding.
+    pub place: Option<[f64; 3]>,
+}
+
+impl SimNote {
+    /// The note on a toolpath.
+    pub(crate) fn on(mut self, toolpath: &str) -> SimNote {
+        self.diagnostic = self.diagnostic.on(toolpath);
+        self
+    }
+}
+
+impl From<Diagnostic> for SimNote {
+    fn from(diagnostic: Diagnostic) -> SimNote {
+        SimNote {
+            diagnostic,
+            place: None,
+        }
+    }
+}
+
 /// A finished simulation of one Setup.
 #[derive(Debug)]
 pub struct SimResult {
     pub setup: String,
     pub sim: Simulation,
-    /// The findings as diagnostics on their toolpaths.
+    /// What the simulation reports besides the findings of `sim`.
+    pub notes: Vec<SimNote>,
+    /// All of it: the findings as diagnostics on their toolpaths, then the
+    /// notes.
     pub diagnostics: Vec<Diagnostic>,
     /// Gouge tolerance used, mm.
     pub tol: f64,

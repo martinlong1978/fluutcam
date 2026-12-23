@@ -14,6 +14,7 @@
 //! tool that touches a fixture, or slides along a face of it, is clear.
 
 use super::FixtureShape;
+use crate::sim::SimNote;
 use fluut_model::Diagnostic;
 use fluut_model::project::Fixture;
 use fluut_path::{AxisPos, Segment, ToolpathResult, linearize};
@@ -250,13 +251,14 @@ impl Obstacle {
 ///
 /// A rotary Setup (`turning`: its fixtures and the stock's X in W) turns
 /// them with A: at each A a clamp is the bounding box of the clamp turned
-/// by it (#45).
+/// by it (#45). The message gives the tip as the machine has it, and the
+/// note's place is where that is on the part at A = 0.
 pub(crate) fn finding(
     fixtures: &[FixtureShape],
     result: &ToolpathResult,
     a: &fluut_sim::Assembly,
     turning: Option<(&[Fixture], (f64, f64))>,
-) -> Option<Diagnostic> {
+) -> Option<SimNote> {
     let obstacles: Vec<Obstacle> = match turning {
         None => fixtures.iter().cloned().map(Obstacle::Still).collect(),
         Some((fx, stock_x)) => fx
@@ -291,16 +293,21 @@ pub(crate) fn finding(
         for way in Way::of(seg, turning.is_some()) {
             if let Some((t, o)) = first_hit(&way, &pairs) {
                 let p = way.at(t);
-                return Some(Diagnostic::error(
-                    "sim.fixture",
-                    format!(
-                        "the tool meets the {} at ({:.3}, {:.3}, {:.3}), segment {n}",
-                        o.kind(),
-                        p[0],
-                        p[1],
-                        p[2]
+                // On the part at A = 0: back by the A of the hit.
+                let (s, c) = libm::sincos(way.angles((t, t)).0);
+                return Some(SimNote {
+                    diagnostic: Diagnostic::error(
+                        "sim.fixture",
+                        format!(
+                            "the tool meets the {} at ({:.3}, {:.3}, {:.3}), segment {n}",
+                            o.kind(),
+                            p[0],
+                            p[1],
+                            p[2]
+                        ),
                     ),
-                ));
+                    place: Some([p[0], p[1] * c + p[2] * s, p[2] * c - p[1] * s]),
+                });
             }
         }
     }

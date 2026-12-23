@@ -94,7 +94,7 @@ fn place(d: &Diagnostic) -> [f64; 3] {
 }
 
 fn fixed(shapes: &[FixtureShape], s: Segment, a: &Assembly) -> Option<Diagnostic> {
-    finding(shapes, &path(s), a, None)
+    finding(shapes, &path(s), a, None).map(|n| n.diagnostic)
 }
 
 #[test]
@@ -236,7 +236,12 @@ fn a_turn_brings_the_corner_of_a_clamp_up_between_two_angles() {
     let shapes = [FixtureShape::of(&fx[0], (0.0, 100.0), 0.0)];
     for x in [0.0, 0.5] {
         let d = finding(&shapes, &turn(49.996, x), &cutter(), turning);
-        assert!(d.is_some(), "{x}");
+        // They meet first where the corner comes up to the tip. The place is
+        // the tip on the part at A = 0: turned back by that A.
+        let at = d.unwrap().place.unwrap();
+        let (s, c) = libm::sincos(1f64.to_radians() - libm::acos(49.996 / 50.0));
+        let off = (at[1] - 49.996 * s, at[2] - 49.996 * c);
+        assert!(off.0.abs() < 0.06 && off.1.abs() < 1e-3, "{at:?}");
         assert!(finding(&shapes, &turn(50.002, x), &cutter(), turning).is_none());
     }
     // The same on an arc that turns A.

@@ -9,7 +9,7 @@ use crate::graph::{Graph, NodeId};
 use crate::lock::{LockError, ProjectLock};
 use crate::names::Outcome as PickOutcome;
 use crate::reimport::{ReimportReport, Unmatched, belongs, match_bodies, references};
-use crate::sim::{DropPart, SimResult, SimSettings, assembly, feeds, kinematics};
+use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
@@ -1353,7 +1353,7 @@ impl Session {
                 && !warned.iter().any(|w| w == t.tool_ref())
             {
                 warned.push(t.tool_ref().to_owned());
-                notes.push(length_warning(tool, &[], true).on(&t.id));
+                notes.push(SimNote::from(length_warning(tool, &[], true).on(&t.id)));
             }
             inputs.push((
                 t.id.clone(),
@@ -1433,18 +1433,20 @@ impl Session {
         )
         .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
         let mut diagnostics = crate::sim::diagnostics(&sim);
-        diagnostics.append(&mut notes);
         // A clean result must not hide a face that was not checked (#128).
-        diagnostics.extend(turned.and_then(|t| t.unchecked(&sim)));
+        let unchecked = turned.and_then(|t| t.unchecked(&sim));
+        notes.extend(unchecked.map(SimNote::from));
         if sim.dropped > 0 {
-            diagnostics.push(Diagnostic::warning(
+            notes.push(SimNote::from(Diagnostic::warning(
                 "sim.findings.dropped",
                 format!("{} more findings not listed", sim.dropped),
-            ));
+            )));
         }
+        diagnostics.extend(notes.iter().map(|n| n.diagnostic.clone()));
         let r = Arc::new(SimResult {
             setup: setup.to_owned(),
             sim,
+            notes,
             diagnostics,
             tol,
         });
@@ -1466,7 +1468,7 @@ impl Session {
         start: Option<&fluut_sim::TriDexel>,
         stock: &fluut_sim::Stock,
         res: f64,
-    ) -> Option<Diagnostic> {
+    ) -> Option<SimNote> {
         let si = self.project.setups.iter().position(|s| s.id == setup)?;
         let h = self.turn_heights().0.get(si).copied().flatten()?;
         let resolved = resolve_all(&self.project);
@@ -1505,14 +1507,17 @@ impl Session {
             }
         };
         let depth = fluut_sim::index_turn(d, &a, tip)?;
-        Some(Diagnostic::error(
-            "sim.index_turn",
-            format!(
-                "the stock turns {depth:.3} mm into the tool, at ({:.3}, {:.3}, {:.3}) \
-                 from `{}`, before Setup `{setup}`",
-                tip.x, tip.y, tip.z, t.id
+        Some(SimNote {
+            diagnostic: Diagnostic::error(
+                "sim.index_turn",
+                format!(
+                    "the stock turns {depth:.3} mm into the tool, at ({:.3}, {:.3}, {:.3}) \
+                     from `{}`, before Setup `{setup}`",
+                    tip.x, tip.y, tip.z, t.id
+                ),
             ),
-        ))
+            place: Some(tip.to_array()),
+        })
     }
 
     /// The simulated stock a `from_previous` Setup starts from: its

@@ -118,8 +118,8 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
 - **Preconditions:** A copy of `flipside`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [0, -30, -9], max = [90, 30, 9] }]` under the `zero` line of Setup `s1`. Open it and calculate all.
 - **Steps:**
   1. Select Setup `s1` and click **Simulate**.
-  2. Open the **Findings** list.
-- **Expected:** The simulation reports errors `sim.fixture` ("the tool meets the clamp at ...") on the toolpaths of `s1`. With the clamp moved out of the way (`min = [300, -60, -5], max = [320, 60, 5]`) there are none.
+  2. Look at the **Findings** list in the Simulation tab. Click the first row.
+- **Expected:** The first rows of the list are red and name the Setup and the toolpath: "Setup "Top", toolpath "Top pocket": the tool meets the clamp at ...", one for each toolpath of `s1` that meets the clamp. The status bar counts them with the other findings. The click moves the view to the place the row gives. With the clamp moved out of the way (`min = [300, -60, -5], max = [320, 60, 5]`) no row names the clamp.
 - [ ] Pass
 
 ### UAT-SIM-14 A tool with a holder but no overall length
@@ -200,9 +200,9 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
 
 - **Preconditions:** A copy of `shaft`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [10, -3, -22], max = [12, 3, -20] }]` under the `clearance` line of Setup `s1`. Open it and calculate all.
 - **Steps:**
-  1. Simulate the Setup "Turn" and open the **Findings** list.
+  1. Simulate the Setup "Turn" and look at the **Findings** list. Click the row that names the clamp.
   2. Move the clamp out of reach (`min = [-20, -3, -22], max = [-15, 3, -20]`), open again, calculate and simulate.
-- **Expected:** In step 1 there is an error `sim.fixture`, "the tool meets the clamp at ...", on "Rotary rough": the clamp is under the part at A = 0 and comes up under the tool during a turn. In step 2 there is none.
+- **Expected:** In step 1 the first row is "Setup "Turn", toolpath "Rotary rough": the tool meets the clamp at ...": the clamp is under the part at A = 0 and comes up under the tool during a turn. The click moves the view to a place under the part, near the clamp, and not to the top. In step 2 no row names the clamp.
 - [ ] Pass
 
 ### UAT-SIM-21 Cancel a rotary simulation
@@ -310,11 +310,11 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
 
 ### UAT-SIM-31 The middle of an arc meets a clamp
 
-- **Preconditions:** A copy of `flipside`. Add `fixtures = [{ kind = "clamp", min = [26, 3, 0], max = [27, 4, 8.7] }]` under the `zero` line of Setup `s1`. A command prompt in its folder. (The window does not list fixtures yet.)
+- **Preconditions:** A copy of `flipside`. Add `fixtures = [{ kind = "clamp", min = [26, 3, 0], max = [27, 4, 8.7] }]` under the `zero` line of Setup `s1`. Open it and calculate all.
 - **Steps:**
-  1. Run `fluut sim flipside.fluut`.
-  2. Change the clamp to `min = [26, 23, 0], max = [27, 24, 8.7]` and run it again.
-- **Expected:** Step 1: "Top pocket" has the error `sim.fixture`, "the tool meets the clamp at ...", and it ends with "segment 2". Segment 2 is the first turn of the helix the tool goes in on. It starts and ends at Y -0.6, away from the clamp; only its middle meets it. Step 2: no `sim.fixture`.
+  1. Simulate Setup `s1` and look at the **Findings** list and the status bar.
+  2. Close the project, change the clamp to `min = [26, 23, 0], max = [27, 24, 8.7]`, open it and simulate again.
+- **Expected:** Step 1: the list has the row "Setup "Top", toolpath "Top pocket": the tool meets the clamp at ...", which ends with "segment 2", and the status bar says "Simulated: 1 findings". Segment 2 is the first turn of the helix the tool goes in on. It starts and ends at Y -0.6, away from the clamp; only its middle meets it. Step 2: "No findings."
 - [ ] Pass
 
 ### UAT-SIM-32 A gouge beside the wall of a deep slot
@@ -329,9 +329,9 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
 
 ### UAT-SIM-33 Faces that were not checked are named
 
-- **Preconditions:** A copy of `shaft`, with `length = 50` instead of `length = 82` in the `stock` line of its Setup. A command prompt in its folder.
+- **Preconditions:** A copy of `shaft`, with `length = 50` instead of `length = 82` in the `stock` line of its Setup. Open it and calculate all.
 - **Steps:**
-  1. Run `fluut sim shaft.fluut --error 0.2`.
-  2. Set the length back to `82` and run it again.
-- **Expected:** Step 1: the warning `sim.face.unchecked`, "2 of the part's 12 faces are not checked for gouges and rest; they are outside the stock: f-354.2, f-354.11". Step 2: no such warning.
+  1. Simulate the Setup "Turn" and look at the **Findings** list. Click the row about the faces.
+  2. Set the length back to `82`, calculate and simulate again.
+- **Expected:** Step 1: the list has the warning "Setup "Turn": 2 of the part's 12 faces are not checked for gouges and rest; they are outside the stock: f-354.2, f-354.11". The click does nothing: the warning has no one place. Step 2: no such row.
 - [ ] Pass

@@ -36,7 +36,7 @@ pub use session::{
     JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session, Targets, builtin_library,
     post_files,
 };
-pub use sim::{SimResult, SimSettings};
+pub use sim::{SimNote, SimResult, SimSettings};
 pub use store::{LinkInfo, LoadedSource, ModelStore};
 
 /// Version of the calculation code, part of every result hash (D01 §4).

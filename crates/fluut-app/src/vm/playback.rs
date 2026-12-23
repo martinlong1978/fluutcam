@@ -10,7 +10,7 @@
 
 use crate::brand::{self, Rgb};
 use crate::session::SimView;
-use crate::text::{data, tr, tr_args};
+use crate::text::{data, diagnostic, tr, tr_args};
 use crate::vm::fmt_num;
 use fluut_core::fluut_sim::{Check, Step};
 
@@ -138,8 +138,8 @@ pub struct ClipVm {
 pub struct FindingVm {
     pub text: String,
     pub error: bool,
-    /// Where to look, in the Setup's work frame.
-    pub position: [f32; 3],
+    /// Where to look, in the Setup's work frame, where that is known.
+    pub position: Option<[f32; 3]>,
 }
 
 /// Findings of one check on one toolpath beyond this many are one row
@@ -149,8 +149,19 @@ pub const GROUP: usize = 3;
 
 /// The findings list: one row per finding, or per group of more than
 /// [`GROUP`] findings of one check on one toolpath, in the order of each
-/// group's first finding.
+/// group's first finding. The simulation's other errors come before them (a
+/// fixture in the tool's way must not be below a long list) and its other
+/// warnings after them (#152).
 fn finding_rows(v: &SimView) -> Vec<FindingVm> {
+    let (mut rows, warnings): (Vec<_>, Vec<_>) = v
+        .notes
+        .iter()
+        .map(|n| FindingVm {
+            text: format!("{}: {}", data(&n.place), diagnostic(&n.diagnostic)),
+            error: n.diagnostic.is_error(),
+            position: n.position,
+        })
+        .partition(|r| r.error);
     let mut groups: Vec<Vec<&crate::session::FindingView>> = Vec::new();
     for f in &v.findings {
         match groups
@@ -161,7 +172,6 @@ fn finding_rows(v: &SimView) -> Vec<FindingVm> {
             None => groups.push(vec![f]),
         }
     }
-    let mut rows = Vec::new();
     for g in groups {
         let f = g[0];
         let (one, many) = match f.check {
@@ -174,7 +184,7 @@ fn finding_rows(v: &SimView) -> Vec<FindingVm> {
         let row = |text| FindingVm {
             text,
             error: f.check.is_error(),
-            position: f.position,
+            position: Some(f.position),
         };
         if g.len() > GROUP {
             let mut segs: Vec<String> = g
@@ -197,7 +207,7 @@ fn finding_rows(v: &SimView) -> Vec<FindingVm> {
         }
         for f in g {
             rows.push(FindingVm {
-                position: f.position,
+                position: Some(f.position),
                 ..row(tr_args(
                     one,
                     &[
@@ -209,6 +219,7 @@ fn finding_rows(v: &SimView) -> Vec<FindingVm> {
             });
         }
     }
+    rows.extend(warnings);
     rows
 }
 
