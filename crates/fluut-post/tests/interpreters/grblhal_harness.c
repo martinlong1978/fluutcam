@@ -69,7 +69,10 @@ status_code_t __wrap_gc_execute_block(char *block)
     hal.stream.suspend_read = suspend_read;
   if (!grbl.on_tool_changed)
     grbl.on_tool_changed = tool_changed;
-  return __real_gc_execute_block(block);
+  status_code_t status = __real_gc_execute_block(block);
+  /* The operator has changed the tool by hand and pressed cycle start. */
+  gc_state.flags.tool_change = false;
+  return status;
 }
 
 static void completed(program_flow_t flow, bool check_mode)
