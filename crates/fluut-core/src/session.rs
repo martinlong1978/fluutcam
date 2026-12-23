@@ -35,8 +35,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod program;
 mod table;
 mod travel;
+
+pub use program::PROGRAM_CHECKS;
 
 /// What to calculate.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -527,6 +530,7 @@ impl Session {
         if saved.keys().any(|id| !self.index.contains_key(id)) {
             self.write_index(&self.index);
         }
+        self.add_program_warnings(&mut reports);
         self.add_table_warnings(&mut reports);
         self.add_travel_warnings(&mut reports);
         reports
@@ -1860,6 +1864,7 @@ impl Session {
         self.add_length_warnings(&mut reports);
         // A program can have fewer Setups: the post looks at its own.
         if post.is_none() {
+            self.add_program_warnings(&mut reports);
             self.add_table_warnings(&mut reports);
             self.add_travel_warnings(&mut reports);
         }
@@ -2114,8 +2119,10 @@ impl Session {
             }
         }
         let (turns, travel, _) = self.turn_heights();
+        let program = self.program_notes(&chosen).into_iter();
         let errors: Vec<Diagnostic> = errors
             .into_iter()
+            .chain(program.map(|n| n.error()))
             .chain(met)
             .chain(
                 travel

@@ -136,6 +136,8 @@ How a program changes tools is a setting of your machine: **Tool change** in the
 - **One file with pauses** writes one file that stops at each change: the spindle stops, the tool rises (`G53 G0 Z0`), the machine parks (`G91 G30 X0 Y0`, then `G90`), and `M0 (Change to T2: 5 mm drill)` waits for you. Then `M0 (Set Z zero for T2: 5 mm drill)` waits while you set Z zero for the new tool, unless you turned the re-probe off. With a touch plate, the program probes it instead: `G38.2` down to the plate, `G10 L20 P0` with the plate's thickness, then up. The first tool gets only a comment, `(Tool T1: 6 mm flat)`: fit it and zero Z before you start.
 - **M6, semi-automatic with touch off** and **M6, automatic with a tool table** write the post's tool change (`T2 M6`). The second applies the tool table's length (`G43 H2`); the first writes `G43 H2` only where the controller keeps your touch off in its tool table (LinuxCNC).
 
+The program changes tools where the tool **number** changes. If two different tools of the program have the same number, posting stops and names both of them ([Tools](Tools#what-a-tool-says)).
+
 A post that cannot write your machine's choice stops the post with a message that names the style and the choices the post offers: Grbl, for example, has no `M6`. With **Park at program end** on, each program ends with the safe retract and the park.
 
 Every Setup has a machine, so the program changes tools as that machine says. The built-in machines change tools with `M6` and the tool table:

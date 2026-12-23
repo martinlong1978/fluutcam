@@ -605,6 +605,12 @@ emit block program_end, then % (program.percent)
 split file if output.max_file_size exceeded                   // each file: the whole frame, next O number
 ```
 
+**Tool numbers (#167).** A tool change is written where the tool's number differs from the one in the
+spindle. So different tools of a program with one number are refused before a line is written, with an
+error that names both tools and a toolpath of each (`cam.tool.number_shared`); a calculation and the
+window give it as a warning on those toolpaths. Two definitions that differ in cutting data only are
+one tool.
+
 **Tool change style (#80).** The machine's `tool_changer.style` (02 §2.3, default
 `one_file_per_tool`) chooses how tools change; the post lists the styles its controller can do
 in `tool_change.styles`, and a style it does not list is refused at the first tool. With no

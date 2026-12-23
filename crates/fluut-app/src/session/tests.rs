@@ -1428,3 +1428,33 @@ fn a_step_of_the_history_is_gone_to_by_name() {
     assert_eq!(d[0].code, "app.history.gone");
     assert_eq!(idle(&mut j).project.name, "Four");
 }
+
+/// Two tools with one number show at once on both toolpaths, without a
+/// calculation, and go again when one of them changes (#167).
+#[test]
+fn a_tool_number_used_twice_shows_before_posting() {
+    let found = |s: &Snapshot| {
+        ["t1", "t2"].map(|t| {
+            let d = s.diagnostics(t).iter();
+            d.filter(|d| d.code == "cam.tool.number_shared").count()
+        })
+    };
+    let tool = |j: &mut Jobs, id: &str| {
+        j.edit(Edit::Model(fluut_model::edit::Edit::SetToolpathField {
+            toolpath: "t1".into(),
+            key: "tool".into(),
+            value: Some(format!("{id:?}")),
+        }));
+        j.wait_snapshot().unwrap()
+    };
+    let mut j = opened("holes");
+    assert_eq!(found(j.snapshot.as_ref().unwrap()), [0, 0]);
+    // The number 2, as `shop#drill-5` has.
+    let s = tool(&mut j, "fluut/starter#flat-12");
+    assert_eq!(found(&s), [1, 1], "{:?}", s.edit_error);
+    // Its messages after a calculation do not stay when the tool changes.
+    j.calculate(CalcTargets::All);
+    j.wait();
+    assert_eq!(found(j.snapshot.as_ref().unwrap()), [1, 1]);
+    assert_eq!(found(&tool(&mut j, "shop#flat-12")), [0, 0]);
+}

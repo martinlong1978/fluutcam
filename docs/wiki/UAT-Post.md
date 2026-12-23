@@ -1432,3 +1432,14 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   1. Post it with `fluut/linuxcnc`, and open the program in a simulator or a G-code viewer.
 - **Expected:** The circle is written as two arcs, each at most half a turn, and both lie on the circle of the preview.
 - [ ] Pass
+
+### UAT-PST-111 Two tools with the same number
+
+- **Preconditions:** A copy of `holes` in a work folder, open in the window and calculated.
+- **Steps:**
+  1. In the Tools window, change the number of the tool **5 mm drill** of the project's library to 1, the number of **12 mm flat**. Save it.
+  2. Select each of the two toolpaths. Do not calculate.
+  3. Click **Post**. Then run `fluut post` on the project.
+  4. Give the drill the number 2 again and post.
+- **Expected:** Step 2: both toolpaths have the warning `cam.tool.number_shared` at once, which names both tools, the number and a toolpath of each. Step 3: no program is written, and the same text is the error, in the window and on the command line. Step 4: the warnings are gone and the program is written, with a tool change (or a new file) before the drilling.
+- [ ] Pass

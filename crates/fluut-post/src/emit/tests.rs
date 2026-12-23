@@ -1676,6 +1676,50 @@ fn file_lines(out: &PostOutput, i: usize) -> Vec<&str> {
     out.files[i].lines().collect()
 }
 
+/// Two tools with one number would share a tool change, a file and a length
+/// (#167): refused in every style, before a line is written.
+#[test]
+fn two_tools_with_one_number_are_refused_in_every_style() {
+    for style in Style::ALL {
+        let mut j = job(vec![
+            toolpath("Bore", 7, pocket()),
+            toolpath("Drill", 7, pocket()),
+        ]);
+        j.machine.tool_change = style;
+        j.setups[0].toolpaths[1].tool.name = "5 mm drill".into();
+        j.setups[0].toolpaths[1].tool.diameter = 5.0;
+        let e = post(&j, &builtin("fluut/linuxcnc", "")).unwrap_err();
+        let EmitError::ToolNumber(t) = &e else {
+            panic!("{style:?}: {e:?}")
+        };
+        assert_eq!(t.number, 7);
+        let e = e.to_string();
+        for part in [
+            "T7",
+            "\"flat 7\"",
+            "\"5 mm drill\"",
+            "\"Bore\"",
+            "\"Drill\"",
+        ] {
+            assert!(e.contains(part), "{part} in {e}");
+        }
+        // The same tool twice is one tool.
+        j.setups[0].toolpaths[1].tool = j.setups[0].toolpaths[0].tool.clone();
+        post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+        // A manual NC item has no tool of its own.
+        let stop = one_pass(vec![Segment::Marker {
+            kind: MarkerKind::Stop,
+        }]);
+        let mut item = toolpath("Stop", 7, stop);
+        item.tool = ToolInfo {
+            number: 7,
+            ..ToolInfo::default()
+        };
+        j.setups[0].toolpaths.insert(1, item);
+        post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+    }
+}
+
 /// The lines of `l` from the one equal to `from`, `n` of them.
 fn from_line<'a>(l: &[&'a str], from: &str, n: usize) -> Vec<&'a str> {
     let i = l

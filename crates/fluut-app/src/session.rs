@@ -27,7 +27,7 @@ use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
 use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::{MachineChoice, TemplateTarget};
 // The machine's speed and feed checks (`validate` with its limits).
-use fluut_core::session::MACHINE_CHECKS;
+use fluut_core::session::{MACHINE_CHECKS, PROGRAM_CHECKS};
 use fluut_core::{
     JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
@@ -1515,6 +1515,13 @@ impl State {
                 Some((r.id.clone(), m.limits()?))
             })
             .collect();
+        // What would stop a program of the whole project, as it is now.
+        let mut program: BTreeMap<String, Vec<Diagnostic>> = BTreeMap::new();
+        for d in self.session.program_warnings() {
+            if let Some(t) = d.toolpath.clone() {
+                program.entry(t).or_default().push(d);
+            }
+        }
         let mut status = BTreeMap::new();
         let mut diagnostics = BTreeMap::new();
         let mut stats = BTreeMap::new();
@@ -1551,11 +1558,15 @@ impl State {
                 for d in kept
                     .iter()
                     .filter(|d| !MACHINE_CHECKS.contains(&d.code.as_str()))
+                    .filter(|d| !PROGRAM_CHECKS.contains(&d.code.as_str()))
                 {
                     let mut d = d.clone();
                     if d.toolpath.is_some() {
                         d = d.on(&t.id);
                     }
+                    push_unique(&mut diags, d);
+                }
+                for d in program.remove(&t.id).into_iter().flatten() {
                     push_unique(&mut diags, d);
                 }
                 let broken_picks = self.session.broken_picks(&t.id);

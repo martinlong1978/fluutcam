@@ -31,6 +31,8 @@ A tool has an `id`, a `name`, a tool `number` (the T number on the machine) and 
 
 Other settings, all in millimetres: `diameter`, `corner_radius`, `flute_length`, `overall_length`, `shank_diameter`, `pitch` (taps), `holder = { diameter = 20, length = 40 }`. `centre_cutting = false` says the tool cannot plunge straight down (FluutCAM then warns about plunge ramps).
 
+**Every tool of a project needs its own number.** The program changes the tool where the number changes, so two different tools with the same number would share one tool change. As soon as two tools of the project do, both toolpaths show the warning `cam.tool.number_shared`, and **Post** stops with an error that names both tools. This happens easily with tools from two libraries, since the numbers of both often start at 1. A tool with no `number` in its file has the number 0, and so has every other one like it. Change the number in [the Tools window](#the-tools-window). The same tool in two copies of a library, with the same number and sizes, counts as one tool.
+
 `overall_length` is how far the tool sticks out of the holder: the holder starts there. Calculation keeps the holder, a shank wider than the cutter (`shank_diameter`) and the cutter above its `flute_length` off the model and warns where they would meet the stock, and Simulate checks them against the stock as it is cut ([Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). Give a tool these sizes to have it checked; a tool without them is checked at its cutting part only.
 
 **Cutting data** is a `[[tool.preset]]` table per material:

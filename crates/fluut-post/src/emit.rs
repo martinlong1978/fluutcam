@@ -95,6 +95,60 @@ pub enum EmitError {
     /// accept (issue #87, `dialect.rs`): every such line, by reason.
     #[error("{0}")]
     Dialect(Box<DialectError>),
+    /// Two different tools of the program have the same number (issue
+    /// #167). A tool change is written where the number changes, so the one
+    /// would cut with the other in the spindle.
+    #[error("{0}")]
+    ToolNumber(Box<SharedNumber>),
+}
+
+/// Two tools of a program with one number, each with the first toolpath
+/// that uses it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SharedNumber {
+    pub number: u32,
+    /// (tool, Setup, toolpath) by name.
+    pub tools: [(String, String, String); 2],
+}
+
+impl std::fmt::Display for SharedNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [a, b] = &self.tools;
+        write!(
+            f,
+            "cannot post: two tools have the number T{}: \"{}\" ({}) and \"{}\" ({}). The \
+             program would go from the one to the other without a tool change; give one of them \
+             another number in its tool library",
+            self.number,
+            a.0,
+            place(Some(&a.1), Some(&a.2)),
+            b.0,
+            place(Some(&b.1), Some(&b.2)),
+        )
+    }
+}
+
+/// The first two different tools of `job` with one number (#167).
+fn shared_number(job: &PostJob) -> Option<SharedNumber> {
+    let mut seen: BTreeMap<u32, (&SetupJob, &ToolpathJob)> = BTreeMap::new();
+    for s in &job.setups {
+        for t in s.toolpaths.iter().filter(|t| moves(t)) {
+            let (s0, t0) = *seen.entry(t.tool.number).or_insert((s, t));
+            if t0.tool != t.tool {
+                return Some(SharedNumber {
+                    number: t.tool.number,
+                    tools: [(s0, t0), (s, t)]
+                        .map(|(s, t)| (t.tool.name.clone(), s.name.clone(), t.name.clone())),
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Whether `t` moves the tool: one of markers only has no tool of its own.
+fn moves(t: &ToolpathJob) -> bool {
+    t.result.segments().any(|g| g.start().is_some())
 }
 
 /// The most lines listed for one reason; the rest are counted.
@@ -273,6 +327,9 @@ enum Val {
 
 /// Posts `job` with `post`.
 pub fn post(job: &PostJob, post: &CompiledPost) -> Result<PostOutput, EmitError> {
+    if let Some(s) = shared_number(job) {
+        return Err(EmitError::ToolNumber(Box::new(s)));
+    }
     let mut e = Emitter::new(job, post);
     // A refusal stops the emitter, so the lines after it are not checked:
     // it comes first. Otherwise every line the controller does not accept
@@ -574,7 +631,7 @@ impl<'a> Emitter<'a> {
             s.toolpaths
                 .iter()
                 .enumerate()
-                .find(|(_, t)| t.result.segments().any(|g| g.start().is_some()))
+                .find(|(_, t)| moves(t))
                 .map(|(ti, t)| (si, s, ti, t))
         });
         if let Some((si, s, ti, tp)) = first {
@@ -1632,7 +1689,7 @@ impl<'a> Emitter<'a> {
         let setup = &job.setups[si];
         // A toolpath of markers only (`manual_nc`) emits its blocks and
         // nothing else: no tool change, spindle or toolpath blocks.
-        if tp.result.segments().all(|s| s.start().is_none()) {
+        if !moves(tp) {
             self.risen = false;
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
@@ -3394,7 +3451,7 @@ fn tool_runs(job: &PostJob) -> usize {
     let mut runs = 0;
     let mut tool = None;
     for t in job.setups.iter().flat_map(|s| &s.toolpaths) {
-        if t.result.segments().any(|g| g.start().is_some()) && tool != Some(t.tool.number) {
+        if moves(t) && tool != Some(t.tool.number) {
             runs += 1;
             tool = Some(t.tool.number);
         }
