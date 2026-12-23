@@ -78,7 +78,7 @@ fn a_contour_beside_another_boss_names_the_depth_and_the_place() {
 
 #[test]
 fn stock_to_leave_below_nothing_is_no_cut_into_the_model() {
-    let own = "[passes]\nstock_to_leave = -0.3\n";
+    let own = "[passes]\nstock_to_leave = -0.3\nstock_to_leave_axial = 0\n";
     let t = tp("contour_2d", "f6", &format!("{}{own}", picks(4..8)));
     let r = run(&two_bosses(40.0), &t, stock());
     assert!(!codes(&r).contains(&CUT.into()), "{:?}", r.diagnostics);

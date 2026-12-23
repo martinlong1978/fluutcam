@@ -150,12 +150,15 @@ fn judge(part: &Cloud, stock: Stock, t: &Try, r: &Generated) -> Report {
     let s = Shape::of(&t.tool);
     let mut left = Columns::block(stock.min, stock.max, 0.31);
     let mut rep = follow(r, &s, &t.keep, part, t.tol, Some(&mut left));
-    if t.own.is_some() && !t.what.starts_with("drill") {
+    if t.own.is_some() && ["contour_2d", "bore"].iter().any(|k| t.what.starts_with(k)) {
         // What a type that follows a shape cuts of another one is told, and
-        // nothing else is (#171).
+        // nothing else is (#171). A chamfer cuts its own edge off as well.
         let told = codes(r).iter().any(|c| c == "cam.model.cut_into");
-        let deep = rep.part.iter().map(|w| w.deep).fold(0.0, f64::max);
+        // The tool itself, without the stock to leave round it.
+        let real = follow(r, &s, &s, part, t.tol, None).part;
+        let deep = real.iter().map(|w| w.deep).fold(0.0, f64::max);
         if !told && deep > UNTOLD {
+            rep.part = real;
             return rep;
         }
         if told && deep == 0.0 {
