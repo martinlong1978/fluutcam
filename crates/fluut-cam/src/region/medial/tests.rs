@@ -6,11 +6,11 @@ use crate::region::{Loop2, Vertex};
 use proptest::prelude::*;
 use std::f64::consts::PI;
 
-fn close(a: f64, b: f64, eps: f64) -> bool {
+pub(super) fn close(a: f64, b: f64, eps: f64) -> bool {
     (a - b).abs() <= eps
 }
 
-fn pt(x: f64, y: f64) -> Point2 {
+pub(super) fn pt(x: f64, y: f64) -> Point2 {
     Point2::new(x, y)
 }
 
@@ -24,7 +24,7 @@ fn line(ax: f64, ay: f64, bx: f64, by: f64) -> Geom {
     }
 }
 
-fn region_of(loops: Vec<Vec<(f64, f64, f64)>>) -> Region2 {
+pub(super) fn region_of(loops: Vec<Vec<(f64, f64, f64)>>) -> Region2 {
     let mut r = Region2::empty();
     for (i, l) in loops.into_iter().enumerate() {
         let lp = Loop2 {
@@ -54,7 +54,7 @@ fn sites_of_a_polygon_with_a_reflex_vertex() {
         (10.0, 20.0),
         (0.0, 20.0),
     ]);
-    let s = build_sites(&r, 1e-8);
+    let s = build_sites(&r, 1e-6);
     assert_eq!(s.len(), 7);
     let points: Vec<&Site> = s
         .iter()
@@ -83,7 +83,7 @@ fn tangent_joints_link_sites() {
         (10.0, 4.0, 0.0),
         (0.0, 4.0, 1.0),
     ]]);
-    let s = build_sites(&r, 1e-8);
+    let s = build_sites(&r, 1e-6);
     assert_eq!(s.len(), 4);
     assert!(s.iter().all(|x| x.next.is_some() && x.prev.is_some()));
     assert!(s[1].geom.is_concave());
@@ -177,6 +177,8 @@ fn conic_kinds() {
                 loop_ix: 0,
                 next: None,
                 prev: None,
+                corner: None,
+                start: None,
                 bbox: (pt(0.0, 0.0), pt(0.0, 0.0)),
             })
             .collect(),
@@ -187,6 +189,7 @@ fn conic_kinds() {
         right: 1,
         u0: 0.0,
         u1: 1.0,
+        steep: false,
         a: 0,
         b: 0,
     };
@@ -699,12 +702,12 @@ fn axis_is_bit_identical() {
     }
     assert_eq!(
         (m.nodes.len(), m.edges.len(), h),
-        (41, 39, 11594791580906904971)
+        (41, 39, 7955383326584112683)
     );
 }
 
 /// Whether no loop of `r` meets itself and no joint folds back.
-fn simple(r: &Region2) -> bool {
+pub(super) fn simple(r: &Region2) -> bool {
     r.loops.iter().all(|l| {
         let path = crate::path2::Path2::from_loop(l);
         let n = path.segs.len();
@@ -732,13 +735,19 @@ fn star(radii: &[f64], bulges: &[f64]) -> Region2 {
     region_of(vec![verts])
 }
 
+/// [`check`], and the independent check of `brute_tests`.
+fn check_random(r: &Region2, holes: usize) {
+    let m = check(r, holes, 1);
+    brute_tests::audit(r, &m, &mut brute_tests::Rnd(1)).unwrap();
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
     #[test]
     fn random_polygons(radii in prop::collection::vec(4.0f64..10.0, 3..12)) {
         let b = vec![0.0; radii.len()];
-        check(&star(&radii, &b), 0, 1);
+        check_random(&star(&radii, &b), 0);
     }
 
     #[test]
@@ -749,7 +758,7 @@ proptest! {
         let b: Vec<f64> = bulges[..radii.len()].to_vec();
         let r = star(&radii, &b);
         prop_assume!(simple(&r));
-        check(&r, 0, 1);
+        check_random(&r, 0);
     }
 
     #[test]
@@ -764,7 +773,7 @@ proptest! {
         let inner = shifted(&star(&hole, &hb[..hole.len()]), hx, 0.5 * hx);
         prop_assume!(simple(&outer) && simple(&inner));
         let r = outer.with_hole(&inner);
-        check(&r, 1, 1);
+        check_random(&r, 1);
     }
 
     #[test]
@@ -776,7 +785,7 @@ proptest! {
     ) {
         let b = vec![0.0; radii.len()];
         let r = star(&radii, &b).with_hole(&Region2::circle(hx, hy, hr));
-        check(&r, 1, 1);
+        check_random(&r, 1);
     }
 }
 

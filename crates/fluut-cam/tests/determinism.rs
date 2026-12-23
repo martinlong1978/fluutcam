@@ -150,9 +150,9 @@ fn arc_helpers_are_bit_exact() {
 fn medial_axes_are_bit_exact() {
     use fluut_cam::region::medial::medial_axis;
     let want = [
-        ("A plate", 11, 11, 0xa537_bc9a_830c_486b),
-        ("B rooms", 18, 17, 0x38f8_c9a5_ae6c_8ba7),
-        ("C slotted disc", 7, 6, 0x815c_ca3f_e24b_f348),
+        ("A plate", 11, 11, 0x7fce_fa40_edc4_0ee7),
+        ("B rooms", 18, 17, 0x1e0c_d402_4d3d_ccc9),
+        ("C slotted disc", 7, 6, 0x2ac8_2a7e_cb44_db4e),
     ];
     for ((name, r), want) in shapes::all().into_iter().zip(want) {
         let m = medial_axis(&r).unwrap();

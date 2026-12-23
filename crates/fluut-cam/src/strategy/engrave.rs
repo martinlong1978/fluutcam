@@ -14,7 +14,7 @@ use crate::layout::levels;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
-use crate::region::medial::{Edge, MedialAxis, medial_axis_monitored};
+use crate::region::medial::{Edge, MedialAxis, medial_axis_monitored, overcut};
 use crate::region::{Region2, Seg2};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::Point2;
@@ -129,16 +129,25 @@ impl ToolpathType for Engrave {
         let tp = input.toolpath;
         let s = setup(input)?;
         let mut diags = s.prep.warnings.clone();
-        let axis = medial_axis_monitored(&s.region, input.monitor).map_err(|e| {
+        let fail = |m: String| {
             CamError::Invalid(tag(
-                vec![Diagnostic::error("cam.engrave.medial_axis", e.to_string())],
+                vec![Diagnostic::error("cam.engrave.medial_axis", m)],
                 tp,
             ))
-        })?;
+        };
+        let axis =
+            medial_axis_monitored(&s.region, input.monitor).map_err(|e| fail(e.to_string()))?;
         let tan = libm::tan(s.alpha);
         let rmax = rho_max(&s);
         input.check();
-        let runs = carve_runs(&axis, &s, tan, rmax);
+        let mut paths = paths_of(&carve_runs(&axis, &s, tan, rmax));
+        for p in &mut paths {
+            split_at_tip(p, s.rt);
+        }
+        input.check();
+        if let Some(m) = too_deep(&s.region, &paths, s.tol + 2.0 * axis.detail) {
+            return Err(fail(m));
+        }
         input.check();
         let flat = s.region.offset(-rmax);
         if !flat.is_empty() {
@@ -152,7 +161,7 @@ impl ToolpathType for Engrave {
             ));
         }
         let depth = |rho: f64| ((rho - s.rt) / tan).clamp(0.0, s.max_depth);
-        let mut items: Vec<Item> = paths_of(&runs)
+        let mut items: Vec<Item> = paths
             .into_iter()
             .map(|pts| Item::open(&pts, depth))
             .collect();
@@ -206,6 +215,20 @@ impl ToolpathType for Engrave {
             diagnostics: tag(diags, tp),
         })
     }
+}
+
+/// The message for paths that would cut into the walls, further than
+/// `allow`. The depth follows from the clearance, so a clearance that came
+/// out too large cuts too deep: better no path than that one. This is a
+/// second line of defence and not expected to find anything.
+fn too_deep(region: &Region2, paths: &[Vec<(Point2, f64)>], allow: f64) -> Option<String> {
+    let (p, over) = overcut(region, paths, allow)?;
+    Some(format!(
+        "no path was made: near X{:.3} Y{:.3} it would cut {over:.3} past the edge of the shape; \
+         check there for curves that cross or lie on each other",
+        p.x(),
+        p.y()
+    ))
 }
 
 /// How a run of the axis ends.
@@ -300,7 +323,14 @@ fn carve_runs(axis: &MedialAxis, s: &Setup, tan: f64, rmax: f64) -> Vec<Run> {
         if hi < lo + 2 {
             continue;
         }
-        let pts: Vec<(Point2, f64)> = pts[lo..hi].iter().map(|q| (q.p, q.rho)).collect();
+        let mut pts: Vec<(Point2, f64)> = pts[lo..hi].iter().map(|q| (q.p, q.rho)).collect();
+        // A shape as wide as the V at max depth has no flat area, even when
+        // the numbers of the drawing make it a hair wider.
+        if pts.iter().all(|q| q.1 <= rmax + tol) {
+            for q in &mut pts {
+                q.1 = q.1.min(rmax);
+            }
+        }
         for mut run in split_flat(&pts, ends, rmax) {
             if !s.sharpen && run.ends.contains(&End::Flat) && run.ends.contains(&End::Corner) {
                 continue;
@@ -442,6 +472,26 @@ fn trim_tip(run: &mut Run, rt: f64) {
         cut(&mut run.pts);
         run.pts.reverse();
     }
+}
+
+/// Adds the points where the clearance passes the tip radius, as at a neck
+/// too narrow for the tip. The depth is 0 on one side of them and follows
+/// the clearance on the other: straight from sample to sample it would be
+/// too deep in between.
+fn split_at_tip(pts: &mut Vec<(Point2, f64)>, rt: f64) {
+    let mut out: Vec<(Point2, f64)> = Vec::with_capacity(pts.len());
+    for &q in pts.iter() {
+        if let Some(&p) = out.last()
+            && (p.1 - rt) * (q.1 - rt) < 0.0
+        {
+            let m = p.0 + (q.0 - p.0) * ((rt - p.1) / (q.1 - p.1));
+            if m != p.0 && m != q.0 {
+                out.push((m, rt));
+            }
+        }
+        out.push(q);
+    }
+    *pts = out;
 }
 
 /// Runs joined end to end at the nodes they share, into as few paths as a
@@ -626,4 +676,36 @@ fn order(items: Vec<Item>) -> Vec<Item> {
         out.push(it);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn necks_narrower_than_the_tip_get_points() {
+        let at = |x: f64| Point2::new(x, 0.0);
+        let mut p = vec![(at(0.0), 2.0), (at(10.0), 0.0), (at(20.0), 2.0)];
+        split_at_tip(&mut p, 0.5);
+        assert_eq!(p.len(), 5);
+        assert_eq!((p[1], p[3]), ((at(7.5), 0.5), (at(12.5), 0.5)));
+        let q = p.clone();
+        split_at_tip(&mut p, 0.5);
+        assert_eq!(p, q);
+    }
+
+    #[test]
+    fn a_wrong_clearance_gives_a_message() {
+        let r = Region2::rect(0.0, 0.0, 20.0, 4.0);
+        let path = |rho: f64| {
+            vec![vec![
+                (Point2::new(2.0, 2.0), 2.0),
+                (Point2::new(9.0, 2.0), rho),
+            ]]
+        };
+        assert_eq!(too_deep(&r, &path(2.0), 0.01), None);
+        assert_eq!(too_deep(&r, &path(2.009), 0.01), None);
+        let m = too_deep(&r, &path(2.5), 0.01).unwrap();
+        assert!(m.contains("X9.000 Y2.000 it would cut 0.500 past"), "{m}");
+    }
 }

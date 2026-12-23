@@ -12,6 +12,7 @@ use fluut_model::project::Fixture;
 use fluut_path::{CycleKind, CycleParams};
 use fluut_sim::{Assembly, Tool};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn at(x: f64, y: f64, z: f64) -> AxisPos {
     AxisPos::xyz(Point3::new(x, y, z))
@@ -273,8 +274,13 @@ fn sample(name: &str) -> Session {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../fluut-cli/tests/projects")
         .join(name);
-    let dir =
-        std::env::temp_dir().join(format!("fluut-fixture-ways-{}-{name}", std::process::id()));
+    // Tests run side by side, and two of them take the same project.
+    static COPIES: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "fluut-fixture-ways-{}-{}-{name}",
+        std::process::id(),
+        COPIES.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     copy_dir(&src, &dir);
     let mut s = Session::open(&dir.join(format!("{name}.fluut")), &[]).unwrap();

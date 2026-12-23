@@ -504,3 +504,126 @@ fn lettering_stays_inside_its_outline() {
         );
     }
 }
+
+/// Shapes whose axis once had too large a clearance, or was cut short.
+/// Each comes with an interior point that must be carved.
+#[test]
+fn shapes_that_were_cut_too_deep_or_left_uncut() {
+    type Case = (&'static str, Vec<Vec<(f64, f64, f64)>>, (f64, f64));
+    let cases: Vec<Case> = vec![
+        (
+            "an almost straight arc",
+            vec![vec![(8.0, 0.0, 0.2), (0.0, 9.0, -1e-6), (0.0, -8.0, -0.18)]],
+            (2.5, 0.0),
+        ),
+        (
+            "a foot exit just after a branch vertex",
+            vec![
+                vec![
+                    (-5.656854, 5.656854, -0.2),
+                    (-9.0, 0.0, 0.0),
+                    (-7.071068, -7.071068, 0.0),
+                    (7.0, -7.0, 0.0),
+                ],
+                vec![
+                    (-2.0, 0.0, 0.1),
+                    (-1.0, -1.732050807568877, 0.0),
+                    (1.0, -2.0, 0.0),
+                ],
+            ],
+            (-4.5, -3.0),
+        ),
+        (
+            "a slot with one round end",
+            vec![vec![
+                (9.0, 0.0, 0.2),
+                (7.0, 5.0, 1.0),
+                (4.1, 2.8211361965461847, 0.0),
+                (5.0, 0.0, 0.0),
+            ]],
+            (6.5, 2.0),
+        ),
+    ];
+    for (name, loops, mid) in cases {
+        let mut shape = Region2::empty();
+        for (i, l) in loops.iter().enumerate() {
+            let lp = fluut_cam::Loop2 {
+                verts: l
+                    .iter()
+                    .map(|&(x, y, b)| fluut_cam::Vertex::new(x, y, b))
+                    .collect(),
+            };
+            shape.loops.push(if (i == 0) == lp.is_ccw() {
+                lp
+            } else {
+                lp.reversed()
+            });
+        }
+        let r = run(&wire_loops(&loops), &tp("engrave", "v90", W), stock());
+        assert_inside(&r, &shape, 0.1, 1.0, 5.9);
+        let q = Point2::new(mid.0, mid.1);
+        assert!(
+            cut_points(&r)
+                .iter()
+                .any(|p| 0.1 + TOP - p.z() > Point2::new(p.x(), p.y()).distance(q)),
+            "{name}: {q:?} is not carved"
+        );
+    }
+}
+
+/// Two triangles joined by a neck narrower than the tip: next to the neck
+/// the cone still stays inside, also between the ends of the moves.
+#[test]
+fn a_neck_narrower_than_the_tip_is_not_widened() {
+    let loops = vec![vec![
+        (0.0, 0.0, 0.0),
+        (8.0, 3.96, 0.0),
+        (16.0, 0.0, 0.0),
+        (16.0, 8.0, 0.0),
+        (8.0, 4.04, 0.0),
+        (0.0, 8.0, 0.0),
+    ]];
+    let shape = Region2::polygon(&[
+        (0.0, 0.0),
+        (8.0, 3.96),
+        (16.0, 0.0),
+        (16.0, 8.0),
+        (8.0, 4.04),
+        (0.0, 8.0),
+    ]);
+    let r = run(&wire_loops(&loops), &tp("engrave", "v90", W), stock());
+    let mut near = 0;
+    for s in cuts(&r) {
+        let (a, b) = (start(s), end(s));
+        for k in 0..=100 {
+            let p = a + (b - a) * (k as f64 / 100.0);
+            let d = TOP - p.z();
+            let room = shape.boundary_distance(Point2::new(p.x(), p.y()));
+            assert!(d <= 1e-9 || 0.1 + d <= room + 0.01, "{p:?}: {d} vs {room}");
+            near += usize::from(d > 0.05 && (p.x() - 8.0).abs() < 1.0);
+        }
+    }
+    assert!(near > 0);
+}
+
+/// A square exactly as wide as the V at max depth is V-carved into its
+/// corners, also when rounding makes it a hair wider: it has no flat area.
+#[test]
+fn a_shape_as_wide_as_the_v_is_carved() {
+    for d in [12.0, 12.0 + 1e-5, 12.001] {
+        let r = run(&rect(0.0, 0.0, d, d), &tp("engrave", "v90", W), stock());
+        let deepest = cut_points(&r)
+            .iter()
+            .map(|p| TOP - p.z())
+            .fold(0.0, f64::max);
+        assert!((deepest - 5.9).abs() < 1e-3, "{d}: {deepest}");
+        for (x, y) in [(0.5, 0.5), (d - 0.5, 0.5), (0.5, d - 0.5)] {
+            assert!(
+                cut_points(&r)
+                    .iter()
+                    .any(|p| libm::hypot(p.x() - x, p.y() - y) < 0.7),
+                "{d}: corner {x} {y} is not cut"
+            );
+        }
+    }
+}

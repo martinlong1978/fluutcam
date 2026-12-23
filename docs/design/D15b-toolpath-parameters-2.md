@@ -1446,7 +1446,9 @@ Passes fields (`machining_tolerance` included: there is no geometry).
     - With `step_down`, levels stop at the deepest point of the path (at most `max_depth`).
     - `Engrave::flat_areas` gives the flat region for the WireBody command of decision 9.
     - It also reports `cam.geometry.drive.empty`, `cam.geometry.chain_self_intersects` (as
-      `pocket_2d`) and `cam.engrave.medial_axis` (E, the axis trace failed; not expected).
+      `pocket_2d`) and `cam.engrave.medial_axis` (E, no path: the axis trace failed, or the check of the path
+      against the shape found a place cut more than about `machining_tolerance` past its
+      edge; not expected).
 - Built in M6 for §5 ([plan](../plan/2026-11-01-m6-3d-finishing.md)):
   - Codes added: `cam.<type>.tool_shape` (E, not a flat, ball or bull tool) for all five;
     `cam.contour.empty`, `cam.scallop.empty`, `cam.steep_and_shallow.empty` (W, nothing in
