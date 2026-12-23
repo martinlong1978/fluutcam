@@ -453,6 +453,9 @@ on short lines, 0.48 patch solves per drop): 54 µs per drop before the patch-so
   to 40 mm. The tool is set over a known point, most often where it would rest on just that point.
   Each point gives a lower bound of the drop with no solver. The drop must also name a contact that
   is on the part, at the height it gives. `DROP_RANDOM_CASES` sets the number of parts.
+  The solver before the proof, with 146 000 drops of this test: more than 0.01 mm too low in 12 of
+  1000 for tools under 0.5 mm, 5 for 0.5 to 1 mm and 3 for each band above (1 to 3, 3 to 6, 6 to
+  12, over 12 mm); on spheres 50 down to 19. Flat, ball and bull-nose tools were alike.
 
 ## 10. Challenges
 
