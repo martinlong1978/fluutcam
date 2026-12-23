@@ -448,6 +448,25 @@ fixtures. The result it changes is the one that is cached, simulated and posted.
 - *Shapes.* A fixture counts as an upright block: its box, or for one that turns about the axis in a
   rotary Setup, its largest radius to both sides and up at every A.
 
+**From one Setup to the next (2026-12-23, #158).** Code: `fluut-core`, `session::table`
+(`Table::approaches`), and `fluut-post`, `Approach`. A toolpath starts and ends above the fixtures of
+its own Setup only, and the straight way between two Setups could pass through a fixture of either.
+- *What is on the table.* The fixtures of the Setup and of every Setup before it since the last stop,
+  and always those of the Setup just before.
+- *Over.* With T the highest top of these, and s the `safety_distance` of the first toolpath, the way
+  changes when the end before, the start after or the turn height is below T + s. The tool then rises
+  to the highest of the three and T + s before anything else (a tool change, a turn), goes across at
+  that height, and comes straight down. A fixture that turns with A counts by its largest radius where
+  it turns under the tool, else by its top at the angle it stands at.
+- *Top.* With another work offset no height of the one Setup is known in the other (unless both have
+  the same rotary axis, where Z is the height above it): `G53` to the top of the travel, before the
+  offset changes.
+- *Else* the program does not change, nor in a program with no fixtures.
+- *No stop is added.* A stop is for the user to place: it may not be needed, and one that nobody
+  expects holds up a program that was meant to run on. `setup.fixtures.change` says when one is missing.
+- *Test.* Programs of random clamps are read back from their text, and the tool is placed every
+  0.05 mm from the last move of the one Setup to the first cut of the next.
+
 ## 7.1 Machinable region at a level
 
 `machinable(z)` = region where the tool can reach depth z without gouging = complement of

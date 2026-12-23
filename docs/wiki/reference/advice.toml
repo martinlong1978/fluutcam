@@ -164,6 +164,22 @@ match = "setup.clearance.index_unsafe"
 text = "The clearance cylinder of a rotary Setup must be larger than the stock. Increase its radius."
 
 [[advice]]
+match = "setup.fixtures.turn"
+text = "The stock, the part or something that turns with it hits a fixture that stands on the table when A turns. If the fixture is taken off or opened for the turn, add a Manual NC stop before the turn (at the end of the Setup before) and one after it (at the start of this Setup), or make a program for each Setup. Otherwise move the fixture, or switch Turns with A on if it is fixed to the rotary axis."
+
+[[advice]]
+match = "setup.fixtures.overlap"
+text = "The fixture is inside the stock as it lies in this Setup. Correct the position or the size of the fixture, the stock, or the opening of the vise."
+
+[[advice]]
+match = "setup.fixtures.change"
+text = "Two Setups that follow each other have different clamps or vises, and the program does not stop between them. Add a Manual NC stop at the end of the first Setup, or make a program for each. If all of them are on the table from the start, give them to both Setups."
+
+[[advice]]
+match = "setup.fixtures.left"
+text = "A fixture of an earlier Setup is still on the table and in the way of this toolpath. Add a Manual NC stop between the Setups to take it off, or give the fixture to this Setup too, so that the toolpaths go over it."
+
+[[advice]]
 match = "setup.fixtures.ignored"
 text = "A chuck and a tailstock need a rotary axis. Remove them from this Setup, or make it a rotary or indexed Setup. Clamps and vises work in every Setup."
 

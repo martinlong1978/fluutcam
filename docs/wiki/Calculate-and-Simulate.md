@@ -113,6 +113,9 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 | Shank touches the stock | The part of the tool above the flutes reaches into the material by more than 0.001 mm |
 | Cuts above the flute length | The cut is deeper than the flutes |
 | The tool meets the clamp, vise, chuck or tailstock | A move takes the tool, its shank or its holder into a fixture. These come first in the list |
+| The part turns into the clamp or vise on the table | On a turn of A the stock, the part, a chuck or a fixture that turns meets a fixture that stands on the table ([Fixtures](Setups-Stock-and-Zero#fixtures)). An error when it happens in any case; a warning when it depends on something, which the message names |
+| A fixture on the table reaches into the stock | The fixture is more than 0.1 mm inside the stock as it lies in the Setup |
+| The tool meets a fixture of an earlier Setup | The earlier Setup is in the same program, and there is no stop to take the fixture off |
 
 The simulation's other errors and warnings are in the list too, for example faces of the part that were not checked. Each names its Setup, and its toolpath when it belongs to one. One that has no place in the viewport cannot be clicked. The number in the status bar ("Simulated: 3 findings") counts everything in the list, every place of a grouped row included.
 

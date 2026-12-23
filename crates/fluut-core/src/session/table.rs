@@ -660,14 +660,20 @@ impl Table {
     }
 
     /// Everything that turns with A at the start of the Setup `s`: its own
-    /// stock, part and fixtures, and those of the Setups before it
-    /// that are still there.
+    /// stock, part and fixtures, and those of the Setups before it that are
+    /// still there.
     fn turning(s: &Stage, left: &[(&Stage, usize, f64)]) -> Vec<Body> {
         let mut out = s.bodies(0.0, s.carries.clone(), true);
         for (l, number, by) in left {
             let mut cut_by = l.carries.clone();
             cut_by.push(*number);
-            out.extend(l.bodies(*by, cut_by, false));
+            // The stock that `s` took over is there already.
+            let taken = |b: &Body| b.name == "stock" && s.carries.contains(number);
+            out.extend(
+                l.bodies(*by, cut_by, false)
+                    .into_iter()
+                    .filter(|b| !taken(b)),
+            );
         }
         out
     }
@@ -874,9 +880,12 @@ impl Table {
         // The surest finding so far for each fixture, and its note.
         let mut found: Vec<Option<TableNote>> = standing.iter().map(|_| None).collect();
         for m in &s.moves {
-            let Some((ways, first, last)) = m.result.as_ref().and_then(|r| angles(r, self.nearest))
-            else {
+            let Some(r) = &m.result else {
                 at = None;
+                continue;
+            };
+            // One that does not move A leaves it where it is.
+            let Some((ways, first, last)) = angles(r, self.nearest) else {
                 continue;
             };
             let to_first = match at {

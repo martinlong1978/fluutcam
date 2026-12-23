@@ -588,3 +588,50 @@ fn the_simulated_stock_is_met_where_it_is() {
     let beside: Still = [(50.0, 60.0), still[1], still[2]];
     assert_eq!(material(&d, &beside, &turn, 0.0, 0.0), None);
 }
+
+#[test]
+fn a_toolpath_that_runs_into_a_fixture_left_on_the_table_is_told() {
+    // The clamp stands on the hole at (15, 15), beside the bore.
+    let clamp = "{ kind = \"clamp\", min = [10, 10, -5], max = [20, 20, 5] }";
+    let (mut s, r) = two_flat(clamp, "", "", "");
+    let d = of_reports(&r);
+    assert!(
+        table_codes(&d).contains(&"t2 left warning".to_owned()),
+        "{d:?}"
+    );
+    let left = d.iter().find(|d| d.code == "setup.fixtures.left").unwrap();
+    assert!(left.message.contains("a fixture of Setup `s1`"), "{left:?}");
+    assert_eq!(
+        table_codes(&simulated(&mut s, &["s2"])),
+        ["t2 left warning"]
+    );
+    let (_, r) = two_flat(clamp, "", &stop("m1"), "");
+    assert_eq!(table_codes(&of_reports(&r)), [""; 0]);
+}
+
+/// A simulation is out of date when a fixture of a Setup before changes.
+#[test]
+fn a_simulation_follows_the_fixtures_of_the_setups_before() {
+    let clamp = "{ kind = \"clamp\", min = [10, 10, -5], max = [20, 20, 5] }";
+    let (mut s, _) = two_flat(clamp, "", "", "");
+    let st = SimSettings {
+        error: 0.25,
+        ..Default::default()
+    };
+    s.simulate("s2", &st, &fluut_sim::Quiet).unwrap();
+    assert!(s.simulation("s2", &st).is_some());
+    Arc::make_mut(&mut s.project.setups[0]).fixtures = Some(Vec::new());
+    assert!(s.simulation("s2", &st).is_none());
+}
+
+#[test]
+fn an_axis_turns_the_short_way_only_where_it_takes_the_nearest_angle() {
+    assert_eq!(turns(0.0, 270.0, false), [((0.0, 270.0), true)]);
+    assert_eq!(turns(0.0, 270.0, true), [((0.0, -90.0), true)]);
+    assert_eq!(turns(7200.0, 0.0, true), []);
+    assert_eq!(turns(7200.0, 0.0, false), [((7200.0, 0.0), true)]);
+    // Half a turn may go either way.
+    let half = [((0.0, 180.0), true), ((0.0, -180.0), false)];
+    assert_eq!(turns(0.0, 180.0, true), half);
+    assert_eq!(turns(0.0, 180.0, false), half[..1]);
+}
