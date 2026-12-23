@@ -78,8 +78,7 @@ fn clear_and_remove() {
         let e = m.hit(&s, x).unwrap();
         run(&mut j, e);
     }
-    let s = j.snapshot.clone().unwrap();
-    let s = run(&mut j, remove_edit(&s, &id, path, &a));
+    let s = run(&mut j, remove_edit(&id, path, &a));
     assert_eq!(selected(&s, &id, path), [b]);
     let s = run(&mut j, clear_edit(&id, path));
     assert!(selected(&s, &id, path).is_empty());
@@ -116,16 +115,16 @@ fn curve_fields_take_edges_and_planar_faces_and_offer_the_closed_loop() {
     assert!(m.accepts(&s, &e16));
     assert!(m.accepts(&s, &Sel::Face("f-588.14".into())));
     let e = m.hit(&s, &e16).unwrap();
-    let s = run(&mut j, e);
+    run(&mut j, e);
     assert!(!m.offer.is_empty());
     let n = m.offer.len() + 1;
-    let e = m.accept_offer(&s).unwrap();
+    let e = m.accept_offer().unwrap();
     let s = run(&mut j, e);
     let items = selected(&s, &id, path);
     assert_eq!(items.len(), n);
     assert_eq!(items[0], e16);
     assert!(m.offer.is_empty());
-    assert!(m.accept_offer(&s).is_none());
+    assert!(m.accept_offer().is_none());
     // Removing an edge offers nothing.
     let e = m.hit(&s, &e16).unwrap();
     run(&mut j, e);

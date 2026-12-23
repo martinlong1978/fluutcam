@@ -24,6 +24,8 @@ pub const COALESCE_MS: u64 = 750;
 
 #[derive(Clone, Debug)]
 struct Entry {
+    /// Names the step for as long as it is in the history.
+    id: u64,
     label: String,
     /// The root on the other side of this step.
     root: Arc<Project>,
@@ -56,6 +58,8 @@ pub struct Document {
     redo: Vec<Entry>,
     undo_bytes: usize,
     cap: usize,
+    /// The id of the next step.
+    next_id: u64,
     journal: Option<Journal>,
     group: Option<OpenGroup>,
 }
@@ -85,6 +89,7 @@ impl Document {
             redo: Vec::new(),
             undo_bytes: 0,
             cap: UNDO_CAP_BYTES,
+            next_id: 0,
             journal: None,
             group: None,
         }
@@ -141,6 +146,23 @@ impl Document {
         self.redo.iter().rev().map(|e| e.label.as_str())
     }
 
+    /// The ids of the undo steps, in the order of
+    /// [`Document::undo_labels`].
+    pub fn undo_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.undo.iter().rev().map(|e| e.id)
+    }
+
+    /// The ids of the redo steps, in the order of
+    /// [`Document::redo_labels`].
+    pub fn redo_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.redo.iter().rev().map(|e| e.id)
+    }
+
+    fn new_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
     /// Applies an edit as a new undo step.
     pub fn apply(&mut self, edit: Edit) -> Result<Outcome, EditError> {
         self.apply_inner(edit, None)
@@ -189,7 +211,9 @@ impl Document {
         }
         let bytes = unshared_bytes(&g.start, &self.root);
         self.undo_bytes += bytes;
+        let id = self.new_id();
         self.undo.push_back(Entry {
+            id,
             label: g.label.clone(),
             root: g.start,
             changed: g.changed.clone(),
@@ -248,7 +272,9 @@ impl Document {
         } else {
             let bytes = unshared_bytes(&old, &self.root);
             self.undo_bytes += bytes;
+            let id = self.new_id();
             self.undo.push_back(Entry {
+                id,
                 label: label.clone(),
                 root: old,
                 changed: changed.clone(),

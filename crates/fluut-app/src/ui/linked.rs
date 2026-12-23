@@ -349,7 +349,7 @@ pub fn broken_banner(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, tp
                     } else {
                         Sel::Face(r.id.clone())
                     };
-                    jobs.edit(remove_edit(&s, tp, &r.field, &sel));
+                    jobs.edit(remove_edit(tp, &r.field, &sel));
                     state.pick = Some(PickMode::new(t.kind(), tp, &r.field));
                     let group = r.field.split('.').next().unwrap_or_default();
                     if let Some(i) = fluut_model::Group::ALL

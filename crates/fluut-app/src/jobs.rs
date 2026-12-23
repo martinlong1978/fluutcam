@@ -123,6 +123,9 @@ pub enum Edit {
     },
     /// Any other change to the project, one undo step.
     Model(fluut_model::edit::Edit),
+    /// What the user did to a list or a part of a value: the worker makes
+    /// the edit from the project as it is then (#131).
+    Change(crate::change::Change),
     /// Reads the project's tool library files again (a library file was
     /// written or changed); not a change to the project, so no undo step.
     ReloadToolLibraries,
@@ -141,6 +144,13 @@ pub struct LinkRead {
     pub revision: String,
     /// The source of the open project that links the design.
     pub linked: Option<String>,
+}
+
+/// A state in the undo history: just after step `id`, or before it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryStep {
+    pub id: u64,
+    pub after: bool,
 }
 
 /// What to post and where.
@@ -279,12 +289,12 @@ pub enum Request {
     },
     Undo(JobCx),
     Redo(JobCx),
-    /// Undo (negative) or redo that many steps at once (#112).
-    Travel(JobCx, isize),
+    /// Goes to a step of the undo history, named (#112, #131).
+    Travel(JobCx, HistoryStep),
     Calculate(JobCx, CalcTargets),
     Post(JobCx, PostRequest),
     /// Writes a program to these files.
-    WriteProgram(JobCx, Program, Vec<PathBuf>),
+    WriteProgram(JobCx, Box<Program>, Vec<PathBuf>),
     /// Calculates what is stale in the Setup, then simulates it.
     Simulate(JobCx, String),
     /// The stock of a simulated Setup at a program time, s. Only the
@@ -297,6 +307,9 @@ pub enum Request {
     /// Answered by [`Event::Synced`] once everything sent before it is done.
     #[cfg(test)]
     Sync(u64),
+    /// Keeps the worker waiting until the sender is dropped.
+    #[cfg(test)]
+    Hold(Arc<std::sync::Mutex<Receiver<()>>>),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -389,6 +402,7 @@ pub enum Outcome {
         /// The post's warnings, one per kind (issue #78).
         warnings: Vec<fluut_post::PostWarning>,
     },
+    /// How many findings and other diagnostics the simulation has.
     Simulated {
         findings: usize,
     },
@@ -851,24 +865,30 @@ impl Jobs {
     /// history, as one job. Ignored while a job runs, or when the history
     /// does not reach that far.
     pub fn travel(&mut self, steps: isize) {
-        let reaches = self.snapshot.as_ref().is_some_and(|s| {
-            let n = steps.unsigned_abs();
-            n > 0
-                && n <= if steps < 0 {
-                    s.undo_labels.len()
-                } else {
-                    s.redo_labels.len()
-                }
+        // The window's list names the step: the history may have moved on.
+        let n = steps.unsigned_abs();
+        let to = self.snapshot.as_ref().and_then(|s| {
+            let step = |id, after| HistoryStep { id, after };
+            let last = n.checked_sub(1)?;
+            if steps > 0 {
+                return Some(step(*s.redo_ids.get(last)?, true));
+            }
+            // Back to just after the step that is then the last done; with
+            // none left, to before the first.
+            match s.undo_ids.get(n) {
+                Some(id) => Some(step(*id, true)),
+                None => Some(step(*s.undo_ids.get(last)?, false)),
+            }
         });
-        if self.is_busy() || !reaches {
+        let Some(to) = to.filter(|_| !self.is_busy()) else {
             return;
-        }
+        };
         let kind = if steps < 0 {
             JobKind::Undo
         } else {
             JobKind::Redo
         };
-        self.start_job(kind, String::new(), |cx| Request::Travel(cx, steps));
+        self.start_job(kind, String::new(), |cx| Request::Travel(cx, to));
     }
 
     /// Starts a calculation. Ignored while a job runs or with no project.
@@ -904,7 +924,7 @@ impl Jobs {
         }
         let subject = program.post.clone();
         self.start_job(JobKind::Post, subject, |cx| {
-            Request::WriteProgram(cx, program, files)
+            Request::WriteProgram(cx, Box::new(program), files)
         });
     }
 
@@ -954,6 +974,18 @@ impl Jobs {
             self.synced = n;
         }
         n
+    }
+
+    /// Keeps the worker from what is sent from now on until the returned
+    /// sender is dropped, so that a test makes several edits from the same
+    /// snapshot, as a user does during a long calculation.
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self) -> Sender<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self
+            .tx
+            .send(Request::Hold(Arc::new(std::sync::Mutex::new(rx))));
+        tx
     }
 
     /// Whether anything but a scrub was sent after the [`Jobs::sync`] that

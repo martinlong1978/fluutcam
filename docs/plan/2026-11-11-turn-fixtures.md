@@ -95,4 +95,4 @@ None. No reference project has `fixtures`, and with none the turn radius, the re
 - Fixtures in rotary Setups are not simulated (rotary Setups are not simulated at all).
 - A machine-level fixture, and fixtures that do not turn with A, are not modelled.
 - The X range is the stock's widened by the largest tool radius, not the X range of the actual toolpath results; a tool that never goes near the stock's end still counts the fixture at that end.
-- `sim.fixture` checks arcs and helices at their ends only, and a box as its bounding box.
+- `sim.fixture` checks a box as its bounding box. (It checked arcs and helices at their ends only until #129, 2026-12-22.)

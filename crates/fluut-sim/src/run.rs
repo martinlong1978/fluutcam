@@ -16,6 +16,7 @@ use crate::stock::Stock;
 use crate::sweep::Sweep;
 use crate::time::{Feeds, Kinematics, rotary_ends, segment_times, unwind_time};
 use crate::tool::{Pose, Tool};
+use crate::verify::around::faces::FaceCheck;
 use crate::verify::{self, Part, PartHeights, RadialHeights, Rest, TurnedPart};
 use fluut_path::{Motion, TOUCH, ToolpathResult};
 use glam::DVec3;
@@ -281,6 +282,9 @@ pub struct Simulation {
     /// A rotary Setup's part along the radius, when the run had one (#45,
     /// #77).
     pub radial: Option<RadialHeights>,
+    /// Which faces of a rotary Setup's part were checked, when the run had
+    /// one (#128).
+    pub faces: Option<FaceCheck>,
     pub stats: Stats,
 }
 
@@ -431,7 +435,7 @@ impl Simulation {
         // Steps: the chords, then the verification's rows of rays.
         let rows = match against {
             Some(Against::Top(_)) => d.grids[2].nv as u64,
-            Some(Against::Around(_)) => verify::around::rows(&d),
+            Some(Against::Around(part)) => verify::around::rows(&d, part),
             None => 0,
         };
         let total = chords.len() as u64 + rows;
@@ -482,6 +486,7 @@ impl Simulation {
             rest: None,
             part: None,
             radial: None,
+            faces: None,
             stats,
         };
         let mut findings: Vec<Finding> = hits
@@ -513,12 +518,13 @@ impl Simulation {
                 sim.part = Some(heights);
             }
             Some(Against::Around(part)) => {
-                let (g, rest, heights) =
+                let (g, rest, heights, faces) =
                     verify::around::gouges_and_rest_around(&sim, part, settings.tol, &stop)
                         .ok_or(Cancelled)?;
                 findings.extend(g);
                 sim.rest = Some(rest);
                 sim.radial = Some(heights);
+                sim.faces = Some(faces);
             }
             None => {}
         }

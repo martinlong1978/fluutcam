@@ -345,7 +345,11 @@ text = "Calculate the toolpaths first, then simulate."
 
 [[advice]]
 match = "sim.part.turn"
-text = "A rotary Setup's part is checked from four sides, and the model could not be turned for that. Check that the model is a clean solid and import it again; the Setup can still be calculated and posted."
+text = "A rotary Setup's part is checked all round, and the model could not be turned for that. Check that the model is a clean solid and import it again; the Setup can still be calculated and posted."
+
+[[advice]]
+match = "sim.face.unchecked"
+text = "These faces of a rotary part were not checked for gouges and rest, so a clean simulation says nothing about them. A face no tool can reach has to be cut in another Setup or left; a face outside the stock points to a stock that is too small or a zero in the wrong place; for one whose shape cannot be read, repair the model and import it again."
 
 [[advice]]
 match = "sim.index_turn"

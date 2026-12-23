@@ -36,6 +36,7 @@
 //! A part met only beyond the axis is on the other side: the line counts it
 //! as the axis. Findings are in the stock frame (the part at A = 0).
 
+pub mod faces;
 mod quarters;
 
 use super::{Part, RING, Rest, SAGITTA};
@@ -43,6 +44,7 @@ use crate::dexel::{Spans, TriDexel};
 use crate::mesh::{GOUGE, OFF, REST, WITHIN, crossing};
 use crate::run::{Check, Finding, Simulation};
 use crate::sim::ray_range;
+use faces::{FaceCheck, PartFaces};
 use glam::DVec3;
 use rayon::prelude::*;
 use std::f64::consts::{PI, TAU};
@@ -56,6 +58,9 @@ pub trait TurnedPart: Sync {
     /// through `(x, 0)` is the part's outermost point on the line from the
     /// axis at that angle.
     fn turned(&self, theta: f64) -> Box<dyn Part + '_>;
+
+    /// Its faces as it stands at θ = 0.
+    fn faces(&self) -> &dyn PartFaces;
 }
 
 /// The angles a rotary check samples for stock `d`: a multiple of four, so
@@ -66,10 +71,11 @@ pub fn angle_count(d: &TriDexel) -> usize {
     4 * ((TAU * r / (4.0 * d.res)).ceil() as usize).max(2)
 }
 
-/// The progress steps of the checks of stock `d`: one per angle, then one
-/// per row of Z rays of the four quarter views.
-pub(crate) fn rows(d: &TriDexel) -> u64 {
-    angle_count(d) as u64 + quarters::rows(d)
+/// The progress steps of the checks of `part` in stock `d`: one per angle,
+/// then one per row of Z rays of the four quarter views, then one per piece
+/// of the part's faces.
+pub(crate) fn rows(d: &TriDexel, part: &dyn TurnedPart) -> u64 {
+    angle_count(d) as u64 + quarters::rows(d) + part.faces().count() as u64
 }
 
 /// The distance from the X axis of the point at `(y, z)`.
@@ -396,13 +402,14 @@ impl RadialHeights {
 
 /// The checks of a rotary Setup (D11 §5) against `part`, along the radius
 /// at [`angle_count`] angles of its initial stock, with the gouges of the
-/// four quarter views merged in ([`rows`] progress steps).
+/// four quarter views merged in, then face by face ([`faces`]); [`rows`]
+/// progress steps.
 pub(crate) fn gouges_and_rest_around(
     sim: &Simulation,
     part: &dyn TurnedPart,
     tol: f64,
     stop: &(dyn Fn() -> bool + Sync),
-) -> Option<(Vec<Finding>, Rest, RadialHeights)> {
+) -> Option<(Vec<Finding>, Rest, RadialHeights, FaceCheck)> {
     let fin = sim.stock_final();
     let init = sim.stock_initial();
     let n = angle_count(init);
@@ -518,7 +525,18 @@ pub(crate) fn gouges_and_rest_around(
     // The quarter views as well, for slot floors that face one of them
     // beside their walls, where no line from the axis reaches.
     let quarter = quarters::gouges(sim, part, tol, stop)?;
-    Some((quarters::merge(radial, quarter, 2.0 * res), rest, heights))
+    let mut gouges = quarters::merge(radial, quarter, 2.0 * res);
+    // Then every face for itself, for walls and floors that none of the
+    // lines above reaches.
+    let found = faces::check(sim, part, (tol, n), (&gouges, &heights), stop)?;
+    gouges.extend(found.gouges);
+    // Deepest first, so that it is the one kept per segment.
+    gouges.sort_by(|a, b| b.depth.total_cmp(&a.depth));
+    rest.on_part += found.volume;
+    if found.max > rest.max {
+        (rest.max, rest.at) = (found.max, found.at);
+    }
+    Some((gouges, rest, heights, found.faces))
 }
 
 /// The angles `a` (of `n`) whose lines from the axis can pass through the

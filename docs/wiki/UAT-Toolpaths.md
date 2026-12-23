@@ -750,6 +750,19 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** The bar only moves forward, from 0% to its end, in both. It may move faster in one part than in another.
 - [ ] Pass
 
+### UAT-TP-67 Changes made during a calculation all hold
+
+- **Preconditions:** A project with a 3D toolpath that takes at least half a minute to calculate, a 2D pocket with no drive faces, and two tool library files outside the project folder.
+- **Steps:**
+  1. Start **Calculate all**. While it runs, pick a face for the pocket's drive faces, then a second face.
+  2. Add the first tool library, then the second.
+  3. Type a new X stock margin for the Setup, then a new Y margin.
+  4. Right-click the last toolpath and choose **Move up**, twice.
+  5. Wait for the calculation to end.
+  6. Press **Undo** once.
+- **Expected:** The window shows the changes only when the calculation ends. Then the pocket has both faces, both libraries are listed, both margins are as typed, and the toolpath has moved up one place: the status bar says "Not changed" because the list changed before the second move was made. **Undo** takes back one change only.
+- [ ] Pass
+
 ### UAT-TP-70 Leads keep out of the part
 
 - **Preconditions:** A copy of the `block` project, opened: a block with a rectangular pocket. In its Setup, every toolpath is deleted.

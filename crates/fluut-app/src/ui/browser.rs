@@ -4,6 +4,7 @@
 
 use super::{UiState, ribbon, status_colour, tool_libs};
 use crate::brand::{self, Palette, c};
+use crate::change;
 use crate::dialogs::Dialogs;
 use crate::jobs::{Edit, Jobs};
 use crate::session::Snapshot;
@@ -11,7 +12,7 @@ use crate::text::{tr, tr_args};
 use crate::vm::Selection;
 use crate::vm::ribbon::{Command, Target};
 use crate::vm::tool_libs::ToolLibRow;
-use crate::vm::tree::{BodyRow, RowStatus, TreeVm, drop_edit, name_of, rename_edit};
+use crate::vm::tree::{BodyRow, RowStatus, TreeVm, name_of, rename_edit};
 use eframe::egui::{self, Pos2, Sense, Shape, Stroke, Vec2};
 
 fn colour(st: RowStatus) -> egui::Color32 {
@@ -122,9 +123,9 @@ fn name_row(
         );
     }
     if let Some(from) = r.dnd_release_payload::<Selection>()
-        && let Some(e) = drop_edit(snap, &from, item)
+        && let Some(e) = change::drop(snap, &from, item)
     {
-        jobs.edit(Edit::Model(e));
+        jobs.edit(e);
     }
     r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, item));
     Some(r)

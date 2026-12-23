@@ -1159,7 +1159,8 @@ fn bodies_edit(
     let mut list = r.geometry.bodies.clone().unwrap_or_else(|| all.clone());
     let bodies = match change {
         Err(true) => None,
-        Err(false) => Some(all.clone()),
+        // The list as it is: a body left out meanwhile stays out.
+        Err(false) => Some(list),
         Ok((id, on)) => {
             if on && !list.iter().any(|b| b == id) {
                 list.push(id.to_owned());
@@ -1246,56 +1247,65 @@ pub fn body_of(sel: &Sel) -> Option<String> {
     Some(format!("b-{stem}"))
 }
 
-/// The edit a pick on the model makes for `role` of Setup `setup`: a body
-/// pick toggles the body; the others take a face or an edge.
+/// What a pick on the model changes for `role` of Setup `setup`: a body
+/// picked is left out if the window shows it machined, else taken in; the
+/// others take a face or an edge.
 ///
 /// # Errors
 ///
-/// A message when the edit is refused.
-pub fn setup_pick_edit(
+/// A message when the change is refused.
+pub fn setup_pick_change(
     snap: &Snapshot,
     setup: &str,
     role: SetupPick,
     sel: &Sel,
-) -> Result<Edit, String> {
-    let r = resolve_setup(&snap.project, setup).map_err(|d| diagnostic(&d))?;
-    match role {
+) -> Result<crate::jobs::Edit, String> {
+    let (key, text) = match role {
         SetupPick::Bodies => {
+            let r = resolve_setup(&snap.project, setup).map_err(|d| diagnostic(&d))?;
             let body = body_of(sel).ok_or(NO_FIELD)?;
             let included = r.geometry.bodies.as_ref().is_none_or(|b| b.contains(&body));
-            bodies_edit(snap, &r, Ok((&body, !included)))
+            (format!("bodies.{body}"), (!included).to_string())
         }
-        SetupPick::StockBody => {
-            let body = body_of(sel).ok_or(NO_FIELD)?;
-            let mut t = Setup::new(setup, "");
-            t.stock = Some(StockSpec::Body { body });
-            let text = setup_field_text(&t, "stock");
-            Ok(Edit::set_setup_field(setup, "stock", text.as_deref()))
-        }
+        SetupPick::StockBody => ("stock.body".to_owned(), body_of(sel).ok_or(NO_FIELD)?),
         role => {
             let pick = match sel {
                 Sel::Face(id) => AxisPick::Face(id.clone()),
                 Sel::Edge(id) => AxisPick::Edge(id.clone()),
                 Sel::Body(_) => return Err(NO_FIELD.to_owned()),
             };
-            let o = orientation_with(snap, &r, role, Some(pick))?;
-            Ok(orientation_edit(setup, o))
+            (direction_row(role)?.to_owned(), pick_value(&pick))
         }
-    }
+    };
+    crate::change::setup_entry(snap, setup, &key, &text)
 }
 
-/// The edit that sets orientation direction `role` of Setup `setup` to the
-/// model axis `dir`: what choosing it in the row's dropdown does, and what a
-/// click on that axis of the viewport triad does (#18).
-pub fn setup_axis_edit(
+/// What setting orientation direction `role` of Setup `setup` to the model
+/// axis `dir` changes: what choosing it in the row's dropdown does, and what
+/// a click on that axis of the viewport triad does (#18).
+///
+/// # Errors
+///
+/// A message when the change is refused.
+pub fn setup_axis_change(
     snap: &Snapshot,
     setup: &str,
     role: SetupPick,
     dir: AxisDir,
-) -> Result<Edit, String> {
-    let r = resolve_setup(&snap.project, setup).map_err(|d| diagnostic(&d))?;
-    let o = orientation_with(snap, &r, role, Some(AxisPick::Axis(dir)))?;
-    Ok(orientation_edit(setup, o))
+) -> Result<crate::jobs::Edit, String> {
+    let text = pick_value(&AxisPick::Axis(dir));
+    crate::change::setup_entry(snap, setup, direction_row(role)?, &text)
+}
+
+/// The row of a Setup's direction.
+fn direction_row(role: SetupPick) -> Result<&'static str, String> {
+    Ok(match role {
+        SetupPick::ToolAxis => "orientation.tool_axis",
+        SetupPick::XAxis => "orientation.x_axis",
+        SetupPick::RotaryAxis => "orientation.rotary_axis",
+        SetupPick::AZero => "orientation.a_zero_toward",
+        SetupPick::Bodies | SetupPick::StockBody => return Err(NO_FIELD.to_owned()),
+    })
 }
 
 fn zero_from(choice: &str, r: &ResolvedSetup) -> Option<ZeroSpec> {

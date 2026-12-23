@@ -298,8 +298,8 @@ pub(super) fn run_based_on(a: &MenuAction, vm: &RibbonVm, jobs: &mut Jobs) -> bo
     }
     match command {
         Command::NewBasedOn(kind) => jobs.add_setup(kind, Some(setup)),
-        _ => match crate::vm::setup::based_on::base_on_edit(&snap, setup, parent) {
-            Ok(e) => jobs.edit(Edit::Model(e)),
+        _ => match crate::change::setup_entry(&snap, setup, "based_on", parent.unwrap_or("")) {
+            Ok(e) => jobs.edit(e),
             Err(why) => log::warn!("{why}"),
         },
     }
@@ -668,9 +668,9 @@ pub(super) fn run(
         Command::MoveUp | Command::MoveDown => {
             let s = jobs.snapshot.clone();
             if let Some(e) =
-                s.and_then(|s| tree::step_edit(&s, &vm.selection, c == Command::MoveUp))
+                s.and_then(|s| crate::change::step(&s, &vm.selection, c == Command::MoveUp))
             {
-                jobs.edit(Edit::Model(e));
+                jobs.edit(e);
             }
         }
         Command::Duplicate => match &vm.selection {

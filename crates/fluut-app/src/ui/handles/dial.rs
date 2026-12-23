@@ -136,7 +136,7 @@ pub(super) fn overlay(
     }
     if r.drag_stopped()
         && let Some(d) = vs.handle_drag.take()
-        && let Some(e) = dial::angle_edit(snap, setup, d.mm)
+        && let Some(e) = crate::change::angle(snap, setup, d.mm)
     {
         jobs.edit(e);
     }
