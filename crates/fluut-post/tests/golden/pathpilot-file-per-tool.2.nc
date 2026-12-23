@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/pathpilot)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.7, fluut/pathpilot@1.0)
-(Post hash: sha256:bbce4a8b15ca5f363626ebd5547911fe9d5658c84a2933dff22393c488878eba)
+(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/pathpilot@1.0)
+(Post hash: sha256:5dc6297cdf47783948f1716f75c4382662e17de1ddb8155c32c44c86fd636135)
 (Tool 2 of 3: T2 5 mm drill)
 (Follows T1: 6 mm flat)
 G21

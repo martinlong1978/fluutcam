@@ -626,8 +626,16 @@ fn post(a: &Args) -> ExitCode {
             if let Err(why) = &tested {
                 eprintln!("warning: post: {why}");
             }
-            if tested.unwrap_or_default().is_untested() {
-                let name = id.split('@').next().unwrap_or(&id);
+            let tested = tested.unwrap_or_default();
+            let name = id.split('@').next().unwrap_or(&id);
+            if let Some(with) = tested.interpreted() {
+                eprintln!(
+                    "note: programs of the post {name} pass {with} in FluutCAM's tests, but no \
+                     one has told us yet that they run on a machine. Check the program in your \
+                     controller's simulator and run it above the work first, then please report \
+                     how it ran: github.com/martinlong1978/fluutcam/issues"
+                );
+            } else if !tested.run_on_a_machine() {
                 eprintln!(
                     "note: the post {name} is untested: no one has told us yet that its programs \
                      run on a machine. Check the program in your controller's simulator and run \

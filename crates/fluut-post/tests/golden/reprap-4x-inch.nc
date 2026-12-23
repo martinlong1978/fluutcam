@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/reprap-4x-inch
-;Layers: fluut/gcode@1.10, fluut/reprap@1.0, fluut/mixin/rotary-a@1.2, fluut/reprap-4x@1.0, fluut/mixin/inch@1.0, test/reprap-4x-inch@1.0
-;Post hash: sha256:07ad04f3acd5184e12cc64ab07e2d9f30bcb487290bf1fd4a63a8ee1f743607c
+;Layers: fluut/gcode@1.11, fluut/reprap@1.0, fluut/mixin/rotary-a@1.2, fluut/reprap-4x@1.0, fluut/mixin/inch@1.0, test/reprap-4x-inch@1.0
+;Post hash: sha256:df5c8602b4f25fbbf6372c538e282792b113b958eb6fcfa5bf2db559360a5f83
 G20
 M453
 G17 G90 G94
@@ -24,7 +24,8 @@ G17 G3 X0 Y0.3903 I0.1969 J-0.0017
 G2 X0.1969 Y0.5871 I0.1969 J-0.0001
 G3 X0.59055 Y0.58368 I0.19684 J0.00002
 G2 X0.98422 Y0.58024 I0.19685 J0
-G3 X0.9843 Y0.5837 I0.1968 J-0.0028
+G3 X1.37792 Y0.57853 I0.19685 J0
+G3 X0.9843 Y0.5837 I-0.1968 J0.0017
 G2 X0.9843 Y0.5837 I0.1968 J0
 G18 G2 X1.1024 Z-0.1969 I0.1181 K-0.0001
 G19 G3 Y0.7018 Z-0.315 J0.1181 K0

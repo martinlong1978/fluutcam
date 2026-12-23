@@ -465,7 +465,10 @@ fn a_grbl_machine_offers_no_m6_choice() {
     );
     h.get_by_label_contains("cannot write");
     // Its default post is marked: no one has reported a run (#88).
-    h.get_by_label("fluut/grbl is untested: please report how its programs run.");
+    h.get_by_label(
+        "fluut/grbl has passed an interpreter in tests, not yet a machine: please report how \
+         its programs run.",
+    );
     open_styles(&mut h);
     h.get_by_label("One file per tool");
     h.get_by_label("One file with pauses");

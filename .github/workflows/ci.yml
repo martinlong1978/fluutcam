@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# No job writes to the repository.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -79,6 +83,45 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show
       - run: cargo test --workspace --locked
+
+  # The posted programs of the reference suite run through the interpreters
+  # that are free to use, and the way they report is compared with the toolpath
+  # (issue #130, crates/fluut-post/tests/interpreters.rs). The interpreters are
+  # fetched and built here only, at pinned versions; nothing of them goes into
+  # the repository or the program (docs/design/D18-controller-capabilities.md).
+  interpreters:
+    runs-on: ubuntu-latest
+    container: debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev make cmake rustup
+      - uses: actions/checkout@v4
+      - name: Install LinuxCNC (for rs274)
+        env:
+          # linuxcnc-uspace 2.9.4 of Debian 13, from the Debian snapshot
+          # archive, checked against the SHA-256 Debian lists for it.
+          DEB: https://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/l/linuxcnc/linuxcnc-uspace_2.9.4-2%2Bdeb13u1_amd64.deb
+          SHA256: b4b8bbefab20e7d3cc797cd3285091eb15a63e0982cca3135d1d4325ce0f8c88
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/linuxcnc-uspace.deb "$DEB"
+          echo "$SHA256  /tmp/linuxcnc-uspace.deb" | sha256sum -c -
+          apt-get install -y --no-install-recommends /tmp/linuxcnc-uspace.deb
+      - name: Build the Grbl and grblHAL checkers
+        run: sh crates/fluut-post/tests/interpreters/build.sh /tmp/interpreters
+      - name: Run the posted programs
+        env:
+          FLUUT_RS274: /usr/bin/rs274
+          FLUUT_GRBL: /tmp/interpreters/grbl-check
+          FLUUT_GRBLHAL3: /tmp/interpreters/grblhal-check-3
+          FLUUT_GRBLHAL4: /tmp/interpreters/grblhal-check-4
+        run: |
+          rustup show || rustup toolchain install
+          cargo test -p fluut-post --locked --test interpreters -- --include-ignored --nocapture
 
   # API docs build (D14 §3). Three rustdoc link warnings are known (see the
   # M8 plan), so warnings do not fail the job yet; errors do.

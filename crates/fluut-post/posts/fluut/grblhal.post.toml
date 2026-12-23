@@ -11,7 +11,8 @@ extends = "fluut/grbl@1"
 # Who has run its programs: a controller's interpreter in a test, a tester,
 # or none (#88). The window marks a post with none as untested.
 [tested]
-by = "none"
+by   = "interpreter"
+with = "the g-code parser of the grblHAL simulator"
 
 # Lines of 256 characters (a build option of grblHAL; D18). Six work offsets,
 # as grbl: G59.1 to G59.3 exist only at COMPATIBILITY_LEVEL 0 and 1.

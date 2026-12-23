@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/fluidnc-4x)
-(Layers: fluut/gcode@1.10, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/rotary-a@1.2, fluut/fluidnc-4x@1.0)
-(Post hash: sha256:a7d617479566a2426a6b0fb13289cf54c1c6668e873a41f3d4dc68e7fd4f164e)
+(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/rotary-a@1.2, fluut/fluidnc-4x@1.0)
+(Post hash: sha256:514c2af93cfdc5e062ad3405bc4c684dcd9a6f813e66dc8075311aa0d125cd06)
 G21
 G17 G90 G94
 (Top)
@@ -23,7 +23,8 @@ G17 G3 X0.001 Y9.913 I5 J0.014
 G2 X5.001 Y14.913 I5 J0
 G3 X15 Y14.825 I5 J0
 G2 X24.999 Y14.738 I5 J0
-G3 X25 Y14.825 I5 J-0.014
+G3 X34.999 Y14.695 I5 J0
+G3 X25 Y14.825 I-5 J0.043
 G2 X25 Y14.825 I5 J0
 G18 G2 X28 Z-5 I3 K0
 G19 G3 Y17.825 Z-8 J3 K0

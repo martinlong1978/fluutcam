@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: fluut/marlin
-;Layers: fluut/gcode@1.10, fluut/marlin@1.0
-;Post hash: sha256:8f03fa0add5d447b0ebc07a7d66b0e3606600d579aee717702109b5a50dcdcb5
+;Layers: fluut/gcode@1.11, fluut/marlin@1.0
+;Post hash: sha256:e56690be87114fa1ac925cc110b9a5335fa5e47790259c5e3c23a753e98fd2e5
 ;Tool 3 of 3: T1 6 mm flat
 ;Follows T2: 5 mm drill
 ;First check that M0 makes this firmware wait. If it does not, the spindle stays off
