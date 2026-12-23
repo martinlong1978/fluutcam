@@ -952,7 +952,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Post both Setups in one program, as in UAT-SET-34.
   3. Add a **Manual NC** toolpath of the kind **Stop** at the end of "Top" and one at the start of "Bottom". Calculate and post again.
   4. Read the program between the two Setups.
-- **Expected:** Step 1: "Top" has no message about the vise. The first toolpath of "Bottom" has the warning "the part turns into the vise on the table: the stock meets it at A 0.…, on the turn from A 0 to A 180 before Setup `s2`", with the stop to add (`setup.fixtures.turn`). Step 2: the post stops with the same message as an error. Step 3: the message is gone and the program is made. Step 4: it stops (`M0`) after the last toolpath of "Top", the tool rises, `G0 A180` turns the part, and it stops again before the first toolpath of "Bottom".
+- **Expected:** Step 1: "Top" has no message about the vise. The first toolpath of "Bottom" has the warning "the part turns into the vise on the table: the stock meets it at A …, at (…) on the turn from A 0 to A 180 before Setup `s2`", with the two stops to add (`setup.fixtures.turn`). Step 2: the post stops with the same message as an error. Step 3: the message is gone and the program is made. Step 4: it stops (`M0`) after the last toolpath of "Top", the tool rises, `G0 A180` turns the part, and it stops again before the first toolpath of "Bottom".
 - [ ] Pass
 
 ### UAT-SET-96 From one 3-axis Setup to the next over a clamp

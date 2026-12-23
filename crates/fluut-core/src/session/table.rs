@@ -37,6 +37,10 @@ use fluut_post::Approach;
 use fluut_sim::{Assembly, TriDexel};
 use std::sync::Arc;
 
+/// What to do about a fixture that is there before and after a turn.
+const BOTH_STOPS: &str = "; to take it off or open it for the turn, add a manual NC stop before \
+    the turn, at the end of the Setup before, and one after it, at the start of this Setup";
+
 /// Angles nearer than this are the same, degrees.
 const SAME_ANGLE: f64 = 1e-6;
 
@@ -349,6 +353,12 @@ impl Stage {
             .iter()
             .flat_map(|x| FixtureShape::of(x, &held))
             .collect()
+    }
+
+    /// Whether a fixture of `kind` of this Setup stands on the table.
+    fn has_still(&self, kind: &str) -> bool {
+        let mut shapes = self.shapes.iter();
+        shapes.any(|f| f.kind() == kind && !f.turns())
     }
 
     /// Whether `t` is closed on the stock or the part with A at `deg`.
@@ -712,52 +722,58 @@ impl Table {
                 })
             });
             let id = &s.id;
-            let (sure, advice) =
-                if first {
-                    if s.stop_first || holds {
-                        continue;
-                    }
-                    let a = s.index;
-                    (
-                        Sure::Maybe,
-                        format!(", unless A is at {a} when the program starts"),
-                    )
-                } else if stands(&left) {
-                    let grips = holds || holds_before;
-                    (
-                    if grips { Sure::OneProgram } else { Sure::Always },
-                    "; to take it off for the turn, add a manual NC stop before the turn, at the \
-                     end of the Setup before, and one after it, at the start of this Setup"
-                        .to_owned(),
+            let (sure, advice) = if first {
+                if s.stop_first || holds {
+                    continue;
+                }
+                let a = s.index;
+                (
+                    Sure::Maybe,
+                    format!(", unless A is at {a} when the program starts"),
                 )
-                } else if s.stop_first {
-                    // It is put on after the turn, unless it was never taken off.
-                    let was_there = before.is_some_and(|b| {
-                        Table::shift(b, s).is_some_and(|by| {
-                            b.shapes.iter().any(|g| g.clone().shifted(by).same(f))
-                        })
-                    });
-                    if !was_there || holds || holds_before {
-                        continue;
-                    }
-                    (
-                        Sure::Maybe,
-                        ", unless it is taken off at the stop before the turn".to_owned(),
-                    )
-                } else {
-                    let placed = before.is_some_and(|b| b.stop_last) && !holds;
-                    (
-                        if placed {
-                            Sure::Always
-                        } else {
-                            Sure::OneProgram
-                        },
+            } else if stands(&left) {
+                let grips = holds || holds_before;
+                (
+                    if grips {
+                        Sure::OneProgram
+                    } else {
+                        Sure::Always
+                    },
+                    BOTH_STOPS.to_owned(),
+                )
+            } else if s.stop_first {
+                // It is put on after the turn, unless it was never taken off.
+                let was_there = before.is_some_and(|b| {
+                    Table::shift(b, s)
+                        .is_some_and(|by| b.shapes.iter().any(|g| g.clone().shifted(by).same(f)))
+                });
+                if !was_there || holds || holds_before {
+                    continue;
+                }
+                (
+                    Sure::Maybe,
+                    ", unless it is taken off at the stop before the turn".to_owned(),
+                )
+            } else {
+                let placed = before.is_some_and(|b| b.stop_last) && !holds;
+                (
+                    if placed {
+                        Sure::Always
+                    } else {
+                        Sure::OneProgram
+                    },
+                    if left.iter().any(|(l, ..)| l.has_still(f.kind())) {
+                        // Most likely the same one, closed again: a vise
+                        // goes by the stock as it lies.
+                        BOTH_STOPS.to_owned()
+                    } else {
                         format!(
-                            "; to put it on after the turn, add a manual NC stop at the start of \
-                         Setup `{id}`"
-                        ),
-                    )
-                };
+                            "; to put it on after the turn, add a manual NC stop at the \
+                                 start of Setup `{id}`"
+                        )
+                    },
+                )
+            };
             standing.push(Standing {
                 kind: f.kind(),
                 shape: t,

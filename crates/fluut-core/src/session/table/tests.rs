@@ -257,7 +257,7 @@ fn the_message_names_the_place_the_angle_and_what_to_do() {
         "the vise on the table",
         "the stock meets it at A 0.0",
         "from A 0 to A 180",
-        "manual NC stop",
+        "at the end of the Setup before, and one after it",
     ] {
         assert!(d.message.contains(part), "{part}: {}", d.message);
     }
