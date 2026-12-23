@@ -21,7 +21,7 @@ use rayon::prelude::*;
 use std::collections::BTreeMap;
 use support::audit::{Cloud, Columns, Report, Shape, follow};
 use support::cam::{Stock, codes, tool, tp};
-use support::parts::{Known, Rng, Wall, bodies, mesh_blocks, plate, round, terrain};
+use support::parts::{Known, Rng, Wall, bodies, mesh_blocks, plate, round, sign, terrain};
 
 fn var(n: &str) -> Option<u64> {
     std::env::var(n).ok().map(|v| v.parse().unwrap())
@@ -986,6 +986,106 @@ fn chamfer_2d_on_plates() {
                         tool,
                         tol: 0.012,
                         own: Some(own),
+                    }
+                })
+                .collect()
+        },
+    );
+}
+
+/// The curves of a [`sign`] as a selection.
+fn curves(of: &[&Wall]) -> String {
+    let list: Vec<String> = (of.iter())
+        .map(|w| format!("{{ body = \"{}\" }}", w.faces[0]))
+        .collect();
+    format!("[geometry]\ndrive_curves = [{}]\n", list.join(", "))
+}
+
+#[test]
+fn engrave_on_signs() {
+    run_all(
+        "Engrave",
+        4,
+        |r| sign(r, 0.25),
+        |r, k, _| {
+            (0..3)
+                .map(|_| {
+                    let half = r.of(&[10.0f64, 30.0, 45.0, 60.0]);
+                    let tip = r.of(&[0.0, 0.0, 0.2, 0.8]);
+                    let text = format!(
+                        "shape = \"v\"\ndiameter = {}\nhalf_angle_deg = {half}\n\
+                         tip_diameter = {tip}\nflute_length = 80",
+                        r.of(&[3.0, 6.0, 20.0])
+                    );
+                    let tool = made(&text);
+                    let tol = r.of(&[0.01, 0.05]);
+                    let cone = 0.5 * (tool.diameter - tip) / libm::tan(half.to_radians());
+                    let mut p = format!(
+                        "{}[passes]\nmachining_tolerance = {tol}\nmax_depth = {:.3}\n\
+                         corner_sharpening = {}\n",
+                        curves(&k.walls.iter().collect::<Vec<_>>()),
+                        (r.at(0.1, 0.99) * cone).min(9.0),
+                        r.chance(0.5)
+                    );
+                    if r.chance(0.4) {
+                        p += &format!("step_down = {:.3}\n", r.at(0.3, 3.0));
+                    }
+                    let l = format!(
+                        "[linking]\nretract = \"{}\"\nsafety_distance = {}\n",
+                        r.of(&["full", "minimum", "stay_down"]),
+                        r.of(&["1", "0.2", "3"])
+                    );
+                    let groups = format!("{p}{l}");
+                    Try {
+                        what: format!("engrave {} {}", text, groups).replace('\n', "; "),
+                        tp: tp("engrave", "t", &groups),
+                        keep: Shape::of(&tool),
+                        tool,
+                        tol: tol + 2e-3,
+                        own: None,
+                    }
+                })
+                .collect()
+        },
+    );
+}
+
+/// Trace beside a closed curve, at least the tool's radius away from it.
+#[test]
+fn trace_on_signs() {
+    run_all(
+        "Trace",
+        4,
+        |r| sign(r, 0.5),
+        |r, k, stock| {
+            (0..5)
+                .map(|_| {
+                    let w = &k.walls[r.pick(k.walls.len())];
+                    let (tool, about) = random_tool(r, &["flat", "ball", "bull"], 0.4, 6.0);
+                    let d = tool.diameter;
+                    let off = (0.5 * d + r.of(&[0.0, 0.0, 0.5])) * r.of(&[1.0, -1.0]);
+                    let deep = r.at(0.3, 9.0);
+                    // Without leads: they cross the curve (#187).
+                    let l = linking(r, d, &["plunge", "profile"]);
+                    let l: Vec<&str> = l.lines().filter(|l| !l.starts_with("lead")).collect();
+                    let l = l.join("\n");
+                    let groups = format!(
+                        "{}[heights]\nbottom = {{ ref = \"stock_top\", offset = {:.3} }}\n\
+                         [passes]\nside_offset = {off:.6}\nstep_down = {:.3}\n\
+                         direction = \"{}\"\n{l}",
+                        curves(&[w]),
+                        -deep - (stock.max[2] - w.high),
+                        r.size(1.5, 9.0),
+                        r.of(&["any", "selection", "reversed"])
+                    );
+                    let low = w.high - deep;
+                    Try {
+                        what: format!("trace {about} {}", groups.replace('\n', "; ")),
+                        tp: tp("trace", "t", &groups),
+                        keep: Shape::of(&tool),
+                        tool,
+                        tol: 0.012,
+                        own: Some(own_points(w, low)),
                     }
                 })
                 .collect()

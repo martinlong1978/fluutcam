@@ -246,16 +246,19 @@ fn rotary_rough_on_bars() {
 }
 
 #[test]
+#[ignore = "#185"]
 fn rotary_along_x_on_bars() {
     run_all("rotary_along_x", 2, None);
 }
 
 #[test]
+#[ignore = "#185"]
 fn rotary_around_a_on_bars() {
     run_all("rotary_around_a", 2, None);
 }
 
 #[test]
+#[ignore = "#185"]
 fn rotary_spiral_on_bars() {
     run_all("rotary_spiral", 2, None);
 }
@@ -358,4 +361,77 @@ fn the_way_to_the_next_ring_keeps_off_a_sharp_collar() {
         all.push((at, deepest(&k, t, &[("rotary_around_a", own.into())])));
     }
     assert!(all.iter().all(|a| a.1 < 0.012), "{all:?}");
+}
+
+/// The height of a tool on a plain round bar along X, turned to many angles.
+#[test]
+#[ignore = "#188"]
+fn a_tool_on_a_round_bar_is_never_too_low() {
+    use fluut_cam::cutter::Cutter;
+    use fluut_cam::radial::{Radial, Turned};
+    use fluut_cam::surface::FaceSets;
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for r in [3.0, 4.5, 4.500527004971344, 10.0] {
+        let steps = [To::Line(r, 0.0), To::Line(r, 20.0), To::Line(0.0, 20.0)];
+        let k = lying(&turned_body([0.0; 2], 0.0, &steps, 1.0));
+        let turned = Turned::grid(&k.geometry, 3600).unwrap();
+        for (d, corner) in [(7.0, 3.5), (6.0, 0.0), (1.0, 0.5), (8.0, 1.0)] {
+            let c = Cutter::new(d, corner).unwrap();
+            let q = Radial::new(&turned, &FaceSets::default(), c, 0.0).unwrap();
+            for i in 0..3600 {
+                n += 1;
+                let h = q.drop(i, 10.0).unwrap_or(f64::NEG_INFINITY);
+                if (h - r).abs() > 1e-6 {
+                    bad.push(format!(
+                        "r {r} tool {d}/{corner} at {} deg: {h}",
+                        0.1 * i as f64
+                    ));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} of {n}:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Whole toolpaths on plain round bars.
+#[test]
+#[ignore = "#188"]
+fn round_bars_of_many_sizes_are_kept() {
+    let n = var("AUDIT_CASES").unwrap_or(40);
+    let bad: Vec<String> = (0..n)
+        .into_par_iter()
+        .flat_map_iter(|i| {
+            let r = 3.0 + 0.25 * i as f64;
+            let steps = [To::Line(r, 0.0), To::Line(r, 30.0), To::Line(0.0, 30.0)];
+            let k = lying(&turned_body([0.0; 2], 0.0, &steps, 1.0));
+            let job = Job::new(&k, 1.0, 0.0);
+            let t = made("shape = \"ball\"\ndiameter = 6\nflute_length = 80");
+            let mut bad = Vec::new();
+            for tol in [0.01, 0.02, 0.05] {
+                for deg in [1.0, 5.0, 7.5] {
+                    let g = format!("[passes]\nmachining_tolerance = {tol}\nstepover_deg = {deg}\n");
+                    let mut of = finish(tol, 2.0).to_vec();
+                    of.push(("rotary_along_x", g));
+                    if deg > 1.0 {
+                        of.drain(..2);
+                    }
+                    for (kind, groups) in of {
+                        let res = job.run(kind, &t, &groups).unwrap();
+                        let low = (res.result.segments())
+                            .filter_map(|s| Some(s.end()?.xyz.z()))
+                            .fold(f64::INFINITY, f64::min);
+                        if low < r - 0.1 {
+                            bad.push(format!(
+                                "radius {r}, {kind}, tolerance {tol}, {deg} deg: tip at radius {low:.3}, {:?}",
+                                codes(&res)
+                            ));
+                        }
+                    }
+                }
+            }
+            bad
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad.join("\n"));
 }

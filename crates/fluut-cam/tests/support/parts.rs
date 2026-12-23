@@ -227,6 +227,10 @@ fn random_profile(rng: &mut Rng, lo: f64, hi: f64) -> (Profile, Option<f64>) {
     }
 }
 
+/// An outline, its radius if it is a circle, and points round it: close
+/// together, and far apart.
+type Hole = (Profile, Option<f64>, Vec<[f64; 2]>, Vec<[f64; 2]>);
+
 struct Plate {
     w: Writer,
     faces: u32,
@@ -253,7 +257,7 @@ impl Plate {
             }
         }
         let size = (hi[0] - lo[0]).min(hi[1] - lo[1]);
-        let mut holes: Vec<(Profile, Option<f64>, Vec<[f64; 2]>, Vec<[f64; 2]>)> = Vec::new();
+        let mut holes: Vec<Hole> = Vec::new();
         let want = if deep == 0 {
             2 + rng.pick(5)
         } else {
@@ -902,5 +906,95 @@ pub fn lying(k: &Known) -> Known {
         walls: Vec::new(),
     };
     lay(&mut out, &k.geometry, &k.points, 0.0);
+    out
+}
+
+/// A closed outline of straight lines about `c`, up to `r` from it, that can
+/// be seen as a whole from `c`: a star, a gear, a polygon, a round shape in
+/// short lines.
+fn star(rng: &mut Rng, c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
+    let (n, low) = match rng.pick(4) {
+        0 => (2 * (3 + rng.pick(5)), rng.at(0.25, 0.9)),
+        1 => (3 + rng.pick(5), 1.0),
+        2 => (120, 1.0),
+        _ => (5 + rng.pick(20), 0.0),
+    };
+    let turn = rng.of(&[0.0, 0.3, 1.1]);
+    (0..n)
+        .map(|k| {
+            let q = match low {
+                0.0 => rng.at(0.3, 1.0),
+                l if k % 2 == 1 => l,
+                _ => 1.0,
+            };
+            let (s, co) = libm::sincos(turn + TAU * k as f64 / n as f64);
+            [c[0] + q * r * co, c[1] + q * r * s]
+        })
+        .collect()
+}
+
+/// The top of a sign: a slab with closed curves on it, some with a second
+/// one inside. Each curve is a wire body, named by `faces` of a wall, and
+/// its `pocket` says that it is not inside another. The points are the
+/// curves and the top outside the shapes.
+pub fn sign(rng: &mut Rng, dense: f64) -> Known {
+    let (w, d, z) = (60.0, 44.0, 10.0);
+    let slab = vec![[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]];
+    let mut out = Known {
+        name: "sign".into(),
+        geometry: super::prisms::Prisms(vec![Prism::new(&slab, z)]).geometry(),
+        points: vec![[0.0; 3], [w, d, 0.0]],
+        flats: Vec::new(),
+        walls: Vec::new(),
+    };
+    out.geometry.bodies[0].id = "b-1".into();
+    for c in [[12.0, 11.0], [36.0, 11.0], [12.0, 33.0], [40.0, 32.0]] {
+        if !out.walls.is_empty() && rng.chance(0.3) {
+            continue;
+        }
+        let ring = {
+            let r = rng.at(1.0, 9.0);
+            star(rng, c, r)
+        };
+        let mut rings = vec![ring.clone()];
+        if rng.chance(0.4) {
+            let f = rng.at(0.2, 0.85);
+            let at = |p: &[f64; 2]| [c[0] + f * (p[0] - c[0]), c[1] + f * (p[1] - c[1])];
+            rings.push(ring.iter().map(at).collect());
+        }
+        for (i, ring) in rings.into_iter().enumerate() {
+            let mut line: Vec<_> = ring.iter().map(|p| [p[0], p[1], z]).collect();
+            if rng.chance(0.5) {
+                line.reverse();
+            }
+            line.push(line[0]);
+            let mut body = super::cam::wire(&line).bodies.remove(0);
+            body.id = format!("b-w{}", out.walls.len());
+            out.walls.push(Wall {
+                faces: vec![body.id.clone()],
+                low: z,
+                high: z,
+                pocket: i == 0,
+                round: None,
+                profile: Profile {
+                    kinds: vec![Kind::Line; ring.len()],
+                    pts: ring,
+                },
+            });
+            out.geometry.bodies.push(body);
+        }
+    }
+    for w in &out.walls {
+        (out.points).extend(round(&w.profile, 0.02).iter().map(|p| [p[0], p[1], z]));
+    }
+    for i in 0..=(w / dense) as usize {
+        for j in 0..=(d / dense) as usize {
+            let q = [i as f64 * dense, j as f64 * dense];
+            let n = (out.walls.iter()).filter(|w| inside(&w.profile.pts, q));
+            if n.count() % 2 == 0 {
+                out.points.push([q[0], q[1], z]);
+            }
+        }
+    }
     out
 }
