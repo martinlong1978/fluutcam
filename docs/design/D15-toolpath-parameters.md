@@ -234,7 +234,7 @@ Each height is `{ ref = <reference>, offset = <Length> }` [S 03 §3.10.2]. `offs
 | `stock_top`, `stock_bottom` | Setup stock bounds along the tool axis |
 | `model_top`, `model_bottom` | bounds of the Setup's bodies along the tool axis |
 | `work_zero` | Z = 0 of the work frame W (§7, decision 4) |
-| `selection` | top/`feed`/`retract`/`clearance`: highest Z of the drive selection; `bottom`: lowest Z of the drive selection |
+| `selection` | top/`feed`/`retract`/`clearance`: highest Z of the drive selection; `bottom`: lowest Z of the drive selection. The 2-D and hole types resolve `bottom` for each floor, chain or hole by itself (#169), and `chamfer_2d` and `engrave` their `top` |
 
 | Key | Range | Default | Depends on |
 |---|---|---|---|

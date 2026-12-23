@@ -37,7 +37,7 @@ help-heights-clearance = The height the tool rises to for the longest moves, abo
 help-heights-retract = The height the tool rises to between cuts. It must not be below the feed height.
 help-heights-feed = The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height".
 help-heights-top = The top of the material this toolpath cuts. The first cut starts here.
-help-heights-bottom = The bottom of the cut: the lowest point the tool reaches.
+help-heights-bottom = The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them.
 
 # Linking group
 help-linking-retract = How the tool moves between passes: `full` always lifts to the retract height, `minimum` lifts only as far as needed, `stay_down` keeps the tool in the material when the straight move is clear.

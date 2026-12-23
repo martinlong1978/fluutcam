@@ -9,8 +9,9 @@
 
 use super::contour::places;
 use super::contour_2d::selection_z;
+use super::depths::heights_at;
 use crate::chain::chain_pieces;
-use crate::drive::{curve_pieces, nest};
+use crate::drive::{areas, curve_pieces, nest};
 use crate::layout::levels;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
@@ -21,7 +22,7 @@ use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, pr
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::resolve::{LeadKind, ResolvedHeights, resolve};
+use fluut_model::resolve::{LeadKind, resolve};
 use fluut_path::ToolpathResult;
 
 #[derive(Debug)]
@@ -29,7 +30,8 @@ pub struct Engrave;
 
 /// What the calculation needs, after validation.
 struct Setup {
-    region: Region2,
+    /// The shapes by the top height they are cut from, each with its own.
+    shapes: Vec<(f64, Region2)>,
     alpha: f64,
     rt: f64,
     max_depth: f64,
@@ -45,7 +47,12 @@ impl Engrave {
     /// a WireBody for a clearing toolpath (D15b §9, decision 9).
     pub fn flat_areas(input: &StrategyInput) -> Result<Region2, CamError> {
         let s = setup(input)?;
-        Ok(s.region.offset(-rho_max(&s)))
+        let rmax = rho_max(&s);
+        Ok(Region2 {
+            loops: (s.shapes.iter())
+                .flat_map(|(_, r)| r.offset(-rmax).loops)
+                .collect(),
+        })
     }
 }
 
@@ -108,8 +115,27 @@ fn setup(input: &StrategyInput) -> Result<Setup, CamError> {
         return Err(CamError::Unavailable("engrave needs a V tool".into()));
     };
     let region = nest(chains.iter().map(|c| c.ccw_loop()).collect());
+    // Each shape has its own top height, that of its outer loop; `nest` keeps
+    // the order of the loops, and `areas` that of the outer ones.
+    let outer = (region.loops.iter().zip(&chains)).filter(|(l, _)| l.is_ccw());
+    let mut tops = Vec::new();
+    for (_, c) in outer {
+        let h = heights_at(input, &prep.params, c.z).map_err(|d| fail(vec![d]))?;
+        tops.push(h.top);
+    }
+    let mut shapes: Vec<(f64, Region2)> = Vec::new();
+    if tops.iter().all(|t| *t == prep.heights.top) {
+        shapes.push((prep.heights.top, region));
+    } else {
+        for (a, top) in areas(&region).into_iter().zip(tops) {
+            match shapes.iter_mut().find(|s| s.0 == top) {
+                Some(s) => s.1.loops.extend(a.loops),
+                None => shapes.push((top, a)),
+            }
+        }
+    }
     Ok(Setup {
-        region,
+        shapes,
         alpha,
         rt: input.tool.tip_radius(),
         max_depth,
@@ -139,22 +165,45 @@ impl ToolpathType for Engrave {
                 tp,
             ))
         };
-        let axis =
-            medial_axis_monitored(&s.region, input.monitor).map_err(|e| fail(e.to_string()))?;
         let tan = libm::tan(s.alpha);
         let rmax = rho_max(&s);
-        input.check();
-        let mut paths = paths_of(&carve_runs(&axis, &s, tan, rmax));
-        for p in &mut paths {
-            split_at_tip(p, s.rt);
+        let depth = |rho: f64| ((rho - s.rt) / tan).clamp(0.0, s.max_depth);
+        let mut left_flat = false;
+        // What to cut of the shapes of each top height, and the levels.
+        let mut plans: Vec<(f64, Vec<Item>, Vec<f64>)> = Vec::new();
+        for (top, region) in &s.shapes {
+            let axis =
+                medial_axis_monitored(region, input.monitor).map_err(|e| fail(e.to_string()))?;
+            input.check();
+            let mut paths = paths_of(&carve_runs(&axis, &s, tan, rmax));
+            for p in &mut paths {
+                split_at_tip(p, s.rt);
+            }
+            input.check();
+            if let Some(m) = too_deep(region, &paths, s.tol + 2.0 * axis.detail) {
+                return Err(fail(m));
+            }
+            input.check();
+            let flat = region.offset(-rmax);
+            left_flat |= !flat.is_empty();
+            let mut items: Vec<Item> = paths
+                .into_iter()
+                .map(|pts| Item::open(&pts, depth))
+                .collect();
+            items.extend(flat.loops.iter().map(|l| Item::Ring(Path2::from_loop(l))));
+            let deepest = items
+                .iter()
+                .map(|it| match it {
+                    Item::Open { depth, .. } => depth.iter().copied().fold(0.0, f64::max),
+                    Item::Ring(_) => s.max_depth,
+                })
+                .fold(0.0, f64::max);
+            // Levels stop at the deepest point of the path: deeper levels
+            // would repeat the last one.
+            let zs = levels(*top, top - deepest, s.step_down, None);
+            plans.push((*top, order(items), zs));
         }
-        input.check();
-        if let Some(m) = too_deep(&s.region, &paths, s.tol + 2.0 * axis.detail) {
-            return Err(fail(m));
-        }
-        input.check();
-        let flat = s.region.offset(-rmax);
-        if !flat.is_empty() {
+        if left_flat {
             diags.push(Diagnostic::warning(
                 "cam.engrave.flat_area",
                 format!(
@@ -164,41 +213,23 @@ impl ToolpathType for Engrave {
                 ),
             ));
         }
-        let depth = |rho: f64| ((rho - s.rt) / tan).clamp(0.0, s.max_depth);
-        let mut items: Vec<Item> = paths
-            .into_iter()
-            .map(|pts| Item::open(&pts, depth))
-            .collect();
-        items.extend(flat.loops.iter().map(|l| Item::Ring(Path2::from_loop(l))));
-        let deepest = items
-            .iter()
-            .map(|it| match it {
-                Item::Open { depth, .. } => depth.iter().copied().fold(0.0, f64::max),
-                Item::Ring(_) => s.max_depth,
-            })
-            .fold(0.0, f64::max);
-        let top = s.prep.heights.top;
-        let order = order(items);
+        let top = plans.iter().map(|p| p.0).fold(s.prep.heights.top, f64::max);
         let mut cuts = Vec::new();
-        // Levels stop at the deepest point of the path: deeper levels
-        // would repeat the last one.
-        let zs = levels(top, top - deepest, s.step_down, None);
         // Steps: the levels, then the linking.
-        let steps = input.steps(zs.len() as u64 + 1);
-        for z in zs {
-            steps.tick();
-            for it in &order {
-                cuts.push(it.cut(top, z));
+        let steps = input.steps(plans.iter().map(|p| p.2.len()).sum::<usize>() as u64 + 1);
+        for (top, items, zs) in &plans {
+            for &z in zs {
+                steps.tick();
+                for it in items {
+                    cuts.push(it.cut(*top, z));
+                }
             }
         }
         let mut linking = s.prep.params.linking.clone();
         linking.lead_in.kind = LeadKind::None;
         linking.lead_out.kind = LeadKind::None;
         let cx = LinkCx {
-            heights: ResolvedHeights {
-                bottom: top - s.max_depth,
-                ..s.prep.heights
-            },
+            heights: s.prep.heights,
             material_top: input.env.stock_top.max(top),
             linking: &linking,
             tool_diameter: input.tool.diameter,

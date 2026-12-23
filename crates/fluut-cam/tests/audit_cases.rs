@@ -132,7 +132,6 @@ fn two_pockets() -> (SetupGeometry, Cloud, [(Vec<u32>, u32); 2]) {
 }
 
 #[test]
-#[ignore = "#169"]
 fn pocket_2d_of_two_floors_keeps_to_each() {
     let (g, c, [(_, a), (_, b)]) = two_pockets();
     let all = ["pocket_2d", "optimised_load_2d"].map(|kind| {
@@ -151,7 +150,6 @@ fn pocket_2d_of_two_floors_keeps_to_each() {
 }
 
 #[test]
-#[ignore = "#169"]
 fn contour_2d_of_two_pockets_keeps_to_each_floor() {
     let (g, c, [(a, _), (b, _)]) = two_pockets();
     let all: Vec<u32> = a.into_iter().chain(b).collect();

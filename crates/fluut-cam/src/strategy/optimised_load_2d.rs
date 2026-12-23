@@ -7,9 +7,9 @@
 use super::boundary::{apply_boundary, boundary_region};
 use super::contour::places;
 use super::contour_2d::selection_z;
+use super::depths::{Level, Pocket, in_order, pockets};
 use crate::chain::chain_pieces;
-use crate::drive::{areas, curve_pieces, floor_regions, nest};
-use crate::layout::levels;
+use crate::drive::{areas, curve_pieces, floor_regions};
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::optimised_load::{self, Cleared, Params};
@@ -21,7 +21,7 @@ use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, pr
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::resolve::{CutDirection, Order, Ramp, RampKind, resolve};
+use fluut_model::resolve::{CutDirection, Ramp, RampKind, resolve};
 use fluut_path::ToolpathResult;
 
 #[derive(Debug)]
@@ -118,22 +118,28 @@ impl ToolpathType for OptimisedLoad2d {
             diags.extend(errors);
             return Err(fail(diags));
         }
-        let mut region = nest(chains.iter().map(|c| c.ccw_loop()).collect());
-        for (f, _) in floors {
-            region = if region.is_empty() {
-                f
-            } else {
-                region.union(&f)
-            };
-        }
+        let pockets = pockets(input, p, h.top, &chains, floors, tol).map_err(|d| {
+            diags.push(d);
+            fail(std::mem::take(&mut diags))
+        })?;
         let r = input.tool.radius();
         let d = input.tool.diameter;
         let stl = p.passes.stock_to_leave;
-        let mut centre = region.offset(-(r + stl));
-        if let (Some(b), Some(bp)) = (&boundary, &p.geometry.boundary) {
-            centre = apply_boundary(&centre, b, bp, r);
-        }
-        for a in areas(&region) {
+        // The tool-centre region of each step of each pocket.
+        let centre_of = |clear: &Region2| {
+            let centre = clear.offset(-(r + stl));
+            match (&boundary, &p.geometry.boundary) {
+                (Some(b), Some(bp)) => apply_boundary(&centre, b, bp, r),
+                _ => centre,
+            }
+        };
+        let steps_of = |k: &Pocket| k.steps.iter().map(|(_, c)| centre_of(c)).collect();
+        let centres: Vec<Vec<Region2>> = pockets.iter().map(steps_of).collect();
+        for a in pockets
+            .iter()
+            .flat_map(|k| &k.steps)
+            .flat_map(|s| areas(&s.1))
+        {
             if a.offset(-(r + stl)).is_empty() {
                 diags.push(Diagnostic::warning(
                     "cam.optimised_load_2d.region.unreachable",
@@ -151,41 +157,54 @@ impl ToolpathType for OptimisedLoad2d {
         let box_stock = input
             .stock
             .map(|b| Region2::rect(b.min.x(), b.min.y(), b.max.x(), b.max.y()));
-        let bottom = h.bottom + p.passes.stock_to_leave_axial;
-        let zs = levels(h.top, bottom, ad.step_down, None);
+        let leave = p.passes.stock_to_leave_axial;
+        let lays: Vec<Vec<Level>> = pockets
+            .iter()
+            .map(|k| k.levels(h.top, leave, ad.step_down))
+            .collect();
         // With rest machining a level meets only the stock left between it
         // and the level above; outside that the region counts as cleared,
         // as in an open pocket (D15b §2.2). Levels that meet the same stock
         // share one path search.
-        let windows = match (p.geometry.rest_previous, input.in_process) {
-            (true, Some(st)) => {
-                let tol = st.rest_tolerance(tol);
-                let from: Vec<f64> = zs.iter().map(|&z| rest_level(z, tol)).collect();
-                Some(
-                    st.windows(&from)
-                        .iter()
-                        .map(|w| rest_material(w, &region, tol))
-                        .collect::<Vec<_>>(),
-                )
-            }
-            _ => None,
+        let rest = (input.in_process).filter(|_| p.geometry.rest_previous);
+        let windows = |k: &Pocket, lay: &[Level]| -> Option<Vec<Region2>> {
+            let st = rest?;
+            let tol = st.rest_tolerance(tol);
+            let from: Vec<f64> = lay.iter().map(|l| rest_level(l.z, tol)).collect();
+            Some(
+                (st.windows(&from).iter().zip(lay))
+                    .map(|(w, l)| rest_material(w, &k.steps[l.step].1, tol))
+                    .collect(),
+            )
         };
         let mut safe: Vec<Region2> = Vec::new();
         let mut incomplete = false;
         let mut fell_back = false;
-        let mut sets: Vec<(Option<Region2>, Vec<AreaPlan>)> = Vec::new();
-        let mut level_set = Vec::new();
+        // Pocket, step and stock left, and the plans they share.
+        type Set = ((usize, usize, Option<Region2>), Vec<AreaPlan>);
+        let mut sets: Vec<Set> = Vec::new();
+        // Per pocket and level: the index into `sets`.
+        let mut level_set: Vec<Vec<usize>> = vec![Vec::new(); pockets.len()];
+        let windows: Vec<_> = (pockets.iter().zip(&lays))
+            .map(|(k, lay)| windows(k, lay))
+            .collect();
+        let all = lays.iter().enumerate();
+        let all: Vec<(usize, usize, Level)> = all
+            .flat_map(|(ki, lay)| lay.iter().enumerate().map(move |(li, l)| (ki, li, *l)))
+            .collect();
         // Steps: the levels, then the linking.
-        let steps = input.steps(zs.len() as u64 + 1);
-        for li in 0..zs.len() {
+        let steps = input.steps(all.len() as u64 + 1);
+        for (ki, li, l) in all {
             steps.tick();
-            let w = windows.as_ref().map(|w| w[li].clone());
-            if let Some(i) = sets.iter().position(|(k, _)| *k == w) {
-                level_set.push(i);
+            let w = windows[ki].as_ref().map(|w| w[li].clone());
+            let key = (ki, l.step, w);
+            if let Some(i) = sets.iter().position(|(k, _)| *k == key) {
+                level_set[ki].push(i);
                 continue;
             }
-            let (stock, parts) = match &w {
-                None => (box_stock.clone(), areas(&centre)),
+            let centre = &centres[ki][l.step];
+            let (stock, parts) = match &key.2 {
+                None => (box_stock.clone(), areas(centre)),
                 Some(w) => (
                     Some(w.clone()),
                     areas(&centre.intersect(&w.offset(r)))
@@ -209,8 +228,8 @@ impl ToolpathType for OptimisedLoad2d {
                 fell_back |= out.fell_back;
                 plans.push(out.plan);
             }
-            sets.push((w, plans));
-            level_set.push(sets.len() - 1);
+            sets.push((key, plans));
+            level_set[ki].push(sets.len() - 1);
         }
         if fell_back {
             diags.push(Diagnostic::warning(
@@ -227,15 +246,14 @@ impl ToolpathType for OptimisedLoad2d {
         let turn = if climb { Turn::Left } else { Turn::Right };
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
-        let mut emit = |ai: usize, li: usize, cuts: &mut Vec<Cut>| {
-            let z = zs[li];
-            let ramp_from = if li == 0 { h.top } else { zs[li - 1] };
-            let plan = &sets[level_set[li]].1[ai];
+        let mut emit = |[ki, li, ai]: [usize; 3], cuts: &mut Vec<Cut>| {
+            let Level { z, from, .. } = lays[ki][li];
+            let plan = &sets[level_set[ki][li]].1[ai];
             if let Some((path, s)) = &plan.entry {
                 cuts.push(Cut {
                     area: Some(*s),
                     lead_room: LeadRoom::Cleared(plan.whole),
-                    ..Cut::flat(path.clone(), z, turn, ramp_from)
+                    ..Cut::flat(path.clone(), z, turn, from)
                 });
             }
             // Passes start in cleared material: no ramp, except the first
@@ -261,24 +279,12 @@ impl ToolpathType for OptimisedLoad2d {
             }
             prev_end = None;
         };
-        // Areas change from level to level with rest machining, so
-        // `by_area` keeps them only without it.
-        let n_areas = |li: usize| sets[level_set[li]].1.len();
-        match p.linking.order {
-            Order::ByArea if windows.is_none() => {
-                for ai in 0..zs.first().map_or(0, |_| n_areas(0)) {
-                    for li in 0..zs.len() {
-                        emit(ai, li, &mut cuts);
-                    }
-                }
-            }
-            _ => {
-                for li in 0..zs.len() {
-                    for ai in 0..n_areas(li) {
-                        emit(ai, li, &mut cuts);
-                    }
-                }
-            }
+        let counts: Vec<Vec<usize>> = level_set
+            .iter()
+            .map(|k| k.iter().map(|&i| sets[i].1.len()).collect())
+            .collect();
+        for at in in_order(&lays, &counts, p.linking.order, rest.is_some()) {
+            emit(at, &mut cuts);
         }
         let cx = LinkCx {
             heights: h,

@@ -48,7 +48,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Retract | `heights.retract` | height: a `ref` and an `offset` in mm | `stock_top` + 5 | The height the tool rises to between cuts. It must not be below the feed height. Allowed: ≥ `feed`. Depends on: stock. |
 | Feed | `heights.feed` | height: a `ref` and an `offset` in mm | `top` + 2 | The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height". Allowed: ≥ `top`. Depends on: `top`. |
 | Top | `heights.top` | height: a `ref` and an `offset` in mm | `stock_top` | The top of the material this toolpath cuts. The first cut starts here. Allowed: > `bottom` (≥ for `parallel`). Depends on: per type. |
-| Bottom | `heights.bottom` | height: a `ref` and an `offset` in mm | `model_bottom` | The bottom of the cut: the lowest point the tool reaches. Depends on: per type. |
+| Bottom | `heights.bottom` | height: a `ref` and an `offset` in mm | `model_bottom` | The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them. Depends on: per type. |
 
 ## Passes
 

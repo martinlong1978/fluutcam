@@ -9,6 +9,7 @@ pub(crate) mod boundary;
 mod chamfer_2d;
 mod contour;
 pub(crate) mod contour_2d;
+pub(crate) mod depths;
 mod drill;
 mod engrave;
 mod face;

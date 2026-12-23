@@ -840,3 +840,15 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Add a **Horizontal** toolpath with the same tool. Calculate.
 - **Expected:** Steps 1 and 2 give the error `cam.geometry.face_open` and no path. The message gives the place of the gap, at the foot of the boss. In step 3 the toolpath has the warning `cam.horizontal.flat_open` with the same place, and no pass on that flat; other flats are cut.
 - [ ] Pass
+
+### UAT-TP-94 Picks of different depth are each cut to their own
+
+- **Preconditions:** A model of a block, 60 × 40 × 20 mm, with two pockets beside each other, one 5 mm deep and one 12 mm deep, and a second model where the two pockets meet, so that there is a step in the floor. A project for each, with one Setup.
+- **Steps:**
+  1. In the first project add a **2D pocket** toolpath with the 6 mm flat tool and pick the floors of both pockets. Leave the heights as they are. Calculate it and simulate the Setup.
+  2. Do the same with **2D optimised load**, and with **2D contour** with the side **inside** and the walls of both pockets picked.
+  3. In the second project add a **2D pocket** toolpath with both floors picked. Calculate and simulate.
+  4. Set its bottom height to `stock_top` with the offset -4. Calculate.
+  5. Set the bottom height back to `selection`, and the top height to `stock_top` with the offset -6. Calculate.
+- **Expected:** In steps 1 to 3 every pocket is cut to its own floor, and the simulation reports no gouge. In step 3 the higher floor is cleared right up to the step, and the lower one up to the wall below it. In step 4 both sides are cut 4 mm deep. Step 5 gives the error `param.heights.order`, which names the floor at Z 15 (from the bottom of the block), and no path.
+- [ ] Pass
