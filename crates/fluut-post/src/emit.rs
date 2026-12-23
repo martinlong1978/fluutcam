@@ -2614,6 +2614,8 @@ impl<'a> Emitter<'a> {
         let mut n = ((sweep.abs() / max) - 1e-9).ceil().max(1.0) as usize;
         if cfg.centre_mode == CentreMode::R {
             n = self.r_pieces(plane, a, b, centre, normal, sweep, n, f64::from(m.tol))?;
+        } else if self.centre_strays(plane, a, b, centre, normal, sweep, n) {
+            n = n.max((sweep.abs() / std::f64::consts::PI - 1e-9).ceil() as usize);
         }
         let ccw = (sweep > 0.0) == axis_positive;
         // One move of the toolpath is counted once, however many pieces fail.
@@ -2708,6 +2710,56 @@ impl<'a> Emitter<'a> {
              its tolerance, however it is split; give R more decimals (words.R.decimals), or \
              write arcs with I, J and K",
         ))
+    }
+
+    /// Whether rounding moves the centre written for a part of this arc that
+    /// turns more than 180 degrees (#130). The centre is put on the bisector
+    /// of the rounded ends (D10 §4.4): the closer those are, the further
+    /// rounding turns the bisector, and a nearly closed circle moves by as
+    /// much as the centre, millimetres in the worst case. Parts of at most
+    /// 180 degrees keep their circle within the rounding.
+    #[allow(clippy::too_many_arguments)]
+    fn centre_strays(
+        &self,
+        plane: Plane,
+        a: &AxisPos,
+        b: &AxisPos,
+        centre: fluut_geom::Point3,
+        normal: fluut_geom::UnitVec3,
+        sweep: f64,
+        n: usize,
+    ) -> bool {
+        const AXES: [&str; 3] = ["X", "Y", "Z"];
+        if (sweep / n as f64).abs() <= std::f64::consts::PI + 1e-9
+            || (sweep / n as f64).abs() >= 2.0 * std::f64::consts::PI - 1e-9
+        {
+            return false;
+        }
+        let u = self.unit;
+        let (iu, iv, _) = plane.axes();
+        let d = self.decimals(AXES[iu]).max(self.decimals(AXES[iv]));
+        let limit = 2.0 * libm::pow(10.0, -f64::from(d));
+        let flat = |p: fluut_geom::Point3| {
+            let c = arcs::coords(p);
+            [c[iu] * u, c[iv] * u]
+        };
+        let round = |p: [f64; 2]| [round_dec(p[0], d), round_dec(p[1], d)];
+        let c = flat(centre);
+        let mut s = [(iu, 0), (iv, 1)].map(|(axis, k)| {
+            self.emitted
+                .get(AXES[axis])
+                .copied()
+                .unwrap_or_else(|| round(flat(a.xyz))[k])
+        });
+        split(a, b, centre, normal, sweep, n)
+            .iter()
+            .any(|(_, pb, _)| {
+                let e = round(flat(pb.xyz));
+                let c2 = corrected_centre(s, e, c, d);
+                let strays = e == s || libm::hypot(c2[0] - c[0], c2[1] - c[1]) > limit;
+                s = e;
+                strays
+            })
     }
 
     fn decimals(&self, key: &str) -> u32 {

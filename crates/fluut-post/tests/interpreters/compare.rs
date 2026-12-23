@@ -141,6 +141,8 @@ struct Checker<'a> {
     stopped: bool,
     /// The first event after the last cut, hole or dwell matched.
     marked: usize,
+    /// The tool changed, and nothing has cut with the new one yet.
+    changed: bool,
 }
 
 fn check_state(state: &State, want: Want, rules: &Rules) -> Result<(), String> {
@@ -263,6 +265,14 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
+    /// Before the first cut with a new tool, the program must have stopped.
+    fn check_change(&mut self) -> Result<(), String> {
+        if std::mem::take(&mut self.changed) && self.rules.pause_at_change && !self.stopped {
+            return Err("the tool changes without a stop with the spindle off".into());
+        }
+        Ok(())
+    }
+
     fn rapid(&mut self, to: Pos) -> Result<(), String> {
         loop {
             match self.peek() {
@@ -312,6 +322,7 @@ impl<'a> Checker<'a> {
     fn cut(&mut self, path: &[Pos], feed: f64, radius: f64, want: Want) -> Result<(), String> {
         let mut follow = Follow::new(path);
         self.pass_over()?;
+        self.check_change()?;
         while !follow.finished() {
             match self.peek() {
                 Some(Event::Move {
@@ -365,6 +376,7 @@ impl<'a> Checker<'a> {
         let mut dwelt = false;
         let mut reversed_up = false;
         self.pass_over()?;
+        self.check_change()?;
         let here = self.at.ok_or("a hole before any move")?;
         if dist(here, [at[0], at[1], here[2], at[3]]) > TOL || here[2] < c.retract_z - TOL {
             return Err(format!("a hole at {} starts from {}", show(at), show(here)));
@@ -486,11 +498,10 @@ impl<'a> Checker<'a> {
 
     fn item(&mut self, item: &Item) -> Result<(), String> {
         match item {
+            // Checked at the first cut with the new tool: the rapids to it
+            // are the next items' own.
             Item::ToolChange => {
-                self.pass_over()?;
-                if self.rules.pause_at_change && !self.stopped {
-                    return Err("the tool changes without a stop with the spindle off".into());
-                }
+                self.changed = true;
                 Ok(())
             }
             Item::Rapid { to } => self.rapid(*to),
@@ -577,6 +588,7 @@ pub fn compare(items: &[Item], events: &[Event], rules: Rules) -> Result<(), Str
         rules,
         stopped: false,
         marked: 0,
+        changed: false,
     };
     for (i, item) in items.iter().enumerate() {
         c.item(item)

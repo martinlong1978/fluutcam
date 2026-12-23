@@ -49,6 +49,8 @@ static void completed(program_flow_t flow, bool check_mode)
 
 bool __wrap_driver_init(void)
 {
+  /* Keep the trace if the program dies. */
+  setvbuf(stdout, NULL, _IOLBF, 0);
   bool ok = __real_driver_init();
   real_set_bits = hal.set_bits_atomic;
   hal.set_bits_atomic = set_bits;

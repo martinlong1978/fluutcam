@@ -253,11 +253,16 @@ fn output(mut command: Command) -> Result<String, String> {
         .stdout(Stdio::piped())
         .output()
         .map_err(|e| format!("{command:?}: {e}"))?;
-    Ok(format!(
+    let mut text = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
-    ))
+    );
+    // `rs274` reports a fault in what it prints; a checker that dies does not.
+    if out.status.code().is_none() {
+        text.push_str(&format!("\nthe checker died: {}\n", out.status));
+    }
+    Ok(text)
 }
 
 fn rs274(dir: &Path, program: &str) -> Result<Vec<Event>, String> {
