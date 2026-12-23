@@ -180,6 +180,18 @@ impl SetupKind {
     }
 }
 
+/// How the tool goes to a Setup's first toolpath from the Setup before it,
+/// over the fixtures of both (D08 §7): up, across, and straight down.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub enum Approach {
+    /// Across at this Z in W.
+    Over(f64),
+    /// Across at the top of the machine's Z travel. The two Setups have
+    /// different work offsets, so no height in the one is known in the
+    /// other.
+    Top,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct SetupJob {
     pub name: String,
@@ -192,6 +204,9 @@ pub struct SetupJob {
     /// rotary axis (spec 05 §5.6): the post retracts to it before turning
     /// A at the Setup start, once the tool has moved.
     pub turn_z: Option<f64>,
+    /// The way to the first toolpath, once the tool has moved; `None` for
+    /// the straight one.
+    pub approach: Option<Approach>,
     pub toolpaths: Vec<ToolpathJob>,
 }
 
@@ -204,6 +219,7 @@ impl Default for SetupJob {
             work_offset: "G54".to_owned(),
             index_a: None,
             turn_z: None,
+            approach: None,
             toolpaths: Vec::new(),
         }
     }

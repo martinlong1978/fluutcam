@@ -388,6 +388,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
         work_offset: "G54".into(),
         index_a: None,
         turn_z: None,
+        approach: None,
         toolpaths: vec![
             toolpath(
                 "Profile",
@@ -425,6 +426,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
             work_offset: offset("G55"),
             index_a: Some(90.0),
             turn_z: Some(30.0),
+            approach: None,
             toolpaths: vec![toolpath(
                 "Side pocket",
                 "pocket_2d",
@@ -441,6 +443,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
             work_offset: offset("G56"),
             index_a: None,
             turn_z: Some(30.0),
+            approach: None,
             toolpaths: vec![toolpath(
                 "Wrap",
                 "rotary_around_a",
