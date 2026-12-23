@@ -774,3 +774,16 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Set its lead-in and lead-out to **none**, and calculate.
 - **Expected:** The simulation reports no gouge at any step. Where a lead has no room, the toolpath shows a warning that says how many leads were made shorter or turned, or were left out, and the leads you see in the viewport stay off the walls. In step 5 there is no such warning.
 - [ ] Pass
+
+### UAT-TP-85 Compensation in the control needs leads
+
+- **Preconditions:** A copy of the `block` project, opened: a block with a rectangular pocket and a boss in it. The post is `fluut/linuxcnc`. In its Setup, every toolpath is deleted.
+- **Steps:**
+  1. Add a **2D contour** toolpath round the outer edge of the block with the 6 mm flat tool and the side **outside**. Set its compensation to `control` and leave the leads as they are. Calculate it.
+  2. Set the lead-in to **none**. Calculate.
+  3. Set the lead-in to **arc** with a radius of 4 mm and a length of 4 mm, and the lead-out to **none**. Calculate.
+  4. Set the lead-out to **arc** too, with a radius of 4 mm and a length of 4 mm. Calculate, and post.
+  5. Set the ramp to **profile**. Calculate.
+  6. Choose the post `fluut/grbl` and post.
+- **Expected:** Steps 1 to 3 give an error, `param.contour_2d.compensation.lead`, and no path: in step 1 for the radius and the length of the lead-in, in step 2 because there is no lead-in, and in step 3 because there is no lead-out. The message says to set at least 3.01 mm. Step 4 gives a path that starts and ends beside the block. In the program each depth has `G41 D` and the tool number after the plunge, then a straight `G1`, then an arc; it ends with an arc, a straight `G1` and `G40`, before the tool goes up. In step 5 the toolpath has the warning `cam.linking.ramp_fallback`, and the tool plunges beside the block. In step 6 nothing is written, and the message says that the post has no `cutter_comp` blocks.
+- [ ] Pass

@@ -10,7 +10,8 @@ use crate::diag::Diagnostic;
 use crate::params::{PValue, Params, ToolpathTypeId};
 use crate::project::{SetupKind, Toolpath};
 use crate::resolve::{
-    Compensation, LeadKind, RampKind, ResolvedHeights, ResolvedParams, Side, TabMode, resolve,
+    Compensation, LeadKind, RampKind, ResolvedHeights, ResolvedParams, Side, TabMode,
+    control_lead_min, resolve,
 };
 use crate::tools::{Tool, ToolShape};
 
@@ -620,6 +621,75 @@ impl V<'_, '_> {
         }
     }
 
+    /// With `control` compensation the program is the edge itself, and the
+    /// control moves the tool aside on the straight part of the lead-in. So
+    /// both leads must be long enough for that; without them the tool goes
+    /// down, or up, on the edge (#156).
+    fn control_leads(&mut self) {
+        let r = self.tool.radius();
+        let min = control_lead_min(r);
+        let l = self.r.linking.clone();
+        let mut leads = vec![("lead_in", "lead-in", l.lead_in)];
+        // Left empty, the lead-out is the lead-in.
+        if self.p.is_set("linking.lead_out") {
+            leads.push(("lead_out", "lead-out", l.lead_out));
+        }
+        for (key, name, lead) in leads {
+            let [at_kind, at_radius, at_length] =
+                ["kind", "radius", "length"].map(|f| format!("linking.{key}.{f}"));
+            if lead.kind == LeadKind::None {
+                self.e(
+                    "param.contour_2d.compensation.lead",
+                    &at_kind,
+                    format!(
+                        "there is no {name}: with `control` compensation the tool would go {} \
+                         on the edge and cut into the part by its radius; set the {name} to \
+                         `arc` with a radius and a length of at least {min} mm, or the \
+                         compensation to `computer`",
+                        if key == "lead_in" { "down" } else { "up" }
+                    ),
+                );
+                continue;
+            }
+            if lead.kind == LeadKind::Arc && lead.radius > 0.0 && lead.radius < min - 1e-9 {
+                self.e(
+                    "param.contour_2d.compensation.lead",
+                    &at_radius,
+                    format!(
+                        "the radius of the {name} ({}) must be at least {min} mm with `control` \
+                         compensation, more than the tool radius {r}: a control cannot take the \
+                         tool round the inside of a smaller arc",
+                        lead.radius
+                    ),
+                );
+            }
+            if lead.length < min - 1e-9 {
+                self.e(
+                    "param.contour_2d.compensation.lead",
+                    &at_length,
+                    format!(
+                        "the straight part of the {name} ({}) must be at least {min} mm with \
+                         `control` compensation, more than the tool radius {r}: the control \
+                         moves the tool to the side of the path on it, and not on an arc",
+                        lead.length
+                    ),
+                );
+            } else if let Some(max) = self.r.passes.max_segment_length.filter(|m| *m > 0.0)
+                && lead.length / (lead.length / max).ceil() < min - 1e-9
+            {
+                self.e(
+                    "param.contour_2d.compensation.lead",
+                    "passes.max_segment_length",
+                    format!(
+                        "the longest move ({max}) cuts the straight part of the {name} into \
+                         pieces shorter than {min} mm, and with `control` compensation the \
+                         control needs a first move longer than the tool radius"
+                    ),
+                );
+            }
+        }
+    }
+
     fn contour(&mut self) {
         let Some(c) = self.r.contour().cloned() else {
             return;
@@ -667,6 +737,11 @@ impl V<'_, '_> {
                     "the post has no cutter_comp blocks".into(),
                 );
             }
+        }
+        if c.compensation == Compensation::Control {
+            self.control_leads();
+        }
+        if c.compensation == Compensation::Wear {
             let li = self.r.linking.lead_in;
             let straight = if li.kind == LeadKind::None {
                 0.0
@@ -675,7 +750,7 @@ impl V<'_, '_> {
             };
             if straight < self.tool.radius() {
                 self.w(
-                    "param.contour_2d.compensation.lead",
+                    "param.contour_2d.compensation.wear_lead",
                     "linking.lead_in.length",
                     format!(
                         "the straight part of the lead-in ({straight}) is shorter than the tool \

@@ -90,7 +90,8 @@ depths: layout(top, bottom, Δz) when multiple depths; finishing passes: offsets
 tabs: intervals along the path (positions as curve parameters, from param or evenly spaced);
       within a tab interval, below tab height, the path rises to tab top:
       z(t) = max(level z, tab_top) inside, with ramps at tab_angle at both ends; tab ends exact
-leads: from linking group (D08 §8.3): as far from every chain as the pass, off the model and the tabs
+leads: from linking group (D08 §8.3): as far from every chain as the pass, off the model and the tabs;
+    control: both leads are needed, each with a straight part longer than R (D15 §3.2)
 ```
 
 Open curves are machined end to end; closed curves start at the point nearest the previous end

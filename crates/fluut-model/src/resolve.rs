@@ -274,6 +274,15 @@ pub enum Compensation {
     Wear,
 }
 
+/// The least radius and the least straight part, in mm, of a lead on which a
+/// control moves a tool of `radius` to the side of the path (D15 §3.2). It is
+/// a little more than the radius, up to a whole 0.01 mm: controls refuse a
+/// first move and an inside arc that are not longer and wider than the
+/// radius, and the program rounds its numbers.
+pub fn control_lead_min(radius: f64) -> f64 {
+    libm::ceil((radius + 0.01) * 100.0 - 1e-6) / 100.0
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum TabMode {
     Off,
