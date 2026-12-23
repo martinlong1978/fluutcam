@@ -156,6 +156,36 @@ the end of the previous Setup's last toolpath, raised to the turn height the pos
 It does not trust the turn radius: it measures the simulated stock. It is skipped when the
 previous Setup is `three_axis` (its frame is not on the axis) or has no toolpath.
 
+**A turning part against a fixture on the table (2026-12-23, #158).** Code: `fluut-core`,
+`fixture::turn` (the geometry) and `session::table` (the program). Used by the calculation, the
+simulation and the post.
+- *Bodies.* What turns: the stock (its block at A = 0, or its cylinder), the part where it stands out
+  of the stock (its box, or its cylinder in a rotary Setup), a chuck, a tailstock, and the clamps and
+  jaws that turn, all of the Setup and of the Setups before it that are still on the table. What
+  stands: the boxes with `turns = false`.
+- *Geometry.* Over the X range that both cover, two rectangles are left in the Y-Z plane, one of them
+  turning about the origin. They are apart exactly when a side of one of them parts them. For a range
+  of A the corners of each seen from the other are sine waves with known ranges, so a range that a
+  side parts is clear, all of it. Any other is halved, the earlier half first, until its waves are at
+  most 0.0005 mm wide; what is still not clear is a hit. No hit is missed, a touch is clear, and what
+  passes within 0.001 mm can be reported. A round body is compared by its radius.
+- *When a fixture is there.* From the last stop before its Setup to the first stop after it. The turn
+  to an index angle comes before the Setup's first toolpath, so the Setup's own fixtures are there
+  unless it starts with a stop, and those of the Setup before unless that one ends with a stop. No
+  other rule is needed for a vise that holds a block at a fixed angle: nothing turns while it is there.
+- *Which turns.* An indexed Setup: from where A stands to its angle, the short way on an axis that
+  takes the nearest angle. At half a turn both ways are checked, the other one as a warning. A rotary
+  Setup: the turn to each toolpath's first angle and the ranges of A of its moves. Before the first
+  Setup that turns, A may stand anywhere: a full turn is checked, except for a fixture that holds the
+  part (within 0.1 mm) at that Setup's angle, since it was closed on it there.
+- *How sure.* `Always` (error in the simulation), `OneProgram` (it depends on the Setups running in
+  one program: a warning in the simulation, an error in a post that has them) and `Maybe` (always a
+  warning): the start angle is not known, the shape is a box round a free shape, or an earlier
+  toolpath may have cut the material at the contact. The last is decided by the cut bounds of the
+  earlier toolpaths; the simulation takes the rays of the stock it starts from instead.
+- *Not done.* The stock that the Setup itself cuts while it turns, and the fixtures of a later Setup.
+- *Test.* 4000 random bodies, boxes and turns against dense samples made on their own.
+
 ## 6. Time estimate
 
 Used by the timeline [S 08 §8.7], toolpath stats and scripts.

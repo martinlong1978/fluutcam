@@ -491,6 +491,17 @@ starts and ends above all of them, whatever its clearance height (D08 §7). A cl
 not above the fixtures that stand still gives the warning `cam.fixture.clearance`. A move that cuts is
 never changed: where one meets a fixture the toolpath has the warning `cam.fixture.cut`.
 
+**Over the program.** A fixture is on the table from the last stop before its Setup to the first one
+after it. A stop is an enabled `manual_nc` toolpath with `kind = "stop"`; an optional stop and a tool
+change do not count. What turns with A must miss what stands on the table (D11 §5):
+
+| Code | Sev | Rule |
+|---|---|---|
+| `setup.fixtures.turn` | error or warning | the stock, the part or a fixture that turns meets one that stands on the table, on the turn to the index angle or on a turn in a rotary Setup. A warning in a calculation; an error in a simulation when it happens in any case, and in a post when it happens in that program |
+| `setup.fixtures.overlap` | warning | a fixture on the table is more than 0.1 mm inside the Setup's own stock at the index angle |
+| `setup.fixtures.change` | warning | the clamps and vises of two Setups that follow each other differ, with no stop between them |
+| `setup.fixtures.left` | warning | a toolpath meets a fixture of an earlier Setup, with no stop since then |
+
 **Simulation.** `Session::simulate` checks the tool against the fixtures, reporting `sim.fixture` (an
 error on the toolpath) where the cutter, a wider shank (from the flute length up) or the holder (a
 vertical cylinder from the overall length up) meets one. The check covers every move over its whole

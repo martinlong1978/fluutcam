@@ -110,7 +110,21 @@ FluutCAM is early software. Before you put a tool in material:
 2. **Check the units, the work offset and the tool numbers.** They must match your machine and your tool table.
 3. **Run it in your controller's simulator, or in the air** with the tool well above the work.
 4. **Check the feeds and speeds.** The starter tools carry cautious data for MDF only.
-5. **Remember what FluutCAM does not know:** your clamps, your vise, your machine's limits and anything on the table. The [simulation](Calculate-and-Simulate) checks the tool and holder against the stock and part only.
+5. **Remember what FluutCAM does not know:** your machine's limits, and anything on the table that is not one of the [fixtures](Setups-Stock-and-Zero#fixtures) of the Setup. The [simulation](Calculate-and-Simulate) checks the tool and holder against the stock, the part and those fixtures only.
+
+## From one Setup to the next
+
+A program with several Setups does not stop between them, unless a Setup ends or starts with a **Manual NC** stop. The tool goes on to the next Setup like this:
+
+- **Fixtures in the way.** When a fixture of the two Setups is as high as the straight way, or higher, the tool first rises straight up, higher than all the fixtures of both by the **Safety distance**. Then it changes the tool or turns the part if the Setup needs it, goes across at that height, and only then comes straight down. After a tool change or a stop it goes straight to that height first, since you may have moved it. This is the same from a 3-axis Setup to a 3-axis Setup and with a rotary axis.
+- **Another work offset.** The heights of one work offset say nothing in another. If one of the two Setups has fixtures, the tool goes to the top of the machine's Z travel (`G53 G0 Z0`, or the top that the machine definition gives) before the new offset, goes across there, and comes down. A post with no `G53` goes to the highest safe Z of the program instead, and you get a warning.
+- **Low fixtures or none.** The program goes straight to the next start point.
+
+**To change fixtures by hand** between two Setups, add a Manual NC toolpath of the kind **Stop** at the end of the first or at the start of the second. Without a stop you get the warning `setup.fixtures.change` when the clamps or vises are not the same, because the program leaves no time for it. The tool then goes over the fixtures of both. At a stop at the start of the second Setup the tool is already up, and the part has turned if the Setup turns it.
+
+**The post stops** when the part would turn into a fixture that stands on the table (`setup.fixtures.turn`). The message says which stop to add. Or make a program for each Setup.
+
+The way to the first Setup of a program starts wherever the tool is. Move the tool above the fixtures before you start.
 
 ## Tool changes and the post you choose
 

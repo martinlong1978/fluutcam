@@ -83,6 +83,12 @@ impl Graph {
         // The stock text and dependencies of each Setup's final in-process
         // stock, for `from_previous` children (spec 03 §3.9.6).
         let mut finals: BTreeMap<String, (String, Vec<NodeId>)> = BTreeMap::new();
+        // The Setups so far with their toolpaths, and whether one of them has
+        // fixtures: a simulation looks at what the program does before its
+        // Setup (D11 §5).
+        let mut before = String::new();
+        let mut before_deps: Vec<NodeId> = Vec::new();
+        let mut fixtures = false;
         for (s, r) in p.setups.iter().zip(resolve_all(p)) {
             // A Setup whose chain is broken hashes its error, so it is
             // stale until fixed.
@@ -118,6 +124,13 @@ impl Graph {
                 sim.push_str(&format!("from {pid} = {}\n", h.hash));
                 sim_deps.push(NodeId::Simulation(pid.clone()));
             }
+            fixtures |= r.as_ref().is_ok_and(|r| !r.fixtures.is_empty());
+            if fixtures {
+                sim.push_str(&format!("before:\n{before}"));
+                sim_deps.extend(before_deps.iter().cloned());
+            }
+            before.push_str(&format!("{} {setup_hash}\n", s.id));
+            before_deps.push(setup.clone());
             // Earlier toolpaths that change the in-process stock: a
             // toolpath that reads it depends on their results (D15 §1.8).
             let mut stock_text = String::new();
@@ -152,6 +165,8 @@ impl Graph {
                     // checked, and they need not change the result.
                     sim.push_str(&format!("{} = {post}\n{tool:?}\n", t.id));
                     sim_deps.push(NodeId::Post(t.id.clone()));
+                    before.push_str(&format!("{} {post}\n", t.id));
+                    before_deps.push(NodeId::Post(t.id.clone()));
                 }
                 nodes.insert(
                     NodeId::Post(t.id.clone()),

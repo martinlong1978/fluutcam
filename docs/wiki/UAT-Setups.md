@@ -943,3 +943,25 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   1. Open it, calculate all and post as in UAT-SET-34. Read the line above `G0 A180`.
 - **Expected:** The line is `G0 Z80`: the top of the clamp, 70, plus the 10 mm clearance offset. Both Setups' toolpaths have the warning that the clearance height is not above the fixtures.
 - [ ] Pass
+
+### UAT-SET-95 A vise that the part turns over in
+
+- **Preconditions:** A copy of `flipside` open, with no fixtures. "Bottom" is based on "Top" and turned by 180 degrees.
+- **Steps:**
+  1. Add a vise to "Top", with **Turns with A** off and **Opens** set to Y. Calculate all, and read the warnings of the toolpaths of both Setups.
+  2. Post both Setups in one program, as in UAT-SET-34.
+  3. Add a **Manual NC** toolpath of the kind **Stop** at the end of "Top" and one at the start of "Bottom". Calculate and post again.
+  4. Read the program between the two Setups.
+- **Expected:** Step 1: "Top" has no message about the vise. The first toolpath of "Bottom" has the warning "the part turns into the vise on the table: the stock meets it at A …, at (…) on the turn from A 0 to A 180 before Setup `s2`", with the two stops to add (`setup.fixtures.turn`). Step 2: the post stops with the same message as an error. Step 3: the message is gone and the program is made. Step 4: it stops (`M0`) after the last toolpath of "Top", the tool rises, `G0 A180` turns the part, and it stops again before the first toolpath of "Bottom".
+- [ ] Pass
+
+### UAT-SET-96 From one 3-axis Setup to the next over a clamp
+
+- **Preconditions:** A copy of `holes`, closed in FluutCAM. In its project file, take the toolpath `t2` ("Drill 5 mm") out of the Setup and put it in a second Setup after it: `[[setup]]`, `id = "s2"`, `name = "Second"`, `based_on = "s1"`, then the toolpath. Add `fixtures = [{ kind = "clamp", min = [35, 10, -5], max = [45, 18, 30] }]` under the `kind` line of the first Setup, and `fixtures = []` under `based_on` in the second.
+- **Steps:**
+  1. Open it, calculate all, and read the warnings of "Drill 5 mm".
+  2. Post both Setups, and read the program from the end of "Bore 22 mm" to the first hole of "Drill 5 mm".
+  3. Set `work_offset = "G55"` in the second Setup, and do step 2 again.
+  4. Take the clamp out, and do step 2 again.
+- **Expected:** Step 1: a warning that the fixtures change and the program does not stop, "only in Setup `s1`: clamp" (`setup.fixtures.change`). Step 2: the tool is at Z 31 or more before the tool change. After it the first `G0` goes to that same height, the next one to X15 Y15 at that height, and then one straight down. Step 3: `G53 G0 Z0` comes before `G55` and again after the tool change; then `G0 X15 Y15` without a Z, then a `G0 Z`. Step 4: one `G0 X15 Y15 Z10` and no `G53`.
+- [ ] Pass

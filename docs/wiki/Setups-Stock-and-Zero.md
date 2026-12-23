@@ -137,6 +137,21 @@ The cuts themselves do not change. If a cut, a lead or a plunge runs into a fixt
 
 Before the part turns, the tool rises to the largest distance from the axis of the stock, the part and any turning fixture it can reach, or to the top of a fixture on the table if that is higher, plus the clearance offset. The tool can reach a turning fixture when the fixture lies within the stock's length, widened at both ends by the tool's radius.
 
+**What turns against what stands on the table.** With a rotary axis, the stock, the part, the chuck, the tailstock and the fixtures that turn with A must also miss every fixture that stands on the table. FluutCAM checks the whole turn, not only where it ends: the turn to the index angle of an indexed Setup, and every turn in the moves of a rotary Setup. A touch is allowed: a round bar can turn in jaws that just touch it.
+
+What counts is what stands on the table while A turns. Nobody can touch the machine while a program runs, so a fixture is there from the last stop before its Setup to the first stop after it. A stop is a **Manual NC** toolpath of the kind **Stop**. An optional stop does not count, because it can be switched off on the machine, and a tool change does not count either. So:
+
+- **A vise that holds the block at one index angle** gives no message by itself. The jaws touch the stock, but nothing turns while they are closed.
+- **Two indexed Setups with a vise in one program** do give a message: the block would turn over in the closed vise. Add a stop at the end of the first Setup, to open the vise before the turn, and one at the start of the second, to close it after the turn. Or make a program for each Setup.
+- **A stand or a clamp near the part** gives a message when a corner of the stock comes round into it.
+- **The first Setup that turns** starts from an angle that FluutCAM does not know. A fixture that holds the part there is not reported. For any other one that some angle would bring the part into, you get a warning: turn A to the index angle before you start the program.
+
+The message (`setup.fixtures.turn`) names the fixture, what meets it, the angle and the place. After **Calculate** it is a warning. In **Simulate** it is an error if it happens in any case, and a warning if it depends on something, for example on whether the Setups are in one program. **Post** stops with an error when the hit is certain in the program you make. When an earlier toolpath may have cut the material away, it is a warning; **Simulate** knows the material that is left and decides.
+
+A fixture that reaches into the stock as it lies in the Setup, by more than 0.1 mm, has a warning of its own (`setup.fixtures.overlap`): its size or its place is wrong.
+
+**From one Setup to the next.** In one program the tool goes from the end of one Setup to the start of the next above the fixtures of both ([Post G-code](Post-G-code#from-one-setup-to-the-next)). If the two have different clamps or vises and there is no stop to change them, there is a warning (`setup.fixtures.change`). A toolpath that runs into a fixture that an earlier Setup left on the table has the warning `setup.fixtures.left`.
+
 **In the file.** Sizes are in millimetres.
 
 ```toml

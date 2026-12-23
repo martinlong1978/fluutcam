@@ -70,6 +70,8 @@ pub struct SetupFrame {
 pub struct IndexFrame {
     /// The resolved index angle, degrees.
     pub angle: f64,
+    /// The box of the bodies in W before the index turn, at A = 0.
+    pub part_at_zero: Aabb3,
     /// A `cylinder` stock: radius and the X of its ends in W.
     pub cylinder: Option<(f64, (f64, f64))>,
 }
@@ -812,6 +814,10 @@ fn indexed_frame(
         rotary: None,
         index: Some(IndexFrame {
             angle: s.index_angle,
+            part_at_zero: Aabb3 {
+                min: Point3::new(mb.min.x() - zx, mb.min.y(), mb.min.z()),
+                max: Point3::new(mb.max.x() - zx, mb.max.y(), mb.max.z()),
+            },
             cylinder: cylinder.map(|r| (r, (stock.min.x(), stock.max.x()))),
         }),
         zero_x: Some(zx),

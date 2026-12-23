@@ -367,3 +367,24 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   3. Set **Max Z** to `0` and do the same.
 - **Expected:** Step 2: the toolpaths that cut closer to the clamp than the holder is wide have the warning, and Simulate reports them, although the cutter itself does not touch the clamp. Step 3: "Cut out" is reported only if the cutter itself reaches the clamp.
 - [ ] Pass
+
+### UAT-SIM-40 The part turns into a stand on the table
+
+- **Preconditions:** A copy of `flipside`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [20, -5, -28], max = [40, 5, -20], turns = false }]` under the `zero` line of Setup `s1`. Open it and calculate all.
+- **Steps:**
+  1. Read the warnings of the first toolpath of each Setup.
+  2. Simulate "Bottom", look at the **Findings** and click the row about the clamp.
+  3. Simulate "Top" and look at the **Findings**.
+  4. Set **Max Z** of the clamp to `-32`, and calculate and simulate again.
+- **Expected:** Step 1: both have the warning "the part turns into the clamp on the table" (`setup.fixtures.turn`); the one in "Top" ends with "unless A is at 0 when the program starts". Step 2: the first row is an error with the angle and the place, and the click goes to the clamp. Step 3: the row is a warning. Step 4: no message names the clamp.
+- [ ] Pass
+
+### UAT-SIM-41 A rotary part against a clamp on the table
+
+- **Preconditions:** A copy of `shaft`, closed in FluutCAM. Add `fixtures = [{ kind = "clamp", min = [30, -10, -40], max = [40, 10, -17], turns = false }]` above the `clearance` line of its Setup. The stock has a radius of 17.
+- **Steps:**
+  1. Open it, calculate all and simulate.
+  2. Change **Max Z** of the clamp to `-16.5`, and calculate and simulate again.
+  3. Post it.
+- **Expected:** Step 1: no message about the clamp, which just touches the stock. Step 2: "Rotary rough" has the warning "the part turns into the clamp on the table", and the **Findings** list has it as an error. Step 3: the post stops with the same message.
+- [ ] Pass

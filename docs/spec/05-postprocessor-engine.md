@@ -558,9 +558,13 @@ emit % (program.percent), O<n> (option o_number > 0), block program_start, prove
 emit block header
 for setup in setups:                                          // machining order (03 §3.9)
     if post.work_offsets has no setup.work_offset: refuse      // #82, names the Setup
+    if setup.approach == top and the tool has moved:
+        safe retract (G53 Z to the top of the travel)         // another work offset, #158
     emit block setup_start                                    // work offset in the post's form
-    if setup.kind in (indexed, rotary) and setup.turn_z and the tool has moved:
-        emit block rapid with only [Z] = setup.turn_z          // turn clearance (03 §3.9.5)
+    z = max(setup.turn_z if setup.kind in (indexed, rotary),  // turn clearance (03 §3.9.5)
+            setup.approach.over)                              // over the fixtures of both Setups, #158
+    if z and the tool has moved and it is not at the top:
+        emit block rapid with only [Z] = z
     if setup.kind == indexed:
         emit block rotary_unclamp
         emit block rotary_index                               // [INDEX_A] = resolved angle (03 §3.9.5), machine's sign
@@ -581,6 +585,9 @@ for setup in setups:                                          // machining order
                        the tool
             if length_at_change == offset: emit block tool_length
         emit block toolpath_start
+        if tp is the first of the Setup that moves and setup.approach:
+            after a tool change, a manual NC item or a new file: rise as at the Setup start
+            emit rapid to X Y (and A) of its start, at approach.over or with no Z   // then down
         // rotary_unclamp and rotary_clamp around the turns of tp: see "Clamp" below
         for pass in tp.result.passes:
             for seg in pass.segments:

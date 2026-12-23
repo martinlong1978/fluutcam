@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::job::SetupKind;
-use crate::job::{Feeds, MachineInfo, Provenance, ToolInfo};
+use crate::job::{Approach, Feeds, MachineInfo, Provenance, ToolInfo};
 use crate::{Post, resolve_post};
 use fluut_geom::Point3;
 use fluut_model::{DefRef, MemStore};
@@ -848,6 +848,7 @@ fn turns_retract_to_the_turn_height_once_the_tool_has_moved() {
     let mut j = job(vec![toolpath("A", 1, pocket())]);
     let s0 = SetupJob {
         turn_z: Some(42.5),
+        approach: None,
         ..j.setups[0].clone()
     };
     j.setups = vec![
@@ -888,6 +889,72 @@ fn turns_retract_to_the_turn_height_once_the_tool_has_moved() {
     }
     let out = post(&j, &c).unwrap();
     assert!(!lines(&out).contains(&"G0 Z42.5"));
+}
+
+/// From one Setup to the next over the fixtures of both (#158): up before
+/// anything else, across, and only then down.
+#[test]
+fn the_way_to_the_next_setup_goes_up_across_and_down() {
+    let run = |body: &str, approach| {
+        let mut j = job(vec![toolpath("A", 1, pocket())]);
+        let next = SetupJob {
+            approach,
+            ..j.setups[0].clone()
+        };
+        j.setups.push(next);
+        post(&j, &builtin("fluut/gcode", body)).unwrap()
+    };
+    // The lines with a move from the end of the first Setup on, up to the
+    // first cut.
+    let way = |out: &PostOutput| -> Vec<String> {
+        let l = lines(out);
+        let end = l.iter().position(|x| *x == "G54").unwrap() + 1;
+        let next = end + l[end..].iter().position(|x| *x == "G54").unwrap();
+        l[next - 2..]
+            .iter()
+            .take_while(|x| !x.starts_with("G1"))
+            .filter(|x| x.starts_with("G0") || x.starts_with("G53"))
+            .map(|x| (*x).to_owned())
+            .collect()
+    };
+    // The first toolpath starts at Z 10, and its first rapid goes to 5.
+    assert_eq!(way(&run("", None)), ["G0 Z5", "G0 X0 Y0 Z10", "G0 Z5"]);
+    let over = way(&run("", Some(Approach::Over(42.5))));
+    assert_eq!(
+        over,
+        ["G0 Z5", "G0 Z42.5", "G0 X0 Y0 Z42.5", "G0 Z10", "G0 Z5"]
+    );
+    let top = run("", Some(Approach::Top));
+    assert!(top.warnings.is_empty(), "{:?}", top.warnings);
+    let top = way(&top);
+    assert_eq!(top, ["G53 G0 Z0", "G0 X0 Y0", "G0 Z10", "G0 Z5"]);
+    // After a tool change or a stop nobody knows where the tool is: up again.
+    let changed = |approach| {
+        let mut j = job(vec![toolpath("A", 1, pocket())]);
+        j.setups.push(SetupJob {
+            approach: Some(approach),
+            ..job(vec![toolpath("B", 2, pocket())]).setups[0].clone()
+        });
+        way(&post(&j, &builtin("fluut/gcode", "")).unwrap())
+    };
+    assert_eq!(
+        changed(Approach::Over(42.5))[1..],
+        ["G0 Z42.5", "G0 Z42.5", "G0 X0 Y0", "G0 Z10", "G0 Z5"]
+    );
+    assert_eq!(
+        changed(Approach::Top),
+        ["G53 G0 Z0", "G53 G0 Z0", "G0 X0 Y0", "G0 Z10", "G0 Z5"]
+    );
+    // Without machine coordinates: the program's highest Z, with a warning.
+    let out = run("[machine_moves]\ng53 = false", Some(Approach::Top));
+    assert!(!out.files[0].contains("G53"), "{}", out.files[0]);
+    let w: Vec<_> = out
+        .warnings
+        .iter()
+        .filter(|w| format!("{w:?}").contains("post-reason-retract-setup"))
+        .collect();
+    assert_eq!(w.len(), 1, "{:?}", out.warnings);
+    assert_eq!(w[0].kind, WarningKind::RetractsInWorkCoordinates);
 }
 
 const DRILL: &str = "[blocks.cycle_drill]\nlines = ['[CYCLE_RETURN] G81 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] F[F]']\n[blocks.cycle_point]\nlines = ['[X] [Y]']\n[blocks.cycle_end]\nlines = ['G80']";

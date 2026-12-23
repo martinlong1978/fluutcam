@@ -12,6 +12,7 @@ use fluut_model::project::Fixture;
 
 pub(crate) mod check;
 pub(crate) mod clear;
+pub(crate) mod turn;
 
 /// A fixture in W.
 #[derive(Debug, Clone, PartialEq)]
@@ -147,6 +148,69 @@ impl FixtureShape {
         match self {
             FixtureShape::Revolved { .. } => true,
             FixtureShape::Box { turns, .. } => *turns,
+        }
+    }
+
+    /// The highest Z the fixture reaches; for one that turns, at any A.
+    pub fn top(&self) -> f64 {
+        match self {
+            FixtureShape::Revolved { r, .. } => r.0.max(r.1),
+            FixtureShape::Box {
+                radius,
+                turns: true,
+                ..
+            } => *radius,
+            FixtureShape::Box { max, .. } => max[2],
+        }
+    }
+
+    /// The fixture `by` mm further along X.
+    pub(crate) fn shifted(mut self, by: f64) -> FixtureShape {
+        match &mut self {
+            FixtureShape::Revolved { x, .. } => *x = (x.0 + by, x.1 + by),
+            FixtureShape::Box { min, max, .. } => {
+                min[0] += by;
+                max[0] += by;
+            }
+        }
+        self
+    }
+
+    /// Whether `other` is the same fixture at the same place.
+    pub(crate) fn same(&self, other: &FixtureShape) -> bool {
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-6;
+        match (self, other) {
+            (
+                FixtureShape::Revolved { kind, x, r },
+                FixtureShape::Revolved {
+                    kind: k,
+                    x: u,
+                    r: v,
+                },
+            ) => {
+                let ends = [(x.0, u.0), (x.1, u.1), (r.0, v.0), (r.1, v.1)];
+                kind == k && ends.iter().all(|e| near(e.0, e.1))
+            }
+            (
+                FixtureShape::Box {
+                    kind,
+                    min,
+                    max,
+                    turns,
+                    ..
+                },
+                FixtureShape::Box {
+                    kind: k,
+                    min: u,
+                    max: v,
+                    turns: t,
+                    ..
+                },
+            ) => {
+                let corners = min.iter().zip(u).chain(max.iter().zip(v));
+                kind == k && turns == t && corners.into_iter().all(|(a, b)| near(*a, *b))
+            }
+            _ => false,
         }
     }
 
