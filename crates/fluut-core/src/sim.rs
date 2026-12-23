@@ -156,20 +156,10 @@ pub fn kinematics(m: &Machine) -> Kinematics {
         k.rapid = [f; 3];
     }
     k.max_rotary_rpm = m
-        .fields
-        .axis
-        .rotary
-        .iter()
-        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
+        .turning_axis()
         .and_then(|a| a.max_rpm)
         .filter(|v| *v > 0.0);
-    k.rotary_unwinds = m
-        .fields
-        .axis
-        .rotary
-        .iter()
-        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
-        .is_some_and(|a| a.unwinds());
+    k.rotary_unwinds = m.turning_axis().is_some_and(|a| a.unwinds());
     k
 }
 

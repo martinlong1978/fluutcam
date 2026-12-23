@@ -19,7 +19,7 @@ use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
 use fluut_model::journal::{Journal, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
-use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, RotaryAxis, ZProbe};
+use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, ZProbe};
 use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, read};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
@@ -2229,8 +2229,7 @@ impl Session {
             let Ok(m) = self.project_machine() else {
                 continue;
             };
-            if let (Some([_, top]), Some(axis)) = (m.fields.travel.z, m.fields.axis.rotary.first())
-            {
+            if let (Some([_, top]), Some(axis)) = (m.fields.travel.z, m.turning_axis()) {
                 let tool = self.spindle_tool(si);
                 if let (Some(t), Some(tref)) = (tool, self.spindle_tool_ref(si))
                     && t.gauge_length().is_none()
@@ -2432,15 +2431,6 @@ fn rotary_setups(p: &Project) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The machine's A axis (parallel to X), or `None` when it has none.
-fn a_axis(m: &Machine) -> Option<&RotaryAxis> {
-    m.fields
-        .axis
-        .rotary
-        .iter()
-        .find(|a| a.parallel_to.eq_ignore_ascii_case("x"))
-}
-
 /// Why the rotary axes `m` has cannot cut a rotary or indexed Setup (#88):
 /// none lies along X, or the one that does has a name that is no word
 /// letter, so a program would turn another axis or none. A machine with no
@@ -2448,7 +2438,7 @@ fn a_axis(m: &Machine) -> Option<&RotaryAxis> {
 /// they are made (#95).
 fn rotary_axis_gap(m: &Machine) -> Option<String> {
     let axes = &m.fields.axis.rotary;
-    match a_axis(m) {
+    match m.turning_axis() {
         Some(a) if RotaryLetter::from_name(&a.name).is_none() => Some(format!(
             "the rotary axis \"{}\" of the machine {} must be named A, B or C, the letter of \
              its angles in the program",
@@ -2470,7 +2460,7 @@ fn rotary_axis_gap(m: &Machine) -> Option<String> {
 /// What a program needs of the rotary axis along X: its letter, sense and
 /// clamp codes (#69, #88).
 fn rotary_out(m: &Machine) -> RotaryOut {
-    let Some(a) = a_axis(m) else {
+    let Some(a) = m.turning_axis() else {
         return RotaryOut::default();
     };
     let code = |c: &Option<String>| {
@@ -2492,7 +2482,7 @@ fn rotary_out(m: &Machine) -> RotaryOut {
 
 /// What a calculation needs of the A axis.
 fn rotary_axis(m: &Machine) -> Option<RotaryAxisInfo> {
-    let a = a_axis(m)?;
+    let a = m.turning_axis()?;
     Some(RotaryAxisInfo {
         continuous: a.continuous,
         reversed: a.direction == Direction::LeftHand,
@@ -2762,7 +2752,8 @@ fn travel_error(
             t.id
         ),
         (None, Some(t)) => format!(
-            "the spindle gauge line at Z {line:.3} (tool `{}` has no overall length:              gauge length taken as 0)",
+            "the spindle gauge line at Z {line:.3} (tool `{}` has no overall length: \
+             gauge length taken as 0)",
             t.id
         ),
         (None, None) => format!("the spindle gauge line at Z {line:.3} (no tool known)"),
@@ -2771,7 +2762,8 @@ fn travel_error(
         Diagnostic::error(
             "setup.clearance.index_travel",
             format!(
-                "Setup `{setup}`: A turns with the tool tip at Z {tip:.3}, clear of the stock                  and the part, and {what}; the machine's Z travel ends at Z {top:.3}"
+                "Setup `{setup}`: A turns with the tool tip at Z {tip:.3}, clear of the stock \
+                 and the part, and {what}; the machine's Z travel ends at Z {top:.3}"
             ),
         )
         .at("clearance"),
