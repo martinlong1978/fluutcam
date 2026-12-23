@@ -48,6 +48,22 @@ static atc_status_t no_atc(void)
   return ATC_None;
 }
 
+/* A serial port can hold back its input for a manual tool change; the
+ * validator's cannot say so, and M6 would be refused. */
+static bool suspend_read(bool suspend)
+{
+  return suspend;
+}
+
+status_code_t __real_gc_execute_block(char *block);
+
+status_code_t __wrap_gc_execute_block(char *block)
+{
+  if (!hal.stream.suspend_read)
+    hal.stream.suspend_read = suspend_read;
+  return __real_gc_execute_block(block);
+}
+
 static void completed(program_flow_t flow, bool check_mode)
 {
   int dir, flood, mist;
