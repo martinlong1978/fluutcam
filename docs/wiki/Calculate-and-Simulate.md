@@ -76,7 +76,7 @@ See [Known limits](Known-Limits) for what else it does not do.
 
 ### Cancel
 
-Click **Cancel** (in the ribbon or the status bar) to stop. Every toolpath type stops part way through, within a moment: the rotary types, the 3-D roughing types, the 3-D finishing types (Parallel, Contour, Scallop, Spiral, Steep and shallow, Horizontal) and the 2-D types, and the holder and shank check after each of them. The progress bar moves while each of them calculates, level by level or pass by pass; when the check runs, it fills the last tenth of the bar. The next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
+Click **Cancel** (in the ribbon or the status bar) to stop. Every toolpath type stops part way through, within a moment: the rotary types, the 3-D roughing types, the 3-D finishing types (Parallel, Contour, Scallop, Spiral, Steep and shallow, Horizontal) and the 2-D types, and the holder and shank check after each of them. The progress bar moves while each of them calculates: level by level, pass by pass, or along the passes for Parallel, Scallop and Spiral, whose passes can be very long. It never steps back, also when a scallop height adds levels to a Contour or Steep and shallow toolpath on the way. When the check runs, it fills the last tenth of the bar. The next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
 
 ## Simulate
 

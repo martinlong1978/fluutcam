@@ -731,6 +731,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** The simulation reports no gouge at any angle. The material under the leaning walls is left standing: the tool goes past the lowest edge that hangs over it, not in below it. The 3D pocket may show "part of a level is narrower than the tool, or lies under an overhang, and is left uncut".
 - [ ] Pass
 
+<<<<<<< HEAD
 ### UAT-TP-67 Changes made during a calculation all hold
 
 - **Preconditions:** A project with a 3D toolpath that takes at least half a minute to calculate, a 2D pocket with no drive faces, and two tool library files outside the project folder.
@@ -742,4 +743,23 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   5. Wait for the calculation to end.
   6. Press **Undo** once.
 - **Expected:** The window shows the changes only when the calculation ends. Then the pocket has both faces, both libraries are listed, both margins are as typed, and the toolpath has moved up one place: the status bar says "Not changed" because the list changed before the second move was made. **Undo** takes back one change only.
+=======
+### UAT-TP-65 Progress of a long Parallel, Scallop and Spiral toolpath
+
+- **Preconditions:** A project with a large curved model and a 3-axis Setup. Add a Parallel, a Scallop and a Spiral toolpath, each with a ball tool, a stepover of 0.2 mm or less and a machining tolerance of 0.002 mm, so that each takes many seconds.
+- **Steps:**
+  1. Select the Parallel toolpath and click **Calculate selected**. Watch the progress bar and the ring on its Browser icon until it ends.
+  2. Change its stepover a little, click **Calculate selected** again, and click **Cancel** when the bar is about half full.
+  3. Repeat steps 1 and 2 for the Scallop toolpath and the Spiral toolpath.
+- **Expected:** In step 1 the bar and the ring fill from left to right while the toolpath calculates. They do not stay at 0% and then jump to the end, and they never step back. In step 2 the status bar says "Cancelled" within about a second, and the toolpath has no path.
+- [ ] Pass
+
+### UAT-TP-66 The bar does not step back when levels are added
+
+- **Preconditions:** A project with a large model that has sloping walls, and a 3-axis Setup. Add a Contour toolpath with a ball tool, a step-down of 4 mm and a scallop height of 0.02 mm, and a Trace toolpath along a long curve with many levels (a step-down of 0.1 mm).
+- **Steps:**
+  1. Select the Contour toolpath and click **Calculate selected**. Watch the progress bar until it ends.
+  2. Do the same with the Trace toolpath.
+- **Expected:** The bar only moves forward, from 0% to its end, in both. It may move faster in one part than in another.
+>>>>>>> origin/main
 - [ ] Pass

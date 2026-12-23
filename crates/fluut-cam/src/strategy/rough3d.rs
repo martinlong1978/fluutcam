@@ -159,7 +159,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         region = apply_boundary(&region, b, bp, r);
     }
     // Steps: the sections, the levels, then the linking.
-    let sectioner = Sectioner::new(g, tol)
+    let sectioner = Sectioner::watched(g, tol, input.monitor)
         .map_err(|m| fail(vec![Diagnostic::error(&format!("cam.{ty}.section"), m)]))?;
     // Forbidden regions, accumulated from the top down over every level.
     let mut heights: Vec<f64> = lv.iter().map(|l| l.z).collect();

@@ -13,6 +13,7 @@ use crate::cutter::{BuildOptions, Cutter, QueryGeometry};
 use crate::drive::{curve_pieces, faces, nest};
 use crate::geometry::{BodyGeom, face_z_range};
 use crate::link::{StockFloor, stock_rapid_floor};
+use crate::monitor::{Share, Steps, check};
 use crate::moves::{Mv, Out};
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use crate::scallop::{FaceCurvature, face_curvature, is_mesh, scallop_stepover};
@@ -287,6 +288,11 @@ pub trait Drive: Sync {
     fn breaks(&self) -> Vec<f64> {
         Vec::new()
     }
+    /// Roughly the length up to `t` from anywhere, never falling: how far
+    /// along the drive the sampling is, for progress only.
+    fn along(&self, t: f64) -> f64 {
+        t
+    }
 }
 
 /// The line `o + t·u`, `u` a unit vector: `t` is the length.
@@ -384,6 +390,21 @@ pub struct Run {
 
 /// Open levels with fewer chords than this are sampled on one thread.
 const PAR_LEVEL: usize = 8;
+/// Levels with at least this many chords (open and accepted) are worked in
+/// chunks of [`CHUNK`], each of which reports progress and looks for a
+/// cancel; smaller levels, a few milliseconds each, do so once.
+const LONG_LEVEL: usize = 1024;
+const CHUNK: usize = 32;
+
+/// Progress of a drive is counted in this many units per
+/// [`Sampler::max_step`] of its length...
+const MARKS: f64 = 64.0;
+/// ...times this: the part of a chord counted as done when it is accepted.
+const WHOLE: u64 = 256;
+
+/// The steps of a sampler type: sampling the runs, and linking them.
+pub const SAMPLE_STEPS: u64 = 970;
+pub const LINK_STEPS: u64 = 30;
 
 /// A chord of the bisection tree: still to decide, or accepted, with its
 /// middle drop on the drive (when one was taken) and its end.
@@ -454,11 +475,24 @@ pub struct Sampler<'a> {
     pub max_slope: f64,
     pub tol: f64,
     pub max_step: f64,
-    /// Checked for cancel at each run sampled (#33).
+    /// Checked for cancel at each run, and inside long ones (#33, #42).
     pub monitor: Option<&'a dyn crate::Monitor>,
+    /// Filled with [`Sampler::work`] units as runs are sampled.
+    pub share: Option<&'a Share<'a>>,
 }
 
 impl Sampler<'_> {
+    /// Position `t` along `d`, in units of progress.
+    fn mark(&self, d: &impl Drive, t: f64) -> i64 {
+        (d.along(t) * (MARKS / self.max_step)) as i64
+    }
+
+    /// The units of progress that sampling `d` over `[t0, t1]` adds to
+    /// [`Sampler::share`].
+    pub fn work(&self, d: &impl Drive, t0: f64, t1: f64) -> u64 {
+        (self.mark(d, t1) - self.mark(d, t0)).max(0) as u64 * WHOLE
+    }
+
     /// CL tip at `p` (raised to `bottom`) and whether it is cut.
     pub fn cl(&self, p: Point2) -> (f64, bool) {
         let (z, cut, _) = self.cl_slope(p);
@@ -551,35 +585,87 @@ impl Sampler<'_> {
     /// [`Sampler::cut_runs`] keeps the output within `tol/4` of it too (it
     /// was thrown away), but never makes it a vertex, so no output chord
     /// is longer than without it.
+    ///
+    /// Progress: an accepted chord is done. That alone would leave the bar
+    /// still during the early levels, so from the level whose halves are at
+    /// most `max_step` long (where the first chords can be accepted) each
+    /// split counts a quarter of what is left of its chord. The units are
+    /// differences of whole marks, so they add up to [`Sampler::work`]
+    /// exactly.
     fn samples_on(&self, d: &impl Drive, t0: f64, t1: f64) -> Vec<Sample> {
         let a = self.sample(d, t0);
         let b = self.sample(d, t1);
         let mut nodes = vec![Node::Open(a, b, Hint::Unknown)];
+        // Levels to go before splits count, and what an open chord has
+        // counted so far, of `WHOLE`.
+        let mut early = 0;
+        let mut len = d.len(t0, t1);
+        while len > 2.0 * self.max_step && early < 64 {
+            len *= 0.5;
+            early += 1;
+        }
+        let mut given = 0;
         loop {
             let open = nodes.iter().filter(|n| matches!(n, Node::Open(..))).count();
             if open == 0 {
                 break;
             }
-            let step = |n: &Node| -> (Node, Option<Node>) {
+            check(self.monitor);
+            let now = if early > 0 {
+                early -= 1;
+                given
+            } else {
+                given + (WHOLE - given) / 4
+            };
+            let units = |a: &Sample, b: &Sample, part: u64| match self.share {
+                Some(_) => (self.mark(d, b.t) - self.mark(d, a.t)).max(0) as u64 * part,
+                None => 0,
+            };
+            // A node, or its halves, and the units done.
+            let step = |n: &Node| -> (Node, Option<Node>, u64) {
                 match *n {
-                    Node::Done(..) => (*n, None),
+                    Node::Done(..) => (*n, None, 0),
                     Node::Open(a, b, h) => match self.split(d, a, b, h) {
-                        Split::Accept(m) => (Node::Done(m, b), None),
-                        Split::At(m, h) => (Node::Open(a, m, h), Some(Node::Open(m, b, h))),
+                        Split::Accept(m) => (Node::Done(m, b), None, units(&a, &b, WHOLE - given)),
+                        Split::At(m, h) => (
+                            Node::Open(a, m, h),
+                            Some(Node::Open(m, b, h)),
+                            units(&a, &b, now - given),
+                        ),
                     },
                 }
             };
-            // Small levels stay on this thread: the result is the same.
-            let next: Vec<(Node, Option<Node>)> = if open < PAR_LEVEL {
-                nodes.iter().map(step).collect()
-            } else {
-                nodes.par_iter().map(step).collect()
+            // Puts the results in order and counts their units.
+            let join = |next: &mut dyn Iterator<Item = (Node, Option<Node>, u64)>, cap: usize| {
+                let mut out = Vec::with_capacity(cap);
+                let mut done = 0;
+                for (x, y, n) in next {
+                    out.push(x);
+                    out.extend(y);
+                    done += n;
+                }
+                if let Some(s) = self.share {
+                    s.add(done);
+                }
+                out
             };
-            nodes = Vec::with_capacity(next.len() + open);
-            for (x, y) in next {
-                nodes.push(x);
-                nodes.extend(y);
-            }
+            // Small levels stay on this thread: the result is the same.
+            nodes = if open < PAR_LEVEL {
+                join(&mut nodes.iter().map(step), nodes.len() + open)
+            } else if nodes.len() < LONG_LEVEL {
+                let next: Vec<_> = nodes.par_iter().map(step).collect();
+                join(&mut next.into_iter(), nodes.len() + open)
+            } else {
+                let parts: Vec<Vec<Node>> = nodes
+                    .par_chunks(CHUNK)
+                    .map(|c| {
+                        check(self.monitor);
+                        join(&mut c.iter().map(step), 2 * c.len())
+                    })
+                    .collect();
+                parts.concat()
+            };
+            given = now;
         }
         let mut out = Vec::with_capacity(2 * nodes.len() + 1);
         out.push(a);
@@ -753,7 +839,7 @@ impl Sampler<'_> {
     /// As [`Sampler::cut_runs`], with the largest slope of the cut samples
     /// (0 when none is cut).
     pub fn cut_runs_slope(&self, d: &impl Drive, t0: f64, t1: f64) -> (Vec<Vec<Point3>>, f64) {
-        crate::monitor::check(self.monitor);
+        check(self.monitor);
         let mut steepest: f64 = 0.0;
         let pt = |s: &Sample| {
             let p = d.at(s.t);
@@ -917,6 +1003,8 @@ pub struct Linker<'a> {
     /// then stay `safety` above the highest material within the tool's
     /// reach instead, never above what `material_top` gives.
     pub floor: Option<StockFloor<'a>>,
+    /// Given [`LINK_STEPS`] steps while linking.
+    pub steps: Option<&'a Steps<'a>>,
 }
 
 impl std::fmt::Debug for Linker<'_> {
@@ -934,12 +1022,23 @@ impl Linker<'_> {
     pub fn link(&self, runs: &[Run]) -> (Vec<fluut_path::Pass>, bool) {
         let mut out = Out::new(self.pl.tol);
         let mut dropped = false;
+        // The three loops below, a unit per run each.
+        let share = self
+            .steps
+            .map(|s| Share::new(s, LINK_STEPS, 3 * runs.len() as u64));
+        let one = || {
+            check(self.pl.monitor);
+            if let Some(s) = &share {
+                s.add(1);
+            }
+        };
         // stays[i]: the stay-down link into run i, if any.
         // The links and leads depend on the runs only: sampled and checked
         // in parallel, used in order.
         let stays: Vec<Option<Vec<Point3>>> = (0..runs.len())
             .into_par_iter()
             .map(|i| {
+                one();
                 i.checked_sub(1)
                     .and_then(|j| self.stay_down(&runs[j], &runs[i]))
             })
@@ -949,6 +1048,7 @@ impl Linker<'_> {
         let leads: Vec<(Option<Lead3>, Option<Lead3>)> = (0..runs.len())
             .into_par_iter()
             .map(|i| {
+                one();
                 let lin = stays[i].is_none().then(|| self.lead(&runs[i], true));
                 let next_stays = stays.get(i + 1).is_some_and(Option::is_some);
                 let lout = (!next_stays).then(|| self.lead(&runs[i], false));
@@ -958,6 +1058,7 @@ impl Linker<'_> {
         let gouged: Vec<(bool, bool)> = leads
             .par_iter()
             .map(|(a, b)| {
+                one();
                 (
                     a.as_ref().is_some_and(|l| self.gouges(l)),
                     b.as_ref().is_some_and(|l| self.gouges(l)),
@@ -1032,6 +1133,9 @@ impl Linker<'_> {
         if let Some(e) = out.cur() {
             out.line(Point3::new(e.x(), e.y(), self.h.clearance), Mv::Retract);
             out.pass(PassKind::Retract, None);
+        }
+        if let Some(s) = &share {
+            s.finish();
         }
         (out.passes, dropped)
     }
