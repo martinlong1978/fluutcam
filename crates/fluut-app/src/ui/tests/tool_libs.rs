@@ -223,3 +223,45 @@ fn no_path_text_box_anywhere_for_libraries() {
         );
     }
 }
+
+/// Two changes of the library list while a job waits to run: the window has
+/// not seen the first when it makes the second (#131).
+#[test]
+fn library_changes_made_during_a_job_all_hold() {
+    let (d, file, first) = workspace("tool_libs_busy");
+    let second = d.join("shared/second.toml");
+    std::fs::write(&second, LIB.replace("project/shared", "project/second")).unwrap();
+    let third = d.join("shared/third.toml");
+    std::fs::write(&third, LIB.replace("project/shared", "project/third")).unwrap();
+    let mut h = harness();
+    h.step();
+    open(&mut h, file);
+    let names = |h: &mut Harness<'static, State>| {
+        let refs = snap(h).project.tool_libraries.clone();
+        refs.iter()
+            .map(|r| r.rsplit('/').next().unwrap_or(r).to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    // Two added.
+    let a = app(&mut h);
+    let hold = a.jobs.hold();
+    a.jobs
+        .calculate(crate::jobs::CalcTargets::Toolpaths(Vec::new()));
+    crate::ui::tool_libs::add(&mut a.jobs, &mut a.ui, &first);
+    crate::ui::tool_libs::add(&mut a.jobs, &mut a.ui, &second);
+    drop(hold);
+    settle(&mut h);
+    assert_eq!(names(&mut h), ["shared.toml", "second.toml"]);
+
+    // One removed and one added: the removed one does not come back.
+    let a = app(&mut h);
+    let hold = a.jobs.hold();
+    a.jobs
+        .calculate(crate::jobs::CalcTargets::Toolpaths(Vec::new()));
+    crate::ui::tool_libs::remove(&mut a.jobs, &mut a.ui, 0);
+    crate::ui::tool_libs::add(&mut a.jobs, &mut a.ui, &third);
+    drop(hold);
+    settle(&mut h);
+    assert_eq!(names(&mut h), ["second.toml", "third.toml"]);
+}

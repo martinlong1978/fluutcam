@@ -695,7 +695,7 @@ fn copy_to(from: &LibraryRow, rows: &[LibraryRow], dir: &Path) -> Result<Made, S
 }
 
 /// A new tool for a library: a 6 mm flat end mill with a free id.
-fn new_tool(taken: &[ToolRow]) -> Tool {
+fn new_tool(taken: &[Tool]) -> Tool {
     let id = (1..)
         .map(|n| {
             if n == 1 {
@@ -739,8 +739,9 @@ fn editable_file(row: &LibraryRow) -> Result<&PathBuf, String> {
 /// Adds a new tool to the library `row`; returns its id.
 pub fn add_tool(row: &LibraryRow) -> Result<String, String> {
     let file = editable_file(row)?;
-    let tool = new_tool(&row.tools);
     let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    // From the file: the row is behind while a job runs (#131).
+    let tool = new_tool(&ToolLibrary::parse(&text)?.0.tools);
     let new = tool_file::add_tool(&text, &tool)?;
     ToolLibrary::parse(&new)?;
     write_atomic(file, &new).map_err(|e| e.to_string())?;

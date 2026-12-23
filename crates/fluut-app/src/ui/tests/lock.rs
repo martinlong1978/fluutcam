@@ -29,14 +29,19 @@ fn persisting() -> Harness<'static, State> {
 
 /// The `block` reference project, copied into a fresh folder.
 pub(super) fn block(name: &str) -> PathBuf {
+    copy_of("block", name)
+}
+
+/// The reference project `id`, copied into the fresh folder `name`.
+pub(super) fn copy_of(id: &str, name: &str) -> PathBuf {
     let d = temp(name);
-    let from = project("block").parent().unwrap().to_owned();
+    let from = project(id).parent().unwrap().to_owned();
     for e in walk(&from) {
         let to = d.join(e.strip_prefix(&from).unwrap());
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::copy(&e, &to).unwrap();
     }
-    d.join("block.fluut")
+    d.join(format!("{id}.fluut"))
 }
 
 fn walk(d: &Path) -> Vec<PathBuf> {

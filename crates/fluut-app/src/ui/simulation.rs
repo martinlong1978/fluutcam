@@ -108,13 +108,15 @@ pub fn show(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState, view: &mut View
     egui::ScrollArea::vertical().show(ui, |ui| {
         for f in &vm.findings {
             let col = if f.error { brand::RED } else { brand::AMBER };
-            let r = ui.selectable_label(
-                state.focus == Some(f.position),
-                egui::RichText::new(&f.text).color(c(col)),
-            );
-            if r.clicked() {
-                state.focus = Some(f.position);
-                view.camera.target = glam::Vec3::from(f.position);
+            let text = egui::RichText::new(&f.text).color(c(col));
+            // One without a place is only read.
+            let Some(at) = f.position else {
+                ui.label(text);
+                continue;
+            };
+            if ui.selectable_label(state.focus == Some(at), text).clicked() {
+                state.focus = Some(at);
+                view.camera.target = glam::Vec3::from(at);
             }
         }
     });

@@ -264,6 +264,9 @@ fn a_tool_is_added_and_deleted_in_an_editable_library_only() {
     assert_eq!(lib.tools.len(), 3);
     let t = lib.tool("new-tool").unwrap();
     assert_eq!((t.number, t.diameter), (3, 6.0));
+    // The same row once more, as while a job runs: another id (#131).
+    assert_eq!(add_tool(shop).unwrap(), "new-tool-2");
+    delete_tool(shop, "new-tool-2").unwrap();
     // Read again: the next one has the next id.
     let rows = self::rows(&entries(&p, &u));
     let shop = named(&rows, "shop/bits", LayerKind::Project);

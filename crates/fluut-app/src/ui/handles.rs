@@ -7,11 +7,10 @@
 
 use super::viewport::ViewportState;
 use crate::brand::{self, c};
+use crate::change;
 use crate::jobs::Jobs;
 use crate::session::Snapshot;
-use crate::vm::handles::{
-    HandleKind, dragged_value, handles, nearest_target, value_edit, zero_edit, zero_targets,
-};
+use crate::vm::handles::{HandleKind, dragged_value, handles, nearest_target, zero_targets};
 
 mod dial;
 use crate::vm::inspector::num_text;
@@ -192,10 +191,8 @@ pub fn overlay(
             && let Some(d) = vs.handle_drag.take()
         {
             let edit = match d.kind {
-                HandleKind::Zero => d.target.and_then(|t| zero_edit(snap, setup, &t)),
-                kind => value_edit(snap, setup, kind, dragged_value(&h, d.mm))
-                    .ok()
-                    .flatten(),
+                HandleKind::Zero => d.target.and_then(|t| change::zero(snap, setup, &t)),
+                kind => change::drag(snap, setup, kind, dragged_value(&h, d.mm)),
             };
             if let Some(e) = edit {
                 jobs.edit(e);

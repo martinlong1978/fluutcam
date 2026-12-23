@@ -5,17 +5,18 @@
 
 use super::{UiState, help};
 use crate::brand::{self, Palette, c};
+use crate::change;
 use crate::dialogs::Dialogs;
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
 use crate::text::{data, tr, tr_args};
 use crate::vm::inspector::{
-    BodyVm, DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, height_edit,
-    number_edit, points_edit, tool_edit, value_edit,
+    BodyVm, DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, number_edit,
+    points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
 use crate::vm::ribbon::{RibbonVm, Target};
-use crate::vm::setup::{INHERIT, RowVm, RowWidget, SetupVm, reset_edit, setup_edit};
+use crate::vm::setup::{INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
 
@@ -393,10 +394,10 @@ fn setup_row(
         if let Some(text) = commit
             && let Some(snap) = jobs.snapshot.clone()
         {
-            match setup_edit(&snap, id, &r.key, &text) {
+            match change::setup_entry(&snap, id, &r.key, &text) {
                 Ok(e) => {
                     state.entry_error = None;
-                    jobs.edit(Edit::Model(e));
+                    jobs.edit(e);
                 }
                 Err(msg) => state.entry_error = Some((path.clone(), msg)),
             }
@@ -764,7 +765,7 @@ fn selection(
                 ui.label(egui::RichText::new(data(s.id())).small());
                 let b = egui::Button::new(egui::RichText::new(tr("pick-remove")).small());
                 if ui.add(b.frame(false)).clicked() {
-                    jobs.edit(remove_edit(&snap, tp, &f.path, s));
+                    jobs.edit(remove_edit(tp, &f.path, s));
                 }
             });
         }
@@ -775,7 +776,7 @@ fn selection(
             if ui
                 .button(tr_args("pick-add-loop", &[("count", &n)]))
                 .clicked()
-                && let Some(e) = mode.accept_offer(&snap)
+                && let Some(e) = mode.accept_offer()
             {
                 jobs.edit(e);
             }
@@ -822,14 +823,14 @@ fn height(
         .response
         .labelled_by(label);
     if let Some(r) = chosen {
-        let e = height_edit(&snap, tp, &f.path, Some(&r), None);
+        let e = change::height(&snap, tp, &f.path, Some(&r), None);
         finish(jobs, state, &f.path, e);
     }
     let key = format!("{tp}/{}/offset", f.path);
     let help = tr("inspector-height-offset");
     let off = ui.label("+");
     if let Some(t) = entry(ui, state, &key, offset, unit, off.id, &help) {
-        let e = height_edit(&snap, tp, &f.path, None, Some(&t));
+        let e = change::height(&snap, tp, &f.path, None, Some(&t));
         finish(jobs, state, &f.path, e);
     }
 }

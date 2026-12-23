@@ -8,6 +8,35 @@ use crate::vm::inspector::InspectorVm;
 use fluut_model::Sel;
 use std::sync::Arc;
 
+/// The model edit of a pick, as the worker makes it from `s`.
+fn made(s: &Snapshot, e: Result<JobEdit, String>) -> Result<fluut_model::edit::Edit, String> {
+    let JobEdit::Change(c) = e? else {
+        panic!("a change");
+    };
+    match c.edit(s)? {
+        Some(JobEdit::Model(e)) => Ok(e),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn setup_pick_edit(
+    s: &Snapshot,
+    id: &str,
+    role: SetupPick,
+    sel: &Sel,
+) -> Result<fluut_model::edit::Edit, String> {
+    made(s, setup_pick_change(s, id, role, sel))
+}
+
+fn setup_axis_edit(
+    s: &Snapshot,
+    id: &str,
+    role: SetupPick,
+    dir: AxisDir,
+) -> Result<fluut_model::edit::Edit, String> {
+    made(s, setup_axis_change(s, id, role, dir))
+}
+
 fn vm(s: &Snapshot, id: &str) -> SetupVm {
     vm_for(s, id, "fluut/linuxcnc")
 }
