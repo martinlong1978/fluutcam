@@ -189,7 +189,7 @@ impl ToolpathType for Trace {
             .iter()
             .flat_map(|c| c.profile.iter().map(|z| z.1).chain([c.z]))
             .fold(h.top, f64::max);
-        let model = Model::of(input, &p.linking, 0.0, tol);
+        let model = Model::of(input, &p.linking, 0.0, tol)?;
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(top_z),

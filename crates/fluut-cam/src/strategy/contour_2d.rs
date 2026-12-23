@@ -281,7 +281,7 @@ impl ToolpathType for Contour2d {
             ));
         }
         let curves: Vec<Path2> = chains.iter().map(|ch| ch.path.clone()).collect();
-        let model = Model::of(input, &p.linking, stl, tol);
+        let model = Model::of(input, &p.linking, stl, tol)?;
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(h.top),

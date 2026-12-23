@@ -8,6 +8,7 @@
 //!
 //! First written for `parallel` (M3); shared since M6.
 
+use crate::blind::{BlindFaces, QueryError};
 use crate::chain::chain_pieces;
 use crate::cutter::{BuildOptions, Cutter, QueryGeometry};
 use crate::drive::{curve_pieces, faces, nest};
@@ -147,15 +148,19 @@ pub(crate) fn setup_off<'a>(
         return Err(fail(diags));
     }
     let stl = prep.params.passes.stock_to_leave + more;
-    let Some(q) = SurfaceQuery::new(g, &sets, cutter, stl) else {
-        diags.push(
-            Diagnostic::error(
-                "param.passes.stock_to_leave.range",
-                "the stock to leave is at or below the lower bound for this tool",
-            )
-            .at("passes.stock_to_leave"),
-        );
-        return Err(fail(diags));
+    let q = match SurfaceQuery::new(g, &sets, cutter, stl) {
+        Ok(q) => q,
+        Err(e) => {
+            diags.push(match e {
+                QueryError::Cutter => Diagnostic::error(
+                    "param.passes.stock_to_leave.range",
+                    "the stock to leave is at or below the lower bound for this tool",
+                )
+                .at("passes.stock_to_leave"),
+                QueryError::Blind(b) => b.diagnostic(),
+            });
+            return Err(fail(diags));
+        }
     };
     Ok(Setup {
         params: prep.params,
@@ -170,7 +175,7 @@ pub(crate) fn setup_off<'a>(
 impl Setup<'_> {
     /// Worst curvature of the drive faces, and whether any drive body is a
     /// mesh (every face a planar triangle).
-    pub fn curvature(&self, input: &StrategyInput) -> (FaceCurvature, bool) {
+    pub fn curvature(&self, input: &StrategyInput) -> Result<(FaceCurvature, bool), BlindFaces> {
         let mut curv = FaceCurvature::default();
         let mut mesh = false;
         for b in &input.geometry.bodies {
@@ -187,13 +192,21 @@ impl Setup<'_> {
                 continue;
             }
             mesh |= is_mesh(body);
-            let qg =
-                QueryGeometry::with_faces(body, &BuildOptions::default(), |f| mine.contains(&f));
-            for &f in &mine {
-                curv = curv.max(face_curvature(&qg, f));
+            let opts = BuildOptions::default();
+            match QueryGeometry::with_faces(body, &opts, |f| mine.contains(&f)) {
+                Ok(q) => {
+                    for &f in &mine {
+                        curv = curv.max(face_curvature(&q, f));
+                    }
+                }
+                Err(found) => {
+                    if let Some(blind) = BlindFaces::of(&b.id, body, found) {
+                        return Err(blind);
+                    }
+                }
             }
         }
-        (curv, mesh)
+        Ok((curv, mesh))
     }
 
     /// The stepover: from the scallop height on the worst convex
@@ -208,7 +221,7 @@ impl Setup<'_> {
         let tool = input.tool;
         let s = match scallop_height {
             Some(sh) => {
-                let (curv, _) = self.curvature(input);
+                let (curv, _) = self.curvature(input)?;
                 scallop_stepover(sh, tool.corner_radius(), curv.convex)
             }
             None => stepover.unwrap_or(0.0),

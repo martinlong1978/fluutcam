@@ -338,7 +338,7 @@ fn face_pieces(b: &BrepBody, f: u32, tol: f64) -> Result<Vec<Piece>, String> {
         let t = <[Point3; 3]>::try_from(v).map_err(|_| "it is not a triangle")?;
         return Ok(Piece::triangle(t, COVER_ERROR).into_iter().collect());
     }
-    let trim = || Trim::build(b, f, tol).map_err(|e| format!("{e:?}"));
+    let trim = || Trim::build(b, f, tol).map_err(|e| e.to_string());
     // Twice the chord of the trim: the edge stands off its chord, and the
     // chord off the line between the same points in (u, v).
     if let Some(up) = plane {

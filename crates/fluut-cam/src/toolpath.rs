@@ -2,6 +2,7 @@
 
 //! The strategy interface and registry (D08 §1, D09 §1).
 
+use crate::blind::BlindFaces;
 use crate::geometry::SetupGeometry;
 use crate::monitor::{Cancelled, Monitor};
 use crate::region::RegionFailure;
@@ -267,7 +268,7 @@ pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
             ..*input
         };
         let g = ty.generate(&inner)?;
-        let g = check.apply(g, input.monitor).map_err(CamError::Path)?;
+        let g = check.apply(g, input.monitor)?;
         if g.diagnostics.iter().any(Diagnostic::is_error) {
             return Err(CamError::Invalid(tag(g.diagnostics, input.toolpath)));
         }
@@ -275,27 +276,42 @@ pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
     })
 }
 
-/// Runs `f`, turning a [`RegionFailure`] raised in it (also on a `rayon`
-/// thread, which passes the payload on) into an error on toolpath `tp`,
-/// and a cancel ([`Cancelled`]) into [`CamError::Cancelled`]. Other panics
+/// Runs `f`, turning a [`RegionFailure`] or [`BlindFaces`] raised in it (also
+/// on a `rayon` thread, which passes the payload on) into an error on toolpath
+/// `tp`, and a cancel ([`Cancelled`]) into [`CamError::Cancelled`]. Other panics
 /// are bugs and are not caught.
 fn guarded(
     tp: &Toolpath,
     f: impl FnOnce() -> Result<Generated, CamError>,
 ) -> Result<Generated, CamError> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-        Ok(r) => r,
+        Ok(r) => r.map_err(|e| match e {
+            CamError::Invalid(d) => CamError::Invalid(tag(d, tp)),
+            e => e,
+        }),
         Err(e) if e.is::<Cancelled>() => Err(CamError::Cancelled),
-        Err(e) => match e.downcast::<RegionFailure>() {
-            Ok(fail) => Err(CamError::Invalid(vec![
-                Diagnostic::error(
-                    fail.code(),
-                    format!("toolpath \"{}\" could not be calculated: {fail}", tp.name),
-                )
-                .on(&tp.id),
-            ])),
-            Err(e) => std::panic::resume_unwind(e),
-        },
+        Err(e) => {
+            let e = match e.downcast::<BlindFaces>() {
+                Ok(b) => return Err(CamError::Invalid(vec![b.diagnostic().on(&tp.id)])),
+                Err(e) => e,
+            };
+            match e.downcast::<RegionFailure>() {
+                Ok(fail) => Err(CamError::Invalid(vec![
+                    Diagnostic::error(
+                        fail.code(),
+                        format!("toolpath \"{}\" could not be calculated: {fail}", tp.name),
+                    )
+                    .on(&tp.id),
+                ])),
+                Err(e) => std::panic::resume_unwind(e),
+            }
+        }
+    }
+}
+
+impl From<BlindFaces> for CamError {
+    fn from(b: BlindFaces) -> Self {
+        b.diagnostic().into()
     }
 }
 

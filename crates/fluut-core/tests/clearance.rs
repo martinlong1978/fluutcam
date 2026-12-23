@@ -18,12 +18,14 @@ fn boxed() -> DropPart {
         Point3::new(0.0, 0.0, 0.0),
         Point3::new(10.0, 10.0, 5.0),
     );
-    DropPart::new(&SetupGeometry {
+    let (part, blind) = DropPart::new(&SetupGeometry {
         bodies: vec![SetupBody {
             id: "b-box".into(),
             geom: BodyGeom::Brep(b.build()),
         }],
-    })
+    });
+    assert_eq!(blind, None);
+    part
 }
 
 /// Whether `p` is at least `r` from the box, by the query.

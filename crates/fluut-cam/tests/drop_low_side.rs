@@ -146,8 +146,7 @@ fn low(r: f64, tol: f64) -> Vec<(f64, f64, Option<f64>, f64)> {
     for d in 0..36 {
         let deg = f64::from(d) * 10.0 + 0.3;
         let body = bar(deg);
-        let q = QueryGeometry::new(&body, &BuildOptions::default());
-        assert!(q.issues.is_empty(), "{:?}", q.issues);
+        let q = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
         for k in 0..=80 {
             let y = -10.0 + f64::from(k) * 0.25;
             let Some(want) = right(deg, r, y) else {
@@ -217,7 +216,7 @@ fn a_small_flat_tool_does_not_fall_to_the_lower_side_of_a_bar() {
     for (r, deg, y, before, want) in PLACES {
         assert!((right(deg, r, y).unwrap() - want).abs() < 1e-6);
         let body = bar(deg);
-        let q = QueryGeometry::new(&body, &BuildOptions::default());
+        let q = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
         let got = found(&q, r, y);
         if got.is_none_or(|g| (g - want).abs() > 1e-6) {
             wrong.push(format!(
@@ -256,8 +255,9 @@ fn wide_flat_tools_are_not_too_low_on_a_bar_with_a_slot() {
 fn patch(s: Surface, uv: UvBox) -> QueryGeometry<'static> {
     let mut b = Builder::new("patch");
     b.patch(s, uv);
-    let q = QueryGeometry::new(&b.build(), &BuildOptions::default()).into_owned();
-    assert!(q.issues.is_empty(), "{:?}", q.issues);
+    let q = QueryGeometry::new(&b.build(), &BuildOptions::default())
+        .unwrap()
+        .into_owned();
     q
 }
 
@@ -316,8 +316,9 @@ fn with_window(s: &Surface, uv: UvBox, w: UvBox) -> QueryGeometry<'static> {
             vec![(l1, true), (t1, true), (r1, false), (b1, false)],
         ],
     );
-    let q = QueryGeometry::new(&b.build(), &BuildOptions::default()).into_owned();
-    assert!(q.issues.is_empty(), "{:?}", q.issues);
+    let q = QueryGeometry::new(&b.build(), &BuildOptions::default())
+        .unwrap()
+        .into_owned();
     q
 }
 
@@ -411,7 +412,7 @@ fn a_tool_that_a_round_edge_dips_under_beside_its_end_finds_it() {
     let chord = b.edge(Some(c), range, from);
     b.face(Surface::plane(f), true, &[vec![(e, true), (chord, true)]]);
     let body = b.build();
-    let q = QueryGeometry::new(&body, &BuildOptions::default());
+    let q = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let r = 0.05;
     let c = Cutter::flat(2.0 * r).unwrap();
     for off in [1e-4, 1e-3, 5e-3] {
@@ -493,7 +494,7 @@ fn the_point_of_a_leaning_cone_is_not_its_top() {
 #[test]
 fn a_tool_just_beside_the_side_of_a_bar_is_quick() {
     let body = bar(0.0);
-    let q = QueryGeometry::new(&body, &BuildOptions::default());
+    let q = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
     let r = 0.1;
     let c = Cutter::flat(2.0 * r).unwrap();
     for gap in [1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 4.7e-10] {

@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Faces whose edges do not say where they end (#165). The height queries
+//! cannot see such a face, so every toolpath that asks for the height of
+//! the tool must stop and name it. It cut through it before.
+//!
+//! The part is a plate, 60 × 45 × 4, with a round bar of radius 5 lying on
+//! it along X, from x = 15 to 45. The side of the bar has an edge circle at
+//! each end, or at one end only.
+
+mod support;
+
+use fluut_cam::cutter::synth::Builder;
+use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
+use fluut_cam::{Generated, RotaryAxisInfo, RotaryInfo, StrategyInput, calculate};
+use fluut_geom::{Affine, Curve3, Frame, Interval, Point3, Surface, Vec3};
+use fluut_model::Diagnostic;
+use fluut_model::project::{SetupKind, Toolpath};
+use fluut_model::tools::{Tool, ToolLibrary};
+use std::f64::consts::TAU;
+use support::blocks::along;
+use support::cam::{LIB, Stock, tp, wire_circle};
+use support::prisms::{Prism, Prisms};
+
+const CODE: &str = "cam.geometry.face_unusable";
+const BAR: &str = "f-bar.0";
+
+/// The side of a bar of radius `r` along X from `x0` to `x1`, its axis
+/// through `(y, z)`, with an edge circle at `ends` of its ends.
+fn bar(x0: f64, x1: f64, (y, z): (f64, f64), r: f64, ends: usize) -> SetupBody {
+    let frame = |x: f64| {
+        Frame::new(
+            Point3::new(x, y, z),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        )
+        .unwrap()
+    };
+    let mut b = Builder::new("bar");
+    let mut circle = |x: f64| {
+        let c = Curve3::circle(frame(x), r).unwrap();
+        let p = c.eval(0.0);
+        b.edge(Some(c), Interval { lo: 0.0, hi: TAU }, p)
+    };
+    let mut loops = vec![vec![(circle(x0), true)]];
+    if ends == 2 {
+        loops.push(vec![(circle(x1), false)]);
+    }
+    let side = Surface::cylinder(frame(x0), r).unwrap();
+    b.face(side, true, &loops);
+    SetupBody {
+        id: "b-bar".into(),
+        geom: BodyGeom::Brep(b.build()),
+    }
+}
+
+fn plate_and_bar(ends: usize) -> SetupGeometry {
+    let mut g = Prisms(vec![Prism::block([30.0, 22.5], 60.0, 45.0, 0.0, 4.0)]).geometry();
+    g.bodies.push(bar(15.0, 45.0, (22.5, 9.0), 5.0, ends));
+    g
+}
+
+/// The tools of the other tests, and a flat one with a holder low enough to
+/// meet the bar.
+fn tool(id: &str) -> Tool {
+    if id == "f6-short" {
+        let lib = "format = \"fluut.tools/1\"\nid = \"lib\"\n[[tool]]\nid = \"f6-short\"\n\
+                   shape = \"flat\"\ndiameter = 6\noverall_length = 9\nflute_length = 9\n\
+                   holder = { diameter = 20, length = 40 }\n[[tool.preset]]\nmaterial = \"MDF\"\n\
+                   rpm = 18000\nfeed = 2000\nplunge = 500\nstepover = 2\nstep_down = 4\n";
+        return ToolLibrary::parse(lib).unwrap().0.tools.remove(0);
+    }
+    let tools = ToolLibrary::parse(LIB).unwrap().0.tools;
+    tools.into_iter().find(|t| t.id == id).unwrap()
+}
+
+fn mill(g: &SetupGeometry, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
+    let s = Stock::new([0.0; 3], [60.0, 45.0, 20.0]).model(0.0, 14.0);
+    calculate(&StrategyInput {
+        toolpath: t,
+        geometry: g,
+        tool: &tool(t.tool.split('#').nth(1).unwrap()),
+        material: Some("MDF"),
+        setup_kind: SetupKind::ThreeAxis,
+        env: s.env(),
+        stock: Some(s.aabb()),
+        to_work: Affine::identity(),
+        machine: None,
+        post: None,
+        in_process: None,
+        rotary: None,
+        monitor: None,
+    })
+    .map_err(|e| e.diagnostics())
+}
+
+/// The lowest tip over the middle of the bar.
+fn over_the_bar(r: &Generated) -> f64 {
+    let mut low = f64::INFINITY;
+    along(r, |p, _| {
+        if (p.x() - 30.0).abs() < 5.0 && (p.y() - 22.5).abs() < 1.0 {
+            low = low.min(p.z());
+        }
+    });
+    low
+}
+
+/// `r` stops with one error about the bar's side, which names it and a
+/// place on its edge.
+fn assert_stops(what: &str, r: Result<Generated, Vec<Diagnostic>>) {
+    let e = match r {
+        Ok(r) => panic!(
+            "{what}: calculated, down to {} over the bar",
+            over_the_bar(&r)
+        ),
+        Err(e) => e,
+    };
+    let e: Vec<&Diagnostic> = e.iter().filter(|d| d.is_error()).collect();
+    assert_eq!(e.len(), 1, "{what}: {e:?}");
+    assert_eq!(e[0].code, CODE, "{what}: {e:?}");
+    assert_eq!(e[0].toolpath.as_deref(), Some("t"), "{what}");
+    assert!(e[0].message.contains(BAR), "{what}: {}", e[0].message);
+    let at: Vec<f64> = e[0]
+        .message
+        .split_once('(')
+        .and_then(|(_, m)| m.split_once(')'))
+        .map(|(p, _)| p.split(',').map(|x| x.trim().parse().unwrap()).collect())
+        .unwrap();
+    let off = libm::hypot(at[1] - 22.5, at[2] - 9.0) - 5.0;
+    assert!(
+        (at[0] - 15.0).abs() < 1e-3 && off.abs() < 2e-3,
+        "{what}: {at:?}"
+    );
+}
+
+/// The 3-D types, each with a tool it takes.
+const SURFACE: [(&str, &str, &str); 8] = [
+    ("parallel", "b6", "[passes]\nstepover = 2\n"),
+    ("contour", "f6", "[passes]\nstep_down = 3\n"),
+    ("horizontal", "f6", "[passes]\nstepover = 3\n"),
+    ("spiral", "b6", "[passes]\nstepover = 3\n"),
+    ("scallop", "b6", "[passes]\nstepover = 3\n"),
+    (
+        "steep_and_shallow",
+        "b6",
+        "[passes]\nsteep = { step_down = 3 }\nshallow = { stepover = 2 }\n",
+    ),
+    ("pocket_3d", "f6", "[passes]\nstep_down = 4\n"),
+    (
+        "optimised_load_3d",
+        "f6",
+        "[passes]\noptimal_load = 1.5\nstep_down = 4\n",
+    ),
+];
+
+#[test]
+fn surface_types_stop_at_a_face_they_cannot_see() {
+    let (sound, blind) = (plate_and_bar(2), plate_and_bar(1));
+    for (kind, tool, passes) in SURFACE {
+        let t = tp(kind, tool, passes);
+        let r = mill(&sound, &t).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        assert!(over_the_bar(&r) > 13.9, "{kind}: {}", over_the_bar(&r));
+        assert_stops(kind, mill(&blind, &t));
+    }
+}
+
+/// The other types ask for the height of the tool in their links, leads and
+/// checks.
+#[test]
+fn flat_types_stop_where_they_ask_for_the_height() {
+    let [sound, blind] = [2, 1].map(|ends| {
+        let mut g = plate_and_bar(ends);
+        g.bodies.extend(wire_circle(5.0, 5.0, 4.0, 2.5).bodies);
+        g
+    });
+    let border = "[geometry]\ndrive_curves = [{ face = \"f-0.1\" }]\n";
+    let leads = "[linking]\nlead_in = { kind = \"arc\", radius = 2 }\n";
+    for (what, kind, tool, groups) in [
+        ("leads", "contour_2d", "f6", format!("{border}{leads}")),
+        ("holder", "contour_2d", "f6-short", border.to_owned()),
+        (
+            "tip",
+            "chamfer_2d",
+            "v90",
+            format!("{border}[passes]\nchamfer_width = 1\nside = \"outside\"\n"),
+        ),
+        (
+            "links",
+            "drill",
+            "d5",
+            "[geometry]\ndrive_curves = [{ body = \"b-w\" }]\n\
+             [heights]\nbottom = { ref = \"selection\", offset = -4 }\n"
+                .into(),
+        ),
+    ] {
+        let t = tp(kind, tool, &groups);
+        mill(&sound, &t).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert_stops(what, mill(&blind, &t));
+    }
+    // Without any of these it only follows its curves.
+    let t = tp("contour_2d", "f6", border);
+    mill(&blind, &t).unwrap_or_else(|e| panic!("{e:?}"));
+}
+
+/// A face the user leaves out is not asked for: its edges do not matter.
+#[test]
+fn an_excluded_face_stops_nothing() {
+    let g = plate_and_bar(1);
+    let skip = format!("[geometry]\nexcluded_faces = [{{ face = \"{BAR}\" }}]\n");
+    for (kind, tool, passes) in SURFACE.into_iter().take(6) {
+        let t = tp(kind, tool, &format!("{skip}{passes}"));
+        mill(&g, &t).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+    }
+}
+
+fn turn(ends: usize, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
+    // A thick bar with both its edges, and the bar on one side of it.
+    let g = SetupGeometry {
+        bodies: vec![
+            SetupBody {
+                id: "b-0".into(),
+                ..bar(0.0, 60.0, (0.0, 0.0), 10.0, 2)
+            },
+            bar(15.0, 45.0, (0.0, 10.0), 5.0, ends),
+        ],
+    };
+    calculate(&StrategyInput {
+        toolpath: t,
+        geometry: &g,
+        tool: &tool(t.tool.split('#').nth(1).unwrap()),
+        material: Some("MDF"),
+        setup_kind: SetupKind::Rotary,
+        env: fluut_model::resolve::HeightEnv {
+            setup_clearance: 25.0,
+            stock_top: 17.0,
+            stock_bottom: 0.0,
+            model_top: 15.0,
+            model_bottom: 10.0,
+            selection: None,
+        },
+        stock: None,
+        to_work: Affine::identity(),
+        machine: None,
+        post: None,
+        in_process: None,
+        rotary: Some(RotaryInfo {
+            stock_radius: 17.0,
+            stock_x: (-1.0, 61.0),
+            model_x: (0.0, 60.0),
+            machine_axis: Some(RotaryAxisInfo {
+                continuous: true,
+                reversed: false,
+                limits_deg: None,
+            }),
+        }),
+        monitor: None,
+    })
+    .map_err(|e| e.diagnostics())
+}
+
+#[test]
+fn rotary_types_stop_at_a_face_they_cannot_see() {
+    for (kind, tool, passes) in [
+        ("rotary_rough", "f6", "[passes]\nradial_step_down = 3\n"),
+        ("rotary_along_x", "b6", "[passes]\nstepover_deg = 10\n"),
+        ("rotary_around_a", "b6", "[passes]\nstepover_x = 4\n"),
+        ("rotary_spiral", "b6", "[passes]\nadvance = 4\n"),
+    ] {
+        let t = tp(kind, tool, passes);
+        turn(2, &t).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        let e = match turn(1, &t) {
+            Ok(_) => panic!("{kind}: calculated"),
+            Err(e) => e,
+        };
+        assert_eq!(e.len(), 1, "{kind}: {e:?}");
+        assert_eq!(e[0].code, CODE, "{kind}: {e:?}");
+        // The place is the part's own, not that of a turned part.
+        let m = &e[0].message;
+        assert!(m.contains(BAR) && m.contains("(15.000, "), "{kind}: {m}");
+    }
+}

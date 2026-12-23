@@ -21,7 +21,33 @@ pub enum TrimError {
     NoPole,
     /// The face has no loops and the surface is unbounded.
     Unbounded,
+    /// A loop stops at the place and goes on elsewhere.
+    Open(Point3),
+    /// The place on an edge is not on the surface.
+    Off(Point3),
 }
+
+/// What the user is told about the face.
+impl std::fmt::Display for TrimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            TrimError::WrapsBothWays => "its edges run round it in both directions",
+            TrimError::NoPole => "an edge is missing where it ends",
+            TrimError::Unbounded => "it has no edges",
+            TrimError::Open(_) => "its edges do not meet",
+            TrimError::Off(_) => "its edges are not on its surface",
+        })
+    }
+}
+
+/// Edges may miss each other, and their surface, by this much in a loose
+/// model (0.05 mm is the most seen in real ones), in mm. Beyond it the loops do
+/// not say where the face ends.
+const LOOSE: f64 = 0.1;
+
+/// A turn round a pole of less than this, in mm, is at the pole. The edges of a
+/// loose model stop beside it, each on its own side.
+const AT_POLE: f64 = 1e-4;
 
 /// A face's trim loops as closed polylines in parameter space.
 #[derive(Debug, Clone)]
@@ -33,6 +59,9 @@ pub struct Trim {
     swap: bool,
     period_a: Option<f64>,
     period_b: Option<f64>,
+    /// The domain of `u` and `v` where the ends of it meet but the parameters
+    /// do not go on past them.
+    stops: [Option<Interval>; 2],
     /// Lowest `b` on the loops, the start of the window `b` is wrapped into.
     b_lo: f64,
     /// Points above every loop (towards +b) are inside.
@@ -422,28 +451,80 @@ fn sq(x: f64) -> f64 {
     x * x
 }
 
-/// Which parameter is free at `(u, v)`: one whose derivative vanishes.
-fn free_param(s: &Surface, u: f64, v: f64) -> Free {
+/// The periods of `s`, and whether each is only that of its shape: the two
+/// ends of its domain meet, but its parameters stop there. A file seldom says
+/// that a spline is closed, and a face round one need not have an edge where
+/// the ends meet. Its loops then go from one end to the other in a step, and
+/// the trim lost most of the face or all of it (#165).
+fn periods(s: &Surface) -> [(Option<f64>, bool); 2] {
+    /// How far apart the ends may be, in mm.
+    const MEET: f64 = 0.01;
+    let (pu, pv) = s.periodicity();
+    let meets = |k: usize| {
+        let (lo, hi) = (end(s, k, false)?, end(s, k, true)?);
+        let across = domain(s, 1 - k);
+        let at = |x: f64, y: f64| if k == 0 { s.eval(x, y) } else { s.eval(y, x) };
+        (0..=8)
+            .map(|i| across.at(f64::from(i) / 8.0))
+            .all(|y| at(lo, y).distance(at(hi, y)) <= MEET)
+            .then_some(hi - lo)
+    };
+    let of = |k: usize, per: Option<f64>| match (per, s) {
+        (Some(_), _) => (per, false),
+        (None, Surface::Plane { .. } | Surface::Sphere { .. } | Surface::Cone { .. }) => {
+            (None, false)
+        }
+        _ => {
+            let shape = meets(k);
+            (shape, shape.is_some())
+        }
+    };
+    [of(0, pu), of(1, pv)]
+}
+
+/// Values of coordinate `k` of `s` to look at its shape by: its domain, or
+/// any stretch where it has no end.
+fn domain(s: &Surface, k: usize) -> Interval {
+    match (end(s, k, false), end(s, k, true)) {
+        (Some(lo), Some(hi)) => Interval { lo, hi },
+        _ => Interval { lo: 0.0, hi: TAU },
+    }
+}
+
+/// Which parameter is free at `(u, v)`: one whose derivative vanishes, or
+/// whose whole period is shorter than [`AT_POLE`] there.
+fn free_param(s: &Surface, u: f64, v: f64, (pu, pv): Periods) -> Free {
     let d = s.derivs(u, v);
     let (lu, lv) = (d.su.length(), d.sv.length());
     let scale = lu.max(lv).max(1e-300);
-    if lu < 1e-7 * scale {
+    let short = |l: f64, per: Option<f64>| per.is_some_and(|p| l * p < AT_POLE);
+    if lu < 1e-7 * scale || short(lu, pu) {
         Free::U
-    } else if lv < 1e-7 * scale {
+    } else if lv < 1e-7 * scale || short(lv, pv) {
         Free::V
     } else {
         Free::None
     }
 }
 
-/// Points of a loop in travel order, without repeated joints.
-fn loop_points(body: &BrepBody, l: u32, chord: f64) -> Vec<Point3> {
+/// Points of a loop in travel order, without repeated joints. An error where
+/// an edge starts farther than [`LOOSE`] from the end of the one before it.
+fn loop_points(body: &BrepBody, l: u32, chord: f64) -> Result<Vec<Point3>, TrimError> {
     let mut out: Vec<Point3> = Vec::new();
+    let mut ends: Option<(Point3, Point3)> = None;
     for &c in &body.loops[l as usize].coedges {
         let ce = &body.coedges[c as usize];
         let mut pts = body.edge_points(ce.edge, chord);
         if !ce.forward {
             pts.reverse();
+        }
+        if let (Some(&a), Some(&b)) = (pts.first(), pts.last()) {
+            if let Some((_, end)) = ends
+                && end.distance(a) > LOOSE
+            {
+                return Err(TrimError::Open(end));
+            }
+            ends = Some((ends.map_or(a, |e| e.0), b));
         }
         for p in pts {
             if out.last().is_none_or(|q| q.distance(p) > 1e-9) {
@@ -451,10 +532,103 @@ fn loop_points(body: &BrepBody, l: u32, chord: f64) -> Vec<Point3> {
             }
         }
     }
+    if let Some((start, end)) = ends
+        && end.distance(start) > LOOSE
+    {
+        return Err(TrimError::Open(end));
+    }
     if out.len() > 1 && out[0].distance(out[out.len() - 1]) <= 1e-9 {
         out.pop();
     }
-    out
+    Ok(out)
+}
+
+/// A point of a loop with its parameters on the surface.
+#[derive(Copy, Clone)]
+struct LoopPoint {
+    p: Point3,
+    uv: (f64, f64),
+    /// How far the surface is from `p`.
+    off: f64,
+    free: Free,
+}
+
+type Periods = (Option<f64>, Option<f64>);
+
+/// How far the surface is from the line between `a` and `b` at the middle of
+/// their parameters, the way the trim's polyline goes there.
+fn strays(s: &Surface, a: &LoopPoint, b: &LoopPoint, (pu, pv): Periods) -> f64 {
+    let mid = |x: f64, y: f64, per: Option<f64>, free: (bool, bool)| match free {
+        (true, _) => y,
+        (_, true) => x,
+        _ => x + 0.5 * per.map_or(y - x, |p| (y - x) - p * ((y - x) / p).round()),
+    };
+    let is = |f: Free| (a.free == f, b.free == f);
+    let u = mid(a.uv.0, b.uv.0, pu, is(Free::U));
+    let v = mid(a.uv.1, b.uv.1, pv, is(Free::V));
+    let (q, d) = (s.eval(u, v), b.p - a.p);
+    let t = ((q - a.p).dot(d) / d.length_squared().max(1e-300)).clamp(0.0, 1.0);
+    q.distance(a.p + d * t)
+}
+
+/// The parameters of the loop points `pts` on `s`, with points added between
+/// two of them where the straight way in the parameters leaves the edge by
+/// more than `chord`: beside a pole, where a small step is a large turn, or
+/// where the surface's lines are not even. An error where the edges are not on
+/// the surface.
+fn follow(
+    s: &Surface,
+    pts: &[Point3],
+    sbox: UvBox,
+    chord: f64,
+    per: Periods,
+) -> Result<Vec<LoopPoint>, TrimError> {
+    let at = |p: Point3, prev: Option<&LoopPoint>| {
+        // Do not seed the next point from a singular one.
+        let start = prev.filter(|q| q.free == Free::None).map(|q| q.uv);
+        let uv = project(s, p, start, prev.map_or(0.0, |q| q.off), sbox, chord);
+        LoopPoint {
+            p,
+            uv,
+            off: s.eval(uv.0, uv.1).distance(p),
+            free: free_param(s, uv.0, uv.1, per),
+        }
+    };
+    let mut on: Vec<LoopPoint> = Vec::with_capacity(pts.len());
+    for &p in pts {
+        let q = at(p, on.last());
+        if q.off > LOOSE {
+            return Err(TrimError::Off(p));
+        }
+        on.push(q);
+    }
+    if matches!(s, Surface::Plane { .. }) {
+        return Ok(on);
+    }
+    let mut out = Vec::with_capacity(on.len());
+    for (i, a) in on.iter().enumerate() {
+        out.push(*a);
+        // The far ends still to reach, the nearest last.
+        let mut to = vec![on[(i + 1) % on.len()]];
+        let mut from = *a;
+        while let Some(b) = to.last() {
+            let most = chord + from.off + b.off;
+            let stray = strays(s, &from, b, per);
+            if stray > most && from.p.distance(b.p) > 1e-6 && to.len() < 40 {
+                to.push(at(from.p.lerp(b.p, 0.5), Some(&from)));
+                continue;
+            }
+            if stray > LOOSE + most {
+                return Err(TrimError::Off(b.p));
+            }
+            from = *b;
+            to.pop();
+            if !to.is_empty() {
+                out.push(from);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Unwraps coordinate `k` of `pts` (skipping points where it is free) so
@@ -559,9 +733,36 @@ fn open_lune(uv: &mut [[f64; 2]], free: &[Free], out: &mut Vec<[f64; 2]>, per: f
     }
 }
 
-/// The parameter value of a pole of `s` at the high (`top`) or low end of
-/// coordinate `k` (0 = u, 1 = v), if it has one there.
-fn pole(s: &Surface, k: usize, top: bool) -> Option<f64> {
+/// As [`end`], if the surface closes to a point there. The end of a tube is no
+/// pole: a face without an edge there has lost it.
+fn pole(s: &Surface, k: usize, top: bool, chord: f64) -> Option<f64> {
+    let x = end(s, k, top)?;
+    if matches!(s, Surface::Sphere { .. } | Surface::Cone { .. }) {
+        return Some(x);
+    }
+    let across = domain(s, 1 - k);
+    let at = |i: u32| {
+        let y = across.at(f64::from(i) / 8.0);
+        if k == 0 { s.eval(x, y) } else { s.eval(y, x) }
+    };
+    let first = at(0);
+    (1..=8).all(|i| at(i).distance(first) <= chord).then_some(x)
+}
+
+/// Whether `s` has no border: it comes back to itself or closes to a point at
+/// every end.
+fn closed(s: &Surface, chord: f64) -> bool {
+    periods(s).into_iter().enumerate().all(|(k, (per, _))| {
+        per.is_some()
+            || [false, true]
+                .iter()
+                .all(|&top| pole(s, k, top, chord).is_some())
+    })
+}
+
+/// The parameter value of the high (`top`) or low end of coordinate `k`
+/// (0 = u, 1 = v) of `s`, if it has one.
+fn end(s: &Surface, k: usize, top: bool) -> Option<f64> {
     match (s, k) {
         (Surface::Sphere { .. }, 1) => Some(if top { FRAC_PI_2 } else { -FRAC_PI_2 }),
         (Surface::Cone { r, semi_angle, .. }, 1) => {
@@ -578,7 +779,11 @@ fn pole(s: &Surface, k: usize, top: bool) -> Option<f64> {
             let r = profile.natural_range()?;
             Some(if top { r.hi } else { r.lo })
         }
-        (Surface::Offset { basis, .. }, _) => pole(basis, k, top),
+        (Surface::Extrusion { profile, .. }, 0) => {
+            let r = profile.natural_range()?;
+            Some(if top { r.hi } else { r.lo })
+        }
+        (Surface::Offset { basis, .. }, _) => end(basis, k, top),
         _ => None,
     }
 }
@@ -589,29 +794,19 @@ impl Trim {
         let face = &body.faces[f as usize];
         let s = &body.surfaces[face.surface as usize];
         let edges = trim_edges(body, f);
-        let (pu, pv) = s.periodicity();
+        let [(pu, stops_u), (pv, stops_v)] = periods(s);
         let mut loops: Vec<Vec<[f64; 2]>> = Vec::new();
         let mut drifts: Vec<[f64; 2]> = Vec::new();
         for &l in &face.loops {
-            let pts3 = loop_points(body, l, chord);
+            let pts3 = loop_points(body, l, chord)?;
             if pts3.len() < 2 {
                 // A vertex loop (cone apex): no area to bound.
                 continue;
             }
             let sbox = search_box(s, &pts3);
-            let mut uv: Vec<[f64; 2]> = Vec::with_capacity(pts3.len());
-            let mut free: Vec<Free> = Vec::with_capacity(pts3.len());
-            let mut prev: Option<(f64, f64)> = None;
-            let mut off = 0.0;
-            for &p in &pts3 {
-                let r = project(s, p, prev, off, sbox, chord);
-                off = s.eval(r.0, r.1).distance(p);
-                let fp = free_param(s, r.0, r.1);
-                free.push(fp);
-                uv.push([r.0, r.1]);
-                // Do not seed the next point from a singular one.
-                prev = (fp == Free::None).then_some(r);
-            }
+            let on = follow(s, &pts3, sbox, chord, (pu, pv))?;
+            let mut uv: Vec<[f64; 2]> = on.iter().map(|q| [q.uv.0, q.uv.1]).collect();
+            let free: Vec<Free> = on.iter().map(|q| q.free).collect();
             let mut drift = [0.0, 0.0];
             for (k, per) in [(0, pu), (1, pv)] {
                 if let Some(per) = per {
@@ -670,8 +865,8 @@ impl Trim {
         let (ka, kb) = if swap { (1, 0) } else { (0, 1) };
         let (period_a, period_b) = if swap { (pv, pu) } else { (pu, pv) };
         if loops.is_empty() {
-            let (lo_a, hi_a) = (pole(s, 0, false), pole(s, 0, true));
-            let (lo_b, hi_b) = (pole(s, 1, false), pole(s, 1, true));
+            let (lo_a, hi_a) = (end(s, 0, false), end(s, 0, true));
+            let (lo_b, hi_b) = (end(s, 1, false), end(s, 1, true));
             let iu = match (pu, lo_a, hi_a) {
                 (Some(p), _, _) => Interval { lo: 0.0, hi: p },
                 (None, Some(lo), Some(hi)) => Interval { lo, hi },
@@ -683,6 +878,7 @@ impl Trim {
                 _ => return Err(TrimError::Unbounded),
             };
             return Ok(Trim {
+                stops: [None, None],
                 chord,
                 edges,
                 chunks: Vec::new(),
@@ -758,8 +954,20 @@ impl Trim {
                 }
             }
         }
-        let top_inside = top.is_some_and(|t| t.1 > 0.0);
+        let mut top_inside = top.is_some_and(|t| t.1 > 0.0);
         let wrapping = wu.max(wv);
+        // Loops that do not wrap have the face inside them, but on a surface
+        // without a border it can also be all the rest: a ball with a hole in
+        // its side. The direction of the largest loop decides.
+        let rest = wrapping == 0 && closed(s, chord) && {
+            let area = |l: &[[f64; 2]]| signed_area(&l[..l.len().saturating_sub(1)]) * sense;
+            let largest = ab
+                .iter()
+                .map(|l| area(l))
+                .fold(0.0, |m: f64, x| if x.abs() > m.abs() { x } else { m });
+            largest < 0.0
+        };
+        top_inside |= rest;
         let (mut a_lo, mut a_hi, mut b_lo, mut b_hi) = (
             f64::INFINITY,
             f64::NEG_INFINITY,
@@ -773,22 +981,49 @@ impl Trim {
             b_hi = b_hi.max(p[1]);
         }
         let (mut box_b_lo, mut box_b_hi) = (b_lo, b_hi);
-        if top_inside {
-            box_b_hi = pole(s, kb, true).ok_or(TrimError::NoPole)?;
-        } else if wrapping % 2 == 1 {
-            box_b_lo = pole(s, kb, false).ok_or(TrimError::NoPole)?;
+        let pole = |top: bool| pole(s, kb, top, chord).ok_or(TrimError::NoPole);
+        match period_b {
+            // Up from the topmost loop is round to the lowest again.
+            Some(p) if top_inside && wrapping % 2 == 0 => box_b_hi = b_lo + p,
+            _ if rest => (box_b_lo, box_b_hi) = (pole(false)?, pole(true)?),
+            _ if top_inside => box_b_hi = pole(true)?,
+            _ if wrapping % 2 == 1 => box_b_lo = pole(false)?,
+            _ => {}
+        }
+        if rest {
+            (a_lo, a_hi) = match (period_a, end(s, ka, false), end(s, ka, true)) {
+                (Some(p), _, _) => (a_lo, a_lo + p),
+                (None, Some(lo), Some(hi)) => (lo, hi),
+                _ => return Err(TrimError::Unbounded),
+            };
         }
         let ia = Interval { lo: a_lo, hi: a_hi };
         let ib = Interval {
             lo: box_b_lo.min(b_lo),
             hi: box_b_hi.max(b_hi),
         };
-        let uv = if swap {
+        let mut uv = if swap {
             UvBox::new(ib, ia)
         } else {
             UvBox::new(ia, ib)
         };
+        // The parameters stop at the ends of a domain that meet: a face across
+        // them has all of it as its box.
+        for (stops, k, iv) in [(stops_u, 0, &mut uv.u), (stops_v, 1, &mut uv.v)] {
+            if stops {
+                let d = domain(s, k);
+                let eps = 1e-9 * d.length();
+                let by = d.length() * ((iv.lo + eps - d.lo) / d.length()).floor();
+                let (lo, hi) = (iv.lo - by, iv.hi - by);
+                *iv = if hi <= d.hi + eps {
+                    Interval { lo, hi }
+                } else {
+                    d
+                };
+            }
+        }
         Ok(Trim {
+            stops: [(stops_u, 0), (stops_v, 1)].map(|(b, k)| b.then(|| domain(s, k))),
             chord,
             edges,
             chunks: chunks(&ab),
@@ -808,22 +1043,52 @@ impl Trim {
         self.uv
     }
 
-    /// The boundary loops as `(u, v)` polylines.
+    /// Of `u` and of `v`: whether the box `uv` of the face ends where the two
+    /// ends of the domain meet, so that the face goes on from one to the other.
+    pub fn closes(&self, uv: UvBox) -> [bool; 2] {
+        [(self.stops[0], uv.u), (self.stops[1], uv.v)]
+            .map(|(d, r)| d.is_some_and(|d| r.length() >= d.length() * (1.0 - 1e-9)))
+    }
+
+    /// The boundary loops as `(u, v)` polylines. A loop that crosses the ends
+    /// of a domain that meet there comes in pieces, each within the domain.
     pub fn loops_uv(&self) -> Vec<Vec<(f64, f64)>> {
-        self.loops
-            .iter()
-            .map(|l| {
-                l.iter()
-                    .map(|p| {
-                        if self.swap {
-                            (p[1], p[0])
-                        } else {
-                            (p[0], p[1])
-                        }
-                    })
-                    .collect()
-            })
-            .collect()
+        let mut out = Vec::with_capacity(self.loops.len());
+        for l in &self.loops {
+            let mut piece: Vec<(f64, f64)> = Vec::with_capacity(l.len());
+            let mut turn = [0.0, 0.0];
+            for (i, p) in l.iter().enumerate() {
+                let p = if self.swap { [p[1], p[0]] } else { *p };
+                // Whole domains between this segment and the domain itself.
+                let next = l
+                    .get(i + 1)
+                    .map_or(p, |q| if self.swap { [q[1], q[0]] } else { *q });
+                let mut now = turn;
+                for k in 0..2 {
+                    if let (Some(d), true) = (self.stops[k], i + 1 < l.len()) {
+                        let mid = 0.5 * (p[k] + next[k]);
+                        now[k] = d.length() * ((mid - d.lo) / d.length()).floor();
+                    }
+                }
+                let inside = |by: [f64; 2]| {
+                    let at = |k: usize| {
+                        let x = p[k] - by[k];
+                        self.stops[k].map_or(x, |d| x.clamp(d.lo, d.hi))
+                    };
+                    (at(0), at(1))
+                };
+                if now != turn {
+                    if !piece.is_empty() {
+                        piece.push(inside(turn));
+                        out.push(std::mem::take(&mut piece));
+                    }
+                    turn = now;
+                }
+                piece.push(inside(turn));
+            }
+            out.push(piece);
+        }
+        out
     }
 
     /// The part of the face's parameter domain inside [`Trim::uv_box`] (one
@@ -1113,3 +1378,6 @@ impl Trim {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod faults_tests;

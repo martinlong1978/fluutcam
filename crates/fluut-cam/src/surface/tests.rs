@@ -198,7 +198,7 @@ fn drive_box_covers_the_drive_faces() {
 #[test]
 fn rejects_a_cutter_shrunk_past_its_corner() {
     let g = cube();
-    assert!(SurfaceQuery::new(&g, &all(), Cutter::new(6.0, 1.0).unwrap(), -1.5).is_none());
+    assert!(SurfaceQuery::new(&g, &all(), Cutter::new(6.0, 1.0).unwrap(), -1.5).is_err());
 }
 
 #[test]

@@ -23,6 +23,7 @@
 //! far as it holds the pass where the lead joins it: a trace or a chamfer
 //! cuts into the part on purpose.
 
+use crate::blind::{BlindFaces, QueryError};
 use crate::cutter::Cutter;
 use crate::link::{Turn, lead_in_path, lead_out_path, tool_normal};
 use crate::path2::{Path2, seg_tangent};
@@ -125,9 +126,9 @@ impl<'a> Model<'a> {
         linking: &LinkingGroup,
         stl: f64,
         tol: f64,
-    ) -> Option<Self> {
+    ) -> Result<Option<Self>, BlindFaces> {
         if !wanted(linking) {
-            return None;
+            return Ok(None);
         }
         let tool = input.tool;
         let r = (tool.radius() + stl - 0.5 * ALLOW * tol).max(0.01);
@@ -138,7 +139,7 @@ impl<'a> Model<'a> {
         match cone {
             None => {
                 let c = tool.corner_radius().clamp(0.0, r.max(0.0));
-                discs.push((0.0, Cutter::new(2.0 * r, c)?));
+                discs.extend(Cutter::new(2.0 * r, c).map(|c| (0.0, c)));
             }
             Some(h) => {
                 // Each disc as wide as the cone is at the next one, so the
@@ -148,7 +149,7 @@ impl<'a> Model<'a> {
                 for k in 0..=n {
                     let wide = ((k + 1) as f64 / n as f64).min(1.0);
                     let w = rt + (r - rt) * wide;
-                    discs.push((h * k as f64 / n as f64, Cutter::flat(2.0 * w)?));
+                    discs.extend(Cutter::flat(2.0 * w).map(|c| (h * k as f64 / n as f64, c)));
                 }
             }
         }
@@ -158,8 +159,14 @@ impl<'a> Model<'a> {
         } else {
             drop_spacing(r, tol)
         };
-        let q = SurfaceQuery::new(input.geometry, &FaceSets::default(), discs[0].1, 0.0)?;
-        Some(Model { q, discs, step })
+        let Some(&(_, first)) = discs.first() else {
+            return Ok(None);
+        };
+        match SurfaceQuery::new(input.geometry, &FaceSets::default(), first, 0.0) {
+            Ok(q) => Ok(Some(Model { q, discs, step })),
+            Err(QueryError::Cutter) => Ok(None),
+            Err(QueryError::Blind(b)) => Err(b),
+        }
     }
 
     /// How far the tool with its tip at `z` is below where it would rest on
