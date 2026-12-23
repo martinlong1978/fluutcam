@@ -1002,7 +1002,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   3. Open the Machines window and select a project machine, or make a copy of a built-in one. Look at **Default post**, open its list, and point at the line below.
   4. Run `fluut post block.fluut -o out.nc` on the command line.
   5. In the project's `posts` folder, make a post with `extends = "fluut/gcode@1"` and a table `[tested]` with `by = "tester"` and `with = "my router"`. Choose it on the Post stage.
-- **Expected:** Step 1: "untested" in amber above the list and beside each built-in post. The tooltips say that no one has told us yet that the post's programs run on a machine, and ask for a report with the address of the issue list. Step 2: the row is "Post processor: fluut/grbl (untested)". Step 3: the list names each built-in post with "(untested)"; below it, "… is untested: please report how its programs run." with the whole note as its tooltip. Step 4: the file is written, and a line starts with `note: the post fluut/gcode is untested`. Step 5: no badge above the list, nor beside that post.
+- **Expected:** Step 1: "untested" in amber above the list and beside each built-in post. The tooltips say that no one has told us yet that the post's programs run on a machine, and ask for a report with the address of the issue list. Step 2: the row is "Post processor: fluut/grbl (untested)". Step 3: the list names each built-in post with "(untested)"; below it, "… is untested: please report how its programs run." or, for a post an interpreter has passed, "… has passed an interpreter in tests, not yet a machine: …", with the whole note as its tooltip. Step 4: the file is written, and a line starts with `note: programs of the post fluut/gcode pass`. Step 5: no badge above the list, nor beside that post.
 - [ ] Pass
 
 ### UAT-PST-68 A program in inches
@@ -1405,4 +1405,30 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   1. In the **Post** list choose `fluut/linuxcnc`, and click **Post** straight away.
   2. Save the program, and open the file in a text editor.
 - **Expected:** The dialog offers `block.ngc`, and the `(Post: …)` line at the top of the program names `fluut/linuxcnc`, never the post chosen before.
+- [ ] Pass
+
+### UAT-PST-108 A post an interpreter has passed
+
+- **Preconditions:** A copy of `block` in a work folder.
+- **Steps:**
+  1. At the Post stage choose `fluut/grbl`, and point at its badge. Then choose `fluut/mach3` and do the same.
+  2. Post the project on the command line with `--post fluut/grbl@1`, then with `--post fluut/mach3@1`.
+- **Expected:** Both posts are badged "untested". The note of `fluut/grbl` says that its programs pass the g-code parser of Grbl 1.1h in FluutCAM's tests and that no one has said they run on a machine; the note of `fluut/mach3` names no interpreter. The command line says the same of each.
+- [ ] Pass
+
+### UAT-PST-109 The plain post applies the tool table
+
+- **Preconditions:** A copy of `holes` in a work folder, with a machine whose tool change is **M6, automatic with a tool table**.
+- **Steps:**
+  1. Add a toolpath with a second tool, and post the project with `fluut/gcode`.
+  2. Open the program in a text editor.
+- **Expected:** Each `T<n> M6` line is followed by `G43 H<n>` with the same number.
+- [ ] Pass
+
+### UAT-PST-110 An arc that almost closes
+
+- **Preconditions:** A project with a contour that is a circle but for a gap of less than 1 degree.
+- **Steps:**
+  1. Post it with `fluut/linuxcnc`, and open the program in a simulator or a G-code viewer.
+- **Expected:** The circle is written as two arcs, each at most half a turn, and both lie on the circle of the preview.
 - [ ] Pass

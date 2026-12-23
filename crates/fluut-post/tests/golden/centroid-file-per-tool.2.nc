@@ -1,9 +1,9 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: fluut/centroid
-;Layers: fluut/gcode@1.10, fluut/centroid@1.0
+;Layers: fluut/gcode@1.11, fluut/centroid@1.0
 ;Post hash:
-;sha256:6774aac5b74e3b0292abde0698411a3837e87eb7486b5c32e82444a8b429baf4
+;sha256:f0faea9effd4f8660cae0442187684ede15464cd4334b5ac2e445c8eefa74f2e
 ;Tool 2 of 3: T2 5 mm drill
 ;Follows T1: 6 mm flat
 G21

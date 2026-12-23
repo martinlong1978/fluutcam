@@ -10,7 +10,8 @@ mixins  = ["fluut/mixin/rotary-a"]
 # Who has run its programs: a controller's interpreter in a test, a tester,
 # or none (#88). The window marks a post with none as untested.
 [tested]
-by = "none"
+by   = "interpreter"
+with = "the g-code parser of the grblHAL simulator"
 
 # A must be marked rotary ($376), or grblHAL scales it by 25.4 in an inch
 # (G20) program. The controller takes A as written, with no wrapping.

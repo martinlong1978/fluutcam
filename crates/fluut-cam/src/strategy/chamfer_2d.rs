@@ -5,6 +5,7 @@
 //! material, so the cone cuts a chamfer of the set width.
 
 use super::contour_2d::{offset_chain, selection_z};
+use crate::blind::{BlindFaces, QueryError};
 use crate::chain::chain_pieces;
 use crate::cutter::profile::Cutter;
 use crate::drive::{curve_pieces, wall_edges};
@@ -118,7 +119,7 @@ impl ToolpathType for Chamfer2d {
             .iter()
             .flat_map(|ch| offset_chain(ch, side_of(c.side, ch.path.closed), o, c.direction))
             .collect();
-        if tip_gouges(input, &paths, z, rt, tol) {
+        if tip_gouges(input, &paths, z, rt, tol)? {
             diags.push(Diagnostic::error(
                 "cam.chamfer_2d.tip_gouge",
                 format!("the tool tip at {d} mm below the edge would touch the model below it"),
@@ -150,7 +151,7 @@ impl ToolpathType for Chamfer2d {
             });
         }
         let curves: Vec<_> = chains.iter().map(|ch| ch.path.clone()).collect();
-        let model = Model::of(input, &p.linking, 0.0, tol);
+        let model = Model::of(input, &p.linking, 0.0, tol)?;
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(top),
@@ -192,13 +193,15 @@ fn tip_gouges(
     z: f64,
     rt: f64,
     tol: f64,
-) -> bool {
+) -> Result<bool, BlindFaces> {
     let r = (rt - tol).max(0.5 * rt).max(1e-3);
     let Some(cutter) = Cutter::flat(2.0 * r) else {
-        return false;
+        return Ok(false);
     };
-    let Some(q) = SurfaceQuery::new(input.geometry, &FaceSets::default(), cutter, 0.0) else {
-        return false;
+    let q = match SurfaceQuery::new(input.geometry, &FaceSets::default(), cutter, 0.0) {
+        Ok(q) => q,
+        Err(QueryError::Cutter) => return Ok(false),
+        Err(QueryError::Blind(b)) => return Err(b),
     };
     for (path, _) in paths {
         input.check();
@@ -210,9 +213,9 @@ fn tip_gouges(
             }
             let pt = path.at(len * k as f64 / n as f64).0;
             if q.drop(pt.x(), pt.y()).is_some_and(|hit| hit.tip > z + tol) {
-                return true;
+                return Ok(true);
             }
         }
     }
-    false
+    Ok(false)
 }

@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/p
-;Layers: fluut/gcode@1.10, fluut/marlin@1.0, test/p@1.0
-;Post hash: sha256:bf4f4830217c05d155b2ed4d11cd0c8b40580c30d3570422bf49c4c154bfc9bd
+;Layers: fluut/gcode@1.11, fluut/marlin@1.0, test/p@1.0
+;Post hash: sha256:aebb98d3272c8e9c8f6b5b10ade3d343a92894dc01fbeb9ea1d10f5db2ae327a
 ;Tool 1 of 3: T1 6 mm flat
 ;First tool
 G21
@@ -23,7 +23,8 @@ G3 X0.001 Y9.913 I5 J0.014 F1200
 G2 X5.001 Y14.913 I5 J0 F1200
 G3 X15 Y14.825 I5 J0 F1200
 G2 X24.999 Y14.738 I5 J0 F1200
-G3 X25 Y14.825 I5 J-0.014 F1200
+G3 X34.999 Y14.695 I5 J0 F1200
+G3 X25 Y14.825 I-5 J0.043 F1200
 G2 X25 Y14.825 I5 J0 F1200
 G1 X25.037 Z-2.469 F1200
 G1 X25.147 Z-2.927 F1200

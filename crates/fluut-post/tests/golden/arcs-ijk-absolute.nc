@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/arcs-absolute)
-(Layers: fluut/gcode@1.10, test/arcs-absolute@1.0)
-(Post hash: sha256:5491a7245108617591c33649a75ad149c3b038d33e59eacbe26043a316b14fd4)
+(Layers: fluut/gcode@1.11, test/arcs-absolute@1.0)
+(Post hash: sha256:d626d7c0743d82baf2d4b1dde9e1d4f99e960fea767c47f0bfcf17cba6cce698)
 G21
 G17 G40 G49 G80 G90 G94
 G90.1
@@ -10,6 +10,7 @@ G90.1
 G54
 (6 mm flat)
 T1 M6
+G43 H1
 S18000 M3
 M8
 (Profile)
@@ -23,7 +24,8 @@ G17 G3 X0.001 Y9.913 I5 J10.014
 G2 X5.001 Y14.913 I5.001 J9.913
 G3 X15 Y14.825 I10.001 J14.913
 G2 X24.999 Y14.738 I20 J14.825
-G3 X25 Y14.825 I29.999 J14.724
+G3 X34.999 Y14.695 I29.999 J14.738
+G3 X25 Y14.825 I29.999 J14.738
 G2 X25 Y14.825 I30 J14.825
 G18 G2 X28 Z-5 I28 K-2
 G19 G3 Y17.825 Z-8 J17.825 K-5
@@ -49,6 +51,7 @@ M9
 M5
 (5 mm drill)
 T2 M6
+G43 H2
 S2500 M3
 M8
 (Holes)
@@ -78,6 +81,7 @@ M9
 M5
 (6 mm flat)
 T1 M6
+G43 H1
 S20000 M3
 M7
 (Finish)

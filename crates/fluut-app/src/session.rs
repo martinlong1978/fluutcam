@@ -1704,7 +1704,7 @@ impl State {
             rotary_clamp: self
                 .session
                 .project_machine()
-                .is_ok_and(|m| m.fields.axis.rotary.iter().any(|a| a.clamp.is_some())),
+                .is_ok_and(|m| m.turning_axis().is_some_and(|a| a.clamp.is_some())),
         }
     }
 

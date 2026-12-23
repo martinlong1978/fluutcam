@@ -9,6 +9,7 @@
 //! at (x, θ) is therefore the vertical S2 drop at (x, 0) on the bodies
 //! turned by θ. Turned query geometries are built once per angle and kept.
 
+use crate::blind::QueryError;
 use crate::cutter::Cutter;
 use crate::geometry::SetupGeometry;
 use crate::monitor::Steps;
@@ -132,6 +133,14 @@ impl Turned {
 /// angles halves the step at most six times ([`FINE`] = 2⁶).
 pub const FINE: usize = 64;
 
+/// `e` on bodies turned by `angle`, with places on the bodies as they were.
+fn turned_back(e: QueryError, angle: f64) -> QueryError {
+    match e {
+        QueryError::Blind(b) => QueryError::Blind(b.moved(&turn_x(-angle))),
+        e => e,
+    }
+}
+
 /// Radial drop queries on turned geometry.
 #[derive(Debug)]
 pub struct Radial<'a> {
@@ -144,7 +153,15 @@ pub struct Radial<'a> {
 }
 
 impl<'a> Radial<'a> {
-    pub fn new(t: &'a Turned, sets: &FaceSets, cutter: Cutter, stl: f64) -> Option<Radial<'a>> {
+    /// # Errors
+    /// As [`SurfaceQuery::new`], with places on the bodies before they are
+    /// turned.
+    pub fn new(
+        t: &'a Turned,
+        sets: &FaceSets,
+        cutter: Cutter,
+        stl: f64,
+    ) -> Result<Radial<'a>, QueryError> {
         Radial::with_steps(t, sets, cutter, stl, None)
     }
 
@@ -155,19 +172,22 @@ impl<'a> Radial<'a> {
         cutter: Cutter,
         stl: f64,
         steps: Option<&Steps>,
-    ) -> Option<Radial<'a>> {
-        let qs = t
+    ) -> Result<Radial<'a>, QueryError> {
+        let qs: Vec<Result<_, QueryError>> = t
             .geoms
             .par_iter()
-            .map(|g| {
-                let q = SurfaceQuery::new(g, sets, cutter, stl);
+            .zip(&t.angles)
+            .map(|(g, &angle)| {
+                let q = SurfaceQuery::new(g, sets, cutter, stl).map_err(|e| turned_back(e, angle));
                 if let Some(s) = steps {
                     s.tick();
                 }
                 q
             })
-            .collect::<Option<_>>()?;
-        Some(Radial {
+            .collect();
+        // Not from the threads: the first error is the same on every run.
+        let qs = qs.into_iter().collect::<Result<_, _>>()?;
+        Ok(Radial {
             qs,
             base: None,
             sets: sets.clone(),
@@ -183,10 +203,16 @@ impl<'a> Radial<'a> {
     }
 
     /// The query at any angle `theta` (radians), built for it alone.
-    /// `None` without a base.
+    /// `None` without a base. Stops the calculation at a face it cannot see
+    /// ([`crate::blind::BlindFaces::raise`]).
     fn query_at(&self, theta: f64) -> Option<SurfaceQuery<'static>> {
         let g = SetupGeometry::transformed(&self.base?.bodies, &turn_x(theta)).ok()?;
-        SurfaceQuery::new(&g, &self.sets, self.cutter, self.stl).map(SurfaceQuery::into_owned)
+        match SurfaceQuery::new(&g, &self.sets, self.cutter, self.stl) {
+            Ok(q) => Some(q.into_owned()),
+            // The cutter was valid for the grid.
+            Err(QueryError::Cutter) => None,
+            Err(QueryError::Blind(b)) => b.moved(&turn_x(-theta)).raise(),
+        }
     }
 
     /// The CL radius at `x` and any angle `theta` (radians); builds the

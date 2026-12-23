@@ -12,4 +12,5 @@ mixins  = ["fluut/mixin/rotary-a"]
 # Who has run its programs: a controller's interpreter in a test, a tester,
 # or none (#88). The window marks a post with none as untested.
 [tested]
-by = "none"
+by   = "interpreter"
+with = "LinuxCNC 2.9.4 rs274"

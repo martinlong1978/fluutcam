@@ -1,9 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/masso)
-(Layers: fluut/gcode@1.10, fluut/masso@1.0)
+(Layers: fluut/gcode@1.11, fluut/masso@1.0)
 (Post hash:)
-(sha256:6817d0cdc8e60134c7e21f0a0044bbcc6e4e5a2a6d4becd8789646b1784f14bd)
+(sha256:acb33b51e1ce1db57965290752631db112bbd7401535e89ddccf37cb898dd516)
 (Tool 1 of 3: T1 6 mm flat)
 (First tool)
 G21

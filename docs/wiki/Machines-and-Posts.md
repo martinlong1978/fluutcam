@@ -351,6 +351,8 @@ The built-in posts never change under you: a project names a post by major versi
 
 **Version 1.9** of `fluut/gcode`, **1.8** of `fluut/grbl` and **1.5** of `fluut/linuxcnc` give each drilling cycle a block of its own ([Drilling cycles and tapping](#drilling-cycles-and-tapping)). `cycles.enabled`, `cycles.supported` and the block `cycle_start` are gone: the blocks `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_tap`, `cycle_ream` and `cycle_bore` say which cycles the controller has. `fluut/linuxcnc` taps. A bore now writes its dwell (`G86 … P0.5`), which was left out before, and a drilling cycle with a dwell that its code cannot write is written as moves.
 
+**Version 1.11** of `fluut/gcode` writes `G43 H` after each tool change with "M6, automatic with a tool table", and after each pause with no Z re-probe, as RS-274/NGC needs. **A program made with an earlier version and one of these settings applies no tool length: post the project again.** It writes no length code with a touch off: your controller or your touch off must set the length.
+
 **Version 1.10** of `fluut/gcode`, **1.9** of `fluut/grbl`, **1.2** of `fluut/linuxcnc-4x` and **1.1** of `fluut/mixin/rotary-a` list the axes in `dialect.axes` ([Rotary axes in a post](#rotary-axes-in-a-post)): `X`, `Y` and `Z` are no longer in `dialect.words`, and a post of yours that gives the whole list there must move them. The unit word in the header comes from the post's unit, `[UNITS]` ([Programs in inches](#programs-in-inches)): `G20` and `G21` are no longer in `dialect.g_codes`. These versions and **1.6** of `fluut/linuxcnc` also say who has run the post ([Untested posts](#untested-posts)). The G-code does not change.
 
 **Version 1.3** of `fluut/linuxcnc-4x`, **1.2** of `fluut/mixin/rotary-a` and **1.1** of `fluut/mixin/rotary-b` and `-c` write rotary cuts in inverse time, `G93` ([The feed of rotary cuts](#the-feed-of-rotary-cuts)). **Post again every rotary program you made with an earlier version, and do not run the old ones**: they can turn the part at the full speed of the axis while the tool cuts.
@@ -503,7 +505,16 @@ In the lines of a post, `[UNITS]` is the unit word: `G21`, or `G20` with `output
 
 A post whose programs nothing and no one has run has the badge **untested** in every list of posts: the list on the **Post** stage, the menus and the command search, and **Default post** in the Machines window. Point at the badge for what it means. `fluut post` prints a note after such a program.
 
-Every built-in post is untested today: the tests check its output against the codes its controller documents, not with the controller itself. Check the program in your controller's simulator, run it above the work first, and please [report how it ran](https://github.com/martinlong1978/fluutcam/issues), good or bad. The badge goes once a run is confirmed.
+Every built-in post is untested on a machine today. The tests check each post's output against the codes its controller documents. For these posts they also run the programs through an interpreter and compare the path it reports with the toolpath:
+
+| Posts | Interpreter |
+|---|---|
+| `fluut/gcode`, `fluut/linuxcnc`, `fluut/linuxcnc-4x` | LinuxCNC's `rs274` |
+| `fluut/pathpilot`, `fluut/pathpilot-4x` | LinuxCNC's `rs274`, which is not PathPilot itself |
+| `fluut/grbl` | Grbl 1.1h's g-code parser |
+| `fluut/grblhal`, `fluut/grblhal-4x` | grblHAL's parser, in its simulator |
+
+For them the note says which interpreter has passed the programs. An interpreter is not a machine: it does not know your controller's settings, its version or your wiring. The other posts have no free interpreter. Check the program in your controller's simulator, run it above the work first, and please [report how it ran](https://github.com/martinlong1978/fluutcam/issues), good or bad. The badge goes once a run is confirmed.
 
 A post of your own says who ran it in its own file. A post that extends it starts untested, because it writes other programs:
 
@@ -513,7 +524,7 @@ by   = "tester"             # "interpreter", "tester" or "none" (the default)
 with = "LinuxCNC 2.9"       # what ran the programs
 ```
 
-`interpreter` is for a post whose output a controller's own interpreter reads in FluutCAM's tests. A statement without `with` counts as none.
+`interpreter` is for a post whose output a controller's own interpreter reads in FluutCAM's tests; such a post keeps the badge, since that is not a run on a machine. A statement without `with` counts as none.
 
 ### Rotary axes in a post
 
@@ -859,7 +870,7 @@ method = "g43_h"     # g43_h, g43_1 or none
 lines = ["G43 H[T]"] # written after each tool change
 ```
 
-- `g43_h`: the controller has a tool table and `G43 H` applies a tool's stored length (LinuxCNC, Mach3, Centroid). This is the default. FluutCAM writes the `tool_length` block right after the tool change, and again at the start of each file of a split program, since its header cancels the offset with `G49`. `fluut/gcode` has no `tool_length` block, so it writes no length code; `fluut/linuxcnc` writes `G43 H1`.
+- `g43_h`: the controller has a tool table and `G43 H` applies a tool's stored length (LinuxCNC, Mach3, Centroid). This is the default. FluutCAM writes the `tool_length` block right after the tool change, and again at the start of each file of a split program, since its header cancels the offset with `G49`. `fluut/gcode` has no `tool_length` block but sets `tool_length.write_g43_h`, so it writes `G43 H1` with "M6, automatic with a tool table" and after a pause with no re-probe; `fluut/linuxcnc` writes `G43 H1` from its block.
 - `g43_1`: the controller has only a dynamic offset, `G43.1` (grbl, FluidNC). FluutCAM writes no length code: it does not write `G43.1` from its own tool library, so you set Z for each tool, or your controller's probing does.
 - `none`: the controller has no length offset (Masso, Marlin, RepRapFirmware). Each new tool is zeroed: one file per tool, a pause with a Z re-probe (always on there), or `M6` with a touch off.
 

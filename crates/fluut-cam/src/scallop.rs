@@ -122,7 +122,7 @@ mod tests {
         let f = b.patch(s, uv);
         let mut body = b.build();
         body.faces[f as usize].same_sense = same_sense;
-        let q = QueryGeometry::new(&body, &BuildOptions::default());
+        let q = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
         face_curvature(&q, f)
     }
 

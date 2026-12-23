@@ -1,12 +1,12 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/line-32)
-(Layers: fluut/gcode@1.10,)
+(Layers: fluut/gcode@1.11,)
 (test/line-32@1.0)
 (Post hash:)
-(sha256:0bd636dc604aa8a8f4438e6)
-(27cc2ec3b229aeb061055a25d60deb)
-(e7319be9d7f)
+(sha256:c7d09d027db0a5e41421b74)
+(8f0d24968845589c5c230cb7fd3566)
+(6be1095a230)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
@@ -25,7 +25,8 @@ G17 G3 X0.001 Y9.913 I5 J0.014
 G2 X5.001 Y14.913 I5 J0
 G3 X15 Y14.825 I5 J0
 G2 X24.999 Y14.738 I5 J0
-G3 X25 Y14.825 I5 J-0.014
+G3 X34.999 Y14.695 I5 J0
+G3 X25 Y14.825 I-5 J0.043
 G2 X25 Y14.825 I5 J0
 G18 G2 X28 Z-5 I3 K0
 G19 G3 Y17.825 Z-8 J3 K0

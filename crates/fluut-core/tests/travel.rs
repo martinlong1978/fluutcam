@@ -365,3 +365,44 @@ fn a_calculation_shows_the_warnings_too() {
     let mut s = Session::open(&project, &[]).unwrap();
     assert_eq!(warnings(s.calculate(&fluut_core::Targets::All)), 1);
 }
+
+/// `flipside` on a machine that lists an axis along Y, centred at machine Z
+/// `other`, before its A axis at Z 0 (#164). The Z travel ends at `top`; the
+/// turn height is 41.321 above A, and the gauge line 100 above the tip.
+fn flipside_two_axes(name: &str, other: f64, top: f64) -> Run {
+    let tool = "overall_length = 60\nholder = { diameter = 20, length = 40 }";
+    let d = flipside_dir(name, "[0, 0, 0]", &format!("z = [-200, {top}]"), "", tool);
+    let path = d.join("machines/router-4x.machine.toml");
+    let m = std::fs::read_to_string(&path).unwrap().replacen(
+        "[[axis.rotary]]",
+        &format!(
+            "[[axis.rotary]]\nname = \"B\"\nparallel_to = \"Y\"\ncentre = [0, 0, {other}]\n\n\
+             [[axis.rotary]]"
+        ),
+        1,
+    );
+    std::fs::write(&path, m).unwrap();
+    post(&d, "flipside.fluut", "shop/linuxcnc-4x")
+}
+
+#[test]
+fn the_turn_is_checked_about_the_axis_that_turns_the_part() {
+    // From A the travel ends 80 above: too little for the spindle. From the
+    // other axis it would be 180.
+    let r = flipside_two_axes("turn-passed", -100.0, 80.0);
+    assert!(r.posted.is_none(), "{:#?}", r.found);
+    let d = r
+        .found
+        .iter()
+        .find(|d| d.code == "setup.clearance.index_travel")
+        .unwrap_or_else(|| panic!("{:#?}", r.found));
+    assert!(d.message.contains("ends at Z 80.000"), "{}", d.message);
+    assert!(!d.message.contains("  "), "{}", d.message);
+}
+
+#[test]
+fn an_axis_that_does_not_turn_the_part_does_not_stop_the_turn() {
+    // From A there is room, 150; from the other axis there would be 50.
+    let r = flipside_two_axes("turn-refused", 100.0, 150.0);
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+}

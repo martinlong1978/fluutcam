@@ -428,3 +428,99 @@ fn a_child_setup_is_simulated_from_its_parent_stock() {
     );
     assert!(s.graph().changed(&g0).contains(&child));
 }
+
+/// The reference project `name` with `from` in its STEP file changed to `with`,
+/// in the folder `to`.
+fn edited(name: &str, to: &str, (from, with): (&str, &str)) -> Session {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../fluut-cli/tests/projects")
+        .join(name);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(to);
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in ["tools", "machines", "posts"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+        for e in std::fs::read_dir(src.join(sub)).into_iter().flatten() {
+            let e = e.unwrap();
+            std::fs::copy(e.path(), dir.join(sub).join(e.file_name())).unwrap();
+        }
+    }
+    let project = format!("{name}.fluut");
+    std::fs::copy(src.join(&project), dir.join(&project)).unwrap();
+    let step = format!("{name}.step");
+    let text = std::fs::read_to_string(src.join(&step)).unwrap();
+    assert!(text.contains(from), "{step}: {from}");
+    std::fs::write(dir.join(&step), text.replace(from, with)).unwrap();
+    Session::open(&dir.join(project), &[]).unwrap()
+}
+
+/// The errors that say the simulation cannot see a face.
+fn blind(r: &fluut_core::SimResult) -> Vec<&fluut_core::SimNote> {
+    let of = |n: &&fluut_core::SimNote| n.diagnostic.code == "sim.part.face_unusable";
+    let notes: Vec<_> = r.notes.iter().filter(of).collect();
+    for n in &notes {
+        assert!(n.diagnostic.is_error());
+        assert!(r.diagnostics.contains(&n.diagnostic));
+    }
+    notes
+}
+
+/// The simulation compares the stock with the faces of the part. Where it
+/// cannot see one it says so with an error: it was clean before, whatever the
+/// tools cut there (#165).
+#[test]
+fn a_face_the_simulation_cannot_see_is_an_error() {
+    let quiet = &fluut_core::fluut_sim::Quiet;
+    let mut s = block();
+    s.calculate(&Targets::All);
+    assert!(blind(&s.simulate("s1", &coarse(), quiet).unwrap()).is_empty());
+
+    // One edge of an outside wall is gone from the model.
+    let open = ("(#48,#56,#62,#63)", "(#48,#56,#62)");
+    let mut s = edited("block", "sim-blind", open);
+    // The pockets leave that wall out; the toolpath along it stops.
+    for t in ["t1", "t2"] {
+        let wall = fluut_model::params::Sel::Face("f-494.1".into());
+        set(
+            &mut s,
+            t,
+            "geometry.excluded_faces",
+            PValue::Selection(vec![wall]),
+        );
+    }
+    let rep = s.calculate(&Targets::All);
+    assert_eq!(rep.iter().filter(|r| r.stats.is_none()).count(), 1);
+    for r in rep {
+        let e: Vec<_> = r.diagnostics.iter().filter(|d| d.is_error()).collect();
+        assert_eq!(e.len(), usize::from(r.stats.is_none()), "{e:?}");
+        for e in e {
+            assert_eq!(e.code, "cam.geometry.face_open");
+            assert!(e.message.contains("`f-494.1`"), "{}", e.message);
+            s.project.toolpath_mut(&r.toolpath).unwrap().enabled = Some(false);
+        }
+    }
+    let r = s.simulate("s1", &coarse(), quiet).unwrap();
+    let n = blind(&r);
+    assert_eq!(n.len(), 1, "{:?}", r.diagnostics);
+    let m = &n[0].diagnostic.message;
+    assert!(m.contains("face `f-494.1` at ("), "{m}");
+    assert!(n[0].place.is_some());
+}
+
+/// The same for a part that turns under the tool.
+#[test]
+fn a_turned_face_the_simulation_cannot_see_is_an_error() {
+    let quiet = &fluut_core::fluut_sim::Quiet;
+    // One edge of a side of the square part of the shaft is gone.
+    let open = ("(#98,#106,#114,#120)", "(#98,#106,#114)");
+    let mut s = edited("shaft", "sim-blind-turned", open);
+    let rep = s.calculate(&Targets::All);
+    let stopped = rep.iter().filter(|r| r.stats.is_none()).count();
+    assert_eq!(stopped, 4, "{rep:?}");
+    for t in ["t1", "t2", "t3", "t4"] {
+        s.project.toolpath_mut(t).unwrap().enabled = Some(false);
+    }
+    let r = s.simulate("s1", &coarse(), quiet).unwrap();
+    let n = blind(&r);
+    assert_eq!(n.len(), 1, "{:?}", r.diagnostics);
+    assert!(n[0].diagnostic.message.contains("face `f-354.3` at ("));
+}

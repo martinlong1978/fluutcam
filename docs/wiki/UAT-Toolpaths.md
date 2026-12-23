@@ -840,3 +840,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Add a **Horizontal** toolpath with the same tool. Calculate.
 - **Expected:** Steps 1 and 2 give the error `cam.geometry.face_open` and no path. The message gives the place of the gap, at the foot of the boss. In step 3 the toolpath has the warning `cam.horizontal.flat_open` with the same place, and no pass on that flat; other flats are cut.
 - [ ] Pass
+
+### UAT-TP-93 A damaged face stops the toolpaths and is an error in the simulation
+- **Preconditions:** A copy of the `block` reference project (`crates/fluut-cli/tests/projects/block`). In the copy, open `block.step` in a text editor, find the line that starts with `#64=EDGE_LOOP` and delete `,#63` from it. One side of the block now has only three of its four edges.
+- **Steps:**
+  1. Open the project and calculate all toolpaths.
+  2. Add a **Parallel** toolpath with the 6 mm flat tool. Calculate it.
+  3. In "Pocket" and "Pocket floor raster", add the damaged side to **Excluded faces**: it is the face that the message of step 1 names. Calculate them. Turn the other toolpaths off and simulate the Setup.
+  4. Open the project as it was before you changed it, calculate all toolpaths and simulate the Setup.
+- **Expected:** In steps 1 and 2 every toolpath stops with the error `cam.geometry.face_open`. The message names the face `f-494.1` and gives a place at a corner of the block. In step 3 the two pockets are calculated and have the warning `cam.geometry.face_unchecked` with the same face and place. The simulation has the error `sim.part.face_unusable`, which names the face too; a click on it goes to the place. In step 4 there is none of these messages.
+- [ ] Pass

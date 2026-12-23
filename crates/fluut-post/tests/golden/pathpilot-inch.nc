@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/pathpilot-inch)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.7, fluut/pathpilot@1.0, fluut/mixin/inch@1.0, test/pathpilot-inch@1.0)
-(Post hash: sha256:deae879ea89a4a985e1bd1e3cce2e7fc4b35bce2ca15683eacf68d59f27d4dec)
+(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/pathpilot@1.0, fluut/mixin/inch@1.0, test/pathpilot-inch@1.0)
+(Post hash: sha256:271115eedf0a6826c6dd9511b715f41d8cda178061b3f89a3238ca8f1cf72177)
 G20
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.000394
@@ -26,7 +26,8 @@ G17 G3 X0 Y0.3903 I0.1969 J-0.0017
 G2 X0.1969 Y0.5871 I0.1969 J-0.0001
 G3 X0.5906 Y0.5837 I0.1969 J0
 G2 X0.9842 Y0.5802 I0.1968 J0
-G3 X0.9843 Y0.5837 I0.1968 J-0.0039
+G3 X1.37792 Y0.57853 I0.19686 J0.00004
+G3 X0.9843 Y0.5837 I-0.1968 J0.0017
 G2 X0.9843 Y0.5837 I0.1968 J0
 G18 G2 X1.1024 Z-0.1969 I0.1181 K-0.0001
 G19 G3 Y0.7018 Z-0.315 J0.1181 K0

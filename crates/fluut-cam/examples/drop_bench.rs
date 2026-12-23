@@ -124,7 +124,7 @@ fn report(label: &str, runs: &[Run]) {
 
 fn measure(name: &str, body: &BrepBody, cols: usize, rows: usize) {
     let t = Instant::now();
-    let g = QueryGeometry::new(body, &BuildOptions::default());
+    let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
     println!(
         "{name}: {} faces, {} primitives, build {:.2} s",
         body.faces.len(),
@@ -163,7 +163,7 @@ fn verify(name: &str, body: &BrepBody, n: usize) {
     {
         return;
     }
-    let g = QueryGeometry::new(body, &BuildOptions::default());
+    let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
     let b = body_box(body);
     println!("{name}: misses against the full scan, {n} points per tool");
     for (label, c) in [
@@ -260,7 +260,7 @@ fn check_reference(name: &str, body: &BrepBody, n: usize, seed: u64) -> [usize; 
     {
         return [0; 3];
     }
-    let g = QueryGeometry::new(body, &BuildOptions::default());
+    let g = QueryGeometry::new(body, &BuildOptions::default()).unwrap();
     let b = body_box(body).expand(3.0);
     let dens = Density {
         face: std::env::var("REFERENCE_DENSITY")

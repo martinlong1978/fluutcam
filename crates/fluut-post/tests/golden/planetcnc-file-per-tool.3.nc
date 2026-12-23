@@ -1,9 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/planetcnc)
-(Layers: fluut/gcode@1.10, fluut/planetcnc@1.0)
+(Layers: fluut/gcode@1.11, fluut/planetcnc@1.0)
 (Post hash:)
-(sha256:7ea9aae21d2034e96cdac455afa9dc00d292f3578aa03fa4763eda2eb8794498)
+(sha256:43ab8fd73d68d3500b85885b544f12432af65f74eb73e8a722f7c6ddafd2b1ea)
 (Tool 3 of 3: T1 6 mm flat)
 (Follows T2: 5 mm drill)
 G21

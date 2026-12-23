@@ -34,8 +34,11 @@ pub struct PostChoice {
     pub work_offsets: WorkOffsets,
     /// The rotary axes the post writes (#88).
     pub rotary: Vec<RotaryLetter>,
-    /// Nothing and no one has run its programs: the lists mark it (#88).
+    /// No one has run its programs on a machine: the lists mark it (#88).
     pub untested: bool,
+    /// What has read its programs in a test, where only an interpreter has
+    /// (#130).
+    pub interpreted: Option<String>,
     /// The options the post declares, by name: the Machines window builds
     /// its form from them (#111).
     pub options: BTreeMap<String, PostOption>,
@@ -106,14 +109,15 @@ pub fn choice(store: &MemStore, r: &DefRef) -> Result<PostChoice, String> {
     let def = store.lookup(r).map_err(|e| e.to_string())?;
     let major = def.version.major;
     // A statement that cannot be read is no claim.
-    let untested = Tested::of(&def).unwrap_or_default().is_untested();
+    let tested = Tested::of(&def).unwrap_or_default();
     let resolved = resolve_post(store, r, None).map_err(|e| e.to_string())?;
     let loaded = Post::load(&resolved).map_err(|e| e.to_string())?;
     let p = loaded.post;
     let rotary = RotaryLetter::ALL.into_iter().filter(|l| p.turns(*l));
     Ok(PostChoice {
         rotary: rotary.collect(),
-        untested,
+        untested: !tested.run_on_a_machine(),
+        interpreted: tested.interpreted().map(str::to_owned),
         id: r.id.clone(),
         major,
         extension: p.output.extension,
@@ -135,7 +139,8 @@ fn from_store<'a>(store: &MemStore, ids: impl Iterator<Item = &'a str>) -> Vec<P
     v
 }
 
-/// The badge of a post no one has run, for the lists of posts (#88);
+/// The badge of a post no one has run on a machine, for the lists of posts
+/// (#88);
 /// `None` for a tested post and for one `posts` does not know.
 pub fn badge(posts: &[PostChoice], reference: &str) -> Option<String> {
     find(posts, reference)?
@@ -146,7 +151,20 @@ pub fn badge(posts: &[PostChoice], reference: &str) -> Option<String> {
 /// What the badge means, and the request for a report.
 pub fn untested_note(posts: &[PostChoice], reference: &str) -> Option<String> {
     let p = find(posts, reference).filter(|p| p.untested)?;
-    Some(tr_args("post-untested-note", &[("post", &p.id)]))
+    Some(match &p.interpreted {
+        Some(with) => tr_args("post-interpreted-note", &[("post", &p.id), ("with", with)]),
+        None => tr_args("post-untested-note", &[("post", &p.id)]),
+    })
+}
+
+/// The line the Machines window shows below such a post.
+pub fn untested_short(posts: &[PostChoice], reference: &str) -> Option<String> {
+    let p = find(posts, reference).filter(|p| p.untested)?;
+    let key = match p.interpreted {
+        Some(_) => "post-interpreted-short",
+        None => "post-untested-short",
+    };
+    Some(tr_args(key, &[("post", &p.id)]))
 }
 
 fn find<'a>(posts: &'a [PostChoice], reference: &str) -> Option<&'a PostChoice> {

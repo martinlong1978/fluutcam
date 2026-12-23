@@ -14,7 +14,7 @@ use std::time::Instant;
 fn main() {
     for free in [false, true] {
         let body = tiled(25, free);
-        let g = QueryGeometry::new(&body, &BuildOptions::default());
+        let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
         let c = Cutter::ball(6.0).unwrap();
         let mut rng = Lcg(3);
         let mut t_kind = [0.0f64; 5];

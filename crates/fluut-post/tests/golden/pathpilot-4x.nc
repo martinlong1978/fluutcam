@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/pathpilot-4x)
-(Layers: fluut/gcode@1.10, fluut/linuxcnc@1.7, fluut/pathpilot@1.0, fluut/mixin/rotary-a@1.2, fluut/pathpilot-4x@1.0)
-(Post hash: sha256:b91eedb8e62cc29809edb8044e37a56b23b305388b4b638773e1f0c6fe81c1d5)
+(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/pathpilot@1.0, fluut/mixin/rotary-a@1.2, fluut/pathpilot-4x@1.0)
+(Post hash: sha256:dcb024c40494bb2426115a83b5850730d167aefb0813223c240a9b3ef2c5abb5)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.000394
@@ -25,7 +25,8 @@ G17 G3 X0.001 Y9.913 I5 J0.014
 G2 X5.001 Y14.913 I5 J0
 G3 X15 Y14.825 I5 J0
 G2 X24.999 Y14.738 I5 J0
-G3 X25 Y14.825 I5 J-0.014
+G3 X34.999 Y14.695 I5 J0
+G3 X25 Y14.825 I-5 J0.043
 G2 X25 Y14.825 I5 J0
 G18 G2 X28 Z-5 I3 K0
 G19 G3 Y17.825 Z-8 J3 K0

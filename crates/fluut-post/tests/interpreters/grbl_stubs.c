@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ *
+ * The parts of Grbl that move or read hardware, which the harness has none
+ * of. No header is read here on purpose: each function only has to exist and
+ * answer "nothing" (0).
+ */
+#define NOTHING(name) long name(void) { return 0; }
+
+NOTHING(coolant_get_state)
+NOTHING(coolant_set_state)
+NOTHING(coolant_stop)
+NOTHING(coolant_sync)
+NOTHING(jog_execute)
+NOTHING(limits_disable)
+NOTHING(limits_get_state)
+NOTHING(limits_go_home)
+NOTHING(limits_init)
+NOTHING(limits_soft_check)
+NOTHING(plan_check_full_buffer)
+NOTHING(plan_cycle_reinitialize)
+NOTHING(plan_get_current_block)
+NOTHING(plan_reset)
+NOTHING(plan_sync_position)
+NOTHING(plan_update_velocity_profile_parameters)
+NOTHING(probe_configure_invert_mask)
+NOTHING(probe_get_state)
+NOTHING(report_alarm_message)
+NOTHING(report_probe_parameters)
+NOTHING(report_realtime_status)
+NOTHING(spindle_set_state)
+NOTHING(spindle_stop)
+NOTHING(spindle_sync)
+NOTHING(st_go_idle)
+NOTHING(st_prep_buffer)
+NOTHING(st_reset)
+NOTHING(st_update_plan_block_parameters)
+NOTHING(st_wake_up)
+NOTHING(system_check_safety_door_ajar)
+NOTHING(system_clear_exec_accessory_overrides)
+NOTHING(system_clear_exec_alarm)
+NOTHING(system_clear_exec_motion_overrides)
+NOTHING(system_clear_exec_state_flag)
+NOTHING(system_convert_array_steps_to_mpos)
+NOTHING(system_execute_line)
+NOTHING(system_execute_startup)
+NOTHING(system_flag_wco_change)
+NOTHING(system_set_exec_accessory_override_flag)
+NOTHING(system_set_exec_alarm)
