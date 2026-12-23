@@ -109,11 +109,12 @@ jobs:
           apt-get install -y --no-install-recommends /tmp/linuxcnc-uspace.deb
       - name: Build the Grbl and grblHAL checkers
         run: sh crates/fluut-post/tests/interpreters/build.sh /tmp/interpreters
-      - name: Debug the grblHAL crash (temporary)
+      - name: Read what grblHAL does at M1 and M6 (temporary)
         run: |
-          apt-get install -y --no-install-recommends gdb >/dev/null
-          printf 'G21\nT1 M6\nM0 (x)\nS1000 M3\nG0 X1\nM30\n' > /tmp/m6.nc
-          gdb -batch -ex run -ex bt --args /tmp/interpreters/grblhal-check-3 /tmp/m6.nc || true
+          f=/tmp/interpreters/sim/src/grbl/gcode.c
+          sed -n '1884,1898p' $f
+          grep -n 'ToolChange\|M6\|tool_change\|tool\.change\|tool\.select' $f | head -40
+          n=$(grep -n 'EXEC_TOOL_CHANGE' $f | head -1 | cut -d: -f1); sed -n "$((n-45)),$((n+3))p" $f
       - name: Run the posted programs
         env:
           FLUUT_RS274: /usr/bin/rs274

@@ -543,7 +543,7 @@ fn rs274_refuses_broken_programs() {
             ("a low rapid", "G0 X30 Y0\n", "G0 Z-2\nG0 X30 Y0\n"),
             ("a cut left out", "G1 Y10\n", ""),
             ("the compensation on the other side", "G41 D1", "G42 D1"),
-            ("a spindle left on", "M5\nM30", "M30\n"),
+            ("a dwell left out", "G4 P2\n", ""),
         ],
     );
 }
@@ -568,7 +568,7 @@ fn grbl_refuses_broken_programs() {
             ("inches for mm", "G21", "G20"),
             ("a wrong feed", "F1200", "F1220"),
             ("the spindle backwards", "M3", "M4"),
-            ("no pause at the tool change", "M0 (Change", "(Change"),
+            ("the spindle left on at the tool change", "M5\n", ""),
             ("a cut left out", "G1 Y10\n", ""),
         ],
     );
