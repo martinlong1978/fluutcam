@@ -343,6 +343,51 @@ fn places(s: &Segment) -> Vec<AxisPos> {
     out
 }
 
+/// A lead is kept out of the part, not out of a fixture: one that reaches
+/// into a clamp beside the cut stays as it is and is always reported.
+#[test]
+fn a_lead_into_a_clamp_is_kept_and_reported() {
+    let s = sample("block");
+    let result = s.result("t3").unwrap();
+    let t = s.project.toolpath("t3").unwrap().1;
+    let a = crate::sim::assembly(s.tools.get(t.tool_ref()).unwrap()).unwrap();
+    let parts = parts(&a);
+    let of = |r: &ToolpathResult, kinds: &[Motion]| -> Vec<Segment> {
+        r.segments()
+            .filter(|s| s.motion().is_some_and(|m| kinds.contains(&m.motion)))
+            .cloned()
+            .collect()
+    };
+    let leads = [Motion::LeadIn, Motion::LeadOut];
+    let mut tried = 0;
+    for lead in of(&result, &leads) {
+        // A pin that the outer end of the lead goes into.
+        for end in [lead.start().unwrap(), lead.end().unwrap()] {
+            for turn in 0..8 {
+                let (sn, cs) = libm::sincos(f64::from(turn) * std::f64::consts::FRAC_PI_4);
+                let c = [end.xyz.x() + 2.5 * cs, end.xyz.y() + 2.5 * sn];
+                let z = end.xyz.z();
+                let pin = still(
+                    [c[0] - 0.1, c[1] - 0.1, z - 5.0],
+                    [c[0] + 0.1, c[1] + 0.1, z + 1.0],
+                );
+                let shapes = [pin];
+                let hit = |s: &Segment| places(s).iter().any(|p| inside(&shapes, &parts, p, false));
+                let cuts = of(&result, &[Motion::Cut, Motion::Ramp, Motion::Plunge]);
+                if !hit(&lead) || cuts.iter().any(hit) {
+                    continue;
+                }
+                tried += 1;
+                let new = clear(&shapes).apply(&result).unwrap();
+                let r = new.as_ref().unwrap_or(&result);
+                assert_eq!(of(r, &leads), of(&result, &leads));
+                assert!(finding(&shapes, r, &a, false).is_some(), "{lead:?}");
+            }
+        }
+    }
+    assert!(tried > 0);
+}
+
 /// The moves between cuts of every toolpath type never go into a random
 /// fixture, and a cut that goes into one is always found. The samples hold
 /// all types; `flipside` is indexed and `shaft` rotary.
