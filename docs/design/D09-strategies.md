@@ -90,7 +90,7 @@ depths: layout(top, bottom, Δz) when multiple depths; finishing passes: offsets
 tabs: intervals along the path (positions as curve parameters, from param or evenly spaced);
       within a tab interval, below tab height, the path rises to tab top:
       z(t) = max(level z, tab_top) inside, with ramps at tab_angle at both ends; tab ends exact
-leads: from linking group (D08 §8.3)
+leads: from linking group (D08 §8.3): as far from every chain as the pass, off the model and the tabs
 ```
 
 Open curves are machined end to end; closed curves start at the point nearest the previous end
@@ -197,12 +197,15 @@ of the machining tolerance beyond the sections, the sections are used as they ar
 as a cylinder of radius R from its tip up, which is on the safe side for ball and bull nose tools.
 What lies under an overhang is left: a 3-axis tool cannot reach it.
 
+**Leads** stay in the area of M(z) that is being cleared (D08 §8.3, #132), so they keep out of the same
+forbidden region as the passes: walls, stock to leave, check faces and what hangs over the level.
+
 ### 4.2 `optimised_load_3d` (roughing)
 
 As `pocket_3d`, but each level is cleared with the `optimised_load_2d` algorithm (§2.3). "Fine
 step-down" adds intermediate levels between main levels that only clear the stepped material left
 on shallow areas (where `stock_in.remaining(z)` differs from the part section by more than the
-fine step).
+fine step). Its leads stay in what the passes before them cleared, too.
 
 ### 4.3 `parallel`
 

@@ -7,6 +7,7 @@ use super::contour_2d::{offset_open, selection_z};
 use crate::chain::chain_pieces;
 use crate::drive::{curve_pieces, curve_points};
 use crate::layout::levels;
+use crate::leads::Model;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
@@ -119,7 +120,7 @@ impl ToolpathType for Trace {
             if t.direction == TraceDirection::Reversed {
                 v = v
                     .into_iter()
-                    .map(|(p, turn)| (p.reversed(), flip(turn)))
+                    .map(|(p, turn)| (p.reversed(), turn.other()))
                     .collect();
             }
             per_chain.push(v);
@@ -139,7 +140,7 @@ impl ToolpathType for Trace {
                         path = path.rotated(path.closest(q).0, 1e-9);
                     } else if path.end().distance(q) < path.start().distance(q) {
                         path = path.reversed();
-                        turn = flip(turn);
+                        turn = turn.other();
                     }
                 }
                 prev_end = Some(path.end());
@@ -188,6 +189,7 @@ impl ToolpathType for Trace {
             .iter()
             .flat_map(|c| c.profile.iter().map(|z| z.1).chain([c.z]))
             .fold(h.top, f64::max);
+        let model = Model::of(input, &p.linking, 0.0, tol);
         let cx = LinkCx {
             heights: h,
             material_top: input.env.stock_top.max(top_z),
@@ -195,6 +197,9 @@ impl ToolpathType for Trace {
             tool_diameter: input.tool.diameter,
             tol,
             safe: &[],
+            curves: &[],
+            model: model.as_ref(),
+            offset_by: None,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
@@ -210,13 +215,6 @@ impl ToolpathType for Trace {
             result,
             diagnostics: tag(diags, tp),
         })
-    }
-}
-
-fn flip(t: Turn) -> Turn {
-    match t {
-        Turn::Left => Turn::Right,
-        Turn::Right => Turn::Left,
     }
 }
 

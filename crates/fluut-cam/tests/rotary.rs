@@ -331,6 +331,33 @@ fn rough_helix_ramp_or_fallback() {
     assert_no_gouge(&r, "f6");
 }
 
+/// The rotary types make no leads yet, whatever the settings ask for (D15b
+/// §6): nothing that would need a check against the part.
+#[test]
+fn lead_settings_change_nothing() {
+    for (kind, passes) in [
+        (
+            "rotary_rough",
+            "[passes]\nradial_step_down = 3\nstepover_x = 3\n",
+        ),
+        ("rotary_around_a", "[passes]\nstepover_x = 3\n"),
+        ("rotary_spiral", "[passes]\nadvance = 3\n"),
+        ("rotary_along_x", "[passes]\nstepover_deg = 20\n"),
+    ] {
+        let plain = run(&tp(kind, "f6", passes));
+        let r = run(&tp(
+            kind,
+            "f6",
+            &format!(
+                "{passes}[linking]\n\
+                 lead_in = {{ kind = \"arc\", radius = 5, length = 3 }}\n\
+                 lead_out = {{ kind = \"linear\", length = 8 }}\n"
+            ),
+        ));
+        assert_eq!(r.result, plain.result, "{kind}");
+    }
+}
+
 #[test]
 fn moving_the_part_along_x_moves_the_path() {
     let kinds = [

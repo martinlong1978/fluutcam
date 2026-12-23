@@ -4,9 +4,8 @@
 //! bosses, with an even pitch that ends exactly at the bottom.
 
 use crate::holes::{find, shortest_order};
-use crate::link::{
-    LinkCx, StockFloor, Turn, lead_in_path, lead_out_path, link_height, rapid_floor_at,
-};
+use crate::leads::{Fitted, Joint, Model, Room};
+use crate::link::{LinkCx, StockFloor, Turn, link_height, rapid_floor_at, report_leads};
 use crate::moves::{Mv, Out, finish};
 use crate::path2::Path2;
 use crate::region::{Region2, Seg2};
@@ -110,6 +109,55 @@ impl ToolpathType for Bore {
             &cyls.iter().map(|c| c.centre).collect::<Vec<_>>(),
             Point2::new(0.0, 0.0),
         );
+        // What leads must keep off: the edges of the bosses, and the part.
+        let rims: Vec<Path2> = cyls
+            .iter()
+            .filter(|c| c.boss)
+            .map(|c| {
+                let rim = Region2::circle(c.centre.x(), c.centre.y(), c.radius);
+                Path2::from_loop(&rim.loops[0])
+            })
+            .collect();
+        let model = Model::of(input, &p.linking, stl, tol);
+        let (mut changed, mut dropped) = (0, 0);
+        // The lead of `kind` into or out of `path` at `z`: the half circle
+        // `hole` from or to the centre of a hole as it is or not at all, or
+        // round a boss as `Joint::fit` finds.
+        let mut fit = |path: &Path2, side: Turn, z: f64, hole: Option<Path2>, into: bool| {
+            let joint = Joint {
+                path,
+                side,
+                z,
+                room: match hole {
+                    Some(_) => Room::Free,
+                    None => Room::Off {
+                        curves: &rims,
+                        by: r + stl,
+                    },
+                },
+                cleared: None,
+                tabs: &[],
+                model: model.as_ref(),
+                offset_by: None,
+                tol,
+            };
+            let lead = if into {
+                &p.linking.lead_in
+            } else {
+                &p.linking.lead_out
+            };
+            let f = match hole {
+                _ if lead.kind == LeadKind::None => Fitted::default(),
+                Some(l) => joint.fit_as_is(l, into),
+                None => joint.fit(lead, into),
+            };
+            match f.path {
+                Some(_) if f.changed => changed += 1,
+                None if f.changed => dropped += 1,
+                _ => {}
+            }
+            f.path
+        };
         let mut out = Out::new(tol);
         let h0 = prep.heights;
         // Steps: the holes.
@@ -129,6 +177,9 @@ impl ToolpathType for Bore {
                 tool_diameter: input.tool.diameter,
                 tol,
                 safe: &[],
+                curves: &[],
+                model: None,
+                offset_by: None,
                 monitor: input.monitor,
             };
             let bottom = h.bottom + p.passes.stock_to_leave_axial;
@@ -150,15 +201,11 @@ impl ToolpathType for Bore {
             };
             // Lead-in: from the hole centre (a half circle onto the helix),
             // or from outside the boss (D15b §2.6).
-            let lead_in: Option<Path2> = match (p.linking.lead_in.kind, c.boss) {
-                (LeadKind::None, _) => None,
-                (_, false) => Some(Path2::open(vec![Seg2 {
-                    a: cen,
-                    b: s,
-                    bulge: if ccw { 1.0 } else { -1.0 },
-                }])),
-                (_, true) => lead_in_path(&circle(rh), side, &p.linking.lead_in),
+            let half = |a: Point2, b: Point2| {
+                let bulge = if ccw { 1.0 } else { -1.0 };
+                (!c.boss).then(|| Path2::open(vec![Seg2 { a, b, bulge }]))
             };
+            let lead_in = fit(&circle(rh), side, h.top, half(cen, s), true);
             let entry = lead_in.as_ref().map_or(s, Path2::start);
             // Approach.
             match out.cur() {
@@ -213,15 +260,7 @@ impl ToolpathType for Bore {
             }
             // Lead-out: back to the centre (hole) or out (boss).
             let e = cen + fluut_geom::Vec2::new(last, 0.0);
-            let lead_out: Option<Path2> = match (p.linking.lead_out.kind, c.boss) {
-                (LeadKind::None, _) => None,
-                (_, false) => Some(Path2::open(vec![Seg2 {
-                    a: e,
-                    b: cen,
-                    bulge: if ccw { 1.0 } else { -1.0 },
-                }])),
-                (_, true) => lead_out_path(&circle(last), side, &p.linking.lead_out),
-            };
+            let lead_out = fit(&circle(last), side, bottom, half(e, cen), false);
             if let Some(lo) = &lead_out {
                 out.path(lo, Mv::LeadOut);
             }
@@ -233,6 +272,7 @@ impl ToolpathType for Bore {
                 out.pass(PassKind::Retract, None);
             }
         }
+        report_leads(changed, dropped, false, &mut diags);
         let passes = finish(out.passes, p.passes.output_arcs, None, tol);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {

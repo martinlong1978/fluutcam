@@ -12,6 +12,7 @@ use crate::chain::chain_pieces;
 use crate::cutter::{BuildOptions, Cutter, QueryGeometry};
 use crate::drive::{curve_pieces, faces, nest};
 use crate::geometry::{BodyGeom, face_z_range};
+use crate::leads::drop_spacing;
 use crate::link::{StockFloor, stock_rapid_floor};
 use crate::monitor::{Share, Steps, check};
 use crate::moves::{Mv, Out};
@@ -37,7 +38,7 @@ use std::f64::consts::FRAC_PI_2;
 pub const CUTOFF: f64 = 1e-7;
 /// A tip this far above `top` counts as above it, mm.
 pub const ABOVE_TOP: f64 = 1e-6;
-/// Samples per lead for the gouge check.
+/// Fewest samples per piece of a lead for the gouge check.
 const LEAD_SAMPLES: usize = 32;
 
 /// A drive face: body, face index, id.
@@ -1281,7 +1282,8 @@ impl Linker<'_> {
     /// Whether any point of the lead is below the drop by more than the
     /// tolerance.
     fn gouges(&self, l: &Lead3) -> bool {
-        l.points(LEAD_SAMPLES).iter().any(|p| {
+        let step = drop_spacing(self.pl.q.radius(), self.pl.tol);
+        l.points(step).iter().any(|p| {
             self.pl
                 .q
                 .drop(p.x(), p.y())
@@ -1321,18 +1323,22 @@ impl Lead3 {
         }
     }
 
-    /// `k` points along each piece, ends included.
-    fn points(&self, k: usize) -> Vec<Point3> {
+    /// Points along each piece no more than `step` apart, and at least
+    /// [`LEAD_SAMPLES`], ends included.
+    fn points(&self, step: f64) -> Vec<Point3> {
+        let count = |len: f64| ((len / step).ceil() as usize).max(LEAD_SAMPLES);
         let mut out = vec![self.start];
         let mut a = self.start;
         for p in &self.pieces {
             match *p {
                 Piece::Line(b) => {
+                    let k = count(a.distance(b));
                     out.extend((1..=k).map(|i| a.lerp(b, i as f64 / k as f64)));
                     a = b;
                 }
                 Piece::Arc(b, (c, n, sw)) => {
                     let r0 = a - c;
+                    let k = count(r0.length() * sw.abs());
                     let w = n.get().cross(r0);
                     for i in 1..=k {
                         let (s, co) = libm::sincos(sw * i as f64 / k as f64);

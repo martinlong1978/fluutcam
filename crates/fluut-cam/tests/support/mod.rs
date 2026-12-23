@@ -2,6 +2,7 @@
 
 //! Test support shared by the integration tests.
 
+pub mod blocks;
 pub mod cam;
 pub mod finish;
 pub mod step;

@@ -189,6 +189,9 @@ impl ToolpathType for Horizontal {
             tool_diameter: tool.diameter,
             tol,
             safe: &safe,
+            curves: &[],
+            model: None,
+            offset_by: None,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);

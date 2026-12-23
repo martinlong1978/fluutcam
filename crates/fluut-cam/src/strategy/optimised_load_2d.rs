@@ -9,7 +9,7 @@ use super::contour_2d::selection_z;
 use crate::chain::chain_pieces;
 use crate::drive::{areas, curve_pieces, floor_regions, nest};
 use crate::layout::levels;
-use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
+use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::optimised_load::{self, Cleared, Params};
 use crate::path2::Path2;
@@ -32,6 +32,9 @@ pub(crate) struct AreaPlan {
     pub entry: Option<(Path2, usize)>,
     pub passes: Vec<(Path2, usize)>,
     pub finish: Vec<(Path2, usize)>,
+    /// The whole area, which the leads stay in: the regions above are what
+    /// is cleared before each cut.
+    pub whole: usize,
 }
 
 impl ToolpathType for OptimisedLoad2d {
@@ -226,6 +229,7 @@ impl ToolpathType for OptimisedLoad2d {
             if let Some((path, s)) = &plan.entry {
                 cuts.push(Cut {
                     area: Some(*s),
+                    lead_room: LeadRoom::Cleared(plan.whole),
                     ..Cut::flat(path.clone(), z, turn, ramp_from)
                 });
             }
@@ -234,6 +238,7 @@ impl ToolpathType for OptimisedLoad2d {
             for (path, s) in &plan.passes {
                 cuts.push(Cut {
                     area: Some(*s),
+                    lead_room: LeadRoom::Cleared(plan.whole),
                     ..Cut::flat(path.clone(), z, turn, z)
                 });
             }
@@ -245,6 +250,7 @@ impl ToolpathType for OptimisedLoad2d {
                 prev_end = Some(path.end());
                 cuts.push(Cut {
                     area: Some(*s),
+                    lead_room: LeadRoom::Cleared(plan.whole),
                     ..Cut::flat(path, z, turn, z)
                 });
             }
@@ -276,6 +282,9 @@ impl ToolpathType for OptimisedLoad2d {
             tool_diameter: d,
             tol,
             safe: &safe,
+            curves: &[],
+            model: None,
+            offset_by: None,
             monitor: input.monitor,
         };
         let passes = link_over(&cuts, &cx, StockFloor::of(input), &mut diags);
@@ -321,6 +330,8 @@ pub(crate) fn plan_area(
     let climb = params.climb;
     let orient = |path: Path2| if climb { path } else { path.reversed() };
     let mut fell_back = false;
+    safe.push(a.clone());
+    let whole = safe.len() - 1;
     let material = a.offset(r);
     // Open pocket: the region reaches outside the stock, so the
     // first cut enters from there, without a ramp (D15b §2.2).
@@ -425,6 +436,7 @@ pub(crate) fn plan_area(
             entry,
             passes: ps,
             finish,
+            whole,
         },
         done: done.union(&swept_finish),
         incomplete,
