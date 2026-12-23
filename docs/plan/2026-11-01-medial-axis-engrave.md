@@ -114,7 +114,7 @@ Deviations from this plan and from the design:
 - **Line–line edges** are evaluated by interpolating their two nodes, which is exact for them. The closed form loses digits between nearly parallel lines.
 - **Neighbour sites** (the reflex point or tangent segment next to L or R) are never third sites. Where they meet L or R is an exit event, and as a three-site vertex it is ill-conditioned.
 - **Seeds** are tried at several points along the longest site of an uncovered loop, and are kept only when the disc found is empty. The midpoint can be where loops touch.
-- **Tolerance.** Distances within 1e-8 × the region size are equal. Nodes closer than four times that are one node; leaves are never merged, so loops that touch at a corner keep separate axes.
+- **Tolerance** (changed since, see CH-17). Distances within 1e-8 × the region size are equal. Nodes closer than four times that are one node; leaves are never merged, so loops that touch at a corner keep separate axes.
 - **Pruning** uses ρ·(1 / cos(φ/2) − 1), the distance from the disc to the corner it would reach, and not the sagitta. It also scales by 1 / tan α when that is larger, so the depth error stays under the tolerance.
 - **Step-down** levels go from `top` to the deepest point of the path, not always to `max_depth`.
 - **Codes.** `engrave` also reports `cam.geometry.drive.empty`, `cam.geometry.chain_self_intersects` and `cam.engrave.medial_axis` (D15b §8).
