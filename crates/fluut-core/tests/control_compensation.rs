@@ -157,7 +157,7 @@ fn blocks(program: &str) -> Vec<Block> {
         for c in codes {
             match c as u32 {
                 m @ 0..=3 if c.fract() == 0.0 => g = m,
-                40 | 41 | 42 => {
+                40..=42 => {
                     side = [0.0, 1.0, -1.0][c as usize - 40];
                     g_at_switch = g;
                 }
