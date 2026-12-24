@@ -284,7 +284,7 @@ impl Session {
         if moved {
             self.rebase_tool_references(&new_dir);
         }
-        let saved = persist::save(&path, &self.project).map_err(|e| {
+        let saved = persist::save(&path, &self.project_for_file()).map_err(|e| {
             Diagnostic::error("model.project.save", format!("{}: {e}", path.display()))
         })?;
         self.path = Some(path.clone());

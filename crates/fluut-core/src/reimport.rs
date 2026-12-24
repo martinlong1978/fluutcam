@@ -44,6 +44,8 @@ pub enum MatchedBy {
     Name,
     Signature,
     Surface,
+    /// By the fingerprint of a pick ([`crate::prints`]).
+    Print,
 }
 
 /// Old id → new id and how, for every matched body, face and edge.
@@ -128,7 +130,7 @@ fn bounds_of(points: impl Iterator<Item = Point3>) -> [f64; 6] {
     b
 }
 
-fn curve_points(c: &Curve3, r: Interval) -> Vec<Point3> {
+pub(crate) fn curve_points(c: &Curve3, r: Interval) -> Vec<Point3> {
     match c {
         Curve3::Line { .. } => vec![c.eval(r.lo), c.eval(r.hi)],
         _ => c.tessellate(r, CHORD).into_iter().map(|(_, p)| p).collect(),
@@ -450,13 +452,17 @@ pub fn match_bodies(old: &[SetupBody], new: &[SetupBody]) -> Matching {
             pairs.push((i, j, by));
         }
     }
-    // Bodies: same id, then a unique same name, then most faces in common.
+    // Bodies: same id and name, then a unique same name, then most faces in
+    // common. The id alone is only an order in a drawing or a mesh.
+    let one_mesh = old.len() == 1 && new.len() == 1;
     for (i, b) in old.iter().enumerate() {
         if pairs.iter().any(|p| p.0 == i) {
             continue;
         }
         if let Some(j) = new.iter().position(|n| n.id == b.id)
             && !taken[j]
+            && old_s[i].name == new_s[j].name
+            && (!old_s[i].mesh || one_mesh)
         {
             taken[j] = true;
             pairs.push((i, j, MatchedBy::Id));
@@ -728,54 +734,14 @@ impl ReimportReport {
 
 /// Every entity id the project refers to, with its owner and field.
 pub fn references(p: &fluut_model::project::Project) -> Vec<Unmatched> {
-    use fluut_model::project::{AxisPick, Orientation, StockSpec};
-    let mut out = Vec::new();
-    for s in &p.setups {
-        let mut put = |field: &str, id: &str| {
-            out.push(Unmatched {
-                owner: s.id.clone(),
-                field: field.to_owned(),
-                id: id.to_owned(),
-            })
-        };
-        for b in s
-            .geometry
-            .as_ref()
-            .and_then(|g| g.bodies.as_ref())
-            .into_iter()
-            .flatten()
-        {
-            put("geometry", b);
-        }
-        let picks: Vec<&AxisPick> = match &s.orientation {
-            Some(Orientation::ThreeAxis { tool_axis, x_axis }) => vec![tool_axis, x_axis],
-            Some(Orientation::Rotary {
-                rotary_axis,
-                a_zero_toward,
-            }) => std::iter::once(rotary_axis)
-                .chain(a_zero_toward.as_ref())
-                .collect(),
-            None => Vec::new(),
-        };
-        for a in picks {
-            if let AxisPick::Face(id) | AxisPick::Edge(id) = a {
-                put("orientation", id);
-            }
-        }
-        if let Some(StockSpec::Body { body }) = &s.stock {
-            put("stock", body);
-        }
-        for t in &s.toolpaths {
-            for (path, sel) in t.params.selections() {
-                out.push(Unmatched {
-                    owner: t.id.clone(),
-                    field: path,
-                    id: sel.id().to_owned(),
-                });
-            }
-        }
-    }
-    out
+    let picks = fluut_model::picks::picks(p).into_iter();
+    picks
+        .map(|k| Unmatched {
+            owner: k.owner,
+            field: k.field,
+            id: k.id,
+        })
+        .collect()
 }
 
 /// Whether `id` names a body of `bodies` or one of their faces or edges.

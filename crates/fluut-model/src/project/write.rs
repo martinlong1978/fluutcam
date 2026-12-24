@@ -271,7 +271,9 @@ pub fn write(p: &Project) -> String {
     let mut b = Block::new();
     // A minor only when a key of that minor is used, so other files stay
     // as an older build wrote them (D06 §7.2.1).
-    let version = if p.post.is_some() {
+    let version = if !p.prints.is_empty() {
+        format!("{PROJECT_MAJOR}.4")
+    } else if p.post.is_some() {
         format!("{PROJECT_MAJOR}.3")
     } else if uses_minor_2(p) {
         format!("{PROJECT_MAJOR}.2")
@@ -297,6 +299,23 @@ pub fn write(p: &Project) -> String {
     }
     for s in &p.setups {
         setup(&mut out, s);
+    }
+    for (k, x) in p.prints.iter() {
+        out.push_str("\n[[pick]]\n");
+        let mut b = Block::new();
+        b.put("of", quote(&k.owner));
+        b.put("field", quote(&k.field));
+        b.put("id", quote(&k.id));
+        b.put("kind", quote(&x.kind));
+        b.opt("in", x.source.as_deref().map(quote));
+        b.opt("name", x.name.as_deref().map(quote));
+        let nums = |v: &[f64]| {
+            let v: Vec<String> = v.iter().map(f64::to_string).collect();
+            (!v.is_empty()).then(|| format!("[{}]", v.join(", ")))
+        };
+        b.opt("dir", nums(&x.dir));
+        b.opt("at", nums(&x.at));
+        b.write(&mut out, "");
     }
     for v in &p.views {
         out.push_str("\n[[view]]\n");

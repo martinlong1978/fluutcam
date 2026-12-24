@@ -24,17 +24,20 @@ pub(crate) use write::{
 };
 
 use crate::params::{Num, Params, ToolpathTypeId};
+use crate::picks::{PickKey, PickPrint};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
 /// File format id and version (D06 §7.2). The writer writes
 /// `fluut.project/1`, `fluut.project/1.1` when the project lists tool
 /// libraries (D06 §7.2.1), or `fluut.project/1.2` when it has a linked
-/// model or named picks (spec 02 §2.1); the reader accepts minors up to
+/// model or named picks (spec 02 §2.1), or `fluut.project/1.4` when it has
+/// fingerprints of picks (#178); the reader accepts minors up to
 /// [`PROJECT_MINOR`] and runs the migrations of older minors.
 pub const PROJECT_FORMAT: &str = "fluut.project";
 pub const PROJECT_MAJOR: u32 = 1;
-pub const PROJECT_MINOR: u32 = 3;
+pub const PROJECT_MINOR: u32 = 4;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Project {
@@ -54,6 +57,9 @@ pub struct Project {
     pub geometry: Vec<GeometrySource>,
     /// In machining order.
     pub setups: Vec<Arc<Setup>>,
+    /// What each pick looked like when it was made (#178). A pick without an
+    /// entry was made before there were fingerprints.
+    pub prints: Arc<BTreeMap<PickKey, PickPrint>>,
     /// Saved camera views, kept as written (D13 owns their keys).
     pub views: Vec<toml::Table>,
 }
@@ -69,6 +75,7 @@ impl Project {
             tool_libraries: Vec::new(),
             geometry: Vec::new(),
             setups: Vec::new(),
+            prints: Arc::default(),
             views: Vec::new(),
         }
     }

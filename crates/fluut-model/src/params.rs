@@ -178,23 +178,32 @@ impl Params {
         Ok(())
     }
 
-    /// Calls `f` on every selected entity; `f` may change its id. A pick's
-    /// name follows it to its new id.
-    pub fn map_selections(&mut self, f: &mut dyn FnMut(&mut Sel)) {
-        let old = std::mem::take(&mut self.names);
+    /// Gives picks other ids: `f(field, id)` is the new one, `None` for no
+    /// change. A name goes with its pick, and two picks that become one
+    /// entity are one pick.
+    pub fn move_selections(&mut self, f: &dyn Fn(&str, &str) -> Option<String>) {
         let mut names = BTreeMap::new();
-        for g in &mut self.groups {
-            g.visit_mut(&mut |v| {
-                if let PValue::Selection(items) = v {
-                    for s in items.iter_mut() {
-                        let name = old.get(s.id()).cloned();
-                        f(s);
-                        if let Some(n) = name {
-                            names.insert(s.id().to_owned(), n);
-                        }
-                    }
+        for (path, _) in Params::leaf_fields(self.kind) {
+            let Some(PValue::Selection(items)) = self.get(&path) else {
+                continue;
+            };
+            let mut new: Vec<Sel> = Vec::new();
+            for s in items {
+                let id = f(&path, s.id()).unwrap_or_else(|| s.id().to_owned());
+                if let Some(n) = self.names.get(s.id()) {
+                    names.insert(id.clone(), n.clone());
                 }
-            });
+                let s = match s {
+                    Sel::Body(_) => Sel::Body(id),
+                    Sel::Face(_) => Sel::Face(id),
+                    Sel::Edge(_) => Sel::Edge(id),
+                };
+                if !new.contains(&s) {
+                    new.push(s);
+                }
+            }
+            // The same field with the same kind of value: it fits.
+            let _ = self.set_value(&path, Some(PValue::Selection(new)));
         }
         self.names = names;
     }

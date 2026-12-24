@@ -380,6 +380,18 @@ match = "model.pick.missing"
 text = "The toolpath uses a face or edge that the new revision of the linked model no longer has, so it is broken: its last result is still shown, but it will not calculate or post. Select the toolpath and click Pick again in the inspector, then click the face or edge it should use now (see Linked models)."
 
 [[advice]]
+match = "model.pick.moved"
+text = "The model file changed while the project was closed, and the picked face or curve has another number now. FluutCAM found it by its kind, place and size, and the pick follows it. Nothing to do; Undo takes it back."
+
+[[advice]]
+match = "model.pick.unproven"
+text = "The model file changed, and nothing at the pick's number, or more than one thing, looks like what was picked. The toolpath could cut in the wrong place, so it is not calculated, simulated or posted. Select the toolpath or Setup that the message names, look at its picks in the viewport, and pick again; or click Confirm picks if they are right as they are (see Import a model, When a model file has changed)."
+
+[[advice]]
+match = "model.reimport.unmatched"
+text = "Re-import did not find this pick in the new file, or cannot prove which face or curve it is now. The pick is kept as it was, and nothing is calculated with it. Pick again, or look at it and click Confirm picks (see Import a model, When a model file has changed)."
+
+[[advice]]
 match = "model.pick.split"
 text = "A face the toolpath uses was cut into pieces in the new revision, and the toolpath now uses all of them. Check that this is still what you want to machine."
 
@@ -445,7 +457,7 @@ text = "The design metadata (material, part number) could not be read. It is onl
 
 [[advice]]
 match = "model.geometry.changed"
-text = "The model file changed on disk after you imported it. Re-import it to bring the changes in."
+text = "The model file changed on disk after you imported it. The message names the toolpaths and Setups whose picks FluutCAM cannot prove to be the same: pick again there, or look at the picks and click Confirm picks (see Import a model, When a model file has changed). Re-import then makes the project remember the new file."
 
 [[advice]]
 match = "model.geometry.curves_skipped"

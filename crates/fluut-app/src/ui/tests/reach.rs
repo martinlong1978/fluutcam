@@ -6,7 +6,11 @@
 
 use super::editing::{click_menu, newer};
 use super::*;
+use crate::session::ToolpathStatus;
 use egui::accesskit::Role;
+use fluut_core::Session;
+use fluut_model::ToolpathTypeId;
+use fluut_model::project::SetupKind;
 
 fn block() -> Harness<'static, State> {
     let mut h = harness();
@@ -218,4 +222,71 @@ fn a_tool_library_is_selected_and_removed_from_its_menu() {
     click_menu(&mut h, "Remove tool library");
     newer(&mut h, r);
     assert!(snapshot(&mut h).project.tool_libraries.is_empty());
+}
+
+/// Picks that may mean something else since the model file changed (#178):
+/// the toolpath is broken until the user confirms them, from the inspector,
+/// the menu or the ribbon.
+#[test]
+fn unproven_picks_are_confirmed_where_the_toolpath_is() {
+    let d = temp("confirm_picks");
+    let dxf = |x: f64| {
+        format!(
+            "0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\nPart\n10\n{x}\n20\n30\n40\n9\n0\nENDSEC\n0\nEOF\n"
+        )
+    };
+    std::fs::write(d.join("a.dxf"), dxf(20.0)).unwrap();
+    let file = d.join("p.fluut");
+    let mut s =
+        Session::new_project(&file, DisplayUnit::Mm, fluut_core::ops::MACHINE_THREE_AXIS).unwrap();
+    s.import_model(&d.join("a.dxf")).unwrap();
+    s.add_setup(SetupKind::ThreeAxis, None, "Top").unwrap();
+    let t = s
+        .add_toolpath("s1", ToolpathTypeId::Contour2d, "Ring")
+        .unwrap();
+    s.apply(fluut_model::edit::Edit::set_toolpath_field(
+        &t,
+        "geometry.drive_curves",
+        Some("[{ edge = \"e-1.0\" }]"),
+    ))
+    .unwrap();
+    s.save().unwrap();
+    s.close();
+    std::fs::write(d.join("a.dxf"), dxf(25.0)).unwrap();
+
+    let mut h = harness();
+    h.step();
+    open(&mut h, file);
+    stage(&mut h, "MODEL");
+    app(&mut h).ui.selection = Selection::Setup("s1".into());
+    h.run_steps(2);
+    // The Setup has no picks of its own: only the ribbon has the command.
+    assert_eq!(buttons(&h, "Confirm picks"), 1);
+    app(&mut h).ui.selection = Selection::Toolpath(t.clone());
+    h.run_steps(2);
+    let broken = |h: &mut Harness<'static, State>| {
+        let s = snapshot(h);
+        let told = |d: &fluut_model::Diagnostic| d.code == "model.pick.unproven";
+        let said = s.diagnostics[&t].iter().any(told);
+        assert_eq!(said, s.status[&t] == ToolpathStatus::Broken);
+        said
+    };
+    assert!(broken(&mut h));
+    assert_eq!(buttons(&h, "Confirm picks"), 2, "ribbon and inspector");
+    h.get_all_by_label("Ring").next().unwrap().click_secondary();
+    h.run_steps(3);
+    assert_eq!(buttons(&h, "Confirm picks"), 3, "and the menu");
+    let r = snapshot(&mut h).revision;
+    click_menu(&mut h, "Confirm picks");
+    newer(&mut h, r);
+    assert!(!broken(&mut h));
+    // One undo step.
+    let r = snapshot(&mut h).revision;
+    assert_eq!(
+        snapshot(&mut h).undo_label.as_deref(),
+        Some("Confirm picks")
+    );
+    app(&mut h).jobs.undo();
+    newer(&mut h, r);
+    assert!(broken(&mut h));
 }

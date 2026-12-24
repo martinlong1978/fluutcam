@@ -425,12 +425,20 @@ fn remap_rewrites_every_reference() {
     ))
     .unwrap()
     .project;
-    let e = Edit::RemapIds {
-        map: vec![
-            ("b-1".into(), "b-7".into()),
-            ("f-1.10".into(), "f-7.3".into()),
-        ],
-    };
+    let moves = fluut_model::picks::picks(&p)
+        .into_iter()
+        .filter_map(|pick| {
+            let to = match pick.id.as_str() {
+                "b-1" => "b-7",
+                "f-1.10" => "f-7.3",
+                _ => return None,
+            };
+            Some(fluut_model::picks::PickMove {
+                pick,
+                to: to.into(),
+            })
+        });
+    let e = Edit::MovePicks(moves.collect());
     let (q, ch) = apply(&p, &e).unwrap();
     let text = write(&q);
     // The source's body list is updated by `SetGeometry`, not here.

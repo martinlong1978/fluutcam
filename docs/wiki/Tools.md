@@ -99,7 +99,7 @@ The project file keeps the reference, not a copy: a line `tool_libraries = ["../
 
 **Only files.** A reference is a path to a file on your computer or network drive that you can open. Web addresses (`https:`, `file:`) and network paths that start with `\` or `//` are not used (`project.tools.rejected`): opening a project never fetches anything from the network, and the library file is only read as data, never run.
 
-A project that lists libraries is saved as format `fluut.project/1.1`. A project that lists none is saved exactly as before. An older FluutCAM that opens a `1.1` project warns that newer fields will not be saved, because it does not know the list.
+A project that lists libraries is saved as format `fluut.project/1.1` or a later one. An older FluutCAM that opens such a project warns that newer fields will not be saved, because it does not know the list.
 
 ## The Tools window
 

@@ -65,7 +65,7 @@ To fix it:
 3. Click **Pick again**. FluutCAM takes the lost pick out and starts picking that setting on the model.
 4. Click the face or edge that the toolpath should use now, then **Done**.
 
-The new pick takes the name of the face you clicked, and the toolpath is no longer broken. A project opened on a design that changed while it was closed shows its broken toolpaths at once, before any update.
+The new pick takes the name of the face you clicked, and the toolpath is no longer broken. A project opened on a design that changed while it was closed shows its broken toolpaths at once, before any update. A Setup that takes its orientation from a face of the model finds that face by its name too; if the name is gone, see [When a model file has changed](Import-a-Model#when-a-model-file-has-changed).
 
 ## From the command line and scripts
 

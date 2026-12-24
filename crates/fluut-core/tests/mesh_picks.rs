@@ -160,7 +160,7 @@ fn a_curved_face_that_changed_is_reported_and_never_another_one() {
     );
     // Kept as it was, and refused until it is picked again.
     assert_eq!(picked(&s, &t), std::slice::from_ref(&id));
-    let missing = ["param.geometry.selection.missing"];
+    let missing = ["model.pick.unproven"];
     assert_eq!(calculated(&mut s), missing);
     s.close();
     // The same when the file changed while the project was closed.
