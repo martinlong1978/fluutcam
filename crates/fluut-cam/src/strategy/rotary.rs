@@ -292,14 +292,14 @@ impl<'a> Cx<'a> {
 
     /// What shows that the tool is free between two places (#185).
     fn between(&self, q: &Radial, levels: u32) -> Between {
-        Between {
-            cutter: *q.query(0).cutter(),
-            stock: self.p.passes.stock_to_leave,
-            bottom: self.h.bottom,
-            safe: SAFE * self.tol,
-            off: OFF * self.tol,
+        Between::new(
+            *q.query(0).cutter(),
+            self.p.passes.stock_to_leave,
+            self.h.bottom,
+            SAFE * self.tol,
+            OFF * self.tol,
             levels,
-        }
+        )
     }
 
     /// Each span `(a, b)` as chords that keep to the tolerance
@@ -417,7 +417,7 @@ impl<'a> Cx<'a> {
 
 /// The radius of the part where the tool is on its way from `x0` to `x1`.
 fn around(reach: &Reach, b: &Between, x0: f64, x1: f64) -> f64 {
-    let r = b.cutter.radius() + (x1 - x0).abs();
+    let r = b.radius() + (x1 - x0).abs();
     reach.within(x0.min(x1) - r, x0.max(x1) + r)
 }
 

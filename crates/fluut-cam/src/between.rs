@@ -121,19 +121,46 @@ impl Move {
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct Between {
     /// The tool grown by the stock to leave, and that stock.
-    pub cutter: Cutter,
-    pub stock: f64,
+    cutter: Cutter,
+    stock: f64,
     /// The path goes no lower.
-    pub bottom: f64,
-    /// A chord may get this deep into the part.
-    pub safe: f64,
+    bottom: f64,
+    /// A chord may get this deep into the part: the distance from the tool's
+    /// surface.
+    safe: f64,
     /// A chord may be this far off the drop at its middle.
-    pub off: f64,
+    off: f64,
     /// How often a chord is halved.
-    pub levels: u32,
+    levels: u32,
+    /// The core: the points of the tool deeper than `safe`. Its corner
+    /// radius, the radius of its disc, and that disc over the tool's tip.
+    corner: f64,
+    flat: f64,
+    up: f64,
 }
 
 impl Between {
+    /// For `cutter` grown by `stock`.
+    pub fn new(cutter: Cutter, stock: f64, bottom: f64, safe: f64, off: f64, levels: u32) -> Self {
+        let safe = safe.min(0.5 * cutter.radius());
+        let corner = (cutter.corner() - safe).max(0.0);
+        Between {
+            cutter,
+            stock,
+            bottom,
+            safe,
+            off,
+            levels,
+            corner,
+            flat: cutter.radius() - safe - corner,
+            up: cutter.corner().max(safe),
+        }
+    }
+
+    pub fn radius(&self) -> f64 {
+        self.cutter.radius()
+    }
+
     /// The place on the part at `x`, A = `a`. Where there is no query, over
     /// the whole part.
     pub fn place(&self, look: &mut dyn Look, x: f64, a: f64, far: f64) -> Place {
@@ -224,7 +251,7 @@ impl Between {
         far: f64,
     ) -> bool {
         let spare = self.safe - m.sag;
-        let Some(disc) = Cutter::flat(2.0 * (self.cutter.radius() + m.across(far))) else {
+        let Some(disc) = Cutter::flat(2.0 * (self.flat + self.corner + m.across(far))) else {
             return false;
         };
         spare > 0.0
@@ -251,56 +278,68 @@ impl Between {
     /// `t` it is at most the larger one and the arc over the chord.
     fn held_from(&self, look: &mut dyn Look, p: &Place, to: &Place, far: f64) -> bool {
         const PARTS: u32 = 2;
-        let (c, f) = (self.cutter.corner(), self.cutter.flat_radius());
+        /// The part of what is allowed that the ball may stand off.
+        const ROOM: f64 = 0.9;
+        let (c, f) = (self.corner, self.flat);
         // The disc's distance from the axis at both ends.
-        let c0 = p.r - self.stock + c;
+        let c0 = p.r - self.stock + self.up;
         let (dx, dr) = (0.5 * (to.x - p.x), 0.5 * (to.r - p.r));
         let turn = 0.5 * (to.a - p.a).to_radians();
         // The slope of the surface, and the direction in which it rises.
         let rise = p.grad.length();
         let cos = 1.0 / (1.0 + rise * rise).sqrt();
         let sin = rise * cos;
-        let allowed = self.safe * cos;
         let way2 = dx * dx + dr * dr + c0 * c0 * turn * turn;
-        let mut m = 4.0 * way2 / allowed;
+        let up = (far + c - c0.min(c0 + dr)).max(0.0);
+        let curve =
+            (c0.abs().max((c0 + dr).abs()) + f + far + c) * turn * turn + 2.0 * (dr * turn).abs();
+        // The ball about `(mx, my, mz)`, `m` from the rim along the normal,
+        // and the radius with which it holds the disc.
+        let hold = |m: f64| {
+            let back = if rise > 0.0 {
+                (m * sin - f) / rise
+            } else {
+                0.0
+            };
+            let (mx, my, mz) = (-back * p.grad.x(), -back * p.grad.y(), c0 + m * cos);
+            let mut most = 0.0f64;
+            for i in 0..=PARTS {
+                let t = f64::from(i) / f64::from(PARTS);
+                let (s, k) = libm::sincos(t * turn);
+                let d = c0 + t * dr;
+                let (x, y, z) = (t * dx - mx, d * s - my, d * k - mz);
+                let rim = libm::hypot(x, y * k - z * s);
+                let near = (x * x + y * y + z * z + f * f + 2.0 * f * rim).sqrt();
+                // The tool's side, up to where the part ends: from the ray
+                // that goes up from the ball's middle.
+                let aside = libm::hypot(x, y + up * s) + f;
+                let under = (f * s.abs() - z - up * k).max(0.0);
+                most = most.max(near).max(libm::hypot(aside, under));
+            }
+            ((mx, my, mz), most + curve / f64::from(8 * PARTS * PARTS))
+        };
+        // The smallest ball that will do meets the least of the part beside
+        // the tool.
+        let mut m = way2 / self.safe;
         if f > 0.0 {
             if sin * BIG < f {
                 return false;
             }
             m = m.max(f / sin);
         }
-        if m + c > BIG {
-            return false;
+        while m + c <= BIG {
+            let ((mx, my, mz), most) = hold(m);
+            if most - m <= ROOM * self.safe {
+                let r = most + c;
+                return Cutter::ball(2.0 * r)
+                    .zip(look.at(p.a))
+                    .is_some_and(|(ball, q)| {
+                        !q.any_above(&ball, p.x + mx, my, mz - r)
+                    });
+            }
+            m *= 1.5;
         }
-        let back = if rise > 0.0 {
-            (m * sin - f) / rise
-        } else {
-            0.0
-        };
-        let (mx, my, mz) = (-back * p.grad.x(), -back * p.grad.y(), c0 + m * cos);
-        let up = (far + c - c0.min(c0 + dr)).max(0.0);
-        let mut most = 0.0f64;
-        for i in 0..=PARTS {
-            let t = f64::from(i) / f64::from(PARTS);
-            let (s, k) = libm::sincos(t * turn);
-            let d = c0 + t * dr;
-            let (x, y, z) = (t * dx - mx, d * s - my, d * k - mz);
-            let rim = libm::hypot(x, y * k - z * s);
-            let near = (x * x + y * y + z * z + f * f + 2.0 * f * rim).sqrt();
-            // The tool's side, up to where the part ends: from the ray that
-            // goes up from the ball's middle.
-            let aside = libm::hypot(x, y) + f + up * s.abs();
-            let under = (f * s.abs() - z - up * k).max(0.0);
-            most = most.max(near).max(libm::hypot(aside, under));
-        }
-        let curve =
-            (c0.abs().max((c0 + dr).abs()) + f + far + c) * turn * turn + 2.0 * (dr * turn).abs();
-        let r = most + curve / f64::from(8 * PARTS * PARTS) + c;
-        let Some(ball) = Cutter::ball(2.0 * r) else {
-            return false;
-        };
-        look.at(p.a)
-            .is_some_and(|q| !q.any_above(&ball, p.x + mx, my, mz - r + self.safe))
+        false
     }
 
     /// A radius at which the tool is free anywhere from `a` to `b`: by the
@@ -309,15 +348,15 @@ impl Between {
     /// disc nowhere below `C cos α − f sin α`, so a point that holds it at
     /// `C` holds the wider tool at least as high as that.
     pub fn over(&self, look: &mut dyn Look, a: &Place, b: &Place, far: f64) -> f64 {
-        let (c, f) = (self.cutter.corner(), self.cutter.flat_radius());
+        let (c, f) = (self.corner, self.flat);
         let (s, k) = libm::sincos(0.5 * (b.a - a.a).abs().to_radians());
         let e = (far + c) * s + 0.5 * (b.x - a.x).abs();
         let q = look.at(0.5 * (a.a + b.a));
-        let (Some(q), Some(wide)) = (q, Cutter::new(2.0 * (self.cutter.radius() + e), c)) else {
+        let (Some(q), Some(wide)) = (q, Cutter::new(2.0 * (f + c + e), c)) else {
             return self.over_all(far);
         };
         match q.top_with(&wide, 0.5 * (a.x + b.x), 0.0, f64::NEG_INFINITY) {
-            Some(t) => ((t + c + f * s) / k - c + self.stock).max(self.bottom),
+            Some(t) => ((t + c + f * s) / k - self.up + self.stock).max(self.bottom),
             None => self.bottom,
         }
     }
@@ -379,7 +418,7 @@ impl Between {
         }
         // Nothing gets into a tool whose tip is over all that is around it
         // at both ends (argument 2).
-        if let Some(disc) = Cutter::flat(2.0 * (self.cutter.radius() + m.across(far))) {
+        if let Some(disc) = Cutter::flat(2.0 * (self.flat + self.corner + m.across(far))) {
             let tops = [&a, &b].map(|p| {
                 look.at(p.a).map_or(self.over_all(far), |q| {
                     q.top_with(&disc, p.x, 0.0, f64::NEG_INFINITY)
