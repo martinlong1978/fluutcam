@@ -552,6 +552,14 @@ cutting part may touch the model; every other part is check geometry.
 4. Trimmed zones are reported: a warning on the toolpath, viewport markers, and the minimum tool
    stick-out that would avoid the collision.
 
+**Missing sizes (#179).** A part of the tool with no size is not checked, by calculation or by
+simulation, so each tool is named once for a missing holder (`cam.tool.holder_missing`) and once for
+a missing flute length (`cam.tool.flute_length_missing`), on the first toolpath where the size
+matters, and once in the simulation of a Setup. The holder does not matter where one 100 mm across,
+from the overall length up (with none: from the flute length up), stays above the stock, the model
+and the fixtures it could get to; with neither length it always matters. The flute length does not
+matter where nothing below the top of the stock and the model is cut.
+
 **Linking moves** (rapids and links, §4.1 step 6) are checked against model and stock with the
 full tool assembly. A link that would collide is raised to the retract or clearance height.
 

@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Tools that lack a size which a check needs (#179): with no holder
+//! nothing looks where the holder goes, and with no flute length nothing
+//! looks at the cutter above its flutes. "Calculated" with no warning would
+//! look like a pass, so each such tool is named, once for each size.
+//!
+//! The warning is left out only where the size cannot matter:
+//!
+//! - **The holder:** one of any shape up to [`WIDE`] across, from the overall
+//!   length up, stays above the stock, the model and the fixtures. With no
+//!   overall length the flutes are what surely sticks out.
+//! - **The flutes:** nothing below the top of the stock and the model is cut.
+
+use super::{JobReport, Session};
+use crate::fixture::FixtureShape;
+use crate::frame::SetupFrame;
+use fluut_model::Diagnostic;
+use fluut_model::params::ToolpathTypeId;
+use fluut_model::setup::resolve_all;
+use fluut_model::tools::Tool;
+use fluut_path::{Segment, TOUCH, ToolpathResult};
+
+/// The diameter of a holder wider than any that a router or a small mill
+/// takes, mm.
+const WIDE: f64 = 100.0;
+
+/// The tools of a program already named, by size.
+#[derive(Default)]
+pub(super) struct Named<'a> {
+    holder: Vec<&'a Tool>,
+    flutes: Vec<&'a Tool>,
+}
+
+impl<'a> Named<'a> {
+    /// The warnings for `tool`, which makes `result` in the Setup of `frame`,
+    /// that no toolpath before it gave.
+    pub fn warnings(
+        &mut self,
+        tool: &'a Tool,
+        result: &ToolpathResult,
+        frame: &SetupFrame,
+    ) -> Vec<Diagnostic> {
+        let mut out = Vec::new();
+        let new = |named: &[&Tool]| !named.iter().any(|t| std::ptr::eq(*t, tool));
+        if new(&self.holder) && lacks_holder(tool) && holder_matters(tool, result, frame) {
+            self.holder.push(tool);
+            out.push(holder_warning(tool));
+        }
+        if new(&self.flutes)
+            && lacks_flutes(tool)
+            && lowest(result).is_some_and(|z| z < frame.top() - TOUCH)
+        {
+            self.flutes.push(tool);
+            out.push(flutes_warning(tool));
+        }
+        out
+    }
+}
+
+/// Whether `tool` has no holder that a check could use, whatever its length.
+fn lacks_holder(tool: &Tool) -> bool {
+    !tool
+        .holder
+        .as_ref()
+        .is_some_and(|h| h.diameter > 0.0 && h.length > 0.0)
+}
+
+fn lacks_flutes(tool: &Tool) -> bool {
+    tool.parts().flute_length.is_none()
+}
+
+/// The lowest Z the tip goes to.
+fn lowest(result: &ToolpathResult) -> Option<f64> {
+    let b = result.stats().bounds;
+    let moves = (!b.is_empty()).then(|| b.min.z());
+    let holes = result.segments().filter_map(|s| match s {
+        Segment::Cycle { cycle, .. } => Some(cycle.depth_z),
+        _ => None,
+    });
+    holes.chain(moves).reduce(f64::min)
+}
+
+/// Whether a holder of [`WIDE`] at the end of the known length could get to
+/// the stock, the model or a fixture.
+fn holder_matters(tool: &Tool, result: &ToolpathResult, frame: &SetupFrame) -> bool {
+    let Some(low) = lowest(result) else {
+        return false;
+    };
+    let usable = |l: &f64| l.is_finite() && *l > 0.0;
+    let known = tool.overall_length.filter(usable);
+    let Some(length) = known.or(tool.parts().flute_length) else {
+        return true;
+    };
+    let bottom = low + length + TOUCH;
+    if bottom < frame.top() {
+        return true;
+    }
+    // The control may move the tool aside by its radius.
+    let reach = 0.5 * WIDE + tool.radius();
+    let b = result.stats().bounds;
+    let meets = |lo: f64, hi: f64, min: f64, max: f64| lo <= max + reach && hi >= min - reach;
+    frame.fixtures.iter().any(|f| {
+        let (x0, x1) = f.x_range();
+        let across = match f {
+            FixtureShape::Box {
+                min,
+                max,
+                turns: false,
+                ..
+            } => meets(min[1], max[1], b.min.y(), b.max.y()),
+            _ => true,
+        };
+        bottom < f.top() && (b.is_empty() || (across && meets(x0, x1, b.min.x(), b.max.x())))
+    })
+}
+
+fn holder_warning(tool: &Tool) -> Diagnostic {
+    let length = if tool.gauge_length().is_some() {
+        ""
+    } else {
+        ", and the overall length of the tool, from the tip to where the holder starts,"
+    };
+    Diagnostic::warning(
+        "cam.tool.holder_missing",
+        format!(
+            "tool `{}` has no holder: neither calculation nor simulation checks whether the \
+             holder, the collet or its nut meets the stock, the model or a fixture. Enter the \
+             diameter and the length of the holder{length} in the tool library",
+            tool.id
+        ),
+    )
+}
+
+fn flutes_warning(tool: &Tool) -> Diagnostic {
+    Diagnostic::warning(
+        "cam.tool.flute_length_missing",
+        format!(
+            "tool `{}` has no flute length: neither calculation nor simulation checks whether \
+             the cutter above its flutes, or a shank wider than the cutter, meets the stock or \
+             the model, and a cut deeper than the flutes gives no warning. Enter the flute \
+             length in the tool library",
+            tool.id
+        ),
+    )
+}
+
+impl Session {
+    /// The warnings about missing sizes, each on the first report of a
+    /// toolpath where the size matters. A toolpath with no result has
+    /// nothing that a check could have missed.
+    pub(super) fn add_size_warnings(&self, reports: &mut [JobReport]) {
+        let mut named = Named::default();
+        let graph = self.graph();
+        for (s, r) in self.project.setups.iter().zip(resolve_all(&self.project)) {
+            let Ok(r) = r else { continue };
+            let mut frame = None;
+            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+                if t.kind() == ToolpathTypeId::ManualNc {
+                    continue;
+                }
+                let Some(tool) = self.tools.get(t.tool_ref()) else {
+                    continue;
+                };
+                if !lacks_holder(tool) && !lacks_flutes(tool) {
+                    continue;
+                }
+                let Some(rep) = reports.iter_mut().find(|r| r.toolpath == t.id) else {
+                    continue;
+                };
+                let hash = graph.hash(&crate::graph::NodeId::Result(t.id.clone()));
+                let Some(result) = hash.and_then(|h| self.result_for(h)) else {
+                    continue;
+                };
+                let frame = frame.get_or_insert_with(|| {
+                    let bodies = self.setup_bodies(&r).ok()?;
+                    SetupFrame::new(&r, bodies).ok()
+                });
+                let Some(frame) = frame else { break };
+                let found = named.warnings(tool, &result, frame);
+                rep.diagnostics
+                    .extend(found.into_iter().map(|d| d.on(&t.id)));
+            }
+        }
+    }
+}

@@ -442,6 +442,14 @@ impl SetupFrame {
         })
     }
 
+    /// The highest Z of the stock and the model as the Setup is cut: in a
+    /// rotary Setup at any A.
+    pub fn top(&self) -> f64 {
+        let boxes = self.stock.max.z().max(self.model.max.z());
+        let turning = self.rotary.and(self.turn_base);
+        turning.map_or(boxes, |r| r.max(boxes))
+    }
+
     /// The turn radius when the tool reaches `reach` mm beyond the stock's
     /// ends in X: the stock and the part, and the fixtures that turn with
     /// A and lie within that X range (a fixture beyond it is never near

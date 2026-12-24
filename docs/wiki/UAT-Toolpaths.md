@@ -1016,3 +1016,23 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Set the compensation to `computer`. Calculate and simulate.
 - **Expected:** In step 1 the tool runs beside the rectangle, the rectangle keeps its size of 40 × 30 mm, and there is no message `sim.control`. In step 2 each step takes the tool one move or one pass on, also round the corners. In step 3 the stock is the same, but for the ends of the leads.
 - [ ] Pass
+
+### UAT-TP-130 A tool with no holder or no flute length
+
+- **Preconditions:** A copy of `block` in a work folder. In `tools/shop.toml`, take the lines `flute_length`, `overall_length` and `holder` out of the 6 mm flat tool, as far as they are there.
+- **Steps:**
+  1. Open the project and click **Calculate all**. Look at the messages of the three toolpaths.
+  2. Simulate the Setup and look at the **Findings**.
+  3. Open the Tools window. Give the tool a flute length of 25, an overall length of 35, and a holder 28 wide and 40 long. Save, calculate and simulate.
+- **Expected:** Step 1: the first toolpath has the warnings `cam.tool.holder_missing` and `cam.tool.flute_length_missing`. Both name the tool, what is not checked and what to enter. The other two toolpaths have neither. Step 2: the list has the same two warnings, once each. Step 3: no message says that a size is missing.
+- [ ] Pass
+
+### UAT-TP-131 Shallow work with a tool that has no holder
+
+- **Preconditions:** A new project with a block as stock that is at least 10 mm high, and one Setup.
+- **Steps:**
+  1. Add a **2D contour** toolpath 5 mm deep with the starter tool `flat-6`. Calculate and simulate.
+  2. Add a clamp beside the contour whose top is 70 mm above the stock. Calculate and simulate.
+  3. Take the clamp out again. Set the depth of the contour to 65 mm in a block that is 70 mm high. Calculate.
+- **Expected:** Step 1: no message about a holder, because the tool sticks out 60 mm. Steps 2 and 3: the warning `cam.tool.holder_missing`, which asks for the diameter and the length of the holder.
+- [ ] Pass

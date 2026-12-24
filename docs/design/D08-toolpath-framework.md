@@ -487,7 +487,8 @@ axis's `centre`.
   for any tool length. `setup.travel.stickout`: about the axis, a height that depends on how far the
   tool sticks out. Warnings also go on a calculation, which is what the window shows.
 - *Across Setups* of one offset there is no error: the operator may set the zero again between them.
-- *No travel* for an axis: nothing is checked for it.
+- *No travel* for an axis: nothing is checked for it, and one warning, `setup.travel.missing`, names the
+  machine and the axes (#179).
 
 ## 7.1 Machinable region at a level
 
