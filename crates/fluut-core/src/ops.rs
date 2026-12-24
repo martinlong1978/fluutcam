@@ -443,7 +443,7 @@ impl Session {
                 format!("{} gave no geometry", file.display()),
             );
         };
-        if loaded.bodies.is_empty() {
+        if !loaded.bodies.iter().any(crate::store::has_shape) {
             let mut d = diags;
             d.push(Diagnostic::error(
                 "model.import.empty",

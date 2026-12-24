@@ -31,6 +31,10 @@ exporters write it into the header.
 - ASCII: streaming tokenizer, `facet normal … outer loop vertex … endloop endfacet`.
 - Limits: ≤ 50 M triangles (configurable).
 - Degenerate triangles (area < tol_model²) are dropped and counted.
+- Triangles with a corner that is not finite or out of range, and those after the point where an
+  ASCII file is cut off, are lost. If the mesh is not closed without them, `MeshReport::lost` names
+  them, every body of the file gets the note (nothing says to which one they belong), and no
+  toolpath is calculated on them (#189, D04 §5.3).
 
 ### 2.3 Welding and adjacency
 

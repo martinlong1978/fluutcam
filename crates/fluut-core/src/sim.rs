@@ -24,7 +24,8 @@ use fluut_cam::geometry::{BodyGeom, SetupGeometry};
 use fluut_cam::radial::turn_x;
 use fluut_model::Diagnostic;
 use fluut_model::machine::Machine;
-use fluut_model::resolve::resolve;
+use fluut_model::project::Toolpath;
+use fluut_model::resolve::{Compensation, resolve};
 use fluut_model::tools::{Tool as ModelTool, ToolShape};
 use fluut_sim::faces::PartFaces;
 use fluut_sim::{
@@ -179,7 +180,7 @@ impl DropPart {
     /// finds nothing, so the user must be told ([`blind`], #165).
     pub fn new(g: &SetupGeometry) -> (DropPart, Option<BlindFaces>) {
         let opts = BuildOptions::default();
-        let mut blind = None;
+        let mut blind = BlindFaces::lost(g);
         let mut bodies = Vec::new();
         for b in &g.bodies {
             let BodyGeom::Brep(body) = &b.geom else {
@@ -321,24 +322,63 @@ impl Clearance for BallClearance {
     }
 }
 
-/// The error `sim.part.face_unusable`, at the first of `faces`: the simulation
-/// is clean there whatever the tools do.
-pub fn blind(faces: &BlindFaces) -> SimNote {
-    SimNote {
-        diagnostic: Diagnostic::error(
+/// The errors `sim.part.body_incomplete`, for what the importer lost of the
+/// part (#189), and `sim.part.face_unusable`, for faces no query can see, each
+/// at the first of its `faces`: the simulation is clean there whatever the
+/// tools do.
+pub fn blind(faces: &BlindFaces) -> Vec<SimNote> {
+    let [lost, unseen] = faces.lost_and_seen();
+    let note = |diagnostic: Diagnostic, faces: &BlindFaces| SimNote {
+        diagnostic,
+        place: faces
+            .places()
+            .find_map(|(_, p)| p)
+            .map(|p| [p.x(), p.y(), p.z()]),
+    };
+    let lost = lost.map(|b| {
+        let d = Diagnostic::error(
+            "sim.part.body_incomplete",
+            format!(
+                "{b}, so the simulation cannot see it, and does not find a tool that cuts \
+                 through its place: repair the model"
+            ),
+        );
+        note(d, &b)
+    });
+    let unseen = unseen.map(|b| {
+        let d = Diagnostic::error(
             "sim.part.face_unusable",
             format!(
-                "{faces}, so the simulation cannot see it, and does not find a tool that cuts \
+                "{b}, so the simulation cannot see it, and does not find a tool that cuts \
                  through it: repair the model"
             ),
-        ),
-        place: faces.places().next().map(|(_, p)| [p.x(), p.y(), p.z()]),
-    }
+        );
+        note(d, &b)
+    });
+    lost.into_iter().chain(unseen).collect()
 }
 
-/// A finding as a diagnostic on its toolpath.
-pub fn diagnostic(sim: &Simulation, f: &fluut_sim::Finding) -> Diagnostic {
-    group_diagnostic(sim, &[f])
+/// The tool radius, if the control moves the tool to the side of the path of
+/// `t` (`control` compensation). The simulation leaves it on the path.
+pub fn control_radius(t: &Toolpath, tool: &ModelTool) -> Option<f64> {
+    let p = resolve(&t.params, tool, None);
+    let c = p.contour()?.compensation == Compensation::Control;
+    c.then(|| tool.radius())
+}
+
+/// Says on toolpath `id` what the simulation does not show, since the
+/// control moves the tool aside by `r` (#181).
+pub fn control_note(id: &str, r: f64) -> SimNote {
+    let d = Diagnostic::warning(
+        "sim.control",
+        format!(
+            "with `control` compensation the machine moves the tool to the side of the path, by \
+             {r} mm. The simulation leaves it on the path, so a gouge along the path is \
+             expected, and the simulation does not show whether the tool cuts into the part. \
+             The stock after this toolpath is not the real one either"
+        ),
+    );
+    SimNote::from(d.on(id))
 }
 
 /// Places a grouped diagnostic lists (#32).
@@ -348,8 +388,9 @@ pub const GROUP_PLACES: usize = 3;
 /// of one check on one toolpath, when there are more than
 /// [`GROUP_PLACES`] of them, are one diagnostic with their count and the
 /// first places (a flute length check can fail on every segment). In the
-/// order of each group's first finding.
-pub fn diagnostics(sim: &Simulation) -> Vec<Diagnostic> {
+/// order of each group's first finding. `control` has the toolpaths whose
+/// tool the control moves aside, with the tool radius.
+pub fn diagnostics(sim: &Simulation, control: &[(String, f64)]) -> Vec<Diagnostic> {
     let mut groups: Vec<Vec<&fluut_sim::Finding>> = Vec::new();
     for f in &sim.findings {
         match groups
@@ -364,16 +405,22 @@ pub fn diagnostics(sim: &Simulation) -> Vec<Diagnostic> {
         .iter()
         .flat_map(|g| {
             if g.len() > GROUP_PLACES {
-                vec![group_diagnostic(sim, g)]
+                vec![group_diagnostic(sim, control, g)]
             } else {
-                g.iter().map(|f| group_diagnostic(sim, &[f])).collect()
+                g.iter()
+                    .map(|f| group_diagnostic(sim, control, &[f]))
+                    .collect()
             }
         })
         .collect()
 }
 
 /// One diagnostic for findings `fs` of one check on one toolpath.
-fn group_diagnostic(sim: &Simulation, fs: &[&fluut_sim::Finding]) -> Diagnostic {
+fn group_diagnostic(
+    sim: &Simulation,
+    control: &[(String, f64)],
+    fs: &[&fluut_sim::Finding],
+) -> Diagnostic {
     let f = fs[0];
     let places: Vec<String> = fs
         .iter()
@@ -404,13 +451,22 @@ fn group_diagnostic(sim: &Simulation, fs: &[&fluut_sim::Finding]) -> Diagnostic 
         Check::Shank => format!("shank touches the stock: {msg}"),
         Check::FluteLength => format!("cuts above the flute length: {msg}"),
     };
+    let id = sim.toolpaths.get(f.toolpath).map(|c| &c.id);
+    if f.check == Check::Gouge
+        && let Some((_, r)) = control.iter().find(|c| Some(&c.0) == id)
+    {
+        msg += &format!(
+            ". This is expected along a path with `control` compensation: the machine moves the \
+             tool {r} mm to the side, and the simulation does not"
+        );
+    }
     let d = if f.check.is_error() {
         Diagnostic::error(&code, msg)
     } else {
         Diagnostic::warning(&code, msg)
     };
-    match sim.toolpaths.get(f.toolpath) {
-        Some(c) => d.on(&c.id),
+    match id {
+        Some(id) => d.on(id),
         None => d,
     }
 }

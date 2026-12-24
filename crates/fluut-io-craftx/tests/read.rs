@@ -407,3 +407,34 @@ fn write_uat_fixtures() {
         std::fs::write(dir.join(format!("{name}.craftx")), c.bytes()).unwrap();
     }
 }
+
+/// What cannot be read of a body is said in the body, so that no toolpath is
+/// calculated without it (#189). Another body that the file has only in a
+/// form that is not read counts too.
+#[test]
+fn a_body_or_face_that_cannot_be_read_is_not_forgotten() {
+    use fluut_topo::LostKind;
+    let mut c = rev1();
+    let at = c.step.find("=PLANE(").unwrap();
+    c.step.replace_range(at..at + 7, "=OFFSET_SURFACE(");
+    let x = ok(&c);
+    let lost = &x.bodies[0].step.body.lost;
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert_eq!(lost[0].kind, LostKind::Face);
+    assert!(lost[0].at.is_some());
+
+    for part in ["bodies/1.record", "mesh/1.bin"] {
+        let mut c = rev1();
+        c.extra.push((part.into(), vec![0; 16]));
+        let x = ok(&c);
+        assert_eq!(codes(&x), ["import.craftx.body.skipped"], "{part}");
+        assert_eq!(x.bodies.len(), 2, "{part}");
+        assert_eq!(x.bodies[1].index, 1, "{part}");
+        assert_eq!(x.bodies[1].step.body.lost[0].kind, LostKind::Body);
+    }
+    // The same body in both forms.
+    let mut c = rev1();
+    c.extra.push(("bodies/0.record".into(), vec![0; 16]));
+    let x = ok(&c);
+    assert!(x.warnings.is_empty() && x.bodies.len() == 1);
+}

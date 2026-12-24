@@ -6,9 +6,10 @@
 //! the tool never comes nearer to the curve than its radius. A setting for
 //! which the control could not do that is refused.
 
-use fluut_core::{PostOptions, Session, Targets};
+use fluut_core::fluut_sim::Quiet;
+use fluut_core::{PostOptions, Session, SimSettings, Targets};
 use fluut_post::builtin::builtin_store;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The tool radius.
 const R: f64 = 3.0;
@@ -319,7 +320,10 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             }
             let back = |t: f64| dot(way[k].tangent(t), part[k].seg.tangent(t)) <= 0.0;
             if way[k].length() > 1e-9 && way[k].arc.is_none() && k > 0 && back(0.5) {
-                return Err("a move shorter than its corners need".into());
+                return Err(format!(
+                    "a move shorter than its corners need: {:?}",
+                    part[k].seg
+                ));
             }
             go(&way[k], part[k].z);
             if let Some(c) = corner {
@@ -369,7 +373,9 @@ fn dxf(curve: &[Seg]) -> String {
                     e.a[0], e.a[1], e.b[0], e.b[1]
                 )
             }
-            Some((c, _)) => {
+            Some((c, sweep)) => {
+                // An arc of a drawing goes counter-clockwise.
+                let (a, b) = if sweep > 0.0 { (e.a, e.b) } else { (e.b, e.a) };
                 let deg = |p: P| {
                     let v = sub(p, c);
                     libm::atan2(v[1], v[0]).to_degrees().rem_euclid(360.0)
@@ -379,8 +385,8 @@ fn dxf(curve: &[Seg]) -> String {
                     c[0],
                     c[1],
                     len(sub(e.a, c)),
-                    deg(e.a),
-                    deg(e.b)
+                    deg(a),
+                    deg(b)
                 );
             }
         }
@@ -391,12 +397,17 @@ fn dxf(curve: &[Seg]) -> String {
 /// A 2D contour along [`curve`] at two depths, 3 and 6 mm, with `control`
 /// compensation, and with `passes` and `linking` added to its tables.
 fn session(name: &str, closed: bool, passes: &str, linking: &str) -> Session {
+    session_on(name, &curve(closed), passes, linking)
+}
+
+/// As [`session`], along `curve`.
+fn session_on(name: &str, curve: &[Seg], passes: &str, linking: &str) -> Session {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("control")
         .join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("tools")).unwrap();
-    std::fs::write(dir.join("c.dxf"), dxf(&curve(closed))).unwrap();
+    std::fs::write(dir.join("c.dxf"), dxf(curve)).unwrap();
     std::fs::write(
         dir.join("tools/shop.toml"),
         "format = \"fluut.tools/1\"\nid = \"shop\"\n[[tool]]\nid = \"flat-6\"\n\
@@ -453,7 +464,11 @@ fn program(s: &mut Session) -> Result<String, Vec<String>> {
 /// not cut to the full depth (looked at where `whole`: no tabs, and no inside
 /// corner that the tool does not reach).
 fn faults(program: &str, closed: bool, whole: bool) -> Vec<String> {
-    let c: Vec<Seg> = curve(closed)
+    faults_on(program, &curve(closed), whole)
+}
+
+fn faults_on(program: &str, curve: &[Seg], whole: bool) -> Vec<String> {
+    let c: Vec<Seg> = curve
         .iter()
         .map(|s| {
             let by = |p: P| [p[0] + MARGIN, p[1] + MARGIN];
@@ -653,4 +668,407 @@ fn a_control_never_goes_down_on_the_edge() {
     }
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
     assert!(made >= 16, "only {made} programs");
+}
+
+// --- whether the tool fits (#181) --------------------------------------------
+
+const FIT: &str = "cam.contour_2d.compensation.fit";
+/// Leads that a control can use.
+const LEADS: &str = "{ kind = \"arc\", radius = 3.01, length = 3.01 }";
+
+/// The outline through `points`, counter-clockwise, each corner rounded to
+/// the radius beside it (0: sharp).
+fn outline(points: &[(P, f64)]) -> Vec<Seg> {
+    let n = points.len();
+    let mut out: Vec<Seg> = Vec::new();
+    let mut ends = Vec::new();
+    for k in 0..n {
+        let (p, r) = points[k];
+        let (u, v) = (
+            unit(sub(p, points[(k + n - 1) % n].0)),
+            unit(sub(points[(k + 1) % n].0, p)),
+        );
+        let turn = libm::atan2(cross(u, v), dot(u, v));
+        let t = r * libm::tan(0.5 * turn.abs());
+        let (a, b) = (along(p, u, -t), along(p, v, t));
+        let s = turn.signum() * r;
+        let c = [a[0] - u[1] * s, a[1] + u[0] * s];
+        ends.push((a, b, (r > 0.0).then_some((c, turn))));
+    }
+    for k in 0..n {
+        let (a, b, arc) = ends[k];
+        if arc.is_some() {
+            out.push(Seg { a, b, arc });
+        }
+        let to = ends[(k + 1) % n].0;
+        if len(sub(to, b)) > 1e-9 {
+            out.push(Seg {
+                a: b,
+                b: to,
+                arc: None,
+            });
+        }
+    }
+    out
+}
+
+/// Two rooms of 30 × 30 mm with a neck of `width` between them, 20 mm long.
+fn rooms(width: f64) -> Vec<Seg> {
+    let (lo, hi) = (15.0 - 0.5 * width, 15.0 + 0.5 * width);
+    let at = [
+        [0.0, 0.0],
+        [30.0, 0.0],
+        [30.0, lo],
+        [50.0, lo],
+        [50.0, 0.0],
+        [80.0, 0.0],
+        [80.0, 30.0],
+        [50.0, 30.0],
+        [50.0, hi],
+        [30.0, hi],
+        [30.0, 30.0],
+        [0.0, 30.0],
+    ];
+    outline(&at.map(|p| (p, 0.0)))
+}
+
+/// A room of 40 × 30 mm with corners of radius `r`.
+fn room(r: f64) -> Vec<Seg> {
+    outline(&[[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]].map(|p| (p, r)))
+}
+
+/// The first error of the toolpath, or its program.
+fn refused(s: &mut Session) -> Option<fluut_model::Diagnostic> {
+    let r = s.calculate(&Targets::All);
+    r[0].diagnostics.iter().find(|d| d.is_error()).cloned()
+}
+
+/// Where the tool does not fit beside the path the toolpath is refused, and
+/// the message gives the place.
+#[test]
+fn a_contour_where_the_tool_does_not_fit_is_refused() {
+    let inside = "side = \"inside\"\nstart_point = [15, 0, 0]\n";
+    // (name, curve, passes, a box that the place is in)
+    let cases = [
+        ("neck", rooms(5.0), "", [[30.0, 12.5], [50.0, 17.5]]),
+        ("neck-hair", rooms(5.95), "", [[30.0, 12.0], [50.0, 18.0]]),
+        ("small-arc", room(2.0), "", [[38.0, 0.0], [40.0, 2.0]]),
+        ("tool-arc", room(3.0), "", [[37.0, 0.0], [40.0, 3.0]]),
+        (
+            "cut-corner",
+            outline(&[
+                ([0.0, 0.0], 0.0),
+                ([39.0, 0.0], 0.0),
+                ([40.0, 1.0], 0.0),
+                ([40.0, 30.0], 0.0),
+                ([0.0, 30.0], 0.0),
+            ]),
+            "",
+            [[39.0, 0.0], [40.0, 1.0]],
+        ),
+        (
+            "step",
+            outline(&[
+                ([0.0, 0.0], 0.0),
+                ([25.0, 0.0], 0.0),
+                ([25.0, 1.0], 0.0),
+                ([40.0, 1.0], 0.0),
+                ([40.0, 30.0], 0.0),
+                ([0.0, 30.0], 0.0),
+            ]),
+            "",
+            [[25.0, 0.0], [25.0, 1.0]],
+        ),
+        // Moves shorter than an inside corner needs.
+        (
+            "short-moves",
+            room(0.0),
+            "max_segment_length = 3.1\n",
+            [[37.0, 0.0], [40.0, 3.0]],
+        ),
+        (
+            "tab-in-corner",
+            room(0.0),
+            "tabs = { mode = \"points\", points = [[36, 0, 0]], width = 4, height = 2 }\n",
+            [[30.0, 0.0], [40.0, 5.0]],
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (name, curve, more, [lo, hi]) in cases {
+        let mut s = session_on(name, &curve, &format!("{inside}{more}"), &both(LEADS));
+        let Some(d) = refused(&mut s) else {
+            let p = program(&mut s).unwrap();
+            bad.push(format!("{name}: made; {:?}", faults_on(&p, &curve, false)));
+            continue;
+        };
+        if d.code != FIT {
+            bad.push(format!("{name}: {d:?}"));
+            continue;
+        }
+        let at = d.message.split_once("at (").expect(&d.message).1;
+        let at: Vec<f64> = at
+            .split_once(')')
+            .unwrap()
+            .0
+            .split(',')
+            .map(|x| x.trim().parse().unwrap())
+            .collect();
+        // The places are in the frame of the Setup, with its zero at the
+        // corner of the stock.
+        let p = [at[0] - MARGIN, at[1] - MARGIN];
+        if (0..2).any(|k| p[k] < lo[k] - 0.01 || p[k] > hi[k] + 0.01) {
+            bad.push(format!("{name}: at {p:?}: {}", d.message));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The same shapes with room for the tool are made, and the control keeps
+/// the tool beside the curve.
+#[test]
+fn a_contour_where_the_tool_fits_is_made() {
+    let inside = "side = \"inside\"\nstart_point = [15, 0, 0]\n";
+    let outside = "side = \"outside\"\nstart_point = [15, 0, 0]\n";
+    let corner = |c: f64| {
+        outline(&[
+            ([0.0, 0.0], 0.0),
+            ([40.0 - c, 0.0], 0.0),
+            ([40.0, c], 0.0),
+            ([40.0, 30.0], 0.0),
+            ([0.0, 30.0], 0.0),
+        ])
+    };
+    let mut bad = Vec::new();
+    for (name, curve, passes) in [
+        ("wide-neck", rooms(6.5), inside),
+        ("round-room", room(4.0), inside),
+        ("sharp-room", room(0.0), inside),
+        ("wide-corner", corner(8.0), inside),
+        ("outside-small-arc", room(1.0), outside),
+        ("outside-sharp", room(0.0), outside),
+        ("outside-corner", corner(1.0), outside),
+        (
+            "outside-rooms",
+            rooms(5.0),
+            "side = \"outside\"\nstart_point = [15, 0, 0]\n",
+        ),
+    ] {
+        for dir in ["climb", "conventional"] {
+            let mut s = session_on(
+                &format!("fits-{name}-{dir}"),
+                &curve,
+                &format!("{passes}direction = \"{dir}\"\n"),
+                &both(LEADS),
+            );
+            match program(&mut s) {
+                Err(e) => bad.push(format!("{name} {dir}: refused: {e:?}")),
+                Ok(p) => {
+                    for f in faults_on(&p, &curve, false) {
+                        bad.push(format!("{name} {dir}: {f}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Arcs that are posted as short lines: a lead just wider than the tool is
+/// then too narrow for it.
+#[test]
+fn arcs_in_short_lines_leave_room_for_the_tool() {
+    let passes = "side = \"inside\"\nstart_point = [15, 0, 0]\noutput_arcs = false\n";
+    let curve = room(4.0);
+    let mut s = session_on("in-lines-tight", &curve, passes, &both(LEADS));
+    let d = refused(&mut s).expect("a control would stop on the lead");
+    assert_eq!(d.code, FIT, "{d:?}");
+    let wide = both("{ kind = \"arc\", radius = 3.5, length = 4 }");
+    let mut s = session_on("in-lines-wide", &curve, passes, &wide);
+    let p = program(&mut s).unwrap();
+    assert!(!p.contains("G2") || !p.contains(" I"), "arcs");
+    let f = faults_on(&p, &curve, false);
+    assert!(f.is_empty(), "{f:?}");
+}
+
+/// A corner that is all but straight has an arc of 0.01 mm. The program
+/// rounds its ends, and then it points another way.
+#[test]
+fn a_tiny_move_that_rounding_turns_is_refused() {
+    let curve = outline(&[
+        ([0.0, 0.0], 0.0),
+        ([40.0, 0.0], 0.0),
+        ([40.05, 15.0], 1.5),
+        ([40.0, 30.0], 0.0),
+        ([0.0, 30.0], 0.0),
+    ]);
+    for side in ["inside", "outside"] {
+        let passes = format!("side = \"{side}\"\nstart_point = [15, 0, 0]\n");
+        let mut s = session_on(&format!("tiny-{side}"), &curve, &passes, &both(LEADS));
+        let d = refused(&mut s).expect("a control can stop there");
+        assert_eq!(d.code, FIT, "{d:?}");
+        assert!(d.message.contains("(70.0"), "{}", d.message);
+    }
+}
+
+/// Random outlines: the control runs the program with the tool beside the
+/// curve, or there is no program. Where `computer` compensation keeps the
+/// whole outline, most are made.
+#[test]
+fn random_outlines_are_safe_or_refused() {
+    let mut seed = 181_u64;
+    let mut r = |lo: f64, hi: f64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        lo + (hi - lo) * ((seed >> 33) as f64 / (1_u64 << 31) as f64)
+    };
+    let (mut bad, mut made, mut fit) = (Vec::new(), 0, 0);
+    for case in 0..120 {
+        // A star about the middle, the first side level and long enough for
+        // the leads.
+        let n = 5 + (r(0.0, 5.0) as usize);
+        let mut pts: Vec<(P, f64)> = vec![([-14.0, -20.0], 0.0), ([14.0, -20.0], 0.0)];
+        for k in 0..n {
+            let a = -0.7 + (k as f64 + r(0.2, 0.8)) / n as f64 * (std::f64::consts::PI + 1.4);
+            let (s, c) = libm::sincos(a);
+            let far = r(8.0, 30.0);
+            let round = if r(0.0, 1.0) < 0.5 { 0.0 } else { r(0.5, 6.0) };
+            pts.push(([c * far, s * far], round));
+        }
+        // A corner is only as round as its sides let it be.
+        let m = pts.len();
+        for k in 0..m {
+            let (a, b, c) = (pts[(k + m - 1) % m].0, pts[k].0, pts[(k + 1) % m].0);
+            let (u, v) = (unit(sub(b, a)), unit(sub(c, b)));
+            let turn = libm::atan2(cross(u, v), dot(u, v)).abs();
+            let most = 0.45 * len(sub(b, a)).min(len(sub(c, b)));
+            if pts[k].1 * libm::tan(0.5 * turn) > most {
+                pts[k].1 = 0.0;
+            }
+        }
+        // The model of the work zero wants the outline at 0, 0.
+        let curve = outline(&pts);
+        let all = (curve.iter()).flat_map(|s| (0..=64).map(|k| s.at(f64::from(k) / 64.0)));
+        let low = all.fold([f64::INFINITY; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+        let pts: Vec<(P, f64)> = pts.iter().map(|(p, r)| (sub(*p, low), *r)).collect();
+        let curve = outline(&pts);
+        let start = [-low[0], -20.0 - low[1]];
+        let side = if case % 2 == 0 { "inside" } else { "outside" };
+        let dir = if case % 4 < 2 {
+            "climb"
+        } else {
+            "conventional"
+        };
+        let arcs = case % 3 != 2;
+        let passes = format!(
+            "side = \"{side}\"\ndirection = \"{dir}\"\nstart_point = [{}, {}, 0]\n\
+             output_arcs = {arcs}\n",
+            start[0], start[1]
+        );
+        let leads = if arcs {
+            both(LEADS)
+        } else {
+            both("{ kind = \"arc\", radius = 3.3, length = 3.3 }")
+        };
+        let mut s = session_on(&format!("random-{case}"), &curve, &passes, &leads);
+        match program(&mut s) {
+            Ok(p) => {
+                made += 1;
+                for f in faults_on(&p, &curve, false) {
+                    // The model of the control does not know this case.
+                    if !f.contains("not modelled") {
+                        bad.push(format!("{case} {side}: {f}\n  {pts:?}"));
+                    }
+                }
+            }
+            Err(e) => fit += usize::from(e.iter().any(|c| c == FIT)),
+        }
+    }
+    assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
+    assert!(made >= 15 && fit >= 10, "{made} made, {fit} do not fit");
+}
+
+/// The radius that is entered at the machine is not known here.
+#[test]
+fn the_toolpath_says_what_radius_the_machine_may_have() {
+    let code = "cam.contour_2d.compensation.radius";
+    for (kind, told) in [("control", true), ("wear", false), ("computer", false)] {
+        let mut s = session("radius", true, "", &both(LEADS));
+        let file = s.dir.join("p.fluut");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text.replace("\"control\"", &format!("\"{kind}\""));
+        std::fs::write(&file, text).unwrap();
+        s = Session::open(&file, &[]).unwrap();
+        let r = s.calculate(&Targets::All);
+        let d = &r[0].diagnostics;
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let found = d.iter().find(|d| d.code == code);
+        assert_eq!(found.is_some(), told, "{kind}: {d:?}");
+        if let Some(d) = found {
+            assert!(d.message.contains("3 mm"), "{}", d.message);
+        }
+    }
+}
+
+/// The simulation has the tool on the path itself. It says so, so that the
+/// gouge along the path is not taken for a fault of the toolpath, nor a
+/// clean list for a proof.
+#[test]
+fn the_simulation_says_that_the_depth_is_expected() {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/block");
+    for (kind, told) in [("control", true), ("computer", false)] {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("control-sim-{kind}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tools")).unwrap();
+        for e in std::fs::read_dir(sample.join("tools")).unwrap() {
+            let e = e.unwrap();
+            std::fs::copy(e.path(), dir.join("tools").join(e.file_name())).unwrap();
+        }
+        std::fs::copy(sample.join("block.step"), dir.join("block.step")).unwrap();
+        // The cut round the block, without tabs and ramps.
+        let text = std::fs::read_to_string(sample.join("block.fluut")).unwrap();
+        let (head, cut) = text.split_at(text.find("id   = \"t3\"").unwrap());
+        let cut: Vec<&str> = cut
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("tabs") && !l.trim_start().starts_with("ramp"))
+            .collect();
+        let cut = cut
+            .join("\n")
+            .replace(
+                "step_down = 5.0",
+                &format!("step_down = 5.0\n    compensation = \"{kind}\""),
+            )
+            .replace("radius = 4, length = 2", "radius = 4, length = 4");
+        std::fs::write(dir.join("p.fluut"), format!("{head}{cut}\n")).unwrap();
+        let mut s = Session::open(&dir.join("p.fluut"), &[]).unwrap();
+        for r in s.calculate(&Targets::All) {
+            let e: Vec<_> = r.diagnostics.iter().filter(|d| d.is_error()).collect();
+            assert!(e.is_empty(), "{kind}: {e:?}");
+        }
+        let settings = SimSettings {
+            error: 0.25,
+            ..SimSettings::default()
+        };
+        let r = s.simulate("s1", &settings, &Quiet).unwrap();
+        let on = |code: &str| {
+            let is = |d: &&fluut_model::Diagnostic| {
+                d.code == code && d.toolpath.as_deref() == Some("t3")
+            };
+            r.diagnostics.iter().find(is).cloned()
+        };
+        let gouge = on("sim.gouge");
+        assert_eq!(gouge.is_some(), told, "{kind}: {gouge:?}");
+        if let Some(d) = gouge {
+            for w in ["is expected", "3 mm"] {
+                assert!(d.message.contains(w), "{}", d.message);
+            }
+        }
+        // The window lists the notes beside the findings.
+        assert_eq!(on("sim.control").is_some(), told, "{kind}");
+        let notes = r.notes.iter().map(|n| n.diagnostic.code.as_str());
+        assert_eq!(
+            notes.filter(|c| *c == "sim.control").count(),
+            usize::from(told)
+        );
+    }
 }

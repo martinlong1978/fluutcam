@@ -207,6 +207,9 @@ fn tip_gouges(
     let Some(cutter) = Cutter::flat(2.0 * r) else {
         return Ok(false);
     };
+    if let Some(b) = BlindFaces::lost(input.geometry) {
+        return Err(b);
+    }
     let q = match SurfaceQuery::new(input.geometry, &FaceSets::default(), cutter, 0.0) {
         Ok(q) => q,
         Err(QueryError::Cutter) => return Ok(false),

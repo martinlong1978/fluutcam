@@ -52,6 +52,32 @@ pub struct Shell {
     pub closed: bool,
 }
 
+/// What kind of thing a [`Lost`] part is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LostKind {
+    Face,
+    /// A shell with all its faces.
+    Shell,
+    /// The whole body.
+    Body,
+    /// Triangles of a mesh.
+    Triangles,
+}
+
+/// A part of a body that its file has and the importer could not read
+/// (#189). The body is not whole without it: a tool would go through the
+/// place where it is, so no toolpath may be calculated on such a body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lost {
+    pub kind: LostKind,
+    /// The number of the part in its file: an entity of a STEP file, or the
+    /// first of the triangles, from 1.
+    pub number: u64,
+    /// A place on its edges, if the file gives one.
+    pub at: Option<Point3>,
+    pub why: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BrepBody {
     pub name: String,
@@ -78,6 +104,9 @@ pub struct BrepBody {
     /// Persistent face and edge names from the source file (D03 §6);
     /// empty when the file gives none.
     pub names: Names,
+    /// What the importer could not read of this body: it is not whole when
+    /// there is any.
+    pub lost: Vec<Lost>,
 }
 
 impl BrepBody {

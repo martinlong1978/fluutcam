@@ -201,6 +201,32 @@ pub const BODY_KINDS: [&str; 4] = [
     "FACETED_BREP",
 ];
 
+/// Solids and surface models that the mapper does not read. A file with one
+/// has a body that is not in the model, and the user must know (#189). Not
+/// here: curves and points, notes and their pictures.
+pub const UNREAD_BODY_KINDS: [&str; 13] = [
+    "TESSELLATED_SOLID",
+    "TESSELLATED_SHELL",
+    "FACE_BASED_SURFACE_MODEL",
+    "CSG_SOLID",
+    "SOLID_REPLICA",
+    "EXTRUDED_AREA_SOLID",
+    "REVOLVED_AREA_SOLID",
+    "EXTRUDED_FACE_SOLID",
+    "REVOLVED_FACE_SOLID",
+    "SURFACE_CURVE_SWEPT_AREA_SOLID",
+    "SURFACE_CURVE_SWEPT_FACE_SOLID",
+    "SWEPT_DISK_SOLID",
+    "GEOMETRIC_SET",
+];
+
+/// Surfaces with a border of their own, which make a `GEOMETRIC_SET` a shape.
+pub const BOUNDED_SURFACES: [&str; 3] = [
+    "CURVE_BOUNDED_SURFACE",
+    "RECTANGULAR_TRIMMED_SURFACE",
+    "RECTANGULAR_COMPOSITE_SURFACE",
+];
+
 /// Geometry and topology entities the mapper supports (design D04 §5.1).
 pub const SUPPORTED: [&str; 50] = [
     "CARTESIAN_POINT",

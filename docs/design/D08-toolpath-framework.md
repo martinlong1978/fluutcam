@@ -597,7 +597,7 @@ cleared region alone can reach across an island.
   - *From above:* the tool centre stays in the region the strategy cleared or may clear at that
     level (`pocket_2d`, `optimised_load_2d`, `horizontal`, `pocket_3d`, `optimised_load_3d`, and
     `face` with a boundary), or as far from every selected curve as the pass is from its own
-    (`contour_2d`, `chamfer_2d`, a boss of `bore`). The distance to a region or a curve changes by
+    (`contour_2d`, `chamfer_2d`, a boss of `bore`, and `trace` with a side offset: #187). The distance to a region or a curve changes by
     no more than the way along the lead, so steps as long as the room left check every point. A
     lead starts on the right side of a curve and cannot get behind it without coming too near.
   - *Against the model:* drops of the tool along the lead, for the types that only know what was

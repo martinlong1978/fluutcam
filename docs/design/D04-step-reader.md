@@ -124,7 +124,7 @@ Anything else inside a shape representation is counted and reported by name [S 0
 - `tol_model` = uncertainty measure if present, else `1e-6 × body diagonal`, clamped to
   [1e-7, 1e-2] mm.
 - B-spline knots expanded from (multiplicities, knots); validity checked (non-decreasing, count =
-  poles + degree + 1, weights > 0). Invalid → face reported and skipped.
+  poles + degree + 1, weights > 0). Invalid → the face is lost (§5.3).
 - `SEAM_CURVE` → one edge with two coedges on the same face, p-curves differing by one period.
 - **Missing p-curves.** Many files omit p-curves. They are computed by projecting the 3-D edge
   curve onto the surface: closed form for analytic surfaces (exact `Curve2`); for B-spline
@@ -142,6 +142,19 @@ Anything else inside a shape representation is counted and reported by name [S 0
   that numbers faces by their place in the file (the craft exchange reader, §12) can find
   them. A STEP file that carries names is matched by name on re-import, whatever CAD system
   wrote it (D06 §5.1).
+
+### 5.3 Lost parts (2026-12-24, #189)
+
+A face that cannot be mapped is not in the body. It must not be forgotten either, since a tool would
+go through its place. So the reader notes it in `BrepBody::lost`: what it is, its STEP number, the
+first vertex on its edges, and the reason. The same holds for a shell, and for a whole body, which
+then stays in the model without a shape. No toolpath is calculated on a body with such a note, and
+the simulation reports it (D07, "Parts that the import lost").
+
+Solids and surface models of kinds that are not read (`schema::UNREAD_BODY_KINDS`: tessellated,
+swept and CSG solids, face based surface models, and a `GEOMETRIC_SET` with bounded surfaces) come
+as such a body too. A tessellated solid or shell whose link names an exact one in the file is only a
+copy, and is left out without a note.
 
 ## 6. Validation and sewing (OQ-04)
 
@@ -268,7 +281,7 @@ touches one module. Spec: S 02 §2.6.4.
 | `import.craftx.part.unlisted` | W | an archive entry the manifest does not list |
 | `import.craftx.body.none` | E | no STEP body could be read |
 | `import.craftx.body.step` | E | a STEP part is not valid STEP |
-| `import.craftx.body.skipped` | W | an entity of a STEP part could not be mapped |
+| `import.craftx.body.skipped` | W | a body of a STEP part could not be read, or the file has it only in a form that is not read (`bodies/<n>.record`, `mesh/<n>.bin`) |
 | `import.craftx.body.count` | W | a STEP part holds several bodies; its face names are not used |
 | `import.craftx.faces.invalid` | W | the face table cannot be read (an error when `requires` lists `faces.names`) |
 | `import.craftx.faces.index` | W | an entry names a face the STEP part does not have |

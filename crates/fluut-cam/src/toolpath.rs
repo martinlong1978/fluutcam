@@ -257,13 +257,15 @@ pub fn find(id: ToolpathTypeId) -> &'static dyn ToolpathType {
 /// they would meet the model (spec 04 §4.14, [`crate::collision`]).
 ///
 /// No type is calculated on a model with a face that no height query can see
-/// (#165), so that none can forget to ask. Only the faces the user left out
-/// may be such, with a warning.
+/// (#165), or that the importer could not read (#189), so that none can
+/// forget to ask. Only the faces the user left out may be such, with a
+/// warning.
 pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
     guarded(input.toolpath, || {
         let left_out = left_out(input)?;
         let mut g = generate(input)?;
-        g.diagnostics.extend(left_out.map(|b| b.unchecked()));
+        let left_out = left_out.iter().flat_map(BlindFaces::unchecked);
+        g.diagnostics.extend(left_out);
         Ok(g)
     })
 }
@@ -282,14 +284,11 @@ fn left_out(input: &StrategyInput) -> Result<Option<BlindFaces>, BlindFaces> {
     };
     let params = resolve(&input.toolpath.params, input.tool, input.material);
     // The type itself reports a face that is not there.
-    let excluded = crate::drive::faces(
-        input.geometry,
-        &params.geometry.excluded_faces,
-        &[],
-        "geometry.excluded_faces",
-    )
-    .unwrap_or_default();
-    match blind.split(|id| excluded.iter().any(|f| f.2 == id)) {
+    let sels = &params.geometry.excluded_faces;
+    let excluded =
+        crate::drive::faces(input.geometry, sels, &[], crate::drive::EXCLUDED).unwrap_or_default();
+    let named = |id: &str| sels.iter().any(|s| s.id() == id);
+    match blind.split(|id| named(id) || excluded.iter().any(|f| f.2 == id)) {
         [_, Some(needed)] => Err(needed),
         [left_out, None] => Ok(left_out),
     }
@@ -331,7 +330,7 @@ fn guarded(
         Err(e) if e.is::<Cancelled>() => Err(CamError::Cancelled),
         Err(e) => {
             let e = match e.downcast::<BlindFaces>() {
-                Ok(b) => return Err(CamError::Invalid(vec![b.diagnostic().on(&tp.id)])),
+                Ok(b) => return Err(CamError::Invalid(tag(b.diagnostics(), tp))),
                 Err(e) => e,
             };
             match e.downcast::<RegionFailure>() {
@@ -350,7 +349,7 @@ fn guarded(
 
 impl From<BlindFaces> for CamError {
     fn from(b: BlindFaces) -> Self {
-        b.diagnostic().into()
+        CamError::Invalid(b.diagnostics())
     }
 }
 

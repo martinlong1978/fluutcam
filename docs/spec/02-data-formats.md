@@ -374,6 +374,8 @@ endpoints come from the region, not from pixel positions.
   (`FACETED_BREP`) imports as MeshBody.
 - **Entities:** all geometry and topology entities in 03 §3.2 MUST be read without loss.
   Unsupported entities MUST be reported by name and count. They MUST NOT be silently skipped.
+  No toolpath may be calculated on a body that lost a face, a shell or triangles in this way,
+  and the simulation MUST report such a body as an error.
 - **Assemblies:** `NEXT_ASSEMBLY_USAGE_OCCURRENCE` + `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
   placements MUST be applied. Each instance becomes a Body; the assembly tree is shown to the
   user for selection.

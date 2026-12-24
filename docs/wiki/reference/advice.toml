@@ -124,8 +124,12 @@ match = "cam.geometry.face_unusable"
 text = "The model is damaged: the edges of this face do not say where it ends. FluutCAM cannot tell how low a tool may go there, so the toolpath is not made. The message gives the face and a place on it (X, Y and Z in the Setup's frame). Repair the model where it was made and import it again. If the tool may cut into the face, you can add it to the toolpath's Excluded faces instead."
 
 [[advice]]
+match = "cam.geometry.body_incomplete"
+text = "The model file has a part of this body that FluutCAM could not read: a face, a shell, triangles of a mesh, or the whole body. It is not in the model, so nothing would keep a tool out of its place, and the toolpath is not made. The message gives a place on its edges (X, Y and Z in the Setup's frame) and what could not be read. Repair the model where it was made, or export it again in another way, and import it again. If the Setup does not need this body, take it out of the bodies of the Setup: nothing keeps off it then."
+
+[[advice]]
 match = "cam.geometry.face_unchecked"
-text = "You left this damaged face out of the toolpath, so the cutter may go into it. The holder, the shank and the moves between the cuts are kept off its edges, but how high the face is between them is not known. Look at the place the message gives, and make sure that they are above it, or repair the model and import it again."
+text = "You left this damaged face out of the toolpath, so the cutter may go into it. The holder, the shank and the moves between the cuts are kept off its edges, or off the edges it shares with other faces if it could not be read, but how high the face is between them is not known. Look at the place the message gives, and make sure that they are above it, or repair the model and import it again."
 
 [[advice]]
 match = "cam.horizontal.flat_open"
@@ -154,6 +158,14 @@ text = "Part of the area is narrower than the tool, so it stays uncut. Use a sma
 [[advice]]
 match = "cam.*.empty"
 text = "Nothing was cut. Check the slope limits, the heights and the boundary: they may leave no area."
+
+[[advice]]
+match = "cam.contour_2d.compensation.fit"
+text = "With the compensation `control` the program is the edge itself, and the machine moves the tool to the side. At the places the message gives (X, Y and Z in the Setup's frame) there is no room for the tool beside the edge: a slot or neck narrower than the tool, an inside arc that is not wider than it, or a move so short that nothing is left of it beside an inside corner. A tab, or a small Max segment length, can make such short moves. Most machines stop there, some of them in the middle of the program; one without that check cuts into the part. Choose `computer` compensation, which leaves such places out, use a smaller tool, or move the tab. If the place is on a lead, make the radius of the lead larger."
+
+[[advice]]
+match = "cam.contour_2d.compensation.radius"
+text = "This comes with every toolpath that has the compensation `control`. FluutCAM checked that a tool with the radius in the project fits beside the edge and on the leads. If you enter a larger radius at the machine, the tool may not fit: the machine stops, or cuts into the part. A smaller radius is right only for a tool that is that much smaller, such as a worn one."
 
 [[advice]]
 match = "cam.<type>.outline_lost"
@@ -282,6 +294,10 @@ text = "A fixture of an earlier Setup is still on the table and in the way of th
 [[advice]]
 match = "setup.fixtures.ignored"
 text = "A chuck and a tailstock need a rotary axis. Remove them from this Setup, or make it a rotary or indexed Setup. Clamps and vises work in every Setup."
+
+[[advice]]
+match = "setup.stock.body_incomplete"
+text = "The stock is a body of the model that is damaged, or that FluutCAM could not read whole. How big the stock is comes from the faces of the body, so rapid moves could go through it. Repair the model and import it again, or choose a block or cylinder stock with the size of the real one."
 
 [[advice]]
 match = "setup.stock.unsupported"
@@ -420,6 +436,14 @@ match = "model.geometry.changed"
 text = "The model file changed on disk after you imported it. Re-import it to bring the changes in."
 
 [[advice]]
+match = "model.geometry.faces_skipped"
+text = "The file has a part of this body that FluutCAM could not read, at the place the message gives (X, Y and Z of the model). The body is in the project without it, and no toolpath is calculated on it. Repair the model where it was made, or export it again in another way, and import it again."
+
+[[advice]]
+match = "model.geometry.body_skipped"
+text = "FluutCAM could not read this body at all. It is in the project without a shape, so that no toolpath goes through its place without your knowing. Repair the model where it was made, or export it again in another way, and import it again. If a Setup does not need the body, take it out of the bodies of the Setup."
+
+[[advice]]
 match = "model.geometry.unit.*"
 text = "DXF and STL files need a unit. Set `unit` on the geometry in the project file."
 
@@ -464,12 +488,20 @@ match = "sim.result.missing"
 text = "Calculate the toolpaths first, then simulate."
 
 [[advice]]
+match = "sim.control"
+text = "With the compensation `control` the machine moves the tool to the side of the path. The simulation does not: its tool is on the edge itself. So it shows a gouge along the whole path, which the machine does not cut, and it does not show a gouge that the machine does cut. The stock that later toolpaths see is wrong by the tool radius too. To check the cut, set the compensation to `computer`, calculate and simulate, and then set it back."
+
+[[advice]]
 match = "sim.part.turn"
 text = "A rotary Setup's part is checked all round, and the model could not be turned for that. Check that the model is a clean solid and import it again; the Setup can still be calculated and posted."
 
 [[advice]]
 match = "sim.part.face_unusable"
 text = "The model is damaged: the edges of this face do not say where it ends. The simulation leaves the face out, so it does not show a gouge there even if a tool cuts through it. The message gives the face and a place on it. Repair the model where it was made, import it again and simulate again before you cut."
+
+[[advice]]
+match = "sim.part.body_incomplete"
+text = "The model file has a part of this body that FluutCAM could not read, so it is not in the model. The simulation does not show a gouge there even if a tool cuts through it. The message gives a place on the edges of the part and what could not be read. Repair the model where it was made, or export it again in another way, import it again and simulate again before you cut."
 
 [[advice]]
 match = "sim.face.unchecked"

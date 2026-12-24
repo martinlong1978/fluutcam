@@ -9,9 +9,9 @@ fn main() {
     };
     let src = std::fs::read(&path).expect("read");
     let m = fluut_io_step::parse(&src).expect("parse");
-    for b in fluut_io_step::map_bodies(&m).into_iter().flatten() {
-        for e in b.skipped.iter().take(3) {
-            println!("skip #{}: {}", e.id, e.msg);
+    for b in fluut_io_step::map_bodies(&m) {
+        for e in b.body.lost.iter().take(3) {
+            println!("lost {:?} #{}: {}", e.kind, e.number, e.why);
         }
         for i in fluut_topo::check(&b.body, b.body.tol_model)
             .iter()

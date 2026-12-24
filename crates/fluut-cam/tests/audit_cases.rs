@@ -405,7 +405,6 @@ fn drill_goes_from_hole_to_hole_over_the_stock() {
 /// Along the inside of a narrow outline, with leads that are longer than the
 /// room to the other side. The outline is a drawing, not in the model.
 #[test]
-#[ignore = "#187"]
 fn the_leads_of_trace_keep_off_the_curve_beside_it() {
     let (x0, y0, x1, y1) = (10.0, 5.0, 20.0, 35.0);
     let line = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];

@@ -5,7 +5,7 @@
 //!
 //! The triangles a user picks as one face are grouped in [`crate::region`].
 
-use crate::brep::{BrepBody, Coedge, Edge, Face, Loop, Shell, Vertex};
+use crate::brep::{BrepBody, Coedge, Edge, Face, Loop, Lost, LostKind, Shell, Vertex};
 use crate::region::Regions;
 use fluut_geom::{Curve3, Frame, Interval, Point3, Surface, UnitVec3};
 use std::collections::BTreeMap;
@@ -105,7 +105,7 @@ fn union(parent: &mut [u32], a: u32, b: u32) {
 /// ids stay the same while the file keeps its triangle order. Edges are
 /// shared by the triangles that meet at them; the shell is closed when every
 /// edge has exactly two triangles. Triangles with no usable plane are
-/// skipped. The first body is named `<name>`, later ones `<name> 2`,
+/// left out, and named in `lost`. The first body is named `<name>`, later ones `<name> 2`,
 /// `<name> 3`, … in order of their first triangle.
 pub fn to_breps(m: &MeshBody) -> Vec<BrepBody> {
     let n = m.positions.len();
@@ -153,10 +153,16 @@ fn shell_body(m: &MeshBody, name: &str, tris: &[[u32; 3]]) -> BrepBody {
     let mut edges: BTreeMap<(u32, u32), u32> = BTreeMap::new();
     let mut uses: Vec<u32> = Vec::new();
     let mut used: Vec<[u32; 3]> = Vec::with_capacity(tris.len());
-    for tri in tris {
+    for (k, tri) in tris.iter().enumerate() {
         let p = tri.map(|v| m.positions[v as usize]);
         let nrm = (p[1] - p[0]).cross(p[2] - p[0]);
         let Some(frame) = Frame::new(p[0], nrm, p[1] - p[0]) else {
+            b.lost.push(Lost {
+                kind: LostKind::Triangles,
+                number: k as u64 + 1,
+                at: Some(p[0]),
+                why: "the triangle has no plane".into(),
+            });
             continue;
         };
         used.push(*tri);

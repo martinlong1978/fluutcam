@@ -251,6 +251,15 @@ query that lacks faces, and it returns them beside it: the simulation uses it an
 stops as well: the height of the model, and so of the moves and of the holder check, depends on its
 faces. Only faces in `excluded_faces` may be blind, with the warning `cam.geometry.face_unchecked`.
 
+**Parts that the import lost (2026-12-24, #189).** A face that the importer cannot read is not in the
+body, so no query can miss it. The reader therefore notes it in the body: `BrepBody::lost`, with what
+it is (a face, a shell, the whole body, triangles), its number in the file, a place on its edges and
+the reason (D04 §5.3). `BlindFaces::lost` turns the notes into the same value as faces without a
+trim, and `blind::check`, the holder check, the leads and the other queries of the whole model give
+it back, so the calculation stops with `cam.geometry.body_incomplete`. A lost face has the id
+`f-<body>.lost-<number>`. It has no index, since the faces after it have moved up. `excluded_faces`
+may name it, with the same warning as above; nothing else may.
+
 The reasons are: an edge missing at an end that is not a point (the end of a tube was taken for a
 pole), loops in both directions, no loops on a surface without an end, edges that end more than
 0.1 mm apart, and edges farther than that from the surface (0.05 mm is the most in the corpus). The
