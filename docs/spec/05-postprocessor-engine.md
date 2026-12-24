@@ -701,6 +701,13 @@ at the top of each file lists the offsets that need a zero for its tool.
 **Files of a program (#182).** Each file of a program of several files has the comment
 `File 2 of 3` after its provenance.
 
+**Before the program is written (#174).** Posting is not stopped by a missing or bad simulation. The
+window says which Setups that move the tool are not simulated, are out of date, or have errors in
+their simulation (`Session::simulation_checks`), and lists the warnings of `machine_risks`: the
+tool may meet a fixture or go below the stock, a face was left out, or the travel may end. The user
+goes there, posts anyway or cancels. `fluut post` prints the warnings and a note that it does not
+simulate. The warnings that need the results of all toolpaths come after the last one is calculated.
+
 Setups that share a machine are posted into one program, in machining order. Setups on
 different machines produce separate programs. The user MAY also post a single Setup or a single
 Toolpath.

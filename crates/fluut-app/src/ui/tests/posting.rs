@@ -325,7 +325,7 @@ fn one_file_in_place_of_several_asks_about_the_others() {
 const TITLE: &str = "Check before you run this program";
 
 fn says(h: &Harness<'static, State>, text: &str) -> bool {
-    h.query_by_label_contains(text).is_some()
+    h.query_all_by_label_contains(text).next().is_some()
 }
 
 /// Before the place is asked for, the window says which Setups have no good

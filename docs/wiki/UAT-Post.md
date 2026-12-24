@@ -1507,3 +1507,17 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Give the drill the number 2 in the Tools window and post.
 - **Expected:** Step 1: the toolpath has the warning `cam.tool.number_missing`, which names the tool. Steps 2 and 3: no program is written, and the same text is the error. Step 4: the warning is gone and the program is written with `T2`.
 - [ ] Pass
+
+### UAT-PST-118 What the simulation did not check
+
+- **Preconditions:** A copy of `holes` in a work folder, just opened.
+- **Steps:**
+  1. Click **Post**. Read the window, then press **Esc**.
+  2. Click **Post** again and click **Simulate** in the window.
+  3. Post again and save the program.
+  4. Change the depth of the drill toolpath and post.
+  5. Add a clamp from X 10 to 20 and Y 10 to 20, up to Z 3, where the drill goes down. Simulate the Setup and post. Click **Show** beside the error, then post again and click **Show** beside the warning.
+  6. Post again and click **Post anyway…**. Run `fluut post` on the saved project.
+  7. Set the Z travel of the machine to 36 mm, open the project again and click **Calculate all** once.
+- **Expected:** Step 1: "Check before you run this program" says that the Setup "Top" is not simulated. After **Esc** nothing is written. Step 2: the Simulate stage opens and the Setup is simulated. Step 3: the save dialog opens at once. Step 4: the window says that the simulation is out of date. Step 5: the window says how many errors the simulation has, and lists the warning about the clamp with its toolpath. The first **Show** goes to the Simulate stage, the second selects the drill toolpath. Step 6: the save dialog opens and the program is written. `fluut post` prints the warning about the clamp and a note that it does not simulate, with the name of the Setup. Step 7: the warning `setup.travel.zero` is there after this first calculation.
+- [ ] Pass

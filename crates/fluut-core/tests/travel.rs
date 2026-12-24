@@ -357,7 +357,8 @@ fn a_park_position_outside_the_travel_stops_the_post() {
 fn two_setups_of_one_work_offset_that_need_more_than_the_travel_are_a_warning() {
     // The second Setup zeroes at the other end of the stock: each Setup by
     // itself is as wide as the first, and both on one zero twice that. The
-    // operator may set the zero again between them, so it is no error.
+    // operator sets the zero again at the stop between them (#194), so it is
+    // no error.
     let d = tmp("two-zeros");
     copy_tree(&project_dir("block"), &d);
     std::fs::create_dir_all(d.join("machines")).unwrap();
@@ -368,7 +369,13 @@ fn two_setups_of_one_work_offset_that_need_more_than_the_travel_are_a_warning() 
         .replace("front_left", "back_right")
         .replace("\"t1\"", "\"t4\"")
         .replace("\"t2\"", "\"t5\"")
-        .replace("\"t3\"", "\"t6\"");
+        .replace("\"t3\"", "\"t6\"")
+        .replacen(
+            "  [[setup.toolpath]]",
+            "  [[setup.toolpath]]\n  id = \"m1\"\n  name = \"New zero\"\n  type = \"manual_nc\"\n\
+             \n    [setup.toolpath.passes]\n    kind = \"stop\"\n\n  [[setup.toolpath]]",
+            1,
+        );
     let p = format!("{p}\n{second}").replace("fluut/generic-3axis-router@1", "shop/m@1");
     std::fs::write(d.join("block.fluut"), p).unwrap();
     let machine = |x: f64| {

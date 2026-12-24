@@ -6,13 +6,22 @@
 
 1. Calculate first, or let **Post** do it: if a toolpath is out of date, FluutCAM calculates it before it posts.
 2. In the **Post** stage of the ribbon, look at the list of posts. It starts at your machine's post, and says so: `fluut/gcode (the machine's)`. To use another, choose it ([Which post is used](#which-post-is-used)). The list offers the [built-in posts](Machines-and-Posts#built-in-posts), and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)). A post marked **untested** has not been reported to run on a machine yet ([Untested posts](Machines-and-Posts#untested-posts)).
-3. Click **Post**. FluutCAM makes the program first. If something stops it, you see the reason now and no dialog opens. Then a save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.nc` for plain G-code, `my-part.ngc` for LinuxCNC, `my-part.gcode` for Grbl). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
+3. Click **Post**. FluutCAM makes the program first. If something stops it, you see the reason now and no dialog opens. If a Setup has no good simulation, or a warning means that the tool may hit something, a window says so first ([Check before you run this program](#check-before-you-run-this-program)). Then a save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.nc` for plain G-code, `my-part.ngc` for LinuxCNC, `my-part.gcode` for Grbl). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
 
 A program of several files opens a folder dialog instead ([Several files](#several-files)).
 
 The status bar says "Wrote my-part.nc".
 
 ![G-code written](images/posted.png)
+
+### Check before you run this program
+
+Before the save dialog opens, a window tells you what may go wrong when you run the program. It opens only if there is something to say:
+
+- **Setups with no good simulation.** A Setup is not simulated, its simulation is out of date because something changed since, or the simulation found errors: a gouge, a rapid move through the stock, or a hit on a clamp. **Simulate** goes to the Setup and simulates it, and **Show** goes to the errors. A simulation is not saved with the project, so after you open a project no Setup is simulated.
+- **Warnings that mean a possible collision or the end of the travel.** These are the warnings of the toolpaths about fixtures (`cam.fixture.cut` and `setup.fixtures.…`), about the travel of the machine (`setup.travel.…`), about a face that was left out (`cam.geometry.face_unchecked`), and about a path below the stock (`cam.trace.below_stock`). **Show** selects the toolpath, whose messages say more.
+
+**Post anyway…** goes on to the save dialog. The window does not forbid anything. **Cancel** and **Esc** write nothing. The other warnings are in the Messages tab. `fluut post` prints all warnings, and a note that it does not simulate, with the names of the Setups; run `fluut sim` for that.
 
 ## Which post is used
 
