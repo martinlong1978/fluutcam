@@ -6,9 +6,10 @@
 //! the tool never comes nearer to the curve than its radius. A setting for
 //! which the control could not do that is refused.
 
-use fluut_core::{PostOptions, Session, Targets};
+use fluut_core::fluut_sim::Quiet;
+use fluut_core::{PostOptions, Session, SimSettings, Targets};
 use fluut_post::builtin::builtin_store;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The tool radius.
 const R: f64 = 3.0;
@@ -957,5 +958,68 @@ fn the_toolpath_says_what_radius_the_machine_may_have() {
         if let Some(d) = found {
             assert!(d.message.contains("3 mm"), "{}", d.message);
         }
+    }
+}
+
+/// The simulation has the tool on the path itself. It says so, so that the
+/// gouge along the path is not taken for a fault of the toolpath, nor a
+/// clean list for a proof.
+#[test]
+fn the_simulation_says_that_the_depth_is_expected() {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/block");
+    for (kind, told) in [("control", true), ("computer", false)] {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("control-sim-{kind}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tools")).unwrap();
+        for e in std::fs::read_dir(sample.join("tools")).unwrap() {
+            let e = e.unwrap();
+            std::fs::copy(e.path(), dir.join("tools").join(e.file_name())).unwrap();
+        }
+        std::fs::copy(sample.join("block.step"), dir.join("block.step")).unwrap();
+        // The cut round the block, without tabs and ramps.
+        let text = std::fs::read_to_string(sample.join("block.fluut")).unwrap();
+        let (head, cut) = text.split_at(text.find("id   = \"t3\"").unwrap());
+        let cut: Vec<&str> = cut
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("tabs") && !l.trim_start().starts_with("ramp"))
+            .collect();
+        let cut = cut
+            .join("\n")
+            .replace(
+                "step_down = 5.0",
+                &format!("step_down = 5.0\n    compensation = \"{kind}\""),
+            )
+            .replace("radius = 4, length = 2", "radius = 4, length = 4");
+        std::fs::write(dir.join("p.fluut"), format!("{head}{cut}\n")).unwrap();
+        let mut s = Session::open(&dir.join("p.fluut"), &[]).unwrap();
+        for r in s.calculate(&Targets::All) {
+            let e: Vec<_> = r.diagnostics.iter().filter(|d| d.is_error()).collect();
+            assert!(e.is_empty(), "{kind}: {e:?}");
+        }
+        let settings = SimSettings {
+            error: 0.25,
+            ..SimSettings::default()
+        };
+        let r = s.simulate("s1", &settings, &Quiet).unwrap();
+        let on = |code: &str| {
+            let is = |d: &&fluut_model::Diagnostic| {
+                d.code == code && d.toolpath.as_deref() == Some("t3")
+            };
+            r.diagnostics.iter().find(is).cloned()
+        };
+        let gouge = on("sim.gouge");
+        assert_eq!(gouge.is_some(), told, "{kind}: {gouge:?}");
+        if let Some(d) = gouge {
+            for w in ["is expected", "3 mm"] {
+                assert!(d.message.contains(w), "{}", d.message);
+            }
+        }
+        // The window lists the notes beside the findings.
+        assert_eq!(on("sim.control").is_some(), told, "{kind}");
+        let notes = r.notes.iter().map(|n| n.diagnostic.code.as_str());
+        assert_eq!(
+            notes.filter(|c| *c == "sim.control").count(),
+            usize::from(told)
+        );
     }
 }

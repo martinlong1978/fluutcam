@@ -1358,6 +1358,7 @@ impl Session {
         let mut notes = Vec::new();
         let mut missing = Vec::new();
         let mut inputs = Vec::new();
+        let mut control = Vec::new();
         let mut warned: Vec<String> = Vec::new();
         // `manual_nc` has no tool and no motion (D15b §7).
         for t in s
@@ -1375,6 +1376,10 @@ impl Session {
                     format!("toolpath `{}`: the tool has no usable size", t.id),
                 ));
             };
+            if let Some(r) = crate::sim::control_radius(t, tool) {
+                notes.push(crate::sim::control_note(&t.id, r));
+                control.push((t.id.clone(), r));
+            }
             // The holder starts at the overall length: without it the
             // holder is not simulated. Once per tool.
             if tool.holder.is_some()
@@ -1466,7 +1471,7 @@ impl Session {
             monitor,
         )
         .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
-        let mut diagnostics = crate::sim::diagnostics(&sim);
+        let mut diagnostics = crate::sim::diagnostics(&sim, &control);
         // A clean result must not hide a face that was not checked (#128).
         let blind = turned.and_then(crate::sim::TurningPart::blind);
         notes.extend(blind.iter().flat_map(crate::sim::blind));
