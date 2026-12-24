@@ -909,3 +909,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:** In the first project add a **2D pocket** toolpath, pick both squares and set a depth. Calculate. Do the same with **2D optimised load** and with **Engrave** and a V tool. Then do all three in the second project.
 - **Expected:** In the first project each gives the error `cam.geometry.chains_cross` with a place where the squares cross, and no path. In the second project all three calculate.
 - [ ] Pass
+
+### UAT-TP-100 Rotary finishing keeps thin fins and sharp edges
+
+- **Preconditions:** A model of a bar along X, 40 mm long: a square of 21 × 21 mm for the first half, and a fin 0.4 mm thick and 40 mm across, in the middle, for the second half. A rotary Setup about its axis, with a machine that has a rotary axis, and a ball tool of 1 mm.
+- **Steps:**
+  1. Add a **Rotary around A** toolpath with a stepover of 0.5 mm. Calculate, and look at the path at the ends of the fin and at the edges of the square.
+  2. Do the same with **Rotary spiral** and with **Rotary along X** (5° between the lines).
+  3. Simulate each.
+- **Expected:** The path goes over both long edges of the fin on every turn, at a radius of 20 mm or more, and over the four edges of the square. The simulation reports no gouge of the fin or of the edges. The calculation takes a few seconds.
+- [ ] Pass

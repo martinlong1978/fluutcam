@@ -263,7 +263,8 @@ selected cylindrical or conical face (03 §3.9.3), so the user never aligns the 
 | Rotary roughing | radial layers r = const, sectioned by cylinder | section of B-rep by cylinder r |
 
 The θ step for non-coaxial faces comes from tolerance at the current radius: Δθ such that
-r·(1 − cos(Δθ/2)) ≤ tol/2, then §4.3.2 refinement.
+r·(1 − cos(Δθ/2)) ≤ tol/2, then refinement: between two samples the tool must be shown to stay
+within the tolerance of the part at every angle, not only at the samples (D09 §5.5).
 
 ### 4.7.5 Rotary feed
 
