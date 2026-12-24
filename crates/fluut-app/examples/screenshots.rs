@@ -213,6 +213,7 @@ const SHOTS: &[Shot] = &[
             r.ask(DialogKind::PostOutput, "my-part.nc");
             r.click("Post");
             r.settle();
+            r.post_anyway();
         },
     },
     Shot {
@@ -714,6 +715,7 @@ enabled = false
             r.ask(DialogKind::PostOutput, "block-no-arcs.ngc");
             r.click("Post");
             r.settle();
+            r.post_anyway();
             use egui_kittest::kittest::NodeT;
             let summary =
                 r.h.query_all(egui_kittest::kittest::by().predicate(|n| {
@@ -917,10 +919,41 @@ enabled = false
         },
     },
     Shot {
+        name: "post-check",
+        shows: "The question before posting: a Setup that is not simulated with a Simulate button, and a warning that the tool meets a clamp with a Show button",
+        crop: None,
+        run: |r| {
+            r.app().jobs.locked = None;
+            r.h.key_press(Key::Escape);
+            r.h.run_steps(3);
+            r.open_sample("holes");
+            // The project before has changes: do not save them.
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            let clamp = "[{ kind = \"clamp\", min = [10, 10, -5], max = [20, 20, 3] }]";
+            let clamp = fluut_model::edit::Edit::SetSetupField {
+                setup: "s1".into(),
+                key: "fixtures".into(),
+                value: Some(clamp.into()),
+            };
+            r.app().jobs.edit(Edit::Model(clamp));
+            r.settle();
+            r.click("POST");
+            r.click("Post");
+            r.settle();
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "post-replace",
         shows: "Posting a program of two files to a folder that has one of them and a file of an earlier program: the files it will write, which it replaces, and which is left over",
         crop: Some((330, 270, 620, 320)),
         run: |r| {
+            // The shot before left its question open.
+            r.h.key_press(Key::Escape);
+            r.settle();
             r.app().jobs.locked = None;
             r.h.run_steps(3);
             r.open_sample("holes");
@@ -943,6 +976,7 @@ enabled = false
             r.ask(DialogKind::PostFolder { files: 2 }, "holes/nc");
             r.click("Post");
             r.settle();
+            r.post_anyway();
         },
     },
     Shot {
@@ -1049,6 +1083,14 @@ impl Rig {
     fn click(&mut self, label: &str) {
         self.h.get_by_label(label).click();
         self.h.run_steps(3);
+    }
+
+    /// Answers the question about the simulation with yes, if it is there.
+    fn post_anyway(&mut self) {
+        if self.h.query_by_label("Post anyway…").is_some() {
+            self.click("Post anyway…");
+            self.settle();
+        }
     }
 
     /// The next dialog of `kind` answers `path`.

@@ -21,6 +21,8 @@ Before the save dialog opens, a window tells you what may go wrong when you run 
 - **Setups with no good simulation.** A Setup is not simulated, its simulation is out of date because something changed since, or the simulation found errors: a gouge, a rapid move through the stock, or a hit on a clamp. **Simulate** goes to the Setup and simulates it, and **Show** goes to the errors. A simulation is not saved with the project, so after you open a project no Setup is simulated.
 - **Warnings that mean a possible collision or the end of the travel.** These are the warnings of the toolpaths about fixtures (`cam.fixture.cut` and `setup.fixtures.…`), about the travel of the machine (`setup.travel.…`), about a face that was left out (`cam.geometry.face_unchecked`), and about a path below the stock (`cam.trace.below_stock`). **Show** selects the toolpath, whose messages say more.
 
+![The window before posting](images/post-check.png)
+
 **Post anyway…** goes on to the save dialog. The window does not forbid anything. **Cancel** and **Esc** write nothing. The other warnings are in the Messages tab. `fluut post` prints all warnings, and a note that it does not simulate, with the names of the Setups; run `fluut sim` for that.
 
 ## Which post is used
