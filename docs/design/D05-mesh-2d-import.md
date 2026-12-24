@@ -143,6 +143,17 @@ CSS and `style` are ignored, so hidden elements are imported.
 
 EPS: not in v1 (CH-10, confirmed); SVG and DXF cover 2-D input.
 
+### 4.1 Curves that cannot be read (#192)
+
+A DXF entity or SVG element that should draw a curve and gives none is kept as a `Lost` of kind
+`Curve` in `WireBody::lost`, with its line in the file, a place if one is known, and the reason.
+So are entity kinds that are not supported, path data that stops early, and SVG transforms and
+view boxes that are ignored, since those curves are in the wrong place. In a DXF file it goes to
+the body of its layer; where the layer is not known (a block that is not in the file, a file that
+ends early) to every body. A curve without a length, and what is left out on purpose (text,
+dimensions, hatches), does not count. `drive::curve_pieces` and `curve_points` refuse a pick of
+the whole body then (`cam.geometry.curves_incomplete`), and picks of single curves go on.
+
 ## 5. Bitmap relief (`fluut-io-2d`)
 
 Images (`png`, `jpg`, 8/16-bit, colour converted to luminance) become a height-map surface

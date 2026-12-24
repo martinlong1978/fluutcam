@@ -151,7 +151,11 @@ fn a_whole_drawing_is_calculated() {
         ("svg-text", svg("<text x=\"5\" y=\"5\">Hello</text>")),
         ("svg-empty", svg("<path d=\"\"/><circle r=\"0\"/>")),
     ] {
-        let e = errors(&mut session(name, &text, "pocket_2d", WHOLE));
+        let mut s = session(name, &text, "pocket_2d", WHOLE);
+        // A layer with nothing else on it is not there to be picked.
+        let told = |d: &Diagnostic| d.code == IMPORT && d.message.contains("layer `Other`");
+        assert_eq!(s.warnings.iter().any(told), name == "layer", "{name}");
+        let e = errors(&mut s);
         assert!(e.is_empty(), "{name}: {e:?}");
     }
 }

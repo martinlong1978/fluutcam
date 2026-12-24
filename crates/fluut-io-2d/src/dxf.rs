@@ -83,15 +83,11 @@ pub fn read_dxf(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
         ..
     } = out;
     // A layer without a body cannot be picked, so nothing else can say this.
-    let mut gone: Vec<&str> = (lost.iter())
+    report.lost_layers = (lost.iter())
         .filter_map(|(l, _)| l.as_deref())
         .filter(|l| layers.iter().all(|(n, _)| n != l))
+        .map(str::to_owned)
         .collect();
-    gone.sort_unstable();
-    gone.dedup();
-    for l in gone {
-        report.warn(format!("no curve of layer `{l}` could be read"));
-    }
     let of = |layer: &str| -> Vec<Lost> {
         (lost.iter())
             .filter(|(l, _)| l.as_deref().is_none_or(|l| l == layer))

@@ -6,7 +6,7 @@
 use fluut_geom::Point3;
 use fluut_topo::WireBody;
 use fluut_topo::mesh::weld_points;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 /// Bounds on untrusted input (spec 06 §6.3). Exceeding one is an error,
@@ -132,6 +132,9 @@ pub struct ImportReport {
     pub unsupported: BTreeMap<String, u32>,
     /// Curves dropped because they were degenerate or malformed.
     pub dropped: u32,
+    /// Layers with curves of which none could be read: they give no body
+    /// that could say so.
+    pub lost_layers: BTreeSet<String>,
     /// Chains of curves meeting end to end (within `tol_model`).
     pub chains: u32,
     /// Chains that close.

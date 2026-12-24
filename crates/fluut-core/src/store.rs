@@ -420,6 +420,15 @@ fn load_2d(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Optio
             geom: BodyGeom::Wire(w),
         })
         .collect();
+    for l in &r.report.lost_layers {
+        out.push(Diagnostic::warning(
+            "model.geometry.curves_skipped",
+            format!(
+                "geometry `{}`: no curve of layer `{l}` could be read, so the layer is not there",
+                g.id
+            ),
+        ));
+    }
     for lost in bodies.iter().filter_map(BlindFaces::lost_curves) {
         out.push(Diagnostic::warning(
             "model.geometry.curves_skipped",

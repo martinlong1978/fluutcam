@@ -956,3 +956,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Set the **Side offset** to 3 mm. Calculate.
 - **Expected:** In step 2 the rapid move down to the start of the Trace stops above the stock top, since the rectangle still stands there. In step 3 it goes below the stock top, into the slot that the contour cut.
 - [ ] Pass
+
+### UAT-TP-111 A drawing with an island that cannot be read
+
+- **Preconditions:** An SVG file made in a text editor: `<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40"><rect width="60" height="40"/><circle cx="30" cy="20" r="wide"/></svg>`.
+- **Steps:**
+  1. Import the file into a new project. Look at the messages.
+  2. Add a Setup and a **2D pocket** toolpath, and pick the whole drawing. Calculate.
+  3. Pick the four lines of the rectangle one by one instead. Calculate.
+  4. Correct the file (`r="8"`), import it into another new project and do step 2 again.
+- **Expected:** Step 1 gives the warning `model.geometry.curves_skipped`, which names the circle and its line in the file. Step 2 gives the error `cam.geometry.curves_incomplete` and no toolpath. Step 3 gives a pocket. Step 4 gives a pocket that leaves the island.
+- [ ] Pass
