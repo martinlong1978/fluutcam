@@ -812,6 +812,7 @@ fn a_pocket_from_new_project_to_gcode_matches_a_hand_written_project() {
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
     button(&h, "Post").click();
     settle(&mut h);
+    post_anyway(&mut h);
     let got = std::fs::read_to_string(&out).unwrap();
     // The same project by hand.
     let by_hand = d.join("reference");

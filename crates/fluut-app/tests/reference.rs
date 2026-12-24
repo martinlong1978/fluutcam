@@ -270,6 +270,9 @@ fn window_opens_calculates_and_posts() {
     h.run_steps(2);
     h.get_by_label("Post").click();
     settle(&mut h);
+    // No Setup is simulated: the window says so first (#174).
+    h.get_by_label("Post anyway…").click();
+    settle(&mut h);
     h.get_by_label(&format!("Wrote {}", out.display()));
     same_as_golden(&out, "block-linuxcnc.ngc");
 }
