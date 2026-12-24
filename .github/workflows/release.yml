@@ -473,7 +473,7 @@ jobs:
     # Goes on whatever became of package-macos (skipped, failed, no runner).
     # Every other package must have succeeded: name each one here.
     if: >-
-      ${{ always()
+      ${{ !cancelled()
       && needs.check.result == 'success'
       && needs.package-portable.result == 'success'
       && needs.package-msi.result == 'success'
