@@ -340,11 +340,7 @@ fn corpus(dir: &str) {
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        for (k, mb) in fluut_io_step::map_bodies(&m)
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
+        for (k, mb) in fluut_io_step::map_bodies(&m).into_iter().enumerate() {
             bodies.push((format!("{name}#{k}"), mb.body));
         }
     }

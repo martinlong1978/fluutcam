@@ -15,6 +15,9 @@ use fluut_topo::region::{PickFace, loose_ends, outline};
 /// one as exactly ±1 (horizontal faces).
 const ANGLE: f64 = 1e-9;
 
+/// The field of the faces that the user left out.
+pub const EXCLUDED: &str = "geometry.excluded_faces";
+
 fn missing(id: &str, field: &str) -> Diagnostic {
     Diagnostic::error(
         "param.geometry.selection.missing",
@@ -42,6 +45,9 @@ pub fn picks<'a>(
     let mut out = Vec::new();
     for s in sels {
         match s {
+            // Not in the model, but the user may say so all the same: see
+            // `calculate`.
+            Sel::Face(id) if field == EXCLUDED && g.is_lost_face(id) => {}
             Sel::Face(id) => {
                 let (body, pick) = g.face(id).ok_or_else(|| missing(id, field))?;
                 out.push(Picked {

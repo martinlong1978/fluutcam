@@ -1454,7 +1454,7 @@ impl Session {
         } else {
             let blind;
             (part, blind) = DropPart::new(&fr.geometry);
-            notes.extend(blind.as_ref().map(crate::sim::blind));
+            notes.extend(blind.iter().flat_map(crate::sim::blind));
             fluut_sim::Against::Top(&part)
         };
         let sim = fluut_sim::Simulation::run_against(
@@ -1469,7 +1469,7 @@ impl Session {
         let mut diagnostics = crate::sim::diagnostics(&sim);
         // A clean result must not hide a face that was not checked (#128).
         let blind = turned.and_then(crate::sim::TurningPart::blind);
-        notes.extend(blind.as_ref().map(crate::sim::blind));
+        notes.extend(blind.iter().flat_map(crate::sim::blind));
         let unchecked = turned.and_then(|t| t.unchecked(&sim));
         notes.extend(unchecked.map(SimNote::from));
         if sim.dropped > 0 {

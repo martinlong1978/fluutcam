@@ -12,8 +12,8 @@
 mod tests;
 
 use fluut_geom::{Point3, Vec3};
-use fluut_topo::MeshBody;
 use fluut_topo::mesh::{EdgeCounts, adjacency, boundary_loops, open_edges, weld_points};
+use fluut_topo::{Lost, LostKind, MeshBody};
 use thiserror::Error;
 
 /// Bounds on untrusted input. Exceeding one is an error.
@@ -65,6 +65,8 @@ impl Default for Options {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MeshReport {
     pub binary: bool,
+    /// An ASCII file that ends inside a solid.
+    pub cut_off: bool,
     /// Names after `solid` (ASCII), in file order.
     pub solids: Vec<String>,
     /// Triangles in the file.
@@ -87,6 +89,10 @@ pub struct MeshReport {
     /// Edges shared by two triangles that run the same way along them
     /// (inconsistent orientation).
     pub inconsistent_edges: u32,
+    /// Triangles that the file has, or had before it was cut off, and that
+    /// are not in the mesh, which is not closed without them (#189). Not
+    /// those dropped because they are too small to matter.
+    pub lost: Vec<Lost>,
     pub warnings: Vec<String>,
 }
 
@@ -168,6 +174,7 @@ pub fn read_stl(bytes: &[u8], opts: &Options) -> Result<ImportMesh, ReadError> {
         read_ascii(bytes, &limits, &mut report)?
     };
     report.triangles_read = raw.len() as u32;
+    let last = raw.last().map(|t| t.1[0]);
     let name = report
         .solids
         .iter()
@@ -175,6 +182,17 @@ pub fn read_stl(bytes: &[u8], opts: &Options) -> Result<ImportMesh, ReadError> {
         .cloned()
         .unwrap_or_else(|| "stl".to_owned());
     let body = build(raw, scale, opts.tol_model, &limits, &mut report);
+    if report.cut_off {
+        report.lost.push(Lost {
+            kind: LostKind::Triangles,
+            number: u64::from(report.triangles_read) + 1,
+            at: last.map(|p| Point3(p.0 * scale)).filter(|p| p.is_finite()),
+            why: "the file ends before the end of the solid".into(),
+        });
+    }
+    if report.is_closed() {
+        report.lost.clear();
+    }
     Ok(ImportMesh {
         body: MeshBody { name, ..body },
         report,
@@ -320,6 +338,7 @@ fn read_ascii(
     }
     if in_solid {
         report.warn("no `endsolid`; the file may be truncated".into());
+        report.cut_off = true;
     }
     Ok(out)
 }
@@ -336,15 +355,33 @@ fn build(
     let max = limits.max_coord;
     let mut corners: Vec<Point3> = Vec::with_capacity(raw.len() * 3);
     let mut normals: Vec<Vec3> = Vec::with_capacity(raw.len());
-    for (n, p) in &raw {
-        if p.iter()
-            .all(|q| q.is_finite() && q.0.abs().max_element() <= max)
-        {
+    let good = |q: &Point3| q.is_finite() && q.0.abs().max_element() <= max;
+    let mut lost: Option<Lost> = None;
+    for (k, (n, p)) in raw.iter().enumerate() {
+        if p.iter().all(good) {
             corners.extend(p.iter().map(|q| Point3(q.0 * scale)));
             normals.push(if n.is_finite() { *n } else { Vec3::ZERO });
         } else {
             report.dropped += 1;
+            let first = lost.get_or_insert_with(|| Lost {
+                kind: LostKind::Triangles,
+                number: k as u64 + 1,
+                at: None,
+                why: String::new(),
+            });
+            if first.at.is_none() {
+                first.at = p.iter().find(|q| good(q)).map(|q| Point3(q.0 * scale));
+            }
         }
+    }
+    if let Some(l) = lost {
+        report.lost.push(Lost {
+            why: format!(
+                "{} triangles have corners that are not finite or beyond {max}",
+                report.dropped
+            ),
+            ..l
+        });
     }
     if report.dropped > 0 {
         report.warn(format!(

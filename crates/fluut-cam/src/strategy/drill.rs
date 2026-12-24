@@ -257,6 +257,9 @@ struct LinkCheck<'a> {
 
 impl<'a> LinkCheck<'a> {
     fn new(input: &'a StrategyInput, d: f64) -> Result<LinkCheck<'a>, BlindFaces> {
+        if let Some(b) = BlindFaces::lost(input.geometry) {
+            return Err(b);
+        }
         let query = Cutter::flat(d)
             .ok_or(QueryError::Cutter)
             .and_then(|c| SurfaceQuery::new(input.geometry, &FaceSets::default(), c, 0.0));

@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Geometry and topology mapping (design D04 §5) for the S1 spike: every
-//! body root becomes a `fluut_topo::BrepBody` in mm and radians. Faces whose
-//! geometry is unsupported or broken are skipped and counted; assemblies
-//! and placements (D04 §4) are not handled yet.
+//! body root becomes a `fluut_topo::BrepBody` in mm and radians. Faces, shells
+//! and bodies whose geometry is unsupported or broken are left out and named
+//! in `BrepBody::lost`, so that no toolpath is calculated without them (#189);
+//! assemblies and placements (D04 §4) are not handled yet.
 
 use crate::parse::{Param, RawEntity, RawModel};
-use crate::schema::{BODY_KINDS, Units, part, parts, units};
+use crate::schema::{BODY_KINDS, UNREAD_BODY_KINDS, Units, part, parts, units};
 use fluut_geom::{
     BSplineCurve2, BSplineCurve3, BSplineSurface, Curve2, Curve3, Frame, Interval, Point2, Point3,
     Surface, Tol, UnitVec3, Vec2, Vec3,
 };
 use fluut_topo::pcurve::{self, Stats};
 use fluut_topo::trim::{self, Outer};
-use fluut_topo::{BrepBody, Coedge, Edge, EntityName, Face, Loop, Shell, Vertex};
-use std::collections::BTreeMap;
+use fluut_topo::{BrepBody, Coedge, Edge, EntityName, Face, Loop, Lost, LostKind, Shell, Vertex};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Why an entity could not be mapped.
@@ -37,10 +38,9 @@ fn fail<T>(id: u64, msg: impl Into<String>) -> R<T> {
 pub struct MappedBody {
     pub id: u64,
     pub kind: String,
+    /// With what could not be read of it in [`BrepBody::lost`].
     pub body: BrepBody,
     pub units: Units,
-    /// Faces left out, with the reason.
-    pub skipped: Vec<MapError>,
     /// P-curves: read from the file (`given`) or projected (D04 §5.2).
     pub pcurves: Stats,
     /// Coedges whose file p-curves were all unusable (unsupported, or off
@@ -93,8 +93,10 @@ pub struct OuterChange {
     pub chosen: usize,
 }
 
-/// Maps every body root in the file.
-pub fn map_bodies(m: &RawModel) -> Vec<R<MappedBody>> {
+/// Maps every body root in the file. One that cannot be read, or whose kind
+/// is not supported, comes without faces and with itself in
+/// [`BrepBody::lost`]: it is part of the model all the same.
+pub fn map_bodies(m: &RawModel) -> Vec<MappedBody> {
     let ctx = body_contexts(m);
     let mut out = Vec::new();
     for (&id, &slot) in &m.index {
@@ -102,13 +104,19 @@ pub fn map_bodies(m: &RawModel) -> Vec<R<MappedBody>> {
         let Some(kind) = parts(m, e)
             .into_iter()
             .map(|(n, _)| n)
-            .find(|n| BODY_KINDS.contains(n))
+            .find(|n| BODY_KINDS.contains(n) || UNREAD_BODY_KINDS.contains(n))
         else {
             continue;
         };
+        if is_copy(m, e, kind) {
+            continue;
+        }
         let u = ctx.get(&id).map_or_else(Units::default, |&c| units(m, c));
         let mut mp = Mapper::new(m, u);
-        out.push(mp.body(id, kind).map(|()| {
+        if let Err(e) = mp.body(id, kind) {
+            mp.lose(LostKind::Body, id, &e);
+        }
+        out.push({
             mp.b.pcurves = vec![None; mp.b.coedges.len()];
             for (c, pc) in std::mem::take(&mut mp.file_pcurves) {
                 mp.b.pcurves[c as usize] = Some(pc);
@@ -122,7 +130,6 @@ pub fn map_bodies(m: &RawModel) -> Vec<R<MappedBody>> {
                 kind: kind.to_owned(),
                 body: mp.b,
                 units: u,
-                skipped: mp.skipped,
                 pcurves,
                 pcurves_rejected: mp.pcurves_rejected,
                 outer,
@@ -130,9 +137,26 @@ pub fn map_bodies(m: &RawModel) -> Vec<R<MappedBody>> {
                 edge_ids: mp.edge_ids,
                 repeated_names,
             }
-        }));
+        });
     }
     out
+}
+
+/// Whether `e`, of `kind`, is a mesh of a solid or shell that is in the file
+/// as an exact one too: its last attribute then says of which.
+fn is_copy(m: &RawModel, e: &RawEntity, kind: &str) -> bool {
+    let link = match (kind, part(m, e, kind)) {
+        ("TESSELLATED_SOLID" | "TESSELLATED_SHELL", Some(p)) => p.get(2),
+        _ => None,
+    };
+    let Some(Param::Ref(of)) = link else {
+        return false;
+    };
+    m.get(*of).is_some_and(|of| {
+        parts(m, of)
+            .iter()
+            .any(|(n, _)| BODY_KINDS.contains(n) || n.ends_with("_SHELL"))
+    })
 }
 
 /// Body root → representation context, from every representation that
@@ -236,7 +260,6 @@ struct Mapper<'a> {
     surfaces: BTreeMap<u64, u32>,
     vertices: BTreeMap<u64, u32>,
     edges: BTreeMap<u64, u32>,
-    skipped: Vec<MapError>,
     depth: u32,
     /// Edge → (surface id, 2-D curve id) of each `PCURVE` of its
     /// `SURFACE_CURVE` or `SEAM_CURVE`.
@@ -267,7 +290,6 @@ impl<'a> Mapper<'a> {
             surfaces: BTreeMap::new(),
             vertices: BTreeMap::new(),
             edges: BTreeMap::new(),
-            skipped: Vec::new(),
             depth: 0,
             edge_pcurves: BTreeMap::new(),
             file_pcurves: BTreeMap::new(),
@@ -276,6 +298,64 @@ impl<'a> Mapper<'a> {
             face_ids: Vec::new(),
             edge_ids: Vec::new(),
         }
+    }
+
+    /// Notes that part `id` of the body could not be read, because of `e`.
+    fn lose(&mut self, kind: LostKind, id: u64, e: &MapError) {
+        let why = if e.id == id {
+            e.msg.clone()
+        } else {
+            format!("#{}: {}", e.id, e.msg)
+        };
+        self.b.lost.push(Lost {
+            kind,
+            number: id,
+            at: self.place(id),
+            why,
+        });
+    }
+
+    /// A place on the edges of the entity `id`, which could not be read: the
+    /// first vertex in it, else the first corner of a polygon.
+    fn place(&self, id: u64) -> Option<Point3> {
+        /// Entities to look at: a face has its first vertex among its first
+        /// ten.
+        const MOST: usize = 10_000;
+        fn refs(p: &Param, out: &mut Vec<u64>) {
+            match p {
+                Param::Ref(r) => out.push(*r),
+                Param::List(l) => l.iter().for_each(|p| refs(p, out)),
+                Param::Typed(_, p) => refs(p, out),
+                _ => {}
+            }
+        }
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![id];
+        let mut corner = None;
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) || seen.len() > MOST {
+                continue;
+            }
+            let Some(e) = self.m.get(id) else { continue };
+            let mut next = Vec::new();
+            for (name, params) in parts(self.m, e) {
+                let from = next.len();
+                params.iter().for_each(|p| refs(p, &mut next));
+                let points = || next[from..].iter().find_map(|&r| self.point(r).ok());
+                match name {
+                    "VERTEX_POINT" => {
+                        if let Some(p) = points() {
+                            return Some(p);
+                        }
+                    }
+                    "POLY_LOOP" if corner.is_none() => corner = points(),
+                    _ => {}
+                }
+            }
+            // In the order of the file.
+            stack.extend(next.into_iter().rev());
+        }
+        corner
     }
 
     fn entity(&self, id: u64) -> R<&'a RawEntity> {
@@ -1104,19 +1184,26 @@ impl<'a> Mapper<'a> {
         st
     }
 
-    fn shell(&mut self, id: u64) -> R<()> {
+    /// The shell `id`, or the note that it is lost.
+    fn shell(&mut self, id: u64) {
+        if let Err(e) = self.shell_faces(id) {
+            self.lose(LostKind::Shell, id, &e);
+        }
+    }
+
+    fn shell_faces(&mut self, id: u64) -> R<()> {
         let (name, p) = self.simple(id)?;
         let (closed, faces) = match name {
             "CLOSED_SHELL" => (true, refs(id, p.get(1))?),
             "OPEN_SHELL" => (false, refs(id, p.get(1))?),
-            "ORIENTED_CLOSED_SHELL" => return self.shell(reference(id, p.get(2))?),
+            "ORIENTED_CLOSED_SHELL" => return self.shell_faces(reference(id, p.get(2))?),
             n => return fail(id, format!("unsupported shell {n}")),
         };
         let mut fs = Vec::new();
         for f in faces {
             match self.face(f) {
                 Ok(i) => fs.push(i),
-                Err(e) => self.skipped.push(e),
+                Err(e) => self.lose(LostKind::Face, f, &e),
             }
         }
         self.b.shells.push(Shell { faces: fs, closed });
@@ -1133,20 +1220,19 @@ impl<'a> Mapper<'a> {
         match kind {
             "MANIFOLD_SOLID_BREP" => self.shell(reference(id, p.get(1))?),
             "BREP_WITH_VOIDS" => {
-                self.shell(reference(id, p.get(1))?)?;
+                self.shell(reference(id, p.get(1))?);
                 for v in refs(id, p.get(2))? {
-                    self.shell(v)?;
+                    self.shell(v);
                 }
-                Ok(())
             }
             "SHELL_BASED_SURFACE_MODEL" => {
                 for s in refs(id, p.get(1))? {
-                    self.shell(s)?;
+                    self.shell(s);
                 }
-                Ok(())
             }
-            n => fail(id, format!("unsupported body {n}")),
+            n => return fail(id, format!("unsupported body {n}")),
         }
+        Ok(())
     }
 }
 

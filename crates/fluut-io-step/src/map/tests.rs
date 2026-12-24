@@ -136,14 +136,14 @@ fn map_one(src: &str) -> MappedBody {
     let m = parse(src.as_bytes()).unwrap();
     let mut bodies = map_bodies(&m);
     assert_eq!(bodies.len(), 1);
-    bodies.pop().unwrap().unwrap()
+    bodies.pop().unwrap()
 }
 
 #[test]
 fn cube_maps_and_is_valid() {
     let b = map_one(&cube_step(10.0).file(MM));
     assert_eq!(b.body.name, "cube");
-    assert!(b.skipped.is_empty(), "{:?}", b.skipped);
+    assert!(b.body.lost.is_empty(), "{:?}", b.body.lost);
     assert_eq!(
         (
             b.body.vertices.len(),
@@ -449,8 +449,13 @@ fn unsupported_surface_skips_face() {
     s.replace_range(i..i + 5, "WEIRD");
     let b = map_one(&s);
     assert_eq!(b.body.faces.len(), 5);
-    assert_eq!(b.skipped.len(), 1);
-    assert!(b.skipped[0].msg.contains("WEIRD"), "{:?}", b.skipped);
+    let [lost] = &b.body.lost[..] else {
+        panic!("{:?}", b.body.lost)
+    };
+    assert_eq!(lost.kind, LostKind::Face);
+    assert!(lost.why.contains("WEIRD"), "{lost:?}");
+    // A corner of the face, which is the first one: z = 0.
+    assert_eq!(lost.at.unwrap().z(), 0.0);
 }
 
 #[test]

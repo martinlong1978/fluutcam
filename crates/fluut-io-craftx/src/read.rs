@@ -289,15 +289,13 @@ fn read_in(bytes: &[u8], opts: &Options, w: &mut Vec<Finding>) -> Res<Exchange> 
                 ),
             )
         })?;
-        let mut mapped = Vec::new();
-        for b in fluut_io_step::map_bodies(&m) {
-            match b {
-                Ok(b) => mapped.push(b),
-                Err(e) => w.push(Finding::warning(
-                    "import.craftx.body.skipped",
-                    format!("part `{path}`: entity #{}: {}", e.id, e.msg),
-                )),
-            }
+        let mut mapped = fluut_io_step::map_bodies(&m);
+        for b in mapped.iter().filter(|b| b.body.faces.is_empty()) {
+            let why = b.body.lost.first().map_or("it has no faces", |l| &l.why);
+            w.push(Finding::warning(
+                "import.craftx.body.skipped",
+                format!("part `{path}`: entity #{}: {why}", b.id),
+            ));
         }
         let entry = table
             .as_ref()
@@ -318,7 +316,7 @@ fn read_in(bytes: &[u8], opts: &Options, w: &mut Vec<Finding>) -> Res<Exchange> 
         }
         bodies.extend(mapped.into_iter().map(|step| Body { index: n, step }));
     }
-    if bodies.is_empty() {
+    if bodies.iter().all(|b: &Body| b.step.body.faces.is_empty()) {
         return Err(Finding::error(
             "import.craftx.body.none",
             "no body in the file could be read",

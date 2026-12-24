@@ -179,7 +179,7 @@ impl DropPart {
     /// finds nothing, so the user must be told ([`blind`], #165).
     pub fn new(g: &SetupGeometry) -> (DropPart, Option<BlindFaces>) {
         let opts = BuildOptions::default();
-        let mut blind = None;
+        let mut blind = BlindFaces::lost(g);
         let mut bodies = Vec::new();
         for b in &g.bodies {
             let BodyGeom::Brep(body) = &b.geom else {
@@ -321,19 +321,28 @@ impl Clearance for BallClearance {
     }
 }
 
-/// The error `sim.part.face_unusable`, at the first of `faces`: the simulation
-/// is clean there whatever the tools do.
-pub fn blind(faces: &BlindFaces) -> SimNote {
-    SimNote {
+/// The errors `sim.part.body_incomplete`, for what the importer lost of the
+/// part (#189), and `sim.part.face_unusable`, for faces no query can see, each
+/// at the first of its `faces`: the simulation is clean there whatever the
+/// tools do.
+pub fn blind(faces: &BlindFaces) -> Vec<SimNote> {
+    let [lost, unseen] = faces.lost_and_seen();
+    let note = |code: &str, faces: BlindFaces, what: &str| SimNote {
         diagnostic: Diagnostic::error(
-            "sim.part.face_unusable",
+            code,
             format!(
                 "{faces}, so the simulation cannot see it, and does not find a tool that cuts \
-                 through it: repair the model"
+                 through {what}: repair the model"
             ),
         ),
-        place: faces.places().next().map(|(_, p)| [p.x(), p.y(), p.z()]),
-    }
+        place: faces
+            .places()
+            .find_map(|(_, p)| p)
+            .map(|p| [p.x(), p.y(), p.z()]),
+    };
+    let lost = lost.map(|b| note("sim.part.body_incomplete", b, "its place"));
+    let unseen = unseen.map(|b| note("sim.part.face_unusable", b, "it"));
+    lost.into_iter().chain(unseen).collect()
 }
 
 /// A finding as a diagnostic on its toolpath.
