@@ -40,10 +40,10 @@ use crate::section::{Section, Sectioner};
 use crate::spike::pocket::stadium;
 use crate::stock::{LayeredStock, rest_level, rest_material, union_all};
 use crate::toolpath::{CamError, Generated, StrategyInput, prepare, tag};
-use fluut_geom::Surface;
+use fluut_geom::{Point2, Surface, Vec2};
 use fluut_model::Diagnostic;
 use fluut_model::params::{Sel, ToolpathTypeId};
-use fluut_model::resolve::{CutDirection, Pocket2d, ResolvedParams, resolve};
+use fluut_model::resolve::{BoundarySide, CutDirection, Pocket2d, ResolvedParams, resolve};
 use fluut_path::ToolpathResult;
 use std::collections::BTreeSet;
 
@@ -223,7 +223,17 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let turn = if climb { Turn::Left } else { Turn::Right };
     let mut safe: Vec<Region2> = Vec::new();
     let mut cuts: Vec<Cut> = Vec::new();
-    let (mut incomplete, mut fell_back, mut unreachable) = (false, false, false);
+    let (mut incomplete, mut fell_back) = (false, false);
+    // The first place of material that the tool cannot reach.
+    let mut unreachable: Option<[f64; 3]> = None;
+    // Nothing outside the boundary is asked for.
+    let asked = match (&boundary, &p.geometry.boundary) {
+        (Some(b), Some(bp)) => match bp.side {
+            BoundarySide::Inside => outline.intersect(b),
+            BoundarySide::Outside => outline.subtract(b),
+        },
+        _ => outline.clone(),
+    };
     for l in &lv {
         steps.tick();
         if open.contains(&l.z) {
@@ -240,21 +250,28 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                 mat = mat.offset(0.5 * f).intersect(&reach);
             }
         }
-        if matches!(method, Method::Pocket { .. }) && !l.fine {
+        if !l.fine && unreachable.is_none() {
             // Material that should go but the tool cannot reach.
-            let section = sectioner
-                .section(l.z - sta + DELTA)
-                .map(|s| s.region.offset(stl.max(0.0)))
-                .unwrap_or_default();
+            // With axial stock to leave, the plane of the last levels can be
+            // under the part, so the part at the level itself counts too.
+            let part = |z: f64| {
+                section_near(&sectioner, z, tol)
+                    .map(|s| s.region.offset(stl.max(0.0)))
+                    .unwrap_or_default()
+            };
+            let mut section = part(at(l.z));
+            if sta > 0.0 {
+                section = section.union(&part(l.z + DELTA));
+            }
             let want = stock
                 .above(rest_level(l.z, rest_tol))
-                .intersect(&outline)
+                .intersect(&asked)
                 .subtract(&section);
             // Inside corners are left by any round tool; a part that holds
             // a disc of R/4 is a gap the tool cannot enter.
             let left = want.subtract(&reach).offset(-0.25 * r);
             if !left.is_empty() && left.area() > tol * tol {
-                unreachable = true;
+                unreachable = inside(&left).map(|q| [q.x(), q.y(), l.z]);
             }
         }
         if mat.is_empty() {
@@ -321,10 +338,13 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
             "material above the tolerance is left after the path search stopped",
         ));
     }
-    if unreachable {
+    if let Some([x, y, z]) = unreachable {
         diags.push(Diagnostic::warning(
             &format!("cam.{ty}.region.unreachable"),
-            "part of a level is narrower than the tool, or lies under an overhang, and is left uncut",
+            format!(
+                "part of a level is narrower than the tool, or lies under an overhang, and is left \
+                 uncut: the first at ({x:.3}, {y:.3}, {z:.3})"
+            ),
         ));
     }
     let cx = LinkCx {
@@ -352,6 +372,21 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         result,
         diagnostics: tag(diags, tp),
     })
+}
+
+/// A point inside the largest area of `r`, away from its edges.
+fn inside(r: &Region2) -> Option<Point2> {
+    let a = areas(r)
+        .into_iter()
+        .max_by(|a, b| a.area().total_cmp(&b.area()))?;
+    let (lo, hi) = a.bbox();
+    let y = 0.5 * (lo.y() + hi.y());
+    let across = a.clip_line(Point2::new(0.0, y), Vec2::new(1.0, 0.0));
+    let widest = across
+        .into_iter()
+        .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
+        .unwrap_or((lo.x(), hi.x()));
+    Some(Point2::new(0.5 * (widest.0 + widest.1), y))
 }
 
 /// The section at `z`, or when it does not close the first one that does

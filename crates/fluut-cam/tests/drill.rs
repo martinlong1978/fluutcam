@@ -119,6 +119,45 @@ fn counterbore_stack_and_depth_options() {
     assert!(codes(&run(&g, &t, stock())).contains(&"cam.drill.depth.flute".into()));
 }
 
+/// The point of a drill counts: what lies under a through hole is drilled
+/// into (#183).
+#[test]
+fn the_point_of_the_drill_below_the_stock_is_a_warning() {
+    let g = load(&step::holes([0.0; 3]));
+    let below = |passes: &str, bottom: f64, s: Stock| -> Vec<String> {
+        let t = tp(
+            "drill",
+            "d5",
+            &format!(
+                "{FIVE}[heights]\nbottom = {{ ref = \"selection\", offset = {bottom} }}\n\
+                 [passes]\n{passes}"
+            ),
+        );
+        let r = run(&g, &t, s);
+        let own = r.diagnostics.iter();
+        own.filter(|d| d.code == "param.heights.below_stock")
+            .map(|d| d.message.clone())
+            .collect()
+    };
+    let full = "depth_to = \"full_diameter\"\n";
+    // The point is 2.5 / tan 59 degrees = 1.502 long.
+    let d = below(full, 0.0, stock());
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].contains("1.502 mm below"), "{}", d[0]);
+    // With the bottom itself below the stock, one message with the point.
+    let d = below(full, -1.0, stock());
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].contains("2.502 mm below"), "{}", d[0]);
+    let d = below("", -1.0, stock());
+    assert_eq!(d.len(), 1, "{d:?}");
+    // No message: the tip stops at the bottom, the hole is not through, or
+    // the stock is thicker than the point is long.
+    assert!(below("", 0.0, stock()).is_empty());
+    assert!(below(full, 1.6, stock()).is_empty());
+    let thick = Stock::new([0.0, 0.0, -2.0], [80.0, 50.0, 15.0]);
+    assert!(below(full, 0.0, thick).is_empty());
+}
+
 #[test]
 fn retract_modes_and_dwell() {
     let g = load(&step::holes([0.0; 3]));

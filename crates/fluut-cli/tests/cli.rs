@@ -274,18 +274,20 @@ fn golden_2d_types() {
 #[test]
 fn golden_hole_types() {
     // LinuxCNC has a native peck cycle; Grbl has no cycles, so the drill
-    // toolpath is expanded into moves (D10 §5).
+    // toolpath is expanded into moves (D10 §5). The point of the drill goes
+    // below the stock (#183).
+    let w = ["param.heights.below_stock"];
     golden(
         "projects/holes/holes.fluut",
         "fluut/linuxcnc",
         "holes-linuxcnc.ngc",
-        &[],
+        &w,
     );
     golden_at(
         &on_grbl_machine("projects/holes/holes.fluut"),
         "fluut/grbl",
         "holes-grbl.gcode",
-        &["param.drill.cycle.expanded"],
+        &["param.drill.cycle.expanded", "param.heights.below_stock"],
     );
 }
 

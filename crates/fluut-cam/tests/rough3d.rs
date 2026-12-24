@@ -81,20 +81,96 @@ fn pocket_3d_levels_with_flats() {
     assert_clear_of_part(&g, &r, 3.5);
 }
 
+/// The messages about material that the tool cannot reach.
+fn unreachable(kind: &str, r: &Generated) -> Vec<String> {
+    let code = format!("cam.{kind}.region.unreachable");
+    let own = r.diagnostics.iter().filter(|d| d.code == code);
+    own.map(|d| d.message.clone()).collect()
+}
+
+/// Both 3-D roughing types name material that they leave, and where (#183).
 #[test]
-fn pocket_3d_codes() {
+fn a_gap_narrower_than_the_tool_is_named() {
     let g = load(&step::pocket_block([0.0; 3]));
-    // A 20 mm tool cannot pass beside the island (15 mm gaps).
-    let t = tp("pocket_3d", "f20", "[passes]\nstep_down = 8\n");
-    let r = run(&g, &t, block_stock());
-    assert!(
-        codes(&r).contains(&"cam.pocket_3d.region.unreachable".into()),
-        "{:?}",
-        codes(&r)
-    );
-    let t = tp("pocket_3d", "f6", "[passes]\nstep_down = 8\n");
-    let r = run(&g, &t, block_stock());
-    assert!(!codes(&r).contains(&"cam.pocket_3d.region.unreachable".into()));
+    for (kind, load) in [
+        ("pocket_3d", ""),
+        ("optimised_load_3d", "optimal_load = 2\n"),
+    ] {
+        // A 20 mm tool cannot pass beside the island (15 mm gaps).
+        let at = |tool: &str, more: &str| {
+            let t = tp(
+                kind,
+                tool,
+                &format!("{more}[passes]\nstep_down = 8\n{load}"),
+            );
+            unreachable(kind, &run(&g, &t, block_stock()))
+        };
+        let m = at("f20", "");
+        assert_eq!(m.len(), 1, "{kind}: {m:?}");
+        // The place is in the pocket, in material that is not the part.
+        let place = m[0].split("the first at (").nth(1).unwrap();
+        let p: Vec<f64> = place
+            .split(')')
+            .next()
+            .unwrap()
+            .split(", ")
+            .map(|v| v.parse().unwrap())
+            .collect();
+        let section = Sectioner::new(&g, 0.01)
+            .unwrap()
+            .section(p[2] + 1e-3)
+            .unwrap();
+        let q = Point2::new(p[0], p[1]);
+        assert_eq!(section.region.contains(q), Inside::Out, "{kind}: {}", m[0]);
+        assert!((0.0..80.0).contains(&p[0]) && (0.0..60.0).contains(&p[1]));
+        // A tool that fits has no message.
+        assert_eq!(at("f6", ""), [""; 0], "{kind}");
+    }
+}
+
+/// With stock to leave, the last level looks for the part below its own
+/// bottom, where there is none: the part itself is not material that is left.
+#[test]
+fn the_part_is_not_named_with_stock_to_leave() {
+    let g = load(&step::pocket_block([0.0; 3]));
+    let wide = Stock::new([-10.0, -10.0, 0.0], [90.0, 70.0, 20.0]).model(0.0, 20.0);
+    for (kind, load) in [
+        ("pocket_3d", ""),
+        ("optimised_load_3d", "optimal_load = 2\n"),
+    ] {
+        let more = "stock_to_leave = 0.5\nstock_to_leave_axial = 0.5\nstep_down = 8\n";
+        let t = tp(kind, "f6", &format!("[passes]\n{more}{load}"));
+        let m = unreachable(kind, &run(&g, &t, wide));
+        assert_eq!(m, [""; 0], "{kind}");
+    }
+}
+
+/// What lies outside the boundary is not asked for, so it is not named.
+#[test]
+fn material_outside_the_boundary_is_not_named() {
+    let mut g = load(&step::pocket_block([0.0; 3]));
+    // Inside the pocket, left of the island.
+    let (x0, y0, x1, y1) = (11.0, 12.0, 30.0, 48.0);
+    let ring = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+    g.bodies
+        .extend(wire(&ring.map(|p| [p[0], p[1], 20.0])).bodies);
+    let limit = "[geometry]\nboundary = { curves = [{ body = \"b-w\" }] }\n";
+    for (kind, load) in [
+        ("pocket_3d", ""),
+        ("optimised_load_3d", "optimal_load = 2\n"),
+    ] {
+        let at = |tool: &str| {
+            let t = tp(
+                kind,
+                tool,
+                &format!("{limit}[passes]\nstep_down = 8\n{load}"),
+            );
+            unreachable(kind, &run(&g, &t, block_stock()))
+        };
+        assert_eq!(at("f6"), [""; 0], "{kind}");
+        // A tool wider than the area inside it leaves all of that.
+        assert_eq!(at("f20").len(), 1, "{kind}");
+    }
 }
 
 #[test]

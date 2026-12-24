@@ -1036,3 +1036,23 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Take the clamp out again. Set the depth of the contour to 65 mm in a block that is 70 mm high. Calculate.
 - **Expected:** Step 1: no message about a holder, because the tool sticks out 60 mm. Steps 2 and 3: the warning `cam.tool.holder_missing`, which asks for the diameter and the length of the holder.
 - [ ] Pass
+
+### UAT-TP-132 The point of a drill below the stock
+
+- **Preconditions:** A copy of `holes` in a work folder. The stock has no margin, so the holes that go through end at its bottom.
+- **Steps:**
+  1. Calculate all and look at the messages of **Drill 5 mm**, whose **Depth to** is `full_diameter`.
+  2. Set **Depth to** to `tip` and calculate.
+  3. Set it back to `full_diameter`, raise the **Bottom** height by 2 mm and calculate.
+- **Expected:** Step 1: the warning `param.heights.below_stock` says that the point of the drill goes 1.502 mm below the bottom of the stock. Steps 2 and 3: no such warning.
+- [ ] Pass
+
+### UAT-TP-133 Material that 3D roughing leaves
+
+- **Preconditions:** A copy of `block` in a work folder.
+- **Steps:**
+  1. Add a **3D optimised load** toolpath on the whole part with a flat tool of 20 mm, which does not fit between the island and the walls of the pocket. Calculate.
+  2. Choose the 6 mm flat tool and calculate.
+  3. Do both steps with **3D pocket**.
+- **Expected:** With the 20 mm tool there is one warning, `cam.optimised_load_3d.region.unreachable` or `cam.pocket_3d.region.unreachable`, with a place in the pocket. With the 6 mm tool there is none.
+- [ ] Pass
