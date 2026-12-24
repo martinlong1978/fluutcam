@@ -4,6 +4,7 @@
 (Layers: fluut/gcode@1.11, fluut/uccnc@1.0, fluut/mixin/inch@1.0, test/own@1.0)
 (Post hash:)
 (sha256:96b6a183a6b4530e52d6f427a83dade5f410dcecc0dfd2ffefa8cc68b276bbef)
+(Moves in machine coordinates: home the machine before you run this)
 (Unit G20: G21 is mm, G20 is inch. UCCNC must be set up in it)
 (Dwells in ms: UCCNC must not be set to dwells in seconds)
 G94
@@ -17,7 +18,9 @@ G43 H1
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -59,7 +62,9 @@ G43 H2
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X1.9685 Y0 Z0.9843
+G53 G0 Z0
+G0 X1.9685 Y0
+G0 Z0.9843
 G0 Z0.0787
 G99 G81 Z-0.2362 R0.0787 F5.91
 X2.3622
@@ -90,7 +95,9 @@ G43 H1
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 (Note: Check clamps)
 M0
 S20000 M3

@@ -40,13 +40,34 @@ fn compiled(base: &str, body: &str) -> (CompiledPost, PostJob) {
     (cp, job)
 }
 
+/// The kinds of the warnings but `MachineCoordinates`, which a program has
+/// when, and only when, it moves in machine coordinates (#172).
+fn warned(out: &PostOutput) -> Vec<WarningKind> {
+    let codes = ["G53", "G28", "G30"];
+    let moves = |l: &str| {
+        let l = l.split([';', '(']).next().unwrap_or_default();
+        l.split_whitespace().any(|w| codes.contains(&w))
+    };
+    let told = |f: &String| f.contains("home the machine before you run this");
+    for f in &out.files {
+        assert_eq!(f.lines().any(moves), told(f), "{f}");
+    }
+    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    let homed = kinds.contains(&WarningKind::MachineCoordinates);
+    assert_eq!(homed, out.files.iter().any(told), "{kinds:?}");
+    kinds
+        .into_iter()
+        .filter(|k| *k != WarningKind::MachineCoordinates)
+        .collect()
+}
+
 /// The reference program of `base` with `body`, changed by `edit`. Every
 /// line passes the post's dialect check, and the warnings are `want`.
 fn run(base: &str, body: &str, edit: impl Fn(&mut PostJob), want: &[WarningKind]) -> PostOutput {
     let (cp, mut job) = compiled(base, body);
     edit(&mut job);
     let out = post(&job, &cp).unwrap_or_else(|e| panic!("{base}: {e}"));
-    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    let kinds = warned(&out);
     assert_eq!(kinds, want, "{base}: {:?}", out.warnings);
     let check = Checker::new(&cp.post);
     for l in out.files.iter().flat_map(|f| f.lines()) {

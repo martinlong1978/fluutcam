@@ -14,7 +14,8 @@ M400
 M291 P"Check that T1 is in the spindle: 6 mm flat" R"Tool change" S3
 M3 P0 S18000
 ;Toolpath: Profile
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -46,7 +47,8 @@ M400
 M291 P"Check that T2 is in the spindle: 5 mm drill" R"Tool change" S3
 M3 P0 S2500
 ;Toolpath: Holes
-G0 X50 Y0 Z25
+G0 Z25
+G0 X50 Y0
 G0 Z2
 G1 Z-6 F150
 G0 Z2
@@ -97,7 +99,8 @@ M400
 M291 P"Check that T1 is in the spindle: 6 mm flat" R"Tool change" S3
 M3 P0 S20000
 ;Toolpath: Finish
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 ;Note: Check clamps
 M400
 M291 P"Press OK to go on" R"Stop" S3
@@ -115,7 +118,8 @@ G0 Z30
 G0 A90
 M3 P0 S20000
 ;Toolpath: Side pocket
-G0 X0 Y0 Z25
+G0 X0 Y0
+G0 Z25
 G0 X5 Y5 Z2
 G1 Z-1 F400
 G1 X15 F1500
@@ -125,7 +129,8 @@ G0 Z25
 G56
 G0 Z30
 ;Toolpath: Wrap
-G0 X0 Y0 Z30 A0
+G0 X0 Y0 A0
+G0 Z30
 G0 Z15
 G1 Z10 F300
 G93

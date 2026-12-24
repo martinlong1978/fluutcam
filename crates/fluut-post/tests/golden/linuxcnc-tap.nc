@@ -3,6 +3,7 @@
 (Post: fluut/linuxcnc)
 (Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7)
 (Post hash: sha256:00f65ace38958d7201074c3c191a094bda496d686e9f89eb80fb72e241ce4f75)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
@@ -14,7 +15,9 @@ G43 H2
 S450 M3
 M8
 (Tap M6)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z3
 G99 G84 Z-12 R3 P0 F450
 G80
@@ -38,7 +41,9 @@ G43 H1
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200

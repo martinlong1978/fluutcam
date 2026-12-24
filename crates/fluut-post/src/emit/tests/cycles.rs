@@ -355,7 +355,8 @@ type P = [f64; 3];
 /// The moves of `l` as a controller makes them, G81 with its return to the R
 /// plane (G99) or to the height the cycle started from (G98) included.
 fn run_program(l: &[String]) -> Vec<P> {
-    let mut at: P = [f64::NAN; 3];
+    // The height at the start is unknown, and the first move sets it (#170).
+    let mut at: P = [0.0, 0.0, f64::NAN];
     let mut path = Vec::new();
     let (mut mode, mut initial, mut g98) = (0, 0.0, false);
     let (mut bottom, mut r) = (0.0, 0.0);
@@ -564,7 +565,8 @@ fn a_g98_cycle_starts_at_the_height_of_the_links() {
     assert_eq!(
         program(&[DRILL, &returns_to("initial")], &path),
         [
-            "G0 X0 Y0 Z20",
+            "G0 Z20",
+            "G0 X0 Y0",
             "G0 Z8",
             "G98 G81 Z-5 R2 F300",
             "X10",
@@ -589,7 +591,7 @@ fn a_cut_after_a_g98_cycle_starts_at_the_r_plane() {
     });
     let l = all_lines(&[DRILL, &returns_to("initial")], one_pass(segs));
     assert_eq!(
-        &after(&l, "G0 X0 Y0 Z10")[..4],
+        &after(&l, "G0 X0 Y0")[..4],
         ["G98 G81 Z-5 R2 F300", "G80", "G0 X0 Y0 Z2", "G1 X5 F1000"]
     );
 }

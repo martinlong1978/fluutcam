@@ -12,7 +12,8 @@ G17 G90 G94
 G54
 M3 P0 S20000
 ;Toolpath: Finish
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 ;Note: Check clamps
 M400
 M291 P"Press OK to go on" R"Stop" S3

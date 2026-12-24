@@ -3,6 +3,7 @@
 (Post: fluut/grblhal)
 (Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/grblhal@1.0)
 (Post hash: sha256:84daab1708aef8e348ef0e7d79a6669e40a99a48a629536cb0c15c351e663ed4)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G90 G94
 (Top)
@@ -13,7 +14,9 @@ M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -45,7 +48,9 @@ M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60
@@ -74,7 +79,9 @@ T1 M6
 M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Check clamps)
 M1
 G0 X0 Y20 Z5

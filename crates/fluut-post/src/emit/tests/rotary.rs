@@ -217,13 +217,15 @@ fn the_axis_stays_free_for_a_whole_toolpath_that_cuts_while_it_turns() {
         assert_eq!(v.len(), 1, "{s}: {l:?}");
         v[0]
     };
-    // Let go before the first move, held after the last.
+    // Let go before the first move, held after the last. The rise to a safe
+    // height before it turns nothing (#170).
     let moves: Vec<usize> = (0..l.len())
         .filter(|&i| {
             l[i].starts_with('G') && word(l[i], 'Z').is_some() || word(l[i], 'A').is_some()
         })
         .collect();
-    assert!(at("M11") < moves[0], "{l:?}");
+    assert_eq!(l[moves[0]], "G0 Z42.5");
+    assert!(at("M11") < moves[1], "{l:?}");
     assert!(at("M10") > *moves.last().unwrap(), "{l:?}");
 }
 
@@ -329,11 +331,13 @@ fn tools_change_with_the_axis_clamped() {
         [park]\nmethod = 'g53'\nposition = [0, 0]";
     let mut p = j(Style::Pause);
     p.machine.park_at_end = true;
+    p.machine.homed = true;
     p.machine.z_top = Some(0.0);
     let out = run(&p, &[pause]);
     check(&out);
-    let g53 = ["G53 G0 Z0", "G53 G0 X0 Y0"];
-    let want = [["M11", "M10"], g53, ["M11", "M10"], g53].concat();
+    // Up first with each tool too (#170).
+    let tool = ["G53 G0 Z0", "M11", "M10", "G53 G0 Z0", "G53 G0 X0 Y0"];
+    let want = [tool, tool].concat();
     assert_eq!(codes(&out.files[0]), want);
 }
 

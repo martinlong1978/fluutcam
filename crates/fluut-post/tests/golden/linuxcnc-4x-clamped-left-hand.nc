@@ -3,6 +3,7 @@
 (Post: fluut/linuxcnc-4x)
 (Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/mixin/rotary-a@1.2, fluut/linuxcnc-4x@1.4)
 (Post hash: sha256:c7e11e4a60a41747377a2b83701f0607476ba05b72cb011fefdee08670ea641b)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
@@ -14,7 +15,9 @@ G43 H1
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -55,7 +58,9 @@ G43 H2
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60
@@ -85,7 +90,9 @@ G43 H1
 S20000 M3
 M7
 (Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Check clamps)
 M1
 G0 X0 Y20 Z5
@@ -101,7 +108,8 @@ M65 P0
 G0 A-90
 M64 P0
 (Side pocket)
-G0 X0 Y0 Z25
+G0 X0 Y0
+G0 Z25
 G0 X5 Y5 Z2
 G1 Z-1 F400
 G1 X15 F1500
@@ -113,7 +121,8 @@ G0 Z30
 M9
 (Wrap)
 M65 P0
-G0 X0 Y0 Z30 A0
+G0 X0 Y0 A0
+G0 Z30
 G0 Z15
 G1 Z10 F300
 G93

@@ -3,6 +3,7 @@
 (Post: test/grblhal-inch)
 (Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/inch@1.0, test/grblhal-inch@1.0)
 (Post hash: sha256:92b03b0510d7a86f5e782a0b867351b75df952db3529fe4dbc36377d844bae76)
+(Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G90 G94
 (Top)
@@ -13,7 +14,9 @@ M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -45,7 +48,9 @@ M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
-G0 X1.9685 Y0 Z0.9843
+G53 G0 Z0
+G0 X1.9685 Y0
+G0 Z0.9843
 G0 Z0.0787
 G99 G81 Z-0.2362 R0.0787 F5.91
 X2.3622
@@ -74,7 +79,9 @@ T1 M6
 M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 (Check clamps)
 M1
 G0 X0 Y0.7874 Z0.1969

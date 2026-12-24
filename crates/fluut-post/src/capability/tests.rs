@@ -87,7 +87,10 @@ fn tool_change_park_and_machine_moves_follow_d18() {
     assert_eq!(Capability::MachineMoves.fallback(), Fallback::Emulate);
     assert_eq!(
         Capability::MachineMoves.warnings(),
-        [WarningKind::RetractsInWorkCoordinates]
+        [
+            WarningKind::MachineCoordinates,
+            WarningKind::RetractsInWorkCoordinates
+        ]
     );
     // Without a park, the tool stops where it is.
     assert_eq!(Capability::Park.fallback(), Fallback::Drop);

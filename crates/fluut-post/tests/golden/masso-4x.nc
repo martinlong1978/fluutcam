@@ -22,7 +22,8 @@ M0
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -78,7 +79,8 @@ M0
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X50 Y0 Z25
+G0 Z25
+G0 X50 Y0
 G0 Z2
 G99 G81 X50 Y0 Z-6 R2 F150
 X60
@@ -109,7 +111,8 @@ M0
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 (Note: Check clamps)
 M1
 S20000 M3
@@ -125,7 +128,8 @@ G0 Z30
 G0 A90
 S20000 M3
 (Toolpath: Side pocket)
-G0 X0 Y0 Z25
+G0 X0 Y0
+G0 Z25
 G0 X5 Y5 Z2
 G1 Z-1 F400
 G1 X15 F1500
@@ -136,7 +140,8 @@ G56
 G0 Z30
 M9
 (Toolpath: Wrap)
-G0 X0 Y0 Z30 A0
+G0 X0 Y0 A0
+G0 Z30
 G0 Z15
 G1 Z10 F300
 G93

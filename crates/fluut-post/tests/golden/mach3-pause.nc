@@ -3,6 +3,7 @@
 (Post: fluut/mach3)
 (Layers: fluut/gcode@1.11, fluut/mach3@1.0)
 (Post hash: sha256:b5f6f2398f66736ba1912c41f766eef5c107ab81cbc5745b4e575e0dcfebff2a)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94
 G91.1
@@ -13,7 +14,9 @@ G54
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -55,7 +58,9 @@ M0 (Set Z zero for T2: 5 mm drill)
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60
@@ -86,7 +91,9 @@ M0 (Set Z zero for T1: 6 mm flat)
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Note: Check clamps)
 M1
 S20000 M3

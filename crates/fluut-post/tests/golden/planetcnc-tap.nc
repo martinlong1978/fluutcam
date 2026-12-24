@@ -4,6 +4,7 @@
 (Layers: fluut/gcode@1.11, fluut/planetcnc@1.0)
 (Post hash:)
 (sha256:43ab8fd73d68d3500b85885b544f12432af65f74eb73e8a722f7c6ddafd2b1ea)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 (Setup: Top)
@@ -14,7 +15,9 @@ G43 H1
 S450 M3
 M8
 (Toolpath: Tap M6)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z3
 G99 G84 Z-12 R3 K1
 G80

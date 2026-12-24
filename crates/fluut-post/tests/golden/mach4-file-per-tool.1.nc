@@ -6,6 +6,7 @@
 (sha256:1f3e790dcdf17b4e8077c6a8c3d128ff1c414e3cc9d1a91ec5a04096f5b4776d)
 (Tool 1 of 3: T1 6 mm flat)
 (First tool)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94 G97
 G91.1
@@ -14,7 +15,9 @@ G54
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200

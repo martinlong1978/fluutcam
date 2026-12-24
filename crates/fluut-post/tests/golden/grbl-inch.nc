@@ -5,6 +5,7 @@
 (test/grbl-inch@1.0)
 (Post hash:)
 (sha256:25e44441926a101b9ff81690bb743a6d629e336157549cbe1fd0899a5bf79377)
+(Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G90 G94
 (Top)
@@ -13,7 +14,9 @@ G54
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -47,7 +50,9 @@ M0 (Set Z zero for T2: 5 mm drill)
 S2500 M3
 M8
 (Holes)
-G0 X1.9685 Y0 Z0.9843
+G53 G0 Z0
+G0 X1.9685 Y0
+G0 Z0.9843
 G0 Z0.0787
 G1 Z-0.2362 F5.91
 G0 Z0.0787
@@ -99,7 +104,9 @@ M0 (Change to T1: 6 mm flat)
 M0 (Set Z zero for T1: 6 mm flat)
 S20000 M3
 (Finish)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 (Check clamps)
 M0
 G0 X0 Y0.7874 Z0.1969

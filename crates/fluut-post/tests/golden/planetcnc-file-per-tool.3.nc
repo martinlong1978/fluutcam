@@ -6,6 +6,7 @@
 (sha256:43ab8fd73d68d3500b85885b544f12432af65f74eb73e8a722f7c6ddafd2b1ea)
 (Tool 3 of 3: T1 6 mm flat)
 (Follows T2: 5 mm drill)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 (Setup: Top)
@@ -13,7 +14,9 @@ G54
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Note: Check clamps)
 M1
 G0 X0 Y20 Z5

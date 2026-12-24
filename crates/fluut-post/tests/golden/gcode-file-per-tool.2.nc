@@ -5,6 +5,7 @@
 (Post hash: sha256:27427232229cbb6650d1112b1ee1bc830ec694333deb706072e7cd09f81484d3)
 (Tool 2 of 3: T2 5 mm drill)
 (Follows T1: 6 mm flat)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
@@ -12,7 +13,9 @@ G54
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60

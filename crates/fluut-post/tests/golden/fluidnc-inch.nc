@@ -3,6 +3,7 @@
 (Post: test/fluidnc-inch)
 (Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/inch@1.0, test/fluidnc-inch@1.0)
 (Post hash: sha256:6a844569994df5732c50b1c84e637e91307805cfa0ae96f189c345154d0ffda4)
+(Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G90 G94
 (Top)
@@ -13,7 +14,9 @@ M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -45,7 +48,9 @@ M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
-G0 X1.9685 Y0 Z0.9843
+G53 G0 Z0
+G0 X1.9685 Y0
+G0 Z0.9843
 G0 Z0.0787
 G1 Z-0.2362 F5.91
 G0 Z0.0787
@@ -95,7 +100,9 @@ T1 M6
 M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 (Check clamps)
 M0
 G0 X0 Y0.7874 Z0.1969

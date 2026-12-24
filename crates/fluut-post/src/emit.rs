@@ -353,6 +353,18 @@ enum Clamp {
     Off,
 }
 
+/// What the program knows of the place of the tool (#170).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Standing {
+    /// Nothing: at the start of a file, and after a tool change or a stop,
+    /// where the operator or the changer moves it.
+    Unknown,
+    /// It is above everything, at X and Y that may be anywhere.
+    Up,
+    /// Where the last move took it.
+    Known,
+}
+
 /// What a safe retract is for.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 enum Retract {
@@ -519,10 +531,10 @@ struct Emitter<'a> {
     in_setup: Option<usize>,
     /// The way to the Setup's first toolpath, until it is there.
     approach: Option<Approach>,
-    /// The tool still is where the rise for the [`Approach`] left it: no
-    /// tool change, stop or new file since then, where the operator or the
-    /// changer may have moved it.
-    risen: bool,
+    place: Standing,
+    /// The turn to the Setup's index angle waits until the tool is up, which
+    /// it cannot be before the first tool change ([`Emitter::setup_rotary`]).
+    index_due: bool,
     /// A manual NC item's text passed through as code is being written: it
     /// is not reshaped for a comment, nor given the post's replacements.
     pass_through: bool,
@@ -585,7 +597,8 @@ impl<'a> Emitter<'a> {
             rejected: DialectError { groups: Vec::new() },
             in_setup: None,
             approach: None,
-            risen: false,
+            place: Standing::Unknown,
+            index_due: false,
             pass_through: false,
         };
         e.init_program_values();
@@ -717,14 +730,18 @@ impl<'a> Emitter<'a> {
             // The tool rises before the work offset changes: the height may
             // be one of the Setup before.
             self.approach = setup.approach;
-            self.risen = self.moved;
-            let at_top = setup.approach == Some(Approach::Top)
-                && self.moved
-                && self.safe_retract(Retract::Setup);
+            let retracts = setup.approach == Some(Approach::Top) && self.moved;
+            let at_top = retracts && self.safe_retract(Retract::Setup);
             self.block("setup_start");
             self.setup_rotary(setup, at_top);
+            if retracts {
+                self.place = Standing::Up;
+            }
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
+            }
+            if std::mem::take(&mut self.index_due) {
+                self.turn_index();
             }
             self.block("setup_end");
             self.in_setup = None;
@@ -1007,6 +1024,7 @@ impl<'a> Emitter<'a> {
         self.motion_code = None;
         self.prev_event = None;
         self.last_pos = None;
+        self.place = Standing::Unknown;
         self.dec_override.clear();
         self.update_state_cx();
     }
@@ -1063,23 +1081,10 @@ impl<'a> Emitter<'a> {
         if self.coolant != Coolant::Off {
             self.block("coolant_on");
         }
-        // Nothing here knows where the operator left the tool: go to the
-        // start of the pass over the stock, then down to it, before the
-        // pass's first move, whatever that is.
+        // Up, over the start of the pass and down to it, before the pass's
+        // first move, whatever that is.
         if let Some(start) = start {
-            let to_start = Segment::Line {
-                a: start,
-                b: start,
-                m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
-            };
-            self.clamp_for(&to_start);
-            let high = clearance.filter(|&c| c > start.xyz.z() + SAME);
-            if let Some(c) = high {
-                let mut over = start;
-                over.xyz = Point3::new(start.xyz.x(), start.xyz.y(), c);
-                self.motion("rapid", &over, None, Vec::new());
-            }
-            self.motion("rapid", &start, None, Vec::new());
+            self.go_to_start(setup, &start, clearance);
         }
     }
 
@@ -1186,6 +1191,12 @@ impl<'a> Emitter<'a> {
             self.block("tool_probe");
             return;
         }
+        // The operator changed the tool since the retract: up again, before
+        // the tool goes across to the plate. In work coordinates no height
+        // is known until the plate has set it.
+        if self.reaches_top() {
+            self.safe_retract(Retract::Pause);
+        }
         let u = self.unit;
         for (k, v) in [
             ("PROBE_X", plate.position[0] * u),
@@ -1237,10 +1248,7 @@ impl<'a> Emitter<'a> {
             return true;
         }
         // In work coordinates, to the highest safe Z of the program.
-        let zh = match self.base.get("ZH") {
-            Some(Val::Num(z)) => *z,
-            _ => 0.0,
-        };
+        let zh = self.highest_safe_z() * self.unit;
         self.event.clear();
         self.event.insert("Z", Val::Num(zh));
         self.last_word.remove("Z");
@@ -1464,65 +1472,150 @@ impl<'a> Emitter<'a> {
         if let Some(z) = z {
             self.event.insert("Z", Val::Num(z * self.unit));
         }
-        self.render("rapid", true);
+        self.cx
+            .insert("state.moved".into(), Value::Bool(self.moved));
+        // The post's own form of a first rapid counts here too: it may
+        // switch the tool length on.
+        let first = self.prev_event.as_deref() != Some("rapid") && self.has("first_rapid");
+        self.render(if first { "first_rapid" } else { "rapid" }, true);
         self.prev_event = Some("rapid".to_owned());
         self.event.clear();
     }
 
+    /// Takes the tool up from wherever it is, along Z alone (#170): to the
+    /// top of the machine's travel, or, where the program cannot go there,
+    /// to `z` in work coordinates.
+    fn rise(&mut self, z: f64) {
+        if self.reaches_top() {
+            self.safe_retract(Retract::Setup);
+        } else {
+            self.last_word.remove("Z");
+            self.rapid_to(None, Some(z));
+        }
+        self.place = Standing::Up;
+    }
+
+    /// The way to `start`, where a toolpath or a pass of it begins. From an
+    /// unknown place: up along Z alone, across, and down along Z alone; the
+    /// tool may stand on the stock beside a clamp (#170). The height is that
+    /// of the start, which is above the stock and every fixture of the
+    /// Setup, or `over` or the [`Approach`] where they are higher.
+    fn go_to_start(&mut self, setup: &SetupJob, start: &AxisPos, over: Option<f64>) {
+        let approach = self.approach.take();
+        if self.place == Standing::Unknown {
+            let mut z = over.map_or(start.xyz.z(), |o| o.max(start.xyz.z()));
+            match approach {
+                Some(Approach::Over(h)) => z = z.max(h),
+                // Nothing is known of the heights in the offset before.
+                Some(Approach::Top) => z = z.max(self.highest_safe_z()),
+                None => {}
+            }
+            if self.index_due || setup.kind == SetupKind::Rotary {
+                z = setup.turn_z.map_or(z, |t| z.max(t));
+            }
+            self.rise(z);
+        }
+        if std::mem::take(&mut self.index_due) {
+            self.turn_index();
+        }
+        let to_start = Segment::Line {
+            a: *start,
+            b: *start,
+            m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
+        };
+        self.clamp_for(&to_start);
+        if self.place == Standing::Up {
+            self.rapid_to(Some(start), None);
+        }
+        self.motion("rapid", start, None, Vec::new());
+        self.place = Standing::Known;
+    }
+
+    /// The highest safe Z of the program (`[ZH]`), mm.
+    fn highest_safe_z(&self) -> f64 {
+        match self.base.get("ZH") {
+            Some(Val::Num(z)) => *z / self.unit,
+            _ => 0.0,
+        }
+    }
+
     /// Rotary state at a Setup start (spec 05 §5.6), and again at the start
     /// of each later file of the Setup. The axis turns here (an
-    /// index) or on the first move (a rotary Setup): once the tool has
-    /// moved, it first rises to the Setup's turn height, clear of
-    /// everything that turns, and over the fixtures on its way from the
-    /// Setup before ([`Approach`]). `at_top`: it is above everything
-    /// already.
+    /// index) or on the first move (a rotary Setup). The tool first rises to
+    /// the Setup's turn height, clear of everything that turns, and over the
+    /// fixtures on its way from the Setup before ([`Approach`]). `at_top`:
+    /// it is above everything already.
+    ///
+    /// At the start of a program that loads its first tool with `M6`, no
+    /// work Z is right yet. Where the machine cannot go to its top either,
+    /// the turn waits for the tool ([`Emitter::go_to_start`]).
     fn setup_rotary(&mut self, s: &SetupJob, at_top: bool) {
+        let letter = self.job.machine.rotary.letter;
+        let indexes = s.kind == SetupKind::Indexed && self.cp.post.turns(letter);
         let turn = s.turn_z.filter(|_| s.kind != SetupKind::ThreeAxis);
         let over = match self.approach {
             Some(Approach::Over(z)) => Some(z),
             _ => None,
         };
-        if let Some(z) = turn.into_iter().chain(over).reduce(f64::max)
-            && self.moved
-            && !at_top
-        {
-            self.rapid_to(None, Some(z));
+        let mut z = turn.into_iter().chain(over).reduce(f64::max);
+        if at_top {
+            z = None;
+        } else if self.place == Standing::Unknown && indexes {
+            // The tool may stand on the part that turns.
+            let start = s.toolpaths.iter().filter(|t| moves(t));
+            let start = start.map(|t| t.safe_z).fold(0.0, f64::max);
+            z = Some(z.map_or(start, |z| z.max(start)));
+        } else if !self.moved {
+            z = None;
         }
-        let letter = self.job.machine.rotary.letter;
-        match s.kind {
-            SetupKind::Indexed if self.cp.post.turns(letter) => {
-                self.unclamp_axis();
-                if self.has("rotary_index") {
-                    self.event.clear();
-                    if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
-                        let w = self.nearest_a(v + self.wind);
-                        self.a_at = Some(w);
-                        self.event.insert(letter.index(), Val::Num(w));
-                    }
-                    self.block("rotary_index");
-                    self.event.clear();
-                } else {
-                    // No index block: turn with a rapid of the rotary axis
-                    // alone, so the Setup is never cut at the old angle.
-                    self.event.clear();
-                    if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
-                        let w = self.nearest_a(v + self.wind);
-                        self.a_at = Some(w);
-                        self.event.insert(letter.as_str(), Val::Num(w));
-                    }
-                    self.render("rapid", true);
-                    self.prev_event = Some("rapid".to_owned());
-                    self.event.clear();
-                }
-                self.clamp_axis();
+        if let Some(z) = z {
+            if self.place != Standing::Unknown {
+                self.rapid_to(None, Some(z));
+                self.place = Standing::Up;
+            } else if self.tool.is_some() || !self.style.is_m6() || self.reaches_top() {
+                self.rise(z);
+            } else {
+                self.index_due = indexes;
+                self.update_state_cx();
+                return;
             }
-            // The Setup needs no turn, and the post has no axis to turn
-            // ([`Emitter::needs_axis`]).
-            SetupKind::Indexed => {}
-            // A rotary Setup's toolpaths turn the axis, each with its clamp
-            // codes ([`Emitter::clamp_for`]).
-            SetupKind::Rotary | SetupKind::ThreeAxis => {}
         }
+        if indexes {
+            self.turn_index();
+        }
+        // An indexed Setup that needs no turn may have a post with no axis
+        // to turn ([`Emitter::needs_axis`]). A rotary Setup's toolpaths turn
+        // the axis, each with its clamp codes ([`Emitter::clamp_for`]).
+        self.update_state_cx();
+    }
+
+    /// Turns the rotary axis to the Setup's index angle, between its clamp
+    /// codes.
+    fn turn_index(&mut self) {
+        let letter = self.job.machine.rotary.letter;
+        self.unclamp_axis();
+        self.event.clear();
+        // Without an index block, a rapid of the rotary axis alone turns it,
+        // so that the Setup is never cut at the old angle.
+        let block = self.has("rotary_index");
+        if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
+            let w = self.nearest_a(v + self.wind);
+            self.a_at = Some(w);
+            let word = if block {
+                letter.index()
+            } else {
+                letter.as_str()
+            };
+            self.event.insert(word, Val::Num(w));
+        }
+        if block {
+            self.block("rotary_index");
+        } else {
+            self.render("rapid", true);
+            self.prev_event = Some("rapid".to_owned());
+        }
+        self.event.clear();
+        self.clamp_axis();
         self.update_state_cx();
     }
 
@@ -1797,7 +1890,11 @@ impl<'a> Emitter<'a> {
         // A toolpath of markers only (`manual_nc`) emits its blocks and
         // nothing else: no tool change, spindle or toolpath blocks.
         if !moves(tp) {
-            self.risen = false;
+            // What the operator does at a stop may need the part turned.
+            if std::mem::take(&mut self.index_due) {
+                self.turn_index();
+            }
+            self.place = Standing::Unknown;
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
                     self.marker(kind);
@@ -1823,7 +1920,6 @@ impl<'a> Emitter<'a> {
                 });
             }
             let length = self.length_at_change();
-            self.risen = false;
             self.stop_spindle_and_coolant();
             match (self.style, self.tool) {
                 (ToolChangeStyle::OneFilePerTool, None) => {}
@@ -1837,9 +1933,13 @@ impl<'a> Emitter<'a> {
                         self.engine_line(line);
                     }
                 }
-                (ToolChangeStyle::Pause, Some(_)) => self.pause_for_tool(),
+                (ToolChangeStyle::Pause, Some(_)) => {
+                    self.pause_for_tool();
+                    self.place = Standing::Unknown;
+                }
                 (ToolChangeStyle::M6TouchOff | ToolChangeStyle::M6ToolTable, _) => {
                     self.block("tool_change");
+                    self.place = Standing::Unknown;
                 }
             }
             if length == LengthAtChange::Offset {
@@ -1877,32 +1977,7 @@ impl<'a> Emitter<'a> {
         // left the tool.
         self.cuts_turning = tp.result.segments().any(turns_while_cutting);
         if let Some(start) = tp.result.segments().find_map(Segment::start).copied() {
-            let to_start = Segment::Line {
-                a: start,
-                b: start,
-                m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
-            };
-            self.clamp_for(&to_start);
-            // From the Setup before: up, where the tool may not be up any
-            // more, across above the fixtures of both, and only then down.
-            match self.approach.take() {
-                Some(Approach::Over(z)) => {
-                    if !self.risen {
-                        self.rapid_to(None, Some(z));
-                    }
-                    if z > start.xyz.z() + SAME {
-                        self.motion("rapid", &at_z(&start, z), None, Vec::new());
-                    }
-                }
-                Some(Approach::Top) => {
-                    if !self.risen {
-                        self.safe_retract(Retract::Setup);
-                    }
-                    self.rapid_to(Some(&start), None);
-                }
-                None => {}
-            }
-            self.motion("rapid", &start, None, Vec::new());
+            self.go_to_start(setup, &start, None);
         }
         for (pi, pass) in tp.result.passes().iter().enumerate() {
             let max = self.cp.post.output.max_file_size;

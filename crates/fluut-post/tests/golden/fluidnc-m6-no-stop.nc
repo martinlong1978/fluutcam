@@ -3,6 +3,7 @@
 (Post: test/no-stop)
 (Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/fluidnc@1.0, test/no-stop@1.0)
 (Post hash: sha256:4a78deda6ebd4d0e7e639a5d7efd85ba751b12e47c66383652fe324422b95775)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G90 G94
 (Top)
@@ -12,7 +13,9 @@ T1 M6
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -43,7 +46,9 @@ T2 M6
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G1 Z-6 F150
 G0 Z2
@@ -92,7 +97,9 @@ M5
 T1 M6
 S20000 M3
 (Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Check clamps)
 M0
 G0 X0 Y20 Z5

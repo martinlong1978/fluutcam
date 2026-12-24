@@ -3,6 +3,7 @@
 (Post: test/rigid)
 (Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, test/rigid@1.0)
 (Post hash: sha256:93c88ac4b618dd44bcb1a4c204eedb3e3dcba2438ca32ba47ad5bb3f4c301df1)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
@@ -14,7 +15,9 @@ G43 H2
 S450 M3
 M8
 (Tap M6)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z3
 G33.1 Z-12 K1
 G80
@@ -35,7 +38,9 @@ G43 H1
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200

@@ -3,6 +3,7 @@
 (Post: test/tap-per-rev)
 (Layers: fluut/gcode@1.11, test/tap-per-rev@1.0)
 (Post hash: sha256:562d8c9f4f977cba0f902f334ce764c69038478e2b169ac78cd043264ae75ea2)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
@@ -13,7 +14,9 @@ G43 H2
 S450 M3
 M8
 (Tap M6)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z3
 G95
 G99 G84.2 Z-12 R3 P0 F1
@@ -36,7 +39,9 @@ G43 H1
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200

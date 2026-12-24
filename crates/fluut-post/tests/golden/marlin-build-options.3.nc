@@ -12,7 +12,8 @@ G54
 M3 S20000
 M7
 ;Toolpath: Finish
-G0 X0 Y0 Z25 F6000
+G0 Z25 F6000
+G0 X0 Y0 F6000
 ;Note: Check clamps
 M0
 M3 S20000

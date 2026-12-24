@@ -11,7 +11,8 @@ G90
 ;Setup: Top
 M0 Start the spindle: 20000 rpm
 ;Toolpath: Finish
-G0 X0 Y0 Z25 F1500
+G0 Z25 F1500
+G0 X0 Y0 F1500
 ;Note: Check clamps
 M0
 M0 Start the spindle: 20000 rpm

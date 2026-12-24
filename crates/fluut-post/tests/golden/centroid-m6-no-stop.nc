@@ -15,7 +15,8 @@ G43 H1
 S18000 M3
 M8
 ;Toolpath: Profile
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -56,7 +57,8 @@ G43 H2
 S2500 M3
 M8
 ;Toolpath: Holes
-G0 X50 Y0 Z25
+G0 Z25
+G0 X50 Y0
 G0 Z2
 G99 G81 X50 Y0 Z-6 R2 F150
 X60
@@ -86,7 +88,8 @@ G43 H1
 S20000 M3
 M7
 ;Toolpath: Finish
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 :Note: Check clamps
 M1
 S20000 M3

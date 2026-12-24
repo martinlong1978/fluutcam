@@ -6,6 +6,7 @@
 (sha256:bcae31844fed4ccdfc37dc9db0cf6edcc98ecd8e9ce0c060bbc397a1bcd25603)
 (Tool 3 of 3: T1 6 mm flat)
 (Follows T2: 5 mm drill)
+(Moves in machine coordinates: home the machine before you run this)
 (Unit G21: G21 is mm, G20 is inch. UCCNC must be set up in it)
 (Dwells in ms: UCCNC must not be set to dwells in seconds)
 G94
@@ -15,7 +16,9 @@ G54
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Note: Check clamps)
 M0
 S20000 M3

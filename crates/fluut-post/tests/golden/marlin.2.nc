@@ -11,7 +11,8 @@ G90
 ;Setup: Top
 M0 Start the spindle: 2500 rpm
 ;Toolpath: Holes
-G0 X50 Y0 Z25 F1500
+G0 Z25 F1500
+G0 X50 Y0 F1500
 G0 Z2 F1500
 G1 Z-6 F150
 G0 Z2 F1500

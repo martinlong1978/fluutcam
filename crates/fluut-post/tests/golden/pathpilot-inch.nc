@@ -1,8 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/pathpilot-inch)
-(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/pathpilot@1.0, fluut/mixin/inch@1.0, test/pathpilot-inch@1.0)
-(Post hash: sha256:271115eedf0a6826c6dd9511b715f41d8cda178061b3f89a3238ca8f1cf72177)
+(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/pathpilot@1.1, fluut/mixin/inch@1.0, test/pathpilot-inch@1.0)
+(Post hash: sha256:6f99a64abe47e7bf00ac9b70435c9f2684aea5cc50f015f392efcc3481c766e1)
+(Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.000394
@@ -16,7 +17,9 @@ G43 H1
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -59,7 +62,9 @@ G43 H2
 S2500 M3
 M8
 (Holes)
-G0 X1.9685 Y0 Z0.9843
+G53 G0 Z0
+G0 X1.9685 Y0
+G0 Z0.9843
 G0 Z0.0787
 G99 G81 Z-0.2362 R0.0787 F5.91
 X2.3622
@@ -91,7 +96,9 @@ G43 H1
 S20000 M3
 M7
 (Finish)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 (Check clamps)
 M1
 G0 X0 Y0.7874 Z0.1969

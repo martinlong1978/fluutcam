@@ -177,7 +177,7 @@ fn minimal_program() {
         out.files[0],
         format!(
             "(FluutCAM {v})\n(Post: c)\n%\nG21 G90\nT1 M6\nM3 S12000\n(Pocket)\n\
-             G0 X0 Y0 Z10\nG0 Z5\nG1 Z-1 F300\nG1 X10 F1000\nG1 Y5\nG0 Z5\nM5\nM30\n%\n"
+             G0 Z10\nG0 X0 Y0\nG0 Z5\nG1 Z-1 F300\nG1 X10 F1000\nG1 Y5\nG0 Z5\nM5\nM30\n%\n"
         )
     );
 }
@@ -196,12 +196,14 @@ fn line_with_only_suppressed_words_and_current_motion_code_dropped() {
     let c = compiled("[blocks.rapid]\nlines = ['G0 [X] [Y]', 'G0 [Z]', 'M7 [Z]']");
     let out = post(&job(vec![toolpath("R", 1, r)]), &c).unwrap();
     let l = lines(&out);
-    let i = l.iter().position(|x| *x == "G0 X0 Y0").unwrap();
-    // The first rapid goes to the toolpath start (Z10), then Z5 changes
-    // only Z, and the move to X10 changes only X.
+    let i = l.iter().position(|x| *x == "G0 Z10").unwrap();
+    // The first rapids go up to the height of the toolpath's start (Z10) and
+    // over it, then Z5 changes only Z, and the move to X10 changes only X.
     assert_eq!(
-        &l[i..i + 7],
-        ["G0 X0 Y0", "G0 Z10", "M7", "G0 Z5", "M7", "G0 X10", "M7"]
+        &l[i..i + 9],
+        [
+            "G0 Z10", "M7", "G0 X0 Y0", "M7", "M7", "G0 Z5", "M7", "G0 X10", "M7"
+        ]
     );
 }
 
@@ -218,8 +220,8 @@ fn tool_change_only_on_change_and_axes_rewritten_after() {
     let t2 = l.iter().position(|x| *x == "T2 M6").unwrap();
     assert_eq!(l[t2 - 1], "M5");
     assert_eq!(l[t2 + 1], "M3 S12000");
-    // After the tool change every axis is written again.
-    assert_eq!(l[t2 + 3], "G0 X0 Y0 Z10");
+    // After the tool change every axis is written again, Z first (#170).
+    assert_eq!(l[t2 + 3..t2 + 5], ["G0 Z10", "G0 X0 Y0"]);
     // Toolpath B starts at the same place as A ended, but `([TOOLPATH_NAME])`
     // is a non-motion block, so its first move is written in full too.
     let b = l.iter().position(|x| *x == "(B)").unwrap();
@@ -774,7 +776,7 @@ fn rotary_feed_methods() {
     );
     // 180° split at 90° per line; F = 1000 / 10 · 180/π deg/min.
     assert_eq!(
-        &after(&deg, "G0 X0 Y0 Z10 A0")[..3],
+        &after(&deg, "G0 X0 Y0 A0")[..3],
         ["G1 A90 F5730", "G1 A180", "G1 X5 F1000"]
     );
 
@@ -786,7 +788,7 @@ fn rotary_feed_methods() {
     ] {
         let inv = all_lines(extra, half_turn_then_line());
         assert_eq!(
-            &after(&inv, "G0 X0 Y0 Z10 A0")[..5],
+            &after(&inv, "G0 X0 Y0 A0")[..5],
             ["G93", "G1 A90 F63.7", "G1 A180 F63.7", "G94", "G1 X5 F1000"]
         );
     }
@@ -796,7 +798,7 @@ fn rotary_feed_methods() {
         half_turn_then_line(),
     );
     assert_eq!(
-        &after(&lin, "G0 X0 Y0 Z10 A0")[..2],
+        &after(&lin, "G0 X0 Y0 A0")[..2],
         ["G1 A90 F1000", "G1 A180"]
     );
 
@@ -870,9 +872,12 @@ fn turns_retract_to_the_turn_height_once_the_tool_has_moved() {
     let out = post(&j, &c).unwrap();
     let l = lines(&out);
     let at = |s: &str| l.iter().position(|x| *x == s).unwrap();
-    // Not before the first index: nothing has moved yet.
-    assert_eq!(l.iter().filter(|x| **x == "G0 Z42.5").count(), 2, "{l:?}");
-    assert!(at("G0 A0") < at("G0 Z42.5"), "{l:?}");
+    // Before the first index too (#170): the tool may stand on the part.
+    // Its length is known only after the first tool change.
+    assert_eq!(l.iter().filter(|x| **x == "G0 Z42.5").count(), 3, "{l:?}");
+    let up = at("G0 Z42.5");
+    assert!(at("T1 M6") < up);
+    assert_eq!(l[up..up + 4], ["G0 Z42.5", "M11", "G0 A0", "G0 X0 Y0"]);
     assert_eq!(
         l[at("G0 A180") - 2..at("G0 A180")],
         ["G0 Z42.5", "M11"],
@@ -897,6 +902,7 @@ fn turns_retract_to_the_turn_height_once_the_tool_has_moved() {
 fn the_way_to_the_next_setup_goes_up_across_and_down() {
     let run = |body: &str, approach| {
         let mut j = job(vec![toolpath("A", 1, pocket())]);
+        j.machine.homed = true;
         let next = SetupJob {
             approach,
             ..j.setups[0].clone()
@@ -920,17 +926,15 @@ fn the_way_to_the_next_setup_goes_up_across_and_down() {
     // The first toolpath starts at Z 10, and its first rapid goes to 5.
     assert_eq!(way(&run("", None)), ["G0 Z5", "G0 X0 Y0 Z10", "G0 Z5"]);
     let over = way(&run("", Some(Approach::Over(42.5))));
-    assert_eq!(
-        over,
-        ["G0 Z5", "G0 Z42.5", "G0 X0 Y0 Z42.5", "G0 Z10", "G0 Z5"]
-    );
+    assert_eq!(over, ["G0 Z5", "G0 Z42.5", "G0 X0 Y0", "G0 Z10", "G0 Z5"]);
     let top = run("", Some(Approach::Top));
-    assert!(top.warnings.is_empty(), "{:?}", top.warnings);
+    assert!(other_warnings(&top).is_empty(), "{:?}", top.warnings);
     let top = way(&top);
     assert_eq!(top, ["G53 G0 Z0", "G0 X0 Y0", "G0 Z10", "G0 Z5"]);
     // After a tool change or a stop nobody knows where the tool is: up again.
-    let changed = |approach| {
+    let changed = |homed, approach| {
         let mut j = job(vec![toolpath("A", 1, pocket())]);
+        j.machine.homed = homed;
         j.setups.push(SetupJob {
             approach: Some(approach),
             ..job(vec![toolpath("B", 2, pocket())]).setups[0].clone()
@@ -938,11 +942,21 @@ fn the_way_to_the_next_setup_goes_up_across_and_down() {
         way(&post(&j, &builtin("fluut/gcode", "")).unwrap())
     };
     assert_eq!(
-        changed(Approach::Over(42.5))[1..],
+        changed(false, Approach::Over(42.5))[1..],
         ["G0 Z42.5", "G0 Z42.5", "G0 X0 Y0", "G0 Z10", "G0 Z5"]
     );
     assert_eq!(
-        changed(Approach::Top),
+        changed(true, Approach::Over(42.5))[1..],
+        ["G0 Z42.5", "G53 G0 Z0", "G0 X0 Y0", "G0 Z10", "G0 Z5"]
+    );
+    // Not homed: the highest safe Z of the program (5 here) before the
+    // change, and the start of the toolpath after it.
+    assert_eq!(
+        changed(false, Approach::Top),
+        ["G0 Z5", "G0 Z10", "G0 X0 Y0", "G0 Z5"]
+    );
+    assert_eq!(
+        changed(true, Approach::Top),
         ["G53 G0 Z0", "G53 G0 Z0", "G0 X0 Y0", "G0 Z10", "G0 Z5"]
     );
     // Without machine coordinates: the program's highest Z, with a warning.
@@ -1076,7 +1090,7 @@ fn cutter_comp_around_pass() {
         Arc::new(res),
     );
     // The rapid to the start comes before compensation is switched on.
-    assert_eq!(&after(&l, "(A)")[..2], ["G0 X0 Y0 Z10", "G41 D1"]);
+    assert_eq!(&after(&l, "(A)")[..3], ["G0 Z10", "G0 X0 Y0", "G41 D1"]);
     let g40 = l.iter().position(|x| x == "G40").unwrap();
     assert_eq!(l[g40 - 1], "G0 Z5");
 }
@@ -1197,7 +1211,10 @@ fn line_number_placeholder_counts_its_own_lines() {
     // Rapids number from 10; a rapid whose words are all unchanged is
     // dropped and uses no number; after the maximum, back to the start.
     let rapids: Vec<&str> = l.iter().copied().filter(|x| x.contains("G0")).collect();
-    assert_eq!(rapids, ["N010 G0 X0 Y0 Z10", "N020 G0 Z5", "N000 G0 Z5"]);
+    assert_eq!(
+        rapids,
+        ["N010 G0 Z10", "N020 G0 X0 Y0", "N000 G0 Z5", "N010 G0 Z5"]
+    );
 }
 
 #[test]
@@ -1219,8 +1236,9 @@ fn state_moved_is_false_until_the_first_motion_line() {
     );
     let out = post(&job(vec![toolpath("A", 1, pocket())]), &c).unwrap();
     let l = lines(&out);
-    let i = l.iter().position(|x| *x == "G0 X0 Y0").unwrap();
-    assert_eq!(&l[i..i + 3], ["G0 X0 Y0", "G0 Z10", "G0 Z5"]);
+    let i = l.iter().position(|x| *x == "(A)").unwrap();
+    // The rise has no X and Y: that line only sets the motion mode.
+    assert_eq!(&l[i + 1..i + 5], ["G0", "G0 Z10", "G0 X0 Y0", "G0 Z5"]);
 }
 
 #[test]
@@ -1497,7 +1515,7 @@ fn program_frame_order_and_line_numbers() {
         ]
     );
     let n = l.len();
-    assert_eq!(&l[n - 3..], ["N120 M5", "N130 M2", "%"]);
+    assert_eq!(&l[n - 3..], ["N130 M5", "N140 M2", "%"]);
 }
 
 #[test]
@@ -1669,7 +1687,14 @@ fn styled(style: Style) -> PostJob {
         toolpath("C", 2, pocket()),
     ]);
     j.machine.tool_change = style;
+    j.machine.homed = true;
     j
+}
+
+/// The warnings but the one that the machine must be homed.
+fn other_warnings(out: &PostOutput) -> Vec<&PostWarning> {
+    let homed = |w: &&PostWarning| w.kind != WarningKind::MachineCoordinates;
+    out.warnings.iter().filter(homed).collect()
 }
 
 fn file_lines(out: &PostOutput, i: usize) -> Vec<&str> {
@@ -1787,7 +1812,7 @@ fn a_pause_stops_the_spindle_retracts_parks_and_asks_for_the_tool() {
     j.machine.z_top = Some(-2.0);
     let out = post(&j, &builtin("fluut/gcode", "")).unwrap();
     assert_eq!(out.files.len(), 1);
-    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(other_warnings(&out).is_empty(), "{:?}", out.warnings);
     let l = lines(&out);
     assert!(!l.iter().any(|x| x.contains("M6")), "{l:#?}");
     // The first tool is named, without a stop.
@@ -1805,8 +1830,12 @@ fn a_pause_stops_the_spindle_retracts_parks_and_asks_for_the_tool() {
             "S12000 M3",
         ]
     );
-    // After the pause every axis is written again.
-    assert_eq!(from_line(&l, "(C)", 2)[1], "G0 X0 Y0 Z10");
+    // After the pause the tool goes up before it goes across (#170), and
+    // every axis is written again.
+    assert_eq!(
+        from_line(&l, "(C)", 4),
+        ["(C)", "G53 G0 Z-2", "G0 X0 Y0", "G0 Z10"]
+    );
 }
 
 #[test]
@@ -1852,14 +1881,20 @@ fn a_pause_parks_as_the_controller_reads_g28_g30_and_g53() {
     let park = |extra: &str| {
         let out = post(&styled(Style::Pause), &builtin("fluut/gcode", extra)).unwrap();
         let l = lines(&out);
-        let i = l.iter().position(|x| x.starts_with("G53 G0 Z")).unwrap();
         let j = l.iter().position(|x| x.starts_with("M0 (Change")).unwrap();
+        let i = l[..j]
+            .iter()
+            .rposition(|x| x.starts_with("G53 G0 Z"))
+            .unwrap();
         (
             l[i + 1..j]
                 .iter()
                 .map(|x| x.to_string())
                 .collect::<Vec<_>>(),
-            out.warnings,
+            other_warnings(&out)
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>(),
         )
     };
     assert_eq!(park("[park]\nmethod = 'g28'").0, ["G91 G28 X0 Y0", "G90"]);
@@ -1889,10 +1924,11 @@ fn without_g53_the_retract_goes_to_the_safe_z_in_work_coordinates() {
     .unwrap();
     let l = lines(&out);
     assert_eq!(from_line(&l, "M5", 2), ["M5", "G0 Z5"]);
-    assert_eq!(out.warnings.len(), 1);
-    assert_eq!(out.warnings[0].kind, WarningKind::RetractsInWorkCoordinates);
+    let w = other_warnings(&out);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].kind, WarningKind::RetractsInWorkCoordinates);
     assert_eq!(
-        out.warnings[0].summary(),
+        w[0].summary(),
         "safe retracts in work coordinates: 1 retract in 1 toolpath"
     );
 }
@@ -1985,13 +2021,15 @@ fn a_touch_plate_re_probes_with_a_probing_cycle() {
     j.machine.touch_plate = Some(plate());
     for id in ["fluut/linuxcnc", "fluut/grbl"] {
         let out = post(&j, &builtin(id, "")).unwrap();
-        assert!(out.warnings.is_empty(), "{id}: {:?}", out.warnings);
+        assert!(other_warnings(&out).is_empty(), "{id}: {:?}", out.warnings);
         let l = lines(&out);
         assert!(!l.iter().any(|x| x.contains("Set Z zero")), "{id}: {l:#?}");
         assert_eq!(
-            from_line(&l, "M0 (Change to T2: flat 2)", 6),
+            from_line(&l, "M0 (Change to T2: flat 2)", 7),
             [
                 "M0 (Change to T2: flat 2)",
+                // Up again: the operator may have moved the tool (#170).
+                "G53 G0 Z0",
                 "G0 X10 Y20",
                 "G91 G38.2 Z-40 F50",
                 "G90",
@@ -2001,7 +2039,11 @@ fn a_touch_plate_re_probes_with_a_probing_cycle() {
             "{id}"
         );
         // After the cycle every axis is written again.
-        assert_eq!(from_line(&l, "(C)", 2)[1], "G0 X0 Y0 Z10", "{id}");
+        assert_eq!(
+            from_line(&l, "(C)", 4),
+            ["(C)", "G53 G0 Z0", "G0 X0 Y0", "G0 Z10"],
+            "{id}"
+        );
     }
     // In inches, the plate's values are converted.
     let out = post(&j, &builtin("fluut/linuxcnc", "[output]\nunits = 'inch'")).unwrap();
@@ -2018,13 +2060,10 @@ fn without_a_probing_cycle_the_touch_plate_re_probe_is_a_stop_with_a_warning() {
     let l = lines(&out);
     assert!(l.contains(&"M0 (Set Z zero for T2: flat 2)"), "{l:#?}");
     assert!(!l.iter().any(|x| x.contains("G38.2")), "{l:#?}");
-    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
-    assert_eq!(out.warnings[0].kind, WarningKind::ProbesAsPrompts);
-    assert!(
-        out.warnings[0].details()[0].contains("probe.g38_2"),
-        "{:?}",
-        out.warnings[0]
-    );
+    let w = other_warnings(&out);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].kind, WarningKind::ProbesAsPrompts);
+    assert!(w[0].details()[0].contains("probe.g38_2"), "{:?}", w[0]);
     // Without the re-probe the plate is not used.
     j.machine.reprobe_z = false;
     let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
@@ -2038,8 +2077,9 @@ fn a_machine_can_park_at_the_end_of_each_program() {
     let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
     assert!(!out.files[0].contains("G30"), "off by default");
     j.machine.park_at_end = true;
+    j.machine.homed = true;
     let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
-    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(other_warnings(&out).is_empty(), "{:?}", out.warnings);
     let l = lines(&out);
     let end = l.iter().rposition(|x| *x == "M5").unwrap();
     assert_eq!(
@@ -2764,9 +2804,9 @@ fn a_line_of_codes_longer_than_the_controller_reads_stops_the_post() {
         "{}",
         g.why
     );
-    // `G0 X0 Y0 Z10` and `G1 X10 F1000` are 12 characters.
-    assert_eq!(g.count, 2);
-    assert_eq!(g.lines[0].text, "G0 X0 Y0 Z10");
+    // `G1 X10 F1000` is 12 characters.
+    assert_eq!(g.count, 1);
+    assert_eq!(g.lines[0].text, "G1 X10 F1000");
     assert_eq!(g.lines[0].toolpath.as_deref(), Some("A"));
 }
 
@@ -2955,7 +2995,8 @@ fn path_lines(id: &str, extra: &str) -> (Vec<String>, Vec<PostWarning>) {
         .filter(|x| !x.starts_with('('))
         .map(|x| (*x).to_owned())
         .collect();
-    (mid, out.warnings)
+    let warnings = other_warnings(&out).into_iter().cloned().collect();
+    (mid, warnings)
 }
 
 fn path_options(mode: &str, tolerance: f64) -> String {
@@ -3072,12 +3113,13 @@ fn a_retract_in_machine_coordinates_waits_for_the_z_travel() {
     let mut j = styled(Style::Pause);
     j.machine.z_top = None;
     let out = post(&j, &p).unwrap();
-    let kinds: Vec<_> = out.warnings.iter().map(|w| w.kind).collect();
+    // The park (G30) is a move in machine coordinates too.
+    let kinds: Vec<_> = other_warnings(&out).iter().map(|w| w.kind).collect();
     assert_eq!(kinds, [WarningKind::RetractsInWorkCoordinates]);
     assert!(!out.files[0].contains("G53"), "{}", out.files[0]);
     j.machine.z_top = Some(80.0);
     let out = post(&j, &p).unwrap();
-    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(other_warnings(&out).is_empty(), "{:?}", out.warnings);
     assert!(out.files[0].contains("\nG53 G0 Z80\n"), "{}", out.files[0]);
 }
 
@@ -3104,6 +3146,7 @@ fn g53_moves_alone_where_the_post_says_so() {
     let body = "[machine_moves]\ng53_alone = true\n[park]\nmethod = 'g53'\nposition = [10, 20]";
     let mut j = job(vec![toolpath("A", 1, pocket())]);
     j.machine.park_at_end = true;
+    j.machine.homed = true;
     j.machine.z_top = Some(-2.0);
     let out = post(&j, &builtin("fluut/gcode", body)).unwrap();
     assert!(

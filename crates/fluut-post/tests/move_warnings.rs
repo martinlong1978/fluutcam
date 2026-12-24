@@ -163,6 +163,8 @@ fn the_reference_suite_is_written_as_it_is() {
                         | WarningKind::HelixesAsLines
                         | WarningKind::CoolantDropped
                         | WarningKind::OptionalStopsAsStops
+                        // The reference machine is homed (#172).
+                        | WarningKind::MachineCoordinates
                 )),
                 "{id}: {w:?}"
             );

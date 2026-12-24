@@ -3,6 +3,7 @@
 (Post: test/arcs-r90)
 (Layers: fluut/gcode@1.11, test/arcs-r90@1.0)
 (Post hash: sha256:0a59d26e16e677525d9c455bcb56f91a342016ecfed9f603fc86cf78b04b3a1c)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
@@ -13,7 +14,9 @@ G43 H1
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -68,7 +71,9 @@ G43 H2
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60
@@ -98,7 +103,9 @@ G43 H1
 S20000 M3
 M7
 (Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Check clamps)
 M1
 G0 X0 Y20 Z5

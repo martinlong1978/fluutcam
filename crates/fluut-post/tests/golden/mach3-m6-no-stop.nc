@@ -3,6 +3,7 @@
 (Post: test/own)
 (Layers: fluut/gcode@1.11, fluut/mach3@1.0, test/own@1.0)
 (Post hash: sha256:bf9631a3f6c2c4c323e1732e94de5a191458991da65aea8c692b9310dcaa6b8f)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94
 G91.1
@@ -15,7 +16,9 @@ G43 H1
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -56,7 +59,9 @@ G43 H2
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60
@@ -86,7 +91,9 @@ G43 H1
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Note: Check clamps)
 M1
 S20000 M3
