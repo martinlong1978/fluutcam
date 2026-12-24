@@ -14,6 +14,7 @@ use glam::DVec2;
 use solid::{Piece, Solid};
 use std::f64::consts::TAU;
 
+mod flats;
 mod slots;
 mod solid;
 

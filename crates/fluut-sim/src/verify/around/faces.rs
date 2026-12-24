@@ -642,10 +642,7 @@ fn at_points(c: &Checker<'_>, sim: &Simulation, mut points: Vec<(DVec3, DVec3)>)
                 if q.x > s.max.x {
                     break;
                 }
-                if q.cmpge(s.min).all()
-                    && q.cmple(s.max).all()
-                    && s.ray(q, n).is_some_and(|(a, b)| a < -1e-3 && b > 1e-3)
-                {
+                if q.cmpge(s.min).all() && q.cmple(s.max).all() && s.holds(q, n, 1e-3) {
                     o.fetch_min(ci as u32, Ordering::Relaxed);
                 }
             }
@@ -858,12 +855,11 @@ fn attribute(sim: &Simulation, gouges: &[Gouge]) -> Vec<Finding> {
                         if owner[m] != u32::MAX {
                             continue;
                         }
-                        let (t0, t1) = *hit.get_or_insert_with(|| {
-                            s.ray(g.ray_origin(d, i, j), DVec3::AXES[k])
-                                .unwrap_or((f64::INFINITY, f64::NEG_INFINITY))
-                        });
+                        let hit = hit
+                            .get_or_insert_with(|| s.parts(g.ray_origin(d, i, j), DVec3::AXES[k]));
                         // The spans are `f32`.
-                        if t0 - 1e-3 <= gouges[m].miss && gouges[m].miss <= t1 + 1e-3 {
+                        let miss = gouges[m].miss;
+                        if hit.iter().any(|r| r.0 - 1e-3 <= miss && miss <= r.1 + 1e-3) {
                             owner[m] = ci as u32;
                             left -= 1;
                         }

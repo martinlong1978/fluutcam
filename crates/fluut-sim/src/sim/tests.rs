@@ -217,6 +217,36 @@ fn same_hash_on_one_and_many_threads() {
     assert_eq!(run_on(1), run_on(4));
 }
 
+/// A turning flat or bull cutter is looked at closer line by line (#205); a
+/// line does not depend on the others.
+#[test]
+fn a_turning_cutter_cuts_the_same_on_any_thread_count() {
+    let stock = Stock::Cylinder {
+        x0: 0.0,
+        x1: 20.0,
+        radius: 12.0,
+    };
+    let p = |x: f64, y: f64, z: f64, a: f64| AxisPos {
+        a: Some(a),
+        ..xyz(x, y, z)
+    };
+    let segs = [
+        line(p(3.0, 0.0, 14.0, 0.0), p(5.0, 0.0, 8.0, 50.0)),
+        line(p(5.0, 0.0, 8.0, 50.0), p(12.0, 1.0, 8.0, 500.0)),
+        line(p(12.0, 1.0, 8.0, 500.0), p(12.0, 1.0, 6.5, 300.0)),
+    ];
+    for tool in [Tool::flat(4.0), Tool::bull(4.0, 1.0)] {
+        let run_on = |n: usize| {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(n)
+                .build()
+                .unwrap();
+            pool.install(|| run(stock, tool, true, 0.2, &segs).hash())
+        };
+        assert_eq!(run_on(1), run_on(5));
+    }
+}
+
 #[test]
 fn narrow_band_raster_matches_probe_on_any_thread_count() {
     // More chords than one batch, each batch a narrow band of a wide grid,

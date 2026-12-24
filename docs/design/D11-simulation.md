@@ -74,7 +74,8 @@ straight move with a fixed axis, the swept volume is `tool ⊕ chord`, which is 
 for each segment (in program order, stock frame):
     Arc / Helix / Spline: split into chords with sagitta ≤ res/4 at the tool tip
     moves with a changing A (Rotary, 4-axis lines): split so the sagitta at the stock's
-        largest radius is ≤ res/4; each chord is the hull of its two end poses
+        largest radius is ≤ res/4; a ball's chord is the hull of its two end poses,
+        every other tool is followed on its way round (below)
     for each chord V:
         candidate rays = rays whose line meets V's AABB and that still have material there
         per ray: [t_in, t_out] = ray ∩ V; subtract from the ray's spans
@@ -89,7 +90,8 @@ Ray ∩ V uses the cheapest exact method (S5 measured the cost per ray):
 | line across a fixed axis on a level chord, flat/bull | 2-D capsule of the tool's radius at the line's height | 60 |
 | line across a fixed axis on a ramp or plunge, flat/bull | the tool's section at the line's height is a disc moving along the chord. On the straight flank it sweeps a 2-D capsule; in a bull's corner bands, golden-section search on a convex 1-D function | 70 / 150 |
 | ball, any other line (including rotary chords) | first the bottom and top capsules: an end whose normal points away from both axes (down on the bottom capsule, up on the top) lies on the hull; else the hull of four sphere centres ⊕ ball | 150–300 |
-| flat/bull, rotary chords and lines neither along nor across the axis | GJK ray cast on the support function, to 1e-4 mm | 2 500–3 300 |
+| flat/bull/cone, rotary chords | bounds in closed form, halved in time where they are in doubt, to 1e-4 mm (below) | not measured alone; a simulation of `shaft` takes about half the time of the GJK ray cast |
+| flat/bull/cone, fixed axis, lines neither along nor across it | GJK ray cast on the support function, to 1e-4 mm | 2 500–3 300 |
 
 - Parallel over rays (`rayon`), deterministic: chords are taken in batches of 32 768; for each
   family, rows of rays are split into tiles of two rows. Only tiles that some chord of the batch
@@ -97,6 +99,30 @@ Ray ∩ V uses the cheapest exact method (S5 measured the cost per ray):
   bit-identical on any thread count.
 - Rotary Setups: the tool tip at machine `xyz, A` is at `R_x(−A)·xyz` in the stock frame and
   its axis is `R_x(−A)·Z`.
+
+**A flat bottom that turns (2026-12-24, #205).** Code: `sweep::turning`. The hull of the two end
+poses of a chord is up to `R·δ/2` too low between the edges of a flat bottom of radius `R` that turns
+by `δ`: 0.1 mm for a 6 mm tool on a stock of radius 45, more for a wider one. That gave gouges that
+were not there, a stock that was too small, and so holder contacts that were missed.
+- *Method.* The chord is looked at from the tool. There the tool stands still and is convex, and a
+  point of the stock goes past it on a short arc, between its chord and its tangent. So a point that
+  is inside a face of the tool at some time is inside it at an end of the tangent, but for a rounding
+  that is added. One pass over the faces (bottom, sides, and tangent planes of a round corner or a
+  cone) gives a range on the line that holds all of the true cut. For a flat bottom on a plain turn
+  it is wrong only by the sagitta. Where the range holds material that the exact tool, in the middle
+  of that time, does not take, the time is halved.
+- *Error.* Never less than the true cut. At most 1e-4 mm more, along the line or square to the
+  surface; after 512 pieces on one line, which no test comes near, the bound is taken as it is. The
+  top of the shank counts as flat; it is above the stock.
+- *Two cuts on one line.* A bottom that turns past the level of a line cuts it on both sides and not
+  in the middle, so a chord can take more than one range from a line (`Sweep::cuts`).
+- *Why not finer pieces, or a closer look only inside the part.* Finer pieces of the hull cost 2.4
+  times the time. A look only at the rays inside the part would leave the stock too small elsewhere.
+- *Balls* keep the hull: it has no flat to be wrong about, only the sagitta.
+- *Also used* for the holder, the shank and the flutes (instead of the finer pieces of #204), for
+  rapids, and to find the chord that made a gouge.
+- *Test.* Random moves, tools and lines against the distance of the point to the tool on its way,
+  worked out on its own; the stock after a full turn against its known radius.
 
 ## 4. Playback and scrubbing
 
@@ -248,7 +274,7 @@ How it differs from §2–§6:
 - **Mesh (§4):** the dual of the lattice through the three families' rays: inside and outside from the Z family, crossings from the ray on each edge, one vertex per cell at the mean of its crossings (no QEF, no normals stored). ~~The whole stock is meshed on each scrub, not only dirty tiles; no deviation colours.~~ Meshed per block and only where rays changed, with rest colours, since 2026-11-02 (below).
 - **Gouge (§5):** the part is the exact top height from a drop query of a 1 µm flat cutter (D07), not a closest-point distance. A Z ray is a gouge when its stock top is below the part by more than `1.25 · tol` there and at 8 points on a ring of that radius, which keeps cuts within tolerance beside vertical walls from counting. `tol` is the largest segment tolerance of the Setup's toolpaths. The finding names the first chord that cut the ray below the part.
 - **Rest (§5):** volumes on and off the part's footprint and the thickest rest; no heat map.
-- **Holder, shank, flute length (§5):** the holder (from the tool's overall length up), a shank wider than the cutter and the cutter above its flute length are swept as flat cylinders and tested against the material before each chord cuts. Each is smaller by 1 µm at its bottom and side (`fluut_path::TOUCH`, shared with calculation's collision check, #96), so a touch is not a finding. Holder and shank are errors, flute length a warning. A chord is left out only when the cutter, the shank and the holder all miss the box of the stock (#203). Where the hull of a part that turns meets material, the part is looked at again in pieces, divided by its own radius, so that no piece is lower than the true sweep by more than res/2 (`Sweep::pieces`, #204).
+- **Holder, shank, flute length (§5):** the holder (from the tool's overall length up), a shank wider than the cutter and the cutter above its flute length are swept as flat cylinders and tested against the material before each chord cuts. Each is smaller by 1 µm at its bottom and side (`fluut_path::TOUCH`, shared with calculation's collision check, #96), so a touch is not a finding. Holder and shank are errors, flute length a warning. A chord is left out only when the cutter, the shank and the holder all miss the box of the stock (#203). A part that turns is followed as the cutter is (§3, #204, #205).
 - **Rapids (§5):** a rapid chord that cuts material.
 - **Findings:** one per toolpath, segment (index in `ToolpathResult::segments`) and check, with a position in W; at most 1 000 per check.
 - **Time (§6):** as written, with every linear axis at the machine's `max_cut` and `max_rapid`. Machine definitions have no acceleration, correction factor, tool-change time or rotary speeds yet, so the estimate is length over speed; a rotary move stops the machine at both ends.
@@ -304,7 +330,7 @@ A step of a few hundred moves on the relief at 0.2 mm re-meshes in about 22 ms, 
 
 Code: `fluut-sim` (`motion::Chorder`, `verify::around`, `RadialHeights`, `TurnedPart`, `Against`), `fluut-core` (`Session::simulate`, `sim::TurningPart`), `fluut-app` (tool marker).
 
-- **Stock and moves (§2, §3):** the Setup's cylinder on X, in the frame before the A turn. The chorder places each pose with `fluut_path::turn_to_part` (tip `R_x(−A)·xyz`, axis `R_x(−A)·Z`) and splits a move that turns A with `fluut_path::turn_pieces` at the stock's radius, the functions the wrapped drawing of #44 uses. A rotary chord is the hull of its two end poses; a ball uses the capsule cases, flat and bull tools the GJK ray cast.
+- **Stock and moves (§2, §3):** the Setup's cylinder on X, in the frame before the A turn. The chorder places each pose with `fluut_path::turn_to_part` (tip `R_x(−A)·xyz`, axis `R_x(−A)·Z`) and splits a move that turns A with `fluut_path::turn_pieces` at the stock's radius, the functions the wrapped drawing of #44 uses. A ball's rotary chord is the hull of its two end poses (the capsule cases); flat and bull tools are followed on their way round (§3, #205).
 - **Support fix:** for a direction within rounding of a tilted axis, the part of it perpendicular to the axis was mostly rounding along the axis, and scaled to the radius it put the support point off the tool; the GJK ray cast then stopped up to 0.6 mm early and rotary flat chords cut too deep (false gouges on `shaft`). `Pose::support` now makes it perpendicular again; a vertical axis leaves it unchanged bit for bit.
 - **Checks (§5), along the radius (#77):** the stock is sampled on lines from the X axis, at the X of each column of Z rays and at `angle_count` equal angles, a multiple of four (so the quarter turns are among them) whose arcs are at most the ray spacing at the largest radius of the start stock. For each angle the part is the Setup's bodies turned by `R_x(θ)` (`TurningPart`, built once per angle, as the rotary toolpaths turn them for their radial drops); its top on the vertical line through the axis is the part's outermost point along the radius at that angle, exact. A part met only beyond the axis counts as the axis. The stock on the line is read from the tri-dexel's cross-section at that X: inside and outside at the lattice points come from the Z rays (as in the display mesh), the boundary crosses each lattice edge where the ray on that edge says (Z rays on edges along Z, Y rays on edges along Y), and in each lattice cell it is the segment between those crossings (marching squares); the line's first meeting with it from outside is the stock's radius. A line is a gouge when the stock is inside the part by more than `1.25 · tol` along the radius, the part is that far beyond the stock at the 8 points of the ring of §10 round the line (in the turned part), and so it is at the two crossings the segment joins. The crossings keep a line that grazes a sharp corner of the stock, which the segment cuts off, from counting; the depth reported is the least of the line's and its ring's, since a line that grazes an edge of the part thinner than a ray spacing sees through the stock's segments to the stock beyond. Rest is the stock beyond the part by more than `tol`, its volume the sector between the two radii (`½·(s² − p²)·Δθ·Δx`); where the line misses the part, the sector from the axis to the stock is stock off the part. Both take the stock inside its outer radius as solid. A gouge is attributed to the first chord whose sweep reaches along the line below the part.
   - *Gouges in the quarter views as well (maintainer, 2026-12-12).* The four quarter views of #45 run too, for gouges only (`around::quarters`): view `k` is the final and start stock turned `k` quarter turns (`TriDexel::turned_quarter`) and the part turned `k`·90°; it checks the cut Z rays whose stock lies within 45° of its Z axis, along the radius between the stock's and the part's points on the ray, with the ring test. A gouge either check finds is reported. A quarter-view gouge within two ray spacings of a radial one is the same gouge: it is kept once, with the larger depth and that finding's place and chord. Rest stays radial only: the views would count the same material twice, and the radial measure is the true one. Findings are in the stock frame (the part at A = 0). Progress counts the angles, then the rows of the four views.
@@ -361,3 +387,12 @@ The quarter views add 0.15 to 0.7 s: they query the part only on cut rays and ke
 | `shaft-mesh` | 0.2 | 19.2 → 20.4 | 17.4 | 0.55 |
 
 The totals differ by 50 % and more from run to run on such a machine; what the check itself adds is about 3 % of a simulation. It is cheap because a face is asked for its nearest surface only where stock is missing behind it or left on it.
+
+**A flat bottom that turns (#205, 2026-12-24)**, release build, `cargo run -p fluut-core --example m7 --release -- file`, Simulate in seconds, the best of five runs before and after, interleaved. `shaft-bull` is `shaft` with a corner radius of 1 mm on its flat tool; `shaft-wide` has a 20 mm flat tool in "Large diameter" (UAT-SIM-42):
+
+| Case | res (mm) | Simulate, before → after | Gouges, before → after |
+|---|---|---|---|
+| `shaft` | 0.2 | 3.39 → 1.91 | 0 → 0 |
+| `shaft` | 0.1 | 13.2 → 7.6 | 0 → 0 |
+| `shaft-bull` | 0.2 | 4.60 → 2.58 | 0 → 0 |
+| `shaft-wide` | 0.2 | 13.9 → 2.80 | 27 → 0 |
