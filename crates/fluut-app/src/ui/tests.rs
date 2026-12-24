@@ -139,6 +139,21 @@ pub(crate) fn settle(h: &mut Harness<'static, State>) {
     }
 }
 
+/// Answers the question about the simulation (#174) with yes, if it is there.
+pub(crate) fn post_anyway(h: &mut Harness<'static, State>) {
+    if h.query_by_label("Post anyway…").is_some() {
+        h.get_by_label("Post anyway…").click();
+        settle(h);
+    }
+}
+
+/// Clicks Post and goes on past the question about the simulation.
+pub(crate) fn post_now(h: &mut Harness<'static, State>) {
+    h.get_by_label("Post").click();
+    settle(h);
+    post_anyway(h);
+}
+
 /// Steps until the control `what` can take input: no job runs (most edits
 /// are ignored or disabled then), it is there and enabled, and it has stopped
 /// moving. `find` gives its place and whether it is disabled.
@@ -927,8 +942,7 @@ fn the_post_dropdown_lists_the_store_and_posting_asks_for_a_file() {
     // The dialog offers the project name and the post's extension.
     let out = d.join("chosen.gcode");
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     let asked = scripted(&mut h).asked().last().cloned().unwrap();
     assert_eq!(asked.kind, DialogKind::PostOutput);
     assert_eq!(asked.name, "block.gcode");
@@ -1008,8 +1022,7 @@ fn new_import_setup_toolpath_calculate_post_by_clicking() {
     stage(&mut h, "POST");
     let out = d.join("loop.nc");
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     h.get_by_label(&format!("Wrote {}", out.display()));
     let text = std::fs::read_to_string(&out).unwrap();
     assert!(

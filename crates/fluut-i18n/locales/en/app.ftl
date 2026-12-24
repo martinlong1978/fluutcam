@@ -905,6 +905,15 @@ section-note = A view only: it is not saved and does not change toolpaths or Sim
 section-close = Close section
 
 # Post warnings (issue #78)
+post-check-title = Check before you run this program
+post-check-sims = The simulation looks for gouges, rapid moves through the stock and hits on fixtures. For this program:
+post-check-never = Setup "{ $setup }" is not simulated.
+post-check-old = Setup "{ $setup }": the simulation is out of date.
+post-check-errors = Setup "{ $setup }": the simulation has errors ({ $count }).
+post-check-risks = The tool may hit something, or the machine may reach the end of its travel:
+post-check-simulate = Simulate
+post-check-show = Show
+post-check-post = Post anyway…
 post-replace-title = Replace these files?
 post-replace-text = The program will be written to { $folder }:
 post-replace-old = { $name } (replaces the file there)

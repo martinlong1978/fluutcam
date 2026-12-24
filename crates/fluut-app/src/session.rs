@@ -31,7 +31,7 @@ use fluut_core::session::{MACHINE_CHECKS, PROGRAM_CHECKS};
 use fluut_core::{
     JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
-use fluut_core::{SimResult, SimSettings};
+use fluut_core::{SimResult, SimSettings, SimState};
 use fluut_geom::Point3;
 use fluut_model::PValue;
 use fluut_model::library::DefKind;
@@ -1221,6 +1221,10 @@ impl Worker {
             cx.progress.advance();
             self.snapshot();
         }
+        if let Some(st) = self.state.as_mut() {
+            st.add_whole_program_warnings();
+            self.snapshot();
+        }
         Outcome::Calculated { count }
     }
 
@@ -1269,11 +1273,13 @@ impl Worker {
         };
         // Built-in posts, then the project's `posts/` (D06 section 4.1).
         let store = st.session.library.mem_store(DefKind::Post);
-        let output = match st.session.post(&post, &store, &opts) {
-            Ok((output, _)) => output,
+        let (output, reports) = match st.session.post(&post, &store, &opts) {
+            Ok(o) => o,
             Err(d) => return Outcome::Failed(d),
         };
         let Some(first) = &req.output else {
+            let mut unchecked = st.session.simulation_checks(&st.sim_settings);
+            unchecked.retain(|c| !matches!(c.state, SimState::Done { errors: 0, .. }));
             let id = post.split('@').next().unwrap_or(&post);
             let posts = st.posts.choices(&st.session.library);
             return Outcome::Programmed(Box::new(Program {
@@ -1282,6 +1288,8 @@ impl Worker {
                 post: post.clone(),
                 files: output.files,
                 warnings: output.warnings,
+                unchecked,
+                risks: fluut_core::machine_risks(&reports),
                 project: st.session.project.clone(),
             }));
         };
@@ -1398,6 +1406,24 @@ fn push_unique(v: &mut Vec<Diagnostic>, d: Diagnostic) {
 }
 
 impl State {
+    /// The toolpaths are calculated one at a time, so a warning that needs
+    /// the results of all of them, such as the one about the travel of the
+    /// machine, can only come after the last (#174). It takes the place of
+    /// what the steps found with fewer results.
+    fn add_whole_program_warnings(&mut self) {
+        let found = self.session.whole_program_warnings();
+        for (id, r) in &mut self.reports {
+            let own = &mut r.report.diagnostics;
+            own.retain(|d| !Session::is_whole_program_code(&d.code));
+            own.extend(
+                found
+                    .iter()
+                    .filter(|d| d.toolpath.as_ref() == Some(id))
+                    .cloned(),
+            );
+        }
+    }
+
     /// Takes the results the cache holds for the project as it is now,
     /// with their reports, as if calculated, and the last ones of the other
     /// toolpaths to show as stale (#109).
