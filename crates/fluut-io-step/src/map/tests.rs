@@ -731,6 +731,45 @@ fn assembly(u: Uses) -> String {
     s.file(MM)
 }
 
+/// The parts of an assembly that have no shape in the file (#206). A part
+/// with a shape, and an assembly of others, are not among them.
+#[test]
+fn parts_with_no_shape_are_named() {
+    let clean = assembly(Uses {
+        own: AT_ZERO,
+        places: &[AT_ZERO],
+        flip: false,
+        inch: false,
+        placed: true,
+    });
+    let missing = |text: &str| parts_elsewhere(&parse(text.as_bytes()).unwrap());
+    assert_eq!(missing(&clean), Vec::<String>::new());
+    // The product definition of the whole is the parent of every use.
+    let at = clean.find("NEXT_ASSEMBLY_USAGE_OCCURRENCE").unwrap();
+    let parent = clean[at..].split('#').nth(1).unwrap().trim_end_matches(',');
+    let more = format!(
+        "#9501=PRODUCT('b-1','Bolt','',());\n\
+         #9502=PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#9501,.MADE.);\n\
+         #9503=PRODUCT_DEFINITION('design','',#9502,$);\n\
+         #9504=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#{parent},#9503,$);\n\
+         #9505=NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','','',#{parent},#9503,$);\n\
+         #9511=PRODUCT('n-7','','',());\n\
+         #9512=PRODUCT_DEFINITION_FORMATION('','',#9511);\n\
+         #9513=PRODUCT_DEFINITION('design','',#9512,$);\n\
+         #9514=PRODUCT_DEFINITION_SHAPE('','',#9513);\n\
+         #9515=SHAPE_REPRESENTATION('',(#9519),#9002);\n\
+         #9516=SHAPE_DEFINITION_REPRESENTATION(#9514,#9515);\n\
+         #9517=CARTESIAN_POINT('',(0.,0.,0.));\n\
+         #9519=AXIS2_PLACEMENT_3D('',#9517,$,$);\n\
+         #9520=PRODUCT_DEFINITION('sub','',$,$);\n\
+         #9521=NEXT_ASSEMBLY_USAGE_OCCURRENCE('3','','',#{parent},#9520,$);\n\
+         #9522=NEXT_ASSEMBLY_USAGE_OCCURRENCE('4','','',#9520,#9513,$);\n"
+    );
+    let end = clean.rfind("ENDSEC").unwrap();
+    let text = format!("{}{more}{}", &clean[..end], &clean[end..]);
+    assert_eq!(missing(&text), ["Bolt", "n-7"]);
+}
+
 fn bounds(b: &BrepBody) -> [[f64; 3]; 2] {
     let of = |f: fn(f64, f64) -> f64, from: f64| {
         [0, 1, 2].map(|k| {

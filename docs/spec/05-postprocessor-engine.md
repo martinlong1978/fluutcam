@@ -664,7 +664,8 @@ rapid with only `[Z]`, to the highest of the start of the toolpath, `setup.appro
 Then come X, Y and the rotary angle with no Z, and then Z. The first turn of a program waits for
 the rise. Where an `M6` style loads the first tool and the machine is not homed, no height in work
 coordinates is known before the tool change, so the turn comes after it; only a manual NC item at
-the start of the Setup makes the axis turn without a rise.
+the start of the Setup makes the axis turn without a rise, with the warning `turns_before_rise`,
+which tells the operator to raise the tool before the program starts (#206).
 
 **Machine coordinates (#172).** On a machine that is not homed the engine writes no `G53`, `G28`
 or `G30`: retracts go to `[ZH]`, parks are left out and the touch plate re-probe is the stop, each

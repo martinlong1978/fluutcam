@@ -111,6 +111,50 @@ fn a_toolpath_on_a_drawing_that_lost_a_curve_stops() {
     assert!(missed.is_empty(), "{}", missed.join("\n"));
 }
 
+/// Picks of single curves go on, with a warning: what is missing cannot be
+/// seen in the window (#206).
+#[test]
+fn single_curves_of_such_a_drawing_give_a_warning() {
+    const UNREAD: &str = "cam.geometry.drawing_incomplete";
+    let single = "drive_curves = [{ edge = \"e-1.0\" }, { edge = \"e-1.1\" }, \
+                  { edge = \"e-1.2\" }, { edge = \"e-1.3\" }]";
+    let limit = "drive_curves = [{ body = \"b-1\" }]\nboundary = { curves = [{ edge = \"e-1.0\" }, \
+                 { edge = \"e-1.1\" }, { edge = \"e-1.2\" }, { edge = \"e-1.3\" }] }";
+    // The island alone on its layer: that layer is not there.
+    let other = SPLINE.replace("Part", "Other");
+    for (name, text, geometry, layer) in [
+        ("one-lost", dxf(SPLINE), single, Some("`Part`")),
+        ("one-layer", dxf(&other), single, Some("`Other`")),
+        ("one-limit", dxf(&other), limit, Some("`Other`")),
+        ("one-whole", dxf(&other), WHOLE, None),
+        ("one-clean", dxf(""), single, None),
+    ] {
+        let mut s = session(name, &text, "pocket_2d", geometry);
+        let r = s.calculate(&Targets::All);
+        let own: Vec<_> = r[0]
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == UNREAD)
+            .collect();
+        assert_eq!(
+            own.len(),
+            usize::from(layer.is_some()),
+            "{name}: {:?}",
+            r[0]
+        );
+        if let Some(l) = layer {
+            assert!(own[0].message.contains(l), "{name}: {}", own[0].message);
+            assert!(!own[0].is_error());
+            assert!(fluut_core::session::is_machine_risk(UNREAD));
+        }
+        // The window asks for it in this way.
+        let again = s.whole_program_warnings();
+        let again = again.iter().filter(|d| d.code == UNREAD).count();
+        assert_eq!(again, own.len(), "{name}");
+        assert!(Session::is_whole_program_code(UNREAD));
+    }
+}
+
 /// A place in the frame of the Setup, where the file gives one.
 #[test]
 fn the_error_says_where_the_curve_is() {

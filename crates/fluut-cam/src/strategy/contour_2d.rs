@@ -335,7 +335,10 @@ impl ToolpathType for Contour2d {
                     format!(
                         "the machine moves the tool to the side by the radius that is entered \
                          there. FluutCAM checked the path with the radius in the project, {r} mm: \
-                         do not enter a larger one"
+                         do not enter a larger one. Some controls go round outside corners in \
+                         straight lines, at a square corner up to {:.2} mm farther out: keep \
+                         clamps that much farther away",
+                        0.42 * r
                     ),
                 )
                 .at("passes.compensation"),

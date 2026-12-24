@@ -134,6 +134,9 @@ Anything else inside a shape representation is counted and reported by name [S 0
 - Units: lengths converted to mm at mapping time; plane angles to radians. Missing unit → mm
   with a warning at the import (`model.geometry.unit_assumed`) and at each Setup that uses the body
   (`setup.geometry.unit_assumed`), and no guess from the size (#191).
+- A product definition that an assembly uses, that is no assembly itself, and whose
+  representations hold nothing but axis placements has its shape in another file. Such files are
+  not read: the import names the parts in the warning `model.geometry.parts_elsewhere` (#206).
 - `tol_model` = uncertainty measure if present, else `1e-6 × body diagonal`, clamped to
   [1e-7, 1e-2] mm.
 - B-spline knots expanded from (multiplicities, knots); validity checked (non-decreasing, count =

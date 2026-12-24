@@ -1,6 +1,6 @@
 # UAT: Post
 
-Tests of writing G-code from the window. Part of the [user acceptance tests](UAT). Test files: the `block`, `boss`, `holes` and `shaft` projects, and the expected programs in `crates/fluut-cli/tests/golden/`. Work on copies. The comparison tests (UAT-PST-09 and UAT-PST-10) use the command line.
+Tests of writing G-code from the window. Part of the [user acceptance tests](UAT). Test files: the `block`, `boss`, `holes` and `shaft` projects, and the expected programs in `crates/fluut-cli/tests/golden/`. Work on copies. The comparison tests (UAT-PST-09 and UAT-PST-10) use the command line. "Cut out" in `block` goes 0.2 mm below the stock on purpose, so the window [before a program is saved](Post-G-code#check-before-you-run-this-program) says so each time: click **Post anyway…** to go on.
 
 ---
 
@@ -1551,4 +1551,24 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   2. Enter the limits -360 and 360, calculate and post.
   3. Take the limits out, mark the axis as continuous again, calculate and post.
 - **Expected:** Step 1: one warning, `setup.travel.limits_missing`, which names the axis and the machine, in the messages and in the window before the program is saved. Steps 2 and 3: no such warning.
+- [ ] Pass
+
+### UAT-PST-125 Warnings before a program is saved
+
+- **Preconditions:** A copy of `block` in a work folder, whose "Cut out" goes 0.2 mm below the stock. An STL file of a block with one triangle taken out.
+- **Steps:**
+  1. Open `block`, calculate all, simulate and click **Post**.
+  2. In a new project import the STL file, add a Setup with two **Parallel** toolpaths, calculate all, simulate and click **Post**.
+  3. Do step 2 with the whole STL file.
+- **Expected:** Step 1: the window before posting has the warning that the bottom is below the stock bottom. Step 2: the window says once that the mesh is not a closed surface. The **Findings** list has the warning `sim.part.mesh_open` once. Step 3: neither.
+- [ ] Pass
+
+### UAT-PST-126 The part turns before a stop
+
+- **Preconditions:** A copy of `flipside` in a work folder. In the machine file the tool change has the style `m6_tool_table`, and there is no line `homed = true`.
+- **Steps:**
+  1. Leave only an indexed Setup in the project, add a **Manual NC** stop, and move it before the first toolpath of the Setup. Calculate all and post.
+  2. Move the stop behind the first toolpath and post.
+  3. Move it back to the start, write `homed = true` above the first table of the machine file, open the project again and post.
+- **Expected:** Step 1: the warning "raise the tool well above the part before you start this program". In the program the turn of A comes before the first `M6`. Steps 2 and 3: no such warning.
 - [ ] Pass

@@ -125,7 +125,7 @@ text = "A curve is there twice, one exactly over the other. This is common in DX
 
 [[advice]]
 match = "cam.geometry.chains_near"
-text = "Two closed curves lie almost over each other, at the place the message gives. FluutCAM takes them for two outlines, one inside the other, so what lies in both counts the other way round: an island there is cut away. If they are meant to be one outline, delete one of them where the drawing was made, or pick only one. If the thin ring between them is meant, look at the toolpath before you use it."
+text = "Two closed curves lie almost over each other, at the place the message gives. FluutCAM cannot tell whether they are one outline or two, one inside the other, and an island in them could be cut away, so it does not make the toolpath. Delete one of the two where the drawing was made and import it again, or pick only one."
 
 [[advice]]
 match = "cam.geometry.face_open"
@@ -189,7 +189,7 @@ text = "With the compensation `control` the program is the edge itself, and the 
 
 [[advice]]
 match = "cam.contour_2d.compensation.radius"
-text = "This comes with every toolpath that has the compensation `control`. FluutCAM checked that a tool with the radius in the project fits beside the edge and on the leads. If you enter a larger radius at the machine, the tool may not fit: the machine stops, or cuts into the part. A smaller radius is right only for a tool that is that much smaller, such as a worn one."
+text = "This comes with every toolpath that has the compensation `control`. FluutCAM checked that a tool with the radius in the project fits beside the edge and on the leads. If you enter a larger radius at the machine, the tool may not fit: the machine stops, or cuts into the part. A smaller radius is right only for a tool that is that much smaller, such as a worn one. Some controls go round an outside corner in straight lines and not in an arc. At a square corner the tool then goes farther out, by up to 0.42 times its radius, and more at a sharper one: keep clamps that much farther away."
 
 [[advice]]
 match = "cam.<type>.outline_lost"
@@ -490,6 +490,22 @@ text = "The model file changed on disk after you imported it. The message names 
 [[advice]]
 match = "model.geometry.curves_skipped"
 text = "The drawing has a curve that FluutCAM could not read. The message gives the layer, the line of the file and a place, if the file has one. The rest of the drawing is in the project without that curve. A toolpath that picks this layer whole is not made; one that picks single curves is. A layer with no curve that can be read is not in the project at all. Repair the drawing where it was made, or export it again with plain lines, arcs and splines. Text, dimensions and hatches are left out on purpose and do not count."
+
+[[advice]]
+match = "cam.geometry.drawing_incomplete"
+text = "The toolpath picks single curves of a drawing in which FluutCAM could not read some curves, on the layers the message names. You do not see these curves in the window, and one of them may be an island or the edge of something that the tool must keep off. Compare the drawing with the original. The warning model.geometry.curves_skipped of the import gives the places. Repair the drawing where it was made and import it again."
+
+[[advice]]
+match = "model.geometry.mesh.open"
+text = "The mesh has holes, or edges that belong to more than two triangles. Where something is missing the tool can go too deep, and the simulation cannot find that, because it uses the same mesh. Look at the model from all sides. If a gap is where a tool goes, close it in the program that made the mesh and import it again. The message is at the import, on the first toolpath of each Setup that uses the mesh, and in the window before a program is saved."
+
+[[advice]]
+match = "sim.part.mesh_open"
+text = "The simulation compares the cut stock with the mesh as it was read. Where the mesh has a hole, there is nothing to compare with, so a simulation with no gouge does not prove that the program is right there. Close the mesh in the program that made it, and import it again."
+
+[[advice]]
+match = "model.geometry.parts_elsewhere"
+text = "The assembly in this STEP file uses parts whose shape is not in the file, most likely because each part was exported to a file of its own. FluutCAM reads only the file you picked, so these parts are not in the project: you do not see them, and no toolpath and no simulation keeps off them. Export the assembly to one file, with its parts in it, and import that."
 
 [[advice]]
 match = "model.geometry.faces_skipped"

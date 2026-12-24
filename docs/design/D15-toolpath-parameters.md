@@ -230,7 +230,8 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | `cam.geometry.chain_self_intersects` | E | a chain intersects itself, or a closed chain of a region or a boundary only goes forth and back along itself (at calculation start) |
 | `cam.geometry.chains_cross` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, cross each other by more than half of `machining_tolerance`; the message names the places (#159) |
 | `cam.geometry.chains_double` | W | a picked chain, or one of a boundary, runs within half of `machining_tolerance` of another one all along, whichever way it runs and wherever it starts, and is left out; the message says how many and where the first starts (#207) |
-| `cam.geometry.chains_near` | W | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, are no more than 0.1 mm apart all along but are not copies; both count (#207) |
+| `cam.geometry.chains_near` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, are no more than 0.1 mm apart all along but are not copies (#207) |
+| `cam.geometry.drawing_incomplete` | W | the toolpath, or its boundary, picks single curves of a drawing file that has curves which could not be read, on any layer; the message names the layers (#206) |
 
 ### 2.4 Heights group — `heights`
 
@@ -492,7 +493,7 @@ All `contour_2d` fields are class **R**.
 | `cam.contour_2d.tabs.overlap` | W | tabs plus their ramps overlap on a chain; overlapping tabs merge |
 | `cam.linking.lead.compensation` | E | `control` and no lead fits where the path starts or ends (the control moves the tool aside on the lead) |
 | `cam.contour_2d.compensation.fit` | E | `control` and the tool does not fit beside the path at a neck, an inside arc or a short move (#181) |
-| `cam.contour_2d.compensation.radius` | W | `control`: the radius entered at the machine must not be larger than the tool's in the project |
+| `cam.contour_2d.compensation.radius` | W | `control`: the radius entered at the machine must not be larger than the tool's in the project; the message also gives 0.42 times the radius, by which a control that goes round a square corner in straight lines goes farther out |
 | `cam.contour_2d.offset_empty` | W | an inside offset vanishes (chain too small for the tool) |
 | `param.contour_2d.side.closure` | E | `inside`/`outside` used with an open chain, or `left`/`right` with a closed chain |
 | `cam.contour_2d.tabs.moved` | W | a `points` tab snapped more than one tool diameter from its stored point (the chain changed; §7, decision 13) |

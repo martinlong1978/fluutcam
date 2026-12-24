@@ -944,7 +944,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Set the side to **outside**. Calculate.
   5. Set the compensation to `computer`, the side to **inside**, and pick the first outline again. Calculate.
   6. In a copy of the `block` project, set the compensation of "Cut out" to `control`, its tabs to **off**, its ramp to **plunge** and its leads to **arc** with a radius and a length of 4 mm. Calculate all toolpaths and simulate the Setup.
-- **Expected:** Step 1 gives the error `cam.contour_2d.compensation.fit` and no path; the message gives a place in the neck. Step 3 gives the same error with places at the corners. Steps 2 and 4 give a path, with the warning `cam.contour_2d.compensation.radius`, which names the radius 3 mm. Step 5 gives a path that stays out of the neck, without either message. In step 6 the simulation reports no gouge on "Cut out".
+- **Expected:** Step 1 gives the error `cam.contour_2d.compensation.fit` and no path; the message gives a place in the neck. Step 3 gives the same error with places at the corners. Steps 2 and 4 give a path, with the warning `cam.contour_2d.compensation.radius`, which names the radius 3 mm and tells you to keep clamps 1.26 mm farther away. Step 5 gives a path that stays out of the neck, without either message. In step 6 the simulation reports no gouge on "Cut out".
 
 ### UAT-TP-100 Rotary finishing keeps thin fins and sharp edges
 
@@ -1103,5 +1103,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Pick the whole layer for a **2D pocket** 3 mm deep, and calculate.
   2. In the drawing move the smaller rectangle by 0.1 mm to the right, import the drawing again, and calculate.
-- **Expected:** Step 1: the warning `cam.geometry.chains_near` with a corner of the rectangle. Step 2: the error `cam.geometry.chains_cross` and no toolpath.
+- **Expected:** Step 1: the error `cam.geometry.chains_near`, with a corner of the rectangle and what to do, and no toolpath. Step 2: the error `cam.geometry.chains_cross` and no toolpath.
+- [ ] Pass
+
+### UAT-TP-152 Single curves of a drawing that was not read whole
+
+- **Preconditions:** A DXF drawing with a rectangle of 60 by 40 mm on the layer `Part`. In a text editor, add a circle whose radius is the word `five` on a layer `Island`. A new project with this drawing and a 3 mm flat tool.
+- **Steps:**
+  1. Add a **2D pocket** and pick the four lines of the rectangle one by one. Calculate, and click **Post**.
+  2. Mend the radius in the drawing, import it again and calculate.
+- **Expected:** Step 1: the warning `cam.geometry.drawing_incomplete` names the layer `Island`, on the toolpath and in the window before the program is saved. The toolpath is made. Step 2: no such warning.
 - [ ] Pass

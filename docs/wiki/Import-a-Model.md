@@ -24,7 +24,7 @@ The status bar says "Imported block.step (1 bodies)". The bodies are listed unde
 
 ![A model imported](images/model-imported.png)
 
-Each part of a STEP assembly becomes a body in its place. A part that is used more than once becomes a body for each use: `bolt`, `bolt (2)` and so on. If the file does not say where a part is, FluutCAM warns (`model.geometry.body_skipped`), and no toolpath is calculated with that part.
+Each part of a STEP assembly becomes a body in its place. A part that is used more than once becomes a body for each use: `bolt`, `bolt (2)` and so on. If the file does not say where a part is, FluutCAM warns (`model.geometry.body_skipped`), and no toolpath is calculated with that part. A part whose shape is in another file is not read: the warning `model.geometry.parts_elsewhere` gives the number and the names of such parts. Export the assembly to one file.
 
 The import is one undo step (the status bar says "Undid Add geometry" when you undo it).
 

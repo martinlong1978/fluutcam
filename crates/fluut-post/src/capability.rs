@@ -378,6 +378,7 @@ impl Capability {
             Capability::FeedLimit => &[WarningKind::FeedsClamped],
             Capability::MachineMoves => &[
                 WarningKind::MachineCoordinates,
+                WarningKind::TurnsBeforeRise,
                 WarningKind::RetractsInWorkCoordinates,
             ],
             Capability::Park => &[WarningKind::ParksDropped],
@@ -442,6 +443,9 @@ pub enum WarningKind {
     /// The program moves in machine coordinates, so the machine must be
     /// homed (#172).
     MachineCoordinates,
+    /// The part turns before a stop, while the program does not know how high
+    /// the tool stands: the machine is not homed and has loaded no tool (#206).
+    TurnsBeforeRise,
     /// The retract before a pause went to the safe Z in work coordinates:
     /// the post has no G53, or the machine is not homed.
     RetractsInWorkCoordinates,
@@ -475,7 +479,7 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 27] = [
+    pub const ALL: [WarningKind; 28] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
@@ -492,6 +496,7 @@ impl WarningKind {
         WarningKind::CoolantDropped,
         WarningKind::FeedsClamped,
         WarningKind::MachineCoordinates,
+        WarningKind::TurnsBeforeRise,
         WarningKind::RetractsInWorkCoordinates,
         WarningKind::ParksDropped,
         WarningKind::ProbesAsPrompts,
@@ -525,6 +530,7 @@ impl WarningKind {
             WarningKind::CoolantDropped => "coolant_dropped",
             WarningKind::FeedsClamped => "feeds_clamped",
             WarningKind::MachineCoordinates => "machine_coordinates",
+            WarningKind::TurnsBeforeRise => "turns_before_rise",
             WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
             WarningKind::ParksDropped => "parks_dropped",
             WarningKind::ProbesAsPrompts => "probes_as_prompts",

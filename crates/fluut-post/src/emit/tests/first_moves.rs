@@ -183,6 +183,38 @@ fn the_first_turn_waits_for_the_rise() {
     assert_eq!(run(Style::Pause, false), (over, false));
 }
 
+/// Where a stop comes before the first tool of an indexed Setup, a program
+/// that cannot raise the tool says that you must do it (#206).
+#[test]
+fn a_turn_before_a_stop_says_to_raise_the_tool() {
+    let told = |style, homed, stop: Option<bool>| {
+        let mut j = beside_a_clamp(style, homed);
+        j.setups[0].kind = SetupKind::Indexed;
+        j.setups[0].index_a = Some(90.0);
+        j.setups[0].turn_z = Some(42.5);
+        if let Some(first) = stop {
+            let mut t = j.setups[0].toolpaths[2].clone();
+            t.result = one_pass(vec![Segment::Marker {
+                kind: MarkerKind::Stop,
+            }]);
+            let at = if first { 0 } else { 1 };
+            j.setups[0].toolpaths.insert(at, t);
+        }
+        let out = post(&j, &builtin("fluut/linuxcnc-4x", "")).unwrap();
+        let mut found = out.warnings.iter();
+        found.any(|w| w.kind.id() == "turns_before_rise")
+    };
+    for style in [Style::M6ToolTable, Style::Pause] {
+        for homed in [true, false] {
+            for stop in [None, Some(false), Some(true)] {
+                let want = style == Style::M6ToolTable && !homed && stop == Some(true);
+                let got = told(style, homed, stop);
+                assert_eq!(got, want, "{style:?}, homed {homed}, stop first {stop:?}");
+            }
+        }
+    }
+}
+
 /// A program for a machine that is not homed has no move in machine
 /// coordinates, whatever writes it; the others say so at the top (#172).
 #[test]

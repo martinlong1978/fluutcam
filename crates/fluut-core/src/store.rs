@@ -23,6 +23,11 @@ pub struct LoadedSource {
     /// The bodies whose file names no unit of length: they were read as if it
     /// were in millimetres (#191).
     pub no_unit: Vec<String>,
+    /// The file is a mesh that is not closed (`model.geometry.mesh.open`).
+    pub open_mesh: bool,
+    /// The layers of a drawing with a curve that could not be read, also
+    /// those of which nothing could be (#206).
+    pub unread_layers: Vec<String>,
     /// When the file was last written, as the file system says; the Model
     /// panel shows it as the time the design was saved.
     pub modified: Option<std::time::SystemTime>,
@@ -125,14 +130,16 @@ impl ModelStore {
         }
         let mut link = None;
         let mut no_unit = Vec::new();
+        let mut open_mesh = false;
+        let mut unread_layers = Vec::new();
         let bodies = match g.kind {
             SourceKind::Step => load_step(g, &bytes, &mut no_unit, &mut out),
             SourceKind::Craftx => load_craftx(g, &bytes, &mut no_unit, &mut out).map(|(b, l)| {
                 link = Some(l);
                 b
             }),
-            SourceKind::Dxf | SourceKind::Svg => load_2d(g, &bytes, &mut out),
-            SourceKind::Stl => load_stl(g, &bytes, &mut out),
+            SourceKind::Dxf | SourceKind::Svg => load_2d(g, &bytes, &mut unread_layers, &mut out),
+            SourceKind::Stl => load_stl(g, &bytes, &mut open_mesh, &mut out),
             SourceKind::Bitmap => {
                 out.push(Diagnostic::error(
                     "model.geometry.kind.unsupported",
@@ -177,6 +184,8 @@ impl ModelStore {
                 bodies,
                 link,
                 no_unit,
+                open_mesh,
+                unread_layers,
                 modified,
             },
         );
@@ -231,6 +240,31 @@ fn load_step(
         })
         .collect();
     note_lost(g, &bodies, out);
+    let elsewhere = fluut_io_step::parts_elsewhere(&model);
+    if !elsewhere.is_empty() {
+        const NAMED: usize = 5;
+        let named: Vec<String> = (elsewhere.iter().take(NAMED))
+            .map(|n| format!("`{n}`"))
+            .collect();
+        let more = match elsewhere.len().saturating_sub(NAMED) {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        let (parts, have, they) = match elsewhere.len() {
+            1 => ("1 part".to_owned(), "has", "it is"),
+            n => (format!("{n} parts"), "have", "they are"),
+        };
+        out.push(Diagnostic::warning(
+            "model.geometry.parts_elsewhere",
+            format!(
+                "geometry `{}`: {parts} of the assembly {have} no shape in this file, most \
+                 likely because {they} in another file, which is not read, so no toolpath keeps \
+                 off: {}{more}",
+                g.id,
+                named.join(", ")
+            ),
+        ));
+    }
     Some(bodies)
 }
 
@@ -400,7 +434,12 @@ fn unit_missing(g: &GeometrySource, suggested: Option<Unit>) -> Diagnostic {
 
 /// DXF and SVG: one wire body per DXF layer, or one for the SVG file, with
 /// ids `b-1`, `b-2`, … in file order.
-fn load_2d(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Option<Vec<SetupBody>> {
+fn load_2d(
+    g: &GeometrySource,
+    bytes: &[u8],
+    unread: &mut Vec<String>,
+    out: &mut Vec<Diagnostic>,
+) -> Option<Vec<SetupBody>> {
     let scale = unit_scale(g, out).ok()?;
     let opts = fluut_io_2d::Options {
         scale,
@@ -462,6 +501,14 @@ fn load_2d(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Optio
             geom: BodyGeom::Wire(w),
         })
         .collect();
+    unread.extend(r.report.lost_layers.iter().map(ToString::to_string));
+    for b in &bodies {
+        if let BodyGeom::Wire(w) = &b.geom
+            && !w.lost.is_empty()
+        {
+            unread.push(w.name.clone());
+        }
+    }
     for l in &r.report.lost_layers {
         out.push(Diagnostic::warning(
             "model.geometry.curves_skipped",
@@ -485,7 +532,12 @@ fn load_2d(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Optio
 
 /// STL: one body per connected shell, every triangle a planar face (D05 §2.5),
 /// with ids `b-1`, `b-2`, … in order of their first triangle.
-fn load_stl(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Option<Vec<SetupBody>> {
+fn load_stl(
+    g: &GeometrySource,
+    bytes: &[u8],
+    open: &mut bool,
+    out: &mut Vec<Diagnostic>,
+) -> Option<Vec<SetupBody>> {
     let scale = unit_scale(g, out).ok()?;
     let Some(scale) = scale else {
         out.push(unit_missing(g, None));
@@ -536,7 +588,8 @@ fn load_stl(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Opti
             format!("geometry `{}`: {n}", g.id),
         ));
     }
-    if !r.is_closed() {
+    *open = !r.is_closed();
+    if *open {
         out.push(Diagnostic::warning(
             "model.geometry.mesh.open",
             format!(

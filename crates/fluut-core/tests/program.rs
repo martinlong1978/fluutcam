@@ -544,6 +544,30 @@ fn the_state_of_a_simulation_is_known() {
     assert!(states(&s).is_empty());
 }
 
+/// The warnings that can mean damage are shown before a program is saved
+/// (#206).
+#[test]
+fn known_limits_that_can_damage_are_risks() {
+    use fluut_core::session::is_machine_risk;
+    for code in [
+        "cam.geometry.drawing_incomplete",
+        "cam.model.cut_into",
+        "model.geometry.mesh.open",
+        "param.heights.below_stock",
+    ] {
+        assert!(is_machine_risk(code), "{code}");
+    }
+    assert!(!is_machine_risk("cam.geometry.chains_double"));
+    // "Cut out" goes 0.2 mm below the stock.
+    let mut s = project("risk-below", "block", |_, t| t);
+    let all = s.calculate(&Targets::All);
+    let risks = machine_risks(&all);
+    assert!(
+        risks.iter().any(|d| d.code == "param.heights.below_stock"),
+        "{all:?}"
+    );
+}
+
 /// The warnings that need every toolpath are the same when the toolpaths are
 /// calculated one at a time, as the window does it (#174).
 #[test]
