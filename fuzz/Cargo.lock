@@ -283,6 +283,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "errno"
+version = "0.3.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -336,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-cam"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "cavalier_contours",
  "fluut-geom",
@@ -350,9 +360,10 @@ dependencies = [
 
 [[package]]
 name = "fluut-core"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "crc32fast",
+ "flate2",
  "fluut-cam",
  "fluut-geom",
  "fluut-io-2d",
@@ -364,8 +375,10 @@ dependencies = [
  "fluut-post",
  "fluut-sim",
  "fluut-topo",
+ "gethostname",
  "glam",
  "libm",
+ "log",
  "minisign-verify",
  "postcard",
  "rustls",
@@ -394,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-geom"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "glam",
  "libm",
@@ -404,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-i18n"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluent-bundle",
  "thiserror",
@@ -413,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-2d"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -425,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-craftx"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -438,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-mesh"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -447,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-step"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -459,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-model"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "crc32fast",
  "libm",
@@ -474,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-path"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-geom",
  "libm",
@@ -483,7 +496,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-post"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-geom",
  "fluut-i18n",
@@ -499,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-script"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-core",
  "fluut-model",
@@ -510,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-sim"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-geom",
  "fluut-path",
@@ -522,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-topo"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "fluut-geom",
  "libm",
@@ -550,6 +563,16 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link",
 ]
 
 [[package]]
@@ -737,6 +760,12 @@ name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "log"
@@ -928,9 +957,9 @@ dependencies = [
 
 [[package]]
 name = "rustc-hash"
-version = "2.1.4"
+version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
+checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
 
 [[package]]
 name = "rustc_version"
@@ -939,6 +968,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
+]
+
+[[package]]
+name = "rustix"
+version = "1.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

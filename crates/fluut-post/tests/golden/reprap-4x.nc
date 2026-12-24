@@ -1,4 +1,4 @@
-;FluutCAM 0.2.0-beta.2
+;FluutCAM 0.2.0-beta.3
 ;Project: Reference suite
 ;Post: fluut/reprap-4x
 ;Layers: fluut/gcode@1.12, fluut/reprap@1.1, fluut/mixin/rotary-a@1.2, fluut/reprap-4x@1.0

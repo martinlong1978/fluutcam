@@ -292,6 +292,10 @@ match = "setup.geometry.empty"
 text = "The Setup has no bodies to machine. Import a model first, then add the Setup."
 
 [[advice]]
+match = "setup.region.not_kept"
+text = "Take `region` out of the Setup in the project file. Set the bottom height of each toolpath, and add clamps, vise or table as fixtures."
+
+[[advice]]
 match = "setup.add.no_model"
 text = "Import a model before adding a rotary or indexed Setup: its stock is sized from the model."
 

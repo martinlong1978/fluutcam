@@ -1,4 +1,4 @@
-;FluutCAM 0.2.0-beta.2
+;FluutCAM 0.2.0-beta.3
 ;Project: Reference suite
 ;Post: fluut/centroid
 ;Layers: fluut/gcode@1.12, fluut/centroid@1.0

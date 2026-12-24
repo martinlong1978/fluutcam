@@ -40,7 +40,7 @@ Every source file carries `SPDX-License-Identifier: MIT OR Apache-2.0`.
 | lint | Linux | `cargo fmt --check`, `clippy -D warnings`, `xtask check-layers`, `cargo deny check` |
 | docs | Linux | `cargo doc --workspace --no-deps` (warnings do not fail it yet) |
 | repro | Linux | `xtask repro-check`: two clean release builds of `fluut`, equal hashes (§5.4); on main, tags and request |
-| test | Windows, macOS (arm64), Linux | `cargo nextest run` (unit, property, integration), golden posts, D08 endpoint/stepover/invariance tests |
+| test | Windows, macOS (arm64), Linux | `cargo nextest run` (unit, property, integration), golden posts, D08 endpoint/stepover/invariance tests; the macOS job is skipped when `SKIP_MACOS` is `true` (§5) |
 | determinism | all three | calculate reference projects with 1 and N threads; result hashes must be identical across all platforms (CH-01, required) |
 | bench | Linux (dedicated runner) | `criterion` targets of D02 §8, D07 §8, D11 §7; fail on > 10 % regression |
 | fuzz | Linux, nightly toolchain | each fuzz target 10 min nightly; corpus cached |
@@ -99,7 +99,19 @@ Built so far (`.github/workflows/release.yml`, `cargo xtask package`):
 The MSI, the AppImage and the Flatpak bundle are not byte-reproducible (MSI time stamps and identifiers; squashfs and the runtime are not compared). The archives are written by `cargo xtask package` (sorted entries, fixed time stamp, no
 owners), so they are reproducible and need no platform tools. Every signing and
 verification step is skipped when its secrets are missing, so unsigned builds still work. The
-workflow makes a draft release; a person publishes it.
+workflow makes a draft release; a person publishes it. The text of the draft is
+`docs/releases/<version>.md`, then "Code signing policy" with the privacy and install
+links, then GitHub's generated list of merged pull requests and link to all changes.
+A tag without the notes file fails in the first job.
+
+**macOS does not hold a release back** (GitHub can be short of macOS runners). `build-macos`
+and `package-macos` are jobs of their own. The `release` job runs when `check` and the
+Windows and Linux package jobs all succeeded, whatever became of the macOS jobs. Without a
+macOS package in `dist`, the SBOM, checksums and manifests are made from the other files, and
+the notes say "This release has no macOS package." The update check on macOS does not offer
+such a release. The repository variable `SKIP_MACOS` set to `true` (Settings, Secrets and
+variables, Actions, Variables) skips the macOS jobs of `release.yml` and the macOS test job
+of `ci.yml` at once; with any other value, or none, they run.
 
 App and installer icons (ICO, ICNS, PNG at the sizes each platform needs) are generated from the
 SVG masters in `assets/` during packaging; generated rasters are not committed.

@@ -77,8 +77,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo test --workspace --locked
+
+  # macOS is a job of its own, so that the repository variable SKIP_MACOS
+  # ("true") can skip it when GitHub is short of macOS runners. A skipped job
+  # does not fail the run. The steps are those of `test`.
+  test-macos:
+    name: test (macos-latest)
+    if: ${{ vars.SKIP_MACOS != 'true' }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup show

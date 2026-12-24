@@ -75,6 +75,8 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 ## Release facts
 
 - Version numbers live in `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`, the golden files and the metainfo release entry.
+- Each release has its notes in `docs/releases/<version>.md`; the draft release begins with them, and a tag without the file fails.
+- The repository variable `SKIP_MACOS` set to `true` (Settings, Secrets and variables, Actions, Variables) skips the macOS jobs of CI and of the release; unset it to run them again.
 - Release channels are beta and stable. Flathub carries stable only.
 - The release workflow builds the MSI, signs it, writes `SHA256SUMS` and `releases-*.json`, and makes a draft release. The minisign signatures are checked against `packaging/minisign.pub`.
 

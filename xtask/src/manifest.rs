@@ -277,6 +277,22 @@ mod tests {
         assert_eq!(a[1]["min_os"], "macos-11.0");
     }
 
+    /// GitHub can be short of macOS runners: a release is made without them.
+    #[test]
+    fn a_release_without_macos_files_has_a_manifest() {
+        let mut f = files();
+        f.retain(|(name, _)| !name.contains("macos"));
+        let r = release("1.0.0", "2026-11-01", "https://x", &f).unwrap();
+        let m = manifest("stable", None, r).unwrap();
+        let platforms: Vec<&str> = m["releases"][0]["artefacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["platform"].as_str().unwrap())
+            .collect();
+        assert_eq!(platforms, ["linux-x86_64", "windows-x86_64"]);
+    }
+
     #[test]
     fn release_without_artefacts_is_an_error() {
         assert!(release("2.0.0", "2026-11-01", "https://x", &files()).is_err());
