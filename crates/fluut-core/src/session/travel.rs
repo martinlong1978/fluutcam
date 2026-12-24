@@ -467,20 +467,28 @@ impl Session {
                 z: BTreeMap::new(),
                 first: first.id.clone(),
             };
-            // The rise before A turns and the way from the Setup before
-            // start with the tool of that Setup still in the spindle.
-            if let Some(prev) = before {
-                let now = first.tool_ref();
-                if let Some(h) = turns
-                    .get(*si)
-                    .copied()
-                    .flatten()
-                    .filter(|_| r.kind.is_rotary())
-                {
-                    let z = p.z.entry(tool_name(prev)).or_default();
-                    z.length = length(prev);
+            let now = first.tool_ref();
+            // The rise before A turns starts with the tool of the Setup
+            // before still in the spindle, or with the program's first tool.
+            // A rotary Setup rises again after a tool change (#170).
+            if let Some(h) = turns
+                .get(*si)
+                .copied()
+                .flatten()
+                .filter(|_| r.kind.is_rotary())
+            {
+                let mut risen = vec![before.unwrap_or(now)];
+                if r.kind == fluut_model::project::SetupKind::Rotary {
+                    risen.push(now);
+                }
+                for t in risen {
+                    let z = p.z.entry(tool_name(t)).or_default();
+                    z.length = length(t);
                     z.all.add(h, "the retract before A turns");
                 }
+            }
+            // So does the way from the Setup before.
+            if let Some(prev) = before {
                 if let Some(Approach::Over(h)) = approaches.get(*si).copied().flatten() {
                     for t in [prev, now] {
                         let z = p.z.entry(tool_name(t)).or_default();
