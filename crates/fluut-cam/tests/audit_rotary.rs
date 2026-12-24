@@ -249,21 +249,108 @@ fn rotary_rough_on_bars() {
 }
 
 #[test]
-#[ignore = "#185"]
 fn rotary_along_x_on_bars() {
     run_all("rotary_along_x", 2, None);
 }
 
 #[test]
-#[ignore = "#185"]
 fn rotary_around_a_on_bars() {
     run_all("rotary_around_a", 2, None);
 }
 
 #[test]
-#[ignore = "#185"]
 fn rotary_spiral_on_bars() {
     run_all("rotary_spiral", 2, None);
+}
+
+/// The exact drop at random places of whole paths, not at places that the
+/// type looked at: no part of the tool deeper than the tolerance meets the
+/// part. How often a cut is well above the drop is printed only.
+#[test]
+fn between_the_places_looked_at_the_drop_holds() {
+    use fluut_cam::cutter::Cutter;
+    use fluut_cam::geometry::SetupGeometry;
+    use fluut_cam::radial::turn_x;
+    use fluut_cam::surface::{FaceSets, SurfaceQuery};
+    let seed = var("AUDIT_SEED").unwrap_or(1);
+    let cases = var("AUDIT_CASES").unwrap_or(2);
+    let kinds = [
+        "rotary_rough",
+        "rotary_along_x",
+        "rotary_around_a",
+        "rotary_spiral",
+    ];
+    // Per type: places on cuts, and those more than twice the tolerance above.
+    type Seen = (Vec<String>, [(usize, usize); 4]);
+    let all: Vec<Seen> = (seed..seed + cases)
+        .into_par_iter()
+        .map(|case| {
+            let mut rng = Rng::new(case);
+            let k = bar(&mut rng, 5, 1.0);
+            let job = Job::new(&k, 1.0, 0.0);
+            let (mut bad, mut seen) = (Vec::new(), [(0, 0); 4]);
+            for (kind, seen) in kinds.iter().zip(&mut seen) {
+                let (t, what) = tool_of(&mut rng, 0.8, 12.0);
+                let s = Shape::of(&t);
+                let (groups, leave, tol) = settings(&mut rng, kind, t.diameter, s.corner);
+                let Ok(r) = job.run(kind, &t, &groups) else {
+                    continue;
+                };
+                // The tool with the stock to leave, without its outside.
+                let less = tol + 1e-6;
+                let core = s.grown(leave - less);
+                let core = Cutter::new(2.0 * core.r, core.corner.max(0.0)).unwrap();
+                let tool = Cutter::new(t.diameter, s.corner).unwrap();
+                let cuts: Vec<_> = (r.result.segments())
+                    .filter(|g| {
+                        g.motion()
+                            .is_some_and(|m| m.feed != fluut_path::FeedRef::Rapid)
+                    })
+                    .collect();
+                if cuts.is_empty() {
+                    continue;
+                }
+                for _ in 0..150 {
+                    let g = cuts[rng.pick(cuts.len())];
+                    let (p, q) = (g.start().unwrap(), g.end().unwrap());
+                    let f = rng.at(0.0, 1.0);
+                    let at = p.xyz.lerp(q.xyz, f);
+                    let (a, b) = (p.a.unwrap(), q.a.unwrap());
+                    let a = a + (b - a) * f;
+                    let turned =
+                        SetupGeometry::transformed(&k.geometry.bodies, &turn_x(a.to_radians()));
+                    let turned = turned.unwrap();
+                    let sq = SurfaceQuery::new(&turned, &FaceSets::default(), tool, leave).unwrap();
+                    let tip = at.z() - leave + less;
+                    let top = sq.top_with(&core, at.x(), 0.0, f64::NEG_INFINITY);
+                    if top.is_some_and(|z| z > tip) {
+                        bad.push(format!(
+                            "{:.4} too low at (X, A, R) {:.3} {a:.3} {:.3}, {:?}: case {case}, \
+                             {}: {kind} {what} {}",
+                            top.unwrap() - tip,
+                            at.x(),
+                            at.z(),
+                            g.motion().unwrap().motion,
+                            k.name,
+                            groups.replace('\n', "; ")
+                        ));
+                    }
+                    let drop = sq.drop(at.x(), 0.0).map_or(0.0, |h| h.tip.max(0.0));
+                    if g.motion().unwrap().motion == fluut_path::Motion::Cut {
+                        seen.0 += 1;
+                        seen.1 += usize::from(at.z() > drop + 2.0 * tol);
+                    }
+                }
+            }
+            (bad, seen)
+        })
+        .collect();
+    for (i, kind) in kinds.iter().enumerate() {
+        let n = |f: fn((usize, usize)) -> usize| all.iter().map(|a| f(a.1[i])).sum::<usize>();
+        eprintln!("{kind}: {} places, {} well above", n(|s| s.0), n(|s| s.1));
+    }
+    let bad: Vec<_> = all.into_iter().flat_map(|a| a.0).collect();
+    assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The deepest cut of the toolpaths `of` into the shaft `k`.
@@ -292,7 +379,6 @@ fn finish(tol: f64, step: f64) -> [(&'static str, String); 2] {
 const BALL_1: &str = "shape = \"ball\"\ndiameter = 1\nflute_length = 80";
 
 #[test]
-#[ignore = "#185"]
 fn the_edges_of_a_square_bar_are_kept() {
     let mut all = Vec::new();
     for half in [9.0, 9.5, 10.0, 10.5, 11.0] {
@@ -306,7 +392,6 @@ fn the_edges_of_a_square_bar_are_kept() {
 /// The edge of the fin that is down at A = 0 is halfway between two of the
 /// angles that are looked at when their number is odd.
 #[test]
-#[ignore = "#185"]
 fn a_thin_fin_is_kept_at_every_angle() {
     let mut all = Vec::new();
     for (d, half, tol) in [
@@ -329,7 +414,6 @@ fn a_thin_fin_is_kept_at_every_angle() {
 
 /// The place of the wall between the steps along X decides what is seen.
 #[test]
-#[ignore = "#185"]
 fn along_x_keeps_off_the_edge_of_a_wider_length() {
     let small = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
     let wide = [[-12.6, -1.1], [1.6, -12.6], [1.6, 12.6]];

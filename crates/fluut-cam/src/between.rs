@@ -371,9 +371,7 @@ impl Between {
                 let r = most + c;
                 return Cutter::ball(2.0 * r)
                     .zip(look.at(p.a))
-                    .is_some_and(|(ball, q)| {
-                        !q.any_above(&ball, p.x + mx, my, mz - r)
-                    });
+                    .is_some_and(|(ball, q)| !q.any_above(&ball, p.x + mx, my, mz - r));
             }
             m *= 1.5;
         }
@@ -397,32 +395,6 @@ impl Between {
             Some(t) => ((t + c + f * s) / k - self.up + self.stock).max(self.bottom),
             None => self.bottom,
         }
-    }
-
-    /// A radius at which the tool may go along X from `x0` to `x1`, at one
-    /// angle, all the way: not above the highest drop there by more than
-    /// `spare`, unless that takes too many drops.
-    pub fn along(&self, q: &SurfaceQuery, x0: f64, x1: f64, spare: f64) -> f64 {
-        let mut look = Fixed(q);
-        let (a, b) = (
-            self.place(&mut look, x0, 0.0, 0.0),
-            self.place(&mut look, x1, 0.0, 0.0),
-        );
-        let mut top = a.r.max(b.r);
-        let mut high = top;
-        let mut open = vec![(a, b, 0)];
-        while let Some((a, b, level)) = open.pop() {
-            let over = self.over(&mut look, &a, &b, 0.0);
-            if over <= top + spare || level == self.levels + 6 {
-                high = high.max(over);
-                continue;
-            }
-            let mid = self.place(&mut look, 0.5 * (a.x + b.x), 0.0, 0.0);
-            top = top.max(mid.r);
-            open.push((mid, b, level + 1));
-            open.push((a, mid, level + 1));
-        }
-        high.max(top)
     }
 
     /// A radius at which the tool may go from `a` to `b` without a change of
@@ -621,3 +593,6 @@ pub(crate) fn thin(knots: &[Knot], off: f64) -> Vec<Place> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;
