@@ -36,6 +36,7 @@ Problems found during detailed design. Each has a status:
 | CH-26 | Fusion tool-library JSON has no public schema | D16 §2.1 | deferred |
 | CH-27 | Vectric `.vtdb` table layout is not public | D16 §7.3 | deferred |
 | CH-28 | Fusion preset names versus FluutCAM materials | D16 §3.3 | deferred |
+| CH-29 | Which toolpaths a change of artwork makes out of date | D19 §3.7 | deferred |
 
 ## End-of-pass review (2026-10-31)
 
@@ -682,3 +683,10 @@ column names of their own file.
 **Raised in D16 §3.3. Status: deferred.** Fusion presets are free names with a material query;
 FluutCAM's presets are keyed by a material name that a Setup selects. The importer keeps the
 preset name as the material. A later Library UI may map names to canonical materials.
+
+### CH-29 Which toolpaths a change of artwork makes out of date
+
+**Raised in D19 §3.7. Status: deferred to #137.** The hash of a Setup holds all its geometry, so any
+change makes every toolpath of the Setup out of date. That is safe, but for a sheet with many letters
+it is too much. D19 puts only the resolved curves that a toolpath picks into its hash. The finer rule
+can miss an input, so a table of every input against each toolpath is tested before the rule changes.
