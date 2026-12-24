@@ -1099,6 +1099,73 @@ fn cutter_comp_around_pass() {
     assert_eq!(l[g40 - 1], "G0 Z5");
 }
 
+/// After the lead-out the tool stands beside the programmed point. The control
+/// takes that back with the next move in X or Y, LinuxCNC with the next move of
+/// any kind. So the tool goes up along Z alone before `G40`, and across after
+/// it (#198).
+#[test]
+fn the_tool_goes_up_before_the_compensation_ends() {
+    use FeedRef as F;
+    use Motion as M;
+    let comp = "[blocks.cutter_comp_left]\nlines=['G41 D[T]']\n\
+                [blocks.cutter_comp_right]\nlines=['G42 D[T]']\n\
+                [blocks.cutter_comp_off]\nlines=['G40']";
+    type To = (Motion, FeedRef, [f64; 3]);
+    let of = |start: [f64; 3], passes: &[(Option<CompSide>, &[To])]| {
+        let mut at = start;
+        let passes = passes.iter().map(|(side, moves)| {
+            let r = result(at, moves);
+            at = moves[moves.len() - 1].2;
+            let segs = r.segments().cloned().collect();
+            let p = Pass::new(PassKind::Cut, segs);
+            side.map_or(p.clone(), |s| p.with_comp(s))
+        });
+        Arc::new(ToolpathResult::new(passes.collect()).unwrap())
+    };
+    let left = Some(CompSide::Left);
+    let into: &[To] = &[(M::Plunge, F::Plunge, [0.0, 0.0, -1.0])];
+    let cut: &[To] = &[
+        (M::LeadIn, F::Cut, [9.0, 0.0, -1.0]),
+        (M::Cut, F::Cut, [9.0, 5.0, -1.0]),
+    ];
+    let from = |l: &[String], n: usize| -> Vec<String> {
+        let i = l.iter().position(|x| x == "G1 Y5").unwrap();
+        l[i + 1..].iter().take(n).cloned().collect()
+    };
+    // The retract.
+    let up: &[To] = &[(M::Retract, F::Rapid, [9.0, 5.0, 3.0])];
+    let r = of([0.0, 0.0, 5.0], &[(None, into), (left, cut), (None, up)]);
+    let l = all_lines(&[comp], r.clone());
+    assert_eq!(from(&l, 3), ["G0 Z3", "G40", "G0 X9 Y5 Z3"]);
+    // It starts with a line at depth that has X and Y.
+    let on = l.iter().position(|x| x == "G41 D1").unwrap();
+    assert_eq!(l[on + 1], "G1 X9 Y0 Z-1 F1000");
+    // A move at the same depth, and a pass that goes on there: up, across,
+    // and down at the feed of a plunge.
+    let there = ["G0 Z5", "G40", "G0 X9 Y5", "G1 Z-1 F300"];
+    for side in [None, left, Some(CompSide::Right)] {
+        let on: &[To] = &[(M::Cut, F::Cut, [20.0, 5.0, -1.0])];
+        let r = of([0.0, 0.0, 5.0], &[(None, into), (left, cut), (side, on)]);
+        assert_eq!(from(&all_lines(&[comp], r), 4), there, "{side:?}");
+    }
+    // The end of the toolpath: before the end, the next toolpath and a tool
+    // change.
+    let end = of([0.0, 0.0, 5.0], &[(None, into), (left, cut)]);
+    assert_eq!(from(&all_lines(&[comp], end.clone()), 2), ["G0 Z5", "G40"]);
+    let post_two = |tool: u32| -> Vec<String> {
+        let tps = vec![
+            toolpath("A", 1, end.clone()),
+            toolpath("B", tool, r.clone()),
+        ];
+        let out = post(&job(tps), &compiled_stack(&[comp])).unwrap();
+        lines(&out).iter().map(|s| s.to_string()).collect()
+    };
+    let next = post_two(1);
+    assert_eq!(from(&next, 2), ["G0 Z5", "G40"]);
+    assert_eq!(&after(&next, "(B)")[..2], ["G0 X0 Y0", "G0 Z5"]);
+    assert_eq!(from(&post_two(2), 2), ["G0 Z5", "G40"]);
+}
+
 /// A post must have the block for the side and the one that ends it (#156).
 #[test]
 fn cutter_comp_needs_its_blocks() {

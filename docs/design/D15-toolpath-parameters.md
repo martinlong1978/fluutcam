@@ -419,10 +419,10 @@ and `direction` is not used; open chains are then cut in selection direction.
     is not wider than it. It allows a first move on an arc, but moves the arc.
   - Fanuc controls stop with an alarm when the offset starts or is cancelled in G2 or G3 (alarm
     34), so an arc alone is not enough at either end.
-  - After G40 LinuxCNC takes the programmed point as its position, so a retract straight up goes
-    back to that point aslant; other controls go back with the next X or Y move. The end of the
-    lead-out must be clear for both, so a missing lead-out is an error too: the tool would come up
-    over the edge and mark the part.
+  - After G40 LinuxCNC takes the programmed point as its position, so even a move along Z alone goes
+    back to that point aslant; other controls go back with the next X or Y move. So the program goes
+    up before G40 (D10 §4.6, #198). The place beside the end of the lead-out must be clear for that,
+    so a missing lead-out is an error too: the tool would come up along the edge and mark the part.
   - Grbl has no G41, and its posts refuse the toolpath.
   `max_segment_length` may not cut the straight part into pieces that are too short.
 - **Room for the tool with `control`** (#181, `control.rs`). The path is the edge itself, so nothing
@@ -453,10 +453,9 @@ and `direction` is not used; open chains are then cut in selection direction.
   the holder, shank and flutes and of the machine's travel, and the simulation, have the tool where
   the control moves it: aside on the first move of the lead-in, beside each move after it, cut
   short at inside corners and rolled round outside ones. Heights stay those of the program, and
-  the program keeps the path. After the lead-out controls differ (G40 above). The checks take the
-  tool back to the programmed point at the depth of the lead-out, which covers both kinds. The
-  simulation takes it straight up, and back with the next move in X or Y, which leaves the most
-  stock for the checks of later toolpaths. Not known: the radius entered at the machine, and
+  the program keeps the path. After the lead-out the simulation takes the
+  tool straight up and then across, as the program does. The checks take it back to the programmed
+  point at the depth of the lead-out, which is more than the program does. Not known: the radius entered at the machine, and
   controls that go round an outside corner in straight lines, up to 0.42 radii farther out at a
   square one.
 - **Tabs.** `count` places tabs evenly by arc length on each closed chain (and on each open

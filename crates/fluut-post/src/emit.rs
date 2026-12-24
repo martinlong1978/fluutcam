@@ -2284,7 +2284,7 @@ impl<'a> Emitter<'a> {
                 self.segment(tp, seg).map_err(err)?;
             }
             if pass.comp.is_some() {
-                self.set_comp(None);
+                self.end_comp(tp, pi);
             }
         }
         self.close_cycle(false);
@@ -2383,6 +2383,51 @@ impl<'a> Emitter<'a> {
             None => {}
         }
         self.comp = side;
+    }
+
+    /// Ends the compensation of pass `pi` (#198). The tool stands beside the
+    /// programmed point, and the control takes it back there with a move
+    /// after `cutter_comp_off`: LinuxCNC with the next one of any kind, also
+    /// one along Z alone, others with the next one in X or Y. So the tool
+    /// first goes up along Z alone, while the compensation is still on: that
+    /// is straight up on both. Then it goes across, at that height.
+    ///
+    /// Up is to the end of the retract that follows. Where none does, it is
+    /// to the start height of the toolpath, and what follows at depth is
+    /// reached by a plunge at the programmed point.
+    fn end_comp(&mut self, tp: &ToolpathJob, pi: usize) {
+        let passes = tp.result.passes();
+        let end = passes[pi].segments.iter().rev().find_map(Segment::end);
+        let Some(end) = end.copied() else {
+            self.set_comp(None);
+            return;
+        };
+        let next = passes[pi + 1..].iter().flat_map(|p| &p.segments);
+        let next = next.clone().find(|s| s.start().is_some());
+        let z = end.xyz.z();
+        if let Some(Segment::Line { b, .. }) = next
+            && b.xyz.z() > z
+            && same_xy(&end, b)
+        {
+            // The retract itself then goes across.
+            self.rapid_to(None, Some(b.xyz.z()));
+            self.set_comp(None);
+            return;
+        }
+        let up = tp.safe_z.max(z);
+        if up > z {
+            self.rapid_to(None, Some(up));
+        }
+        self.set_comp(None);
+        if next.is_none() {
+            self.place = Standing::Up;
+            return;
+        }
+        self.rapid_to(Some(&end), None);
+        if up > z {
+            let feed = tp.feeds.get(FeedRef::Plunge);
+            self.motion("feed", &end, feed, Vec::new());
+        }
     }
 
     /// A rotary move (spec 05 §5.7): split above `max_angle_per_line`, and

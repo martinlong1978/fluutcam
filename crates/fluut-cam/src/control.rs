@@ -341,17 +341,16 @@ fn runs(passes: &[Pass]) -> Vec<(CompSide, Run)> {
     out
 }
 
-/// How the tool comes back to the programmed path after the compensation ends
-/// (G40). Controls differ: some go back with the next move, also when that is
-/// straight up, others with the next move in X or Y.
+/// How the tool comes back to the programmed path after the lead-out. The
+/// program takes it up beside the path, ends the compensation (G40) and goes
+/// across at that height (#198).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Back {
-    /// At the depth of the lead-out, as a rapid move. The tool is over all of
-    /// the way of both kinds of control and as low as either: for checks that
-    /// the tool keeps clear.
+    /// At the depth of the lead-out, as a rapid move: more than the program
+    /// does, for checks that the tool keeps clear, also of a control that goes
+    /// back sooner.
     Low,
-    /// With the next move in X or Y. This cuts the least of the two: for the
-    /// stock that is left.
+    /// As the program does, for the stock that is left.
     High,
 }
 
@@ -485,7 +484,7 @@ pub fn moved(result: &ToolpathResult, r: f64, tol: f64, back: Back) -> Result<Mo
 }
 
 /// Segment `i`, `s`, where the control does not move the tool aside. A tool
-/// that is still beside the path goes back with the first move in X or Y.
+/// that is still beside the path goes up there, and then across.
 fn along(way: &mut Way, s: &Segment, i: usize) {
     let aside = match (way.at, s.start()) {
         (Some(at), Some(a)) if !at.same_bits(a) => Some((at, *a)),
@@ -496,7 +495,15 @@ fn along(way: &mut Way, s: &Segment, i: usize) {
         (Some((at, _)), Segment::Line { a, b, m }) => {
             let up = (a.xyz.x(), a.xyz.y()) == (b.xyz.x(), b.xyz.y());
             let to = Point2::new(at.xyz.x(), at.xyz.y());
-            way.line(if up { over(b, to) } else { *b }, *m, i);
+            if up {
+                way.line(over(b, to), *m, i);
+            }
+            let m = if up {
+                MotionInfo::new(Motion::Rapid, FeedRef::Rapid, m.tol)
+            } else {
+                *m
+            };
+            way.line(*b, m, i);
         }
         (Some((_, a)), _) => {
             if let Some(m) = s.motion() {

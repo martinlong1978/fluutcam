@@ -120,6 +120,8 @@ struct Block {
     g: u32,
     seg: Seg,
     z: [f64; 2],
+    /// It has X or Y words.
+    xy: bool,
     /// 1 for G41, -1 for G42, 0 for G40.
     side: f64,
     /// The modal motion code where the compensation last changed.
@@ -191,6 +193,7 @@ fn blocks(program: &str) -> Vec<Block> {
             g,
             seg: Seg { a, b, arc },
             z: [from[2], at[2]],
+            xy: to[0].is_some() || to[1].is_some(),
             side,
             g_at_switch,
         });
@@ -234,7 +237,7 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             continue;
         }
         if b.side == 0.0 {
-            let moves = len(sub(b.seg.b, b.seg.a)) > 1e-9 || b.g >= 2;
+            let moves = b.xy || b.g >= 2;
             let aside = len(sub(tool, b.seg.a)) > 1e-9;
             if aside && b.g_at_switch >= 2 {
                 return Err("G40 where an arc is the modal move".into());
@@ -244,6 +247,11 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             } else {
                 tool
             };
+            // The way back to the path is for the height, not for the depth
+            // of the lead-out (#198).
+            if len(sub(tool, to)) > 1e-9 && b.z[0].min(b.z[1]) < -1e-6 {
+                return Err(format!("G40 in effect at Z {}", b.z[0]));
+            }
             if b.g >= 2 {
                 if aside {
                     return Err("an arc after G40".into());
@@ -260,6 +268,16 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
         let n = blocks[i..].iter().take_while(|c| c.side == b.side).count();
         let part = &blocks[i..i + n];
         i += n;
+        // The last of them can go straight up, where the tool is.
+        let flat = |c: &Block| c.seg.length() < 1e-9 && c.z[1] > c.z[0];
+        let up = part.iter().rev().take_while(|c| flat(c)).count();
+        let (part, up) = part.split_at(n - up);
+        if part.is_empty() {
+            return Err("compensation starts on a move up".into());
+        }
+        if part[0].g != 1 {
+            return Err("compensation starts on a rapid".into());
+        }
         if b.g_at_switch >= 2 || b.g >= 2 {
             return Err("compensation starts on an arc".into());
         }
@@ -331,6 +349,9 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             }
         }
         tool = way[way.len() - 1].b;
+        for c in up {
+            go(&line(tool, tool), c.z);
+        }
     }
     Ok(out)
 }
@@ -1134,6 +1155,42 @@ fn changed(name: &str, kind: &str, edit: &dyn Fn(String) -> String) -> (Session,
     let r = s.calculate(&Targets::All);
     let codes = r[0].diagnostics.iter().map(|d| d.code.clone()).collect();
     (s, codes)
+}
+
+/// Every post that writes G41 or G42 takes the tool up before the control
+/// takes the offset back (#198): on the two kinds of control nothing goes
+/// sideways at depth, also with low links between the passes.
+#[test]
+fn every_post_goes_up_before_it_ends_the_compensation() {
+    use fluut_post::builtin::BUILTIN_POSTS;
+    let mut with = Vec::new();
+    for retract in ["full", "minimum", "stay_down"] {
+        let passes = "side = \"outside\"\nstart_point = [20, 0, 0]\n";
+        let linking = format!("{}retract = \"{retract}\"\n", both(LEADS));
+        let mut s = session(&format!("posts-{retract}"), true, passes, &linking);
+        program(&mut s).unwrap();
+        for (id, _) in BUILTIN_POSTS {
+            let opts = PostOptions {
+                date: "2026-12-24".into(),
+                time: "12:00:00".into(),
+                notes: String::new(),
+            };
+            let Ok((out, _)) = s.post(id, &builtin_store(), &opts) else {
+                continue;
+            };
+            let p = out.files.concat();
+            if !p.contains("G41") && !p.contains("G42") {
+                continue;
+            }
+            with.push(id);
+            let bad = faults(&p, true, true);
+            assert!(bad.is_empty(), "{id}, {retract}: {bad:?}\n{p}");
+        }
+    }
+    with.sort_unstable();
+    with.dedup();
+    println!("{with:?}");
+    assert!(with.len() >= 5, "{with:?}");
 }
 
 /// A clamp nearer to the edge than the tool is wide, and farther than its

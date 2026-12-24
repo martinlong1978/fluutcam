@@ -1521,3 +1521,13 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   7. Set the Z travel of the machine to 36 mm, open the project again and click **Calculate all** once.
 - **Expected:** Step 1: "Check before you run this program" says that the Setup "Top" is not simulated. After **Esc** nothing is written. Step 2: the Simulate stage opens and the Setup is simulated. Step 3: the save dialog opens at once. Step 4: the window says that the simulation is out of date. Step 5: the window says how many errors the simulation has, and lists the warning about the clamp with its toolpath. The first **Show** goes to the Simulate stage, the second selects the drill toolpath. Step 6: the save dialog opens and the program is written. `fluut post` prints the warning about the clamp and a note that it does not simulate, with the name of the Setup. Step 7: the warning `setup.travel.zero` is there after this first calculation.
 - [ ] Pass
+
+### UAT-PST-119 The tool goes up before the compensation ends
+
+- **Preconditions:** The project of [UAT-TP-114](UAT-Toolpaths), without the clamp: a **2D contour** 6 mm deep round a rectangle, with the compensation `control`.
+- **Steps:**
+  1. Post with `fluut/linuxcnc`. Find every `G40` after a `G41` or `G42` in the program.
+  2. Post with `fluut/mach4` and with `fluut/centroid`, and do the same.
+  3. If you have a LinuxCNC simulator, load the program of step 1 with a tool of 6 mm in the tool table, and look at the path at the end of each lead-out from the side.
+- **Expected:** In steps 1 and 2 the line before each `G40` is a `G0` with Z alone, to a height above the stock. The line after it is a `G0` with X and Y at the same height. The first move after each `G41` or `G42` is a `G1` with X and Y. In step 3 the tool goes straight up from the end of the lead-out, and sideways only above the stock.
+- [ ] Pass

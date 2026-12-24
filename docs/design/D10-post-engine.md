@@ -173,8 +173,16 @@ than 1 %). `keep_digits` raises the decimals of F where 0.1 % needs it.
 `cutter_comp_left`, `cutter_comp_right`, `cutter_comp_off` [S 05 §5.4.1] (Vectric equivalents
 `CUTTER_COMP_LEFT/RIGHT/OFF`), fired before the lead-in and after the lead-out of compensated
 passes (CH-20, resolved). With "in control" both leads are there and end in a straight move (D15
-§3.2), so the modal move is G1 at both events. A post without the block for the side, or without
-`cutter_comp_off`, refuses the toolpath.
+§3.2), so the modal move is never an arc at either event. A post without the block for the side, or
+without `cutter_comp_off`, refuses the toolpath.
+
+After the lead-out the tool stands beside the programmed point, and the control takes it back there
+after `cutter_comp_off`: LinuxCNC with the next move of any kind, also one along Z alone (it takes
+the programmed point as its position), others with the next move in X or Y. So the emitter first
+writes a rapid along Z alone, with the compensation still on, which is straight up on both; then
+`cutter_comp_off`; then a rapid with X and Y at that height (#198). The height is the end of the
+retract that follows. Where no retract follows, it is the start height of the toolpath, and a move
+or pass that goes on at depth is reached by a plunge at the programmed point.
 
 ### 4.7 Output
 
