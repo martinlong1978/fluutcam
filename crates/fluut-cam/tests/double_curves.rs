@@ -241,7 +241,7 @@ fn an_island_in_an_outline_that_is_there_twice_stands() {
 }
 
 #[test]
-fn a_loop_that_is_nearly_the_same_is_never_counted_silently() {
+fn a_loop_that_is_nearly_the_same_is_an_error() {
     let by = |d: f64| [5.0 + d, 5.0 + d, 55.0 - d, 35.0 - d];
     let shifted = [5.05, 5.05, 55.05, 35.05];
     for (kind, tool, own) in TYPES {
@@ -249,14 +249,7 @@ fn a_loop_that_is_nearly_the_same_is_never_counted_silently() {
         let g = |r| drawing("b-w", vec![one(OUTLINE), one(r), one(ISLAND)]);
         assert_eq!(run_err(&g(shifted), &t, stock()), [CROSS], "{kind}");
         for d in [0.02, 0.07] {
-            match try_run_with(&g(by(d)), &t, stock(), None) {
-                Ok(r) => {
-                    let m = message(&r, NEAR).unwrap_or_else(|| panic!("{kind} at {d}: silent"));
-                    assert!(m.contains("(5.0"), "{m}");
-                    assert_eq!(message(&r, DOUBLE), None);
-                }
-                Err(e) => panic!("{kind} at {d}: {e:?}"),
-            }
+            assert_eq!(run_err(&g(by(d)), &t, stock()), [NEAR], "{kind} at {d}");
         }
         // A loop in a loop is an island as before.
         let r = run(&g(by(4.0)), &t, stock());
@@ -369,17 +362,15 @@ fn a_boundary_that_is_there_twice_counts_once() {
                 Ok(_) => {}
             }
         }
-        let mut near = out;
-        near[0] += 0.05;
-        near[1] += 0.05;
-        near[2] += 0.05;
-        near[3] += 0.05;
-        match try_run_with(&g(vec![one(out), one(near), one(isl)]), &t, block, None) {
-            Err(e) if e.contains(&CROSS.to_string()) => {}
-            r => wrong.push(format!(
-                "{kind}, nearly the same: {:?}",
-                r.map(|r| codes(&r))
-            )),
+        let [x0, y0, x1, y1] = out;
+        for (other, code) in [
+            ([x0 + 0.05, y0 + 0.05, x1 + 0.05, y1 + 0.05], CROSS),
+            ([x0 + 0.05, y0 + 0.05, x1 - 0.05, y1 - 0.05], NEAR),
+        ] {
+            match try_run_with(&g(vec![one(out), one(other), one(isl)]), &t, block, None) {
+                Err(e) if e == [code] => {}
+                r => wrong.push(format!("{kind}, not {code}: {:?}", r.map(|r| codes(&r)))),
+            }
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");

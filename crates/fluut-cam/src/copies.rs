@@ -18,7 +18,7 @@ use fluut_model::resolve::resolve;
 
 /// Two closed curves no farther apart than this all along, mm, are most
 /// likely meant to be one.
-const NEAR: f64 = 0.1;
+pub(crate) const NEAR: f64 = 0.1;
 
 /// Distance of the places at which a segment is compared, mm.
 const STEP: f64 = 0.5;
@@ -118,9 +118,9 @@ pub fn distinct(chains: Vec<Chain>, tol: f64, how: Use) -> Distinct {
     }
 }
 
-/// The warnings of a toolpath about picked curves that are there twice, and
-/// about closed ones that are nearly the same. The types leave the copies out
-/// themselves, with [`distinct`].
+/// The warnings of a toolpath about picked curves that are there twice. The
+/// types leave the copies out themselves, with [`distinct`]; closed curves
+/// that are only nearly the same stop them ([`crate::chain::crossing`]).
 pub(crate) fn warnings(input: &StrategyInput) -> Vec<Diagnostic> {
     use ToolpathTypeId as T;
     let kind = input.toolpath.kind();
@@ -160,20 +160,6 @@ pub(crate) fn warnings(input: &StrategyInput) -> Vec<Diagnostic> {
                         "a curve is picked more than once in the same place: {n} {are} left out, \
                          the first at {}",
                         places(&[*first])
-                    ),
-                )
-                .at(field),
-            );
-        }
-        if !d.near.is_empty() {
-            out.push(
-                Diagnostic::warning(
-                    "cam.geometry.chains_near",
-                    format!(
-                        "two closed curves are nearly the same, no more than {NEAR} mm apart, and \
-                         count as one inside the other, so an island in them would be cut away: \
-                         about {}",
-                        places(&d.near)
                     ),
                 )
                 .at(field),

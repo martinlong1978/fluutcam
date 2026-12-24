@@ -3,7 +3,7 @@
 //! Drive chains: selected curves projected along the tool axis onto the XY
 //! plane of W and joined end to end (D15 §2.3.1).
 
-use crate::copies::same_way;
+use crate::copies::{NEAR, Use, distinct, same_way};
 use crate::path2::{Path2, seg_reversed};
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use crate::strategy::places;
@@ -315,7 +315,8 @@ impl Chain {
 /// inside the other, or touch are fine, and so are those that cross by less
 /// than `tol`: curves are followed within it.
 ///
-/// So is a closed chain that only goes forth and back along itself, as lines
+/// So are two that are nearly the same, but no copies of each other
+/// ([`crate::copies`]), and a closed chain that only goes forth and back along itself, as lines
 /// that are there twice can: it has no inside.
 pub fn crossing(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
     let flat: Vec<Point3> = (chains.iter())
@@ -351,15 +352,29 @@ pub fn crossing(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
             }
         }
     }
-    (!at.is_empty()).then(|| {
-        Diagnostic::error(
-            "cam.geometry.chains_cross",
-            format!(
-                "two closed curves cross each other, so it is not clear what is inside: about {}",
-                places(&at)
-            ),
-        )
-    })
+    if at.is_empty() {
+        // Counted as one inside the other they would turn an island in them
+        // into a part of the pocket (#207).
+        let near = distinct(chains.to_vec(), tol, Use::Nest).near;
+        return (!near.is_empty()).then(|| {
+            Diagnostic::error(
+                "cam.geometry.chains_near",
+                format!(
+                    "two closed curves are nearly the same, no more than {NEAR} mm apart, so it \
+                     is not clear what is inside: about {}. Delete one of the two in the drawing, \
+                     or pick only one",
+                    places(&near)
+                ),
+            )
+        });
+    }
+    Some(Diagnostic::error(
+        "cam.geometry.chains_cross",
+        format!(
+            "two closed curves cross each other, so it is not clear what is inside: about {}",
+            places(&at)
+        ),
+    ))
 }
 
 /// Where loop `a` goes from one side of loop `b`, which bounds `inside`, to
