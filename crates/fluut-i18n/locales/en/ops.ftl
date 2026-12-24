@@ -32,6 +32,15 @@ unsaved-cancel = Cancel
 unsaved-keys = Keys: S saves, D does not save, Esc or C cancels.
 unsaved-running = A calculation or post is running. Closing the window stops it.
 unsaved-running-simulation = A simulation is running. Closing the window stops it.
+unsaved-running-replace = A calculation, a simulation or a post is running. Save and Don't save stop it.
+unsaved-refused = A change could not be made, so nothing is saved yet: { $reason }
+# While the work that runs comes to its end
+unsaved-wait-title = One moment
+unsaved-wait-save = Your changes are saved as soon as the work that is running has stopped.
+unsaved-wait-leave = FluutCAM goes on as soon as the work that is running has stopped.
+unsaved-wait-save-as = { $name } is saved as soon as the work that is running has ended.
+unsaved-wait-stop = Stop the work now
+unsaved-wait-keys = Esc cancels.
 
 # Job strip
 job-creating = Creating { $file }

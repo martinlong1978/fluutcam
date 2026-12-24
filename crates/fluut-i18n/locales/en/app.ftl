@@ -148,6 +148,7 @@ palette-number = number { $n }
 palette-setup-of = { $name } (Setup number { $n })
 change-list-moved = The list changed before the move was made, so nothing was moved.
 change-fixture-gone = The fixture changed or went before this was done, so nothing was changed.
+change-other-project = Another project was being opened, so nothing was changed.
 history-gone = That step of the undo history is gone.
 history-title = Undo history
 history-start = Start of the history

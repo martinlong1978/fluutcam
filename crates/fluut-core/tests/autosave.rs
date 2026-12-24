@@ -270,3 +270,29 @@ fn a_recovered_import_has_its_model_loaded() {
     r.undo().unwrap();
     assert!(r.project.geometry.is_empty());
 }
+
+/// Edits that waited for a calculation when the crash came (#154) are made
+/// after the others, as new edits: what cannot be made is left out.
+#[test]
+fn edits_that_waited_are_recovered_after_the_others() {
+    let path = dir("waiting").join("p.fluut");
+    let mut s = started(&path);
+    edit(&mut s);
+    let w = s.waiting_edits().unwrap();
+    let id = s.project.setups[0].id.clone();
+    let ash = Edit::set_setup_field(&id, "material", Some("\"Ash\""));
+    w.add(1, &ash).unwrap();
+    w.add(2, &Edit::SetPost(Some("no/such@1".into()))).unwrap();
+    w.add(3, &Edit::SetName("Waited".into())).unwrap();
+    drop(s);
+    assert_eq!(Session::pending_recovery(&path), Some(6));
+    let r = Session::open_with(&path, &journalled()).unwrap();
+    assert_eq!(r.project.name, "Waited");
+    assert_eq!(r.project.setups[0].material.as_deref(), Some("Ash"));
+    assert_eq!(r.project.post, None);
+    let said = |w: &fluut_model::Diagnostic| w.message.contains("recovered 5 of 6");
+    assert!(r.warnings.iter().any(said), "{:?}", r.warnings);
+    // They are in the new journal: a second crash keeps them.
+    drop(r);
+    assert_eq!(Session::pending_recovery(&path), Some(5));
+}
