@@ -64,6 +64,11 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $version"
             exit 1
           fi
+          # A release says what it is: stop before the builds without its notes.
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ ! -f "docs/releases/$version.md" ]; then
+            echo "::error::the release notes docs/releases/$version.md are missing"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # SOURCE_DATE_EPOCH: the commit time (D14 §5.4).
           echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
@@ -522,8 +527,10 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # SignPath Foundation asks for "Code signing policy" on the download
-      # page, so every release names and links it, with the privacy policy.
+      # The notes are docs/releases/<version>.md, then "Code signing policy":
+      # SignPath Foundation asks for it on the download page, so every release
+      # names and links it, with the privacy policy. --generate-notes adds the
+      # list of merged pull requests and the link to all changes: both short.
       - name: Draft release
         if: ${{ github.ref_type == 'tag' }}
         env:
@@ -539,7 +546,9 @@ jobs:
             signing="The Windows programs and installer are not code-signed yet, so SmartScreen may warn.
           Every file carries a build provenance attestation, and the checksums are signed with minisign."
           fi
-          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          # The release notes first, then the text below.
+          { cat "docs/releases/$VERSION.md"; echo; } > "$RUNNER_TEMP/notes.md"
+          cat >> "$RUNNER_TEMP/notes.md" <<NOTES
           ## Code signing policy
 
           $signing What is signed, who approves signatures and

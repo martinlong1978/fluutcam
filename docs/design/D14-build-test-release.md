@@ -99,7 +99,10 @@ Built so far (`.github/workflows/release.yml`, `cargo xtask package`):
 The MSI, the AppImage and the Flatpak bundle are not byte-reproducible (MSI time stamps and identifiers; squashfs and the runtime are not compared). The archives are written by `cargo xtask package` (sorted entries, fixed time stamp, no
 owners), so they are reproducible and need no platform tools. Every signing and
 verification step is skipped when its secrets are missing, so unsigned builds still work. The
-workflow makes a draft release; a person publishes it.
+workflow makes a draft release; a person publishes it. The text of the draft is
+`docs/releases/<version>.md`, then "Code signing policy" with the privacy and install
+links, then GitHub's generated list of merged pull requests and link to all changes.
+A tag without the notes file fails in the first job.
 
 App and installer icons (ICO, ICNS, PNG at the sizes each platform needs) are generated from the
 SVG masters in `assets/` during packaging; generated rasters are not committed.
