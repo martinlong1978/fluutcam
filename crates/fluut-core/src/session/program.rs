@@ -6,20 +6,27 @@
 //!
 //! **Tool numbers (#167).** The post changes the tool where the number
 //! changes, so two different tools with one number would share one.
+//!
+//! **The part held another way (#168).** Without a stop the program would go
+//! on to the next Setup with the part as it lies.
 
+use super::table::is_stop;
 use super::{JobReport, Session};
+use crate::frame::Mount;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::project::{Setup, Toolpath};
+use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
 use std::collections::BTreeMap;
 
 const NUMBER: &str = "cam.tool.number_shared";
+const TURNED: &str = "setup.part.turned";
 
 /// The codes of these checks. They read the whole project as it is now, so
 /// one kept with a result may be out of date: ask
 /// [`Session::program_warnings`].
-pub const PROGRAM_CHECKS: [&str; 1] = [NUMBER];
+pub const PROGRAM_CHECKS: [&str; 2] = [NUMBER, TURNED];
 
 /// A finding about a program.
 pub(super) struct ProgramNote {
@@ -74,7 +81,9 @@ impl Session {
             .map(|s| &**s)
             .filter(|s| chosen(&s.id))
             .collect();
-        self.shared_numbers(&setups)
+        let mut notes = self.shared_numbers(&setups);
+        notes.extend(self.turned_parts(&setups));
+        notes
     }
 
     /// The findings that would stop a program of every Setup, as warnings on
@@ -93,6 +102,61 @@ impl Session {
                 rep.diagnostics.push(d);
             }
         }
+    }
+
+    /// The part as a Setup needs it held; `None` for a Setup with an error,
+    /// which does not get as far as a program.
+    fn mount(&self, r: Option<&ResolvedSetup>) -> Option<Mount> {
+        let r = r?;
+        Mount::new(r, &self.setup_bodies(r).ok()?).ok()
+    }
+
+    /// Each Setup that needs the part held another way than the one before
+    /// it, with no stop between their moves (#168). An optional stop does
+    /// not count: the controller may be set to pass it. Nor does another
+    /// work offset, since FluutCAM cannot see whether a second part lies
+    /// ready there.
+    fn turned_parts(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+        let resolved = resolve_all(&self.project);
+        let mount = |id: &str| {
+            let r = resolved.iter().flatten().find(|r| r.id == id);
+            self.mount(r)
+        };
+        let mut out = Vec::new();
+        let mut before: Option<(&Setup, Option<Mount>)> = None;
+        let mut stopped = false;
+        for s in setups {
+            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+                if !moves(&t) {
+                    stopped |= is_stop(t);
+                    continue;
+                }
+                if before.is_none_or(|(b, _)| b.id != s.id) {
+                    let m = mount(&s.id);
+                    if let Some((b, Some(from))) = before
+                        && let Some(to) = m
+                        && !stopped
+                        && !from.stays_for(&to)
+                    {
+                        out.push(ProgramNote {
+                            code: TURNED,
+                            toolpaths: vec![t.id.clone()],
+                            message: format!(
+                                "Setup \"{next}\" needs the part held another way than Setup \
+                                 \"{last}\", and the program does not stop between them. Add a \
+                                 Manual NC toolpath of the kind Stop at the end of \"{last}\" or \
+                                 at the start of \"{next}\"",
+                                next = s.name,
+                                last = b.name,
+                            ),
+                        });
+                    }
+                    before = Some((s, m));
+                }
+                stopped = false;
+            }
+        }
+        out
     }
 
     /// For each number that different tools have, the first toolpath of each

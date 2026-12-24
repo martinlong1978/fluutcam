@@ -161,6 +161,139 @@ fn rotation(
     Ok(DMat3::from_cols(x, y, z).transpose())
 }
 
+/// The scale and mirror factors of the Setup; `None` when they are all 1.
+fn scale_of(s: &ResolvedSetup) -> Result<Option<DMat3>, Diagnostic> {
+    let mut sc = [1.0; 3];
+    if let Some(k) = &s.geometry.scale {
+        sc = [k[0].v, k[1].v, k[2].v];
+    }
+    if let Some(m) = s.geometry.mirror {
+        for (a, flip) in sc.iter_mut().zip(m) {
+            if flip {
+                *a = -*a;
+            }
+        }
+    }
+    if sc.iter().any(|a| !a.is_finite() || *a == 0.0) {
+        return Err(Diagnostic::error(
+            "setup.geometry.scale",
+            format!(
+                "Setup `{}`: every scale factor must be a non-zero number",
+                s.id
+            ),
+        )
+        .at("geometry"));
+    }
+    // Identity scale skips the products, so unscaled frames stay bit for
+    // bit as before (no -0.0 turned into 0.0).
+    Ok((sc != [1.0; 3]).then(|| DMat3::from_diagonal(DVec3::from(sc))))
+}
+
+/// The bodies with [`scale_of`] applied, which picks are read from.
+fn scaled_bodies(bodies: &[SetupBody], scale: Option<DMat3>) -> Result<SetupGeometry, Diagnostic> {
+    match scale {
+        None => Ok(SetupGeometry {
+            bodies: bodies.to_vec(),
+        }),
+        Some(m) => {
+            SetupGeometry::transformed(bodies, &Affine::from_mat3_translation(m, Vec3::ZERO))
+                .map_err(|e| Diagnostic::error("setup.geometry.transform", e))
+        }
+    }
+}
+
+/// The rotary axis of a rotary or indexed Setup and its directions at A = 0:
+/// a point of the axis, and the rows that map model directions to W axes.
+fn rotary_rotation(
+    s: &ResolvedSetup,
+    scaled: &SetupGeometry,
+) -> Result<(DVec3, DMat3), Diagnostic> {
+    let Orientation::Rotary {
+        rotary_axis,
+        a_zero_toward,
+    } = &s.orientation
+    else {
+        return Err(Diagnostic::error(
+            "setup.orientation.kind",
+            format!("Setup `{}`: a rotary Setup needs a rotary_axis", s.id),
+        ));
+    };
+    let (p0, x) = axis_line(rotary_axis, scaled)?;
+    let x = x.normalize();
+    let z0 = match a_zero_toward {
+        Some(p) => direction(p, scaled)?,
+        None => DVec3::Z,
+    };
+    let z = z0 - x * z0.dot(x);
+    if z.length() < 1e-9 {
+        return Err(Diagnostic::error(
+            "setup.orientation.invalid",
+            "the A = 0 direction is parallel to the rotary axis",
+        )
+        .at("orientation"));
+    }
+    let z = z.normalize();
+    let y = z.cross(x);
+    let rot = DMat3::from_cols(x, y, z).transpose();
+    Ok((p0, rot))
+}
+
+/// How the part lies on the machine in a Setup: which way it is turned, not
+/// where. A turn by the index angle is not in it, since the machine makes
+/// that one.
+#[derive(Debug, Clone, Copy)]
+pub struct Mount {
+    /// The part turns with the rotary axis.
+    rotary: bool,
+    /// Model directions to W axes, at A = 0; negative determinant when the
+    /// Setup makes the mirror image.
+    rows: DMat3,
+    /// The point of the rotary axis nearest the model origin; zero without
+    /// one.
+    axis: DVec3,
+}
+
+impl Mount {
+    /// Quicker than a [`SetupFrame`]: it moves no body unless it is scaled.
+    pub fn new(s: &ResolvedSetup, bodies: &[SetupBody]) -> Result<Mount, Diagnostic> {
+        let scale = scale_of(s)?;
+        let scaled = scaled_bodies(bodies, scale)?;
+        let (axis, rows) = match &s.orientation {
+            Orientation::ThreeAxis { tool_axis, x_axis } => {
+                (DVec3::ZERO, rotation(tool_axis, x_axis, &scaled)?)
+            }
+            Orientation::Rotary { .. } => {
+                let (p, rows) = rotary_rotation(s, &scaled)?;
+                let x = rows.row(0);
+                (p - x * p.dot(x), rows)
+            }
+        };
+        let mirror = scale.map_or(DMat3::IDENTITY, |m| {
+            let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+            let d = DVec3::new(sign(m.x_axis.x), sign(m.y_axis.y), sign(m.z_axis.z));
+            DMat3::from_diagonal(d)
+        });
+        Ok(Mount {
+            rotary: s.kind.is_rotary(),
+            rows: rows * mirror,
+            axis,
+        })
+    }
+
+    /// Whether the machine can go from this Setup to `next` with the part
+    /// left where it is: both on the table the same way up, or both on the
+    /// same rotary axis with the same side at A = 0. From the table to the
+    /// rotary axis or back the part must be moved.
+    pub fn stays_for(&self, next: &Mount) -> bool {
+        // Picked faces and edges of a model file hold rounding errors.
+        const TURN: f64 = 1e-4;
+        const AXIS: f64 = 1e-2;
+        self.rotary == next.rotary
+            && self.rows.abs_diff_eq(next.rows, TURN)
+            && self.axis.abs_diff_eq(next.axis, AXIS)
+    }
+}
+
 impl SetupFrame {
     /// Builds the frame from the resolved Setup and its bodies (in M).
     pub fn new(s: &ResolvedSetup, bodies: Vec<SetupBody>) -> Result<SetupFrame, Diagnostic> {
@@ -182,39 +315,8 @@ impl SetupFrame {
                 format!("Setup `{}` has no bodies to machine", s.id),
             ));
         }
-        let mut sc = [1.0; 3];
-        if let Some(k) = &s.geometry.scale {
-            sc = [k[0].v, k[1].v, k[2].v];
-        }
-        if let Some(m) = s.geometry.mirror {
-            for (a, flip) in sc.iter_mut().zip(m) {
-                if flip {
-                    *a = -*a;
-                }
-            }
-        }
-        if sc.iter().any(|a| !a.is_finite() || *a == 0.0) {
-            return Err(Diagnostic::error(
-                "setup.geometry.scale",
-                format!(
-                    "Setup `{}`: every scale factor must be a non-zero number",
-                    s.id
-                ),
-            )
-            .at("geometry"));
-        }
-        // Identity scale skips the products, so unscaled frames stay bit for
-        // bit as before (no -0.0 turned into 0.0).
-        let scale = (sc != [1.0; 3]).then(|| DMat3::from_diagonal(DVec3::from(sc)));
-        let scaled = match scale {
-            None => SetupGeometry {
-                bodies: bodies.clone(),
-            },
-            Some(m) => {
-                SetupGeometry::transformed(&bodies, &Affine::from_mat3_translation(m, Vec3::ZERO))
-                    .map_err(|e| Diagnostic::error("setup.geometry.transform", e))?
-            }
-        };
+        let scale = scale_of(s)?;
+        let scaled = scaled_bodies(&bodies, scale)?;
         if s.kind.is_rotary() {
             return rotary_frame(s, &bodies, stock_body, &scaled, scale);
         }
@@ -557,33 +659,7 @@ fn rotary_frame(
     scaled: &SetupGeometry,
     scale: Option<DMat3>,
 ) -> Result<SetupFrame, Diagnostic> {
-    let Orientation::Rotary {
-        rotary_axis,
-        a_zero_toward,
-    } = &s.orientation
-    else {
-        return Err(Diagnostic::error(
-            "setup.orientation.kind",
-            format!("Setup `{}`: a rotary Setup needs a rotary_axis", s.id),
-        ));
-    };
-    let (p0, x) = axis_line(rotary_axis, scaled)?;
-    let x = x.normalize();
-    let z0 = match a_zero_toward {
-        Some(p) => direction(p, scaled)?,
-        None => DVec3::Z,
-    };
-    let z = z0 - x * z0.dot(x);
-    if z.length() < 1e-9 {
-        return Err(Diagnostic::error(
-            "setup.orientation.invalid",
-            "the A = 0 direction is parallel to the rotary axis",
-        )
-        .at("orientation"));
-    }
-    let z = z.normalize();
-    let y = z.cross(x);
-    let rot = DMat3::from_cols(x, y, z).transpose();
+    let (p0, rot) = rotary_rotation(s, scaled)?;
     let lin = scale.map_or(rot, |m| rot * m);
     // The axis line through the origin of the aligned frame.
     let t = -(rot * p0);
