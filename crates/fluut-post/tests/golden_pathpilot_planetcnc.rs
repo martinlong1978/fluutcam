@@ -345,7 +345,11 @@ fn planetcnc_names_are_never_commands() {
         j.setups[0].name = "clear".into();
         let tp = &mut j.setups[0].toolpaths[0];
         tp.name = "print,this".into();
-        tp.tool.name = "msg,that".into();
+        let number = tp.tool.number;
+        let all = j.setups.iter_mut().flat_map(|s| &mut s.toolpaths);
+        for tp in all.filter(|tp| tp.tool.number == number) {
+            tp.tool.name = "msg,that".into();
+        }
     };
     for style in Style::ALL {
         let out = run(

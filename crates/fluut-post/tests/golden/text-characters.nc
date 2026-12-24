@@ -78,7 +78,7 @@ G80
 G0 X120 Y0 Z25
 M9
 M5
-(6 mm flat)
+(Fraser O6 - 2 Schneiden)
 T1 M6
 G43 H1
 S20000 M3

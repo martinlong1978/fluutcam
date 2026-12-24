@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use trace::Event;
 
 /// The lengths in the tool table `rs274` reads, mm.
-const LENGTHS: [f64; 2] = [50.0, 75.0];
+const LENGTHS: [f64; 3] = [50.0, 75.0, 60.0];
 /// The diameter the table gives tool 1, for cutter compensation.
 const COMP_DIAMETER: f64 = 1.0;
 /// Where the work offsets are below machine zero, mm: machine Z0, where a
@@ -225,6 +225,7 @@ fn tapping(job: &mut PostJob) {
     let mut t = job.setups[0].toolpaths[1].clone();
     t.name = "Tap M6".into();
     t.tool.name = "M6 tap".into();
+    t.tool.number = 3;
     t.spindle_rpm = 450.0;
     t.tap_pitch = Some(1.0);
     t.result = Arc::new(ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap());
@@ -278,8 +279,8 @@ fn rs274(dir: &Path, program: &str) -> Result<Vec<Event>, String> {
     let tools = file(
         "tool.tbl",
         &format!(
-            "T1 P1 Z{} D{COMP_DIAMETER}\nT2 P2 Z{} D5\n",
-            LENGTHS[0], LENGTHS[1]
+            "T1 P1 Z{} D{COMP_DIAMETER}\nT2 P2 Z{} D5\nT3 P3 Z{} D6\n",
+            LENGTHS[0], LENGTHS[1], LENGTHS[2]
         ),
     );
     // G28 and G30 at machine zero; G54, G55 and G56 below it.

@@ -63,6 +63,16 @@ fn reference(store: &MemStore, id: &str, edit: impl Fn(&mut PostJob)) -> (Compil
     (cp, job)
 }
 
+/// Gives the first toolpath's tool this name, wherever the program uses it.
+fn rename_tool(job: &mut PostJob, name: &str) {
+    let number = job.setups[0].toolpaths[0].tool.number;
+    for tp in job.setups.iter_mut().flat_map(|s| &mut s.toolpaths) {
+        if tp.tool.number == number {
+            tp.tool.name = name.into();
+        }
+    }
+}
+
 /// As [`golden`], with the reference program changed by `edit`, and the
 /// warnings it must give.
 fn golden_job(
@@ -597,7 +607,7 @@ fn text_characters_replaced() {
         |j| {
             let tp = &mut j.setups[0].toolpaths[0];
             tp.name = "Kontur außen (Schlichten)".into();
-            tp.tool.name = "Fräser Ø6 – 2 Schneiden".into();
+            rename_tool(j, "Fräser Ø6 – 2 Schneiden");
         },
         &[
             WarningKind::CharactersReplaced,
