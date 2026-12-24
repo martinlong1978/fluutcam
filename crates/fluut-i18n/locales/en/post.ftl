@@ -129,7 +129,7 @@ post-reason-no-blend-tolerance = the controller reads no blend tolerance (path_c
 post-reason-feed-max = the controller's highest feed is { $max } mm/min (feed.max)
 post-reason-probe-as-prompt = the machine has a touch plate, but the post has no probing cycle (probe.g38_2), so the re-probe is a stop that asks for Z zero
 post-reason-zero-in-each-offset = set Z zero for T{ $tool } in { $offsets } before you start its file; the program does not ask for it
-post-reason-probe-other-offset = the position of the touch plate is a place in the first work offset of the program, so in another work offset the re-probe is a stop that asks for Z zero
+post-reason-probe-other-offset = the position of the touch plate is a place in the first work offset of the program, as it is set before the start, so in another work offset, or after a stop for a new work zero, the re-probe is a stop that asks for Z zero
 post-reason-park-no-height = the tool has no Z zero in the new work offset, so the program knows no height to park at
 post-reason-probe-not-homed = the machine has a touch plate, but it is not set as homed (Machines window), so the program cannot take the new tool above the clamps on its way to the plate, and the re-probe is a stop that asks for Z zero
 post-reason-probe-no-top = the machine has a touch plate, but the program cannot go to the top of the Z travel (the post has no G53, or the machine does not give its Z travel), so the re-probe is a stop that asks for Z zero
@@ -139,9 +139,9 @@ post-reason-retract-setup-not-homed = the machine is not set as homed (Machines 
 post-reason-retract-end-not-homed = the machine is not set as homed (Machines window), so the retract at the end of the program goes to the highest safe Z in work coordinates
 post-reason-park-pause-not-homed = the machine is not set as homed (Machines window), so the tool stops for the change where it is
 post-reason-park-end-not-homed = the machine is not set as homed (Machines window), so the machine does not park at the end of the program
-post-reason-retract-pause = the post has no G53 (machine_moves.g53), so the retract before the tool change goes to the highest safe Z in work coordinates
-post-reason-retract-setup = the post has no G53 (machine_moves.g53), so the retract before a Setup with another work offset goes to the highest safe Z in work coordinates
-post-reason-retract-end = the post has no G53 (machine_moves.g53), so the retract at the end of the program goes to the highest safe Z in work coordinates
+post-reason-retract-pause = the post has no G53, or the machine does not give its Z travel, so the retract before the tool change goes to the highest safe Z in work coordinates
+post-reason-retract-setup = the post has no G53, or the machine does not give its Z travel, so the retract before a Setup with another work offset goes to the highest safe Z in work coordinates
+post-reason-retract-end = the post has no G53, or the machine does not give its Z travel, so the retract at the end of the program goes to the highest safe Z in work coordinates
 post-reason-park-pause = the post has no park position (park.method = "none"), so the tool stops for the change where it is
 post-reason-park-end = the post has no park position (park.method = "none"), so the machine does not park at the end of the program
 post-reason-line-length = the line is longer than the { $max } characters the controller reads (output.max_line_length)

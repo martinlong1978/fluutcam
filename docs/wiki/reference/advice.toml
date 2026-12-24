@@ -288,6 +288,10 @@ match = "setup.part.turned"
 text = "This Setup needs the part held another way than the Setup before it: another side up, turned on the table, on another rotary axis or with another side at A = 0, or moved between the table and the rotary axis. The program does not stop for that, so it would cut the part as it lies, and posting stops. Add a Manual NC toolpath of the kind Stop at the end of the first Setup or at the start of the second, or make a program for each Setup. An optional stop does not count, and another work offset does not either."
 
 [[advice]]
+match = "setup.zero.shared_offset"
+text = "Two Setups have the same work offset, but their work zeros are at different places on the part. The controller keeps one zero for each work offset, so the second Setup would run with the zero of the first, and posting stops. Give the second Setup a work offset of its own and set both zeros before you start. Or add a Manual NC toolpath of the kind Stop between the two, and set the zero again there. An optional stop does not count."
+
+[[advice]]
 match = "setup.fixtures.change"
 text = "Two Setups that follow each other have different clamps or vises, and the program does not stop between them. Add a Manual NC stop at the end of the first Setup, or make a program for each. If all of them are on the table from the start, give them to both Setups."
 
@@ -530,6 +534,10 @@ text = "The fixtures reach up to the toolpath's clearance height or above it. Th
 [[advice]]
 match = "cam.tool.length_missing"
 text = "The tool has no overall length, so FluutCAM cannot place its holder or know how high the spindle sits when the part turns: it checks the tool tip only. Enter the overall length (from the tip to where the holder starts) in the tool library."
+
+[[advice]]
+match = "cam.tool.number_missing"
+text = "The tool has no number, or the number 0. The program names a tool to the machine by its number: on some controllers T0 is an empty spindle, and H0 applies no tool length. So posting stops, for every tool change style. Give the tool a number from 1 in the Tools window, the same as in the tool table of your machine if it has one."
 
 [[advice]]
 match = "cam.tool.number_shared"

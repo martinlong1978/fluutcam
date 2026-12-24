@@ -6,13 +6,19 @@
 //! before any of them is replaced the window lists them all and asks. It also
 //! asks about the files that an earlier, longer program left in the folder
 //! (#182).
+//!
+//! Before all that it says what the user should know of a program that may
+//! hit something: Setups with no good simulation, and the toolpaths'
+//! warnings about fixtures and the travel (#174). It forbids nothing.
 
 use super::UiState;
 use crate::dialogs::{DialogKind, Dialogs, Picked};
 use crate::jobs::{Jobs, PostRequest, Program};
 use crate::text::{tr, tr_args};
+use crate::vm::Selection;
+use crate::vm::ribbon::Stage;
 use eframe::egui;
-use fluut_core::{leftover_files, post_files};
+use fluut_core::{SetupCheck, SimState, leftover_files, post_files};
 use std::path::{Path, PathBuf};
 
 /// A program waiting for its place.
@@ -24,6 +30,8 @@ pub struct Posting {
 
 #[derive(Clone, PartialEq, Debug)]
 enum Step {
+    /// The program may hit something: say so first.
+    Check,
     /// Open the dialog once no other is showing.
     Ask,
     /// The dialog is open.
@@ -128,14 +136,34 @@ pub fn prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs
         start(jobs, state);
     }
     if let Some(program) = jobs.program.take() {
-        state.posting = Some(Posting {
-            program,
-            step: Step::Ask,
-        });
+        let clear = program.unchecked.is_empty() && program.risks.is_empty();
+        let step = if clear { Step::Ask } else { Step::Check };
+        state.posting = Some(Posting { program, step });
     }
     let Some(mut w) = state.posting.take() else {
         return;
     };
+    if w.step == Step::Check {
+        match ask_check(ctx, &w.program) {
+            Some(Checked::Post) => w.step = Step::Ask,
+            Some(Checked::Cancel) => {
+                jobs.post_cancelled();
+                return;
+            }
+            Some(Checked::Show(to, run)) => {
+                jobs.post_cancelled();
+                if let Selection::Setup(id) = &to {
+                    state.stage = Stage::Simulate;
+                    if run {
+                        jobs.simulate(id);
+                    }
+                }
+                state.selection = to;
+                return;
+            }
+            None => {}
+        }
+    }
     if let Step::Confirm(places) = &w.step {
         match ask_replace(ctx, places) {
             Some(Answer::Write { delete }) => {
@@ -176,6 +204,100 @@ pub fn prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs
         _ => {}
     }
     state.posting = Some(w);
+}
+
+enum Checked {
+    Post,
+    Cancel,
+    /// Go to a Setup in the Simulate stage, or to a toolpath; `true` starts
+    /// the simulation of the Setup.
+    Show(Selection, bool),
+}
+
+/// What the simulation says of a Setup, and the text of the button to it.
+fn sim_line(c: &SetupCheck) -> (String, &'static str) {
+    let text = |key| tr_args(key, &[("setup", &c.name)]);
+    match c.state {
+        SimState::Never => (text("post-check-never"), "post-check-simulate"),
+        SimState::OutOfDate => (text("post-check-old"), "post-check-simulate"),
+        SimState::Done { errors, .. } => (
+            tr_args(
+                "post-check-errors",
+                &[("setup", &c.name), ("count", &errors.to_string())],
+            ),
+            "post-check-show",
+        ),
+    }
+}
+
+/// Setups that are not simulated, are out of date or have errors, and the
+/// warnings about what the machine may hit, each with a button to it. Esc
+/// cancels.
+fn ask_check(ctx: &egui::Context, p: &Program) -> Option<Checked> {
+    let mut answer = None;
+    let row = |ui: &mut egui::Ui, id: usize, text: &str, button: &str| {
+        ui.push_id(id, |ui| {
+            ui.horizontal_top(|ui| {
+                let go = ui.button(tr(button)).clicked();
+                let text = egui::RichText::new(text).color(ui.visuals().warn_fg_color);
+                ui.add(egui::Label::new(text).wrap());
+                go
+            })
+            .inner
+        })
+        .inner
+    };
+    egui::Modal::new(egui::Id::new("CheckProgramModal")).show(ctx, |ui| {
+        ui.set_max_width(560.0);
+        ui.heading(tr("post-check-title"));
+        egui::ScrollArea::vertical()
+            .max_height(320.0)
+            .show(ui, |ui| {
+                if !p.unchecked.is_empty() {
+                    ui.label(tr("post-check-sims"));
+                }
+                for (i, c) in p.unchecked.iter().enumerate() {
+                    let (text, button) = sim_line(c);
+                    if row(ui, i, &text, button) {
+                        let run = button == "post-check-simulate";
+                        answer = Some(Checked::Show(Selection::Setup(c.setup.clone()), run));
+                    }
+                }
+                if !p.risks.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(tr("post-check-risks"));
+                }
+                for (i, d) in p.risks.iter().enumerate() {
+                    let place = d.place(&p.project);
+                    let text = place.map_or_else(
+                        || d.message.clone(),
+                        |place| format!("{place}: {}", d.message),
+                    );
+                    if row(ui, p.unchecked.len() + i, &text, "post-check-show")
+                        && let Some(t) = &d.toolpath
+                    {
+                        answer = Some(Checked::Show(Selection::Toolpath(t.clone()), false));
+                    }
+                }
+            });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("post-check-post")).clicked() {
+                answer = Some(Checked::Post);
+            }
+            let cancel = ui.button(tr("unsaved-cancel"));
+            if ctx.memory(|m| m.focused().is_none()) {
+                cancel.request_focus();
+            }
+            if cancel.clicked() {
+                answer = Some(Checked::Cancel);
+            }
+        });
+    });
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        answer = Some(Checked::Cancel);
+    }
+    answer
 }
 
 #[derive(Copy, Clone)]

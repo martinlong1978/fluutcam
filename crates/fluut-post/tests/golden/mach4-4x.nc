@@ -114,9 +114,9 @@ G1 X20 F1500
 G4 P2.000
 G0 X20 Y20 Z25
 M0
+G53 G0 Z0
 (Setup: Side)
 G55
-G53 G0 Z0
 G0 A90
 S20000 M3
 (Toolpath: Side pocket)
@@ -127,9 +127,9 @@ G1 Z-1 F400
 G1 X15 F1500
 G1 Y10
 G0 Z25
+G53 G0 Z0
 (Setup: Wrap)
 G56
-G0 Z30
 M9
 (Toolpath: Wrap)
 G0 X0 Y0 A0

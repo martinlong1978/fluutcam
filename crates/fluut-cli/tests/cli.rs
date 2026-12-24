@@ -2510,3 +2510,14 @@ fn a_post_writes_arcs_in_the_r_form_split_at_its_limit() {
         );
     }
 }
+
+/// A post from the command line has no simulation, and says so (#174).
+#[test]
+fn a_post_says_that_it_does_not_simulate() {
+    let (_, err) = holes_homed("post-no-sim", "style = 'pause'", "fluut/linuxcnc", true);
+    assert!(
+        err.contains("note: `fluut post` does not simulate"),
+        "{err}"
+    );
+    assert!(err.contains("in the Setup \"Top\"\n"), "{err}");
+}

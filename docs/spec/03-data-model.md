@@ -501,6 +501,7 @@ change do not count. What turns with A must miss what stands on the table (D11 Â
 | `setup.fixtures.overlap` | warning | a fixture on the table is more than 0.1 mm inside the Setup's own stock at the index angle |
 | `setup.fixtures.change` | warning | the clamps and vises of two Setups that follow each other differ, with no stop between them |
 | `setup.part.turned` | warning, error in a post | two Setups that follow each other in a program hold the part in different ways (the directions at A = 0, mirroring, the axis line, or the table against a rotary axis), with no stop between their moves (#168) |
+| `setup.zero.shared_offset` | warning, error in a post | a Setup has the work offset of an earlier Setup of the program and another work zero (more than 0.01 mm apart in the model), with no stop since the last cut in that offset (#194) |
 | `setup.fixtures.left` | warning | a toolpath meets a fixture of an earlier Setup, with no stop since then |
 
 **Simulation.** `Session::simulate` checks the tool against the fixtures, reporting `sim.fixture` (an

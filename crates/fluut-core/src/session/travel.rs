@@ -403,29 +403,27 @@ impl Session {
         // `[ZH]`: the highest safe Z of the program (spec 05 §5.6), where a
         // post without `G53` retracts to and a probing cycle comes back to.
         let over_top = approaches.contains(&Some(Approach::Top));
-        // The retract before the program asks for Z zero in another work
-        // offset (#180).
-        let asks = matches!(
-            changer.style,
-            ToolChangeStyle::Pause | ToolChangeStyle::M6TouchOff
-        ) && used
+        // The retract before the program goes on in another work offset
+        // (#180, #195).
+        let other_offset = used
             .windows(2)
             .any(|w| w[0].1.1.work_offset != w[1].1.1.work_offset);
-        let home = (plate.is_some() || (post.no_g53 && (parks || over_top || asks))).then(|| {
-            used.iter()
-                .flat_map(|(si, (s, _))| {
-                    let safe = s.toolpaths.iter().filter(cutting).filter_map(|t| {
-                        let r = self.result(&t.id)?;
-                        r.segments().find_map(Segment::start).map(|a| a.xyz.z())
-                    });
-                    let over = match approaches.get(*si).copied().flatten() {
-                        Some(Approach::Over(z)) => Some(z),
-                        _ => None,
-                    };
-                    safe.chain(over)
-                })
-                .fold(0.0_f64, f64::max)
-        });
+        let home =
+            (plate.is_some() || (post.no_g53 && (parks || over_top || other_offset))).then(|| {
+                used.iter()
+                    .flat_map(|(si, (s, _))| {
+                        let safe = s.toolpaths.iter().filter(cutting).filter_map(|t| {
+                            let r = self.result(&t.id)?;
+                            r.segments().find_map(Segment::start).map(|a| a.xyz.z())
+                        });
+                        let over = match approaches.get(*si).copied().flatten() {
+                            Some(Approach::Over(z)) => Some(z),
+                            _ => None,
+                        };
+                        safe.chain(over)
+                    })
+                    .fold(0.0_f64, f64::max)
+            });
         let length = |tool: &str| self.tools.get(tool).and_then(|t| t.gauge_length());
         let tool_name = |tool: &str| {
             self.tools

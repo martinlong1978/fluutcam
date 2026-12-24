@@ -310,3 +310,160 @@ fn each_file_says_which_one_it_is() {
     let out = post(&j, &builtin("fluut/grbl", "")).unwrap();
     assert!(!out.files[0].contains("(File "));
 }
+
+/// The moves of the ways to another work offset that are not straight up,
+/// across or straight down, in this order. The tool rises before the offset
+/// changes, unless a stop or a tool change came last; after one of those it
+/// rises first.
+fn slopes(text: &str) -> Vec<String> {
+    #[derive(PartialEq, Clone, Copy, Debug)]
+    enum At {
+        Cut,
+        Up,
+        Across,
+    }
+    let mut at = At::Up;
+    let mut offset = "";
+    let mut bad = Vec::new();
+    let mut lost = true;
+    for l in text.lines().filter(|l| !l.starts_with('(')) {
+        let code = l.split('(').next().unwrap().trim();
+        if ["G54", "G55"].contains(&code) {
+            if !offset.is_empty() && offset != code && at != At::Up && !lost {
+                bad.push(format!("`{l}` with the tool down"));
+            }
+            offset = code;
+            continue;
+        }
+        let word = |c: &str| code.split_whitespace().any(|w| w.starts_with(c));
+        if ["M0", "M6"]
+            .iter()
+            .any(|m| code.split_whitespace().any(|w| w == *m))
+        {
+            (at, lost) = (At::Cut, true);
+            continue;
+        }
+        let (across, z) = (word("X") || word("Y") || word("A"), word("Z"));
+        if !across && !z {
+            continue;
+        }
+        let rapid = code.starts_with("G0") || code.contains("G53") || code.contains("G43");
+        match at {
+            _ if lost && across => bad.push(format!("`{l}` goes across first")),
+            At::Up | At::Across if across && z => bad.push(format!("`{l}` is a slope")),
+            _ => {}
+        }
+        lost = false;
+        at = match (across, at) {
+            (false, At::Cut | At::Up) if rapid => At::Up,
+            (true, At::Up) => At::Across,
+            _ => At::Cut,
+        };
+    }
+    bad
+}
+
+/// Another work offset is reached up, across and down, also where no Setup
+/// has fixtures (#195): FluutCAM does not know how far apart the zeros are,
+/// nor what lies between.
+#[test]
+fn the_way_to_another_work_offset_is_never_a_slope() {
+    let mut seen = 0;
+    for id in [
+        "fluut/linuxcnc",
+        "fluut/grbl",
+        "fluut/grblhal",
+        "fluut/gcode",
+    ] {
+        for style in Style::ALL {
+            for homed in [true, false] {
+                for second in [1, 2] {
+                    let mut far = toolpath("B", second, pocket());
+                    far.safe_z = START;
+                    let mut j = job(vec![toolpath("A", 1, pocket())]);
+                    j.machine.tool_change = style;
+                    j.machine.homed = homed;
+                    j.machine.z_top = Some(0.0);
+                    j.setups.push(SetupJob {
+                        name: "Other".into(),
+                        work_offset: "G55".into(),
+                        approach: None,
+                        toolpaths: vec![far],
+                        ..SetupJob::default()
+                    });
+                    let Ok(out) = post(&j, &builtin(id, "")) else {
+                        continue; // a style the post has not
+                    };
+                    let what = format!("{id} {style:?} homed {homed} T{second}");
+                    for f in &out.files {
+                        let bad = slopes(f);
+                        assert!(bad.is_empty(), "{what}: {bad:?}\n{f}");
+                    }
+                    let told = out
+                        .warnings
+                        .iter()
+                        .any(|w| w.kind == WarningKind::RetractsInWorkCoordinates);
+                    assert_eq!(told, !homed, "{what}: {:?}", out.warnings);
+                    seen += 1;
+                    // The same offset again needs no retract.
+                    j.setups[1].work_offset = "G54".into();
+                    let f = post(&j, &builtin(id, "")).unwrap().files.concat();
+                    let after = f.split("G54").nth(2).unwrap();
+                    assert!(second == 2 || !after.contains("G53"), "{what}:\n{f}");
+                }
+            }
+        }
+    }
+    assert!(seen >= 40, "{seen}");
+}
+
+/// An indexed Setup turns the part after the rise and before the way across,
+/// at the higher of its turn height and the height of the rise.
+#[test]
+fn a_turn_in_another_work_offset_comes_after_the_rise() {
+    for homed in [true, false] {
+        let mut j = job(vec![toolpath("A", 1, pocket())]);
+        j.machine.tool_change = Style::M6ToolTable;
+        j.machine.homed = homed;
+        j.machine.z_top = Some(0.0);
+        j.machine.has_rotary = true;
+        j.setups[0].toolpaths[0].safe_z = 40.0;
+        j.setups.push(SetupJob {
+            kind: SetupKind::Indexed,
+            work_offset: "G55".into(),
+            index_a: Some(90.0),
+            turn_z: Some(30.0),
+            toolpaths: vec![toolpath("B", 1, pocket())],
+            ..SetupJob::default()
+        });
+        let f = &post(&j, &builtin("fluut/linuxcnc-4x", "")).unwrap().files[0];
+        let bad = slopes(f);
+        assert!(bad.is_empty(), "{bad:?}\n{f}");
+        assert!(!f.contains("Z30"), "no way down before the turn:\n{f}");
+    }
+}
+
+/// After a Setup that only says something the tool is still up. Its Z in the
+/// offset of that Setup is not known, so it does not move there.
+#[test]
+fn a_setup_without_moves_needs_no_second_rise() {
+    let note = one_pass(vec![Segment::Marker {
+        kind: MarkerKind::Comment("Look".into()),
+    }]);
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.machine.tool_change = Style::M6ToolTable;
+    j.machine.homed = false;
+    for (offset, tp) in [("G55", note), ("G56", pocket())] {
+        j.setups.push(SetupJob {
+            work_offset: offset.into(),
+            toolpaths: vec![toolpath("B", 1, tp)],
+            ..SetupJob::default()
+        });
+    }
+    let f = &post(&j, &builtin("fluut/linuxcnc", "")).unwrap().files[0];
+    let between = f.split("G55").nth(1).unwrap().split("G56").next().unwrap();
+    assert!(!between.contains("G0"), "{f}");
+    let after = f.split("G56").nth(1).unwrap();
+    let first = after.lines().find(|l| l.starts_with("G0")).unwrap();
+    assert!(!first.contains('Z') && first.contains('X'), "{f}");
+}

@@ -309,8 +309,7 @@ fn a_post_in_the_project_posts_folder_is_found_and_chosen_without_restarting() {
     h.run_steps(2);
     let out = d.join("chosen");
     scripted(&mut h).answer(DialogKind::PostOutput, out);
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     let asked = scripted(&mut h).asked().last().cloned().unwrap();
     assert_eq!(asked.kind, DialogKind::PostOutput);
     assert_eq!(asked.name, "block.gcode");

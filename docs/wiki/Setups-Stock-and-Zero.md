@@ -93,6 +93,8 @@ The work zero is the point where the machine's X, Y and Z are zero. You set the 
 
 In the window, dragging the work zero handle also snaps to the model's vertices and to the centres of its arcs and circles (a 3-axis Setup writes `point` with that place; a rotary or indexed Setup writes the X along the axis, since its zero stays on the axis). Meshes (STL) have no such points: every triangle corner would be one.
 
+**One work offset, one zero.** Two Setups of one program with the same work offset must have their work zero at the same place on the part, or a **Manual NC** stop between them where you set the zero again. Else posting stops with `setup.zero.shared_offset`, and the first toolpath of the second Setup has the same text as a warning ([Post G-code](Post-G-code#from-one-setup-to-the-next)).
+
 Rotary and indexed zeros always lie on the rotary axis in Y and Z. Putting the zero there means every rotary and indexed Setup on the same fixture can share one work offset: indexing never moves the zero.
 
 ## Clearance
