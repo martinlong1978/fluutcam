@@ -607,6 +607,19 @@ impl<'a> SurfaceQuery<'a> {
         best
     }
 
+    /// Whether cutter `c`, not grown by the stock to leave, touches anything
+    /// with its axis through `(x, y)` and its tip at `tip` or higher.
+    pub(crate) fn any_above(&self, c: &Cutter, x: f64, y: f64, tip: f64) -> bool {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+        let opts = DropOptions {
+            floor: tip,
+            ceiling: tip,
+            ..self.opts
+        };
+        let mut st = SolveStats::default();
+        (self.bodies.iter()).any(|b| drop(&b.q, c, x, y, &opts, &mut st).is_some())
+    }
+
     /// As [`SurfaceQuery::link_bound`], for a flat cutter of radius `r`
     /// without the stock to leave: an upper bound of the bodies' height
     /// within `r` of the XY move from `a` to `b`. −∞ if nothing is near.

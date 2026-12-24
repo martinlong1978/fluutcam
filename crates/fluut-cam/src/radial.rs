@@ -9,6 +9,7 @@
 //! at (x, θ) is therefore the vertical S2 drop at (x, 0) on the bodies
 //! turned by θ. Turned query geometries are built once per angle and kept.
 
+use crate::between::{Look, Reach};
 use crate::blind::QueryError;
 use crate::cutter::Cutter;
 use crate::geometry::SetupGeometry;
@@ -232,6 +233,7 @@ impl<'a> Radial<'a> {
             radial: self,
             steps,
             qs: std::collections::BTreeMap::new(),
+            other: None,
         }
     }
 
@@ -241,6 +243,17 @@ impl<'a> Radial<'a> {
 
     pub fn is_empty(&self) -> bool {
         self.qs.is_empty()
+    }
+
+    /// The query of angle `k`.
+    pub(crate) fn query(&self, k: usize) -> &SurfaceQuery<'a> {
+        &self.qs[k % self.qs.len()]
+    }
+
+    /// The radius of the part by X. The angles must be equal steps over a
+    /// turn.
+    pub(crate) fn reach(&self) -> Reach {
+        Reach::new(&self.qs)
     }
 
     /// The CL radius (tool tip) at `x` on angle `k`, with the stock to
@@ -258,6 +271,8 @@ pub struct FineDrops<'r, 'a> {
     /// By fine angle index (`FINE` per grid step); `None` where the base
     /// is missing.
     qs: std::collections::BTreeMap<usize, Option<SurfaceQuery<'static>>>,
+    /// The last query off the fine angles, by the angle's bits.
+    other: Option<(u64, Option<SurfaceQuery<'static>>)>,
 }
 
 impl FineDrops<'_, '_> {
@@ -266,10 +281,18 @@ impl FineDrops<'_, '_> {
         self.qs.len()
     }
 
-    /// The CL radius at `x` and A = `deg` degrees: on a grid angle, the
-    /// grid's query; on a fine angle, its kept query; elsewhere, a query
-    /// built for this drop alone. `None` when nothing is under the tool.
+    /// The CL radius at `x` and A = `deg` degrees ([`Look::at`]). `None`
+    /// when nothing is under the tool.
     pub fn drop(&mut self, deg: f64, x: f64) -> Option<f64> {
+        self.at(deg)?.drop(x, 0.0).map(|h| h.tip)
+    }
+}
+
+impl Look for FineDrops<'_, '_> {
+    /// On a grid angle, the grid's query; on a fine angle, its kept query;
+    /// elsewhere, a query built for this angle, kept until the next such
+    /// one. `None` without a base.
+    fn at(&mut self, deg: f64) -> Option<&SurfaceQuery<'_>> {
         let r = self.radial;
         let n = r.qs.len();
         let steps = (n * FINE) as f64;
@@ -282,12 +305,15 @@ impl FineDrops<'_, '_> {
             }
         };
         if (f - i).abs() > 1e-6 {
-            check();
-            return r.drop_at(deg.to_radians(), x);
+            if self.other.as_ref().is_none_or(|o| o.0 != deg.to_bits()) {
+                check();
+                self.other = Some((deg.to_bits(), r.query_at(deg.to_radians())));
+            }
+            return self.other.as_ref()?.1.as_ref();
         }
         let i = (i as usize) % (n * FINE);
         if i.is_multiple_of(FINE) {
-            return r.drop(i / FINE, x);
+            return Some(&r.qs[i / FINE]);
         }
         self.qs
             .entry(i)
@@ -295,9 +321,7 @@ impl FineDrops<'_, '_> {
                 check();
                 r.query_at(TAU * i as f64 / steps)
             })
-            .as_ref()?
-            .drop(x, 0.0)
-            .map(|h| h.tip)
+            .as_ref()
     }
 }
 
