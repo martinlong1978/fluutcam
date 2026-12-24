@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! An island that touches the outline or another island (#162) stops the
+//! An island that touches the outline or another island (#209) stops the
 //! toolpath with an error. It is never cut away silently.
 
 mod support;

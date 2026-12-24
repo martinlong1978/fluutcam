@@ -474,7 +474,7 @@ fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, 
 }
 
 /// Whether loop `l` is inside loop `o`, of loops that do not cross. They can
-/// touch, so the point of `l` that decides is one that is off `o` (#162).
+/// touch, so the point of `l` that decides is one that is off `o` (#209).
 fn is_inside(l: &Loop2, o: &Loop2) -> bool {
     /// A point this far off the other loop decides at once.
     const CLEAR: f64 = 0.1;

@@ -381,7 +381,7 @@ pub fn crossing(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
 
 /// An error if an island touches the outline around it or another island. The
 /// offsets of such a region can leave the island out, so the tool would cut it
-/// (#162). Outlines beside each other may touch.
+/// (#209). Outlines beside each other may touch.
 fn touching(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
     let closed: Vec<(&Chain, Loop2)> = (chains.iter())
         .filter(|c| c.path.closed)

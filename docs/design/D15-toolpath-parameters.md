@@ -231,7 +231,7 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | `cam.geometry.chains_cross` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, cross each other by more than half of `machining_tolerance`; the message names the places (#159) |
 | `cam.geometry.chains_double` | W | a picked chain, or one of a boundary, runs within half of `machining_tolerance` of another one all along, whichever way it runs and wherever it starts, and is left out; the message says how many and where the first starts (#207) |
 | `cam.geometry.chains_near` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, are no more than 0.1 mm apart all along but are not copies (#207) |
-| `cam.geometry.chains_touch` | E | an island in the curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or in a boundary, touches the outline around it or another island; the offsets of such a region can leave it out (#162) |
+| `cam.geometry.chains_touch` | E | an island in the curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or in a boundary, touches the outline around it or another island; the offsets of such a region can leave it out (#209) |
 | `cam.geometry.drawing_incomplete` | W | the toolpath, or its boundary, picks single curves of a drawing file that has curves which could not be read, on any layer; the message names the layers (#206) |
 
 ### 2.4 Heights group — `heights`
