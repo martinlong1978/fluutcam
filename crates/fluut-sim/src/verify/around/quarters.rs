@@ -15,7 +15,7 @@
 //! The views see the whole floor of a slot that faces one of them
 //! squarely, beside its walls too, where no line from the axis reaches.
 
-use super::{Maker, RING, SAGITTA, TurnedPart, radius};
+use super::{Maker, RING, SAGITTA, TurnedPart, maker, radius};
 use crate::dexel::TriDexel;
 use crate::run::{Check, Finding, Simulation};
 use crate::sim::ray_range;
@@ -194,7 +194,7 @@ fn attribute(
         .iter()
         .zip(&makers)
         .filter_map(|(x, m)| {
-            let c = sim.chords.get(m.chord() as usize)?;
+            let c = maker(&sim.chords, m.chord())?;
             let p = DVec3::new(
                 o.x + (x.i as f64 + 0.5) * res,
                 o.y + (x.j as f64 + 0.5) * res,

@@ -39,7 +39,7 @@
 pub mod faces;
 pub(crate) mod quarters;
 
-use super::{Part, RING, Rest, SAGITTA};
+use super::{Part, RING, Rest, SAGITTA, maker};
 use crate::dexel::{Spans, TriDexel};
 use crate::mesh::{GOUGE, OFF, REST, WITHIN, crossing};
 use crate::run::{Check, Finding, Simulation};
@@ -669,7 +669,7 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], n: usize, limit: f64) -> Vec<Fi
         .iter()
         .zip(&makers)
         .filter_map(|(g, m)| {
-            let c = sim.chords.get(m.chord() as usize)?;
+            let c = maker(&sim.chords, m.chord())?;
             let (sn, cs) = libm::sincos(g.a as f64 * step);
             Some(Finding {
                 check: Check::Gouge,

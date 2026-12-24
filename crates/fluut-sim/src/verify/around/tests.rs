@@ -28,3 +28,9 @@ fn a_cut_down_to_the_stock_comes_after_one_below_the_part() {
     m.offer(1, &[(-11.0, -5.0)], BELOW, TOP);
     assert_eq!(m.chord(), 1);
 }
+
+#[test]
+fn a_gouge_that_no_chord_is_found_for_still_has_a_name() {
+    assert_eq!(maker(&[7, 8, 9], 1), Some(&8));
+    assert_eq!(maker(&[7, 8, 9], Maker::NONE.chord()), Some(&9));
+}
