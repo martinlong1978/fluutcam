@@ -5,9 +5,11 @@
 
 use super::contour::places;
 use super::contour_2d::selection_z;
-use crate::chain::chain_pieces;
+use super::depths::{Level, Pocket, in_order, pockets};
+use crate::chain::{chain_pieces, crossing};
 use crate::drive::{areas, curve_pieces, floor_regions, nest};
-use crate::layout::{layout_even, layout_fixed, levels};
+use crate::gouge::{self, Own};
+use crate::layout::{layout_even, layout_fixed};
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
@@ -18,7 +20,7 @@ use fluut_geom::{Point2, Vec2};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::resolve::{
-    BoundarySide, Containment, CutDirection, OffsetOrder, Order, PassLayout, Pattern,
+    BoundarySide, Containment, CutDirection, OffsetOrder, PassLayout, Pattern,
     Pocket2d as Pocket2dParams, resolve,
 };
 use fluut_path::ToolpathResult;
@@ -83,6 +85,7 @@ impl ToolpathType for Pocket2d {
             return Err(CamError::Unavailable("not a pocket_2d toolpath".into()));
         };
         let mut errors = Vec::new();
+        errors.extend(crossing(&chains, 0.5 * tol));
         for ch in &chains {
             if !ch.path.closed {
                 errors.push(Diagnostic::error(
@@ -115,6 +118,7 @@ impl ToolpathType for Pocket2d {
                     .at("geometry.boundary.curves"),
                 );
             }
+            errors.extend(crossing(&bc, 0.5 * tol).map(|d| d.at("geometry.boundary.curves")));
             boundary = Some(nest(
                 bc.iter()
                     .filter(|c| c.path.closed)
@@ -126,26 +130,36 @@ impl ToolpathType for Pocket2d {
             diags.extend(errors);
             return Err(fail(diags));
         }
-        let mut clear = nest(chains.iter().map(|c| c.ccw_loop()).collect());
-        for (f, _) in floors {
-            clear = if clear.is_empty() { f } else { clear.union(&f) };
-        }
+        let pockets = pockets(input, p, h.top, &chains, floors, tol).map_err(|d| {
+            diags.push(d);
+            fail(std::mem::take(&mut diags))
+        })?;
         let r = input.tool.radius();
         let d = input.tool.diameter;
         let stl = p.passes.stock_to_leave;
-        let mut centre = clear.offset(-(r + stl));
-        if let (Some(b), Some(bp)) = (&boundary, &p.geometry.boundary) {
+        // The tool-centre region of each step of each pocket.
+        let centre_of = |clear: &Region2| {
+            let centre = clear.offset(-(r + stl));
+            let (Some(b), Some(bp)) = (&boundary, &p.geometry.boundary) else {
+                return centre;
+            };
             let grow = match bp.containment {
                 Containment::Inside => -r,
                 Containment::Centre => 0.0,
                 Containment::Outside => r,
             };
-            centre = match bp.side {
+            match bp.side {
                 BoundarySide::Inside => centre.intersect(&b.offset(grow)),
                 BoundarySide::Outside => centre.subtract(&b.offset(-grow)),
-            };
-        }
-        for a in areas(&clear) {
+            }
+        };
+        let steps_of = |k: &Pocket| k.steps.iter().map(|(_, c)| centre_of(c)).collect();
+        let centres: Vec<Vec<Region2>> = pockets.iter().map(steps_of).collect();
+        for a in pockets
+            .iter()
+            .flat_map(|k| &k.steps)
+            .flat_map(|s| areas(&s.1))
+        {
             if a.offset(-(r + stl)).is_empty() {
                 diags.push(Diagnostic::warning(
                     "cam.pocket_2d.region.unreachable",
@@ -154,8 +168,11 @@ impl ToolpathType for Pocket2d {
             }
         }
         let stepover = pk.stepover.unwrap_or(0.4 * d);
-        let bottom = h.bottom + p.passes.stock_to_leave_axial;
-        let zs = levels(h.top, bottom, pk.step_down, None);
+        let leave = p.passes.stock_to_leave_axial;
+        let lays: Vec<Vec<Level>> = pockets
+            .iter()
+            .map(|k| k.levels(h.top, leave, pk.step_down))
+            .collect();
         let climb = pk.direction == CutDirection::Climb;
         let turn = if climb { Turn::Left } else { Turn::Right };
         let area_paths =
@@ -163,55 +180,59 @@ impl ToolpathType for Pocket2d {
         // With rest machining each level clears only the tool-centre
         // positions within R of the stock left between it and the level
         // above (D15 §4); levels that meet the same stock share passes.
-        let windows = match (p.geometry.rest_previous, input.in_process) {
-            (true, Some(st)) => {
-                let tol = st.rest_tolerance(tol);
-                let from: Vec<f64> = zs.iter().map(|&z| rest_level(z, tol)).collect();
-                Some(
-                    st.windows(&from)
-                        .iter()
-                        .map(|w| rest_material(w, &clear, tol))
-                        .collect::<Vec<_>>(),
-                )
-            }
-            _ => None,
+        let rest = (input.in_process).filter(|_| p.geometry.rest_previous);
+        let windows = |k: &Pocket, lay: &[Level]| -> Option<Vec<Region2>> {
+            let st = rest?;
+            let tol = st.rest_tolerance(tol);
+            let from: Vec<f64> = lay.iter().map(|l| rest_level(l.z, tol)).collect();
+            Some(
+                (st.windows(&from).iter().zip(lay))
+                    .map(|(w, l)| rest_material(w, &k.steps[l.step].1, tol))
+                    .collect(),
+            )
         };
         let mut safe: Vec<Region2> = Vec::new();
-        // Per level: indices into `safe` and the passes of each area.
-        let mut plans: Vec<LevelPlan> = Vec::new();
-        let mut seen: Vec<(Option<Region2>, LevelPlan)> = Vec::new();
-        // Steps: the levels, then the linking.
-        let steps = input.steps(zs.len() as u64 + 1);
-        for li in 0..zs.len() {
-            steps.tick();
-            let w = windows.as_ref().map(|w| w[li].clone());
-            if let Some((_, plan)) = seen.iter().find(|(k, _)| *k == w) {
-                plans.push(plan.clone());
-                continue;
+        // Per pocket and level: indices into `safe` and the passes of each
+        // area.
+        let mut plans: Vec<Vec<LevelPlan>> = Vec::new();
+        // Steps: the levels, the linking, then the check of the cuts.
+        let steps = input.steps(lays.iter().map(Vec::len).sum::<usize>() as u64 + 1 + gouge::STEPS);
+        for ((k, lay), centres) in pockets.iter().zip(&lays).zip(&centres) {
+            let windows = windows(k, lay);
+            let mut own: Vec<LevelPlan> = Vec::new();
+            let mut seen: Vec<(usize, Option<Region2>, LevelPlan)> = Vec::new();
+            for (li, l) in lay.iter().enumerate() {
+                steps.tick();
+                let w = windows.as_ref().map(|w| w[li].clone());
+                if let Some((.., plan)) = seen.iter().find(|(s, k, _)| *s == l.step && *k == w) {
+                    own.push(plan.clone());
+                    continue;
+                }
+                let centre = &centres[l.step];
+                let parts = match &w {
+                    None => areas(centre),
+                    Some(w) => areas(&centre.intersect(&w.offset(r)))
+                        .into_iter()
+                        .filter(|a| a.area() > tol * tol)
+                        .collect(),
+                };
+                let plan: LevelPlan = parts
+                    .iter()
+                    .map(|a| {
+                        safe.push(a.clone());
+                        (safe.len() - 1, area_paths(a))
+                    })
+                    .collect();
+                seen.push((l.step, w, plan.clone()));
+                own.push(plan);
             }
-            let parts = match &w {
-                None => areas(&centre),
-                Some(w) => areas(&centre.intersect(&w.offset(r)))
-                    .into_iter()
-                    .filter(|a| a.area() > tol * tol)
-                    .collect(),
-            };
-            let plan: LevelPlan = parts
-                .iter()
-                .map(|a| {
-                    safe.push(a.clone());
-                    (safe.len() - 1, area_paths(a))
-                })
-                .collect();
-            seen.push((w, plan.clone()));
-            plans.push(plan);
+            plans.push(own);
         }
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
-        let mut emit = |li: usize, ai: usize, cuts: &mut Vec<Cut>| {
-            let z = zs[li];
-            let ramp_from = if li == 0 { h.top } else { zs[li - 1] };
-            let (si, paths) = &plans[li][ai];
+        let mut emit = |[ki, li, ai]: [usize; 3], cuts: &mut Vec<Cut>| {
+            let Level { z, from, .. } = lays[ki][li];
+            let (si, paths) = &plans[ki][li][ai];
             for path in paths {
                 let mut path = path.clone();
                 if path.closed
@@ -222,28 +243,16 @@ impl ToolpathType for Pocket2d {
                 prev_end = Some(path.end());
                 cuts.push(Cut {
                     area: Some(*si),
-                    ..Cut::flat(path, z, turn, ramp_from)
+                    ..Cut::flat(path, z, turn, from)
                 });
             }
         };
-        // Areas change from level to level with rest machining, so
-        // `by_area` keeps them only without it.
-        match p.linking.order {
-            Order::ByArea if windows.is_none() => {
-                for ai in 0..plans.first().map_or(0, Vec::len) {
-                    for li in 0..zs.len() {
-                        emit(li, ai, &mut cuts);
-                    }
-                }
-            }
-            _ => {
-                let counts: Vec<usize> = plans.iter().map(Vec::len).collect();
-                for (li, n) in counts.into_iter().enumerate() {
-                    for ai in 0..n {
-                        emit(li, ai, &mut cuts);
-                    }
-                }
-            }
+        let counts: Vec<Vec<usize>> = plans
+            .iter()
+            .map(|k| k.iter().map(Vec::len).collect())
+            .collect();
+        for at in in_order(&lays, &counts, p.linking.order, rest.is_some()) {
+            emit(at, &mut cuts);
         }
         let cx = LinkCx {
             heights: h,
@@ -265,6 +274,11 @@ impl ToolpathType for Pocket2d {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

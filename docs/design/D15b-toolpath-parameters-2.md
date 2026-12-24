@@ -99,6 +99,14 @@ cylindrical hole of the Setup's bodies whose axis is parallel to the tool axis a
 is in [`min`, `max`] (D09 §3.1). Either key may be absent (no limit on that side).
 `param.geometry.drive.empty` is not raised when `hole_diameter` is set.
 
+**What counts as a hole (#173, #184).** The cylindrical faces of one cylinder must together go
+round by more than half a turn: a rounded corner of a pocket is no hole. The tool must get into
+the hole from above. Only the part counts, not the stock, and only what is above the bottom of
+the cut: a counterbore, a wider pocket above and a through hole are fine. The diameter range
+leaves out corners without a message, and blocked holes with a warning; of a hole that is
+closed further down `drill` keeps the open upper part. A face picked by hand is an error in both
+cases. A circle of a drawing may be drilled into solid material and is not checked.
+
 ### 1.6 Per-feature heights (`drill`, `bore`)
 
 For `drill` and `bore` the `selection` reference resolves per hole: `top` is the top of that
@@ -560,6 +568,9 @@ heights (per hole, §1.6); `machining_tolerance`, `output_arcs`, `stock_to_leave
 | `cam.bore.core_left` | W | hole helix radius > R: a core is left in the centre (clear it first) |
 | `cam.bore.axis` | E | a cylinder axis is not parallel to the tool axis |
 | `cam.bore.not_circle` | E | a drive curve is not a full circle |
+| `cam.bore.corner` | E | a picked round face goes round by half a turn or less: a corner, not a hole or a boss (#184) |
+| `cam.bore.blocked` | E | the part is in the way of the tool in a picked hole: closed or narrower above, or something stands in it (#173) |
+| `cam.bore.left_out` | W | a hole of the diameter range is left out for the same reason; the message names the place |
 | `param.bore.finishing_stepover.max` | E | `finishing_stepover` > tool diameter |
 | `param.bore.helix.post` | W | the resolved post has no helix support; helices are linearized |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
@@ -651,6 +662,9 @@ is its initial plane.
 | `cam.drill.diameter_mismatch` | W | a hole's diameter differs from the tool diameter by more than 5 % (not for `spot`) (D09 §3.1) |
 | `cam.drill.axis` | W | a hole is not parallel to the tool axis; it is skipped |
 | `cam.drill.not_circle` | E | a drive curve is not a full circle |
+| `cam.drill.corner` | E | a picked round face goes round by half a turn or less: a corner, not a hole (#184) |
+| `cam.drill.blocked` | E | the part is in the way of the tool in a picked hole: closed or narrower above, or something stands in it (#173) |
+| `cam.drill.left_out` | W | a hole of the diameter range is left out for the same reason; the message names the place |
 | `cam.drill.depth.flute` | W | a hole is deeper than the flute length |
 
 #### Example

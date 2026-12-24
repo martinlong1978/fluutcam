@@ -222,6 +222,7 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | `param.geometry.overlap` | E | a face is in more than one of `drive_faces`, `check_faces`, `excluded_faces` |
 | `param.geometry.boundary.open` | E | a `boundary` chain is not closed |
 | `cam.geometry.chain_self_intersects` | E | a chain intersects itself (at calculation start) |
+| `cam.geometry.chains_cross` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, cross each other by more than half of `machining_tolerance`; the message names the places (#159) |
 
 ### 2.4 Heights group — `heights`
 
@@ -234,7 +235,7 @@ Each height is `{ ref = <reference>, offset = <Length> }` [S 03 §3.10.2]. `offs
 | `stock_top`, `stock_bottom` | Setup stock bounds along the tool axis |
 | `model_top`, `model_bottom` | bounds of the Setup's bodies along the tool axis |
 | `work_zero` | Z = 0 of the work frame W (§7, decision 4) |
-| `selection` | top/`feed`/`retract`/`clearance`: highest Z of the drive selection; `bottom`: lowest Z of the drive selection |
+| `selection` | top/`feed`/`retract`/`clearance`: highest Z of the drive selection; `bottom`: lowest Z of the drive selection. The 2-D and hole types resolve `bottom` for each floor, chain or hole by itself (#169), and `chamfer_2d` and `engrave` their `top` |
 
 | Key | Range | Default | Depends on |
 |---|---|---|---|
@@ -330,6 +331,10 @@ All Linking fields are class **R**.
 | `cam.linking.lead.changed` | W | some leads did not fit and were made shorter or turned (2-D types, `horizontal` and 3-D roughing) |
 | `cam.linking.lead.dropped` | W | some leads did not fit at any size or turn and were left out (the same types) |
 | `cam.linking.lead.compensation` | E | `contour_2d` with `control` compensation has no room for a lead, or an entry or exit without one |
+| `cam.linking.retract.raised` | W | `heights.retract` is not above the material on the way between two cuts: that rapid goes `safety_distance` above the material (#177) |
+| `cam.linking.clearance.raised` | W | `heights.clearance` is not above the material: the toolpath starts and ends `safety_distance` above its top (#177) |
+| `cam.model.cut_into` | W | a 2-D type (`contour_2d`, `pocket_2d`, `optimised_load_2d`, `trace`, `chamfer_2d`, `engrave`, `face`, `bore`) cuts into the model by more than 1.5 times `machining_tolerance`, apart from a negative stock to leave and the chamfer itself; the message gives the depth and the places. `trace` and `engrave` count only what is above their top (#171) |
+| `cam.model.overhang` | W | the model hangs over the tool beside a shank narrower than the cutter, so what is below the overhang was not checked (#171) |
 | `param.linking.ramp.angle` | E | angle outside (0, 90] |
 | `param.linking.ramp.plunge_tool` | W | `plunge` ramp with a tool that has `centre_cutting = false` [S 02 §2.4] |
 

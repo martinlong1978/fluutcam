@@ -5,14 +5,14 @@
 
 [description]
 contour_2d = "Cuts along a curve, or around the walls of a part, at one or more depths. It can add finishing passes and holding tabs, so it is the usual way to cut out a part. A finishing type."
-pocket_2d = "Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick and does not look at the rest of the model, so it cuts a part of the model that hangs over the floor. A roughing type."
+pocket_2d = "Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick, and cuts a part of the model that hangs over the floor or stands in the way: a warning then gives the depth and the place. A roughing type."
 face = "Machines the top of the stock down to one flat height with zigzag passes. A roughing type."
 trace = "Moves the tool centre along curves, at the depth of the curve itself or at a depth you set. Use it for grooves and lines. A finishing type."
 chamfer_2d = "Cuts a chamfer along an edge with a V-shaped tool. A finishing type."
-bore = "Mills a round hole, or the outside of a round boss, with a helical path, so one tool can cut holes of different sizes. A finishing type."
+bore = "Mills a round hole, or the outside of a round boss, with a helical path, so one tool can cut holes of different sizes. A hole must be open from above: if the part is closed or narrower above it, or something stands in the way of the tool, you get an error. A finishing type."
 optimised_load_2d = "Clears closed shapes level by level with a path that keeps the tool's sideways load steady: no full-width cuts and smooth turns. This lets you cut deeper and faster. A roughing type."
 engrave = "V-carves closed shapes. The V tool runs along the middle of each shape and cuts deeper where the shape is wider. A finishing type."
-drill = "Drills holes with the drilling cycles of the machine: drill, spot, dwell, peck, chip-break, tap, ream and bore. Holes come from the round faces of the model, or from circles. If the post has no such cycle, FluutCAM writes the moves out instead."
+drill = "Drills holes with the drilling cycles of the machine: drill, spot, dwell, peck, chip-break, tap, ream and bore. Holes come from the round faces of the model, or from circles. A hole must be open from above: one that you pick and that is closed or narrower above gives an error, and with a hole diameter range it is left out with a warning. A circle of a drawing may be drilled into solid material. If the post has no such cycle, FluutCAM writes the moves out instead."
 parallel = "Straight parallel passes across the model that follow its surface up and down. The usual 3-D finishing toolpath for shapes and relief. A finishing type."
 contour = "Level-by-level (waterline) passes around the model at constant height. Works best on steep walls. A finishing type."
 horizontal = "Finishes only the flat faces of the model, at their exact height. A finishing type."

@@ -11,7 +11,7 @@
 mod support;
 
 use fluut_cam::cutter::synth::Builder;
-use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
+use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry, face_id};
 use fluut_cam::{Generated, RotaryAxisInfo, RotaryInfo, StrategyInput, calculate};
 use fluut_geom::{Affine, Curve3, Frame, Interval, Point3, Surface, Vec3};
 use fluut_model::Diagnostic;
@@ -19,8 +19,9 @@ use fluut_model::project::{SetupKind, Toolpath};
 use fluut_model::tools::{Tool, ToolLibrary};
 use std::f64::consts::TAU;
 use support::blocks::along;
-use support::cam::{LIB, Stock, tp, wire_circle};
+use support::cam::{LIB, Stock, codes, load, run, tp, wire_circle};
 use support::prisms::{Prism, Prisms};
+use support::step::{Profile, Writer};
 
 const CODE: &str = "cam.geometry.face_unusable";
 const BAR: &str = "f-bar.0";
@@ -298,5 +299,53 @@ fn rotary_types_stop_at_a_face_they_cannot_see() {
         // The place is the part's own, not that of a turned part.
         let m = &e[0].message;
         assert!(m.contains(BAR) && m.contains("(15.000, "), "{kind}: {m}");
+    }
+}
+
+/// A plate of 60 × 40 × 5 with a boss of 12 mm beside one of 20 mm, 4 mm
+/// apart, and the walls of the low one.
+fn two_bosses() -> (SetupGeometry, String) {
+    let mut w = Writer::new([0.0; 3]);
+    let outer = Profile::rect(0.0, 0.0, 60.0, 40.0);
+    let a = Profile::rect(10.0, 10.0, 28.0, 30.0);
+    let b = Profile::rect(32.0, 10.0, 50.0, 30.0);
+    w.walls(&outer, 0.0, 5.0, true);
+    w.walls(&a, 5.0, 12.0, true);
+    w.walls(&b, 5.0, 20.0, true);
+    w.cap(&outer, &[], 0.0, false);
+    w.cap(&outer, &[a.clone(), b.clone()], 5.0, true);
+    w.cap(&a, &[], 12.0, true);
+    w.cap(&b, &[], 20.0, true);
+    let mut g = load(&w.finish("part"));
+    g.bodies[0].id = "b-1".into();
+    let walls: Vec<String> = (4..8)
+        .map(|f| format!("{{ face = \"{}\" }}", face_id("b-1", f)))
+        .collect();
+    (g, walls.join(", "))
+}
+
+/// Leaving out a damaged face takes nothing else from the check for cuts
+/// into the model (#171). With leads it stops: they keep off every face.
+#[test]
+fn an_excluded_face_leaves_the_check_for_cuts_as_it_is() {
+    let (mut g, walls) = two_bosses();
+    let t = tp(
+        "contour_2d",
+        "f6",
+        &format!(
+            "[geometry]\nexcluded_faces = [{{ face = \"{BAR}\" }}]\ndrive_faces = [{walls}]\n\
+             [linking]\nlead_in = {{ kind = \"none\" }}\nlead_out = {{ kind = \"none\" }}\n"
+        ),
+    );
+    // The bar is far from both, whole at first and then damaged.
+    for ends in [2, 1] {
+        g.bodies.truncate(1);
+        g.bodies.push(bar(100.0, 130.0, (22.5, 9.0), 5.0, ends));
+        let r = run(&g, &t, Stock::new([0.0; 3], [60.0, 40.0, 20.0]));
+        assert!(
+            codes(&r).contains(&"cam.model.cut_into".into()),
+            "{ends} ends: {:?}",
+            r.diagnostics
+        );
     }
 }

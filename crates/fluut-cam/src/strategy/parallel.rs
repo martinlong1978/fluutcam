@@ -122,7 +122,8 @@ impl ToolpathType for Parallel {
             floor: StockFloor::of(input),
             steps: Some(&steps),
         };
-        let (passes, dropped) = lk.link(&runs);
+        let (passes, dropped, raised) = lk.link(&runs);
+        raised.report(h.retract, "Z", &mut diags);
         if dropped {
             diags.push(Diagnostic::warning(
                 "cam.parallel.lead.dropped",

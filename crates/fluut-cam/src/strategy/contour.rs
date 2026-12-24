@@ -293,7 +293,8 @@ pub(crate) fn link_runs(
         floor: StockFloor::of(input),
         steps,
     };
-    let (passes, dropped) = lk.link(runs);
+    let (passes, dropped, raised) = lk.link(runs);
+    raised.report(h.retract, "Z", &mut diags);
     if dropped {
         diags.push(Diagnostic::warning(
             &format!("cam.{ty}.lead.dropped"),

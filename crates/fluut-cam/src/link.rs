@@ -234,6 +234,65 @@ pub(crate) fn report_leads(
     }
 }
 
+/// Rapids between cuts that go higher than the retract height, since that is
+/// below material on their way (#177).
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct Raised {
+    moves: usize,
+    highest: Option<f64>,
+}
+
+impl Raised {
+    /// The height of a rapid planned at `h` whose way goes over material up
+    /// to `top`: `h`, or `safety` above the material if `h` is not above it.
+    pub fn over(&mut self, h: f64, top: Option<f64>, safety: f64) -> f64 {
+        let Some(top) = top.filter(|t| h <= *t + EPS) else {
+            return h;
+        };
+        let up = top + safety;
+        self.moves += 1;
+        self.highest = Some(self.highest.map_or(up, |z| z.max(up)));
+        up
+    }
+
+    /// Says so; `retract` is the height as set, and `z` its axis: `Z`, or
+    /// `radius` in rotary types.
+    pub fn report(&self, retract: f64, z: &str, diags: &mut Vec<Diagnostic>) {
+        let Some(highest) = self.highest else { return };
+        let moves = if self.moves == 1 {
+            "1 rapid move goes".into()
+        } else {
+            format!("{} rapid moves go", self.moves)
+        };
+        diags.push(
+            Diagnostic::warning(
+                "cam.linking.retract.raised",
+                format!(
+                    "the retract height ({z} {retract:.3}) is below the material on the way \
+                     between cuts: {moves} higher, up to {z} {highest:.3}. Raise the retract \
+                     height"
+                ),
+            )
+            .at("heights.retract"),
+        );
+    }
+}
+
+/// The highest material on the way from `a` to `b`, lift and descent
+/// included: the in-process material within the tool radius when it is known,
+/// but no higher than `plain`, else `plain`. `None` where there is none.
+pub(crate) fn material_along(
+    floor: Option<StockFloor>,
+    a: Point2,
+    b: Point2,
+    plain: f64,
+) -> Option<f64> {
+    match floor.filter(|f| f.stock.frame == StockFrame::Planar) {
+        None => Some(plain),
+        Some(f) => (f.stock.top_along(a, b, f.radius)).map(|t| t.min(plain)),
+    }
+}
+
 /// Links `cuts` in order into passes, from clearance back to clearance.
 pub fn link(cuts: &[Cut], cx: &LinkCx, diags: &mut Vec<Diagnostic>) -> Vec<Pass> {
     link_over(cuts, cx, None, diags)
@@ -249,6 +308,7 @@ pub fn link_over(
 ) -> Vec<Pass> {
     let mut out = Out::new(cx.tol);
     let mut fell_back = false;
+    let mut raised = Raised::default();
     let mut prev: Option<&Cut> = None;
     let leads = fit_leads(cuts, cx);
     let (mut changed, mut dropped) = (0, 0);
@@ -289,8 +349,10 @@ pub fn link_over(
                     cx.heights.clearance
                 }
                 Some(p) => {
-                    let h =
-                        link_height_over(p.z().max(z0), cx, floor, Point2::new(p.x(), p.y()), e);
+                    let from = Point2::new(p.x(), p.y());
+                    let h = link_height_over(p.z().max(z0), cx, floor, from, e);
+                    let top = material_along(floor, from, e, cx.material_top);
+                    let h = raised.over(h, top, cx.linking.safety_distance);
                     out.line(Point3::new(p.x(), p.y(), h), Mv::Retract);
                     out.line(Point3::new(e.x(), e.y(), h), Mv::Rapid);
                     out.pass(PassKind::Link, None);
@@ -339,6 +401,7 @@ pub fn link_over(
         ));
     }
     report_leads(changed, dropped, offset, diags);
+    raised.report(cx.heights.retract, "Z", diags);
     out.passes
 }
 
@@ -647,15 +710,20 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
         }
         let path = &cut.path;
         let total = path.length();
-        if total <= 10.0 * cx.tol {
+        let least = 10.0 * cx.tol;
+        if total <= least {
             return None;
         }
         let need = dz / tan;
         if path.closed {
-            let laps = (need / total).floor();
-            let rem = need - laps * total;
+            // A step this small would need less of the path than can be
+            // followed (#175): a longer ramp is only less steep.
+            let need = need.max(least);
+            let laps = (need / total + 1e-9).floor();
+            let mut rem = need - laps * total;
             let mut segs = Vec::new();
-            if rem > 10.0 * cx.tol {
+            if rem > 1e-6 {
+                rem = rem.max(least);
                 segs.extend(path.rotated(total - rem, 1e-9).sub(0.0, rem, 1e-9).segs);
                 let k = segs.len() - 1;
                 segs[k].b = path.start();
@@ -672,7 +740,7 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
                 ..plain_clone(&plain)
             })
         } else {
-            let leg = path.sub(0.0, total.min(0.5 * need), 1e-9);
+            let leg = path.sub(0.0, total.min((0.5 * need).max(least)), 1e-9);
             let mut legs = (need / leg.length() - 1e-9).ceil().max(2.0) as usize;
             legs += legs % 2;
             Some(RampPlan {
@@ -1262,6 +1330,41 @@ mod tests {
         let (r, d) = run(&[c], &l, &[Region2::circle(0.0, 0.0, 2.5)]);
         assert_eq!(d.len(), 1);
         assert!(!motions(&r).contains(&Motion::Ramp));
+    }
+
+    #[test]
+    fn a_profile_ramp_down_any_step_keeps_the_angle() {
+        // #175: a very small step left the ramp with no moves, which stopped
+        // the program.
+        let mut open = square(0.0, 10.0);
+        open.closed = false;
+        for path in [square(0.0, 10.0), square(0.0, 0.1), open] {
+            for angle in [0.5, 3.0, 45.0, 80.0] {
+                for dz in [1e-8, 1e-6, 1e-4, 0.004, 0.01, 0.3, 2.097, 5.0] {
+                    let mut l = linking(RetractPolicy::Full, LeadKind::None, RampKind::Profile);
+                    l.ramp.angle_deg = angle;
+                    let z = 20.0 - dz;
+                    let (r, d) = run(&[Cut::flat(path.clone(), z, Turn::Left, 20.0)], &l, &[]);
+                    assert!(d.is_empty(), "{angle} {dz}");
+                    let most = libm::tan((angle + 0.01f64).to_radians());
+                    let (mut flat, mut end) = (0.0, None);
+                    for s in r
+                        .segments()
+                        .filter(|s| s.motion().unwrap().motion == Motion::Ramp)
+                    {
+                        let (a, b) = (s.start().unwrap().xyz, s.end().unwrap().xyz);
+                        let long = libm::hypot(b.x() - a.x(), b.y() - a.y());
+                        flat += long;
+                        end = Some(b);
+                        assert!(a.z() - b.z() <= long * most + 1e-9, "{angle} {dz}: {s:?}");
+                    }
+                    assert!(flat * most >= dz - 1e-9, "{angle} {dz}: {flat}");
+                    let at = path.start();
+                    let end = end.unwrap();
+                    assert!((end - Point3::new(at.x(), at.y(), z)).length() < 1e-9);
+                }
+            }
+        }
     }
 
     #[test]

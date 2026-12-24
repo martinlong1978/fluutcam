@@ -4,8 +4,10 @@
 //! own Z, with an optional side offset.
 
 use super::contour_2d::{offset_open, selection_z};
+use super::depths::{bottom_at, by_level};
 use crate::chain::chain_pieces;
 use crate::drive::{curve_pieces, curve_points};
+use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::leads::Model;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
@@ -75,16 +77,27 @@ impl ToolpathType for Trace {
                 t.depth_count.map(|n| n.max(1) as usize),
             )
         };
-        // Heights mode: absolute Zs. Curve mode: offsets below the curve.
-        let zs = if curve {
-            steps(0.0, -t.curve_depth)
-        } else {
-            steps(h.top, h.bottom)
-        };
+        // Heights mode: absolute Zs, down to the bottom of each chain. Curve
+        // mode: offsets below the curve.
+        let mut lays: Vec<Vec<f64>> = Vec::new();
+        for ch in &chains {
+            if curve {
+                lays.push(steps(0.0, -t.curve_depth));
+                continue;
+            }
+            match bottom_at(input, p, ch.z, h.top, "a curve") {
+                Ok(z) => lays.push(steps(h.top, z)),
+                Err(d) => diags.push(d),
+            }
+        }
+        if diags.iter().any(Diagnostic::is_error) {
+            return Err(fail(diags));
+        }
         // Passes per chain: the projected chain offset to the side.
         let mut per_chain: Vec<Vec<(Path2, Turn)>> = Vec::new();
-        // Steps: the offsets of each chain, its levels, then the linking.
-        let prog = input.steps((chains.len() * (1 + zs.len()) + 1) as u64);
+        // Steps: the offsets of each chain, its levels, the linking, then the check of the cuts.
+        let prog = input
+            .steps(lays.iter().map(|zs| zs.len() + 1).sum::<usize>() as u64 + 1 + gouge::STEPS);
         for ch in &chains {
             prog.tick();
             let d = t.side_offset;
@@ -130,6 +143,7 @@ impl ToolpathType for Trace {
         let mut prev_end: Option<Point2> = None;
         let mut emit = |ci: usize, li: usize, cuts: &mut Vec<Cut>| {
             prog.tick();
+            let zs = &lays[ci];
             for (path, turn) in &per_chain[ci] {
                 let mut path = path.clone();
                 let mut turn = *turn;
@@ -165,14 +179,12 @@ impl ToolpathType for Trace {
         };
         match p.linking.order {
             Order::ByLevel => {
-                for li in 0..zs.len() {
-                    for ci in 0..chains.len() {
-                        emit(ci, li, &mut cuts);
-                    }
+                for (ci, li) in by_level(&lays) {
+                    emit(ci, li, &mut cuts);
                 }
             }
             Order::ByArea => {
-                for ci in 0..chains.len() {
+                for (ci, zs) in lays.iter().enumerate() {
                     for li in 0..zs.len() {
                         emit(ci, li, &mut cuts);
                     }
@@ -210,6 +222,11 @@ impl ToolpathType for Trace {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            below: Some(top_z),
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &prog, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

@@ -3,8 +3,10 @@
 //! `contour_2d` (D09 §2.4, D15 §3): profiles along drive chains at one or
 //! more depths, with finishing and spring passes, compensation and tabs.
 
+use super::depths::{bottom_at, by_level};
 use crate::chain::{Chain, chain_pieces};
 use crate::drive::{curve_pieces, wall_pieces};
+use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::leads::{Model, Tab};
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over, tool_normal};
@@ -126,19 +128,32 @@ impl ToolpathType for Contour2d {
             Compensation::Control => stl,
             _ => r + stl,
         };
-        let bottom = h.bottom + p.passes.stock_to_leave_axial;
-        let zs = levels(
-            h.top,
-            bottom,
-            c.step_down,
-            c.depth_count.map(|n| n.max(1) as usize),
-        );
+        // Every chain goes down to its own bottom height.
+        let mut bottoms = Vec::new();
+        for ch in &chains {
+            match bottom_at(input, p, ch.z, h.top, "a chain") {
+                Ok(z) => bottoms.push(z),
+                Err(d) => errors.push(d),
+            }
+        }
+        if !errors.is_empty() {
+            diags.extend(errors);
+            return Err(fail(diags));
+        }
+        let lays: Vec<Vec<f64>> = bottoms
+            .iter()
+            .map(|z| {
+                let count = c.depth_count.map(|n| n.max(1) as usize);
+                let bottom = z + p.passes.stock_to_leave_axial;
+                levels(h.top, bottom, c.step_down, count)
+            })
+            .collect();
         let n_fin = c.finishing_pass_count.clamp(0, 10) as usize;
         let start_point = c.start_point.map(|q| input.point_xy(q));
-        let tab_top = h.bottom + c.tabs.height;
         // Offset paths per chain and finishing index (0 = final offset).
-        // Steps: the offsets of each chain, its levels, then the linking.
-        let steps = input.steps((chains.len() * (zs.len() + 1) + 1) as u64);
+        // Steps: the offsets of each chain, its levels, the linking, then the check of the cuts.
+        let steps = input
+            .steps(lays.iter().map(|zs| zs.len() + 1).sum::<usize>() as u64 + 1 + gouge::STEPS);
         let mut per_chain = Vec::new();
         for ch in &chains {
             steps.tick();
@@ -174,9 +189,8 @@ impl ToolpathType for Contour2d {
                 Turn::Right => CompSide::Right,
             }),
         };
-        let last = zs.len() - 1;
         let tab_on = c.tabs.mode != TabMode::Off;
-        let ramp_len = |z: f64| (tab_top - z) / libm::tan(c.tabs.ramp_angle_deg.to_radians());
+        let tab_slope = libm::tan(c.tabs.ramp_angle_deg.to_radians());
         let offset_by = (c.compensation == Compensation::Control).then_some(r);
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
@@ -185,8 +199,9 @@ impl ToolpathType for Contour2d {
             steps.tick();
             let (offs, tabs) = &per_chain[ci];
             let on = side_of(&c, &chains[ci]) == Side::On;
-            let z = zs[li];
-            let ramp_from = if li == 0 { h.top } else { zs[li - 1] };
+            let z = lays[ci][li];
+            let ramp_from = if li == 0 { h.top } else { lays[ci][li - 1] };
+            let tab_top = bottoms[ci] + c.tabs.height;
             for &i in fin {
                 let Some(paths) = offs.get(i) else { continue };
                 for (path, turn) in paths {
@@ -205,7 +220,7 @@ impl ToolpathType for Contour2d {
                             z,
                             tab_top,
                             0.5 * (c.tabs.width + d),
-                            ramp_len(z),
+                            (tab_top - z) / tab_slope,
                         );
                         path = pp;
                         profile = pr;
@@ -242,8 +257,9 @@ impl ToolpathType for Contour2d {
                 }
             }
         };
-        let fin_at = |li: usize| -> Vec<usize> {
-            if li == last || c.finish_every_level {
+        let last = |ci: usize| lays[ci].len() - 1;
+        let fin_at = |ci: usize, li: usize| -> Vec<usize> {
+            if li == last(ci) || c.finish_every_level {
                 (0..=n_fin).rev().collect()
             } else {
                 vec![0]
@@ -252,24 +268,22 @@ impl ToolpathType for Contour2d {
         let spring = c.spring_pass_count.clamp(0, 5) as usize;
         match p.linking.order {
             fluut_model::resolve::Order::ByLevel => {
-                for li in 0..zs.len() {
-                    for ci in 0..chains.len() {
-                        emit(ci, li, &fin_at(li), &mut cuts);
-                    }
+                for (ci, li) in by_level(&lays) {
+                    emit(ci, li, &fin_at(ci, li), &mut cuts);
                 }
                 for ci in 0..chains.len() {
                     for _ in 0..spring {
-                        emit(ci, last, &[0], &mut cuts);
+                        emit(ci, last(ci), &[0], &mut cuts);
                     }
                 }
             }
             fluut_model::resolve::Order::ByArea => {
-                for ci in 0..chains.len() {
+                for (ci, zs) in lays.iter().enumerate() {
                     for li in 0..zs.len() {
-                        emit(ci, li, &fin_at(li), &mut cuts);
+                        emit(ci, li, &fin_at(ci, li), &mut cuts);
                     }
                     for _ in 0..spring {
-                        emit(ci, last, &[0], &mut cuts);
+                        emit(ci, last(ci), &[0], &mut cuts);
                     }
                 }
             }
@@ -305,6 +319,12 @@ impl ToolpathType for Contour2d {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            into: -p.passes.stock_to_leave.min(p.passes.stock_to_leave_axial),
+            offset_by,
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,

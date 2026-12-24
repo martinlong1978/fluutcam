@@ -28,16 +28,16 @@ help-geometry-boundary-side = Whether the toolpath works inside or outside the b
 help-geometry-boundary-tool_containment = Where the tool stays relative to the boundary: its edge inside, its centre on the line, or its edge outside.
 help-geometry-rest_from = `previous` starts from the material left after the earlier toolpaths in the Setup (rest machining). `off` starts from the full stock.
 help-geometry-hole_diameter-min = Smallest hole diameter to pick up automatically.
-help-geometry-hole_diameter-max = Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size.
+help-geometry-hole_diameter-max = Largest hole diameter to pick up automatically. With both set and nothing selected, the toolpath takes every hole of that size that is open from above. Rounded corners of pockets are not holes.
 help-geometry-x_start = Where along the rotary axis the toolpath starts.
 help-geometry-x_end = Where along the rotary axis the toolpath ends. It must be beyond the start.
 
 # Heights group (a height is a reference plus an offset)
-help-heights-clearance = The height the tool rises to for the longest moves, above everything including clamps. In the app, choose the reference from the list and type the offset; it may be negative.
-help-heights-retract = The height the tool rises to between cuts. It must not be below the feed height.
+help-heights-clearance = The height the tool rises to for the longest moves, above everything including clamps. If it is not above the material, the tool goes over the material instead, and a warning says so. In the app, choose the reference from the list and type the offset; it may be negative.
+help-heights-retract = The height the tool rises to between cuts. It must not be below the feed height. Where it is below the material on the way, the tool goes over the material instead, and a warning says so.
 help-heights-feed = The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height".
 help-heights-top = The top of the material this toolpath cuts. The first cut starts here.
-help-heights-bottom = The bottom of the cut: the lowest point the tool reaches.
+help-heights-bottom = The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them.
 
 # Linking group
 help-linking-retract = How the tool moves between passes: `full` always lifts to the retract height, `minimum` lifts only as far as needed, `stay_down` keeps the tool in the material when the straight move is clear.

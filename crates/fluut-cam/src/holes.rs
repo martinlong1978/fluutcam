@@ -3,14 +3,24 @@
 //! Holes of `drill` and `bore` (D09 §2.8, §3.1, D15b §1.5–§1.6): from
 //! cylindrical drive faces, full drive circles, or every cylinder whose
 //! diameter passes the `hole_diameter` filter.
+//!
+//! A round face is a hole only if the faces of its cylinder go round by more
+//! than half a turn (#184), and only if the tool gets to it from above: what
+//! is over it, or stands in it, is part of the model (#173).
 
 use crate::chain::chain_pieces;
+use crate::cutter::Cutter;
+use crate::cutter::trim::Trim;
 use crate::drive::{curve_pieces, faces};
 use crate::geometry::{BodyGeom, SetupGeometry, face_z_range};
-use fluut_geom::{Point2, Surface};
-use fluut_model::Diagnostic;
+use crate::leads::drop_spacing;
+use crate::strategy::places;
+use crate::surface::SurfaceQuery;
+use fluut_geom::{Interval, Point2, Point3, Surface};
 use fluut_model::resolve::GeometryGroup;
+use fluut_model::{Diagnostic, Sel};
 use fluut_topo::BrepBody;
+use std::f64::consts::{PI, TAU};
 
 /// Below this, a direction component counts as zero.
 const ANGLE: f64 = 1e-9;
@@ -30,18 +40,30 @@ pub struct Cyl {
     pub cone_tip: Option<f64>,
     /// From a drive circle: the heights set its depth.
     pub circle: bool,
+    /// From a circle of a drawing, not of the part: it may be drilled into
+    /// solid material on purpose.
+    pub drawn: bool,
 }
+
+/// How much more than half a turn the faces of a hole go round, radians.
+const OVER_HALF: f64 = 0.01;
 
 /// Cylinders of the selection, in selection order, with the half faces of
 /// one cylinder merged. `kind` names the type in diagnostic codes. Faces
 /// whose axis is not parallel to Z give `cam.<kind>.axis` (in `skipped`
 /// for `drill`, an error for `bore`); curves that are not full circles give
-/// `cam.<kind>.not_circle`.
+/// `cam.<kind>.not_circle`, and a face that is a round corner, not a hole or a
+/// boss, `cam.<kind>.corner`. The diameter range leaves corners out.
 #[derive(Debug, Default)]
 pub struct Found {
     pub cyls: Vec<Cyl>,
     pub errors: Vec<Diagnostic>,
     pub warnings: Vec<Diagnostic>,
+}
+
+/// Whether the holes are picked by hand, and not by the diameter range.
+pub fn by_hand(geo: &GeometryGroup) -> bool {
+    !(geo.drive_faces.is_empty() && geo.drive_curves.is_empty())
 }
 
 pub fn find(
@@ -64,42 +86,50 @@ pub fn find(
         }
     };
     let push = |c: Cyl, v: &mut Vec<Cyl>| {
-        let same = v.iter_mut().find(|o| {
-            !o.circle
-                && !c.circle
-                && o.boss == c.boss
-                && o.centre.distance(c.centre) <= tol
-                && (o.radius - c.radius).abs() <= tol
-                && o.lo <= c.hi + tol
-                && c.lo <= o.hi + tol
-        });
-        match same {
-            Some(o) => {
-                o.lo = o.lo.min(c.lo);
-                o.hi = o.hi.max(c.hi);
-                o.cone_tip = o.cone_tip.or(c.cone_tip);
+        // The face may join two that were apart until now.
+        let mut c = c;
+        let mut at = None;
+        let mut i = 0;
+        while i < v.len() {
+            if !same(&v[i], &c, tol) {
+                i += 1;
+                continue;
             }
+            let o = v[i];
+            c = Cyl {
+                lo: o.lo.min(c.lo),
+                hi: o.hi.max(c.hi),
+                cone_tip: o.cone_tip.or(c.cone_tip),
+                ..o
+            };
+            if at.is_none() {
+                at = Some(i);
+                i += 1;
+            } else {
+                v.remove(i);
+            }
+        }
+        match at {
+            Some(i) => v[i] = c,
             None => v.push(c),
         }
     };
     let chord = tol / 4.0;
-    if geo.drive_faces.is_empty() && geo.drive_curves.is_empty() {
+    if !by_hand(geo) {
         if let Some((lo, hi)) = geo.hole_diameter {
             for b in &g.bodies {
                 let BodyGeom::Brep(body) = &b.geom else {
                     continue;
                 };
-                for f in 0..body.faces.len() as u32 {
-                    let Some(c) = cylinder(body, f, chord) else {
-                        continue;
-                    };
-                    let Some(c) = c else {
-                        continue; // not parallel: not a hole of this Setup
-                    };
+                // A face not parallel to Z is not a hole of this Setup.
+                let rounds = rounds(body, chord);
+                for r in &rounds {
+                    let c = r.cyl;
                     let d = 2.0 * c.radius;
                     if !c.boss
                         && lo.is_none_or(|m| d >= m - 1e-12)
                         && hi.is_none_or(|m| d <= m + 1e-12)
+                        && turn(&rounds, &c, tol) > PI + OVER_HALF
                     {
                         push(c, &mut out.cyls);
                     }
@@ -108,6 +138,9 @@ pub fn find(
         }
         return Ok(out);
     }
+    // The round faces of the body that the last pick was of.
+    let mut known: Option<(*const BrepBody, Vec<Round>)> = None;
+    let mut corners = Vec::new();
     for (body, f, id) in faces(
         g,
         &geo.drive_faces,
@@ -130,11 +163,36 @@ pub fn find(
                     out.warnings.push(d);
                 }
             }
-            Some(Some(c)) => push(c, &mut out.cyls),
+            Some(Some(c)) => {
+                if known.as_ref().is_none_or(|k| !std::ptr::eq(k.0, body)) {
+                    known = Some((body, rounds(body, chord)));
+                }
+                let round = known.as_ref().map_or(TAU, |k| turn(&k.1, &c, tol));
+                if round > PI + OVER_HALF {
+                    push(c, &mut out.cyls);
+                } else {
+                    corners.push(Point3::new(c.centre.x(), c.centre.y(), c.hi));
+                }
+            }
         }
     }
+    if !corners.is_empty() {
+        out.errors.push(
+            Diagnostic::error(
+                &format!("cam.{kind}.corner"),
+                format!(
+                    "a picked round face goes round by half a turn or less, so it is a corner \
+                     and not a hole: about {}",
+                    places(&corners)
+                ),
+            )
+            .at("geometry.drive_faces"),
+        );
+    }
+    let join = g.tol_model().max(1e-5);
+    let on_part = part_curves(g, &geo.drive_curves, chord)?;
     let pieces = curve_pieces(g, &geo.drive_curves, chord, "geometry.drive_curves")?;
-    for ch in chain_pieces(pieces, g.tol_model().max(1e-5)) {
+    for ch in chain_pieces(pieces, join) {
         let arcs: Vec<_> = ch.path.segs.iter().map(|s| s.arc()).collect();
         let first = arcs.first().copied().flatten();
         let circle = ch.path.closed
@@ -154,6 +212,9 @@ pub fn find(
                 boss: false,
                 cone_tip: None,
                 circle: true,
+                drawn: !on_part.iter().any(|(p, z)| {
+                    ch.path.closest(*p).1 <= join && z.lo <= ch.z.hi && z.hi >= ch.z.lo
+                }),
             }),
             _ => out.errors.push(Diagnostic::error(
                 &format!("cam.{kind}.not_circle"),
@@ -162,6 +223,128 @@ pub fn find(
         }
     }
     Ok(out)
+}
+
+/// Whether two faces are of one hole or boss: the same cylinder, and no gap
+/// between them.
+fn same(a: &Cyl, b: &Cyl, tol: f64) -> bool {
+    !a.circle
+        && !b.circle
+        && a.boss == b.boss
+        && a.centre.distance(b.centre) <= tol
+        && (a.radius - b.radius).abs() <= tol
+        && a.lo <= b.hi + tol
+        && b.lo <= a.hi + tol
+}
+
+/// A point of each selected curve that is of the part, not of a drawing, and
+/// the curve's Z range.
+fn part_curves(
+    g: &SetupGeometry,
+    sels: &[Sel],
+    chord: f64,
+) -> Result<Vec<(Point2, Interval)>, Diagnostic> {
+    let of_part: Vec<Sel> = (sels.iter())
+        .filter(|s| match s {
+            Sel::Face(_) => true,
+            Sel::Edge(id) => matches!(g.edge(id), Some(crate::geometry::EdgeRef::Brep(..))),
+            Sel::Body(id) => g
+                .body(id)
+                .is_some_and(|b| matches!(b.geom, BodyGeom::Brep(_))),
+        })
+        .cloned()
+        .collect();
+    let pieces = curve_pieces(g, &of_part, chord, "geometry.drive_curves")?;
+    Ok((pieces.iter())
+        .filter_map(|p| Some((p.segs.first()?.point_at(0.5), p.z)))
+        .collect())
+}
+
+/// A round face parallel to Z.
+#[derive(Copy, Clone, Debug)]
+struct Round {
+    cyl: Cyl,
+    /// Where it starts about the axis, seen from above, and how far it goes
+    /// on counter-clockwise, radians.
+    from: f64,
+    sweep: f64,
+}
+
+/// Every cylindrical face of `b` whose axis is parallel to Z.
+fn rounds(b: &BrepBody, chord: f64) -> Vec<Round> {
+    (0..b.faces.len() as u32)
+        .filter_map(|f| {
+            let cyl = cylinder(b, f, chord)??;
+            let s = &b.surfaces[b.faces[f as usize].surface as usize];
+            let whole = Round {
+                cyl,
+                from: 0.0,
+                sweep: TAU,
+            };
+            let Ok(trim) = Trim::build(b, f, chord.max(1e-4)) else {
+                return Some(whole);
+            };
+            let u = trim.uv_box().u;
+            let sweep = u.hi - u.lo;
+            if sweep >= TAU {
+                return Some(whole);
+            }
+            let at = |u: f64| {
+                let p = s.eval(u, 0.0);
+                (p.x() - cyl.centre.x(), p.y() - cyl.centre.y())
+            };
+            // `u` may run clockwise, seen from above.
+            let (p, q) = (at(u.lo), at(u.lo + 0.1));
+            let (x, y) = if p.0 * q.1 - p.1 * q.0 > 0.0 {
+                p
+            } else {
+                at(u.hi)
+            };
+            Some(Round {
+                cyl,
+                from: libm::atan2(y, x),
+                sweep,
+            })
+        })
+        .collect()
+}
+
+/// How far the faces `all` of the cylinder that `c` is a face of go round
+/// together, radians.
+fn turn(all: &[Round], c: &Cyl, tol: f64) -> f64 {
+    let mut whole = *c;
+    let mut own: Vec<bool> = vec![false; all.len()];
+    loop {
+        let mut more = false;
+        for (r, own) in all.iter().zip(&mut own) {
+            if !*own && same(&whole, &r.cyl, tol) {
+                whole.lo = whole.lo.min(r.cyl.lo);
+                whole.hi = whole.hi.max(r.cyl.hi);
+                *own = true;
+                more = true;
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    // The arcs in one turn from 0, cut where they pass it.
+    let mut arcs: Vec<(f64, f64)> = Vec::new();
+    for (r, _) in all.iter().zip(&own).filter(|(_, own)| **own) {
+        let a = r.from.rem_euclid(TAU);
+        let b = a + r.sweep;
+        arcs.push((a, b.min(TAU)));
+        if b > TAU {
+            arcs.push((0.0, b - TAU));
+        }
+    }
+    arcs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut sum, mut end) = (0.0, 0.0);
+    for (a, b) in arcs {
+        sum += (b - f64::max(a, end)).max(0.0);
+        end = f64::max(end, b);
+    }
+    sum
 }
 
 /// The cylinder of face `f`: `None` if the face is not cylindrical,
@@ -193,6 +376,7 @@ fn cylinder(b: &BrepBody, f: u32, chord: f64) -> Option<Option<Cyl>> {
         boss,
         cone_tip,
         circle: false,
+        drawn: false,
     }))
 }
 
@@ -240,11 +424,129 @@ pub struct Stack {
     pub diameter: f64,
     pub cone_tip: Option<f64>,
     pub circle: bool,
+    /// [`Cyl::drawn`].
+    pub drawn: bool,
+}
+
+/// What of the part a tool meets on its way down into a hole.
+#[derive(Debug)]
+pub struct Access<'a> {
+    q: Option<SurfaceQuery<'a>>,
+    tol: f64,
+    /// How much narrower than the hole the tool is taken, so that the wall
+    /// is not in its way.
+    slack: f64,
+}
+
+impl<'a> Access<'a> {
+    pub fn new(g: &'a SetupGeometry, tol: f64) -> Access<'a> {
+        Access {
+            q: Cutter::flat(1.0).and_then(|c| SurfaceQuery::of_seen(g, c)),
+            tol,
+            slack: (2.0 * tol).max(10.0 * g.tol_model()),
+        }
+    }
+
+    /// The highest point of the part above `low` within `r` of `c`.
+    pub fn above(&self, c: Point2, r: f64, low: f64) -> Option<Point3> {
+        let flat = Cutter::flat(2.0 * (r - self.slack).max(0.25 * r))?;
+        let floor = low + self.slack;
+        let z = (self.q.as_ref()?).top_with(&flat, c.x(), c.y(), floor)?;
+        (z > floor).then(|| Point3::new(c.x(), c.y(), z))
+    }
+
+    /// As [`Access::above`], under a tool of radius `r` that goes round `c`
+    /// at the distance `round`; the point is the place of the tool.
+    pub fn above_ring(&self, c: Point2, round: f64, r: f64, low: f64) -> Option<Point3> {
+        let n = (TAU * round / drop_spacing(r, self.tol)).ceil().max(8.0) as usize;
+        (0..n)
+            .filter_map(|k| {
+                let (s, t) = libm::sincos(TAU * k as f64 / n as f64);
+                self.above(Point2::new(c.x() + round * t, c.y() + round * s), r, low)
+            })
+            .max_by(|a, b| a.z().total_cmp(&b.z()))
+    }
+}
+
+/// The message for holes of `kind` that the tool cannot get into from above,
+/// at the places `at` where the part is in its way: an error for those picked
+/// by hand, and for those of the diameter range, which are left out, a
+/// warning.
+pub fn blocked(kind: &str, at: &[Point3], by_hand: bool) -> Diagnostic {
+    let why = "closed or narrower above, or something stands in it";
+    if by_hand {
+        Diagnostic::error(
+            &format!("cam.{kind}.blocked"),
+            format!(
+                "the part is in the way of the tool in a picked hole, at {}: the hole is {why}. \
+                 Machine it from its open side, or leave it out",
+                places(at)
+            ),
+        )
+        .at("geometry")
+    } else {
+        Diagnostic::warning(
+            &format!("cam.{kind}.left_out"),
+            format!(
+                "a hole of the diameter range is left out, since the part is in the way of the \
+                 tool at {}: the hole is {why}",
+                places(at)
+            ),
+        )
+    }
 }
 
 /// Groups hole cylinders into coaxial stacks, in order of first
 /// appearance. Bosses are left out.
 pub fn stacks(cyls: &[Cyl], tool_diameter: f64, tol: f64) -> Vec<Stack> {
+    grouped(cyls, tol)
+        .iter()
+        .map(|g| stack(g, tool_diameter, tol))
+        .collect()
+}
+
+/// As [`stacks`], with the holes that the tool gets into from above, down to
+/// `low` of each, and the places where the part is in its way. With `split`
+/// the open upper part of a hole that is closed further down is kept.
+pub fn open_stacks(
+    cyls: &[Cyl],
+    tool_diameter: f64,
+    tol: f64,
+    access: &Access,
+    split: bool,
+    low: impl Fn(&Stack) -> f64,
+) -> (Vec<Stack>, Vec<Point3>) {
+    let (mut open, mut closed) = (Vec::new(), Vec::new());
+    for mut g in grouped(cyls, tol) {
+        let mut told = false;
+        loop {
+            let s = stack(&g, tool_diameter, tol);
+            let r = 0.5 * tool_diameter.min(s.diameter);
+            let hit = if s.drawn {
+                None
+            } else {
+                access.above(s.centre, r, low(&s))
+            };
+            let Some(p) = hit else {
+                open.push(s);
+                break;
+            };
+            if !told {
+                closed.push(p);
+                told = true;
+            }
+            let before = g.len();
+            g.retain(|c| c.lo >= p.z() - tol);
+            let fits = g.iter().any(|c| 2.0 * c.radius >= tool_diameter - tol);
+            if !split || !fits || g.len() == before {
+                break;
+            }
+        }
+    }
+    (open, closed)
+}
+
+fn grouped(cyls: &[Cyl], tol: f64) -> Vec<Vec<Cyl>> {
     let mut groups: Vec<Vec<Cyl>> = Vec::new();
     for c in cyls.iter().filter(|c| !c.boss) {
         match groups
@@ -256,29 +558,29 @@ pub fn stacks(cyls: &[Cyl], tool_diameter: f64, tol: f64) -> Vec<Stack> {
         }
     }
     groups
-        .into_iter()
-        .map(|g| {
-            let top = g.iter().map(|c| c.hi).fold(f64::NEG_INFINITY, f64::max);
-            let wide = g
-                .iter()
-                .filter(|c| 2.0 * c.radius >= tool_diameter - tol)
-                .min_by(|a, b| a.lo.total_cmp(&b.lo));
-            let deepest = g
-                .iter()
-                .min_by(|a, b| a.lo.total_cmp(&b.lo))
-                .copied()
-                .unwrap_or(g[0]);
-            let c = wide.copied().unwrap_or(deepest);
-            Stack {
-                centre: g[0].centre,
-                top,
-                bottom: c.lo,
-                diameter: 2.0 * c.radius,
-                cone_tip: c.cone_tip,
-                circle: c.circle,
-            }
-        })
-        .collect()
+}
+
+fn stack(g: &[Cyl], tool_diameter: f64, tol: f64) -> Stack {
+    let top = g.iter().map(|c| c.hi).fold(f64::NEG_INFINITY, f64::max);
+    let wide = g
+        .iter()
+        .filter(|c| 2.0 * c.radius >= tool_diameter - tol)
+        .min_by(|a, b| a.lo.total_cmp(&b.lo));
+    let deepest = g
+        .iter()
+        .min_by(|a, b| a.lo.total_cmp(&b.lo))
+        .copied()
+        .unwrap_or(g[0]);
+    let c = wide.copied().unwrap_or(deepest);
+    Stack {
+        centre: g[0].centre,
+        top,
+        bottom: c.lo,
+        diameter: 2.0 * c.radius,
+        cone_tip: c.cone_tip,
+        circle: c.circle,
+        drawn: c.drawn,
+    }
 }
 
 /// Visiting order: nearest neighbour from the point nearest `from`, then
@@ -380,6 +682,7 @@ mod tests {
             boss: false,
             cone_tip: None,
             circle: false,
+            drawn: false,
         };
         // Ø10 counterbore over a Ø5 hole, and a Ø3 pilot below.
         let cyls = [c(5.0, 12.0, 15.0), c(2.5, 4.0, 12.0), c(1.5, 0.0, 4.0)];

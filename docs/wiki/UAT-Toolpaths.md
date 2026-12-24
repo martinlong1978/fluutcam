@@ -849,4 +849,63 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. In "Pocket" and "Pocket floor raster", add the damaged side to **Excluded faces**: it is the face that the message of step 1 names. Calculate them. Turn the other toolpaths off and simulate the Setup.
   4. Open the project as it was before you changed it, calculate all toolpaths and simulate the Setup.
 - **Expected:** In steps 1 and 2 every toolpath stops with the error `cam.geometry.face_open`. The message names the face `f-494.1` and gives a place at a corner of the block. In step 3 the two pockets are calculated and have the warning `cam.geometry.face_unchecked` with the same face and place. The simulation has the error `sim.part.face_unusable`, which names the face too; a click on it goes to the place. In step 4 there is none of these messages.
+
+### UAT-TP-94 Picks of different depth are each cut to their own
+
+- **Preconditions:** A model of a block, 60 × 40 × 20 mm, with two pockets beside each other, one 5 mm deep and one 12 mm deep, and a second model where the two pockets meet, so that there is a step in the floor. A project for each, with one Setup.
+- **Steps:**
+  1. In the first project add a **2D pocket** toolpath with the 6 mm flat tool and pick the floors of both pockets. Leave the heights as they are. Calculate it and simulate the Setup.
+  2. Do the same with **2D optimised load**, and with **2D contour** with the side **inside** and the walls of both pockets picked.
+  3. In the second project add a **2D pocket** toolpath with both floors picked. Calculate and simulate.
+  4. Set its bottom height to `stock_top` with the offset -4. Calculate.
+  5. Set the bottom height back to `selection`, and the top height to `stock_top` with the offset -6. Calculate.
+- **Expected:** In steps 1 to 3 every pocket is cut to its own floor, and the simulation reports no gouge. In step 3 the higher floor is cleared right up to the step, and the lower one up to the wall below it. In step 4 both sides are cut 4 mm deep. Step 5 gives the error `param.heights.order`, which names the floor at Z 15 (from the bottom of the block), and no path.
+- [ ] Pass
+
+### UAT-TP-95 Holes must be open from above, and corners are not holes
+
+- **Preconditions:** A model of a block, 60 × 40 × 20 mm, with: a 5 mm hole all the way through; a 5 mm hole from below that ends 10 mm under the top; a 5 mm hole under a counterbore of 10 mm; a pocket, 12 mm deep, with corners of radius 2.5 mm. A project with one Setup and the 5 mm drill.
+- **Steps:**
+  1. Add a **Drill** toolpath, pick nothing and set the hole diameter from 4.9 to 5.1. Calculate.
+  2. Pick the wall of the hole from below. Calculate.
+  3. Pick one round corner of the pocket instead. Calculate.
+  4. Pick the wall of the through hole. Calculate and simulate.
+  5. Do steps 1 to 3 with a **Bore** toolpath and a 3 mm flat tool.
+- **Expected:** Step 1 drills the through hole and the hole under the counterbore. The warning `cam.drill.left_out` names the place of the hole from below, and nothing is drilled in the corners of the pocket. Step 2 gives the error `cam.drill.blocked` with the place, step 3 the error `cam.drill.corner` with the place. Step 4 drills the hole with no message and no gouge. **Bore** does the same, with the codes `cam.bore.left_out`, `cam.bore.blocked` and `cam.bore.corner`.
+- [ ] Pass
+
+### UAT-TP-96 Rapids stay over the material when the heights are typed too low
+
+- **Preconditions:** A project with a block, 60 × 40 × 20 mm, that has two pockets 10 mm deep, and one Setup. The stock is as high as the block.
+- **Steps:**
+  1. Add a **2D pocket** toolpath with both floors picked. Set the heights, all from `stock_top`: top -8, feed -7, retract -6. Set **Retract** to `full`. Calculate and simulate.
+  2. Set the clearance height to `stock_top` with the offset -5. Calculate.
+  3. Put a **Face** toolpath that takes 8 mm off before it. Calculate both.
+  4. Do step 1 with **Drill** and two holes in the block.
+- **Expected:** Step 1 gives the warning `cam.linking.retract.raised` with both heights, and the rapid from one pocket to the other goes over the block: the simulation reports no rapid in the material. Step 2 adds the warning `cam.linking.clearance.raised`, and the toolpath starts and ends above the block. In step 3 both warnings are gone, and the rapids are at the heights you typed. Step 4 gives the warning of step 1.
+- [ ] Pass
+
+### UAT-TP-97 A 2-D toolpath that cuts into the model gives a warning
+
+- **Preconditions:** A model of a plate, 60 × 40 × 5 mm, with two bosses on it, one 12 mm and one 20 mm high, 4 mm apart. A second model of a block with a T-slot. A project for each.
+- **Steps:**
+  1. Add a **2D contour** toolpath with the 6 mm flat tool and pick the walls of the low boss. Calculate and simulate.
+  2. Take the 3 mm flat tool instead. Calculate.
+  3. Add a **2D chamfer** toolpath with a 12 mm V tool of 90° and pick the upper edges of the low boss. Set the width to 1 mm. Calculate.
+  4. In the second project add a **2D pocket** toolpath with the 6 mm flat tool, and pick the floor of the slot. Calculate.
+- **Expected:** Step 1 gives the warning `cam.model.cut_into` with a depth of 2 mm and a place between the bosses, and the simulation reports a gouge there. Step 2 gives no such warning. Step 3 gives it for the side of the tool against the high boss, and step 4 for the lips over the floor.
+- [ ] Pass
+
+### UAT-TP-98 A steep profile ramp down small steps
+
+- **Preconditions:** A project with a block that has a pocket, and one Setup.
+- **Steps:** Add a **2D contour** toolpath inside the walls of the pocket, with a step-down of 0.5 mm and a **profile** ramp of 80°. Calculate and simulate. Set the angle to 3° and calculate again.
+- **Expected:** Both calculate. Each level starts with a ramp along the wall that is not steeper than the angle, and the simulation reports no gouge.
+- [ ] Pass
+
+### UAT-TP-99 Curves of a drawing that cross
+
+- **Preconditions:** A drawing with two squares that cross each other, and one with two squares beside each other. A project for each with a block as stock.
+- **Steps:** In the first project add a **2D pocket** toolpath, pick both squares and set a depth. Calculate. Do the same with **2D optimised load** and with **Engrave** and a V tool. Then do all three in the second project.
+- **Expected:** In the first project each gives the error `cam.geometry.chains_cross` with a place where the squares cross, and no path. In the second project all three calculate.
 - [ ] Pass

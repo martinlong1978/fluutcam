@@ -14,12 +14,11 @@ use crate::cutter::{BuildOptions, Cutter, QueryGeometry};
 use crate::drive::{curve_pieces, faces, nest};
 use crate::geometry::{BodyGeom, face_z_range};
 use crate::leads::drop_spacing;
-use crate::link::{StockFloor, stock_rapid_floor};
+use crate::link::{Raised, StockFloor, material_along, stock_rapid_floor};
 use crate::monitor::{Share, Steps, check};
 use crate::moves::{Mv, Out};
 use crate::region::{Inside, Loop2, Region2, Seg2, Vertex};
 use crate::scallop::{FaceCurvature, face_curvature, is_mesh, scallop_stepover};
-use crate::stock::StockFrame;
 use crate::surface::{FaceSets, Hit, SurfaceQuery};
 use crate::toolpath::{CamError, StrategyInput, prepare, tag};
 use fluut_geom::{Point2, Point3, UnitVec3, Vec2, Vec3};
@@ -1074,10 +1073,12 @@ impl std::fmt::Debug for Linker<'_> {
 }
 
 impl Linker<'_> {
-    /// The passes, and whether a lead was dropped because it would gouge.
-    pub fn link(&self, runs: &[Run]) -> (Vec<fluut_path::Pass>, bool) {
+    /// The passes, whether a lead was dropped because it would gouge, and
+    /// the rapids that go higher than the retract height.
+    pub(crate) fn link(&self, runs: &[Run]) -> (Vec<fluut_path::Pass>, bool, Raised) {
         let mut out = Out::new(self.pl.tol);
         let mut dropped = false;
+        let mut raised = Raised::default();
         // The three loops below, a unit per run each.
         let share = self
             .steps
@@ -1144,7 +1145,7 @@ impl Linker<'_> {
                             out.start(Point3::new(entry.x(), entry.y(), self.h.clearance));
                         }
                         Some(e) => {
-                            let hgt = self.link_height(e, entry);
+                            let hgt = self.link_height(e, entry, &mut raised);
                             out.line(Point3::new(e.x(), e.y(), hgt), Mv::Retract);
                             out.line(Point3::new(entry.x(), entry.y(), hgt), Mv::Rapid);
                             out.pass(PassKind::Link, None);
@@ -1193,7 +1194,7 @@ impl Linker<'_> {
         if let Some(s) = &share {
             s.finish();
         }
-        (out.passes, dropped)
+        (out.passes, dropped, raised)
     }
 
     /// The stay-down link from the end of `a` to the start of `b`, when
@@ -1247,7 +1248,7 @@ impl Linker<'_> {
     /// highest geometry the tool can meet and above the material top (the
     /// in-process material within reach, when known), capped at `retract` for `minimum` and `stay_down`; `retract` for
     /// `full`. Never below the geometry bound or either end.
-    fn link_height(&self, a: Point3, b: Point3) -> f64 {
+    fn link_height(&self, a: Point3, b: Point3, raised: &mut Raised) -> f64 {
         let bound = self
             .pl
             .q
@@ -1255,27 +1256,20 @@ impl Linker<'_> {
             .max(a.z())
             .max(b.z());
         let need = bound + self.safety;
+        let material = material_along(
+            self.floor,
+            Point2::new(a.x(), a.y()),
+            Point2::new(b.x(), b.y()),
+            self.material_top,
+        );
         let hgt = match self.retract {
             RetractPolicy::Full => self.h.retract,
             RetractPolicy::Minimum | RetractPolicy::StayDown => need
-                .max(self.material_over(a, b) + self.safety)
+                .max(material.map_or(f64::NEG_INFINITY, |t| t + self.safety))
                 .min(self.h.retract),
         };
-        if hgt < bound { need } else { hgt }
-    }
-
-    /// The highest material the tool meets on a link from `a` to `b`, lift
-    /// and descent included: the in-process material within the tool's
-    /// reach of the segment when known (and lower than `material_top`),
-    /// else `material_top`. Negative infinity where it meets none.
-    fn material_over(&self, a: Point3, b: Point3) -> f64 {
-        let Some(f) = self.floor.filter(|f| f.stock.frame == StockFrame::Planar) else {
-            return self.material_top;
-        };
-        let (pa, pb) = (Point2::new(a.x(), a.y()), Point2::new(b.x(), b.y()));
-        f.stock
-            .top_along(pa, pb, f.radius)
-            .map_or(f64::NEG_INFINITY, |t| t.min(self.material_top))
+        let top = material.map_or(bound, |t| t.max(bound));
+        raised.over(hgt, Some(top), self.safety)
     }
 
     /// The lead into (`into`) or out of a run, in the vertical plane of the

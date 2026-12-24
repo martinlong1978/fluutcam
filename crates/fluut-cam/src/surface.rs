@@ -112,6 +112,28 @@ impl FaceSets {
 const FLAT_EPS: f64 = 1e-9;
 
 impl<'a> SurfaceQuery<'a> {
+    /// The whole model for `cutter`, but for the faces that cannot be seen.
+    /// `None` if the cutter is not valid.
+    ///
+    /// Only for work inside [`crate::toolpath::calculate`]: that has refused
+    /// every such face but the ones the user left out, and has the warning
+    /// about those (#165).
+    pub(crate) fn of_seen(g: &'a SetupGeometry, cutter: Cutter) -> Option<SurfaceQuery<'a>> {
+        let mut sets = FaceSets::default();
+        match SurfaceQuery::new(g, &sets, cutter, 0.0) {
+            Ok(q) => return Some(q),
+            Err(QueryError::Cutter) => return None,
+            Err(QueryError::Blind(b)) => {
+                sets.excluded = b.places().map(|(id, _)| id.to_string()).collect();
+            }
+        }
+        match SurfaceQuery::new(g, &sets, cutter, 0.0) {
+            Ok(q) => Some(q),
+            Err(QueryError::Cutter) => None,
+            Err(QueryError::Blind(b)) => b.raise(),
+        }
+    }
+
     /// `cutter` is the tool; `stock` the stock to leave, above `−corner`
     /// (or ≥ 0 for a flat tool).
     ///

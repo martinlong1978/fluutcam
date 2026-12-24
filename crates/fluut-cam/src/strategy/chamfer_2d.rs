@@ -5,10 +5,12 @@
 //! material, so the cone cuts a chamfer of the set width.
 
 use super::contour_2d::{offset_chain, selection_z};
+use super::depths::heights_at;
 use crate::blind::{BlindFaces, QueryError};
 use crate::chain::chain_pieces;
 use crate::cutter::profile::Cutter;
 use crate::drive::{curve_pieces, wall_edges};
+use crate::gouge::{self, Own};
 use crate::leads::Model;
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, link_over};
 use crate::moves::finish;
@@ -17,7 +19,7 @@ use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::resolve::{ResolvedHeights, Side, resolve};
+use fluut_model::resolve::{Side, resolve};
 use fluut_path::ToolpathResult;
 
 #[derive(Debug)]
@@ -72,12 +74,6 @@ impl ToolpathType for Chamfer2d {
             return Err(CamError::Unavailable("chamfer_2d needs a V tool".into()));
         };
         let (d, o) = c.depth_and_offset(alpha, rt);
-        let top = prep.heights.top;
-        let z = top - d;
-        let h = ResolvedHeights {
-            bottom: z,
-            ..prep.heights
-        };
         let mut errors = Vec::new();
         if chains.is_empty() {
             errors.push(Diagnostic::error(
@@ -115,11 +111,19 @@ impl ToolpathType for Chamfer2d {
             diags.extend(errors);
             return Err(fail(diags));
         }
-        let paths: Vec<_> = chains
-            .iter()
-            .flat_map(|ch| offset_chain(ch, side_of(c.side, ch.path.closed), o, c.direction))
-            .collect();
-        if tip_gouges(input, &paths, z, rt, tol)? {
+        // Each edge has its own top height, and its chamfer hangs on that.
+        let mut paths = Vec::new();
+        for ch in &chains {
+            let top = heights_at(input, p, ch.z).map_err(|d| fail(vec![d]))?.top;
+            let side = side_of(c.side, ch.path.closed);
+            paths.extend(
+                offset_chain(ch, side, o, c.direction)
+                    .into_iter()
+                    .map(|(p, turn)| (p, turn, top)),
+            );
+        }
+        let highest = paths.iter().map(|p| p.2).fold(prep.heights.top, f64::max);
+        if tip_gouges(input, &paths, d, rt, tol)? {
             diags.push(Diagnostic::error(
                 "cam.chamfer_2d.tip_gouge",
                 format!("the tool tip at {d} mm below the edge would touch the model below it"),
@@ -128,9 +132,9 @@ impl ToolpathType for Chamfer2d {
         }
         let mut cuts = Vec::new();
         let mut prev_end = None;
-        // Steps: the paths, then the linking.
-        let steps = input.steps(paths.len() as u64 + 1);
-        for (path, turn) in paths {
+        // Steps: the paths, the linking, then the check of the cuts.
+        let steps = input.steps(paths.len() as u64 + 1 + gouge::STEPS);
+        for (path, turn, top) in paths {
             steps.tick();
             let mut path = path;
             if path.closed
@@ -147,14 +151,14 @@ impl ToolpathType for Chamfer2d {
                 } else {
                     LeadRoom::Free
                 },
-                ..Cut::flat(path, z, turn, top)
+                ..Cut::flat(path, top - d, turn, top)
             });
         }
         let curves: Vec<_> = chains.iter().map(|ch| ch.path.clone()).collect();
         let model = Model::of(input, &p.linking, 0.0, tol)?;
         let cx = LinkCx {
-            heights: h,
-            material_top: input.env.stock_top.max(top),
+            heights: prep.heights,
+            material_top: input.env.stock_top.max(highest),
             linking: &p.linking,
             tool_diameter: input.tool.diameter,
             tol,
@@ -172,6 +176,11 @@ impl ToolpathType for Chamfer2d {
             p.passes.max_segment_length,
             tol,
         );
+        let own = Own {
+            edge: c.chamfer_width,
+            ..Own::default()
+        };
+        gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
         Ok(Generated {
             result,
@@ -185,12 +194,12 @@ fn side_of(side: Option<Side>, closed: bool) -> Side {
 }
 
 /// Whether a flat disc of the tip radius (a little smaller, so a tip just
-/// touching a wall does not count) at Z `z` along `paths` meets the model:
-/// the drop of that disc stops above `z` (D15b §2.5).
+/// touching a wall does not count) `d` below the top height of each of `paths`
+/// meets the model: the drop of that disc stops above there (D15b §2.5).
 fn tip_gouges(
     input: &StrategyInput,
-    paths: &[(Path2, crate::link::Turn)],
-    z: f64,
+    paths: &[(Path2, crate::link::Turn, f64)],
+    d: f64,
     rt: f64,
     tol: f64,
 ) -> Result<bool, BlindFaces> {
@@ -203,7 +212,8 @@ fn tip_gouges(
         Err(QueryError::Cutter) => return Ok(false),
         Err(QueryError::Blind(b)) => return Err(b),
     };
-    for (path, _) in paths {
+    for (path, _, top) in paths {
+        let z = top - d;
         input.check();
         let len = path.length();
         let n = (len / PROBE_STEP).ceil().max(1.0) as usize;
