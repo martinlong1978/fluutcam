@@ -559,8 +559,9 @@ emit % (program.percent), O<n> (option o_number > 0), block program_start, prove
 emit block header
 for setup in setups:                                          // machining order (03 §3.9)
     if post.work_offsets has no setup.work_offset: refuse      // #82, names the Setup
-    if setup.approach == top and the tool has moved:
-        safe retract (G53 Z to the top of the travel)         // another work offset, #158
+    if setup.approach == top or setup.work_offset is not that of the Setup before:
+        if the tool has moved:
+            safe retract (G53 Z to the top of the travel)     // #158, #195
     emit block setup_start                                    // work offset in the post's form
     z = max(setup.turn_z if setup.kind in (indexed, rotary),  // turn clearance (03 §3.9.5)
             setup.approach.over)                              // over the fixtures of both Setups, #158
@@ -666,6 +667,14 @@ or `G30`: retracts go to `[ZH]`, parks are left out and the touch plate re-probe
 with its warning. A line of a block or a typed code with one of these codes is refused like a line
 that breaks the dialect. On a homed machine a program with one of them has the warning
 `machine_coordinates`, and each file with one has a comment after its provenance.
+
+**Another work offset (#195).** The way to a Setup whose work offset is not that of the Setup before
+is always up, across and down, whatever fixtures there are: the safe retract in the old offset, the
+new offset, the turn of an indexed Setup, a rapid with no `[Z]`, and then Z. Without `G53` (a post
+without it, a machine that is not homed, or one with no Z travel for a post that needs it) the
+retract goes to `[ZH]` in the old offset, with the warning `retracts_in_work_coordinates`; a turn
+then rises to `setup.turn_z` or `[ZH]`, whichever is higher. A Setup of manual NC items only does
+not move the tool, so without `G53` there is no second retract after it.
 
 **One zero for each work offset (#194).** When a Setup has the work offset of an earlier Setup of
 the program but its work zero is at another place on the part (more than 0.01 mm in X, Y or Z of

@@ -1486,3 +1486,13 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Put `holes.3.nc` back and run `fluut post` on the project with `-o programs/holes.nc`.
 - **Expected:** Step 1: "Files of an earlier program" lists `holes.nc (new)` and `holes.2.nc (new)`, and then `holes.3.nc (earlier program)` and `holes.4.nc (earlier program)`, but not `holes.6.nc`. After Esc the folder has not changed. Step 2: the folder has all five files. `holes.nc` says `(File 1 of 2)` near its top and `holes.2.nc` says `(File 2 of 2)`. Step 3: the title is "Replace these files?"; after it, `holes.3.nc` and `holes.4.nc` are gone and `holes.6.nc` is still there. The status bar names the written and the deleted files. Step 4: the program is written. A warning says that files of an earlier program are still in the folder, and names `holes.3.nc`, which is still there.
 - [ ] Pass
+
+### UAT-PST-116 The way to another work offset goes up, across and down
+
+- **Preconditions:** A copy of `holes` in a work folder, on a machine with a tool table that is [homed](Machines-and-Posts#homed-or-not). No Setup has fixtures.
+- **Steps:**
+  1. Make a second Setup based on the first, set its **Work offset** to `G55`, and copy the drill toolpath into it. Post with `fluut/linuxcnc`.
+  2. Set **Homed before each program** of the machine to off and post again.
+  3. Set the tool change style of the machine to **One file per tool** and post again, with the machine homed and not homed.
+- **Expected:** Step 1: the last move before `G55` is `G53 G0 Z0`. After `G55` the first move with X or Y has no Z, and the next move has only Z. Step 2: the program has no `G53`. The last move before `G55` has only Z, at the highest safe Z of the program, and there is the warning that the retract before a Setup with another work offset goes to the highest safe Z in work coordinates. Step 3: in each file the way to `G55` is the same: up, across, down.
+- [ ] Pass

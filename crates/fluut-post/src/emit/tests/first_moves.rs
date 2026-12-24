@@ -442,3 +442,28 @@ fn a_turn_in_another_work_offset_comes_after_the_rise() {
         assert!(!f.contains("Z30"), "no way down before the turn:\n{f}");
     }
 }
+
+/// After a Setup that only says something the tool is still up. Its Z in the
+/// offset of that Setup is not known, so it does not move there.
+#[test]
+fn a_setup_without_moves_needs_no_second_rise() {
+    let note = one_pass(vec![Segment::Marker {
+        kind: MarkerKind::Comment("Look".into()),
+    }]);
+    let mut j = job(vec![toolpath("A", 1, pocket())]);
+    j.machine.tool_change = Style::M6ToolTable;
+    j.machine.homed = false;
+    for (offset, tp) in [("G55", note), ("G56", pocket())] {
+        j.setups.push(SetupJob {
+            work_offset: offset.into(),
+            toolpaths: vec![toolpath("B", 1, tp)],
+            ..SetupJob::default()
+        });
+    }
+    let f = &post(&j, &builtin("fluut/linuxcnc", "")).unwrap().files[0];
+    let between = f.split("G55").nth(1).unwrap().split("G56").next().unwrap();
+    assert!(!between.contains("G0"), "{f}");
+    let after = f.split("G56").nth(1).unwrap();
+    let first = after.lines().find(|l| l.starts_with("G0")).unwrap();
+    assert!(!first.contains('Z') && first.contains('X'), "{f}");
+}
