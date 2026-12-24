@@ -36,6 +36,7 @@ impl StatusVm {
                 JobKind::AddToolpath => tr("job-adding-toolpath"),
                 JobKind::Duplicate => tr("job-duplicating"),
                 JobKind::ApplyTemplate => tr("job-applying-template"),
+                JobKind::SaveTemplate => tr_args("job-saving", &[("file", &r.subject)]),
                 JobKind::Undo => tr("job-undoing"),
                 JobKind::Redo => tr("job-redoing"),
                 JobKind::Simulate => {
@@ -74,7 +75,8 @@ impl StatusVm {
                 errors: false,
             };
         }
-        if let Some(e) = jobs.snapshot.as_ref().and_then(|s| s.edit_error.as_ref()) {
+        let refused = jobs.snapshot.as_ref().and_then(|s| s.edit_error.as_ref());
+        if let Some(e) = refused.or(jobs.refused.as_ref()) {
             return StatusVm {
                 text: tr_args("job-edit-refused", &[("reason", e)]),
                 progress: None,
@@ -134,6 +136,12 @@ impl StatusVm {
                 Outcome::SetupAdded { id, name } => (setup_added(jobs, id, name), false),
                 Outcome::SetupDuplicated { name, .. } => {
                     (tr_args("job-setup-added", &[("name", name)]), false)
+                }
+                Outcome::TemplateSaved { name, .. } => {
+                    (tr_args("job-saved", &[("file", name)]), false)
+                }
+                Outcome::TemplateRefused(why) => {
+                    (tr_args("templates-save-failed", &[("reason", why)]), true)
                 }
                 Outcome::ToolpathAdded { name, .. } => {
                     (tr_args("job-toolpath-added", &[("name", name)]), false)

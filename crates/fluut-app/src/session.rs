@@ -21,6 +21,8 @@ use crate::jobs::{
 use crate::posts::LibraryPosts;
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use crate::text::tr;
+use crate::vm::machines::Destination;
+use crate::vm::templates;
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
 use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
@@ -145,6 +147,11 @@ pub struct Snapshot {
     pub stale_paths: BTreeMap<String, Arc<ToolpathLines>>,
     /// Why the last edit was refused, if it was.
     pub edit_error: Option<String>,
+    /// The number of the last edit that was made or refused.
+    pub edits: u64,
+    /// Where the edits after that one are written down, while the project
+    /// has a journal (#154).
+    pub waiting: Option<fluut_model::journal::Waiting>,
     /// Estimated machining time per toolpath with a current result, s.
     pub times: BTreeMap<String, f64>,
     /// [`Session::times_worked_out`] so far: what a test counts (#123).
@@ -412,6 +419,7 @@ pub(crate) fn spawn(
                 state: None,
                 last: None,
                 revision: 0,
+                edits: 0,
                 persist,
                 user_dir,
                 clock: std::time::Instant::now(),
@@ -495,6 +503,8 @@ struct Worker {
     /// The snapshot last sent: the project as it is, for [`Edit::Change`].
     last: Option<Arc<Snapshot>>,
     revision: u64,
+    /// The number of the last edit.
+    edits: u64,
     /// Whether edits are journalled (issue #65), results cached and the
     /// project locked (issue #66).
     persist: bool,
@@ -526,7 +536,7 @@ impl Worker {
             self.send(Event::Synced(n));
             return;
         }
-        if !matches!(r, Request::Edit(_) | Request::Scrub { .. })
+        if !matches!(r, Request::Edit(..) | Request::Scrub { .. })
             && let Some(st) = self.state.as_mut()
         {
             st.edit_error = None;
@@ -623,6 +633,10 @@ impl Worker {
                 });
                 self.finish(&cx, outcome);
             }
+            Request::SaveTemplate { cx, from, name, to } => {
+                let outcome = self.save_template(&from, name, to);
+                self.finish(&cx, outcome);
+            }
             Request::Undo(cx) => {
                 let outcome = self.change(|s| {
                     Ok(s.undo()
@@ -662,7 +676,16 @@ impl Worker {
                 self.finish(&cx, outcome);
             }
             Request::Scrub { setup, t } => self.scrub(&setup, t, 1),
-            Request::Edit(e) => self.edit(e),
+            Request::Edit(n, e) => {
+                self.edits = n;
+                self.edit(e);
+                if let Some(st) = self.state.as_mut()
+                    && let Err(e) = st.session.settle_waiting(n)
+                {
+                    log::warn!("the journal does not say that an edit was made: {e}");
+                }
+                self.send(Event::Edited(n));
+            }
             #[cfg(test)]
             Request::Sync(_) => {}
             #[cfg(test)]
@@ -994,6 +1017,31 @@ impl Worker {
         Outcome::Saved { file }
     }
 
+    /// Writes a template from the project as it is now, and reads the
+    /// project's templates again.
+    fn save_template(&mut self, from: &templates::From, name: String, to: Destination) -> Outcome {
+        let Some(st) = self.state.as_mut() else {
+            return Outcome::Failed(vec![no_project()]);
+        };
+        let made = templates::save(
+            &st.session.project,
+            from,
+            &name,
+            to,
+            st.path.parent().unwrap_or(Path::new("")),
+            self.user_dir.as_deref(),
+            &templates::rows(&st.session.library.template_infos()),
+        );
+        match made {
+            Ok(made) => {
+                st.session.reload_definitions();
+                self.snapshot();
+                Outcome::TemplateSaved { name, made }
+            }
+            Err(why) => Outcome::TemplateRefused(why),
+        }
+    }
+
     /// Imports a model file.
     fn import(&mut self, path: &Path, unit: Option<&str>) -> Outcome {
         let Some(st) = self.state.as_mut() else {
@@ -1316,7 +1364,9 @@ impl Worker {
             return;
         };
         self.revision += 1;
-        let snap = Arc::new(st.snapshot(self.revision));
+        let mut snap = st.snapshot(self.revision);
+        snap.edits = self.edits;
+        let snap = Arc::new(snap);
         self.last = Some(snap.clone());
         self.send(Event::Snapshot(snap));
     }
@@ -1768,6 +1818,8 @@ impl State {
             paths,
             stale_paths,
             edit_error: self.edit_error.clone(),
+            edits: 0,
+            waiting: self.session.waiting_edits(),
             times,
             times_worked: self.session.times_worked_out(),
             sims,

@@ -3,7 +3,9 @@
 //! The "unsaved changes" question (issue #31). An action that would throw
 //! away unsaved changes (closing the window, New, Open) waits in a
 //! [`Guard`] until the user has chosen Save, Don't save or Cancel and, for
-//! Save, until the save has finished. The guard knows nothing of `egui`:
+//! Save, until the save has finished. Work that runs is stopped after the
+//! answer, not waited for (#154), and the action comes once it has stopped.
+//! A **Save as** chosen while work runs waits here too. The guard knows nothing of `egui`:
 //! the frame feeds it the state of the jobs and the dialogs and does what
 //! it answers.
 
@@ -18,6 +20,8 @@ pub enum Next {
     New(PathBuf, DisplayUnit, String),
     /// Close the window.
     Close,
+    /// Nothing: the save is all that was asked for.
+    Stay,
 }
 
 /// The user's answer.
@@ -60,6 +64,10 @@ pub enum Saved {
 pub struct Seen {
     /// A job runs.
     pub busy: bool,
+    /// Edits wait for the worker.
+    pub waiting: bool,
+    /// The project has changes that its file does not have.
+    pub unsaved: bool,
     /// Jobs finished so far.
     pub finished: u64,
     /// How the last job ended.
@@ -81,6 +89,8 @@ enum Phase {
     Saving {
         since: u64,
     },
+    /// The action is to be done when no job runs.
+    Leaving,
 }
 
 /// An action waiting for the answer.
@@ -88,14 +98,74 @@ enum Phase {
 pub struct Guard {
     pub next: Next,
     phase: Phase,
+    /// Why an edit that waited was not made, since the last answer.
+    refused: Option<String>,
 }
 
 impl Guard {
-    pub fn new(next: Next) -> Guard {
+    fn at(next: Next, phase: Phase) -> Guard {
         Guard {
             next,
-            phase: Phase::Asking,
+            phase,
+            refused: None,
         }
+    }
+
+    pub fn new(next: Next) -> Guard {
+        Guard::at(next, Phase::Asking)
+    }
+
+    /// An action that throws nothing away: it only waits for the work that
+    /// runs to stop.
+    pub fn leaving(next: Next) -> Guard {
+        Guard::at(next, Phase::Leaving)
+    }
+
+    /// A save as `path` that waits for the work that runs to end.
+    pub fn save_as(path: PathBuf) -> Guard {
+        Guard::at(Next::Stay, Phase::AwaitPath(Some(path)))
+    }
+
+    /// The user has answered, and the work that runs is in the way.
+    pub fn is_held(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::WantSave | Phase::AwaitPath(Some(_)) | Phase::Leaving
+        )
+    }
+
+    /// The work that runs is to be stopped. A Save as alone does not: the
+    /// user stays with the project, and may want the result.
+    pub fn stops_work(&self) -> bool {
+        self.is_held() && self.next != Next::Stay
+    }
+
+    /// The file a Save as waits to write.
+    pub fn save_path(&self) -> Option<&std::path::Path> {
+        match &self.phase {
+            Phase::AwaitPath(p) => p.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Whether the changes are given up, or there are none.
+    pub fn is_leaving(&self) -> bool {
+        self.phase == Phase::Leaving
+    }
+
+    /// An edit that waited was refused. When the project is left after a
+    /// save, the user has to know first: the question comes back.
+    pub fn edit_refused(&mut self, why: String) {
+        self.refused = Some(why);
+    }
+
+    pub fn refused(&self) -> Option<&str> {
+        self.refused.as_deref()
+    }
+
+    fn ask_again(&mut self) -> Step {
+        self.phase = Phase::Asking;
+        Step::Wait
     }
 
     /// The question shows (no choice made yet).
@@ -120,9 +190,15 @@ impl Guard {
         if !self.is_asking() {
             return Step::Wait;
         }
+        self.refused = None;
         match c {
             Choice::Cancel => Step::Stop,
-            Choice::Discard => Step::Run(self.next.clone()),
+            // Closing stops the work itself.
+            Choice::Discard if self.next == Next::Close => Step::Run(Next::Close),
+            Choice::Discard => {
+                self.phase = Phase::Leaving;
+                Step::Wait
+            }
             Choice::Save => {
                 self.phase = if has_file {
                     Phase::WantSave
@@ -134,11 +210,14 @@ impl Guard {
         }
     }
 
-    /// Called every frame after a choice of Save.
+    /// Called every frame after a choice.
     pub fn poll(&mut self, seen: Seen) -> Step {
+        let free = !seen.busy && !seen.waiting;
+        let refused = self.refused.is_some() && self.next != Next::Stay;
         match self.phase.clone() {
             Phase::Asking => Step::Wait,
-            Phase::WantSave if !seen.busy => {
+            Phase::WantSave | Phase::AwaitPath(Some(_)) if free && refused => self.ask_again(),
+            Phase::WantSave if free => {
                 self.phase = Phase::Saving {
                     since: seen.finished,
                 };
@@ -149,7 +228,7 @@ impl Guard {
                 Step::AskPath
             }
             Phase::WantSave | Phase::WantPath => Step::Wait,
-            Phase::AwaitPath(Some(p)) if !seen.busy => {
+            Phase::AwaitPath(Some(p)) if free => {
                 self.phase = Phase::Saving {
                     since: seen.finished,
                 };
@@ -158,13 +237,18 @@ impl Guard {
             Phase::AwaitPath(None) if !seen.dialog_open => Step::Stop,
             Phase::AwaitPath(_) => Step::Wait,
             Phase::Saving { since } if seen.finished > since && !seen.busy => {
-                if seen.last == Saved::Yes {
-                    Step::Run(self.next.clone())
-                } else {
+                if seen.last != Saved::Yes {
                     Step::Stop
+                } else if self.next != Next::Stay && (seen.unsaved || refused) {
+                    // An edit made during the save is not in the file.
+                    self.ask_again()
+                } else {
+                    Step::Run(self.next.clone())
                 }
             }
             Phase::Saving { .. } => Step::Wait,
+            Phase::Leaving if seen.busy => Step::Wait,
+            Phase::Leaving => Step::Run(self.next.clone()),
         }
     }
 }
@@ -176,6 +260,8 @@ mod tests {
     fn seen(busy: bool, finished: u64, last: Saved, dialog_open: bool) -> Seen {
         Seen {
             busy,
+            waiting: false,
+            unsaved: false,
             finished,
             last,
             dialog_open,
@@ -200,7 +286,76 @@ mod tests {
     #[test]
     fn dont_save_goes_on_at_once() {
         let mut g = Guard::new(open());
-        assert_eq!(g.choose(Choice::Discard, true), Step::Run(open()));
+        assert_eq!(g.choose(Choice::Discard, true), Step::Wait);
+        assert_eq!(g.poll(idle(0, Saved::Other)), Step::Run(open()));
+        // Closing needs no free worker.
+        let mut g = Guard::new(Next::Close);
+        assert_eq!(g.choose(Choice::Discard, true), Step::Run(Next::Close));
+    }
+
+    #[test]
+    fn dont_save_stops_the_work_that_runs_before_another_project_opens() {
+        let mut g = Guard::new(open());
+        assert!(!g.stops_work());
+        g.choose(Choice::Discard, true);
+        assert!(g.stops_work() && g.is_held());
+        assert_eq!(g.poll(seen(true, 0, Saved::Other, false)), Step::Wait);
+        assert_eq!(g.poll(idle(1, Saved::Other)), Step::Run(open()));
+    }
+
+    #[test]
+    fn an_edit_that_waits_comes_before_the_save() {
+        let mut g = Guard::new(Next::Close);
+        g.choose(Choice::Save, true);
+        let waits = Seen {
+            waiting: true,
+            ..idle(0, Saved::Other)
+        };
+        assert_eq!(g.poll(waits), Step::Wait);
+        assert_eq!(g.poll(idle(0, Saved::Other)), Step::Save);
+    }
+
+    #[test]
+    fn an_edit_made_during_the_save_is_asked_about() {
+        let mut g = Guard::new(Next::Close);
+        g.choose(Choice::Save, true);
+        g.poll(idle(0, Saved::Other));
+        let edited = Seen {
+            unsaved: true,
+            ..idle(1, Saved::Yes)
+        };
+        assert_eq!(g.poll(edited), Step::Wait);
+        assert!(g.is_asking());
+    }
+
+    #[test]
+    fn a_refused_edit_brings_the_question_back_once() {
+        let mut g = Guard::new(Next::Close);
+        g.choose(Choice::Save, true);
+        g.edit_refused("gone".into());
+        assert_eq!(g.poll(idle(0, Saved::Other)), Step::Wait);
+        assert!(g.is_asking());
+        assert_eq!(g.refused(), Some("gone"));
+        g.choose(Choice::Save, true);
+        assert_eq!(g.poll(idle(0, Saved::Other)), Step::Save);
+        assert_eq!(g.poll(idle(1, Saved::Yes)), Step::Run(Next::Close));
+    }
+
+    #[test]
+    fn a_save_as_alone_waits_and_stops_nothing() {
+        let mut g = Guard::save_as("b.fluut".into());
+        assert!(g.is_held() && !g.stops_work());
+        assert_eq!(g.poll(seen(true, 0, Saved::Other, false)), Step::Wait);
+        g.edit_refused("gone".into());
+        assert_eq!(
+            g.poll(idle(1, Saved::Other)),
+            Step::SaveAs("b.fluut".into())
+        );
+        let more = Seen {
+            unsaved: true,
+            ..idle(2, Saved::Yes)
+        };
+        assert_eq!(g.poll(more), Step::Run(Next::Stay));
     }
 
     #[test]

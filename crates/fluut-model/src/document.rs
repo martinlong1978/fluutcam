@@ -339,9 +339,10 @@ impl Document {
         let mut n = 0;
         for r in records {
             let ok = match r {
-                Record::Edit(e) => self.apply(e.clone()).is_ok(),
+                Record::Edit(e) | Record::Waiting(_, e) => self.apply(e.clone()).is_ok(),
                 Record::Undo => self.undo().is_some(),
                 Record::Redo => self.redo().is_some(),
+                Record::Settled(_) => continue,
             };
             n += usize::from(ok);
         }

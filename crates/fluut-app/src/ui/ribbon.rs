@@ -815,8 +815,10 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
         },
     );
     let p = Palette::get(state.dark);
-    // The palette has the keys while it is open.
-    if state.palette.is_none() && state.keys_window.recording.is_none() {
+    // The palette has the keys while it is open, and so has a question about
+    // the project: a command run behind it could change what is being left.
+    let asked = project::is_asked(jobs, state);
+    if state.palette.is_none() && state.keys_window.recording.is_none() && !asked {
         shortcuts(ui.ctx(), &vm, jobs, state, dialogs);
     }
     stage_tabs(ui, state, p);

@@ -787,6 +787,7 @@ fn cancel_while_meshing_the_final_stock_ends_the_job() {
         state: None,
         last: None,
         revision: 0,
+        edits: 0,
         persist: false,
         user_dir: None,
         clock: std::time::Instant::now(),

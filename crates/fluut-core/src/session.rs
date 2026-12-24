@@ -20,7 +20,7 @@ use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
 use fluut_cam::{RotaryAxisInfo, RotaryInfo, StrategyInput};
 use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
-use fluut_model::journal::{Journal, file_hash, journal_path, recover};
+use fluut_model::journal::{Journal, Record, Waiting, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, ZProbe};
 use fluut_model::picks::{PickKey, PickMove, PickPrint, picks};
@@ -374,12 +374,22 @@ impl Session {
         }
         if let Some(records) = records {
             // Replayed through the new journal, so a second crash keeps them.
-            let n = s.doc.replay(&records);
+            // Edits that still waited come last, and are made as new ones.
+            let done = records
+                .iter()
+                .position(|r| matches!(r, Record::Waiting(..)))
+                .unwrap_or(records.len());
+            let mut n = s.doc.replay(&records[..done]);
             s.project = s.doc.project().clone();
             // Replayed imports and tool library references need their
             // files loaded, as after an undo.
             s.sync_store();
             s.sync_tool_libraries();
+            for r in &records[done..] {
+                if let Record::Waiting(_, e) = r {
+                    n += usize::from(s.apply(e.clone()).is_ok());
+                }
+            }
             warnings.append(&mut s.warnings);
             warnings.push(Diagnostic::warning(
                 "model.journal.recovered",
@@ -434,6 +444,18 @@ impl Session {
         Ok(())
     }
 
+    /// Where edits that wait for their turn are written down, while the
+    /// session has a journal (#154).
+    pub fn waiting_edits(&mut self) -> Option<Waiting> {
+        self.doc.journal_mut().map(|j| j.waiting())
+    }
+
+    /// The waiting edits up to number `n` have been applied or refused. An
+    /// error is not fatal: a recovery would then make them again.
+    pub fn settle_waiting(&mut self, n: u64) -> std::io::Result<()> {
+        self.doc.journal_mut().map_or(Ok(()), |j| j.settle(n))
+    }
+
     pub(crate) fn doc_journal_mut(&mut self) -> Option<&mut Journal> {
         self.doc.journal_mut()
     }
@@ -455,7 +477,7 @@ impl Session {
     /// crash, leaves the journal for the next start to offer.
     pub fn close(mut self) {
         if let Some(j) = self.doc_journal_take() {
-            let path = j.path().to_owned();
+            let path = j.path();
             drop(j);
             let _ = fluut_model::journal::discard(&path);
         }
