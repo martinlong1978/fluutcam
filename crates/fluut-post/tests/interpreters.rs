@@ -561,6 +561,11 @@ fn rs274_refuses_broken_programs() {
             ("a low rapid", "G0 X30 Y0\n", "G0 Z-2\nG0 X30 Y0\n"),
             ("a cut left out", "G1 Y10\n", ""),
             ("the compensation on the other side", "G41 D1", "G42 D1"),
+            (
+                "the compensation ended before the tool is up",
+                "G0 Z5\nG40\n",
+                "G40\nG0 Z5\n",
+            ),
             ("a dwell left out", "G4 P2\n", ""),
             (
                 "the first move across and down in one",

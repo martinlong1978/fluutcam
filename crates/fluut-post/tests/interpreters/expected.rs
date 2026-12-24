@@ -170,8 +170,16 @@ pub fn expected(job: &PostJob, o: Options) -> Vec<Vec<Item>> {
                 }
                 for seg in &pass.segments {
                     match seg {
-                        Segment::Line { b, m, .. } => {
+                        Segment::Line { a: from, b, m } => {
                             let to = pos(b, a, sign);
+                            let from = pos(from, a, sign);
+                            let up = from[..2] == to[..2] && to[2] > at[2];
+                            if feed(m.feed).is_none() && up && at[..2] != to[..2] {
+                                // The compensation ends: straight up beside
+                                // the path, and only then across (#198).
+                                let to = [at[0], at[1], to[2], to[3]];
+                                items.push(Item::Rapid { to });
+                            }
                             items.push(match feed(m.feed) {
                                 None => Item::Rapid { to },
                                 Some(f) => Item::Cut {

@@ -14,6 +14,7 @@ use crate::reimport::{MatchedBy, Matching, ReimportReport, Unmatched, match_bodi
 use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
 use crate::unproven::CHANGED;
+use fluut_cam::control::{Back, Moved};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
 use fluut_cam::{RotaryAxisInfo, RotaryInfo, StrategyInput};
@@ -1538,7 +1539,9 @@ impl Session {
         let mut notes = Vec::new();
         let mut missing = Vec::new();
         let mut inputs = Vec::new();
-        let mut control = Vec::new();
+        // Where the control moves the tool aside, and the fixtures met.
+        let mut ways = Vec::new();
+        let mut hits = Vec::new();
         let mut warned: Vec<String> = Vec::new();
         // `manual_nc` has no tool and no motion (D15b §7).
         for t in s
@@ -1556,10 +1559,14 @@ impl Session {
                     format!("toolpath `{}`: the tool has no usable size", t.id),
                 ));
             };
-            if let Some(r) = crate::sim::control_radius(t, tool) {
-                notes.push(crate::sim::control_note(&t.id, r));
-                control.push((t.id.clone(), r));
+            let way = |back| {
+                crate::sim::moved(t, tool, &r, back)
+                    .map_err(|e| fluut_cam::CamError::Path(e).diagnostics())
+            };
+            if let Some(hit) = met(&fr.fixtures, &r, way(Back::Low)?.as_ref(), &a, rotary) {
+                hits.push(hit.note().on(&t.id));
             }
+            ways.push(way(Back::High)?);
             // The holder starts at the overall length: without it the
             // holder is not simulated. Once per tool.
             if tool.holder.is_some()
@@ -1591,8 +1598,13 @@ impl Session {
         let tol = if tol > 0.0 { tol } else { 0.01 };
         let programs: Vec<fluut_sim::Program> = inputs
             .iter()
-            .map(|(id, r, a, f)| fluut_sim::Program {
+            .zip(&ways)
+            .map(|((id, r, a, f), way)| fluut_sim::Program {
                 id: id.clone(),
+                way: way.as_ref().map(|w| fluut_sim::Way {
+                    result: &w.result,
+                    of: &w.of,
+                }),
                 result: r,
                 tool: *a,
                 feeds: *f,
@@ -1612,11 +1624,7 @@ impl Session {
                 None => d,
             });
         }
-        for (id, r, a, _) in &inputs {
-            if let Some(hit) = crate::fixture::check::finding(&fr.fixtures, r, a, rotary) {
-                notes.push(hit.note().on(id));
-            }
-        }
+        notes.extend(hits);
         if let Some(si) = self.project.setup_index(setup)
             && let Some(table) = self.table(&|_| true)
         {
@@ -1651,7 +1659,7 @@ impl Session {
             monitor,
         )
         .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
-        let mut diagnostics = crate::sim::diagnostics(&sim, &control);
+        let mut diagnostics = crate::sim::diagnostics(&sim);
         // A clean result must not hide a face that was not checked (#128).
         let blind = turned.and_then(crate::sim::TurningPart::blind);
         notes.extend(blind.iter().flat_map(crate::sim::blind));
@@ -2885,6 +2893,23 @@ fn update_stock(
     stock.carve(result, &Profile::of(tool));
 }
 
+/// The first place where the tool meets a fixture: on `way` if the control
+/// moves it aside there, else on `result`. The segment is that of `result`.
+fn met(
+    fixtures: &[crate::fixture::FixtureShape],
+    result: &ToolpathResult,
+    way: Option<&Moved>,
+    tool: &fluut_sim::Assembly,
+    turning: bool,
+) -> Option<crate::fixture::check::Hit> {
+    let path = way.map_or(result, |w| &w.result);
+    let mut hit = crate::fixture::check::finding(fixtures, path, tool, turning)?;
+    if let Some(w) = way {
+        hit.segment = w.of[hit.segment];
+    }
+    Some(hit)
+}
+
 /// The moves of `g` between cuts over the fixtures of its Setup, with a
 /// warning where a move that cuts meets one, and one where the toolpath's
 /// clearance height is not above them ([`crate::fixture::clear`]).
@@ -2932,7 +2957,9 @@ fn over_fixtures(
     if let Some(r) = clear.apply(&g.result).map_err(fluut_cam::CamError::Path)? {
         g.result = r;
     }
-    if let Some(hit) = crate::fixture::check::finding(&fr.fixtures, &g.result, &tool, turning) {
+    let way = crate::sim::moved(input.toolpath, input.tool, &g.result, Back::Low)
+        .map_err(fluut_cam::CamError::Path)?;
+    if let Some(hit) = met(&fr.fixtures, &g.result, way.as_ref(), &tool, turning) {
         warn(
             "cam.fixture.cut",
             format!(

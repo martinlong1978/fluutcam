@@ -344,6 +344,11 @@ impl ToolpathType for Contour2d {
         };
         gouge::warn(input, &passes, own, tol, &steps, &mut diags);
         let result = ToolpathResult::new(passes).map_err(CamError::Path)?;
+        if let Some(r) = offset_by {
+            // The checks and the simulation need the way of the tool: fail
+            // here if there is none.
+            control::moved(&result, r, tol, control::Back::Low).map_err(CamError::Path)?;
+        }
         Ok(Generated {
             result,
             diagnostics: tag(diags, tp),

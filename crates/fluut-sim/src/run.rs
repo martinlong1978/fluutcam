@@ -18,7 +18,7 @@ use crate::time::{Feeds, Kinematics, rotary_ends, segment_times, unwind_time};
 use crate::tool::{Pose, Tool};
 use crate::verify::around::faces::FaceCheck;
 use crate::verify::{self, Part, PartHeights, RadialHeights, Rest, TurnedPart};
-use fluut_path::{Motion, TOUCH, ToolpathResult};
+use fluut_path::{Motion, Segment, TOUCH, ToolpathResult};
 use glam::DVec3;
 
 /// Bytes per ray of the stock, with room for spilled spans (S5: +20 %) and
@@ -171,11 +171,24 @@ pub const CHECKPOINT: usize = 32768;
 /// Most findings kept per check; the rest are counted.
 pub const MAX_FINDINGS: usize = 1000;
 
+/// The way of the tool centre where it is not the toolpath's: the control
+/// moves the tool aside (#197).
+#[derive(Copy, Clone, Debug)]
+pub struct Way<'a> {
+    pub result: &'a ToolpathResult,
+    /// The segment of the toolpath that each segment of `result` is of,
+    /// never going down.
+    pub of: &'a [usize],
+}
+
 /// One toolpath of the program.
 #[derive(Clone, Debug)]
 pub struct Program<'a> {
     pub id: String,
     pub result: &'a ToolpathResult,
+    /// Where the tool goes, if not along `result`. Times, passes and segment
+    /// numbers stay those of `result`.
+    pub way: Option<Way<'a>>,
     pub tool: Assembly,
     pub feeds: Feeds,
 }
@@ -390,7 +403,25 @@ impl Simulation {
             let times = segment_times(p.result.segments(), &p.feeds, &settings.kinematics);
             let mut buf = Vec::new();
             let mut parts = Vec::new();
-            for (si, seg) in p.result.segments().enumerate() {
+            let way: Vec<(usize, &Segment)> = match p.way {
+                Some(w) => w.of.iter().copied().zip(w.result.segments()).collect(),
+                None => p.result.segments().enumerate().collect(),
+            };
+            let mut way = way.into_iter().peekable();
+            // The time of a segment goes to the moves made of it by length.
+            let mut moves: Vec<(usize, &Segment, f64)> = Vec::new();
+            for (si, time) in times.iter().enumerate() {
+                let first = moves.len();
+                while let Some((_, seg)) = way.next_if(|w| w.0 == si) {
+                    moves.push((si, seg, seg.length()));
+                }
+                let made = &mut moves[first..];
+                let (n, all) = (made.len() as f64, made.iter().map(|m| m.2).sum::<f64>());
+                for m in made {
+                    m.2 = time * if all > 0.0 { m.2 / all } else { 1.0 / n };
+                }
+            }
+            for (si, seg, time) in moves {
                 buf.clear();
                 chorder.segment(seg, &mut buf);
                 let rapid = seg.motion().is_some_and(|m| m.motion == Motion::Rapid);
@@ -406,11 +437,11 @@ impl Simulation {
                         toolpath: pi as u32,
                         segment: si as u32,
                         rapid,
-                        end: t + times[si] * (ci + 1) as f64 / n as f64,
+                        end: t + time * (ci + 1) as f64 / n as f64,
                         reach,
                     });
                 }
-                t += times[si];
+                t += time;
             }
             let mut at = 0;
             let passes = p

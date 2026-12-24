@@ -130,6 +130,7 @@ fn run(g: &SetupGeometry, cuts: &[(ToolpathResult, f64)]) -> (Simulation, Option
         .enumerate()
         .map(|(i, (result, r))| Program {
             id: format!("t{i}"),
+            way: None,
             result,
             tool: Assembly::bare(Tool::flat(*r)),
             feeds: Feeds::all(1000.0),

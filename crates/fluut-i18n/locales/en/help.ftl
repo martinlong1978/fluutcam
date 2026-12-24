@@ -72,7 +72,7 @@ help-passes-max_slope_deg = Only machine surfaces at most this steep, in degrees
 
 # Passes group: contour and chamfer
 help-passes-side = Which side of the curve the tool cuts on: `inside` or `outside` for closed curves, `left` or `right` for open ones, or `on` to put the tool centre on the curve.
-help-passes-compensation = `computer` puts the tool radius into the path. `control` leaves it to the machine's cutter compensation (G41, G42), so the post must support it, and the lead-in and lead-out need an arc and a straight part that are both longer than the tool radius, and the tool must fit beside the whole edge. `wear` does both, so the operator can adjust for wear.
+help-passes-compensation = `computer` puts the tool radius into the path. `control` leaves it to the machine's cutter compensation (G41, G42), so the post must support it, and the lead-in and lead-out need an arc and a straight part that are both longer than the tool radius, and the tool must fit beside the whole edge. The checks and the simulation have the tool beside the edge, for the radius in the project. `wear` does both, so the operator can adjust for wear.
 help-passes-finishing_pass_count = How many light finishing passes to run after the main cut.
 help-passes-finishing_stepover = Distance between finishing passes. Left empty, a tenth of the tool diameter.
 help-passes-finish_every_level = Run the finishing passes at every level, not only at the last one.

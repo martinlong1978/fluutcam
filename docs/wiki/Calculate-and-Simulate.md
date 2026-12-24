@@ -142,7 +142,7 @@ A Setup with stock "from previous" starts from the stock the Setup before it lef
 ### Limits
 
 - The simulation is an approximation at the resolution it shows. Details smaller than that, such as very thin walls, can look different from the real cut.
-- With the compensation `control` of a **2D contour** the machine moves the tool to the side of the path, and the simulation does not. It reports a gouge along the whole path, which is expected, and does not show whether the tool cuts into the part (`sim.control`). Simulate it with `computer` compensation to check the cut.
+- With the compensation `control` of a **2D contour** the machine moves the tool to the side of the path. The simulation has the tool there too, for the tool radius in the project. If you enter another radius at the machine, the cut is different, and the simulation does not show it.
 - A simulation can take from a second to a minute for big programs. **Cancel** stops it, also while the final stock is drawn.
 
 ## Next

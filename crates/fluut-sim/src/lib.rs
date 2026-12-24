@@ -38,7 +38,7 @@ pub use motion::Chorder;
 pub use player::{Limits, Player, SimPaint};
 pub use run::{
     Against, Assembly, Cancelled, Check, Clip, Finding, Monitor, Program, Quiet, Settings,
-    Simulation, Step, resolution,
+    Simulation, Step, Way, resolution,
 };
 pub use sim::{Stats, cut};
 pub use stock::Stock;

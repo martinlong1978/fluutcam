@@ -120,6 +120,8 @@ struct Block {
     g: u32,
     seg: Seg,
     z: [f64; 2],
+    /// It has X or Y words.
+    xy: bool,
     /// 1 for G41, -1 for G42, 0 for G40.
     side: f64,
     /// The modal motion code where the compensation last changed.
@@ -191,6 +193,7 @@ fn blocks(program: &str) -> Vec<Block> {
             g,
             seg: Seg { a, b, arc },
             z: [from[2], at[2]],
+            xy: to[0].is_some() || to[1].is_some(),
             side,
             g_at_switch,
         });
@@ -234,7 +237,7 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             continue;
         }
         if b.side == 0.0 {
-            let moves = len(sub(b.seg.b, b.seg.a)) > 1e-9 || b.g >= 2;
+            let moves = b.xy || b.g >= 2;
             let aside = len(sub(tool, b.seg.a)) > 1e-9;
             if aside && b.g_at_switch >= 2 {
                 return Err("G40 where an arc is the modal move".into());
@@ -244,6 +247,11 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             } else {
                 tool
             };
+            // The way back to the path is for the height, not for the depth
+            // of the lead-out (#198).
+            if len(sub(tool, to)) > 1e-9 && b.z[0].min(b.z[1]) < -1e-6 {
+                return Err(format!("G40 in effect at Z {}", b.z[0]));
+            }
             if b.g >= 2 {
                 if aside {
                     return Err("an arc after G40".into());
@@ -260,6 +268,16 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
         let n = blocks[i..].iter().take_while(|c| c.side == b.side).count();
         let part = &blocks[i..i + n];
         i += n;
+        // The last of them can go straight up, where the tool is.
+        let flat = |c: &Block| c.seg.length() < 1e-9 && c.z[1] > c.z[0];
+        let up = part.iter().rev().take_while(|c| flat(c)).count();
+        let (part, up) = part.split_at(n - up);
+        if part.is_empty() {
+            return Err("compensation starts on a move up".into());
+        }
+        if part[0].g != 1 {
+            return Err("compensation starts on a rapid".into());
+        }
         if b.g_at_switch >= 2 || b.g >= 2 {
             return Err("compensation starts on an arc".into());
         }
@@ -331,6 +349,9 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             }
         }
         tool = way[way.len() - 1].b;
+        for c in up {
+            go(&line(tool, tool), c.z);
+        }
     }
     Ok(out)
 }
@@ -981,7 +1002,14 @@ fn random_outlines_are_safe_or_refused() {
                     }
                 }
             }
-            Err(e) => fit += usize::from(e.iter().any(|c| c == FIT)),
+            Err(e) => {
+                // The way of the tool is made for every path that fits.
+                assert!(
+                    e.iter().all(|c| c != "cam.internal.path"),
+                    "{case}: {pts:?}"
+                );
+                fit += usize::from(e.iter().any(|c| c == FIT));
+            }
         }
     }
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
@@ -1010,13 +1038,12 @@ fn the_toolpath_says_what_radius_the_machine_may_have() {
     }
 }
 
-/// The simulation has the tool on the path itself. It says so, so that the
-/// gouge along the path is not taken for a fault of the toolpath, nor a
-/// clean list for a proof.
+/// The simulation has the tool where the control moves it (#197): a good part
+/// has no gouge, and nothing is said of one.
 #[test]
-fn the_simulation_says_that_the_depth_is_expected() {
+fn the_simulation_has_the_tool_beside_the_path() {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/block");
-    for (kind, told) in [("control", true), ("computer", false)] {
+    for kind in ["control", "computer"] {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("control-sim-{kind}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("tools")).unwrap();
@@ -1056,20 +1083,9 @@ fn the_simulation_says_that_the_depth_is_expected() {
             };
             r.diagnostics.iter().find(is).cloned()
         };
-        let gouge = on("sim.gouge");
-        assert_eq!(gouge.is_some(), told, "{kind}: {gouge:?}");
-        if let Some(d) = gouge {
-            for w in ["is expected", "3 mm"] {
-                assert!(d.message.contains(w), "{}", d.message);
-            }
+        for code in ["sim.gouge", "sim.control", "sim.rapid_in_stock"] {
+            assert_eq!(on(code), None, "{kind}");
         }
-        // The window lists the notes beside the findings.
-        assert_eq!(on("sim.control").is_some(), told, "{kind}");
-        let notes = r.notes.iter().map(|n| n.diagnostic.code.as_str());
-        assert_eq!(
-            notes.filter(|c| *c == "sim.control").count(),
-            usize::from(told)
-        );
     }
 }
 
@@ -1123,4 +1139,213 @@ fn a_later_toolpath_knows_that_the_part_beside_the_path_still_stands() {
     let right = |d: &&(&str, f64, f64)| (d.1 < 0.0) == (d.2 >= 0.0);
     let bad: Vec<_> = deepest.iter().filter(|d| !right(d)).collect();
     assert!(bad.is_empty(), "rapids go down to {bad:?}");
+}
+
+/// A session of [`curve`] with the compensation `kind`, its file changed by
+/// `edit`, calculated.
+fn changed(name: &str, kind: &str, edit: &dyn Fn(String) -> String) -> (Session, Vec<String>) {
+    let passes = "side = \"outside\"\nstart_point = [20, 0, 0]\n";
+    let s = session(&format!("{name}-{kind}"), true, passes, &both(LEADS));
+    let file = s.dir.join("p.fluut");
+    drop(s);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let text = edit(text.replace("\"control\"", &format!("\"{kind}\"")));
+    std::fs::write(&file, text).unwrap();
+    let mut s = Session::open(&file, &[]).unwrap();
+    let r = s.calculate(&Targets::All);
+    let codes = r[0].diagnostics.iter().map(|d| d.code.clone()).collect();
+    (s, codes)
+}
+
+/// Every post that writes G41 or G42 takes the tool up before the control
+/// takes the offset back (#198): on the two kinds of control nothing goes
+/// sideways at depth, also with low links between the passes.
+#[test]
+fn every_post_goes_up_before_it_ends_the_compensation() {
+    use fluut_post::builtin::BUILTIN_POSTS;
+    let mut with = Vec::new();
+    for retract in ["full", "minimum", "stay_down"] {
+        let passes = "side = \"outside\"\nstart_point = [20, 0, 0]\n";
+        let linking = format!("{}retract = \"{retract}\"\n", both(LEADS));
+        let mut s = session(&format!("posts-{retract}"), true, passes, &linking);
+        program(&mut s).unwrap();
+        for (id, _) in BUILTIN_POSTS {
+            let opts = PostOptions {
+                date: "2026-12-24".into(),
+                time: "12:00:00".into(),
+                notes: String::new(),
+            };
+            let Ok((out, _)) = s.post(id, &builtin_store(), &opts) else {
+                continue;
+            };
+            let p = out.files.concat();
+            if !p.contains("G41") && !p.contains("G42") {
+                continue;
+            }
+            with.push(id);
+            let bad = faults(&p, true, true);
+            assert!(bad.is_empty(), "{id}, {retract}: {bad:?}\n{p}");
+        }
+    }
+    with.sort_unstable();
+    with.dedup();
+    println!("{with:?}");
+    assert!(with.len() >= 5, "{with:?}");
+}
+
+/// A clamp nearer to the edge than the tool is wide, and farther than its
+/// radius, is in the way of the tool beside the path (#197).
+#[test]
+fn a_clamp_beside_the_path_is_found() {
+    for kind in ["control", "computer"] {
+        for (gap, met) in [(4.5, true), (6.5, false)] {
+            let edit = |t: String| {
+                let clamp = format!(
+                    "kind = \"three_axis\"\nfixtures = [{{ kind = \"clamp\", \
+                     min = [{}, 40, -10], max = [{}, 50, 2] }}]",
+                    MARGIN - gap - 10.0,
+                    MARGIN - gap
+                );
+                t.replace("kind = \"three_axis\"", &clamp)
+            };
+            let (mut s, codes) = changed(&format!("clamp-{gap}"), kind, &edit);
+            let told = codes.iter().any(|c| c == "cam.fixture.cut");
+            assert_eq!(told, met, "{kind}, {gap} mm: {codes:?}");
+            let r = s.simulate("s1", &SimSettings::default(), &Quiet).unwrap();
+            let told = r.diagnostics.iter().any(|d| d.code == "sim.fixture");
+            assert_eq!(told, met, "{kind}, {gap} mm: {:?}", r.diagnostics);
+        }
+    }
+}
+
+/// The travel holds the tool beside the path, not only the path (#197): the
+/// curve is 40 mm wide, and the way of the tool 46 mm.
+#[test]
+fn the_travel_counts_the_tool_radius() {
+    for kind in ["control", "computer"] {
+        for (travel, short) in [(43.0, true), (47.0, false)] {
+            let name = format!("travel-{travel}");
+            let machine = |t: String| t.replace("fluut/generic-3axis-router@1", "shop/m@1");
+            let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                .join("control")
+                .join(format!("{name}-{kind}"));
+            let edit = |t: String| {
+                std::fs::create_dir_all(dir.join("machines")).unwrap();
+                let m = format!(
+                    "format = \"fluut.machine/1\"\nid = \"shop/m\"\nversion = \"1.0\"\n\
+                     name = \"Shop router\"\npost = \"fluut/linuxcnc@1\"\nhomed = true\n\
+                     [travel]\nx = [0, {travel}]\n"
+                );
+                std::fs::write(dir.join("machines/m.machine.toml"), m).unwrap();
+                machine(t)
+            };
+            let (mut s, _) = changed(&name, kind, &edit);
+            let opts = PostOptions {
+                date: "2026-12-24".into(),
+                time: "12:00:00".into(),
+                notes: String::new(),
+            };
+            let found = match s.post("fluut/linuxcnc", &builtin_store(), &opts) {
+                Ok(_) => Vec::new(),
+                Err(d) => d.into_iter().map(|d| d.code).collect(),
+            };
+            let told = found.iter().any(|c| c == "setup.travel.span");
+            assert_eq!(told, short, "{kind}, {travel} mm: {found:?}");
+        }
+    }
+}
+
+/// The stock after `control` is the one after `computer` (#197), but for the
+/// leads, which start from another path.
+#[test]
+fn the_simulated_stock_is_that_of_the_computer() {
+    let left = ["control", "computer"].map(|kind| {
+        let (mut s, _) = changed("stock", kind, &|t| t);
+        let r = s.simulate("s1", &SimSettings::default(), &Quiet).unwrap();
+        let d = r.sim.stock_final();
+        let g = &d.grids[2];
+        let mut out = Vec::new();
+        for j in 0..g.nv {
+            for i in 0..g.nu {
+                let p = g.ray_origin(d, i, j);
+                let lead = p.y < MARGIN && (p.x - MARGIN - 20.0).abs() < 14.0;
+                let length: f32 = g.ray(i, j).iter().map(|s| s.hi - s.lo).sum();
+                out.push(if lead { 0.0 } else { length });
+            }
+        }
+        out
+    });
+    assert_eq!(left[0].len(), left[1].len());
+    let other = left[0].iter().zip(&left[1]);
+    let other = other.filter(|(a, b)| (**a - **b).abs() > 0.01).count();
+    // Rays on the very edge of the cut may fall on either side.
+    assert!(other * 1000 < left[0].len(), "{other} of {}", left[0].len());
+}
+
+/// The way that the checks and the simulation take is the one of the model of
+/// the control above, which reads the program (#197).
+#[test]
+fn the_way_of_the_tool_is_that_of_the_control() {
+    use fluut_cam::control::{Back, moved};
+    use fluut_path::linearize;
+    for (n, (closed, side)) in sides().into_iter().enumerate() {
+        let start = if closed {
+            "start_point = [20, 0, 0]\n"
+        } else {
+            ""
+        };
+        let name = format!("way-{n}");
+        let mut s = session(&name, closed, &format!("{side}{start}"), &both(LEADS));
+        let b = blocks(&program(&mut s).unwrap_or_else(|e| panic!("{side}: {e:?}")));
+        let result = s.result("t1").unwrap();
+        for (back, cancel) in [
+            (Back::High, vec![Cancel::NextMoveInPlane]),
+            (Back::Low, vec![Cancel::NextMoveInPlane, Cancel::NextBlock]),
+        ] {
+            let m = moved(&result, R, 0.01, back).unwrap();
+            assert_eq!(m.of.len(), m.result.segments().count());
+            assert_eq!(m.result.passes().len(), result.passes().len());
+            assert!(m.of.is_sorted());
+            let lines: Vec<[[f64; 3]; 2]> = (m.result.segments())
+                .flat_map(|s| linearize(s, 0.002))
+                .map(|l| [l.start(), l.end()].map(|p| p.unwrap().xyz))
+                .map(|l| l.map(|p| [p.x(), p.y(), p.z()]))
+                .collect();
+            for cancel in cancel {
+                let way = run(&b, cancel).unwrap();
+                // The highest part of a line within reach: the tool there may
+                // be as low, never lower (`Low`), or is as low (`High`).
+                for q in way.iter().filter(|q| q[2] < -0.01) {
+                    let near = |l: &&[[f64; 3]; 2]| {
+                        let d: [f64; 3] = std::array::from_fn(|k| l[1][k] - l[0][k]);
+                        let e: [f64; 3] = std::array::from_fn(|k| q[k] - l[0][k]);
+                        let flat = d[0] * d[0] + d[1] * d[1];
+                        let all = flat + d[2] * d[2];
+                        let of = |t: f64| -> [f64; 3] {
+                            std::array::from_fn(|k| e[k] - d[k] * t.clamp(0.0, 1.0))
+                        };
+                        if back == Back::High {
+                            let o = of(dot3(e, d) / all);
+                            return dot3(o, o) < 0.02 * 0.02;
+                        }
+                        let t = if flat > 0.0 {
+                            (e[0] * d[0] + e[1] * d[1]) / flat
+                        } else {
+                            0.0
+                        };
+                        let o = of(t);
+                        o[0] * o[0] + o[1] * o[1] < 0.02 * 0.02 && o[2] > -0.02
+                    };
+                    assert!(
+                        lines.iter().find(near).is_some(),
+                        "{side} {back:?} {cancel:?}: not at {q:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }

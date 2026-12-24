@@ -524,10 +524,6 @@ match = "sim.result.missing"
 text = "Calculate the toolpaths first, then simulate."
 
 [[advice]]
-match = "sim.control"
-text = "With the compensation `control` the machine moves the tool to the side of the path. The simulation does not: its tool is on the edge itself. So it shows a gouge along the whole path, which the machine does not cut, and it does not show a gouge that the machine does cut. The stock that it shows after this toolpath is wrong by the tool radius too, so it can miss a later rapid move into the part. The calculation of later toolpaths does know where the tool was. To check the cut, set the compensation to `computer`, calculate and simulate, and then set it back."
-
-[[advice]]
 match = "sim.part.turn"
 text = "A rotary Setup's part is checked all round, and the model could not be turned for that. Check that the model is a clean solid and import it again; the Setup can still be calculated and posted."
 
