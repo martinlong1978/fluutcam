@@ -301,6 +301,7 @@ fn resolution_from_error_and_budget() {
     assert!((rays * BYTES_PER_RAY - DEFAULT_BUDGET as f64).abs() < 1.0);
 }
 
+mod arms;
 mod rotary;
 
 /// An axis that goes back after a toolpath takes the time of the turn
