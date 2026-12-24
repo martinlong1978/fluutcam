@@ -40,6 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 mod program;
+mod sizes;
 mod table;
 mod travel;
 
@@ -1543,6 +1544,7 @@ impl Session {
         let mut ways = Vec::new();
         let mut hits = Vec::new();
         let mut warned: Vec<String> = Vec::new();
+        let mut named = sizes::Named::default();
         // `manual_nc` has no tool and no motion (D15b §7).
         for t in s
             .toolpaths
@@ -1576,6 +1578,9 @@ impl Session {
                 warned.push(t.tool_ref().to_owned());
                 notes.push(SimNote::from(length_warning(tool, &[], true).on(&t.id)));
             }
+            // Nor is a part whose size the tool does not give.
+            let lacking = named.warnings(tool, &r, &fr).into_iter();
+            notes.extend(lacking.map(|d| SimNote::from(d.on(&t.id))));
             inputs.push((
                 t.id.clone(),
                 r,
@@ -2059,6 +2064,7 @@ impl Session {
             }
         }
         self.add_length_warnings(&mut reports);
+        self.add_size_warnings(&mut reports);
         // A program can have fewer Setups: the post looks at its own.
         if post.is_none() {
             self.add_program_warnings(&mut reports);
@@ -2069,7 +2075,7 @@ impl Session {
     }
 
     /// The warnings about a program of every Setup that need the results of
-    /// all toolpaths, on their toolpaths: tools without a length, fixtures
+    /// all toolpaths, on their toolpaths: tools without a size, fixtures
     /// from one Setup to the next, and the travel of the machine. For who
     /// calculates the toolpaths one at a time (#174); [`Session::calculate`]
     /// gives them itself.
@@ -2085,6 +2091,7 @@ impl Session {
             })
             .collect();
         self.add_length_warnings(&mut reports);
+        self.add_size_warnings(&mut reports);
         self.add_table_warnings(&mut reports);
         self.add_travel_warnings(&mut reports);
         let on = |r: JobReport| {
@@ -2097,9 +2104,12 @@ impl Session {
     /// Whether [`Session::whole_program_warnings`] gives warnings with this
     /// code.
     pub fn is_whole_program_code(code: &str) -> bool {
-        code == "cam.tool.length_missing"
-            || code.starts_with("setup.travel.")
+        code.starts_with("setup.travel.")
             || [
+                "cam.tool.flute_length_missing",
+                "cam.tool.holder_missing",
+                "cam.tool.length_missing",
+                "cam.tool.shank_diameter_missing",
                 "setup.fixtures.change",
                 "setup.fixtures.left",
                 "setup.fixtures.overlap",

@@ -552,6 +552,21 @@ cutting part may touch the model; every other part is check geometry.
 4. Trimmed zones are reported: a warning on the toolpath, viewport markers, and the minimum tool
    stick-out that would avoid the collision.
 
+A drilling cycle is checked at its depth. Where the holder or a wide shank meets something there,
+the whole hole is left out; it is never drilled to a lesser depth (#200). The cutter above its
+flutes does not count in a cycle: `cam.drill.depth.flute` names that.
+
+**Missing sizes (#179).** A part of the tool with no size is not checked, by calculation or by
+simulation, so each tool is named once for a missing holder (`cam.tool.holder_missing`) and once for
+a missing flute length (`cam.tool.flute_length_missing`), on the first toolpath where the size
+matters, and once in the simulation of a Setup. The holder does not matter where one 100 mm across,
+from the flute length up, stays above the stock, the model and the fixtures it could get to. The
+overall length does not count, because it is often the length in a catalogue. The flute length does not
+matter where nothing below the top of the stock and the model is cut. A tool with a flute length and
+no shank diameter counts with a shank as wide as the cutter, and is named
+(`cam.tool.shank_diameter_missing`, #199) where a shank of 12.7 mm from the flute length up could
+get to the stock, the model or a fixture, unless the cutter is that wide itself.
+
 **Linking moves** (rapids and links, §4.1 step 6) are checked against model and stock with the
 full tool assembly. A link that would collide is raised to the retract or clearance height.
 

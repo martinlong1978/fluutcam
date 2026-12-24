@@ -7,7 +7,9 @@ mod support;
 use fluut_cam::geometry::face_id;
 use fluut_cam::region::Region2;
 use fluut_cam::stock::LayeredStock;
-use fluut_geom::Point2;
+use fluut_cam::{StrategyInput, calculate};
+use fluut_geom::{Affine, Point2};
+use fluut_model::project::SetupKind;
 use fluut_path::{CycleKind, CycleParams, Motion, Segment};
 use support::cam::*;
 use support::step;
@@ -119,6 +121,45 @@ fn counterbore_stack_and_depth_options() {
     assert!(codes(&run(&g, &t, stock())).contains(&"cam.drill.depth.flute".into()));
 }
 
+/// The point of a drill counts: what lies under a through hole is drilled
+/// into (#183).
+#[test]
+fn the_point_of_the_drill_below_the_stock_is_a_warning() {
+    let g = load(&step::holes([0.0; 3]));
+    let below = |passes: &str, bottom: f64, s: Stock| -> Vec<String> {
+        let t = tp(
+            "drill",
+            "d5",
+            &format!(
+                "{FIVE}[heights]\nbottom = {{ ref = \"selection\", offset = {bottom} }}\n\
+                 [passes]\n{passes}"
+            ),
+        );
+        let r = run(&g, &t, s);
+        let own = r.diagnostics.iter();
+        own.filter(|d| d.code == "param.heights.below_stock")
+            .map(|d| d.message.clone())
+            .collect()
+    };
+    let full = "depth_to = \"full_diameter\"\n";
+    // The point is 2.5 / tan 59 degrees = 1.502 long.
+    let d = below(full, 0.0, stock());
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].contains("1.502 mm below"), "{}", d[0]);
+    // With the bottom itself below the stock, one message with the point.
+    let d = below(full, -1.0, stock());
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].contains("2.502 mm below"), "{}", d[0]);
+    let d = below("", -1.0, stock());
+    assert_eq!(d.len(), 1, "{d:?}");
+    // No message: the tip stops at the bottom, the hole is not through, or
+    // the stock is thicker than the point is long.
+    assert!(below("", 0.0, stock()).is_empty());
+    assert!(below(full, 1.6, stock()).is_empty());
+    let thick = Stock::new([0.0, 0.0, -2.0], [80.0, 50.0, 15.0]);
+    assert!(below(full, 0.0, thick).is_empty());
+}
+
 #[test]
 fn retract_modes_and_dwell() {
     let g = load(&step::holes([0.0; 3]));
@@ -215,4 +256,99 @@ fn r_plane_over_the_in_process_stock() {
     st.remove_swept(12.0, &Region2::circle(40.0, 27.0, 2.0));
     let r = run_rest(&g, &tp("drill", "d5", FIVE), stock(), &st);
     assert_eq!(cycles(&r)[2].1.retract_z, 16.0);
+}
+
+/// The holder and a wide shank go down with the drill: a hole that they do
+/// not allow is left out, never drilled less deep (#200).
+#[test]
+fn a_hole_that_the_holder_or_the_shank_does_not_allow_is_left_out() {
+    let g = load(&step::holes([0.0; 3]));
+    let s = stock();
+    // The holes go from 15 to 0, the one under the counterbore from 12.
+    type Edit<'a> = &'a dyn Fn(&mut fluut_model::tools::Tool);
+    let drill_in = |block: Option<fluut_geom::Aabb3>, edit: Edit, groups: &str| {
+        let t = tp("drill", "d5", &format!("{FIVE}{groups}"));
+        let mut d = tool("d5");
+        edit(&mut d);
+        let input = StrategyInput {
+            toolpath: &t,
+            geometry: &g,
+            tool: &d,
+            material: Some("MDF"),
+            setup_kind: SetupKind::ThreeAxis,
+            env: s.env(),
+            stock: block,
+            to_work: Affine::identity(),
+            machine: None,
+            post: None,
+            in_process: None,
+            rotary: None,
+            monitor: None,
+        };
+        calculate(&input).unwrap()
+    };
+    let drill = |edit: Edit, groups: &str| drill_in(Some(s.aabb()), edit, groups);
+    let narrow = |t: &mut fluut_model::tools::Tool| {
+        t.overall_length = Some(13.0);
+        t.holder = Some(fluut_model::tools::Holder {
+            diameter: 8.0,
+            length: 40.0,
+        });
+    };
+    let trimmed = |r: &fluut_cam::Generated| -> Vec<String> {
+        let own = r.diagnostics.iter();
+        own.filter(|d| d.code == "cam.collision.trimmed")
+            .map(|d| d.message.clone())
+            .collect()
+    };
+    let holder = |out: f64| {
+        move |t: &mut fluut_model::tools::Tool| {
+            t.overall_length = Some(out);
+            t.holder = Some(fluut_model::tools::Holder {
+                diameter: 30.0,
+                length: 40.0,
+            });
+        }
+    };
+    let shank = |flutes: f64, d: f64| {
+        move |t: &mut fluut_model::tools::Tool| {
+            t.flute_length = Some(flutes);
+            t.shank_diameter = Some(d);
+        }
+    };
+    for r in [
+        drill(&holder(14.9), ""),
+        drill(&shank(14.9, 8.0), ""),
+        drill(
+            &holder(14.9),
+            "[passes]\ncycle = \"peck\"\npeck_depth = 2\n",
+        ),
+    ] {
+        assert!(cycles(&r).is_empty());
+        let d = trimmed(&r);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].contains("in 3 places: 42.0 mm"), "{}", d[0]);
+        assert!(d[0].contains("at least 15.0 mm"), "{}", d[0]);
+        // Nothing else goes below the stock's top either.
+        assert!(r.result.stats().bounds.min.z() > 15.0);
+    }
+    // Just long enough.
+    let want = cycles(&drill(&|_| {}, ""));
+    assert_eq!(want.len(), 3);
+    for r in [
+        drill(&holder(15.0), ""),
+        drill(&shank(15.0, 8.0), ""),
+        // As wide as the drill: a hole deeper than the flutes has a warning
+        // of its own.
+        drill(&shank(14.9, 5.0), ""),
+    ] {
+        assert_eq!(cycles(&r), want);
+        assert!(trimmed(&r).is_empty(), "{:?}", trimmed(&r));
+    }
+    // In the counterbore, which is already in the part, a narrow holder has
+    // room: only the two others are left out, and that one is as deep as
+    // before.
+    let r = drill_in(None, &narrow, "");
+    assert_eq!(cycles(&r), cycles(&drill_in(None, &|_| {}, ""))[2..]);
+    assert!(trimmed(&r)[0].contains("in 2 places"), "{:?}", trimmed(&r));
 }

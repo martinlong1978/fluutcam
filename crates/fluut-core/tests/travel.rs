@@ -106,6 +106,9 @@ fn block(name: &str, travel: &str, extra: &str) -> Run {
     post(&d, "block.fluut", "fluut/gcode")
 }
 
+/// Travels of X and Y that nothing here comes near the ends of.
+const FAR: &str = "x = [-1000, 1000]\ny = [-1000, 1000]\n";
+
 /// The lowest and highest Z word of a program.
 fn z_words(text: &str) -> (f64, f64) {
     let zs = text
@@ -116,11 +119,25 @@ fn z_words(text: &str) -> (f64, f64) {
     zs.fold((f64::MAX, f64::MIN), |(a, b), z| (a.min(z), b.max(z)))
 }
 
+/// Without a travel the program is not compared with it, which the user must
+/// be told: once, with the axes (#179).
 #[test]
-fn a_machine_without_travel_says_nothing() {
-    let r = block("none", "", "");
-    assert!(r.posted.is_some(), "{:#?}", r.found);
-    assert!(r.travel().is_empty(), "{:#?}", r.travel());
+fn a_machine_without_travel_is_named_once_with_its_axes() {
+    for (name, travel, axes) in [
+        ("none", "", "X, Y and Z"),
+        ("only-z", "z = [-150, 0]", "X and Y"),
+        ("no-y", "x = [0, 1000]\nz = [-150, 0]", "Y"),
+    ] {
+        let r = block(name, travel, "");
+        assert!(r.posted.is_some(), "{:#?}", r.found);
+        let m = r.one("setup.travel.missing", Severity::Warning);
+        let head = format!("machine `Shop router` has no travel for {axes}:");
+        assert!(m.starts_with(&head), "{m}");
+        let d = r.travel()[0].clone();
+        assert_eq!(d.toolpath.as_deref(), Some("t1"));
+        // In the window that Post shows before it saves.
+        assert!(fluut_core::session::is_machine_risk(&d.code));
+    }
 }
 
 /// On a machine that is not homed the tool goes to the highest safe Z of the
@@ -188,7 +205,7 @@ fn heights_that_need_most_of_the_z_travel_are_a_warning_with_the_numbers() {
     let free = block("most-free", "", "");
     let (lo, hi) = z_words(free.posted.as_ref().unwrap());
     let travel = (hi - lo) * 1.5;
-    let r = block("most", &format!("z = [{}, 0]", -travel), "");
+    let r = block("most", &format!("{FAR}z = [{}, 0]", -travel), "");
     assert!(r.posted.is_some(), "{:#?}", r.found);
     let m = r.one("setup.travel.zero", Severity::Warning);
     // The machine Z the spindle may stand at with the tool tip at Z zero.
@@ -280,7 +297,7 @@ fn a_rotary_height_that_only_the_tool_length_takes_past_the_travel_is_a_warning(
     let d = flipside_dir(
         "long",
         "[0, 0, 0]",
-        "z = [-200, 100]",
+        &format!("{FAR}z = [-200, 100]"),
         "",
         "overall_length = 100",
     );
@@ -339,6 +356,50 @@ fn an_index_angle_beyond_the_axis_limits_stops_the_post() {
     assert!(m.contains("180") && m.contains("Bottom"), "{m}");
 }
 
+/// A turning axis that is not continuous and has no limits is compared with
+/// nothing (#199).
+#[test]
+fn a_turning_axis_without_limits_is_named_once() {
+    let run = |name: &str, project: &str, from: &str, to: &str| {
+        let d = tmp(name);
+        copy_tree(&project_dir(project), &d);
+        let path = d.join("machines/router-4x.machine.toml");
+        let m = std::fs::read_to_string(&path).unwrap();
+        assert!(m.contains(from));
+        let travel = format!("[travel]\n{FAR}z = [-1000, 1000]\n\n[spindle]");
+        let m = m.replace(from, to).replace("[spindle]", &travel);
+        std::fs::write(&path, m).unwrap();
+        post(&d, &format!("{project}.fluut"), "shop/linuxcnc-4x")
+    };
+    let all = "continuous  = true";
+    let limits = "continuous = false\nlimits_deg = [-100000, 100000]";
+    // Indexed Setups, and a rotary one.
+    for project in ["flipside", "shaft"] {
+        let r = run(
+            &format!("free-{project}"),
+            project,
+            all,
+            "continuous = false",
+        );
+        assert!(r.posted.is_some(), "{:#?}", r.found);
+        let m = r.one("setup.travel.limits_missing", Severity::Warning);
+        assert!(
+            m.starts_with("axis A of machine `Router with rotary axis`"),
+            "{m}"
+        );
+        for (name, to) in [("limits", limits), ("endless", all)] {
+            let r = run(&format!("{name}-{project}"), project, all, to);
+            assert!(r.posted.is_some(), "{:#?}", r.found);
+            assert!(r.travel().is_empty(), "{:#?}", r.travel());
+        }
+    }
+    // A machine with such an axis that nothing turns.
+    let axis = "[[axis.rotary]]\nname = \"A\"\nparallel_to = \"X\"\ncentre = [0, 0, 0]";
+    let r = block("no-turn", &format!("{FAR}z = [-1000, 1000]"), axis);
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+    assert!(r.travel().is_empty(), "{:#?}", r.travel());
+}
+
 #[test]
 fn a_park_position_outside_the_travel_stops_the_post() {
     let r = block(
@@ -381,7 +442,8 @@ fn two_setups_of_one_work_offset_that_need_more_than_the_travel_are_a_warning() 
     let machine = |x: f64| {
         let m = format!(
             "format = \"fluut.machine/1\"\nid = \"shop/m\"\nversion = \"1.0\"\n\
-             name = \"Shop router\"\npost = \"fluut/gcode@1\"\n\n[travel]\nx = [0, {x}]\n"
+             name = \"Shop router\"\npost = \"fluut/gcode@1\"\n\n[travel]\nx = [0, {x}]\n\
+             y = [-1000, 1000]\nz = [-150, 0]\n"
         );
         std::fs::write(d.join("machines/m.machine.toml"), m).unwrap();
     };
@@ -409,7 +471,7 @@ fn a_calculation_shows_the_warnings_too() {
     let free = block("calc-free", "", "");
     let (lo, hi) = z_words(free.posted.as_ref().unwrap());
     let travel = (hi - lo) * 1.5;
-    block("calc", &format!("z = [{}, 0]", -travel), "");
+    block("calc", &format!("{FAR}z = [{}, 0]", -travel), "");
     let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join("travel-calc/block.fluut");
     let warnings = |reports: Vec<fluut_core::JobReport>| {
         reports

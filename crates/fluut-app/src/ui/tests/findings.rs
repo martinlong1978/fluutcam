@@ -17,6 +17,12 @@ fn simulated(id: &str, name: &str, edits: &[(&str, &str)]) -> Harness<'static, S
         text = text.replacen(from, to, 1);
     }
     std::fs::write(&file, text).unwrap();
+    // Tools with all their sizes, so that every part of them is checked.
+    let tools = file.with_file_name("tools").join("shop.toml");
+    let text = std::fs::read_to_string(&tools).unwrap();
+    let sizes = "flute_length  = 25\noverall_length = 60\nholder = { diameter = 20, length = 40 }";
+    assert!(text.contains("flute_length  = 25"));
+    std::fs::write(&tools, text.replace("flute_length  = 25", sizes)).unwrap();
     let mut h = harness();
     h.step();
     open(&mut h, file);

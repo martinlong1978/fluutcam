@@ -19,7 +19,9 @@
 //! **What is a warning.** A height that the whole length of the tool takes
 //! past the travel, and, with the zero not known, moves of one work offset
 //! that take most of the travel: more than [`MOST_Z`] of it in Z, where a
-//! zero is rarely far from an end, and more than [`MOST_XY`] in X and Y.
+//! zero is rarely far from an end, and more than [`MOST_XY`] in X and Y. And
+//! an axis for which the machine has no travel (#179), or a turning axis that
+//! is not continuous and has no limits (#199), since nothing is checked there.
 
 use super::Session;
 use fluut_cam::control::Back;
@@ -125,6 +127,47 @@ impl Session {
         };
         let mut out = Vec::new();
         let (setups, parks) = self.places(m, chosen, turns, approaches, post, &mut out);
+        // An axis with no travel is compared with nothing (#179).
+        let without: Vec<&str> = (0..3)
+            .filter(|i| travel[*i].is_none())
+            .map(|i| LETTERS[i])
+            .collect();
+        if let (Some((last, before)), Some(s)) = (without.split_last(), setups.first()) {
+            let axes = match before {
+                [] => (*last).to_owned(),
+                _ => format!("{} and {last}", before.join(", ")),
+            };
+            out.push((
+                s.first.clone(),
+                Diagnostic::warning(
+                    "setup.travel.missing",
+                    format!(
+                        "machine `{name}` has no travel for {axes}: FluutCAM does not check \
+                         whether the program goes beyond the end of the axis there, so the machine \
+                         can run into its end stop. Enter the travel in the machine definition"
+                    ),
+                ),
+            ));
+        }
+        // Nor does an axis that is said to have an end, but not where (#199).
+        if let (Some(a), Some(s)) = (m.turning_axis(), setups.iter().find(|s| s.axis.is_some()))
+            && !a.continuous
+            && a.limits_deg.len() != 2
+        {
+            out.push((
+                s.first.clone(),
+                Diagnostic::warning(
+                    "setup.travel.limits_missing",
+                    format!(
+                        "axis {} of machine `{name}` is not continuous and has no limits: FluutCAM \
+                         does not check whether the program turns it past its end stop. Enter the \
+                         limits of the axis in the machine definition, or make it continuous if it \
+                         turns without end",
+                        a.name
+                    ),
+                ),
+            ));
+        }
         // Each Setup by itself: one zero for all of it.
         let mut failed = [false; 3];
         for s in &setups {
@@ -541,7 +584,7 @@ impl Session {
                 let mut heights = Vec::new();
                 for seg in result.segments() {
                     if let Segment::Cycle { cycle, .. } = seg {
-                        heights.extend([cycle.depth_z, cycle.retract_z]);
+                        heights.push(cycle.retract_z);
                     }
                 }
                 let z = p.z.entry(tool_name(t.tool_ref())).or_default();

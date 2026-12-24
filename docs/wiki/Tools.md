@@ -35,7 +35,22 @@ Other settings, all in millimetres: `diameter`, `corner_radius`, `flute_length`,
 
 **No number is no tool.** A tool with no `number` in its file, or with the number 0, can be calculated and simulated, but not posted. Its toolpaths have the warning `cam.tool.number_missing`, and **Post** stops with an error that names the tool, for every tool change style. On some controllers `T0` means an empty spindle, and `H0` applies no tool length.
 
-`overall_length` is how far the tool sticks out of the holder: the holder starts there. Calculation keeps the holder, a shank wider than the cutter (`shank_diameter`) and the cutter above its `flute_length` off the model and warns where they would meet the stock, and Simulate checks them against the stock as it is cut ([Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). Give a tool these sizes to have it checked; a tool without them is checked at its cutting part only.
+`overall_length` is how far the tool sticks out of the holder: the holder starts there. Calculation keeps the holder, a shank wider than the cutter (`shank_diameter`) and the cutter above its `flute_length` off the model and warns where they would meet the stock, and Simulate checks them against the stock as it is cut ([Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
+
+**Give every tool its sizes.** What a tool does not say is not checked, by Calculate or by Simulate. FluutCAM names the tool once for each missing size, on the first toolpath where it matters, and the simulation of a Setup says it too:
+
+| Missing | What is not checked | Warning |
+|---|---|---|
+| The holder | Whether the holder, the collet or its nut meets a wall, the top of the stock or a fixture | `cam.tool.holder_missing` |
+| The overall length of a tool with a holder | The same, since the holder starts there | `cam.tool.length_missing` |
+| The flute length | Whether the cutter above its flutes, or a shank wider than the cutter, rubs in the cut, and whether a depth or a step-down is more than the flutes | `cam.tool.flute_length_missing` |
+| The shank diameter of a tool with a flute length | Whether a shank wider than the cutter meets a wall, the stock or a fixture. FluutCAM takes it to be as wide as the cutter | `cam.tool.shank_diameter_missing` |
+
+There is no warning where the size cannot matter. The holder is not asked for when a holder 100 mm across, right above the flutes, would stay above the stock, the model and the fixtures. The overall length does not count here, because it is often the length in a catalogue and not how far the tool sticks out of the holder. The flute length is not asked for when nothing below the top of the stock is cut. The shank diameter is not asked for while the flutes reach above the stock, the model and any fixture near the tool, nor for a cutter of 12.7 mm (1/2 inch) or more.
+
+**What to enter as the holder.** Measure what is on your spindle: the widest diameter of the collet nut or the holder, and its length from its lower face up. **Overall length** is the distance from the tip to that lower face with the tool clamped as you use it, not the length in the tool maker's catalogue: a part of that is inside the collet.
+
+The starter tools have a flute length, an overall length and a shank diameter, but no holder, because FluutCAM does not know yours and a wrong one would give false safety. Copy the library ([The Tools window](#the-tools-window)), enter your holder and check the overall length of each tool.
 
 **Cutting data** is a `[[tool.preset]]` table per material:
 
@@ -53,7 +68,7 @@ A toolpath takes these as the defaults for its feeds and passes. If the tool has
 
 ## Add your own tools
 
-Make a file `tools/shop.toml` in the project folder (beside the project file). This is the library used by the `block` reference project:
+Make a file `tools/shop.toml` in the project folder (beside the project file). For example:
 
 ```toml
 format = "fluut.tools/1"
@@ -67,6 +82,9 @@ number        = 1
 shape         = "flat"
 diameter      = 6.0
 flute_length  = 25
+overall_length = 35
+shank_diameter = 6
+holder        = { diameter = 28, length = 40 }
 
   [[tool.preset]]
   material  = "MDF"
