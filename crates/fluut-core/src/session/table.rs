@@ -27,6 +27,7 @@ use crate::fixture::{FixtureShape, Held, check};
 use crate::frame::SetupFrame;
 use crate::graph::NodeId;
 use crate::sim::{SimNote, assembly};
+use fluut_cam::control::Back;
 use fluut_model::Diagnostic;
 use fluut_model::params::{PValue, ToolpathTypeId};
 use fluut_model::project::{Fixture, Orientation, StockSpec, Toolpath};
@@ -451,25 +452,31 @@ impl Session {
                     is_stop(t) && from.is_none_or(|f| i > f) && to.is_none_or(|l| i < l)
                 })
             };
-            let moves = on()
-                .enumerate()
-                .filter(|(_, t)| is_move(t))
-                .map(|(i, t)| {
-                    let tool = self.tools.get(t.tool_ref());
-                    Move {
-                        id: t.id.clone(),
-                        result: result(&t.id),
-                        tool: tool.and_then(assembly),
-                        safety: tool.map_or(0.0, |tl| {
-                            resolve(&t.params, tl, r.material.as_deref())
-                                .linking
-                                .safety_distance
-                                .max(0.0)
-                        }),
-                        before_stop: !stop(None, Some(i)),
-                    }
-                })
-                .collect();
+            let moves =
+                on().enumerate()
+                    .filter(|(_, t)| is_move(t))
+                    .map(|(i, t)| {
+                        let tool = self.tools.get(t.tool_ref());
+                        let path = result(&t.id);
+                        // Where the control moves the tool aside, it is there
+                        // that it can meet a fixture (#197).
+                        let way = path.as_ref().zip(tool).and_then(|(r, tl)| {
+                            crate::sim::moved(t, tl, r, Back::Low).ok().flatten()
+                        });
+                        Move {
+                            id: t.id.clone(),
+                            result: way.map(|w| Arc::new(w.result)).or(path),
+                            tool: tool.and_then(assembly),
+                            safety: tool.map_or(0.0, |tl| {
+                                resolve(&t.params, tl, r.material.as_deref())
+                                    .linking
+                                    .safety_distance
+                                    .max(0.0)
+                            }),
+                            before_stop: !stop(None, Some(i)),
+                        }
+                    })
+                    .collect();
             // The Setups its stock comes from.
             let mut carries = Vec::new();
             let mut at = carried_from(r);

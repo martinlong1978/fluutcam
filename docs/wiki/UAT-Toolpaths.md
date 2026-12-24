@@ -944,7 +944,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Set the side to **outside**. Calculate.
   5. Set the compensation to `computer`, the side to **inside**, and pick the first outline again. Calculate.
   6. In a copy of the `block` project, set the compensation of "Cut out" to `control`, its tabs to **off**, its ramp to **plunge** and its leads to **arc** with a radius and a length of 4 mm. Calculate all toolpaths and simulate the Setup.
-- **Expected:** Step 1 gives the error `cam.contour_2d.compensation.fit` and no path; the message gives a place in the neck. Step 3 gives the same error with places at the corners. Steps 2 and 4 give a path, with the warning `cam.contour_2d.compensation.radius`, which names the radius 3 mm. Step 5 gives a path that stays out of the neck, without either message. In step 6 the simulation has the warning `sim.control` on "Cut out", which says that a gouge along the path is expected.
+- **Expected:** Step 1 gives the error `cam.contour_2d.compensation.fit` and no path; the message gives a place in the neck. Step 3 gives the same error with places at the corners. Steps 2 and 4 give a path, with the warning `cam.contour_2d.compensation.radius`, which names the radius 3 mm. Step 5 gives a path that stays out of the neck, without either message. In step 6 the simulation reports no gouge on "Cut out".
 
 ### UAT-TP-100 Rotary finishing keeps thin fins and sharp edges
 
@@ -994,4 +994,25 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Add a Setup and click it in the Browser.
   3. Import the file that was not changed into another new project and add a Setup.
 - **Expected:** Step 1 gives the warning `model.geometry.unit_assumed`, which names millimetres. In step 2 the inspector of the Setup shows a warning that millimetres are taken. Step 3 gives neither.
+- [ ] Pass
+
+### UAT-TP-114 A clamp beside a contour with compensation in the control
+
+- **Preconditions:** A drawing with a rectangle of 40 × 30 mm. A project with it, a block as stock that is 30 mm larger on all sides, and one Setup with the post `fluut/linuxcnc` and the zero at the front left corner of the stock top.
+- **Steps:**
+  1. Add a **2D contour** toolpath round the outside of the rectangle with the 6 mm flat tool, 6 mm deep, with the compensation `control`, both leads **arc** with a radius and a length of 3.01 mm, and the start point in the middle of the front side. Calculate.
+  2. Add a clamp to the Setup, from X 15.5, Y 40, Z -10 to X 25.5, Y 50, Z 2. It is 4.5 mm from the left side of the rectangle. Calculate and simulate.
+  3. Move the clamp 2 mm away from the rectangle: from X 13.5 to X 23.5. Calculate and simulate.
+  4. Do steps 2 and 3 again with the compensation `computer`.
+- **Expected:** Step 2 gives the warning `cam.fixture.cut` on the toolpath and the error `sim.fixture` in the simulation. Step 3 gives neither. Step 4 gives the same as steps 2 and 3.
+- [ ] Pass
+
+### UAT-TP-115 The simulation of a contour with compensation in the control
+
+- **Preconditions:** The project of UAT-TP-114, without the clamp.
+- **Steps:**
+  1. Simulate the Setup. Look at the slot round the rectangle, and measure it if you like.
+  2. Step through the simulation by move and by pass.
+  3. Set the compensation to `computer`. Calculate and simulate.
+- **Expected:** In step 1 the tool runs beside the rectangle, the rectangle keeps its size of 40 × 30 mm, and there is no message `sim.control`. In step 2 each step takes the tool one move or one pass on, also round the corners. In step 3 the stock is the same, but for the ends of the leads.
 - [ ] Pass

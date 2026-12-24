@@ -1204,3 +1204,63 @@ fn a_pass_that_the_control_offsets_is_not_cut_up() {
     assert_eq!(errors[0].toolpath.as_deref(), Some("t"));
     assert!(d.iter().any(|d| d.code == "cam.collision.trimmed"));
 }
+
+/// The holder is beside the path with `control`, as the tool is (#197): it
+/// meets a wall that it would clear with the tool on the path.
+#[test]
+fn a_holder_meets_a_wall_beside_a_path_that_the_control_offsets() {
+    // An edge along X, and a tall block beside its middle; the holder has a
+    // radius of 10 mm and the tool one of 3 mm.
+    let run = |gap: f64, comp: &str| {
+        let mut w = step::Writer::new([0.0; 3]);
+        let p = step::Profile::rect(35.0, gap, 45.0, gap + 10.0);
+        w.walls(&p, 0.0, 40.0, true);
+        w.cap(&p, &[], 0.0, false);
+        w.cap(&p, &[], 40.0, true);
+        let mut g = load(&w.finish("wall"));
+        let edge = fluut_topo::WireCurve {
+            curve: fluut_geom::Curve3::line(
+                fluut_geom::Point3::new(0.0, 0.0, 0.0),
+                fluut_geom::UnitVec3::X,
+            ),
+            range: fluut_geom::Interval { lo: 0.0, hi: 80.0 },
+        };
+        g.bodies.push(fluut_cam::geometry::SetupBody {
+            id: "b-w".into(),
+            geom: fluut_cam::geometry::BodyGeom::Wire(fluut_topo::WireBody {
+                lost: Vec::new(),
+                name: "w".into(),
+                tol_model: 1e-6,
+                curves: vec![edge],
+            }),
+        });
+        let t = support::finish::tp(
+            "contour_2d",
+            "f6-20",
+            &format!(
+                "[geometry]\ndrive_curves = [{{ body = \"b-w\" }}]\n\
+                 [heights]\ntop = {{ ref = \"model_bottom\", offset = 11 }}\n\
+                 bottom = {{ ref = \"model_bottom\", offset = 10 }}\n\
+                 [passes]\nside = \"left\"\nstep_down = 5\ncompensation = \"{comp}\"\n[linking]\n\
+                 lead_in = {{ kind = \"arc\", radius = 4, length = 4 }}\n\
+                 lead_out = {{ kind = \"arc\", radius = 4, length = 4 }}\n"
+            ),
+        );
+        let tl = tool("f6-20");
+        match calculate(&input(&g, &t, &tl, None)) {
+            Ok(r) => !trimmed(&r).is_empty(),
+            Err(CamError::Invalid(d)) => {
+                let e: Vec<_> = d.iter().filter(|d| d.is_error()).collect();
+                assert_eq!(e.len(), 1, "{e:?}");
+                assert_eq!(e[0].code, "cam.collision.compensation");
+                true
+            }
+            Err(e) => panic!("{e:?}"),
+        }
+    };
+    for (gap, met) in [(9.0, true), (11.5, true), (14.0, false)] {
+        for comp in ["computer", "control"] {
+            assert_eq!(run(gap, comp), met, "{comp}, the wall at {gap} mm");
+        }
+    }
+}

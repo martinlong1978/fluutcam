@@ -50,6 +50,7 @@ pub(crate) fn settings(res: f64) -> Settings {
 pub(crate) fn program<'a>(id: &str, r: &'a ToolpathResult, tool: Tool) -> Program<'a> {
     Program {
         id: id.into(),
+        way: None,
         result: r,
         tool: Assembly::bare(tool),
         feeds: Feeds::all(600.0),
@@ -340,4 +341,63 @@ fn the_turn_back_between_toolpaths_is_on_the_timeline() {
     let (end, start, last) = starts(true);
     assert!((start - end - 3.5).abs() < 1e-9, "{start} {end}");
     assert!(last > start);
+}
+
+/// Where the control moves the tool aside, the cut is there, and the numbers
+/// and times are those of the toolpath (#197).
+#[test]
+fn a_way_beside_the_toolpath_cuts_there_and_keeps_its_numbers() {
+    // Along X at y = 5, in two moves; the tool is 3 mm to the side, and its
+    // way there and back is made of more moves.
+    let r = path(&[
+        xyz(-9.0, 5.0, 4.0),
+        xyz(-5.0, 5.0, 4.0),
+        xyz(25.0, 5.0, 4.0),
+        xyz(29.0, 5.0, 4.0),
+    ]);
+    let aside = path(&[
+        xyz(-9.0, 5.0, 4.0),
+        xyz(-5.0, 8.0, 4.0),
+        xyz(10.0, 8.0, 4.0),
+        xyz(25.0, 8.0, 4.0),
+        xyz(29.0, 5.0, 4.0),
+    ]);
+    let of = [0, 1, 1, 2];
+    // A rapid move down into what is left where the path is.
+    let rapid = Segment::Line {
+        a: xyz(10.0, 4.0, 12.0),
+        b: xyz(10.0, 4.0, 5.0),
+        m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.01),
+    };
+    let later = ToolpathResult::new(vec![Pass::new(PassKind::Link, vec![rapid])]).unwrap();
+    let run = |way: Option<Way>| {
+        let first = Program {
+            way,
+            ..program("t1", &r, Tool::flat(3.0))
+        };
+        let next = program("t2", &later, Tool::flat(0.5));
+        let stock = block(20.0, 15.0, 10.0);
+        Simulation::run(stock, &[first, next], &settings(0.2), None, &Quiet).unwrap()
+    };
+    let on = run(None);
+    assert!(on.findings.is_empty(), "{:?}", on.findings);
+    let way = Way {
+        result: &aside,
+        of: &of,
+    };
+    let s = run(Some(way));
+    let found: Vec<_> = s.findings.iter().map(|f| (f.check, f.toolpath)).collect();
+    assert_eq!(found, [(Check::RapidInStock, 1)]);
+    assert_eq!(s.toolpaths[0].passes, on.toolpaths[0].passes);
+    assert!((s.toolpaths[0].end - on.toolpaths[0].end).abs() < 1e-9);
+    assert!((s.duration() - on.duration()).abs() < 1e-9);
+    let ends = |s: &Simulation| -> Vec<(u32, f64)> {
+        let c = &s.chords[s.toolpaths[0].chords.clone()];
+        let last = c.chunk_by(|a, b| a.segment == b.segment);
+        last.map(|c| (c[0].segment, c[c.len() - 1].end)).collect()
+    };
+    for (a, b) in ends(&s).iter().zip(ends(&on)) {
+        assert_eq!(a.0, b.0);
+        assert!((a.1 - b.1).abs() < 1e-9);
+    }
 }
