@@ -125,7 +125,10 @@ proptest! {
             prop_assert_eq!(r.region.as_ref().map(|x| x.floor_z.v), rg.map(|v| -(v as f64)));
             prop_assert_eq!(r.origin("region"), &o);
             prop_assert_eq!(r.kind, SetupKind::ThreeAxis);
-            prop_assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+            // A floor, also an inherited one, is refused: nothing keeps to it (#210).
+            let codes: Vec<&str> = r.diagnostics.iter().map(|d| d.code.as_str()).collect();
+            let want: &[&str] = if rg.is_some() { &["setup.region.not_kept"] } else { &[] };
+            prop_assert_eq!(codes, want);
         }
     }
 
@@ -273,7 +276,8 @@ fn chain_errors() {
 #[test]
 fn from_previous_rules() {
     let p = read(SPEC).unwrap().project;
-    // Kind, index angle, region and clearance may change.
+    // Kind, index angle, region and clearance may change; a region is only
+    // refused for itself (#210).
     let mut q = p.clone();
     let s3 = q.setup_mut("s3").unwrap();
     s3.region = Some(Region {
@@ -282,7 +286,7 @@ fn from_previous_rules() {
     s3.clearance = Some(fluut_model::project::ClearanceSpec::Cylinder {
         radius: Num::int(40),
     });
-    assert!(codes(&q, "s3").is_empty());
+    assert_eq!(codes(&q, "s3"), ["setup.region.not_kept"]);
     // Geometry, rotary axis and zero may not.
     for change in [
         |s: &mut Setup| {

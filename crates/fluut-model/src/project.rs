@@ -639,8 +639,9 @@ pub struct IndexAngle {
     pub value: Num,
 }
 
-/// Machining region (spec 02 §2.1): toolpaths do not cut below `floor_z`
-/// (in W).
+/// Machining region (spec 02 §2.1): toolpaths shall not cut below `floor_z`
+/// (in W). They do not keep to it yet, so a Setup with one is an error
+/// (`setup.region.not_kept`, #210).
 #[derive(Clone, PartialEq, Debug)]
 pub struct Region {
     pub floor_z: Num,

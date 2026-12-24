@@ -200,7 +200,7 @@ When the parent changes (its index angle, its stock, or a toolpath that cuts), t
 
 ## Region
 
-`region = { floor_z = -20 }` limits the Setup to a floor height. Most projects do not need it.
+The project file can hold `region = { floor_z = -20 }`, a floor for the whole Setup. **Toolpaths do not keep to it yet.** A Setup with a region stops with the error `setup.region.not_kept`. Take it out, set the **Bottom** height of each toolpath, and add what must not be cut as a fixture. The window does not write a region.
 
 ## Next
 

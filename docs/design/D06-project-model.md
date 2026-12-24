@@ -89,7 +89,7 @@ Every key is optional; an absent key is inherited (§2). Canonical order: `id`, 
 | `index_angle` | `{ mode = "absolute" \| "relative", value = degrees }` |
 | `stock` | `{ kind = "block", size = [x, y, z] }` (centred in XY on the model, on the model bottom); `{ kind = "cylinder", radius, length }`; `{ kind = "body", body = id }`; `{ kind = "from_previous" }` |
 | `zero` | rotary and indexed: `{ x = "stock_left" \| "stock_right" \| number }` |
-| `region` | `{ floor_z = z }` (read and inherited; not yet used by the strategies) |
+| `region` | `{ floor_z = z }` (read and inherited; not yet kept by the strategies, so a Setup with one is the error `setup.region.not_kept`, #210) |
 | `clearance` | `{ kind = "plane" }` (offset 10), `{ kind = "cylinder", radius }` |
 
 Defaults without a parent: `three_axis`, orientation +Z/+X (rotary: axis +X), zero

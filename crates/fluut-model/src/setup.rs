@@ -336,6 +336,21 @@ fn check(r: &ResolvedSetup, parent: Option<&ResolvedSetup>) -> Vec<Diagnostic> {
             .at("orientation"),
         );
     }
+    // No toolpath looks at the floor yet: a Setup that seems to protect what
+    // is below it must not calculate (#210).
+    if let Some(region) = &r.region {
+        out.push(
+            Diagnostic::error(
+                "setup.region.not_kept",
+                format!(
+                    "Setup `{}`: toolpaths do not keep to the floor of the region (Z {}) yet, and \
+                     would cut below it",
+                    r.id, region.floor_z.v
+                ),
+            )
+            .at("region"),
+        );
+    }
     if r.kind.is_rotary() && !matches!(r.zero, ZeroSpec::OnAxis { .. }) {
         out.push(
             Diagnostic::error(
