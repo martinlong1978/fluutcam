@@ -229,7 +229,7 @@ impl Columns {
         ]
     }
 
-    fn near(&self, a: Point3, b: Point3, r: f64, mut f: impl FnMut(usize)) {
+    pub fn near(&self, a: Point3, b: Point3, r: f64, mut f: impl FnMut(usize)) {
         let mut span = [(0usize, 0usize); 2];
         for (i, (p, q)) in [(a.x(), b.x()), (a.y(), b.y())].into_iter().enumerate() {
             let lo = ((p.min(q) - r - self.lo[i]) / self.step).ceil();
@@ -248,7 +248,7 @@ impl Columns {
 
     /// How deep the tool goes into the stock on its way from `a` to `b`, and
     /// at which column; the move then takes it away.
-    fn sweep(&mut self, s: &Shape, a: Point3, b: Point3) -> (f64, [f64; 2]) {
+    pub fn sweep(&mut self, s: &Shape, a: Point3, b: Point3) -> (f64, [f64; 2]) {
         let mut worst = (f64::NEG_INFINITY, [0.0; 2]);
         let d = b - a;
         let flat = d.x() * d.x() + d.y() * d.y();
@@ -408,6 +408,73 @@ pub fn follow(
     out
 }
 
+/// How deep the stock is in front of the tool, for each kind of move in the
+/// feed: the worst of each, in the order found. For a move across it is the
+/// height of the material that the tool meets above its cutting edge there;
+/// for one straight down, all that it goes down through. With it the largest
+/// share of the tool's cross section that is under more than `most` of it.
+pub fn loads(res: &Generated, s: &Shape, left: &mut Columns, most: f64) -> Vec<(Worst, f64)> {
+    let mut out: Vec<(Worst, f64)> = Vec::new();
+    // The material over the tool's edge with the tip at `p`.
+    let over = |left: &Columns, p: Point3| {
+        let mut worst = (f64::NEG_INFINITY, [0.0; 2]);
+        let (mut under_more, mut all) = (0.0, 0.0);
+        left.near(p, p, s.r, |k| {
+            let c = left.at(k);
+            let rho = libm::hypot(c[0] - p.x(), c[1] - p.y());
+            // Beside a wall the tool only rubs.
+            if rho < s.r - 0.05 {
+                let high = left.top[k] - p.z() - under(s, rho);
+                all += 1.0;
+                under_more += f64::from(u8::from(high > most));
+                if high > worst.0 {
+                    worst = (high, c);
+                }
+            }
+        });
+        (worst, under_more / f64::max(all, 1.0))
+    };
+    for seg in res.result.segments() {
+        let Some(info) = seg.motion() else { continue };
+        for l in fluut_path::linearize(seg, 1e-3) {
+            let (a, b) = (l.start().unwrap().xyz, l.end().unwrap().xyz);
+            let upright = a.x() == b.x() && a.y() == b.y();
+            let n = if upright {
+                1
+            } else {
+                (a.distance(b) / STEP).ceil().max(1.0) as usize
+            };
+            for k in 0..n {
+                let (p, q) = (
+                    a.lerp(b, k as f64 / n as f64),
+                    a.lerp(b, (k + 1) as f64 / n as f64),
+                );
+                if info.feed != FeedRef::Rapid && !(upright && b.z() >= a.z()) {
+                    let ((deep, c), share) = over(left, q);
+                    let motion = if upright { Motion::Plunge } else { info.motion };
+                    let w = Worst {
+                        deep,
+                        motion,
+                        tip: [q.x(), q.y(), q.z()],
+                        at: [c[0], c[1], f64::NAN],
+                    };
+                    match out.iter_mut().find(|o| o.0.motion == motion) {
+                        Some(o) => {
+                            if o.0.deep < deep {
+                                o.0 = w;
+                            }
+                            o.1 = o.1.max(share);
+                        }
+                        None => out.push((w, share)),
+                    }
+                }
+                left.sweep(s, p, q);
+            }
+        }
+    }
+    out
+}
+
 /// Points round a rotary axis along X, in slices of 0.5 mm along it, the
 /// farthest from the axis first.
 #[derive(Clone, Debug)]
@@ -485,7 +552,7 @@ impl Around {
     }
 
     /// Takes away the points in the tool.
-    fn take(&mut self, s: &Shape, p: [f64; 3], a: f64) {
+    pub fn take(&mut self, s: &Shape, p: [f64; 3], a: f64) {
         let (sin, cos) = libm::sincos(a.to_radians());
         for i in self.near(p[0], s.r) {
             let v = &mut self.slices[i];

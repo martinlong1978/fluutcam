@@ -21,7 +21,7 @@ use fluut_model::tools::{Tool, ToolLibrary};
 use fluut_path::Motion;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
-use support::audit::{Cloud, Columns, Report, Shape, follow};
+use support::audit::{Cloud, Columns, Report, Shape, follow, loads};
 use support::cam::{Stock, codes, tool, tp};
 use support::parts::{Known, Rng, Wall, bodies, mesh_blocks, plate, round, sign, terrain};
 
@@ -977,6 +977,115 @@ fn rapids_after_other_toolpaths_on_plates() {
 #[ignore = "slow in a debug build; for a search"]
 fn rapids_after_other_toolpaths_on_bodies() {
     chain("rapids on bodies", 1, |r| bodies(r, 1.0));
+}
+
+fn number(groups: &str, key: &str) -> f64 {
+    let at = groups.find(&format!(" {key} = ")).unwrap() + key.len() + 4;
+    let end = groups[at..].find(';').unwrap();
+    groups[at..at + end].parse().unwrap()
+}
+
+/// A clearing type never meets more of the stock at once than its step
+/// down: not on a cut, a ramp, a lead or a link, also as rest roughing after
+/// other toolpaths, and it goes straight down through stock only as far.
+fn loads_of(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
+    let cases = var("AUDIT_CASES").unwrap_or(cases);
+    let seed = var("AUDIT_SEED").unwrap_or(1);
+    let all: Vec<Found> = (seed..seed + cases)
+        .into_par_iter()
+        .map(|case| {
+            let mut rng = Rng::new(case);
+            let k = part(&mut rng);
+            let (lo, hi) = k.bounds();
+            let more = rng.of(&[0.0, 1.0, 4.0]);
+            let up = rng.of(&[0.0, 1.5]);
+            let stock = Stock::new(
+                [lo[0] - more, lo[1] - more, lo[2]],
+                [hi[0] + more, hi[1] + more, hi[2] + up],
+            )
+            .model(lo[2], hi[2]);
+            let mut left = Columns::block(stock.min, stock.max, 0.31);
+            let mut known = LayeredStock::planar(&stock.aabb());
+            let mut f = Found::default();
+            let mut said = Vec::new();
+            for n in 0..var("AUDIT_CASES").map_or(2, |_| 3) {
+                let kind = rng.of(&["pocket_3d", "pocket_3d", "optimised_load_3d"]);
+                let mut t = match rng.pick(5) {
+                    0 if !k.flats.is_empty() => {
+                        let geo = floor(&mut rng, &k);
+                        let kind = rng.of(&["pocket_2d", "optimised_load_2d"]);
+                        clearing(&mut rng, kind, &geo)
+                    }
+                    _ => rough(&mut rng, kind),
+                };
+                if n > 0 && rng.chance(0.7) {
+                    t.tp.params
+                        .set("geometry.rest_from", Some(PValue::Enum("previous".into())))
+                        .expect("rest");
+                    t.what += "rest_from = previous";
+                }
+                said.push(t.what.clone());
+                let r = match calc(&k.geometry, &t, stock, Some(&known)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        *f.refused.entry(e.join(",")).or_default() += 1;
+                        continue;
+                    }
+                };
+                f.paths += 1;
+                let told = codes(&r);
+                for c in &told {
+                    *f.told.entry(c.clone()).or_default() += 1;
+                }
+                let step = number(&t.what, "step_down");
+                let most = step + 0.1;
+                for (w, share) in loads(&r, &Shape::of(&t.tool), &mut left, most) {
+                    if share > 0.1 {
+                        let text = format!(
+                            "{:.3} of stock at once under {share:.2} of the tool, step down {step}, on a {:?}, tip {:.3?}, at \
+                             {:.3?}: case {case}, toolpath {n}, {}, told {told:?}, after\n   {}",
+                            w.deep,
+                            w.motion,
+                            w.tip,
+                            w.at,
+                            k.name,
+                            said.join("\n   ")
+                        );
+                        eprintln!("FAULT {text}");
+                        f.bad.push((w.deep - step, text));
+                    }
+                }
+                known.apply(&r.result, Sweep::of(&t.tool), 0.01);
+            }
+            f
+        })
+        .collect();
+    let mut f = Found::default();
+    for x in all {
+        f.add(x);
+    }
+    f.end(name);
+}
+
+#[test]
+#[ignore = "not finished"]
+fn loads_on_plates() {
+    loads_of("loads on plates", 1, |r| plate(r, 1.0));
+}
+
+#[test]
+#[ignore = "slow in a debug build; for a search"]
+fn loads_on_bodies() {
+    loads_of("loads on bodies", 1, |r| bodies(r, 1.0));
+}
+
+#[test]
+#[ignore = "slow in a debug build; for a search"]
+fn loads_on_terrain() {
+    loads_of("loads on terrain", 1, |r| {
+        let n = 10 + r.pick(20);
+        terrain(r, n, 20, 1.5, 0.3)
+    });
 }
 
 #[test]
