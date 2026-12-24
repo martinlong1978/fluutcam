@@ -6,6 +6,7 @@
 use crate::defs::{DefError, DefRef, DefStore, LayerId, NoModes, Resolved, resolve};
 use crate::validate::MachineLimits;
 use serde::Deserialize;
+use std::fmt;
 use toml::Table;
 
 /// Format id of a machine file.
@@ -63,7 +64,15 @@ pub struct RotaryAxis {
     pub name: String,
     /// The linear axis it turns about: `X` or `Y`.
     pub parallel_to: String,
-    pub centre: [f64; 3],
+    /// Where the axis line stands: a point on it, X, Y and Z in machine
+    /// coordinates of the spindle gauge line. `None` for a coordinate that
+    /// is not known (#215): nothing takes a value for it. Only checks
+    /// against the travel use it, and no move or number of a program does.
+    /// Each coordinate by itself, as each is measured by itself and has its
+    /// own check. In a file `centre = { y = 500, z = -100 }`, or a list of
+    /// all three.
+    #[serde(default, deserialize_with = "centre")]
+    pub centre: [Option<f64>; 3],
     #[serde(default)]
     pub continuous: bool,
     #[serde(default)]
@@ -85,6 +94,42 @@ pub struct RotaryAxis {
     #[serde(default)]
     pub unwind: bool,
 }
+
+/// Reads `centre`: a table with some of `x`, `y` and `z`, or a list of all
+/// three.
+fn centre<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Option<f64>; 3], D::Error> {
+    struct Read;
+    impl<'de> serde::de::Visitor<'de> for Read {
+        type Value = [Option<f64>; 3];
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a table with x, y or z, or a list of all three")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, a: A) -> Result<Self::Value, A::Error> {
+            <[f64; 3]>::deserialize(serde::de::value::SeqAccessDeserializer::new(a))
+                .map(|p| p.map(Some))
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut a: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = [None; 3];
+            while let Some(k) = a.next_key::<String>()? {
+                let Some(i) = CENTRE_KEYS.iter().position(|c| *c == k) else {
+                    return Err(serde::de::Error::unknown_field(&k, &CENTRE_KEYS));
+                };
+                out[i] = Some(a.next_value()?);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_any(Read)
+}
+
+/// The keys of the coordinates of `centre` and of `travel`.
+pub(crate) const CENTRE_KEYS: [&str; 3] = ["x", "y", "z"];
 
 impl RotaryAxis {
     /// Whether the axis goes back after a toolpath that wound it up: it has
@@ -352,13 +397,33 @@ pub struct Machine {
     pub warnings: Vec<String>,
 }
 
+/// A machine that extends another and gives a travel of its own is another
+/// machine, or one that is measured in another way: a position of its rotary
+/// axes that comes from the other machine says nothing about it (#215). It is
+/// then not known in the directions of that travel, until the file gives its
+/// own axes.
+fn forget_positions(fields: &mut MachineFields, resolved: &Resolved) {
+    let given_by = |path: &str| {
+        let l = resolved.provenance.get(path)?;
+        resolved.layers.iter().rposition(|x| x == l)
+    };
+    let axes = given_by("axis.rotary");
+    for (i, k) in CENTRE_KEYS.iter().enumerate() {
+        if given_by(&format!("travel.{k}")) > axes {
+            for a in &mut fields.axis.rotary {
+                a.centre[i] = None;
+            }
+        }
+    }
+}
+
 impl Machine {
     /// Resolves `r` through `store` and reads the result.
     pub fn resolve(store: &dyn DefStore, r: &DefRef) -> Result<Machine, DefError> {
         let resolved = resolve(store, r, &NoModes)?;
         let mut warnings: Vec<String> =
             resolved.warnings.iter().map(|w| format!("{w:?}")).collect();
-        let fields: MachineFields =
+        let mut fields: MachineFields =
             serde_ignored::deserialize(toml::Value::Table(resolved.table.clone()), |p| {
                 warnings.push(format!("unknown key `{p}` ignored"))
             })
@@ -371,6 +436,7 @@ impl Machine {
                 path: String::new(),
                 msg: e.to_string(),
             })?;
+        forget_positions(&mut fields, &resolved);
         if fields.tool_changer.z_probe == ZProbe::TouchPlate && fields.touch_plate.is_none() {
             return Err(DefError::Merge {
                 layer: resolved

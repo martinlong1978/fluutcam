@@ -683,9 +683,11 @@ fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {
             });
             let named = label(ui, a(AxisField::Centre(0)));
             ui.horizontal(|ui| {
-                for k in 0..3 {
+                let unknown = tr("machines-centre-unknown");
+                for k in e.form.axes[i].across() {
                     ui.label(["X", "Y", "Z"][k]);
-                    entry(ui, e, a(AxisField::Centre(k)), NUMBER, None, named, errors);
+                    let f = a(AxisField::Centre(k));
+                    entry(ui, e, f, NUMBER, Some(&unknown), named, errors);
                 }
                 ui.label(len);
             });
@@ -756,6 +758,12 @@ fn axes(ui: &mut egui::Ui, e: &mut MachineEditor, errors: &Errors) {
             single(ui, e, None, a(AxisField::Unclamp), NUMBER, "", errors);
             single(ui, e, None, a(AxisField::MaxRpm), NUMBER, rev, errors);
         });
+        let check = e.position_to_check(i);
+        if !check.is_empty() {
+            let axes = check.join(", ");
+            let text = tr_args("machines-centre-check", &[("axes", &axes)]);
+            wrapped(ui, RichText::new(text).color(c(brand::AMBER)));
+        }
     }
     if let Some(i) = remove {
         e.remove_axis(i);

@@ -33,7 +33,7 @@ machine = "fluut/generic-3axis-router@1"
 
 A project file without this line is not opened. The status bar (or the command line) says: "the project has no machine: add a line such as `machine = "fluut/generic-3axis-router@1"` after `units`, naming a built-in machine or one in the project's `machines` folder". A project whose machine cannot be loaded (its file is not in the `machines/` folder, or has an error) is not opened either: the error `project.machine.unknown` names the machine and what is wrong ([Diagnostics](Diagnostics)). A `machine` line in a Setup is not read: FluutCAM warns "unknown key `setup[0].machine` ignored" and the Setup uses the project's machine. A machine file removed while the project is open stops **Calculate**, **Simulate** and **Post** with the same error.
 
-What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and that A stays within its limits, checks the Z travel before the part is turned (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip), and checks where the program goes against the travel ([Travel](#travel-what-is-checked)). The machine also names the post that the window, the command line and scripts use, unless you choose another ([Which post is used](Post-G-code#which-post-is-used)).
+What the machine is used for today: FluutCAM warns when a spindle speed or feed is outside the machine's range (`param.tool_params.spindle_rpm.machine_range`, `param.tool_params.feed.machine_max`), checks that a rotary toolpath has a rotary axis and that A stays within its limits, checks the Z travel before the part is turned if the machine says how high its rotary axis stands (`setup.clearance.index_travel`; with the warning `cam.tool.length_missing` if the tool has no overall length, because the check then only knows the tool tip), and checks where the program goes against the travel ([Travel](#travel-what-is-checked)). The machine also names the post that the window, the command line and scripts use, unless you choose another ([Which post is used](Post-G-code#which-post-is-used)).
 
 ## Travel: what is checked
 
@@ -46,16 +46,30 @@ FluutCAM does not know where your work zero is in the machine. So it can only re
 | What | Code |
 |---|---|
 | In one Setup, one tool goes from a lowest to a highest Z (cuts, clearance heights, the retract before a turn, the way over fixtures) that are further apart than the Z travel. For X and Y, all the tools of the Setup count. | `setup.travel.span` |
-| In a rotary or indexed Setup the zero is on the rotary axis, so the `centre` of the axis says where Y and Z are. A place outside the travel whatever the tool is: Y outside, the tool tip alone above the Z travel, or the spindle below it even with the tool out by its whole length. | `setup.travel.outside` |
+| Only where you gave the position of the rotary axis ([below](#where-the-rotary-axis-stands)): in a rotary or indexed Setup, a place outside the travel whatever the tool is. That is Y outside, the tool tip alone above the Z travel, or the spindle below it even with the tool out by its whole length. | `setup.travel.outside` |
+| Only where you gave the Z of the rotary axis: the spindle would be above the Z travel when A turns the part to the next Setup. | `setup.clearance.index_travel` |
 | The post parks with `G53` at a machine X or Y outside the travel. | `setup.travel.outside` |
 | The index angle of a Setup is beyond the limits of the rotary axis. | `setup.travel.angle` |
 
 **A warning**, after **Calculate** and in a post:
 
-- **The zero is not known** (`setup.travel.zero`): the Setups of one work offset use more than half of the Z travel, or more than 90 % of the X or Y travel. The message gives two numbers. Set your work zero, jog the tool tip to it (for X and Y, the spindle) and read the machine position: it must lie between them. For Z, do this with each tool. Where the Setups together need more than the whole travel, the program runs only if you set the zero again between them.
-- **How far the tool sticks out** (`setup.travel.stickout`): about the rotary axis, a height that the machine reaches only with a tool that sticks out enough, or not too far. Part of a tool sits in the collet, so FluutCAM does not take its overall length as the answer. Measure it.
+- **The zero is not known** (`setup.travel.zero`): the Setups of one work offset use more than half of the Z travel, or more than 90 % of the X or Y travel. The message gives two numbers. Set your work zero, jog the tool tip to it (for X and Y, the spindle) and read the machine position: it must lie between them. For Z, do this with each tool. For Y and Z of a rotary or indexed Setup you get this only where the position of the rotary axis is not known. Where the Setups together need more than the whole travel, the program runs only if you set the zero again between them.
+- **How far the tool sticks out** (`setup.travel.stickout`): only where you gave the Z of the rotary axis. It is about a height above or below the axis that the machine reaches only with a tool that sticks out enough, or not too far. Part of a tool sits in the collet, so FluutCAM does not take its overall length as the answer. Measure it.
 - **An axis has no travel** (`setup.travel.missing`): nothing is checked for it. Enter the travel in [the Machines window](#the-machines-window).
 - **The turning axis has no limits** (`setup.travel.limits_missing`): it is not marked as continuous, and the definition does not say how far it turns, so no angle is checked. You get this only when a rotary or an indexed Setup uses the axis. Enter its limits, or mark it as continuous.
+
+### Where the rotary axis stands
+
+A program for a rotary or indexed Setup does not depend on where the rotary axis stands in the machine: you set Y and Z zero on the axis, and every number in the program is measured from there. FluutCAM uses the position for one thing only, to compare the program with the travel of the machine. With the position it can say, for example, that a tool that sticks out too far takes the spindle to the top of its travel.
+
+Every machine is different here, so **no built-in machine gives a position**. As long as you have not given one, FluutCAM does not guess: it checks a rotary or indexed Setup like any other, and tells you between which machine positions the work zero has to be if the program takes much of the travel.
+
+To have it checked, measure the axis and enter it under **Centre** in [the Machines window](#the-machines-window):
+
+- **Y:** move the spindle over the middle of the axis and read the machine Y.
+- **Z:** bring the tool tip to the height of the axis and read the machine Z. Subtract the length that the tool sticks out below the spindle nose. For example, a reading of -40 with a tool that sticks out 45 mm gives -85.
+
+You can give one of the two and leave the other empty. A message that uses the position names the machine and the field **Centre**. If the axis moves to another place on the table, measure again, or empty the fields.
 
 A smaller program says nothing. It can still hit an end stop if you set the work zero near the end of the travel.
 
@@ -76,7 +90,7 @@ The list on the left has the built-in machines, then those of the user folder, t
 
 To make the machine in the user folder instead, so every project can use it, click **Make a copy in the user folder**, or **New machine in the user folder from…** under the list.
 
-A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-router@1"`): the file holds only what differs from the built-in machine. The form shows all the values, and the line under the name says which machine it extends. When you save, only the values you changed go into the file. If you empty a field, the machine takes the value of the machine it extends again. A copy of one of your own machines is a full copy of its file, comments included.
+A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-router@1"`): the file holds only what differs from the built-in machine. The form shows all the values, and the line under the name says which machine it extends. When you save, only the values you changed go into the file. If you empty a field, the machine takes the value of the machine it extends again, except under **Centre**, where an empty field means that the position is not known. A copy of one of your own machines is a full copy of its file, comments included.
 
 ![A copy of a built-in machine](images/machines-copy.png)
 
@@ -100,7 +114,7 @@ A copy of a built-in machine **extends** it (`extends = "fluut/generic-3axis-rou
 | Post options | One row for each option of the **Default post** | What the post lets you set for your controller and shop, such as **Path control** and **Spindle start delay** (below). |
 | Rotary axes | **Axis letter** | A, B or C: the letter of the axis in the program. The post must have an axis of that letter ([Rotary axes in a post](#rotary-axes-in-a-post)). |
 | | **Turns about** | Parallel to X or parallel to Y. Rotary and indexed Setups use the axis that turns about X. |
-| | **Centre** | A point on the axis line (X, Y, Z), in machine coordinates. |
+| | **Centre** | Where the axis stands, in machine coordinates, if you have measured it: Y and Z for an axis that turns about X, X and Z for one that turns about Y. An empty field shows "not known", and you can empty it again at any time. How to measure it and what it is for: [Where the rotary axis stands](#where-the-rotary-axis-stands). If you change the travel and not the position, a note asks you to check it. |
 | | **Turns without limit** | On for an axis that turns any number of times; off to give **Limits** in degrees. |
 | | **Unwind after a toolpath** | Shown for an axis that turns without limit. Off (the default): after a toolpath that turned the axis many times, the next move takes the nearest angle ([After a spiral](#after-a-spiral-the-short-way-or-back)). On: the axis turns back, as an axis with limits does. For an axis with a cable or a hose. |
 | | **Positive direction** | Right hand (the default) or left hand: which way the part turns for a positive angle (below). |
@@ -313,8 +327,8 @@ max_rapid = 15000
 [[axis.rotary]]
 name        = "A"
 parallel_to = "X"
-centre      = [0, 0, 0]
 continuous  = true
+centre      = { y = 610, z = -85 }   # optional: where you measured the axis
 
 [tool_changer]
 kind = "manual"
@@ -332,7 +346,7 @@ max_depth  = 50
 at_end = false       # retract and park at the end of each program
 ```
 
-The `id` is what the project names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `direction` (`right_hand` or `left_hand`), `clamp` and `unclamp` codes, and `max_rpm`, the highest speed of the axis in rev/min. `unwind = true` on an axis with `continuous = true` makes the axis turn back after a toolpath that wound it up. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
+The `id` is what the project names: `machine = "shop/router-4x@1"`, where `@1` is the major version. `travel` gives `x`, `y` and `z` limits as `[min, max]` in millimetres. A rotary axis can have limits instead of `continuous = true` (`limits_deg = [-90, 90]`), a `centre` (its position, as far as you know it, by coordinate; `[x, y, z]` is read too), a `direction` (`right_hand` or `left_hand`), `clamp` and `unclamp` codes, and `max_rpm`, the highest speed of the axis in rev/min. `unwind = true` on an axis with `continuous = true` makes the axis turn back after a toolpath that wound it up. A machine can start from another with `extends = "fluut/generic-3axis-router@1"` and give only what differs. If it gives a travel of its own for an axis, it does not take the position of the rotary axis in that direction from the other machine: that was measured against another travel, so give it again in `[[axis.rotary]]`. `[spindle]` can also list gear `ranges`, and `[post_overrides]` changes words and options of the post for this machine (see Post options below); the window does not show these two, and keeps them when it saves.
 
 ### A post
 
