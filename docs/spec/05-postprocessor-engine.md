@@ -667,6 +667,18 @@ with its warning. A line of a block or a typed code with one of these codes is r
 that breaks the dialect. On a homed machine a program with one of them has the warning
 `machine_coordinates`, and each file with one has a comment after its provenance.
 
+**Z zero in each work offset (#180).** Where the operator sets Z zero for each tool (a pause that
+applies no stored length, `M6` with a touch off that the controller does not keep in its tool
+table), the engine notes for which tool each work offset was zeroed. Before a Setup whose offset has
+no zero for the tool in the spindle, it stops the spindle and coolant and retracts in the offset
+before. In the new offset it writes no height in work coordinates until the tool is zeroed there:
+by the tool change, or by `tool_probe` when the tool stays. A post without that block is refused.
+The touch plate is used in the program's first work offset only. With one file per tool, a comment
+at the top of each file lists the offsets that need a zero for its tool.
+
+**Files of a program (#182).** Each file of a program of several files has the comment
+`File 2 of 3` after its provenance.
+
 Setups that share a machine are posted into one program, in machining order. Setups on
 different machines produce separate programs. The user MAY also post a single Setup or a single
 Toolpath.
