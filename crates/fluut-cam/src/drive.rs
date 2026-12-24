@@ -474,18 +474,19 @@ fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, 
 }
 
 /// Whether loop `l` is inside loop `o`, of loops that do not cross. They can
-/// touch, so the point of `l` that decides is one that is off `o` (#209).
-fn is_inside(l: &Loop2, o: &Loop2) -> bool {
+/// touch, so the point of `l` that decides is one that is off `o` (#209);
+/// `On` when all of `l` runs along `o`.
+fn place(l: &Loop2, o: &Loop2) -> Inside {
     /// A point this far off the other loop decides at once.
     const CLEAR: f64 = 0.1;
     let o = Region2 {
         loops: vec![if o.is_ccw() { o.clone() } else { o.reversed() }],
     };
     let Some(first) = l.segs().next().map(|s| s.point_at(0.5)) else {
-        return false;
+        return Inside::Out;
     };
     if o.boundary_distance(first) > CLEAR {
-        return o.contains(first) == Inside::In;
+        return o.contains(first);
     }
     // Else the point that is the farthest off. A segment can run along `o`
     // and leave it at one of its corners, so it is looked at between them.
@@ -504,7 +505,7 @@ fn is_inside(l: &Loop2, o: &Loop2) -> bool {
             }
         }
     }
-    o.contains(far.1) == Inside::In
+    o.contains(far.1)
 }
 
 /// A region from simple, non-crossing loops: a loop inside an odd number of
@@ -513,7 +514,7 @@ pub fn nest(loops: Vec<Loop2>) -> Region2 {
     let depth: Vec<usize> = (loops.iter().enumerate())
         .map(|(i, l)| {
             (loops.iter().enumerate())
-                .filter(|&(j, o)| j != i && is_inside(l, o))
+                .filter(|&(j, o)| j != i && place(l, o) == Inside::In)
                 .count()
         })
         .collect();
@@ -528,7 +529,9 @@ pub fn nest(loops: Vec<Loop2>) -> Region2 {
     Region2 { loops }
 }
 
-/// Groups a region into areas: each outer loop with the holes inside it.
+/// Groups a region into areas: each outer loop with the holes inside it. A
+/// hole goes to the smallest outline round it, which it may run along: what
+/// an offset leaves where there is nothing is an outline with a hole as large.
 pub fn areas(r: &Region2) -> Vec<Region2> {
     let mut out: Vec<Region2> = r
         .loops
@@ -541,8 +544,8 @@ pub fn areas(r: &Region2) -> Vec<Region2> {
     for h in r.loops.iter().filter(|l| !l.is_ccw()) {
         if let Some(a) = out
             .iter_mut()
-            .filter(|a| is_inside(h, &a.loops[0]))
-            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .filter(|a| place(h, &a.loops[0]) != Inside::Out)
+            .min_by(|a, b| a.loops[0].area().total_cmp(&b.loops[0].area()))
         {
             a.loops.push(h.clone());
         }
@@ -600,4 +603,62 @@ pub fn curve_points(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(at: f64, size: f64) -> Loop2 {
+        Region2::rect(at, at, at + size, at + size).loops.remove(0)
+    }
+
+    /// The areas of `loops` by outline, smallest first: the size of the
+    /// outline and the number of holes.
+    fn found(loops: &[Loop2]) -> Vec<(f64, usize)> {
+        let r = Region2 {
+            loops: loops.to_vec(),
+        };
+        let mut v: Vec<(f64, usize)> = (areas(&r).iter())
+            .map(|a| (a.loops[0].area().round(), a.loops.len() - 1))
+            .collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    }
+
+    #[test]
+    fn a_hole_goes_to_the_smallest_outline_round_it() {
+        // A strip beside a wall, thinner than what lies in it with a hole of
+        // its own: what is left of the strip is the smaller of the two.
+        let (strip, wall) = (square(0.0, 40.0), square(0.1, 39.8).reversed());
+        let (inner, hole) = (square(10.0, 20.0), square(19.0, 2.0).reversed());
+        let want = vec![(400.0, 1), (1600.0, 1)];
+        assert_eq!(
+            found(&[strip.clone(), wall.clone(), inner.clone(), hole.clone()]),
+            want
+        );
+        assert_eq!(found(&[hole, inner, wall, strip]), want);
+    }
+
+    #[test]
+    fn a_hole_along_its_whole_outline_is_not_lost() {
+        // What an offset leaves where there is nothing: taken as an outline
+        // without a hole it would be all of its inside.
+        let (thin, edge) = (square(10.0, 20.0), square(10.0, 20.0).reversed());
+        assert_eq!(found(&[thin.clone(), edge.clone()]), vec![(400.0, 1)]);
+        let (strip, wall) = (square(0.0, 40.0), square(0.1, 39.8).reversed());
+        assert_eq!(
+            found(&[strip, wall, thin, edge]),
+            vec![(400.0, 1), (1600.0, 1)]
+        );
+    }
+
+    #[test]
+    fn a_hole_that_touches_the_outline_stays_in_it() {
+        // Along a side and in a corner, and an outline beside it that
+        // touches the hole from outside.
+        let (outer, beside) = (square(0.0, 10.0), square(10.0, 5.0));
+        let hole = square(6.0, 4.0).reversed();
+        assert_eq!(found(&[beside, outer, hole]), vec![(25.0, 0), (100.0, 1)]);
+    }
 }
