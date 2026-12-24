@@ -161,7 +161,7 @@ text = "Nothing was cut. Check the slope limits, the heights and the boundary: t
 
 [[advice]]
 match = "cam.contour_2d.compensation.fit"
-text = "With the compensation `control` the program is the edge itself, and the machine moves the tool to the side. At the places the message gives (X, Y and Z in the Setup's frame) there is no room for the tool beside the edge: a slot or neck narrower than the tool, an inside arc that is not wider than it, or a move so short that nothing is left of it beside an inside corner. A tab, or a small Max segment length, can make such short moves. Most machines stop there, some of them in the middle of the program; one without that check cuts into the part. Choose `computer` compensation, which leaves such places out, use a smaller tool, or move the tab."
+text = "With the compensation `control` the program is the edge itself, and the machine moves the tool to the side. At the places the message gives (X, Y and Z in the Setup's frame) there is no room for the tool beside the edge: a slot or neck narrower than the tool, an inside arc that is not wider than it, or a move so short that nothing is left of it beside an inside corner. A tab, or a small Max segment length, can make such short moves. Most machines stop there, some of them in the middle of the program; one without that check cuts into the part. Choose `computer` compensation, which leaves such places out, use a smaller tool, or move the tab. If the place is on a lead, make the radius of the lead larger."
 
 [[advice]]
 match = "cam.contour_2d.compensation.radius"

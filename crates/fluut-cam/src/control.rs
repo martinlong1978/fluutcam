@@ -14,7 +14,9 @@
 //!   other move of the pass is nearer to it than its radius, as in a neck.
 //!
 //! These are the places where the offset of the path loses more than the
-//! ends of two moves at a corner.
+//! ends of two moves at a corner. The first two hold for the leads as well,
+//! which can be cut into short lines. How far a lead is from the path is
+//! looked at where it is made (`crate::leads`).
 
 use crate::leads::{ALLOW, drop_spacing};
 use crate::path2::{seg_closest, seg_tangent, unit};
@@ -28,6 +30,8 @@ use std::f64::consts::PI;
 
 /// The most places that the message lists.
 const PLACES: usize = 3;
+/// Distances that differ by less are the same, mm.
+const SAME: f64 = 1e-6;
 /// Moves in one box of [`Moves`].
 const BLOCK: usize = 32;
 
@@ -75,6 +79,9 @@ impl Moves {
 
 /// The tool beside the moves of one pass.
 struct Beside<'a> {
+    /// The moves with the leads.
+    all: &'a [Seg2],
+    /// The moves without them.
     m: &'a Moves,
     /// The tool radius, to the left of the way; less than 0 to the right.
     r: f64,
@@ -90,8 +97,9 @@ impl Beside<'_> {
         Vec2::new(-d.y(), d.x()) * self.r.signum()
     }
 
-    fn tool(&self, s: &Seg2, t: f64) -> Point2 {
-        s.point_at(t) + self.normal(s, t) * self.r.abs()
+    /// Where a tool of radius `r` is at `t` of move `s`.
+    fn tool(&self, s: &Seg2, t: f64, r: f64) -> Point2 {
+        s.point_at(t) + self.normal(s, t) * r
     }
 
     /// Into how many parts a move is divided to look at it.
@@ -99,31 +107,29 @@ impl Beside<'_> {
         (s.length() / self.step).ceil().clamp(8.0, 1e6) as usize
     }
 
-    /// The least distance that counts as beside the path.
-    fn least(&self) -> f64 {
-        self.r.abs() - self.allow
-    }
-
-    /// The part of move `k` that its neighbours leave, or the place on the
-    /// path where nothing is left or an arc is too small.
+    /// The part of move `k` of [`Beside::all`] that its neighbours leave, or
+    /// the place on the path where nothing is left or an arc is too small.
     fn left(&self, k: usize) -> Result<[f64; 2], Point2> {
-        let segs = &self.m.segs;
+        let segs = self.all;
         let s = &segs[k];
+        // A little more than the tool, since the program rounds its numbers.
+        let r = control_lead_min(self.r.abs());
         if let Some(g) = s.arc()
             && (g.sweep > 0.0) == (self.r > 0.0)
-            && g.radius < control_lead_min(self.r.abs()) - 1e-6
+            && g.radius < r - SAME
         {
             return Err(s.point_at(0.5));
         }
         let cuts = |o: Option<&Seg2>, t: f64| {
-            o.is_some_and(|o| seg_distance(o, self.tool(s, t)) < self.least())
+            o.is_some_and(|o| seg_distance(o, self.tool(s, t, r)) < r - SAME)
         };
         let before = k.checked_sub(1).map(|j| &segs[j]);
         let after = segs.get(k + 1);
         let n = self.places(s);
         let at = |j: usize| j as f64 / n as f64;
         // The start that the move before takes, and the end that the next one
-        // takes.
+        // takes. The tolerance has no part in it: a control stops at a move
+        // that turns back, however little.
         let mut lo = 0.0;
         if let Some(j) = (0..=n).rev().find(|&j| cuts(before, at(j))) {
             if j == n || (0..j).any(|i| !cuts(before, at(i))) {
@@ -144,18 +150,19 @@ impl Beside<'_> {
         Ok([lo, hi])
     }
 
-    /// Where the tool, on what is left of move `k` or in the roll round the
-    /// corner after it, is too near to another move: a place on the path.
+    /// Where the tool, on what is left of move `k` of [`Beside::m`] or in
+    /// the roll round the corner after it, is too near to another move: a
+    /// place on the path.
     fn too_near(&self, k: usize, [lo, hi]: [f64; 2]) -> Option<Point2> {
         let s = &self.m.segs[k];
         let n = self.places(s);
         let mid = (0..=n)
             .map(|j| j as f64 / n as f64)
             .filter(|t| *t > lo && *t < hi);
-        let hit = |q: Point2| self.m.nearer(q, self.least() - 1e-6);
+        let hit = |q: Point2| self.m.nearer(q, self.r.abs() - self.allow);
         for t in std::iter::once(lo).chain(mid).chain([hi]) {
-            if let Some(o) = hit(self.tool(s, t)) {
-                return Some(o.point_at(seg_closest(o, self.tool(s, t))));
+            if let Some(o) = hit(self.tool(s, t, self.r.abs())) {
+                return Some(o.point_at(seg_closest(o, self.tool(s, t, self.r.abs()))));
             }
         }
         // The roll round an outside corner.
@@ -244,25 +251,34 @@ fn flat(s: &Segment, out: &mut Vec<Seg2>) {
     }
 }
 
+/// The moves of one pass with its leads, between G41 or G42 and G40.
+#[derive(Clone, PartialEq, Default)]
+struct Run {
+    segs: Vec<Seg2>,
+    /// Where the moves that are not leads begin and end.
+    cut: [usize; 2],
+}
+
 /// The error for `passes`, whose cuts the control moves aside by the tool
 /// radius `r`, where the tool does not fit. These are the moves as they are
 /// posted: a tab or the longest move can make short ones.
 pub fn check(passes: &[Pass], r: f64, tol: f64, step: &dyn Fn()) -> Option<Diagnostic> {
     let mut found: Vec<Point3> = Vec::new();
-    let mut seen: Vec<(CompSide, Vec<Seg2>)> = Vec::new();
-    let mut run: Vec<Seg2> = Vec::new();
+    let mut seen: Vec<(CompSide, Run)> = Vec::new();
+    let mut run = Run::default();
     let mut z = 0.0;
     let mut side = None;
-    let mut look = |side: Option<CompSide>, run: &mut Vec<Seg2>, z: f64| {
-        let segs = std::mem::take(run);
+    let mut look = |side: Option<CompSide>, run: &mut Run, z: f64| {
+        let run = std::mem::take(run);
         let Some(side) = side else { return };
         // The levels of a contour are the same way.
-        if segs.is_empty() || seen.iter().any(|s| s.0 == side && s.1 == segs) {
+        if run.cut[0] == run.cut[1] || seen.iter().any(|s| s.0 == side && s.1 == run) {
             return;
         }
-        seen.push((side, segs.clone()));
-        let m = Moves::new(segs);
+        seen.push((side, run.clone()));
+        let m = Moves::new(run.segs[run.cut[0]..run.cut[1]].to_vec());
         let b = Beside {
+            all: &run.segs,
             m: &m,
             r: if side == CompSide::Left { r } else { -r },
             allow: ALLOW * tol,
@@ -276,7 +292,10 @@ pub fn check(passes: &[Pass], r: f64, tol: f64, step: &dyn Fn()) -> Option<Diagn
         };
         // Moves with nothing left first: they are where the fault is, and
         // the moves beside them come too near to something as well.
-        let left: Vec<_> = (0..m.segs.len())
+        // The control moves the tool aside on the first move of the lead-in,
+        // so the tool is not beside that one yet.
+        let first = usize::from(run.cut[0] > 0);
+        let left: Vec<_> = (first..run.segs.len())
             .map(|k| {
                 if k % 256 == 0 {
                     step();
@@ -284,25 +303,34 @@ pub fn check(passes: &[Pass], r: f64, tol: f64, step: &dyn Fn()) -> Option<Diagn
                 b.left(k).map_err(&mut add).ok()
             })
             .collect();
-        for (k, left) in left.into_iter().enumerate() {
+        let cut = left[run.cut[0] - first..run.cut[1] - first].iter();
+        for (k, left) in cut.enumerate() {
             if k % 256 == 0 {
                 step();
             }
-            if let Some(p) = left.and_then(|l| b.too_near(k, l)) {
+            if let Some(p) = (*left).and_then(|l| b.too_near(k, l)) {
                 add(p);
             }
         }
     };
     for p in passes {
         for s in &p.segments {
-            let cut = s.motion().is_some_and(|m| m.motion == Motion::Cut);
-            let now = if cut { p.comp } else { None };
+            let m = s.motion().map(|m| m.motion);
+            let now = match m {
+                Some(Motion::LeadIn | Motion::Cut | Motion::LeadOut) => p.comp,
+                _ => None,
+            };
             if now != side {
                 look(side, &mut run, z);
                 side = now;
             }
             if now.is_some() {
-                flat(s, &mut run);
+                flat(s, &mut run.segs);
+                match m {
+                    Some(Motion::LeadIn) => run.cut = [run.segs.len(); 2],
+                    Some(Motion::Cut) => run.cut[1] = run.segs.len(),
+                    _ => {}
+                }
                 z = s.end().map_or(z, |e| e.xyz.z());
             }
         }

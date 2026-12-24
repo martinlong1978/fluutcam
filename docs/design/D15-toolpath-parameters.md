@@ -431,7 +431,9 @@ and `direction` is not used; open chains are then cut in selection direction.
   look-ahead does: each is moved aside by the tool radius, two moves are cut short where they meet
   in an inside corner, and the tool rolls round an outside corner. It is an error if
   - an inside arc is not wider than the tool radius + 0.01 mm;
-  - nothing of a move is left between what its two neighbours take;
+  - nothing of a move is left between what its two neighbours take, for a tool that is as much
+    wider, since the program rounds its numbers (also on the leads: an arc that is posted as short
+    lines has less room inside it than the arc);
   - the tool, on what is left or in a roll, is nearer to any other move of the pass than its radius,
     by more than half the machining tolerance (a neck).
 

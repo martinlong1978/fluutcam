@@ -870,6 +870,23 @@ fn a_contour_where_the_tool_fits_is_made() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// Arcs that are posted as short lines: a lead just wider than the tool is
+/// then too narrow for it.
+#[test]
+fn arcs_in_short_lines_leave_room_for_the_tool() {
+    let passes = "side = \"inside\"\nstart_point = [15, 0, 0]\noutput_arcs = false\n";
+    let curve = room(4.0);
+    let mut s = session_on("in-lines-tight", &curve, passes, &both(LEADS));
+    let d = refused(&mut s).expect("a control would stop on the lead");
+    assert_eq!(d.code, FIT, "{d:?}");
+    let wide = both("{ kind = \"arc\", radius = 3.5, length = 4 }");
+    let mut s = session_on("in-lines-wide", &curve, passes, &wide);
+    let p = program(&mut s).unwrap();
+    assert!(!p.contains("G2") || !p.contains(" I"), "arcs");
+    let f = faults_on(&p, &curve, false);
+    assert!(f.is_empty(), "{f:?}");
+}
+
 /// Random outlines: the control runs the program with the tool beside the
 /// curve, or there is no program. Where `computer` compensation keeps the
 /// whole outline, most are made.
@@ -883,7 +900,7 @@ fn random_outlines_are_safe_or_refused() {
         lo + (hi - lo) * ((seed >> 33) as f64 / (1_u64 << 31) as f64)
     };
     let (mut bad, mut made, mut fit) = (Vec::new(), 0, 0);
-    for case in 0..80 {
+    for case in 0..120 {
         // A star about the middle, the first side level and long enough for
         // the leads.
         let n = 5 + (r(0.0, 5.0) as usize);
@@ -919,11 +936,18 @@ fn random_outlines_are_safe_or_refused() {
         } else {
             "conventional"
         };
+        let arcs = case % 3 != 2;
         let passes = format!(
-            "side = \"{side}\"\ndirection = \"{dir}\"\nstart_point = [{}, {}, 0]\n",
+            "side = \"{side}\"\ndirection = \"{dir}\"\nstart_point = [{}, {}, 0]\n\
+             output_arcs = {arcs}\n",
             start[0], start[1]
         );
-        let mut s = session_on(&format!("random-{case}"), &curve, &passes, &both(LEADS));
+        let leads = if arcs {
+            both(LEADS)
+        } else {
+            both("{ kind = \"arc\", radius = 3.3, length = 3.3 }")
+        };
+        let mut s = session_on(&format!("random-{case}"), &curve, &passes, &leads);
         match program(&mut s) {
             Ok(p) => {
                 made += 1;
