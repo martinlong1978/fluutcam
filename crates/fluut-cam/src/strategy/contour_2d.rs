@@ -4,9 +4,11 @@
 //! more depths, with finishing and spring passes, compensation and tabs.
 
 use super::depths::{bottom_at, by_level};
-use crate::chain::{Chain, chain_pieces};
+use crate::chain::{Chain, Piece, chain_pieces};
 use crate::control;
+use crate::copies::{Use, distinct};
 use crate::drive::{curve_pieces, wall_pieces};
+use crate::geometry::SetupGeometry;
 use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::leads::{Model, Tab};
@@ -20,7 +22,7 @@ use fluut_geom::Point2;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::resolve::{
-    Compensation, Contour2d as Params, CutDirection, Side, TabMode, resolve,
+    Compensation, Contour2d as Params, CutDirection, GeometryGroup, Side, TabMode, resolve,
 };
 use fluut_path::{CompSide, ToolpathResult};
 
@@ -35,6 +37,22 @@ pub(crate) fn selection_z(chains: &[Chain]) -> Option<(f64, f64)> {
             Some((lo, hi)) => (f64::min(lo, c.z.lo), f64::max(hi, c.z.hi)),
         })
     })
+}
+
+/// The picked curves and the picked walls, as they are before they are joined.
+pub(crate) fn drive_pieces(
+    g: &SetupGeometry,
+    geo: &GeometryGroup,
+    tol: f64,
+) -> Result<Vec<Piece>, Diagnostic> {
+    let mut pieces = curve_pieces(g, &geo.drive_curves, tol / 4.0, "geometry.drive_curves")?;
+    pieces.extend(wall_pieces(
+        g,
+        &geo.drive_faces,
+        &geo.excluded_faces,
+        tol / 4.0,
+    )?);
+    Ok(pieces)
 }
 
 impl ToolpathType for Contour2d {
@@ -52,23 +70,9 @@ impl ToolpathType for Contour2d {
         let r0 = resolve(&tp.params, input.tool, input.material);
         let tol = r0.passes.machining_tolerance.max(1e-4);
         let g = input.geometry;
-        let mut pieces = curve_pieces(
-            g,
-            &r0.geometry.drive_curves,
-            tol / 4.0,
-            "geometry.drive_curves",
-        )
-        .map_err(|d| fail(vec![d]))?;
-        pieces.extend(
-            wall_pieces(
-                g,
-                &r0.geometry.drive_faces,
-                &r0.geometry.excluded_faces,
-                tol / 4.0,
-            )
-            .map_err(|d| fail(vec![d]))?,
-        );
+        let pieces = drive_pieces(g, &r0.geometry, tol).map_err(|d| fail(vec![d]))?;
         let chains = chain_pieces(pieces, g.tol_model().max(1e-5));
+        let chains = distinct(chains, 0.5 * tol, Use::Follow).chains;
         let prep = prepare(input, selection_z(&chains)).map_err(|e| match e {
             CamError::Invalid(d) => fail(d),
             e => e,
@@ -331,7 +335,10 @@ impl ToolpathType for Contour2d {
                     format!(
                         "the machine moves the tool to the side by the radius that is entered \
                          there. FluutCAM checked the path with the radius in the project, {r} mm: \
-                         do not enter a larger one"
+                         do not enter a larger one. Some controls go round outside corners in \
+                         straight lines, at a square corner up to {:.2} mm farther out: keep \
+                         clamps that much farther away",
+                        0.42 * r
                     ),
                 )
                 .at("passes.compensation"),

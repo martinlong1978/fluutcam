@@ -193,3 +193,64 @@ fn reimport_keeps_every_id() {
     let faces = r.matching.ids.keys().filter(|k| k.starts_with("f-"));
     assert_eq!(faces.count(), 10);
 }
+
+/// A mesh with a hole is said where its warning at the import is long
+/// forgotten (#206): once for each Setup before the program is saved, and once
+/// in the simulation. A closed mesh has no message.
+#[test]
+fn an_open_mesh_is_a_risk_of_the_program() {
+    const OPEN: &str = "model.geometry.mesh.open";
+    const SIM: &str = "sim.part.mesh_open";
+    // A block of 40 × 30 × 10 mm, its top first.
+    let c = |x: u8, y: u8, z: u8| {
+        [
+            f64::from(x) * 40.0,
+            f64::from(y) * 30.0,
+            f64::from(z) * 10.0,
+        ]
+    };
+    let sides = [
+        [c(0, 0, 1), c(1, 0, 1), c(1, 1, 1), c(0, 1, 1)],
+        [c(0, 0, 0), c(0, 1, 0), c(1, 1, 0), c(1, 0, 0)],
+        [c(0, 0, 0), c(1, 0, 0), c(1, 0, 1), c(0, 0, 1)],
+        [c(1, 0, 0), c(1, 1, 0), c(1, 1, 1), c(1, 0, 1)],
+        [c(1, 1, 0), c(0, 1, 0), c(0, 1, 1), c(1, 1, 1)],
+        [c(0, 1, 0), c(0, 0, 0), c(0, 0, 1), c(0, 1, 1)],
+    ];
+    let block: Vec<[[f64; 3]; 3]> = (sides.iter())
+        .flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]])
+        .collect();
+    for (name, triangles, open) in [("closed", &block[..], false), ("open", &block[1..], true)] {
+        let (mut s, _) = session(name, &stl(triangles));
+        for setup in ["Top", "Again"] {
+            s.add_setup(SetupKind::ThreeAxis, None, setup).unwrap();
+        }
+        for (setup, ty) in [
+            ("s1", ToolpathTypeId::Face),
+            ("s1", ToolpathTypeId::Parallel),
+            ("s2", ToolpathTypeId::Parallel),
+        ] {
+            s.add_toolpath(setup, ty, "Cut").unwrap();
+        }
+        let first: Vec<String> = (s.project.setups.iter())
+            .map(|x| x.toolpaths[0].id.clone())
+            .collect();
+        let risks = fluut_core::machine_risks(&s.calculate(&Targets::All));
+        let of = |d: &[fluut_model::Diagnostic]| -> Vec<String> {
+            (d.iter().filter(|d| d.code == OPEN))
+                .filter_map(|d| d.toolpath.clone())
+                .collect()
+        };
+        let want = if open { first } else { Vec::new() };
+        assert_eq!(of(&risks), want, "{name}: {risks:?}");
+        assert_eq!(of(&s.whole_program_warnings()), want, "{name}");
+        assert!(Session::is_whole_program_code(OPEN));
+        let coarse = SimSettings {
+            error: 0.5,
+            ..SimSettings::default()
+        };
+        let sim = s.simulate("s1", &coarse, &Quiet).unwrap();
+        let said = sim.diagnostics.iter().filter(|d| d.code == SIM).count();
+        assert_eq!(said, usize::from(open), "{name}: {:?}", sim.diagnostics);
+    }
+}

@@ -1552,3 +1552,23 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. Take the limits out, mark the axis as continuous again, calculate and post.
 - **Expected:** Step 1: one warning, `setup.travel.limits_missing`, which names the axis and the machine, in the messages and in the window before the program is saved. Steps 2 and 3: no such warning.
 - [ ] Pass
+
+### UAT-PST-125 Warnings before a program is saved
+
+- **Preconditions:** A copy of `block` in a work folder, whose "Cut out" goes 0.2 mm below the stock. An STL file of a block with one triangle taken out.
+- **Steps:**
+  1. Open `block`, calculate all, simulate and click **Post**.
+  2. In a new project import the STL file, add a Setup with two **Parallel** toolpaths, calculate all, simulate and click **Post**.
+  3. Do step 2 with the whole STL file.
+- **Expected:** Step 1: the warning `param.heights.below_stock` is on "Cut out" in the Messages tab, and the window before posting does not open for it. Step 2: the window says once that the mesh is not a closed surface. The **Findings** list has the warning `sim.part.mesh_open` once. Step 3: neither.
+- [ ] Pass
+
+### UAT-PST-126 The part turns before a stop
+
+- **Preconditions:** A copy of `flipside` in a work folder. In the machine file the tool change has the style `m6_tool_table`, and there is no line `homed = true`.
+- **Steps:**
+  1. Leave only an indexed Setup in the project, add a **Manual NC** stop, and move it before the first toolpath of the Setup. Calculate all and post.
+  2. Move the stop behind the first toolpath and post.
+  3. Move it back to the start, write `homed = true` above the first table of the machine file, open the project again and post.
+- **Expected:** Step 1: the warning "raise the tool well above the part before you start this program". In the program the turn of A comes before the first `M6`. Steps 2 and 3: no such warning.
+- [ ] Pass

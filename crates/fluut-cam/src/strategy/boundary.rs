@@ -4,6 +4,7 @@
 //! limit a tool-centre region, offset by the tool containment.
 
 use crate::chain::{chain_pieces, crossing};
+use crate::copies::{Use, distinct};
 use crate::drive::{curve_pieces, nest};
 use crate::region::Region2;
 use crate::toolpath::StrategyInput;
@@ -11,7 +12,8 @@ use fluut_model::Diagnostic;
 use fluut_model::resolve::{Boundary, BoundarySide, Containment, ResolvedParams};
 
 /// The boundary chains as a region, or `None` without a boundary. Open
-/// chains are `param.geometry.boundary.open`.
+/// chains are `param.geometry.boundary.open`, and chains that cross
+/// `cam.geometry.chains_cross`. Every type takes its boundary from here.
 pub fn boundary_region(
     input: &StrategyInput,
     p: &ResolvedParams,
@@ -37,6 +39,7 @@ pub fn boundary_region(
     if let Some(d) = crossing(&bc, 0.5 * tol) {
         return Err(vec![d.at("geometry.boundary.curves")]);
     }
+    let bc = distinct(bc, 0.5 * tol, Use::Nest).chains;
     Ok(Some(nest(bc.iter().map(|c| c.ccw_loop()).collect())))
 }
 

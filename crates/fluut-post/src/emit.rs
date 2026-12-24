@@ -812,9 +812,7 @@ impl<'a> Emitter<'a> {
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
             }
-            if std::mem::take(&mut self.index_due) {
-                self.turn_index();
-            }
+            self.turn_that_waits();
             self.block("setup_end");
             self.in_setup = None;
         }
@@ -1773,6 +1771,22 @@ impl<'a> Emitter<'a> {
         self.update_state_cx();
     }
 
+    /// Makes a turn that still waits for the tool, where no move comes before
+    /// it. No height is known then, so nothing takes the tool up: the warning
+    /// tells the operator to do it (#206).
+    fn turn_that_waits(&mut self) {
+        if !std::mem::take(&mut self.index_due) {
+            return;
+        }
+        if self.place == Standing::Unknown {
+            self.fall_back(
+                WarningKind::TurnsBeforeRise,
+                Reason::msg("post-reason-turn-before-rise"),
+            );
+        }
+        self.turn_index();
+    }
+
     /// Turns the rotary axis to the Setup's index angle, between its clamp
     /// codes.
     fn turn_index(&mut self) {
@@ -2119,9 +2133,7 @@ impl<'a> Emitter<'a> {
         // nothing else: no tool change, spindle or toolpath blocks.
         if !moves(tp) {
             // What the operator does at a stop may need the part turned.
-            if std::mem::take(&mut self.index_due) {
-                self.turn_index();
-            }
+            self.turn_that_waits();
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
                     if *kind == MarkerKind::Stop {

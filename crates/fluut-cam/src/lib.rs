@@ -8,6 +8,7 @@ pub mod blind;
 pub mod chain;
 pub mod collision;
 pub mod control;
+pub mod copies;
 pub mod cutter;
 pub mod drive;
 pub mod follow;

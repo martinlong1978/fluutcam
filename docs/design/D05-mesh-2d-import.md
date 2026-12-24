@@ -78,7 +78,8 @@ meshes without a second code path (`fluut_topo::mesh::to_breps`):
 - The viewport draws the borders of a mesh body's regions, and creases (25° or more) that end
   inside one, not every triangle edge.
 - Open or non-manifold meshes import with a warning (`model.geometry.mesh.open`); queries still
-  follow the triangles that exist.
+  follow the triangles that exist. The first toolpath of each Setup that uses a body of such a file
+  has the warning too, and the simulation has `sim.part.mesh_open` once (#206).
 - Not done yet: a compact triangle primitive for
   meshes over about a million triangles (a face costs about 1 KB here).
 
@@ -152,7 +153,8 @@ view boxes that are ignored, since those curves are in the wrong place. In a DXF
 the body of its layer; where the layer is not known (a block that is not in the file, a file that
 ends early) to every body. A curve without a length, and what is left out on purpose (text,
 dimensions, hatches), does not count. `drive::curve_pieces` and `curve_points` refuse a pick of
-the whole body then (`cam.geometry.curves_incomplete`), and picks of single curves go on.
+the whole body then (`cam.geometry.curves_incomplete`), and picks of single curves go on, with the
+warning `cam.geometry.drawing_incomplete` if any layer of the file lost a curve (#206).
 
 ## 5. Bitmap relief (`fluut-io-2d`)
 

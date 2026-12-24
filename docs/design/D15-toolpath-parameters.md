@@ -208,6 +208,12 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 - 2-D types take their chains from `drive_curves`, from `drive_faces`, or from both; each type
   says which faces it accepts (§3, §4). At least one of the two must be non-empty. "Empty = all
   faces" applies to 3-D types only, so a 2-D toolpath never machines every face by default.
+- A chain that is there twice in the same place counts once (#207). For types that clear or carve
+  a region (`pocket_2d`, `optimised_load_2d`, `engrave`) and for boundaries this is a closed chain
+  that is the same seen from above; the one that stays has the Z range of both. For types that
+  follow their chains (`contour_2d`, `trace`, `chamfer_2d`) the Z range must be the same too, and an
+  open chain that lies on a part of another chain is left out as well. A closed chain in another one
+  that is not a copy is an island.
 - `boundary` is one inline table with the three keys [S 03 §3.3]. `tool_containment` offsets the
   boundary by −R, 0 or +R before it limits the region (D08 §3).
 - `rest_from = "previous"` takes the starting stock from the in-process stock after all earlier
@@ -221,8 +227,12 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | `param.geometry.selection.missing` | E | a selected id is not in the model (after re-import, [S 03 §3.5]) |
 | `param.geometry.overlap` | E | a face is in more than one of `drive_faces`, `check_faces`, `excluded_faces` |
 | `param.geometry.boundary.open` | E | a `boundary` chain is not closed |
-| `cam.geometry.chain_self_intersects` | E | a chain intersects itself (at calculation start) |
+| `cam.geometry.chain_self_intersects` | E | a chain intersects itself, or a closed chain of a region or a boundary only goes forth and back along itself (at calculation start) |
 | `cam.geometry.chains_cross` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, cross each other by more than half of `machining_tolerance`; the message names the places (#159) |
+| `cam.geometry.chains_double` | W | a picked chain, or one of a boundary, runs within half of `machining_tolerance` of another one all along, whichever way it runs and wherever it starts, and is left out; the message says how many and where the first starts (#207) |
+| `cam.geometry.chains_near` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, are no more than 0.1 mm apart all along but are not copies (#207) |
+| `cam.geometry.chains_touch` | E | an island in the curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or in a boundary, touches the outline around it or another island; the offsets of such a region can leave it out (#209) |
+| `cam.geometry.drawing_incomplete` | W | the toolpath, or its boundary, picks single curves of a drawing file that has curves which could not be read, on any layer; the message names the layers (#206) |
 
 ### 2.4 Heights group — `heights`
 
@@ -484,7 +494,7 @@ All `contour_2d` fields are class **R**.
 | `cam.contour_2d.tabs.overlap` | W | tabs plus their ramps overlap on a chain; overlapping tabs merge |
 | `cam.linking.lead.compensation` | E | `control` and no lead fits where the path starts or ends (the control moves the tool aside on the lead) |
 | `cam.contour_2d.compensation.fit` | E | `control` and the tool does not fit beside the path at a neck, an inside arc or a short move (#181) |
-| `cam.contour_2d.compensation.radius` | W | `control`: the radius entered at the machine must not be larger than the tool's in the project |
+| `cam.contour_2d.compensation.radius` | W | `control`: the radius entered at the machine must not be larger than the tool's in the project; the message also gives 0.42 times the radius, by which a control that goes round a square corner in straight lines goes farther out |
 | `cam.contour_2d.offset_empty` | W | an inside offset vanishes (chain too small for the tool) |
 | `param.contour_2d.side.closure` | E | `inside`/`outside` used with an open chain, or `left`/`right` with a closed chain |
 | `cam.contour_2d.tabs.moved` | W | a `points` tab snapped more than one tool diameter from its stored point (the chain changed; §7, decision 13) |

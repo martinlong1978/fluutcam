@@ -3,11 +3,12 @@
 //! `pocket_2d` (D09 §2.2, D15 §4): clears closed regions in Z steps with
 //! offset rings or a zig-zag raster and a final contour.
 
+use super::boundary::boundary_region;
 use super::contour::places;
 use super::contour_2d::selection_z;
 use super::depths::{Level, Pocket, in_order, pockets};
 use crate::chain::{chain_pieces, crossing};
-use crate::drive::{areas, curve_pieces, floor_regions, nest};
+use crate::drive::{areas, curve_pieces, floor_regions};
 use crate::gouge::{self, Own};
 use crate::layout::{layout_even, layout_fixed};
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
@@ -102,30 +103,13 @@ impl ToolpathType for Pocket2d {
                 ));
             }
         }
-        let mut boundary = None;
-        if let Some(b) = &p.geometry.boundary {
-            let bc = chain_pieces(
-                curve_pieces(g, &b.curves, tol / 4.0, "geometry.boundary.curves")
-                    .map_err(|d| fail(vec![d]))?,
-                join,
-            );
-            if bc.iter().any(|c| !c.path.closed) {
-                errors.push(
-                    Diagnostic::error(
-                        "param.geometry.boundary.open",
-                        "a boundary chain is not closed",
-                    )
-                    .at("geometry.boundary.curves"),
-                );
+        let boundary = match boundary_region(input, p, tol) {
+            Ok(b) => b,
+            Err(d) => {
+                errors.extend(d);
+                None
             }
-            errors.extend(crossing(&bc, 0.5 * tol).map(|d| d.at("geometry.boundary.curves")));
-            boundary = Some(nest(
-                bc.iter()
-                    .filter(|c| c.path.closed)
-                    .map(|c| c.ccw_loop())
-                    .collect(),
-            ));
-        }
+        };
         if !errors.is_empty() {
             diags.extend(errors);
             return Err(fail(diags));

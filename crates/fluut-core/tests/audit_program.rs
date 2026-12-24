@@ -481,12 +481,11 @@ fn a_short_drill_does_not_push_its_holder_into_the_part() {
     assert!(bad.is_empty(), "{bad:?}, told {told:?}");
 }
 
-/// A round neck of 6 mm beside an arm that reaches out 45 mm, as on a
+/// A round neck of 3.8 mm beside an arm that reaches out 45 mm, as on a
 /// crankshaft. The finishing pass goes round the neck at x 21 and more, clear
 /// of the arm, which ends at x 15; the holder does not clear it: its underside
 /// is lower than the end of the arm, and it reaches back over the arm.
 #[test]
-#[ignore = "#201"]
 fn a_holder_does_not_run_into_an_arm_between_two_places() {
     let all = var("AUDIT_CASES").is_some();
     let cases = [
@@ -510,7 +509,7 @@ fn a_holder_does_not_run_into_an_arm_between_two_places() {
         };
         let job = || {
             let passes = ("rotary_around_a", "stepover_x = 4\n");
-            project::crank(3.0, [2.0, 45.0, turn], passes, tool.clone())
+            project::crank(1.9, [2.0, 45.0, turn], passes, tool.clone())
         };
         let (bad, told) = faults(job(), "crank", against_turned_part);
         if all {

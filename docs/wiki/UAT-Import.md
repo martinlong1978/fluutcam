@@ -402,3 +402,12 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   3. Select the Setup, look at its orientation, and click **Confirm picks**. Click **Calculate all**.
 - **Expected:** In steps 1 and 2 the message `model.pick.unproven` names the Setup, and nothing in it is calculated or simulated. After step 3 the Setup has no such message. A toolpath that picks the top face itself is still stopped, until you confirm or pick that too.
 - [ ] Pass
+
+### UAT-IMP-42 An assembly whose parts are in other files
+
+- **Preconditions:** An assembly of two parts, `Plate` and `Bolt`, exported from CAD to STEP with each part in a file of its own, and once more to a single file.
+- **Steps:**
+  1. Import the file of the assembly from the first export into a new project.
+  2. Import the single file into another new project.
+- **Expected:** Step 1: the warning `model.geometry.parts_elsewhere` says that 2 parts have no shape in this file, and names `Plate` and `Bolt`. Step 2: both parts are there, with no such warning.
+- [ ] Pass
