@@ -411,6 +411,37 @@ fn a_program_of_several_files_numbers_them_from_the_second() {
     assert_eq!(names("out", 2), ["out", "out.2"]);
 }
 
+/// Files that go on with the names of the program are those of an earlier one
+/// (#182): up to the first gap, and no folder.
+#[test]
+fn files_after_the_last_of_the_program_are_left_over() {
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("leftover");
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("part.5.nc")).unwrap();
+    for f in [
+        "part.nc",
+        "part.2.nc",
+        "part.3.nc",
+        "part.4.nc",
+        "part.6.nc",
+        "other.2.nc",
+    ] {
+        std::fs::write(d.join(f), "old").unwrap();
+    }
+    let left = |first: &str, count| -> Vec<String> {
+        fluut_core::leftover_files(&d.join(first), count)
+            .iter()
+            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    };
+    assert_eq!(left("part.nc", 1), ["part.2.nc", "part.3.nc", "part.4.nc"]);
+    assert_eq!(left("part.nc", 3), ["part.4.nc"]);
+    assert!(left("part.nc", 4).is_empty());
+    // `other.nc` is not there yet, its second file is.
+    assert_eq!(left("other.nc", 1), ["other.2.nc"]);
+    assert!(left("part.ngc", 1).is_empty());
+}
+
 /// #95: a machine file removed while the project is open stops the
 /// calculation with the error that names it, not a guess.
 #[test]

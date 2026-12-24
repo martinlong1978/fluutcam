@@ -6,8 +6,10 @@
 //! Heights are radii (D15b §1.3); the region is [`x_start`, `x_end`] × A
 //! (§1.4). CL points come from radial drops ([`crate::radial`]) on an angle
 //! grid whose step keeps the chord within the tolerance at the top radius
-//! (spec 04 §4.7.4). CL radii below `bottom` are raised to it.
+//! (spec 04 §4.7.4). CL radii below `bottom` are raised to it. Between two
+//! such places the path is shown to be free ([`crate::between`], D09 §5.5).
 
+use crate::between::{Between, Fixed, Place, Reach, Way, lay, thin};
 use crate::blind::QueryError;
 use crate::cutter::Cutter;
 use crate::drive::faces;
@@ -15,7 +17,7 @@ use crate::geometry::BodyGeom;
 use crate::layout::{layout_even, layout_fixed, levels};
 use crate::link::Raised;
 use crate::monitor::Steps;
-use crate::radial::{FineDrops, RLinks, RPos, Radial, RotOut, Turned, face_extent, grid_count};
+use crate::radial::{RLinks, RPos, Radial, RotOut, Turned, face_extent, grid_count};
 use crate::region::{Inside, Region2};
 use crate::stock::{LayeredStock, union_all, wrap};
 use crate::surface::FaceSets;
@@ -34,6 +36,20 @@ use fluut_path::ToolpathResult;
 use rayon::prelude::*;
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
+
+/// The shares of the tolerance: how deep a chord may get into the part, how
+/// far it may be off the drop at its middle, and how far the path may be off
+/// the chords when points are left out. The first and the last together are
+/// how deep the path may get; the last two, how much it may leave.
+const SAFE: f64 = 0.75;
+const OFF: f64 = 0.75;
+const THIN: f64 = 0.25;
+/// How far the way to the next ring may be above the drop, by the tolerance.
+const LINK_OVER: f64 = 0.5;
+/// How often a grid step of A ([`crate::radial::FINE`]) and a step along X
+/// are halved.
+const TURN_LEVELS: u32 = 6;
+const X_LEVELS: u32 = 8;
 
 #[derive(Debug)]
 pub struct RotaryRough;
@@ -277,48 +293,43 @@ impl<'a> Cx<'a> {
         )
     }
 
-    /// CL radius at `x` on grid angle `k`, raised to `bottom`.
-    fn r_at(&self, q: &Radial, k: usize, x: f64) -> f64 {
-        q.drop(k, x).map_or(self.h.bottom, |r| r.max(self.h.bottom))
+    /// What shows that the tool is free between two places (#185).
+    fn between(&self, q: &Radial, levels: u32) -> Between {
+        Between::new(
+            *q.query(0).cutter(),
+            self.p.passes.stock_to_leave,
+            self.h.bottom,
+            SAFE * self.tol,
+            OFF * self.tol,
+            levels,
+        )
     }
 
-    /// `pts` with points added where the radial drop between two samples
-    /// leaves their chord by more than the tolerance (kinks where the
-    /// contact moves from a face to an edge, D09 §5.3).
-    fn refine_ring(&self, q: &Radial, pts: Vec<RPos>, steps: &Steps) -> Vec<RPos> {
-        let spans: Vec<(RPos, RPos)> = pts.windows(2).map(|w| (w[0], w[1])).collect();
-        let mut out = vec![pts[0]];
-        for part in self.refine_spans(q, &spans, steps) {
-            out.extend(part);
-        }
-        out
-    }
-
-    /// Each span `(a, b)` refined as in [`Cx::refine_ring`]: the points
-    /// after `a`, up to and including `b`. The spans are worked by the grid
+    /// Each span `(a, b)` as chords that keep to the tolerance
+    /// ([`Between::ways`]). The spans are worked by the grid
     /// step they lie in, in parallel, one step of `steps` each: the queries
     /// at the fine angles of a grid step are built once for all its spans
     /// (on every turn of a spiral, every ring) and dropped after it (#33).
     /// `q` must be on the grid of `q.len()` equal angles from 0.
-    fn refine_spans(&self, q: &Radial, spans: &[(RPos, RPos)], steps: &Steps) -> Vec<Vec<RPos>> {
+    fn refine_spans(&self, q: &Radial, spans: &[(Place, Place)], steps: &Steps) -> Vec<Vec<Way>> {
         let n = q.len();
         let mut by_step: Vec<Vec<usize>> = vec![Vec::new(); n];
         for (i, (a, b)) in spans.iter().enumerate() {
             let mid = (0.5 * (a.a + b.a)).rem_euclid(360.0) / 360.0 * n as f64;
             by_step[(mid.floor() as usize).min(n - 1)].push(i);
         }
-        let (bottom, tol) = (self.h.bottom, self.tol);
-        let parts: Vec<Vec<(usize, Vec<RPos>)>> = by_step
+        let (between, reach) = (self.between(q, TURN_LEVELS), q.reach());
+        let parts: Vec<Vec<(usize, Vec<Way>)>> = by_step
             .par_iter()
             .map(|ids| {
                 let mut fine = q.fine(Some(steps));
                 let part = ids
                     .iter()
                     .map(|&i| {
+                        steps.check();
                         let (a, b) = spans[i];
-                        let mut v = Vec::new();
-                        refine_span(&mut fine, bottom, tol, a, b, 0, &mut v);
-                        (i, v)
+                        let far = around(&reach, &between, a.x, b.x);
+                        (i, between.ways(&mut fine, a, b, far))
                     })
                     .collect();
                 steps.tick();
@@ -330,6 +341,20 @@ impl<'a> Cx<'a> {
             out[i] = v;
         }
         out
+    }
+
+    /// The path from `start` along the refined spans `parts`. With `ends`,
+    /// the ends of the spans stay points of the path.
+    fn path(&self, start: Place, parts: &[Vec<Way>], ends: bool) -> Vec<RPos> {
+        let keep: Vec<bool> = parts
+            .iter()
+            .flat_map(|p| (1..=p.len()).map(move |i| ends && i == p.len()))
+            .collect();
+        let knots = lay(start, &parts.concat(), |i| keep[i]);
+        thin(&knots, THIN * self.tol)
+            .into_iter()
+            .map(|p| RPos::new(p.x, p.r, p.a))
+            .collect()
     }
 
     /// `param.rotary.limits` (and, for one-sense types, the unwind rule)
@@ -393,32 +418,10 @@ impl<'a> Cx<'a> {
     }
 }
 
-/// The points between `a` and `b` (then `b`) where the drop leaves their
-/// chord by more than `tol`, halving the span up to six times.
-fn refine_span(
-    fine: &mut FineDrops,
-    bottom: f64,
-    tol: f64,
-    a: RPos,
-    b: RPos,
-    depth: u32,
-    out: &mut Vec<RPos>,
-) {
-    if depth < 6 && (a.r - b.r).abs() > 1e-9 {
-        let m = RPos {
-            x: 0.5 * (a.x + b.x),
-            r: 0.0,
-            a: 0.5 * (a.a + b.a),
-        };
-        let r = fine.drop(m.a, m.x).map_or(bottom, |r| r.max(bottom));
-        if (r - 0.5 * (a.r + b.r)).abs() > tol {
-            let m = RPos { r, ..m };
-            refine_span(fine, bottom, tol, a, m, depth + 1, out);
-            refine_span(fine, bottom, tol, m, b, depth + 1, out);
-            return;
-        }
-    }
-    out.push(b);
+/// The radius of the part where the tool is on its way from `x0` to `x1`.
+fn around(reach: &Reach, b: &Between, x0: f64, x1: f64) -> f64 {
+    let r = b.radius() + (x1 - x0).abs();
+    reach.within(x0.min(x1) - r, x0.max(x1) + r)
 }
 
 /// A turn's worth of samples at `x` on grid angles, in the sense `dir`
@@ -464,13 +467,12 @@ fn around_a(cx: &Cx) -> Out {
     let steps = cx.input.steps((3 * n + xs.len()) as u64);
     let turned = cx.turned((0..n).map(|k| TAU * k as f64 / n as f64).collect(), &steps)?;
     let q = cx.radial(&turned, &steps)?;
-    let bottom = cx.h.bottom;
-    let r_at = |k: usize, x: f64| q.drop(k, x).map_or(bottom, |r| r.max(bottom));
+    let between = cx.between(&q, X_LEVELS);
     let r_tool = cx.input.tool.radius();
     // Every ring's samples first, then every ring refined at once: each
     // fine angle's query serves all the rings.
     // Per ring: its grid samples `(k, A)` and their CL points.
-    type Ring = (Vec<(usize, f64)>, Vec<RPos>);
+    type Ring = (Vec<(usize, f64)>, Vec<Place>);
     let mut rings: Vec<Ring> = Vec::with_capacity(xs.len());
     let (mut a_end, mut k_end) = (0.0, 0);
     for (i, &x) in xs.iter().enumerate() {
@@ -495,7 +497,7 @@ fn around_a(cx: &Cx) -> Out {
             _ => None,
         };
         let a0 = a_end;
-        let pts: Vec<RPos> = samples
+        let pts: Vec<Place> = samples
             .par_iter()
             .map(|&(k, a)| {
                 let left = 360.0 - (a - a0).abs();
@@ -503,7 +505,7 @@ fn around_a(cx: &Cx) -> Out {
                     Some((nx, span)) if left < span => x + (nx - x) * (1.0 - left / span),
                     _ => x,
                 };
-                RPos::new(xk, r_at(k, xk), a)
+                between.on(q.query(k).drop(xk, 0.0), xk, a)
             })
             .collect();
         // Refinement keeps the ends of a ring.
@@ -512,27 +514,25 @@ fn around_a(cx: &Cx) -> Out {
         rings.push((samples, pts));
         steps.tick();
     }
-    let spans: Vec<(RPos, RPos)> = rings
+    let spans: Vec<(Place, Place)> = rings
         .iter()
         .flat_map(|(_, p)| p.windows(2).map(|w| (w[0], w[1])))
         .collect();
-    let mut refined = cx.refine_spans(&q, &spans, &steps).into_iter();
+    let refined = cx.refine_spans(&q, &spans, &steps);
+    let mut refined = &refined[..];
     let mut out = cx.out();
     let (mut a_lo, mut a_hi) = (0.0f64, 0.0f64);
     for (i, ((samples, ring), &x)) in rings.iter().zip(&xs).enumerate() {
-        let mut pts = vec![ring[0]];
-        for _ in 1..ring.len() {
-            pts.extend(refined.next().expect("a refined span per span"));
-        }
+        let (part, rest) = refined.split_at(ring.len() - 1);
+        refined = rest;
+        let pts = cx.path(ring[0], part, true);
         match out.cur() {
             Some(c) if i > 0 && t.ring_link == RingLink::Step => {
                 // Stay down: up if the next ring starts higher, along X at
                 // this A, then down (D15b §6.3).
                 let k = samples[0].0;
-                let steps = ((x - c.x).abs() / (0.5 * r_tool)).ceil().max(1.0) as usize;
-                let lift = (0..=steps)
-                    .map(|j| r_at(k, c.x + (x - c.x) * j as f64 / steps as f64))
-                    .fold(c.r.max(pts[0].r), f64::max);
+                let way = between.along(q.query(k), c.x, x, LINK_OVER * cx.tol);
+                let lift = way.max(c.r).max(pts[0].r);
                 out.link_down(RPos { r: lift, ..c });
                 out.link_down(RPos { x, r: lift, a: c.a });
                 out.link_down(pts[0]);
@@ -584,13 +584,14 @@ fn along_x(cx: &Cx) -> Out {
     let q = cx.radial(&turned, &steps)?;
     let mut out = cx.out();
     let dx = (0.5 * cx.input.tool.radius()).max(10.0 * cx.tol);
+    let between = cx.between(&q, X_LEVELS);
     for (i, &a) in angles.iter().enumerate() {
         let forward = match t.direction {
             ParallelDirection::Climb => true,
             ParallelDirection::Conventional => false,
             ParallelDirection::Zigzag => i % 2 == 0,
         };
-        let mut pts = sample_line(cx, &q, i, a, dx);
+        let mut pts = sample_line(cx, &between, &q, i, a, dx);
         steps.tick();
         if !forward {
             pts.reverse();
@@ -601,59 +602,27 @@ fn along_x(cx: &Cx) -> Out {
     Ok(out)
 }
 
-/// CL points along X at grid angle `k` (A = `a`), refined where the drop
-/// leaves the chord by more than the tolerance.
-fn sample_line(cx: &Cx, q: &Radial, k: usize, a: f64, dx: f64) -> Vec<RPos> {
+/// The path along X at grid angle `k` (A = `a`), from places `dx` apart.
+fn sample_line(cx: &Cx, by: &Between, q: &Radial, k: usize, a: f64, dx: f64) -> Vec<RPos> {
     let n = ((cx.x1 - cx.x0) / dx).ceil().max(1.0) as usize;
-    let xs: Vec<f64> = (0..=n)
+    let q = q.query(k);
+    let places: Vec<Place> = (0..=n)
         .map(|i| {
-            if i == n {
+            let x = if i == n {
                 cx.x1
             } else {
                 cx.x0 + (cx.x1 - cx.x0) * i as f64 / n as f64
-            }
+            };
+            by.on(q.drop(x, 0.0), x, a)
         })
         .collect();
-    let mut pts = vec![RPos::new(xs[0], cx.r_at(q, k, xs[0]), a)];
-    for w in xs.windows(2) {
-        refine(cx, q, k, a, pts[pts.len() - 1], w[1], 0, &mut pts);
-    }
-    // Drop points on the line between their neighbours.
-    let mut keep = vec![pts[0]];
-    for i in 1..pts.len() {
-        let (p, c) = (keep[keep.len() - 1], pts[i]);
-        if let Some(nx) = pts.get(i + 1) {
-            let f = (c.x - p.x) / (nx.x - p.x);
-            if (p.r + f * (nx.r - p.r) - c.r).abs() <= 1e-9 {
-                continue;
-            }
-        }
-        keep.push(c);
-    }
-    keep
-}
-
-#[allow(clippy::too_many_arguments)]
-fn refine(cx: &Cx, q: &Radial, k: usize, a: f64, p: RPos, x: f64, depth: u32, pts: &mut Vec<RPos>) {
-    let e = RPos::new(x, cx.r_at(q, k, x), a);
-    let xm = 0.5 * (p.x + x);
-    let rm = cx.r_at(q, k, xm);
-    if (rm - 0.5 * (p.r + e.r)).abs() > cx.tol {
-        if depth < 8 {
-            refine(cx, q, k, a, p, xm, depth + 1, pts);
-            let last = pts[pts.len() - 1];
-            refine(cx, q, k, a, last, x, depth + 1, pts);
-            return;
-        }
-        // A cliff (a wall across X): step at the higher radius instead of
-        // cutting the corner.
-        if p.r > e.r {
-            pts.push(RPos::new(x, p.r, a));
-        } else {
-            pts.push(RPos::new(p.x, e.r, a));
-        }
-    }
-    pts.push(e);
+    let mut look = Fixed(q);
+    // Without a turn the part's radius does not matter.
+    let ways: Vec<Vec<Way>> = places
+        .windows(2)
+        .map(|w| by.ways(&mut look, w[0], w[1], 0.0))
+        .collect();
+    cx.path(places[0], &ways, false)
 }
 
 fn spiral(cx: &Cx) -> Out {
@@ -688,21 +657,21 @@ fn spiral(cx: &Cx) -> Out {
         (cx.x0, cx.x1)
     };
     let m = n * turns;
-    let bottom = cx.h.bottom;
+    let between = cx.between(&q, TURN_LEVELS);
     let sample = |i: usize| {
         let f = i as f64 / m as f64;
         let x = if i == m { xe } else { xs + (xe - xs) * f };
         let k = if dir > 0.0 { i % n } else { (n - i % n) % n };
-        let r = q.drop(k, x).map_or(bottom, |r| r.max(bottom));
-        RPos::new(x, r, dir * total * f)
+        between.on(q.query(k).drop(x, 0.0), x, dir * total * f)
     };
-    let mut pts: Vec<RPos> = Vec::with_capacity(m + 1);
+    let mut pts: Vec<Place> = Vec::with_capacity(m + 1);
     for j in 0..turns {
         let last = if j + 1 == turns { m + 1 } else { (j + 1) * n };
         pts.par_extend((j * n..last).into_par_iter().map(sample));
         steps.tick();
     }
-    let pts = cx.refine_ring(&q, pts, &steps);
+    let spans: Vec<(Place, Place)> = pts.windows(2).map(|w| (w[0], w[1])).collect();
+    let pts = cx.path(pts[0], &cx.refine_spans(&q, &spans, &steps), true);
     let mut out = cx.out();
     out.approach(pts[0]);
     out.cut(&pts);
@@ -741,14 +710,38 @@ fn rough(cx: &Cx) -> Out {
     let n = grid_count(cx.info.stock_radius.max(top), cx.tol);
     // Steps: the turned bodies and their queries, the drop table by X
     // position, and the layers.
-    let steps = cx.input.steps((2 * n + xs.len() + radii.len()) as u64);
+    let steps = cx.input.steps((3 * n + xs.len() + radii.len()) as u64);
     let turned = cx.turned((0..n).map(|k| TAU * k as f64 / n as f64).collect(), &steps)?;
     let q = cx.radial(&turned, &steps)?;
     // Drops do not depend on the layer: one table per X position.
-    let table: Vec<Vec<Option<f64>>> = xs
+    let between = cx.between(&q, TURN_LEVELS);
+    let step = 360.0 / n as f64;
+    let table: Vec<Vec<Place>> = xs
         .par_iter()
         .map(|&x| {
-            let row = (0..n).map(|k| q.drop(k, x)).collect();
+            let at = |k| between.on(q.query(k).drop(x, 0.0), x, k as f64 * step);
+            let row = (0..n).map(at).collect();
+            steps.tick();
+            row
+        })
+        .collect();
+    // From each angle to the next, per X position: the radius from which
+    // the tool may turn there. What it is between two layers is the same.
+    let reach = q.reach();
+    let matters = |lo: f64, hi: f64| radii.iter().any(|&r| r >= lo - 1e-9 && r < hi - 1e-9);
+    let turns: Vec<Vec<f64>> = (0..n)
+        .into_par_iter()
+        .map(|k| {
+            let mut fine = q.fine(Some(&steps));
+            let row = table
+                .iter()
+                .map(|row| {
+                    let (a, b) = (row[k], row[(k + 1) % n]);
+                    let b = Place { a: a.a + step, ..b };
+                    let far = around(&reach, &between, a.x, a.x);
+                    between.level(&mut fine, a, b, far, &matters)
+                })
+                .collect();
             steps.tick();
             row
         })
@@ -772,9 +765,10 @@ fn rough(cx: &Cx) -> Out {
             steps.check();
             let has = material_at(&material, x, w, n);
             let cut: Vec<bool> = (0..n)
-                .map(|k| has[k] && table[xi][k].is_none_or(|d| d <= r + 1e-9))
+                .map(|k| has[k] && table[xi][k].r <= r + 1e-9)
                 .collect();
-            for (k0, len) in runs(&cut) {
+            let join: Vec<bool> = turns.iter().map(|t| t[xi] <= r + 1e-9).collect();
+            for (k0, len) in runs(&cut, &join) {
                 let dir = match t.direction {
                     ParallelDirection::Climb => 1.0,
                     ParallelDirection::Conventional => -1.0,
@@ -783,13 +777,8 @@ fn rough(cx: &Cx) -> Out {
                         if flip { 1.0 } else { -1.0 }
                     }
                 };
-                let step = 360.0 / n as f64;
                 let a_first = k0 as f64 * step;
-                let span = if len == n {
-                    360.0
-                } else {
-                    (len - 1) as f64 * step
-                };
+                let span = if len == n { 360.0 } else { len as f64 * step };
                 if span <= 0.0 {
                     continue;
                 }
@@ -860,31 +849,26 @@ fn material_at(m: &Region2, x: f64, w: f64, n: usize) -> Vec<bool> {
     has
 }
 
-/// Runs of `true` around the circle: `(first index, length)`. A run that
-/// wraps through index 0 is one run; all `true` is one run of `n`.
-fn runs(v: &[bool]) -> Vec<(usize, usize)> {
+/// Runs around the circle of angles in `v`, each joined to the next by
+/// `join` (from its first angle to the one after): `(first index, steps)`. A
+/// run that goes through index 0 is one run; a closed one has `n` steps.
+fn runs(v: &[bool], join: &[bool]) -> Vec<(usize, usize)> {
     let n = v.len();
-    if v.iter().all(|b| *b) {
+    let on = |k: usize| v[k % n] && v[(k + 1) % n] && join[k % n];
+    let Some(gap) = (0..n).position(|k| !on(k)) else {
         return vec![(0, n)];
-    }
-    let Some(gap) = v.iter().position(|b| !*b) else {
-        return Vec::new();
     };
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < n {
-        let k = (gap + i) % n;
-        if v[k] {
-            let start = k;
-            let mut len = 0;
-            while i < n && v[(gap + i) % n] {
-                len += 1;
-                i += 1;
-            }
-            out.push((start, len));
-        } else {
+    let mut i = gap + 1;
+    while i <= gap + n {
+        let first = i;
+        while on(i) {
             i += 1;
         }
+        if v[first % n] {
+            out.push((first % n, i - first));
+        }
+        i += 1;
     }
     out
 }

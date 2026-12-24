@@ -95,7 +95,7 @@ fn block(name: &str, travel: &str, extra: &str) -> Run {
     std::fs::create_dir_all(d.join("machines")).unwrap();
     let m = format!(
         "format = \"fluut.machine/1\"\nid = \"shop/m\"\nversion = \"1.0\"\nname = \"Shop router\"\n\
-         post = \"fluut/gcode@1\"\n\n[travel]\n{travel}\n\n[tool_changer]\nkind = \"manual\"\n\
+         post = \"fluut/gcode@1\"\nhomed = true\n\n[travel]\n{travel}\n\n[tool_changer]\nkind = \"manual\"\n\
          style = \"m6_tool_table\"\n{extra}\n"
     );
     std::fs::write(d.join("machines/m.machine.toml"), m).unwrap();
@@ -266,6 +266,25 @@ fn a_rotary_height_that_only_the_tool_length_takes_past_the_travel_is_a_warning(
         m.contains("stick out at most") && m.contains("100.000"),
         "{m}"
     );
+}
+
+/// The program's first turn rises to the turn height too (#170): 41.321 above
+/// the axis, with a tool that cannot stick out more than 5 mm.
+#[test]
+fn the_first_turn_of_a_program_needs_its_height() {
+    for (top, fits) in [(20, false), (200, true)] {
+        let d = flipside_dir(
+            &format!("first-turn-{top}"),
+            "[0, 0, 0]",
+            &format!("z = [-200, {top}]"),
+            "",
+            "overall_length = 5",
+        );
+        let only = Some(["s1".to_owned()]);
+        let only = only.as_ref().map(|s| &s[..]);
+        let r = post_of(&d, "flipside.fluut", "shop/linuxcnc-4x", only);
+        assert_eq!(r.posted.is_some(), fits, "{:#?}", r.found);
+    }
 }
 
 #[test]

@@ -24,7 +24,7 @@ These controllers read some codes in the way a setting says. Where a code can se
 | **Time of a dwell** | **G04 Dwell param in Milliseconds** must agree with the option **Dwell unit** | nothing to set | The general setting for dwells in seconds must agree with the option **Dwell unit** |
 | **What `M6` does** | **Ignore Tool Change**, **Stop Spindle, Wait for Cycle Start** or **Auto Tool Changer** | the `M6` macro of the profile | ignore, stop and wait, or run the macro |
 | **Rotary axis** | **Rot 360 rollover** and **Ang Short Rot on G0** off; the axis ticked under **Angular properties** | rollover off | **Roll over on 360°** off |
-| **Homing** | needed where the program parks (`G53`) | the same | the same |
+| **Homing** | needed for a program with `G53`; with [Homed before each program](Machines-and-Posts#homed-or-not) off, there is none | the same | the same |
 
 ## What they have in common
 

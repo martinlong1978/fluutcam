@@ -150,7 +150,7 @@ The message (`setup.fixtures.turn`) names the fixture, what meets it, the angle 
 
 A fixture that reaches into the stock as it lies in the Setup, by more than 0.1 mm, has a warning of its own (`setup.fixtures.overlap`): its size or its place is wrong.
 
-**From one Setup to the next.** In one program the tool goes from the end of one Setup to the start of the next above the fixtures of both ([Post G-code](Post-G-code#from-one-setup-to-the-next)). If the two have different clamps or vises and there is no stop to change them, there is a warning (`setup.fixtures.change`). A toolpath that runs into a fixture that an earlier Setup left on the table has the warning `setup.fixtures.left`.
+**From one Setup to the next.** If the next Setup needs the part held another way, a program of both needs a **Manual NC** stop between them, or it is not written (`setup.part.turned`). In one program the tool goes from the end of one Setup to the start of the next above the fixtures of both ([Post G-code](Post-G-code#from-one-setup-to-the-next)). If the two have different clamps or vises and there is no stop to change them, there is a warning (`setup.fixtures.change`). A toolpath that runs into a fixture that an earlier Setup left on the table has the warning `setup.fixtures.left`.
 
 **In the file.** Sizes are in millimetres.
 

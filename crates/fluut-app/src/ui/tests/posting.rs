@@ -245,3 +245,79 @@ fn a_change_behind_the_replace_question_makes_the_program_again() {
     let text = std::fs::read_to_string(out.join("holes.nc")).unwrap();
     assert!(text.contains("(Project: Renamed)"), "{text}");
 }
+
+/// The files of an earlier program with more files are listed before the
+/// new one is written, and go only where the user says so (#182).
+#[test]
+fn files_of_an_earlier_program_are_kept_or_deleted_as_chosen() {
+    let (mut h, out) = two_files("post_leftover");
+    for f in ["holes.3.nc", "holes.4.nc", "holes.6.nc"] {
+        std::fs::write(out.join(f), "old").unwrap();
+    }
+    let ask = |h: &mut Harness<'static, State>| {
+        scripted(h).answer(FOLDER, out.clone());
+        h.get_by_label("Post").click();
+        settle(h);
+        h.get_by_label("holes.3.nc (earlier program)");
+        h.get_by_label("holes.4.nc (earlier program)");
+        assert!(h.query_by_label("holes.6.nc (earlier program)").is_none());
+        assert!(h.query_by_label("Replace").is_none());
+    };
+    // Nothing is written or deleted before the answer, or with Esc.
+    ask(&mut h);
+    h.get_by_label("Files of an earlier program");
+    h.get_by_label("holes.nc (new)");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert_eq!(files(&out), ["holes.3.nc", "holes.4.nc", "holes.6.nc"]);
+    // Kept.
+    ask(&mut h);
+    h.get_by_label("Write, and keep the old files").click();
+    settle(&mut h);
+    let all = [
+        "holes.2.nc",
+        "holes.3.nc",
+        "holes.4.nc",
+        "holes.6.nc",
+        "holes.nc",
+    ];
+    assert_eq!(files(&out), all);
+    assert_eq!(
+        std::fs::read_to_string(out.join("holes.3.nc")).unwrap(),
+        "old"
+    );
+    let first = std::fs::read_to_string(out.join("holes.nc")).unwrap();
+    assert!(first.contains("(File 1 of 2)"), "{first}");
+    // Deleted: those of the list only, and the status bar says so.
+    ask(&mut h);
+    h.get_by_label("Replace these files?");
+    h.get_by_label("Write, and delete the old files").click();
+    settle(&mut h);
+    assert_eq!(files(&out), ["holes.2.nc", "holes.6.nc", "holes.nc"]);
+    h.get_by_label_contains(&format!(
+        "; deleted {}, {}",
+        out.join("holes.3.nc").display(),
+        out.join("holes.4.nc").display()
+    ));
+}
+
+/// A program of one file over a longer one: the Save dialog knows of the
+/// first file only.
+#[test]
+fn one_file_in_place_of_several_asks_about_the_others() {
+    let d = temp("post_leftover_one");
+    let mut h = one_file();
+    scripted(&mut h).script_confirms_overwrite(true);
+    for f in ["one.nc", "one.2.nc"] {
+        std::fs::write(d.join(f), "old").unwrap();
+    }
+    scripted(&mut h).answer(DialogKind::PostOutput, d.join("one.nc"));
+    h.get_by_label("Post").click();
+    settle(&mut h);
+    h.get_by_label("one.2.nc (earlier program)");
+    assert_eq!(std::fs::read_to_string(d.join("one.nc")).unwrap(), "old");
+    h.get_by_label("Write, and delete the old files").click();
+    settle(&mut h);
+    let nc = files(&d).into_iter().filter(|f| f.ends_with(".nc"));
+    assert_eq!(nc.collect::<Vec<_>>(), ["one.nc"]);
+}

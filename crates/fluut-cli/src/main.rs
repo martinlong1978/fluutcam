@@ -66,7 +66,7 @@ mod user;
 
 use fluut_core::settings::{Settings, settings_path};
 use fluut_core::update::{self, Channel, Outcome, UpdateError};
-use fluut_core::{JobReport, JobState, PostOptions, Session, Targets, post_files};
+use fluut_core::{JobReport, JobState, PostOptions, Session, Targets, leftover_files, post_files};
 use fluut_model::{DefStore, Diagnostic, Severity};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -616,12 +616,23 @@ fn post(a: &Args) -> ExitCode {
                 }
             }
             let paths = post_files(out, output.files.len());
+            let old = leftover_files(out, output.files.len());
             for (path, text) in paths.iter().zip(&output.files) {
                 if let Err(e) = std::fs::write(path, text) {
                     eprintln!("fluut: cannot write {}: {e}", path.display());
                     return ExitCode::from(1);
                 }
                 outln!("wrote {}", path.display());
+            }
+            if !old.is_empty() {
+                eprintln!(
+                    "warning: post: files of an earlier program are still in the folder. They are \
+                     not part of this program: do not run them, and delete them if you do not \
+                     need them"
+                );
+                for f in &old {
+                    eprintln!("  {}", f.display());
+                }
             }
             if let Err(why) = &tested {
                 eprintln!("warning: post: {why}");

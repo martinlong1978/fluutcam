@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: V-carve)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7)
-(Post hash: sha256:00f65ace38958d7201074c3c191a094bda496d686e9f89eb80fb72e241ce4f75)
+(Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7)
+(Post hash: sha256:9b73ddea8410250ef693ad5ff12118304167a554a13c38027dd295100b716222)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
@@ -13,7 +13,8 @@ T1 M6
 G43 H1
 S18000 M3
 (V-carve lettering)
-G0 X6.25 Y9.25 Z10
+G0 Z10
+G0 X6.25 Y9.25
 G0 Z2
 G1 Z-1 F500
 G1 X6.63 Y9.259 F1500

@@ -17,6 +17,7 @@ use fluut_geom::{Affine, Curve3, Frame, Interval, Point3, Surface, Vec3};
 use fluut_model::Diagnostic;
 use fluut_model::project::{SetupKind, Toolpath};
 use fluut_model::tools::{Tool, ToolLibrary};
+use fluut_topo::{Lost, LostKind};
 use std::f64::consts::TAU;
 use support::blocks::along;
 use support::cam::{LIB, Stock, codes, load, run, tp, wire_circle};
@@ -235,9 +236,17 @@ fn an_excluded_face_stops_nothing() {
     assert_stops("holder", mill(&g, &t));
 }
 
-fn turn(ends: usize, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
-    // A thick bar with both its edges, and the bar on one side of it.
-    let g = SetupGeometry {
+/// The rotary types, each with a tool it takes.
+const ROTARY: [(&str, &str, &str); 4] = [
+    ("rotary_rough", "f6", "[passes]\nradial_step_down = 3\n"),
+    ("rotary_along_x", "b6", "[passes]\nstepover_deg = 10\n"),
+    ("rotary_around_a", "b6", "[passes]\nstepover_x = 4\n"),
+    ("rotary_spiral", "b6", "[passes]\nadvance = 4\n"),
+];
+
+/// A thick bar with both its edges, and the bar on one side of it.
+fn shaft_and_bar(ends: usize) -> SetupGeometry {
+    SetupGeometry {
         bodies: vec![
             SetupBody {
                 id: "b-0".into(),
@@ -245,10 +254,17 @@ fn turn(ends: usize, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
             },
             bar(15.0, 45.0, (0.0, 10.0), 5.0, ends),
         ],
-    };
+    }
+}
+
+fn turn(ends: usize, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
+    turn_part(&shaft_and_bar(ends), t)
+}
+
+fn turn_part(g: &SetupGeometry, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
     calculate(&StrategyInput {
         toolpath: t,
-        geometry: &g,
+        geometry: g,
         tool: &tool(t.tool.split('#').nth(1).unwrap()),
         material: Some("MDF"),
         setup_kind: SetupKind::Rotary,
@@ -282,12 +298,7 @@ fn turn(ends: usize, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
 
 #[test]
 fn rotary_types_stop_at_a_face_they_cannot_see() {
-    for (kind, tool, passes) in [
-        ("rotary_rough", "f6", "[passes]\nradial_step_down = 3\n"),
-        ("rotary_along_x", "b6", "[passes]\nstepover_deg = 10\n"),
-        ("rotary_around_a", "b6", "[passes]\nstepover_x = 4\n"),
-        ("rotary_spiral", "b6", "[passes]\nadvance = 4\n"),
-    ] {
+    for (kind, tool, passes) in ROTARY {
         let t = tp(kind, tool, passes);
         turn(2, &t).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
         let e = match turn(1, &t) {
@@ -347,5 +358,113 @@ fn an_excluded_face_leaves_the_check_for_cuts_as_it_is() {
             "{ends} ends: {:?}",
             r.diagnostics
         );
+    }
+}
+
+/// The plate without the bar, which the importer could not read.
+fn lost_bar(kind: LostKind) -> SetupGeometry {
+    let mut g = plate_and_bar(2);
+    g.bodies.pop();
+    let BodyGeom::Brep(b) = &mut g.bodies[0].geom else {
+        panic!()
+    };
+    b.lost.push(Lost {
+        kind,
+        number: 7,
+        at: Some(Point3::new(15.0, 22.5, 14.0)),
+        why: "unsupported".into(),
+    });
+    g
+}
+
+/// No type goes through the place of a part that the importer lost (#189),
+/// and none can be told to but for a face.
+#[test]
+fn every_type_stops_where_the_importer_lost_a_part() {
+    const LOST: &str = "cam.geometry.body_incomplete";
+    let skip = "[geometry]\nexcluded_faces = [{ face = \"f-0.lost-7\" }]\n";
+    let picks = "[geometry]\ndrive_curves = [{ face = \"f-0.1\" }]\n";
+    let mut types: Vec<(&str, &str, String)> = SURFACE
+        .iter()
+        .map(|(k, t, p)| (*k, *t, (*p).to_owned()))
+        .collect();
+    types.push(("contour_2d", "f6-bare", picks.into()));
+    types.push(("trace", "f6-bare", picks.into()));
+    types.push(("face", "f6", String::new()));
+    for (kind, tool, groups) in types {
+        let t = tp(kind, tool, &groups);
+        for lost in [
+            LostKind::Face,
+            LostKind::Shell,
+            LostKind::Body,
+            LostKind::Triangles,
+        ] {
+            let g = lost_bar(lost);
+            assert_eq!(g.bodies[0].id, "b-0");
+            let stops = |t: &Toolpath| {
+                let e = match mill(&g, t) {
+                    Ok(r) => panic!(
+                        "{kind}, {lost:?}: calculated, down to {} over the bar",
+                        over_the_bar(&r)
+                    ),
+                    Err(e) => e,
+                };
+                let e: Vec<_> = e.iter().filter(|d| d.is_error()).collect();
+                assert_eq!(e.len(), 1, "{kind}: {e:?}");
+                assert_eq!(e[0].code, LOST, "{kind}: {e:?}");
+                assert_eq!(e[0].toolpath.as_deref(), Some("t"));
+                let m = &e[0].message;
+                assert!(m.contains("body `b-0`"), "{m}");
+                assert!(m.contains("(15.000, 22.500, 14.000)"), "{m}");
+            };
+            stops(&t);
+            if kind == "face" || groups.contains("[geometry]") {
+                // They have no excluded faces.
+                continue;
+            }
+            let t = tp(kind, tool, &format!("{skip}{groups}"));
+            let whole = matches!(kind, "pocket_3d" | "optimised_load_3d");
+            if lost != LostKind::Face {
+                // Nothing of that name: the type says so, or the check does.
+                assert!(mill(&g, &t).is_err(), "{kind}");
+            } else if whole {
+                stops(&t);
+            } else {
+                let r = mill(&g, &t).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+                let d: Vec<_> = r
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.message.contains("f-0.lost-7"))
+                    .collect();
+                assert_eq!(d.len(), 1, "{kind}: {:?}", r.diagnostics);
+                assert_eq!(d[0].code, "cam.geometry.face_unchecked");
+            }
+        }
+    }
+}
+
+/// The place in the message is the part's own at A = 0.
+#[test]
+fn rotary_types_stop_where_the_importer_lost_a_part() {
+    for (kind, tool, passes) in ROTARY {
+        let mut g = shaft_and_bar(2);
+        g.bodies.pop();
+        let BodyGeom::Brep(b) = &mut g.bodies[0].geom else {
+            panic!()
+        };
+        b.lost.push(Lost {
+            kind: LostKind::Face,
+            number: 7,
+            at: Some(Point3::new(15.0, 0.0, 15.0)),
+            why: "unsupported".into(),
+        });
+        let t = tp(kind, tool, passes);
+        let e = match turn_part(&g, &t) {
+            Ok(_) => panic!("{kind}: calculated"),
+            Err(e) => e,
+        };
+        assert_eq!(e.len(), 1, "{kind}: {e:?}");
+        assert_eq!(e[0].code, "cam.geometry.body_incomplete", "{kind}");
+        assert!(e[0].message.contains("(15.000, 0.000, 15.000)"), "{kind}");
     }
 }

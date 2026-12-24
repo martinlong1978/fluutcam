@@ -271,7 +271,8 @@ term     = unary , { ( "*" | "/" ) , unary } ;
 unary    = [ "-" ] , atom ;
 atom     = number | string | "true" | "false" | path | call | "(" , expr , ")" ;
 path     = ident , { "." , ident } ;           (* roots: tool machine setup toolpath state;
-                                                  machine.tool_change is the style id, #80 *)
+                                                  machine.tool_change is the style id, #80;
+                                                  machine.homed is a boolean, #172 *)
 call     = ( "abs" | "round" | "min" | "max" ) , "(" , expr , { "," , expr } , ")" ;
 string   = "'" , { char - "'" } , "'" ;
 ```
@@ -565,6 +566,8 @@ for setup in setups:                                          // machining order
             setup.approach.over)                              // over the fixtures of both Setups, #158
     if z and the tool has moved and it is not at the top:
         emit block rapid with only [Z] = z
+    if setup.kind == indexed and the place of the tool is unknown:
+        rise to z or higher                                   // see "First moves" below, #170
     if setup.kind == indexed:
         emit block rotary_unclamp
         emit block rotary_index                               // [INDEX_A] = resolved angle (03 §3.9.5), machine's sign
@@ -586,8 +589,8 @@ for setup in setups:                                          // machining order
             if length_at_change == offset: emit block tool_length
         emit block toolpath_start
         if tp is the first of the Setup that moves and setup.approach:
-            after a tool change, a manual NC item or a new file: rise as at the Setup start
-            emit rapid to X Y (and A) of its start, at approach.over or with no Z   // then down
+            emit rapid to X Y (and A) of its start with no Z   // then down
+        if the place of the tool is unknown: rise, then rapid to X Y (and A) with no Z, then down
         // rotary_unclamp and rotary_clamp around the turns of tp: see "Clamp" below
         for pass in tp.result.passes:
             for seg in pass.segments:
@@ -604,6 +607,12 @@ emit block footer
 emit block program_end, then % (program.percent)
 split file if output.max_file_size exceeded                   // each file: the whole frame, next O number
 ```
+
+**Tool numbers (#167).** A tool change is written where the tool's number differs from the one in the
+spindle. So different tools of a program with one number are refused before a line is written, with an
+error that names both tools and a toolpath of each (`cam.tool.number_shared`); a calculation and the
+window give it as a warning on those toolpaths. Two definitions that differ in cutting data only are
+one tool.
 
 **Tool change style (#80).** The machine's `tool_changer.style` (02 §2.3, default
 `one_file_per_tool`) chooses how tools change; the post lists the styles its controller can do
@@ -635,12 +644,40 @@ start, rapids to X, Y and the rotary angle of the pass's start at that height, t
 start, before the pass's first move, which can be a feed move; a move that would repeat the
 position is not written. `machine.tool_change` in conditions is the style id.
 
-"Retract and park" is `G53 G0 Z` to the top of the machine's Z travel (else a rapid to `[ZH]`
+"Retract and park" is `G53 G0 Z` to the top of a homed machine's Z travel (else a rapid to `[ZH]`
 with the warning "safe retracts in work coordinates"), then the park by `park.method` (none
 with the warning "parks left out"). A machine with `park.at_end` (02 §2.3) retracts and parks
 before the `footer` of each program: the last file, and each file of one file per tool, not a
 file split for size. A touch plate re-probe on a post without `probe.g38_2` is the
 `tool_probe` stop with the warning "touch plate re-probes written as stops".
+
+**First moves (#170).** The place of the tool is unknown at the start of each file, after a tool
+change of any style, and after a stop, an optional stop or a typed code. The next move is then a
+rise along Z alone: `G53` Z to the top of the travel on a homed machine whose post has it, else a
+rapid with only `[Z]`, to the highest of the start of the toolpath, `setup.approach.over`, and
+`setup.turn_z` where the axis turns. The start of a toolpath is above every fixture of its Setup.
+Then come X, Y and the rotary angle with no Z, and then Z. The first turn of a program waits for
+the rise. Where an `M6` style loads the first tool and the machine is not homed, no height in work
+coordinates is known before the tool change, so the turn comes after it; only a manual NC item at
+the start of the Setup makes the axis turn without a rise.
+
+**Machine coordinates (#172).** On a machine that is not homed the engine writes no `G53`, `G28`
+or `G30`: retracts go to `[ZH]`, parks are left out and the touch plate re-probe is the stop, each
+with its warning. A line of a block or a typed code with one of these codes is refused like a line
+that breaks the dialect. On a homed machine a program with one of them has the warning
+`machine_coordinates`, and each file with one has a comment after its provenance.
+
+**Z zero in each work offset (#180).** Where the operator sets Z zero for each tool (a pause that
+applies no stored length, `M6` with a touch off that the controller does not keep in its tool
+table), the engine notes for which tool each work offset was zeroed. Before a Setup whose offset has
+no zero for the tool in the spindle, it stops the spindle and coolant and retracts in the offset
+before. In the new offset it writes no height in work coordinates until the tool is zeroed there:
+by the tool change, or by `tool_probe` when the tool stays. A post without that block is refused.
+The touch plate is used in the program's first work offset only. With one file per tool, a comment
+at the top of each file lists the offsets that need a zero for its tool.
+
+**Files of a program (#182).** Each file of a program of several files has the comment
+`File 2 of 3` after its provenance.
 
 Setups that share a machine are posted into one program, in machining order. Setups on
 different machines produce separate programs. The user MAY also post a single Setup or a single
@@ -651,9 +688,8 @@ machine-independent, so switching posts never needs recalculation.
 
 **Turn retract.** A turns at the start of an indexed Setup (`rotary_index`) and on the first move
 of a rotary Setup. Before either, the engine fires `rapid` with only `[Z]` set to the Setup's turn
-height (03 §3.9.5), in the new Setup's work offset, whose zero lies on the rotary axis. It does so
-only once a motion line has been written: the program's first turn assumes the machine starts
-clear, as its first rapid does. A post that wants a machine-coordinate retract as well can add it
+height (03 §3.9.5), in the new Setup's work offset, whose zero lies on the rotary axis. The
+program's first turn rises as "First moves" says. A post that wants a machine-coordinate retract as well can add it
 to `rotary_index`.
 
 A rotary post without a `rotary_index` block indexes with a `rapid` of the rotary axes alone (as

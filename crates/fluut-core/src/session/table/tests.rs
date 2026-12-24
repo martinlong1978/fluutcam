@@ -26,6 +26,15 @@ fn copy_dir(from: &Path, to: &Path) {
 
 /// The sample project `name`, its text changed by `edit`, calculated.
 fn project(name: &str, edit: impl Fn(String) -> String) -> (Session, Vec<JobReport>) {
+    project_on(false, name, edit)
+}
+
+/// As [`project`], on its own machine, which is `homed` or not (#172).
+fn project_on(
+    homed: bool,
+    name: &str,
+    edit: impl Fn(String) -> String,
+) -> (Session, Vec<JobReport>) {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../fluut-cli/tests/projects")
         .join(name);
@@ -40,6 +49,13 @@ fn project(name: &str, edit: impl Fn(String) -> String) -> (Session, Vec<JobRepo
     let file = dir.join(format!("{name}.fluut"));
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, edit(text)).unwrap();
+    if homed {
+        for m in std::fs::read_dir(dir.join("machines")).unwrap().flatten() {
+            let text = std::fs::read_to_string(m.path()).unwrap();
+            let text = text.replacen("[spindle]", "homed = true\n[spindle]", 1);
+            std::fs::write(m.path(), text).unwrap();
+        }
+    }
     let mut s = Session::open(&file, &[]).unwrap();
     let reports = s.calculate(&Targets::All);
     assert!(
@@ -300,7 +316,18 @@ fn a_rotary_setup_is_checked_over_all_of_its_moves() {
 /// second drills what the first bored round. `between` is what the first
 /// Setup ends with, `more` goes into the second.
 fn two_flat(first: &str, second: &str, between: &str, more: &str) -> (Session, Vec<JobReport>) {
-    project("holes", |t| {
+    two_flat_on(false, first, second, between, more)
+}
+
+/// As [`two_flat`], on a machine that is `homed` or not.
+fn two_flat_on(
+    homed: bool,
+    first: &str,
+    second: &str,
+    between: &str,
+    more: &str,
+) -> (Session, Vec<JobReport>) {
+    project_on(homed, "holes", |t| {
         let drill = t.find("  [[setup.toolpath]]\n  id   = \"t2\"").unwrap();
         let kind = "kind     = \"three_axis\"\n";
         assert!(t.contains(kind));
@@ -499,19 +526,45 @@ fn another_work_offset_is_reached_from_the_top_of_the_machine() {
     let post = "[{ kind = \"clamp\", min = [20, 10, -5], max = [30, 40, 30] }]";
     let post = &post[1..post.len() - 1];
     let g55 = "work_offset = \"G55\"\n";
-    let (mut s, _) = two_flat(post, "", "", g55);
-    let (program, _) = posted(&mut s, "fluut/linuxcnc");
-    let program = program.unwrap();
-    let lines: Vec<&str> = program.lines().collect();
-    let at = lines.iter().position(|l| *l == "G55").unwrap();
-    assert!(lines[at - 2].starts_with("G53 G0 Z"), "{program}");
-    let rapids: Vec<&&str> = lines[at..].iter().filter(|l| l.starts_with("G0")).collect();
-    assert_eq!(rapids[..2], [&"G0 X15 Y15", &"G0 Z10"], "{program}");
-    // Nothing to go over: the program is as before.
-    let (mut s, _) = two_flat("", "", "", g55);
-    let program = posted(&mut s, "fluut/linuxcnc").0.unwrap();
-    assert!(program.contains("\nG0 X15 Y15 Z10\n"), "{program}");
+    // From the end of the first Setup on: the moves with their work offset.
+    let way = |homed, first: &str| -> (Vec<String>, String) {
+        let (mut s, _) = two_flat_on(homed, first, "", "", g55);
+        let program = posted(&mut s, "fluut/linuxcnc").0.unwrap();
+        let lines: Vec<&str> = program.lines().collect();
+        let at = lines.iter().position(|l| *l == "G55").unwrap();
+        let way = lines[at - 2..]
+            .iter()
+            .filter(|l| l.starts_with("G0") || l.contains("G53") || **l == "G55")
+            .take(5)
+            .map(|l| (*l).to_owned())
+            .collect();
+        (way, program)
+    };
+    let (rapids, program) = way(true, post);
+    assert_eq!(
+        rapids,
+        ["G53 G0 Z0", "G55", "G53 G0 Z0", "G0 X15 Y15", "G0 Z10"],
+        "{program}"
+    );
+    // Not homed (#172): the highest safe Z of the program, above the clamp,
+    // before the offset changes, and again after the tool change.
+    let (rapids, program) = way(false, post);
+    assert_eq!(
+        rapids[..4],
+        ["G0 Z31", "G55", "G0 Z31", "G0 X15 Y15"],
+        "{program}"
+    );
     assert!(!program.contains("G53"), "{program}");
+    // Nothing to go over: up only after the tool change. The first two are
+    // the end of the Setup before.
+    let (rapids, program) = way(true, "");
+    let at = rapids.iter().position(|l| l == "G55").unwrap();
+    assert!(!rapids[..at].iter().any(|l| l.contains("G53")), "{program}");
+    assert_eq!(
+        rapids[at + 1..at + 3],
+        ["G53 G0 Z0", "G0 X15 Y15"],
+        "{program}"
+    );
 }
 
 #[test]

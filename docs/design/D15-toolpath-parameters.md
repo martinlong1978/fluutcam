@@ -425,6 +425,26 @@ and `direction` is not used; open chains are then cut in selection direction.
     over the edge and mark the part.
   - Grbl has no G41, and its posts refuse the toolpath.
   `max_segment_length` may not cut the straight part into pieces that are too short.
+- **Room for the tool with `control`** (#181, `control.rs`). The path is the edge itself, so nothing
+  of it is lost where the tool does not fit, as an offset would. So the moves as they are posted
+  (after tabs, `output_arcs` and `max_segment_length`) are followed as a control with one move of
+  look-ahead does: each is moved aside by the tool radius, two moves are cut short where they meet
+  in an inside corner, and the tool rolls round an outside corner. It is an error if
+  - an inside arc is not wider than the tool radius + 0.01 mm;
+  - nothing of a move is left between what its two neighbours take, for a tool that is as much
+    wider, since the program rounds its numbers (also on the leads: an arc that is posted as short
+    lines has less room inside it than the arc). Rounding also turns a very short move, by up to
+    0.0036 mm over its length; what that can take of the move must be left too, so moves shorter
+    than about 0.1 mm (6 mm tool) are refused unless they go round an outside corner;
+  - the tool, on what is left or in a roll, is nearer to any other move of the pass than its radius,
+    by more than half the machining tolerance (a neck).
+
+  The places are sampled closely enough that the tool cannot pass a corner by more than a quarter of
+  the tolerance between two of them (`leads::drop_spacing`). Each pass is checked against itself,
+  not against the other picked chains, as with `computer`; the model check (`cam.model.cut_into`)
+  has the tool at the side. This refuses more than `computer` does: a cut corner or a step smaller
+  than the radius is no trouble for an offset, but it is for a control. The radius that the operator
+  enters is not known, so every such toolpath has a warning that it must not be larger.
 - **Tabs.** `count` places tabs evenly by arc length on each closed chain (and on each open
   chain, from its ends inward). `distance` places one tab every `distance` along each chain.
   `points` stores model-frame points; each snaps to the nearest point of the projected chains.
@@ -450,6 +470,8 @@ All `contour_2d` fields are class **R**.
 | `param.contour_2d.tabs.points.empty` | E | `tabs.mode = "points"` with no points |
 | `cam.contour_2d.tabs.overlap` | W | tabs plus their ramps overlap on a chain; overlapping tabs merge |
 | `cam.linking.lead.compensation` | E | `control` and no lead fits where the path starts or ends (the control moves the tool aside on the lead) |
+| `cam.contour_2d.compensation.fit` | E | `control` and the tool does not fit beside the path at a neck, an inside arc or a short move (#181) |
+| `cam.contour_2d.compensation.radius` | W | `control`: the radius entered at the machine must not be larger than the tool's in the project |
 | `cam.contour_2d.offset_empty` | W | an inside offset vanishes (chain too small for the tool) |
 | `param.contour_2d.side.closure` | E | `inside`/`outside` used with an open chain, or `left`/`right` with a closed chain |
 | `cam.contour_2d.tabs.moved` | W | a `points` tab snapped more than one tool diameter from its stored point (the chain changed; §7, decision 13) |
@@ -685,6 +707,9 @@ change recalculates the later toolpaths that read the stock.
   height queries because its edges do not bound it; every type, `face_open` instead when gaps in
   the edges are all that is wrong), `cam.geometry.face_unchecked` (W, such a face is in
   `excluded_faces`, so only its edges count for the heights and for the holder and shank).
+- Code added with #189: `cam.geometry.body_incomplete` (E, a body lost a face, a shell, triangles or
+  all of its shape when its file was read; every type). A lost face in `excluded_faces`, by the id
+  that the message gives, has the warning `cam.geometry.face_unchecked` instead.
 - `parallel` in M3: `param.parallel.drive_faces.mesh_scallop` treats a body whose faces are
   all planar triangles as a mesh; `cam.parallel.scallop.concave` is checked for every
   `parallel` toolpath, with or without a scallop height. The scallop stepover is the chord

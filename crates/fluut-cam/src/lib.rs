@@ -3,9 +3,11 @@
 //! Toolpath framework: 2-D regions, cutter queries and strategies (design
 //! D07–D09).
 
+mod between;
 pub mod blind;
 pub mod chain;
 pub mod collision;
+mod control;
 pub mod cutter;
 pub mod drive;
 pub mod follow;

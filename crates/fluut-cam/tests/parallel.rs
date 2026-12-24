@@ -42,8 +42,7 @@ fn load_step(text: &str) -> SetupGeometry {
     let bodies = fluut_io_step::map_bodies(&m)
         .into_iter()
         .map(|b| {
-            let b = b.unwrap();
-            assert!(b.skipped.is_empty(), "{:?}", b.skipped);
+            assert!(b.body.lost.is_empty(), "{:?}", b.body.lost);
             SetupBody {
                 id: format!("b-{}", b.id),
                 geom: BodyGeom::Brep(b.body),

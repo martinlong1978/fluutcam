@@ -918,8 +918,8 @@ enabled = false
     },
     Shot {
         name: "post-replace",
-        shows: "Posting a program of two files to a folder that has one of them: the files it will write, and which it replaces",
-        crop: Some((330, 300, 620, 260)),
+        shows: "Posting a program of two files to a folder that has one of them and a file of an earlier program: the files it will write, which it replaces, and which is left over",
+        crop: Some((330, 270, 620, 320)),
         run: |r| {
             r.app().jobs.locked = None;
             r.h.run_steps(3);
@@ -935,7 +935,9 @@ enabled = false
             std::fs::write(file, machine + style).expect("write the machine");
             r.app().jobs.edit(Edit::ReloadDefinitions);
             std::fs::create_dir_all("holes/nc").expect("create the folder");
-            std::fs::write("holes/nc/holes.nc", "").expect("write an old program");
+            for old in ["holes.nc", "holes.3.nc"] {
+                std::fs::write(format!("holes/nc/{old}"), "").expect("write an old program");
+            }
             r.h.run_steps(3);
             r.click("POST");
             r.ask(DialogKind::PostFolder { files: 2 }, "holes/nc");

@@ -1,9 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/planetcnc)
-(Layers: fluut/gcode@1.11, fluut/planetcnc@1.0)
+(Layers: fluut/gcode@1.12, fluut/planetcnc@1.0)
 (Post hash:)
-(sha256:43ab8fd73d68d3500b85885b544f12432af65f74eb73e8a722f7c6ddafd2b1ea)
+(sha256:3c434425619b579fee7b034eaf9a4c682177dcb38819721fc548df786f80f88a)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 (Setup: Top)
@@ -12,7 +13,9 @@ G54
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -51,11 +54,13 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T2: 5 mm drill)
-M0 (Set Z zero for T2: 5 mm drill)
+M0 (Set Z zero for T2 in G54: 5 mm drill)
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 F150
 G99 G81 Z-6 R2
@@ -88,14 +93,19 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T1: 6 mm flat)
-M0 (Set Z zero for T1: 6 mm flat)
+M0 (Set Z zero for T1 in G54: 6 mm flat)
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Note: Check clamps)
 M1
-G0 X0 Y20 Z5
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2

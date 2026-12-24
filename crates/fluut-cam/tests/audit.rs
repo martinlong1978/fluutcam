@@ -1087,44 +1087,64 @@ fn engrave_on_signs() {
 }
 
 /// Trace beside a closed curve, at least the tool's radius away from it.
+/// Without leads: nothing tells them of the other curves of the drawing.
 #[test]
 fn trace_on_signs() {
     run_all(
         "Trace",
         4,
         |r| sign(r, 0.5),
-        |r, k, stock| {
-            (0..5)
-                .map(|_| {
-                    let w = &k.walls[r.pick(k.walls.len())];
-                    let (tool, about) = random_tool(r, &["flat", "ball", "bull"], 0.4, 6.0);
-                    let d = tool.diameter;
-                    let off = (0.5 * d + r.of(&[0.0, 0.0, 0.5])) * r.of(&[1.0, -1.0]);
-                    let deep = r.at(0.3, 9.0);
-                    // Without leads: they cross the curve (#187).
-                    let l = linking(r, d, &["plunge", "profile"]);
-                    let l: Vec<&str> = l.lines().filter(|l| !l.starts_with("lead")).collect();
-                    let l = l.join("\n");
-                    let groups = format!(
-                        "{}[heights]\nbottom = {{ ref = \"stock_top\", offset = {:.3} }}\n\
-                         [passes]\nside_offset = {off:.6}\nstep_down = {:.3}\n\
-                         direction = \"{}\"\n{l}",
-                        curves(&[w]),
-                        -deep - (stock.max[2] - w.high),
-                        r.size(1.5, 9.0),
-                        r.of(&["any", "selection", "reversed"])
-                    );
-                    let low = w.high - deep;
-                    Try {
-                        what: format!("trace {about} {}", groups.replace('\n', "; ")),
-                        tp: tp("trace", "t", &groups),
-                        keep: Shape::of(&tool),
-                        tool,
-                        tol: 0.012,
-                        own: Some(own_points(w, low)),
-                    }
-                })
-                .collect()
-        },
+        |r, k, stock| (0..5).map(|_| trace(r, k, stock, false)).collect(),
     );
+}
+
+/// The same with leads, where the curve is alone in the drawing (#187).
+#[test]
+fn trace_with_leads_on_signs() {
+    run_all(
+        "Trace with leads",
+        60,
+        |r| {
+            let mut k = sign(r, 0.5);
+            let w = k.walls.swap_remove(r.pick(k.walls.len()));
+            (k.geometry.bodies).retain(|b| b.id == "b-1" || w.faces.contains(&b.id));
+            k.points.truncate(2);
+            (k.points).extend(round(&w.profile, 0.05).iter().map(|p| [p[0], p[1], w.high]));
+            k.walls = vec![w];
+            k
+        },
+        |r, k, stock| (0..5).map(|_| trace(r, k, stock, true)).collect(),
+    );
+}
+
+fn trace(r: &mut Rng, k: &Known, stock: Stock, leads: bool) -> Try {
+    let w = &k.walls[r.pick(k.walls.len())];
+    let (tool, about) = random_tool(r, &["flat", "ball", "bull"], 0.4, 6.0);
+    let d = tool.diameter;
+    let off = (0.5 * d + r.of(&[0.0, 0.0, 0.5])) * r.of(&[1.0, -1.0]);
+    let deep = r.at(0.3, 9.0);
+    let l = linking(r, d, &["plunge", "profile"]);
+    let l: Vec<&str> = l
+        .lines()
+        .filter(|l| leads || !l.starts_with("lead"))
+        .collect();
+    let l = l.join("\n");
+    let groups = format!(
+        "{}[heights]\nbottom = {{ ref = \"stock_top\", offset = {:.3} }}\n\
+         [passes]\nside_offset = {off:.6}\nstep_down = {:.3}\n\
+         direction = \"{}\"\n{l}",
+        curves(&[w]),
+        -deep - (stock.max[2] - w.high),
+        r.size(1.5, 9.0),
+        r.of(&["any", "selection", "reversed"])
+    );
+    let low = w.high - deep;
+    Try {
+        what: format!("trace {about} {}", groups.replace('\n', "; ")),
+        tp: tp("trace", "t", &groups),
+        keep: Shape::of(&tool),
+        tool,
+        tol: 0.012,
+        own: Some(own_points(w, low)),
+    }
 }

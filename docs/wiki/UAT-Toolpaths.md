@@ -909,3 +909,49 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:** In the first project add a **2D pocket** toolpath, pick both squares and set a depth. Calculate. Do the same with **2D optimised load** and with **Engrave** and a V tool. Then do all three in the second project.
 - **Expected:** In the first project each gives the error `cam.geometry.chains_cross` with a place where the squares cross, and no path. In the second project all three calculate.
 - [ ] Pass
+
+### UAT-TP-105 A face that cannot be read stops the toolpaths
+
+- **Preconditions:** A copy of the `block` reference project (`crates/fluut-cli/tests/projects/block`). In the copy, open `block.step` in a text editor, find the line `#491=PLANE('',#490);` and change it to `#491=OFFSET_SURFACE('',#490,0.,.F.);`. FluutCAM does not read this kind of surface, so one flat face of the block is lost.
+- **Steps:**
+  1. Open the project and look at the messages. Calculate all toolpaths.
+  2. Add a **Parallel** toolpath with the 6 mm flat tool. Calculate it.
+  3. Save the project, close it and open it again. Calculate all toolpaths.
+  4. Turn all toolpaths off and simulate the Setup.
+  5. Make a new project and import the changed `block.step`. Add a Setup and a **Parallel** toolpath, and calculate it.
+  6. Open the project as it was before you changed it, and calculate and simulate it.
+- **Expected:** Steps 1, 3 and 5 give the warning `model.geometry.faces_skipped`, which names the body `b-494`. Every toolpath of steps 1 to 3 and 5 stops with the error `cam.geometry.body_incomplete`, which names the body, the face `f-494.lost-492` and a place at a corner of the face. Step 4 gives the error `sim.part.body_incomplete` with the same names, and a click on it goes to the place. In step 6 there is none of these messages.
+- [ ] Pass
+
+### UAT-TP-106 The leads of Trace keep off the curve beside the tool
+
+- **Preconditions:** A drawing with one rectangle, 10 × 30 mm. A project with it, a block as stock that is larger than the rectangle on all sides, and one Setup.
+- **Steps:**
+  1. Add a **Trace** toolpath with the 6 mm flat tool and pick the rectangle. Set the depth to 6 mm, **Side offset** to -3 mm, and both leads to **linear** with a length of 6 mm. Calculate it and look at it from above.
+  2. Set both leads to **arc** with a radius of 6 mm. Calculate.
+  3. Set **Side offset** to 3 mm. Calculate.
+  4. Set both leads to **none** and **Side offset** to -3 mm. Calculate.
+- **Expected:** In steps 1 and 2 the leads stay inside the rectangle, at least 3 mm from every side, and the toolpath has the warning `cam.linking.lead.changed` or `cam.linking.lead.dropped`. In step 3 the leads are outside the rectangle, as you set them, with no warning. In step 4 there is no lead and no warning.
+- [ ] Pass
+
+### UAT-TP-107 Compensation in the control only where the tool fits
+
+- **Preconditions:** A drawing with three outlines: two rooms of 30 × 30 mm with a neck between them that is 20 mm long and 5 mm wide; the same with a neck 8 mm wide; and a rectangle of 40 × 30 mm whose corners have a radius of 2 mm. A project with it, a block as stock, and one Setup. The post is `fluut/linuxcnc`.
+- **Steps:**
+  1. Add a **2D contour** toolpath with the 6 mm flat tool and pick the first outline. Set the side **inside**, the compensation `control`, both leads to **arc** with a radius and a length of 3.01 mm, and the start point in the middle of a long side of a room. Calculate.
+  2. Pick the outline with the wide neck instead. Calculate.
+  3. Pick the rectangle instead, with the start point in the middle of a side. Calculate.
+  4. Set the side to **outside**. Calculate.
+  5. Set the compensation to `computer`, the side to **inside**, and pick the first outline again. Calculate.
+  6. In a copy of the `block` project, set the compensation of "Cut out" to `control`, its tabs to **off**, its ramp to **plunge** and its leads to **arc** with a radius and a length of 4 mm. Calculate all toolpaths and simulate the Setup.
+- **Expected:** Step 1 gives the error `cam.contour_2d.compensation.fit` and no path; the message gives a place in the neck. Step 3 gives the same error with places at the corners. Steps 2 and 4 give a path, with the warning `cam.contour_2d.compensation.radius`, which names the radius 3 mm. Step 5 gives a path that stays out of the neck, without either message. In step 6 the simulation has the warning `sim.control` on "Cut out", which says that a gouge along the path is expected.
+
+### UAT-TP-100 Rotary finishing keeps thin fins and sharp edges
+
+- **Preconditions:** A model of a bar along X, 40 mm long: a square of 21 × 21 mm for the first half, and a fin 0.4 mm thick and 40 mm across, in the middle, for the second half. A rotary Setup about its axis, with a machine that has a rotary axis, and a ball tool of 1 mm.
+- **Steps:**
+  1. Add a **Rotary around A** toolpath with a stepover of 0.5 mm. Calculate, and look at the path at the ends of the fin and at the edges of the square.
+  2. Do the same with **Rotary spiral** and with **Rotary along X** (5° between the lines).
+  3. Simulate each.
+- **Expected:** The path goes over both long edges of the fin on every turn, at a radius of 20 mm or more, and over the four edges of the square. The simulation reports no gouge of the fin or of the edges. The calculation takes a few seconds.
+- [ ] Pass

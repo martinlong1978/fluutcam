@@ -79,7 +79,6 @@ fn step_bodies(path: &Path) -> Vec<BrepBody> {
     };
     fluut_io_step::map_bodies(&m)
         .into_iter()
-        .flatten()
         .map(|b| b.body)
         .collect()
 }

@@ -1,11 +1,12 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: fluut/centroid
-;Layers: fluut/gcode@1.11, fluut/centroid@1.0
+;Layers: fluut/gcode@1.12, fluut/centroid@1.0
 ;Post hash:
-;sha256:f0faea9effd4f8660cae0442187684ede15464cd4334b5ac2e445c8eefa74f2e
+;sha256:105b8acb07855f8afdc9a84c79cec96402bd26a81132f61e4276fd2fe4d18239
 ;Tool 2 of 3: T2 5 mm drill
 ;Follows T1: 6 mm flat
+;File 2 of 3
 G21
 G17 G40 G49 G80 G90 G94
 :Arc centres from the start: Parameter 2 bit 0 must be off
@@ -14,7 +15,8 @@ G54
 S2500 M3
 M8
 ;Toolpath: Holes
-G0 X50 Y0 Z25
+G0 Z25
+G0 X50 Y0
 G0 Z2
 G99 G81 X50 Y0 Z-6 R2 F150
 X60

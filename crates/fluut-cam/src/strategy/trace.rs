@@ -10,7 +10,7 @@ use crate::drive::{curve_pieces, curve_points};
 use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::leads::Model;
-use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
+use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::Region2;
@@ -138,6 +138,12 @@ impl ToolpathType for Trace {
             }
             per_chain.push(v);
         }
+        // On the curves the tool is where the user put it; beside them the
+        // leads stay as far off every one as the pass is from its own.
+        let lead_room = match t.side_offset.abs() {
+            by if by > 0.0 => LeadRoom::Off(by),
+            _ => LeadRoom::Free,
+        };
         let mut below = false;
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
@@ -158,7 +164,7 @@ impl ToolpathType for Trace {
                     }
                 }
                 prev_end = Some(path.end());
-                let cut = if curve {
+                let mut cut = if curve {
                     let off = zs[li];
                     let prev = if li == 0 { 0.0 } else { zs[li - 1] };
                     let profile = z_profile(&path, &polylines, off);
@@ -174,6 +180,7 @@ impl ToolpathType for Trace {
                     let ramp_from = if li == 0 { h.top } else { zs[li - 1] };
                     Cut::flat(path, zs[li], turn, ramp_from)
                 };
+                cut.lead_room = lead_room;
                 cuts.push(cut);
             }
         };
@@ -201,6 +208,7 @@ impl ToolpathType for Trace {
             .iter()
             .flat_map(|c| c.profile.iter().map(|z| z.1).chain([c.z]))
             .fold(h.top, f64::max);
+        let curves: Vec<Path2> = chains.iter().map(|ch| ch.path.clone()).collect();
         let model = Model::of(input, &p.linking, 0.0, tol)?;
         let cx = LinkCx {
             heights: h,
@@ -209,7 +217,7 @@ impl ToolpathType for Trace {
             tool_diameter: input.tool.diameter,
             tol,
             safe: &[],
-            curves: &[],
+            curves: &curves,
             model: model.as_ref(),
             offset_by: None,
             monitor: input.monitor,

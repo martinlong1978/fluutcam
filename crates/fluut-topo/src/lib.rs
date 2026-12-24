@@ -14,7 +14,7 @@ pub mod synth;
 pub mod trim;
 pub mod wire;
 
-pub use brep::{BrepBody, Coedge, Edge, Face, Loop, Shell, Vertex};
+pub use brep::{BrepBody, Coedge, Edge, Face, Loop, Lost, LostKind, Shell, Vertex};
 pub use bvh::Bvh;
 pub use check::{Issue, check};
 pub use mesh::MeshBody;

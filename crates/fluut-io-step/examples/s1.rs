@@ -78,13 +78,13 @@ fn main() {
                 let bodies = fluut_io_step::map_bodies(&m);
                 map_secs += t.elapsed().as_secs_f64();
                 let mut file_ok = true;
-                for r in bodies {
+                for mb in bodies {
                     n_bodies += 1;
-                    let Ok(mb) = r else {
+                    if mb.body.faces.is_empty() {
                         n_failed += 1;
                         file_ok = false;
                         continue;
-                    };
+                    }
                     n_faces += mb.body.faces.len();
                     let st = &mb.pcurves;
                     pc.coedges += st.coedges;
@@ -181,9 +181,9 @@ fn main() {
                     let t = Instant::now();
                     let _ = fluut_topo::pcurve::compute(&mut copy);
                     pc_secs += t.elapsed().as_secs_f64();
-                    n_skipped += mb.skipped.len();
-                    for e in &mb.skipped {
-                        *skips.entry(e.msg.clone()).or_default() += 1;
+                    n_skipped += mb.body.lost.len();
+                    for e in &mb.body.lost {
+                        *skips.entry(e.why.clone()).or_default() += 1;
                         file_ok = false;
                     }
                     let strict = fluut_topo::check(&mb.body, mb.body.tol_model);

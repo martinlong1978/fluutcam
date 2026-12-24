@@ -326,12 +326,12 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-26 One file with pauses
 
-- **Preconditions:** The work folder of UAT-PST-25, with `style = "pause"` in the machine file.
+- **Preconditions:** The work folder of UAT-PST-25, with `style = "pause"` and `homed = true` above the first table of the machine file.
 - **Steps:**
   1. Run `fluut post holes.fluut --post fluut/grbl -o out.gcode` and find the tool change.
   2. Add `reprobe_z = false` under `style` and run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
   3. Change `reprobe_z = false` to `reprobe_z = true` and post with `fluut/linuxcnc` again.
-- **Expected:** Step 1: one file. It starts its first tool with `(Tool T1: 12 mm flat)` and no stop. At the change: `M5`, `G53 G0 Z0`, `G91 G30 X0 Y0`, `G90`, `M0 (Change to T2: 5 mm drill)`, `M0 (Set Z zero for T2: 5 mm drill)`, then the spindle starts. Step 2: no `Set Z zero` line; `G43 H2` follows the `M0 (Change to T2 …)` line. Step 3: the `Set Z zero` stop is back and there is no `G43` line.
+- **Expected:** Step 1: one file. It starts its first tool with `(Tool T1: 12 mm flat)` and no stop. At the change: `M5`, `G53 G0 Z0`, `G91 G30 X0 Y0`, `G90`, `M0 (Change to T2: 5 mm drill)`, `M0 (Set Z zero for T2 in G54: 5 mm drill)`, then the spindle starts. Step 2: no `Set Z zero` line; `G43 H2` follows the `M0 (Change to T2 …)` line. Step 3: the `Set Z zero` stop is back and there is no `G43` line.
 - [ ] Pass
 
 ### UAT-PST-27 M6 choices, and a choice the post cannot write
@@ -347,7 +347,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-28 Park and machine moves in a post
 
-- **Preconditions:** The work folder of UAT-PST-25 with `style = "pause"`. Make a folder `posts` with `mine.post.toml`:
+- **Preconditions:** The work folder of UAT-PST-25 with `style = "pause"` and `homed = true` above the first table of the machine file. Make a folder `posts` with `mine.post.toml`:
 
   ```toml
   format  = "fluut.post/1"
@@ -369,7 +369,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-29 A touch plate re-probe
 
-- **Preconditions:** The work folder of UAT-PST-25. In the machine file, set the `[tool_changer]` table to `style = "pause"` and `z_probe = "touch_plate"`, and add:
+- **Preconditions:** The work folder of UAT-PST-25. In the machine file, write `homed = true` above the first table, set the `[tool_changer]` table to `style = "pause"` and `z_probe = "touch_plate"`, and add:
 
   ```toml
   [touch_plate]
@@ -383,12 +383,12 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Post with `fluut/grbl -o out.gcode`.
   3. Post with `fluut/gcode -o out.nc`.
   4. Remove the `[touch_plate]` table and post with `fluut/linuxcnc`.
-- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same five lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
+- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G53 G0 Z0`, `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same six lines. Step 3: the stop `M0 (Set Z zero for T2 in G54: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
 - [ ] Pass
 
 ### UAT-PST-30 Park at program end
 
-- **Preconditions:** The work folder of UAT-PST-25, with `style = "m6_tool_table"` in the machine file, and the `posts` folder of UAT-PST-28.
+- **Preconditions:** The work folder of UAT-PST-25, with `style = "m6_tool_table"` and `homed = true` above the first table of the machine file, and the `posts` folder of UAT-PST-28.
 - **Steps:**
   1. Post with `fluut/linuxcnc` and look at the end of the program.
   2. Add a `[park]` table with `at_end = true` to the machine file and post again.
@@ -1200,7 +1200,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 
 ### UAT-PST-85 A program for Tormach PathPilot
 
-- **Preconditions:** A copy of `holes` in a work folder.
+- **Preconditions:** A copy of `holes` in a work folder, with `homed = true` above the first table of the machine file.
 - **Steps:**
   1. Run `fluut post holes.fluut --post fluut/pathpilot -o out.nc` and open `out.nc`.
   2. In the window, open the project and the Machines window at `shop/router`. Choose `fluut/pathpilot@1` in **Default post** and look at **Post options**.
@@ -1431,4 +1431,58 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Steps:**
   1. Post it with `fluut/linuxcnc`, and open the program in a simulator or a G-code viewer.
 - **Expected:** The circle is written as two arcs, each at most half a turn, and both lie on the circle of the preview.
+- [ ] Pass
+
+### UAT-PST-111 Two tools with the same number
+
+- **Preconditions:** A copy of `holes` in a work folder, open in the window and calculated.
+- **Steps:**
+  1. In the Tools window, change the number of the tool **5 mm drill** of the project's library to 1, the number of **12 mm flat**. Save it.
+  2. Select each of the two toolpaths. Do not calculate.
+  3. Click **Post**. Then run `fluut post` on the project.
+  4. Give the drill the number 2 again and post.
+- **Expected:** Step 2: both toolpaths have the warning `cam.tool.number_shared` at once, which names both tools, the number and a toolpath of each. Step 3: no program is written, and the same text is the error, in the window and on the command line. Step 4: the warnings are gone and the program is written, with a tool change (or a new file) before the drilling.
+- [ ] Pass
+
+### UAT-PST-112 The first move goes up, then across
+
+- **Preconditions:** A copy of `holes` in a work folder. In its machine file, set `style = "one_file_per_tool"` under `[tool_changer]`.
+- **Steps:**
+  1. Post with `fluut/linuxcnc` and read the first three `G0` lines of both files.
+  2. Write `homed = true` above the first table of the machine file and post again.
+  3. Set `style = "m6_tool_table"`, then `"pause"`, and post each. Read the lines after each tool change.
+  4. Add a **Manual NC** toolpath of the kind **Stop** between two toolpaths of the same tool, calculate and post. Read the lines after the stop.
+  5. On a machine or in its simulator, with no tool in the spindle and a clamp on the table: put the spindle low, beside the clamp, and start the program of step 1 in the air (Z zero set 50 mm too high).
+- **Expected:** Step 1: `G0 Z…` alone, then `G0 X… Y…` without a Z, in both files. No `G0` line at the start has X and Z together. Step 2: `G53 G0 Z0`, `G0 X… Y…`, `G0 Z…`. Steps 3 and 4: the same three lines after each change and after the stop. Step 5: the spindle goes straight up before it goes across.
+- [ ] Pass
+
+### UAT-PST-113 Codes that need a homed machine
+
+- **Preconditions:** A copy of `holes` in a work folder, whose machine file has no `homed` line.
+- **Steps:**
+  1. Add a manual NC item **Pass through** with the text `G53 G0 Z0`, calculate, and post in the window and with `fluut post`.
+  2. Turn on **Homed before each program** for the machine and post again.
+- **Expected:** Step 1: no program is written. The error names the line and says that `G53` moves in machine coordinates and the machine is not homed. Step 2: the program is written, with the warning "home the machine before you run this program" and `(Moves in machine coordinates: home the machine before you run this)` under the first comments.
+- [ ] Pass
+
+### UAT-PST-114 Z zero in each work offset
+
+- **Preconditions:** A copy of `holes` in a work folder, with a machine whose tool change is **One file with pauses** with a re-probe, and the post `fluut/grbl`. Add a second Setup with the work offset `G55`, and in it one more toolpath with the 5 mm drill. The first Setup keeps `G54` and both tools.
+- **Steps:**
+  1. Calculate all and post.
+  2. Look at the lines from the end of the first Setup to the first move of the second.
+  3. Set the tool change to **One file per tool** and post again. Open the second file and read its first lines and the post warnings.
+  4. Set both Setups to `G54` and post again.
+- **Expected:** Step 1: the stop after the tool change is `M0 (Set Z zero for T2 in G54: 5 mm drill)`. Step 2: the spindle stops (`M5`) and the tool goes up before the line `G55`. After it comes `M0 (Set Z zero for T2 in G55: 5 mm drill)`, then the spindle starts, and the tool goes up, across and down. Step 3: the second file has the comment `(Before you start: set Z zero for T2 in G54 and G55)`, maybe over two lines, and the warning "Z zero needed in more than one work offset" names T2 and both offsets. Step 4: no such comment, warning or second stop.
+- [ ] Pass
+
+### UAT-PST-115 Files of an earlier program
+
+- **Preconditions:** A copy of `holes` open, on a machine that makes one file per tool (as in UAT-PST-56). A folder `programs` with three small text files named `holes.3.nc`, `holes.4.nc` and `holes.6.nc`.
+- **Steps:**
+  1. Click **Post** and choose `programs`. Read the window, then press **Esc** and look at the folder.
+  2. Post again and click **Write, and keep the old files**. Open `holes.nc` and `holes.2.nc`.
+  3. Post again and click **Write, and delete the old files**.
+  4. Put `holes.3.nc` back and run `fluut post` on the project with `-o programs/holes.nc`.
+- **Expected:** Step 1: "Files of an earlier program" lists `holes.nc (new)` and `holes.2.nc (new)`, and then `holes.3.nc (earlier program)` and `holes.4.nc (earlier program)`, but not `holes.6.nc`. After Esc the folder has not changed. Step 2: the folder has all five files. `holes.nc` says `(File 1 of 2)` near its top and `holes.2.nc` says `(File 2 of 2)`. Step 3: the title is "Replace these files?"; after it, `holes.3.nc` and `holes.4.nc` are gone and `holes.6.nc` is still there. The status bar names the written and the deleted files. Step 4: the program is written. A warning says that files of an earlier program are still in the folder, and names `holes.3.nc`, which is still there.
 - [ ] Pass

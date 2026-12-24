@@ -27,7 +27,7 @@ use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
 use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::{MachineChoice, TemplateTarget};
 // The machine's speed and feed checks (`validate` with its limits).
-use fluut_core::session::MACHINE_CHECKS;
+use fluut_core::session::{MACHINE_CHECKS, PROGRAM_CHECKS};
 use fluut_core::{
     JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
@@ -643,11 +643,11 @@ impl Worker {
                 let outcome = self.post(&cx, &req);
                 self.finish(&cx, outcome);
             }
-            Request::WriteProgram(cx, p, files) => {
+            Request::WriteProgram(cx, p, files, old) => {
                 let outcome = if self.out_of_date(&p) {
                     Outcome::Stale
                 } else {
-                    write_program(&p.files, files, p.warnings)
+                    write_program(&p.files, files, old, p.warnings)
                 };
                 self.finish(&cx, outcome);
             }
@@ -1286,7 +1286,7 @@ impl Worker {
             }));
         };
         let files = fluut_core::post_files(first, output.files.len());
-        write_program(&output.files, files, output.warnings)
+        write_program(&output.files, files, Vec::new(), output.warnings)
     }
 
     /// Builds and sends a snapshot of the current state.
@@ -1356,10 +1356,12 @@ fn no_project() -> Diagnostic {
     Diagnostic::error("app.project.none", "no project is open")
 }
 
-/// Writes each text of a program to its file.
+/// Writes each text of a program to its file. Then deletes the files `old`
+/// of an earlier program: only once the new one is there.
 fn write_program(
     texts: &[String],
     files: Vec<PathBuf>,
+    old: Vec<PathBuf>,
     warnings: Vec<fluut_post::PostWarning>,
 ) -> Outcome {
     for (path, text) in files.iter().zip(texts) {
@@ -1370,7 +1372,23 @@ fn write_program(
             )]);
         }
     }
-    Outcome::Posted { files, warnings }
+    for f in &old {
+        if let Err(e) = std::fs::remove_file(f) {
+            return Outcome::Failed(vec![Diagnostic::error(
+                "app.post.remove",
+                format!(
+                    "the program is written, but the file {} of an earlier program cannot be \
+                     deleted: {e}. Do not run it",
+                    f.display()
+                ),
+            )]);
+        }
+    }
+    Outcome::Posted {
+        files,
+        removed: old,
+        warnings,
+    }
 }
 
 fn push_unique(v: &mut Vec<Diagnostic>, d: Diagnostic) {
@@ -1515,6 +1533,13 @@ impl State {
                 Some((r.id.clone(), m.limits()?))
             })
             .collect();
+        // What would stop a program of the whole project, as it is now.
+        let mut program: BTreeMap<String, Vec<Diagnostic>> = BTreeMap::new();
+        for d in self.session.program_warnings() {
+            if let Some(t) = d.toolpath.clone() {
+                program.entry(t).or_default().push(d);
+            }
+        }
         let mut status = BTreeMap::new();
         let mut diagnostics = BTreeMap::new();
         let mut stats = BTreeMap::new();
@@ -1551,11 +1576,15 @@ impl State {
                 for d in kept
                     .iter()
                     .filter(|d| !MACHINE_CHECKS.contains(&d.code.as_str()))
+                    .filter(|d| !PROGRAM_CHECKS.contains(&d.code.as_str()))
                 {
                     let mut d = d.clone();
                     if d.toolpath.is_some() {
                         d = d.on(&t.id);
                     }
+                    push_unique(&mut diags, d);
+                }
+                for d in program.remove(&t.id).into_iter().flatten() {
                     push_unique(&mut diags, d);
                 }
                 let broken_picks = self.session.broken_picks(&t.id);

@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Rough 3-D)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7)
-(Post hash: sha256:00f65ace38958d7201074c3c191a094bda496d686e9f89eb80fb72e241ce4f75)
+(Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7)
+(Post hash: sha256:9b73ddea8410250ef693ad5ff12118304167a554a13c38027dd295100b716222)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
@@ -13,7 +13,8 @@ T1 M6
 G43 H1
 S18000 M3
 (Optimised load rough)
-G0 X35 Y-2.96 Z10
+G0 Z10
+G0 X35 Y-2.96
 G0 Z2
 G1 Z-3.272 F600
 G1 Y-1.46 F2500
@@ -5450,7 +5451,8 @@ T2 M6
 G43 H2
 S20000 M3
 (Rest rough)
-G0 X7.82 Y13.511 Z10
+G0 Z10
+G0 X7.82 Y13.511
 G0 Z2
 G1 Z0 F400
 G3 X7.82 Y13.511 Z-0.333 I1.5 J0 F1500

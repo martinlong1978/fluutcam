@@ -359,7 +359,9 @@ Follows curves at their own Z, or at depths set by the heights, with an optional
 - **Direction.** `any` lets the linker reverse open chains to shorten links. `selection` and
   `reversed` fix the travel direction for every chain.
 - No gouge check of the passes against the model in v1 (D15 §7, decision 5). The leads are
-  checked: they go no deeper into the model than the pass where they join it (D08 §8.3).
+  checked: they go no deeper into the model than the pass where they join it (D08 §8.3). With a
+  `side_offset` they also stay at least that far from every picked curve (#187). With 0 the pass is
+  on the curve, and the leads may cross the picked curves.
 
 #### Validation
 

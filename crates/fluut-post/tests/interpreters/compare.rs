@@ -6,7 +6,9 @@
 //! and within [`TOL`], in the state the toolpath means; there is no other
 //! cut. Rapids must reach the toolpath's rapid points in order. A rapid the
 //! program adds (to a tool change, to turn the axis) may only go straight up,
-//! or stay at or above the clearance height.
+//! or stay at or above the clearance height. Where nobody knows where the
+//! tool is (at the start, after a tool change and after a stop), the first
+//! rapid goes along Z alone (#170).
 
 use super::expected::{Item, Want};
 use super::trace::{Event, Feed, Pos, State};
@@ -143,6 +145,10 @@ struct Checker<'a> {
     high: bool,
     /// The tool changed, and nothing has cut with the new one yet.
     changed: bool,
+    /// The tool may be anywhere: on the stock, beside a clamp (#170).
+    lost: bool,
+    /// The tool the controller held at the last rapid.
+    held: u32,
 }
 
 fn check_state(state: &State, want: Want, rules: &Rules) -> Result<(), String> {
@@ -211,6 +217,21 @@ impl<'a> Checker<'a> {
         self.events.get(self.next)
     }
 
+    /// The first rapid of a tool that may be anywhere goes along Z alone.
+    fn first_rapid(&mut self, path: &[Pos], state: &State) -> Result<(), String> {
+        let (from, to) = (path[0], path[path.len() - 1]);
+        self.lost |= state.tool != self.held;
+        self.held = state.tool;
+        if std::mem::take(&mut self.lost) && dist(from, [to[0], to[1], from[2], to[3]]) > TOL {
+            return Err(format!(
+                "the first rapid of a tool that may stand beside a clamp goes across: {} to {}",
+                show(from),
+                show(to)
+            ));
+        }
+        Ok(())
+    }
+
     /// May the program add this rapid, which the toolpath has not?
     fn added_rapid(&self, from: Pos, to: Pos) -> Result<(), String> {
         let turns = (to[3] - from[3]).abs() > TOL;
@@ -242,6 +263,7 @@ impl<'a> Checker<'a> {
     }
 
     fn note_stop(&mut self, state: &State) {
+        self.lost = true;
         if state.spindle == 0 && !state.flood && !state.mist {
             self.stopped = true;
         }
@@ -253,8 +275,11 @@ impl<'a> Checker<'a> {
         while let Some(e) = self.peek() {
             match e {
                 Event::Move {
-                    path, feed: None, ..
+                    path,
+                    feed: None,
+                    state,
                 } => {
+                    self.first_rapid(path, state)?;
                     let to = path[path.len() - 1];
                     if let Some(from) = self.at {
                         self.added_rapid(from, to)?;
@@ -282,8 +307,11 @@ impl<'a> Checker<'a> {
         loop {
             match self.peek() {
                 Some(Event::Move {
-                    path, feed: None, ..
+                    path,
+                    feed: None,
+                    state,
                 }) => {
+                    self.first_rapid(path, state)?;
                     let end = path[path.len() - 1];
                     let from = self.at;
                     self.next += 1;
@@ -546,8 +574,11 @@ impl<'a> Checker<'a> {
                     return Ok(());
                 }
                 Some(Event::Move {
-                    path, feed: None, ..
+                    path,
+                    feed: None,
+                    state,
                 }) => {
+                    self.first_rapid(path, state)?;
                     let to = path[path.len() - 1];
                     if let Some(from) = self.at {
                         self.added_rapid(from, to)?;
@@ -592,6 +623,8 @@ pub fn compare(items: &[Item], events: &[Event], rules: Rules) -> Result<(), Str
         stopped: false,
         high: false,
         changed: false,
+        lost: true,
+        held: 0,
     };
     for (i, item) in items.iter().enumerate() {
         c.item(item)

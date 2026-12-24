@@ -1,8 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/fluidnc)
-(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/fluidnc@1.0)
-(Post hash: sha256:41f24ba9be5d995185dc34a9cfa6533d78b5ac310935605e758c5a81ecc2976a)
+(Layers: fluut/gcode@1.12, fluut/grbl@1.9, fluut/fluidnc@1.0)
+(Post hash: sha256:0833680f8af6bd2bba5ddee874df10a6f9ca3c5bd05da8733c29fb719768d99b)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G90 G94
 (Top)
@@ -11,7 +12,9 @@ G54
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -41,11 +44,13 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T2: 5 mm drill)
-M0 (Set Z zero for T2: 5 mm drill)
+M0 (Set Z zero for T2 in G54: 5 mm drill)
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G1 Z-6 F150
 G0 Z2
@@ -94,13 +99,18 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T1: 6 mm flat)
-M0 (Set Z zero for T1: 6 mm flat)
+M0 (Set Z zero for T1 in G54: 6 mm flat)
 S20000 M3
 (Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Check clamps)
 M0
-G0 X0 Y20 Z5
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2

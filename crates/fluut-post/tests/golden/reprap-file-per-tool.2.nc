@@ -1,10 +1,11 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: fluut/reprap
-;Layers: fluut/gcode@1.11, fluut/reprap@1.0
-;Post hash: sha256:281cba0dbbf38f69f63d34dd254005a229283d25e11aee02e1029f9e4423fd08
+;Layers: fluut/gcode@1.12, fluut/reprap@1.1
+;Post hash: sha256:11d7c6e8bdd44636624d9e3bd0aea01a2a734b84c4fd386d100e38a7e036f286
 ;Tool 2 of 3: T2 5 mm drill
 ;Follows T1: 6 mm flat
+;File 2 of 3
 G21
 M453
 G17 G90 G94
@@ -12,7 +13,8 @@ G17 G90 G94
 G54
 M3 P0 S2500
 ;Toolpath: Holes
-G0 X50 Y0 Z25
+G0 Z25
+G0 X50 Y0
 G0 Z2
 G1 Z-6 F150
 G0 Z2

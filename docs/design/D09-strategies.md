@@ -97,7 +97,8 @@ tabs: intervals along the path (positions as curve parameters, from param or eve
       within a tab interval, below tab height, the path rises to tab top:
       z(t) = max(level z, tab_top) inside, with ramps at tab_angle at both ends; tab ends exact
 leads: from linking group (D08 §8.3): as far from every chain as the pass, off the model and the tabs;
-    control: both leads are needed, each with a straight part longer than R (D15 §3.2)
+    control: both leads are needed, each with a straight part longer than R, and the tool must fit
+    beside the path (D15 §3.2)
 ```
 
 Open curves are machined end to end; closed curves start at the point nearest the previous end
@@ -520,6 +521,69 @@ radial drop sampling along the helix;
 coaxial cylinder: whole spiral = one RotarySegment with X linear in A (S 04 §4.7.3, cone similar)
 ends exact at region x limits (solve x(θ) = x_end)
 ```
+
+### 5.5 Between two places (`between.rs`)
+
+A drop is exact at one place. Between two places the path is a chord: X, A and the radius go
+evenly. A probe in the middle does not show that the rest is free, so a thin fin or an edge beside
+the middle was cut (#185). Now a chord is taken only with a **proof** that no point of the part
+gets deeper into the tool than `safe` = 0.75 of the tolerance, anywhere on it. Without a proof the
+chord is halved. The width of a feature plays no part in the proofs.
+
+Depth is the distance from the tool's surface, with the stock to leave added to the tool. The
+*core* is the tool without its outer `safe`: the chord is free when no point of the part gets into
+the core.
+
+Seen from the tool, a point of the part moves on a straight line, but for the arc of the turn: at
+most `sag = far·Δ²/8` off it, where Δ is the angle of the chord and `far` the radius of the part
+where the tool is. `far` comes from the boxes of the faces at every angle of the grid (`Reach`). At
+both ends of the chord the point is outside the tool, since the path is nowhere below the drop
+there. The tool is convex: a disc of radius `f` with all that is above it, and a ball of the corner
+radius `c` rolled round that. One of these is enough:
+
+1. **A short way.** A line of length 2e between two points outside the tool gets at most
+   `c − √(c² − e²)` into it. A point deeper than that is in a ball of radius `c` within the tool, and
+   the two parts of any line through it, up to the surface of that ball, have the product
+   `c² − (distance to its middle)²`, more than e². Taken when this and `sag` together are at most
+   `safe`. It needs no drop, and it always holds in the end for a tool with a corner.
+2. **Nothing higher around.** A point that gets into the core on the chord is, at either end,
+   within the radius of the core and its own way (`hypot(dx, far·Δ)`) of the tool's axis. When a flat
+   tool of that radius shows nothing of the part higher than the tip plus `safe − sag` at both ends,
+   the point is below the bottom of the core all the way. This is the usual case on round
+   lengths, and where the highest edge is under the tool.
+3. **A larger tool against the surface.** From each end to the middle of the chord: a ball with its
+   middle on the normal of the contact, large enough to hold the core at every place of that half
+   (its radius is worked out for the disc, the side of the tool as far as the part goes, and the
+   arc). When a drop shows nothing in that ball, nothing is in the core. The ball only has to stand
+   way²/2m off a surface that is flat or bulges, `m` being what it is larger by, so this holds on
+   slopes with few chords. The smallest ball that leaves room is taken. Beside a wall, where the
+   ball would reach below the tool, a wide flat tool does the same.
+
+When a chord was halved as often as allowed (6 times for a grid step of A, 8 times for a step along
+X) and still has no proof, the path goes over it at a radius that is proved: the drop, at the
+middle, of the core made wider by all that it moves sideways, plus what its bottom tilts. Where the
+drop at the middle is still off the chord, it jumps there, as beside a wall; then the whole tool is
+taken instead of the core, so that the path does not cut the corner. So the path is never without a
+proof; there it can leave more material than the tolerance: beside walls, and for flat tools where
+the contact jumps.
+
+The proved chords are then thinned: a point is left out when the path stays within a quarter of the
+tolerance of it. Together: no deeper than the tolerance. A proved chord is also halved when the
+drop at its middle is more than 0.75 of the tolerance off it, so that it does not leave too much.
+
+**The way to the next ring** (`ring_link = "step"`) goes along X at one angle and one radius. That
+radius holds for the whole way (#186): the way is covered by pieces, and the drop of a tool that is
+wider by half a piece, at its middle, is a radius at which the core is free anywhere on the piece.
+Pieces are halved while that is more than half the tolerance above the highest drop found.
+
+**`rotary_rough`** turns at one radius from grid angle to grid angle. Each step of the grid has the
+radius from which it is proved to be free, by the same arguments; a sweep ends where the layer is
+below that. It is worked out only as far as it matters for the layers.
+
+**Not proved.** The proofs stand on the drops being right (D07) and on the boxes of the faces and
+edges holding the part. That little material is left is not proved: a groove narrower than the step
+between two places can stay unseen where both places have the same radius and nothing is higher
+around them, or beside the middle of a chord. Both leave material and cut nothing.
 
 ## 6. Utility
 

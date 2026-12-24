@@ -15,8 +15,8 @@ use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{
-    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryLetter,
-    RotaryOut, WarningKind, post, resolve_post,
+    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, PostWarning, Provenance,
+    RotaryLetter, RotaryOut, WarningKind, post, resolve_post,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -63,6 +63,41 @@ fn reference(store: &MemStore, id: &str, edit: impl Fn(&mut PostJob)) -> (Compil
     (cp, job)
 }
 
+/// Gives the first toolpath's tool this name, wherever the program uses it.
+fn rename_tool(job: &mut PostJob, name: &str) {
+    let number = job.setups[0].toolpaths[0].tool.number;
+    for tp in job.setups.iter_mut().flat_map(|s| &mut s.toolpaths) {
+        if tp.tool.number == number {
+            tp.tool.name = name.into();
+        }
+    }
+}
+
+/// The kinds of the warnings but `MachineCoordinates`, which a program has
+/// when, and only when, it moves in machine coordinates (#172).
+fn warned(out: &PostOutput) -> Vec<WarningKind> {
+    let codes = ["G53", "G28", "G30"];
+    let moves = |l: &str| {
+        let l = l.split([';', '(']).next().unwrap_or_default();
+        l.split_whitespace().any(|w| codes.contains(&w))
+    };
+    // A short line wraps the comment.
+    let told = |f: &String| {
+        let f = f.replace(")\n(", " ");
+        f.contains("home the machine before you run this")
+    };
+    for f in &out.files {
+        assert_eq!(f.lines().any(moves), told(f), "{f}");
+    }
+    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    let homed = kinds.contains(&WarningKind::MachineCoordinates);
+    assert_eq!(homed, out.files.iter().any(told), "{kinds:?}");
+    kinds
+        .into_iter()
+        .filter(|k| *k != WarningKind::MachineCoordinates)
+        .collect()
+}
+
 /// As [`golden`], with the reference program changed by `edit`, and the
 /// warnings it must give.
 fn golden_job(
@@ -74,7 +109,7 @@ fn golden_job(
 ) -> PostOutput {
     let (cp, job) = reference(store, id, edit);
     let out = post(&job, &cp).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    let kinds = warned(&out);
     assert_eq!(kinds, want, "{name}: {:?}", out.warnings);
     for text in &out.files {
         passes_its_dialect(name, &cp, text);
@@ -501,8 +536,9 @@ fn text_long_comment() {
         &[WarningKind::CommentsShortened],
     );
     assert!(out.files[0].lines().all(|l| l.chars().count() <= 32));
+    let short = |w: &&PostWarning| w.kind == WarningKind::CommentsShortened;
     assert_eq!(
-        out.warnings[0].summary(),
+        out.warnings.iter().find(short).unwrap().summary(),
         "comments shortened: 2 comments in 2 toolpaths"
     );
 }
@@ -597,7 +633,7 @@ fn text_characters_replaced() {
         |j| {
             let tp = &mut j.setups[0].toolpaths[0];
             tp.name = "Kontur außen (Schlichten)".into();
-            tp.tool.name = "Fräser Ø6 – 2 Schneiden".into();
+            rename_tool(j, "Fräser Ø6 – 2 Schneiden");
         },
         &[
             WarningKind::CharactersReplaced,
@@ -802,8 +838,9 @@ fn helixes_in_each_plane() {
         add_helixes,
         &[WarningKind::HelixesAsLines],
     );
+    let helixes = |w: &&PostWarning| w.kind == WarningKind::HelixesAsLines;
     assert_eq!(
-        out.warnings[0].summary(),
+        out.warnings.iter().find(helixes).unwrap().summary(),
         "helixes written as lines: 2 moves in 1 toolpath"
     );
 }

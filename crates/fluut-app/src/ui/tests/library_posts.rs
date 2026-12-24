@@ -21,7 +21,7 @@ fn posts_lists_every_post_with_layer_version_axes_and_the_untested_badge() {
     open_window(&mut h);
     see(&h, "RS-274/NGC G-code");
     see(&h, "fluut/gcode@1 · Built-in");
-    see(&h, "Version 1.11");
+    see(&h, "Version 1.12");
     // The built-in posts say they are untested, as the post list does.
     assert!(h.query_all_by_label("untested").count() >= 1);
     h.get_all_by_label("Axes: X Y Z").next().unwrap();

@@ -1049,6 +1049,9 @@ impl<'g> World<'g> {
         rotary: bool,
         stock: Option<Stock<'g>>,
     ) -> Result<World<'g>, BlindFaces> {
+        if let Some(b) = BlindFaces::lost(g) {
+            return Err(b);
+        }
         Ok(World {
             parts: parts.to_vec(),
             model: match Model::new(g, parts, rotary) {

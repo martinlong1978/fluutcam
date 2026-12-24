@@ -1,9 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/masso)
-(Layers: fluut/gcode@1.11, fluut/masso@1.0)
+(Layers: fluut/gcode@1.12, fluut/masso@1.0)
 (Post hash:)
-(sha256:acb33b51e1ce1db57965290752631db112bbd7401535e89ddccf37cb898dd516)
+(sha256:ce5baf0176a28e4c4223e43c1a8ca20cd669feaa816751c3a31cdc007470e9d5)
 G21
 G17
 G40
@@ -19,7 +19,8 @@ M0
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -75,7 +76,8 @@ M0
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X50 Y0 Z25
+G0 Z25
+G0 X50 Y0
 G0 Z2
 G99 G81 X50 Y0 Z-6 R2 F150
 X60
@@ -106,11 +108,14 @@ M0
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 (Note: Check clamps)
 M1
 S20000 M3
-G0 X0 Y20 Z5
+G0 Z25
+G0 X0 Y0
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2000

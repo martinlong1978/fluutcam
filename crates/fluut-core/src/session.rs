@@ -35,8 +35,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod program;
 mod table;
 mod travel;
+
+pub use program::PROGRAM_CHECKS;
 
 /// What to calculate.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -91,18 +94,30 @@ pub struct PostInUse {
 /// The files of a program of `count` files whose first is `first`:
 /// `out.ngc`, `out.2.ngc`, `out.3.ngc`, ….
 pub fn post_files(first: &Path, count: usize) -> Vec<PathBuf> {
+    (1..=count).map(|n| post_file(first, n)).collect()
+}
+
+/// File `n` of the program whose first file is `first`.
+fn post_file(first: &Path, n: usize) -> PathBuf {
+    if n <= 1 {
+        return first.to_path_buf();
+    }
     let stem = first
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let numbered = |n: usize| match first.extension() {
+    first.with_file_name(match first.extension() {
         Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
         None => format!("{stem}.{n}"),
-    };
-    (1..=count)
-        .map(|n| match n {
-            1 => first.to_path_buf(),
-            n => first.with_file_name(numbered(n)),
-        })
+    })
+}
+
+/// The files in the folder that go on with the names of [`post_files`],
+/// without a gap: an earlier program with more files left them there (#182).
+/// Run in order with the new ones, they would cut with old depths.
+pub fn leftover_files(first: &Path, count: usize) -> Vec<PathBuf> {
+    (count.max(1) + 1..)
+        .map(|n| post_file(first, n))
+        .take_while(|f| f.is_file())
         .collect()
 }
 
@@ -527,6 +542,7 @@ impl Session {
         if saved.keys().any(|id| !self.index.contains_key(id)) {
             self.write_index(&self.index);
         }
+        self.add_program_warnings(&mut reports);
         self.add_table_warnings(&mut reports);
         self.add_travel_warnings(&mut reports);
         reports
@@ -1358,6 +1374,7 @@ impl Session {
         let mut notes = Vec::new();
         let mut missing = Vec::new();
         let mut inputs = Vec::new();
+        let mut control = Vec::new();
         let mut warned: Vec<String> = Vec::new();
         // `manual_nc` has no tool and no motion (D15b §7).
         for t in s
@@ -1375,6 +1392,10 @@ impl Session {
                     format!("toolpath `{}`: the tool has no usable size", t.id),
                 ));
             };
+            if let Some(r) = crate::sim::control_radius(t, tool) {
+                notes.push(crate::sim::control_note(&t.id, r));
+                control.push((t.id.clone(), r));
+            }
             // The holder starts at the overall length: without it the
             // holder is not simulated. Once per tool.
             if tool.holder.is_some()
@@ -1454,7 +1475,7 @@ impl Session {
         } else {
             let blind;
             (part, blind) = DropPart::new(&fr.geometry);
-            notes.extend(blind.as_ref().map(crate::sim::blind));
+            notes.extend(blind.iter().flat_map(crate::sim::blind));
             fluut_sim::Against::Top(&part)
         };
         let sim = fluut_sim::Simulation::run_against(
@@ -1466,10 +1487,10 @@ impl Session {
             monitor,
         )
         .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
-        let mut diagnostics = crate::sim::diagnostics(&sim);
+        let mut diagnostics = crate::sim::diagnostics(&sim, &control);
         // A clean result must not hide a face that was not checked (#128).
         let blind = turned.and_then(crate::sim::TurningPart::blind);
-        notes.extend(blind.as_ref().map(crate::sim::blind));
+        notes.extend(blind.iter().flat_map(crate::sim::blind));
         let unchecked = turned.and_then(|t| t.unchecked(&sim));
         notes.extend(unchecked.map(SimNote::from));
         if sim.dropped > 0 {
@@ -1860,6 +1881,7 @@ impl Session {
         self.add_length_warnings(&mut reports);
         // A program can have fewer Setups: the post looks at its own.
         if post.is_none() {
+            self.add_program_warnings(&mut reports);
             self.add_table_warnings(&mut reports);
             self.add_travel_warnings(&mut reports);
         }
@@ -1896,7 +1918,7 @@ impl Session {
         let table = self.table(&|_| true);
         let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
         let moves = travel::PostMoves {
-            no_g53: false,
+            no_g53: !machine.fields.is_homed(),
             park: None,
         };
         let notes = self.travel_notes(&machine, &|_| true, &turns, &approaches, &moves);
@@ -2114,8 +2136,10 @@ impl Session {
             }
         }
         let (turns, travel, _) = self.turn_heights();
+        let program = self.program_notes(&chosen).into_iter();
         let errors: Vec<Diagnostic> = errors
             .into_iter()
+            .chain(program.map(|n| n.error()))
             .chain(met)
             .chain(
                 travel
@@ -2130,9 +2154,10 @@ impl Session {
         let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
         // Where the program goes against the travel of the machine.
         let park = &cp.post.park;
+        let homed = machine.fields.is_homed();
         let moves = travel::PostMoves {
-            no_g53: !cp.post.machine_moves.g53,
-            park: (park.method == fluut_post::post::ParkMethod::G53)
+            no_g53: !(cp.post.machine_moves.g53 && homed),
+            park: (homed && park.method == fluut_post::post::ParkMethod::G53)
                 .then(|| park.position.unwrap_or([0.0, 0.0])),
         };
         let notes = self.travel_notes(&machine, &chosen, &turns, &approaches, &moves);
@@ -2407,6 +2432,7 @@ impl Session {
                 rotary: rotary_out(m),
                 tool_change: m.fields.tool_changer.style,
                 reprobe_z: m.fields.tool_changer.reprobe_z,
+                homed: m.fields.is_homed(),
                 z_top: m.fields.travel.z.map(|[_, top]| top),
                 touch_plate: (m.fields.tool_changer.z_probe == ZProbe::TouchPlate)
                     .then_some(m.fields.touch_plate)

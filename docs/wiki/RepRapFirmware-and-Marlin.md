@@ -36,7 +36,7 @@ Many codes that stop, cool or park on another controller do something else on th
 Before the first program, look at the board's `config.g`:
 
 1. **The spindle** must be defined (`M950 R0 …`). The post starts spindle number 0; change **Spindle number** under **Post options** for another.
-2. **Machine Z zero.** On many of these machines it is the table, so FluutCAM moves in machine coordinates (`G53`) only when the machine gives its Z travel. Set **Z travel** in the Machines window. Without it, the tool rises to the highest safe Z of the program before a pause, with the warning "safe retracts in work coordinates".
+2. **Machine Z zero.** On many of these machines it is the table, so FluutCAM moves in machine coordinates (`G53`) only when the machine gives its Z travel and is [homed](Machines-and-Posts#homed-or-not). Set both in the Machines window. Without them, the tool rises to the highest safe Z of the program before a pause, with the warning "safe retracts in work coordinates".
 3. **Work offsets**: `G54` to `G59.3`. Set the zero of the one the Setup uses.
 4. **A screen**: the program stops with a message on Duet Web Control or on a PanelDue. Keep one of them open while a program runs.
 
@@ -46,7 +46,7 @@ What the post writes:
 - **Stops** are messages that wait for you: `M400`, then `M291 … S3`. **OK** goes on, and **Cancel** ends the job. An optional stop always stops. After a stop in a toolpath, `M3` starts the spindle again, in case it was stopped.
 - **Tool changes**, by the machine's [tool change style](Machines-and-Posts#tool-change-styles):
   - **One file per tool.**
-  - **Pause**: a message asks for the tool. A second one asks you to bring it down to Z zero, with buttons to move the machine, and `G10 L20 Z0` sets the zero when you press OK. A touch plate is not used: that needs a probe in `config.g`.
+  - **Pause**: a message asks for the tool. A second one, which names the work offset, asks you to bring it down to Z zero, with buttons to move the machine, and `G10 L20 Z0` sets the zero when you press OK. A touch plate is not used: that needs a probe in `config.g`.
   - **M6, automatic with a tool table**: there is no `M6`, so the program writes `T` and the number, which runs your macros `tfree`, `tpre` and `tpost` and applies the tool's offsets. Define each tool with `M563` and its length with `G10 L1` first.
 - **Stop after each tool change** (option, on): after each `T`, the program waits until you confirm the tool. The firmware goes on without a word when a macro is missing or `config.g` does not define the tool, and the program would then cut with the old tool. Turn this off only for a tool changer whose macros you have tested.
 - **Arcs and helixes** in all three planes. From version 3.6.2, the firmware ends the job at an arc whose start and end are not equally far from its centre, by 0.0022 mm. The post gives such an arc more decimals.

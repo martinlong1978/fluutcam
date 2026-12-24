@@ -116,7 +116,7 @@ fn golden(project: &str, post: &str, name: &str, warnings: &[&str]) {
 
 /// Copies the project folder of `project` and puts the copy on a Grbl
 /// router: the project's machine with Grbl's post and one file with pauses,
-/// a style Grbl can write (#80, #95). Returns the copy's project file.
+/// a style Grbl can write (#80, #95); it is homed (#172). Returns the copy's project file.
 fn on_grbl_machine(project: &str) -> PathBuf {
     let from = here(project);
     let stem = from.file_name().unwrap().to_owned();
@@ -131,6 +131,7 @@ fn on_grbl_machine(project: &str) -> PathBuf {
         format!(
             "format = 'fluut.machine/1'\nid = 'shop/grbl-router'\nversion = '1.0'\n\
              name = 'Grbl router'\nextends = '{machine}'\npost = 'fluut/grbl@1'\n\
+             homed = true\n\
              [tool_changer]\nstyle = 'pause'\n"
         ),
     )
@@ -1781,7 +1782,7 @@ fn an_unset_dwell_warns_and_a_noop_dwell_does_not() {
     assert!(err.contains("warning: post: dwells left out: "), "{err}");
     assert!(!text.contains("G4"), "{text}");
     let (text, err) = holes_dwell("dwell-noop", "noop");
-    assert!(!err.contains("warning: post:"), "{err}");
+    assert!(!err.contains("dwells left out"), "{err}");
     assert!(!text.contains("G4"), "{text}");
 }
 
@@ -2012,6 +2013,11 @@ fn the_tool_length_method_decides_the_length_code() {
 /// with `post`. Returns the files written (`out.nc`, `out.2.nc`, …) and
 /// the error stream (#80).
 fn holes_on_machine(name: &str, style: &str, post: &str) -> (Vec<String>, String) {
+    holes_homed(name, style, post, true)
+}
+
+/// As [`holes_on_machine`], on a machine that is homed or not (#172).
+fn holes_homed(name: &str, style: &str, post: &str, homed: bool) -> (Vec<String>, String) {
     let d = tmp(name);
     copy_dir(&here("projects/holes"), &d);
     // The sample's own machine, `shop/router`, with `style`.
@@ -2020,6 +2026,7 @@ fn holes_on_machine(name: &str, style: &str, post: &str) -> (Vec<String>, String
         format!(
             "format = 'fluut.machine/1'\nid = 'shop/router'\nversion = '1.0'\n\
              name = 'Router'\nextends = 'fluut/generic-3axis-router@1'\n\
+             homed = {homed}\n\
              [spindle]\nrpm = [1000, 24000]\n[tool_changer]\n{style}\n"
         ),
     )
@@ -2038,6 +2045,47 @@ fn holes_on_machine(name: &str, style: &str, post: &str) -> (Vec<String>, String
         .filter_map(|f| std::fs::read_to_string(d.join(f)).ok())
         .collect();
     (files, String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+/// UAT-PST-112 and 113, UAT-MCH-27: a machine that is not homed gets no move
+/// in machine coordinates, and a homed one gets a program that says so. The
+/// first move of each tool is along Z alone (#170, #172).
+#[test]
+fn machine_coordinates_need_a_homed_machine() {
+    let style = "style = 'pause'\n[park]\nat_end = true";
+    let codes = |f: &str| {
+        f.lines()
+            .filter(|l| !l.starts_with('('))
+            .any(|l| ["G53", "G28", "G30"].iter().any(|c| l.contains(c)))
+    };
+    let told = "home the machine before you run this";
+    let firsts = |f: &str| -> Vec<String> {
+        let l: Vec<&str> = f.lines().collect();
+        (0..l.len())
+            .filter(|&i| l[i].ends_with("M3"))
+            .filter_map(|i| l[i..].iter().find(|x| x.contains("G0 ")))
+            .map(|x| (*x).to_owned())
+            .collect()
+    };
+    let (files, err) = holes_homed("not-homed", style, "fluut/grbl", false);
+    assert!(
+        !codes(&files[0]) && !files[0].contains(told),
+        "{}",
+        files[0]
+    );
+    assert!(err.contains("safe retracts in work coordinates"), "{err}");
+    assert!(err.contains("parks left out"), "{err}");
+    assert!(err.contains("not set as homed"), "{err}");
+    assert_eq!(firsts(&files[0]), ["G0 Z10", "G0 Z10"]);
+
+    let (files, err) = holes_homed("homed", style, "fluut/grbl", true);
+    assert!(codes(&files[0]) && files[0].contains(told), "{}", files[0]);
+    assert!(
+        err.contains("home the machine before you run this program"),
+        "{err}"
+    );
+    assert!(!err.contains("parks left out"), "{err}");
+    assert_eq!(firsts(&files[0]), ["G53 G0 Z0", "G53 G0 Z0"]);
 }
 
 /// UAT-PST-25: one file per tool.
@@ -2066,13 +2114,13 @@ fn a_pause_parks_stops_and_asks_for_a_re_probe() {
     let (files, err) = holes_on_machine("style-pause", "style = 'pause'", "fluut/grbl");
     assert_eq!(files.len(), 1, "{err}");
     let l: Vec<&str> = files[0].lines().collect();
-    let i = l.iter().position(|x| x.starts_with("G53 G0 Z")).unwrap();
-    assert_eq!(l[i - 1], "M5");
+    let i = l.iter().position(|x| *x == "M5").unwrap() + 1;
+    assert!(l[i].starts_with("G53 G0 Z"), "{}", l[i]);
     assert_eq!(l[i + 1], "G91 G30 X0 Y0");
     assert_eq!(l[i + 2], "G90");
     assert!(l[i + 3].starts_with("M0 (Change to T2: "), "{}", l[i + 3]);
     assert!(
-        l[i + 4].starts_with("M0 (Set Z zero for T2: "),
+        l[i + 4].starts_with("M0 (Set Z zero for T2 in G54: "),
         "{}",
         l[i + 4]
     );
@@ -2119,8 +2167,9 @@ fn a_touch_plate_re_probes_with_g38_2() {
         .position(|x| x.starts_with("M0 (Change to T2"))
         .unwrap();
     assert_eq!(
-        l[i + 1..i + 6],
+        l[i + 1..i + 7],
         [
+            "G53 G0 Z0",
             "G0 X-20 Y-20",
             "G91 G38.2 Z-50 F60",
             "G90",
@@ -2151,6 +2200,46 @@ fn a_touch_plate_re_probes_with_g38_2() {
         "{err}"
     );
     assert!(files.is_empty(), "{files:?}");
+}
+
+/// UAT-PST-115: files of an earlier program with more files stay in the
+/// folder, and the command names them (#182).
+#[test]
+fn files_of_an_earlier_program_are_named() {
+    let style = "style = 'one_file_per_tool'";
+    let (files, err) = holes_on_machine("leftover", style, "fluut/linuxcnc");
+    assert_eq!(files.len(), 2);
+    assert!(!err.contains("earlier program"), "{err}");
+    for (k, f) in files.iter().enumerate() {
+        assert!(f.contains(&format!("(File {} of 2)\n", k + 1)), "{f}");
+    }
+    let d = tmp("leftover");
+    copy_dir(&here("projects/holes"), &d);
+    for f in ["out.2.nc", "out.3.nc", "out.5.nc"] {
+        std::fs::write(d.join(f), "old").unwrap();
+    }
+    let out = d.join("out.nc");
+    let project = d.join("holes.fluut");
+    let o = fluut(&[
+        "post",
+        project.to_str().unwrap(),
+        "--post",
+        "fluut/linuxcnc",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{err}");
+    assert!(
+        err.contains("warning: post: files of an earlier program are still in the folder"),
+        "{err}"
+    );
+    let named = |f: &str| err.contains(&format!("  {}\n", d.join(f).display()));
+    assert!(
+        named("out.2.nc") && named("out.3.nc") && !named("out.5.nc"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_to_string(d.join("out.2.nc")).unwrap(), "old");
 }
 
 /// UAT-PST-30: park at the end of the program, off by default.

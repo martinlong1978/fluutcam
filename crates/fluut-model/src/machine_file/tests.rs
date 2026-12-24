@@ -336,6 +336,35 @@ fn the_tool_change_style_is_read_and_written() {
     assert_eq!(S::ALL.len(), 4);
 }
 
+/// Off where the file says nothing, and always on with a tool changer (#172).
+#[test]
+fn homed_is_read_and_written() {
+    let mut s = spec_of(COMMENTED, "shop/router@1");
+    assert!(!s.homed);
+    s.homed = true;
+    let out = write(COMMENTED, &s, None).unwrap();
+    // A key of the machine itself, not of the table above it.
+    let at = out.find("\nhomed = true\n").expect(&out);
+    assert!(at < out.find("\n[").unwrap(), "{out}");
+    assert_eq!(spec_of(&out, "shop/router@1"), s);
+    s.homed = false;
+    let back = write(&out, &s, None).unwrap();
+    assert!(!back.contains("homed"), "{back}");
+
+    let fields = |s: &MachineSpec| {
+        let out = write(COMMENTED, s, None).unwrap();
+        Machine::resolve(&store(&[&out]), &DefRef::parse("shop/router@1").unwrap())
+            .unwrap()
+            .fields
+    };
+    s.changer = ChangerKind::Manual;
+    s.slots = None;
+    assert!(!fields(&s).is_homed());
+    s.changer = ChangerKind::Atc;
+    s.slots = Some(4);
+    assert!(fields(&s).is_homed() && !fields(&s).homed);
+}
+
 #[test]
 fn the_touch_plate_and_park_at_end_are_read_and_written() {
     use crate::machine::{TouchPlate, ZProbe};

@@ -136,14 +136,14 @@ fn map_one(src: &str) -> MappedBody {
     let m = parse(src.as_bytes()).unwrap();
     let mut bodies = map_bodies(&m);
     assert_eq!(bodies.len(), 1);
-    bodies.pop().unwrap().unwrap()
+    bodies.pop().unwrap()
 }
 
 #[test]
 fn cube_maps_and_is_valid() {
     let b = map_one(&cube_step(10.0).file(MM));
     assert_eq!(b.body.name, "cube");
-    assert!(b.skipped.is_empty(), "{:?}", b.skipped);
+    assert!(b.body.lost.is_empty(), "{:?}", b.body.lost);
     assert_eq!(
         (
             b.body.vertices.len(),
@@ -449,8 +449,13 @@ fn unsupported_surface_skips_face() {
     s.replace_range(i..i + 5, "WEIRD");
     let b = map_one(&s);
     assert_eq!(b.body.faces.len(), 5);
-    assert_eq!(b.skipped.len(), 1);
-    assert!(b.skipped[0].msg.contains("WEIRD"), "{:?}", b.skipped);
+    let [lost] = &b.body.lost[..] else {
+        panic!("{:?}", b.body.lost)
+    };
+    assert_eq!(lost.kind, LostKind::Face);
+    assert!(lost.why.contains("WEIRD"), "{lost:?}");
+    // A corner of the face, which is the first one: z = 0.
+    assert_eq!(lost.at.unwrap().z(), 0.0);
 }
 
 #[test]
@@ -613,4 +618,41 @@ fn a_file_without_names_gives_an_empty_table() {
     let b = map_one(&cube_step(10.0).file(MM));
     assert!(b.body.names.is_empty());
     assert!(b.repeated_names.is_empty());
+}
+
+/// Bodies of a kind that is not read come as a note, so that the user learns
+/// that they are missing (#189); copies and loose curves do not.
+#[test]
+fn bodies_that_are_not_read_are_noted() {
+    let with = |lines: &[&str]| {
+        let mut s = cube_step(10.0);
+        let solid = s.next;
+        for l in lines {
+            s.add(&l.replace("@", &format!("#{solid}")));
+        }
+        map_bodies(&parse(s.file(MM).as_bytes()).unwrap())
+    };
+    let surface = "RECTANGULAR_TRIMMED_SURFACE('',#1,0.,1.,0.,1.,.T.,.T.)";
+    let next = cube_step(10.0).next + 1;
+    let (set, curves) = (
+        format!("GEOMETRIC_SET('',(#{next}))"),
+        "GEOMETRIC_SET('',(#1,#2))",
+    );
+    for (lines, lost) in [
+        (&["CSG_SOLID('',#1)"][..], 1),
+        (&["TESSELLATED_SHELL('',(#1),$)"], 1),
+        (&["TESSELLATED_SHELL('',(#1),@)"], 0),
+        (&[surface, set.as_str()], 1),
+        (&[curves], 0),
+    ] {
+        let b = with(lines);
+        assert_eq!(b.len(), 1 + lost, "{lines:?}");
+        assert!(b[0].body.lost.is_empty());
+        for b in &b[1..] {
+            assert!(b.body.faces.is_empty());
+            assert_eq!(b.body.lost.len(), 1);
+            assert_eq!(b.body.lost[0].kind, LostKind::Body);
+            assert_eq!(b.body.lost[0].number, b.id);
+        }
+    }
 }

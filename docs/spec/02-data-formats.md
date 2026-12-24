@@ -275,7 +275,10 @@ at_end = false                                 # retract and park at each progra
 
 The tool change style must be one the post offers (05 §5.6). The built-in machines are
 `m6_tool_table`; a machine made from another in the Machines window inherits its style. A
-`z_probe = "touch_plate"` without a `[touch_plate]` table is an error. The top of the Z travel is where a pause's `G53` retract goes.
+`z_probe = "touch_plate"` without a `[touch_plate]` table is an error. The top of the Z travel is where a `G53` retract goes. `homed` (top level, default false) says
+that the machine is homed before a program runs; a machine whose `tool_changer.kind` is `atc` is
+always homed. A program for a machine that is not homed has no move in machine coordinates (05
+§5.6, #172).
 
 The Machines window edits the values of the options that the machine's `post` declares (05 §5.5.2),
 the `"options.NAME.value"` entries of `post_overrides`, whether written as one quoted key, dotted
@@ -374,6 +377,8 @@ endpoints come from the region, not from pixel positions.
   (`FACETED_BREP`) imports as MeshBody.
 - **Entities:** all geometry and topology entities in 03 §3.2 MUST be read without loss.
   Unsupported entities MUST be reported by name and count. They MUST NOT be silently skipped.
+  No toolpath may be calculated on a body that lost a face, a shell or triangles in this way,
+  and the simulation MUST report such a body as an error.
 - **Assemblies:** `NEXT_ASSEMBLY_USAGE_OCCURRENCE` + `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
   placements MUST be applied. Each instance becomes a Body; the assembly tree is shown to the
   user for selection.

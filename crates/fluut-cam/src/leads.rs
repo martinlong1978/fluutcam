@@ -130,6 +130,9 @@ impl<'a> Model<'a> {
         if !wanted(linking) {
             return Ok(None);
         }
+        if let Some(b) = BlindFaces::lost(input.geometry) {
+            return Err(b);
+        }
         let tool = input.tool;
         let r = (tool.radius() + stl - 0.5 * ALLOW * tol).max(0.01);
         let cone = tool

@@ -4,6 +4,7 @@
 //! entity ids. STEP, craft exchange (`.craftx`), STL, DXF and SVG give
 //! bodies.
 
+use fluut_cam::blind::BlindFaces;
 use fluut_cam::geometry::{BodyGeom, SetupBody};
 use fluut_io_2d::Unit;
 use fluut_model::Diagnostic;
@@ -185,36 +186,50 @@ fn load_step(
             return None;
         }
     };
-    let mut bodies = Vec::new();
-    for b in fluut_io_step::map_bodies(&model) {
-        match b {
-            Ok(b) => {
-                faces_skipped(g, &b, out);
-                bodies.push(SetupBody {
-                    id: format!("b-{}", b.id),
-                    geom: BodyGeom::Brep(b.body),
-                });
-            }
-            Err(e) => out.push(Diagnostic::warning(
-                "model.geometry.body_skipped",
-                format!("geometry `{}`: entity #{}: {}", g.id, e.id, e.msg),
-            )),
-        }
-    }
+    let bodies: Vec<SetupBody> = fluut_io_step::map_bodies(&model)
+        .into_iter()
+        .map(|b| SetupBody {
+            id: format!("b-{}", b.id),
+            geom: BodyGeom::Brep(b.body),
+        })
+        .collect();
+    note_lost(g, &bodies, out);
     Some(bodies)
 }
 
-fn faces_skipped(g: &GeometrySource, b: &fluut_io_step::MappedBody, out: &mut Vec<Diagnostic>) {
-    if !b.skipped.is_empty() {
-        out.push(Diagnostic::warning(
-            "model.geometry.faces_skipped",
-            format!(
-                "geometry `{}`: body #{} lost {} faces it could not read",
-                g.id,
-                b.id,
-                b.skipped.len()
-            ),
-        ));
+/// A warning for each body that is not whole (#189): the calculation and the
+/// simulation stop on it, unless the Setup leaves it out. Such a body is kept
+/// even if nothing of it could be read, so that they know of it.
+fn note_lost(g: &GeometrySource, bodies: &[SetupBody], out: &mut Vec<Diagnostic>) {
+    for b in bodies {
+        let Some(lost) = BlindFaces::lost_of(b) else {
+            continue;
+        };
+        out.push(if has_shape(b) {
+            Diagnostic::warning(
+                "model.geometry.faces_skipped",
+                format!(
+                    "geometry `{}`: {lost}; no toolpath is calculated on this body",
+                    g.id
+                ),
+            )
+        } else {
+            Diagnostic::warning(
+                "model.geometry.body_skipped",
+                format!(
+                    "geometry `{}`: {lost}; no toolpath is calculated with this body",
+                    g.id
+                ),
+            )
+        });
+    }
+}
+
+/// Whether anything of `b` could be read.
+pub(crate) fn has_shape(b: &SetupBody) -> bool {
+    match &b.geom {
+        BodyGeom::Brep(x) => !x.faces.is_empty(),
+        BodyGeom::Wire(_) => true,
     }
 }
 
@@ -259,12 +274,12 @@ fn load_craftx(
     for b in parts {
         k = if last == Some(b.index) { k + 1 } else { 0 };
         last = Some(b.index);
-        faces_skipped(g, &b.step, out);
         bodies.push(SetupBody {
             id: craftx_body_id(&x.source_id, b.index, k),
             geom: BodyGeom::Brep(b.step.body),
         });
     }
+    note_lost(g, &bodies, out);
     Some((bodies, link_info(x)))
 }
 
@@ -476,10 +491,13 @@ fn load_stl(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Opti
     let mut bodies = Vec::new();
     for (i, mut b) in fluut_topo::mesh::to_breps(&m.body).into_iter().enumerate() {
         fluut_topo::pcurve::compute(&mut b);
+        // Nothing says which of the bodies a lost triangle belongs to.
+        b.lost.extend(r.lost.iter().cloned());
         bodies.push(SetupBody {
             id: format!("b-{}", i + 1),
             geom: BodyGeom::Brep(b),
         });
     }
+    note_lost(g, &bodies, out);
     Some(bodies)
 }

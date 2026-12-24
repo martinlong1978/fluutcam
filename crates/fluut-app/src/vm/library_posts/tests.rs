@@ -108,7 +108,7 @@ fn rows_say_layer_version_axes_and_the_untested_badge() {
     assert_eq!(g.axes, ["X", "Y", "Z"]);
     assert_eq!(g.extension, "nc");
     assert_eq!(g.untested.as_deref(), Some("untested"));
-    assert_eq!(g.version, "1.11");
+    assert_eq!(g.version, "1.12");
     assert_eq!(g.name, "RS-274/NGC G-code");
     let four = named(&rows, "fluut/linuxcnc-4x", LayerKind::BuiltIn);
     assert_eq!(four.axes, ["X", "Y", "Z", "A"]);

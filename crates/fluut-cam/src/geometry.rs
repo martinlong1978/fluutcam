@@ -12,7 +12,7 @@ use crate::cutter::geom::curve_box;
 use crate::cutter::trim::Trim;
 use fluut_geom::{Aabb3, Affine, Curve3, Interval, Point3, Surface, Tol, Vec3};
 use fluut_topo::region::PickFace;
-use fluut_topo::{BrepBody, WireBody, WireCurve};
+use fluut_topo::{BrepBody, Lost, LostKind, WireBody, WireCurve};
 
 // A Setup holds a few bodies for a long time, and the B-rep is read at every
 // face query: boxing it to even the variants out gains nothing.
@@ -55,6 +55,13 @@ pub fn face_id(body_id: &str, i: u32) -> String {
 /// Id of edge (or wire curve) `i` of body `body_id`.
 pub fn edge_id(body_id: &str, i: u32) -> String {
     format!("e-{}.{i}", stem(body_id))
+}
+
+/// Id of a face that the importer could not read (#189): it has no index in
+/// its body, so its number in the file stands in. A user can put it under the
+/// excluded faces, and nowhere else. `None` for a lost part that is no face.
+pub fn lost_face_id(body_id: &str, l: &Lost) -> Option<String> {
+    (l.kind == LostKind::Face).then(|| format!("f-{}.lost-{}", stem(body_id), l.number))
 }
 
 /// `(body id, index)` of a face or edge id with the given prefix.
@@ -110,6 +117,18 @@ impl SetupGeometry {
             BodyGeom::Brep(x) => Some((x, x.pick_face(i)?)),
             BodyGeom::Wire(_) => None,
         }
+    }
+
+    /// Whether `id` is a face that the importer could not read
+    /// ([`lost_face_id`]).
+    pub fn is_lost_face(&self, id: &str) -> bool {
+        self.bodies.iter().any(|b| match &b.geom {
+            BodyGeom::Brep(x) => x
+                .lost
+                .iter()
+                .any(|l| lost_face_id(&b.id, l).is_some_and(|l| l == id)),
+            BodyGeom::Wire(_) => false,
+        })
     }
 
     pub fn edge(&self, id: &str) -> Option<EdgeRef<'_>> {
@@ -202,6 +221,9 @@ fn transform_brep(b: &BrepBody, a: &Affine) -> Option<BrepBody> {
     out.pcurves.clear();
     for v in &mut out.vertices {
         v.p = a.apply_point(v.p);
+    }
+    for l in &mut out.lost {
+        l.at = l.at.map(|p| a.apply_point(p));
     }
     for f in &mut out.faces {
         if flips[f.surface as usize] {

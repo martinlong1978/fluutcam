@@ -33,6 +33,8 @@ pub struct MachineSpec {
     pub name: String,
     /// Post reference, e.g. `fluut/linuxcnc@1`.
     pub post: Option<String>,
+    /// The machine is homed before a program runs (#172).
+    pub homed: bool,
     /// X, Y and Z travel, each `[min, max]`.
     pub travel: [Option<[f64; 2]>; 3],
     pub rpm: Option<[f64; 2]>,
@@ -63,6 +65,7 @@ impl MachineSpec {
             id: id.to_owned(),
             name: f.name.clone(),
             post: f.post.clone(),
+            homed: f.homed,
             travel: [f.travel.x, f.travel.y, f.travel.z],
             rpm: f.spindle.rpm,
             max_cut: f.feed.max_cut,
@@ -142,6 +145,15 @@ pub fn write(
         spec.post.as_deref().map(Value::from),
         same(&|p| p.post == spec.post),
     );
+    // A default is written only to change a key the file has, or to
+    // differ from the parent: a file without the key has the default.
+    let default_or = |v: Value, is_default: bool| (parent.is_some() || !is_default).then_some(v);
+    put(
+        root,
+        &["homed"],
+        default_or(Value::from(spec.homed), !spec.homed),
+        same(&|p| p.homed == spec.homed),
+    );
     for (i, k) in ["x", "y", "z"].into_iter().enumerate() {
         put(
             root,
@@ -180,9 +192,6 @@ pub fn write(
         spec.slots.map(|n| Value::from(i64::from(n))),
         same(&|p| p.slots == spec.slots),
     );
-    // A default is written only to change a key the file has, or to
-    // differ from the parent: a file without the key has the default.
-    let default_or = |v: Value, is_default: bool| (parent.is_some() || !is_default).then_some(v);
     put(
         root,
         &["tool_changer", "style"],
