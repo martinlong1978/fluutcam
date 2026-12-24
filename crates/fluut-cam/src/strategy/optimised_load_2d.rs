@@ -418,13 +418,18 @@ pub(crate) fn plan_area(
         }
     };
     let Cleared {
-        passes, cleared, ..
+        passes,
+        cleared,
+        uncut: rest,
+        ..
     } = optimised_load::clear(&material, a, k0, deep, params, mon);
+    // Where a link may stay down. Where it cannot be worked out, no link does.
+    let within = |s: &Region2| s.try_intersect(&reach).unwrap_or_else(|_| Region2::empty());
     let mut ps = Vec::new();
     for pass in passes {
         // The shrunk cleared region can reach past the tool-centre region
         // (around an island); a stay-down link must not.
-        safe.push(pass.safe.intersect(&reach));
+        safe.push(within(&pass.safe));
         let segs = pass
             .pts
             .windows(2)
@@ -436,12 +441,11 @@ pub(crate) fn plan_area(
             .collect();
         ps.push((Path2::open(segs), safe.len() - 1));
     }
-    let rest = material.subtract(&cleared);
     // What only the search may cut, and where the tool would meet it.
     let wide = wider_than(&rest, widest(params, tol));
     let barred = wide.offset(r);
     // Final contour at R + stock to leave, in `direction`.
-    safe.push(optimised_load::shrink(&cleared, r - 1e-6).intersect(&reach));
+    safe.push(within(&optimised_load::shrink(&cleared, r - 1e-6)));
     let fin_safe = safe.len() - 1;
     let finish: Vec<(Path2, usize)> = a
         .loops

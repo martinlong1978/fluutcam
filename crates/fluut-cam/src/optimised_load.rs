@@ -105,6 +105,10 @@ pub struct Cleared {
     pub passes: Vec<Pass>,
     /// K after the last pass.
     pub cleared: Region2,
+    /// What of the material still stands. Worked out pass by pass: taking the
+    /// whole of K from it at the end can fail, as its edges run on the same
+    /// lines.
+    pub uncut: Region2,
     pub stats: Stats,
 }
 
@@ -222,6 +226,7 @@ pub fn clear(
     Cleared {
         passes,
         cleared: k,
+        uncut,
         stats,
     }
 }
