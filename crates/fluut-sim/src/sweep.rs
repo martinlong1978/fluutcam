@@ -4,13 +4,18 @@
 //! (D11 §3).
 //!
 //! A chord goes from pose `p0` to pose `p1`. With equal axes the swept volume is
-//! exactly `tool ⊕ segment`. When the axis turns (rotary chords) it is taken as
-//! the convex hull of the two end poses; the motion code keeps the chords short
-//! enough that this differs from the true sweep by less than the resolution.
+//! exactly `tool ⊕ segment`. When the axis turns (rotary chords) a ball is taken
+//! as the convex hull of the two end poses; the motion code keeps the chords
+//! short enough that this differs from the true sweep by less than the
+//! resolution. The hull of a wide flat bottom is too low between its edges, so
+//! every other tool is followed on its way round ([`turning`], #205).
 
 use crate::gjk::ray_cast;
 use crate::tool::{Pose, Tool};
 use glam::DVec3;
+use turning::Turning;
+
+pub(crate) mod turning;
 
 /// GJK distance tolerance in mm.
 pub const GJK_EPS: f64 = 1e-4;
@@ -22,6 +27,7 @@ pub enum Method {
     Axial,
     Side,
     Level,
+    Turn,
     Gjk,
 }
 
@@ -41,57 +47,32 @@ pub struct Sweep {
 
 impl Sweep {
     /// The sweep from `p0` to `p1`. Both poses get the larger of the two
-    /// lengths, and at least the height of the shaped bottom.
+    /// lengths, and at least the height of the shaped bottom. The box holds
+    /// the arcs on which the tool goes round when the axis turns.
     pub fn new(tool: Tool, mut p0: Pose, mut p1: Pose) -> Sweep {
         let len = p0.length.max(p1.length).max(tool.profile_height());
         p0.length = len;
         p1.length = len;
         let (a0, b0) = p0.aabb(&tool);
         let (a1, b1) = p1.aabb(&tool);
+        let (mut min, mut max) = (a0.min(a1), b0.max(b1));
+        let fixed_axis = p0.axis == p1.axis;
+        if !fixed_axis {
+            // 1 − cos of half the turn.
+            let rise = 1.0 - (0.5 * (1.0 + p0.axis.dot(p1.axis).clamp(-1.0, 1.0))).sqrt();
+            let far = min.abs().max(max.abs());
+            let out = (far.y * far.y + far.z * far.z).sqrt() * rise;
+            min -= DVec3::new(0.0, out, out);
+            max += DVec3::new(0.0, out, out);
+        }
         Sweep {
             tool,
             p0,
             p1,
-            fixed_axis: p0.axis == p1.axis,
-            min: a0.min(a1),
-            max: b0.max(b1),
+            fixed_axis,
+            min,
+            max,
         }
-    }
-
-    /// The sweep of a flat part that turns, in pieces that are never lower
-    /// or wider than the true sweep by more than `tol` (#204), and together
-    /// hold all of it.
-    ///
-    /// The hull of two flat bottoms that are turned by `δ` to each other
-    /// reaches from edge to edge below both. Half way it is `L·δ/2` too low,
-    /// `L` being the radius; the same goes for the side of the part and half
-    /// its length. Points between the ends go round in arcs, which stand out
-    /// of the hull by up to `R·δ²/8` at `R` from the axis, so the part is
-    /// that much larger in every piece.
-    pub(crate) fn pieces(&self, tol: f64) -> Vec<Sweep> {
-        let (a, b) = (self.p0.axis, self.p1.axis);
-        let turn = libm::atan2(a.z * b.y - a.y * b.z, a.y * b.y + a.z * b.z);
-        let most = self.tool.radius.max(0.5 * self.p0.length);
-        let n = (turn.abs() * most / (2.0 * tol)).ceil().clamp(1.0, 4096.0) as usize;
-        let far = self.min.abs().max(self.max.abs());
-        let step = turn / n as f64;
-        let more = (far.y * far.y + far.z * far.z).sqrt() * step * step / 8.0;
-        let tool = Tool::flat(self.tool.radius + more);
-        let (m0, m1) = (self.p0.machine_tip(), self.p1.machine_tip());
-        let from = libm::atan2(a.y, a.z);
-        let at = |i: usize| {
-            let f = i as f64 / n as f64;
-            let (s, c) = libm::sincos(from + turn * f);
-            let axis = DVec3::new(0.0, s, c);
-            let m = m0.lerp(m1, f);
-            let tip = DVec3::new(m.x, m.y * c + m.z * s, m.z * c - m.y * s);
-            Pose {
-                tip: tip - axis * more,
-                axis,
-                length: self.p0.length + 2.0 * more,
-            }
-        };
-        (0..n).map(|i| Sweep::new(tool, at(i), at(i + 1))).collect()
     }
 
     pub fn support(&self, n: DVec3) -> DVec3 {
@@ -120,7 +101,9 @@ impl Sweep {
 
     /// The method [`Sweep::ray`] uses for direction `e`.
     pub fn method(&self, e: DVec3) -> Method {
-        if self.tool.cone.is_some() {
+        if !self.fixed_axis && !self.tool.is_ball() && Turning::takes(e) {
+            Method::Turn
+        } else if self.tool.cone.is_some() {
             Method::Gjk
         } else if self.fixed_axis && e.dot(self.p0.axis).abs() >= 1.0 - 1e-12 {
             Method::Axial
@@ -139,7 +122,8 @@ impl Sweep {
     }
 
     /// Parameter interval of the line `o + t·e` (`e` unit) inside the swept
-    /// volume.
+    /// volume. On a turning chord the line can leave the volume and come back:
+    /// the interval holds all of it, [`Sweep::cuts`] has the parts.
     pub fn ray(&self, o: DVec3, e: DVec3) -> Option<(f64, f64)> {
         let (ta, tb) = self.slab(o, e)?;
         match self.method(e) {
@@ -148,6 +132,11 @@ impl Sweep {
             Method::Ball => self.ball_ray(o, e),
             Method::Side => self.side_ray(o, e),
             Method::Level => self.level_ray(o, e),
+            Method::Turn => {
+                let mut cuts = Vec::new();
+                Turning::new(self)?.cuts((o, e), (ta, tb), |_, _| true, &mut cuts);
+                Some((cuts.first()?.0, cuts.last()?.1))
+            }
             Method::Gjk => {
                 let sup = |n: DVec3| self.support(n);
                 let len = tb - ta;
@@ -156,6 +145,42 @@ impl Sweep {
                 let (a, b) = (ta + t0, tb - t1);
                 (a <= b).then_some((a, b))
             }
+        }
+    }
+
+    /// The parts of the line `o + t·e` that the tool takes away, in order, in
+    /// `out`. `turning` is that of this chord. Where `matter` has nothing in a
+    /// range the parts can be too large.
+    pub(crate) fn cuts(
+        &self,
+        turning: Option<&Turning>,
+        (o, e): (DVec3, DVec3),
+        matter: impl Fn(f64, f64) -> bool,
+        out: &mut Vec<(f64, f64)>,
+    ) {
+        out.clear();
+        match turning {
+            Some(t) if Turning::takes(e) => {
+                if let Some(w) = self.slab(o, e) {
+                    t.cuts((o, e), w, matter, out);
+                }
+            }
+            _ => out.extend(self.ray(o, e)),
+        }
+    }
+
+    /// The parts of the line `o + t·e` in the swept volume, in order.
+    pub(crate) fn parts(&self, o: DVec3, e: DVec3) -> Vec<(f64, f64)> {
+        let mut out = Vec::new();
+        self.cuts(Turning::new(self).as_ref(), (o, e), |_, _| true, &mut out);
+        out
+    }
+
+    /// Whether `p` lies in the volume, by more than `by` along `n`.
+    pub(crate) fn holds(&self, p: DVec3, n: DVec3, by: f64) -> bool {
+        match Turning::new(self) {
+            Some(t) => t.holds(p - n * by) && t.holds(p + n * by),
+            None => self.ray(p, n).is_some_and(|(a, b)| a < -by && b > by),
         }
     }
 

@@ -27,7 +27,7 @@ pub fn probe(stock: &Stock, sweeps: &[Sweep], p: DVec3, k: usize) -> Spans {
         if spans.is_empty() {
             break;
         }
-        if let Some((t0, t1)) = s.ray(o, e) {
+        for (t0, t1) in s.parts(o, e) {
             subtract(&mut spans, t0 as f32, t1 as f32);
         }
     }
@@ -46,7 +46,7 @@ pub fn probe_line(sweeps: &[Sweep], o: DVec3, e: DVec3, lo: f64, hi: f64) -> Spa
         if spans.is_empty() {
             break;
         }
-        if let Some((t0, t1)) = s.ray(o, e) {
+        for (t0, t1) in s.parts(o, e) {
             subtract(&mut spans, t0 as f32, t1 as f32);
         }
     }

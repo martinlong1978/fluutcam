@@ -13,6 +13,7 @@
 
 use crate::dexel::{DexelGrid, Spans, TriDexel, subtract};
 use crate::sweep::Sweep;
+use crate::sweep::turning::Turning;
 use glam::DVec3;
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -206,6 +207,7 @@ fn cut_family<C: Chord>(
             let mut st = Stats::default();
             let mut hits: Vec<Hit> = Vec::new();
             let mut parts = Vec::new();
+            let mut cuts = Vec::new();
             let row0 = tile * ROWS;
             let rows = rays.len() / nu.max(1);
             let mut hit = |chord: u32, kind: u8, ray: usize, p: DVec3| {
@@ -226,13 +228,11 @@ fn cut_family<C: Chord>(
                     parts.clear();
                     pr(c, &mut parts);
                     for (kind, p) in &parts {
-                        // The hull of a wide part that turns reaches below
-                        // the part: a contact with it is looked at closer.
-                        let mut pieces: Option<Vec<Sweep>> = None;
                         let Some((i0, i1, j0, j1, ta, tb)) = window(p.min, p.max, row0, rows)
                         else {
                             continue;
                         };
+                        let turning = Turning::new(p);
                         'rays: for j in j0..=j1 {
                             for i in i0..=i1 {
                                 let spans = &rays[(j - row0) * nu + i];
@@ -240,16 +240,10 @@ fn cut_family<C: Chord>(
                                     continue;
                                 }
                                 let o = ray_origin(i, j);
-                                let met = |s: &Sweep| {
-                                    let (t0, t1) = s.ray(o, e)?;
-                                    overlap(spans, t0 as f32, t1 as f32)
-                                };
-                                let mut at = met(p);
-                                if at.is_some() && !p.fixed_axis {
-                                    let of = pieces.get_or_insert_with(|| p.pieces(0.5 * res));
-                                    at = of.iter().find_map(met);
-                                }
-                                if let Some(t) = at {
+                                let met = |a: f64, b: f64| overlap(spans, a as f32, b as f32);
+                                let matter = |a: f64, b: f64| met(a, b).is_some();
+                                p.cuts(turning.as_ref(), (o, e), matter, &mut cuts);
+                                if let Some(t) = cuts.iter().find_map(|&(a, b)| met(a, b)) {
                                     hit(chord, *kind, j * nu + i, o + e * f64::from(t));
                                     // The first ray of the tile is kept.
                                     break 'rays;
@@ -262,6 +256,7 @@ fn cut_family<C: Chord>(
                 let Some((i0, i1, j0, j1, ta, tb)) = window(s.min, s.max, row0, rows) else {
                     continue;
                 };
+                let turning = Turning::new(s);
                 for j in j0..=j1 {
                     for i in i0..=i1 {
                         let idx = (j - row0) * nu + i;
@@ -270,20 +265,22 @@ fn cut_family<C: Chord>(
                         }
                         st.tests[k] += 1;
                         let o = ray_origin(i, j);
-                        let Some((t0, t1)) = s.ray(o, e) else {
-                            continue;
-                        };
-                        let (t0, t1) = (t0 as f32, t1 as f32);
-                        let Some(t) = overlap(&rays[idx], t0, t1) else {
-                            continue;
-                        };
-                        if c.reports_contact() {
-                            hit(chord, CONTACT, j * nu + i, o + e * f64::from(t));
+                        let matter =
+                            |a: f64, b: f64| overlap(&rays[idx], a as f32, b as f32).is_some();
+                        s.cuts(turning.as_ref(), (o, e), matter, &mut cuts);
+                        let mut cut = false;
+                        for &(t0, t1) in &cuts {
+                            let (t0, t1) = (t0 as f32, t1 as f32);
+                            let Some(t) = overlap(&rays[idx], t0, t1) else {
+                                continue;
+                            };
+                            if c.reports_contact() {
+                                hit(chord, CONTACT, j * nu + i, o + e * f64::from(t));
+                            }
+                            // Copies the tile only while a checkpoint shares it.
+                            cut |= subtract(&mut Arc::make_mut(rays)[idx], t0, t1);
                         }
-                        // Copies the tile only while a checkpoint shares it.
-                        if subtract(&mut Arc::make_mut(rays)[idx], t0, t1) {
-                            st.cuts[k] += 1;
-                        }
+                        st.cuts[k] += u64::from(cut);
                     }
                 }
             }

@@ -388,3 +388,12 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   3. Post it.
 - **Expected:** Step 1: no message about the clamp, which just touches the stock. Step 2: "Rotary rough" has the warning "the part turns into the clamp on the table", and the **Findings** list has it as an error. Step 3: the post stops with the same message.
 - [ ] Pass
+
+### UAT-SIM-42 A wide flat cutter round a shaft
+
+- **Preconditions:** A copy of `shaft`, closed in FluutCAM. At the end of `tools/shop.toml` add a flat tool: a line `[[tool]]`, then `id = "flat-20"`, `name = "20 mm flat"`, `number = 3`, `shape = "flat"`, `diameter = 20.0` and `flute_length = 40`, then `[[tool.preset]]` with `material = "MDF"`, `rpm = 18000`, `feed = 2000`, `plunge = 600`, `stepover = 4` and `step_down = 3`, each on its own line. In `shaft.fluut` give "Large diameter" the tool `shop#flat-20`. Open it and calculate all.
+- **Steps:**
+  1. Simulate the Setup "Turn" and look at the **Findings** list.
+  2. Set **Colour** to **Rest material** and look at the large diameter from all sides.
+- **Expected:** Step 1: no gouge. Step 2: the large diameter has no gouge colour. A true gouge is still found: UAT-SIM-23.
+- [ ] Pass
