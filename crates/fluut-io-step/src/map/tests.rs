@@ -786,3 +786,136 @@ fn a_part_that_is_moved_and_turned_is_there() {
     assert_eq!(b.len(), 1);
     assert_bounds(&b[0], [[25.4, -10.0, -10.0], [35.4, 0.0, 0.0]]);
 }
+
+/// Nothing says where the part is: it must not be taken to be at its own zero.
+#[test]
+fn a_part_without_a_place_is_refused() {
+    let u = Uses {
+        own: AT_ZERO,
+        places: &[AT_ZERO],
+        flip: false,
+        inch: false,
+        placed: false,
+    };
+    let refused = |text: &str, why: &str| {
+        let b = map_bodies(&parse(text.as_bytes()).unwrap());
+        assert_eq!(b.len(), 1);
+        assert!(b[0].body.faces.is_empty(), "{why}");
+        let l = &b[0].body.lost[0];
+        assert_eq!((l.kind, l.number), (LostKind::Body, b[0].id));
+        assert!(l.why.contains(why), "{}", l.why);
+    };
+    refused(&assembly(u), "does not say where");
+    // An operator that is not read, and axes that are none.
+    let good = assembly(Uses { placed: true, ..u });
+    let other = good.replace("ITEM_DEFINED_TRANSFORMATION('',''", "OTHER_OPERATOR('',''");
+    refused(&other, "OTHER_OPERATOR is not supported");
+    let (from, to) = good
+        .split_once("ITEM_DEFINED_TRANSFORMATION('','',#")
+        .unwrap();
+    let to = to.split_once(',').unwrap().1;
+    let bad = format!("{from}ITEM_DEFINED_TRANSFORMATION('','',#1,{to}");
+    refused(&bad, "expected AXIS2_PLACEMENT_3D");
+}
+
+/// Lines that put the part of [`cube_step`] into other spaces by mapping, each
+/// `(space, in, x, y, z)`: the space is there once in the other, moved.
+fn mapped(uses: &[(u64, u64, [f64; 3])]) -> String {
+    let mut s = cube_step(10.0);
+    let solid = s.next;
+    let zero = s.placement(AT_ZERO[0], AT_ZERO[1], AT_ZERO[2]);
+    let mut items: BTreeMap<u64, Vec<String>> = BTreeMap::new();
+    for &(part, whole, o) in uses {
+        let to = s.placement(o, AT_ZERO[1], AT_ZERO[2]);
+        let map = s.add(&format!("REPRESENTATION_MAP(#{zero},#{part})"));
+        let i = s.add(&format!("MAPPED_ITEM('',#{map},#{to})"));
+        items.entry(whole).or_default().push(format!("#{i}"));
+    }
+    for (whole, items) in items {
+        let line = format!(
+            "#{whole}=SHAPE_REPRESENTATION('',({}),#9002);\n",
+            items.join(",")
+        );
+        s.text.push_str(&line);
+    }
+    s.next = solid;
+    s.file(MM)
+}
+
+#[test]
+fn mapped_parts_of_nested_assemblies_are_there() {
+    // The pair #9500 has the part twice, and #9600 has the pair twice.
+    let text = mapped(&[
+        (9001, 9500, [0.0; 3]),
+        (9001, 9500, [20.0, 0.0, 0.0]),
+        (9500, 9600, [0.0, 0.0, 0.0]),
+        (9500, 9600, [0.0, 50.0, 1.0]),
+    ]);
+    let b = map_bodies(&parse(text.as_bytes()).unwrap());
+    let mut at: Vec<[f64; 3]> = b.iter().map(|b| bounds(&b.body)[0]).collect();
+    at.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let want = [
+        [0.0; 3],
+        [0.0, 50.0, 1.0],
+        [20.0, 0.0, 0.0],
+        [20.0, 50.0, 1.0],
+    ];
+    assert_eq!(at, want);
+    let ids: BTreeSet<u64> = b.iter().map(|b| b.id).collect();
+    assert_eq!(ids.len(), 4);
+    let names: BTreeSet<&str> = b.iter().map(|b| b.body.name.as_str()).collect();
+    assert_eq!(names.len(), 4);
+}
+
+#[test]
+fn an_assembly_in_itself_and_one_with_too_many_parts_are_refused() {
+    let circle = mapped(&[
+        (9001, 9500, [1.0, 0.0, 0.0]),
+        (9500, 9600, [1.0, 0.0, 0.0]),
+        (9600, 9500, [1.0, 0.0, 0.0]),
+    ]);
+    // Each level has the one below twice.
+    let mut uses = vec![(9001, 9500, [0.0; 3])];
+    for k in 0..40 {
+        for x in [0.0, 1.0] {
+            let x = x * f64::from(1 << (k % 20));
+            uses.push((9500 + k as u64, 9501 + k as u64, [x, k as f64, 0.0]));
+        }
+    }
+    for text in [circle, mapped(&uses)] {
+        let b = map_bodies(&parse(text.as_bytes()).unwrap());
+        assert_eq!(b.len(), 1);
+        assert!(b[0].body.faces.is_empty() && b[0].body.lost.len() == 1);
+    }
+}
+
+/// The p-curves of the file count in the surface's own frame, which turns with
+/// the part.
+#[test]
+fn a_turned_cylinder_keeps_its_own_curves() {
+    let own = cylinder_step(Some(true));
+    let mut s = cylinder_step(Some(true));
+    let solid = s.next;
+    let zero = s.placement(AT_ZERO[0], AT_ZERO[1], AT_ZERO[2]);
+    let to = s.placement([5.0, 6.0, 7.0], [0.6, 0.0, 0.8], [0.0, 1.0, 0.0]);
+    let map = s.add(&format!("REPRESENTATION_MAP(#{zero},#9001)"));
+    let item = s.add(&format!("MAPPED_ITEM('',#{map},#{to})"));
+    s.add(&format!("SHAPE_REPRESENTATION('',(#{item}),#9002)"));
+    s.next = solid;
+    let (a, b) = (map_one(&own.file(MM)), map_one(&s.file(MM)));
+    assert_eq!(check(&b.body, b.body.tol_model), vec![]);
+    // The same curves are taken from the file, and they are as near.
+    let of = |b: &MappedBody| (b.pcurves.given, b.pcurves.exact, b.pcurves.within_tol);
+    assert_eq!(of(&a), of(&b));
+    assert!(b.pcurves.given > 0 && b.pcurves.max_dev < 1e-12);
+    assert_eq!(a.pcurves_rejected, b.pcurves_rejected);
+    let f = Frame::new(
+        Point3::new(5.0, 6.0, 7.0),
+        Vec3::new(0.6, 0.0, 0.8),
+        Vec3::new(0.0, 1.0, 0.0),
+    )
+    .unwrap();
+    for (p, q) in a.body.vertices.iter().zip(&b.body.vertices) {
+        assert!(f.to_world(p.p).distance(q.p) < 1e-9);
+    }
+}

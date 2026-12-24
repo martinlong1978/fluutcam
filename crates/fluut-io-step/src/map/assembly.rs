@@ -97,6 +97,8 @@ pub(super) struct Assembly<'a> {
     /// Representation → another one of the same space, or itself.
     same: BTreeMap<u64, u64>,
     uses: BTreeMap<u64, Vec<Use>>,
+    /// The spaces that list each item.
+    spaces: BTreeMap<u64, BTreeSet<u64>>,
 }
 
 /// `REPRESENTATION_RELATIONSHIP` in any of its forms: the two representations
@@ -134,6 +136,7 @@ impl<'a> Assembly<'a> {
             reps: BTreeMap::new(),
             same: BTreeMap::new(),
             uses: BTreeMap::new(),
+            spaces: BTreeMap::new(),
         };
         a.read_reps();
         a.read_relations();
@@ -251,6 +254,12 @@ impl<'a> Assembly<'a> {
                 self.same.insert(a, b);
             }
         }
+        for (&id, rep) in &self.reps {
+            let Some(s) = self.space(id) else { continue };
+            for &i in &rep.items {
+                self.spaces.entry(i).or_default().insert(s);
+            }
+        }
         let shapes = self.shapes();
         for (id, a, b, t, of) in moved {
             let (Some(sa), Some(sb)) = (self.space(a), self.space(b)) else {
@@ -288,10 +297,8 @@ impl<'a> Assembly<'a> {
         // The first item is in the first representation, unless the lists of
         // items say that it is the other way round.
         let has = |rep: u64, item: u64| {
-            let space = self.space(rep);
-            u8::from(
-                (self.reps.iter()).any(|(&r, x)| x.items.contains(&item) && self.space(r) == space),
-            )
+            let of = self.spaces.get(&item).zip(self.space(rep));
+            u8::from(of.is_some_and(|(all, s)| all.contains(&s)))
         };
         let [a, b] = reps;
         let straight = has(a, *i) + has(b, *j) >= has(a, *j) + has(b, *i);
@@ -390,14 +397,8 @@ impl<'a> Assembly<'a> {
     /// # Errors
     /// Why one of them is not known.
     pub(super) fn places(&self, body: u64) -> Result<Vec<Place>, String> {
-        let mut spaces: Vec<u64> = (self.reps.iter())
-            .filter(|(_, r)| r.items.contains(&body))
-            .filter_map(|(&id, _)| self.space(id))
-            .collect();
-        spaces.sort_unstable();
-        spaces.dedup();
         let mut out: Vec<Place> = Vec::new();
-        for s in spaces {
+        for &s in self.spaces.get(&body).into_iter().flatten() {
             for p in self.of_space(s, &mut Vec::new())? {
                 // One use can be in the file in both ways.
                 if !out.iter().any(|o| o.same(&p)) {

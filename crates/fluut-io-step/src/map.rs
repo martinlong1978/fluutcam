@@ -127,6 +127,9 @@ pub struct OuterChange {
     pub chosen: usize,
 }
 
+/// Most bodies that the uses of parts in assemblies may give.
+const MOST_BODIES: usize = 20_000;
+
 /// Maps every body root in the file. One that cannot be read, or whose kind
 /// is not supported, comes without faces and with itself in
 /// [`BrepBody::lost`]: it is part of the model all the same. So does one whose
@@ -152,7 +155,12 @@ pub fn map_bodies(m: &RawModel) -> Vec<MappedBody> {
         }
         let u = ctx.get(&id).map_or_else(Units::default, |&c| units(m, c));
         let places = match assembly.places(id) {
-            Ok(p) => p,
+            Ok(p) if p.len() == 1 || out.len() + p.len() <= MOST_BODIES => p,
+            Ok(_) => {
+                let why = format!("the parts of its assembly are more than {MOST_BODIES} bodies");
+                out.push(MappedBody::unread(id, kind, &why));
+                continue;
+            }
             Err(why) => {
                 out.push(MappedBody {
                     units: u,
