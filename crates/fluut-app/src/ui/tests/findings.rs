@@ -9,7 +9,7 @@ use super::*;
 
 /// A copy of the project `id` with `edits` made in its file, simulated in
 /// the window, on the Simulate stage.
-fn simulated(id: &str, name: &str, edits: &[(&str, &str)]) -> Harness<'static, State> {
+pub(super) fn simulated(id: &str, name: &str, edits: &[(&str, &str)]) -> Harness<'static, State> {
     let file = copy_of(id, name);
     let mut text = std::fs::read_to_string(&file).unwrap();
     for (from, to) in edits {

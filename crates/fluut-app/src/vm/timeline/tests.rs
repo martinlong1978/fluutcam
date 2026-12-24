@@ -329,8 +329,8 @@ fn scrubbing_into_another_simulated_setup_shows_that_setup() {
     assert_eq!(cx.playback.duration, s.sims["s2"].duration);
 }
 
-/// On the other tabs, and where nothing is simulated, scrubbing selects
-/// the toolpath under the playhead, and the playhead stays there.
+/// Where nothing is simulated, scrubbing selects the toolpath under the
+/// playhead, on whichever stage, and the playhead stays there.
 #[test]
 fn scrubbing_elsewhere_selects_the_toolpath() {
     let j = calculated("flipside");
@@ -348,6 +348,7 @@ fn scrubbing_elsewhere_selects_the_toolpath() {
             t: p.clips[2].end / 2.0,
         };
         cx.to(&p, &s, spot);
+        assert_eq!(cx.stage, stage);
         assert_eq!(cx.selection, Selection::Toolpath("t3".into()));
         assert_eq!(cx.playhead(&p, &s), Some(spot));
         assert_eq!(cx.playback, Playback::default());
@@ -363,10 +364,10 @@ fn scrubbing_elsewhere_selects_the_toolpath() {
     }
 }
 
-/// On the other tabs a simulated Setup's playhead moves too, so that the
-/// two never differ.
+/// Into a simulated Setup, scrubbing from another stage opens the Simulate
+/// stage, where the result shows (#214). The selection stays.
 #[test]
-fn scrubbing_elsewhere_with_a_simulation_moves_both() {
+fn scrubbing_a_simulation_opens_simulate() {
     let mut j = calculated("block");
     j.simulate("s1");
     j.wait();
@@ -374,12 +375,13 @@ fn scrubbing_elsewhere_with_a_simulation_moves_both() {
     let p = program(&j);
     let mut cx = Scrub {
         stage: Stage::Toolpaths,
-        selection: Selection::Setup("s1".into()),
+        selection: Selection::Toolpath("t2".into()),
         playback: Playback::default(),
         at: None,
     };
     let t = p.clips[1].start + 1.0;
     cx.to(&p, &s, Spot { clip: 1, t });
+    assert_eq!(cx.stage, Stage::Simulate);
     assert_eq!(cx.selection, Selection::Toolpath("t2".into()));
     assert_eq!(cx.playback.t, t);
     assert_eq!(cx.playhead(&p, &s), Some(Spot { clip: 1, t }));

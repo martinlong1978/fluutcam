@@ -158,7 +158,7 @@ The `block` part is 80 by 60 by 20 mm, with a pocket 8 mm deep and a 10 mm squar
 
 ### UAT-MDL-15 A section cuts the simulated stock
 
-- **Preconditions:** `block.fluut` open, calculated and simulated, with **Show stock** ticked on the Simulation tab.
+- **Preconditions:** `block.fluut` open, calculated and simulated, the **Simulate** stage open, with **Show stock** ticked on the Simulation tab.
 - **Steps:**
   1. Turn on Section view and click **X**. Look from the front, a little above.
   2. Drag the **Offset** slider across the stock.
