@@ -22,10 +22,13 @@ use crate::leads::{ALLOW, drop_spacing};
 use crate::path2::{seg_closest, seg_tangent, unit};
 use crate::region::{Seg2, seg_distance};
 use crate::strategy::places;
-use fluut_geom::{Point2, Point3, Vec2};
+use fluut_geom::{Point2, Point3, UnitVec3, Vec2};
 use fluut_model::Diagnostic;
 use fluut_model::resolve::control_lead_min;
-use fluut_path::{CompSide, Motion, Pass, Segment};
+use fluut_path::{
+    AxisPos, CompSide, FeedRef, Motion, MotionInfo, Pass, PassKind, PathError, Segment,
+    ToolpathResult,
+};
 use std::f64::consts::PI;
 
 /// The most places that the message lists.
@@ -94,7 +97,17 @@ struct Beside<'a> {
     step: f64,
 }
 
-impl Beside<'_> {
+impl<'a> Beside<'a> {
+    fn new(all: &'a [Seg2], m: &'a Moves, side: CompSide, r: f64, tol: f64) -> Beside<'a> {
+        Beside {
+            all,
+            m,
+            r: if side == CompSide::Left { r } else { -r },
+            allow: ALLOW * tol,
+            step: drop_spacing(r, tol),
+        }
+    }
+
     fn normal(&self, s: &Seg2, t: f64) -> Vec2 {
         let d = seg_tangent(s, t);
         Vec2::new(-d.y(), d.x()) * self.r.signum()
@@ -269,11 +282,102 @@ fn flat(s: &Segment, out: &mut Vec<Seg2>) {
 }
 
 /// The moves of one pass with its leads, between G41 or G42 and G40.
-#[derive(Clone, PartialEq, Default)]
+#[derive(Clone, Default)]
 struct Run {
     segs: Vec<Seg2>,
+    /// The higher end of each move.
+    z: Vec<f64>,
     /// Where the moves that are not leads begin and end.
     cut: [usize; 2],
+}
+
+/// The passes that the control moves aside, each with the side.
+fn runs(passes: &[Pass]) -> Vec<(CompSide, Run)> {
+    let mut out: Vec<(CompSide, Run)> = Vec::new();
+    let mut side = None;
+    for p in passes {
+        for s in &p.segments {
+            let m = s.motion().map(|m| m.motion);
+            let now = match m {
+                Some(Motion::LeadIn | Motion::Cut | Motion::LeadOut) => p.comp,
+                _ => None,
+            };
+            if let Some(c) = now {
+                if now != side {
+                    out.push((c, Run::default()));
+                }
+                let run = &mut out.last_mut().expect("just pushed").1;
+                flat(s, &mut run.segs);
+                let ends = s.start().into_iter().chain(s.end());
+                let z = ends.map(|e| e.xyz.z()).fold(f64::NEG_INFINITY, f64::max);
+                run.z.resize(run.segs.len(), z);
+                match m {
+                    Some(Motion::LeadIn) => run.cut = [run.segs.len(); 2],
+                    Some(Motion::Cut) => run.cut[1] = run.segs.len(),
+                    _ => {}
+                }
+            }
+            side = now;
+        }
+    }
+    out.retain(|(_, r)| r.cut[0] < r.cut[1]);
+    out
+}
+
+/// What the tool of radius `r` cuts for sure where the control moves it to
+/// the side of the cuts of `result` (#193), for the stock that is left: the
+/// cuts, moved aside, without the ends that inside corners take. The leads,
+/// the plunges and the way round outside corners are left out, so what they
+/// cut counts as there. A cut that slopes counts at its higher end.
+pub fn surely_cut(result: &ToolpathResult, r: f64, tol: f64) -> Result<ToolpathResult, PathError> {
+    let rapid = MotionInfo::new(Motion::Rapid, FeedRef::Rapid, tol as f32);
+    let cut = MotionInfo::new(Motion::Cut, FeedRef::Cut, tol as f32);
+    let mut segments: Vec<Segment> = Vec::new();
+    for (side, run) in runs(result.passes()) {
+        let m = Moves::new(Vec::new());
+        let b = Beside::new(&run.segs, &m, side, r, tol);
+        for k in run.cut[0]..run.cut[1] {
+            let Ok([lo, hi]) = b.left(k) else { continue };
+            let s = &run.segs[k];
+            let at = |t: f64| {
+                let q = b.tool(s, t, r);
+                AxisPos::xyz(Point3::new(q.x(), q.y(), run.z[k]))
+            };
+            let (from, to) = (at(lo), at(hi));
+            if from.xyz.distance(to.xyz) < 1e-6 {
+                continue;
+            }
+            if let Some(last) = segments.last().and_then(Segment::end).copied()
+                && last != from
+            {
+                segments.push(Segment::Line {
+                    a: last,
+                    b: from,
+                    m: rapid,
+                });
+            }
+            segments.push(match s.arc() {
+                None => Segment::Line {
+                    a: from,
+                    b: to,
+                    m: cut,
+                },
+                Some(g) => Segment::Arc {
+                    a: from,
+                    b: to,
+                    centre: Point3::new(g.centre.x(), g.centre.y(), run.z[k]),
+                    normal: UnitVec3::Z,
+                    sweep: g.sweep * (hi - lo),
+                    m: cut,
+                },
+            });
+        }
+    }
+    ToolpathResult::new(vec![Pass {
+        kind: PassKind::Cut,
+        segments,
+        comp: None,
+    }])
 }
 
 /// The error for `passes`, whose cuts the control moves aside by the tool
@@ -282,27 +386,16 @@ struct Run {
 pub fn check(passes: &[Pass], r: f64, tol: f64, step: &dyn Fn()) -> Option<Diagnostic> {
     let mut found: Vec<Point3> = Vec::new();
     let mut seen: Vec<(CompSide, Run)> = Vec::new();
-    let mut run = Run::default();
-    let mut z = 0.0;
-    let mut side = None;
-    let mut look = |side: Option<CompSide>, run: &mut Run, z: f64| {
-        let run = std::mem::take(run);
-        let Some(side) = side else { return };
+    for (side, run) in runs(passes) {
         // The levels of a contour are the same way.
-        if run.cut[0] == run.cut[1] || seen.iter().any(|s| s.0 == side && s.1 == run) {
-            return;
+        let same = |o: &(CompSide, Run)| o.0 == side && o.1.cut == run.cut && o.1.segs == run.segs;
+        if seen.iter().any(same) {
+            continue;
         }
-        seen.push((side, run.clone()));
         let m = Moves::new(run.segs[run.cut[0]..run.cut[1]].to_vec());
-        let b = Beside {
-            all: &run.segs,
-            m: &m,
-            r: if side == CompSide::Left { r } else { -r },
-            allow: ALLOW * tol,
-            step: drop_spacing(r, tol),
-        };
+        let b = Beside::new(&run.segs, &m, side, r, tol);
         let mut add = |p: Point2| {
-            let p = Point3::new(p.x(), p.y(), z);
+            let p = Point3::new(p.x(), p.y(), run.z[run.cut[1] - 1]);
             if found.len() < PLACES && found.iter().all(|q| (*q - p).length() > 4.0 * r) {
                 found.push(p);
             }
@@ -329,30 +422,8 @@ pub fn check(passes: &[Pass], r: f64, tol: f64, step: &dyn Fn()) -> Option<Diagn
                 add(p);
             }
         }
-    };
-    for p in passes {
-        for s in &p.segments {
-            let m = s.motion().map(|m| m.motion);
-            let now = match m {
-                Some(Motion::LeadIn | Motion::Cut | Motion::LeadOut) => p.comp,
-                _ => None,
-            };
-            if now != side {
-                look(side, &mut run, z);
-                side = now;
-            }
-            if now.is_some() {
-                flat(s, &mut run.segs);
-                match m {
-                    Some(Motion::LeadIn) => run.cut = [run.segs.len(); 2],
-                    Some(Motion::Cut) => run.cut[1] = run.segs.len(),
-                    _ => {}
-                }
-                z = s.end().map_or(z, |e| e.xyz.z());
-            }
-        }
+        seen.push((side, run));
     }
-    look(side, &mut run, z);
     (!found.is_empty()).then(|| {
         Diagnostic::error(
             "cam.contour_2d.compensation.fit",

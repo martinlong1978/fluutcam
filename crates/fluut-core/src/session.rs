@@ -2629,6 +2629,15 @@ fn update_stock(
     let p = resolve(&t.params, tool, rs.material.as_deref());
     let tol = p.passes.machining_tolerance.max(1e-4);
     stock.shaped_to(tol);
+    // The control has the tool beside the path, not on it.
+    let aside =
+        crate::sim::control_radius(t, tool).map(|r| fluut_cam::control::surely_cut(result, r, tol));
+    let result = match &aside {
+        None => result,
+        Some(Ok(r)) => r,
+        // Nothing counts as cut then.
+        Some(Err(_)) => return,
+    };
     if t.kind().updates_layers() {
         stock.apply(result, Sweep::of(tool), tol);
     }
