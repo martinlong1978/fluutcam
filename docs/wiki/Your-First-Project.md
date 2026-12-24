@@ -80,7 +80,7 @@ Open the **Post** stage. The list starts at your machine's post, `fluut/gcode (t
 
 ## 8. Post the G-code
 
-Click **Post**. A save dialog opens with the name `my-part.nc` in the project folder; confirm it or change it. If a toolpath is out of date, FluutCAM calculates it first. When it ends the status bar says "Wrote my-part.nc".
+Click **Post**. A save dialog opens with the name `my-part.nc` in the project folder; confirm it or change it. If a toolpath is out of date, FluutCAM calculates it first. If the Setup is not simulated, or was changed since, a window says so before the save dialog: click **Simulate** there, or **Post anyway…** ([Check before you run this program](Post-G-code#check-before-you-run-this-program)). When it ends the status bar says "Wrote my-part.nc".
 
 ![G-code written](images/posted.png)
 
