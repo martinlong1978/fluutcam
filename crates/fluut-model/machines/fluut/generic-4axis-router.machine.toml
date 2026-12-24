@@ -2,7 +2,7 @@
 # machines with a rotary axis (spec 02 §2.3).
 format  = "fluut.machine/1"
 id      = "fluut/generic-4axis-router"
-version = "1.1"
+version = "1.0"
 name    = "Generic router with rotary axis"
 post    = "fluut/linuxcnc-4x@1"
 # Set this to true on your own machine if you home it before each program: a

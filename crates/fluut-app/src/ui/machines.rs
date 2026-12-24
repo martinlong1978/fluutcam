@@ -319,6 +319,10 @@ fn form(
                 errors,
             );
         }
+        // A tool changer finds its slots only on a homed machine.
+        let forced = e.form.changer == ChangerKind::Atc;
+        let on = e.form.is_homed();
+        check(ui, e, Field::Homed, on, !e.read_only() && !forced);
     });
 
     heading(ui, "machines-group-spindle");
@@ -375,6 +379,7 @@ fn check(ui: &mut egui::Ui, e: &mut MachineEditor, field: Field, on: bool, enabl
     if r.changed() {
         e.edit(field, |f| match field {
             Field::Reprobe => f.reprobe_z = v,
+            Field::Homed => f.homed = v,
             Field::ParkAtEnd => f.park_at_end = v,
             _ => {}
         });
@@ -459,8 +464,8 @@ fn plate_rows(
 }
 
 /// Under the Tool changer grid: a style the post cannot write, why the
-/// re-probe is locked, a touch plate the post cannot probe, and the post's
-/// M6 note.
+/// re-probe is locked, a touch plate the post cannot probe, what a machine
+/// that is not homed cannot do, and the post's M6 note.
 fn tool_change_notes(ui: &mut egui::Ui, e: &MachineEditor, posts: &[PostChoice]) {
     let choices = e.form.style_choices(posts);
     if let Some(p) = e.form.style_problem(posts) {
@@ -472,6 +477,19 @@ fn tool_change_notes(ui: &mut egui::Ui, e: &MachineEditor, posts: &[PostChoice])
     if e.form.uses_plate(choices.length_offset) && !choices.probe {
         let text = tr_args("machines-plate-no-probe", &[("post", &e.form.post)]);
         wrapped(ui, RichText::new(text).color(c(brand::AMBER)));
+    }
+    if !e.form.is_homed() {
+        // What the program cannot do without machine coordinates (#172).
+        let mut notes = Vec::new();
+        if e.form.uses_plate(choices.length_offset) && choices.probe {
+            notes.push("machines-plate-not-homed");
+        }
+        if e.form.park_at_end || e.form.style == ToolChangeStyle::Pause {
+            notes.push("machines-park-not-homed");
+        }
+        for n in notes {
+            wrapped(ui, RichText::new(tr(n)).color(c(brand::AMBER)));
+        }
     }
     if e.form.style.is_m6() && !choices.m6_note.is_empty() {
         wrapped(ui, RichText::new(data(&choices.m6_note)).weak());

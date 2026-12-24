@@ -734,6 +734,7 @@ fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
     );
     e.form.plate[3] = "50".into();
     e.edit(Field::ParkAtEnd, |f| f.park_at_end = true);
+    e.edit(Field::Homed, |f| f.homed = true);
     e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     for want in [
@@ -743,6 +744,7 @@ fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
         "probe_feed = 50",
         "max_depth = 40",
         "at_end = true",
+        "homed = true",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }
@@ -757,6 +759,7 @@ fn the_touch_plate_is_needed_only_when_chosen_and_is_saved() {
     assert_eq!(again.form.z_probe, ZProbe::TouchPlate);
     assert_eq!(again.form.plate[1], "-20");
     assert!(again.form.park_at_end);
+    assert!(again.form.homed && again.form.is_homed());
     // In inches the plate is shown and read in inches.
     let inch = MachineEditor::open(
         row(&rows, "shop/router-4x"),
