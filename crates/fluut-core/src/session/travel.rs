@@ -379,7 +379,7 @@ impl Session {
                 }
                 let l = LETTERS[i];
                 let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-                let check = if hi - lo > max - min + SLACK {
+                let mut check = if hi - lo > max - min + SLACK {
                     "that is more than the travel, so it runs only if the work zero is set again \
                      between these Setups"
                         .to_owned()
@@ -393,13 +393,13 @@ impl Session {
                         if i == 2 { ", for each tool" } else { "" },
                     )
                 };
-                let axis = if on_axis {
+                if on_axis {
+                    check.push_str(
                     ". In a rotary or indexed Setup the work zero is on the rotary axis: measure \
                      where the axis stands and enter it in the machine definition (field Centre), \
-                     and FluutCAM compares it with the travel itself"
-                } else {
-                    ""
-                };
+                     and FluutCAM compares it with the travel itself",
+                    );
+                }
                 out.push((
                     first.to_owned(),
                     Diagnostic::warning(
@@ -407,7 +407,7 @@ impl Session {
                         format!(
                             "work offset {offset} (Setup {}): {l} goes from {lo:.3} to {hi:.3}, \
                              {:.3} mm of the {:.3} mm of {l} travel of machine `{name}`, and \
-                             FluutCAM does not know where the work zero is; {check}{axis}",
+                             FluutCAM does not know where the work zero is; {check}",
                             names.join(", "),
                             hi - lo,
                             max - min,
