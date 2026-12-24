@@ -251,8 +251,7 @@ impl SetupFrame {
                     .at("stock")
                 };
                 let sb = stock_body.ok_or_else(missing)?;
-                let moved = SetupGeometry::transformed(&[sb], &align)
-                    .map_err(|e| Diagnostic::error("setup.geometry.transform", e))?;
+                let moved = whole_stock(s, sb, &align)?;
                 let b = moved.bounds(BOUNDS_CHORD);
                 if b.is_empty() {
                     return Err(missing());
@@ -463,7 +462,30 @@ fn aligned_stock_body(
     align: &Affine,
 ) -> Result<SetupGeometry, Diagnostic> {
     let sb = stock_body.ok_or_else(|| missing_stock_body(s, body))?;
-    SetupGeometry::transformed(&[sb], align)
+    whole_stock(s, sb, align)
+}
+
+/// The stock body moved by the alignment. How big the stock is comes from its
+/// faces, so it must have them all: a rapid move would go through the stock
+/// where a face is missing (#189).
+fn whole_stock(
+    s: &ResolvedSetup,
+    body: SetupBody,
+    align: &Affine,
+) -> Result<SetupGeometry, Diagnostic> {
+    let g = SetupGeometry { bodies: vec![body] };
+    fluut_cam::blind::check(&g).map_err(|b| {
+        Diagnostic::error(
+            "setup.stock.body_incomplete",
+            format!(
+                "Setup `{}`: the size of the stock is not known, because of its body (places in \
+                 the frame of the model): {b}. Repair the model or choose another stock",
+                s.id
+            ),
+        )
+        .at("stock")
+    })?;
+    SetupGeometry::transformed(&g.bodies, align)
         .map_err(|e| Diagnostic::error("setup.geometry.transform", e))
 }
 

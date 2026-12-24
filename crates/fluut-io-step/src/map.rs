@@ -7,7 +7,7 @@
 //! assemblies and placements (D04 §4) are not handled yet.
 
 use crate::parse::{Param, RawEntity, RawModel};
-use crate::schema::{BODY_KINDS, UNREAD_BODY_KINDS, Units, part, parts, units};
+use crate::schema::{BODY_KINDS, BOUNDED_SURFACES, UNREAD_BODY_KINDS, Units, part, parts, units};
 use fluut_geom::{
     BSplineCurve2, BSplineCurve3, BSplineSurface, Curve2, Curve3, Frame, Interval, Point2, Point3,
     Surface, Tol, UnitVec3, Vec2, Vec3,
@@ -55,6 +55,34 @@ pub struct MappedBody {
     /// `ADVANCED_FACE` or `EDGE_CURVE` names carried by more than one
     /// entity of the body; they are left out of `body.names`.
     pub repeated_names: Vec<String>,
+}
+
+impl MappedBody {
+    /// A body that a file has only in a form that cannot be read: the note of
+    /// it, and nothing else.
+    pub fn unread(number: u64, kind: &str, why: &str) -> MappedBody {
+        MappedBody {
+            id: number,
+            kind: kind.to_owned(),
+            body: BrepBody {
+                tol_model: 1e-6,
+                lost: vec![Lost {
+                    kind: LostKind::Body,
+                    number,
+                    at: None,
+                    why: why.to_owned(),
+                }],
+                ..BrepBody::default()
+            },
+            units: Units::default(),
+            pcurves: Stats::default(),
+            pcurves_rejected: 0,
+            outer: OuterStats::default(),
+            face_ids: Vec::new(),
+            edge_ids: Vec::new(),
+            repeated_names: Vec::new(),
+        }
+    }
 }
 
 /// How the outer loops of faces with no `FACE_OUTER_BOUND` (allowed in
@@ -108,7 +136,7 @@ pub fn map_bodies(m: &RawModel) -> Vec<MappedBody> {
         else {
             continue;
         };
-        if is_copy(m, e, kind) {
+        if !is_shape(m, e, kind) {
             continue;
         }
         let u = ctx.get(&id).map_or_else(Units::default, |&c| units(m, c));
@@ -142,21 +170,26 @@ pub fn map_bodies(m: &RawModel) -> Vec<MappedBody> {
     out
 }
 
-/// Whether `e`, of `kind`, is a mesh of a solid or shell that is in the file
-/// as an exact one too: its last attribute then says of which.
-fn is_copy(m: &RawModel, e: &RawEntity, kind: &str) -> bool {
-    let link = match (kind, part(m, e, kind)) {
-        ("TESSELLATED_SOLID" | "TESSELLATED_SHELL", Some(p)) => p.get(2),
-        _ => None,
+/// Whether `e`, of `kind`, adds a shape to the model. Not so a mesh of a solid
+/// or shell that is in the file as an exact one too: its last attribute then
+/// says of which. Nor a set of loose curves and points, with no surface that
+/// has a border.
+fn is_shape(m: &RawModel, e: &RawEntity, kind: &str) -> bool {
+    let is_a = |p: &Param, want: &dyn Fn(&str) -> bool| {
+        let Param::Ref(r) = p else { return false };
+        m.get(*r)
+            .is_some_and(|e| parts(m, e).iter().any(|(n, _)| want(n)))
     };
-    let Some(Param::Ref(of)) = link else {
-        return false;
-    };
-    m.get(*of).is_some_and(|of| {
-        parts(m, of)
+    match (kind, part(m, e, kind)) {
+        ("TESSELLATED_SOLID" | "TESSELLATED_SHELL", Some(p)) => !p
+            .get(2)
+            .is_some_and(|of| is_a(of, &|n| BODY_KINDS.contains(&n) || n.ends_with("_SHELL"))),
+        ("GEOMETRIC_SET", Some([_, Param::List(items)])) => items
             .iter()
-            .any(|(n, _)| BODY_KINDS.contains(n) || n.ends_with("_SHELL"))
-    })
+            .any(|i| is_a(i, &|n| BOUNDED_SURFACES.contains(&n))),
+        ("GEOMETRIC_SET", _) => false,
+        _ => true,
+    }
 }
 
 /// Body root → representation context, from every representation that

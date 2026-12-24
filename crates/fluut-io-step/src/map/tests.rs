@@ -619,3 +619,40 @@ fn a_file_without_names_gives_an_empty_table() {
     assert!(b.body.names.is_empty());
     assert!(b.repeated_names.is_empty());
 }
+
+/// Bodies of a kind that is not read come as a note, so that the user learns
+/// that they are missing (#189); copies and loose curves do not.
+#[test]
+fn bodies_that_are_not_read_are_noted() {
+    let with = |lines: &[&str]| {
+        let mut s = cube_step(10.0);
+        let solid = s.next;
+        for l in lines {
+            s.add(&l.replace("@", &format!("#{solid}")));
+        }
+        map_bodies(&parse(s.file(MM).as_bytes()).unwrap())
+    };
+    let surface = "RECTANGULAR_TRIMMED_SURFACE('',#1,0.,1.,0.,1.,.T.,.T.)";
+    let next = cube_step(10.0).next + 1;
+    let (set, curves) = (
+        format!("GEOMETRIC_SET('',(#{next}))"),
+        "GEOMETRIC_SET('',(#1,#2))",
+    );
+    for (lines, lost) in [
+        (&["CSG_SOLID('',#1)"][..], 1),
+        (&["TESSELLATED_SHELL('',(#1),$)"], 1),
+        (&["TESSELLATED_SHELL('',(#1),@)"], 0),
+        (&[surface, set.as_str()], 1),
+        (&[curves], 0),
+    ] {
+        let b = with(lines);
+        assert_eq!(b.len(), 1 + lost, "{lines:?}");
+        assert!(b[0].body.lost.is_empty());
+        for b in &b[1..] {
+            assert!(b.body.faces.is_empty());
+            assert_eq!(b.body.lost.len(), 1);
+            assert_eq!(b.body.lost[0].kind, LostKind::Body);
+            assert_eq!(b.body.lost[0].number, b.id);
+        }
+    }
+}

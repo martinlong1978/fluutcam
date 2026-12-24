@@ -279,3 +279,135 @@ fn a_body_or_a_face_that_is_left_out_stops_nothing() {
     // The simulation has no such choice.
     sim_error(&mut s);
 }
+
+/// How big the stock is comes from the faces of its body.
+#[test]
+fn a_stock_body_that_is_not_whole_is_refused() {
+    let end = "ENDSEC;\nEND-ISO";
+    // The same solid again, as the stock. The face is lost from both.
+    let two = format!("#9901=MANIFOLD_SOLID_BREP('stock',#493);\n{end}");
+    let turned = "orientation = { rotary_axis = \"+X\", a_zero_toward = \"+Z\" }\n\
+                  zero = { x = \"stock_left\" }\n\
+                  clearance = { kind = \"cylinder\", radius = 100 }\n";
+    let flat = "zero = { method = \"stock_top_corner\", corner = \"front_left\" }\n";
+    for (kind, more) in [
+        ("three_axis", flat),
+        ("indexed", turned),
+        ("rotary", turned),
+    ] {
+        for sound in [true, false] {
+            let mut edits = vec![(end, two.as_str())];
+            edits.extend((!sound).then_some(FACE));
+            let d = dir("stock");
+            std::fs::write(d.join("part.step"), edited(&edits)).unwrap();
+            let text = format!(
+                "format = \"fluut.project/1\"\nmachine = \"fluut/generic-4axis-router@1\"\n\
+                 [[geometry]]\nid = \"g1\"\npath = \"part.step\"\nkind = \"step\"\n\
+                 [[setup]]\nid = \"s1\"\nkind = \"{kind}\"\n\
+                 geometry = {{ bodies = [\"b-494\"] }}\n\
+                 stock = {{ kind = \"body\", body = \"b-9901\" }}\n{more}"
+            );
+            std::fs::write(d.join("p.fluut"), text).unwrap();
+            let s = Session::open(&d.join("p.fluut"), &[]).unwrap();
+            let r = resolve_setup(&s.project, "s1").unwrap();
+            match SetupFrame::new(&r, s.store.bodies().cloned().collect()) {
+                Ok(_) => assert!(sound, "{kind}"),
+                Err(e) => {
+                    assert!(!sound, "{kind}: {e:?}");
+                    assert_eq!(e.code, "setup.stock.body_incomplete", "{kind}");
+                    assert!(e.message.contains("`f-9901.lost-492`"), "{}", e.message);
+                }
+            }
+        }
+    }
+}
+
+/// A closed box as ASCII STL, twelve triangles, without the last word.
+fn stl_box() -> Vec<String> {
+    let p = |i: usize| {
+        let c = |k: usize, v: f64| if i >> k & 1 == 1 { v } else { 0.0 };
+        format!("vertex {} {} {}\n", c(0, 30.0), c(1, 20.0), c(2, 10.0))
+    };
+    [
+        [0, 2, 3],
+        [0, 3, 1],
+        [4, 5, 7],
+        [4, 7, 6],
+        [0, 1, 5],
+        [0, 5, 4],
+        [2, 6, 7],
+        [2, 7, 3],
+        [0, 4, 6],
+        [0, 6, 2],
+        [1, 3, 7],
+        [1, 7, 5],
+    ]
+    .iter()
+    .map(|t: &[usize; 3]| {
+        let v: String = t.iter().map(|&i| p(i)).collect();
+        format!("facet normal 0 0 0\nouter loop\n{v}endloop\nendfacet\n")
+    })
+    .collect()
+}
+
+/// A project with the mesh `text` and one finishing toolpath over it.
+fn mesh(name: &str, text: &str) -> Session {
+    let d = dir(name);
+    std::fs::write(d.join("part.stl"), text).unwrap();
+    let mut s = Session::new_project(
+        &d.join("p.fluut"),
+        DisplayUnit::Mm,
+        fluut_core::ops::MACHINE_THREE_AXIS,
+    )
+    .unwrap();
+    s.import_model(&d.join("part.stl")).unwrap();
+    s.add_setup(SetupKind::ThreeAxis, None, "Top").unwrap();
+    s.add_toolpath("s1", ToolpathTypeId::Parallel, "Finish")
+        .unwrap();
+    s
+}
+
+/// Triangles that the importer drops leave a hole in a mesh, but for those
+/// too small to matter.
+#[test]
+fn lost_triangles_stop_every_toolpath() {
+    let all = stl_box();
+    let solid = |t: &[String], end: &str| format!("solid t\n{}{end}", t.concat());
+    let end = "endsolid t\n";
+    let runs = |name: &str, text: &str| {
+        let mut s = mesh(name, text);
+        let r = s.calculate(&Targets::All);
+        assert!(r[0].stats.is_some(), "{name}: {:?}", r[0].diagnostics);
+    };
+    runs("mesh", &solid(&all, end));
+
+    // One triangle of the top with a corner that is no number.
+    let mut bad = all.clone();
+    bad[2] = bad[2].replacen("vertex 30 0 10", "vertex nan 0 10", 1);
+    assert_ne!(bad, all);
+    let mut s = mesh("mesh-nan", &solid(&bad, end));
+    let rep = s.calculate(&Targets::All);
+    assert_stopped("nan", &rep, &["`b-1`", "triangles from number 3 on"]);
+    let msg = &rep[0]
+        .diagnostics
+        .iter()
+        .find(|d| d.is_error())
+        .unwrap()
+        .message;
+    place(msg);
+    let r = {
+        s.project.toolpath_mut("t1").unwrap().enabled = Some(false);
+        s.simulate("s1", &coarse(), &Quiet).unwrap()
+    };
+    assert!(r.diagnostics.iter().any(|d| d.code == LOST_SIM));
+
+    // A file that was cut off between two triangles.
+    let mut s = mesh("mesh-cut", &solid(&all[..10], ""));
+    assert_stopped("cut off", &s.calculate(&Targets::All), &["`b-1`"]);
+
+    // Nothing is missing where the rest is closed.
+    let mut more = all.clone();
+    more.push(bad[2].clone());
+    runs("mesh-more", &solid(&more, end));
+    runs("mesh-no-end", &solid(&all, ""));
+}

@@ -208,6 +208,8 @@ fn read_in(bytes: &[u8], opts: &Options, w: &mut Vec<Finding>) -> Res<Exchange> 
         }
     }
     let mut steps: Vec<(u32, &str)> = Vec::new();
+    // Bodies in a form that is not read: fine beside the same one as STEP.
+    let mut others: BTreeMap<u32, &str> = BTreeMap::new();
     let (mut faces, mut params, mut meta) = (None, None, None);
     for (path, _) in &listed {
         match PartKind::of(path) {
@@ -215,7 +217,10 @@ fn read_in(bytes: &[u8], opts: &Options, w: &mut Vec<Finding>) -> Res<Exchange> 
             PartKind::Faces => faces = Some(path.as_str()),
             PartKind::Params => params = Some(path.as_str()),
             PartKind::Meta => meta = Some(path.as_str()),
-            PartKind::Record(_) | PartKind::Mesh(_) | PartKind::Board => {}
+            PartKind::Record(n) | PartKind::Mesh(n) => {
+                others.entry(n).or_insert(path);
+            }
+            PartKind::Board => {}
             PartKind::Manifest | PartKind::Unknown => w.push(Finding::warning(
                 "import.craftx.part.unknown",
                 format!("part `{path}` is not one FluutCAM knows; it is skipped"),
@@ -278,6 +283,7 @@ fn read_in(bytes: &[u8], opts: &Options, w: &mut Vec<Finding>) -> Res<Exchange> 
         }
     };
     let mut bodies = Vec::new();
+    others.retain(|n, _| !steps.iter().any(|s| s.0 == *n));
     for (n, path) in steps {
         let data = part(path)?;
         let m = fluut_io_step::parse(&data).map_err(|e| {
@@ -315,6 +321,17 @@ fn read_in(bytes: &[u8], opts: &Options, w: &mut Vec<Finding>) -> Res<Exchange> 
             derive_names(b);
         }
         bodies.extend(mapped.into_iter().map(|step| Body { index: n, step }));
+    }
+    for (n, path) in others {
+        let why = format!("it is only in part `{path}`, which FluutCAM does not read");
+        w.push(Finding::warning(
+            "import.craftx.body.skipped",
+            format!("body {n}: {why}"),
+        ));
+        bodies.push(Body {
+            index: n,
+            step: MappedBody::unread(u64::from(n), "", &why),
+        });
     }
     if bodies.iter().all(|b: &Body| b.step.body.faces.is_empty()) {
         return Err(Finding::error(
