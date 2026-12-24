@@ -22,8 +22,9 @@ use fluut_path::Motion;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use support::audit::{Cloud, Columns, Report, Shape, follow, loads};
-use support::cam::{Stock, codes, tool, tp};
+use support::cam::{Stock, codes, load, tool, tp};
 use support::parts::{Known, Rng, Wall, bodies, mesh_blocks, plate, round, sign, terrain};
+use support::step::{Profile, Writer};
 
 fn var(n: &str) -> Option<u64> {
     std::env::var(n).ok().map(|v| v.parse().unwrap())
@@ -1067,8 +1068,86 @@ fn loads_of(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
     f.end(name);
 }
 
+/// A block with a closed pocket of 40 x 30 mm, 12 mm deep: the 3D and the 2D
+/// optimised load clear it to its middle, whatever way the tool goes in, and
+/// meet no more stock at once than their step down.
 #[test]
-#[ignore = "not finished"]
+#[ignore = "#202"]
+fn optimised_load_clears_the_middle_of_a_closed_pocket() {
+    let (outer, hole) = (
+        Profile::rect(0.0, 0.0, 60.0, 50.0),
+        Profile::rect(10.0, 10.0, 50.0, 40.0),
+    );
+    let mut w = Writer::new([0.0; 3]);
+    w.walls(&outer, 0.0, 20.0, true);
+    w.cap(&outer, &[], 0.0, false);
+    w.cap(&outer, std::slice::from_ref(&hole), 20.0, true);
+    w.walls(&hole, 8.0, 20.0, false);
+    w.cap(&hole, &[], 8.0, true);
+    let mut geometry = load(&w.finish("pocket"));
+    geometry.bodies[0].id = "b-1".into();
+    let stock = Stock::new([0.0; 3], [60.0, 50.0, 20.0]).model(0.0, 20.0);
+    let mut bad = Vec::new();
+    let whole = LayeredStock::planar(&stock.aabb());
+    for (kind, rest) in [
+        ("optimised_load_3d", false),
+        ("optimised_load_2d", false),
+        ("optimised_load_2d", true),
+    ] {
+        for ramp in ["helix", "plunge"] {
+            for lead in ["none", "arc"] {
+                let drive = match (kind, rest) {
+                    ("optimised_load_3d", _) => "",
+                    (_, false) => "[geometry]\ndrive_faces = [{ face = \"f-1.10\" }]\n",
+                    _ => {
+                        "[geometry]\ndrive_faces = [{ face = \"f-1.10\" }]\n\
+                         rest_from = \"previous\"\n"
+                    }
+                };
+                let groups = format!(
+                    "{drive}[passes]\nstep_down = 3.0\noptimal_load = 1.5\n[linking]\n\
+                     lead_in = {{ kind = \"{lead}\", radius = 2.0, length = 3.0 }}\n\
+                     ramp = {{ kind = \"{ramp}\", angle_deg = 3.0, radius = 2.0 }}\n"
+                );
+                let t = Try {
+                    what: format!("{kind} rest {rest}, {ramp}, lead {lead}"),
+                    tp: tp(kind, "f6", &groups),
+                    tool: tool("f6"),
+                    keep: Shape::of(&tool("f6")),
+                    own: None,
+                    tol: 0.01,
+                };
+                let r = calc(&geometry, &t, stock, rest.then_some(&whole))
+                    .unwrap_or_else(|e| panic!("{e:?}"));
+                let mut left = Columns::block(stock.min, stock.max, 0.5);
+                let met = loads(&r, &t.keep, &mut left, 3.1)
+                    .into_iter()
+                    .map(|(w, _)| w.deep)
+                    .fold(0.0, f64::max);
+                let (mut standing, mut all) = (0, 0);
+                for k in 0..left.top.len() {
+                    let c = left.at(k);
+                    if (11.0..49.0).contains(&c[0]) && (11.0..39.0).contains(&c[1]) {
+                        all += 1;
+                        standing += i32::from(left.top[k] > 19.9);
+                    }
+                }
+                let part = f64::from(standing) / f64::from(all);
+                if part > 0.01 || met > 3.1 {
+                    bad.push(format!(
+                        "{}: {:.0} % of the pocket still stands, {met:.2} mm met at once, told {:?}",
+                        t.what,
+                        100.0 * part,
+                        codes(&r)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+#[test]
 fn loads_on_plates() {
     loads_of("loads on plates", 1, |r| plate(r, 1.0));
 }

@@ -340,12 +340,12 @@ fn turned(job: &Job, moves: &[Move], told: &[Vec<String>], f: &mut Found, stock:
 
 fn run_all(
     name: &str,
-    cases: u64,
+    seed: u64,
     of: impl Fn(&mut Rng, u64) -> Job + Sync,
     check: impl Fn(&Job, &[Move], &[Vec<String>], &mut Found) + Sync,
 ) {
-    let cases = var("AUDIT_CASES").unwrap_or(cases);
-    let seed = var("AUDIT_SEED").unwrap_or(1);
+    let cases = var("AUDIT_CASES").unwrap_or(1);
+    let seed = var("AUDIT_SEED").unwrap_or(seed);
     let only = std::env::var("AUDIT_ONLY").unwrap_or_default();
     let show = std::env::var("AUDIT_SHOW").is_ok();
     let all: Vec<Found> = (seed..seed + cases)
@@ -397,7 +397,7 @@ fn run_all(
 
 #[test]
 fn fixtures_of_three_axis_setups() {
-    run_all("clamps and vises", 1, project::three_axis, against_fixtures);
+    run_all("clamps and vises", 5, project::three_axis, against_fixtures);
 }
 
 #[test]
@@ -407,17 +407,17 @@ fn fixtures_of_indexed_setups() {
 
 #[test]
 fn fixtures_of_rotary_setups() {
-    run_all("rotary", 1, project::rotary, against_fixtures);
+    run_all("rotary", 4, project::rotary, against_fixtures);
 }
 
 #[test]
 fn holder_and_shank_in_three_axis_setups() {
-    run_all("work", 1, project::work, against_work);
+    run_all("work", 5, project::work, against_work);
 }
 
 #[test]
 fn holder_and_shank_in_rotary_setups() {
-    run_all("turned work", 1, project::turned_work, against_turned_work);
+    run_all("turned work", 4, project::turned_work, against_turned_work);
 }
 
 /// The faults of one job, worst first, and what its toolpaths were told.
@@ -436,9 +436,40 @@ fn faults(
     (f.bad, told)
 }
 
+/// The measure itself: with G41 the tool is its radius of 4 mm to the left of
+/// a line along X 0, so it reaches to X -8, 1 mm into a clamp that ends at
+/// X -7. The path alone, or G42, is clear of the clamp.
+#[test]
+fn a_tool_beside_its_path_is_seen_in_a_clamp() {
+    let mut job = project::drilled(40.0);
+    job.setups[0].fixtures.push(Fix {
+        kind: "clamp",
+        body: solid::Body::Block {
+            min: [-20.0, 10.0, -5.0],
+            max: [-7.0, 30.0, 2.0],
+            turns: false,
+        },
+    });
+    let program = |comp: &str| {
+        format!(
+            "T1 M6\n(T0 beside)\nG0 Z10\nG0 X-10 Y-20\nG1 Z-2 F100\n{comp} G1 X0 Y-10\n\
+             G1 Y50\nG40 G1 X-10 Y60\nG0 Z10\n"
+        )
+    };
+    let deep = |comp: &str, told: &str| {
+        let mut f = Found::default();
+        let moves = read(&program(comp), |_| 4.0);
+        against_fixtures(&job, &moves, &[vec![told.to_owned()]], &mut f);
+        (f.contacts, f.bad.first().map(|b| (100.0 * b.0).round()))
+    };
+    assert_eq!(deep("G41", ""), (1, Some(100.0)));
+    assert_eq!(deep("G41", "cam.fixture.cut"), (1, None));
+    assert_eq!(deep("G42", ""), (0, None));
+    assert_eq!(deep("", ""), (0, None));
+}
+
 /// 20 mm deep with 12 mm out of the holder.
 #[test]
-#[ignore = "#200"]
 fn a_short_drill_does_not_push_its_holder_into_the_part() {
     let (bad, told) = faults(project::drilled(12.0), "drilled", against_work);
     if std::env::var("AUDIT_SHOW").is_ok() {
