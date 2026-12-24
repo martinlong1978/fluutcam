@@ -1072,3 +1072,55 @@ fn the_simulation_says_that_the_depth_is_expected() {
         );
     }
 }
+
+/// The tool of a contour with `control` is beside the path, and the part
+/// beside it still stands (#193). A small tool that goes down there next must
+/// not count on the big tool having been there.
+#[test]
+fn a_later_toolpath_knows_that_the_part_beside_the_path_still_stands() {
+    let mut deepest = Vec::new();
+    // On the part, 1.2 mm inside the edge, and in the slot that is cut.
+    let all = ["control", "computer"].map(|k| [(k, -1.2), (k, 3.0)]);
+    for (kind, offset) in all.concat() {
+        let name = format!("after-{kind}-{offset}");
+        let passes = "side = \"outside\"\nstart_point = [20, 0, 0]\n";
+        let s = session(&name, true, passes, &both(LEADS));
+        let file = s.dir.join("p.fluut");
+        let tools = s.dir.join("tools/shop.toml");
+        drop(s);
+        let text = std::fs::read_to_string(&tools).unwrap();
+        let small = "[[tool]]\nid = \"flat-1\"\nname = \"1 mm flat\"\nnumber = 2\n\
+                     shape = \"flat\"\ndiameter = 1\nflute_length = 8\n\
+                     shank_diameter = 3\noverall_length = 40\n[[tool.preset]]\n\
+                     material = \"MDF\"\nrpm = 18000\nfeed = 500\nplunge = 200\n\
+                     stepover = 0.4\nstep_down = 6\n";
+        std::fs::write(&tools, format!("{text}{small}")).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let next = format!(
+            "[[setup.toolpath]]\nid = \"t2\"\nname = \"Groove\"\ntype = \"trace\"\n\
+                    tool = \"shop#flat-1\"\n[setup.toolpath.geometry]\n\
+                    drive_curves = [{{ body = \"b-1\" }}]\n[setup.toolpath.heights]\n\
+                    top = {{ ref = \"stock_top\", offset = -5 }}\n\
+                    bottom = {{ ref = \"stock_top\", offset = -6 }}\n\
+                    [setup.toolpath.passes]\nside_offset = {offset}\n"
+        );
+        let text = text.replace("\"control\"", &format!("\"{kind}\""));
+        std::fs::write(&file, format!("{text}\n{next}")).unwrap();
+        let mut s = Session::open(&file, &[]).unwrap();
+        for r in s.calculate(&Targets::All) {
+            let bad: Vec<_> = r.diagnostics.iter().filter(|d| d.is_error()).collect();
+            assert!(bad.is_empty(), "{kind}: {bad:?}");
+        }
+        let r = s.result("t2").unwrap();
+        let low = r
+            .segments()
+            .filter(|s| (s.motion()).is_some_and(|m| m.motion == fluut_path::Motion::Rapid))
+            .filter_map(|s| s.end().map(|e| e.xyz.z()))
+            .fold(f64::INFINITY, f64::min);
+        deepest.push((kind, offset, low));
+    }
+    // The stock top is Z 0, and the part is as high as the stock.
+    let right = |d: &&(&str, f64, f64)| (d.1 < 0.0) == (d.2 >= 0.0);
+    let bad: Vec<_> = deepest.iter().filter(|d| !right(d)).collect();
+    assert!(bad.is_empty(), "rapids go down to {bad:?}");
+}

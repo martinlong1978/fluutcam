@@ -3,6 +3,7 @@
 //! Wire bodies: curves without faces (spec 03 §3.2.1, from
 //! `GEOMETRIC_CURVE_SET`, DXF and SVG).
 
+use crate::Lost;
 use fluut_geom::{Affine, Curve3, Interval};
 
 /// One curve of a wire body over its parameter range.
@@ -17,6 +18,9 @@ pub struct WireBody {
     pub name: String,
     pub tol_model: f64,
     pub curves: Vec<WireCurve>,
+    /// The curves that the importer could not read (#192). Without them the
+    /// body is not the drawing: an outline or an island may be missing.
+    pub lost: Vec<Lost>,
 }
 
 impl WireBody {
@@ -38,6 +42,12 @@ impl WireBody {
             name: self.name.clone(),
             tol_model: self.tol_model,
             curves,
+            lost: (self.lost.iter())
+                .map(|l| Lost {
+                    at: l.at.map(|p| a.apply_point(p)),
+                    ..l.clone()
+                })
+                .collect(),
         })
     }
 }
@@ -57,6 +67,7 @@ mod tests {
                 curve: Curve3::line(p0, UnitVec3::new(Vec3::new(1.0, 1.0, 0.0)).unwrap()),
                 range: Interval { lo: 0.0, hi: 2.0 },
             }],
+            lost: Vec::new(),
         };
         let a = Affine::scale(25.4, 25.4, 1.0);
         let t = w.transformed(&a).unwrap();

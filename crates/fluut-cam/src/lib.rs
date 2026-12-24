@@ -7,7 +7,7 @@ mod between;
 pub mod blind;
 pub mod chain;
 pub mod collision;
-mod control;
+pub mod control;
 pub mod cutter;
 pub mod drive;
 pub mod follow;

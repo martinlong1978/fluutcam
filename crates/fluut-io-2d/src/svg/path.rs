@@ -6,7 +6,7 @@
 //! Elliptical arcs become circles or ellipses (SVG 2 appendix B.2.4), not
 //! Béziers, so they reach the toolpath as arcs (D05 §4).
 
-use crate::conic::{arc, line};
+use crate::conic::{NoCurve, arc, line};
 use fluut_geom::{BSplineCurve3, Curve3, Interval, Point3, Vec3};
 use fluut_topo::WireCurve;
 use std::f64::consts::TAU;
@@ -133,6 +133,8 @@ pub(crate) struct Builder {
     start: [f64; 2],
     /// Malformed pieces skipped (degenerate Béziers count as nothing).
     pub(crate) dropped: u32,
+    /// Whether one of them had a length.
+    pub(crate) lost: bool,
     max: usize,
     pub(crate) overflow: bool,
 }
@@ -149,16 +151,26 @@ impl Builder {
             cur: [0.0; 2],
             start: [0.0; 2],
             dropped: 0,
+            lost: false,
             max,
             overflow: false,
         }
     }
 
-    fn add(&mut self, c: Option<WireCurve>) {
+    /// Where the path or shape begins, to say where it is.
+    pub(crate) fn first(&self) -> Option<Point3> {
+        let c = self.curves.first()?;
+        Some(c.curve.eval(c.range.lo))
+    }
+
+    fn add(&mut self, c: Result<WireCurve, NoCurve>) {
         match c {
-            Some(_) if self.curves.len() >= self.max => self.overflow = true,
-            Some(c) => self.curves.push(c),
-            None => self.dropped += 1,
+            Ok(_) if self.curves.len() >= self.max => self.overflow = true,
+            Ok(c) => self.curves.push(c),
+            Err(no) => {
+                self.dropped += 1;
+                self.lost |= no == NoCurve::Bad;
+            }
         }
     }
 
@@ -192,7 +204,7 @@ impl Builder {
         let mut knots = vec![0.0; d + 1];
         knots.extend(std::iter::repeat_n(1.0, d + 1));
         let c = BSplineCurve3::new(d as u8, knots, poles, None)
-            .ok()
+            .map_err(|_| NoCurve::Bad)
             .map(|b| WireCurve {
                 curve: Curve3::BSpline(Arc::new(b)),
                 range: Interval { lo: 0.0, hi: 1.0 },
@@ -405,7 +417,7 @@ fn reflect(cur: [f64; 2], last: Option<([f64; 2], bool)>, cubic: bool) -> [f64; 
 }
 
 /// A full ellipse with semi-axes along x and y, as a circle when equal.
-pub(crate) fn ellipse(cx: f64, cy: f64, rx: f64, ry: f64) -> Option<WireCurve> {
+pub(crate) fn ellipse(cx: f64, cy: f64, rx: f64, ry: f64) -> Result<WireCurve, NoCurve> {
     arc(
         Point3::new(cx, cy, 0.0),
         Vec3::new(rx, 0.0, 0.0),

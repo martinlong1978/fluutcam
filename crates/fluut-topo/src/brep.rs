@@ -62,6 +62,8 @@ pub enum LostKind {
     Body,
     /// Triangles of a mesh.
     Triangles,
+    /// A curve of a drawing (#192).
+    Curve,
 }
 
 /// A part of a body that its file has and the importer could not read
@@ -70,8 +72,8 @@ pub enum LostKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lost {
     pub kind: LostKind,
-    /// The number of the part in its file: an entity of a STEP file, or the
-    /// first of the triangles, from 1.
+    /// The number of the part in its file: an entity of a STEP file, the
+    /// first of the triangles, from 1, or a line of a drawing file.
     pub number: u64,
     /// A place on its edges, if the file gives one.
     pub at: Option<Point3>,

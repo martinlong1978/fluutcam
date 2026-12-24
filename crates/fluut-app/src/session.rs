@@ -124,6 +124,9 @@ pub struct Snapshot {
     pub machine_post: Option<String>,
     /// Load findings and Setup frame errors.
     pub warnings: Vec<Diagnostic>,
+    /// Per Setup id: what is not sure about its model
+    /// ([`Session::setup_notes`]).
+    pub setup_notes: BTreeMap<String, Vec<Diagnostic>>,
     pub status: BTreeMap<String, ToolpathStatus>,
     /// Per toolpath: validation, plus the calculation's diagnostics when its
     /// result is current.
@@ -1692,6 +1695,9 @@ impl State {
             };
             sims.insert(s.id.clone(), view);
         }
+        let setup_notes = (resolved.iter().flatten())
+            .map(|r| (r.id.clone(), self.session.setup_notes(r)))
+            .collect();
         let mut warnings = self.session.warnings.clone();
         warnings.extend(self.frame_errors.values().cloned());
         Snapshot {
@@ -1733,6 +1739,7 @@ impl State {
                 .ok()
                 .and_then(|m| m.fields.post),
             warnings,
+            setup_notes,
             status,
             diagnostics,
             stats,

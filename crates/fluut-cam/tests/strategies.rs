@@ -383,6 +383,7 @@ fn wire(pts: &[[f64; 3]]) -> SetupGeometry {
         bodies: vec![SetupBody {
             id: "b-w".into(),
             geom: BodyGeom::Wire(WireBody {
+                lost: Vec::new(),
                 name: "w".into(),
                 tol_model: 1e-6,
                 curves,

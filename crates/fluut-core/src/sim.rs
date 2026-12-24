@@ -375,7 +375,7 @@ pub fn control_note(id: &str, r: f64) -> SimNote {
             "with `control` compensation the machine moves the tool to the side of the path, by \
              {r} mm. The simulation leaves it on the path, so a gouge along the path is \
              expected, and the simulation does not show whether the tool cuts into the part. \
-             The stock after this toolpath is not the real one either"
+             The stock that it shows after this toolpath is not the real one either"
         ),
     );
     SimNote::from(d.on(id))

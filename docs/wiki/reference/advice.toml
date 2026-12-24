@@ -124,6 +124,10 @@ match = "cam.geometry.face_unusable"
 text = "The model is damaged: the edges of this face do not say where it ends. FluutCAM cannot tell how low a tool may go there, so the toolpath is not made. The message gives the face and a place on it (X, Y and Z in the Setup's frame). Repair the model where it was made and import it again. If the tool may cut into the face, you can add it to the toolpath's Excluded faces instead."
 
 [[advice]]
+match = "cam.geometry.curves_incomplete"
+text = "The drawing has a curve that FluutCAM could not read, on the layer that you picked whole. It can be an outline or an island, so the toolpath is not made: it could cut where it must not. The message gives a place (X, Y and Z in the Setup's frame), if the file has one, the line of the file and what is wrong there. Repair the drawing where it was made, or export it again with plain lines, arcs and splines, and import it again. If the curve does not matter for this toolpath, pick the curves that you need one by one instead of the whole layer."
+
+[[advice]]
 match = "cam.geometry.body_incomplete"
 text = "The model file has a part of this body that FluutCAM could not read: a face, a shell, triangles of a mesh, or the whole body. It is not in the model, so nothing would keep a tool out of its place, and the toolpath is not made. The message gives a place on its edges (X, Y and Z in the Setup's frame) and what could not be read. Repair the model where it was made, or export it again in another way, and import it again. If the Setup does not need this body, take it out of the bodies of the Setup: nothing keeps off it then."
 
@@ -444,12 +448,24 @@ match = "model.geometry.changed"
 text = "The model file changed on disk after you imported it. Re-import it to bring the changes in."
 
 [[advice]]
+match = "model.geometry.curves_skipped"
+text = "The drawing has a curve that FluutCAM could not read. The message gives the layer, the line of the file and a place, if the file has one. The rest of the drawing is in the project without that curve. A toolpath that picks this layer whole is not made; one that picks single curves is. A layer with no curve that can be read is not in the project at all. Repair the drawing where it was made, or export it again with plain lines, arcs and splines. Text, dimensions and hatches are left out on purpose and do not count."
+
+[[advice]]
 match = "model.geometry.faces_skipped"
 text = "The file has a part of this body that FluutCAM could not read, at the place the message gives (X, Y and Z of the model). The body is in the project without it, and no toolpath is calculated on it. Repair the model where it was made, or export it again in another way, and import it again."
 
 [[advice]]
 match = "model.geometry.body_skipped"
 text = "FluutCAM could not read this body at all. It is in the project without a shape, so that no toolpath goes through its place without your knowing. Repair the model where it was made, or export it again in another way, and import it again. If a Setup does not need the body, take it out of the bodies of the Setup."
+
+[[advice]]
+match = "model.geometry.unit_assumed"
+text = "This STEP file or linked model does not say in which unit its lengths are, or names one that FluutCAM does not know. FluutCAM takes millimetres. Measure the model in the window and compare it with your design: a part that was made in inches is 25.4 times too small. Export it again with its unit before you cut."
+
+[[advice]]
+match = "setup.geometry.unit_assumed"
+text = "A model file of this Setup does not say in which unit its lengths are, so FluutCAM takes millimetres. Compare the size of the stock and of the part with your design: a part that was made in inches is 25.4 times too small. Export the model again with its unit before you cut."
 
 [[advice]]
 match = "model.geometry.unit.*"
@@ -497,7 +513,7 @@ text = "Calculate the toolpaths first, then simulate."
 
 [[advice]]
 match = "sim.control"
-text = "With the compensation `control` the machine moves the tool to the side of the path. The simulation does not: its tool is on the edge itself. So it shows a gouge along the whole path, which the machine does not cut, and it does not show a gouge that the machine does cut. The stock that later toolpaths see is wrong by the tool radius too. To check the cut, set the compensation to `computer`, calculate and simulate, and then set it back."
+text = "With the compensation `control` the machine moves the tool to the side of the path. The simulation does not: its tool is on the edge itself. So it shows a gouge along the whole path, which the machine does not cut, and it does not show a gouge that the machine does cut. The stock that it shows after this toolpath is wrong by the tool radius too, so it can miss a later rapid move into the part. The calculation of later toolpaths does know where the tool was. To check the cut, set the compensation to `computer`, calculate and simulate, and then set it back."
 
 [[advice]]
 match = "sim.part.turn"

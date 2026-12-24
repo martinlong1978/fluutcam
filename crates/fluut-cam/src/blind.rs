@@ -117,6 +117,25 @@ impl BlindFaces {
         (!faces.is_empty()).then_some(BlindFaces { faces })
     }
 
+    /// What the importer could not read of drawing `b` (#192). A toolpath on
+    /// single curves of it does not need them, so [`BlindFaces::lost`] leaves
+    /// them out.
+    pub fn lost_curves(b: &SetupBody) -> Option<BlindFaces> {
+        let BodyGeom::Wire(w) = &b.geom else {
+            return None;
+        };
+        let part = |l: &Lost| Blind {
+            id: b.id.clone(),
+            at: l.at,
+            why: Why::Lost {
+                body: b.id.clone(),
+                part: l.clone(),
+            },
+        };
+        let faces: Vec<Blind> = w.lost.iter().map(part).collect();
+        (!faces.is_empty()).then_some(BlindFaces { faces })
+    }
+
     /// `a` and `b` together.
     pub fn join(a: Option<BlindFaces>, b: Option<BlindFaces>) -> Option<BlindFaces> {
         match (a, b) {
@@ -231,6 +250,7 @@ impl fmt::Display for BlindFaces {
                         LostKind::Face => write!(f, "lost face `{id}`{at}")?,
                         LostKind::Shell => write!(f, "lost shell #{n}{at}")?,
                         LostKind::Triangles => write!(f, "lost triangles from number {n} on{at}")?,
+                        LostKind::Curve => write!(f, "lost a curve{at}")?,
                         LostKind::Body => write!(f, "was lost whole{at}")?,
                     }
                     write!(f, " when its file was read: {}", part.why)?;

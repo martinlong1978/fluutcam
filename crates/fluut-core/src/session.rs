@@ -658,6 +658,34 @@ impl Session {
         }
     }
 
+    /// What is not sure about the model of Setup `r`, to be said at the Setup
+    /// too: the import may be long ago. Now that is a size in a file without a
+    /// unit (#191).
+    pub fn setup_notes(&self, r: &ResolvedSetup) -> Vec<Diagnostic> {
+        let stock = match r.stock.as_ref().or(r.carried_stock.as_ref()) {
+            Some(StockSpec::Body { body }) => Some(body),
+            _ => None,
+        };
+        let used = |id: &String| {
+            let own = r.geometry.bodies.as_ref();
+            own.is_none_or(|b| b.contains(id)) || stock == Some(id)
+        };
+        let ids: Vec<String> = (self.store.sources())
+            .flat_map(|(_, s)| s.no_unit.iter().filter(|id| used(id)).cloned())
+            .collect();
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        vec![Diagnostic::warning(
+            "setup.geometry.unit_assumed",
+            format!(
+                "the file of {} names no unit of length, so millimetres are taken: compare the \
+                 size with your design",
+                crate::store::body_list(&ids)
+            ),
+        )]
+    }
+
     /// The lock Save as needs for `path`: none when the session does not
     /// lock, or already holds the lock of that file (`same`). The error
     /// `model.project.locked` when another FluutCAM has it open.
@@ -2698,6 +2726,15 @@ fn update_stock(
     let p = resolve(&t.params, tool, rs.material.as_deref());
     let tol = p.passes.machining_tolerance.max(1e-4);
     stock.shaped_to(tol);
+    // The control has the tool beside the path, not on it.
+    let aside =
+        crate::sim::control_radius(t, tool).map(|r| fluut_cam::control::surely_cut(result, r, tol));
+    let result = match &aside {
+        None => result,
+        Some(Ok(r)) => r,
+        // Nothing counts as cut then.
+        Some(Err(_)) => return,
+    };
     if t.kind().updates_layers() {
         stock.apply(result, Sweep::of(tool), tol);
     }
