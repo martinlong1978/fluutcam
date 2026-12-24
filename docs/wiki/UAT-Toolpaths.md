@@ -967,3 +967,22 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Correct the file (`r="8"`), import it into another new project and do step 2 again.
 - **Expected:** Step 1 gives the warning `model.geometry.curves_skipped`, which names the circle and its line in the file. Step 2 gives the error `cam.geometry.curves_incomplete` and no toolpath. Step 3 gives a pocket. Step 4 gives a pocket that leaves the island.
 - [ ] Pass
+
+### UAT-TP-112 A STEP assembly
+
+- **Preconditions:** A STEP file of an assembly, exported from your design program, with a block and two of the same pin that stand on it at different places, one of them turned.
+- **Steps:**
+  1. Import the file into a new project. Compare the window with the design.
+  2. Add a Setup with a block stock and a **Parallel** toolpath with a ball tool. Calculate and simulate.
+- **Expected:** In step 1 there are three bodies, each where the design has it, and the second pin has `(2)` after its name. In step 2 the tool goes over the block and both pins, and the simulation reports no gouge.
+- [ ] Pass
+
+### UAT-TP-113 A STEP file without a unit
+
+- **Preconditions:** A copy of a STEP file, changed in a text editor: in the line with `GLOBAL_UNIT_ASSIGNED_CONTEXT((`, take out the number of the length unit (the line of that number has `LENGTH_UNIT`).
+- **Steps:**
+  1. Import the copy into a new project. Look at the messages.
+  2. Add a Setup and click it in the Browser.
+  3. Import the file that was not changed into another new project and add a Setup.
+- **Expected:** Step 1 gives the warning `model.geometry.unit_assumed`, which names millimetres. In step 2 the inspector of the Setup shows a warning that millimetres are taken. Step 3 gives neither.
+- [ ] Pass

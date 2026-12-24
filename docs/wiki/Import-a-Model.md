@@ -24,6 +24,8 @@ The status bar says "Imported block.step (1 bodies)". The bodies are listed unde
 
 ![A model imported](images/model-imported.png)
 
+Each part of a STEP assembly becomes a body in its place. A part that is used more than once becomes a body for each use: `bolt`, `bolt (2)` and so on. If the file does not say where a part is, FluutCAM warns (`model.geometry.body_skipped`), and no toolpath is calculated with that part.
+
 The import is one undo step (the status bar says "Undid Add geometry" when you undo it).
 
 ## Import an STL file
@@ -66,7 +68,7 @@ A linked model (`.craftx`) is better: FluutCAM notices a new save of the design 
 
 ## Units
 
-STEP files carry their unit. DXF, SVG and STL files do not. For those FluutCAM assumes the unit the project shows (mm or inch) and warns that it did (`model.import.unit_assumed`). If the part looks the wrong size, undo the import, start the project in the other unit, and import again. The window does not ask for the unit yet.
+STEP files and linked models carry their unit. If one does not, FluutCAM takes millimetres and warns when it reads the file (`model.geometry.unit_assumed`) and at each Setup that uses it (`setup.geometry.unit_assumed`): compare the size with your design. DXF, SVG and STL files do not. For those FluutCAM assumes the unit the project shows (mm or inch) and warns that it did (`model.import.unit_assumed`). If the part looks the wrong size, undo the import, start the project in the other unit, and import again. The window does not ask for the unit yet.
 
 ## When it goes wrong
 

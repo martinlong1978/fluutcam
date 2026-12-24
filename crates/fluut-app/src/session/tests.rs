@@ -506,6 +506,40 @@ fn undo_restores_each_snapshot() {
     );
 }
 
+/// The unit that is taken for a STEP file without one is said at the Setup too
+/// (#191).
+#[test]
+fn a_setup_says_that_its_model_has_no_unit() {
+    use crate::vm::inspector::InspectorVm;
+    let (mut j, d) = fresh("nounit");
+    let text = std::fs::read_to_string(boss_step()).unwrap();
+    let units = "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9003,#9004))";
+    assert!(text.contains(units));
+    let shown = |j: &Jobs| {
+        let s = j.snapshot.as_ref().unwrap();
+        let id = s.project.setups[0].id.clone();
+        match InspectorVm::new(Some(s), &Selection::Setup(id), "fluut/linuxcnc") {
+            InspectorVm::Setup(v) => (v.diagnostics.iter())
+                .filter(|d| d.code == "setup.geometry.unit_assumed")
+                .count(),
+            other => panic!("{other:?}"),
+        }
+    };
+    j.add_setup(SetupKind::ThreeAxis, None);
+    j.wait_snapshot().unwrap();
+    assert_eq!(shown(&j), 0);
+    j.save();
+    j.wait();
+    std::fs::write(
+        d.join("np/boss.step"),
+        text.replace(units, "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9004))"),
+    )
+    .unwrap();
+    j.open(d.join("np/np.fluut"));
+    j.wait();
+    assert_eq!(shown(&j), 1);
+}
+
 #[test]
 fn a_bad_import_is_a_diagnostic() {
     let (mut j, d) = fresh("badimport");

@@ -417,6 +417,26 @@ fn import_model_links_a_craftx_file() {
     assert_eq!(g.bodies[0].id, craftx_body_id("3f6c0d4e-design", 0, 0));
 }
 
+/// The bodies of a linked model can have no unit of length too (#191).
+#[test]
+fn a_linked_model_without_a_unit_says_so() {
+    let mut c = craftx::rev1();
+    let units = "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9003,#9004))";
+    assert!(c.step.contains(units));
+    let told = |s: &Session| {
+        let of = |w: &&fluut_model::Diagnostic| w.code == "model.geometry.unit_assumed";
+        s.warnings.iter().filter(of).count()
+    };
+    let (d, _) = workspace("linked-unit", &c);
+    assert_eq!(told(&Session::open(&d.join("p.fluut"), &[]).unwrap()), 0);
+    c.step = c
+        .step
+        .replace(units, "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9004))");
+    let (d, _) = workspace("linked-no-unit", &c);
+    let s = Session::open(&d.join("p.fluut"), &[]).unwrap();
+    assert_eq!(told(&s), 1, "{:?}", s.warnings);
+}
+
 /// Projects made before names keep every id: each CLI test project opens,
 /// and re-importing its unchanged files maps every selection to itself
 /// and changes no Setup or toolpath.

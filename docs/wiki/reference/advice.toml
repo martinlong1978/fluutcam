@@ -452,6 +452,14 @@ match = "model.geometry.body_skipped"
 text = "FluutCAM could not read this body at all. It is in the project without a shape, so that no toolpath goes through its place without your knowing. Repair the model where it was made, or export it again in another way, and import it again. If a Setup does not need the body, take it out of the bodies of the Setup."
 
 [[advice]]
+match = "model.geometry.unit_assumed"
+text = "This STEP file or linked model does not say in which unit its lengths are, or names one that FluutCAM does not know. FluutCAM takes millimetres. Measure the model in the window and compare it with your design: a part that was made in inches is 25.4 times too small. Export it again with its unit before you cut."
+
+[[advice]]
+match = "setup.geometry.unit_assumed"
+text = "A model file of this Setup does not say in which unit its lengths are, so FluutCAM takes millimetres. Compare the size of the stock and of the part with your design: a part that was made in inches is 25.4 times too small. Export the model again with its unit before you cut."
+
+[[advice]]
 match = "model.geometry.unit.*"
 text = "DXF and STL files need a unit. Set `unit` on the geometry in the project file."
 
