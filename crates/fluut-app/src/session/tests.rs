@@ -511,7 +511,8 @@ fn undo_restores_each_snapshot() {
 #[test]
 fn a_setup_says_that_its_model_has_no_unit() {
     use crate::vm::inspector::InspectorVm;
-    let (mut j, d) = fresh("nounit");
+    let (mut j, _) = fresh("nounit");
+    let path = j.snapshot.as_ref().unwrap().path.clone();
     let text = std::fs::read_to_string(boss_step()).unwrap();
     let units = "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9003,#9004))";
     assert!(text.contains(units));
@@ -526,17 +527,19 @@ fn a_setup_says_that_its_model_has_no_unit() {
         }
     };
     j.add_setup(SetupKind::ThreeAxis, None);
-    j.wait_snapshot().unwrap();
+    assert!(matches!(j.wait(), Some(Outcome::SetupAdded { .. })));
     assert_eq!(shown(&j), 0);
     j.save();
-    j.wait();
+    assert!(matches!(j.wait(), Some(Outcome::Saved { .. })));
     std::fs::write(
-        d.join("np/boss.step"),
+        path.with_file_name("boss.step"),
         text.replace(units, "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9004))"),
     )
     .unwrap();
-    j.open(d.join("np/np.fluut"));
-    j.wait();
+    drop(j);
+    let mut j = Jobs::start(|| {});
+    j.open(path);
+    assert!(matches!(j.wait(), Some(Outcome::Opened { .. })));
     assert_eq!(shown(&j), 1);
 }
 
