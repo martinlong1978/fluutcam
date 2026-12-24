@@ -1,6 +1,6 @@
 # D19: 2D artwork: sheets, drawings, text and inlays
 
-Status: design for #134 to #151. Nothing here is built. Section 10 has the questions for the maintainer.
+Status: design for #134 to #151. Nothing here is built. Section 10 has the decisions of the maintainer.
 
 Spec: 02 §2.1, §2.6; 03 §3.1, §3.5, §3.9, §3.10; 04 §4.8, §4.12, §4.13; 08 §8.2–8.10; 09 §9.4. These sections must be changed with the issue that builds the part (section 9.4).
 
@@ -47,7 +47,7 @@ A user makes a sign, a panel or an inlay from flat material without a 3D model. 
 | 15 | Layers, colours, groups | Kept as attributes of each curve from the file. The program never gives them a meaning. Rules (3.6) may use them. | Colours mean different things to different users. | "Red is cut out": a hidden rule. Low. |
 | 16 | Precision | Lines and arcs stay exact. Splines stay splines. Lines and arcs for G-code are fitted when a toolpath is calculated, inside its machining tolerance. Text and shapes follow the same way. | It is the rule of the program today (`chain.rs`). A second fit would add a second error. | Fit once at import: smaller data, but the error adds up. Medium. |
 | 17 | Doubled, touching and crossing curves | A **Check drawing** command lists them. Each has a repair (3.8). Messages of a stopped toolpath have a button to the same repair. | Today a stopped toolpath says "draw the two as one closed curve", and FluutCAM has no command that does it. | Repair silently: could change what is cut. Low. |
-| 18 | Text without its font | It opens, shows, calculates and posts from the kept outlines. Size, spacing and place can change. A letter that is not kept cannot be typed until the user chooses a font. | The job must cut the same, and never with another font. | Use a similar font: another shape. Low. |
+| 18 | Text without its font | It opens, shows, calculates and posts from the kept outlines. The words, letters and spacing cannot be edited: those fields are disabled and say which font is missing. The text can be moved, turned and scaled as a whole. With the font on the computer, everything can be edited (maintainer, question 4). | The job must cut the same, and never with another font. | Use a similar font: another shape. Low. |
 | 19 | Undo of drawing edits | Every change is an `Edit` like all others. One drag is one step. One repair is one step. | `Session::apply` gives undo, journal and lock. | A second undo list in the drawing view: confusing. Low. |
 | 20 | Formulas in sizes | The value is calculated once when it is typed, as in every field today. New names `sheet.width`, `sheet.length`, `sheet.thickness`. Artwork that must follow the sheet uses an anchor. | One rule for all fields. | Live formulas: a new system for the whole program. Medium. |
 | 21 | PDF and EPS | Not now. | EPS was dropped before (CH-10). Both need a large reader that takes files from strangers. Drawing programs write SVG. | Revisit when users ask. Low. |
@@ -516,7 +516,7 @@ s.place(a, #{ anchor: "centre", at: [0, 25] });
 s.add_toolpath(#{ type: "engrave", drive_curves: [#{ artwork: a.id }] });
 ```
 
-New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artwork(path, unit)`, `project.add_inlay(map)`, `setup.place(artwork, map)`, `setup.unplace(artwork)`, `artwork.curves()` (id, layer, colour, closed, length, box), `artwork.check()`, `artwork.repair()`, and the settings of an artwork as properties. A script can change text and letters only if the font is on the computer or the outlines are kept; else it gets the error `art.font.missing`. Example: one sign for each name in a list.
+New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artwork(path, unit)`, `project.add_inlay(map)`, `setup.place(artwork, map)`, `setup.unplace(artwork)`, `artwork.curves()` (id, layer, colour, closed, length, box), `artwork.check()`, `artwork.repair()`, and the settings of an artwork as properties. A script can change the words, letters and spacing only if the font is on the computer. Else it gets the error `art.font.missing`. Example: one sign for each name in a list.
 
 ## 7. Simulation, checks and messages
 
@@ -549,7 +549,7 @@ New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artw
 | `art.text.ignored` | W | {file} has {n} texts that are not outlines: "{first}". They are not cut. |
 | `art.hidden.imported` | N | {n} curves are hidden in {file}. They stay hidden. |
 | `art.stroke.only` | N | {n} lines have a width in {file}. The middle of the line is used. |
-| `art.font.missing` | W/E | The font {font} is not on this computer. The kept letters are used. (E when a letter is needed that is not kept.) |
+| `art.font.missing` | W/E | The font {font} is not on this computer. The kept outlines are used, and the text cannot be edited. (E when a script changes the words.) |
 | `art.font.changed` | N | The font {font} has another version here. The kept letters are used. |
 | `art.font.glyph` | E | {font} has no sign for "{char}". |
 | `art.check.duplicate` | W | {n} curves lie exactly on another. |
@@ -658,15 +658,17 @@ Size: S up to two days for one person, M up to a week, L more. "Files" names the
 | #151 | "Drill from artwork" is mostly there; what is left is a rule for circles by size. |
 | Spec | 02 §2.1, §2.6 (#136, #137); 03 §3.1, §3.5, §3.9 (#136, #137), §3.10 (#144); 04 §4.8, §4.13 (#144 to #148); 08 §8.3–8.5, §8.8, §8.10 (#138, #149); 09 §9.4 (#137) |
 
-## 10. Questions for the maintainer
+## 10. Decisions of the maintainer
 
-1. **May a new Sheet let the tool cut into the table?** Recommended: no; the user types the depth once per Sheet (a template keeps it). Otherwise: a default such as 0.3 mm, cutting out works at once, and some users cut a table that they wanted to keep.
-2. **Must the user type the depth of each new toolpath on a Sheet?** Recommended: yes, except for cutting out. Otherwise: a default depth, one step less, and a wrong depth can be cut unseen.
-3. **Can the setting "Fit" of the V inlay be dropped?** Recommended: yes; the glue gap does the same and one number is clearer. Otherwise: both are shown, with a limit that ties one to the other.
-4. **May a project file hold the outlines of the letters that are used?** Recommended: yes; it is what a drawing with text as outlines holds. The licences of single fonts were not studied. Otherwise: the font must be on each computer, and a job can stop or change without it.
-5. **Is a new ribbon tab "Draw" between Setup and Toolpaths right?** Recommended: yes; there are about 35 commands. Otherwise: they go into the Model tab, which becomes crowded.
-6. **Do the 2D parts go out in each beta as they are finished?** Recommended: yes, from step 2, when a drawing can be placed and cut. Otherwise: they wait for #149, and feedback comes late.
-7. **Is artwork round a cylinder left for later?** Recommended: yes; the file format has room. Otherwise: #137 also needs a placement by angle, and the 2D view an unrolled sheet.
+Asked and answered on 2026-12-24.
+
+1. **May a new Sheet let the tool cut into the table?** No. The default is 0. The user types the depth once per Sheet, and a template can keep it.
+2. **Must the user type the depth of each new toolpath on a Sheet?** Yes, except for cutting out.
+3. **Can the setting "Fit" of the V inlay be dropped?** Yes. The glue gap is the only number.
+4. **May a project file hold the outlines of the letters that are used?** Yes, next to the text itself. Where the font is on the computer, the text can be edited. Where it is not, editing is disabled and the saved outlines are used.
+5. **Is a new ribbon tab "Draw" between Setup and Toolpaths right?** Yes.
+6. **Do the 2D parts go out in each beta as they are finished?** Yes, from step 2, when a drawing can be placed and cut.
+7. **Is artwork round a cylinder left for later?** Yes. The file format has room for it.
 
 ## 11. Tests
 
