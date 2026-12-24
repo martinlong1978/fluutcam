@@ -3162,3 +3162,28 @@ fn g53_moves_alone_where_the_post_says_so() {
         out.files[0]
     );
 }
+
+/// No number is no tool, in every tool change style (#196).
+#[test]
+fn a_tool_without_a_number_is_refused() {
+    for style in Style::ALL {
+        let mut j = styled(style);
+        j.setups[0].toolpaths[2].tool.number = 0;
+        for id in ["fluut/linuxcnc", "fluut/grbl", "fluut/gcode"] {
+            let e = post(&j, &builtin(id, "")).unwrap_err();
+            assert!(matches!(e, EmitError::NoToolNumber { .. }), "{e}");
+            let e = e.to_string();
+            let t = &j.setups[0].toolpaths[2];
+            assert!(e.contains(&t.tool.name) && e.contains(&t.name), "{e}");
+        }
+    }
+    // A stop has no tool.
+    let mut j = styled(Style::OneFilePerTool);
+    let stop = Segment::Marker {
+        kind: MarkerKind::Stop,
+    };
+    j.setups[0]
+        .toolpaths
+        .push(toolpath("Stop", 0, one_pass(vec![stop])));
+    post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
+}

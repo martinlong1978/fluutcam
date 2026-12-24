@@ -309,11 +309,12 @@ fn m6_without_the_stop() {
 }
 
 /// The numbers that are not tools of Masso's spindle: a laser pointer, other
-/// spindles, torches and pens. Such a tool stops posting.
+/// spindles, torches and pens. Such a tool stops posting. The number 0 is no
+/// tool on any machine (#196).
 #[test]
 fn a_masso_tool_number_of_another_head_is_refused() {
     let s = builtin_store();
-    for number in [0, 101, 111] {
+    for number in [101, 111] {
         let (cp, job) = reference(&s, "fluut/masso", |j| {
             let tool = j.setups[0].toolpaths[0].tool.clone();
             for tp in &mut j.setups[0].toolpaths {

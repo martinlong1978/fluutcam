@@ -100,6 +100,18 @@ pub enum EmitError {
     /// would cut with the other in the spindle.
     #[error("{0}")]
     ToolNumber(Box<SharedNumber>),
+    /// A tool has no number (issue #196). `T0` is an empty spindle on some
+    /// controllers, and `H0` is no tool length.
+    #[error(
+        "{}: cannot post: the tool \"{tool}\" has no number, so the program cannot name it to \
+         the machine or to you; give it a number from 1 in its tool library",
+        place(Some(setup), Some(toolpath))
+    )]
+    NoToolNumber {
+        setup: String,
+        toolpath: String,
+        tool: String,
+    },
 }
 
 /// Two tools of a program with one number, each with the first toolpath
@@ -144,6 +156,18 @@ fn shared_number(job: &PostJob) -> Option<SharedNumber> {
         }
     }
     None
+}
+
+/// The error of the first tool of `job` without a number (#196).
+fn no_number(job: &PostJob) -> Option<EmitError> {
+    let all = job.setups.iter();
+    let mut all = all.flat_map(|s| s.toolpaths.iter().map(move |t| (s, t)));
+    let (s, t) = all.find(|(_, t)| moves(t) && t.tool.number == 0)?;
+    Some(EmitError::NoToolNumber {
+        setup: s.name.clone(),
+        toolpath: t.name.clone(),
+        tool: t.tool.name.clone(),
+    })
 }
 
 /// Whether `t` moves the tool: one of markers only has no tool of its own.
@@ -327,6 +351,9 @@ enum Val {
 
 /// Posts `job` with `post`.
 pub fn post(job: &PostJob, post: &CompiledPost) -> Result<PostOutput, EmitError> {
+    if let Some(e) = no_number(job) {
+        return Err(e);
+    }
     if let Some(s) = shared_number(job) {
         return Err(EmitError::ToolNumber(Box::new(s)));
     }

@@ -615,6 +615,10 @@ error that names both tools and a toolpath of each (`cam.tool.number_shared`); a
 window give it as a warning on those toolpaths. Two definitions that differ in cutting data only are
 one tool.
 
+**No number is no tool (#196).** A tool with the number 0, or with none, is refused in the same way for
+every tool change style, with an error that names it (`cam.tool.number_missing`): `T0` is an empty
+spindle on some controllers, and `H0` is no length.
+
 **Tool change style (#80).** The machine's `tool_changer.style` (02 §2.3, default
 `one_file_per_tool`) chooses how tools change; the post lists the styles its controller can do
 in `tool_change.styles`, and a style it does not list is refused at the first tool. With no

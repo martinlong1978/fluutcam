@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What a whole program needs before it is posted: a number of its own for
-//! each tool (#167), and a stop where the part must be held another way
-//! (#168).
+//! each tool (#167, #196), and a stop where the part must be held another way
+//! (#168) or a work zero set again (#194).
 
 use fluut_core::session::PROGRAM_CHECKS;
 use fluut_core::{PostOptions, Session, Targets};
@@ -444,5 +444,53 @@ fn the_zero_on_a_rotary_axis_can_differ_along_x() {
         let found = s.program_warnings();
         assert_eq!(found.len(), usize::from(refused), "{at}: {found:?}");
         assert!(found.iter().all(|d| d.code == ZERO));
+    }
+}
+
+const NO_NUMBER: &str = "cam.tool.number_missing";
+
+/// No number is no tool (#196), also where the program would name it in a
+/// comment only.
+#[test]
+fn a_tool_without_a_number_stops_the_post_in_every_style() {
+    for style in [
+        "one_file_per_tool",
+        "pause",
+        "m6_touch_off",
+        "m6_tool_table",
+    ] {
+        // One tool, or both: two without a number do not share one.
+        for both in [false, true] {
+            let mut s = project(
+                &format!("no-number-{style}-{both}"),
+                "holes",
+                |f, t| match f {
+                    "tools/shop.toml" => {
+                        let t = t.replace("number        = 2\n", "");
+                        if both {
+                            t.replace("number        = 1\n", "number = 0\n")
+                        } else {
+                            t
+                        }
+                    }
+                    "machines/router.machine.toml" => {
+                        format!("{t}\n[tool_changer]\nstyle = \"{style}\"\n")
+                    }
+                    _ => t,
+                },
+            );
+            let warn = |t: &str| (t.to_owned(), NO_NUMBER.to_owned(), Severity::Warning);
+            let want = if both {
+                vec![warn("t1"), warn("t2")]
+            } else {
+                vec![warn("t2")]
+            };
+            assert_eq!(calculated(&mut s), want, "{style}");
+            let e = post(&mut s, "fluut/linuxcnc", None).unwrap_err();
+            assert_eq!(e.len(), want.len(), "{style}: {e:#?}");
+            let e = e.last().unwrap();
+            assert_eq!((e.code.as_str(), e.severity), (NO_NUMBER, Severity::Error));
+            assert!(e.message.contains("5 mm drill"), "{}", e.message);
+        }
     }
 }

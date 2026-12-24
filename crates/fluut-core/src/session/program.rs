@@ -7,6 +7,9 @@
 //! **Tool numbers (#167).** The post changes the tool where the number
 //! changes, so two different tools with one number would share one.
 //!
+//! **A tool without a number (#196).** `T0` is an empty spindle on some
+//! controllers, and `H0` is no tool length.
+//!
 //! **The part held another way (#168).** Without a stop the program would go
 //! on to the next Setup with the part as it lies.
 //!
@@ -27,13 +30,14 @@ use fluut_model::tools::Tool;
 use std::collections::{BTreeMap, BTreeSet};
 
 const NUMBER: &str = "cam.tool.number_shared";
+const NO_NUMBER: &str = "cam.tool.number_missing";
 const TURNED: &str = "setup.part.turned";
 const ZERO: &str = "setup.zero.shared_offset";
 
 /// The codes of these checks. They read the whole project as it is now, so
 /// one kept with a result may be out of date: ask
 /// [`Session::program_warnings`].
-pub const PROGRAM_CHECKS: [&str; 3] = [NUMBER, TURNED, ZERO];
+pub const PROGRAM_CHECKS: [&str; 4] = [NUMBER, NO_NUMBER, TURNED, ZERO];
 
 /// A finding about a program.
 pub(super) struct ProgramNote {
@@ -100,7 +104,8 @@ impl Session {
             .map(|s| &**s)
             .filter(|s| chosen(&s.id))
             .collect();
-        let mut notes = self.shared_numbers(&setups);
+        let mut notes = self.missing_numbers(&setups);
+        notes.extend(self.shared_numbers(&setups));
         notes.extend(self.turned_parts(&setups));
         notes.extend(self.new_zeros(&setups).0);
         notes
@@ -279,6 +284,33 @@ impl Session {
         Some([-o.x(), -o.y(), -o.z()])
     }
 
+    /// The toolpaths of each tool that has no number: every one of them, so
+    /// that each shows the finding.
+    fn missing_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+        let mut out: Vec<(&Tool, ProgramNote)> = Vec::new();
+        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
+            let Some(tool) = self.tools.get(t.tool_ref()).filter(|t| t.number == 0) else {
+                continue;
+            };
+            if let Some((_, n)) = out.iter_mut().find(|(x, _)| same_tool(x, tool)) {
+                n.toolpaths.push(t.id.clone());
+                continue;
+            }
+            let note = ProgramNote {
+                code: NO_NUMBER,
+                toolpaths: vec![t.id.clone()],
+                message: format!(
+                    "the tool \"{}\" (toolpath \"{}\") has no number, so the program cannot name \
+                     it to the machine or to you. Give it a number from 1 in its tool library",
+                    tool_name(tool),
+                    t.name
+                ),
+            };
+            out.push((tool, note));
+        }
+        out.into_iter().map(|(_, n)| n).collect()
+    }
+
     /// For each number that different tools have, the first toolpath of each
     /// of those tools.
     fn shared_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
@@ -287,6 +319,9 @@ impl Session {
             let Some(tool) = self.tools.get(t.tool_ref()) else {
                 continue;
             };
+            if tool.number == 0 {
+                continue; // it has none: `missing_numbers`
+            }
             let tools = by_number.entry(tool.number).or_default();
             if !tools.iter().any(|(x, _)| same_tool(x, tool)) {
                 tools.push((tool, t));

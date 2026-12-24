@@ -1496,3 +1496,14 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. Set the tool change style of the machine to **One file per tool** and post again, with the machine homed and not homed.
 - **Expected:** Step 1: the last move before `G55` is `G53 G0 Z0`. After `G55` the first move with X or Y has no Z, and the next move has only Z. Step 2: the program has no `G53`. The last move before `G55` has only Z, at the highest safe Z of the program, and there is the warning that the retract before a Setup with another work offset goes to the highest safe Z in work coordinates. Step 3: in each file the way to `G55` is the same: up, across, down.
 - [ ] Pass
+
+### UAT-PST-117 A tool without a number
+
+- **Preconditions:** A copy of `holes` in a work folder. In `tools/shop.toml`, delete the line `number` of the 5 mm drill.
+- **Steps:**
+  1. Open the project and look at the toolpath **Drill 5 mm** before and after **Calculate all**.
+  2. Click **Post**. Run `fluut post` on the project.
+  3. Set the tool change style of the machine to **One file per tool**, then to **One file with pauses**, and post each.
+  4. Give the drill the number 2 in the Tools window and post.
+- **Expected:** Step 1: the toolpath has the warning `cam.tool.number_missing`, which names the tool. Steps 2 and 3: no program is written, and the same text is the error. Step 4: the warning is gone and the program is written with `T2`.
+- [ ] Pass

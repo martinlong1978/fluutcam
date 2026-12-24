@@ -484,6 +484,10 @@ match = "cam.tool.length_missing"
 text = "The tool has no overall length, so FluutCAM cannot place its holder or know how high the spindle sits when the part turns: it checks the tool tip only. Enter the overall length (from the tip to where the holder starts) in the tool library."
 
 [[advice]]
+match = "cam.tool.number_missing"
+text = "The tool has no number, or the number 0. The program names a tool to the machine by its number: on some controllers T0 is an empty spindle, and H0 applies no tool length. So posting stops, for every tool change style. Give the tool a number from 1 in the Tools window, the same as in the tool table of your machine if it has one."
+
+[[advice]]
 match = "cam.tool.number_shared"
 text = "Two different tools of the project have the same number. The program changes the tool where the number changes, so one of them would cut with the other in the spindle, and posting stops. Give each tool its own number: open the tool in the Tools window (a starter tool must be copied to a library of your own first) and change **Number**. Tools with no number in their file all have the number 0."
 
