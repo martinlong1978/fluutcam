@@ -23,11 +23,22 @@ const DEEPEST: usize = 64;
 
 /// A rigid motion, as the frame that the world frame goes to.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Place(Frame);
+pub(super) struct Place {
+    frame: Frame,
+    /// A length in it is from a context without a unit (#191).
+    pub(super) no_unit: bool,
+}
 
 impl Place {
     fn none() -> Place {
-        Place(Frame::world_xy())
+        Place::at(Frame::world_xy())
+    }
+
+    fn at(frame: Frame) -> Place {
+        Place {
+            frame,
+            no_unit: false,
+        }
     }
 
     /// The motion that takes `from` to `to`.
@@ -45,15 +56,15 @@ impl Place {
             turn(Vec3::new(0.0, 0.0, 1.0)),
             turn(Vec3::new(1.0, 0.0, 0.0)),
         )
-        .map(Place)
+        .map(Place::at)
     }
 
     pub(super) fn point(&self, p: Point3) -> Point3 {
-        self.0.to_world(p)
+        self.frame.to_world(p)
     }
 
     pub(super) fn vec(&self, v: Vec3) -> Vec3 {
-        self.0.vec_to_world(v)
+        self.frame.vec_to_world(v)
     }
 
     pub(super) fn frame(&self, f: &Frame) -> Option<Frame> {
@@ -65,14 +76,17 @@ impl Place {
     }
 
     fn then(&self, next: &Place) -> Option<Place> {
-        next.frame(&self.0).map(Place)
+        Some(Place {
+            frame: next.frame(&self.frame)?,
+            no_unit: self.no_unit || next.no_unit,
+        })
     }
 
     /// The same to within rounding.
     fn same(&self, o: &Place) -> bool {
-        self.0.origin.distance(o.0.origin) < 1e-6
-            && (self.0.z.get() - o.0.z.get()).length() < 1e-9
-            && (self.0.x.get() - o.0.x.get()).length() < 1e-9
+        self.frame.origin.distance(o.frame.origin) < 1e-6
+            && (self.frame.z.get() - o.frame.z.get()).length() < 1e-9
+            && (self.frame.x.get() - o.frame.x.get()).length() < 1e-9
     }
 
     /// `None` for no motion at all, so that nothing is rounded for it.
@@ -305,7 +319,20 @@ impl<'a> Assembly<'a> {
         let (in_a, in_b) = if straight { (*i, *j) } else { (*j, *i) };
         let (fa, fb) = (self.frame(a, in_a)?, self.frame(b, in_b)?);
         let (from, to) = if first { (fa, fb) } else { (fb, fa) };
-        Place::between(&from, &to).ok_or_else(|| "its axes make no frame".to_owned())
+        self.between([a, b], &from, &to)
+    }
+
+    /// The motion between two axis placements of `reps`.
+    fn between(&self, reps: [u64; 2], from: &Frame, to: &Frame) -> Result<Place, String> {
+        let p = Place::between(from, to).ok_or("its axes make no frame")?;
+        let no_unit = |r: u64| {
+            let ctx = self.reps.get(&r).map_or(0, |r| r.ctx);
+            units(self.m, ctx).assumed
+        };
+        Ok(Place {
+            no_unit: reps.into_iter().any(no_unit),
+            ..p
+        })
     }
 
     /// The axis placement `id` in the unit of `rep`.
@@ -334,9 +361,7 @@ impl<'a> Assembly<'a> {
                 let place = reference(item, Some(p[1]))
                     .map_err(|e| e.msg)
                     .and_then(|to| Ok((self.frame(rep, origin)?, self.frame(whole, to)?)))
-                    .and_then(|(from, to)| {
-                        Place::between(&from, &to).ok_or_else(|| "its axes make no frame".into())
-                    })
+                    .and_then(|(from, to)| self.between([rep, whole], &from, &to))
                     .map_err(|why| format!("its placement #{item} in an assembly: {why}"));
                 found.push((part, place.map(|x| (w, x))));
             }

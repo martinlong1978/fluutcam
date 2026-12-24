@@ -20,6 +20,9 @@ pub struct LoadedSource {
     pub bodies: Vec<SetupBody>,
     /// For a linked model (`craftx`): what the file says about the design.
     pub link: Option<LinkInfo>,
+    /// The bodies whose file names no unit of length: they were read as if it
+    /// were in millimetres (#191).
+    pub no_unit: Vec<String>,
     /// When the file was last written, as the file system says; the Model
     /// panel shows it as the time the design was saved.
     pub modified: Option<std::time::SystemTime>,
@@ -121,9 +124,10 @@ impl ModelStore {
             ));
         }
         let mut link = None;
+        let mut no_unit = Vec::new();
         let bodies = match g.kind {
-            SourceKind::Step => load_step(g, &bytes, &mut out),
-            SourceKind::Craftx => load_craftx(g, &bytes, &mut out).map(|(b, l)| {
+            SourceKind::Step => load_step(g, &bytes, &mut no_unit, &mut out),
+            SourceKind::Craftx => load_craftx(g, &bytes, &mut no_unit, &mut out).map(|(b, l)| {
                 link = Some(l);
                 b
             }),
@@ -144,6 +148,17 @@ impl ModelStore {
         let Some(bodies) = bodies else {
             return out;
         };
+        if !no_unit.is_empty() {
+            out.push(Diagnostic::warning(
+                "model.geometry.unit_assumed",
+                format!(
+                    "geometry `{}`: the file names no unit of length that FluutCAM knows, so \
+                     millimetres are taken for {}: compare the size with your design",
+                    g.id,
+                    body_list(&no_unit)
+                ),
+            ));
+        }
         for e in &g.bodies {
             if !bodies.iter().any(|b| b.id == e.id) {
                 out.push(Diagnostic::warning(
@@ -161,6 +176,7 @@ impl ModelStore {
                 hash,
                 bodies,
                 link,
+                no_unit,
                 modified,
             },
         );
@@ -168,9 +184,24 @@ impl ModelStore {
     }
 }
 
+/// `ids` for a message: the first of them and the number of the others.
+pub(crate) fn body_list(ids: &[String]) -> String {
+    const NAMED: usize = 3;
+    let named: Vec<String> = (ids.iter().take(NAMED))
+        .map(|id| format!("`{id}`"))
+        .collect();
+    let bodies = if ids.len() == 1 { "body" } else { "bodies" };
+    let more = match ids.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("{bodies} {}{more}", named.join(", "))
+}
+
 fn load_step(
     g: &GeometrySource,
     bytes: &[u8],
+    no_unit: &mut Vec<String>,
     out: &mut Vec<Diagnostic>,
 ) -> Option<Vec<SetupBody>> {
     let model = match fluut_io_step::parse(bytes) {
@@ -188,9 +219,15 @@ fn load_step(
     };
     let bodies: Vec<SetupBody> = fluut_io_step::map_bodies(&model)
         .into_iter()
-        .map(|b| SetupBody {
-            id: format!("b-{}", b.id),
-            geom: BodyGeom::Brep(b.body),
+        .map(|b| {
+            let id = format!("b-{}", b.id);
+            if b.units.assumed && !b.body.faces.is_empty() {
+                no_unit.push(id.clone());
+            }
+            SetupBody {
+                id,
+                geom: BodyGeom::Brep(b.body),
+            }
         })
         .collect();
     note_lost(g, &bodies, out);
@@ -239,6 +276,7 @@ pub(crate) fn has_shape(b: &SetupBody) -> bool {
 fn load_craftx(
     g: &GeometrySource,
     bytes: &[u8],
+    no_unit: &mut Vec<String>,
     out: &mut Vec<Diagnostic>,
 ) -> Option<(Vec<SetupBody>, LinkInfo)> {
     let diag = |f: &fluut_io_craftx::Finding| {
@@ -274,8 +312,12 @@ fn load_craftx(
     for b in parts {
         k = if last == Some(b.index) { k + 1 } else { 0 };
         last = Some(b.index);
+        let id = craftx_body_id(&x.source_id, b.index, k);
+        if b.step.units.assumed && !b.step.body.faces.is_empty() {
+            no_unit.push(id.clone());
+        }
         bodies.push(SetupBody {
-            id: craftx_body_id(&x.source_id, b.index, k),
+            id,
             geom: BodyGeom::Brep(b.step.body),
         });
     }

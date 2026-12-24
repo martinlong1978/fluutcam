@@ -68,7 +68,8 @@ pub struct Units {
     pub angle_rad: f64,
     /// Length uncertainty in mm, if the context gives one.
     pub uncertainty_mm: Option<f64>,
-    /// No length unit was found; mm was assumed.
+    /// No length unit was found; mm was assumed. For a mapped body also if
+    /// that is so for its place in an assembly.
     pub assumed: bool,
 }
 

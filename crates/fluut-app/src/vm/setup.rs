@@ -636,6 +636,13 @@ impl SetupVm {
                 .chain(work_offset_note(s, r, post))
                 .chain(post_axis_note(s, r, post))
                 .chain(r.diagnostics.iter().map(DiagVm::of))
+                .chain(
+                    s.setup_notes
+                        .get(&r.id)
+                        .into_iter()
+                        .flatten()
+                        .map(DiagVm::of),
+                )
                 .collect(),
         }
     }

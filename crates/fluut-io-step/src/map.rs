@@ -170,7 +170,9 @@ pub fn map_bodies(m: &RawModel) -> Vec<MappedBody> {
             }
         };
         for (k, place) in places.into_iter().enumerate() {
-            let mut b = map_body(m, (id, kind), u, place.moves());
+            let place = place.moves();
+            let mut b = map_body(m, (id, kind), u, place);
+            b.units.assumed |= place.is_some_and(|p| p.no_unit);
             if k > 0 {
                 while m.index.contains_key(&free) {
                     free = free.wrapping_add(1);
