@@ -81,6 +81,7 @@ A failed import changes nothing: the project and its folder stay as they were. T
 | "not a readable STL file" | The file is not an STL file, or is damaged | Export it again from your program |
 | "...: not a STEP, STL, DXF or SVG file" | The file extension is not one FluutCAM reads | Check the file |
 | "cannot read ..." | The file is missing, locked or unreadable | Check the path and permissions |
+| "body `...` lost face `...` at ... when its file was read" (`model.geometry.faces_skipped`), or "was lost whole" (`model.geometry.body_skipped`) | The file has a face or a body that FluutCAM cannot read. The model is imported without it, but no toolpath is calculated on that body, since a tool would go through the place | Repair the model at the place in the message, or export it again in another way, and import it again. A Setup that does not need the body can leave it out |
 | "body `...` of ... has the id of a body of `...`" | Two imported files give a body the same id. Two DXF files do this, because each calls its first body `b-1` | Not supported yet; use one project per file |
 | "cannot copy into ..." | The project folder is not writable | Choose a project folder you can write to |
 

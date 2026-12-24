@@ -685,6 +685,9 @@ change recalculates the later toolpaths that read the stock.
   height queries because its edges do not bound it; every type, `face_open` instead when gaps in
   the edges are all that is wrong), `cam.geometry.face_unchecked` (W, such a face is in
   `excluded_faces`, so only its edges count for the heights and for the holder and shank).
+- Code added with #189: `cam.geometry.body_incomplete` (E, a body lost a face, a shell, triangles or
+  all of its shape when its file was read; every type). A lost face in `excluded_faces`, by the id
+  that the message gives, has the warning `cam.geometry.face_unchecked` instead.
 - `parallel` in M3: `param.parallel.drive_faces.mesh_scallop` treats a body whose faces are
   all planar triangles as a mesh; `cam.parallel.scallop.concave` is checked for every
   `parallel` toolpath, with or without a scallop height. The scallop stepover is the chord

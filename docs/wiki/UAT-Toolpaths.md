@@ -909,3 +909,16 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:** In the first project add a **2D pocket** toolpath, pick both squares and set a depth. Calculate. Do the same with **2D optimised load** and with **Engrave** and a V tool. Then do all three in the second project.
 - **Expected:** In the first project each gives the error `cam.geometry.chains_cross` with a place where the squares cross, and no path. In the second project all three calculate.
 - [ ] Pass
+
+### UAT-TP-105 A face that cannot be read stops the toolpaths
+
+- **Preconditions:** A copy of the `block` reference project (`crates/fluut-cli/tests/projects/block`). In the copy, open `block.step` in a text editor, find the line `#491=PLANE('',#490);` and change it to `#491=OFFSET_SURFACE('',#490,0.,.F.);`. FluutCAM does not read this kind of surface, so one flat face of the block is lost.
+- **Steps:**
+  1. Open the project and look at the messages. Calculate all toolpaths.
+  2. Add a **Parallel** toolpath with the 6 mm flat tool. Calculate it.
+  3. Save the project, close it and open it again. Calculate all toolpaths.
+  4. Turn all toolpaths off and simulate the Setup.
+  5. Make a new project and import the changed `block.step`. Add a Setup and a **Parallel** toolpath, and calculate it.
+  6. Open the project as it was before you changed it, and calculate and simulate it.
+- **Expected:** Steps 1, 3 and 5 give the warning `model.geometry.faces_skipped`, which names the body `b-494`. Every toolpath of steps 1 to 3 and 5 stops with the error `cam.geometry.body_incomplete`, which names the body, the face `f-494.lost-492` and a place at a corner of the face. Step 4 gives the error `sim.part.body_incomplete` with the same names, and a click on it goes to the place. In step 6 there is none of these messages.
+- [ ] Pass

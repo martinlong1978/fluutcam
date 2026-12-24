@@ -18,7 +18,7 @@
 use crate::cutter::trim::{Trim, TrimError};
 use crate::cutter::{BlindFace, BuildOptions};
 use crate::drive::face_open;
-use crate::geometry::{BodyGeom, SetupGeometry, face_id, lost_face_id};
+use crate::geometry::{BodyGeom, SetupBody, SetupGeometry, face_id, lost_face_id};
 use fluut_geom::{Affine, Point3};
 use fluut_model::Diagnostic;
 use fluut_topo::{BrepBody, Lost, LostKind};
@@ -94,25 +94,26 @@ impl BlindFaces {
     /// What the importer could not read of the bodies of `g`, or `None` if
     /// they are whole.
     pub fn lost(g: &SetupGeometry) -> Option<BlindFaces> {
-        let of = |id: &str, body: &BrepBody| -> Vec<Blind> {
-            let part = |l: &Lost| Blind {
-                id: lost_face_id(id, l).unwrap_or_else(|| id.to_owned()),
-                at: l.at,
-                why: Why::Lost {
-                    body: id.to_owned(),
-                    part: l.clone(),
-                },
-            };
-            body.lost.iter().map(part).collect()
-        };
-        let faces: Vec<Blind> = g
-            .bodies
+        g.bodies
             .iter()
-            .flat_map(|b| match &b.geom {
-                BodyGeom::Brep(body) => of(&b.id, body),
-                BodyGeom::Wire(_) => Vec::new(),
-            })
-            .collect();
+            .filter_map(BlindFaces::lost_of)
+            .fold(None, |all, b| BlindFaces::join(all, Some(b)))
+    }
+
+    /// As [`BlindFaces::lost`], of one body.
+    pub fn lost_of(b: &SetupBody) -> Option<BlindFaces> {
+        let BodyGeom::Brep(body) = &b.geom else {
+            return None;
+        };
+        let part = |l: &Lost| Blind {
+            id: lost_face_id(&b.id, l).unwrap_or_else(|| b.id.clone()),
+            at: l.at,
+            why: Why::Lost {
+                body: b.id.clone(),
+                part: l.clone(),
+            },
+        };
+        let faces: Vec<Blind> = body.lost.iter().map(part).collect();
         (!faces.is_empty()).then_some(BlindFaces { faces })
     }
 

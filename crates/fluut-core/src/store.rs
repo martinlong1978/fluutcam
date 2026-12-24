@@ -5,7 +5,7 @@
 //! bodies.
 
 use fluut_cam::blind::BlindFaces;
-use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
+use fluut_cam::geometry::{BodyGeom, SetupBody};
 use fluut_io_2d::Unit;
 use fluut_model::Diagnostic;
 use fluut_model::hash::sha256_hex;
@@ -202,24 +202,26 @@ fn load_step(
 /// even if nothing of it could be read, so that they know of it.
 fn note_lost(g: &GeometrySource, bodies: &[SetupBody], out: &mut Vec<Diagnostic>) {
     for b in bodies {
-        let one = SetupGeometry {
-            bodies: vec![b.clone()],
-        };
-        let Some(lost) = BlindFaces::lost(&one) else {
+        let Some(lost) = BlindFaces::lost_of(b) else {
             continue;
         };
-        let code = if has_shape(b) {
-            "model.geometry.faces_skipped"
+        out.push(if has_shape(b) {
+            Diagnostic::warning(
+                "model.geometry.faces_skipped",
+                format!(
+                    "geometry `{}`: {lost}; no toolpath is calculated on this body",
+                    g.id
+                ),
+            )
         } else {
-            "model.geometry.body_skipped"
-        };
-        out.push(Diagnostic::warning(
-            code,
-            format!(
-                "geometry `{}`: {lost}; no toolpath is calculated with this body",
-                g.id
-            ),
-        ));
+            Diagnostic::warning(
+                "model.geometry.body_skipped",
+                format!(
+                    "geometry `{}`: {lost}; no toolpath is calculated with this body",
+                    g.id
+                ),
+            )
+        });
     }
 }
 

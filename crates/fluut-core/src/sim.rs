@@ -327,21 +327,33 @@ impl Clearance for BallClearance {
 /// tools do.
 pub fn blind(faces: &BlindFaces) -> Vec<SimNote> {
     let [lost, unseen] = faces.lost_and_seen();
-    let note = |code: &str, faces: BlindFaces, what: &str| SimNote {
-        diagnostic: Diagnostic::error(
-            code,
-            format!(
-                "{faces}, so the simulation cannot see it, and does not find a tool that cuts \
-                 through {what}: repair the model"
-            ),
-        ),
+    let note = |diagnostic: Diagnostic, faces: &BlindFaces| SimNote {
+        diagnostic,
         place: faces
             .places()
             .find_map(|(_, p)| p)
             .map(|p| [p.x(), p.y(), p.z()]),
     };
-    let lost = lost.map(|b| note("sim.part.body_incomplete", b, "its place"));
-    let unseen = unseen.map(|b| note("sim.part.face_unusable", b, "it"));
+    let lost = lost.map(|b| {
+        let d = Diagnostic::error(
+            "sim.part.body_incomplete",
+            format!(
+                "{b}, so the simulation cannot see it, and does not find a tool that cuts \
+                 through its place: repair the model"
+            ),
+        );
+        note(d, &b)
+    });
+    let unseen = unseen.map(|b| {
+        let d = Diagnostic::error(
+            "sim.part.face_unusable",
+            format!(
+                "{b}, so the simulation cannot see it, and does not find a tool that cuts \
+                 through it: repair the model"
+            ),
+        );
+        note(d, &b)
+    });
     lost.into_iter().chain(unseen).collect()
 }
 
