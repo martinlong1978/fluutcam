@@ -1309,10 +1309,13 @@ impl<'a> Emitter<'a> {
             Some("post-reason-probe-not-homed")
         } else if !self.reaches_top() {
             Some("post-reason-probe-no-top")
-        } else if self
-            .in_setup
-            .is_some_and(|si| self.job.setups[si].work_offset != self.job.setups[0].work_offset)
-        {
+        } else if self.in_setup.is_some_and(|si| {
+            let setups = &self.job.setups;
+            setups[si].work_offset != setups[0].work_offset
+                || setups[..=si]
+                    .iter()
+                    .any(|s| s.new_zero && s.work_offset == setups[0].work_offset)
+        }) {
             Some("post-reason-probe-other-offset")
         } else {
             None

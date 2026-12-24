@@ -667,6 +667,15 @@ with its warning. A line of a block or a typed code with one of these codes is r
 that breaks the dialect. On a homed machine a program with one of them has the warning
 `machine_coordinates`, and each file with one has a comment after its provenance.
 
+**One zero for each work offset (#194).** When a Setup has the work offset of an earlier Setup of
+the program but its work zero is at another place on the part (more than 0.01 mm in X, Y or Z of
+the model; on a rotary axis only X counts), the program needs a Manual NC stop between the last cut
+in that offset and the Setup's first cut. Without one, posting stops (`setup.zero.shared_offset`);
+a part held another way has `setup.part.turned` in its place. At that stop the engine writes
+`coolant_off`, `spindle_off` and a comment that names the offset and the Setup before the
+`manual_nc` block, and a post without that block cannot write the program. A Setup that begins with
+such a stop goes to the safe retract first, since its own heights are not known yet.
+
 **Z zero in each work offset (#180).** Where the operator sets Z zero for each tool (a pause that
 applies no stored length, `M6` with a touch off that the controller does not keep in its tool
 table), the engine notes for which tool each work offset was zeroed. Before a Setup whose offset has

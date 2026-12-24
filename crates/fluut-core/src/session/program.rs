@@ -20,6 +20,7 @@ use crate::frame::{Mount, SetupFrame};
 use fluut_geom::Point3;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
+use fluut_model::project::StockSpec;
 use fluut_model::project::{Setup, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
@@ -247,11 +248,14 @@ impl Session {
     /// the part stays as it is held.
     fn zero_moves(&self, from: &ResolvedSetup, to: &ResolvedSetup) -> Option<bool> {
         // Quick for most Setups: what gives the zero is the same.
+        let stock = |r: &ResolvedSetup| match &r.stock {
+            Some(StockSpec::FromPrevious) => r.carried_stock.clone(),
+            s => s.clone(),
+        };
         let as_before = from.kind == to.kind
             && from.geometry == to.geometry
             && from.orientation == to.orientation
-            && from.stock == to.stock
-            && from.carried_stock == to.carried_stock
+            && stock(from) == stock(to)
             && from.zero == to.zero;
         if from.id == to.id || as_before {
             return None;
