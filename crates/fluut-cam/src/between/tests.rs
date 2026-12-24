@@ -53,7 +53,7 @@ fn the_path_goes_over_what_is_not_free() {
     let p: Vec<_> = (lay(at(0.0, 5.0), &[way(1.0, 9.0, Some(7.0))], |_| false).iter())
         .map(|k| (k.at.a, k.at.r))
         .collect();
-    assert_eq!(p, [(0.0, 5.0), (0.0, 7.0), (1.0, 9.0), (1.0, 9.0)]);
+    assert_eq!(p, [(0.0, 5.0), (0.0, 7.0), (1.0, 9.0)]);
 }
 
 #[test]

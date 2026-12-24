@@ -6,7 +6,8 @@
 //! Heights are radii (D15b §1.3); the region is [`x_start`, `x_end`] × A
 //! (§1.4). CL points come from radial drops ([`crate::radial`]) on an angle
 //! grid whose step keeps the chord within the tolerance at the top radius
-//! (spec 04 §4.7.4). CL radii below `bottom` are raised to it.
+//! (spec 04 §4.7.4). CL radii below `bottom` are raised to it. Between two
+//! such places the path is shown to be free ([`crate::between`], D09 §5.5).
 
 use crate::between::{Between, Fixed, Place, Reach, Way, lay, thin};
 use crate::blind::QueryError;

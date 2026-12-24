@@ -560,9 +560,11 @@ radius `c` rolled round that. One of these is enough:
 
 When a chord was halved as often as allowed (6 times for a grid step of A, 8 times for a step along
 X) and still has no proof, the path goes over it at a radius that is proved: the drop, at the
-middle, of the core made wider by all that it moves sideways, plus what its bottom tilts. So the
-path is never without a proof; there it can leave more material than the tolerance. That is so
-beside walls and for flat tools at places where the contact jumps.
+middle, of the core made wider by all that it moves sideways, plus what its bottom tilts. Where the
+drop at the middle is still off the chord, it jumps there, as beside a wall; then the whole tool is
+taken instead of the core, so that the path does not cut the corner. So the path is never without a
+proof; there it can leave more material than the tolerance: beside walls, and for flat tools where
+the contact jumps.
 
 The proved chords are then thinned: a point is left out when the path stays within a quarter of the
 tolerance of it. Together: no deeper than the tolerance. A proved chord is also halved when the

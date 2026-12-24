@@ -48,6 +48,8 @@ use fluut_geom::Vec2;
 const BIG: f64 = 2000.0;
 /// What a larger tool of argument 3 is larger by, at least, mm.
 const SMALL: f64 = 1e-3;
+/// Radii this near are the same, mm: a drop is only found to 1e-7.
+const SAME: f64 = 2e-7;
 
 /// The part of [`Between::safe`] that a larger tool may stand off.
 const ROOM: f64 = 0.9;
@@ -162,6 +164,17 @@ impl Between {
         }
     }
 
+    /// With the whole tool as its core.
+    fn whole(&self) -> Between {
+        Between {
+            safe: 0.0,
+            corner: self.cutter.corner(),
+            flat: self.cutter.flat_radius(),
+            up: self.cutter.corner(),
+            ..*self
+        }
+    }
+
     pub fn radius(&self) -> f64 {
         self.cutter.radius()
     }
@@ -220,18 +233,26 @@ impl Between {
         out: &mut Vec<Way>,
     ) {
         let m = Move::new(&a, &b, far);
-        let level_ends = m.dr <= 1e-9;
+        let level_ends = m.dr <= SAME;
         let short = self.short(&m, far);
         let below = (level_ends || !short) && self.nothing_higher(look, &a, &b, &m, far);
         let free = short || below || self.held(look, &a, &b, far);
-        if level == self.levels {
-            let over = (!free).then(|| self.over(look, &a, &b, far));
-            out.push(Way { to: b, over });
-            return;
-        }
         if !(free && below && level_ends) {
             let mid = self.place(look, 0.5 * (a.x + b.x), 0.5 * (a.a + b.a), far);
-            if !free || (mid.r - 0.5 * (a.r + b.r)).abs() > self.off {
+            let near = (mid.r - 0.5 * (a.r + b.r)).abs() <= self.off;
+            if level == self.levels {
+                // Still not near: the drop jumps, as beside a wall. The whole
+                // tool goes over it, not the core alone, so that the path
+                // does not cut the corner.
+                let over = if near {
+                    (!free).then(|| self.over(look, &a, &b, far))
+                } else {
+                    Some(self.whole().over(look, &a, &b, far))
+                };
+                out.push(Way { to: b, over });
+                return;
+            }
+            if !(free && near) {
                 self.split(look, a, mid, far, level + 1, out);
                 self.split(look, mid, b, far, level + 1, out);
                 return;
@@ -552,25 +573,25 @@ pub(crate) fn lay(start: Place, ways: &[Way], keep: impl Fn(usize) -> bool) -> V
         let before = if i == 0 { None } else { ways[i - 1].over };
         let after = ways.get(i).and_then(|w| w.over);
         let mut put = |r: f64, keep: bool| {
-            out.push(Knot {
-                at: Place {
-                    r: r.max(at.r),
-                    ..at
-                },
-                keep,
-            });
+            let at = Place { r, ..at };
+            out.push(Knot { at, keep });
         };
-        match (before, after) {
-            (Some(a), Some(b)) => put(a.max(b), i == 0 || keep(i - 1)),
-            (None, None) => put(at.r, i == 0 || i == ways.len() || keep(i - 1)),
-            (Some(a), None) => {
+        // Not up and down by a rounding error.
+        let up = |r: Option<f64>| r.filter(|r| *r > at.r + SAME);
+        match (before.is_some(), after.is_some(), up(before), up(after)) {
+            (true, true, a, b) => {
+                let r = a.into_iter().chain(b).fold(at.r, f64::max);
+                put(r, i == 0 || keep(i - 1));
+            }
+            (_, _, Some(a), _) => {
                 put(a, true);
                 put(at.r, true);
             }
-            (None, Some(b)) => {
+            (_, _, _, Some(b)) => {
                 put(at.r, true);
                 put(b, true);
             }
+            _ => put(at.r, i == 0 || i == ways.len() || keep(i - 1)),
         }
     }
     out
