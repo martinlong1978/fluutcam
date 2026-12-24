@@ -4,7 +4,7 @@
 
 Type id `optimised_load_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed
 
-Clears closed shapes level by level with a path that keeps the tool's sideways load steady: no full-width cuts and smooth turns. This lets you cut deeper and faster. A roughing type.
+Clears closed shapes level by level with a path that keeps the tool's sideways load steady: no full-width cuts and smooth turns. This lets you cut deeper and faster. A closed pocket is entered with the ramp you set, one that is open by the width of the tool from outside. Material that the tool cannot cut at this load, as in a channel hardly wider than the tool, is left and reported. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
@@ -61,7 +61,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Output arcs | `passes.output_arcs` | yes or no | yes | Write arcs as arc moves (G2 and G3) where the path has them. Off writes only straight moves. Depends on: post arc support. |
 | Optimal load | `passes.optimal_load` | mm | from the tool's cutting data (`optimal_load`) | How much of the tool is in the cut sideways at any moment, as a distance. Optimised load keeps this steady so the tool is not overloaded. Allowed: (0, 0.5·D]. Depends on: tool, material. |
 | Step down | `passes.step_down` | mm | from the tool's cutting data (`step_down`) | How deep each level cuts. Allowed: > 0. Depends on: tool, material. |
-| Min cutting radius | `passes.min_cutting_radius` | mm | calculated from 0.1 * tool.diameter | Smallest radius the path may turn on. Smaller turns are rounded off. Allowed: ≥ 0. Depends on: tool. |
+| Min cutting radius | `passes.min_cutting_radius` | mm | calculated from 0.1 * tool.diameter | Smallest radius the path may turn on. Smaller turns are rounded off. Where that would hold the tool in more material than the load, it turns more sharply. Allowed: ≥ 0. Depends on: tool. |
 | Direction | `passes.direction` | `climb`, `conventional` | `climb` | Which way the tool travels. `climb` has the material on the right of the tool as it moves (with a clockwise spindle), `conventional` the opposite. `zigzag` alternates direction on every pass, and `any`, `selection` and `reversed` follow the curves as selected. |
 | Stock to leave | `passes.stock_to_leave` | mm | 0 | Material left on the walls for a later finishing pass. A negative value cuts past the model, which is useful for inlays. Allowed: 2-D types: > −R; 3-D types: > −r (corner radius; ≥ 0 for flat tools) (§7, decision 3). Depends on: tool. |
 | Stock to leave axial | `passes.stock_to_leave_axial` | mm | calculated from stock_to_leave | Material left on floors. Left empty, the same as the wall value. Allowed: ≥ 0. Depends on: `stock_to_leave`. |

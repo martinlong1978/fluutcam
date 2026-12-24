@@ -222,21 +222,8 @@ fn optimised_load_3d_fine_levels_cut_less() {
 }
 
 #[test]
-fn optimised_load_3d_incomplete_code() {
-    let g = load(&step::pocket_block([0.0; 3]));
-    let t = tp(
-        "optimised_load_3d",
-        "f6",
-        "[passes]\noptimal_load = 1.5\nstep_down = 8\nmin_cutting_radius = 40\n",
-    );
-    let r = run(&g, &t, block_stock());
-    assert!(
-        codes(&r).contains(&"cam.optimised_load_3d.incomplete".into()),
-        "{:?}",
-        codes(&r)
-    );
-    // The ridge clears completely (the passing case is also in
-    // `optimised_load_3d_on_a_curved_top`).
+fn optimised_load_3d_clears_the_ridge() {
+    // What cannot be cleared, and its message, are in `optimised_pocket.rs`.
     let g = load(&step::ridge([0.0; 3]));
     let t = tp(
         "optimised_load_3d",
@@ -309,9 +296,10 @@ fn optimised_load_3d_on_the_dome() {
 }
 
 #[test]
-fn levels_whose_section_does_not_close_are_left_uncut() {
+fn levels_whose_section_does_not_close_are_cut_as_the_one_below() {
     // The boss's shell is open, so its levels cannot be sectioned; the
-    // levels through the block still are, and are cut (#43).
+    // levels through the block still are, and are cut (#43). Above them only
+    // what they cut too is cut (#208, `open_levels.rs`).
     let g = load(&step::open_boss());
     let stock = Stock::new([-10.0, -10.0, 0.0], [90.0, 70.0, 20.0]);
     for kind in ["pocket_3d", "optimised_load_3d"] {
@@ -319,7 +307,11 @@ fn levels_whose_section_does_not_close_are_left_uncut() {
         let r = run(&g, &t, stock);
         let levels = cut_levels(&r);
         assert!(levels.contains(&5.0), "{kind}: {levels:?}");
-        assert!(levels.iter().all(|&z| z < 10.0), "{kind}: {levels:?}");
+        let mut from = 20.0;
+        for z in levels {
+            assert!(from - z < 5.0 + 1e-6, "{kind}: {from} to {z}");
+            from = z;
+        }
         let code = format!("cam.{kind}.section.open");
         let d = r
             .diagnostics
@@ -327,6 +319,14 @@ fn levels_whose_section_does_not_close_are_left_uncut() {
             .find(|d| d.code == code)
             .unwrap_or_else(|| panic!("{kind}: {:?}", codes(&r)));
         assert!(d.message.contains("Z 15.000"), "{}", d.message);
-        assert_clear_of_part(&g, &r, 3.0);
+        // The block is the part's outline at every height.
+        for s in cuts(&r) {
+            for l in fluut_path::linearize(s, 0.01) {
+                let p = end(&l);
+                let (x, y) = (p.x(), p.y());
+                let out = libm::hypot((x - 80.0).max(-x).max(0.0), (y - 60.0).max(-y).max(0.0));
+                assert!(out > 2.98, "{kind}: {p:?}");
+            }
+        }
     }
 }

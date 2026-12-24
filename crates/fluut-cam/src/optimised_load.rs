@@ -3,8 +3,8 @@
 //! Constant-engagement clearing (D09 §2.3, CH-16), promoted from the S3
 //! spike (`spike/optimised_load.rs`).
 //!
-//! The cleared region `K` grows pass by pass. Each pass starts half a tool
-//! radius inside the edge of `K`, where the tool meets enough material,
+//! The cleared region `K` grows pass by pass. Each pass starts where the
+//! whole tool is in `K`, beside a place where it meets enough material,
 //! and marches in steps whose heading is found by bisection so that the
 //! engagement in the uncut region equals the target with the material on
 //! the cutting side. Engagement is exact: the tool circle is cut at its
@@ -38,7 +38,9 @@ pub struct Params {
     /// Material on the right of travel (climb, spindle M3); else on the
     /// left.
     pub climb: bool,
-    /// Caps on steps per pass and on passes.
+    /// Caps on steps per pass and on passes. The steps of a pass are measured
+    /// against its own way as well, which grows slow with every lap of a
+    /// spiral; the next pass goes on beside where this one ends.
     pub max_steps: usize,
     pub max_passes: usize,
     /// How far the line between two points may leave the centre region.
@@ -55,10 +57,22 @@ impl Params {
             step: 0.25 * r,
             min_radius: 0.0,
             climb: true,
-            max_steps: 100_000,
+            max_steps: 300,
             max_passes: 20_000,
             sag: 0.0025,
         }
+    }
+
+    /// The width of cut of a straight pass at the target engagement.
+    pub fn load(&self) -> f64 {
+        self.r * (1.0 - libm::cos(self.phi))
+    }
+
+    /// How far the tool stands out of the cleared region where a pass is
+    /// looked for: a strip narrower than this beside a wall is left for the
+    /// final contour, so it is less than the load.
+    fn beyond(&self) -> f64 {
+        0.5 * self.load()
     }
 }
 
@@ -91,12 +105,17 @@ pub struct Cleared {
     pub passes: Vec<Pass>,
     /// K after the last pass.
     pub cleared: Region2,
+    /// What of the material still stands. Worked out pass by pass: taking the
+    /// whole of K from it at the end can fail, as its edges run on the same
+    /// lines.
+    pub uncut: Region2,
     pub stats: Stats,
 }
 
-/// Clears `material` (the region the tool should sweep) with the tool
-/// centre kept in `centres`, starting from the cleared region `k0`, the
-/// first pass near `from`.
+/// Clears `material` (what stands in the region the tool should sweep) with
+/// the tool centre kept in `centres`, starting from the cleared region `k0`,
+/// the first pass near `from`. Every pass begins where the whole tool is in
+/// cleared material, so `k0` has to be wide enough for the tool somewhere.
 pub fn clear(
     material: &Region2,
     centres: &Region2,
@@ -119,65 +138,80 @@ pub fn clear(
     let mut min_start = 0.5 * p.phi;
     // Starts where no step could be made; not tried again.
     let mut dead: Vec<Point2> = Vec::new();
-    for _ in 0..p.max_passes {
+    // Round the hole of a plunge the first pass meets more than the target
+    // whichever way it goes, until there is room to turn in.
+    let hole = k.area() < 1.1 * PI * p.r * p.r;
+    'passes: for _ in 0..p.max_passes {
         crate::monitor::check(mon);
         if uncut.area() < 1e-6 {
             stats.stop = "cleared";
             break;
         }
         let fu = Fast::new(&uncut);
+        let safe = shrink(&k, p.r - 1e-6);
+        let starts = Starts::new(&k, cur, p);
         // Starts need half the target engagement; when there are none
         // left, slivers are taken at a fifth of it (the rest phase).
-        let mut start = None;
-        while start.is_none() && min_start > 0.0 {
-            start = find_start(&fu, &cen, &k, cur, p, min_start, &dead, &mut stats, mon);
-            if start.is_none() {
-                min_start = if min_start > REST * p.phi {
-                    REST * p.phi
-                } else {
-                    0.0
+        let (pts, safe) = loop {
+            let Some(start) = starts.find(&fu, &cen, p, min_start, &dead, &mut stats, mon) else {
+                if min_start > REST * p.phi {
+                    min_start = REST * p.phi;
+                    continue;
+                }
+                stats.stop = "no start point";
+                break 'passes;
+            };
+            // A pass ends where the engagement falls below a tenth of the
+            // target (half the start threshold in the rest phase).
+            let floor = (0.1 * p.phi).min(0.5 * min_start);
+            // The distance is less than nothing where there is no hole.
+            let opening = if hole && passes.is_empty() { p.r } else { -1.0 };
+            // Where there is no room for a step, as in a corner, shorter ones.
+            let found = [1.0, 0.25, 0.0625].into_iter().find_map(|part| {
+                let p = &Params {
+                    step: part * p.step,
+                    ..*p
                 };
+                let way = approach(&safe, start, &reach, &fu, p)?;
+                let before = way.len();
+                let path = march(
+                    way,
+                    &fu,
+                    &cen,
+                    p,
+                    floor,
+                    opening,
+                    &mut stats,
+                    &mut sq,
+                    &mut cutting,
+                    mon,
+                );
+                if path.len() == before {
+                    return None;
+                }
+                let path = keep_in(path, centres, &cen, p.sag);
+                let swept = swept_path(&path, p.r);
+                // Regions that cannot be worked out: another way is looked for.
+                let next = uncut.try_subtract(&swept).ok()?;
+                // A pass that takes next to nothing is no way on. In a channel
+                // hardly wider than the tool there would be thousands.
+                let len: f64 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
+                let least = (LEAST * p.r * p.r).max(THIN * p.load() * len);
+                if uncut.area() - next.area() <= least {
+                    return None;
+                }
+                Some((path, k.try_union(&swept).ok()?, next))
+            });
+            if let Some((path, cleared, next)) = found {
+                (k, uncut) = (cleared, next);
+                break (path, safe);
             }
-        }
-        let Some(start) = start else {
-            stats.stop = "no start point";
-            break;
-        };
-        // A pass ends where the engagement falls below a tenth of the
-        // target (half the start threshold in the rest phase).
-        let floor = (0.1 * p.phi).min(0.5 * min_start);
-        let path = march(
-            start,
-            &fu,
-            &cen,
-            p,
-            floor,
-            &mut stats,
-            &mut sq,
-            &mut cutting,
-            mon,
-        );
-        let path = keep_in(path, centres, &cen, p.sag);
-        if path.len() < 2 {
             dead.push(start);
             if dead.len() > p.max_passes {
                 stats.stop = "stuck";
-                break;
+                break 'passes;
             }
-            continue;
-        }
-        // Enter where the whole tool is in cleared material, along a
-        // straight move that keeps the tool centre in `centres`.
-        let safe = shrink(&k, p.r - 1e-6);
-        let entry = entry_towards(&safe, start, &reach).unwrap_or(start);
-        let mut pts = Vec::with_capacity(path.len() + 1);
-        if entry.distance(start) > 1e-9 {
-            pts.push(entry);
-        }
-        pts.extend(path);
-        let swept = swept_path(&pts, p.r);
-        k = k.union(&swept);
-        uncut = uncut.subtract(&swept);
+        };
         cur = pts[pts.len() - 1];
         stats.steps += pts.len() - 1;
         passes.push(Pass { pts, safe });
@@ -192,8 +226,40 @@ pub fn clear(
     Cleared {
         passes,
         cleared: k,
+        uncut,
         stats,
     }
+}
+
+/// The way from cleared material to where a pass begins to cut: from the
+/// place nearest `start` where the whole tool is in `safe`, straight towards
+/// `start` up to where it meets half the load. From there the pass turns into
+/// the material by its own steps. Going on to `start`, which is half a radius
+/// in, would cut at its full width (#202). `None` when the tool cannot
+/// get there from cleared material.
+fn approach(
+    safe: &Region2,
+    start: Point2,
+    reach: &Region2,
+    uncut: &Fast,
+    p: &Params,
+) -> Option<Vec<Point2>> {
+    let entry = entry_towards(safe, start, reach)?;
+    let len = entry.distance(start);
+    let n = (len / (0.25 * p.step)).ceil().max(1.0);
+    let mut way = vec![entry];
+    let mut i = 1.0;
+    while i <= n {
+        let q = entry + (start - entry) * (i / n);
+        if uncut.engagement(q, &way, p.r) > 0.5 * p.phi {
+            break;
+        }
+        way.push(q);
+        i += 1.0;
+    }
+    // Only the ends of a straight move.
+    way.drain(1..way.len().max(2) - 1);
+    Some(way)
 }
 
 /// `path` with points added where a line between two of its points leaves
@@ -240,9 +306,28 @@ fn keep_in(path: Vec<Point2>, centres: &Region2, cen: &Indexed, sag: f64) -> Vec
 /// (exact: the erosion of A ∖ H is the erosion of A minus the dilation of
 /// H). Offsetting the whole region at once can fail, giving only empty
 /// loops, when it has tiny holes, as the cleared region does around
-/// uncut slivers.
+/// uncut slivers. Each area on its own: one can lie in a hole of another.
 pub fn shrink(r: &Region2, d: f64) -> Region2 {
     if r.loops.iter().all(|l| l.is_ccw()) {
+        return offset_in(r, d);
+    }
+    crate::drive::areas(r)
+        .iter()
+        .map(|a| shrink_area(a, d))
+        .fold(Region2::empty(), |all, a| {
+            if all.is_empty() {
+                a
+            } else if a.is_empty() {
+                all
+            } else {
+                all.union(&a)
+            }
+        })
+}
+
+/// [`shrink`] of one area: an outer loop and its holes.
+fn shrink_area(r: &Region2, d: f64) -> Region2 {
+    if r.loops.len() == 1 {
         return offset_in(r, d);
     }
     let mut outer = Region2::empty();
@@ -535,43 +620,89 @@ const REST: f64 = 0.05;
 /// Iterations of a search loop between two checks for cancel.
 const CHECK_EVERY: usize = 32;
 
-/// The nearest point to `cur`, half a radius inside the edge of `k` and in
-/// `centres`, where the tool meets at least `min` engagement.
-#[allow(clippy::too_many_arguments)]
-fn find_start(
-    uncut: &Fast,
-    centres: &Indexed,
-    k: &Region2,
-    cur: Point2,
-    p: &Params,
-    min: f64,
-    dead: &[Point2],
-    stats: &mut Stats,
-    mon: Option<&dyn Monitor>,
-) -> Option<Point2> {
-    let edge = k.offset(-0.5 * p.r);
-    let mut cands: Vec<(f64, usize, Point2)> = Vec::new();
-    for s in edge.segs() {
-        let n = (s.length() / p.step).ceil().max(1.0) as usize;
-        for i in 0..n {
-            let q = s.point_at(i as f64 / n as f64);
-            cands.push((q.distance(cur), cands.len(), q));
+/// The sharpest turn from one step to the next, radians.
+const SHARPEST: f64 = 2.0 * PI / 3.0;
+
+/// How far over the target engagement a step may be, radians: where the
+/// steps of a pass turn round a corner they are not exact.
+const OVER: f64 = 0.25;
+
+/// The least that a pass takes away, as a part of the radius squared.
+const LEAST: f64 = 1e-3;
+
+/// The least width of cut of a pass on average, as a part of the load.
+const THIN: f64 = 0.1;
+
+/// Places beside the material where a pass may begin.
+struct Starts {
+    /// Points where the tool stands out of the cleared region by
+    /// [`Params::beyond`], in the order in which a pass goes along it with the material on its side.
+    loops: Vec<Vec<Point2>>,
+    /// The loop and the index of each, the nearest first.
+    order: Vec<(usize, usize)>,
+}
+
+impl Starts {
+    fn new(k: &Region2, cur: Point2, p: &Params) -> Starts {
+        let edge = k.offset(p.beyond() - p.r);
+        let mut loops = Vec::new();
+        let mut order: Vec<(f64, usize, usize)> = Vec::new();
+        for l in &edge.loops {
+            let mut pts = Vec::new();
+            for s in l.segs() {
+                let n = (s.length() / p.step).ceil().max(1.0) as usize;
+                pts.extend((0..n).map(|i| s.point_at(i as f64 / n as f64)));
+            }
+            // A region lies to the left of its edge, so the material is to
+            // the right along it.
+            if !p.climb {
+                pts.reverse();
+            }
+            order.extend((0..pts.len()).map(|i| (pts[i].distance(cur), loops.len(), i)));
+            loops.push(pts);
+        }
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        Starts {
+            loops,
+            order: order.into_iter().map(|(_, l, i)| (l, i)).collect(),
         }
     }
-    cands.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    for (i, (_, _, q)) in cands.into_iter().enumerate() {
-        if i % CHECK_EVERY == 0 {
-            crate::monitor::check(mon);
-        }
-        if centres.contains(q) == Inside::Out || dead.iter().any(|d| d.distance(q) < p.step) {
-            continue;
-        }
-        stats.evaluations += 1;
-        if uncut.engagement(q, &[], p.r) >= min {
-            return Some(q);
-        }
+
+    /// From the nearest point in `centres` where the tool meets at least
+    /// `min` engagement, back along the edge to where the material begins:
+    /// a pass from there goes along all of it. Where the material is all
+    /// round, the nearest point itself.
+    #[allow(clippy::too_many_arguments)]
+    fn find(
+        &self,
+        uncut: &Fast,
+        centres: &Indexed,
+        p: &Params,
+        min: f64,
+        dead: &[Point2],
+        stats: &mut Stats,
+        mon: Option<&dyn Monitor>,
+    ) -> Option<Point2> {
+        let mut evals = 0;
+        let mut good = |q: Point2| {
+            if evals % CHECK_EVERY == 0 {
+                crate::monitor::check(mon);
+            }
+            evals += 1;
+            centres.contains(q) != Inside::Out
+                && !dead.iter().any(|d| d.distance(q) < p.step)
+                && uncut.engagement(q, &[], p.r) >= min
+        };
+        let found = self.order.iter().find(|&&(l, i)| good(self.loops[l][i]));
+        let start = found.map(|&(l, i)| {
+            let pts = &self.loops[l];
+            let n = pts.len();
+            let back = (1..n).find(|&b| !good(pts[(i + n - b) % n]));
+            back.map_or(pts[i], |b| pts[(i + n + 1 - b) % n])
+        });
+        stats.evaluations += evals;
+        start
     }
-    None
 }
 
 fn dir(a: f64) -> Vec2 {
@@ -581,17 +712,19 @@ fn dir(a: f64) -> Vec2 {
 
 #[allow(clippy::too_many_arguments)]
 fn march(
-    start: Point2,
+    way: Vec<Point2>,
     uncut: &Fast,
     centres: &Indexed,
     p: &Params,
     floor: f64,
+    opening: f64,
     stats: &mut Stats,
     sq: &mut f64,
     cutting: &mut usize,
     mon: Option<&dyn Monitor>,
 ) -> Vec<Point2> {
-    let mut path = vec![start];
+    let start = way[way.len() - 1];
+    let mut path = way;
     let mut heading: Option<f64> = None;
     let mut pos = start;
     // Largest heading change per step for the smallest path radius.
@@ -608,7 +741,7 @@ fn march(
         // Candidate headings scanned from the cutting side's opposite to
         // the cutting side; on the first step, the whole circle.
         let (h0, span, n) = match heading {
-            Some(h) => (h, (2.0 * PI / 3.0).min(turn), 16),
+            Some(h) => (h, SHARPEST.min(turn), 16),
             None => (0.0, PI, 48),
         };
         let at = |a: f64| pos + dir(a) * p.step;
@@ -662,24 +795,20 @@ fn march(
                 }
             }
         }
-        let angles: Vec<f64> = if chosen.is_some() {
-            Vec::new()
-        } else {
-            (0..=n)
-                .map(|i| h0 + side * (span - 2.0 * span * i as f64 / n as f64))
-                .filter(|&a| centres.contains(at(a)) != Inside::Out)
-                .collect()
-        };
-        if chosen.is_none() && angles.is_empty() {
-            stats.evaluations += evals;
-            break;
-        }
-        let errs: Vec<f64> = angles.iter().map(|&a| err(a)).collect();
-        for i in 1..angles.len() {
+        let (mut angles, mut errs): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
+        // Where the smallest path radius would hold the tool in more than the
+        // load, the load comes first: it turns more sharply.
+        for span in [span, SHARPEST.max(span)] {
             if chosen.is_some() {
                 break;
             }
-            if errs[i - 1] < 0.0 && errs[i] >= 0.0 {
+            angles = (0..=n)
+                .map(|i| h0 + side * (span - 2.0 * span * i as f64 / n as f64))
+                .filter(|&a| centres.contains(at(a)) != Inside::Out)
+                .collect();
+            errs = angles.iter().map(|&a| err(a)).collect();
+            let cross = (1..angles.len()).find(|&i| errs[i - 1] < 0.0 && errs[i] >= 0.0);
+            if let Some(i) = cross {
                 let (mut lo, mut hi) = (angles[i - 1], angles[i]);
                 let start_lo = lo;
                 for _ in 0..12 {
@@ -692,8 +821,13 @@ fn march(
                 }
                 let inside = |a: f64| centres.contains(at(a)) != Inside::Out;
                 chosen = Some(inside_of(start_lo, 0.5 * (lo + hi), &inside));
+            } else if errs.is_empty() || errs.iter().any(|&e| e <= OVER) {
                 break;
             }
+        }
+        if chosen.is_none() && angles.is_empty() {
+            stats.evaluations += evals;
+            break;
         }
         let a = match chosen {
             Some(a) => a,
@@ -718,6 +852,13 @@ fn march(
                         .enumerate()
                         .min_by(|x, y| x.1.total_cmp(&y.1))
                         .unwrap_or((0, 0.0));
+                    // It cannot turn out of the material for the walls: the
+                    // pass ends here. Only from the hole of a plunge is
+                    // there no other way.
+                    if errs[j] > OVER && pos.distance(start) > opening {
+                        stats.evaluations += evals;
+                        break;
+                    }
                     angles[j]
                 }
             }
@@ -788,6 +929,56 @@ mod tests {
             let a = measure(&f.circle_in(p, 3.0));
             let b = measure(&slow(p, 3.0, &region));
             assert!((a - b).abs() < 1e-9, "{p:?}: {a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn an_area_in_a_hole_of_another_shrinks_on_its_own() {
+        // The strip beside a wall, and what an earlier tool cleared inside.
+        let strip =
+            Region2::rect(0.0, 0.0, 40.0, 40.0).subtract(&Region2::rect(0.1, 0.1, 39.9, 39.9));
+        let inner = Region2::rect(10.0, 10.0, 30.0, 30.0);
+        let both = strip.union(&inner);
+        assert!((shrink(&both, 3.0).area() - 14.0 * 14.0).abs() < 1e-6);
+        let ring = inner.subtract(&Region2::rect(19.0, 19.0, 21.0, 21.0));
+        let both = strip.union(&ring);
+        let (a, b) = (shrink(&both, 3.0).area(), shrink(&ring, 3.0).area());
+        assert!(a > 100.0 && (a - b).abs() < 1e-6, "{a} {b}");
+    }
+
+    #[test]
+    fn a_pass_keeps_to_the_load_from_its_first_step() {
+        // Every step of every pass, the way in from cleared material too.
+        let centres = Region2::rect(3.0, 3.0, 37.0, 27.0);
+        let material = centres.offset(3.0);
+        for load in [0.6, 1.5, 2.4] {
+            for climb in [true, false] {
+                let p = Params {
+                    climb,
+                    ..Params::new(3.0, load)
+                };
+                let mut k = Region2::circle(20.0, 15.0, 5.0);
+                let c = clear(
+                    &material,
+                    &centres,
+                    k.clone(),
+                    Point2::new(20.0, 15.0),
+                    &p,
+                    None,
+                );
+                for pass in &c.passes {
+                    let uncut = Fast::new(&material.subtract(&k));
+                    for i in 0..pass.pts.len() {
+                        let e = uncut.engagement(pass.pts[i], &pass.pts[..i], p.r);
+                        assert!(e <= p.phi + OVER + 1e-3, "load {load}: {e} at {i}");
+                    }
+                    k = k.union(&swept_path(&pass.pts, p.r));
+                }
+                // What the final contour then finds is narrower than the load.
+                let left = material.subtract(&k);
+                let wide = shrink(&left, 0.5 * p.load()).area();
+                assert!(wide < 0.01, "load {load}: {wide}");
+            }
         }
     }
 

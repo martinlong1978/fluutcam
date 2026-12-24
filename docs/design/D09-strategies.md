@@ -80,6 +80,36 @@ Path points are designed (not contact points), so the DC-02 requirement applies 
 limits: start/end points on the C boundary are exact, and K is updated with exact arc geometry
 (no pixel grid, unlike common implementations).
 
+**Entry, load and what is left (2026-12-24, #202).** `plan_area` took a region as open when the
+part of it outside the stock was larger than tolerance × perimeter. `rest_material` shrinks the
+stock by twice the tolerance, which leaves a ring of about 2 × tolerance × perimeter along every
+wall, so with rest machining, and always in 3-D, every closed pocket counted as open. The search
+began from a ring thinner than the tool, found no start, and only the final contour was left: a
+slot of the full width. Now the geometry decides (D15b §2.2). The rules that keep the load:
+
+- `K` starts as the part outside the stock that the whole tool can sweep, not as all of it.
+- A pass is looked for where the tool stands out of `K` by half the load. It starts at the
+  upstream end of that stretch of the edge, so it takes the whole stretch, and at the nearest
+  place where the tool is wholly in `K`. Until then each pass began R/2 inside the material and
+  went there in a straight line, at up to the full width.
+- A step that would go over φ* by more than 0.25 rad ends the pass. Where there is no room for a
+  step of R/4, as in a corner, steps of R/16 and R/64 are tried. Where the turn limit of
+  `min_cutting_radius` would keep the tool in more than that, it turns more sharply.
+- A pass that takes less than a tenth of the load on average is not made: in a channel hardly
+  wider than the tool there would be thousands. A pass has at most 300 steps, because the search
+  compares each step with the way of its own pass; the next pass goes on beside its end.
+- What is wider than the load after the search is left: the final contour and the sliver moves
+  keep off it, and so do the levels below, which would otherwise go through two steps at once.
+
+**Levels that do not close (2026-12-24, #208).** `rough3d` left out a level whose section does
+not close (#43), and the next level then cut through two steps at once, or more. `close_levels`
+now puts others in its place: the nearest height above it and the nearest below it that close,
+looked for up to half way to the next level. Where more than a step is still between two levels,
+it adds levels that keep clear of all that the lower one keeps clear of. That region holds
+everything the part has above the lower level, so it is safe at each height over it. Below the
+last level that closes nothing is cut. A fine level that does not close is left out: the main
+levels do not depend on it.
+
 **Outside corners of the part (2026-12-23, #155).** The points of a pass lie in the tool-centre
 region, but the straight moves between them do not have to: round an outside corner of a wall the
 region's edge is an arc of the tool's radius, and a step of R/4 across it is R/128 deep (0.02 mm

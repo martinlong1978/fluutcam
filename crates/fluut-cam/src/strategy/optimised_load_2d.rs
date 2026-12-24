@@ -8,6 +8,7 @@ use super::boundary::{apply_boundary, boundary_region};
 use super::contour::places;
 use super::contour_2d::selection_z;
 use super::depths::{Level, Pocket, in_order, pockets};
+use super::rough3d::inside;
 use crate::chain::{chain_pieces, crossing};
 use crate::drive::{areas, curve_pieces, floor_regions};
 use crate::gouge::{self, Own};
@@ -17,7 +18,7 @@ use crate::optimised_load::{self, Cleared, Params};
 use crate::path2::Path2;
 use crate::region::{Inside, Region2, Seg2};
 use crate::spike::pocket::{swept_loop, swept_path};
-use crate::stock::{rest_level, rest_material};
+use crate::stock::{rest_level, rest_material, union_all};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
@@ -179,11 +180,15 @@ impl ToolpathType for OptimisedLoad2d {
                     .collect(),
             )
         };
+        // What only the path search may cut.
+        let wide = widest(&params, tol);
         let mut safe: Vec<Region2> = Vec::new();
-        let mut incomplete = false;
+        let mut standing = Standing::default();
         let mut fell_back = false;
-        // Pocket, step and stock left, and the plans they share.
-        type Set = ((usize, usize, Option<Region2>), Vec<AreaPlan>);
+        // Pocket, step, stock left and what a level above left standing, and
+        // the plans they share, with what they leave.
+        type Key = (usize, usize, Option<Region2>, Option<Region2>);
+        type Set = (Key, Vec<AreaPlan>, Vec<Region2>);
         let mut sets: Vec<Set> = Vec::new();
         // Per pocket and level: the index into `sets`.
         let mut level_set: Vec<Vec<usize>> = vec![Vec::new(); pockets.len()];
@@ -199,14 +204,35 @@ impl ToolpathType for OptimisedLoad2d {
         for (ki, li, l) in all {
             steps.tick();
             let w = windows[ki].as_ref().map(|w| w[li].clone());
-            let key = (ki, l.step, w);
-            if let Some(i) = sets.iter().position(|(k, _)| *k == key) {
+            // The same path as the level above leaves the same as there.
+            let above = level_set[ki].last().map(|&i| &sets[i]);
+            if let Some((k, _, left)) = above
+                && (k.1, &k.2) == (l.step, &w)
+            {
+                left.iter().for_each(|r| standing.add(r, l.z));
+                let same = level_set[ki][li - 1];
+                level_set[ki].push(same);
+                continue;
+            }
+            // Another path keeps off what is left there: it would go through
+            // that and its own step at once (#202).
+            let high = above.and_then(|(k, _, left)| {
+                let parts = left.iter().map(|r| wider_than(r, wide));
+                let all = union_all(parts.chain(k.3.clone()).collect());
+                (!all.is_empty()).then_some(all)
+            });
+            let key = (ki, l.step, w, high);
+            if let Some(i) = sets.iter().position(|(k, ..)| *k == key) {
+                sets[i].2.iter().for_each(|r| standing.add(r, l.z));
                 level_set[ki].push(i);
                 continue;
             }
-            let centre = &centres[ki][l.step];
+            let mut centre = centres[ki][l.step].clone();
+            if let Some(high) = &key.3 {
+                centre = centre.subtract(&high.offset(r));
+            }
             let (stock, parts) = match &key.2 {
-                None => (box_stock.clone(), areas(centre)),
+                None => (box_stock.clone(), areas(&centre)),
                 Some(w) => (
                     Some(w.clone()),
                     areas(&centre.intersect(&w.offset(r)))
@@ -215,7 +241,7 @@ impl ToolpathType for OptimisedLoad2d {
                         .collect(),
                 ),
             };
-            let mut plans = Vec::new();
+            let (mut plans, mut left) = (Vec::new(), Vec::new());
             for a in parts {
                 let out = plan_area(
                     &a,
@@ -226,11 +252,16 @@ impl ToolpathType for OptimisedLoad2d {
                     &mut safe,
                     input.monitor,
                 );
-                incomplete |= out.incomplete;
+                standing.add(&out.left, l.z);
+                left.push(out.left);
                 fell_back |= out.fell_back;
                 plans.push(out.plan);
             }
-            sets.push((key, plans));
+            // What is kept off here stands at this level too.
+            if let Some(high) = &key.3 {
+                standing.add(high, l.z);
+            }
+            sets.push((key, plans, left));
             level_set[ki].push(sets.len() - 1);
         }
         if fell_back {
@@ -239,12 +270,7 @@ impl ToolpathType for OptimisedLoad2d {
                 "the helix does not fit in a region; the tool plunges there",
             ));
         }
-        if incomplete {
-            diags.push(Diagnostic::warning(
-                "cam.optimised_load_2d.incomplete",
-                "material above the tolerance is left after the path search stopped",
-            ));
-        }
+        diags.extend(standing.told("optimised_load_2d"));
         let turn = if climb { Turn::Left } else { Turn::Right };
         let mut cuts = Vec::new();
         let mut prev_end: Option<Point2> = None;
@@ -269,7 +295,9 @@ impl ToolpathType for OptimisedLoad2d {
             }
             for (path, s) in &plan.finish {
                 let mut path = path.clone();
-                if let Some(q) = prev_end.or(cuts.last().map(|c| c.path.end())) {
+                if path.closed
+                    && let Some(q) = prev_end.or(cuts.last().map(|c| c.path.end()))
+                {
                     path = path.rotated(path.closest(q).0, 1e-9);
                 }
                 prev_end = Some(path.end());
@@ -326,15 +354,20 @@ pub(crate) struct AreaOut {
     pub plan: AreaPlan,
     /// The material the plan sweeps.
     pub done: Region2,
-    pub incomplete: bool,
+    /// Material above the tolerance that the plan leaves within reach of the
+    /// tool.
+    pub left: Region2,
     /// A helix entry did not fit.
     pub fell_back: bool,
 }
 
 /// Plans one area `a` of the tool-centre region: entry, passes, final
-/// contour and sliver moves. Material outside `stock` counts as cleared;
-/// where there is any, the first cut enters from there (an open pocket).
-/// Safe regions for links are pushed to `safe`.
+/// contour and sliver moves. Material outside `stock` counts as cleared:
+/// where the whole tool has room there, the first cut enters from there (an
+/// open pocket). Safe regions for links are pushed to `safe`.
+///
+/// The final contour and the sliver moves keep off whatever stands that is
+/// wider than the load; it is left and reported (#202).
 pub(crate) fn plan_area(
     a: &Region2,
     stock: Option<&Region2>,
@@ -350,45 +383,53 @@ pub(crate) fn plan_area(
     let mut fell_back = false;
     safe.push(a.clone());
     let whole = safe.len() - 1;
-    let material = a.offset(r);
-    // Open pocket: the region reaches outside the stock, so the
-    // first cut enters from there, without a ramp (D15b §2.2).
-    let outside = stock
-        .map(|s| material.subtract(s))
-        .filter(|o| o.area() > tol * material.perimeter());
+    let reach = optimised_load::within_reach(a);
+    // What the tool can sweep, and what of it stands.
+    let sweep = a.offset(r);
+    let material = stock.map_or_else(|| sweep.clone(), |s| sweep.intersect(s));
     let deep = deepest(a, params.step);
     let mut entry = None;
-    let k0 = match &outside {
-        Some(o) => o.clone(),
+    // Open pocket: the first cut enters from outside the stock, without a
+    // ramp (D15b §2.2).
+    let k0 = match stock.and_then(|s| outside(&sweep, s, &reach, r, tol)) {
+        Some(o) => o,
         None => {
             let rad = match ramp.kind {
-                RampKind::Helix => ramp.radius.min(a.boundary_distance(deep) - tol),
+                RampKind::Helix => ramp.radius,
                 _ => 0.0,
             };
-            if rad > tol {
+            // A helix of another radius would not be the one asked for.
+            let fits = rad > tol && a.boundary_distance(deep) >= rad + tol;
+            fell_back = ramp.kind == RampKind::Helix && !fits;
+            if fits {
                 let c = Region2::circle(deep.x(), deep.y(), rad);
                 safe.push(Region2::circle(deep.x(), deep.y(), rad + 1e-6));
                 entry = Some((orient(Path2::from_loop(&c.loops[0])), safe.len() - 1));
-                Region2::circle(deep.x(), deep.y(), rad + r).intersect(&material)
-            } else {
-                if ramp.kind == RampKind::Helix {
-                    fell_back = true;
+                let all = Region2::circle(deep.x(), deep.y(), rad + r);
+                // A wide helix leaves a post in its middle.
+                if rad > r + tol {
+                    all.subtract(&Region2::circle(deep.x(), deep.y(), rad - r))
+                } else {
+                    all
                 }
-                Region2::circle(deep.x(), deep.y(), r).intersect(&material)
+            } else {
+                Region2::circle(deep.x(), deep.y(), r)
             }
         }
     };
     let Cleared {
         passes,
         cleared,
-        stats,
+        uncut: rest,
+        ..
     } = optimised_load::clear(&material, a, k0, deep, params, mon);
-    let reach = optimised_load::within_reach(a);
+    // Where a link may stay down. Where it cannot be worked out, no link does.
+    let within = |s: &Region2| s.try_intersect(&reach).unwrap_or_else(|_| Region2::empty());
     let mut ps = Vec::new();
     for pass in passes {
         // The shrunk cleared region can reach past the tool-centre region
         // (around an island); a stay-down link must not.
-        safe.push(pass.safe.intersect(&reach));
+        safe.push(within(&pass.safe));
         let segs = pass
             .pts
             .windows(2)
@@ -400,23 +441,32 @@ pub(crate) fn plan_area(
             .collect();
         ps.push((Path2::open(segs), safe.len() - 1));
     }
+    // What only the search may cut, and where the tool would meet it.
+    let wide = wider_than(&rest, widest(params, tol));
+    let barred = wide.offset(r);
     // Final contour at R + stock to leave, in `direction`.
-    safe.push(optimised_load::shrink(&cleared, r - 1e-6).intersect(&reach));
+    safe.push(within(&optimised_load::shrink(&cleared, r - 1e-6)));
     let fin_safe = safe.len() - 1;
     let finish: Vec<(Path2, usize)> = a
         .loops
         .iter()
-        .map(|l| (orient(Path2::from_loop(l)), fin_safe))
+        .flat_map(|l| clear_of(Path2::from_loop(l), &barred, 0.125 * r))
+        .map(|path| (orient(path), fin_safe))
         .collect();
-    let swept_finish = a
-        .loops
+    let swept_finish = finish
         .iter()
-        .map(|l| swept_loop(l, r))
+        .map(|(path, _)| {
+            if path.closed {
+                swept_loop(&path.to_loop(), r)
+            } else {
+                swept_open(path, r, params.sag)
+            }
+        })
         .fold(Region2::empty(), |acc, s| acc.union(&s));
     // Slivers left between passes: one short move from cleared
     // material to the tool position nearest each (D15b §2.2: the
     // path keeps φ ≤ φ*; these cut less).
-    let mut left = material.subtract(&cleared).subtract(&swept_finish);
+    let mut left = rest.subtract(&swept_finish);
     let mut done = cleared.clone();
     for l in left.loops.iter().filter(|l| l.area() > tol * tol) {
         let n = l.verts.len() as f64;
@@ -434,7 +484,11 @@ pub(crate) fn plan_area(
         if from.distance(target) <= tol {
             continue;
         }
-        done = done.union(&swept_path(&[from, target], r));
+        let swept = swept_path(&[from, target], r);
+        if !wide.is_empty() && !swept.intersect(&wide).offset(-tol).is_empty() {
+            continue;
+        }
+        done = done.union(&swept);
         ps.push((
             Path2::open(vec![Seg2 {
                 a: from,
@@ -446,9 +500,9 @@ pub(crate) fn plan_area(
     }
     left = left.subtract(&done);
     // Only material the tool reaches by more than the tolerance counts:
-    // the edge of the reach is where offsets of different regions meet.
-    let left = left.intersect(&a.offset(r - 2.0 * tol));
-    let incomplete = stats.stop == "max passes" || !left.offset(-tol).is_empty();
+    // the edge of the reach is where offsets of different regions meet. A
+    // sliver as narrow as `rest_material` drops counts as cut.
+    let left = wider_than(&left.intersect(&a.offset(r - 2.0 * tol)), 4.0 * tol);
     AreaOut {
         plan: AreaPlan {
             entry,
@@ -457,9 +511,135 @@ pub(crate) fn plan_area(
             whole,
         },
         done: done.union(&swept_finish),
-        incomplete,
+        left,
         fell_back,
     }
+}
+
+/// The part of `sweep` outside `stock` where the whole tool has room, with
+/// its centre in `reach`; `None` when there is no such place, and the tool
+/// has to go down into the material. Stock is known to twice `tol`: a strip
+/// that narrow beside a wall is no way in (#202).
+fn outside(sweep: &Region2, stock: &Region2, reach: &Region2, r: f64, tol: f64) -> Option<Region2> {
+    let out = sweep.subtract(stock);
+    let less = r - (2.0 * tol).min(0.25 * r);
+    let free = optimised_load::shrink(&out, less).intersect(reach);
+    (free.area() > 0.0).then(|| free.offset(r).intersect(&out))
+}
+
+/// The widest that material may be where a move that the search did not make
+/// goes through it: the load, or what counts as cut already.
+pub(crate) fn widest(params: &Params, tol: f64) -> f64 {
+    params.load().max(4.0 * tol)
+}
+
+/// The parts of `r` that are wider than `w`.
+pub(crate) fn wider_than(r: &Region2, w: f64) -> Region2 {
+    let core = optimised_load::shrink(r, 0.5 * w);
+    if core.is_empty() {
+        core
+    } else {
+        core.offset(0.5 * w)
+    }
+}
+
+/// The parts of the closed `path` outside `barred`, looked for every `step`.
+fn clear_of(path: Path2, barred: &Region2, step: f64) -> Vec<Path2> {
+    let len = path.length();
+    let n = (len / step).ceil().max(1.0) as usize;
+    let at = |i: usize| len * i as f64 / n as f64;
+    let is_free = |p: &Path2, s: f64| barred.contains(p.at(s).0) != Inside::In;
+    let first = (0..n).find(|&i| !barred.is_empty() && !is_free(&path, at(i)));
+    let Some(first) = first else {
+        return vec![path];
+    };
+    // From a barred place round to it again.
+    let path = path.rotated(at(first), 1e-9);
+    let free = |s: f64| is_free(&path, s);
+    // Between a free place and a barred one, the last that is free.
+    let edge = |mut good: f64, mut bad: f64| {
+        for _ in 0..20 {
+            let m = 0.5 * (good + bad);
+            if free(m) {
+                good = m;
+            } else {
+                bad = m;
+            }
+        }
+        good
+    };
+    let mut out = Vec::new();
+    let mut start = None;
+    for i in 1..=n {
+        match (start, i < n && free(at(i))) {
+            (None, true) => start = Some(edge(at(i), at(i - 1))),
+            (Some(s), false) => {
+                let e = edge(at(i - 1), at(i));
+                if e - s > step {
+                    out.push(path.sub(s, e, 1e-9));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What the levels of a toolpath leave standing, for its message.
+#[derive(Debug, Default)]
+pub(crate) struct Standing {
+    places: usize,
+    /// The largest: its area, its size and a point in it.
+    largest: Option<(f64, [f64; 2], [f64; 3])>,
+}
+
+impl Standing {
+    pub fn add(&mut self, left: &Region2, z: f64) {
+        for a in areas(left) {
+            self.places += 1;
+            let (lo, hi) = a.bbox();
+            if self.largest.is_none_or(|l| l.0 < a.area())
+                && let Some(q) = inside(&a)
+            {
+                let size = [hi.x() - lo.x(), hi.y() - lo.y()];
+                self.largest = Some((a.area(), size, [q.x(), q.y(), z]));
+            }
+        }
+    }
+
+    /// The message of a toolpath of type `ty`, if anything stands.
+    pub fn told(&self, ty: &str) -> Option<Diagnostic> {
+        let (_, [w, h], [x, y, z]) = self.largest?;
+        let places = match self.places {
+            1 => "1 place".to_owned(),
+            n => format!("{n} places, counted on every level"),
+        };
+        Some(Diagnostic::warning(
+            &format!("cam.{ty}.incomplete"),
+            format!(
+                "material is left standing where the tool found no way to cut it at the load \
+                 asked for: {places}; the largest is {w:.2} x {h:.2} mm, at ({x:.3}, {y:.3}, \
+                 {z:.3})"
+            ),
+        ))
+    }
+}
+
+/// The region the tool sweeps along an open path.
+fn swept_open(path: &Path2, r: f64, sag: f64) -> Region2 {
+    let mut pts = vec![path.start()];
+    for s in &path.segs {
+        let n = match s.arc() {
+            None => 1,
+            Some(g) => {
+                let step = 2.0 * (2.0 * sag * g.radius).sqrt();
+                (s.length() / step).ceil().max(1.0) as usize
+            }
+        };
+        pts.extend((1..=n).map(|i| s.point_at(i as f64 / n as f64)));
+    }
+    swept_path(&pts, r)
 }
 
 /// A point of `a` far from its boundary: the middle of the last non-empty

@@ -272,13 +272,21 @@ direction changes (D09 §2.3). Roughing type.
   engagement angle is φ* = acos(1 − load/R) (D09 §2.3). The path keeps φ ≤ φ* everywhere and
   = φ* where it can.
 - **Smoothing.** The tool-centre path has curvature ≤ 1/`min_cutting_radius`; 0 turns
-  smoothing off.
+  smoothing off. Where that would hold the tool in more than φ*, it turns more sharply (#202).
 - **Levels.** As `pocket_2d` (D15 §4.1): even levels plus the exact floor
   `bottom + stock_to_leave_axial`.
 - **Entry.** Where the region reaches outside the stock (an open pocket), the first cut enters
-  from outside the stock and no ramp is used. Otherwise the ramp of `linking` is used.
+  from outside the stock and no ramp is used. Otherwise the ramp of `linking` is used. The region
+  is open only where the whole tool has room outside the stock, with its centre in the region: the
+  part outside the stock, shrunk by R less twice the tolerance, is not empty (#202). A narrower
+  strip, such as the one that `rest_material` leaves along every wall, is no way in. A helix that
+  does not fit at its own radius is a plunge.
+- **Passes.** Each pass begins where the whole tool is in cleared material, at the far end of the
+  material beside it, and turns into the material by steps that keep to φ*. A pass ends where it
+  cannot go on without more than φ*, except in the first radius round the hole of a plunge.
 - **Final pass.** Each level ends with a contour of the region at R + `stock_to_leave`, in
-  `direction`.
+  `direction`. Where material wider than `optimal_load` still stands, the contour leaves out what
+  would cut it, that material is reported (`incomplete`), and no level below goes under it.
 - **Rest.** With `rest_from = "previous"` the region at each level is intersected with the
   remaining stock grown by R, as `pocket_2d`.
 
@@ -292,7 +300,7 @@ direction changes (D09 §2.3). Roughing type.
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.pocket_2d.region.open` | E | a drive chain is not closed (code shared with `pocket_2d`) |
 | `cam.optimised_load_2d.region.unreachable` | W | part of a region is narrower than the tool and is left uncut |
-| `cam.optimised_load_2d.incomplete` | W | material above tolerance is left after the path search stops (CH-16) |
+| `cam.optimised_load_2d.incomplete` | W | material above tolerance is left standing, because no way was found to cut it at `optimal_load` (CH-16); gives the number of places, and the size and the place of the largest (#202) |
 | `cam.linking.ramp_fallback` | W | the helix does not fit and a plunge was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
@@ -728,7 +736,7 @@ heuristic of [S 04 §4.4].
 Constant-engagement clearing per level, with the `optimised_load_2d` algorithm (§2.2). Roughing type.
 
 Allowed ramps: `helix`, `plunge` (fallback helix → plunge). Open regions (reaching outside the
-stock) are entered from outside.
+stock by the width of the tool, §2.2) are entered from outside.
 
 #### Fields (`passes`)
 
@@ -755,8 +763,8 @@ stock) are entered from outside.
 | `param.optimised_load_3d.fine_step_down.range` | E | `fine_step_down` ≥ `step_down` |
 | `param.optimised_load_3d.min_cutting_radius.large` | W | `min_cutting_radius` > tool radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
-| `cam.optimised_load_3d.incomplete` | W | material above tolerance is left after the path search stops (CH-16) |
-| `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
+| `cam.optimised_load_3d.incomplete` | W | material above tolerance is left standing, because no way was found to cut it at `optimal_load` (CH-16); gives the number of places, and the size and the place of the largest (#202) |
+| `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
 | `cam.linking.ramp_fallback` | W | the helix does not fit and a plunge was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
@@ -814,7 +822,7 @@ use a ramp where clear(z) cannot be reached from outside the stock (D09 §4.1).
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.pocket_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
 | `cam.optimised_load_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
-| `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
+| `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
 | `cam.linking.ramp_fallback` | W | the ramp does not fit and a fallback was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
@@ -1456,8 +1464,8 @@ Passes fields (`machining_tolerance` included: there is no geometry).
     `taper` tool without `half_angle_deg` is not a V tool (§1.9).
   - Codes added: `param.geometry.hole_diameter.range` (E, `min` > `max` or below 0), and
     `cam.geometry.drive.empty` (E) for every type here when the selection gives nothing.
-  - `cam.optimised_load_2d.incomplete` is raised when material thicker than twice the machining
-    tolerance is left after the final contour.
+  - `cam.optimised_load_2d.incomplete` is raised when material wider than four times the machining
+    tolerance is left after the final contour (#202; twice before).
   - `heights.order` checks only down to `top` for types without `bottom` (`chamfer_2d`,
     `engrave`), and allows `top` = `bottom` for `trace` in `curve` mode.
   - `engrave` is built on the exact medial axis (CH-17,

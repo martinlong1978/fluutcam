@@ -172,6 +172,30 @@ match = "cam.pocket_3d.region.unreachable"
 text = "Part of the area is narrower than the tool, or lies under an overhang, so it stays uncut. A smaller tool that finishes there later meets this material at its full depth and can break. Rough those parts with a smaller tool first, in a second toolpath that uses rest machining, or reach what lies under an overhang from another Setup. The message gives the first place (X, Y and Z in the Setup's frame)."
 
 [[advice]]
+match = "cam.optimised_load_2d.incomplete"
+text = "See `cam.<type>.incomplete` above."
+
+[[advice]]
+match = "cam.optimised_load_3d.incomplete"
+text = "See `cam.<type>.incomplete` above."
+
+[[advice]]
+match = "cam.optimised_load_3d.section.open"
+text = "See `cam.<type>.section.open` above."
+
+[[advice]]
+match = "cam.pocket_3d.section.open"
+text = "See `cam.<type>.section.open` above."
+
+[[advice]]
+match = "cam.<type>.section.open"
+text = "The faces of the model do not meet at the heights named, so the part cannot be cut with a flat plane there. The message says which levels are cut instead, between which heights material is left, and below which height nothing is cut. No level goes deeper than the step-down. Export the model again as one closed solid, or repair it. In versions up to 0.2.0-beta.2 the level below such a one cut through two steps at once: see Known limits."
+
+[[advice]]
+match = "cam.<type>.incomplete"
+text = "Some material is still there at the full height of its level, because the tool found no way to cut it at the load you asked for, most often in a channel hardly wider than the tool. The final contour goes round it, and the levels below keep off it. The message gives how many places there are, and the size and a point (X, Y and Z in the Setup's frame) of the largest. A later toolpath meets this material at its full depth. Cut it with a smaller tool, or with 2D pocket or 3D pocket at a feed for a full slot. In versions up to 0.2.0-beta.2 this warning could also mean that the tool had cut a slot at its full width: see Known limits."
+
+[[advice]]
 match = "cam.optimised_load_3d.region.unreachable"
 text = "Part of the area is narrower than the tool, or lies under an overhang, so it stays uncut. A smaller tool that finishes there later meets this material at its full depth and can break. Rough those parts with a smaller tool first, in a second toolpath that uses rest machining, or reach what lies under an overhang from another Setup. The message gives the first place (X, Y and Z in the Setup's frame)."
 

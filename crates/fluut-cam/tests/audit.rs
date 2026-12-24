@@ -21,9 +21,10 @@ use fluut_model::tools::{Tool, ToolLibrary};
 use fluut_path::Motion;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
-use support::audit::{Cloud, Columns, Report, Shape, follow};
-use support::cam::{Stock, codes, tool, tp};
+use support::audit::{Cloud, Columns, Report, Shape, follow, loads};
+use support::cam::{Stock, codes, load, tool, tp};
 use support::parts::{Known, Rng, Wall, bodies, mesh_blocks, plate, round, sign, terrain};
+use support::step::{Profile, Writer};
 
 fn var(n: &str) -> Option<u64> {
     std::env::var(n).ok().map(|v| v.parse().unwrap())
@@ -977,6 +978,204 @@ fn rapids_after_other_toolpaths_on_plates() {
 #[ignore = "slow in a debug build; for a search"]
 fn rapids_after_other_toolpaths_on_bodies() {
     chain("rapids on bodies", 1, |r| bodies(r, 1.0));
+}
+
+fn number(groups: &str, key: &str) -> f64 {
+    let at = groups.find(&format!(" {key} = ")).unwrap() + key.len() + 4;
+    let end = groups[at..].find(';').unwrap();
+    groups[at..at + end].parse().unwrap()
+}
+
+/// A clearing type never meets more of the stock at once than its step
+/// down: not on a cut, a ramp, a lead or a link, also as rest roughing after
+/// other toolpaths, and it goes straight down through stock only as far.
+fn loads_of(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
+    let cases = var("AUDIT_CASES").unwrap_or(cases);
+    let seed = var("AUDIT_SEED").unwrap_or(1);
+    let toolpaths = var("AUDIT_CASES").map_or(2, |_| 3);
+    let seeds: Vec<u64> = (seed..seed + cases).collect();
+    loads_in(name, &seeds, toolpaths, part);
+}
+
+fn loads_in(name: &str, seeds: &[u64], toolpaths: usize, part: impl Fn(&mut Rng) -> Known + Sync) {
+    let all: Vec<Found> = seeds
+        .par_iter()
+        .map(|&case| {
+            let mut rng = Rng::new(case);
+            let k = part(&mut rng);
+            let (lo, hi) = k.bounds();
+            let more = rng.of(&[0.0, 1.0, 4.0]);
+            let up = rng.of(&[0.0, 1.5]);
+            let stock = Stock::new(
+                [lo[0] - more, lo[1] - more, lo[2]],
+                [hi[0] + more, hi[1] + more, hi[2] + up],
+            )
+            .model(lo[2], hi[2]);
+            let mut left = Columns::block(stock.min, stock.max, 0.31);
+            let mut known = LayeredStock::planar(&stock.aabb());
+            let mut f = Found::default();
+            let mut said = Vec::new();
+            for n in 0..toolpaths {
+                let kind = rng.of(&["pocket_3d", "pocket_3d", "optimised_load_3d"]);
+                let mut t = match rng.pick(5) {
+                    0 if !k.flats.is_empty() => {
+                        let geo = floor(&mut rng, &k);
+                        let kind = rng.of(&["pocket_2d", "optimised_load_2d"]);
+                        clearing(&mut rng, kind, &geo)
+                    }
+                    _ => rough(&mut rng, kind),
+                };
+                if n > 0 && rng.chance(0.7) {
+                    t.tp.params
+                        .set("geometry.rest_from", Some(PValue::Enum("previous".into())))
+                        .expect("rest");
+                    t.what += "rest_from = previous";
+                }
+                said.push(t.what.clone());
+                let r = match calc(&k.geometry, &t, stock, Some(&known)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        *f.refused.entry(e.join(",")).or_default() += 1;
+                        continue;
+                    }
+                };
+                f.paths += 1;
+                let told = codes(&r);
+                for c in &told {
+                    *f.told.entry(c.clone()).or_default() += 1;
+                }
+                let step = number(&t.what, "step_down");
+                let most = step + 0.1;
+                for (w, share) in loads(&r, &Shape::of(&t.tool), &mut left, most) {
+                    if share > 0.1 {
+                        let text = format!(
+                            "{:.3} of stock at once under {share:.2} of the tool, step down {step}, on a {:?}, tip {:.3?}, at \
+                             {:.3?}: case {case}, toolpath {n}, {}, told {told:?}, after\n   {}",
+                            w.deep,
+                            w.motion,
+                            w.tip,
+                            w.at,
+                            k.name,
+                            said.join("\n   ")
+                        );
+                        eprintln!("FAULT {text}");
+                        f.bad.push((w.deep - step, text));
+                    }
+                }
+                known.apply(&r.result, Sweep::of(&t.tool), 0.01);
+            }
+            f
+        })
+        .collect();
+    let mut f = Found::default();
+    for x in all {
+        f.add(x);
+    }
+    f.end(name);
+}
+
+/// A block with a closed pocket of 40 x 30 mm, 12 mm deep: the 3D and the 2D
+/// optimised load clear it to its middle, whatever way the tool goes in, and
+/// meet no more stock at once than their step down.
+#[test]
+fn optimised_load_clears_the_middle_of_a_closed_pocket() {
+    let (outer, hole) = (
+        Profile::rect(0.0, 0.0, 60.0, 50.0),
+        Profile::rect(10.0, 10.0, 50.0, 40.0),
+    );
+    let mut w = Writer::new([0.0; 3]);
+    w.walls(&outer, 0.0, 20.0, true);
+    w.cap(&outer, &[], 0.0, false);
+    w.cap(&outer, std::slice::from_ref(&hole), 20.0, true);
+    w.walls(&hole, 8.0, 20.0, false);
+    w.cap(&hole, &[], 8.0, true);
+    let mut geometry = load(&w.finish("pocket"));
+    geometry.bodies[0].id = "b-1".into();
+    let stock = Stock::new([0.0; 3], [60.0, 50.0, 20.0]).model(0.0, 20.0);
+    let mut bad = Vec::new();
+    let whole = LayeredStock::planar(&stock.aabb());
+    for (kind, rest) in [
+        ("optimised_load_3d", false),
+        ("optimised_load_2d", false),
+        ("optimised_load_2d", true),
+    ] {
+        for ramp in ["helix", "plunge"] {
+            for lead in ["none", "arc"] {
+                let drive = match (kind, rest) {
+                    ("optimised_load_3d", _) => "",
+                    (_, false) => "[geometry]\ndrive_faces = [{ face = \"f-1.10\" }]\n",
+                    _ => {
+                        "[geometry]\ndrive_faces = [{ face = \"f-1.10\" }]\n\
+                         rest_from = \"previous\"\n"
+                    }
+                };
+                let groups = format!(
+                    "{drive}[passes]\nstep_down = 3.0\noptimal_load = 1.5\n[linking]\n\
+                     lead_in = {{ kind = \"{lead}\", radius = 2.0, length = 3.0 }}\n\
+                     ramp = {{ kind = \"{ramp}\", angle_deg = 3.0, radius = 2.0 }}\n"
+                );
+                let t = Try {
+                    what: format!("{kind} rest {rest}, {ramp}, lead {lead}"),
+                    tp: tp(kind, "f6", &groups),
+                    tool: tool("f6"),
+                    keep: Shape::of(&tool("f6")),
+                    own: None,
+                    tol: 0.01,
+                };
+                let r = calc(&geometry, &t, stock, rest.then_some(&whole))
+                    .unwrap_or_else(|e| panic!("{e:?}"));
+                let mut left = Columns::block(stock.min, stock.max, 0.5);
+                let met = loads(&r, &t.keep, &mut left, 3.1)
+                    .into_iter()
+                    .map(|(w, _)| w.deep)
+                    .fold(0.0, f64::max);
+                let (mut standing, mut all) = (0, 0);
+                for k in 0..left.top.len() {
+                    let c = left.at(k);
+                    if (11.0..49.0).contains(&c[0]) && (11.0..39.0).contains(&c[1]) {
+                        all += 1;
+                        standing += i32::from(left.top[k] > 19.9);
+                    }
+                }
+                let part = f64::from(standing) / f64::from(all);
+                if part > 0.01 || met > 3.1 {
+                    bad.push(format!(
+                        "{}: {:.0} % of the pocket still stands, {met:.2} mm met at once, told {:?}",
+                        t.what,
+                        100.0 * part,
+                        codes(&r)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Leads of an optimised load that began in what the path had left (#202).
+#[test]
+fn leads_of_an_optimised_load_go_no_deeper_than_a_step() {
+    loads_in("loads of two plates", &[106, 137], 3, |r| plate(r, 1.0));
+}
+
+#[test]
+fn loads_on_plates() {
+    loads_of("loads on plates", 1, |r| plate(r, 1.0));
+}
+
+#[test]
+#[ignore = "slow in a debug build; for a search"]
+fn loads_on_bodies() {
+    loads_of("loads on bodies", 1, |r| bodies(r, 1.0));
+}
+
+#[test]
+#[ignore = "slow in a debug build; for a search"]
+fn loads_on_terrain() {
+    loads_of("loads on terrain", 1, |r| {
+        let n = 10 + r.pick(20);
+        terrain(r, n, 20, 1.5, 0.3)
+    });
 }
 
 #[test]
