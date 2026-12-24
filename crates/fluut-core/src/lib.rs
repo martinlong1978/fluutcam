@@ -33,8 +33,8 @@ pub use frame::SetupFrame;
 pub use graph::{Graph, NodeId};
 pub use linked::BrokenPick;
 pub use session::{
-    JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session, Targets, builtin_library,
-    leftover_files, post_files,
+    JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session, SetupCheck, SimState,
+    Targets, builtin_library, leftover_files, machine_risks, post_files,
 };
 pub use sim::{SimNote, SimResult, SimSettings};
 pub use store::{LinkInfo, LoadedSource, ModelStore};

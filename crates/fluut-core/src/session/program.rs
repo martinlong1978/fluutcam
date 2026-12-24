@@ -16,17 +16,22 @@
 //! **One work offset, two work zeros (#194).** The controller has one zero for
 //! each work offset. Without a stop to set it again, the second Setup would
 //! run with the zero of the first.
+//!
+//! Besides those, what the user should know before the program runs (#174):
+//! which Setups have no good simulation ([`Session::simulation_checks`]), and
+//! which warnings mean that the machine may hit something ([`machine_risks`]).
 
 use super::table::is_stop;
 use super::{JobReport, Session};
 use crate::frame::{Mount, SetupFrame};
+use crate::sim::{SimResult, SimSettings};
 use fluut_geom::Point3;
-use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::project::StockSpec;
 use fluut_model::project::{Setup, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
+use fluut_model::{Diagnostic, Severity};
 use std::collections::{BTreeMap, BTreeSet};
 
 const NUMBER: &str = "cam.tool.number_shared";
@@ -38,6 +43,59 @@ const ZERO: &str = "setup.zero.shared_offset";
 /// one kept with a result may be out of date: ask
 /// [`Session::program_warnings`].
 pub const PROGRAM_CHECKS: [&str; 4] = [NUMBER, NO_NUMBER, TURNED, ZERO];
+
+/// The codes of the warnings that mean a possible collision, a cut into what
+/// should stay, or an end of the travel; one that ends with a dot stands for
+/// all that begin with it.
+const RISKS: [&str; 5] = [
+    "cam.fixture.cut",
+    "cam.geometry.face_unchecked",
+    "cam.trace.below_stock",
+    "setup.fixtures.",
+    "setup.travel.",
+];
+
+/// Whether a warning with this code means that the machine may hit something.
+pub fn is_machine_risk(code: &str) -> bool {
+    RISKS
+        .iter()
+        .any(|r| code == *r || (r.ends_with('.') && code.starts_with(r)))
+}
+
+/// The warnings of `reports` that mean that the machine may hit something.
+pub fn machine_risks(reports: &[JobReport]) -> Vec<Diagnostic> {
+    let all = reports.iter().flat_map(|r| {
+        let on = |d: &Diagnostic| d.clone().on(&r.toolpath);
+        r.diagnostics.iter().map(on)
+    });
+    let mut out: Vec<Diagnostic> = Vec::new();
+    for d in all.filter(|d| d.severity == Severity::Warning && is_machine_risk(&d.code)) {
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// What the simulation says of a Setup as it is now.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SimState {
+    Never,
+    /// Something it depends on has changed since.
+    OutOfDate,
+    Done {
+        errors: usize,
+        warnings: usize,
+    },
+}
+
+/// A Setup of the program and its simulation.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SetupCheck {
+    pub setup: String,
+    pub name: String,
+    pub state: SimState,
+}
 
 /// A finding about a program.
 pub(super) struct ProgramNote {
@@ -95,6 +153,36 @@ fn tool_name(t: &Tool) -> &str {
 }
 
 impl Session {
+    /// The Setups that move the tool, in the order of the program, each with
+    /// the state of its simulation.
+    pub fn simulation_checks(&self, settings: &SimSettings) -> Vec<SetupCheck> {
+        let setups = self.project.setups.iter();
+        setups
+            .filter(|s| s.toolpaths.iter().any(|t| moves(&t)))
+            .map(|s| {
+                let of = |severity| {
+                    move |r: &SimResult| {
+                        let all = r.diagnostics.iter();
+                        all.filter(|d| d.severity == severity).count()
+                    }
+                };
+                let state = match self.simulation(&s.id, settings) {
+                    Some(r) => SimState::Done {
+                        errors: of(Severity::Error)(&r),
+                        warnings: of(Severity::Warning)(&r),
+                    },
+                    None if self.sims.contains_key(&s.id) => SimState::OutOfDate,
+                    None => SimState::Never,
+                };
+                SetupCheck {
+                    setup: s.id.clone(),
+                    name: if s.name.is_empty() { &s.id } else { &s.name }.clone(),
+                    state,
+                }
+            })
+            .collect()
+    }
+
     /// What stops a program of the Setups that `chosen` accepts.
     pub(super) fn program_notes(&self, chosen: &dyn Fn(&str) -> bool) -> Vec<ProgramNote> {
         let setups: Vec<&Setup> = self

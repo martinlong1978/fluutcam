@@ -5,7 +5,8 @@
 //! (#168) or a work zero set again (#194).
 
 use fluut_core::session::PROGRAM_CHECKS;
-use fluut_core::{PostOptions, Session, Targets};
+use fluut_core::{PostOptions, Session, SimSettings, SimState, Targets, machine_risks};
+use fluut_model::edit::Edit;
 use fluut_model::{Diagnostic, Severity};
 use fluut_post::PostOutput;
 use std::path::{Path, PathBuf};
@@ -493,4 +494,81 @@ fn a_tool_without_a_number_stops_the_post_in_every_style() {
             assert!(e.message.contains("5 mm drill"), "{}", e.message);
         }
     }
+}
+
+/// The states of the simulations of `s`.
+fn states(s: &Session) -> Vec<SimState> {
+    let all = s.simulation_checks(&SimSettings::default());
+    all.into_iter().map(|c| c.state).collect()
+}
+
+/// What a post can say of the simulations (#174): not simulated, clean, out of
+/// date, and with errors.
+#[test]
+fn the_state_of_a_simulation_is_known() {
+    let mut s = project("sim-state", "holes", |_, t| t);
+    s.calculate(&Targets::All);
+    assert_eq!(states(&s), [SimState::Never]);
+    let settings = SimSettings::default();
+    s.simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let clean = SimState::Done {
+        errors: 0,
+        warnings: 0,
+    };
+    assert_eq!(states(&s), [clean]);
+    s.apply(Edit::RemoveToolpath("t2".into())).unwrap();
+    assert_eq!(states(&s), [SimState::OutOfDate]);
+    // A clamp where the drill goes down.
+    let mut hit = project("sim-state-hit", "holes", |f, t| {
+        match f {
+        "holes.fluut" => t.replacen(
+            "material = \"MDF\"\n",
+            "material = \"MDF\"\nfixtures = [{ kind = \"clamp\", min = [10, 10, -5], max = [20, 20, \
+             3] }]\n",
+            1,
+        ),
+        _ => t,
+    }
+    });
+    let risks = machine_risks(&hit.calculate(&Targets::All));
+    assert!(risks.iter().any(|d| d.code == "cam.fixture.cut"));
+    hit.simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let SimState::Done { errors, .. } = states(&hit)[0] else {
+        panic!("{:?}", states(&hit));
+    };
+    assert!(errors > 0);
+    // A Setup that moves no tool has nothing to simulate.
+    s.apply(Edit::RemoveToolpath("t1".into())).unwrap();
+    assert!(states(&s).is_empty());
+}
+
+/// The warnings that need every toolpath are the same when the toolpaths are
+/// calculated one at a time, as the window does it (#174).
+#[test]
+fn one_toolpath_at_a_time_gives_the_same_warnings() {
+    let open = |test: &str| {
+        project(test, "holes", |f, t| match f {
+            "machines/router.machine.toml" => format!("{t}\n[travel]\nz = [-36, 0]\n"),
+            _ => t,
+        })
+    };
+    let codes = |d: Vec<Diagnostic>| -> Vec<(Option<String>, String)> {
+        d.into_iter()
+            .filter(|d| Session::is_whole_program_code(&d.code))
+            .map(|d| (d.toolpath, d.message))
+            .collect()
+    };
+    let mut s = open("whole-all");
+    let all = s.calculate(&Targets::All);
+    let risks = machine_risks(&all);
+    assert!(risks.iter().any(|d| d.code == "setup.travel.zero"));
+    let all = codes(all.into_iter().flat_map(|r| r.diagnostics).collect());
+    assert!(!all.is_empty());
+    let mut s = open("whole-one");
+    for t in ["t1", "t2"] {
+        s.calculate(&Targets::Toolpaths(vec![t.into()]));
+    }
+    assert_eq!(codes(s.whole_program_warnings()), all);
 }
