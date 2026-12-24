@@ -992,9 +992,15 @@ fn number(groups: &str, key: &str) -> f64 {
 fn loads_of(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
     let cases = var("AUDIT_CASES").unwrap_or(cases);
     let seed = var("AUDIT_SEED").unwrap_or(1);
-    let all: Vec<Found> = (seed..seed + cases)
-        .into_par_iter()
-        .map(|case| {
+    let toolpaths = var("AUDIT_CASES").map_or(2, |_| 3);
+    let seeds: Vec<u64> = (seed..seed + cases).collect();
+    loads_in(name, &seeds, toolpaths, part);
+}
+
+fn loads_in(name: &str, seeds: &[u64], toolpaths: usize, part: impl Fn(&mut Rng) -> Known + Sync) {
+    let all: Vec<Found> = seeds
+        .par_iter()
+        .map(|&case| {
             let mut rng = Rng::new(case);
             let k = part(&mut rng);
             let (lo, hi) = k.bounds();
@@ -1009,7 +1015,7 @@ fn loads_of(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
             let mut known = LayeredStock::planar(&stock.aabb());
             let mut f = Found::default();
             let mut said = Vec::new();
-            for n in 0..var("AUDIT_CASES").map_or(2, |_| 3) {
+            for n in 0..toolpaths {
                 let kind = rng.of(&["pocket_3d", "pocket_3d", "optimised_load_3d"]);
                 let mut t = match rng.pick(5) {
                     0 if !k.flats.is_empty() => {
@@ -1072,7 +1078,6 @@ fn loads_of(name: &str, cases: u64, part: impl Fn(&mut Rng) -> Known + Sync) {
 /// optimised load clear it to its middle, whatever way the tool goes in, and
 /// meet no more stock at once than their step down.
 #[test]
-#[ignore = "#202"]
 fn optimised_load_clears_the_middle_of_a_closed_pocket() {
     let (outer, hole) = (
         Profile::rect(0.0, 0.0, 60.0, 50.0),
@@ -1145,6 +1150,12 @@ fn optimised_load_clears_the_middle_of_a_closed_pocket() {
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Leads of an optimised load that began in what the path had left (#202).
+#[test]
+fn leads_of_an_optimised_load_go_no_deeper_than_a_step() {
+    loads_in("loads of two plates", &[106, 137], 3, |r| plate(r, 1.0));
 }
 
 #[test]

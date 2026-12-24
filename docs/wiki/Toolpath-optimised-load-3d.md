@@ -4,7 +4,7 @@
 
 Type id `optimised_load_3d` · category: 3-D roughing · runs in Setups of kind: three_axis, indexed
 
-Clears the stock above a 3-D model level by level with the optimised-load path of the 2-D type. At each level it keeps clear of everything the model has above it, so it never cuts into a lip or other overhang; the material under one is left. A roughing type.
+Clears the stock above a 3-D model level by level with the optimised-load path of the 2-D type. At each level it keeps clear of everything the model has above it, so it never cuts into a lip or other overhang; the material under one is left. So is material that the tool cannot cut at the load you set, as in a channel hardly wider than the tool, with a warning. A closed pocket is entered with the ramp you set, one that is open by the width of the tool from outside. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
@@ -62,7 +62,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Optimal load | `passes.optimal_load` | mm | from the tool's cutting data (`optimal_load`) | How much of the tool is in the cut sideways at any moment, as a distance. Optimised load keeps this steady so the tool is not overloaded. Allowed: (0, 0.5·D]. Depends on: tool, material. |
 | Step down | `passes.step_down` | mm | from the tool's cutting data (`step_down`) | How deep each level cuts. Allowed: > 0. Depends on: tool, material. |
 | Fine step down | `passes.fine_step_down` | mm | not set | A smaller step-down used where the surface is nearly flat. Left empty, it is off. Allowed: (0, `step_down`). Depends on: `step_down`. |
-| Min cutting radius | `passes.min_cutting_radius` | mm | calculated from 0.1 * tool.diameter | Smallest radius the path may turn on. Smaller turns are rounded off. Allowed: ≥ 0. Depends on: tool. |
+| Min cutting radius | `passes.min_cutting_radius` | mm | calculated from 0.1 * tool.diameter | Smallest radius the path may turn on. Smaller turns are rounded off. Where that would hold the tool in more material than the load, it turns more sharply. Allowed: ≥ 0. Depends on: tool. |
 | Direction | `passes.direction` | `climb`, `conventional` | `climb` | Which way the tool travels. `climb` has the material on the right of the tool as it moves (with a clockwise spindle), `conventional` the opposite. `zigzag` alternates direction on every pass, and `any`, `selection` and `reversed` follow the curves as selected. |
 | Flat detection | `passes.flat_detection` | yes or no | yes | Find flat areas of the model and cut them at their exact height. |
 | Stock to leave | `passes.stock_to_leave` | mm | 0 | Material left on the walls for a later finishing pass. A negative value cuts past the model, which is useful for inlays. Allowed: 2-D types: > −R; 3-D types: > −r (corner radius; ≥ 0 for flat tools) (§7, decision 3). Depends on: tool. |

@@ -263,7 +263,7 @@ fn calculation_codes() {
     // a collapsing arc was fixed, the shrunk cleared region lost holes, the
     // moves to three slivers started inside them and were dropped, and
     // this case reported `incomplete`; docs/plan/2026-11-04-region-empty-growth.md.)
-    // The `incomplete` code is covered by `optimised_load_3d_incomplete_code`.
+    // The `incomplete` code is covered in `optimised_pocket.rs`.
     let big = tp(
         "optimised_load_2d",
         "f6",

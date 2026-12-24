@@ -24,7 +24,7 @@
 //! main level below them) see only the steps left on shallow areas.
 
 use super::boundary::{apply_boundary, boundary_region};
-use super::optimised_load_2d::{AreaPlan, plan_area};
+use super::optimised_load_2d::{AreaPlan, Standing, plan_area, wider_than, widest};
 use super::pocket_2d::area_passes;
 use crate::chain::Piece;
 use crate::drive::{areas, faces, is_horizontal_plane};
@@ -223,7 +223,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let turn = if climb { Turn::Left } else { Turn::Right };
     let mut safe: Vec<Region2> = Vec::new();
     let mut cuts: Vec<Cut> = Vec::new();
-    let (mut incomplete, mut fell_back) = (false, false);
+    let (mut standing, mut fell_back) = (Standing::default(), false);
     // The first place of material that the tool cannot reach.
     let mut unreachable: Option<[f64; 3]> = None;
     // Nothing outside the boundary is asked for.
@@ -234,12 +234,15 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         },
         _ => outline.clone(),
     };
+    // The last two levels that were cut, other than the fine ones, which are
+    // cut after the main level below them.
+    let mut cut_to: [Option<f64>; 2] = [None; 2];
     for l in &lv {
         steps.tick();
         if open.contains(&l.z) {
             continue;
         }
-        let centres = region.subtract(forbidden_at(l.z));
+        let mut centres = region.subtract(forbidden_at(l.z));
         steps.check();
         let reach = centres.offset(r);
         let mut mat = rest_material(&stock.above(rest_level(l.z, rest_tol)), &reach, rest_tol);
@@ -274,6 +277,21 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                 unreachable = inside(&left).map(|q| [q.x(), q.y(), l.z]);
             }
         }
+        if let Method::OptimisedLoad { params, .. } = &method {
+            // What the search left on the level cut before this one: a cut
+            // here would go through that and its own step at once (#202).
+            if let Some(from) = cut_to[usize::from(!l.fine)] {
+                let high = stock.above(rest_level(from, rest_tol)).intersect(&reach);
+                let high = wider_than(&high, widest(params, rest_tol));
+                if !high.is_empty() {
+                    standing.add(&high, l.z);
+                    centres = centres.subtract(&high.offset(r));
+                }
+            }
+            if !l.fine {
+                cut_to = [cut_to[1], Some(l.z)];
+            }
+        }
         if mat.is_empty() {
             continue;
         }
@@ -296,7 +314,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                         &mut safe,
                         input.monitor,
                     );
-                    incomplete |= out.incomplete;
+                    standing.add(&out.left, l.z);
                     fell_back |= out.fell_back;
                     swept.push(out.done.intersect(&mat));
                     emit_plan(&out.plan, l, turn, &mut cuts);
@@ -332,12 +350,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
             "the helix does not fit in a region; the tool plunges there",
         ));
     }
-    if incomplete {
-        diags.push(Diagnostic::warning(
-            &format!("cam.{ty}.incomplete"),
-            "material above the tolerance is left after the path search stopped",
-        ));
-    }
+    diags.extend(standing.told(ty));
     if let Some([x, y, z]) = unreachable {
         diags.push(Diagnostic::warning(
             &format!("cam.{ty}.region.unreachable"),
@@ -375,7 +388,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
 }
 
 /// A point inside the largest area of `r`, away from its edges.
-fn inside(r: &Region2) -> Option<Point2> {
+pub(super) fn inside(r: &Region2) -> Option<Point2> {
     let a = areas(r)
         .into_iter()
         .max_by(|a, b| a.area().total_cmp(&b.area()))?;
@@ -584,7 +597,9 @@ fn emit_plan(plan: &AreaPlan, l: &Level, turn: Turn, cuts: &mut Vec<Cut>) {
     let mut prev_end = cuts.last().map(|c| c.path.end());
     for (path, s) in &plan.finish {
         let mut path = path.clone();
-        if let Some(q) = prev_end {
+        if path.closed
+            && let Some(q) = prev_end
+        {
             path = path.rotated(path.closest(q).0, 1e-9);
         }
         prev_end = Some(path.end());

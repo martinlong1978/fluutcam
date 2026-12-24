@@ -222,21 +222,8 @@ fn optimised_load_3d_fine_levels_cut_less() {
 }
 
 #[test]
-fn optimised_load_3d_incomplete_code() {
-    let g = load(&step::pocket_block([0.0; 3]));
-    let t = tp(
-        "optimised_load_3d",
-        "f6",
-        "[passes]\noptimal_load = 1.5\nstep_down = 8\nmin_cutting_radius = 40\n",
-    );
-    let r = run(&g, &t, block_stock());
-    assert!(
-        codes(&r).contains(&"cam.optimised_load_3d.incomplete".into()),
-        "{:?}",
-        codes(&r)
-    );
-    // The ridge clears completely (the passing case is also in
-    // `optimised_load_3d_on_a_curved_top`).
+fn optimised_load_3d_clears_the_ridge() {
+    // What cannot be cleared, and its message, are in `optimised_pocket.rs`.
     let g = load(&step::ridge([0.0; 3]));
     let t = tp(
         "optimised_load_3d",

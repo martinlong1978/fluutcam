@@ -1076,3 +1076,32 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Set the overall length to 40, calculate, simulate and post.
 - **Expected:** Step 1: the warning `cam.collision.trimmed` names the holder, the number of holes that were left out and the stick-out that they need. The program has no drilling cycle for those holes, and none that is less deep. The simulation has no contact of the holder. Step 2: no such warning, and every hole is drilled to its full depth.
 - [ ] Pass
+
+### UAT-TP-140 Optimised load in a closed pocket
+
+- **Preconditions:** A copy of `block` in a work folder. Its pocket is closed on all sides and has an island.
+- **Steps:**
+  1. Add a **3D optimised load** toolpath on the whole part with the 6 mm flat tool, an **Optimal load** of 1.5 mm and a **Step-down** of 4 mm. Calculate and simulate it on its own.
+  2. Set the ramp to **plunge**, calculate and simulate.
+  3. Add a **2D optimised load** toolpath on the floor of the pocket with the same settings, and set **Rest from** to the previous toolpaths. Turn off the 3D toolpath, calculate and simulate.
+- **Expected:** Each time the whole pocket is cleared, also its middle, and there is no `incomplete` warning. In step 1 the tool goes down in a helix inside the pocket, in step 2 it plunges there once on each level into the material. On the way round it always takes a narrow strip: it never cuts a slot along the wall with material on both sides.
+- [ ] Pass
+
+### UAT-TP-141 Optimised load in what an earlier tool left
+
+- **Preconditions:** A copy of `block` in a work folder.
+- **Steps:**
+  1. Add a **3D pocket** toolpath on the whole part with a 20 mm flat tool, and after it a **3D optimised load** toolpath with the 6 mm flat tool, an **Optimal load** of 1.5 mm and **Rest from** set to the previous toolpaths.
+  2. Calculate both and simulate them.
+- **Expected:** The 6 mm tool cuts only what the 20 mm tool left. Where that is open to what is cleared already, the tool goes down there and moves in from the side. It does not cut a slot along the walls of the pocket.
+- [ ] Pass
+
+### UAT-TP-142 Optimised load in a channel hardly wider than the tool
+
+- **Preconditions:** A new project with a drawing of a closed rectangle of 60 x 6.4 mm, or a sketch of it, and a stock 6 mm thick.
+- **Steps:**
+  1. Add a **2D optimised load** toolpath on the rectangle, 6 mm deep, with the 6 mm flat tool and an **Optimal load** of 1.5 mm. Calculate, and look at the message.
+  2. Simulate it.
+  3. Choose a tool of 3 mm and calculate.
+- **Expected:** Step 1: the warning `cam.optimised_load_2d.incomplete` says that material is left standing, at how many places, and the size and the place of the largest. Step 2: the material is there, and the tool did not cut a slot through it. Step 3: no such warning.
+- [ ] Pass

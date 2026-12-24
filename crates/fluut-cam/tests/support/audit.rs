@@ -229,6 +229,19 @@ impl Columns {
         ]
     }
 
+    /// The column at `p`, or `None` beside the block.
+    pub fn nearest(&self, p: [f64; 2]) -> Option<usize> {
+        let mut at = [0; 2];
+        for i in 0..2 {
+            let k = ((p[i] - self.lo[i]) / self.step).round();
+            if k < 0.0 || k >= self.n[i] as f64 {
+                return None;
+            }
+            at[i] = k as usize;
+        }
+        Some(at[1] * self.n[0] + at[0])
+    }
+
     pub fn near(&self, a: Point3, b: Point3, r: f64, mut f: impl FnMut(usize)) {
         let mut span = [(0usize, 0usize); 2];
         for (i, (p, q)) in [(a.x(), b.x()), (a.y(), b.y())].into_iter().enumerate() {
@@ -467,6 +480,43 @@ pub fn loads(res: &Generated, s: &Shape, left: &mut Columns, most: f64) -> Vec<(
                         }
                         None => out.push((w, share)),
                     }
+                }
+                left.sweep(s, p, q);
+            }
+        }
+    }
+    out
+}
+
+/// How much of the rim of the tool is in the stock on each move at cutting
+/// feed or ramp feed that goes across: the angle in degrees, the tip, and
+/// how far the tool went for it. It is measured on `left`, which the moves
+/// then take away: 180 is a slot of the full width.
+pub fn engaged(res: &Generated, s: &Shape, left: &mut Columns) -> Vec<(f64, [f64; 3], f64)> {
+    const RIM: usize = 180;
+    let mut out = Vec::new();
+    for seg in res.result.segments() {
+        let Some(info) = seg.motion() else { continue };
+        for l in fluut_path::linearize(seg, 1e-3) {
+            let (a, b) = (l.start().unwrap().xyz, l.end().unwrap().xyz);
+            let n = (a.distance(b) / STEP).ceil().max(1.0) as usize;
+            let across = (a.z() - b.z()).abs() < 1e-9;
+            for k in 0..n {
+                let (p, q) = (
+                    a.lerp(b, k as f64 / n as f64),
+                    a.lerp(b, (k + 1) as f64 / n as f64),
+                );
+                if across && info.feed != FeedRef::Rapid {
+                    let hit = (0..RIM)
+                        .filter(|i| {
+                            let (y, x) =
+                                libm::sincos((*i as f64).to_radians() * 360.0 / RIM as f64);
+                            let at = [q.x() + s.r * x, q.y() + s.r * y];
+                            left.nearest(at).is_some_and(|t| left.top[t] > q.z() + 0.05)
+                        })
+                        .count();
+                    let deg = hit as f64 * 360.0 / RIM as f64;
+                    out.push((deg, [q.x(), q.y(), q.z()], p.distance(q)));
                 }
                 left.sweep(s, p, q);
             }
