@@ -180,6 +180,7 @@ mod tests {
             JobKind::Post,
             Outcome::Posted {
                 files: Vec::new(),
+                removed: Vec::new(),
                 warnings: vec![warning()],
             },
         ));

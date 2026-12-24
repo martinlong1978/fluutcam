@@ -34,7 +34,7 @@ pub use graph::{Graph, NodeId};
 pub use linked::BrokenPick;
 pub use session::{
     JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session, Targets, builtin_library,
-    post_files,
+    leftover_files, post_files,
 };
 pub use sim::{SimNote, SimResult, SimSettings};
 pub use store::{LinkInfo, LoadedSource, ModelStore};

@@ -1067,8 +1067,10 @@ impl<'a> Emitter<'a> {
     fn finish(mut self) -> PostOutput {
         self.close_file();
         let mut files = Vec::new();
-        for (k, mut f) in std::mem::take(&mut self.files).into_iter().enumerate() {
-            let top = self.top_comments(&f);
+        let all = std::mem::take(&mut self.files);
+        let count = all.len();
+        for (k, mut f) in all.into_iter().enumerate() {
+            let top = self.top_comments(&f, k + 1, count);
             for e in self.line_map.iter_mut().filter(|e| e.file == k) {
                 e.line += top.len();
             }
@@ -1086,16 +1088,19 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// The comments at the top of a file that are known only once it is
-    /// written: that its moves need a homed machine (#172).
-    fn top_comments(&mut self, f: &FileLines) -> Vec<String> {
-        if !f.homed {
-            return Vec::new();
-        }
-        self.comment_lines(
-            "Moves in machine coordinates: home the machine before you run this",
-            false,
-        )
+    /// The comments at the top of file `n` of `count` that are known only
+    /// once the program is written: which file it is (#182), and that its
+    /// moves need a homed machine (#172).
+    fn top_comments(&mut self, f: &FileLines, n: usize, count: usize) -> Vec<String> {
+        let which = (count > 1).then(|| format!("File {n} of {count}"));
+        let homed = f.homed.then(|| {
+            "Moves in machine coordinates: home the machine before you run this".to_owned()
+        });
+        [which, homed]
+            .into_iter()
+            .flatten()
+            .flat_map(|t| self.comment_lines(&t, false))
+            .collect()
     }
 
     fn close_file(&mut self) {

@@ -64,9 +64,21 @@ If any of these files is in the folder already, FluutCAM writes nothing yet. It 
 - **Choose another place…** opens the dialog again.
 - **Cancel** (or **Esc**) writes nothing.
 
-For a program of one file, the system's save dialog asks about a file that exists. FluutCAM asks only when the dialog could not: when you type a name without an extension and FluutCAM adds it.
+For a program of one file, the system's save dialog asks about a file that exists. FluutCAM asks only when the dialog could not: when you type a name without an extension and FluutCAM adds it, or when there are files of an earlier program.
 
-Files left over from an earlier program with more files are not removed: if `my-part.3.nc` is older than the others, it is not part of this program. The status bar lists the files that were written.
+Each file of such a program says near its top which one it is: `(File 2 of 3)`. Read it before you run a file. A program of one file has no such line.
+
+### Files of an earlier program
+
+An earlier version of the program may have had more files. If the new one is `my-part.nc` and `my-part.2.nc`, an old `my-part.3.nc` can still be in the folder. It looks like the next file to run, but it cuts with old depths and an old zero.
+
+So before it writes, FluutCAM looks for files whose names go on after those of the new program, up to the first number that is missing. The window lists them as **earlier program**, and you choose:
+
+- **Write, and delete the old files** writes the program and then deletes the listed files. They do not go to the recycle bin.
+- **Write, and keep the old files** leaves them there. Do not run them.
+- **Choose another place…** and **Cancel** write and delete nothing.
+
+FluutCAM goes by the names only. If a listed file belongs to something else, keep it or choose another place. The status bar lists the files that were written, and those that were deleted. `fluut post` never deletes a file: it writes the program and prints a warning with the names of the old files.
 
 ## What the program looks like
 

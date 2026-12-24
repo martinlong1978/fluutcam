@@ -318,6 +318,10 @@ impl ProjectH {
             };
             let mut files = Array::new();
             let paths = fluut_core::post_files(&out, output.files.len());
+            // Files of an earlier, longer program (#182).
+            let old = fluut_core::leftover_files(&out, output.files.len());
+            let old = old.iter().map(|f| f.to_string_lossy().into_owned().into());
+            let old: Array = old.collect();
             for (f, text) in paths.iter().zip(&output.files) {
                 std::fs::write(f, text)
                     .or_else(|e| fail(format!("cannot write {}: {e}", f.display())))?;
@@ -325,6 +329,7 @@ impl ProjectH {
             }
             let mut m = Map::new();
             m.insert("files".into(), files.into());
+            m.insert("leftover".into(), old.into());
             m.insert(
                 "warnings".into(),
                 output

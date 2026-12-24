@@ -185,7 +185,11 @@ impl StatusVm {
                 ),
                 Outcome::Programmed(_) => (tr("job-programmed"), false),
                 Outcome::Stale => (tr("job-post-stale"), false),
-                Outcome::Posted { files, warnings } => {
+                Outcome::Posted {
+                    files,
+                    removed,
+                    warnings,
+                } => {
                     let names: Vec<String> =
                         files.iter().map(|f| f.display().to_string()).collect();
                     let files = names.join(", ");
@@ -198,6 +202,14 @@ impl StatusVm {
                             "job-posted-warnings",
                             &[("files", &files), ("count", &warnings.len().to_string())],
                         )
+                    };
+                    let text = if removed.is_empty() {
+                        text
+                    } else {
+                        let names: Vec<String> =
+                            removed.iter().map(|f| f.display().to_string()).collect();
+                        let args = [("text", text.as_str()), ("files", &names.join(", "))];
+                        tr_args("job-posted-removed", &args)
                     };
                     (text, false)
                 }

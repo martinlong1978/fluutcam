@@ -1475,3 +1475,14 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Set both Setups to `G54` and post again.
 - **Expected:** Step 1: the stop after the tool change is `M0 (Set Z zero for T2 in G54: 5 mm drill)`. Step 2: the spindle stops (`M5`) and the tool goes up before the line `G55`. After it comes `M0 (Set Z zero for T2 in G55: 5 mm drill)`, then the spindle starts, and the tool goes up, across and down. Step 3: the second file has the comment `(Before you start: set Z zero for T2 in G54 and G55)`, maybe over two lines, and the warning "Z zero needed in more than one work offset" names T2 and both offsets. Step 4: no such comment, warning or second stop.
 - [ ] Pass
+
+### UAT-PST-115 Files of an earlier program
+
+- **Preconditions:** A copy of `holes` open, on a machine that makes one file per tool (as in UAT-PST-56). A folder `programs` with three small text files named `holes.3.nc`, `holes.4.nc` and `holes.6.nc`.
+- **Steps:**
+  1. Click **Post** and choose `programs`. Read the window, then press **Esc** and look at the folder.
+  2. Post again and click **Write, and keep the old files**. Open `holes.nc` and `holes.2.nc`.
+  3. Post again and click **Write, and delete the old files**.
+  4. Put `holes.3.nc` back and run `fluut post` on the project with `-o programs/holes.nc`.
+- **Expected:** Step 1: "Files of an earlier program" lists `holes.nc (new)` and `holes.2.nc (new)`, and then `holes.3.nc (earlier program)` and `holes.4.nc (earlier program)`, but not `holes.6.nc`. After Esc the folder has not changed. Step 2: the folder has all five files. `holes.nc` says `(File 1 of 2)` near its top and `holes.2.nc` says `(File 2 of 2)`. Step 3: the title is "Replace these files?"; after it, `holes.3.nc` and `holes.4.nc` are gone and `holes.6.nc` is still there. The status bar names the written and the deleted files. Step 4: the program is written. A warning says that files of an earlier program are still in the folder, and names `holes.3.nc`, which is still there.
+- [ ] Pass

@@ -388,6 +388,8 @@ fn planetcnc_names_are_never_commands() {
             "Project: ",
             "Post: ",
             "Layers: ",
+            "File ",
+            "Before you start: ",
             "Moves in machine coordinates: home ",
             "Post hash:",
             "sha256:",

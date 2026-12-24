@@ -286,3 +286,27 @@ fn a_touch_plate_needs_a_homed_machine() {
     let w = out.warnings.iter().find(w).unwrap();
     assert!(w.details()[0].contains("not set as homed"), "{w:?}");
 }
+
+/// Each file of a program says which one it is; a single file does not
+/// (#182). The files of a long program count too.
+#[test]
+fn each_file_says_which_one_it_is() {
+    let j = beside_a_clamp(Style::OneFilePerTool, true);
+    let split = "[output]\nmax_file_size = 100\n";
+    for (style, extra) in [(Style::OneFilePerTool, ""), (Style::Pause, split)] {
+        let mut j = j.clone();
+        j.machine.tool_change = style;
+        let out = post(&j, &builtin("fluut/grbl", extra)).unwrap();
+        let n = out.files.len();
+        assert!(n > 1);
+        for (k, f) in out.files.iter().enumerate() {
+            let text = format!("(File {} of {n})\n", k + 1);
+            assert_eq!(f.matches("(File ").count(), 1, "{f}");
+            assert!(f.contains(&text), "{f}");
+        }
+    }
+    let mut j = j;
+    j.machine.tool_change = Style::Pause;
+    let out = post(&j, &builtin("fluut/grbl", "")).unwrap();
+    assert!(!out.files[0].contains("(File "));
+}

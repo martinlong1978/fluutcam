@@ -1097,7 +1097,7 @@ fn a_program_is_not_written_when_its_project_has_changed() {
     let p = made(&mut j);
     let out = temp("stale-write").join("out.nc");
     choose(&mut j, "fluut/linuxcnc@1");
-    j.write_program(p, vec![out.clone()]);
+    j.write_program(p, vec![out.clone()], Vec::new());
     assert_eq!(j.wait(), Some(Outcome::Stale));
     assert!(j.stale_program);
     assert!(!out.exists());

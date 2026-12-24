@@ -89,6 +89,8 @@ error post.dialect: cannot post: the controller does not accept G90.1: it is not
 
 Rotary and indexed Setups need `fluut/linuxcnc-4x` (or a post of your own that extends it).
 
+If the folder still has files of an earlier program whose names go on after those of the new one (`block.3.ngc` after `block.2.ngc`), the command prints a warning with their names. It does not delete them ([Files of an earlier program](Post-G-code#files-of-an-earlier-program)).
+
 ## `fluut run`
 
 Runs a [script](Scripting) without the window.

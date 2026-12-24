@@ -294,7 +294,8 @@ pub enum Request {
     Calculate(JobCx, CalcTargets),
     Post(JobCx, PostRequest),
     /// Writes a program to these files.
-    WriteProgram(JobCx, Box<Program>, Vec<PathBuf>),
+    /// The program, its files, and the files of an earlier program to remove.
+    WriteProgram(JobCx, Box<Program>, Vec<PathBuf>, Vec<PathBuf>),
     /// Calculates what is stale in the Setup, then simulates it.
     Simulate(JobCx, String),
     /// The stock of a simulated Setup at a program time, s. Only the
@@ -399,6 +400,8 @@ pub enum Outcome {
     Programmed(Box<Program>),
     Posted {
         files: Vec<PathBuf>,
+        /// The files of an earlier program that were deleted (#182).
+        removed: Vec<PathBuf>,
         /// The post's warnings, one per kind (issue #78).
         warnings: Vec<fluut_post::PostWarning>,
     },
@@ -916,15 +919,16 @@ impl Jobs {
         self.start_job(JobKind::Post, subject, |cx| Request::Post(cx, req));
     }
 
-    /// Writes `program` to `files`, one for each of its files. Ignored while
-    /// a job runs.
-    pub fn write_program(&mut self, program: Program, files: Vec<PathBuf>) {
+    /// Writes `program` to `files`, one for each of its files, and then
+    /// deletes the files `old` of an earlier program, as the user chose
+    /// (#182). Ignored while a job runs.
+    pub fn write_program(&mut self, program: Program, files: Vec<PathBuf>, old: Vec<PathBuf>) {
         if self.is_busy() {
             return;
         }
         let subject = program.post.clone();
         self.start_job(JobKind::Post, subject, |cx| {
-            Request::WriteProgram(cx, Box::new(program), files)
+            Request::WriteProgram(cx, Box::new(program), files, old)
         });
     }
 

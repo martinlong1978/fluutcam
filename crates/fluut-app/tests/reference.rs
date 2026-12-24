@@ -128,6 +128,7 @@ fn through_jobs_at(file: &Path, project: &str, post: &str, golden: &str) {
     assert_eq!(
         j.wait(),
         Some(Outcome::Posted {
+            removed: Vec::new(),
             files: vec![out.clone()],
             warnings: Vec::new(),
         })

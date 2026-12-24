@@ -2202,6 +2202,46 @@ fn a_touch_plate_re_probes_with_g38_2() {
     assert!(files.is_empty(), "{files:?}");
 }
 
+/// UAT-PST-115: files of an earlier program with more files stay in the
+/// folder, and the command names them (#182).
+#[test]
+fn files_of_an_earlier_program_are_named() {
+    let style = "style = 'one_file_per_tool'";
+    let (files, err) = holes_on_machine("leftover", style, "fluut/linuxcnc");
+    assert_eq!(files.len(), 2);
+    assert!(!err.contains("earlier program"), "{err}");
+    for (k, f) in files.iter().enumerate() {
+        assert!(f.contains(&format!("(File {} of 2)\n", k + 1)), "{f}");
+    }
+    let d = tmp("leftover");
+    copy_dir(&here("projects/holes"), &d);
+    for f in ["out.2.nc", "out.3.nc", "out.5.nc"] {
+        std::fs::write(d.join(f), "old").unwrap();
+    }
+    let out = d.join("out.nc");
+    let project = d.join("holes.fluut");
+    let o = fluut(&[
+        "post",
+        project.to_str().unwrap(),
+        "--post",
+        "fluut/linuxcnc",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{err}");
+    assert!(
+        err.contains("warning: post: files of an earlier program are still in the folder"),
+        "{err}"
+    );
+    let named = |f: &str| err.contains(&format!("  {}\n", d.join(f).display()));
+    assert!(
+        named("out.2.nc") && named("out.3.nc") && !named("out.5.nc"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_to_string(d.join("out.2.nc")).unwrap(), "old");
+}
+
 /// UAT-PST-30: park at the end of the program, off by default.
 #[test]
 fn a_machine_parks_at_the_end_of_the_program() {

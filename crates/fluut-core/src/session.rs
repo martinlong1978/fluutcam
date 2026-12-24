@@ -94,18 +94,30 @@ pub struct PostInUse {
 /// The files of a program of `count` files whose first is `first`:
 /// `out.ngc`, `out.2.ngc`, `out.3.ngc`, ….
 pub fn post_files(first: &Path, count: usize) -> Vec<PathBuf> {
+    (1..=count).map(|n| post_file(first, n)).collect()
+}
+
+/// File `n` of the program whose first file is `first`.
+fn post_file(first: &Path, n: usize) -> PathBuf {
+    if n <= 1 {
+        return first.to_path_buf();
+    }
     let stem = first
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let numbered = |n: usize| match first.extension() {
+    first.with_file_name(match first.extension() {
         Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
         None => format!("{stem}.{n}"),
-    };
-    (1..=count)
-        .map(|n| match n {
-            1 => first.to_path_buf(),
-            n => first.with_file_name(numbered(n)),
-        })
+    })
+}
+
+/// The files in the folder that go on with the names of [`post_files`],
+/// without a gap: an earlier program with more files left them there (#182).
+/// Run in order with the new ones, they would cut with old depths.
+pub fn leftover_files(first: &Path, count: usize) -> Vec<PathBuf> {
+    (count.max(1) + 1..)
+        .map(|n| post_file(first, n))
+        .take_while(|f| f.is_file())
         .collect()
 }
 

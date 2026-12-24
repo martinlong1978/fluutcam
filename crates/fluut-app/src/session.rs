@@ -643,11 +643,11 @@ impl Worker {
                 let outcome = self.post(&cx, &req);
                 self.finish(&cx, outcome);
             }
-            Request::WriteProgram(cx, p, files) => {
+            Request::WriteProgram(cx, p, files, old) => {
                 let outcome = if self.out_of_date(&p) {
                     Outcome::Stale
                 } else {
-                    write_program(&p.files, files, p.warnings)
+                    write_program(&p.files, files, old, p.warnings)
                 };
                 self.finish(&cx, outcome);
             }
@@ -1286,7 +1286,7 @@ impl Worker {
             }));
         };
         let files = fluut_core::post_files(first, output.files.len());
-        write_program(&output.files, files, output.warnings)
+        write_program(&output.files, files, Vec::new(), output.warnings)
     }
 
     /// Builds and sends a snapshot of the current state.
@@ -1356,10 +1356,12 @@ fn no_project() -> Diagnostic {
     Diagnostic::error("app.project.none", "no project is open")
 }
 
-/// Writes each text of a program to its file.
+/// Writes each text of a program to its file. Then deletes the files `old`
+/// of an earlier program: only once the new one is there.
 fn write_program(
     texts: &[String],
     files: Vec<PathBuf>,
+    old: Vec<PathBuf>,
     warnings: Vec<fluut_post::PostWarning>,
 ) -> Outcome {
     for (path, text) in files.iter().zip(texts) {
@@ -1370,7 +1372,23 @@ fn write_program(
             )]);
         }
     }
-    Outcome::Posted { files, warnings }
+    for f in &old {
+        if let Err(e) = std::fs::remove_file(f) {
+            return Outcome::Failed(vec![Diagnostic::error(
+                "app.post.remove",
+                format!(
+                    "the program is written, but the file {} of an earlier program cannot be \
+                     deleted: {e}. Do not run it",
+                    f.display()
+                ),
+            )]);
+        }
+    }
+    Outcome::Posted {
+        files,
+        removed: old,
+        warnings,
+    }
 }
 
 fn push_unique(v: &mut Vec<Diagnostic>, d: Diagnostic) {
