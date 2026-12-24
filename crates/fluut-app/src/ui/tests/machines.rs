@@ -231,6 +231,12 @@ fn a_rotary_axis_is_added_with_its_fields() {
     h.get_by_label("Add rotary axis").click();
     h.run_steps(3);
     h.get_by_label("Axis B");
+    // Y and Z of each axis; X is along it (#215).
+    assert_eq!(
+        h.query_all_by_role_and_label(Role::TextInput, "Centre")
+            .count(),
+        4
+    );
     // An axis that turns without limit may ask to be turned back (#120).
     let unwind = |h: &Harness<'static, State>| {
         h.query_all_by_role_and_label(Role::CheckBox, "Unwind after a toolpath")
@@ -270,6 +276,7 @@ fn a_rotary_axis_is_added_with_its_fields() {
     h.get_by_label("Saved machines/router-4x.machine.toml.");
     let text = std::fs::read_to_string(dir.join("machines/router-4x.machine.toml")).unwrap();
     assert_eq!(text.matches("[[axis.rotary]]").count(), 2, "{text}");
+    assert_eq!(text.matches("centre").count(), 1, "{text}");
     assert!(text.contains("limits_deg = [-90, 90]"), "{text}");
     assert!(
         text.starts_with("# A router with a continuous A axis"),
