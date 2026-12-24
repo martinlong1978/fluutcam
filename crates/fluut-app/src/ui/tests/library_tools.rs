@@ -411,3 +411,37 @@ fn a_library_and_a_tool_have_a_menu() {
     h.run_steps(3);
     see_contains(&h, "from its library?");
 }
+
+/// The library file is changed while its tool is open (#154).
+#[test]
+fn a_tool_that_changed_in_its_file_is_loaded_again_and_not_overwritten() {
+    let (mut h, dir, _) = opened_with("t_stale", false, &[]);
+    open_window(&mut h);
+    open_tool(&mut h, "Test shop", "6 mm flat");
+    let file = dir.join("tools/shop.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let newer = text.replacen("6 mm flat", "6 mm worn", 1);
+    assert_ne!(newer, text);
+    std::fs::write(&file, &newer).unwrap();
+    enter(&mut h, "Diameter", "6.35");
+    assert!(h.query_by_label("Load the new values").is_none());
+    click(&mut h, "Save");
+    h.run_steps(3);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+    see_contains(&h, "Not saved: this tool has changed in its file");
+    click(&mut h, "Load the new values");
+    until(&mut h, |s| {
+        s.tools
+            .get("shop#flat-6")
+            .is_some_and(|t| t.name == "6 mm worn")
+    });
+    h.run_steps(3);
+    assert!(h.query_by_label("Load the new values").is_none());
+    let e = app(&mut h).ui.library_tools.editor.as_ref().unwrap();
+    assert!(!e.is_dirty() && e.form.name == "6 mm worn");
+    enter(&mut h, "Diameter", "5.9");
+    click(&mut h, "Save");
+    h.run_steps(3);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("6 mm worn") && text.contains("5.9"), "{text}");
+}

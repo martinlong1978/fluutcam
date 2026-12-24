@@ -133,6 +133,12 @@ pub enum Edit {
     /// file was written beside the project); not a change to the project,
     /// so no undo step.
     ReloadDefinitions,
+    /// The picks of a toolpath or Setup are right as they are (#178):
+    /// those in `seen`, which the window showed, and no others.
+    ConfirmPicks {
+        owner: String,
+        seen: Vec<fluut_core::UnprovenPicks>,
+    },
 }
 
 /// What a `.craftx` file says about its design, and whether the open

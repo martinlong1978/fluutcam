@@ -658,3 +658,33 @@ fn without_a_user_folder_the_copy_buttons_are_disabled() {
     assert!(!enabled(&h, "Make a copy in the user folder"));
     assert!(enabled(&h, "Make a copy to edit"));
 }
+
+/// The machine's file is changed while it is open (#154).
+#[test]
+fn a_machine_that_changed_in_its_file_is_loaded_again_and_not_overwritten() {
+    let (mut h, dir) = opened("stale");
+    open_window(&mut h);
+    copy_selected(&mut h);
+    let file = dir.join("machines/generic-3axis-router-copy.machine.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let newer = format!("{text}\n[feed]\nmax_cut = 3000\n");
+    std::fs::write(&file, &newer).unwrap();
+    enter(&mut h, "Machine name", "Late");
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+    h.get_by_label_contains("Not saved: this machine, or the one it extends, has changed");
+    h.get_by_label("Load the new values").click();
+    h.run_steps(3);
+    let e = app(&mut h).ui.machines.editor.as_ref().unwrap();
+    assert!(!e.is_dirty());
+    assert_eq!(e.form.max_cut, "3000");
+    assert!(h.query_by_label("Load the new values").is_none());
+    enter(&mut h, "Machine name", "Shop router");
+    h.get_by_label("Save").click();
+    until(&mut h, |s| {
+        s.machines.iter().any(|m| m.name == "Shop router")
+    });
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("max_cut = 3000"), "{text}");
+}

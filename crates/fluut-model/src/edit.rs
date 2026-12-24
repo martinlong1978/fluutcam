@@ -8,15 +8,16 @@
 //! stores edits without serde on the model types.
 
 use crate::library::check_tool_ref;
+use crate::params::ToolpathTypeId;
 use crate::params::value::quote;
-use crate::params::{Sel, ToolpathTypeId};
+use crate::picks::{PickKey, PickMove, PickPrint, picks};
 use crate::project::{
     AxisPick, Cx, DisplayUnit, GeometrySource, Orientation, Project, SETUP_KEYS, Setup, StockSpec,
     TOOLPATH_KEYS, Toolpath, check_ids, read, setup_value, write_setup, write_source,
     write_toolpath,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use toml::{Table, Value};
 
@@ -85,11 +86,12 @@ pub enum Edit {
         new_id: String,
         new_type: String,
     },
-    /// Renames entity ids in selections, Setup bodies, orientation picks
-    /// and body stock (re-import, spec 03 §3.5).
-    RemapIds {
-        map: Vec<(String, String)>,
-    },
+    /// Gives picks other ids, each for itself, with their names and
+    /// fingerprints: the model file changed (spec 03 §3.5).
+    MovePicks(Vec<PickMove>),
+    /// Sets the fingerprints of picks (#178). An edit that drops a pick drops
+    /// its fingerprint too.
+    SetPrints(Vec<(PickKey, PickPrint)>),
     /// Several edits as one undo step, applied in order.
     Group {
         label: String,
@@ -174,7 +176,8 @@ impl Edit {
             Edit::MoveToolpath { id, .. } => format!("Move {id}"),
             Edit::RemoveToolpath(id) => format!("Remove {id}"),
             Edit::DuplicateAs { toolpath, .. } => format!("Duplicate {toolpath}"),
-            Edit::RemapIds { .. } => "Match re-imported geometry".into(),
+            Edit::MovePicks(_) => "Match re-imported geometry".into(),
+            Edit::SetPrints(_) => "Confirm picks".into(),
             Edit::Group { label, .. } => label.clone(),
         }
     }
@@ -184,6 +187,11 @@ impl Edit {
         match self {
             Edit::SetSetupField { setup, key, .. } => Some((setup, key)),
             Edit::SetToolpathField { toolpath, key, .. } => Some((toolpath, key)),
+            // A pick with its fingerprint is still the edit of one field.
+            Edit::Group { edits, .. } => match &edits[..] {
+                [e, Edit::SetPrints(_)] => e.coalesce_key(),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -209,6 +217,12 @@ pub fn apply(p: &Project, edit: &Edit) -> R<(Project, Changed)> {
     let mut q = p.clone();
     let mut changed = Changed::new();
     apply_in(&mut q, edit, &mut changed)?;
+    if !q.prints.is_empty() {
+        let held: BTreeSet<PickKey> = picks(&q).into_iter().collect();
+        if q.prints.keys().any(|k| !held.contains(k)) {
+            Arc::make_mut(&mut q.prints).retain(|k, _| held.contains(k));
+        }
+    }
     check_ids(&q).map_err(|x| EditError(x.0))?;
     if chain_errors(&q) > chain_errors(p) {
         return e("the edit breaks a `based_on` chain: a parent must exist and come earlier");
@@ -474,7 +488,14 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
             s.toolpaths.insert(i + 1, t);
             ch.insert(new_id.clone());
         }
-        Edit::RemapIds { map } => remap(p, map, ch),
+        Edit::MovePicks(moves) => move_picks(p, moves, ch),
+        Edit::SetPrints(prints) => {
+            let all = Arc::make_mut(&mut p.prints);
+            for (k, x) in prints {
+                all.insert(k.clone(), x.clone());
+                ch.insert(k.owner.clone());
+            }
+        }
         Edit::Group { edits, .. } => {
             for x in edits {
                 apply_in(p, x, ch)?;
@@ -484,104 +505,77 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
     Ok(())
 }
 
-fn remap(p: &mut Project, map: &[(String, String)], ch: &mut Changed) {
-    let get = |id: &str| map.iter().find(|(a, _)| a == id).map(|(_, b)| b.clone());
+fn move_picks(p: &mut Project, moves: &[PickMove], ch: &mut Changed) {
+    let to: BTreeMap<&PickKey, &String> = moves.iter().map(|m| (&m.pick, &m.to)).collect();
+    let get = |owner: &str, field: &str, id: &str| {
+        let key = PickKey {
+            owner: owner.to_owned(),
+            field: field.to_owned(),
+            id: id.to_owned(),
+        };
+        to.get(&key).map(|n| (*n).clone())
+    };
+    let moved: BTreeSet<&str> = moves.iter().map(|m| m.pick.owner.as_str()).collect();
     for i in 0..p.setups.len() {
         // Look first, so untouched Setups stay shared.
         let s = &p.setups[i];
-        let hits_setup = s
-            .geometry
-            .as_ref()
-            .and_then(|g| g.bodies.as_ref())
-            .is_some_and(|b| b.iter().any(|x| get(x).is_some()))
-            || pick_ids(s).iter().any(|x| get(x).is_some())
-            || matches!(&s.stock, Some(StockSpec::Body { body }) if get(body).is_some());
-        let hits_tp: Vec<String> = s
-            .toolpaths
-            .iter()
-            .filter(|t| {
-                t.params
-                    .selections()
-                    .iter()
-                    .any(|(_, x)| get(x.id()).is_some())
-            })
-            .map(|t| t.id.clone())
-            .collect();
-        if !hits_setup && hits_tp.is_empty() {
+        let own = moved.contains(s.id.as_str());
+        if !own && !s.toolpaths.iter().any(|t| moved.contains(t.id.as_str())) {
             continue;
         }
         let s = Arc::make_mut(&mut p.setups[i]);
-        if hits_setup {
+        if own {
+            let sid = s.id.clone();
+            let fix = |field: &str, id: &mut String| {
+                if let Some(n) = get(&sid, field, id) {
+                    *id = n;
+                }
+            };
             if let Some(b) = s.geometry.as_mut().and_then(|g| g.bodies.as_mut()) {
-                for x in b.iter_mut() {
-                    if let Some(n) = get(x) {
-                        *x = n;
-                    }
-                }
+                b.iter_mut().for_each(|x| fix("geometry", x));
             }
-            let fix = |a: &mut AxisPick| match a {
-                AxisPick::Face(x) | AxisPick::Edge(x) => {
-                    if let Some(n) = get(x) {
-                        *x = n;
-                    }
-                }
+            let axis = |a: &mut AxisPick| match a {
+                AxisPick::Face(x) | AxisPick::Edge(x) => fix("orientation", x),
                 AxisPick::Axis(_) => {}
             };
             match &mut s.orientation {
                 Some(Orientation::ThreeAxis { tool_axis, x_axis }) => {
-                    fix(tool_axis);
-                    fix(x_axis);
+                    axis(tool_axis);
+                    axis(x_axis);
                 }
                 Some(Orientation::Rotary {
                     rotary_axis,
                     a_zero_toward,
                 }) => {
-                    fix(rotary_axis);
+                    axis(rotary_axis);
                     if let Some(a) = a_zero_toward {
-                        fix(a);
+                        axis(a);
                     }
                 }
                 None => {}
             }
-            if let Some(StockSpec::Body { body }) = &mut s.stock
-                && let Some(n) = get(body)
-            {
-                *body = n;
+            if let Some(StockSpec::Body { body }) = &mut s.stock {
+                fix("stock", body);
             }
-            ch.insert(s.id.clone());
+            ch.insert(sid);
         }
-        for t in s.toolpaths.iter_mut().filter(|t| hits_tp.contains(&t.id)) {
-            t.params.map_selections(&mut |x: &mut Sel| {
-                if let Some(n) = get(x.id()) {
-                    *x = match x {
-                        Sel::Body(_) => Sel::Body(n),
-                        Sel::Face(_) => Sel::Face(n),
-                        Sel::Edge(_) => Sel::Edge(n),
-                    };
-                }
-            });
-            ch.insert(t.id.clone());
+        for t in s.toolpaths.iter_mut() {
+            if moved.contains(t.id.as_str()) {
+                let id = &t.id;
+                t.params.move_selections(&|field, old| get(id, field, old));
+                ch.insert(t.id.clone());
+            }
         }
     }
-}
-
-fn pick_ids(s: &Setup) -> Vec<String> {
-    let id = |a: &AxisPick| match a {
-        AxisPick::Face(x) | AxisPick::Edge(x) => Some(x.clone()),
-        AxisPick::Axis(_) => None,
-    };
-    match &s.orientation {
-        Some(Orientation::ThreeAxis { tool_axis, x_axis }) => {
-            [id(tool_axis), id(x_axis)].into_iter().flatten().collect()
-        }
-        Some(Orientation::Rotary {
-            rotary_axis,
-            a_zero_toward,
-        }) => [id(rotary_axis), a_zero_toward.as_ref().and_then(id)]
-            .into_iter()
-            .flatten()
-            .collect(),
-        None => Vec::new(),
+    if p.prints.keys().any(|k| to.contains_key(k)) {
+        let prints = std::mem::take(Arc::make_mut(&mut p.prints));
+        let prints = prints.into_iter().map(|(mut k, x)| {
+            if let Some(n) = to.get(&k) {
+                k.id = (*n).clone();
+            }
+            (k, x)
+        });
+        p.prints = Arc::new(prints.collect());
     }
 }
 

@@ -86,6 +86,7 @@ pub fn read(src: &str) -> R<Loaded> {
             "tool_libraries",
             "geometry",
             "setup",
+            "pick",
             "view",
         ],
     );
@@ -117,6 +118,12 @@ pub fn read(src: &str) -> R<Loaded> {
         .enumerate()
         .map(|(i, s)| cx.at(&format!("setup[{i}]")).setup(s).map(Arc::new))
         .collect::<R<_>>()?;
+    let prints = cx
+        .tables(&t, "pick")?
+        .iter()
+        .enumerate()
+        .map(|(i, p)| cx.at(&format!("pick[{i}]")).print(p))
+        .collect::<R<_>>()?;
     let views = cx.tables(&t, "view")?.into_iter().cloned().collect();
     let project = Project {
         name,
@@ -126,6 +133,7 @@ pub fn read(src: &str) -> R<Loaded> {
         tool_libraries,
         geometry,
         setups,
+        prints: Arc::new(prints),
         views,
     };
     check_ids(&project)?;
@@ -359,6 +367,35 @@ impl<'a> Cx<'a> {
                 all.join(", ")
             ))
         }
+    }
+
+    /// A `[[pick]]` table: a pick and its fingerprint.
+    fn print(&mut self, t: &Table) -> R<(PickKey, PickPrint)> {
+        self.unknown(t, &["of", "field", "id", "kind", "in", "name", "dir", "at"]);
+        let nums = |k: &str| match t.get(k) {
+            None => Ok(Vec::new()),
+            Some(v @ Value::Array(a)) => (a.iter())
+                .map(|x| match x {
+                    Value::Float(x) if x.is_finite() => Ok(*x),
+                    Value::Integer(i) => Ok(*i as f64),
+                    _ => self.bad(k, "a list of numbers", v),
+                })
+                .collect(),
+            Some(v) => self.bad(k, "a list of numbers", v),
+        };
+        let print = PickPrint {
+            kind: self.req_str(t, "kind")?,
+            source: self.opt_str(t, "in")?,
+            name: self.opt_str(t, "name")?,
+            dir: nums("dir")?,
+            at: nums("at")?,
+        };
+        let key = PickKey {
+            owner: self.req_str(t, "of")?,
+            field: self.req_str(t, "field")?,
+            id: self.req_str(t, "id")?,
+        };
+        Ok((key, print))
     }
 
     pub(crate) fn source(&mut self, t: &Table) -> R<GeometrySource> {

@@ -349,3 +349,14 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   5. Undo until the box is empty again.
 - **Expected:** Step 1: the box is empty, and the help says when to turn it on. Step 2: an amber note says that the program does not park. The program has none of the three codes, and the list has the warnings "safe retracts in work coordinates" and "parks left out", which name the setting. Step 3: the file has `homed = true` above the first table, with its comments kept. The program has a comment that says to home the machine first, and the list has the warning "home the machine before you run this program". The tool goes up with `G53 G0 Z0` at the start, before and after the pause, and at the end. Step 4: the box is ticked and grey. Step 5: each change is one step.
 - [ ] Pass
+
+### UAT-MCH-28 A machine that changed in its file is not saved over
+
+- **Preconditions:** UAT-MCH-02 done.
+- **Steps:**
+  1. Open the Machines window and select the copy.
+  2. Open its file in a text editor, set `max_cut` under `[feed]` to another value, and save the file.
+  3. In the window change the machine's name and click **Save**. Look at the file.
+  4. Click **Load the new values**. Change the name again and click **Save**.
+- **Expected:** Step 3 says "Not saved: this machine, or the one it extends, has changed in its file", and the file is as you left it in step 2. After step 4 the form has the feed of step 2, and the file has that feed and the new name.
+- [ ] Pass

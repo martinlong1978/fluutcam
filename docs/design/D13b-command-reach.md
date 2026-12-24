@@ -42,6 +42,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 | Import model | Model | Model / Import | - | - | Ctrl+I | gap, filled (§5) Model menu |
 | Re-import model | Model | Model / Import | - | - | - | gap, filled (§5) Model menu |
 | Update linked model | Model | - (status bar notice and the Model panel only) | - | - | - | gap, filled (§5) ribbon, Model menu |
+| Confirm picks | Setup, toolpath | Model / Import | Setup, toolpath | while there are picks to confirm | - | none (#178) |
 | Undo, Redo | Project | Every stage / Edit | - | - | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | none |
 | Units badge | Project | - (title bar) | - | - | - | not a selection command |
 

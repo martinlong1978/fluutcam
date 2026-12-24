@@ -381,6 +381,8 @@ type Pick = (String, Option<String>);
 #[derive(Default)]
 struct Asked {
     save: bool,
+    /// Load what the file has now, over the form.
+    reload: bool,
     close: bool,
     copy: Option<(usize, Destination)>,
     add: Option<usize>,
@@ -446,6 +448,11 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
             if let Some((err, text)) = &w.note {
                 let colour = if *err { brand::RED } else { brand::GREEN };
                 ui.label(RichText::new(text).color(c(colour)));
+            }
+            if w.editor.as_ref().is_some_and(|e| e.changed)
+                && ui.button(tr("tools-load-new")).clicked()
+            {
+                asked.reload = true;
             }
         });
     apply(jobs, state, &rows, &dir, asked);
@@ -606,6 +613,13 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[LibraryRow], dir: &Path, 
                 ),
                 Err(err) => (true, err.text()),
             });
+        }
+    }
+    if asked.reload {
+        let w = &mut state.library_tools;
+        if let Some(e) = w.editor.as_mut() {
+            w.note = e.reload().err().map(|err| (true, err.text()));
+            jobs.edit(Edit::ReloadToolLibraries);
         }
     }
     if let Some(i) = asked.add

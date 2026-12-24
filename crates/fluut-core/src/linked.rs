@@ -5,16 +5,14 @@
 //! `broken` toolpath state.
 
 use crate::names::{self, Outcome};
-use crate::reimport::{Matching, PickReport, belongs};
+use crate::reimport::{Matching, PickReport};
 use crate::session::Session;
 use crate::store::LoadedSource;
 use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id};
 use fluut_model::edit::Edit;
+use fluut_model::picks::PickKey;
 use fluut_model::{Diagnostic, PValue, Params, Sel, selection_toml};
-use std::collections::BTreeSet;
-
-/// `(toolpath, field, id)` of a pick.
-pub(crate) type PickKey = (String, String, String);
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How many replaced model versions the session keeps for undo.
 const HISTORY: usize = 8;
@@ -207,6 +205,16 @@ impl Session {
         let Ok((p, changed)) = fluut_model::edit::apply(&self.project, &edit) else {
             return edit;
         };
+        // A pick that may mean something else gets no name from its number.
+        let made = crate::unproven::sets_one_field(&edit);
+        let doubtful: Vec<PickKey> = fluut_model::picks::picks(&self.project)
+            .into_iter()
+            .filter(|k| self.is_doubtful(k))
+            .collect();
+        let doubt = |owner: &str, field: &str, id: &str| {
+            let same = |k: &PickKey| k.owner == owner && k.field == field;
+            doubtful.iter().any(|k| k.id == id && (!made || same(k)))
+        };
         let mut extra = Vec::new();
         for t in p
             .setups
@@ -223,7 +231,8 @@ impl Session {
                     .iter()
                     .map(|s| {
                         let cur = t.params.pick_name(s.id()).map(str::to_owned);
-                        if cur.is_some() || matches!(s, Sel::Body(_)) {
+                        if cur.is_some() || matches!(s, Sel::Body(_)) || doubt(&t.id, &path, s.id())
+                        {
                             return (s.clone(), cur);
                         }
                         let n = names::pick_name(bodies.iter().copied(), s.id());
@@ -252,13 +261,15 @@ impl Session {
     /// Re-finds the named toolpath picks of `old` bodies in `new` ones
     /// (D06 §5.1): by stored name, or the old face's name. Returns the
     /// outcomes, the field edits that set the new picks (applied after
-    /// the id remap), and `(toolpath, field, id)` of every pick handled by
-    /// name.
+    /// the id remap), and every pick handled by name. `old` is empty when
+    /// the loaded model is not the one the picks were made on. `to` has the
+    /// new id of every pick of the source, `None` for one not found.
     pub(crate) fn named_picks(
         &self,
         old: &[SetupBody],
         new: &[SetupBody],
         m: &Matching,
+        to: &BTreeMap<PickKey, Option<String>>,
     ) -> (Vec<PickReport>, Vec<Edit>, BTreeSet<PickKey>) {
         let mut reports = Vec::new();
         let mut edits = Vec::new();
@@ -276,7 +287,14 @@ impl Session {
                 for s in items {
                     let id = s.id();
                     let stored = t.params.pick_name(id).map(str::to_owned);
-                    let split = names::split_pick(id).filter(|_| belongs(id, old));
+                    let key = PickKey {
+                        owner: t.id.clone(),
+                        field: path.clone(),
+                        id: id.to_owned(),
+                    };
+                    let target = to.get(&key).map(|n| n.as_deref());
+                    let split = names::split_pick(id).filter(|_| target.is_some());
+                    let target = target.flatten();
                     let Some((face, ob, _)) = split.filter(|_| !matches!(s, Sel::Body(_))) else {
                         out.push((s.clone(), stored));
                         continue;
@@ -287,14 +305,13 @@ impl Session {
                     let (Some(name), Some(nb)) = (name, nb) else {
                         // Not named: the matching moves it, and a pick that
                         // lands on a named entity takes its name.
-                        let nid = m.new_id(id).unwrap_or(id).to_owned();
-                        let n = m.new_id(id).and_then(|n| names::pick_name(new, n));
+                        let nid = target.unwrap_or(id).to_owned();
+                        let n = target.and_then(|n| names::pick_name(new, n));
                         touched |= n.is_some();
                         out.push((sel(face, nid), n.or(stored)));
                         continue;
                     };
-                    let hint = m
-                        .new_id(id)
+                    let hint = target
                         .and_then(names::split_pick)
                         .filter(|(_, b, _)| *b == nb_id)
                         .map(|(_, _, i)| i);
@@ -334,7 +351,7 @@ impl Session {
                             .then(|| names::place(old, id))
                             .flatten(),
                     });
-                    handled.insert((t.id.clone(), path.clone(), id.to_owned()));
+                    handled.insert(key);
                     touched = true;
                 }
                 if touched {

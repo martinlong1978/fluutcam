@@ -15,7 +15,7 @@ use crate::vm::inspector::{
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
-use crate::vm::ribbon::{RibbonVm, Target};
+use crate::vm::ribbon::{Command, RibbonVm, Target};
 use crate::vm::setup::{INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
@@ -207,8 +207,14 @@ fn inspector_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mu
     let (jobs, state, dialogs) = run_with;
     let selection = state.selection.clone();
     let vm = super::ribbon::vm_for(jobs, state, &selection);
-    let commands = RibbonVm::inspector_commands(Target::of(&selection));
-    super::ribbon::command_row(ui, &vm, commands, (jobs, state, dialogs));
+    // Confirm picks only while there is something to confirm: rare, and then
+    // the first thing to do.
+    let commands: Vec<Command> = RibbonVm::inspector_commands(Target::of(&selection))
+        .iter()
+        .copied()
+        .filter(|c| *c != Command::ConfirmPicks || !vm.unproven.is_empty())
+        .collect();
+    super::ribbon::command_row(ui, &vm, &commands, (jobs, state, dialogs));
 }
 
 /// The Setup editor: one section per group, each a grid whose columns line

@@ -244,7 +244,7 @@ fn format_versions() {
     // The writer writes the current format, whatever was read.
     assert!(write(&l.project).starts_with("format  = \"fluut.project/1\"\n"));
     let l = read(&format!(
-        "format = \"fluut.project/1.4\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
+        "format = \"fluut.project/1.5\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
     ))
     .unwrap();
     assert!(l.warnings[0].contains("newer"), "{:?}", l.warnings);
@@ -872,9 +872,14 @@ fn pick_names_follow_remapped_ids_and_bad_names_are_refused() {
     let mut p = read(LINKED).unwrap().project;
     let (q, _) = crate::edit::apply(
         &p,
-        &crate::edit::Edit::RemapIds {
-            map: vec![("f-x1-0.10".into(), "f-x1-0.12".into())],
-        },
+        &crate::edit::Edit::MovePicks(vec![crate::picks::PickMove {
+            pick: crate::picks::PickKey {
+                owner: "t1".into(),
+                field: "geometry.drive_faces".into(),
+                id: "f-x1-0.10".into(),
+            },
+            to: "f-x1-0.12".into(),
+        }]),
     )
     .unwrap();
     let (_, t) = q.toolpath("t1").unwrap();
@@ -898,4 +903,42 @@ fn pick_names_follow_remapped_ids_and_bad_names_are_refused() {
     }
     p.geometry.clear();
     assert!(write(&p).starts_with("format  = \"fluut.project/1.2\""));
+}
+
+#[test]
+fn fingerprints_of_picks_are_read_written_moved_and_dropped() {
+    use crate::edit::{Edit, apply};
+    let prints = r#"
+[[pick]]
+of    = "t1"
+field = "geometry.drive_faces"
+id    = "f-x1-0.10"
+kind  = "plane"
+in    = "g1"
+dir   = [0, 0, 1]
+at    = [1.5, 2, -3.25]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_faces"
+id    = "f-x1-0.3"
+kind  = "unknown"
+"#;
+    let text = write(&read(LINKED).unwrap().project).replace("project/1.2", "project/1.4") + prints;
+    let l = read(&text).unwrap();
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    let p = l.project;
+    assert_eq!(write(&p), text);
+    assert_eq!(p.prints.len(), 2);
+    let pick = p.prints.keys().next().unwrap().clone();
+    let to = "f-x1-0.12".to_owned();
+    let mv = Edit::MovePicks(vec![crate::picks::PickMove { pick, to }]);
+    let (q, _) = apply(&p, &mv).unwrap();
+    let ids: Vec<&str> = q.prints.keys().map(|k| k.id.as_str()).collect();
+    assert_eq!(ids, ["f-x1-0.12", "f-x1-0.3"]);
+    // A fingerprint goes with its pick.
+    let drop = Edit::set_toolpath_field("t1", "geometry.drive_faces", None);
+    assert!(apply(&p, &drop).unwrap().0.prints.is_empty());
+    let bad = text.replace("dir   = [0, 0, 1]", "dir   = [0, \"up\", 1]");
+    assert!(read(&bad).is_err());
 }

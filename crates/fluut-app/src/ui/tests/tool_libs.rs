@@ -100,7 +100,7 @@ fn a_library_is_picked_listed_loaded_and_undone() {
     settle(&mut h);
     let text = std::fs::read_to_string(&proj).unwrap();
     assert!(text.contains("tool_libraries"), "{text}");
-    assert!(text.starts_with("format         = \"fluut.project/1.1\""));
+    assert!(text.starts_with("format         = \"fluut.project/1.4\""));
     stage(&mut h, "MODEL");
     open(&mut h, proj.clone());
     assert!(has_tool(&snap(&mut h)));

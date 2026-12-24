@@ -174,6 +174,9 @@ pub struct Snapshot {
     pub linked_files: Vec<fluut_core::watch::LinkedFile>,
     /// Per toolpath: its named picks that are no longer in the model.
     pub broken: BTreeMap<String, Vec<fluut_core::BrokenPick>>,
+    /// Per toolpath and Setup: its own picks that may mean something else
+    /// since the model file changed (#178).
+    pub unproven: BTreeMap<String, Vec<fluut_core::UnprovenPicks>>,
     /// The project's machine clamps its rotary axis after an index move.
     pub rotary_clamp: bool,
 }
@@ -1156,6 +1159,13 @@ impl Worker {
                 st.session.reload_definitions();
                 None
             }
+            Edit::ConfirmPicks { owner, seen } => {
+                if st.session.own_unproven_picks(&owner) == seen {
+                    st.session.confirm_picks(&owner).err().map(|e| e.0)
+                } else {
+                    Some(tr("why-picks-changed"))
+                }
+            }
             // Made into one of the others above.
             Edit::Change(_) => None,
         };
@@ -1575,6 +1585,12 @@ impl State {
         let mut paths = BTreeMap::new();
         let mut stale_paths = BTreeMap::new();
         let mut broken = BTreeMap::new();
+        let owners = (project.setups.iter())
+            .flat_map(|s| std::iter::once(&s.id).chain(s.toolpaths.iter().map(|t| &t.id)));
+        let unproven = owners
+            .map(|id| (id.clone(), self.session.own_unproven_picks(id)))
+            .filter(|(_, u)| !u.is_empty())
+            .collect();
         for s in &project.setups {
             for t in &s.toolpaths {
                 let tool = self.session.tools.get(&t.tool);
@@ -1620,12 +1636,16 @@ impl State {
                 for b in &broken_picks {
                     push_unique(&mut diags, b.diagnostic(&t.name));
                 }
+                let unproven_picks = self.session.unproven_picks(&t.id);
+                for u in &unproven_picks {
+                    push_unique(&mut diags, u.diagnostic(Some(&t.id)));
+                }
                 let result = self.session.result_for(hash);
                 let has_error = diags.iter().any(|d| d.severity == Severity::Error)
                     || report.is_some_and(|r| r.state == JobState::Failed);
                 let st = if !t.is_enabled() {
                     ToolpathStatus::Disabled
-                } else if !broken_picks.is_empty() {
+                } else if !broken_picks.is_empty() || !unproven_picks.is_empty() {
                     ToolpathStatus::Broken
                 } else if let Some(res) = &result {
                     stats.insert(t.id.clone(), *res.stats());
@@ -1763,6 +1783,7 @@ impl State {
             links: self.links(),
             linked_files: self.session.linked_files(),
             broken,
+            unproven,
             rotary_clamp: self
                 .session
                 .project_machine()

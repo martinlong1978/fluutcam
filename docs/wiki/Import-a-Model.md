@@ -51,7 +51,7 @@ Things to know about meshes:
   - A very narrow flat beside a coarse fillet joins the fillet.
   - A coarse curve (fewer than 15 sides in a full turn) gives one face for each side. Export the file with a finer angle setting.
 - **What a mesh face can be used for.** Flat faces work like STEP faces: pocket floors, outlines, walls and Setup directions. A round wall can be followed by **2D contour**. A round face of a mesh has no axis, so **Drill** and **Bore** do not take it, and it gives no Setup direction.
-- **Re-import** keeps your picks. Faces that did not change are found again, whatever the order of the triangles in the file. A flat that changed is found by its plane. A curved face that changed is reported, and you pick it again.
+- **Re-import** keeps your picks. Faces that did not change are found again, whatever the order of the triangles in the file. A flat that changed is found by its plane. A curved face that changed is reported, and you pick it again. The edges of a mesh have numbers in the order of the file: an edge that lies where it did and goes the same way is found again.
 - A mesh is slower to machine than a STEP model (see [Known limits](Known-Limits)). Where you have a choice, STEP gives the best result.
 
 ## Where the file goes
@@ -62,9 +62,30 @@ A project folder is meant to be self-contained, so you can move or zip it as a w
 - A file from anywhere else is **copied** into the project folder, after FluutCAM has checked that it loads and has bodies. If the folder already has a different file with that name, the copy is named `name-2.step`, `name-3.step` and so on. If it has an identical file, FluutCAM uses that one.
 - A **linked model** (`.craftx`) is never copied: the project refers to it where it is, so FluutCAM sees when the design is saved again. See [Linked models](Linked-Models).
 
-Change the original and the copy does not change. When you open the project again, FluutCAM tells you if a model file has changed on disk since it was imported (`model.geometry.changed`). To read the files again, click **Re-import** in the Model stage. It re-imports every model file of the project (one undo step for each). **Your picks stay.** Faces and curves are stored by their ids, and FluutCAM maps them to the new model. A pick it cannot find again is kept, and its toolpath reports `param.geometry.selection.missing` until you pick it again. When it is done, FluutCAM shows the same **Model updated** report as for a [linked model](Linked-Models#the-update-report), with one section for each model. The status bar says how many models it read and how many selections it could not find again. There is no choice of a single file yet. The [scripting](Scripting) function `model.reimport` does the same for one file.
+Change the original and the copy does not change. When you open the project again, FluutCAM tells you if a model file has changed on disk since it was imported (`model.geometry.changed`). To read the files again, click **Re-import** in the Model stage. It re-imports every model file of the project (one undo step for each). FluutCAM looks for each pick in the new model. A pick it cannot find again is kept, but nothing is calculated with it until you pick again or [confirm it](#when-a-model-file-has-changed). When it is done, FluutCAM shows the same **Model updated** report as for a [linked model](Linked-Models#the-update-report), with one section for each model. The status bar says how many models it read and how many selections it could not find again. There is no choice of a single file yet. The [scripting](Scripting) function `model.reimport` does the same for one file.
 
 A linked model (`.craftx`) is better: FluutCAM notices a new save of the design by itself and offers **Update**, which finds every pick by its name and shows a report of what it found. See [Linked models](Linked-Models).
+
+## When a model file has changed
+
+A pick is stored by a number: "curve 5 of this drawing". One more curve near the beginning of a file gives every later curve another number. So the project also keeps a **fingerprint** of each picked face, edge, curve and body: its kind, its place and its size.
+
+When you open a project whose model file has changed, FluutCAM compares each pick with its fingerprint:
+
+- **The same thing has the number.** The pick stays, with no message.
+- **One other thing fits the fingerprint.** The pick moves to it, and the message `model.pick.moved` says so. The move is one undo step.
+- **Nothing fits, or several things do.** The pick is **not proven**. The error `model.pick.unproven` names the toolpath or Setup. FluutCAM does not calculate, simulate or post that toolpath. A Setup with such a pick (its bodies, orientation or body stock) stops all of its toolpaths, and those of the Setups based on it that use the same pick.
+
+A face or curve that became longer, or moved by more than a few thousandths of a millimetre, does not fit. A line that now runs the other way does not fit either, because the tool would cut on its other side. A solid must have the same name and size. A layer of a drawing is known by its name, whatever is on it.
+
+To go on, do one of these:
+
+- **Pick again.** Select the toolpath or Setup, take out the old pick and click the right face or curve.
+- **Confirm the picks as they are.** Select the toolpath or Setup and look at what is lit up in the viewport. If that is right, click **Confirm picks**: in the ribbon (Model stage, **Import**), on the right-click menu in the Browser, or in the inspector. It confirms all the picks of that one toolpath, or the Setup's own picks, in one undo step. It is greyed out when a pick is not in the model at all.
+
+**Re-import** uses the same fingerprints when the file changed while the project was closed. It never says that it found a pick it cannot prove. When the file changes while the project is open, Re-import also has the old model to compare with, so it can follow a face that only changed its size.
+
+A project saved before FluutCAM kept fingerprints has none. If its model file has changed since, none of its picks by number is proven. Picks on the named faces of a [linked model](Linked-Models) are found by their names, as before.
 
 ## Units
 

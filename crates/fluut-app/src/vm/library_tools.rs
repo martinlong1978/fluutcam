@@ -522,6 +522,8 @@ pub enum SaveError {
     ReadOnly,
     /// Fields are wrong; their errors show under them.
     Invalid(Errors),
+    /// The file has another tool than the one that was opened (#154).
+    Changed,
     /// The file could not be read, written or read back (text for the user).
     Failed(String),
 }
@@ -531,6 +533,7 @@ impl SaveError {
         match self {
             SaveError::ReadOnly => tr("tools-read-only"),
             SaveError::Invalid(_) => tr("tools-save-invalid"),
+            SaveError::Changed => tr("tools-save-changed"),
             SaveError::Failed(why) => tr_args("tools-save-failed", &[("reason", why)]),
         }
     }
@@ -549,6 +552,9 @@ pub struct ToolEditor {
     /// The tool as the library has it: it gives the id and the keys the form
     /// does not show.
     base: Tool,
+    /// The last save found that the file has changed: the window offers to
+    /// load the new values.
+    pub changed: bool,
     history: History<ToolForm, ToolField>,
 }
 
@@ -566,6 +572,7 @@ impl ToolEditor {
             saved: form.clone(),
             form,
             base: t.clone(),
+            changed: false,
             history: History::default(),
         })
     }
@@ -612,7 +619,24 @@ impl ToolEditor {
         self.form.tool(&self.base).err().unwrap_or_default()
     }
 
-    /// Writes the form into the library's file.
+    /// Shows the tool as its file has it now, without the changes made here.
+    pub fn reload(&mut self) -> Result<(), SaveError> {
+        let file = self.file.as_ref().ok_or(SaveError::ReadOnly)?;
+        let text = std::fs::read_to_string(file).map_err(|e| SaveError::Failed(e.to_string()))?;
+        let lib = ToolLibrary::parse(&text).map_err(SaveError::Failed)?.0;
+        let t = lib
+            .tool(&self.tool)
+            .ok_or_else(|| SaveError::Failed(tr("tools-gone")))?;
+        self.form = ToolForm::of(t);
+        self.saved = self.form.clone();
+        self.base = t.clone();
+        self.changed = false;
+        self.history = History::default();
+        Ok(())
+    }
+
+    /// Writes the form into the library's file, if the file still has the
+    /// tool that was opened: the library can be behind its file (#154).
     pub fn save(&mut self) -> Result<PathBuf, SaveError> {
         let Some(file) = self.file.clone() else {
             return Err(SaveError::ReadOnly);
@@ -620,12 +644,17 @@ impl ToolEditor {
         let tool = self.form.tool(&self.base).map_err(SaveError::Invalid)?;
         let fail = |e: &dyn std::fmt::Display| SaveError::Failed(e.to_string());
         let text = std::fs::read_to_string(&file).map_err(|e| fail(&e))?;
+        let now = ToolLibrary::parse(&text).map_err(|e| fail(&e))?.0;
+        self.changed = now.tool(&tool.id).is_some_and(|t| *t != self.base);
+        if self.changed {
+            return Err(SaveError::Changed);
+        }
         let new = tool_file::write_tool(&text, &tool).map_err(|e| fail(&e))?;
         // The library must read what is written.
-        ToolLibrary::parse(&new).map_err(|e| fail(&e))?;
+        let read = ToolLibrary::parse(&new).map_err(|e| fail(&e))?.0;
         write_atomic(&file, &new).map_err(|e| fail(&e))?;
         self.saved = self.form.clone();
-        self.base = tool;
+        self.base = read.tool(&tool.id).cloned().unwrap_or(tool);
         self.history.end_typing();
         Ok(file)
     }
