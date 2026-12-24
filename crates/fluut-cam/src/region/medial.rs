@@ -113,12 +113,17 @@ pub enum MedialError {
     /// The trace did not finish within its step limit (a bug or input far
     /// outside the tolerances).
     Runaway,
+    /// A branch leaves the box of the region: the loops do not bound it.
+    Outside,
 }
 
 impl fmt::Display for MedialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             MedialError::Runaway => f.write_str("the medial axis trace did not finish"),
+            MedialError::Outside => {
+                f.write_str("the medial axis leaves the shape: look for curves that touch or cross")
+            }
         }
     }
 }
@@ -658,6 +663,7 @@ impl Tracer {
             match found {
                 None => covered[li] = true,
                 Some((p, rho)) => {
+                    self.check_place(p, rho)?;
                     let v = match self.lookup(p) {
                         Some(v) => v,
                         None => self.make_node(p, rho),
@@ -679,7 +685,7 @@ impl Tracer {
                         if steps > limit {
                             return Err(MedialError::Runaway);
                         }
-                        self.trace(v, k);
+                        self.trace(v, k)?;
                     }
                     for n in self.nodes.iter().filter(|n| n.radius > self.tol) {
                         for &s in &n.sites {
@@ -740,6 +746,19 @@ impl Tracer {
             matches!(s.geom, Geom::Circle { c, r, .. }
                 if s.geom.is_concave() && p.distance(c) < 1e-3 * r)
         })
+    }
+
+    /// An error if no disc of the region can have its centre at `p`: all of
+    /// them are in the box of the region.
+    fn check_place(&self, p: Point2, rho: f64) -> Result<(), MedialError> {
+        let (lo, hi) = (self.lo, self.hi);
+        let over = 0.1 * (hi.x() - lo.x()).max(hi.y() - lo.y());
+        let within = |v: f64, lo: f64, hi: f64| v >= lo - over && v <= hi + over;
+        if rho.is_finite() && within(p.x(), lo.x(), hi.x()) && within(p.y(), lo.y(), hi.y()) {
+            Ok(())
+        } else {
+            Err(MedialError::Outside)
+        }
     }
 
     fn key(&self, p: Point2) -> (i64, i64) {
@@ -1128,9 +1147,9 @@ impl Tracer {
     }
 
     /// Traces the edge leaving node `v` through gap `k`.
-    fn trace(&mut self, v: usize, k: usize) {
+    fn trace(&mut self, v: usize, k: usize) -> Result<(), MedialError> {
         if self.gaps[v][k].done {
-            return;
+            return Ok(());
         }
         self.gaps[v][k].done = true;
         let tol = self.tol;
@@ -1152,14 +1171,14 @@ impl Tracer {
             if ur >= rg.len() - rg.slack(p0, tol) || same(rg.bisector_at(&lg, rg.len(), tol)) {
                 match after.next.or(after.corner.filter(|&n| n != l)) {
                     Some(n) => (r, ur) = (n, 0.0),
-                    None => return,
+                    None => return Ok(()),
                 }
                 continue;
             }
             if ul <= lg.slack(p0, tol) || same(lg.bisector_at(&rg, 0.0, tol)) {
                 match before.prev.or(before.start.filter(|&n| n != r)) {
                     Some(n) => (l, ul) = (n, self.sites[n].geom.len()),
-                    None => return,
+                    None => return Ok(()),
                 }
                 continue;
             }
@@ -1168,7 +1187,7 @@ impl Tracer {
         // Between neighbours there is nothing: all points as near to both
         // have their feet at the joint.
         if l == r || self.sites[r].next == Some(l) {
-            return;
+            return Ok(());
         }
         let rg = self.sites[r].geom;
         let lg = self.sites[l].geom;
@@ -1355,7 +1374,7 @@ impl Tracer {
                     ev_u = a;
                     match rg.bisector_at(&lg, a, tol) {
                         Some((q, rho)) => (q, rho.max(0.0), None),
-                        None => return,
+                        None => return Ok(()),
                     }
                 }
             },
@@ -1379,7 +1398,7 @@ impl Tracer {
             (pe, rhoe)
         };
         if pe.distance(p0) <= near && !new_site {
-            return;
+            return Ok(());
         }
         let back = rg
             .bisector_at(&lg, 0.5 * (ur + ev_u), tol)
@@ -1389,7 +1408,10 @@ impl Tracer {
                 self.arrive(n, back, (v, l, r));
                 n
             }
-            None => self.find_or_make(pe, rhoe, back, (v, l, r), third),
+            None => {
+                self.check_place(pe, rhoe)?;
+                self.find_or_make(pe, rhoe, back, (v, l, r), third)
+            }
         };
         let steep = steep(&lg, &rg, ev_u - ur, p0, self.nodes[w].p);
         self.edges.push(Edge {
@@ -1401,6 +1423,7 @@ impl Tracer {
             a: v,
             b: w,
         });
+        Ok(())
     }
 }
 

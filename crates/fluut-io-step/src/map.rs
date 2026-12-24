@@ -130,6 +130,12 @@ pub struct OuterChange {
 /// Most bodies that the uses of parts in assemblies may give.
 const MOST_BODIES: usize = 20_000;
 
+/// The names of the parts of the assemblies in the file that have no shape in
+/// it: most likely they are in files of their own, which are not read.
+pub fn parts_elsewhere(m: &RawModel) -> Vec<String> {
+    Assembly::new(m).parts_elsewhere()
+}
+
 /// Maps every body root in the file. One that cannot be read, or whose kind
 /// is not supported, comes without faces and with itself in
 /// [`BrepBody::lost`]: it is part of the model all the same. So does one whose

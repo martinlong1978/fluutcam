@@ -19,7 +19,7 @@ The status bar says "Wrote my-part.nc".
 Before the save dialog opens, a window tells you what may go wrong when you run the program. It opens only if there is something to say:
 
 - **Setups with no good simulation.** A Setup is not simulated, its simulation is out of date because something changed since, or the simulation found errors: a gouge, a rapid move through the stock, or a hit on a clamp. **Simulate** goes to the Setup and simulates it, and **Show** goes to the errors. A simulation is not saved with the project, so after you open a project no Setup is simulated.
-- **Warnings that mean a possible collision or the end of the travel.** These are the warnings of the toolpaths about fixtures (`cam.fixture.cut` and `setup.fixtures.…`), about the travel of the machine (`setup.travel.…`), about a face that was left out (`cam.geometry.face_unchecked`), and about a path below the stock (`cam.trace.below_stock`). **Show** selects the toolpath, whose messages say more.
+- **Warnings that mean a possible collision or the end of the travel.** These are the warnings of the toolpaths about fixtures (`cam.fixture.cut` and `setup.fixtures.…`), about the travel of the machine (`setup.travel.…`), about a cut into the model (`cam.model.cut_into`), about a traced path below the stock (`cam.trace.below_stock`), and about a model that may not be whole: a face that was left out (`cam.geometry.face_unchecked`), a mesh that is not closed (`model.geometry.mesh.open`), and curves that could not be read (`cam.geometry.drawing_incomplete`). **Show** selects the toolpath, whose messages say more.
 
 ![The window before posting](images/post-check.png)
 

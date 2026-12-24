@@ -91,6 +91,7 @@ fn tool_change_park_and_machine_moves_follow_d18() {
         Capability::MachineMoves.warnings(),
         [
             WarningKind::MachineCoordinates,
+            WarningKind::TurnsBeforeRise,
             WarningKind::RetractsInWorkCoordinates
         ]
     );

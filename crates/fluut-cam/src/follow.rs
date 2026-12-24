@@ -9,9 +9,8 @@
 //! First written for `parallel` (M3); shared since M6.
 
 use crate::blind::{BlindFaces, QueryError};
-use crate::chain::chain_pieces;
 use crate::cutter::{BuildOptions, Cutter, QueryGeometry};
-use crate::drive::{curve_pieces, faces, nest};
+use crate::drive::faces;
 use crate::geometry::{BodyGeom, face_z_range};
 use crate::leads::drop_spacing;
 use crate::link::{Raised, StockFloor, material_along, stock_rapid_floor};
@@ -19,6 +18,7 @@ use crate::monitor::{Share, Steps, check};
 use crate::moves::{Mv, Out};
 use crate::region::{Inside, Loop2, Region2, Seg2, Vertex};
 use crate::scallop::{FaceCurvature, face_curvature, is_mesh, scallop_stepover};
+use crate::strategy::boundary::boundary_region;
 use crate::surface::{FaceSets, Hit, SurfaceQuery};
 use crate::toolpath::{CamError, StrategyInput, prepare, tag};
 use fluut_geom::{Point2, Point3, UnitVec3, Vec2, Vec3};
@@ -251,7 +251,6 @@ impl Setup<'_> {
     /// pushed) when the drive faces have no extent or a boundary chain is
     /// open.
     pub fn region(&mut self, input: &StrategyInput, grow: f64) -> Result<Region2, CamError> {
-        let g = input.geometry;
         let Some((lo, hi)) = self.q.drive_box() else {
             self.diags.push(Diagnostic::error(
                 "cam.geometry.drive.empty",
@@ -261,27 +260,14 @@ impl Setup<'_> {
         };
         let mut region = Region2::rect(lo.x() - grow, lo.y() - grow, hi.x() + grow, hi.y() + grow);
         if let Some(b) = self.params.geometry.boundary.clone() {
-            let chord = self.params.passes.machining_tolerance.max(1e-4) / 4.0;
-            let join = g.tol_model().max(1e-5);
-            let pieces = match curve_pieces(g, &b.curves, chord, "geometry.boundary.curves") {
-                Ok(p) => p,
+            let tol = self.params.passes.machining_tolerance.max(1e-4);
+            let br = match boundary_region(input, &self.params, tol) {
+                Ok(b) => b.unwrap_or_default(),
                 Err(d) => {
-                    self.diags.push(d);
+                    self.diags.extend(d);
                     return Err(self.fail(input));
                 }
             };
-            let bc = chain_pieces(pieces, join);
-            if bc.iter().any(|c| !c.path.closed) {
-                self.diags.push(
-                    Diagnostic::error(
-                        "param.geometry.boundary.open",
-                        "a boundary chain is not closed",
-                    )
-                    .at("geometry.boundary.curves"),
-                );
-                return Err(self.fail(input));
-            }
-            let br = nest(bc.iter().map(|c| c.ccw_loop()).collect());
             let r = input.tool.radius();
             let grow = match b.containment {
                 Containment::Inside => -r,

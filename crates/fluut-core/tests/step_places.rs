@@ -110,3 +110,39 @@ fn both_uses_of_a_part_are_machined() {
     }
     assert!(s.result(&t).unwrap().stats().bounds.max.x() > mid);
 }
+
+/// A part that is in a file of its own has no shape here (#206).
+#[test]
+fn parts_in_other_files_are_named() {
+    const CODE: &str = "model.geometry.parts_elsewhere";
+    let use_ = |n: u32, name: &str| {
+        format!(
+            "#{}=PRODUCT('{name}','{name}','',());\n\
+             #{}=PRODUCT_DEFINITION_FORMATION('','',#{});\n\
+             #{}=PRODUCT_DEFINITION('design','',#{},$);\n\
+             #{}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('{n}','','',#9200,#{},$);\n",
+            n,
+            n + 1,
+            n,
+            n + 2,
+            n + 1,
+            n + 3,
+            n + 2
+        )
+    };
+    let whole = "#9200=PRODUCT_DEFINITION('design','',$,$);\n";
+    let end = "ENDSEC;\nEND-ISO";
+    let more = format!(
+        "{whole}{}{}{end}",
+        use_(9210, "Bolt M6"),
+        use_(9220, "Plate")
+    );
+    let (_, said, _) = imported("elsewhere", &edited(&[(end, &more)]));
+    let own: Vec<_> = said.iter().filter(|m| m.starts_with(CODE)).collect();
+    assert_eq!(own.len(), 1, "{said:?}");
+    for text in ["2 parts", "`Bolt M6`", "`Plate`"] {
+        assert!(own[0].contains(text), "{text}: {}", own[0]);
+    }
+    let (_, said, _) = imported("not-elsewhere", &edited(&[]));
+    assert!(!said.iter().any(|m| m.starts_with(CODE)), "{said:?}");
+}

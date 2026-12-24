@@ -4,10 +4,11 @@
 //! §4): curve selections, vertical wall faces and planar floor faces.
 
 use crate::blind::BlindFaces;
-use crate::chain::{Chain, Piece, chain_pieces, project_curve};
+use crate::chain::{Chain, Piece, chain_loops, project_curve};
 use crate::geometry::{
     BodyGeom, EdgeRef, SetupBody, SetupGeometry, edge_points, face_id, face_z_range,
 };
+use crate::path2::seg_closest;
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use fluut_geom::{Interval, Point2, Point3, Surface};
 use fluut_model::{Diagnostic, Sel};
@@ -456,7 +457,7 @@ pub fn flat_region(
 fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, Point3> {
     let mut stops = None;
     for d in [join, join.max(tol)] {
-        let (closed, open): (Vec<Chain>, Vec<Chain>) = chain_pieces(pieces.clone(), d)
+        let (closed, open): (Vec<Chain>, Vec<Chain>) = chain_loops(pieces.clone(), d)
             .into_iter()
             .partition(|c| c.path.closed);
         match open.iter().find(|c| c.path.length() > d) {
@@ -472,30 +473,47 @@ fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, 
     }
 }
 
+/// Whether loop `l` is inside loop `o`, of loops that do not cross. They can
+/// touch, so the point of `l` that decides is one that is off `o` (#209).
+fn is_inside(l: &Loop2, o: &Loop2) -> bool {
+    /// A point this far off the other loop decides at once.
+    const CLEAR: f64 = 0.1;
+    let o = Region2 {
+        loops: vec![if o.is_ccw() { o.clone() } else { o.reversed() }],
+    };
+    let Some(first) = l.segs().next().map(|s| s.point_at(0.5)) else {
+        return false;
+    };
+    if o.boundary_distance(first) > CLEAR {
+        return o.contains(first) == Inside::In;
+    }
+    // Else the point that is the farthest off. A segment can run along `o`
+    // and leave it at one of its corners, so it is looked at between them.
+    let mut far = (0.0, first);
+    for s in l.segs() {
+        let mut at = vec![0.0, 1.0];
+        at.extend(o.segs().map(|e| seg_closest(&s, e.a)));
+        at.sort_by(f64::total_cmp);
+        for w in at.windows(2).filter(|w| w[1] > w[0]) {
+            for k in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let p = s.point_at(w[0] + (w[1] - w[0]) * k);
+                let d = o.boundary_distance(p);
+                if d > far.0 {
+                    far = (d, p);
+                }
+            }
+        }
+    }
+    o.contains(far.1) == Inside::In
+}
+
 /// A region from simple, non-crossing loops: a loop inside an odd number of
 /// others is a hole.
 pub fn nest(loops: Vec<Loop2>) -> Region2 {
-    let probe = |l: &Loop2| -> Point2 {
-        l.segs()
-            .next()
-            .map_or(Point2::new(0.0, 0.0), |s| s.point_at(0.5))
-    };
-    let depth: Vec<usize> = loops
-        .iter()
-        .enumerate()
+    let depth: Vec<usize> = (loops.iter().enumerate())
         .map(|(i, l)| {
-            let p = probe(l);
-            loops
-                .iter()
-                .enumerate()
-                .filter(|&(j, o)| {
-                    j != i
-                        && Region2 {
-                            loops: vec![if o.is_ccw() { o.clone() } else { o.reversed() }],
-                        }
-                        .contains(p)
-                            == Inside::In
-                })
+            (loops.iter().enumerate())
+                .filter(|&(j, o)| j != i && is_inside(l, o))
                 .count()
         })
         .collect();
@@ -521,10 +539,9 @@ pub fn areas(r: &Region2) -> Vec<Region2> {
         })
         .collect();
     for h in r.loops.iter().filter(|l| !l.is_ccw()) {
-        let p = h.verts[0].p;
         if let Some(a) = out
             .iter_mut()
-            .filter(|a| a.contains(p) != Inside::Out)
+            .filter(|a| is_inside(h, &a.loops[0]))
             .min_by(|a, b| a.area().total_cmp(&b.area()))
         {
             a.loops.push(h.clone());

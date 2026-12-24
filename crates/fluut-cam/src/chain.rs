@@ -3,7 +3,9 @@
 //! Drive chains: selected curves projected along the tool axis onto the XY
 //! plane of W and joined end to end (D15 §2.3.1).
 
-use crate::path2::{Path2, seg_reversed};
+use crate::copies::{NEAR, Use, distinct, same_way};
+use crate::drive::nest;
+use crate::path2::{Path2, seg_closest, seg_reversed};
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use crate::strategy::places;
 use cavalier_contours::polyline::{PlineSegIntr, PlineVertex, pline_seg_intr};
@@ -122,7 +124,21 @@ fn reversed(segs: &[Seg2]) -> Vec<Seg2> {
 /// chain grows at its end, then at its start, by the piece with the nearest
 /// end. Joints are snapped so the
 /// chain is continuous bitwise; a chain whose ends meet is closed.
+///
+/// A drawing may have a piece twice. A chain does not go back along a copy of
+/// the piece it ends with, so that an outline of which every line is there
+/// twice gives the outline twice and not many lines forth and back.
 pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
+    chain(pieces, tol, true)
+}
+
+/// [`chain_pieces`] for the edges of a body, which has none twice: two in
+/// the same place are the two sides of something thin.
+pub(crate) fn chain_loops(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
+    chain(pieces, tol, false)
+}
+
+fn chain(pieces: Vec<Piece>, tol: f64, copies: bool) -> Vec<Chain> {
     let mut pieces: Vec<Option<Piece>> = pieces
         .into_iter()
         .filter(|p| !p.segs.is_empty())
@@ -135,6 +151,8 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
         };
         let mut segs = first.segs;
         let mut z = first.z;
+        // The pieces at the start and at the end of the chain.
+        let mut outer = [segs.clone(), segs.clone()];
         loop {
             let end = segs[segs.len() - 1].b;
             let start = segs[0].a;
@@ -147,7 +165,14 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
             } else {
                 f64::INFINITY
             };
-            let Some((k, reverse, at_end)) = nearest(&pieces, end, start, tol, close) else {
+            let Some((k, reverse, at_end)) =
+                nearest(&pieces, end, start, tol, close, &|k, at_end| {
+                    copies
+                        && pieces[k]
+                            .as_ref()
+                            .is_some_and(|p| same_way(&outer[usize::from(at_end)], &p.segs, tol))
+                })
+            else {
                 break;
             };
             let Some(p) = pieces[k].take() else {
@@ -158,6 +183,7 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
                 hi: z.hi.max(p.z.hi),
             };
             let mut s = if reverse { reversed(&p.segs) } else { p.segs };
+            outer[usize::from(at_end)].clone_from(&s);
             if at_end {
                 s[0].a = end;
                 segs.extend(s);
@@ -187,13 +213,15 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
 /// whether it goes on at the chain's end. A piece goes on at the end from
 /// its start, at the start up to its end. Ends closer than [`SAME`] count
 /// as equally near, so that the first found wins as it did before nearest
-/// ends were sought.
+/// ends were sought. Pieces that are a `copy` of the one they would go on
+/// from are passed over.
 fn nearest(
     pieces: &[Option<Piece>],
     end: Point2,
     start: Point2,
     tol: f64,
     close: f64,
+    copy: &dyn Fn(usize, bool) -> bool,
 ) -> Option<(usize, bool, bool)> {
     let mut best: Option<(usize, bool, bool, f64)> = None;
     for (k, slot) in pieces.iter().enumerate() {
@@ -205,7 +233,11 @@ fn nearest(
             (pe.distance(start), false, false),
             (ps.distance(start), true, false),
         ] {
-            if d <= tol && d < close - SAME && best.is_none_or(|(.., bd)| d < bd - SAME) {
+            if d <= tol
+                && d < close - SAME
+                && best.is_none_or(|(.., bd)| d < bd - SAME)
+                && !copy(k, at_end)
+            {
                 best = Some((k, reverse, at_end, d));
             }
         }
@@ -231,6 +263,15 @@ impl Chain {
     pub fn ccw_loop(&self) -> Loop2 {
         let l = self.path.to_loop();
         if l.is_ccw() { l } else { l.reversed() }
+    }
+
+    /// Whether the chain is closed but not wider than `tol` on average, and
+    /// not just small.
+    fn is_flat(&self, tol: f64) -> bool {
+        let length = self.path.length();
+        self.path.closed
+            && length > 20.0 * tol
+            && 2.0 * self.path.to_loop().area().abs() <= tol * length
     }
 
     /// Whether two non-adjacent segments meet.
@@ -274,7 +315,25 @@ impl Chain {
 /// it is not clear which side of them is the shape. Loops that are apart, one
 /// inside the other, or touch are fine, and so are those that cross by less
 /// than `tol`: curves are followed within it.
+///
+/// So are two that are nearly the same, but no copies of each other
+/// ([`crate::copies`]), and a closed chain that only goes forth and back along itself, as lines
+/// that are there twice can: it has no inside.
 pub fn crossing(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
+    let flat: Vec<Point3> = (chains.iter())
+        .filter(|c| c.is_flat(tol))
+        .map(Chain::stop)
+        .collect();
+    if !flat.is_empty() {
+        return Some(Diagnostic::error(
+            "cam.geometry.chain_self_intersects",
+            format!(
+                "a chain intersects itself: it only goes forth and back, so it has no inside, \
+                 about {}. Curves that are there twice can do this",
+                places(&flat)
+            ),
+        ));
+    }
     let loops: Vec<(&Chain, Region2)> = (chains.iter())
         .filter(|c| c.path.closed)
         .map(|c| {
@@ -294,15 +353,97 @@ pub fn crossing(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
             }
         }
     }
+    if at.is_empty() {
+        let d = distinct(chains.to_vec(), tol, Use::Nest);
+        if d.near.is_empty() {
+            return touching(&d.chains, tol);
+        }
+        // Counted as one inside the other they would turn an island in them
+        // into a part of the pocket (#207).
+        return Some(Diagnostic::error(
+            "cam.geometry.chains_near",
+            format!(
+                "two closed curves are nearly the same, no more than {NEAR} mm apart, so it \
+                 is not clear what is inside: about {}. Delete one of the two in the drawing, \
+                 or pick only one",
+                places(&d.near)
+            ),
+        ));
+    }
+    Some(Diagnostic::error(
+        "cam.geometry.chains_cross",
+        format!(
+            "two closed curves cross each other, so it is not clear what is inside: about {}",
+            places(&at)
+        ),
+    ))
+}
+
+/// An error if an island touches the outline around it or another island. The
+/// offsets of such a region can leave the island out, so the tool would cut it
+/// (#209). Outlines beside each other may touch.
+fn touching(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
+    let closed: Vec<(&Chain, Loop2)> = (chains.iter())
+        .filter(|c| c.path.closed)
+        .map(|c| (c, c.ccw_loop()))
+        .collect();
+    let mut at = Vec::new();
+    let mut islands: Option<Vec<bool>> = None;
+    for (i, (a, _)) in closed.iter().enumerate() {
+        for (j, (b, _)) in closed[..i].iter().enumerate() {
+            let Some(p) = touch_at(&a.path, &b.path, tol) else {
+                continue;
+            };
+            let islands = islands.get_or_insert_with(|| {
+                let r = nest(closed.iter().map(|(_, l)| l.clone()).collect());
+                r.loops.iter().map(|l| !l.is_ccw()).collect()
+            });
+            if islands[i] || islands[j] {
+                at.push(Point3::new(p.x(), p.y(), a.z.hi));
+            }
+        }
+    }
     (!at.is_empty()).then(|| {
         Diagnostic::error(
-            "cam.geometry.chains_cross",
+            "cam.geometry.chains_touch",
             format!(
-                "two closed curves cross each other, so it is not clear what is inside: about {}",
+                "an island touches the outline around it or another island: about {}. The tool \
+                 could cut it away. Draw the two as one closed curve, or move them apart",
                 places(&at)
             ),
         )
     })
+}
+
+/// Where paths `a` and `b` are no more than `tol` apart.
+fn touch_at(a: &Path2, b: &Path2, tol: f64) -> Option<Point2> {
+    let near = |s: &Seg2, t: &Seg2| {
+        // An arc of half a turn or less stands off its chord by no more than
+        // half of it, a longer one by its bulge times that.
+        let size = |s: &Seg2| 0.5 * s.a.distance(s.b) * (1.0 + s.bulge.abs());
+        let mid = |s: &Seg2| s.a + (s.b - s.a) * 0.5;
+        if mid(s).distance(mid(t)) > size(s) + size(t) + tol {
+            return None;
+        }
+        // From a point to the closest one of the other and back, until it
+        // stays. Several starts, as arcs can come close in two places.
+        (0..=8).find_map(|k| {
+            let mut p = s.point_at(f64::from(k) / 8.0);
+            for _ in 0..64 {
+                let q = t.point_at(seg_closest(t, p));
+                if p.distance(q) <= tol {
+                    return Some(p);
+                }
+                let next = s.point_at(seg_closest(s, q));
+                if next.distance(p) < 1e-9 {
+                    break;
+                }
+                p = next;
+            }
+            None
+        })
+    };
+    (a.segs.iter()).find_map(|s| b.segs.iter().find_map(|t| near(s, t)))
 }
 
 /// Where loop `a` goes from one side of loop `b`, which bounds `inside`, to
@@ -483,30 +624,38 @@ mod tests {
         let rect = |x0, y0, x1, y1| closed(Region2::rect(x0, y0, x1, y1));
         let circle = |x, y, r| closed(Region2::circle(x, y, r));
         let a = rect(0.0, 0.0, 10.0, 10.0);
-        let crosses = |b: Chain| {
+        let found = |b: Chain| {
             let both = [
                 crossing(&[a.clone(), b.clone()], 0.005),
                 crossing(&[b, a.clone()], 0.005),
             ];
-            assert_eq!(both[0].is_some(), both[1].is_some());
-            both[0].is_some()
+            let code = both.map(|d| d.map(|d| d.code));
+            assert_eq!(code[0], code[1]);
+            code[0]
+                .as_deref()
+                .map(|c| c.replace("cam.geometry.chains_", ""))
         };
-        assert!(crosses(rect(5.0, 5.0, 15.0, 15.0)));
-        assert!(crosses(rect(5.0, 0.0, 15.0, 10.0)), "along two sides");
-        assert!(crosses(rect(4.0, -5.0, 6.0, 15.0)), "right across");
-        assert!(crosses(circle(10.0, 5.0, 3.0)));
-        assert!(crosses(circle(10.0, 10.0, 3.0)), "over a corner");
-        assert!(!crosses(rect(20.0, 0.0, 30.0, 10.0)), "apart");
-        assert!(!crosses(rect(2.0, 2.0, 8.0, 8.0)), "inside");
-        assert!(!crosses(rect(10.0, 0.0, 20.0, 10.0)), "a side in common");
-        assert!(!crosses(rect(0.0, 0.0, 5.0, 10.0)), "inside, along sides");
-        assert!(!crosses(circle(5.0, 5.0, 5.0)), "touches from inside");
-        assert!(!crosses(circle(15.0, 5.0, 5.0)), "touches from outside");
-        assert!(!crosses(a.clone()), "twice the same");
-        assert!(
-            !crosses(rect(9.999, 2.0, 20.0, 8.0)),
-            "within the tolerance"
-        );
+        for (what, b, want) in [
+            ("over a side", rect(5.0, 5.0, 15.0, 15.0), Some("cross")),
+            ("along two sides", rect(5.0, 0.0, 15.0, 10.0), Some("cross")),
+            ("right across", rect(4.0, -5.0, 6.0, 15.0), Some("cross")),
+            ("a circle", circle(10.0, 5.0, 3.0), Some("cross")),
+            ("over a corner", circle(10.0, 10.0, 3.0), Some("cross")),
+            ("apart", rect(20.0, 0.0, 30.0, 10.0), None),
+            ("inside", rect(2.0, 2.0, 8.0, 8.0), None),
+            ("a side in common", rect(10.0, 0.0, 20.0, 10.0), None),
+            (
+                "inside, along sides",
+                rect(0.0, 0.0, 5.0, 10.0),
+                Some("touch"),
+            ),
+            ("touches from inside", circle(5.0, 5.0, 5.0), Some("touch")),
+            ("touches from outside", circle(15.0, 5.0, 5.0), None),
+            ("twice the same", a.clone(), None),
+            ("within the tolerance", rect(9.999, 2.0, 20.0, 8.0), None),
+        ] {
+            assert_eq!(found(b).as_deref(), want, "{what}");
+        }
         let d = crossing(&[a.clone(), rect(5.0, 5.0, 15.0, 15.0)], 0.005).unwrap();
         assert!(
             d.message.contains("(10.000, 5.000") || d.message.contains("(5.000, 10.000"),

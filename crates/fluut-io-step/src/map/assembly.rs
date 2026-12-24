@@ -417,6 +417,52 @@ impl<'a> Assembly<'a> {
         }
     }
 
+    /// The names of the parts that an assembly uses and that have no shape in
+    /// the file, nor parts of their own (#206): each once, in the order of
+    /// the file.
+    pub(super) fn parts_elsewhere(&self) -> Vec<String> {
+        let uses: Vec<(u64, u64)> = (self.all("NEXT_ASSEMBLY_USAGE_OCCURRENCE").iter())
+            .filter_map(|&(id, _)| self.occurrence(id))
+            .collect();
+        let wholes: BTreeSet<u64> = uses.iter().map(|u| u.0).collect();
+        let shapes = self.shapes();
+        // An axis placement alone says where a part is, not what it is.
+        let shape = |item: &u64| {
+            let e = self.m.get(*item);
+            e.is_none_or(|e| part(self.m, e, "AXIS2_PLACEMENT_3D").is_none())
+        };
+        let has_shape = |pd: u64| {
+            let of = self.spaces_of(pd, &shapes);
+            (self.reps.iter()).any(|(&id, rep)| {
+                self.space(id).is_some_and(|s| of.contains(&s)) && rep.items.iter().any(shape)
+            })
+        };
+        let mut said = BTreeSet::new();
+        (uses.iter().map(|u| u.1))
+            .filter(|&p| said.insert(p) && !wholes.contains(&p) && !has_shape(p))
+            .map(|p| self.product_name(p).unwrap_or_else(|| format!("#{p}")))
+            .collect()
+    }
+
+    /// The name of the product of product definition `pd`, or else its id.
+    fn product_name(&self, pd: u64) -> Option<String> {
+        // Definition → formation → product, by their third parameter.
+        let third = |id: u64| {
+            parts(self.m, self.m.get(id)?)
+                .into_iter()
+                .find_map(|(_, p)| match p {
+                    [_, _, Param::Ref(of), ..] => Some(*of),
+                    _ => None,
+                })
+        };
+        let product = self.m.get(third(third(pd)?)?)?;
+        let [Param::Str(id), Param::Str(name), ..] = part(self.m, product, "PRODUCT")? else {
+            return None;
+        };
+        let name = [name, id].into_iter().find(|n| !n.trim().is_empty())?;
+        Some(name.trim().to_owned())
+    }
+
     /// Every place where `body` is.
     ///
     /// # Errors

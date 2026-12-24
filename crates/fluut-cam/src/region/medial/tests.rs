@@ -815,3 +815,27 @@ fn scalloped_badge() {
     let r = region_of(vec![ring(30.0, 120, 1.0), ring(12.0, 60, 0.6)]);
     check(&r, 1, 1);
 }
+
+/// Where the region is open to the outside, a branch runs along a bisector
+/// that no other site ends, to a place as far off as numbers go (#209).
+#[test]
+fn a_branch_that_leaves_the_region_is_an_error() {
+    let lp = |p: &[(f64, f64)]| Loop2 {
+        verts: p.iter().map(|&(x, y)| Vertex::new(x, y, 0.0)).collect(),
+    };
+    let out = [(5.0, 5.0), (55.0, 5.0), (55.0, 35.0), (5.0, 35.0)];
+    let at_corner = [(5.0, 5.0), (25.0, 12.0), (22.0, 20.0), (12.0, 18.0)];
+    let on_side = [(30.0, 5.0), (38.0, 15.0), (30.0, 22.0), (22.0, 15.0)];
+    // An outline and an island that share a corner, as one loop that goes
+    // clockwise round both.
+    let one = lp(&[out, at_corner].concat()).reversed();
+    let outside = |loops| medial_axis(&Region2 { loops }).unwrap_err();
+    assert_eq!(outside(vec![one]), MedialError::Outside);
+    // An island that goes the way of the outline.
+    assert_eq!(outside(vec![lp(&out), lp(&on_side)]), MedialError::Outside);
+    // The right way round it is a region like others.
+    let good = Region2 {
+        loops: vec![lp(&out), lp(&on_side).reversed()],
+    };
+    assert!(medial_axis(&good).is_ok());
+}

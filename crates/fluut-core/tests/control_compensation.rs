@@ -1034,6 +1034,8 @@ fn the_toolpath_says_what_radius_the_machine_may_have() {
         assert_eq!(found.is_some(), told, "{kind}: {d:?}");
         if let Some(d) = found {
             assert!(d.message.contains("3 mm"), "{}", d.message);
+            // Round a square corner in straight lines (#206).
+            assert!(d.message.contains("1.26 mm farther out"), "{}", d.message);
         }
     }
 }

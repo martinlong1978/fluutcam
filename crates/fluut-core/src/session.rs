@@ -39,6 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+mod model_notes;
 mod program;
 mod sizes;
 mod table;
@@ -558,6 +559,7 @@ impl Session {
         if saved.keys().any(|id| !self.index.contains_key(id)) {
             self.write_index(&self.index);
         }
+        self.add_model_warnings(&mut reports);
         self.add_program_warnings(&mut reports);
         self.add_table_warnings(&mut reports);
         self.add_travel_warnings(&mut reports);
@@ -1655,6 +1657,17 @@ impl Session {
             notes.extend(blind.iter().flat_map(crate::sim::blind));
             fluut_sim::Against::Top(&part)
         };
+        let open = self.open_meshes(&rs);
+        if !open.is_empty() {
+            notes.push(SimNote::from(Diagnostic::warning(
+                "sim.part.mesh_open",
+                format!(
+                    "the mesh of {} is not closed, and the simulation compares with the same \
+                     mesh: it cannot find a tool that cuts too deep at a gap",
+                    crate::store::body_list(&open)
+                ),
+            )));
+        }
         let sim = fluut_sim::Simulation::run_against(
             stock,
             start,
@@ -2065,6 +2078,7 @@ impl Session {
         }
         self.add_length_warnings(&mut reports);
         self.add_size_warnings(&mut reports);
+        self.add_model_warnings(&mut reports);
         // A program can have fewer Setups: the post looks at its own.
         if post.is_none() {
             self.add_program_warnings(&mut reports);
@@ -2075,7 +2089,8 @@ impl Session {
     }
 
     /// The warnings about a program of every Setup that need the results of
-    /// all toolpaths, on their toolpaths: tools without a size, fixtures
+    /// all toolpaths, on their toolpaths, and those about the model files:
+    /// tools without a size, open meshes, drawings not read whole, fixtures
     /// from one Setup to the next, and the travel of the machine. For who
     /// calculates the toolpaths one at a time (#174); [`Session::calculate`]
     /// gives them itself.
@@ -2092,6 +2107,7 @@ impl Session {
             .collect();
         self.add_length_warnings(&mut reports);
         self.add_size_warnings(&mut reports);
+        self.add_model_warnings(&mut reports);
         self.add_table_warnings(&mut reports);
         self.add_travel_warnings(&mut reports);
         let on = |r: JobReport| {
@@ -2106,10 +2122,12 @@ impl Session {
     pub fn is_whole_program_code(code: &str) -> bool {
         code.starts_with("setup.travel.")
             || [
+                "cam.geometry.drawing_incomplete",
                 "cam.tool.flute_length_missing",
                 "cam.tool.holder_missing",
                 "cam.tool.length_missing",
                 "cam.tool.shank_diameter_missing",
+                "model.geometry.mesh.open",
                 "setup.fixtures.change",
                 "setup.fixtures.left",
                 "setup.fixtures.overlap",

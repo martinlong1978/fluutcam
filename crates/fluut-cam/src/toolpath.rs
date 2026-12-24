@@ -259,13 +259,15 @@ pub fn find(id: ToolpathTypeId) -> &'static dyn ToolpathType {
 /// No type is calculated on a model with a face that no height query can see
 /// (#165), or that the importer could not read (#189), so that none can
 /// forget to ask. Only the faces the user left out may be such, with a
-/// warning.
+/// warning. Curves that are picked twice get their warning here too.
 pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
     guarded(input.toolpath, || {
         let left_out = left_out(input)?;
         let mut g = generate(input)?;
         let left_out = left_out.iter().flat_map(BlindFaces::unchecked);
         g.diagnostics.extend(left_out);
+        let copies = crate::copies::warnings(input);
+        g.diagnostics.extend(tag(copies, input.toolpath));
         Ok(g)
     })
 }

@@ -11,6 +11,7 @@ use super::contour::places;
 use super::contour_2d::selection_z;
 use super::depths::heights_at;
 use crate::chain::{chain_pieces, crossing};
+use crate::copies::{Use, distinct};
 use crate::drive::{areas, curve_pieces, nest};
 use crate::gouge::{self, Own};
 use crate::layout::levels;
@@ -116,6 +117,7 @@ fn setup(input: &StrategyInput) -> Result<Setup, CamError> {
     let (Some(alpha), Some(max_depth)) = (input.tool.v_angle(), e.max_depth) else {
         return Err(CamError::Unavailable("engrave needs a V tool".into()));
     };
+    let chains = distinct(chains, 0.5 * tol, Use::Nest).chains;
     let region = nest(chains.iter().map(|c| c.ccw_loop()).collect());
     // Each shape has its own top height, that of its outer loop; `nest` keeps
     // the order of the loops, and `areas` that of the outer ones.

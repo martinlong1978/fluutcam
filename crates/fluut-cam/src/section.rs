@@ -13,7 +13,7 @@
 //! A plane at the height of a horizontal face touches it everywhere
 //! (CH-03): callers take the section a little above such levels.
 
-use crate::chain::{Chain, Piece, chain_pieces, project_curve};
+use crate::chain::{Chain, Piece, chain_loops, project_curve};
 use crate::cutter::trim::Trim;
 use crate::drive::nest;
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
@@ -199,7 +199,7 @@ fn close_chains(pieces: &[(Piece, String)], join: f64) -> Option<Vec<Chain>> {
     for scale in [1.0, 1e-2] {
         let j = join * scale;
         for drop_short in [false, true] {
-            let chains = chain_pieces(
+            let chains = chain_loops(
                 pieces
                     .iter()
                     .map(|(p, _)| p)
