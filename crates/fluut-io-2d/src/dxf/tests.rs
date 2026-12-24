@@ -215,7 +215,7 @@ fn bulge_segments() {
         bulge_segment(p0, p1, 0.0).unwrap().curve,
         Curve3::Line { .. }
     ));
-    assert!(bulge_segment(p0, p0, 1.0).is_none());
+    assert!(bulge_segment(p0, p0, 1.0).is_err());
 }
 
 fn lwpolyline(extrusion: &str) -> String {

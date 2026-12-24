@@ -7,11 +7,11 @@
 //! sections are read. Curves keep their kind: arcs stay circles, ellipses
 //! stay ellipses, splines stay B-splines. Each layer becomes one wire body.
 
-use crate::conic::{arc, line, transform};
+use crate::conic::{NoCurve, arc, line, transform};
 use crate::report::{Import2D, ImportReport, Limits, Options, ReadError, Unit};
 use fluut_geom::bspline::basis::{SMALL, ders_basis_funs_n, find_span};
 use fluut_geom::{Affine, BSplineCurve3, Curve3, Interval, Point3, Vec3};
-use fluut_topo::{WireBody, WireCurve};
+use fluut_topo::{Lost, LostKind, WireBody, WireCurve};
 use glam::{DMat3, DVec3};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -59,6 +59,7 @@ pub fn read_dxf(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
         layers: Vec::new(),
         index: BTreeMap::new(),
         curves: 0,
+        lost: Vec::new(),
         items: 0,
         limits,
         report,
@@ -67,12 +68,40 @@ pub fn read_dxf(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
     for e in &dxf.entities {
         out.emit(e, &root, None, 0, &dxf)?;
     }
+    if let Some(line) = dxf.cut {
+        out.lose(
+            None,
+            line,
+            None,
+            "the file ends inside the ENTITIES section",
+        );
+    }
     let Out {
-        layers, mut report, ..
+        layers,
+        lost,
+        mut report,
+        ..
     } = out;
+    // A layer without a body cannot be picked, so nothing else can say this.
+    let mut gone: Vec<&str> = (lost.iter())
+        .filter_map(|(l, _)| l.as_deref())
+        .filter(|l| layers.iter().all(|(n, _)| n != l))
+        .collect();
+    gone.sort_unstable();
+    gone.dedup();
+    for l in gone {
+        report.warn(format!("no curve of layer `{l}` could be read"));
+    }
+    let of = |layer: &str| -> Vec<Lost> {
+        (lost.iter())
+            .filter(|(l, _)| l.as_deref().is_none_or(|l| l == layer))
+            .map(|(_, x)| x.clone())
+            .collect()
+    };
     let wires: Vec<WireBody> = layers
         .into_iter()
         .map(|(name, curves)| WireBody {
+            lost: of(&name),
             name,
             tol_model: opts.tol_model,
             curves,
@@ -217,6 +246,16 @@ impl<'a> Ent<'a> {
         ))
     }
 
+    /// The first point the entity gives, mapped by `m`, to say where it is.
+    fn place(&self, m: &Affine) -> Option<Point3> {
+        if let Some(v) = self.children.first() {
+            return v.place(m);
+        }
+        let base = [10, 11].into_iter().find(|&c| self.get(c).is_some())?;
+        let p = m.apply_point(self.point(base, 1e9).ok()?);
+        p.is_finite().then_some(p)
+    }
+
     /// The extrusion direction (codes 210–230), default +Z.
     fn extrusion(&self, max: f64) -> Result<Vec3, Fail> {
         Ok(Vec3::new(
@@ -283,6 +322,8 @@ struct Dxf<'a> {
     /// By upper-case name (block names are case-insensitive).
     blocks: BTreeMap<String, Block<'a>>,
     entities: Vec<Ent<'a>>,
+    /// The last line, if the file ends inside its entities.
+    cut: Option<u32>,
 }
 
 fn parse<'a>(
@@ -295,6 +336,7 @@ fn parse<'a>(
         insunits: None,
         blocks: BTreeMap::new(),
         entities: Vec::new(),
+        cut: None,
     };
     let mut items = 0usize;
     let mut seen_eof = false;
@@ -318,6 +360,7 @@ fn parse<'a>(
                         dxf.entities.extend(ents);
                         if end.is_none() {
                             report.warn("file ends inside the ENTITIES section");
+                            dxf.cut = Some(p.line);
                         }
                     }
                     _ => skip_section(&mut p)?,
@@ -487,6 +530,8 @@ struct Out {
     layers: Vec<(String, Vec<WireCurve>)>,
     index: BTreeMap<String, usize>,
     curves: usize,
+    /// What could not be read, with its layer if that is known.
+    lost: Vec<(Option<String>, Lost)>,
     items: usize,
     limits: Limits,
     report: ImportReport,
@@ -518,6 +563,11 @@ const IGNORED: &[&str] = &[
     "LIGHT",
     "SUN",
     "TABLE",
+    "ACAD_TABLE",
+    "RTEXT",
+    "ARCALIGNEDTEXT",
+    "OLEFRAME",
+    "CAMERA",
     "UNDERLAY",
     "PDFUNDERLAY",
     "DWFUNDERLAY",
@@ -525,11 +575,40 @@ const IGNORED: &[&str] = &[
 ];
 
 impl Out {
-    /// Adds `c` mapped by `m` to `layer`, or counts it as dropped.
-    fn push(&mut self, layer: &str, c: Option<WireCurve>, m: &Affine) -> Result<(), ReadError> {
-        let Some(c) = c.and_then(|c| transform(&c, m)) else {
-            self.report.dropped += 1;
-            return Ok(());
+    /// Notes a curve that could not be read (#192), on `layer` or on one that
+    /// is not known.
+    fn lose(&mut self, layer: Option<&str>, line: u32, at: Option<Point3>, why: &str) {
+        let on = layer.map_or("on a layer that is not known".to_owned(), |l| {
+            format!("on layer `{l}`")
+        });
+        let part = Lost {
+            kind: LostKind::Curve,
+            number: line.into(),
+            at,
+            why: format!("line {line} of the file, {on}: {why}"),
+        };
+        self.lost.push((layer.map(str::to_owned), part));
+    }
+
+    /// Adds `c`, a curve of `e`, mapped by `m` to `layer`, or counts it as
+    /// dropped.
+    fn push(
+        &mut self,
+        e: &Ent<'_>,
+        layer: &str,
+        c: Result<WireCurve, NoCurve>,
+        m: &Affine,
+    ) -> Result<(), ReadError> {
+        let c = match c.and_then(|c| transform(&c, m)) {
+            Ok(c) => c,
+            Err(no) => {
+                self.report.dropped += 1;
+                if no == NoCurve::Bad {
+                    let why = format!("{}: its values make no curve", e.kind);
+                    self.lose(Some(layer), e.line, e.place(m), &why);
+                }
+                return Ok(());
+            }
         };
         self.curves += 1;
         if self.curves > self.limits.max_curves {
@@ -582,6 +661,13 @@ impl Out {
                 self.report.dropped += 1;
                 self.report
                     .warn(format!("line {}: {}: {msg}; dropped", e.line, e.kind));
+                let flat = ["CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE", "INSERT"];
+                let own = (e.extrusion(self.limits.max_coord).ok())
+                    .filter(|_| flat.contains(&e.kind))
+                    .and_then(|n| ocs(n).ok());
+                let m = own.map_or(*xf, |o| o.then(xf));
+                let why = format!("{}: {msg}", e.kind);
+                self.lose(Some(layer), e.line, e.place(&m), &why);
                 Ok(())
             }
             Err(Fail::Stop(err)) => Err(err),
@@ -601,7 +687,7 @@ impl Out {
         match e.kind {
             "LINE" => {
                 let c = line(e.point(10, max)?, e.point(11, max)?);
-                self.push(layer, c, xf)?;
+                self.push(e, layer, c, xf)?;
             }
             "CIRCLE" | "ARC" => {
                 let m = ocs(e.extrusion(max)?)?.then(xf);
@@ -618,7 +704,7 @@ impl Out {
                     }
                 };
                 let a = arc(c, Vec3::new(r, 0.0, 0.0), Vec3::new(0.0, r, 0.0), range);
-                self.push(layer, a, &m)?;
+                self.push(e, layer, a, &m)?;
             }
             "ELLIPSE" => {
                 let c = e.point(10, max)?;
@@ -635,7 +721,7 @@ impl Out {
                 }
                 let minor = n.get().cross(major) * ratio;
                 let a = arc(c, major, minor, Interval { lo, hi });
-                self.push(layer, a, xf)?;
+                self.push(e, layer, a, xf)?;
             }
             "LWPOLYLINE" => {
                 let m = ocs(e.extrusion(max)?)?.then(xf);
@@ -658,16 +744,20 @@ impl Out {
                         (Point3::new(p.x(), p.y(), z), b)
                     })
                     .collect();
-                self.polyline(layer, &verts, closed, &m)?;
+                self.polyline(e, layer, &verts, closed, &m)?;
             }
             "POLYLINE" => self.old_polyline(e, layer, xf)?,
             "SPLINE" => {
                 let c = spline(e, &self.limits)?;
-                self.push(layer, Some(c), xf)?;
+                self.push(e, layer, Ok(c), xf)?;
             }
             "INSERT" => self.insert(e, layer, xf, depth, dxf)?,
             k if IGNORED.contains(&k) => self.report.ignore(k),
-            k => self.report.unsupported(k),
+            k => {
+                self.report.unsupported(k);
+                let why = format!("{k} is not supported");
+                self.lose(Some(layer), e.line, e.place(xf), &why);
+            }
         }
         Ok(())
     }
@@ -675,6 +765,7 @@ impl Out {
     /// Lines and bulge arcs through `verts` (point, bulge to the next point).
     fn polyline(
         &mut self,
+        e: &Ent<'_>,
         layer: &str,
         verts: &[(Point3, f64)],
         closed: bool,
@@ -689,7 +780,7 @@ impl Out {
         for i in 0..segs {
             let (p0, b) = verts[i];
             let p1 = verts[(i + 1) % n].0;
-            self.push(layer, bulge_segment(p0, p1, b), m)?;
+            self.push(e, layer, bulge_segment(p0, p1, b), m)?;
         }
         Ok(())
     }
@@ -701,6 +792,7 @@ impl Out {
         let flags = e.int(70, 0)?;
         if flags & (16 | 64) != 0 {
             self.report.unsupported("POLYLINE mesh");
+            self.lose(Some(layer), e.line, None, "POLYLINE mesh is not supported");
             return Ok(());
         }
         let closed = flags & 1 != 0;
@@ -724,7 +816,7 @@ impl Out {
         } else {
             ocs(e.extrusion(max)?)?.then(xf)
         };
-        self.polyline(layer, &verts, closed, &m)
+        self.polyline(e, layer, &verts, closed, &m)
     }
 
     /// A block reference: the block's entities mapped by the insert's
@@ -742,6 +834,9 @@ impl Out {
         let Some(block) = dxf.blocks.get(&name.to_uppercase()) else {
             self.report
                 .warn(format!("line {}: INSERT of unknown block {name:?}", e.line));
+            // Its curves may be on any layer.
+            let why = format!("block {name:?} is not in the file");
+            self.lose(None, e.line, e.place(xf), &why);
             return Ok(());
         };
         if depth + 1 > self.limits.max_depth {
@@ -749,6 +844,8 @@ impl Out {
                 "line {}: block {name:?} nested deeper than {}; not expanded",
                 e.line, self.limits.max_depth
             ));
+            let why = format!("block {name:?} is nested too deep");
+            self.lose(None, e.line, e.place(xf), &why);
             return Ok(());
         }
         let at = e.point(10, max)?;
@@ -813,14 +910,17 @@ fn ocs(n: Vec3) -> Result<Affine, Fail> {
 
 /// The segment from `p0` to `p1` (same `z`) with `bulge = tan(θ/4)`, where
 /// `θ` is the included angle, positive counter-clockwise about +Z.
-pub(crate) fn bulge_segment(p0: Point3, p1: Point3, bulge: f64) -> Option<WireCurve> {
+pub(crate) fn bulge_segment(p0: Point3, p1: Point3, bulge: f64) -> Result<WireCurve, NoCurve> {
     if bulge.abs() < 1e-12 {
         return line(p0, p1);
     }
     let d = p1 - p0;
     let c = libm::hypot(d.x(), d.y());
-    if !(c > 0.0 && bulge.is_finite()) {
-        return None;
+    if c == 0.0 {
+        return Err(NoCurve::Empty);
+    }
+    if !(c.is_finite() && bulge.is_finite()) {
+        return Err(NoCurve::Bad);
     }
     let left = Vec3::new(-d.y() / c, d.x() / c, 0.0);
     let mid = p0.lerp(p1, 0.5);

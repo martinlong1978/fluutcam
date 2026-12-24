@@ -414,16 +414,22 @@ fn load_2d(g: &GeometrySource, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Optio
             format!("geometry `{}`: {n}", g.id),
         ));
     }
-    Some(
-        r.wires
-            .into_iter()
-            .enumerate()
-            .map(|(i, w)| SetupBody {
-                id: format!("b-{}", i + 1),
-                geom: BodyGeom::Wire(w),
-            })
-            .collect(),
-    )
+    let bodies: Vec<SetupBody> = (r.wires.into_iter().enumerate())
+        .map(|(i, w)| SetupBody {
+            id: format!("b-{}", i + 1),
+            geom: BodyGeom::Wire(w),
+        })
+        .collect();
+    for lost in bodies.iter().filter_map(BlindFaces::lost_curves) {
+        out.push(Diagnostic::warning(
+            "model.geometry.curves_skipped",
+            format!(
+                "geometry `{}`: {lost}; no toolpath is calculated that picks the whole drawing",
+                g.id
+            ),
+        ));
+    }
+    Some(bodies)
 }
 
 /// STL: one body per connected shell, every triangle a planar face (D05 §2.5),

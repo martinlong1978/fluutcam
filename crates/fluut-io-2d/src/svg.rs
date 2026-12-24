@@ -12,10 +12,10 @@ mod path;
 #[cfg(test)]
 mod tests;
 
-use crate::conic::{line, transform};
+use crate::conic::{NoCurve, line, transform};
 use crate::report::{Import2D, ImportReport, Limits, Options, ReadError, Unit};
 use fluut_geom::{Affine, Point3, Vec3};
-use fluut_topo::{WireBody, WireCurve};
+use fluut_topo::{Lost, LostKind, WireBody, WireCurve};
 use glam::{DMat3, DVec3};
 use path::{Builder, Scanner, ellipse, numbers, parse_path, rect};
 use roxmltree::{Document, Node, NodeId, ParsingOptions};
@@ -97,13 +97,17 @@ pub fn read_svg(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
         ids,
         limits,
         curves: Vec::new(),
+        lost: Vec::new(),
         items: 0,
         uses: Vec::new(),
         report,
     };
     w.children(root, &doc_xf, 0)?;
     let Walker {
-        curves, mut report, ..
+        curves,
+        lost,
+        mut report,
+        ..
     } = w;
     let wires = if curves.is_empty() {
         Vec::new()
@@ -112,6 +116,7 @@ pub fn read_svg(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
             name: "svg".into(),
             tol_model: opts.tol_model,
             curves,
+            lost,
         }]
     };
     report.count_chains(&wires, opts.tol_model);
@@ -309,6 +314,7 @@ struct Walker<'d, 'i> {
     ids: BTreeMap<&'d str, NodeId>,
     limits: Limits,
     curves: Vec<WireCurve>,
+    lost: Vec<Lost>,
     items: usize,
     /// The `use` elements being expanded, outermost first.
     uses: Vec<NodeId>,
@@ -323,10 +329,21 @@ impl Walker<'_, '_> {
         Ok(())
     }
 
+    /// Notes that curves of `n` are missing or in the wrong place (#192).
+    fn lose(&mut self, n: Node<'_, '_>, at: Option<Point3>, why: &str) {
+        self.lost.push(Lost {
+            kind: LostKind::Curve,
+            number: n.document().text_pos_at(n.range().start).row.into(),
+            at: at.filter(|p| p.is_finite()),
+            why: format!("{} of the file: {why}", tag(n)),
+        });
+    }
+
     fn num(&mut self, n: Node<'_, '_>, name: &str) -> f64 {
         match n.attribute(name) {
             None => 0.0,
             Some(v) => length_px(v).unwrap_or_else(|| {
+                self.lose(n, None, &format!("{name}={v:?} is not a length"));
                 self.report.warn(format!(
                     "{}: {name}={v:?} is not a length; taken as 0",
                     tag(n)
@@ -336,9 +353,14 @@ impl Walker<'_, '_> {
         }
     }
 
-    fn push(&mut self, c: Option<WireCurve>, m: &Affine) -> Result<(), ReadError> {
+    fn push(
+        &mut self,
+        n: Node<'_, '_>,
+        c: Result<WireCurve, NoCurve>,
+        m: &Affine,
+    ) -> Result<(), ReadError> {
         match c.and_then(|c| transform(&c, m)) {
-            Some(c) => {
+            Ok(c) => {
                 if self.curves.len() >= self.limits.max_curves {
                     return Err(ReadError::new(format!(
                         "more than {} curves",
@@ -347,13 +369,22 @@ impl Walker<'_, '_> {
                 }
                 self.curves.push(c);
             }
-            None => self.report.dropped += 1,
+            Err(no) => {
+                self.report.dropped += 1;
+                if no == NoCurve::Bad {
+                    self.lose(n, None, "its values make no curve");
+                }
+            }
         }
         Ok(())
     }
 
-    fn push_all(&mut self, b: Builder, m: &Affine) -> Result<(), ReadError> {
+    fn push_all(&mut self, n: Node<'_, '_>, b: Builder, m: &Affine) -> Result<(), ReadError> {
         self.report.dropped += b.dropped;
+        if b.lost {
+            let at = b.first().map(|p| m.apply_point(p));
+            self.lose(n, at, "a part of it makes no curve");
+        }
         if b.overflow {
             return Err(ReadError::new(format!(
                 "a path has more than {} segments",
@@ -361,7 +392,7 @@ impl Walker<'_, '_> {
             )));
         }
         for c in b.curves {
-            self.push(Some(c), m)?;
+            self.push(n, Ok(c), m)?;
         }
         Ok(())
     }
@@ -383,6 +414,7 @@ impl Walker<'_, '_> {
                 "{}: nested deeper than {MAX_NESTING}; skipped",
                 tag(n)
             ));
+            self.lose(n, None, "it is nested too deep");
             return Ok(());
         }
         let ctm = match n.attribute("transform") {
@@ -392,6 +424,7 @@ impl Walker<'_, '_> {
                 None => {
                     self.report
                         .warn(format!("{}: transform {t:?} is not valid; ignored", tag(n)));
+                    self.lose(n, None, &format!("transform {t:?} is not valid"));
                     *parent
                 }
             },
@@ -402,6 +435,7 @@ impl Walker<'_, '_> {
             "svg" => {
                 if n.attribute("viewBox").is_some() {
                     self.report.warn("viewBox of a nested svg ignored");
+                    self.lose(n, None, "the viewBox of a nested svg is not supported");
                 }
                 let at = Vec3::new(self.num(n, "x"), self.num(n, "y"), 0.0);
                 let m = Affine::translation(at).then(&ctm);
@@ -417,8 +451,10 @@ impl Walker<'_, '_> {
                         e.at,
                         e.msg
                     ));
+                    let at = b.first().map(|p| ctm.apply_point(p));
+                    self.lose(n, at, &format!("path data stops at byte {}", e.at));
                 }
-                self.push_all(b, &ctm)?;
+                self.push_all(n, b, &ctm)?;
             }
             "rect" => {
                 let (x, y) = (self.num(n, "x"), self.num(n, "y"));
@@ -438,28 +474,28 @@ impl Walker<'_, '_> {
                     } else {
                         rect(&mut b, x, y, w, h, 0.0, 0.0);
                     }
-                    self.push_all(b, &ctm)?;
+                    self.push_all(n, b, &ctm)?;
                 }
             }
             "circle" => {
                 let r = self.num(n, "r");
                 if r > 0.0 {
                     let c = ellipse(self.num(n, "cx"), self.num(n, "cy"), r, r);
-                    self.push(c, &ctm)?;
+                    self.push(n, c, &ctm)?;
                 }
             }
             "ellipse" => {
                 let (rx, ry) = (self.num(n, "rx"), self.num(n, "ry"));
                 if rx > 0.0 && ry > 0.0 {
                     let c = ellipse(self.num(n, "cx"), self.num(n, "cy"), rx, ry);
-                    self.push(c, &ctm)?;
+                    self.push(n, c, &ctm)?;
                 }
             }
             "line" => {
                 let a = Point3::new(self.num(n, "x1"), self.num(n, "y1"), 0.0);
                 let b = Point3::new(self.num(n, "x2"), self.num(n, "y2"), 0.0);
                 if a != b {
-                    self.push(line(a, b), &ctm)?;
+                    self.push(n, line(a, b), &ctm)?;
                 }
             }
             "polyline" | "polygon" => {
@@ -479,11 +515,13 @@ impl Walker<'_, '_> {
                 if !sc.at_end() {
                     self.report
                         .warn(format!("{}: points stop at byte {}", tag(n), sc.i));
+                    let at = b.first().map(|p| ctm.apply_point(p));
+                    self.lose(n, at, &format!("points stop at byte {}", sc.i));
                 }
                 if name == "polygon" && count > 1 {
                     b.close();
                 }
-                self.push_all(b, &ctm)?;
+                self.push_all(n, b, &ctm)?;
             }
             "use" => self.use_element(n, &ctm, depth)?,
             k if IGNORED.contains(&k) => self.report.ignore(k),
@@ -512,6 +550,7 @@ impl Walker<'_, '_> {
         else {
             self.report
                 .warn(format!("{}: reference {href:?} not found", tag(n)));
+            self.lose(n, None, &format!("reference {href:?} not found"));
             return Ok(());
         };
         if self.uses.contains(&n.id()) || n.ancestors().any(|a| a.id() == target.id()) {
@@ -525,6 +564,7 @@ impl Walker<'_, '_> {
                 tag(n),
                 self.limits.max_depth
             ));
+            self.lose(n, None, "use is nested too deep");
             return Ok(());
         }
         let at = Vec3::new(self.num(n, "x"), self.num(n, "y"), 0.0);
@@ -533,9 +573,14 @@ impl Walker<'_, '_> {
         let r = if target.tag_name().name() == "symbol" {
             if target.attribute("viewBox").is_some() {
                 self.report.warn("viewBox of a symbol ignored");
+                self.lose(n, None, "the viewBox of a symbol is not supported");
             }
-            let m = match target.attribute("transform").and_then(parse_transform) {
-                Some(t) => t.then(&m),
+            let m = match target.attribute("transform").map(parse_transform) {
+                Some(Some(t)) => t.then(&m),
+                Some(None) => {
+                    self.lose(target, None, "its transform is not valid");
+                    m
+                }
                 None => m,
             };
             self.children(target, &m, depth)
