@@ -492,6 +492,10 @@ match = "model.geometry.curves_skipped"
 text = "The drawing has a curve that FluutCAM could not read. The message gives the layer, the line of the file and a place, if the file has one. The rest of the drawing is in the project without that curve. A toolpath that picks this layer whole is not made; one that picks single curves is. A layer with no curve that can be read is not in the project at all. Repair the drawing where it was made, or export it again with plain lines, arcs and splines. Text, dimensions and hatches are left out on purpose and do not count."
 
 [[advice]]
+match = "cam.geometry.chains_touch"
+text = "An island and the outline around it, or two islands, share a side or a point at the place the message gives. The tool could cut such an island away, so FluutCAM does not make the toolpath. In the drawing, make one closed curve of the two that goes round the island, or move them apart, and import it again."
+
+[[advice]]
 match = "cam.geometry.drawing_incomplete"
 text = "The toolpath picks single curves of a drawing in which FluutCAM could not read some curves, on the layers the message names. You do not see these curves in the window, and one of them may be an island or the edge of something that the tool must keep off. Compare the drawing with the original. The warning model.geometry.curves_skipped of the import gives the places. Repair the drawing where it was made and import it again."
 

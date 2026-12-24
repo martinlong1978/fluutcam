@@ -362,22 +362,6 @@ fn post_tells_what_the_simulation_did_not_check() {
     assert!(snapshot(&mut h).sims.contains_key("s1"));
     assert_eq!(app(&mut h).ui.stage, crate::vm::ribbon::Stage::Simulate);
     assert!(app(&mut h).ui.posting.is_none());
-    // "Cut out" goes a little below the stock, which can mean a clamp or the
-    // table (#206).
-    post(&mut h);
-    assert!(says(&h, "is below the stock bottom"));
-    assert!(!says(&h, "is not simulated"));
-    h.key_press(egui::Key::Escape);
-    settle(&mut h);
-    let bottom = fluut_model::params::HeightSpec::new("stock_bottom", 0.0);
-    app(&mut h).edit(crate::jobs::Edit::SetParam {
-        toolpath: "t3".into(),
-        path: "heights.bottom".into(),
-        value: Some(fluut_model::PValue::Height(bottom)),
-    });
-    settle(&mut h);
-    app(&mut h).jobs.simulate("s1");
-    settle(&mut h);
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
     post(&mut h);
     assert!(h.query_by_label(TITLE).is_none());

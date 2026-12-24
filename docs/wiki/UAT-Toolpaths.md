@@ -1114,3 +1114,12 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Mend the radius in the drawing, import it again and calculate.
 - **Expected:** Step 1: the warning `cam.geometry.drawing_incomplete` names the layer `Island`, on the toolpath and in the window before the program is saved. The toolpath is made. Step 2: no such warning.
 - [ ] Pass
+
+### UAT-TP-153 An island that touches the outline
+
+- **Preconditions:** A DXF drawing with a rectangle of 60 by 40 mm and in it one of 10 by 15 mm that stands on the lower side of the first. A new project with this drawing and a 3 mm flat tool.
+- **Steps:**
+  1. Add a **2D pocket** with the whole layer and calculate.
+  2. In the drawing, move the small rectangle up by 5 mm. Import it again and calculate.
+- **Expected:** Step 1: the error `cam.geometry.chains_touch`, with a place on the lower side and what to do, and no toolpath. Step 2: a toolpath that goes round the island.
+- [ ] Pass

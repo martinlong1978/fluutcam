@@ -1,6 +1,6 @@
 # UAT: Post
 
-Tests of writing G-code from the window. Part of the [user acceptance tests](UAT). Test files: the `block`, `boss`, `holes` and `shaft` projects, and the expected programs in `crates/fluut-cli/tests/golden/`. Work on copies. The comparison tests (UAT-PST-09 and UAT-PST-10) use the command line. "Cut out" in `block` goes 0.2 mm below the stock on purpose, so the window [before a program is saved](Post-G-code#check-before-you-run-this-program) says so each time: click **Post anyway…** to go on.
+Tests of writing G-code from the window. Part of the [user acceptance tests](UAT). Test files: the `block`, `boss`, `holes` and `shaft` projects, and the expected programs in `crates/fluut-cli/tests/golden/`. Work on copies. The comparison tests (UAT-PST-09 and UAT-PST-10) use the command line.
 
 ---
 
@@ -1560,7 +1560,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   1. Open `block`, calculate all, simulate and click **Post**.
   2. In a new project import the STL file, add a Setup with two **Parallel** toolpaths, calculate all, simulate and click **Post**.
   3. Do step 2 with the whole STL file.
-- **Expected:** Step 1: the window before posting has the warning that the bottom is below the stock bottom. Step 2: the window says once that the mesh is not a closed surface. The **Findings** list has the warning `sim.part.mesh_open` once. Step 3: neither.
+- **Expected:** Step 1: the warning `param.heights.below_stock` is on "Cut out" in the Messages tab, and the window before posting does not open for it. Step 2: the window says once that the mesh is not a closed surface. The **Findings** list has the warning `sim.part.mesh_open` once. Step 3: neither.
 - [ ] Pass
 
 ### UAT-PST-126 The part turns before a stop

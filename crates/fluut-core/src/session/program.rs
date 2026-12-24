@@ -46,15 +46,15 @@ pub const PROGRAM_CHECKS: [&str; 4] = [NUMBER, NO_NUMBER, TURNED, ZERO];
 
 /// The codes of the warnings that mean a possible collision, a cut into what
 /// should stay, or an end of the travel; one that ends with a dot stands for
-/// all that begin with it.
-const RISKS: [&str; 9] = [
+/// all that begin with it. `param.heights.below_stock` is not one: almost
+/// every through cut has it, and a window that always opens is not read.
+const RISKS: [&str; 8] = [
     "cam.fixture.cut",
     "cam.geometry.drawing_incomplete",
     "cam.geometry.face_unchecked",
     "cam.model.cut_into",
     "cam.trace.below_stock",
     "model.geometry.mesh.open",
-    "param.heights.below_stock",
     "setup.fixtures.",
     "setup.travel.",
 ];
