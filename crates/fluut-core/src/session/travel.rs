@@ -496,16 +496,15 @@ impl Session {
                 }
             }
             // So does the way from the Setup before.
-            if let Some(prev) = before {
-                if let Some(Approach::Over(h)) = approaches.get(*si).copied().flatten() {
-                    for t in [prev, now] {
-                        let z = p.z.entry(tool_name(t)).or_default();
-                        z.length = length(t);
-                        z.all
-                            .add(h, "the way over the fixtures from the Setup before");
-                        z.moves
-                            .add(h, "the way over the fixtures from the Setup before");
-                    }
+            let approach = approaches.get(*si).copied().flatten();
+            if let (Some(prev), Some(Approach::Over(h))) = (before, approach) {
+                for t in [prev, now] {
+                    let z = p.z.entry(tool_name(t)).or_default();
+                    z.length = length(t);
+                    z.all
+                        .add(h, "the way over the fixtures from the Setup before");
+                    z.moves
+                        .add(h, "the way over the fixtures from the Setup before");
                 }
             }
             for t in s.toolpaths.iter().filter(cutting) {

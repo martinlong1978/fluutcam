@@ -546,12 +546,12 @@ fn another_work_offset_is_reached_from_the_top_of_the_machine() {
         ["G53 G0 Z0", "G55", "G53 G0 Z0", "G0 X15 Y15", "G0 Z10"],
         "{program}"
     );
-    // Not homed (#172): the highest safe Z of the program, before the offset
-    // changes, and again after the tool change.
+    // Not homed (#172): the highest safe Z of the program, above the clamp,
+    // before the offset changes, and again after the tool change.
     let (rapids, program) = way(false, post);
     assert_eq!(
         rapids[..4],
-        ["G0 Z10", "G55", "G0 Z10", "G0 X15 Y15"],
+        ["G0 Z31", "G55", "G0 Z31", "G0 X15 Y15"],
         "{program}"
     );
     assert!(!program.contains("G53"), "{program}");

@@ -321,13 +321,15 @@ fn comma_inch_moves_like_fluut_gcode() {
     let first: Vec<&str> = text
         .lines()
         .filter(|l| l.starts_with('N'))
-        .take(6)
+        .take(7)
         .collect();
     assert_eq!(first[0], "N0001;6 mm flat");
     assert_eq!(first[2], "N0003T01 M6");
-    // The first rapid moves in XY, then down.
-    assert_eq!(first[4], "N0005G0 X+0,0000 Y+0,0000");
+    // The first rapid goes up in Z, then in XY (#170). The first line is the
+    // post's own block for XY, with nothing to write yet.
+    assert_eq!(first[4], "N0005G0");
     assert!(first[5].starts_with("N0006G0 Z+"), "{first:?}");
+    assert_eq!(first[6], "N0007G0 X+0,0000 Y+0,0000");
     assert!(text.contains("G2 X") && text.contains(" R0,"));
     let code: String = text.lines().filter(|l| !l.starts_with(';')).collect();
     assert!(!code.contains('.'), "a decimal point in a comma post");

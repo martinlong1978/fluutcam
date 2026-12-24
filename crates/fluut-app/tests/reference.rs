@@ -75,7 +75,7 @@ fn on_grbl(project: &str) -> PathBuf {
         d.join("machines/grbl.machine.toml"),
         "format = 'fluut.machine/1'\nid = 'shop/grbl-router'\nversion = '1.0'\n\
          extends = 'fluut/generic-3axis-router@1'\npost = 'fluut/grbl@1'\n\
-         [tool_changer]\nstyle = 'pause'\n",
+         homed = true\n[tool_changer]\nstyle = 'pause'\n",
     )
     .unwrap();
     let text = std::fs::read_to_string(from.join(format!("{project}.fluut")))
@@ -125,14 +125,21 @@ fn through_jobs_at(file: &Path, project: &str, post: &str, golden: &str) {
         date: DATE.into(),
         time: TIME.into(),
     });
-    assert_eq!(
-        j.wait(),
-        Some(Outcome::Posted {
-            removed: Vec::new(),
-            files: vec![out.clone()],
-            warnings: Vec::new(),
-        })
-    );
+    let Some(Outcome::Posted {
+        files,
+        removed,
+        warnings,
+    }) = j.wait()
+    else {
+        panic!("{project}: not posted");
+    };
+    assert_eq!(files, [out.as_path()]);
+    assert!(removed.is_empty());
+    // The Grbl router is homed, so its program uses machine coordinates.
+    let kinds: Vec<_> = warnings.iter().map(|w| w.kind).collect();
+    let homed = [fluut_post::WarningKind::MachineCoordinates];
+    let want: &[_] = if post == "fluut/grbl" { &homed } else { &[] };
+    assert_eq!(kinds, want, "{project}");
     same_as_golden(&out, golden);
 }
 
