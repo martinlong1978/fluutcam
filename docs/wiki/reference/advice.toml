@@ -241,7 +241,7 @@ text = "FluutCAM could not work out a safe V-carving path for the shape, so it m
 
 [[advice]]
 match = "cam.collision.trimmed"
-text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model or the stock, so those cutting moves were left out and the tool goes round them above the part, and material is left there. The stock is what the earlier toolpaths and this toolpath's own earlier passes left. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, cut the stock there first with another toolpath, or machine that area from another Setup."
+text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model or the stock, so those cutting moves were left out and the tool goes round them above the part, and material is left there. The stock is what the earlier toolpaths and this toolpath's own earlier passes left. A drilled hole is left out whole, not made less deep. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, cut the stock there first with another toolpath, or machine that area from another Setup."
 
 [[advice]]
 match = "cam.region.*"

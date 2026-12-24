@@ -23,7 +23,7 @@ use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::setup::resolve_all;
 use fluut_model::tools::Tool;
-use fluut_path::{Segment, TOUCH, ToolpathResult};
+use fluut_path::{TOUCH, ToolpathResult};
 
 /// The diameter of a holder wider than any that a router or a small mill
 /// takes, mm.
@@ -97,12 +97,7 @@ fn lacks_shank(tool: &Tool) -> bool {
 /// The lowest Z the tip goes to.
 fn lowest(result: &ToolpathResult) -> Option<f64> {
     let b = result.stats().bounds;
-    let moves = (!b.is_empty()).then(|| b.min.z());
-    let holes = result.segments().filter_map(|s| match s {
-        Segment::Cycle { cycle, .. } => Some(cycle.depth_z),
-        _ => None,
-    });
-    holes.chain(moves).reduce(f64::min)
+    (!b.is_empty()).then(|| b.min.z())
 }
 
 /// Whether a holder of [`WIDE`] at the end of the known length could get to

@@ -584,7 +584,7 @@ impl Session {
                 let mut heights = Vec::new();
                 for seg in result.segments() {
                     if let Segment::Cycle { cycle, .. } = seg {
-                        heights.extend([cycle.depth_z, cycle.retract_z]);
+                        heights.push(cycle.retract_z);
                     }
                 }
                 let z = p.z.entry(tool_name(t.tool_ref())).or_default();

@@ -4,7 +4,7 @@
 
 use crate::linearize::linearize;
 use crate::segment::{AxisPos, Motion, Segment, radial};
-use fluut_geom::Aabb3;
+use fluut_geom::{Aabb3, Point3};
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PassKind {
@@ -143,7 +143,8 @@ pub struct PathStats {
     pub cut_length: f64,
     /// Length of rapid moves, mm.
     pub rapid_length: f64,
-    /// Bounds of the tool tip, including arc bulges to within 1 µm.
+    /// Bounds of the tool tip, including arc bulges to within 1 µm and the
+    /// depth of the cycles.
     pub bounds: Aabb3,
 }
 
@@ -177,6 +178,10 @@ impl ToolpathResult {
                     Some(Motion::Rapid) => rapid_length += len,
                     Some(_) => cut_length += len,
                     None => {}
+                }
+                if let Segment::Cycle { at, cycle, .. } = seg {
+                    let (x, y) = (at.xyz.x(), at.xyz.y());
+                    bounds = bounds.with_point(Point3::new(x, y, cycle.depth_z));
                 }
                 for piece in linearize(seg, BOUNDS_CHORD) {
                     for p in piece.start().into_iter().chain(piece.end()) {
@@ -213,7 +218,7 @@ impl ToolpathResult {
 mod tests {
     use super::*;
     use crate::segment::{FeedRef, MotionInfo};
-    use fluut_geom::{Point3, UnitVec3};
+    use fluut_geom::UnitVec3;
 
     fn pos(x: f64, y: f64, z: f64) -> AxisPos {
         AxisPos::xyz(Point3::new(x, y, z))
@@ -241,6 +246,24 @@ mod tests {
             p.check(3),
             Err(PathError::Discontinuous { pass: 3, index: 1 })
         );
+    }
+
+    #[test]
+    fn bounds_count_the_depth_of_a_cycle() {
+        let at = pos(3., 4., 10.);
+        let cycle = crate::CycleParams {
+            kind: crate::CycleKind::Drill,
+            top_z: 0.0,
+            depth_z: -20.0,
+            retract_z: 2.0,
+            peck: None,
+            dwell_s: None,
+        };
+        let m = MotionInfo::new(Motion::Plunge, FeedRef::Plunge, 0.01);
+        let segs = vec![Segment::Cycle { at, cycle, m }];
+        let r = ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap();
+        let b = r.stats().bounds;
+        assert_eq!((b.min, b.max), (Point3::new(3., 4., -20.), at.xyz));
     }
 
     #[test]

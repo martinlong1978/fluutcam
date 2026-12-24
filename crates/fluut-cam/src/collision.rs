@@ -21,6 +21,10 @@
 //!   model (a 2-D toolpath cutting a feature the model does not have) the
 //!   model says nothing about the material round the tool; such places are
 //!   not checked.
+//! - **Drilling cycles.** The tool goes down in the hole, so its bottom is
+//!   the one place to check. A cycle is left out whole, never made less deep
+//!   (#200). The cutter above its flutes is no wider than the hole it makes:
+//!   the drill type has a warning of its own for that.
 //! - **Compensation in the control.** With `control` the tool is checked where
 //!   the control moves it ([`control::moved`], #197); the program keeps the
 //!   path.
@@ -533,6 +537,16 @@ impl Eval {
 
     fn is_bad(&self) -> bool {
         self.bad != 0
+    }
+
+    /// Without what the parts of `kind` meet.
+    fn without(mut self, parts: &[Part], kind: PartKind) -> Eval {
+        for (k, _) in parts.iter().enumerate().filter(|(_, p)| p.kind == kind) {
+            self.bad &= !(1 << k);
+            self.stock &= !(1 << k);
+            self.need[k] = f64::NEG_INFINITY;
+        }
+        self
     }
 
     fn merge(&mut self, o: &Eval) {
@@ -1364,15 +1378,17 @@ impl World<'_> {
                         xyz: Point3::new(at.xyz.x(), at.xyz.y(), cycle.depth_z),
                         ..*at
                     };
-                    let e = self.eval(&bottom);
+                    close(&mut zone, &mut out.zones);
+                    let e = self.eval(&bottom).without(&self.parts, PartKind::Flute);
                     if e.is_bad() {
                         out.changed = true;
                         out.items.push(Item::Gap);
-                        let z = zone.get_or_insert_with(|| Zone::at(bottom));
+                        // Each hole is a place of its own.
+                        let mut z = Zone::at(bottom);
                         z.what.merge(&e);
-                        z.length += (cycle.top_z - cycle.depth_z).abs();
+                        z.length = (cycle.top_z - cycle.depth_z).abs();
+                        out.zones.push(z);
                     } else {
-                        close(&mut zone, &mut out.zones);
                         out.items.push(Item::Seg(seg.clone()));
                     }
                 }

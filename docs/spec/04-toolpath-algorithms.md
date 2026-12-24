@@ -552,6 +552,10 @@ cutting part may touch the model; every other part is check geometry.
 4. Trimmed zones are reported: a warning on the toolpath, viewport markers, and the minimum tool
    stick-out that would avoid the collision.
 
+A drilling cycle is checked at its depth. Where the holder or a wide shank meets something there,
+the whole hole is left out; it is never drilled to a lesser depth (#200). The cutter above its
+flutes does not count in a cycle: `cam.drill.depth.flute` names that.
+
 **Missing sizes (#179).** A part of the tool with no size is not checked, by calculation or by
 simulation, so each tool is named once for a missing holder (`cam.tool.holder_missing`) and once for
 a missing flute length (`cam.tool.flute_length_missing`), on the first toolpath where the size

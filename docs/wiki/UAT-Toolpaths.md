@@ -1067,3 +1067,12 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Set the flute length to 25 and leave the shank diameter empty again. Calculate and simulate.
 - **Expected:** Step 1: "Cut out", which goes 20 mm deep, has the warning `cam.tool.shank_diameter_missing`, and the **Findings** list has it once. Step 2: no such warning. Step 3: no such warning, but `cam.collision.trimmed` names the shank. Step 4: no such warning, because the flutes are longer than the cut is deep.
 - [ ] Pass
+
+### UAT-TP-135 A drill too short for its holder
+
+- **Preconditions:** A copy of `holes` in a work folder. In the Tools window, give the 5 mm drill a holder 30 wide and 40 long and an overall length of 10.
+- **Steps:**
+  1. Calculate "Drill 5 mm", simulate and post.
+  2. Set the overall length to 40, calculate, simulate and post.
+- **Expected:** Step 1: the warning `cam.collision.trimmed` names the holder, the number of holes that were left out and the stick-out that they need. The program has no drilling cycle for those holes, and none that is less deep. The simulation has no contact of the holder. Step 2: no such warning, and every hole is drilled to its full depth.
+- [ ] Pass

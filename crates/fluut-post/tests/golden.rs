@@ -960,6 +960,24 @@ fn tapping(job: &mut PostJob) {
     *tps = vec![t, cut];
 }
 
+/// ZMIN counts the depth of the cycles (#200).
+#[test]
+fn zmin_counts_the_holes() {
+    let s = leaf(
+        "test/zmin",
+        "[blocks.header]\nlines = ['(Z from [ZMIN] to [ZMAX])']\n\
+         [blocks.cycle_tap]\nlines = ['[CYCLE_RETURN] G84 [X] [Y] Z[CYCLE_Z] R[CYCLE_R] [F]']",
+    );
+    let (cp, mut job) = reference(&s, "test/zmin", tapping);
+    job.setups.truncate(1);
+    // The taps alone: 12 mm deep, from 25.
+    job.setups[0].toolpaths.truncate(1);
+    let out = post(&job, &cp).unwrap();
+    let text = &out.files[0];
+    let line = text.lines().find(|l| l.contains("Z from")).unwrap();
+    assert!(line.contains("-12") && line.contains("25"), "{line}");
+}
+
 /// LinuxCNC's two ways to tap (#86, D18): G84 for a floating holder, the
 /// default, and G33.1 in step with the spindle.
 #[test]
