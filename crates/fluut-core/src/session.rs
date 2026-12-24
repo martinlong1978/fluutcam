@@ -1901,7 +1901,7 @@ impl Session {
         let table = self.table(&|_| true);
         let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
         let moves = travel::PostMoves {
-            no_g53: false,
+            no_g53: !machine.fields.is_homed(),
             park: None,
         };
         let notes = self.travel_notes(&machine, &|_| true, &turns, &approaches, &moves);
@@ -2137,9 +2137,10 @@ impl Session {
         let approaches = table.map(|t| t.approaches(&turns)).unwrap_or_default();
         // Where the program goes against the travel of the machine.
         let park = &cp.post.park;
+        let homed = machine.fields.is_homed();
         let moves = travel::PostMoves {
-            no_g53: !cp.post.machine_moves.g53,
-            park: (park.method == fluut_post::post::ParkMethod::G53)
+            no_g53: !(cp.post.machine_moves.g53 && homed),
+            park: (homed && park.method == fluut_post::post::ParkMethod::G53)
                 .then(|| park.position.unwrap_or([0.0, 0.0])),
         };
         let notes = self.travel_notes(&machine, &chosen, &turns, &approaches, &moves);
@@ -2414,6 +2415,7 @@ impl Session {
                 rotary: rotary_out(m),
                 tool_change: m.fields.tool_changer.style,
                 reprobe_z: m.fields.tool_changer.reprobe_z,
+                homed: m.fields.is_homed(),
                 z_top: m.fields.travel.z.map(|[_, top]| top),
                 touch_plate: (m.fields.tool_changer.z_probe == ZProbe::TouchPlate)
                     .then_some(m.fields.touch_plate)

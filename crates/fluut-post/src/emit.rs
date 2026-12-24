@@ -19,7 +19,7 @@
 
 use crate::arcs::{self, Plane, corrected_centre, principal_plane, radius_error, split};
 use crate::capability::{Capability, Fallbacks, PostWarning, Reason, WarningKind};
-use crate::dialect::Checker;
+use crate::dialect::{Checker, Fault, codes_in};
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Approach, Coolant, PostJob, RotaryLetter, SetupJob, SetupKind, ToolpathJob};
@@ -353,6 +353,64 @@ enum Clamp {
     Off,
 }
 
+/// What a safe retract is for.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Retract {
+    /// The pause for a tool change.
+    Pause,
+    /// The way to a Setup with another work offset.
+    Setup,
+    /// The end of the program.
+    End,
+}
+
+impl Retract {
+    /// Why it goes to a height in work coordinates (a catalogue id): the
+    /// post has no `G53`, or the machine is not homed.
+    fn reason(self, homed: bool) -> &'static str {
+        match (self, homed) {
+            (Retract::Pause, true) => "post-reason-retract-pause",
+            (Retract::Setup, true) => "post-reason-retract-setup",
+            (Retract::End, true) => "post-reason-retract-end",
+            (Retract::Pause, false) => "post-reason-retract-pause-not-homed",
+            (Retract::Setup, false) => "post-reason-retract-setup-not-homed",
+            (Retract::End, false) => "post-reason-retract-end-not-homed",
+        }
+    }
+
+    /// Why the machine does not park after it.
+    fn no_park(self, homed: bool) -> &'static str {
+        match (self, homed) {
+            (Retract::End, true) => "post-reason-park-end",
+            (_, true) => "post-reason-park-pause",
+            (Retract::End, false) => "post-reason-park-end-not-homed",
+            (_, false) => "post-reason-park-pause-not-homed",
+        }
+    }
+}
+
+/// The first code of `text` that moves in machine coordinates or to a
+/// position stored in them, outside its comments (#172).
+fn machine_move(text: &str) -> Option<String> {
+    // Most lines have none of these digits.
+    if !["28", "30", "53"].iter().any(|d| text.contains(d)) {
+        return None;
+    }
+    let code = text.split(';').next().unwrap_or_default();
+    codes_in(code)
+        .into_iter()
+        .find(|c| matches!(c.as_str(), "G53" | "G28" | "G30"))
+}
+
+/// A finished file, before the comments that go to its top.
+struct FileLines {
+    lines: Vec<String>,
+    /// Where those comments go.
+    top: usize,
+    /// It moves in machine coordinates.
+    homed: bool,
+}
+
 struct Emitter<'a> {
     cp: &'a CompiledPost,
     job: &'a PostJob,
@@ -434,7 +492,11 @@ struct Emitter<'a> {
     pending_links: Vec<AxisPos>,
     comp: Option<CompSide>,
     /// Finished files, when output is split.
-    files: Vec<String>,
+    files: Vec<FileLines>,
+    /// In the current file: where the comments of its top go, and whether
+    /// it moves in machine coordinates (#172).
+    top: usize,
+    homed: bool,
     /// Bytes in the current file.
     bytes: u64,
     /// How tools are changed (#80): the machine's style.
@@ -510,6 +572,8 @@ impl<'a> Emitter<'a> {
             pending_links: Vec::new(),
             comp: None,
             files: Vec::new(),
+            top: 0,
+            homed: false,
             bytes: 0,
             style: job.machine.tool_change,
             tool_name: String::new(),
@@ -584,6 +648,7 @@ impl<'a> Emitter<'a> {
             "machine.has_rotary".into(),
             Value::Bool(j.machine.has_rotary),
         );
+        cx.insert("machine.homed".into(), Value::Bool(j.machine.homed));
         cx.insert(
             "machine.tool_change".into(),
             Value::Str(self.style.as_str().into()),
@@ -655,7 +720,7 @@ impl<'a> Emitter<'a> {
             self.risen = self.moved;
             let at_top = setup.approach == Some(Approach::Top)
                 && self.moved
-                && self.safe_retract("post-reason-retract-setup");
+                && self.safe_retract(Retract::Setup);
             self.block("setup_start");
             self.setup_rotary(setup, at_top);
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
@@ -780,6 +845,7 @@ impl<'a> Emitter<'a> {
         if self.style == ToolChangeStyle::OneFilePerTool {
             self.tool_file_comments();
         }
+        self.top = self.lines.len();
     }
 
     /// With one file per tool, each file starts with its tool and the tool
@@ -883,19 +949,46 @@ impl<'a> Emitter<'a> {
 
     fn finish(mut self) -> PostOutput {
         self.close_file();
+        let mut files = Vec::new();
+        for (k, mut f) in std::mem::take(&mut self.files).into_iter().enumerate() {
+            let top = self.top_comments(&f);
+            for e in self.line_map.iter_mut().filter(|e| e.file == k) {
+                e.line += top.len();
+            }
+            f.lines.splice(f.top..f.top, top);
+            let mut text = f.lines.join(self.eol);
+            if !text.is_empty() {
+                text.push_str(self.eol);
+            }
+            files.push(text);
+        }
         PostOutput {
             warnings: self.fallbacks.group(self.job, &self.cp.warnings),
-            files: self.files,
+            files,
             line_map: self.line_map,
         }
     }
 
-    fn close_file(&mut self) {
-        let mut text = std::mem::take(&mut self.lines).join(self.eol);
-        if !text.is_empty() {
-            text.push_str(self.eol);
+    /// The comments at the top of a file that are known only once it is
+    /// written: that its moves need a homed machine (#172).
+    fn top_comments(&mut self, f: &FileLines) -> Vec<String> {
+        if !f.homed {
+            return Vec::new();
         }
-        self.files.push(text);
+        self.comment_lines(
+            "Moves in machine coordinates: home the machine before you run this",
+            false,
+        )
+    }
+
+    fn close_file(&mut self) {
+        let lines = std::mem::take(&mut self.lines);
+        self.files.push(FileLines {
+            lines,
+            top: self.top,
+            homed: std::mem::take(&mut self.homed),
+        });
+        self.top = 0;
         self.bytes = 0;
         self.reset_modal();
     }
@@ -1071,7 +1164,7 @@ impl<'a> Emitter<'a> {
     /// that names the tool, and the Z re-probe. The spindle and coolant are
     /// off already.
     fn pause_for_tool(&mut self) {
-        self.retract_and_park("post-reason-retract-pause", "post-reason-park-pause");
+        self.retract_and_park(Retract::Pause);
         self.block("tool_pause");
         if self.reprobe() {
             self.reprobe_z();
@@ -1111,7 +1204,7 @@ impl<'a> Emitter<'a> {
     /// and the park of a pause. The spindle and coolant are off already.
     fn park_at_end(&mut self) {
         if self.job.machine.park_at_end {
-            self.retract_and_park("post-reason-retract-end", "post-reason-park-end");
+            self.retract_and_park(Retract::End);
         }
     }
 
@@ -1124,14 +1217,21 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// The safe retract: G53 Z to the top of the machine's travel. Whether
-    /// the tool is there; a post without G53 goes to the highest safe Z in
-    /// work coordinates, with a warning whose reason is `no_g53`.
-    fn safe_retract(&mut self, no_g53: &'static str) -> bool {
+    /// The program can take the tool to the top of the machine's Z travel:
+    /// the machine is homed (#172), and the post has `G53` and the height.
+    fn reaches_top(&self) -> bool {
         let moves = &self.cp.post.machine_moves;
-        let top = self.job.machine.z_top;
-        if moves.g53 && (top.is_some() || !moves.needs_z_top) {
-            let z = top.unwrap_or(0.0) * self.unit;
+        let m = &self.job.machine;
+        m.homed && moves.g53 && (m.z_top.is_some() || !moves.needs_z_top)
+    }
+
+    /// The safe retract: G53 Z to the top of the machine's travel. Whether
+    /// the tool is there; else, on a machine that is not homed and with a
+    /// post without G53, it goes to the highest safe Z in work coordinates,
+    /// with a warning for the move `why`.
+    fn safe_retract(&mut self, why: Retract) -> bool {
+        if self.reaches_top() {
+            let z = self.job.machine.z_top.unwrap_or(0.0) * self.unit;
             let line = format!("{} {}", self.g53(), self.word_text("Z", z));
             self.engine_line(line);
             return true;
@@ -1147,15 +1247,22 @@ impl<'a> Emitter<'a> {
         self.render("rapid", true);
         self.event.clear();
         self.after_block();
-        self.fall_back(WarningKind::RetractsInWorkCoordinates, Reason::msg(no_g53));
+        self.fall_back(
+            WarningKind::RetractsInWorkCoordinates,
+            Reason::msg(why.reason(self.job.machine.homed)),
+        );
         false
     }
 
-    /// The safe retract (G53 Z to the top of the machine's travel) and the
-    /// park by the post's park method, with a warning where the post has
-    /// neither. `no_g53` and `no_park` are the reasons' catalogue ids.
-    fn retract_and_park(&mut self, no_g53: &'static str, no_park: &'static str) {
-        self.safe_retract(no_g53);
+    /// The safe retract and the park by the post's park method, with a
+    /// warning where there is neither. A park is a move in machine
+    /// coordinates, so a machine that is not homed stays where it is.
+    fn retract_and_park(&mut self, why: Retract) {
+        self.safe_retract(why);
+        if !self.job.machine.homed {
+            self.fall_back(WarningKind::ParksDropped, Reason::msg(why.no_park(false)));
+            return;
+        }
         let cp = self.cp;
         let g53 = self.g53();
         let park = &cp.post.park;
@@ -1173,7 +1280,7 @@ impl<'a> Emitter<'a> {
                 vec![format!("{g53} {x} {y}")]
             }
             (ParkMethod::None, _) => {
-                self.fall_back(WarningKind::ParksDropped, Reason::msg(no_park));
+                self.fall_back(WarningKind::ParksDropped, Reason::msg(why.no_park(true)));
                 Vec::new()
             }
         };
@@ -1789,7 +1896,7 @@ impl<'a> Emitter<'a> {
                 }
                 Some(Approach::Top) => {
                     if !self.risen {
-                        self.safe_retract("post-reason-retract-setup");
+                        self.safe_retract(Retract::Setup);
                     }
                     self.rapid_to(Some(&start), None);
                 }
@@ -3364,7 +3471,26 @@ impl<'a> Emitter<'a> {
             });
         }
         self.bytes += (text.len() + self.eol.len()) as u64;
-        if let Err(f) = self.checker.line(&text) {
+        let mut fault = self.checker.line(&text).err();
+        if let Some(code) = machine_move(&text) {
+            if self.job.machine.homed {
+                self.homed = true;
+                self.fall_back(
+                    WarningKind::MachineCoordinates,
+                    Reason::msg("post-reason-machine-coordinates"),
+                );
+            } else if fault.is_none() {
+                fault = Some(Fault {
+                    why: format!(
+                        "{code} moves in machine coordinates, and the machine is not homed: \
+                         turn on Homed in the Machines window if you home it before each \
+                         program, or take the code out"
+                    ),
+                    code,
+                });
+            }
+        }
+        if let Some(f) = fault {
             let setup = self.in_setup.and_then(|s| self.job.setups.get(s));
             let toolpath = self
                 .in_toolpath

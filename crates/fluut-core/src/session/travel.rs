@@ -402,7 +402,8 @@ impl Session {
             .filter(|_| pauses && changer.z_probe == fluut_model::machine::ZProbe::TouchPlate);
         // `[ZH]`: the highest safe Z of the program (spec 05 §5.6), where a
         // post without `G53` retracts to and a probing cycle comes back to.
-        let home = (plate.is_some() || (post.no_g53 && parks)).then(|| {
+        let over_top = approaches.contains(&Some(Approach::Top));
+        let home = (plate.is_some() || (post.no_g53 && (parks || over_top))).then(|| {
             used.iter()
                 .flat_map(|(si, (s, _))| {
                     let safe = s.toolpaths.iter().filter(cutting).filter_map(|t| {

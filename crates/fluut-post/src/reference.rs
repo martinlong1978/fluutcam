@@ -464,6 +464,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
         machine: MachineInfo {
             name: "Reference machine".into(),
             tool_changer: "atc".into(),
+            homed: true,
             has_rotary: opts.rotary,
             tool_change: opts.tool_change,
             ..MachineInfo::default()

@@ -5,7 +5,7 @@
 # G33.1, M8 or M9.
 format  = "fluut.post/1"
 id      = "fluut/pathpilot"
-version = "1.0"
+version = "1.1"
 name    = "Tormach PathPilot mill"
 extends = "fluut/linuxcnc@1"
 
@@ -54,7 +54,7 @@ m6_note = "With an automatic tool changer, PathPilot changes the tools stored in
 type    = "bool"
 default = true
 label   = "Go to G30 before a tool change"
-help    = "Before each M6, the tool goes up to the machine's Z zero (G53 G0 Z0), then to the G30 position, as Tormach recommends. Set the G30 position in PathPilot first. Turn this off to change tools where the last toolpath ended."
+help    = "Before each M6, the tool goes up to the machine's Z zero (G53 G0 Z0), then to the G30 position, as Tormach recommends. Set the G30 position in PathPilot first. Only on a machine that is set as homed. Turn this off to change tools where the last toolpath ended."
 
 [options.tapping]
 choice_labels = { floating = "Floating holder (G84)", rigid = "Rigid (G33.1)" }
@@ -63,8 +63,8 @@ help          = "How the program taps a thread. Floating holder: the feed is wor
 [blocks.tool_change]
 lines = [
   { id = "comment", line = "([TOOLNAME])" },
-  { id = "up", when = "option.clear_before_tool_change", line = "G53 G0 Z0" },
-  { id = "g30", when = "option.clear_before_tool_change", line = "G30" },
+  { id = "up", when = "option.clear_before_tool_change && machine.homed", line = "G53 G0 Z0" },
+  { id = "g30", when = "option.clear_before_tool_change && machine.homed", line = "G30" },
   { id = "change", line = "T[T] M6" },
 ]
 

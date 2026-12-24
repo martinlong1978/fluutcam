@@ -60,6 +60,10 @@ pub struct MachineInfo {
     /// With the pause style: a Z re-probe after each change. Always on
     /// where the post has no tool length offset.
     pub reprobe_z: bool,
+    /// The machine is homed before a program runs, so a program may move in
+    /// machine coordinates (`G53`, `G28`, `G30`). Where it is not, no line
+    /// of a program does (#172).
+    pub homed: bool,
     /// The top of the machine's Z travel (machine coordinates, mm): where
     /// the safe retract before a pause goes with G53. When unknown, that is
     /// 0, or a height in work coordinates where the post sets
@@ -155,6 +159,7 @@ impl Default for MachineInfo {
             rotary: RotaryOut::default(),
             tool_change: ToolChangeStyle::default(),
             reprobe_z: true,
+            homed: false,
             z_top: None,
             touch_plate: None,
             park_at_end: false,
