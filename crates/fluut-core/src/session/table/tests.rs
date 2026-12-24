@@ -555,11 +555,14 @@ fn another_work_offset_is_reached_from_the_top_of_the_machine() {
         "{program}"
     );
     assert!(!program.contains("G53"), "{program}");
-    // Nothing to go over: up only after the tool change.
+    // Nothing to go over: up only after the tool change. The first two are
+    // the end of the Setup before.
     let (rapids, program) = way(true, "");
+    let at = rapids.iter().position(|l| l == "G55").unwrap();
+    assert!(!rapids[..at].iter().any(|l| l.contains("G53")), "{program}");
     assert_eq!(
-        rapids[..4],
-        ["G55", "G53 G0 Z0", "G0 X15 Y15", "G0 Z10"],
+        rapids[at + 1..at + 3],
+        ["G53 G0 Z0", "G0 X15 Y15"],
         "{program}"
     );
 }
