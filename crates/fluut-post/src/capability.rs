@@ -450,6 +450,9 @@ pub enum WarningKind {
     /// The machine's touch plate re-probe was written as a stop: the post
     /// has no probing cycle.
     ProbesAsPrompts,
+    /// A file of one tool goes to more than one work offset, and each needs
+    /// a Z zero for that tool (#180).
+    ZeroInEachOffset,
     /// A comment longer than a line was shortened (#84).
     CommentsShortened,
     /// A comment that could not be shortened enough was left out (#84).
@@ -472,7 +475,7 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 26] = [
+    pub const ALL: [WarningKind; 27] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
@@ -492,6 +495,7 @@ impl WarningKind {
         WarningKind::RetractsInWorkCoordinates,
         WarningKind::ParksDropped,
         WarningKind::ProbesAsPrompts,
+        WarningKind::ZeroInEachOffset,
         WarningKind::CommentsShortened,
         WarningKind::CommentsDropped,
         WarningKind::CommentTextReshaped,
@@ -524,6 +528,7 @@ impl WarningKind {
             WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
             WarningKind::ParksDropped => "parks_dropped",
             WarningKind::ProbesAsPrompts => "probes_as_prompts",
+            WarningKind::ZeroInEachOffset => "zero_in_each_offset",
             WarningKind::CommentsShortened => "comments_shortened",
             WarningKind::CommentsDropped => "comments_dropped",
             WarningKind::CommentTextReshaped => "comment_text_reshaped",

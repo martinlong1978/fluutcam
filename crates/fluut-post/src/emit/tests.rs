@@ -18,6 +18,8 @@ mod first_moves;
 /// The rotary axis: its sense and its clamp (#69).
 mod rotary;
 
+mod zeros;
+
 const POST: &str = r#"
 id = "t"
 version = "1.0"

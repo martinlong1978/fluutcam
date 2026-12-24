@@ -532,6 +532,15 @@ struct Emitter<'a> {
     /// The way to the Setup's first toolpath, until it is there.
     approach: Option<Approach>,
     place: Standing,
+    /// The tool whose length the Z zero of each work offset is for, where
+    /// the operator sets it ([`Emitter::zeroes_tools`], #180).
+    zeroed: BTreeMap<&'a str, u32>,
+    /// The tool in the spindle has no Z zero in the work offset in use, so
+    /// no height in work coordinates is right. It was taken up before.
+    no_height: bool,
+    /// Where the toolpaths of the tool in the spindle go on: Setup and
+    /// toolpath.
+    run_from: (usize, usize),
     /// The turn to the Setup's index angle waits until the tool is up, which
     /// it cannot be before the first tool change ([`Emitter::setup_rotary`]).
     index_due: bool,
@@ -598,6 +607,9 @@ impl<'a> Emitter<'a> {
             in_setup: None,
             approach: None,
             place: Standing::Unknown,
+            zeroed: BTreeMap::new(),
+            no_height: false,
+            run_from: (0, 0),
             index_due: false,
             pass_through: false,
         };
@@ -714,6 +726,7 @@ impl<'a> Emitter<'a> {
         });
         if let Some((si, s, ti, tp)) = first {
             // A work offset the post cannot write is refused at the Setup.
+            self.run_from = (si, ti);
             let _ = self.setup_values(si, s);
             self.toolpath_values(ti, tp);
         }
@@ -730,10 +743,23 @@ impl<'a> Emitter<'a> {
             // The tool rises before the work offset changes: the height may
             // be one of the Setup before.
             self.approach = setup.approach;
-            let retracts = setup.approach == Some(Approach::Top) && self.moved;
+            // Before the tool goes on in an offset where it has no Z zero
+            // too (#180): no height is known there.
+            let no_zero = self.no_zero_in(setup);
+            if no_zero {
+                self.stop_spindle_and_coolant();
+            }
+            let retracts = self.moved && (setup.approach == Some(Approach::Top) || no_zero);
             let at_top = retracts && self.safe_retract(Retract::Setup);
+            self.no_height = no_zero;
             self.block("setup_start");
-            self.setup_rotary(setup, at_top);
+            if no_zero && !at_top && setup.kind == SetupKind::Indexed {
+                // The turn waits for the height that the new zero gives.
+                self.index_due = self.cp.post.turns(self.job.machine.rotary.letter);
+                self.update_state_cx();
+            } else {
+                self.setup_rotary(setup, at_top || no_zero);
+            }
             if retracts {
                 self.place = Standing::Up;
             }
@@ -884,11 +910,85 @@ impl<'a> Emitter<'a> {
                 None => "First tool".to_owned(),
             }
         };
-        for text in [first, second] {
+        let zeros = self.zeros_of_run();
+        for text in [Some(first), Some(second), zeros].into_iter().flatten() {
             for line in self.comment_lines(&text, false) {
                 self.push_line(line, false, false);
             }
         }
+    }
+
+    /// One file per tool, in a program with several work offsets: where the
+    /// tool of this file needs its Z zero (#180). Nothing in the file asks
+    /// for it.
+    fn zeros_of_run(&mut self) -> Option<String> {
+        let job = self.job;
+        let (si, ti) = self.run_from;
+        let first = &job.setups.first()?.work_offset;
+        if job.setups.iter().all(|s| s.work_offset == *first) {
+            return None;
+        }
+        let tool = job.setups[si].toolpaths[ti].tool.number;
+        let mut offsets: Vec<&str> = Vec::new();
+        let rest = job.setups[si..].iter().enumerate().flat_map(|(k, s)| {
+            let from = if k == 0 { ti } else { 0 };
+            s.toolpaths[from..].iter().map(move |t| (s, t))
+        });
+        for (s, t) in rest.filter(|(_, t)| moves(t)) {
+            if t.tool.number != tool {
+                break;
+            }
+            if !offsets.contains(&s.work_offset.as_str()) {
+                offsets.push(&s.work_offset);
+            }
+        }
+        let list = offsets.join(" and ");
+        if offsets.len() > 1 {
+            self.fallbacks.record(
+                WarningKind::ZeroInEachOffset,
+                Some((si, ti)),
+                Reason::Message {
+                    id: "post-reason-zero-in-each-offset",
+                    args: vec![("tool", tool.to_string()), ("offsets", list.clone())],
+                },
+            );
+        }
+        Some(format!(
+            "Before you start: set Z zero for T{tool} in {list}"
+        ))
+    }
+
+    /// The operator sets Z zero for each tool, in the work offset in use at
+    /// that moment, and the program can ask for it: a pause that applies no
+    /// stored length, and `M6` with a touch off that the controller does not
+    /// keep in its tool table.
+    fn zeroes_tools(&self) -> bool {
+        matches!(
+            self.style,
+            ToolChangeStyle::Pause | ToolChangeStyle::M6TouchOff
+        ) && self.length_at_change() == LengthAtChange::Operator
+    }
+
+    /// The tool in the spindle has no Z zero in the work offset of `s`: the
+    /// program has to ask for it, or this tool does not cut there. With one
+    /// file per tool the operator set the zeros of the file's tool before
+    /// the start, in the offsets that the file names.
+    fn no_zero_in(&self, s: &SetupJob) -> bool {
+        let known = self.zeroed.get(s.work_offset.as_str()) == self.tool.as_ref();
+        if known || self.tool.is_none() {
+            return false;
+        }
+        if self.style == ToolChangeStyle::OneFilePerTool {
+            let first = s.toolpaths.iter().find(|t| moves(t));
+            return first.map(|t| t.tool.number) != self.tool;
+        }
+        self.zeroes_tools()
+    }
+
+    /// The Z zero of `tool` in the work offset of `s` is set.
+    fn zero_is_set(&mut self, s: &'a SetupJob, tool: u32) {
+        self.zeroed.insert(&s.work_offset, tool);
+        self.no_height = false;
     }
 
     /// `text` as the engine's own comment lines (#84): in the post's first
@@ -1158,6 +1258,10 @@ impl<'a> Emitter<'a> {
         self.close_file();
         self.prev_tool = Some((tool, std::mem::take(&mut self.tool_name)));
         self.tool_no += 1;
+        // The operator zeroes the next tool before this file starts, and the
+        // turn of the Setup is made again.
+        self.no_height = false;
+        self.index_due = false;
         self.file_start();
         self.header();
         // A program of its own: its Setup's work offset and index again.
@@ -1176,8 +1280,11 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// The re-probe after a pause: a probing cycle to the machine's touch
-    /// plate where the post has one, else the stop that asks for Z zero.
+    /// The re-probe after a pause, or in a work offset where the tool has no
+    /// Z zero yet (#180): a probing cycle to the machine's touch plate where
+    /// the post has one, else the stop that asks for Z zero. The plate's X
+    /// and Y are a place in the program's first work offset; in another one
+    /// the same numbers are another place.
     fn reprobe_z(&mut self) {
         let Some(plate) = self.job.machine.touch_plate else {
             self.block("tool_probe");
@@ -1193,6 +1300,11 @@ impl<'a> Emitter<'a> {
             Some("post-reason-probe-not-homed")
         } else if !self.reaches_top() {
             Some("post-reason-probe-no-top")
+        } else if self
+            .in_setup
+            .is_some_and(|si| self.job.setups[si].work_offset != self.job.setups[0].work_offset)
+        {
+            Some("post-reason-probe-other-offset")
         } else {
             None
         };
@@ -1252,6 +1364,9 @@ impl<'a> Emitter<'a> {
             self.engine_line(line);
             return true;
         }
+        if self.no_height {
+            return false;
+        }
         // In work coordinates, to the highest safe Z of the program.
         let zh = self.highest_safe_z() * self.unit;
         self.event.clear();
@@ -1274,6 +1389,14 @@ impl<'a> Emitter<'a> {
         self.safe_retract(why);
         if !self.job.machine.homed {
             self.fall_back(WarningKind::ParksDropped, Reason::msg(why.no_park(false)));
+            return;
+        }
+        if self.no_height && self.place == Standing::Unknown && !self.reaches_top() {
+            // A stop came after the last retract, and none is possible now.
+            self.fall_back(
+                WarningKind::ParksDropped,
+                Reason::msg("post-reason-park-no-height"),
+            );
             return;
         }
         let cp = self.cp;
@@ -1914,6 +2037,7 @@ impl<'a> Emitter<'a> {
             capability: r.capability,
             what: r.what.into_owned(),
         };
+        self.run_from = (si, ti);
         if self.tool != Some(tp.tool.number) {
             if let Some(what) = self.unwritable_style() {
                 return Err(EmitError::Refused {
@@ -1951,7 +2075,24 @@ impl<'a> Emitter<'a> {
             }
             self.tool = Some(tp.tool.number);
             self.tool_name = tp.tool.name.clone();
+        } else if self.no_zero_in(setup) {
+            // Its Z zero is that of another work offset (#180).
+            if !self.has("tool_probe") {
+                return Err(err(refuse(
+                    Capability::ToolLength,
+                    format!(
+                        "T{} has its Z zero in another work offset, and the post has no \
+                         `tool_probe` block to ask for it in {}; use one work offset for both \
+                         Setups, or make a program for each",
+                        tp.tool.number, setup.work_offset
+                    ),
+                )));
+            }
+            self.stop_spindle_and_coolant();
+            self.reprobe_z();
+            self.place = Standing::Unknown;
         }
+        self.zero_is_set(setup, tp.tool.number);
         let (rpm, clamped) = self.rpm_in_range(tp.spindle_rpm);
         if let Some(why) = clamped {
             self.fall_back(WarningKind::SpindleSpeedsClamped, why);

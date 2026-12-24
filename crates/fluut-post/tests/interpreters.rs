@@ -564,8 +564,8 @@ fn rs274_refuses_broken_programs() {
             ("a dwell left out", "G4 P2\n", ""),
             (
                 "the first move across and down in one",
-                "G53 G0 Z0\nG0 X0 Y0\nG0 Z25\n",
-                "G0 X0 Y0 Z25\n",
+                "G53 G0 Z0\nG0 X50 Y0\nG0 Z25\n",
+                "G0 X50 Y0 Z25\n",
             ),
         ],
     );
@@ -594,8 +594,8 @@ fn grbl_refuses_broken_programs() {
             ("the spindle left on at the tool change", "M5\n", ""),
             (
                 "the first move across and down in one",
-                "G53 G0 Z0\nG0 X0 Y0\nG0 Z25\n",
-                "G0 X0 Y0 Z25\n",
+                "G53 G0 Z0\nG0 X50 Y0\nG0 Z25\n",
+                "G0 X50 Y0 Z25\n",
             ),
             ("a cut left out", "G1 Y10\n", ""),
         ],

@@ -2,7 +2,7 @@
 # Controller dialects extend this post; machines and users extend those.
 format  = "fluut.post/1"
 id      = "fluut/gcode"
-version = "1.11"
+version = "1.12"
 name    = "RS-274/NGC G-code"
 
 # Who has run its programs: a controller's interpreter in a test, a tester,
@@ -285,7 +285,7 @@ lines = [{ id = "comment", line = "([TOOLNAME])" }, { id = "change", line = "T[T
 lines = [{ id = "stop", line = "M0 (Change to T[T]: [TOOLNAME])" }]
 
 [blocks.tool_probe]
-lines = [{ id = "prompt", line = "M0 (Set Z zero for T[T]: [TOOLNAME])" }]
+lines = [{ id = "prompt", line = "M0 (Set Z zero for T[T] in [WORK_OFFSET]: [TOOLNAME])" }]
 
 # The touch plate re-probe, for a post that sets probe.g38_2 (#80): over the
 # plate, probe down at most PROBE_DEPTH, set the work Z to the plate's
