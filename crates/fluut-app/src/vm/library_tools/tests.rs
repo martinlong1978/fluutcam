@@ -327,3 +327,28 @@ fn the_window_follows_the_selection_and_asks_before_dropping_changes() {
     w.sync(&rows2, &e2);
     assert_eq!(w.selected.as_ref().unwrap().tool, None);
 }
+
+/// The file changed after the editor was opened (#154): Save would write the
+/// old values back.
+#[test]
+fn a_tool_that_changed_since_it_was_opened_is_not_saved_over() {
+    let (p, u) = folders("stale", &[("shop.toml", SHOP)], &[]);
+    let old = entries(&p, &u);
+    let rows = rows(&old);
+    let mut first = editor(&rows, &old, "shop/bits", "flat-6");
+    first.edit(ToolField::Diameter, |f| f.diameter = "5.9".into());
+    let file = first.save().unwrap();
+    let newer = std::fs::read_to_string(&file).unwrap();
+    // The library has not read the file again: this shows 6 mm.
+    let mut late = editor(&rows, &old, "shop/bits", "flat-6");
+    late.edit(ToolField::Name, |f| f.name = "Late".into());
+    assert!(late.save().is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+    // Another tool of the same file is not in the way.
+    let mut other = editor(&rows, &old, "shop/bits", "ball-3");
+    other.edit(ToolField::Name, |f| f.name = "Ball".into());
+    other.save().unwrap();
+    // Nor is what the editor saved itself.
+    first.edit(ToolField::Name, |f| f.name = "Mine".into());
+    first.save().unwrap();
+}

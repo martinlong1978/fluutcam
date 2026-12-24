@@ -271,3 +271,14 @@ Tests of **Tools** on the Library tab (UAT-TLS-18 to 25). Work on a copy of `fli
   2. Open **Tools** on the Library tab. Right-click an editable library, then one of its tools. Right-click a built-in library.
 - **Expected:** In step 1 the inspector shows the library with **Remove tool library**, **Add tool library…** and **Tools**; the library goes, in one undo step. In step 2 the menus have the pane's copy buttons, **Add tool** and **Delete tool**, which asks first; the built-in library offers only copies.
 - [ ] Pass
+
+### UAT-TLS-27 A tool that changed in its file is not saved over
+
+- **Preconditions:** A project with a tool library in its `tools/` folder.
+- **Steps:**
+  1. Open **Tools** on the Library tab and select a tool of that library.
+  2. Open the library file in a text editor, give the same tool another diameter, and save the file.
+  3. In the window change the tool's name and click **Save**. Look at the file.
+  4. Click **Load the new values**. Change the name again and click **Save**.
+- **Expected:** Step 3 says "Not saved: this tool has changed in its file", and the file is as you left it in step 2. After step 4 the form has the diameter of step 2, and the file has that diameter and the new name.
+- [ ] Pass

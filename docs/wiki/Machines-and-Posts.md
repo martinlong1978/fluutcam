@@ -187,6 +187,8 @@ Lengths and feeds are shown in the project's unit (the badge in the title bar), 
 
 **Saving.** **Save** writes the machine's file. It changes only the values you changed: your comments, the order of the keys, and the keys the window does not show (gear ranges, the other `post_overrides`) stay as they were. The new values are used at once: the Setup inspector's **Machine** list shows the machine under its new name, and the speed, feed and travel checks use the new values. Saving a machine file does not change the project, so the title bar shows no `*` for it.
 
+If the file has changed since you opened the machine here, for example in a text editor or in another window, **Save** writes nothing and says so. The same holds when the machine it extends has changed. Click **Load the new values** to see what the files have now, and make your changes again.
+
 **Undo.** **Undo change** and **Redo change** at the bottom of the window step through your changes to the form; typing in one field is one step. While the window is open, **Ctrl+Z** and **Ctrl+Y** do the same (in a text box they undo your typing). These steps are the window's own: the project's **Undo** does not undo a saved machine file. After **Save** you can still undo in the window, and then **Save** again to write the older values.
 
 **Closing.** **Close**, or the cross, closes the window. If the machine has changes that are not saved, the window asks first: **Discard changes** or **Keep editing**. It asks the same when you click another machine.

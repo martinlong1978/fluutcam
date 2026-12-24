@@ -1106,3 +1106,42 @@ fn the_unwind_setting_of_a_rotary_axis_is_a_field_of_its_form() {
         assert!(MachineForm::of(&spec, unit).axes[1].unwind);
     }
 }
+
+/// The file changed after the editor was opened (#154): Save would write the
+/// old values back.
+#[test]
+fn a_machine_that_changed_since_it_was_opened_is_not_saved_over() {
+    let dir = folder("stale", &[("router-4x.machine.toml", SHOP)]);
+    let old = defs(&dir);
+    let mut first = editor_for(&dir, "shop/router-4x", &project());
+    let mut late = first.clone();
+    first.edit(Field::MaxCut, |f| f.max_cut = "3000".into());
+    let file = first.save(&old, crate::posts::choices(), &[]).unwrap();
+    let newer = std::fs::read_to_string(&file).unwrap();
+    late.edit(Field::Name, |f| f.name = "Late".into());
+    assert!(late.save(&old, crate::posts::choices(), &[]).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+    // What the editor saved itself is not in the way.
+    first.edit(Field::Name, |f| f.name = "Mine".into());
+    first.save(&old, crate::posts::choices(), &[]).unwrap();
+}
+
+/// The form shows the values of the machine it extends.
+#[test]
+fn a_machine_whose_parent_changed_is_not_saved() {
+    let child = "format = \"fluut.machine/1\"\nid = \"shop/child\"\nversion = \"1.0\"\nname = \"Child\"\nextends = \"shop/odd@1\"\n";
+    let dir = folder(
+        "stale-parent",
+        &[("odd.machine.toml", ODD), ("child.machine.toml", child)],
+    );
+    let old = defs(&dir);
+    let mut e = editor_for(&dir, "shop/child", &project());
+    std::fs::write(
+        dir.join("machines/odd.machine.toml"),
+        ODD.replace("max_rapid = 15000.5", "max_rapid = 9000"),
+    )
+    .unwrap();
+    e.edit(Field::Name, |f| f.name = "Late".into());
+    assert!(e.save(&old, crate::posts::choices(), &[]).is_err());
+    assert_eq!(saved_text(&dir, "child.machine.toml"), child);
+}
