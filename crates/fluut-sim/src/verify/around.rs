@@ -37,9 +37,9 @@
 //! as the axis. Findings are in the stock frame (the part at A = 0).
 
 pub mod faces;
-mod quarters;
+pub(crate) mod quarters;
 
-use super::{Part, RING, Rest, SAGITTA};
+use super::{Part, RING, Rest, SAGITTA, maker};
 use crate::dexel::{Spans, TriDexel};
 use crate::mesh::{GOUGE, OFF, REST, WITHIN, crossing};
 use crate::run::{Check, Finding, Simulation};
@@ -555,8 +555,60 @@ fn angles_through(lo: DVec3, hi: DVec3, n: usize) -> impl Iterator<Item = usize>
     (first..=last).map(move |a| a.rem_euclid(n as i64) as usize)
 }
 
-/// The first chord that cut each gouged line below the part (or, failing
-/// that, down to its stock), as findings in the stock frame.
+/// The chord to name for a gouge on a straight line through the part, from
+/// the chords offered in their order.
+///
+/// The line goes on past the axis, where a tool wider than the part's radius
+/// reaches below the part without coming near the gouge (#211). So the first
+/// chord that took material between the stock and the part is named. Should
+/// none be found, the first one that cut the line below the part is, or
+/// failing that down to the stock: a gouge is not dropped for want of a name.
+#[derive(Copy, Clone, Debug)]
+struct Maker {
+    took: u32,
+    below: u32,
+    down: u32,
+}
+
+impl Maker {
+    const NONE: Maker = Maker {
+        took: u32::MAX,
+        below: u32::MAX,
+        down: u32::MAX,
+    };
+
+    /// Takes chord `ci`, which cuts the ranges `cut` of the line. The line
+    /// is gouged from the stock at `top` outwards; a cut that starts under
+    /// `below` reaches below the part.
+    fn offer(&mut self, ci: u32, cut: &[(f64, f64)], below: f64, top: f64) {
+        let Some(&(bottom, _)) = cut.first() else {
+            return;
+        };
+        if cut.iter().any(|&(a, b)| a < below && b >= top - 1e-3) {
+            self.took = self.took.min(ci);
+        } else if bottom < below {
+            self.below = self.below.min(ci);
+        } else if bottom <= top + 1e-3 {
+            self.down = self.down.min(ci);
+        }
+    }
+
+    /// Whether no later chord can change the name.
+    fn done(&self) -> bool {
+        self.took != u32::MAX
+    }
+
+    /// The chord named, `u32::MAX` for none.
+    fn chord(&self) -> u32 {
+        [self.took, self.below, self.down]
+            .into_iter()
+            .find(|&c| c != u32::MAX)
+            .unwrap_or(u32::MAX)
+    }
+}
+
+/// The chord that cut each gouged line ([`Maker`]), as findings in the stock
+/// frame.
 fn attribute(sim: &Simulation, gouges: &[Gouge], n: usize, limit: f64) -> Vec<Finding> {
     if gouges.is_empty() {
         return Vec::new();
@@ -569,8 +621,7 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], n: usize, limit: f64) -> Vec<Fi
     for (k, g) in gouges.iter().enumerate() {
         index[g.a * nx + g.i] = k as u32;
     }
-    let mut owner = vec![u32::MAX; gouges.len()];
-    let mut fallback = vec![u32::MAX; gouges.len()];
+    let mut makers = vec![Maker::NONE; gouges.len()];
     let mut left = gouges.len();
     let highest = gouges
         .iter()
@@ -600,29 +651,25 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], n: usize, limit: f64) -> Vec<Fi
             let (sn, cs) = libm::sincos(a as f64 * step);
             for i in i0..=i1 {
                 let k = index[a * nx + i];
-                if k == u32::MAX || owner[k as usize] != u32::MAX {
+                if k == u32::MAX || makers[k as usize].done() {
                     continue;
                 }
                 let g = &gouges[k as usize];
                 let axis = DVec3::new(o.x + (i as f64 + 0.5) * res, 0.0, 0.0);
-                let Some((bottom, _)) = s.ray(axis, DVec3::new(0.0, sn, cs)) else {
-                    continue;
-                };
-                if bottom < g.part - limit {
-                    owner[k as usize] = ci as u32;
+                let cut = s.parts(axis, DVec3::new(0.0, sn, cs));
+                let maker = &mut makers[k as usize];
+                maker.offer(ci as u32, &cut, g.part - limit, g.top);
+                if maker.done() {
                     left -= 1;
-                } else if bottom <= g.top + 1e-3 && fallback[k as usize] == u32::MAX {
-                    fallback[k as usize] = ci as u32;
                 }
             }
         }
     }
     let mut out: Vec<Finding> = gouges
         .iter()
-        .zip(owner.iter().zip(&fallback))
-        .filter_map(|(g, (&a, &b))| {
-            let ci = if a != u32::MAX { a } else { b };
-            let c = sim.chords.get(ci as usize)?;
+        .zip(&makers)
+        .filter_map(|(g, m)| {
+            let c = maker(&sim.chords, m.chord())?;
             let (sn, cs) = libm::sincos(g.a as f64 * step);
             Some(Finding {
                 check: Check::Gouge,
@@ -637,3 +684,6 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], n: usize, limit: f64) -> Vec<Fi
     out.sort_by(|a, b| b.depth.total_cmp(&a.depth));
     out
 }
+
+#[cfg(test)]
+mod tests;

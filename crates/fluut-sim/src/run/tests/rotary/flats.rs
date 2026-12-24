@@ -4,6 +4,7 @@
 //! round the axis at a radius leaves exactly that radius.
 
 use super::*;
+use crate::verify::around::quarters;
 
 /// Where the arm ends and the neck begins.
 const SHOULDER: f64 = 10.0;
@@ -145,6 +146,45 @@ fn a_shallow_gouge_of_a_wide_flat_cutter_is_found() {
             let g = gouges(&s);
             let deep = g.iter().fold(0.0, |m: f64, g| m.max(g.depth));
             assert!((deep - 0.1).abs() < 0.01, "{tool:?} {turn:?}: {g:?}");
+            assert!(
+                g.iter().all(|f| f.toolpath == 1),
+                "{tool:?} {turn:?}: {g:?}"
+            );
+        }
+    }
+}
+
+/// The tool is wider than the neck, so on a line from the axis it also
+/// reaches from the far side. The move named is the one that cut the place,
+/// not one over there (#211).
+#[test]
+fn a_gouge_of_a_neck_names_the_toolpath_that_made_it() {
+    let part = armed(28.0);
+    let x = SHOULDER + WIDE;
+    let turns = [
+        (47.0, 59.0),
+        (137.0, 149.0),
+        (227.0, 239.0),
+        (317.0, 329.0),
+        (200.0, 140.0),
+    ];
+    for tool in wide() {
+        let clean = (round(x, NECK, (0.0, 360.0)), tool);
+        for turn in turns {
+            let deep = (round(x, NECK - 0.1, turn), tool);
+            for by in [0, 1] {
+                let mut of = vec![clean.clone()];
+                of.insert(by, deep.clone());
+                let s = cuts(bar(30.0), &of, 0.05, Some(&part));
+                // The check along the radius with the others, and the
+                // quarter views by themselves.
+                let quarter = quarters::gouges(&s, &part, 0.05, &|| false).unwrap();
+                for g in [gouges(&s), quarter.iter().collect()] {
+                    assert!(!g.is_empty(), "{tool:?} {turn:?} {by}");
+                    let wrong: Vec<_> = g.iter().filter(|f| f.toolpath != by).collect();
+                    assert!(wrong.is_empty(), "{tool:?} {turn:?} {by}: {wrong:?}");
+                }
+            }
         }
     }
 }

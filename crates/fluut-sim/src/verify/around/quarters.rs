@@ -15,7 +15,7 @@
 //! The views see the whole floor of a slot that faces one of them
 //! squarely, beside its walls too, where no line from the axis reaches.
 
-use super::{RING, SAGITTA, TurnedPart, radius};
+use super::{Maker, RING, SAGITTA, TurnedPart, maker, radius};
 use crate::dexel::TriDexel;
 use crate::run::{Check, Finding, Simulation};
 use crate::sim::ray_range;
@@ -126,9 +126,8 @@ fn view(
     Some(rows?.into_iter().flatten().collect())
 }
 
-/// The first chord that cut each gouged ray of view `k` (stock `d`) below
-/// the part, or failing that down to its stock, as findings in the stock
-/// frame.
+/// The chord that cut each gouged ray of view `k` (stock `d`, [`Maker`]), as
+/// findings in the stock frame.
 fn attribute(
     sim: &Simulation,
     d: &TriDexel,
@@ -148,8 +147,7 @@ fn attribute(
     for (n, x) in gouges.iter().enumerate() {
         index[x.j * nu + x.i] = n as u32;
     }
-    let mut owner = vec![u32::MAX; gouges.len()];
-    let mut fallback = vec![u32::MAX; gouges.len()];
+    let mut makers = vec![Maker::NONE; gouges.len()];
     let mut left = gouges.len();
     let highest = gouges
         .iter()
@@ -173,7 +171,7 @@ fn attribute(
         for j in j0..=j1 {
             for i in i0..=i1 {
                 let n = index[j * nu + i];
-                if n == u32::MAX || owner[n as usize] != u32::MAX {
+                if n == u32::MAX || makers[n as usize].done() {
                     continue;
                 }
                 let x = &gouges[n as usize];
@@ -182,25 +180,21 @@ fn attribute(
                     o.y + (j as f64 + 0.5) * res,
                     o.z,
                 );
-                let Some((t0, _)) = s.ray(quarter(ray, back), up) else {
-                    continue;
-                };
-                let bottom = o.z + t0;
-                if bottom < x.part - limit {
-                    owner[n as usize] = ci as u32;
+                let cut = s.parts(quarter(ray, back), up);
+                let maker = &mut makers[n as usize];
+                // Along the ray from its start at the bottom of the stock.
+                maker.offer(ci as u32, &cut, x.part - limit - o.z, x.top - o.z);
+                if maker.done() {
                     left -= 1;
-                } else if bottom <= x.top + 1e-3 && fallback[n as usize] == u32::MAX {
-                    fallback[n as usize] = ci as u32;
                 }
             }
         }
     }
     gouges
         .iter()
-        .zip(owner.iter().zip(&fallback))
-        .filter_map(|(x, (&a, &b))| {
-            let ci = if a != u32::MAX { a } else { b };
-            let c = sim.chords.get(ci as usize)?;
+        .zip(&makers)
+        .filter_map(|(x, m)| {
+            let c = maker(&sim.chords, m.chord())?;
             let p = DVec3::new(
                 o.x + (x.i as f64 + 0.5) * res,
                 o.y + (x.j as f64 + 0.5) * res,
