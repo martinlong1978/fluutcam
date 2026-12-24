@@ -126,10 +126,14 @@ impl<'a> Beside<'a> {
     /// The part of move `k` of [`Beside::all`] that its neighbours leave, or
     /// the place on the path where nothing is left or an arc is too small.
     fn left(&self, k: usize) -> Result<[f64; 2], Point2> {
+        // A little more than the tool, since the program rounds its numbers.
+        self.left_by(k, control_lead_min(self.r.abs()))
+    }
+
+    /// As [`Beside::left`], for a tool of radius `r`.
+    fn left_by(&self, k: usize, r: f64) -> Result<[f64; 2], Point2> {
         let segs = self.all;
         let s = &segs[k];
-        // A little more than the tool, since the program rounds its numbers.
-        let r = control_lead_min(self.r.abs());
         if let Some(g) = s.arc()
             && (g.sweep > 0.0) == (self.r > 0.0)
             && g.radius < r - SAME
@@ -180,6 +184,18 @@ impl<'a> Beside<'a> {
         Ok([lo, hi])
     }
 
+    /// How far the tool turns round the corner between two moves, if it is an
+    /// outside one.
+    fn roll(&self, s: &Seg2, next: &Seg2) -> Option<f64> {
+        let (u, v) = (self.normal(s, 1.0), self.normal(next, 0.0));
+        let turn = libm::atan2(u.perp_dot(v), u.dot(v));
+        // Straight back is an outside corner on either side.
+        if turn.abs() > PI - 1e-9 {
+            return Some(-PI * self.r.signum());
+        }
+        (turn * self.r < 0.0).then_some(turn)
+    }
+
     /// Where the tool, on what is left of move `k` of [`Beside::m`] or in
     /// the roll round the corner after it, is too near to another move: a
     /// place on the path.
@@ -197,12 +213,8 @@ impl<'a> Beside<'a> {
         }
         // The roll round an outside corner.
         let next = self.m.segs.get(k + 1)?;
-        let (u, v) = (self.normal(s, 1.0), self.normal(next, 0.0));
-        let turn = libm::atan2(u.perp_dot(v), u.dot(v));
-        // Straight back is an outside corner on either side.
-        let back = turn.abs() > PI - 1e-9;
-        if turn * self.r < 0.0 || back {
-            let turn = if back { -PI * self.r.signum() } else { turn };
+        let u = self.normal(s, 1.0);
+        if let Some(turn) = self.roll(s, next) {
             let n = (turn.abs() * self.r.abs() / self.step).ceil().max(1.0) as usize;
             for j in 1..n {
                 let (sin, cos) = libm::sincos(turn * j as f64 / n as f64);
@@ -285,6 +297,8 @@ fn flat(s: &Segment, out: &mut Vec<Seg2>) {
 #[derive(Clone, Default)]
 struct Run {
     segs: Vec<Seg2>,
+    /// The segment of the toolpath that each move is of.
+    of: Vec<usize>,
     /// The higher end of each move.
     z: Vec<f64>,
     /// Where the moves that are not leads begin and end.
@@ -295,8 +309,10 @@ struct Run {
 fn runs(passes: &[Pass]) -> Vec<(CompSide, Run)> {
     let mut out: Vec<(CompSide, Run)> = Vec::new();
     let mut side = None;
+    let mut i = 0;
     for p in passes {
         for s in &p.segments {
+            i += 1;
             let m = s.motion().map(|m| m.motion);
             let now = match m {
                 Some(Motion::LeadIn | Motion::Cut | Motion::LeadOut) => p.comp,
@@ -311,6 +327,7 @@ fn runs(passes: &[Pass]) -> Vec<(CompSide, Run)> {
                 let ends = s.start().into_iter().chain(s.end());
                 let z = ends.map(|e| e.xyz.z()).fold(f64::NEG_INFINITY, f64::max);
                 run.z.resize(run.segs.len(), z);
+                run.of.resize(run.segs.len(), i - 1);
                 match m {
                     Some(Motion::LeadIn) => run.cut = [run.segs.len(); 2],
                     Some(Motion::Cut) => run.cut[1] = run.segs.len(),
@@ -322,6 +339,252 @@ fn runs(passes: &[Pass]) -> Vec<(CompSide, Run)> {
     }
     out.retain(|(_, r)| r.cut[0] < r.cut[1]);
     out
+}
+
+/// How the tool comes back to the programmed path after the compensation ends
+/// (G40). Controls differ: some go back with the next move, also when that is
+/// straight up, others with the next move in X or Y.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Back {
+    /// At the depth of the lead-out, as a rapid move. The tool is over all of
+    /// the way of both kinds of control and as low as either: for checks that
+    /// the tool keeps clear.
+    Low,
+    /// With the next move in X or Y. This cuts the least of the two: for the
+    /// stock that is left.
+    High,
+}
+
+/// The way of the tool centre of a toolpath that the control moves aside.
+#[derive(Clone, Debug)]
+pub struct Moved {
+    /// The passes are those of the toolpath, one for one.
+    pub result: ToolpathResult,
+    /// The segment of the toolpath, counted through its passes, that each
+    /// segment of `result` is of. It never goes down.
+    pub of: Vec<usize>,
+}
+
+/// The segments of [`Moved`] as they are made.
+struct Way {
+    passes: Vec<Pass>,
+    of: Vec<usize>,
+    /// Where the tool is.
+    at: Option<AxisPos>,
+}
+
+impl Way {
+    fn push(&mut self, s: Segment, i: usize) {
+        self.at = s.end().copied().or(self.at);
+        self.of.push(i);
+        let pass = self.passes.last_mut().expect("a pass");
+        pass.segments.push(s);
+    }
+
+    /// A straight move to `b`, unless the tool is there.
+    fn line(&mut self, b: AxisPos, m: MotionInfo, i: usize) {
+        if let Some(a) = self.at.filter(|a| !a.same_bits(&b)) {
+            self.push(Segment::Line { a, b, m }, i);
+        }
+    }
+
+    /// An arc about `centre` to `b`, level or with its height changing.
+    fn arc(&mut self, b: AxisPos, centre: Point2, sweep: f64, m: MotionInfo, i: usize) {
+        let Some(a) = self.at else { return };
+        let centre = Point3::new(centre.x(), centre.y(), a.xyz.z());
+        let normal = UnitVec3::Z;
+        self.push(
+            if a.xyz.z() == b.xyz.z() {
+                Segment::Arc {
+                    a,
+                    b,
+                    centre,
+                    normal,
+                    sweep,
+                    m,
+                }
+            } else {
+                Segment::Helix {
+                    a,
+                    b,
+                    centre,
+                    normal,
+                    sweep,
+                    m,
+                }
+            },
+            i,
+        );
+    }
+}
+
+/// `p` over another place.
+fn over(p: &AxisPos, q: Point2) -> AxisPos {
+    AxisPos {
+        xyz: Point3::new(q.x(), q.y(), p.xyz.z()),
+        ..*p
+    }
+}
+
+/// Where the centre of the tool of radius `r` goes when the control moves it
+/// to the side of `result` (#197), for a path that [`check`] lets through:
+/// - on the first move of the lead-in, from the programmed start to the side
+///   of the path;
+/// - beside each further move, cut short at inside corners and rolled round
+///   outside ones;
+/// - after the lead-out, `back` to the programmed path.
+///
+/// Heights and angles stay those of the programmed moves. The program that is
+/// posted keeps the path as it is.
+///
+/// # Errors
+/// The moves do not make a path, which is a fault of this function.
+pub fn moved(result: &ToolpathResult, r: f64, tol: f64, back: Back) -> Result<Moved, PathError> {
+    let runs = runs(result.passes());
+    let none = Moves::new(Vec::new());
+    let mut next = runs.iter().peekable();
+    let mut way = Way {
+        passes: Vec::new(),
+        of: Vec::new(),
+        at: None,
+    };
+    // The run that the tool is in, and the first of its moves still to do.
+    let mut now: Option<(&(CompSide, Run), usize)> = None;
+    let mut i = 0;
+    for p in result.passes() {
+        way.passes.push(Pass {
+            segments: Vec::with_capacity(p.segments.len()),
+            ..p.clone()
+        });
+        for s in &p.segments {
+            if let Some(run) = next.next_if(|(_, r)| r.of[0] == i) {
+                now = Some((run, 0));
+            }
+            match &mut now {
+                Some((run, k)) => {
+                    beside_segment(&mut way, s, i, run, k, &none, [r, tol]);
+                    if *k == run.1.segs.len() {
+                        now = None;
+                        if back == Back::Low
+                            && let (Some(end), Some(m)) = (s.end(), s.motion())
+                        {
+                            let m = MotionInfo::new(Motion::Rapid, FeedRef::Rapid, m.tol);
+                            way.line(*end, m, i);
+                        }
+                    }
+                }
+                None => along(&mut way, s, i),
+            }
+            i += 1;
+        }
+    }
+    Ok(Moved {
+        result: ToolpathResult::new(way.passes)?,
+        of: way.of,
+    })
+}
+
+/// Segment `i`, `s`, where the control does not move the tool aside. A tool
+/// that is still beside the path goes back with the first move in X or Y.
+fn along(way: &mut Way, s: &Segment, i: usize) {
+    let aside = match (way.at, s.start()) {
+        (Some(at), Some(a)) if !at.same_bits(a) => Some((at, *a)),
+        _ => None,
+    };
+    match (aside, s) {
+        (None, _) => way.push(s.clone(), i),
+        (Some((at, _)), Segment::Line { a, b, m }) => {
+            let up = (a.xyz.x(), a.xyz.y()) == (b.xyz.x(), b.xyz.y());
+            let to = Point2::new(at.xyz.x(), at.xyz.y());
+            way.line(if up { over(b, to) } else { *b }, *m, i);
+        }
+        (Some((_, a)), _) => {
+            if let Some(m) = s.motion() {
+                way.line(a, *m, i);
+            }
+            way.push(s.clone(), i);
+        }
+    }
+}
+
+/// Segment `i`, `s`, of a run of moves that the control moves aside, of which
+/// `k` is the first move still to do.
+fn beside_segment(
+    way: &mut Way,
+    s: &Segment,
+    i: usize,
+    (side, run): &(CompSide, Run),
+    k: &mut usize,
+    none: &Moves,
+    [r, tol]: [f64; 2],
+) {
+    let (Some(a), Some(b), Some(m)) = (s.start(), s.end(), s.motion().copied()) else {
+        way.push(s.clone(), i);
+        return;
+    };
+    let n = run.of[*k..].iter().take_while(|o| **o == i).count();
+    if n == 0 {
+        // Straight up or down, where the tool is.
+        let at = way.at.unwrap_or(*a).xyz;
+        way.line(over(b, Point2::new(at.x(), at.y())), m, i);
+        return;
+    }
+    let beside = Beside::new(&run.segs, none, *side, r, tol);
+    let left = |k: usize| beside.left_by(k, r).unwrap_or([0.0, 1.0]);
+    if way.at.is_none() {
+        way.at = Some(*a);
+    }
+    for j in 0..n {
+        let (seg, next) = (&run.segs[*k], run.segs.get(*k + 1));
+        let after = next.map(|o| (o, left(*k + 1)[0]));
+        let height = |t: f64| {
+            let (z0, z1) = (a.xyz.z(), b.xyz.z());
+            let t = (j as f64 + t) / n as f64;
+            if t == 1.0 { z1 } else { z0 + (z1 - z0) * t }
+        };
+        let to = |t: f64, h: f64| {
+            let q = beside.tool(seg, t, r);
+            AxisPos {
+                xyz: Point3::new(q.x(), q.y(), height(h)),
+                ..if j + 1 == n && h == 1.0 { *b } else { *a }
+            }
+        };
+        if *k == 0 {
+            // The tool goes aside on this move.
+            let end = match after {
+                Some((o, lo)) if lo > 0.0 => {
+                    let q = beside.tool(o, lo, r);
+                    over(&to(1.0, 1.0), q)
+                }
+                _ => to(1.0, 1.0),
+            };
+            way.line(end, m, i);
+        } else {
+            let [lo, hi] = left(*k);
+            let (from, end) = (to(lo, 0.0), to(hi, 1.0));
+            // An inside arc as wide as the tool leaves it where it is.
+            match seg.arc().filter(|g| {
+                let c = Point2::new(from.xyz.x(), from.xyz.y());
+                c.distance(g.centre) > 1e-6
+            }) {
+                Some(g) => {
+                    way.line(from, m, i);
+                    way.arc(end, g.centre, g.sweep * (hi - lo), m, i);
+                }
+                None => way.line(end, m, i),
+            }
+        }
+        // Round an outside corner.
+        if let (Some((o, _)), Some(at)) = (after, way.at)
+            && let Some(turn) = beside.roll(seg, o)
+        {
+            let q = beside.tool(o, 0.0, r);
+            if q.distance(Point2::new(at.xyz.x(), at.xyz.y())) > 1e-6 {
+                way.arc(over(&at, q), seg.b, turn, m, i);
+            }
+        }
+        *k += 1;
+    }
 }
 
 /// What the tool of radius `r` cuts for sure where the control moves it to
