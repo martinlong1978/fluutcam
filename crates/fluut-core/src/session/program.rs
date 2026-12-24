@@ -247,20 +247,66 @@ impl Session {
     /// the part stays as it is held.
     fn zero_moves(&self, from: &ResolvedSetup, to: &ResolvedSetup) -> Option<bool> {
         // Quick for most Setups: what gives the zero is the same.
-        let key = |r: &ResolvedSetup| {
-            let at_x = r.clone();
-            (
-                at_x.kind,
-                at_x.geometry,
-                at_x.orientation,
-                at_x.stock,
-                at_x.carried_stock,
-                at_x.zero,
-            )
-        };
-        if from.id == to.id || key(from) == key(to) {
+        let as_before = from.kind == to.kind
+            && from.geometry == to.geometry
+            && from.orientation == to.orientation
+            && from.stock == to.stock
+            && from.carried_stock == to.carried_stock
+            && from.zero == to.zero;
+        if from.id == to.id || as_before {
             return None;
         }
         if !self.mount(Some(from))?.stays_for(&self.mount(Some(to))?) {
             return Some(false);
         }
+        let (a, b) = (self.zero_at(from)?, self.zero_at(to)?);
+        let apart = (0..3).any(|i| (a[i] - b[i]).abs() > ONE_ZERO);
+        apart.then_some(true)
+    }
+
+    /// The work zero in the model as the Setup turns and scales it. On a
+    /// rotary axis only its X counts: Y and Z are the axis.
+    fn zero_at(&self, r: &ResolvedSetup) -> Option<[f64; 3]> {
+        let f = SetupFrame::new(r, self.setup_bodies(r).ok()?).ok()?;
+        if r.kind.is_rotary() {
+            return Some([f.zero_x?, 0.0, 0.0]);
+        }
+        let o = f.to_work.apply_point(Point3::new(0.0, 0.0, 0.0));
+        Some([-o.x(), -o.y(), -o.z()])
+    }
+
+    /// For each number that different tools have, the first toolpath of each
+    /// of those tools.
+    fn shared_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+        let mut by_number: BTreeMap<u32, Vec<(&Tool, &Toolpath)>> = BTreeMap::new();
+        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
+            let Some(tool) = self.tools.get(t.tool_ref()) else {
+                continue;
+            };
+            let tools = by_number.entry(tool.number).or_default();
+            if !tools.iter().any(|(x, _)| same_tool(x, tool)) {
+                tools.push((tool, t));
+            }
+        }
+        by_number
+            .into_iter()
+            .filter(|(_, tools)| tools.len() > 1)
+            .map(|(number, tools)| {
+                let list: Vec<String> = tools
+                    .iter()
+                    .map(|(tool, t)| format!("\"{}\" (toolpath \"{}\")", tool_name(tool), t.name))
+                    .collect();
+                ProgramNote {
+                    code: NUMBER,
+                    toolpaths: tools.iter().map(|(_, t)| t.id.clone()).collect(),
+                    message: format!(
+                        "different tools have the number {number}: {}. The program would go from \
+                         the one to the other without a tool change; give each tool a number of \
+                         its own in its tool library",
+                        list.join(" and ")
+                    ),
+                }
+            })
+            .collect()
+    }
+}
