@@ -2183,6 +2183,13 @@ impl Session {
                 keep
             });
         }
+        // The Setups whose work zero the operator sets again at a stop.
+        let again = self.zeros_set_again(&chosen);
+        let ids = project.setups.iter().zip(resolve_all(&project));
+        let ids = ids.filter(|(s, r)| r.is_ok() && chosen(&s.id));
+        for (s, (from, _)) in job.setups.iter_mut().zip(ids) {
+            s.new_zero = again.contains(&from.id);
+        }
         // The post's own warnings are in `cp` and come out first, once.
         let out = fluut_post::post(&job, &cp).map_err(|e| match e {
             // One error per reason, the summary first and each line below
@@ -2407,6 +2414,7 @@ impl Session {
                 index_a: (rs.kind == SetupKind::Indexed).then_some(rs.index_angle),
                 turn_z: turns.get(si).copied().flatten(),
                 approach: approaches.get(si).copied().flatten(),
+                new_zero: false,
                 toolpaths,
             });
         }

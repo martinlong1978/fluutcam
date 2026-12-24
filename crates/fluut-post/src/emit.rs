@@ -749,16 +749,20 @@ impl<'a> Emitter<'a> {
             if no_zero {
                 self.stop_spindle_and_coolant();
             }
-            let retracts = self.moved && (setup.approach == Some(Approach::Top) || no_zero);
+            // Nor before the stop where the operator sets the zero of this
+            // offset again (#194).
+            let no_height =
+                no_zero || (setup.new_zero && self.moved && self.place != Standing::Unknown);
+            let retracts = self.moved && (setup.approach == Some(Approach::Top) || no_height);
             let at_top = retracts && self.safe_retract(Retract::Setup);
             self.no_height = no_zero;
             self.block("setup_start");
-            if no_zero && !at_top && setup.kind == SetupKind::Indexed {
+            if no_height && !at_top && setup.kind == SetupKind::Indexed {
                 // The turn waits for the height that the new zero gives.
                 self.index_due = self.cp.post.turns(self.job.machine.rotary.letter);
                 self.update_state_cx();
             } else {
-                self.setup_rotary(setup, at_top || no_zero);
+                self.setup_rotary(setup, at_top || no_height);
             }
             if retracts {
                 self.place = Standing::Up;
@@ -2012,6 +2016,50 @@ impl<'a> Emitter<'a> {
         r
     }
 
+    /// Before the stop where the operator sets a work zero again (#194): a
+    /// comment that says which one, with the spindle and coolant off. A post
+    /// that leaves the stop out cannot write such a program.
+    fn zero_stop(&mut self, si: usize, ti: usize) -> Result<(), EmitError> {
+        let job = self.job;
+        // The next Setup that cuts, if no other stop comes before that.
+        let rest = job.setups[si..].iter().enumerate().flat_map(|(k, s)| {
+            let from = if k == 0 { ti + 1 } else { 0 };
+            s.toolpaths[from..].iter().map(move |t| (s, t))
+        });
+        let is_stop = |t: &ToolpathJob| {
+            let mut segments = t.result.segments();
+            segments.any(|g| matches!(g, Segment::Marker { kind } if *kind == MarkerKind::Stop))
+        };
+        let next = rest.into_iter().find(|(_, t)| moves(t) || is_stop(t));
+        let Some((next, _)) = next.filter(|(s, t)| moves(t) && s.new_zero) else {
+            return Ok(());
+        };
+        // A stop between two toolpaths of the Setup is not the one.
+        let own = &job.setups[si];
+        if std::ptr::eq(own, next) && own.toolpaths[..ti].iter().any(moves) {
+            return Ok(());
+        }
+        if !self.has("manual_nc") {
+            return Err(EmitError::Refused {
+                setup: own.name.clone(),
+                toolpath: Some(own.toolpaths[ti].name.clone()),
+                capability: Capability::ManualNc,
+                what: format!(
+                    "Setup \"{}\" needs the work zero of {} set again at a stop, and the post has \
+                     no `manual_nc` block to write the stop; make a program for each Setup",
+                    next.name, next.work_offset
+                ),
+            });
+        }
+        self.stop_spindle_and_coolant();
+        let name = self.user_text("SETUP_NAME", &next.name);
+        let text = format!("Set the work zero of {} for {name}", next.work_offset);
+        for line in self.comment_lines(&text, true) {
+            self.engine_line(line);
+        }
+        Ok(())
+    }
+
     /// Counts a fallback of `kind` in the toolpath being written.
     fn fall_back(&mut self, kind: WarningKind, reason: Reason) {
         self.fallbacks.record(kind, self.in_toolpath, reason);
@@ -2029,6 +2077,9 @@ impl<'a> Emitter<'a> {
             }
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
+                    if *kind == MarkerKind::Stop {
+                        self.zero_stop(si, ti)?;
+                    }
                     self.marker(kind);
                 }
             }

@@ -332,3 +332,117 @@ fn a_part_that_goes_on_the_rotary_axis_needs_a_stop() {
     let s = open("table-axis-stop", &manual("m1", "stop"));
     assert!(s.program_warnings().is_empty());
 }
+
+const ZERO: &str = "setup.zero.shared_offset";
+
+/// `holes` with only the drill, in a first Setup and in a second one with
+/// `more` keys; `first` ends the first Setup, `second` starts the next.
+fn drilled_twice(test: &str, more: &str, first: &str, second: &str) -> Session {
+    project(test, "holes", |f, t| match f {
+        "holes.fluut" => {
+            let bore = t.find("  [[setup.toolpath]]\n  id   = \"t1\"").unwrap();
+            let drill = t.find("  [[setup.toolpath]]\n  id   = \"t2\"").unwrap();
+            let next = t[drill..].replace("\"t2\"", "\"t3\"");
+            format!(
+                "{}{}{first}\n[[setup]]\nid = \"s2\"\nname = \"Second\"\nbased_on = \"s1\"\n\
+                 {more}\n{second}\n{next}",
+                &t[..bore],
+                &t[drill..]
+            )
+        }
+        _ => t,
+    })
+}
+
+fn zero(at: &str) -> String {
+    format!("zero = {{ method = \"{at} }}")
+}
+
+/// One work offset has one zero on the machine (#194).
+#[test]
+fn two_work_zeros_in_one_offset_need_a_stop() {
+    let across = zero("stock_top_corner\", corner = \"front_right\"");
+    let along = zero("stock_top_corner\", corner = \"back_left\"");
+    let down = zero("stock_bottom_corner\", corner = \"front_left\"");
+    let same = zero("stock_top_corner\", corner = \"front_left\"");
+    let g55 = format!("work_offset = \"G55\"\n{across}");
+    let margin = "stock = { kind = \"block\", margin = [5, 0, 0] }".to_owned();
+    let stop = manual("m1", "stop");
+    let optional = manual("m1", "optional_stop");
+    for (name, more, first, second, refused) in [
+        ("x", &across, "", "", true),
+        ("y", &along, "", "", true),
+        ("z", &down, "", "", true),
+        ("margin", &margin, "", "", true),
+        ("optional", &down, optional.as_str(), "", true),
+        ("same", &same, "", "", false),
+        ("own-offset", &g55, "", "", false),
+        ("stop-last", &down, stop.as_str(), "", false),
+        ("stop-first", &down, "", stop.as_str(), false),
+    ] {
+        let mut s = drilled_twice(&format!("zero-{name}"), more, first, second);
+        let found = calculated(&mut s);
+        let r = post(&mut s, "fluut/linuxcnc", None);
+        if refused {
+            assert_eq!(
+                found,
+                [("t3".into(), ZERO.into(), Severity::Warning)],
+                "{name}"
+            );
+            let e = r.unwrap_err();
+            assert_eq!((e.len(), e[0].code.as_str()), (1, ZERO), "{name}: {e:#?}");
+            for part in ["\"Top\"", "\"Second\"", "G54", "Manual NC", "Stop"] {
+                assert!(e[0].message.contains(part), "{name}: {}", e[0].message);
+            }
+            continue;
+        }
+        assert!(found.is_empty(), "{name}: {found:?}");
+        let text = r.unwrap().files.concat();
+        let asks = text.contains("M5\n(Set the work zero of G54 for Second)\nM0\n");
+        assert_eq!(asks, name.starts_with("stop"), "{name}: {text}");
+    }
+}
+
+/// A Setup with another offset between the two changes nothing.
+#[test]
+fn the_zero_of_an_offset_is_compared_with_its_last_setup() {
+    let third = "\n[[setup]]\nid = \"s3\"\nname = \"Third\"\nbased_on = \"s1\"\n\
+                 zero = { method = \"stock_top_centre\" }\n";
+    let mut s = project("zero-third", "holes", |f, t| match f {
+        "holes.fluut" => {
+            let drill = t.find("  [[setup.toolpath]]\n  id   = \"t2\"").unwrap();
+            let of = |id: &str| t[drill..].replace("\"t2\"", id);
+            format!(
+                "{t}\n[[setup]]\nid = \"s2\"\nname = \"Second\"\nbased_on = \"s1\"\n\
+                 work_offset = \"G55\"\n{}{third}{}",
+                of("\"t3\""),
+                of("\"t4\"")
+            )
+        }
+        _ => t,
+    });
+    let found = calculated(&mut s);
+    assert_eq!(found, [("t4".into(), ZERO.into(), Severity::Warning)]);
+}
+
+/// Indexed Setups have their zero on the axis: only its X can differ.
+#[test]
+fn the_zero_on_a_rotary_axis_can_differ_along_x() {
+    for (at, refused) in [("stock_left", false), ("stock_right", true)] {
+        let s = project(&format!("zero-axis-{at}"), "flipside", |f, t| match f {
+            "flipside.fluut" => t
+                .replace(
+                    "{ kind = \"from_previous\" }",
+                    "{ kind = \"block\", margin = [5, 5, 1] }",
+                )
+                .replace(
+                    "based_on    = \"s1\"\n",
+                    &format!("based_on    = \"s1\"\nzero = {{ x = \"{at}\" }}\n"),
+                ),
+            _ => t,
+        });
+        let found = s.program_warnings();
+        assert_eq!(found.len(), usize::from(refused), "{at}: {found:?}");
+        assert!(found.iter().all(|d| d.code == ZERO));
+    }
+}

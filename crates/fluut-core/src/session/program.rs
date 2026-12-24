@@ -9,24 +9,30 @@
 //!
 //! **The part held another way (#168).** Without a stop the program would go
 //! on to the next Setup with the part as it lies.
+//!
+//! **One work offset, two work zeros (#194).** The controller has one zero for
+//! each work offset. Without a stop to set it again, the second Setup would
+//! run with the zero of the first.
 
 use super::table::is_stop;
 use super::{JobReport, Session};
-use crate::frame::Mount;
+use crate::frame::{Mount, SetupFrame};
+use fluut_geom::Point3;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::project::{Setup, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const NUMBER: &str = "cam.tool.number_shared";
 const TURNED: &str = "setup.part.turned";
+const ZERO: &str = "setup.zero.shared_offset";
 
 /// The codes of these checks. They read the whole project as it is now, so
 /// one kept with a result may be out of date: ask
 /// [`Session::program_warnings`].
-pub const PROGRAM_CHECKS: [&str; 2] = [NUMBER, TURNED];
+pub const PROGRAM_CHECKS: [&str; 3] = [NUMBER, TURNED, ZERO];
 
 /// A finding about a program.
 pub(super) struct ProgramNote {
@@ -51,6 +57,18 @@ impl ProgramNote {
         self.toolpaths.iter().map(d)
     }
 }
+
+/// The last Setup that cuts in a work offset.
+struct ZeroUse<'a> {
+    setup: &'a Setup,
+    resolved: &'a ResolvedSetup,
+    /// A stop has come since its last cut.
+    stopped: bool,
+}
+
+/// How far apart two work zeros may be and still count as one, mm: a picked
+/// point of a model file holds rounding errors.
+const ONE_ZERO: f64 = 0.01;
 
 /// A toolpath that moves a tool, when it is in the program.
 fn moves(t: &&Toolpath) -> bool {
@@ -83,6 +101,7 @@ impl Session {
             .collect();
         let mut notes = self.shared_numbers(&setups);
         notes.extend(self.turned_parts(&setups));
+        notes.extend(self.new_zeros(&setups).0);
         notes
     }
 
@@ -159,38 +178,89 @@ impl Session {
         out
     }
 
-    /// For each number that different tools have, the first toolpath of each
-    /// of those tools.
-    fn shared_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
-        let mut by_number: BTreeMap<u32, Vec<(&Tool, &Toolpath)>> = BTreeMap::new();
-        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
-            let Some(tool) = self.tools.get(t.tool_ref()) else {
+    /// The Setups, by id, whose work zero must be set again in an offset that
+    /// an earlier Setup used, and a finding for each of them that has no stop
+    /// for it (#194).
+    fn new_zeros(&self, setups: &[&Setup]) -> (Vec<ProgramNote>, BTreeSet<String>) {
+        let resolved = resolve_all(&self.project);
+        let mut out = Vec::new();
+        let mut again = BTreeSet::new();
+        let mut uses: BTreeMap<&str, ZeroUse> = BTreeMap::new();
+        for &s in setups {
+            let Some(r) = resolved.iter().flatten().find(|r| r.id == s.id) else {
                 continue;
             };
-            let tools = by_number.entry(tool.number).or_default();
-            if !tools.iter().any(|(x, _)| same_tool(x, tool)) {
-                tools.push((tool, t));
+            let mut first = true;
+            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+                if !moves(&t) {
+                    if is_stop(t) {
+                        uses.values_mut().for_each(|u| u.stopped = true);
+                    }
+                    continue;
+                }
+                if std::mem::take(&mut first)
+                    && let Some(before) = uses.get(r.work_offset.as_str())
+                    && let Some(held) = self.zero_moves(before.resolved, r)
+                {
+                    if before.stopped {
+                        again.insert(s.id.clone());
+                    } else if held {
+                        // A part held another way has its own finding (#168).
+                        out.push(ProgramNote {
+                            code: ZERO,
+                            toolpaths: vec![t.id.clone()],
+                            message: format!(
+                                "Setups \"{last}\" and \"{next}\" have the same work offset, \
+                                 {offset}, but different work zeros, and the program does not \
+                                 stop between them: \"{next}\" would run with the zero of \
+                                 \"{last}\". Give \"{next}\" a work offset of its own, or add a \
+                                 Manual NC toolpath of the kind Stop between them, where you set \
+                                 the zero again",
+                                last = before.setup.name,
+                                next = s.name,
+                                offset = r.work_offset,
+                            ),
+                        });
+                    }
+                }
+                let now = ZeroUse {
+                    setup: s,
+                    resolved: r,
+                    stopped: false,
+                };
+                uses.insert(&r.work_offset, now);
             }
         }
-        by_number
-            .into_iter()
-            .filter(|(_, tools)| tools.len() > 1)
-            .map(|(number, tools)| {
-                let list: Vec<String> = tools
-                    .iter()
-                    .map(|(tool, t)| format!("\"{}\" (toolpath \"{}\")", tool_name(tool), t.name))
-                    .collect();
-                ProgramNote {
-                    code: NUMBER,
-                    toolpaths: tools.iter().map(|(_, t)| t.id.clone()).collect(),
-                    message: format!(
-                        "different tools have the number {number}: {}. The program would go from \
-                         the one to the other without a tool change; give each tool a number of \
-                         its own in its tool library",
-                        list.join(" and ")
-                    ),
-                }
-            })
-            .collect()
+        (out, again)
     }
-}
+
+    /// The Setups of a program whose work zero the operator sets again at a
+    /// stop.
+    pub(super) fn zeros_set_again(&self, chosen: &dyn Fn(&str) -> bool) -> BTreeSet<String> {
+        let setups = self.project.setups.iter().map(|s| &**s);
+        let setups: Vec<&Setup> = setups.filter(|s| chosen(&s.id)).collect();
+        self.new_zeros(&setups).1
+    }
+
+    /// Whether the work zero of `to` is at another place on the machine than
+    /// that of `from`: `None` when it is the same or not known, else whether
+    /// the part stays as it is held.
+    fn zero_moves(&self, from: &ResolvedSetup, to: &ResolvedSetup) -> Option<bool> {
+        // Quick for most Setups: what gives the zero is the same.
+        let key = |r: &ResolvedSetup| {
+            let at_x = r.clone();
+            (
+                at_x.kind,
+                at_x.geometry,
+                at_x.orientation,
+                at_x.stock,
+                at_x.carried_stock,
+                at_x.zero,
+            )
+        };
+        if from.id == to.id || key(from) == key(to) {
+            return None;
+        }
+        if !self.mount(Some(from))?.stays_for(&self.mount(Some(to))?) {
+            return Some(false);
+        }
