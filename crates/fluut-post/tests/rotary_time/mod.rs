@@ -386,6 +386,11 @@ pub fn read_moves(program: &str) -> Vec<Move> {
     let mut out = Vec::new();
     for (line, text) in program.lines().enumerate() {
         let text = code(text);
+        // The top of the machine is above every height of the part.
+        if text.contains("G53") {
+            at[2] = Some(f64::INFINITY);
+            continue;
+        }
         let mut moved = false;
         for w in text.split_whitespace() {
             let (l, v) = w.split_at(1);

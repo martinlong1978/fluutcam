@@ -70,6 +70,8 @@ struct Case {
     extra: &'static str,
     reversed: bool,
     tap: bool,
+    /// The machine is homed, so the program may use G53 (#172).
+    homed: bool,
 }
 
 impl Case {
@@ -82,12 +84,22 @@ impl Case {
             extra: "",
             reversed: false,
             tap: false,
+            homed: true,
         }
+    }
+
+    /// The case, and the same on a machine that is not homed.
+    fn both(self) -> [Case; 2] {
+        let not = Case {
+            homed: false,
+            ..self.clone()
+        };
+        [self, not]
     }
 
     fn name(&self) -> String {
         format!(
-            "{}{}, {}{}{}{}",
+            "{}{}, {}{}{}{}{}",
             self.post,
             if self.inch { " in inches" } else { "" },
             self.style.as_str(),
@@ -98,6 +110,7 @@ impl Case {
             },
             if self.reversed { ", A reversed" } else { "" },
             if self.tap { ", tapping" } else { "" },
+            if self.homed { "" } else { ", not homed" },
         )
     }
 
@@ -125,6 +138,7 @@ impl Case {
         let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, id));
         job.machine.tool_change = self.style;
         job.machine.rotary.reversed = self.reversed;
+        job.machine.homed = self.homed;
         if self.tap {
             tapping(&mut job);
         }
@@ -426,7 +440,7 @@ fn linuxcnc_family_in_rs274() {
     ] {
         for inch in [false, true] {
             for style in STYLES {
-                cases.push(Case::new(Interpreter::Rs274, post, inch, style));
+                cases.extend(Case::new(Interpreter::Rs274, post, inch, style).both());
             }
         }
     }
@@ -474,7 +488,7 @@ fn grbl() {
     let mut cases = Vec::new();
     for inch in [false, true] {
         for style in [Style::Pause, Style::OneFilePerTool] {
-            cases.push(Case::new(Interpreter::Grbl, "fluut/grbl", inch, style));
+            cases.extend(Case::new(Interpreter::Grbl, "fluut/grbl", inch, style).both());
         }
     }
     all_pass(&cases);
@@ -490,7 +504,7 @@ fn grblhal() {
     ] {
         for inch in [false, true] {
             for style in [Style::M6TouchOff, Style::Pause, Style::OneFilePerTool] {
-                cases.push(Case::new(interpreter, post, inch, style));
+                cases.extend(Case::new(interpreter, post, inch, style).both());
             }
         }
     }
@@ -548,6 +562,11 @@ fn rs274_refuses_broken_programs() {
             ("a cut left out", "G1 Y10\n", ""),
             ("the compensation on the other side", "G41 D1", "G42 D1"),
             ("a dwell left out", "G4 P2\n", ""),
+            (
+                "the first move across and down in one",
+                "G53 G0 Z0\nG0 X0 Y0\nG0 Z25\n",
+                "G0 X0 Y0 Z25\n",
+            ),
         ],
     );
 }
@@ -573,6 +592,11 @@ fn grbl_refuses_broken_programs() {
             ("a wrong feed", "F1200", "F1220"),
             ("the spindle backwards", "M3", "M4"),
             ("the spindle left on at the tool change", "M5\n", ""),
+            (
+                "the first move across and down in one",
+                "G53 G0 Z0\nG0 X0 Y0\nG0 Z25\n",
+                "G0 X0 Y0 Z25\n",
+            ),
             ("a cut left out", "G1 Y10\n", ""),
         ],
     );
@@ -690,6 +714,15 @@ fn a_wrong_way_is_refused() {
         (
             "refused line",
             "@ X 33\n".to_owned() + &quarter(5.0, true, 60),
+        ),
+        // From where the operator left the tool, across and down in one.
+        (
+            "across before up",
+            quarter(5.0, true, 60).replacen(
+                "r 0 0 0",
+                "r 3 0 9 0 0 1 1000 0 0 1 0\n@ M r 0 0 0",
+                1,
+            ),
         ),
     ] {
         assert!(quarter_passes(&trace).is_err(), "{what} passed:\n{trace}");

@@ -29,7 +29,9 @@ fn linuxcnc(extra: &str) -> (CompiledPost, PostJob) {
         .unwrap();
     let r = resolve_post(&store, &DefRef::parse("test/p").unwrap(), None).unwrap();
     let cp = CompiledPost::compile(Post::load(&r).unwrap()).unwrap();
-    let job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, "test/p"));
+    let mut job = reference_job(SuiteOptions::for_post(&cp), Provenance::of(&r, "test/p"));
+    // Without the warning that the machine must be homed (#172).
+    job.machine.homed = false;
     (cp, job)
 }
 

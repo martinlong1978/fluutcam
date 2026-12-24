@@ -167,6 +167,8 @@ fn cuts(feed: f64, from: [f64; 3], to: &[[f64; 3]]) -> PostJob {
         ..SuiteOptions::for_post(&rotary_post("a", false, ""))
     };
     let mut job = reference_job(opts, Provenance::default());
+    // Without the warning that the machine must be homed (#172).
+    job.machine.homed = false;
     job.setups.retain(|s| s.name == "Wrap");
     let tp = &mut job.setups[0].toolpaths[0];
     tp.feeds.cut = feed;

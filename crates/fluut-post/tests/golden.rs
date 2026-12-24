@@ -15,8 +15,8 @@ use fluut_post::builtin::{BUILTIN_POSTS, builtin_store};
 use fluut_post::dialect::Checker;
 use fluut_post::reference::{SuiteOptions, reference_job};
 use fluut_post::{
-    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryLetter,
-    RotaryOut, WarningKind, post, resolve_post,
+    CompiledPost, EmitError, MachineInfo, Post, PostJob, PostOutput, PostWarning, Provenance,
+    RotaryLetter, RotaryOut, WarningKind, post, resolve_post,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -81,7 +81,11 @@ fn warned(out: &PostOutput) -> Vec<WarningKind> {
         let l = l.split([';', '(']).next().unwrap_or_default();
         l.split_whitespace().any(|w| codes.contains(&w))
     };
-    let told = |f: &String| f.contains("home the machine before you run this");
+    // A short line wraps the comment.
+    let told = |f: &String| {
+        let f = f.replace(")\n(", " ");
+        f.contains("home the machine before you run this")
+    };
     for f in &out.files {
         assert_eq!(f.lines().any(moves), told(f), "{f}");
     }
@@ -532,8 +536,9 @@ fn text_long_comment() {
         &[WarningKind::CommentsShortened],
     );
     assert!(out.files[0].lines().all(|l| l.chars().count() <= 32));
+    let short = |w: &&PostWarning| w.kind == WarningKind::CommentsShortened;
     assert_eq!(
-        out.warnings[0].summary(),
+        out.warnings.iter().find(short).unwrap().summary(),
         "comments shortened: 2 comments in 2 toolpaths"
     );
 }
@@ -833,8 +838,9 @@ fn helixes_in_each_plane() {
         add_helixes,
         &[WarningKind::HelixesAsLines],
     );
+    let helixes = |w: &&PostWarning| w.kind == WarningKind::HelixesAsLines;
     assert_eq!(
-        out.warnings[0].summary(),
+        out.warnings.iter().find(helixes).unwrap().summary(),
         "helixes written as lines: 2 moves in 1 toolpath"
     );
 }

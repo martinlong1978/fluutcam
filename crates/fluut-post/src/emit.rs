@@ -1183,20 +1183,25 @@ impl<'a> Emitter<'a> {
             self.block("tool_probe");
             return;
         };
-        if !self.cp.post.probe.g38_2 {
-            self.fall_back(
-                WarningKind::ProbesAsPrompts,
-                Reason::msg("post-reason-probe-as-prompt"),
-            );
+        // The operator changed the tool since the retract: it must go up
+        // again before it goes across to the plate (#170). No height in work
+        // coordinates is known until the plate has set it, so without the
+        // top of the machine the operator sets Z zero.
+        let no_cycle = if !self.cp.post.probe.g38_2 {
+            Some("post-reason-probe-as-prompt")
+        } else if !self.job.machine.homed {
+            Some("post-reason-probe-not-homed")
+        } else if !self.reaches_top() {
+            Some("post-reason-probe-no-top")
+        } else {
+            None
+        };
+        if let Some(why) = no_cycle {
+            self.fall_back(WarningKind::ProbesAsPrompts, Reason::msg(why));
             self.block("tool_probe");
             return;
         }
-        // The operator changed the tool since the retract: up again, before
-        // the tool goes across to the plate. In work coordinates no height
-        // is known until the plate has set it.
-        if self.reaches_top() {
-            self.safe_retract(Retract::Pause);
-        }
+        self.safe_retract(Retract::Pause);
         let u = self.unit;
         for (k, v) in [
             ("PROBE_X", plate.position[0] * u),

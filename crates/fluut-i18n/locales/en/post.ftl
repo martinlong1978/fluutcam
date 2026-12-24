@@ -125,6 +125,8 @@ post-reason-no-path-control-block = the post has no `path_control` block
 post-reason-no-blend-tolerance = the controller reads no blend tolerance (path_control.tolerance = "none"), so it blends as it is set, not within the { $tolerance } mm asked for
 post-reason-feed-max = the controller's highest feed is { $max } mm/min (feed.max)
 post-reason-probe-as-prompt = the machine has a touch plate, but the post has no probing cycle (probe.g38_2), so the re-probe is a stop that asks for Z zero
+post-reason-probe-not-homed = the machine has a touch plate, but it is not set as homed (Machines window), so the program cannot take the new tool above the clamps on its way to the plate, and the re-probe is a stop that asks for Z zero
+post-reason-probe-no-top = the machine has a touch plate, but the program cannot go to the top of the Z travel (the post has no G53, or the machine does not give its Z travel), so the re-probe is a stop that asks for Z zero
 post-reason-machine-coordinates = G53, G28 and G30 go to the right place only on a homed machine
 post-reason-retract-pause-not-homed = the machine is not set as homed (Machines window), so the retract before the tool change goes to the highest safe Z in work coordinates
 post-reason-retract-setup-not-homed = the machine is not set as homed (Machines window), so the retract before a Setup with another work offset goes to the highest safe Z in work coordinates

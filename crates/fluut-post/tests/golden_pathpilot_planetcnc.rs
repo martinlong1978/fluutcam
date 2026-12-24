@@ -194,7 +194,8 @@ fn pathpilot_changes_tools_in_place_when_asked() {
     let off = "[options.clear_before_tool_change]\nvalue = false";
     let out = run("fluut/pathpilot", off, |_| {}, &[]);
     let t = &out.files[0];
-    assert!(!t.contains("G30") && !t.contains("G53"), "{t}");
+    // Up only after the change, on the way to the toolpath (#170).
+    assert!(!t.contains("G30") && !t.contains("G53 G0 Z0\nT"), "{t}");
     assert!(t.contains("\nT1 M6\nG43 H1\n"), "{t}");
 }
 
@@ -387,6 +388,7 @@ fn planetcnc_names_are_never_commands() {
             "Project: ",
             "Post: ",
             "Layers: ",
+            "Moves in machine coordinates: home ",
             "Post hash:",
             "sha256:",
             "Setup: ",
