@@ -370,7 +370,9 @@ fn dxf(curve: &[Seg]) -> String {
                     e.a[0], e.a[1], e.b[0], e.b[1]
                 )
             }
-            Some((c, _)) => {
+            Some((c, sweep)) => {
+                // An arc of a drawing goes counter-clockwise.
+                let (a, b) = if sweep > 0.0 { (e.a, e.b) } else { (e.b, e.a) };
                 let deg = |p: P| {
                     let v = sub(p, c);
                     libm::atan2(v[1], v[0]).to_degrees().rem_euclid(360.0)
@@ -380,8 +382,8 @@ fn dxf(curve: &[Seg]) -> String {
                     c[0],
                     c[1],
                     len(sub(e.a, c)),
-                    deg(e.a),
-                    deg(e.b)
+                    deg(a),
+                    deg(b)
                 );
             }
         }

@@ -425,6 +425,22 @@ and `direction` is not used; open chains are then cut in selection direction.
     over the edge and mark the part.
   - Grbl has no G41, and its posts refuse the toolpath.
   `max_segment_length` may not cut the straight part into pieces that are too short.
+- **Room for the tool with `control`** (#181, `control.rs`). The path is the edge itself, so nothing
+  of it is lost where the tool does not fit, as an offset would. So the moves as they are posted
+  (after tabs, `output_arcs` and `max_segment_length`) are followed as a control with one move of
+  look-ahead does: each is moved aside by the tool radius, two moves are cut short where they meet
+  in an inside corner, and the tool rolls round an outside corner. It is an error if
+  - an inside arc is not wider than the tool radius + 0.01 mm;
+  - nothing of a move is left between what its two neighbours take;
+  - the tool, on what is left or in a roll, is nearer to any other move of the pass than its radius,
+    by more than half the machining tolerance (a neck).
+
+  The places are sampled closely enough that the tool cannot pass a corner by more than a quarter of
+  the tolerance between two of them (`leads::drop_spacing`). Each pass is checked against itself,
+  not against the other picked chains, as with `computer`; the model check (`cam.model.cut_into`)
+  has the tool at the side. This refuses more than `computer` does: a cut corner or a step smaller
+  than the radius is no trouble for an offset, but it is for a control. The radius that the operator
+  enters is not known, so every such toolpath has a warning that it must not be larger.
 - **Tabs.** `count` places tabs evenly by arc length on each closed chain (and on each open
   chain, from its ends inward). `distance` places one tab every `distance` along each chain.
   `points` stores model-frame points; each snaps to the nearest point of the projected chains.
@@ -450,6 +466,8 @@ All `contour_2d` fields are class **R**.
 | `param.contour_2d.tabs.points.empty` | E | `tabs.mode = "points"` with no points |
 | `cam.contour_2d.tabs.overlap` | W | tabs plus their ramps overlap on a chain; overlapping tabs merge |
 | `cam.linking.lead.compensation` | E | `control` and no lead fits where the path starts or ends (the control moves the tool aside on the lead) |
+| `cam.contour_2d.compensation.fit` | E | `control` and the tool does not fit beside the path at a neck, an inside arc or a short move (#181) |
+| `cam.contour_2d.compensation.radius` | W | `control`: the radius entered at the machine must not be larger than the tool's in the project |
 | `cam.contour_2d.offset_empty` | W | an inside offset vanishes (chain too small for the tool) |
 | `param.contour_2d.side.closure` | E | `inside`/`outside` used with an open chain, or `left`/`right` with a closed chain |
 | `cam.contour_2d.tabs.moved` | W | a `points` tab snapped more than one tool diameter from its stored point (the chain changed; §7, decision 13) |

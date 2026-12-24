@@ -933,3 +933,16 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Set both leads to **none** and **Side offset** to -3 mm. Calculate.
 - **Expected:** In steps 1 and 2 the leads stay inside the rectangle, at least 3 mm from every side, and the toolpath has the warning `cam.linking.lead.changed` or `cam.linking.lead.dropped`. In step 3 the leads are outside the rectangle, as you set them, with no warning. In step 4 there is no lead and no warning.
 - [ ] Pass
+
+### UAT-TP-107 Compensation in the control only where the tool fits
+
+- **Preconditions:** A drawing with three outlines: two rooms of 30 × 30 mm with a neck between them that is 20 mm long and 5 mm wide; the same with a neck 8 mm wide; and a rectangle of 40 × 30 mm whose corners have a radius of 2 mm. A project with it, a block as stock, and one Setup. The post is `fluut/linuxcnc`.
+- **Steps:**
+  1. Add a **2D contour** toolpath with the 6 mm flat tool and pick the first outline. Set the side **inside**, the compensation `control`, both leads to **arc** with a radius and a length of 3.01 mm, and the start point in the middle of a long side of a room. Calculate.
+  2. Pick the outline with the wide neck instead. Calculate.
+  3. Pick the rectangle instead, with the start point in the middle of a side. Calculate.
+  4. Set the side to **outside**. Calculate.
+  5. Set the compensation to `computer`, the side to **inside**, and pick the first outline again. Calculate.
+  6. In a copy of the `block` project, set the compensation of "Cut out" to `control`, its tabs to **off**, its ramp to **plunge** and its leads to **arc** with a radius and a length of 4 mm. Calculate all toolpaths and simulate the Setup.
+- **Expected:** Step 1 gives the error `cam.contour_2d.compensation.fit` and no path; the message gives a place in the neck. Step 3 gives the same error with places at the corners. Steps 2 and 4 give a path, with the warning `cam.contour_2d.compensation.radius`, which names the radius 3 mm. Step 5 gives a path that stays out of the neck, without either message. In step 6 the simulation has the warning `sim.control` on "Cut out", which says that a gouge along the path is expected.
+- [ ] Pass
