@@ -521,6 +521,7 @@ fn the_way_past_a_turn_goes_over_the_fixtures_of_both() {
 
 /// With another work offset no height of the one Setup is known in the
 /// other: the tool goes to the top of the machine's travel, across, down.
+/// So it does where no Setup has fixtures (#195).
 #[test]
 fn another_work_offset_is_reached_from_the_top_of_the_machine() {
     let post = "[{ kind = \"clamp\", min = [20, 10, -5], max = [30, 40, 30] }]";
@@ -555,14 +556,17 @@ fn another_work_offset_is_reached_from_the_top_of_the_machine() {
         "{program}"
     );
     assert!(!program.contains("G53"), "{program}");
-    // Nothing to go over: up only after the tool change. The first two are
-    // the end of the Setup before.
+    // The same with no fixtures (#195): what lies between is not known.
     let (rapids, program) = way(true, "");
-    let at = rapids.iter().position(|l| l == "G55").unwrap();
-    assert!(!rapids[..at].iter().any(|l| l.contains("G53")), "{program}");
     assert_eq!(
-        rapids[at + 1..at + 3],
-        ["G53 G0 Z0", "G0 X15 Y15"],
+        rapids,
+        ["G53 G0 Z0", "G55", "G53 G0 Z0", "G0 X15 Y15", "G0 Z10"],
+        "{program}"
+    );
+    let (rapids, program) = way(false, "");
+    assert_eq!(
+        rapids[..4],
+        ["G0 Z10", "G55", "G0 Z10", "G0 X15 Y15"],
         "{program}"
     );
 }

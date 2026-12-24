@@ -123,6 +123,36 @@ fn a_machine_without_travel_says_nothing() {
     assert!(r.travel().is_empty(), "{:#?}", r.travel());
 }
 
+/// On a machine that is not homed the tool goes to the highest safe Z of the
+/// program before another work offset (#195), so that height must be within
+/// the travel in the Setup before too.
+#[test]
+fn the_rise_before_another_work_offset_counts_for_the_setup_before() {
+    let d = tmp("other-offset");
+    copy_tree(&project_dir("block"), &d);
+    std::fs::create_dir_all(d.join("machines")).unwrap();
+    let m = "format = \"fluut.machine/1\"\nid = \"shop/m\"\nversion = \"1.0\"\nname = \"Shop \
+             router\"\npost = \"fluut/gcode@1\"\n\n[travel]\nz = [-60, 0]\n\n[tool_changer]\n\
+             kind = \"manual\"\nstyle = \"m6_tool_table\"\n";
+    std::fs::write(d.join("machines/m.machine.toml"), m).unwrap();
+    let p = std::fs::read_to_string(d.join("block.fluut"))
+        .unwrap()
+        .replace("fluut/generic-3axis-router@1", "shop/m@1");
+    let toolpath = &p[p.find("  [[setup.toolpath]]").unwrap()..];
+    for (offset, wide) in [("G54", 1), ("G55", 2)] {
+        let second = toolpath.replace("id   = \"t", "id   = \"u");
+        let text = format!(
+            "{p}\n[[setup]]\nid = \"s2\"\nname = \"High\"\nbased_on = \"s1\"\nwork_offset = \
+             \"{offset}\"\nclearance = {{ kind = \"plane\", offset = 70 }}\n\n{second}"
+        );
+        std::fs::write(d.join("block.fluut"), text).unwrap();
+        let r = post(&d, "block.fluut", "fluut/gcode");
+        let found = r.travel();
+        assert!(found.iter().all(|d| d.code == "setup.travel.span"));
+        assert_eq!(found.len(), wide, "{offset}: {found:#?}");
+    }
+}
+
 #[test]
 fn an_ordinary_program_on_an_ordinary_machine_says_nothing() {
     let r = block(
