@@ -93,7 +93,7 @@ fixtures    = []                     # as a three_axis Setup
 - `SetupFrame::new` in `frame.rs` stops with `setup.geometry.empty` when there is no body, and takes the size of the stock from the model. A Sheet needs its own way: the box is the sheet.
 - Heights: `stock_top` is the top of the sheet, `stock_bottom` its underside. `model_top`, `model_bottom` are not offered. Heights are references, so a new thickness moves them.
 - New thickness: all toolpaths of the Setup go out of date. A depth typed from the top stays. If it is now deeper than allowed, the error of 11 appears before calculation.
-- `region.floor_z` is read, inherited and written today, and the code says that toolpaths do not cut below it. No calculation or check uses it, so the limit does nothing. `cut_through` replaces it on a Sheet. #136 should remove `region`, or a separate issue should make it work for the other kinds.
+- `region.floor_z` is not kept by any toolpath, so a Setup with it is the error `setup.region.not_kept` (#210). `cut_through` takes its place on a Sheet. #136 removes `region`, or makes it work for the other kinds.
 - `based_on` works between Sheets. A Sheet cannot be based on another kind, nor another kind on it.
 - Toolpath types that need a model are shown grey with a reason, as `why_not` does now.
 
