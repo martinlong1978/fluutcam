@@ -453,9 +453,9 @@ and `direction` is not used; open chains are then cut in selection direction.
   the holder, shank and flutes and of the machine's travel, and the simulation, have the tool where
   the control moves it: aside on the first move of the lead-in, beside each move after it, cut
   short at inside corners and rolled round outside ones. Heights stay those of the program, and
-  the program keeps the path. After the lead-out the simulation takes the
-  tool straight up and then across, as the program does. The checks take it back to the programmed
-  point at the depth of the lead-out, which is more than the program does. Not known: the radius entered at the machine, and
+  the program keeps the path. After the lead-out the simulation takes the tool straight up and then
+  across, as the program does. The checks take it back to the programmed point at the depth of the
+  lead-out, which is more than the program does. Not known: the radius entered at the machine, and
   controls that go round an outside corner in straight lines, up to 0.42 radii farther out at a
   square one.
 - **Tabs.** `count` places tabs evenly by arc length on each closed chain (and on each open
