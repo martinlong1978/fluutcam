@@ -17,12 +17,14 @@ mod linked;
 pub mod lock;
 pub mod names;
 pub mod ops;
+pub mod prints;
 pub mod reimport;
 pub mod session;
 pub mod settings;
 pub mod sim;
 pub mod store;
 mod times;
+mod unproven;
 pub mod update;
 pub mod user_dir;
 pub mod watch;
@@ -38,6 +40,7 @@ pub use session::{
 };
 pub use sim::{SimNote, SimResult, SimSettings};
 pub use store::{LinkInfo, LoadedSource, ModelStore};
+pub use unproven::UnprovenPicks;
 
 /// Version of the calculation code, part of every result hash (D01 §4).
 pub const ALGORITHM_VERSION: &str = concat!("fluut-cam ", env!("CARGO_PKG_VERSION"), " m3");

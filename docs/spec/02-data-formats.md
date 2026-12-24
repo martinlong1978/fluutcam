@@ -139,6 +139,24 @@ Choosing another machine removes `post` in the same undo step, because a post be
 controller. A project with the key is written as `fluut.project/1.3`; others keep the version
 they had.
 
+**Fingerprints of picks.** `[[pick]]` tables after the Setups hold what each pick by number looked
+like (03 §3.5 item 5):
+
+```toml
+[[pick]]
+of    = "t1"                                   # the toolpath or Setup that holds the pick
+field = "geometry.drive_curves"                # a Setup's: geometry, orientation, stock
+id    = "e-1.5"                                # as in the field
+kind  = "circle"                               # plane, cylinder, line, arc, body, layer, …; unknown
+in    = "g1"                                   # the geometry source
+# name = "…"                                   # of a body, a layer or a named face
+dir   = [0, 0, 1]                              # unit vectors and angles in radians
+at    = [60, 30, 0, 15]                        # places and lengths in mm; the order depends on `kind`
+```
+
+A pick of kind `unknown` fits nothing. An entry whose pick is gone is dropped with the next edit.
+A project with fingerprints is written as `fluut.project/1.4`.
+
 **Tool library references.** `tool_libraries` (optional) lists tool library files outside the project's `tools/` folder, one path each: relative to the project file (written with `/`) or absolute. They load after `tools/` and before `--tools` files; a library with the same id and version as an earlier one replaces it. A missing file is a warning, not an error. URLs and network paths are not accepted. The writer writes `fluut.project/1.1` only when the list is not empty. Design: D06 §7.2.1.
 
 A three-axis Setup uses `orientation = { tool_axis = …, x_axis = … }`, a `block` stock, and any

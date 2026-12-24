@@ -147,7 +147,7 @@ fn picks_store_names_and_round_trip() {
     s.save().unwrap();
     let text = std::fs::read_to_string(d.join("p.fluut")).unwrap();
     assert!(
-        text.starts_with("format  = \"fluut.project/1.2\""),
+        text.starts_with("format  = \"fluut.project/1.4\""),
         "{text}"
     );
     assert!(text.contains("name = \"F2:floor\""), "{text}");

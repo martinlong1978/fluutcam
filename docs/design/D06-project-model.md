@@ -256,7 +256,7 @@ cache yet; bodies are imported on every open.)
 
 `Session::reimport(source)` loads the file again and matches old to new:
 
-- bodies by id, then by a unique STEP name, then by the most faces and edges in common;
+- bodies by id with the same name, then by a unique name, then by the most faces and edges in common;
 - faces and edges by name where both files name them (below), then by persistent id with an
   equal signature, then by signature (kind, parameters and bounds within the modelling
   tolerance), then by a unique surface (or curve) match. The STEP reader gives no AP242
@@ -264,7 +264,7 @@ cache yet; bodies are imported on every open.)
 
 Signatures: plane normal (with face sense) and offset; cylinder and torus axis line and radii;
 cone axis, origin, radius and angle; sphere centre and radius; line and conic curves by their
-axis and size; bounds from the loop edges. Matched ids are rewritten (`RemapIds`) with the new
+axis and size; bounds from the loop edges. Matched ids are rewritten (`MovePicks`) with the new
 hash and body list in one edit group. Selections of unmatched entities stay in the project and
 are reported (`model.reimport.unmatched`).
 
@@ -288,10 +288,28 @@ or a STEP file with `ADVANCED_FACE` names; D03 §6) are matched by name before a
   and the toolpath; posting refuses it with the same error; `Session::last_result` keeps the
   last result for viewing. Picking again clears it.
 
-The update is one edit group: the source (hash, link, bodies), `RemapIds`, and one
+The update is one edit group: the source (hash, link, bodies), `MovePicks`, the new fingerprints (`SetPrints`), and one
 `SetToolpathField` per selection with named picks. The session keeps the bodies of each
 hash it loaded, so undo and redo bring the matching model back. A pick made in the session
 on a named body gets its name in the same undo step (`Session::apply`).
+
+**Fingerprints (#178).** Re-import can compare two models only when the loaded one is the file
+the picks were made on. The rule of S 03 §3.5 item 5 covers the rest:
+
+- `Project::prints` maps `PickKey { owner, field, id }` to `PickPrint { kind, source, name, dir,
+  at }`. The key has the owner and the field, not only the id: two toolpaths can hold `e-1.5`, one
+  picked before the file changed and one after. `edit::apply` drops the entries of picks that are
+  gone.
+- `fluut_core::prints` makes a fingerprint, compares two (`fits`) and finds the entity of one in a
+  source (`Finder`). A curve is its ends, three points between them and its length, in its own
+  direction; a face its bounds, the length and middle of its outline, and the numbers of its
+  surface; a curved region of a mesh also its area and the middle of that.
+- `Session::apply` adds the fingerprints of new picks to the edit (`with_prints`). A copy takes the
+  fingerprint of an unproven pick, so that it stays unproven.
+- Whether a pick is proven is worked out from the project and the loaded bodies each time
+  (`Session::own_unproven_picks`, `unproven_picks`, `setup_unproven_picks`); it is not a stored
+  state, so undo and a file that comes back need nothing more. Nor is it part of a result's hash.
+- `Session::confirm_picks` is `SetPrints` with what is loaded now.
 
 **Change detection and Update (2026-11-20).** `fluut_core::watch` holds the rule of S 02 §2.6.3:
 `Schedule::tick(focused, now)` is due on gaining focus and every `INTERVAL` (2 s) with focus;
@@ -325,7 +343,7 @@ field value as its inline TOML value. The project reader checks them, and the jo
 serde on the model types. The variants are `SetName`, `SetUnits`, `AddGeometry`, `SetGeometry`,
 `RemoveGeometry`, `AddSetup { at }`, `SetSetupField`, `MoveSetup`, `RemoveSetup`,
 `AddToolpath { at }`, `SetToolpathField` (item key or parameter path), `MoveToolpath`,
-`RemoveToolpath`, `DuplicateAs`, `RemapIds` (re-import) and `Group`. Templates are expanded when
+`RemoveToolpath`, `DuplicateAs`, `MovePicks` (re-import), `SetPrints` and `Group`. Templates are expanded when
 applied (`Library::apply_template` returns a `Group`), so replaying a journal needs no library.
 An edit that leaves a `based_on` chain broken is refused. The design sketch:
 
@@ -388,6 +406,8 @@ The project's `post` (#69) is a minor change, `fluut.project/1.3`, written only 
 chosen. The rule for the post in use is `Session::post_in_use` (fluut-core), shared by the window,
 the command line and scripts [S 02 §2.1]; `Edit::SetPost` chooses one, and `Edit::SetMachine` to
 another machine clears it in the same undo entry.
+
+The fingerprints of picks (#178) are a minor change, `fluut.project/1.4`, written when there are any.
 
 ### 7.2.1 Tool library references (2026-11-11)
 

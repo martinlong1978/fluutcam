@@ -99,7 +99,7 @@ The project file keeps the reference, not a copy: a line `tool_libraries = ["../
 
 **Only files.** A reference is a path to a file on your computer or network drive that you can open. Web addresses (`https:`, `file:`) and network paths that start with `\` or `//` are not used (`project.tools.rejected`): opening a project never fetches anything from the network, and the library file is only read as data, never run.
 
-A project that lists libraries is saved as format `fluut.project/1.1`. A project that lists none is saved exactly as before. An older FluutCAM that opens a `1.1` project warns that newer fields will not be saved, because it does not know the list.
+A project that lists libraries is saved as format `fluut.project/1.1` or a later one. An older FluutCAM that opens such a project warns that newer fields will not be saved, because it does not know the list.
 
 ## The Tools window
 
@@ -111,6 +111,7 @@ Click a library to see it, or one of its tools to see its fields.
 
 - **Built-in libraries are read-only.** **Make a copy to edit** puts a copy in the project's `tools/` folder; **Make a copy in the user folder** puts it where every project can use it. A library of the project or the user folder has **Copy to the user folder** or **Copy to the project**. Under the list, **Copy a library to the project…** and **Copy a library to the user folder…** do the same from a menu of every library. A copy gets a new id, `user/<name>-copy`, and the name "Copy of …"; it is selected once it is made.
 - **A tool of a library of the project or the user folder is edited in place.** The form has the name, the tool number, the shape, the sizes that apply to the shape, centre cutting, the holder and the cutting data for each material. Sizes are in millimetres, as in the file. A wrong entry shows its error in red under the field and stops **Save**. **Save** writes the library file, keeping its comments and everything the form does not show, and the project reads the library again at once, so the toolpaths' Tool lists and checks use the new values. The tool's id does not change, so toolpaths that use it keep it. Saving is not a change to the project, and the project's Undo does not undo it.
+- **Save never writes old values back.** If the tool has changed in its file since you opened it here, for example in a text editor or in another window, **Save** writes nothing and says so. Click **Load the new values** to see what the file has now, and make your changes again.
 - **Add tool** (shown when a library is selected) adds a 6 mm flat end mill called "New tool" to a library of the project or the user folder, and selects it. **Delete tool** asks first, then removes the tool from the file.
 - **Undo change** and **Redo change**, or **Ctrl+Z** and **Ctrl+Y** while the window is open, step through the changes in the form. Typing in one field is one step.
 - **Close** (or the cross) asks **Discard changes** or **Keep editing** if the tool has changes that are not saved. The same question comes when you click another tool.

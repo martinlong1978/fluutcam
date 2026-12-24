@@ -241,6 +241,28 @@ STEP files change during design iteration. On re-import:
    shows its own state in the browser (08 §8.6), and the inspector offers to pick it again.
    `fluut model update` exits 0 when every pick resolved, 1 when one is missing, 2 on an error.
 
+5. **Fingerprints.** The project stores a fingerprint of every pick by number: its kind, place and
+   size, in one list for all pick fields (02 §2.1). It is made when the pick is made or changed,
+   and missing ones are added when the project is saved, if the loaded file is the one the
+   project remembers.
+   - When a project opens on a file that has changed, a pick whose fingerprint fits the entity with
+     its number is **proven**. Else the one entity that fits, in its body or else in the whole
+     file, takes the pick, as one undoable edit with a message (`model.pick.moved`). Else the pick
+     is **unproven**.
+   - A pick without a fingerprint is proven only while the file is the one the project remembers.
+   - Re-import compares with the old model only when that is the file the picks were made on.
+     Otherwise it uses the fingerprints. It MUST NOT report a pick as found that it cannot prove.
+     A pick not found stays unproven after the re-import.
+   - Calculation, simulation and posting MUST refuse a toolpath with an unproven pick, of its own
+     or in its Setup (bodies, orientation, body stock, inherited ones included), and name the
+     toolpath or the Setup (`model.pick.unproven`).
+   - The user picks again, or confirms the picks of one toolpath or Setup as they are. That is
+     one command and one undo step.
+   - A copy of an unproven pick is unproven.
+   - Places and lengths fit within 0.005 mm and directions within 0.0001 rad. An open curve that
+     runs the other way does not fit: it has its left and right side exchanged. A solid is known
+     by its name and bounds, a layer of a drawing by its name, a body of a linked model by its id.
+
 ## 3.6 Scriptable object model
 
 Defined in [09 §9.4](09-scripting.md): `Project`, `Model`, `Body`,

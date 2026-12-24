@@ -9,9 +9,11 @@ use crate::frame::SetupFrame;
 use crate::graph::{Graph, NodeId};
 use crate::lock::{LockError, ProjectLock};
 use crate::names::Outcome as PickOutcome;
-use crate::reimport::{ReimportReport, Unmatched, belongs, match_bodies, references};
+use crate::prints::{Finder, print_of, turned_round};
+use crate::reimport::{MatchedBy, Matching, ReimportReport, Unmatched, match_bodies, references};
 use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
+use crate::unproven::CHANGED;
 use fluut_cam::control::{Back, Moved};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
@@ -21,6 +23,7 @@ use fluut_model::edit::{Edit, EditError};
 use fluut_model::journal::{Journal, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, ZProbe};
+use fluut_model::picks::{PickKey, PickMove, PickPrint, picks};
 use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, read};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
@@ -34,7 +37,7 @@ use fluut_post::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 mod program;
 mod table;
@@ -58,8 +61,9 @@ pub enum JobState {
     Failed,
     /// Disabled toolpath.
     Skipped,
-    /// A named pick is no longer in the model (spec 03 §3.5 item 4): the
-    /// toolpath is refused until it is picked again.
+    /// A named pick is no longer in the model (spec 03 §3.5 item 4), or a
+    /// pick may mean something else since the file changed (item 5): the
+    /// toolpath is refused until it is picked again or confirmed.
     Broken,
     /// Stopped by its monitor; the toolpaths after it are not reported.
     Cancelled,
@@ -230,7 +234,13 @@ pub struct Session {
     /// Model versions replaced by re-imports, `(source id, version)`, for
     /// undo and redo.
     pub(crate) history: Vec<(String, LoadedSource)>,
+    /// Fingerprints of the loaded faces, edges and bodies that are picked,
+    /// by file hash, unit and id ([`Session::print_now`]).
+    pub(crate) print_memo: Mutex<PrintMemo>,
 }
+
+/// See [`Session::print_memo`].
+pub(crate) type PrintMemo = BTreeMap<(String, Option<String>, String), Option<PickPrint>>;
 
 impl Session {
     pub fn new(project: Project, dir: PathBuf, store: ModelStore, library: Library) -> Session {
@@ -260,6 +270,7 @@ impl Session {
             index: Index::new(),
             places: BTreeMap::new(),
             history: Vec::new(),
+            print_memo: Mutex::default(),
         }
     }
 
@@ -332,6 +343,7 @@ impl Session {
         s.extra_tool_files = opts.tool_files.clone();
         s.user_dir = opts.user_dir.clone();
         s.path = Some(path.to_owned());
+        s.add_missing_prints();
         s.lock = lock;
         s.read_only = opts.read_only;
         s.locking = opts.lock || opts.read_only;
@@ -376,7 +388,9 @@ impl Session {
         if !unknown.is_empty() {
             return Err(unknown);
         }
+        warnings.extend(s.follow_changed_files());
         s.warnings = warnings;
+        s.name_changed_files();
         Ok(s)
     }
 
@@ -661,7 +675,8 @@ impl Session {
 
     /// What is not sure about the model of Setup `r`, to be said at the Setup
     /// too: the import may be long ago. Now that is a size in a file without a
-    /// unit (#191).
+    /// unit (#191), and picks that may mean something else since the file
+    /// changed (#178), which are errors.
     pub fn setup_notes(&self, r: &ResolvedSetup) -> Vec<Diagnostic> {
         let stock = match r.stock.as_ref().or(r.carried_stock.as_ref()) {
             Some(StockSpec::Body { body }) => Some(body),
@@ -674,17 +689,20 @@ impl Session {
         let ids: Vec<String> = (self.store.sources())
             .flat_map(|(_, s)| s.no_unit.iter().filter(|id| used(id)).cloned())
             .collect();
+        let unproven = self.setup_unproven_picks(&r.id);
+        let mut out: Vec<Diagnostic> = unproven.iter().map(|u| u.diagnostic(None)).collect();
         if ids.is_empty() {
-            return Vec::new();
+            return out;
         }
-        vec![Diagnostic::warning(
+        out.push(Diagnostic::warning(
             "setup.geometry.unit_assumed",
             format!(
                 "the file of {} names no unit of length, so millimetres are taken: compare the \
                  size with your design",
                 crate::store::body_list(&ids)
             ),
-        )]
+        ));
+        out
     }
 
     /// The lock Save as needs for `path`: none when the session does not
@@ -761,11 +779,12 @@ impl Session {
         self.check_machines(&edit)?;
         self.check_post(&edit)?;
         let edit = self.with_pick_names(edit);
+        let edit = self.with_prints(edit);
         self.apply_as_is(edit)
     }
 
     /// [`Session::apply`] without naming picks.
-    fn apply_as_is(&mut self, edit: Edit) -> Result<Outcome, EditError> {
+    pub(crate) fn apply_as_is(&mut self, edit: Edit) -> Result<Outcome, EditError> {
         self.sync_doc();
         let before = self.toolpath_ids();
         let out = self.doc.apply(edit)?;
@@ -781,6 +800,7 @@ impl Session {
             self.write_index(&self.index);
         }
         self.keep_last();
+        self.name_changed_files();
         Ok(out)
     }
 
@@ -901,6 +921,7 @@ impl Session {
         self.sync_store();
         self.sync_tool_libraries();
         self.keep_last();
+        self.name_changed_files();
         Some(out)
     }
 
@@ -912,6 +933,7 @@ impl Session {
         self.sync_store();
         self.sync_tool_libraries();
         self.keep_last();
+        self.name_changed_files();
         Some(out)
     }
 
@@ -949,6 +971,11 @@ impl Session {
         }
     }
 
+    /// A new history from `p`; only before the journal starts.
+    pub(crate) fn doc_restart(&mut self, p: Project) {
+        self.doc = Document::new(p);
+    }
+
     fn doc_journal_take(&mut self) -> Option<Journal> {
         let doc = std::mem::replace(&mut self.doc, Document::new(Project::new("", "")));
         doc.into_journal()
@@ -981,7 +1008,7 @@ impl Session {
                 ),
             ));
         }
-        let saved = fluut_model::persist::save(&path, &self.project).map_err(|e| {
+        let saved = fluut_model::persist::save(&path, &self.project_for_file()).map_err(|e| {
             Diagnostic::error("model.project.save", format!("{}: {e}", path.display()))
         })?;
         self.saved = self.project.clone();
@@ -1051,12 +1078,79 @@ impl Session {
         let Some(new) = fresh.source(id).cloned() else {
             return Err(diagnostics);
         };
-        let matching = match_bodies(&old, &new.bodies);
-        let (picks, pick_edits, by_name) = self.named_picks(&old, &new.bodies, &matching);
+        // Every pick of this source, and what it is in the new file. The old
+        // model tells it for a pick that was right in it; else, and when the
+        // file had changed before it was loaded, only the fingerprint does.
+        let known = self.is_known_file(id);
+        let same_file = known && old_src.as_ref().is_some_and(|s| s.hash == new.hash);
+        let mut matching = if known {
+            match_bodies(&old, &new.bodies)
+        } else {
+            Matching::default()
+        };
+        let finder = Finder::new(&new.bodies);
+        let print_in_new = |n: &str| {
+            print_of(&new.bodies, n).map(|p| PickPrint {
+                source: Some(id.to_owned()),
+                ..p
+            })
+        };
+        let mut to: BTreeMap<PickKey, Option<String>> = BTreeMap::new();
+        let mut prints: BTreeMap<PickKey, PickPrint> = BTreeMap::new();
+        for k in picks(&self.project) {
+            if self.source_of(&k) != Some(id) {
+                continue;
+            }
+            let was = (known && !self.is_doubtful(&k))
+                .then(|| print_of(&old, &k.id))
+                .flatten();
+            let turned = |n: &str| {
+                let edge = n.starts_with("e-") || k.field == "orientation";
+                let now = print_of(&new.bodies, n);
+                let pair = was.as_ref().zip(now.as_ref());
+                edge && pair.is_some_and(|(a, b)| turned_round(a, b))
+            };
+            let stored = self.project.prints.get(&k);
+            let found = if same_file && !self.is_doubtful(&k) {
+                Some(k.id.clone())
+            } else if was.is_some()
+                && let Some(n) = matching.new_id(&k.id)
+            {
+                Some(n.to_owned()).filter(|n| !turned(n))
+            } else {
+                let by = was.as_ref().or(stored);
+                by.and_then(|p| finder.find(&k.id, p))
+            };
+            let print = match &found {
+                Some(n) => print_in_new(n),
+                // As it was: it fits nothing at this number.
+                None => Some(PickPrint {
+                    source: Some(id.to_owned()),
+                    ..(stored.cloned().or(was)).unwrap_or_else(PickPrint::unknown)
+                }),
+            };
+            if let Some(n) = &found {
+                let by = (n.clone(), MatchedBy::Print);
+                matching.ids.entry(k.id.clone()).or_insert(by);
+            }
+            if let Some(p) = print {
+                prints.insert(k.clone(), p);
+            }
+            to.insert(k, found);
+        }
+        let known_old: &[SetupBody] = if known { &old } else { &[] };
+        let (picks, pick_edits, by_name) = self.named_picks(known_old, &new.bodies, &matching, &to);
+        let lost: Vec<&PickKey> = (to.iter())
+            .filter(|(k, n)| n.is_none() && !by_name.contains(k))
+            .map(|(k, _)| k)
+            .collect();
+        // In project order.
         let unmatched: Vec<Unmatched> = references(&self.project)
             .into_iter()
-            .filter(|r| belongs(&r.id, &old) && matching.new_id(&r.id).is_none())
-            .filter(|r| !by_name.contains(&(r.owner.clone(), r.field.clone(), r.id.clone())))
+            .filter(|r| {
+                let same = |k: &PickKey| (&k.owner, &k.field, &k.id) == (&r.owner, &r.field, &r.id);
+                lost.iter().any(|k| same(k))
+            })
             .collect();
         for p in &picks {
             let tp_name = self
@@ -1069,7 +1163,8 @@ impl Session {
             let d = Diagnostic::warning(
                 "model.reimport.unmatched",
                 format!(
-                    "`{}` ({} of `{}`) is not in the new {}; the selection is kept",
+                    "`{}` ({} of `{}`) cannot be found in the new {}; the selection is kept, and \
+                     nothing is calculated with it until you pick again",
                     u.id, u.field, u.owner, g.path
                 ),
             )
@@ -1108,14 +1203,45 @@ impl Session {
                 }
             })
             .collect();
-        let mut edits = vec![
-            Edit::set_geometry(&ng),
-            Edit::RemapIds {
-                map: matching.renames(),
-            },
-        ];
-        // After the remap: these set the final picks of their fields.
+        let moves: Vec<PickMove> = (to.iter())
+            .filter_map(|(k, n)| Some((k, n.as_ref()?)))
+            .filter(|(k, n)| **n != k.id && !by_name.contains(*k))
+            .map(|(k, n)| PickMove {
+                pick: k.clone(),
+                to: n.clone(),
+            })
+            .collect();
+        // The fingerprints of the picks as they are now. One found by name
+        // may be several faces now.
+        let mut after: BTreeMap<PickKey, PickPrint> = BTreeMap::new();
+        for (mut k, p) in prints {
+            if by_name.contains(&k) {
+                continue;
+            }
+            if let Some(Some(n)) = to.get(&k) {
+                k.id = n.clone();
+            }
+            after.insert(k, p);
+        }
+        for p in picks.iter().filter(|p| p.outcome != PickOutcome::Missing) {
+            for n in &p.ids {
+                let k = PickKey {
+                    owner: p.owner.clone(),
+                    field: p.field.clone(),
+                    id: n.clone(),
+                };
+                after.extend(print_in_new(n).map(|x| (k, x)));
+            }
+        }
+        let mut edits = vec![Edit::set_geometry(&ng)];
+        if !moves.is_empty() {
+            edits.push(Edit::MovePicks(moves));
+        }
+        // After the moves: these set the final picks of their fields.
         edits.extend(pick_edits);
+        if !after.is_empty() {
+            edits.push(Edit::SetPrints(after.into_iter().collect()));
+        }
         let edit = Edit::Group {
             label: format!("Re-import {}", g.path),
             edits,
@@ -1131,6 +1257,9 @@ impl Session {
             self.keep_version(id, o);
         }
         self.store.insert(id, new);
+        let head = format!("geometry `{id}`:");
+        self.warnings
+            .retain(|d| !(d.code == CHANGED && d.message.starts_with(&head)));
         for p in picks.iter().filter(|p| p.outcome == PickOutcome::Missing) {
             if let Some(at) = p.at {
                 self.places.insert(p.id.clone(), at);
@@ -1351,6 +1480,9 @@ impl Session {
     /// The Setup's simulation, if its inputs have not changed since.
     pub fn simulation(&self, setup: &str, settings: &SimSettings) -> Option<Arc<SimResult>> {
         let (key, r) = self.sims.get(setup)?;
+        if !self.simulated_unproven_picks(setup).is_empty() {
+            return None;
+        }
         (self.sim_key(setup, settings).as_ref() == Some(key)).then(|| r.clone())
     }
 
@@ -1378,6 +1510,10 @@ impl Session {
                 )
             })?
             .clone();
+        let unproven = self.simulated_unproven_picks(setup);
+        if !unproven.is_empty() {
+            return Err(unproven.iter().map(|u| u.diagnostic(None)).collect());
+        }
         let rs = fluut_model::setup::resolve_setup(&self.project, setup).map_err(|d| vec![d])?;
         let machine = self.project_machine().map_err(|d| vec![d])?;
         let rotary = rs.kind == SetupKind::Rotary;
@@ -1769,6 +1905,14 @@ impl Session {
                 if !broken.is_empty() {
                     let d = broken.iter().map(|b| b.diagnostic(&t.name)).collect();
                     reports.push(report(JobState::Broken, d, None));
+                    continue;
+                }
+                // A pick that may be something else since the model file
+                // changed (#178), here or in the Setup.
+                let unproven = self.unproven_picks(&t.id);
+                if !unproven.is_empty() {
+                    let d = unproven.iter().map(|u| u.diagnostic(Some(&t.id)));
+                    reports.push(report(JobState::Broken, d.collect(), None));
                     continue;
                 }
                 let hash = graph

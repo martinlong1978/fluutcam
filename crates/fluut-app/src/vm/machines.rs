@@ -26,7 +26,7 @@ use crate::posts::PostChoice;
 use crate::text::{data, tr, tr_args};
 use crate::vm::entry::{EntryUnit, evaluate};
 use fluut_model::FieldKind;
-use fluut_model::defs::{DefRef, MemStore, Version, VersionReq};
+use fluut_model::defs::{Def, DefRef, MemStore, Version, VersionReq};
 use fluut_model::library::{Entry, LayerKind};
 use fluut_model::machine::{
     ChangerKind, Direction, Machine, OptionOverride, RotaryAxis, ToolChangeStyle, TouchPlate,
@@ -965,9 +965,34 @@ pub enum SaveError {
     ReadOnly,
     /// Fields are wrong; their errors show under them.
     Invalid(Errors),
+    /// The file, or the machine it extends, is not what was opened (#154).
+    Changed,
     /// The file could not be read, written or read back (text for the
     /// user).
     Failed(String),
+}
+
+/// `defs` as their files are now: the library can be behind them (#154). A
+/// file that cannot be read keeps what the library has.
+fn from_disk(defs: &[Entry]) -> Vec<Entry> {
+    let mut v = defs.to_vec();
+    for e in v.iter_mut().filter(|e| e.layer != LayerKind::BuiltIn) {
+        let text = std::fs::read_to_string(&e.source).ok();
+        if let Some(def) = text.and_then(|t| machine_file::check(&t).ok()) {
+            e.def = Arc::new(def);
+        }
+    }
+    v
+}
+
+/// The reference and the values of the machine that `e` extends.
+fn parent_of(defs: &[Entry], e: &Entry) -> (Option<String>, Option<MachineSpec>) {
+    let extends = e.def.table.get("extends").and_then(|v| v.as_str());
+    let parent = extends
+        .and_then(|r| DefRef::parse(r).ok())
+        .and_then(|r| Machine::resolve(&store_upto(defs, e.layer), &r).ok())
+        .map(|p| MachineSpec::from_fields(&p.id, &p.fields));
+    (extends.map(str::to_owned), parent)
 }
 
 impl SaveError {
@@ -975,6 +1000,7 @@ impl SaveError {
         match self {
             SaveError::ReadOnly => tr("machines-read-only"),
             SaveError::Invalid(_) => tr("machines-save-invalid"),
+            SaveError::Changed => tr("machines-save-changed"),
             SaveError::Failed(why) => tr_args("machines-save-failed", &[("reason", why)]),
         }
     }
@@ -1008,6 +1034,11 @@ pub struct MachineEditor {
     /// a field whose text is still the one it was filled with keeps its
     /// value from here, not the rounded one its text says (#114).
     base: MachineSpec,
+    /// The file as it was opened, or saved here last.
+    def: Arc<Def>,
+    /// The last save found that the file has changed: the window offers to
+    /// load the new values.
+    pub changed: bool,
     undo: Vec<MachineForm>,
     redo: Vec<MachineForm>,
     /// The text field the last change was typed in.
@@ -1026,17 +1057,7 @@ impl MachineEditor {
         let e = defs.iter().find(|e| e.source == row.key)?;
         let s = store_upto(defs, e.layer);
         let m = Machine::resolve(&s, &exact(&e.def.id, e.def.version)).ok()?;
-        let extends = e
-            .def
-            .table
-            .get("extends")
-            .and_then(|v| v.as_str())
-            .map(str::to_owned);
-        let parent = extends
-            .as_deref()
-            .and_then(|r| DefRef::parse(r).ok())
-            .and_then(|r| Machine::resolve(&s, &r).ok())
-            .map(|p| MachineSpec::from_fields(&p.id, &p.fields));
+        let (extends, parent) = parent_of(defs, e);
         let base = MachineSpec::from_fields(&m.id, &m.fields);
         let form = MachineForm::of(&base, unit);
         let declared = form.post_in(posts).map(|p| &p.options);
@@ -1059,11 +1080,29 @@ impl MachineEditor {
             foreign,
             saved: form.clone(),
             base,
+            def: e.def.clone(),
+            changed: false,
             form,
             undo: Vec::new(),
             redo: Vec::new(),
             typing: None,
         })
+    }
+
+    /// Shows the machine as its file has it now, without the changes made
+    /// here.
+    pub fn reload(
+        &mut self,
+        row: &MachineRow,
+        defs: &[Entry],
+        posts: &[PostChoice],
+    ) -> Result<(), SaveError> {
+        let file = self.file.as_ref().ok_or(SaveError::ReadOnly)?;
+        let text = std::fs::read_to_string(file).map_err(|e| SaveError::Failed(e.to_string()))?;
+        machine_file::check(&text).map_err(SaveError::Failed)?;
+        *self = MachineEditor::open(row, &from_disk(defs), posts, self.unit)
+            .ok_or_else(|| SaveError::Failed(tr("machines-gone")))?;
+        Ok(())
     }
 
     pub fn read_only(&self) -> bool {
@@ -1183,6 +1222,13 @@ impl MachineEditor {
         let spec = self.spec(taken, posts).map_err(SaveError::Invalid)?;
         let fail = |e: &dyn std::fmt::Display| SaveError::Failed(e.to_string());
         let text = std::fs::read_to_string(&file).map_err(|e| fail(&e))?;
+        let now = machine_file::check(&text).map_err(|e| fail(&e))?;
+        let defs = &from_disk(defs);
+        let e = defs.iter().find(|e| e.source == self.key);
+        self.changed = now != *self.def || e.is_some_and(|e| parent_of(defs, e).1 != self.parent);
+        if self.changed {
+            return Err(SaveError::Changed);
+        }
         let new = machine_file::write(&text, &spec, self.parent.as_ref()).map_err(|e| fail(&e))?;
         // The library must read what is written.
         let def = machine_file::check(&new).map_err(|e| fail(&e))?;
@@ -1193,7 +1239,8 @@ impl MachineEditor {
             s.insert_arc(e.def.clone());
         }
         let r = exact(&def.id, def.version);
-        s.insert_arc(Arc::new(def));
+        let def = Arc::new(def);
+        s.insert_arc(def.clone());
         Machine::resolve(&s, &r).map_err(|e| fail(&e))?;
         write_atomic(&file, &new).map_err(|e| fail(&e))?;
         // The options the new post does not have are no longer in the file.
@@ -1202,6 +1249,7 @@ impl MachineEditor {
         }
         self.saved = self.form.clone();
         self.base = spec;
+        self.def = def;
         self.typing = None;
         Ok(file)
     }

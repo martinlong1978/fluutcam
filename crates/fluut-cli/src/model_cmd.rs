@@ -118,7 +118,7 @@ fn update(s: &mut Session, a: &UpdateArgs) -> ExitCode {
                 for d in r.other_diagnostics() {
                     eprintln!("{}", d.named(&s.project));
                 }
-                missing |= !r.broken().is_empty();
+                missing |= !r.broken().is_empty() || !r.unmatched.is_empty();
             }
             Err(d) => {
                 print(&d);

@@ -91,7 +91,7 @@ impl ModelStore {
     }
 
     /// Every body of every source, by source id.
-    pub fn bodies(&self) -> impl Iterator<Item = &SetupBody> {
+    pub fn bodies(&self) -> impl Iterator<Item = &SetupBody> + Clone {
         self.sources.values().flat_map(|s| s.bodies.iter())
     }
 

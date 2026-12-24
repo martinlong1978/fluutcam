@@ -369,5 +369,36 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   1. In CAD, make the pocket longer and keep its depth. Export over the copy of `fillet.stl` in the project folder. Click **Re-import**.
   2. Change the radius of the rounded edge, export again, and click **Re-import**. Click **Calculate all**.
   3. Save, close the project and open it again.
-- **Expected:** Step 1 keeps both picks, and the pocket toolpath now clears the longer pocket. Step 2 reports one selection that was not found; the **Parallel** toolpath reports `param.geometry.selection.missing` and cuts nothing until you pick the edge again. Step 3 shows the same message: the pick never moves to another face.
+- **Expected:** Step 1 keeps both picks, and the pocket toolpath now clears the longer pocket. Step 2 reports one selection that was not found; the **Parallel** toolpath reports `model.pick.unproven` and cuts nothing until you pick the edge again. Step 3 shows the same message: the pick never moves to another face.
+- [ ] Pass
+
+### UAT-IMP-39 A curve in front, while the project is closed
+
+- **Preconditions:** A DXF drawing with a frame, a small circle and a large circle, imported into a new project with a 3-axis Setup. A **2D contour** picks the large circle and is calculated. The project is saved and closed. A copy of the drawing is kept.
+- **Steps:**
+  1. Open the project without changing the drawing.
+  2. Close the project. In CAD, add a circle and put it before the others in the file (in most programs: send it to the back), and save over the drawing in the project folder. Open the project.
+  3. Click **Calculate all**, then **Re-import**.
+- **Expected:** Step 1 gives no message. In step 2 the messages say that the file changed (`model.geometry.changed`) and that the pick of the contour moved (`model.pick.moved`); the large circle is still the one that is lit up. In step 3 the toolpath goes round the large circle, and Re-import says "0 selections not found". If your CAD program writes the new circle last, there is no `model.pick.moved`, and the rest is the same.
+- [ ] Pass
+
+### UAT-IMP-40 A picked curve that changed, and Confirm picks
+
+- **Preconditions:** The project of UAT-IMP-39, saved and closed.
+- **Steps:**
+  1. In CAD, move the large circle by 2 mm and save over the drawing. Open the project. Click **Calculate all**, then **Post** the program.
+  2. Click **Re-import**. Click **Calculate all**.
+  3. Select the contour. Look at the picked curve in the viewport. Find **Confirm picks** in the ribbon (Model stage), on the toolpath's right-click menu and in the inspector. Click one of them. Click **Calculate all**.
+  4. Click **Undo**. Take the pick out, and pick the large circle again. Click **Calculate all**.
+- **Expected:** In step 1 the contour is marked as broken with `model.pick.unproven`, the message names it, and no program is written. Step 2 reports one selection that was not found, and the contour stays broken. In step 3 the three places have the same command; after the click the contour calculates. In step 4 Undo makes it broken again, and picking again repairs it.
+- [ ] Pass
+
+### UAT-IMP-41 A Setup whose orientation face is gone
+
+- **Preconditions:** A STEP block imported into a new project. The Setup takes its **Tool axis** from the top face. It has a toolpath, which is calculated. The project is saved and closed.
+- **Steps:**
+  1. In CAD, make the block 2 mm higher. Export over the file in the project folder. Open the project.
+  2. Click **Calculate all** and try to simulate the Setup.
+  3. Select the Setup, look at its orientation, and click **Confirm picks**. Click **Calculate all**.
+- **Expected:** In steps 1 and 2 the message `model.pick.unproven` names the Setup, and nothing in it is calculated or simulated. After step 3 the Setup has no such message. A toolpath that picks the top face itself is still stopped, until you confirm or pick that too.
 - [ ] Pass
