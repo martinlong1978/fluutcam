@@ -830,7 +830,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Choose `fluut/grbl`. Look at the list, the title bar and the tooltip of **Undo**.
   3. Save, close the project and open it again. Look at the list, and open `block.fluut` in a text editor.
   4. Choose the first entry of the list, save, and look at the file again.
-- **Expected:** Step 1: the list shows `fluut/gcode (the machine's)`, and the tooltip says that the program is written for the machine's post. Step 2: the list shows `fluut/grbl`, the project has unsaved changes and **Undo** names "Choose post". Step 3: the list still shows `fluut/grbl`; the file has `post = "fluut/grbl@1"` after `machine` and the format `fluut.project/1.3`. Step 4: the list shows the machine's post, and the file has no `post` line and its old format.
+- **Expected:** Step 1: the list shows `fluut/gcode (the machine's)`, and the tooltip says that the program is written for the machine's post. Step 2: the list shows `fluut/grbl`, the project has unsaved changes and **Undo** names "Choose post". Step 3: the list still shows `fluut/grbl`; the file has `post = "fluut/grbl@1"` after `machine` and the format `fluut.project/1.3`, or `1.4` when a toolpath picks something on the model. Step 4: the list shows the machine's post, and the file has no `post` line and its old format.
 - [ ] Pass
 
 ### UAT-PST-54 Another machine brings its own post

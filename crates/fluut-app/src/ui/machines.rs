@@ -907,6 +907,7 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
     let mut picked = None;
     let mut copy_row: Option<(usize, Destination)> = None;
     let mut save = false;
+    let mut reload = false;
     let mut close = false;
     egui::Window::new(tr("machines-title"))
         .id(egui::Id::new("machines_window"))
@@ -999,6 +1000,11 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 let colour = if *err { brand::RED } else { brand::GREEN };
                 ui.label(RichText::new(text).color(c(colour)));
             }
+            if w.editor.as_ref().is_some_and(|e| e.changed)
+                && ui.button(tr("machines-load-new")).clicked()
+            {
+                reload = true;
+            }
         });
     if let Some(k) = picked {
         state.machines.select(&k);
@@ -1020,6 +1026,16 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 Err(SaveError::Invalid(_)) => (true, SaveError::Invalid(Errors::new()).text()),
                 Err(err) => (true, err.text()),
             });
+        }
+    }
+    if reload {
+        let w = &mut state.machines;
+        if let Some(e) = w.editor.as_mut()
+            && let Some(row) = rows.iter().find(|r| r.key == e.key)
+        {
+            let done = e.reload(row, defs, &snap.posts);
+            w.note = done.err().map(|err| (true, err.text()));
+            jobs.edit(Edit::ReloadDefinitions);
         }
     }
     if let Some((i, to)) = copy_row

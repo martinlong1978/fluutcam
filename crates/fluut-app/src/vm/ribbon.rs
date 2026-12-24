@@ -197,6 +197,9 @@ pub enum Command {
     EditMachine,
     /// Update the linked models from their files.
     UpdateLinked,
+    /// Say that the picks of the selected Setup or toolpath are right as
+    /// they are, after the model file changed (#178).
+    ConfirmPicks,
     /// The menu of the toolpath types the current Setup can hold: what a
     /// context menu offers instead of the galleries.
     AddToolpathMenu,
@@ -324,6 +327,7 @@ impl Command {
             Command::Delete,
             Command::EditMachine,
             Command::UpdateLinked,
+            Command::ConfirmPicks,
             Command::AddToolpathMenu,
             Command::ToggleBody,
             Command::IsolateBody,
@@ -370,6 +374,7 @@ impl Command {
             | Command::Duplicate
             | Command::MoveUp
             | Command::MoveDown
+            | Command::ConfirmPicks
             | Command::Delete => &[T::Setup, T::Toolpath],
             Command::ToggleEnabled => &[T::Toolpath],
             Command::AddToolpath(_) | Command::AddToolpathMenu => {
@@ -483,6 +488,7 @@ impl Command {
             Command::Delete => "selection.delete",
             Command::EditMachine => "setup.edit_machine",
             Command::UpdateLinked => "model.update_linked",
+            Command::ConfirmPicks => "selection.confirm_picks",
             Command::AddToolpathMenu => "toolpath.add_menu",
             Command::ToggleBody => "model.toggle_body",
             Command::IsolateBody => "model.isolate_body",
@@ -552,6 +558,7 @@ impl Command {
             Command::Delete => "ribbon-delete",
             Command::EditMachine => "ribbon-edit-machine",
             Command::UpdateLinked => "ribbon-update-linked",
+            Command::ConfirmPicks => "ribbon-confirm-picks",
             Command::AddToolpathMenu => "ribbon-add-toolpath",
             Command::ToggleBody => "ribbon-hide-body",
             Command::IsolateBody => "ribbon-isolate-body",
@@ -642,6 +649,7 @@ impl Command {
             Command::Delete => "delete",
             Command::EditMachine => "edit-machine",
             Command::UpdateLinked => "reload-model",
+            Command::ConfirmPicks => "confirm-picks",
             Command::AddToolpathMenu => "add-toolpath",
             Command::ToggleBody => "eye",
             Command::IsolateBody => "isolate",
@@ -694,6 +702,7 @@ impl Command {
             Command::Save
                 | Command::SaveAs
                 | Command::Reimport
+                | Command::ConfirmPicks
                 | Command::Undo
                 | Command::Redo
                 | Command::History
@@ -872,6 +881,8 @@ pub struct RibbonVm {
     can_delete: bool,
     /// The project links models that Update can read again.
     has_links: bool,
+    /// The unproven picks of the selected Setup or toolpath (#178).
+    pub unproven: Vec<fluut_core::UnprovenPicks>,
     busy: bool,
     open: bool,
     has_geometry: bool,
@@ -998,6 +1009,7 @@ impl RibbonVm {
             can_move_down: false,
             can_delete: false,
             has_links: false,
+            unproven: Vec::new(),
             busy: jobs.is_busy(),
             open: jobs.snapshot.is_some(),
             has_geometry: false,
@@ -1029,6 +1041,9 @@ impl RibbonVm {
                 .map(|r| r.kind);
             vm.selected_toolpaths = selected_toolpaths(s, cx.selection);
             vm.has_links = !s.links.is_empty();
+            if let Selection::Setup(id) | Selection::Toolpath(id) = cx.selection {
+                vm.unproven = s.unproven.get(id).cloned().unwrap_or_default();
+            }
             vm.place = tree::position(s, cx.selection);
             let hidden = &cx.display.hidden;
             let all = bodies::all(s);
@@ -1084,7 +1099,12 @@ impl RibbonVm {
                 ),
                 (
                     GroupId::Import,
-                    vec![C::ImportModel, C::Reimport, C::UpdateLinked],
+                    vec![
+                        C::ImportModel,
+                        C::Reimport,
+                        C::ConfirmPicks,
+                        C::UpdateLinked,
+                    ],
                 ),
                 (
                     GroupId::Visibility,
@@ -1314,6 +1334,9 @@ impl RibbonVm {
             Command::MoveUp | Command::MoveDown if !self.busy => Some("why-move-based-on"),
             Command::Delete if !self.can_delete => Some("why-delete-based-on"),
             Command::UpdateLinked if !self.has_links => Some("why-no-links"),
+            Command::ConfirmPicks if !row => Some("why-no-row"),
+            Command::ConfirmPicks if self.unproven.is_empty() => Some("why-no-unproven"),
+            Command::ConfirmPicks if !self.can_confirm() => Some("why-picks-gone"),
             Command::Reimport if !self.has_geometry => Some("why-no-model"),
             Command::RemoveToolLibrary => Some("why-no-library"),
             Command::Detach if self.based_on.is_none() => Some("why-not-based-on"),
@@ -1497,6 +1520,7 @@ impl RibbonVm {
                 C::MoveUp,
                 C::MoveDown,
                 C::Detach,
+                C::ConfirmPicks,
                 C::Delete,
             ],
             Target::Toolpath => &[
@@ -1509,6 +1533,7 @@ impl RibbonVm {
                 C::Rename,
                 C::MoveUp,
                 C::MoveDown,
+                C::ConfirmPicks,
                 C::Delete,
                 C::MachineAxes,
             ],
@@ -1566,6 +1591,7 @@ impl RibbonVm {
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
                 vec![C::NewFromTemplate, C::SaveAsTemplate],
                 vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
+                vec![C::ConfirmPicks],
                 vec![C::Delete],
             ],
             Target::Toolpath => vec![
@@ -1574,6 +1600,7 @@ impl RibbonVm {
                 vec![C::Rename, C::Duplicate, C::ToggleEnabled],
                 vec![C::MoveUp, C::MoveDown],
                 vec![C::MachineAxes],
+                vec![C::ConfirmPicks],
                 vec![C::Delete],
             ],
             Target::ToolLibrary => vec![
@@ -1643,6 +1670,11 @@ impl RibbonVm {
         }
     }
 
+    /// Whether the user can look at every pick there is to confirm.
+    fn can_confirm(&self) -> bool {
+        !self.unproven.is_empty() && self.unproven.iter().all(|u| u.exist)
+    }
+
     /// Whether the current Setup can have a fixture of this kind: a chuck
     /// and a tailstock need a rotary axis.
     fn takes(&self, k: FixtureKind) -> bool {
@@ -1698,6 +1730,7 @@ impl RibbonVm {
             Command::Duplicate => ready && self.place.is_some(),
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,
+            Command::ConfirmPicks => ready && self.can_confirm(),
             // An edit, not a job.
             Command::RemoveToolLibrary => {
                 self.open && matches!(self.selection, Selection::ToolLibrary(_))

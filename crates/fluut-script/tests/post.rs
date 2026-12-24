@@ -97,7 +97,10 @@ fn script_posts_the_same_gcode_as_the_project() {
         Some("5.0"),
     ))
     .unwrap();
-    assert_eq!(write(&s.project), file);
+    // The file is from before the fingerprints of picks.
+    let mut p = s.project.clone();
+    p.prints = Default::default();
+    assert_eq!(write(&p), file);
 }
 
 #[test]

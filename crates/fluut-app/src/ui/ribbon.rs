@@ -694,6 +694,14 @@ pub(super) fn run(
                 jobs.edit(Edit::Model(tree::enable_edit(id, !on)));
             }
         }
+        Command::ConfirmPicks => {
+            if let Selection::Setup(id) | Selection::Toolpath(id) = &vm.selection {
+                jobs.edit(Edit::ConfirmPicks {
+                    owner: id.clone(),
+                    seen: vm.unproven.clone(),
+                });
+            }
+        }
         Command::EditMachine => {
             if let (Some(s), Some(_)) = (&jobs.snapshot, &vm.setup) {
                 // The project's machine, which every Setup uses (#95).
