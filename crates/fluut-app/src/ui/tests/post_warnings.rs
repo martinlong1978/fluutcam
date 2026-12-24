@@ -38,8 +38,7 @@ fn post_with(h: &mut Harness<'static, State>, post: &str, out: PathBuf) {
     choose_post(h, post);
     stage(h, "POST");
     scripted(h).answer(DialogKind::PostOutput, out);
-    h.get_by_label("Post").click();
-    settle(h);
+    post_now(h);
     h.run_steps(2);
 }
 

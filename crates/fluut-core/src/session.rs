@@ -39,7 +39,7 @@ mod program;
 mod table;
 mod travel;
 
-pub use program::PROGRAM_CHECKS;
+pub use program::{PROGRAM_CHECKS, SetupCheck, SimState, is_machine_risk, machine_risks};
 
 /// What to calculate.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -656,6 +656,34 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// What is not sure about the model of Setup `r`, to be said at the Setup
+    /// too: the import may be long ago. Now that is a size in a file without a
+    /// unit (#191).
+    pub fn setup_notes(&self, r: &ResolvedSetup) -> Vec<Diagnostic> {
+        let stock = match r.stock.as_ref().or(r.carried_stock.as_ref()) {
+            Some(StockSpec::Body { body }) => Some(body),
+            _ => None,
+        };
+        let used = |id: &String| {
+            let own = r.geometry.bodies.as_ref();
+            own.is_none_or(|b| b.contains(id)) || stock == Some(id)
+        };
+        let ids: Vec<String> = (self.store.sources())
+            .flat_map(|(_, s)| s.no_unit.iter().filter(|id| used(id)).cloned())
+            .collect();
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        vec![Diagnostic::warning(
+            "setup.geometry.unit_assumed",
+            format!(
+                "the file of {} names no unit of length, so millimetres are taken: compare the \
+                 size with your design",
+                crate::store::body_list(&ids)
+            ),
+        )]
     }
 
     /// The lock Save as needs for `path`: none when the session does not
@@ -1888,6 +1916,46 @@ impl Session {
         reports
     }
 
+    /// The warnings about a program of every Setup that need the results of
+    /// all toolpaths, on their toolpaths: tools without a length, fixtures
+    /// from one Setup to the next, and the travel of the machine. For who
+    /// calculates the toolpaths one at a time (#174); [`Session::calculate`]
+    /// gives them itself.
+    pub fn whole_program_warnings(&self) -> Vec<Diagnostic> {
+        let all = self.project.setups.iter().flat_map(|s| &s.toolpaths);
+        let mut reports: Vec<JobReport> = all
+            .map(|t| JobReport {
+                job: 0,
+                toolpath: t.id.clone(),
+                state: JobState::Skipped,
+                diagnostics: Vec::new(),
+                stats: None,
+            })
+            .collect();
+        self.add_length_warnings(&mut reports);
+        self.add_table_warnings(&mut reports);
+        self.add_travel_warnings(&mut reports);
+        let on = |r: JobReport| {
+            let id = r.toolpath;
+            r.diagnostics.into_iter().map(move |d| d.on(&id))
+        };
+        reports.into_iter().flat_map(on).collect()
+    }
+
+    /// Whether [`Session::whole_program_warnings`] gives warnings with this
+    /// code.
+    pub fn is_whole_program_code(code: &str) -> bool {
+        code == "cam.tool.length_missing"
+            || code.starts_with("setup.travel.")
+            || [
+                "setup.fixtures.change",
+                "setup.fixtures.left",
+                "setup.fixtures.overlap",
+                "setup.fixtures.turn",
+            ]
+            .contains(&code)
+    }
+
     /// The findings about the fixtures from one Setup to the next and about
     /// the turns of A past those on the table ([`table`]), as if all Setups
     /// ran in one program. Warnings, as every finding about a fixture is in
@@ -2188,6 +2256,13 @@ impl Session {
                 keep
             });
         }
+        // The Setups whose work zero the operator sets again at a stop.
+        let again = self.zeros_set_again(&chosen);
+        let ids = project.setups.iter().zip(resolve_all(&project));
+        let ids = ids.filter(|(s, r)| r.is_ok() && chosen(&s.id));
+        for (s, (from, _)) in job.setups.iter_mut().zip(ids) {
+            s.new_zero = again.contains(&from.id);
+        }
         // The post's own warnings are in `cp` and come out first, once.
         let out = fluut_post::post(&job, &cp).map_err(|e| match e {
             // One error per reason, the summary first and each line below
@@ -2412,6 +2487,7 @@ impl Session {
                 index_a: (rs.kind == SetupKind::Indexed).then_some(rs.index_angle),
                 turn_z: turns.get(si).copied().flatten(),
                 approach: approaches.get(si).copied().flatten(),
+                new_zero: false,
                 toolpaths,
             });
         }
@@ -2650,6 +2726,15 @@ fn update_stock(
     let p = resolve(&t.params, tool, rs.material.as_deref());
     let tol = p.passes.machining_tolerance.max(1e-4);
     stock.shaped_to(tol);
+    // The control has the tool beside the path, not on it.
+    let aside =
+        crate::sim::control_radius(t, tool).map(|r| fluut_cam::control::surely_cut(result, r, tol));
+    let result = match &aside {
+        None => result,
+        Some(Ok(r)) => r,
+        // Nothing counts as cut then.
+        Some(Err(_)) => return,
+    };
     if t.kind().updates_layers() {
         stock.apply(result, Sweep::of(tool), tol);
     }

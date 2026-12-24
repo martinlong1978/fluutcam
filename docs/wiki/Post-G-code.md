@@ -6,13 +6,24 @@
 
 1. Calculate first, or let **Post** do it: if a toolpath is out of date, FluutCAM calculates it before it posts.
 2. In the **Post** stage of the ribbon, look at the list of posts. It starts at your machine's post, and says so: `fluut/gcode (the machine's)`. To use another, choose it ([Which post is used](#which-post-is-used)). The list offers the [built-in posts](Machines-and-Posts#built-in-posts), and then the posts in the `posts/` folder beside your project file ([Machines and posts](Machines-and-Posts), [Import posts](Import-Posts)). A post marked **untested** has not been reported to run on a machine yet ([Untested posts](Machines-and-Posts#untested-posts)).
-3. Click **Post**. FluutCAM makes the program first. If something stops it, you see the reason now and no dialog opens. Then a save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.nc` for plain G-code, `my-part.ngc` for LinuxCNC, `my-part.gcode` for Grbl). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
+3. Click **Post**. FluutCAM makes the program first. If something stops it, you see the reason now and no dialog opens. If a Setup has no good simulation, or a warning means that the tool may hit something, a window says so first ([Check before you run this program](#check-before-you-run-this-program)). Then a save dialog opens, in the project folder, with the name `<project>.<extension>` already typed (`my-part.nc` for plain G-code, `my-part.ngc` for LinuxCNC, `my-part.gcode` for Grbl). Change the name or the folder if you want, and confirm. If you cancel the dialog, nothing is written.
 
 A program of several files opens a folder dialog instead ([Several files](#several-files)).
 
 The status bar says "Wrote my-part.nc".
 
 ![G-code written](images/posted.png)
+
+### Check before you run this program
+
+Before the save dialog opens, a window tells you what may go wrong when you run the program. It opens only if there is something to say:
+
+- **Setups with no good simulation.** A Setup is not simulated, its simulation is out of date because something changed since, or the simulation found errors: a gouge, a rapid move through the stock, or a hit on a clamp. **Simulate** goes to the Setup and simulates it, and **Show** goes to the errors. A simulation is not saved with the project, so after you open a project no Setup is simulated.
+- **Warnings that mean a possible collision or the end of the travel.** These are the warnings of the toolpaths about fixtures (`cam.fixture.cut` and `setup.fixtures.…`), about the travel of the machine (`setup.travel.…`), about a face that was left out (`cam.geometry.face_unchecked`), and about a path below the stock (`cam.trace.below_stock`). **Show** selects the toolpath, whose messages say more.
+
+![The window before posting](images/post-check.png)
+
+**Post anyway…** goes on to the save dialog. The window does not forbid anything. **Cancel** and **Esc** write nothing. The other warnings are in the Messages tab. `fluut post` prints all warnings, and a note that it does not simulate, with the names of the Setups; run `fluut sim` for that.
 
 ## Which post is used
 
@@ -130,11 +141,13 @@ A program with several Setups does not stop between them, unless a Setup ends or
 
 **When the part must be held another way, the program needs a stop.** Posting stops with `setup.part.turned` when the next Setup needs another side of the part up, the part turned on the table, or the part moved between the table and the rotary axis, and there is no Manual NC toolpath of the kind **Stop** between the two. The message names both Setups, and the first toolpath of the second one has the same text as a warning before you post. Add the stop at the end of the first Setup or at the start of the second, or make a program for each. FluutCAM never adds a stop by itself. While the program waits, turn the part over, clamp it, and set the work zero of the second Setup if it uses the same work offset. An **optional stop** does not count, because the controller can be set to pass it. Another work offset does not count either. Setups that the rotary axis turns the part between need no stop.
 
+**One work offset has one work zero.** Posting stops with `setup.zero.shared_offset` when two Setups have the same work offset but their work zeros are at different places on the part, and there is no Manual NC toolpath of the kind **Stop** between them. The second Setup would run with the zero of the first. The message names both Setups and the offset, and the first toolpath of the second Setup has the same text as a warning before you post. Give the second Setup a work offset of its own, or add a stop. At that stop the program switches the spindle and the coolant off and says in a comment which zero to set, for example `(Set the work zero of G54 for Bottom)`. It does the same at the stop where you turn the part over, if both Setups have the same work offset.
+
 The tool goes on to the next Setup like this:
 
 - **Fixtures in the way.** When a fixture of the two Setups is as high as the straight way, or higher, the tool first rises straight up, higher than all the fixtures of both by the **Safety distance**. Then it changes the tool or turns the part if the Setup needs it, goes across at that height, and only then comes straight down. After a tool change or a stop it goes straight to that height first, since you may have moved it. This is the same from a 3-axis Setup to a 3-axis Setup and with a rotary axis.
-- **Another work offset.** The heights of one work offset say nothing in another. If one of the two Setups has fixtures, the tool goes to the top of the machine's Z travel (`G53 G0 Z0`, or the top that the machine definition gives) before the new offset, goes across there, and comes down. A post with no `G53`, and a machine that is not [homed](Machines-and-Posts#homed-or-not), go to the highest safe Z of the program instead, and you get a warning.
-- **Low fixtures or none.** The program goes straight to the next start point.
+- **Another work offset.** The heights of one work offset say nothing in another, and FluutCAM does not know what lies between two zeros. So the tool always goes up, then across, then straight down, also when no Setup has fixtures. It goes to the top of the machine's Z travel (`G53 G0 Z0`, or the top that the machine definition gives) before the new offset, goes across there, and comes down. A post with no `G53`, a machine that is not [homed](Machines-and-Posts#homed-or-not), and a post that needs the Z travel of a machine that does not give it, go to the highest safe Z of the program instead, and you get a warning. After a tool change or a stop the tool rises again before it goes across.
+- **Low fixtures or none, in the same work offset.** The program goes straight to the next start point.
 
 **To change fixtures by hand** between two Setups, add a Manual NC toolpath of the kind **Stop** at the end of the first or at the start of the second. Without a stop you get the warning `setup.fixtures.change` when the clamps or vises are not the same, because the program leaves no time for it. The tool then goes over the fixtures of both. At a stop at the start of the second Setup the tool is already up, and the part has turned if the Setup turns it.
 

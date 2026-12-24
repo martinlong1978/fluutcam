@@ -445,6 +445,11 @@ and `direction` is not used; open chains are then cut in selection direction.
   has the tool at the side. This refuses more than `computer` does: a cut corner or a step smaller
   than the radius is no trouble for an offset, but it is for a control. The radius that the operator
   enters is not known, so every such toolpath has a warning that it must not be larger.
+- **The stock after `control`** (#193, `control::surely_cut`). The in-process stock for later
+  toolpaths loses only what the tool cuts for sure: the cuts moved aside by the tool radius of the
+  project, without the ends that inside corners take, and at their higher end where they slope.
+  Leads, plunges and rolls round corners count as uncut. The simulation still has the tool on the
+  path (`sim.control`).
 - **Tabs.** `count` places tabs evenly by arc length on each closed chain (and on each open
   chain, from its ends inward). `distance` places one tab every `distance` along each chain.
   `points` stores model-frame points; each snaps to the nearest point of the projected chains.

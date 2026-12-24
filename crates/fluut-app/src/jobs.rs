@@ -182,6 +182,11 @@ pub struct Program {
     pub files: Vec<String>,
     /// The post's warnings, one per kind (issue #78).
     pub warnings: Vec<fluut_post::PostWarning>,
+    /// The Setups whose simulation is missing, out of date or has errors
+    /// (#174).
+    pub unchecked: Vec<fluut_core::SetupCheck>,
+    /// The toolpath warnings that mean the machine may hit something.
+    pub risks: Vec<Diagnostic>,
     /// The project it was made from.
     pub project: fluut_model::project::Project,
 }

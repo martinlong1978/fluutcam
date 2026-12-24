@@ -100,6 +100,18 @@ pub enum EmitError {
     /// would cut with the other in the spindle.
     #[error("{0}")]
     ToolNumber(Box<SharedNumber>),
+    /// A tool has no number (issue #196). `T0` is an empty spindle on some
+    /// controllers, and `H0` is no tool length.
+    #[error(
+        "{}: cannot post: the tool \"{tool}\" has no number, so the program cannot name it to \
+         the machine or to you; give it a number from 1 in its tool library",
+        place(Some(setup), Some(toolpath))
+    )]
+    NoToolNumber {
+        setup: String,
+        toolpath: String,
+        tool: String,
+    },
 }
 
 /// Two tools of a program with one number, each with the first toolpath
@@ -144,6 +156,18 @@ fn shared_number(job: &PostJob) -> Option<SharedNumber> {
         }
     }
     None
+}
+
+/// The error of the first tool of `job` without a number (#196).
+fn no_number(job: &PostJob) -> Option<EmitError> {
+    let all = job.setups.iter();
+    let mut all = all.flat_map(|s| s.toolpaths.iter().map(move |t| (s, t)));
+    let (s, t) = all.find(|(_, t)| moves(t) && t.tool.number == 0)?;
+    Some(EmitError::NoToolNumber {
+        setup: s.name.clone(),
+        toolpath: t.name.clone(),
+        tool: t.tool.name.clone(),
+    })
 }
 
 /// Whether `t` moves the tool: one of markers only has no tool of its own.
@@ -327,6 +351,9 @@ enum Val {
 
 /// Posts `job` with `post`.
 pub fn post(job: &PostJob, post: &CompiledPost) -> Result<PostOutput, EmitError> {
+    if let Some(e) = no_number(job) {
+        return Err(e);
+    }
     if let Some(s) = shared_number(job) {
         return Err(EmitError::ToolNumber(Box::new(s)));
     }
@@ -742,23 +769,42 @@ impl<'a> Emitter<'a> {
             self.needs_axis(setup)?;
             // The tool rises before the work offset changes: the height may
             // be one of the Setup before.
-            self.approach = setup.approach;
+            // Between two offsets it goes up, across and down always (#195):
+            // how far apart their zeros are is not known, nor what is between.
+            let from = si.checked_sub(1).map(|p| &self.job.setups[p]);
+            let other_offset =
+                self.moved && from.is_some_and(|f| f.work_offset != setup.work_offset);
+            self.approach = if other_offset {
+                Some(Approach::Top)
+            } else {
+                setup.approach
+            };
             // Before the tool goes on in an offset where it has no Z zero
             // too (#180): no height is known there.
             let no_zero = self.no_zero_in(setup);
             if no_zero {
                 self.stop_spindle_and_coolant();
             }
-            let retracts = self.moved && (setup.approach == Some(Approach::Top) || no_zero);
+            // Nor before the stop where the operator sets the zero of this
+            // offset again (#194).
+            let no_height =
+                no_zero || (setup.new_zero && self.moved && self.place != Standing::Unknown);
+            // In a Setup of stops only the tool has stayed up, and Z in its
+            // offset is not known: up may be down there.
+            let still_up = self.place == Standing::Up
+                && !self.reaches_top()
+                && from.is_some_and(|f| !f.toolpaths.iter().any(moves));
+            let retracts =
+                self.moved && !still_up && (self.approach == Some(Approach::Top) || no_height);
             let at_top = retracts && self.safe_retract(Retract::Setup);
             self.no_height = no_zero;
             self.block("setup_start");
-            if no_zero && !at_top && setup.kind == SetupKind::Indexed {
+            if no_height && !at_top && setup.kind == SetupKind::Indexed {
                 // The turn waits for the height that the new zero gives.
                 self.index_due = self.cp.post.turns(self.job.machine.rotary.letter);
                 self.update_state_cx();
             } else {
-                self.setup_rotary(setup, at_top || no_zero);
+                self.setup_rotary(setup, at_top || no_height);
             }
             if retracts {
                 self.place = Standing::Up;
@@ -1305,10 +1351,13 @@ impl<'a> Emitter<'a> {
             Some("post-reason-probe-not-homed")
         } else if !self.reaches_top() {
             Some("post-reason-probe-no-top")
-        } else if self
-            .in_setup
-            .is_some_and(|si| self.job.setups[si].work_offset != self.job.setups[0].work_offset)
-        {
+        } else if self.in_setup.is_some_and(|si| {
+            let setups = &self.job.setups;
+            setups[si].work_offset != setups[0].work_offset
+                || setups[..=si]
+                    .iter()
+                    .any(|s| s.new_zero && s.work_offset == setups[0].work_offset)
+        }) {
             Some("post-reason-probe-other-offset")
         } else {
             None
@@ -1688,6 +1737,8 @@ impl<'a> Emitter<'a> {
         let turn = s.turn_z.filter(|_| s.kind != SetupKind::ThreeAxis);
         let over = match self.approach {
             Some(Approach::Over(z)) => Some(z),
+            // Never down before the turn.
+            Some(Approach::Top) if turn.is_some() => Some(self.highest_safe_z()),
             _ => None,
         };
         let mut z = turn.into_iter().chain(over).reduce(f64::max);
@@ -2012,6 +2063,50 @@ impl<'a> Emitter<'a> {
         r
     }
 
+    /// Before the stop where the operator sets a work zero again (#194): a
+    /// comment that says which one, with the spindle and coolant off. A post
+    /// that leaves the stop out cannot write such a program.
+    fn zero_stop(&mut self, si: usize, ti: usize) -> Result<(), EmitError> {
+        let job = self.job;
+        // The next Setup that cuts, if no other stop comes before that.
+        let rest = job.setups[si..].iter().enumerate().flat_map(|(k, s)| {
+            let from = if k == 0 { ti + 1 } else { 0 };
+            s.toolpaths[from..].iter().map(move |t| (s, t))
+        });
+        let is_stop = |t: &ToolpathJob| {
+            let mut segments = t.result.segments();
+            segments.any(|g| matches!(g, Segment::Marker { kind } if *kind == MarkerKind::Stop))
+        };
+        let next = rest.into_iter().find(|(_, t)| moves(t) || is_stop(t));
+        let Some((next, _)) = next.filter(|(s, t)| moves(t) && s.new_zero) else {
+            return Ok(());
+        };
+        // A stop between two toolpaths of the Setup is not the one.
+        let own = &job.setups[si];
+        if std::ptr::eq(own, next) && own.toolpaths[..ti].iter().any(moves) {
+            return Ok(());
+        }
+        if !self.has("manual_nc") {
+            return Err(EmitError::Refused {
+                setup: own.name.clone(),
+                toolpath: Some(own.toolpaths[ti].name.clone()),
+                capability: Capability::ManualNc,
+                what: format!(
+                    "Setup \"{}\" needs the work zero of {} set again at a stop, and the post has \
+                     no `manual_nc` block to write the stop; make a program for each Setup",
+                    next.name, next.work_offset
+                ),
+            });
+        }
+        self.stop_spindle_and_coolant();
+        let name = self.user_text("SETUP_NAME", &next.name);
+        let text = format!("Set the work zero of {} for {name}", next.work_offset);
+        for line in self.comment_lines(&text, true) {
+            self.engine_line(line);
+        }
+        Ok(())
+    }
+
     /// Counts a fallback of `kind` in the toolpath being written.
     fn fall_back(&mut self, kind: WarningKind, reason: Reason) {
         self.fallbacks.record(kind, self.in_toolpath, reason);
@@ -2029,6 +2124,9 @@ impl<'a> Emitter<'a> {
             }
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
+                    if *kind == MarkerKind::Stop {
+                        self.zero_stop(si, ti)?;
+                    }
                     self.marker(kind);
                 }
             }

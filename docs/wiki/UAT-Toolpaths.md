@@ -955,3 +955,43 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Simulate each.
 - **Expected:** The path goes over both long edges of the fin on every turn, at a radius of 20 mm or more, and over the four edges of the square. The simulation reports no gouge of the fin or of the edges. The calculation takes a few seconds.
 - [ ] Pass
+
+### UAT-TP-110 A small tool after a contour with compensation in the control
+
+- **Preconditions:** A drawing with a rectangle of 40 × 30 mm. A project with it, a block as stock that is 30 mm larger on all sides, and one Setup with the post `fluut/linuxcnc`. A 1 mm flat tool with a flute length of 8 mm, a shank of 3 mm and an overall length of 40 mm.
+- **Steps:**
+  1. Add a **2D contour** toolpath round the outside of the rectangle with the 6 mm flat tool, 6 mm deep, with the compensation `control` and both leads **arc** with a radius and a length of 3.01 mm.
+  2. Add a **Trace** toolpath after it with the 1 mm tool and pick the same rectangle. Set **Side offset** to -1.2 mm, the top height to `stock_top` with the offset -5 and the bottom height to `stock_top` with the offset -6. Calculate both and look at the rapid moves from the side.
+  3. Set the **Side offset** to 3 mm. Calculate.
+- **Expected:** In step 2 the rapid move down to the start of the Trace stops above the stock top, since the rectangle still stands there. In step 3 it goes below the stock top, into the slot that the contour cut.
+- [ ] Pass
+
+### UAT-TP-111 A drawing with an island that cannot be read
+
+- **Preconditions:** An SVG file made in a text editor: `<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40"><rect width="60" height="40"/><circle cx="30" cy="20" r="wide"/></svg>`.
+- **Steps:**
+  1. Import the file into a new project. Look at the messages.
+  2. Add a Setup and a **2D pocket** toolpath, and pick the whole drawing. Calculate.
+  3. Pick the four lines of the rectangle one by one instead. Calculate.
+  4. Correct the file (`r="8"`), import it into another new project and do step 2 again.
+- **Expected:** Step 1 gives the warning `model.geometry.curves_skipped`, which names the circle and its line in the file. Step 2 gives the error `cam.geometry.curves_incomplete` and no toolpath. Step 3 gives a pocket. Step 4 gives a pocket that leaves the island.
+- [ ] Pass
+
+### UAT-TP-112 A STEP assembly
+
+- **Preconditions:** A STEP file of an assembly, exported from your design program, with a block and two of the same pin that stand on it at different places, one of them turned.
+- **Steps:**
+  1. Import the file into a new project. Compare the window with the design.
+  2. Add a Setup with a block stock and a **Parallel** toolpath with a ball tool. Calculate and simulate.
+- **Expected:** In step 1 there are three bodies, each where the design has it, and the second pin has `(2)` after its name. In step 2 the tool goes over the block and both pins, and the simulation reports no gouge.
+- [ ] Pass
+
+### UAT-TP-113 A STEP file without a unit
+
+- **Preconditions:** A copy of a STEP file, changed in a text editor: in the line with `GLOBAL_UNIT_ASSIGNED_CONTEXT((`, take out the number of the length unit (the line of that number has `LENGTH_UNIT`).
+- **Steps:**
+  1. Import the copy into a new project. Look at the messages.
+  2. Add a Setup and click it in the Browser.
+  3. Import the file that was not changed into another new project and add a Setup.
+- **Expected:** Step 1 gives the warning `model.geometry.unit_assumed`, which names millimetres. In step 2 the inspector of the Setup shows a warning that millimetres are taken. Step 3 gives neither.
+- [ ] Pass

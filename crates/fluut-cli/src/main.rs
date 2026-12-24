@@ -24,6 +24,8 @@
 //! calculates, then simulates each Setup and verifies it (D11): it prints
 //! the findings and fails when one is an error.
 //!
+//! `post` does not simulate; it says so, and names the Setups (#174).
+//!
 //! `calc`, `sim` and `post` read the project without locking it. When the
 //! project has a result cache (`name.fluut-cache/`, which the window
 //! keeps), they take the results saved there that are still current
@@ -614,6 +616,18 @@ fn post(a: &Args) -> ExitCode {
                 for d in w.details() {
                     eprintln!("  {d}");
                 }
+            }
+            // Every run starts without simulations (#174).
+            let setups = s.simulation_checks(&fluut_core::SimSettings::default());
+            if !setups.is_empty() {
+                let names: Vec<String> = setups.iter().map(|c| format!("\"{}\"", c.name)).collect();
+                eprintln!(
+                    "note: `fluut post` does not simulate. Run `fluut sim` on the project, or \
+                     Simulate in the window, before you run the program: it looks for gouges, \
+                     rapid moves through the stock and hits on fixtures in the Setup{} {}",
+                    if names.len() == 1 { "" } else { "s" },
+                    names.join(", ")
+                );
             }
             let paths = post_files(out, output.files.len());
             let old = leftover_files(out, output.files.len());

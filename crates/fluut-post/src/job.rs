@@ -212,6 +212,10 @@ pub struct SetupJob {
     /// The way to the first toolpath, once the tool has moved; `None` for
     /// the straight one.
     pub approach: Option<Approach>,
+    /// An earlier Setup set the work zero of the same offset at another
+    /// place, or for the part held another way: the operator sets it again
+    /// at the last stop before this Setup's first cut (#194).
+    pub new_zero: bool,
     pub toolpaths: Vec<ToolpathJob>,
 }
 
@@ -225,6 +229,7 @@ impl Default for SetupJob {
             index_a: None,
             turn_z: None,
             approach: None,
+            new_zero: false,
             toolpaths: Vec::new(),
         }
     }

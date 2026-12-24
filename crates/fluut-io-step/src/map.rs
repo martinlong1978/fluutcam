@@ -3,8 +3,8 @@
 //! Geometry and topology mapping (design D04 §5) for the S1 spike: every
 //! body root becomes a `fluut_topo::BrepBody` in mm and radians. Faces, shells
 //! and bodies whose geometry is unsupported or broken are left out and named
-//! in `BrepBody::lost`, so that no toolpath is calculated without them (#189);
-//! assemblies and placements (D04 §4) are not handled yet.
+//! in `BrepBody::lost`, so that no toolpath is calculated without them (#189).
+//! A part of an assembly becomes a body for each of its places (D04 §4).
 
 use crate::parse::{Param, RawEntity, RawModel};
 use crate::schema::{BODY_KINDS, BOUNDED_SURFACES, UNREAD_BODY_KINDS, Units, part, parts, units};
@@ -17,6 +17,9 @@ use fluut_topo::trim::{self, Outer};
 use fluut_topo::{BrepBody, Coedge, Edge, EntityName, Face, Loop, Lost, LostKind, Shell, Vertex};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+mod assembly;
+use assembly::{Assembly, Place};
 
 /// Why an entity could not be mapped.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +39,9 @@ fn fail<T>(id: u64, msg: impl Into<String>) -> R<T> {
 
 #[derive(Debug, Clone)]
 pub struct MappedBody {
+    /// The number of the body in the file. A part that is there more than once
+    /// has it for its first place, and numbers that the file does not use for
+    /// the others.
     pub id: u64,
     pub kind: String,
     /// With what could not be read of it in [`BrepBody::lost`].
@@ -121,11 +127,19 @@ pub struct OuterChange {
     pub chosen: usize,
 }
 
+/// Most bodies that the uses of parts in assemblies may give.
+const MOST_BODIES: usize = 20_000;
+
 /// Maps every body root in the file. One that cannot be read, or whose kind
 /// is not supported, comes without faces and with itself in
-/// [`BrepBody::lost`]: it is part of the model all the same.
+/// [`BrepBody::lost`]: it is part of the model all the same. So does one whose
+/// place in an assembly cannot be read.
 pub fn map_bodies(m: &RawModel) -> Vec<MappedBody> {
     let ctx = body_contexts(m);
+    let assembly = Assembly::new(m);
+    let mut free = (m.index.keys().next_back())
+        .and_then(|&last| last.checked_add(1))
+        .unwrap_or(1);
     let mut out = Vec::new();
     for (&id, &slot) in &m.index {
         let e = &m.entities[slot as usize];
@@ -140,34 +154,69 @@ pub fn map_bodies(m: &RawModel) -> Vec<MappedBody> {
             continue;
         }
         let u = ctx.get(&id).map_or_else(Units::default, |&c| units(m, c));
-        let mut mp = Mapper::new(m, u);
-        if let Err(e) = mp.body(id, kind) {
-            mp.lose(LostKind::Body, id, &e);
+        let places = match assembly.places(id) {
+            Ok(p) if p.len() == 1 || out.len() + p.len() <= MOST_BODIES => p,
+            Ok(_) => {
+                let why = format!("the parts of its assembly are more than {MOST_BODIES} bodies");
+                out.push(MappedBody::unread(id, kind, &why));
+                continue;
+            }
+            Err(why) => {
+                out.push(MappedBody {
+                    units: u,
+                    ..MappedBody::unread(id, kind, &why)
+                });
+                continue;
+            }
+        };
+        for (k, place) in places.into_iter().enumerate() {
+            let place = place.moves();
+            let mut b = map_body(m, (id, kind), u, place);
+            b.units.assumed |= place.is_some_and(|p| p.no_unit);
+            if k > 0 {
+                while m.index.contains_key(&free) {
+                    free = free.wrapping_add(1);
+                }
+                b.id = free;
+                free = free.wrapping_add(1);
+                if !b.body.name.is_empty() {
+                    b.body.name = format!("{} ({})", b.body.name, k + 1);
+                }
+            }
+            out.push(b);
         }
-        out.push({
-            mp.b.pcurves = vec![None; mp.b.coedges.len()];
-            for (c, pc) in std::mem::take(&mut mp.file_pcurves) {
-                mp.b.pcurves[c as usize] = Some(pc);
-            }
-            let given: Vec<bool> = mp.b.pcurves.iter().map(Option::is_some).collect();
-            let pcurves = pcurve::compute(&mut mp.b);
-            let outer = mp.choose_outer(&given);
-            let repeated_names = mp.b.names.drop_repeated();
-            MappedBody {
-                id,
-                kind: kind.to_owned(),
-                body: mp.b,
-                units: u,
-                pcurves,
-                pcurves_rejected: mp.pcurves_rejected,
-                outer,
-                face_ids: mp.face_ids,
-                edge_ids: mp.edge_ids,
-                repeated_names,
-            }
-        });
     }
     out
+}
+
+/// The body `root` (its number and kind) at `place`.
+fn map_body(m: &RawModel, root: (u64, &str), u: Units, place: Option<Place>) -> MappedBody {
+    let (id, kind) = root;
+    let mut mp = Mapper::new(m, u);
+    mp.to = place;
+    if let Err(e) = mp.body(id, kind) {
+        mp.lose(LostKind::Body, id, &e);
+    }
+    mp.b.pcurves = vec![None; mp.b.coedges.len()];
+    for (c, pc) in std::mem::take(&mut mp.file_pcurves) {
+        mp.b.pcurves[c as usize] = Some(pc);
+    }
+    let given: Vec<bool> = mp.b.pcurves.iter().map(Option::is_some).collect();
+    let pcurves = pcurve::compute(&mut mp.b);
+    let outer = mp.choose_outer(&given);
+    let repeated_names = mp.b.names.drop_repeated();
+    MappedBody {
+        id,
+        kind: kind.to_owned(),
+        body: mp.b,
+        units: u,
+        pcurves,
+        pcurves_rejected: mp.pcurves_rejected,
+        outer,
+        face_ids: mp.face_ids,
+        edge_ids: mp.edge_ids,
+        repeated_names,
+    }
 }
 
 /// Whether `e`, of `kind`, adds a shape to the model. Not so a mesh of a solid
@@ -287,6 +336,8 @@ struct Mapper<'a> {
     m: &'a RawModel,
     len: f64,
     ang: f64,
+    /// Where the body is, unless it is where its own numbers say.
+    to: Option<Place>,
     tol: Tol,
     b: BrepBody,
     curves: BTreeMap<u64, u32>,
@@ -314,6 +365,7 @@ impl<'a> Mapper<'a> {
             m,
             len: u.length_mm,
             ang: u.angle_rad,
+            to: None,
             tol: Tol::for_machining(tol_model, 0.01),
             b: BrepBody {
                 tol_model,
@@ -417,6 +469,20 @@ impl<'a> Mapper<'a> {
     }
 
     fn point(&self, id: u64) -> R<Point3> {
+        let p = self.own_point(id)?;
+        Ok(self.to.map_or(p, |t| t.point(p)))
+    }
+
+    fn direction(&self, id: u64) -> R<Vec3> {
+        Ok(self.turned(self.own_direction(id)?))
+    }
+
+    fn turned(&self, v: Vec3) -> Vec3 {
+        self.to.map_or(v, |t| t.vec(v))
+    }
+
+    /// The point as the file has it, before the body is put in its place.
+    fn own_point(&self, id: u64) -> R<Point3> {
         let p = self.expect(id, "CARTESIAN_POINT")?;
         let c = reals(id, p.get(1))?;
         let s = self.len;
@@ -427,7 +493,8 @@ impl<'a> Mapper<'a> {
         }
     }
 
-    fn direction(&self, id: u64) -> R<Vec3> {
+    /// As [`Mapper::own_point`].
+    fn own_direction(&self, id: u64) -> R<Vec3> {
         let p = self.expect(id, "DIRECTION")?;
         match reals(id, p.get(1))?[..] {
             [x, y, z] => Ok(Vec3::new(x, y, z)),
@@ -445,13 +512,13 @@ impl<'a> Mapper<'a> {
 
     fn frame(&self, id: u64) -> R<Frame> {
         let p = self.expect(id, "AXIS2_PLACEMENT_3D")?;
-        let o = self.point(reference(id, p.get(1))?)?;
+        let o = self.own_point(reference(id, p.get(1))?)?;
         let z = match p.get(2) {
-            Some(Param::Ref(r)) => self.direction(*r)?,
+            Some(Param::Ref(r)) => self.own_direction(*r)?,
             _ => Vec3::new(0.0, 0.0, 1.0),
         };
         let x = match p.get(3) {
-            Some(Param::Ref(r)) => self.direction(*r)?,
+            Some(Param::Ref(r)) => self.own_direction(*r)?,
             _ => Vec3::new(1.0, 0.0, 0.0),
         };
         Frame::new(o, z, x)
@@ -467,6 +534,7 @@ impl<'a> Mapper<'a> {
                 };
                 Frame::new(o, z, alt)
             })
+            .and_then(|f| self.to.map_or(Some(f), |t| t.frame(&f)))
             .ok_or(MapError {
                 id,
                 msg: "degenerate placement".into(),
@@ -878,7 +946,7 @@ impl<'a> Mapper<'a> {
                 let o = self.point(reference(id, ax.get(1))?)?;
                 let d = match ax.get(2) {
                     Some(Param::Ref(r)) => self.direction(*r)?,
-                    _ => Vec3::new(0.0, 0.0, 1.0),
+                    _ => self.turned(Vec3::new(0.0, 0.0, 1.0)),
                 };
                 Ok(Surface::revolution(
                     self.b.curves[c as usize].clone(),

@@ -559,8 +559,9 @@ emit % (program.percent), O<n> (option o_number > 0), block program_start, prove
 emit block header
 for setup in setups:                                          // machining order (03 §3.9)
     if post.work_offsets has no setup.work_offset: refuse      // #82, names the Setup
-    if setup.approach == top and the tool has moved:
-        safe retract (G53 Z to the top of the travel)         // another work offset, #158
+    if setup.approach == top or setup.work_offset is not that of the Setup before:
+        if the tool has moved:
+            safe retract (G53 Z to the top of the travel)     // #158, #195
     emit block setup_start                                    // work offset in the post's form
     z = max(setup.turn_z if setup.kind in (indexed, rotary),  // turn clearance (03 §3.9.5)
             setup.approach.over)                              // over the fixtures of both Setups, #158
@@ -613,6 +614,10 @@ spindle. So different tools of a program with one number are refused before a li
 error that names both tools and a toolpath of each (`cam.tool.number_shared`); a calculation and the
 window give it as a warning on those toolpaths. Two definitions that differ in cutting data only are
 one tool.
+
+**No number is no tool (#196).** A tool with the number 0, or with none, is refused in the same way for
+every tool change style, with an error that names it (`cam.tool.number_missing`): `T0` is an empty
+spindle on some controllers, and `H0` is no length.
 
 **Tool change style (#80).** The machine's `tool_changer.style` (02 §2.3, default
 `one_file_per_tool`) chooses how tools change; the post lists the styles its controller can do
@@ -667,6 +672,23 @@ with its warning. A line of a block or a typed code with one of these codes is r
 that breaks the dialect. On a homed machine a program with one of them has the warning
 `machine_coordinates`, and each file with one has a comment after its provenance.
 
+**Another work offset (#195).** The way to a Setup whose work offset is not that of the Setup before
+is always up, across and down, whatever fixtures there are: the safe retract in the old offset, the
+new offset, the turn of an indexed Setup, a rapid with no `[Z]`, and then Z. Without `G53` (a post
+without it, a machine that is not homed, or one with no Z travel for a post that needs it) the
+retract goes to `[ZH]` in the old offset, with the warning `retracts_in_work_coordinates`; a turn
+then rises to `setup.turn_z` or `[ZH]`, whichever is higher. A Setup of manual NC items only does
+not move the tool, so without `G53` there is no second retract after it.
+
+**One zero for each work offset (#194).** When a Setup has the work offset of an earlier Setup of
+the program but its work zero is at another place on the part (more than 0.01 mm in X, Y or Z of
+the model; on a rotary axis only X counts), the program needs a Manual NC stop between the last cut
+in that offset and the Setup's first cut. Without one, posting stops (`setup.zero.shared_offset`);
+a part held another way has `setup.part.turned` in its place. At that stop the engine writes
+`coolant_off`, `spindle_off` and a comment that names the offset and the Setup before the
+`manual_nc` block, and a post without that block cannot write the program. A Setup that begins with
+such a stop goes to the safe retract first, since its own heights are not known yet.
+
 **Z zero in each work offset (#180).** Where the operator sets Z zero for each tool (a pause that
 applies no stored length, `M6` with a touch off that the controller does not keep in its tool
 table), the engine notes for which tool each work offset was zeroed. Before a Setup whose offset has
@@ -678,6 +700,13 @@ at the top of each file lists the offsets that need a zero for its tool.
 
 **Files of a program (#182).** Each file of a program of several files has the comment
 `File 2 of 3` after its provenance.
+
+**Before the program is written (#174).** Posting is not stopped by a missing or bad simulation. The
+window says which Setups that move the tool are not simulated, are out of date, or have errors in
+their simulation (`Session::simulation_checks`), and lists the warnings of `machine_risks`: the
+tool may meet a fixture or go below the stock, a face was left out, or the travel may end. The user
+goes there, posts anyway or cancels. `fluut post` prints the warnings and a note that it does not
+simulate. The warnings that need the results of all toolpaths come after the last one is calculated.
 
 Setups that share a machine are posted into one program, in machining order. Setups on
 different machines produce separate programs. The user MAY also post a single Setup or a single

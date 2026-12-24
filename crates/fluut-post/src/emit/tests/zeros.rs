@@ -342,3 +342,76 @@ fn the_dialog_names_the_work_offset() {
         assert_eq!(out.files[0].matches(&text).count(), 1, "{}", out.files[0]);
     }
 }
+
+/// Two Setups in G54, the zero of the second set again at a stop at the end
+/// of the first or at the start of the second.
+fn zero_again(at_end: bool, second: u32, style: Style) -> PostJob {
+    let mut j = setups(&[("G54", &[1]), ("G54", &[second])], style, true);
+    j.setups[1].new_zero = true;
+    let stop = toolpath(
+        "Stop",
+        1,
+        one_pass(vec![Segment::Marker {
+            kind: MarkerKind::Stop,
+        }]),
+    );
+    if at_end {
+        j.setups[0].toolpaths.push(stop);
+    } else {
+        j.setups[1].toolpaths.insert(0, stop);
+    }
+    j
+}
+
+/// The stop where a work zero is set again says so, with the spindle off
+/// (#194). Before a stop that begins the Setup, the tool goes up in the old
+/// zero only.
+#[test]
+fn the_stop_for_a_new_zero_names_it() {
+    let cp = builtin("fluut/linuxcnc", "");
+    for at_end in [true, false] {
+        let out = post(&zero_again(at_end, 1, Style::M6ToolTable), &cp).unwrap();
+        let text = &out.files[0];
+        let asks = "(Set the work zero of G54 for Setup 2)\nM0\n";
+        let (before, after) = text.split_once(asks).expect(text);
+        assert!(before.trim_end().ends_with("M5"), "{text}");
+        assert_eq!(text.matches("Set the work zero").count(), 1, "{text}");
+        assert!(after.contains("M3"), "{text}");
+        if !at_end {
+            assert!(before.contains("G53 G0 Z0\n"), "{text}");
+        }
+        // A stop for something else says nothing.
+        let mut j = zero_again(at_end, 1, Style::M6ToolTable);
+        j.setups[1].new_zero = false;
+        let out = post(&j, &cp).unwrap();
+        assert!(!out.files[0].contains("Set the work zero"));
+    }
+}
+
+/// A post that cannot stop cannot write a program that needs a stop.
+#[test]
+fn a_new_zero_needs_a_post_that_stops() {
+    let mut cp = builtin("fluut/linuxcnc", "");
+    cp.blocks.remove("manual_nc");
+    let e = post(&zero_again(true, 1, Style::M6ToolTable), &cp).unwrap_err();
+    let e = e.to_string();
+    assert!(e.contains("\"Setup 2\"") && e.contains("G54"), "{e}");
+}
+
+/// The touch plate has a place in the first zero of the program only.
+#[test]
+fn the_touch_plate_is_not_used_after_a_new_zero() {
+    let cp = builtin("fluut/linuxcnc", "");
+    for new_zero in [false, true] {
+        let mut j = zero_again(true, 2, Style::Pause);
+        j.setups[1].new_zero = new_zero;
+        j.machine.touch_plate = Some(plate());
+        let out = post(&j, &cp).unwrap();
+        assert_eq!(
+            out.files[0].contains("G38.2"),
+            !new_zero,
+            "{}",
+            out.files[0]
+        );
+    }
+}

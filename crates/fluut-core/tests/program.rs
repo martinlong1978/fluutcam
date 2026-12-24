@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What a whole program needs before it is posted: a number of its own for
-//! each tool (#167), and a stop where the part must be held another way
-//! (#168).
+//! each tool (#167, #196), and a stop where the part must be held another way
+//! (#168) or a work zero set again (#194).
 
 use fluut_core::session::PROGRAM_CHECKS;
-use fluut_core::{PostOptions, Session, Targets};
+use fluut_core::{PostOptions, Session, SimSettings, SimState, Targets, machine_risks};
+use fluut_model::edit::Edit;
 use fluut_model::{Diagnostic, Severity};
 use fluut_post::PostOutput;
 use std::path::{Path, PathBuf};
@@ -331,4 +332,243 @@ fn a_part_that_goes_on_the_rotary_axis_needs_a_stop() {
     assert_eq!(found[0].toolpath.as_deref(), Some("t3"));
     let s = open("table-axis-stop", &manual("m1", "stop"));
     assert!(s.program_warnings().is_empty());
+}
+
+const ZERO: &str = "setup.zero.shared_offset";
+
+/// `holes` with only the drill, in a first Setup and in a second one with
+/// `more` keys; `first` ends the first Setup, `second` starts the next.
+fn drilled_twice(test: &str, more: &str, first: &str, second: &str) -> Session {
+    project(test, "holes", |f, t| match f {
+        "holes.fluut" => {
+            let bore = t.find("  [[setup.toolpath]]\n  id   = \"t1\"").unwrap();
+            let drill = t.find("  [[setup.toolpath]]\n  id   = \"t2\"").unwrap();
+            let next = t[drill..].replace("\"t2\"", "\"t3\"");
+            format!(
+                "{}{}{first}\n[[setup]]\nid = \"s2\"\nname = \"Second\"\nbased_on = \"s1\"\n\
+                 {more}\n{second}\n{next}",
+                &t[..bore],
+                &t[drill..]
+            )
+        }
+        _ => t,
+    })
+}
+
+fn zero(at: &str) -> String {
+    format!("zero = {{ method = \"{at} }}")
+}
+
+/// One work offset has one zero on the machine (#194).
+#[test]
+fn two_work_zeros_in_one_offset_need_a_stop() {
+    let across = zero("stock_top_corner\", corner = \"front_right\"");
+    let along = zero("stock_top_corner\", corner = \"back_left\"");
+    let down = zero("stock_bottom_corner\", corner = \"front_left\"");
+    let same = zero("stock_top_corner\", corner = \"front_left\"");
+    let g55 = format!("work_offset = \"G55\"\n{across}");
+    let margin = "stock = { kind = \"block\", margin = [5, 0, 0] }".to_owned();
+    let stop = manual("m1", "stop");
+    let optional = manual("m1", "optional_stop");
+    for (name, more, first, second, refused) in [
+        ("x", &across, "", "", true),
+        ("y", &along, "", "", true),
+        ("z", &down, "", "", true),
+        ("margin", &margin, "", "", true),
+        ("optional", &down, optional.as_str(), "", true),
+        ("same", &same, "", "", false),
+        ("own-offset", &g55, "", "", false),
+        ("stop-last", &down, stop.as_str(), "", false),
+        ("stop-first", &down, "", stop.as_str(), false),
+    ] {
+        let mut s = drilled_twice(&format!("zero-{name}"), more, first, second);
+        let found = calculated(&mut s);
+        let r = post(&mut s, "fluut/linuxcnc", None);
+        if refused {
+            assert_eq!(
+                found,
+                [("t3".into(), ZERO.into(), Severity::Warning)],
+                "{name}"
+            );
+            let e = r.unwrap_err();
+            assert_eq!((e.len(), e[0].code.as_str()), (1, ZERO), "{name}: {e:#?}");
+            for part in ["\"Top\"", "\"Second\"", "G54", "Manual NC", "Stop"] {
+                assert!(e[0].message.contains(part), "{name}: {}", e[0].message);
+            }
+            continue;
+        }
+        assert!(found.is_empty(), "{name}: {found:?}");
+        let text = r.unwrap().files.concat();
+        let asks = text.contains("M5\n(Set the work zero of G54 for Second)\nM0\n");
+        assert_eq!(asks, name.starts_with("stop"), "{name}: {text}");
+    }
+}
+
+/// A Setup with another offset between the two changes nothing.
+#[test]
+fn the_zero_of_an_offset_is_compared_with_its_last_setup() {
+    let third = "\n[[setup]]\nid = \"s3\"\nname = \"Third\"\nbased_on = \"s1\"\n\
+                 zero = { method = \"stock_top_centre\" }\n";
+    let mut s = project("zero-third", "holes", |f, t| match f {
+        "holes.fluut" => {
+            let drill = t.find("  [[setup.toolpath]]\n  id   = \"t2\"").unwrap();
+            let of = |id: &str| t[drill..].replace("\"t2\"", id);
+            format!(
+                "{t}\n[[setup]]\nid = \"s2\"\nname = \"Second\"\nbased_on = \"s1\"\n\
+                 work_offset = \"G55\"\n{}{third}{}",
+                of("\"t3\""),
+                of("\"t4\"")
+            )
+        }
+        _ => t,
+    });
+    let found = calculated(&mut s);
+    assert_eq!(found, [("t4".into(), ZERO.into(), Severity::Warning)]);
+}
+
+/// Indexed Setups have their zero on the axis: only its X can differ.
+#[test]
+fn the_zero_on_a_rotary_axis_can_differ_along_x() {
+    for (at, refused) in [("stock_left", false), ("stock_right", true)] {
+        let s = project(&format!("zero-axis-{at}"), "flipside", |f, t| match f {
+            "flipside.fluut" => t
+                .replace(
+                    "{ kind = \"from_previous\" }",
+                    "{ kind = \"block\", margin = [5, 5, 1] }",
+                )
+                .replace(
+                    "based_on    = \"s1\"\n",
+                    &format!("based_on    = \"s1\"\nzero = {{ x = \"{at}\" }}\n"),
+                ),
+            _ => t,
+        });
+        let found = s.program_warnings();
+        assert_eq!(found.len(), usize::from(refused), "{at}: {found:?}");
+        assert!(found.iter().all(|d| d.code == ZERO));
+    }
+}
+
+const NO_NUMBER: &str = "cam.tool.number_missing";
+
+/// No number is no tool (#196), also where the program would name it in a
+/// comment only.
+#[test]
+fn a_tool_without_a_number_stops_the_post_in_every_style() {
+    for style in [
+        "one_file_per_tool",
+        "pause",
+        "m6_touch_off",
+        "m6_tool_table",
+    ] {
+        // One tool, or both: two without a number do not share one.
+        for both in [false, true] {
+            let mut s = project(
+                &format!("no-number-{style}-{both}"),
+                "holes",
+                |f, t| match f {
+                    "tools/shop.toml" => {
+                        let t = t.replace("number        = 2\n", "");
+                        if both {
+                            t.replace("number        = 1\n", "number = 0\n")
+                        } else {
+                            t
+                        }
+                    }
+                    "machines/router.machine.toml" => {
+                        format!("{t}\n[tool_changer]\nstyle = \"{style}\"\n")
+                    }
+                    _ => t,
+                },
+            );
+            let warn = |t: &str| (t.to_owned(), NO_NUMBER.to_owned(), Severity::Warning);
+            let want = if both {
+                vec![warn("t1"), warn("t2")]
+            } else {
+                vec![warn("t2")]
+            };
+            assert_eq!(calculated(&mut s), want, "{style}");
+            let e = post(&mut s, "fluut/linuxcnc", None).unwrap_err();
+            assert_eq!(e.len(), want.len(), "{style}: {e:#?}");
+            let e = e.last().unwrap();
+            assert_eq!((e.code.as_str(), e.severity), (NO_NUMBER, Severity::Error));
+            assert!(e.message.contains("5 mm drill"), "{}", e.message);
+        }
+    }
+}
+
+/// The states of the simulations of `s`.
+fn states(s: &Session) -> Vec<SimState> {
+    let all = s.simulation_checks(&SimSettings::default());
+    all.into_iter().map(|c| c.state).collect()
+}
+
+/// What a post can say of the simulations (#174): not simulated, clean, out of
+/// date, and with errors.
+#[test]
+fn the_state_of_a_simulation_is_known() {
+    let mut s = project("sim-state", "holes", |_, t| t);
+    s.calculate(&Targets::All);
+    assert_eq!(states(&s), [SimState::Never]);
+    let settings = SimSettings::default();
+    s.simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let clean = SimState::Done {
+        errors: 0,
+        warnings: 0,
+    };
+    assert_eq!(states(&s), [clean]);
+    s.apply(Edit::RemoveToolpath("t2".into())).unwrap();
+    assert_eq!(states(&s), [SimState::OutOfDate]);
+    // A clamp where the drill goes down.
+    let mut hit = project("sim-state-hit", "holes", |f, t| {
+        match f {
+        "holes.fluut" => t.replacen(
+            "material = \"MDF\"\n",
+            "material = \"MDF\"\nfixtures = [{ kind = \"clamp\", min = [10, 10, -5], max = [20, 20, \
+             3] }]\n",
+            1,
+        ),
+        _ => t,
+    }
+    });
+    let risks = machine_risks(&hit.calculate(&Targets::All));
+    assert!(risks.iter().any(|d| d.code == "cam.fixture.cut"));
+    hit.simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let SimState::Done { errors, .. } = states(&hit)[0] else {
+        panic!("{:?}", states(&hit));
+    };
+    assert!(errors > 0);
+    // A Setup that moves no tool has nothing to simulate.
+    s.apply(Edit::RemoveToolpath("t1".into())).unwrap();
+    assert!(states(&s).is_empty());
+}
+
+/// The warnings that need every toolpath are the same when the toolpaths are
+/// calculated one at a time, as the window does it (#174).
+#[test]
+fn one_toolpath_at_a_time_gives_the_same_warnings() {
+    let open = |test: &str| {
+        project(test, "holes", |f, t| match f {
+            "machines/router.machine.toml" => format!("{t}\n[travel]\nz = [-36, 0]\n"),
+            _ => t,
+        })
+    };
+    let codes = |d: Vec<Diagnostic>| -> Vec<(Option<String>, String)> {
+        d.into_iter()
+            .filter(|d| Session::is_whole_program_code(&d.code))
+            .map(|d| (d.toolpath, d.message))
+            .collect()
+    };
+    let mut s = open("whole-all");
+    let all = s.calculate(&Targets::All);
+    let risks = machine_risks(&all);
+    assert!(risks.iter().any(|d| d.code == "setup.travel.zero"));
+    let all = codes(all.into_iter().flat_map(|r| r.diagnostics).collect());
+    assert!(!all.is_empty());
+    let mut s = open("whole-one");
+    for t in ["t1", "t2"] {
+        s.calculate(&Targets::Toolpaths(vec![t.into()]));
+    }
+    assert_eq!(codes(s.whole_program_warnings()), all);
 }

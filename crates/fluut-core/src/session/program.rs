@@ -7,26 +7,95 @@
 //! **Tool numbers (#167).** The post changes the tool where the number
 //! changes, so two different tools with one number would share one.
 //!
+//! **A tool without a number (#196).** `T0` is an empty spindle on some
+//! controllers, and `H0` is no tool length.
+//!
 //! **The part held another way (#168).** Without a stop the program would go
 //! on to the next Setup with the part as it lies.
+//!
+//! **One work offset, two work zeros (#194).** The controller has one zero for
+//! each work offset. Without a stop to set it again, the second Setup would
+//! run with the zero of the first.
+//!
+//! Besides those, what the user should know before the program runs (#174):
+//! which Setups have no good simulation ([`Session::simulation_checks`]), and
+//! which warnings mean that the machine may hit something ([`machine_risks`]).
 
 use super::table::is_stop;
 use super::{JobReport, Session};
-use crate::frame::Mount;
-use fluut_model::Diagnostic;
+use crate::frame::{Mount, SetupFrame};
+use crate::sim::{SimResult, SimSettings};
+use fluut_geom::Point3;
 use fluut_model::params::ToolpathTypeId;
+use fluut_model::project::StockSpec;
 use fluut_model::project::{Setup, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
-use std::collections::BTreeMap;
+use fluut_model::{Diagnostic, Severity};
+use std::collections::{BTreeMap, BTreeSet};
 
 const NUMBER: &str = "cam.tool.number_shared";
+const NO_NUMBER: &str = "cam.tool.number_missing";
 const TURNED: &str = "setup.part.turned";
+const ZERO: &str = "setup.zero.shared_offset";
 
 /// The codes of these checks. They read the whole project as it is now, so
 /// one kept with a result may be out of date: ask
 /// [`Session::program_warnings`].
-pub const PROGRAM_CHECKS: [&str; 2] = [NUMBER, TURNED];
+pub const PROGRAM_CHECKS: [&str; 4] = [NUMBER, NO_NUMBER, TURNED, ZERO];
+
+/// The codes of the warnings that mean a possible collision, a cut into what
+/// should stay, or an end of the travel; one that ends with a dot stands for
+/// all that begin with it.
+const RISKS: [&str; 5] = [
+    "cam.fixture.cut",
+    "cam.geometry.face_unchecked",
+    "cam.trace.below_stock",
+    "setup.fixtures.",
+    "setup.travel.",
+];
+
+/// Whether a warning with this code means that the machine may hit something.
+pub fn is_machine_risk(code: &str) -> bool {
+    RISKS
+        .iter()
+        .any(|r| code == *r || (r.ends_with('.') && code.starts_with(r)))
+}
+
+/// The warnings of `reports` that mean that the machine may hit something.
+pub fn machine_risks(reports: &[JobReport]) -> Vec<Diagnostic> {
+    let all = reports.iter().flat_map(|r| {
+        let on = |d: &Diagnostic| d.clone().on(&r.toolpath);
+        r.diagnostics.iter().map(on)
+    });
+    let mut out: Vec<Diagnostic> = Vec::new();
+    for d in all.filter(|d| d.severity == Severity::Warning && is_machine_risk(&d.code)) {
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// What the simulation says of a Setup as it is now.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SimState {
+    Never,
+    /// Something it depends on has changed since.
+    OutOfDate,
+    Done {
+        errors: usize,
+        warnings: usize,
+    },
+}
+
+/// A Setup of the program and its simulation.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SetupCheck {
+    pub setup: String,
+    pub name: String,
+    pub state: SimState,
+}
 
 /// A finding about a program.
 pub(super) struct ProgramNote {
@@ -52,6 +121,18 @@ impl ProgramNote {
     }
 }
 
+/// The last Setup that cuts in a work offset.
+struct ZeroUse<'a> {
+    setup: &'a Setup,
+    resolved: &'a ResolvedSetup,
+    /// A stop has come since its last cut.
+    stopped: bool,
+}
+
+/// How far apart two work zeros may be and still count as one, mm: a picked
+/// point of a model file holds rounding errors.
+const ONE_ZERO: f64 = 0.01;
+
 /// A toolpath that moves a tool, when it is in the program.
 fn moves(t: &&Toolpath) -> bool {
     t.is_enabled() && t.kind() != ToolpathTypeId::ManualNc
@@ -72,6 +153,36 @@ fn tool_name(t: &Tool) -> &str {
 }
 
 impl Session {
+    /// The Setups that move the tool, in the order of the program, each with
+    /// the state of its simulation.
+    pub fn simulation_checks(&self, settings: &SimSettings) -> Vec<SetupCheck> {
+        let setups = self.project.setups.iter();
+        setups
+            .filter(|s| s.toolpaths.iter().any(|t| moves(&t)))
+            .map(|s| {
+                let of = |severity| {
+                    move |r: &SimResult| {
+                        let all = r.diagnostics.iter();
+                        all.filter(|d| d.severity == severity).count()
+                    }
+                };
+                let state = match self.simulation(&s.id, settings) {
+                    Some(r) => SimState::Done {
+                        errors: of(Severity::Error)(&r),
+                        warnings: of(Severity::Warning)(&r),
+                    },
+                    None if self.sims.contains_key(&s.id) => SimState::OutOfDate,
+                    None => SimState::Never,
+                };
+                SetupCheck {
+                    setup: s.id.clone(),
+                    name: if s.name.is_empty() { &s.id } else { &s.name }.clone(),
+                    state,
+                }
+            })
+            .collect()
+    }
+
     /// What stops a program of the Setups that `chosen` accepts.
     pub(super) fn program_notes(&self, chosen: &dyn Fn(&str) -> bool) -> Vec<ProgramNote> {
         let setups: Vec<&Setup> = self
@@ -81,8 +192,10 @@ impl Session {
             .map(|s| &**s)
             .filter(|s| chosen(&s.id))
             .collect();
-        let mut notes = self.shared_numbers(&setups);
+        let mut notes = self.missing_numbers(&setups);
+        notes.extend(self.shared_numbers(&setups));
         notes.extend(self.turned_parts(&setups));
+        notes.extend(self.new_zeros(&setups).0);
         notes
     }
 
@@ -159,6 +272,133 @@ impl Session {
         out
     }
 
+    /// The Setups, by id, whose work zero must be set again in an offset that
+    /// an earlier Setup used, and a finding for each of them that has no stop
+    /// for it (#194).
+    fn new_zeros(&self, setups: &[&Setup]) -> (Vec<ProgramNote>, BTreeSet<String>) {
+        let resolved = resolve_all(&self.project);
+        let mut out = Vec::new();
+        let mut again = BTreeSet::new();
+        let mut uses: BTreeMap<&str, ZeroUse> = BTreeMap::new();
+        for &s in setups {
+            let Some(r) = resolved.iter().flatten().find(|r| r.id == s.id) else {
+                continue;
+            };
+            let mut first = true;
+            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+                if !moves(&t) {
+                    if is_stop(t) {
+                        uses.values_mut().for_each(|u| u.stopped = true);
+                    }
+                    continue;
+                }
+                if std::mem::take(&mut first)
+                    && let Some(before) = uses.get(r.work_offset.as_str())
+                    && let Some(held) = self.zero_moves(before.resolved, r)
+                {
+                    if before.stopped {
+                        again.insert(s.id.clone());
+                    } else if held {
+                        // A part held another way has its own finding (#168).
+                        out.push(ProgramNote {
+                            code: ZERO,
+                            toolpaths: vec![t.id.clone()],
+                            message: format!(
+                                "Setups \"{last}\" and \"{next}\" have the same work offset, \
+                                 {offset}, but different work zeros, and the program does not \
+                                 stop between them: \"{next}\" would run with the zero of \
+                                 \"{last}\". Give \"{next}\" a work offset of its own, or add a \
+                                 Manual NC toolpath of the kind Stop between them, where you set \
+                                 the zero again",
+                                last = before.setup.name,
+                                next = s.name,
+                                offset = r.work_offset,
+                            ),
+                        });
+                    }
+                }
+                let now = ZeroUse {
+                    setup: s,
+                    resolved: r,
+                    stopped: false,
+                };
+                uses.insert(&r.work_offset, now);
+            }
+        }
+        (out, again)
+    }
+
+    /// The Setups of a program whose work zero the operator sets again at a
+    /// stop.
+    pub(super) fn zeros_set_again(&self, chosen: &dyn Fn(&str) -> bool) -> BTreeSet<String> {
+        let setups = self.project.setups.iter().map(|s| &**s);
+        let setups: Vec<&Setup> = setups.filter(|s| chosen(&s.id)).collect();
+        self.new_zeros(&setups).1
+    }
+
+    /// Whether the work zero of `to` is at another place on the machine than
+    /// that of `from`: `None` when it is the same or not known, else whether
+    /// the part stays as it is held.
+    fn zero_moves(&self, from: &ResolvedSetup, to: &ResolvedSetup) -> Option<bool> {
+        // Quick for most Setups: what gives the zero is the same.
+        let stock = |r: &ResolvedSetup| match &r.stock {
+            Some(StockSpec::FromPrevious) => r.carried_stock.clone(),
+            s => s.clone(),
+        };
+        let as_before = from.kind == to.kind
+            && from.geometry == to.geometry
+            && from.orientation == to.orientation
+            && stock(from) == stock(to)
+            && from.zero == to.zero;
+        if from.id == to.id || as_before {
+            return None;
+        }
+        if !self.mount(Some(from))?.stays_for(&self.mount(Some(to))?) {
+            return Some(false);
+        }
+        let (a, b) = (self.zero_at(from)?, self.zero_at(to)?);
+        let apart = (0..3).any(|i| (a[i] - b[i]).abs() > ONE_ZERO);
+        apart.then_some(true)
+    }
+
+    /// The work zero in the model as the Setup turns and scales it. On a
+    /// rotary axis only its X counts: Y and Z are the axis.
+    fn zero_at(&self, r: &ResolvedSetup) -> Option<[f64; 3]> {
+        let f = SetupFrame::new(r, self.setup_bodies(r).ok()?).ok()?;
+        if r.kind.is_rotary() {
+            return Some([f.zero_x?, 0.0, 0.0]);
+        }
+        let o = f.to_work.apply_point(Point3::new(0.0, 0.0, 0.0));
+        Some([-o.x(), -o.y(), -o.z()])
+    }
+
+    /// The toolpaths of each tool that has no number: every one of them, so
+    /// that each shows the finding.
+    fn missing_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+        let mut out: Vec<(&Tool, ProgramNote)> = Vec::new();
+        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
+            let Some(tool) = self.tools.get(t.tool_ref()).filter(|t| t.number == 0) else {
+                continue;
+            };
+            if let Some((_, n)) = out.iter_mut().find(|(x, _)| same_tool(x, tool)) {
+                n.toolpaths.push(t.id.clone());
+                continue;
+            }
+            let note = ProgramNote {
+                code: NO_NUMBER,
+                toolpaths: vec![t.id.clone()],
+                message: format!(
+                    "the tool \"{}\" (toolpath \"{}\") has no number, so the program cannot name \
+                     it to the machine or to you. Give it a number from 1 in its tool library",
+                    tool_name(tool),
+                    t.name
+                ),
+            };
+            out.push((tool, note));
+        }
+        out.into_iter().map(|(_, n)| n).collect()
+    }
+
     /// For each number that different tools have, the first toolpath of each
     /// of those tools.
     fn shared_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
@@ -167,6 +407,9 @@ impl Session {
             let Some(tool) = self.tools.get(t.tool_ref()) else {
                 continue;
             };
+            if tool.number == 0 {
+                continue; // it has none: `missing_numbers`
+            }
             let tools = by_number.entry(tool.number).or_default();
             if !tools.iter().any(|(x, _)| same_tool(x, tool)) {
                 tools.push((tool, t));

@@ -101,6 +101,18 @@ emit (shape_rep, composed placement, instance name path)
 - Files with geometry but no product structure (some exporters): every top-level shape
   representation becomes a body.
 
+**As built (#190, `map/assembly.rs`).** The walk is over representations, not products. Each
+shape representation is a space; a plain `SHAPE_REPRESENTATION_RELATIONSHIP` joins two of them to
+one. A relation with an `ITEM_DEFINED_TRANSFORMATION`, or a `MAPPED_ITEM`, puts a space into
+another. The product structure says which of the two is the part, and the lists of items say which
+axis is in which, since writers differ in the order. Each axis is in the unit of its own
+representation. A body is mapped once for each path to a space that is in no other, with its points
+and directions moved before anything is built from them, so parameters and p-curves stay as they
+are in the file. The first place keeps the entity number as its id; the others get numbers after
+the last one of the file. A place that cannot be read (another transformation operator, a use
+without a relation, a cycle) makes the whole body lost (§5.3). There is no guess and no assembly
+tree in the window yet.
+
 ## 5. Geometry and topology mapping
 
 ### 5.1 Supported entities
@@ -120,7 +132,8 @@ Anything else inside a shape representation is counted and reported by name [S 0
 ### 5.2 Mapping rules
 
 - Units: lengths converted to mm at mapping time; plane angles to radians. Missing unit → mm
-  with a warning.
+  with a warning at the import (`model.geometry.unit_assumed`) and at each Setup that uses the body
+  (`setup.geometry.unit_assumed`), and no guess from the size (#191).
 - `tol_model` = uncertainty measure if present, else `1e-6 × body diagonal`, clamped to
   [1e-7, 1e-2] mm.
 - B-spline knots expanded from (multiplicities, knots); validity checked (non-decreasing, count =

@@ -300,7 +300,10 @@ fn read_in(bytes: &[u8], opts: &Options, w: &mut Vec<Finding>) -> Res<Exchange> 
             let why = b.body.lost.first().map_or("it has no faces", |l| &l.why);
             w.push(Finding::warning(
                 "import.craftx.body.skipped",
-                format!("part `{path}`: entity #{}: {why}", b.id),
+                format!(
+                    "part `{path}`: entity #{}: {why}",
+                    b.body.lost.first().map_or(b.id, |l| l.number)
+                ),
             ));
         }
         let entry = table

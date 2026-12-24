@@ -1015,3 +1015,15 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. Set the tool axis of the second Setup back to **+Z**, delete the stop and post.
 - **Expected:** Step 2: the contour has the warning `setup.part.turned`, which names both Setups and says which toolpath to add. **Post** and `fluut post` write no program and give the same text as an error. Step 3: the optional stop changes nothing. With the stop the warning is gone, and the program has an `M0` after the last move of the first Setup. Step 4: the program is written with no stop and no warning.
 - [ ] Pass
+
+### UAT-SET-105 Two work zeros in one work offset need a stop
+
+- **Preconditions:** A copy of `holes` in a work folder, open in the window.
+- **Steps:**
+  1. Select the Setup **Top** and click **New Setup based on selected**, **3-axis Setup**. Set its zero to the back right corner of the stock top, and copy the toolpath **Drill 5 mm** into it.
+  2. Select the new toolpath, then click **Post**. Run `fluut post` on the saved project.
+  3. Set the work offset of the second Setup to `G55` and post.
+  4. Set it back to `G54`, add a **Manual NC** toolpath of the kind **Stop** at the end of **Top**, and post.
+  5. Delete the stop, set the zero of the second Setup back to the front left corner, and post.
+- **Expected:** Step 2: the toolpath has the warning `setup.zero.shared_offset`, which names both Setups and `G54` and says what to do. **Post** and `fluut post` write no program and give the same text as an error. Step 3: the warning is gone and the program is written. Step 4: the program is written. Before the `M0` it switches the spindle off and has the comment `Set the work zero of G54 for` with the name of the second Setup. Step 5: the program is written with no stop, no such comment and no warning.
+- [ ] Pass

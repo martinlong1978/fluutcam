@@ -1486,3 +1486,38 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Put `holes.3.nc` back and run `fluut post` on the project with `-o programs/holes.nc`.
 - **Expected:** Step 1: "Files of an earlier program" lists `holes.nc (new)` and `holes.2.nc (new)`, and then `holes.3.nc (earlier program)` and `holes.4.nc (earlier program)`, but not `holes.6.nc`. After Esc the folder has not changed. Step 2: the folder has all five files. `holes.nc` says `(File 1 of 2)` near its top and `holes.2.nc` says `(File 2 of 2)`. Step 3: the title is "Replace these files?"; after it, `holes.3.nc` and `holes.4.nc` are gone and `holes.6.nc` is still there. The status bar names the written and the deleted files. Step 4: the program is written. A warning says that files of an earlier program are still in the folder, and names `holes.3.nc`, which is still there.
 - [ ] Pass
+
+### UAT-PST-116 The way to another work offset goes up, across and down
+
+- **Preconditions:** A copy of `holes` in a work folder, on a machine with a tool table that is [homed](Machines-and-Posts#homed-or-not). No Setup has fixtures.
+- **Steps:**
+  1. Make a second Setup based on the first, set its **Work offset** to `G55`, and copy the drill toolpath into it. Post with `fluut/linuxcnc`.
+  2. Set **Homed before each program** of the machine to off and post again.
+  3. Set the tool change style of the machine to **One file per tool** and post again, with the machine homed and not homed.
+- **Expected:** Step 1: the last move before `G55` is `G53 G0 Z0`. After `G55` the first move with X or Y has no Z, and the next move has only Z. Step 2: the program has no `G53`. The last move before `G55` has only Z, at the highest safe Z of the program, and there is the warning that the retract before a Setup with another work offset goes to the highest safe Z in work coordinates. Step 3: in each file the way to `G55` is the same: up, across, down.
+- [ ] Pass
+
+### UAT-PST-117 A tool without a number
+
+- **Preconditions:** A copy of `holes` in a work folder. In `tools/shop.toml`, delete the line `number` of the 5 mm drill.
+- **Steps:**
+  1. Open the project and look at the toolpath **Drill 5 mm** before and after **Calculate all**.
+  2. Click **Post**. Run `fluut post` on the project.
+  3. Set the tool change style of the machine to **One file per tool**, then to **One file with pauses**, and post each.
+  4. Give the drill the number 2 in the Tools window and post.
+- **Expected:** Step 1: the toolpath has the warning `cam.tool.number_missing`, which names the tool. Steps 2 and 3: no program is written, and the same text is the error. Step 4: the warning is gone and the program is written with `T2`.
+- [ ] Pass
+
+### UAT-PST-118 What the simulation did not check
+
+- **Preconditions:** A copy of `holes` in a work folder, just opened.
+- **Steps:**
+  1. Click **Post**. Read the window, then press **Esc**.
+  2. Click **Post** again and click **Simulate** in the window.
+  3. Post again and save the program.
+  4. Change the depth of the drill toolpath and post.
+  5. Add a clamp from X 10 to 20 and Y 10 to 20, up to Z 3, where the drill goes down. Simulate the Setup and post. Click **Show** beside the error, then post again and click **Show** beside the warning.
+  6. Post again and click **Post anyway…**. Run `fluut post` on the saved project.
+  7. Set the Z travel of the machine to 36 mm, open the project again and click **Calculate all** once.
+- **Expected:** Step 1: "Check before you run this program" says that the Setup "Top" is not simulated. After **Esc** nothing is written. Step 2: the Simulate stage opens and the Setup is simulated. Step 3: the save dialog opens at once. Step 4: the window says that the simulation is out of date. Step 5: the window says how many errors the simulation has, and lists the warning about the clamp with its toolpath. The first **Show** goes to the Simulate stage, the second selects the drill toolpath. Step 6: the save dialog opens and the program is written. `fluut post` prints the warning about the clamp and a note that it does not simulate, with the name of the Setup. Step 7: the warning `setup.travel.zero` is there after this first calculation.
+- [ ] Pass

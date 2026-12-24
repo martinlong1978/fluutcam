@@ -17,33 +17,46 @@ use std::sync::Arc;
 /// Relative difference of the semi-axes below which an ellipse is a circle.
 const CIRCLE_TOL: f64 = 1e-9;
 
-/// The segment from `a` to `b`, parametrised by length; `None` if it has
-/// none.
-pub fn line(a: Point3, b: Point3) -> Option<WireCurve> {
+/// Why there is no curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoCurve {
+    /// It has no length, so nothing is missing without it.
+    Empty,
+    /// It should be there, and its values make no curve.
+    Bad,
+}
+
+/// The segment from `a` to `b`, parametrised by length.
+pub fn line(a: Point3, b: Point3) -> Result<WireCurve, NoCurve> {
     let len = a.distance(b);
-    if !(len.is_finite() && len > 0.0) {
-        return None;
+    if !len.is_finite() {
+        return Err(NoCurve::Bad);
     }
-    Some(WireCurve {
-        curve: Curve3::line(a, UnitVec3::new(b - a)?),
+    // Two points too near for a direction are one point.
+    let dir = UnitVec3::new(b - a).ok_or(NoCurve::Empty)?;
+    Ok(WireCurve {
+        curve: Curve3::line(a, dir),
         range: Interval { lo: 0.0, hi: len },
     })
 }
 
 /// The arc `o + a·cos t + b·sin t` for `t` in `range`, as a circle or an
 /// ellipse on its principal axes. The range is shifted to start in
-/// `[0, 2π)`. `None` if the arc is degenerate (axes parallel or zero) or not
-/// finite.
-pub fn arc(o: Point3, a: Vec3, b: Vec3, range: Interval) -> Option<WireCurve> {
+/// `[0, 2π)`. An arc with parallel axes or no sweep is bad, one with no axes
+/// is empty.
+pub fn arc(o: Point3, a: Vec3, b: Vec3, range: Interval) -> Result<WireCurve, NoCurve> {
     if !(o.is_finite() && a.is_finite() && b.is_finite())
         || !(range.lo.is_finite() && range.hi.is_finite() && range.hi > range.lo)
     {
-        return None;
+        return Err(NoCurve::Bad);
     }
     let (aa, bb, ab) = (a.dot(a), b.dot(b), a.dot(b));
     let scale = aa.max(bb);
-    if scale.is_nan() || scale <= 0.0 {
-        return None;
+    if scale == 0.0 {
+        return Err(NoCurve::Empty);
+    }
+    if !scale.is_finite() {
+        return Err(NoCurve::Bad);
     }
     let circular = (aa - bb).abs() <= CIRCLE_TOL * scale && ab.abs() <= CIRCLE_TOL * scale;
     // Principal axes: |u(t)| is largest at 2·t0 = atan2(2 a·b, |a|² − |b|²).
@@ -57,19 +70,20 @@ pub fn arc(o: Point3, a: Vec3, b: Vec3, range: Interval) -> Option<WireCurve> {
     let v = b * c0 - a * s0;
     let z = u.cross(v);
     if z.length().is_nan() || z.length() <= 1e-12 * scale {
-        return None;
+        return Err(NoCurve::Bad);
     }
-    let frame = Frame::new(o, z, u)?;
+    let frame = Frame::new(o, z, u).ok_or(NoCurve::Bad)?;
     let (ra, rb) = (u.length(), v.length());
     let curve = if circular {
-        Curve3::circle(frame, 0.5 * (ra + rb))?
+        Curve3::circle(frame, 0.5 * (ra + rb))
     } else {
-        Curve3::ellipse(frame, ra, rb)?
+        Curve3::ellipse(frame, ra, rb)
     };
+    let curve = curve.ok_or(NoCurve::Bad)?;
     let shift = range.lo - t0;
     let turns = (shift / TAU).floor();
     let lo = shift - turns * TAU;
-    Some(WireCurve {
+    Ok(WireCurve {
         curve,
         range: Interval {
             lo,
@@ -78,9 +92,9 @@ pub fn arc(o: Point3, a: Vec3, b: Vec3, range: Interval) -> Option<WireCurve> {
     })
 }
 
-/// `c` mapped by `m`: same points, mapped. `None` if the result is
-/// degenerate (for example a circle squashed to a line).
-pub fn transform(c: &WireCurve, m: &Affine) -> Option<WireCurve> {
+/// `c` mapped by `m`: same points, mapped. Bad for example for a circle
+/// squashed to a line.
+pub fn transform(c: &WireCurve, m: &Affine) -> Result<WireCurve, NoCurve> {
     match &c.curve {
         Curve3::Line { .. } => line(
             m.apply_point(c.curve.eval(c.range.lo)),
@@ -100,13 +114,16 @@ pub fn transform(c: &WireCurve, m: &Affine) -> Option<WireCurve> {
         ),
         Curve3::BSpline(s) => {
             let t = s.transformed(m);
-            t.poles().iter().all(|p| p.is_finite()).then(|| WireCurve {
+            if !t.poles().iter().all(|p| p.is_finite()) {
+                return Err(NoCurve::Bad);
+            }
+            Ok(WireCurve {
                 curve: Curve3::BSpline(Arc::new(t)),
                 range: c.range,
             })
         }
-        Curve3::Offset { .. } => Some(WireCurve {
-            curve: c.curve.transformed(m)?,
+        Curve3::Offset { .. } => Ok(WireCurve {
+            curve: c.curve.transformed(m).ok_or(NoCurve::Bad)?,
             range: c.range,
         }),
     }
@@ -215,8 +232,8 @@ mod tests {
     #[test]
     fn degenerate_maps_give_none() {
         let flat = Affine::scale(1.0, 0.0, 1.0);
-        assert!(transform(&quarter_arc(), &flat).is_none());
-        assert!(line(Point3::ORIGIN, Point3::ORIGIN).is_none());
+        assert!(transform(&quarter_arc(), &flat).is_err());
+        assert!(line(Point3::ORIGIN, Point3::ORIGIN).is_err());
         let nan = Interval {
             lo: 0.0,
             hi: f64::NAN,
@@ -228,7 +245,7 @@ mod tests {
                 Vec3::new(0.0, 1.0, 0.0),
                 nan
             )
-            .is_none()
+            .is_err()
         );
     }
 }

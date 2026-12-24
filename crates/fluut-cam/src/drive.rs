@@ -3,8 +3,11 @@
 //! Drive geometry of the 2-D types from the Geometry group (D15 §2.3, §3,
 //! §4): curve selections, vertical wall faces and planar floor faces.
 
+use crate::blind::BlindFaces;
 use crate::chain::{Chain, Piece, chain_pieces, project_curve};
-use crate::geometry::{BodyGeom, EdgeRef, SetupGeometry, edge_points, face_id, face_z_range};
+use crate::geometry::{
+    BodyGeom, EdgeRef, SetupBody, SetupGeometry, edge_points, face_id, face_z_range,
+};
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use fluut_geom::{Interval, Point2, Point3, Surface};
 use fluut_model::{Diagnostic, Sel};
@@ -215,7 +218,7 @@ pub fn curve_pieces(
                 let (b, p) = g.face(id).ok_or_else(|| missing(id, field))?;
                 out.extend(border_pieces(b, &p.faces, id, tol)?);
             }
-            Sel::Body(id) => match &g.body(id).ok_or_else(|| missing(id, field))?.geom {
+            Sel::Body(id) => match &whole(g, id, field)?.geom {
                 BodyGeom::Wire(w) => {
                     for c in &w.curves {
                         out.push(project_curve(&c.curve, c.range, tol));
@@ -230,6 +233,24 @@ pub fn curve_pieces(
         }
     }
     Ok(out)
+}
+
+/// Body `id`, picked with all its curves: an error if it is a drawing and the
+/// importer could not read one of them (#192). That one may be the island
+/// that the toolpath must keep out of.
+fn whole<'a>(g: &'a SetupGeometry, id: &str, field: &str) -> Result<&'a SetupBody, Diagnostic> {
+    let b = g.body(id).ok_or_else(|| missing(id, field))?;
+    match BlindFaces::lost_curves(b) {
+        None => Ok(b),
+        Some(lost) => Err(Diagnostic::error(
+            "cam.geometry.curves_incomplete",
+            format!(
+                "{lost}, so a pick of the whole drawing can miss an outline or an island: repair \
+                 the drawing, or pick its curves one by one"
+            ),
+        )
+        .at(field)),
+    }
 }
 
 pub fn is_horizontal_plane(s: &Surface) -> bool {
@@ -547,7 +568,7 @@ pub fn curve_points(
                 let (b, p) = g.face(id).ok_or_else(|| missing(id, field))?;
                 loops(b, &p.faces, &mut out);
             }
-            Sel::Body(id) => match &g.body(id).ok_or_else(|| missing(id, field))?.geom {
+            Sel::Body(id) => match &whole(g, id, field)?.geom {
                 BodyGeom::Wire(w) => {
                     for c in w.curves.iter() {
                         out.push(edge_points(EdgeRef::Wire(c), chord));

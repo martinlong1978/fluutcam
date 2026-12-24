@@ -9,6 +9,11 @@ use crate::jobs::{JobKind, Outcome};
 /// `holes` (two tools) in a temporary folder, on a machine that takes one
 /// file per tool; the window at the Post stage.
 fn two_files(name: &str) -> (Harness<'static, State>, PathBuf) {
+    two_files_on(name, "")
+}
+
+/// As [`two_files`], with `more` text in the machine file.
+fn two_files_on(name: &str, more: &str) -> (Harness<'static, State>, PathBuf) {
     let d = temp(name);
     let from = project("holes").parent().unwrap().to_path_buf();
     for sub in ["tools", "machines"] {
@@ -20,7 +25,7 @@ fn two_files(name: &str) -> (Harness<'static, State>, PathBuf) {
     let machine = std::fs::read_to_string(from.join("machines/router.machine.toml")).unwrap();
     std::fs::write(
         d.join("machines/router.machine.toml"),
-        machine + "\n[tool_changer]\nstyle = \"one_file_per_tool\"\n",
+        machine + "\n[tool_changer]\nstyle = \"one_file_per_tool\"\n" + more,
     )
     .unwrap();
     let mut h = harness();
@@ -48,8 +53,7 @@ fn files(d: &std::path::Path) -> Vec<String> {
 fn several_files_ask_for_a_folder() {
     let (mut h, out) = two_files("post_folder");
     scripted(&mut h).answer(FOLDER, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     let asked = scripted(&mut h).asked().last().cloned().unwrap();
     assert_eq!(asked.kind, FOLDER);
     assert_eq!(asked.name, "holes.nc");
@@ -71,8 +75,7 @@ fn files_are_listed_before_any_is_replaced() {
     let old = out.join("holes.2.nc");
     std::fs::write(&old, "old").unwrap();
     scripted(&mut h).answer(FOLDER, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     h.get_by_label("Replace these files?");
     h.get_by_label("holes.nc (new)");
     h.get_by_label("holes.2.nc (replaces the file there)");
@@ -87,8 +90,7 @@ fn files_are_listed_before_any_is_replaced() {
     assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
     // Cancel writes nothing; Replace writes all.
     scripted(&mut h).answer(FOLDER, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     // The ribbon has a Cancel too, for jobs.
     h.get_all_by_label("Cancel").last().unwrap().click();
     settle(&mut h);
@@ -99,8 +101,7 @@ fn files_are_listed_before_any_is_replaced() {
         Some((JobKind::Post, Outcome::Cancelled))
     );
     scripted(&mut h).answer(FOLDER, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     h.get_by_label("Replace").click();
     settle(&mut h);
     assert!(out.join("holes.nc").exists());
@@ -110,8 +111,7 @@ fn files_are_listed_before_any_is_replaced() {
 #[test]
 fn a_closed_dialog_writes_nothing() {
     let (mut h, out) = two_files("post_closed");
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     assert_eq!(
         app(&mut h).jobs.last,
         Some((JobKind::Post, Outcome::Cancelled))
@@ -135,15 +135,13 @@ fn one_file_asks_only_what_the_save_dialog_did_not() {
     let out = d.join("one.nc");
     std::fs::write(&out, "old").unwrap();
     scripted(&mut h).answer(DialogKind::PostOutput, d.join("one"));
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     h.get_by_label("one.nc (replaces the file there)");
     h.key_press(egui::Key::Escape);
     settle(&mut h);
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "old");
     scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     assert!(h.query_by_label("Replace these files?").is_none());
     assert!(std::fs::read_to_string(&out).unwrap().contains("G21"));
 }
@@ -169,6 +167,9 @@ fn a_change_behind_the_dialog_makes_the_program_again() {
         scripted(&mut h).answer(FOLDER, out.clone());
     }
     settle(&mut h);
+    post_anyway(&mut h);
+    // The program made again is asked about again.
+    post_anyway(&mut h);
     let asked = scripted(&mut h).asked();
     assert_eq!(asked.iter().filter(|a| a.kind == FOLDER).count(), 2);
     let text = std::fs::read_to_string(out.join("holes.nc")).unwrap();
@@ -200,6 +201,7 @@ fn posts_linuxcnc(mut h: Harness<'static, State>, name: &str) {
     let a = app(&mut h);
     crate::ui::posting::start(&mut a.jobs, &a.ui);
     settle(&mut h);
+    post_anyway(&mut h);
     let asked = scripted(&mut h).asked().last().cloned().unwrap();
     assert_eq!(asked.name, "block.ngc");
     let text = std::fs::read_to_string(&out).unwrap();
@@ -230,8 +232,7 @@ fn a_change_behind_the_replace_question_makes_the_program_again() {
     let (mut h, out) = two_files("post_stale_replace");
     std::fs::write(out.join("holes.nc"), "old").unwrap();
     scripted(&mut h).answer(FOLDER, out.clone());
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     h.get_by_label("Replace these files?");
     let rename = fluut_model::edit::Edit::SetName("Renamed".into());
     app(&mut h).jobs.edit(crate::jobs::Edit::Model(rename));
@@ -240,6 +241,7 @@ fn a_change_behind_the_replace_question_makes_the_program_again() {
     h.get_by_label("Replace").click();
     settle(&mut h);
     // The program made again is asked about again.
+    post_anyway(&mut h);
     h.get_by_label("Replace").click();
     settle(&mut h);
     let text = std::fs::read_to_string(out.join("holes.nc")).unwrap();
@@ -256,8 +258,7 @@ fn files_of_an_earlier_program_are_kept_or_deleted_as_chosen() {
     }
     let ask = |h: &mut Harness<'static, State>| {
         scripted(h).answer(FOLDER, out.clone());
-        h.get_by_label("Post").click();
-        settle(h);
+        post_now(h);
         h.get_by_label("holes.3.nc (earlier program)");
         h.get_by_label("holes.4.nc (earlier program)");
         assert!(h.query_by_label("holes.6.nc (earlier program)").is_none());
@@ -312,12 +313,115 @@ fn one_file_in_place_of_several_asks_about_the_others() {
         std::fs::write(d.join(f), "old").unwrap();
     }
     scripted(&mut h).answer(DialogKind::PostOutput, d.join("one.nc"));
-    h.get_by_label("Post").click();
-    settle(&mut h);
+    post_now(&mut h);
     h.get_by_label("one.2.nc (earlier program)");
     assert_eq!(std::fs::read_to_string(d.join("one.nc")).unwrap(), "old");
     h.get_by_label("Write, and delete the old files").click();
     settle(&mut h);
     let nc = files(&d).into_iter().filter(|f| f.ends_with(".nc"));
     assert_eq!(nc.collect::<Vec<_>>(), ["one.nc"]);
+}
+
+const TITLE: &str = "Check before you run this program";
+
+fn says(h: &Harness<'static, State>, text: &str) -> bool {
+    h.query_all_by_label_contains(text).next().is_some()
+}
+
+/// Before the place is asked for, the window says which Setups have no good
+/// simulation, with a way to it, and forbids nothing (#174).
+#[test]
+fn post_tells_what_the_simulation_did_not_check() {
+    let mut h = one_file();
+    let out = temp("post_check").join("out.nc");
+    let post = |h: &mut Harness<'static, State>| {
+        stage(h, "POST");
+        h.get_by_label("Post").click();
+        settle(h);
+    };
+    post(&mut h);
+    h.get_by_label(TITLE);
+    assert!(says(&h, "Setup \"Top\" is not simulated"));
+    assert!(
+        scripted(&mut h)
+            .asked()
+            .iter()
+            .all(|a| a.kind != DialogKind::PostOutput)
+    );
+    // Esc: nothing is written.
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert_eq!(
+        app(&mut h).jobs.last,
+        Some((JobKind::Post, Outcome::Cancelled))
+    );
+    // The button goes there and simulates; then there is nothing to ask.
+    post(&mut h);
+    h.get_all_by_label("Simulate").last().unwrap().click();
+    settle(&mut h);
+    assert!(snapshot(&mut h).sims.contains_key("s1"));
+    assert_eq!(app(&mut h).ui.stage, crate::vm::ribbon::Stage::Simulate);
+    assert!(app(&mut h).ui.posting.is_none());
+    scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
+    post(&mut h);
+    assert!(h.query_by_label(TITLE).is_none());
+    assert!(out.exists());
+    // A change makes it out of date.
+    let gone = fluut_model::edit::Edit::RemoveToolpath("t3".into());
+    app(&mut h).jobs.edit(crate::jobs::Edit::Model(gone));
+    settle(&mut h);
+    post(&mut h);
+    assert!(says(&h, "Setup \"Top\": the simulation is out of date"));
+    std::fs::remove_file(&out).unwrap();
+    scripted(&mut h).answer(DialogKind::PostOutput, out.clone());
+    post_anyway(&mut h);
+    assert!(out.exists());
+}
+
+/// `holes` with a clamp where the drill goes down: the simulation has an
+/// error, and the calculation a warning.
+#[test]
+fn post_tells_of_errors_in_the_simulation_and_of_a_fixture_in_the_way() {
+    let (mut h, _) = two_files("post_check_hit");
+    let clamp = "[{ kind = \"clamp\", min = [10, 10, -5], max = [20, 20, 3] }]";
+    app(&mut h).jobs.edit(crate::jobs::Edit::Model(
+        fluut_model::edit::Edit::SetSetupField {
+            setup: "s1".into(),
+            key: "fixtures".into(),
+            value: Some(clamp.into()),
+        },
+    ));
+    settle(&mut h);
+    app(&mut h).jobs.simulate("s1");
+    settle(&mut h);
+    h.get_by_label("Post").click();
+    settle(&mut h);
+    assert!(says(&h, "Setup \"Top\": the simulation has errors ("));
+    assert!(says(&h, "\"Drill 5 mm\": the tool meets"));
+    // The button of the warning selects its toolpath.
+    h.get_all_by_label("Show").last().unwrap().click();
+    settle(&mut h);
+    assert_eq!(app(&mut h).ui.selection, Selection::Toolpath("t2".into()));
+    assert!(app(&mut h).ui.posting.is_none());
+}
+
+/// The warning about the travel needs the results of all toolpaths. It is
+/// there after the first Calculate all, and Post tells of it (#174).
+#[test]
+fn the_travel_warning_comes_with_the_first_calculation() {
+    let (mut h, _) = two_files_on("post_check_travel", "\n[travel]\nz = [-36, 0]\n");
+    app(&mut h).jobs.calculate(crate::jobs::CalcTargets::All);
+    settle(&mut h);
+    let s = snapshot(&mut h);
+    let travel = |d: &fluut_model::Diagnostic| d.code == "setup.travel.zero";
+    let count = |s: &crate::session::Snapshot| {
+        let all = s.diagnostics.values().flatten();
+        all.filter(|d| travel(d)).count()
+    };
+    assert_eq!(count(&s), 1, "{:?}", s.diagnostics);
+    h.get_by_label("Post").click();
+    settle(&mut h);
+    h.get_by_label(TITLE);
+    assert!(says(&h, "work offset G54"));
+    assert_eq!(count(&snapshot(&mut h)), 1);
 }
