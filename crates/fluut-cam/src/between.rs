@@ -46,6 +46,11 @@ use fluut_geom::Vec2;
 
 /// The largest ball of argument 3, mm.
 const BIG: f64 = 2000.0;
+/// What a larger tool of argument 3 is larger by, at least, mm.
+const SMALL: f64 = 1e-3;
+
+/// The part of [`Between::safe`] that a larger tool may stand off.
+const ROOM: f64 = 0.9;
 
 /// Gives the query for the part turned by an angle.
 pub(crate) trait Look {
@@ -264,7 +269,42 @@ impl Between {
 
     /// Argument 3, from either end to the middle.
     fn held(&self, look: &mut dyn Look, a: &Place, b: &Place, far: f64) -> bool {
-        self.held_from(look, a, b, far) && self.held_from(look, b, a, far)
+        let mut from = |p, to| self.held_from(look, p, to, far) || self.beside(look, p, to, far);
+        from(a, b) && from(b, a)
+    }
+
+    /// As [`Between::held_from`], beside a wall: with a wide flat tool that
+    /// stands against the wall instead of the ball, which would reach far
+    /// below the tool there. The core at `t` is within the radius `f + c` of
+    /// the places `(t dx, h sin α)` with `h` up to the end of the part, and
+    /// not lower than `C cos α − f sin α − c`.
+    fn beside(&self, look: &mut dyn Look, p: &Place, to: &Place, far: f64) -> bool {
+        let (c, f) = (self.corner, self.flat);
+        let rise = p.grad.length();
+        let c0 = p.r - self.stock + self.up;
+        let (dx, dr) = (0.5 * (to.x - p.x), 0.5 * (to.r - p.r));
+        let low = c0.min(c0 + dr);
+        if rise < 1.0 || low < 0.0 {
+            return false;
+        }
+        let (s, k) = libm::sincos(0.5 * (to.a - p.a).to_radians());
+        let tip = low * k - f * s.abs() - c;
+        // All these places are in a rectangle.
+        let (y0, y1) = ((0.0f64).min(s * (far + c)), (0.0f64).max(s * (far + c)));
+        let mut m = ((dx * dx + (y1 - y0) * (y1 - y0)) / self.safe).max(SMALL);
+        while m + self.radius() <= BIG {
+            let (mx, my) = (-m * p.grad.x() / rise, -m * p.grad.y() / rise);
+            let most = [(0.0, y0), (0.0, y1), (dx, y0), (dx, y1)]
+                .into_iter()
+                .fold(0.0, |a: f64, (x, y)| a.max(libm::hypot(x - mx, y - my)));
+            if most - m <= ROOM * self.safe {
+                return Cutter::flat(2.0 * (most + f + c))
+                    .zip(look.at(p.a))
+                    .is_some_and(|(wide, q)| !q.any_above(&wide, p.x + mx, my, tip));
+            }
+            m *= 1.5;
+        }
+        false
     }
 
     /// Argument 3 from `p` to the middle of its chord to `to`.
@@ -278,8 +318,6 @@ impl Between {
     /// `t` it is at most the larger one and the arc over the chord.
     fn held_from(&self, look: &mut dyn Look, p: &Place, to: &Place, far: f64) -> bool {
         const PARTS: u32 = 2;
-        /// The part of what is allowed that the ball may stand off.
-        const ROOM: f64 = 0.9;
         let (c, f) = (self.corner, self.flat);
         // The disc's distance from the axis at both ends.
         let c0 = p.r - self.stock + self.up;
@@ -320,7 +358,7 @@ impl Between {
         };
         // The smallest ball that will do meets the least of the part beside
         // the tool.
-        let mut m = way2 / self.safe;
+        let mut m = (way2 / self.safe).max(SMALL);
         if f > 0.0 {
             if sin * BIG < f {
                 return false;
