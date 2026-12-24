@@ -258,12 +258,8 @@ The messages on this page have a code. The window also writes a log file with te
 | `setup.geometry.empty` | error | Setup `…` has no bodies to machine | The Setup has no bodies to machine. Import a model first, then add the Setup. |
 | `setup.geometry.missing` | error | Setup `…`: body `…` is not in the model | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.geometry.scale` | error | Setup `…`: every scale factor must be a non-zero number | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
-<<<<<<< HEAD
 | `setup.geometry.transform` | error | Setup `…`: the bodies have no extent | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
-=======
-| `setup.geometry.transform` | error | Setup `…`: a three_axis Setup needs a tool_axis | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.geometry.unit_assumed` | warning | the file of … names no unit of length, so millimetres are taken: compare the size with your design | A model file of this Setup does not say in which unit its lengths are, so FluutCAM takes millimetres. Compare the size of the stock and of the part with your design: a part that was made in inches is 25.4 times too small. Export the model again with its unit before you cut. |
->>>>>>> fix/import-safety
 | `setup.machine.rotary_axis` | warning | the machine's rotary axis … turns about …; only an axis parallel to X is supported | FluutCAM turns the part only about a rotary axis parallel to X, and its name (A, B or C) is its letter in the program. Choose a project machine with such an axis for a rotary or indexed Setup, or correct the axis in the Machines window. A machine whose only rotary axis is parallel to Y is not supported yet: posting such a Setup stops. |
 | `setup.missing` | error | Setup `…` is not in the project | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
 | `setup.orientation.invalid` | error | the X axis is parallel to the tool axis | A Setup is incomplete or inconsistent. Select the Setup and check its kind, stock, work zero and bodies. |
