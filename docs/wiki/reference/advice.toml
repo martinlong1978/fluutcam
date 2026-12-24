@@ -252,6 +252,10 @@ match = "setup.fixtures.overlap"
 text = "The fixture is inside the stock as it lies in this Setup. Correct the position or the size of the fixture, the stock, or the opening of the vise."
 
 [[advice]]
+match = "setup.part.turned"
+text = "This Setup needs the part held another way than the Setup before it: another side up, turned on the table, on another rotary axis or with another side at A = 0, or moved between the table and the rotary axis. The program does not stop for that, so it would cut the part as it lies, and posting stops. Add a Manual NC toolpath of the kind Stop at the end of the first Setup or at the start of the second, or make a program for each Setup. An optional stop does not count, and another work offset does not either."
+
+[[advice]]
 match = "setup.fixtures.change"
 text = "Two Setups that follow each other have different clamps or vises, and the program does not stop between them. Add a Manual NC stop at the end of the first Setup, or make a program for each. If all of them are on the table from the start, give them to both Setups."
 

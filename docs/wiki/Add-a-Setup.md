@@ -37,7 +37,7 @@ FluutCAM assumes your part lies along the X axis through the model origin. If it
 
 ## Based on another Setup
 
-A Setup can be **based on** an earlier one. It inherits that Setup's material, orientation, bodies and work zero, and it starts from the material the earlier Setup left behind. Use it to flip or turn a part and carry on, and to machine the second side from the stock the first side left.
+A Setup can be **based on** an earlier one. It inherits that Setup's material, orientation, bodies and work zero, and it starts from the material the earlier Setup left behind. Use it to flip or turn a part and carry on, and to machine the second side from the stock the first side left. If you have to turn the part by hand, put a **Manual NC** stop between the two Setups: without it, a program of both is not written ([From one Setup to the next](Post-G-code#from-one-setup-to-the-next)).
 
 1. Select the Setup to build on, in the Browser.
 2. In the **Setup** stage click **New Setup based on selected**, and choose the kind from its menu. A rotary or indexed Setup offers **Rotary Setup** and **Indexed Setup**; a 3-axis Setup offers **3-axis Setup**.

@@ -114,7 +114,11 @@ FluutCAM is early software. Before you put a tool in material:
 
 ## From one Setup to the next
 
-A program with several Setups does not stop between them, unless a Setup ends or starts with a **Manual NC** stop. The tool goes on to the next Setup like this:
+A program with several Setups does not stop between them, unless a Setup ends or starts with a **Manual NC** stop.
+
+**When the part must be held another way, the program needs a stop.** Posting stops with `setup.part.turned` when the next Setup needs another side of the part up, the part turned on the table, or the part moved between the table and the rotary axis, and there is no Manual NC toolpath of the kind **Stop** between the two. The message names both Setups, and the first toolpath of the second one has the same text as a warning before you post. Add the stop at the end of the first Setup or at the start of the second, or make a program for each. FluutCAM never adds a stop by itself. While the program waits, turn the part over, clamp it, and set the work zero of the second Setup if it uses the same work offset. An **optional stop** does not count, because the controller can be set to pass it. Another work offset does not count either. Setups that the rotary axis turns the part between need no stop.
+
+The tool goes on to the next Setup like this:
 
 - **Fixtures in the way.** When a fixture of the two Setups is as high as the straight way, or higher, the tool first rises straight up, higher than all the fixtures of both by the **Safety distance**. Then it changes the tool or turns the part if the Setup needs it, goes across at that height, and only then comes straight down. After a tool change or a stop it goes straight to that height first, since you may have moved it. This is the same from a 3-axis Setup to a 3-axis Setup and with a rotary axis.
 - **Another work offset.** The heights of one work offset say nothing in another. If one of the two Setups has fixtures, the tool goes to the top of the machine's Z travel (`G53 G0 Z0`, or the top that the machine definition gives) before the new offset, goes across there, and comes down. A post with no `G53` goes to the highest safe Z of the program instead, and you get a warning.

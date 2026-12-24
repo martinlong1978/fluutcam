@@ -1004,3 +1004,14 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Set the travel to `z = [-200, 150]` and the `centre` of B to `[0, 0, 100]`. Open and post again.
 - **Expected:** Step 1: the post stops: "A turns with the tool tip at Z 41.321 … the machine's Z travel ends at Z 80.000" (`setup.clearance.index_travel`). Step 2: the program is made. The B axis, which does not turn the part, makes no difference.
 - [ ] Pass
+
+### UAT-SET-104 A part turned over by hand needs a stop
+
+- **Preconditions:** A copy of `block` in a work folder, open in the window.
+- **Steps:**
+  1. Select the Setup **Top** and click **New Setup based on selected**, **3-axis Setup**. Set its tool axis to **-Z**, and add a **2D contour** toolpath round the outside of the part.
+  2. Select the new toolpath, then click **Post**. Run `fluut post` on the saved project.
+  3. Add a **Manual NC** toolpath of the kind **Optional stop** at the end of **Top** and post. Then change its kind to **Stop** and post.
+  4. Set the tool axis of the second Setup back to **+Z**, delete the stop and post.
+- **Expected:** Step 2: the contour has the warning `setup.part.turned`, which names both Setups and says which toolpath to add. **Post** and `fluut post` write no program and give the same text as an error. Step 3: the optional stop changes nothing. With the stop the warning is gone, and the program has an `M0` after the last move of the first Setup. Step 4: the program is written with no stop and no warning.
+- [ ] Pass
