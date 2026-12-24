@@ -131,8 +131,8 @@ lines = ["[UNCLAMP_CODE]", "G4 P0.5"]
 
 | Choice | What the program does at a tool change | Where the tool's length comes from |
 |---|---|---|
-| **One file per tool** | Ends, and the next tool gets a file of its own (`my-part.ngc`, `my-part.2.ngc`, …). Each file starts with its tool and the tool it follows, for example `(Tool 2 of 3: T2 5 mm drill)` and `(Follows T1: 6 mm flat)`. No tool change code is written. | You fit the tool and zero Z before you run its file. |
-| **One file with pauses** | Stops the spindle and coolant, rises (on a [homed](#homed-or-not) machine with `G53 G0 Z0`, to the top of its Z travel), parks (homed only: `G91 G30 X0 Y0` on the built-in posts), and stops with a message: `M0 (Change to T2: 5 mm drill)`. With the re-probe it stops again, `M0 (Set Z zero for T2: 5 mm drill)`, or probes the touch plate. | The re-probe. Without it, the tool table (`G43 H2`) where the post has one, or you. |
+| **One file per tool** | Ends, and the next tool gets a file of its own (`my-part.ngc`, `my-part.2.ngc`, …). Each file starts with its tool and the tool it follows, for example `(Tool 2 of 3: T2 5 mm drill)` and `(Follows T1: 6 mm flat)`. No tool change code is written. | You fit the tool and zero Z before you run its file, in [each work offset](#z-zero-in-more-than-one-work-offset) that the file names. |
+| **One file with pauses** | Stops the spindle and coolant, rises (on a [homed](#homed-or-not) machine with `G53 G0 Z0`, to the top of its Z travel), parks (homed only: `G91 G30 X0 Y0` on the built-in posts), and stops with a message: `M0 (Change to T2: 5 mm drill)`. With the re-probe it stops again, `M0 (Set Z zero for T2 in G54: 5 mm drill)`, or probes the touch plate. | The re-probe. Without it, the tool table (`G43 H2`) where the post has one, or you. |
 | **M6, semi-automatic with touch off** | The post's tool change (`T2 M6`): the controller stops for the change and you touch the tool off. | The touch off. FluutCAM writes `G43 H2` only where the controller needs it to use the touch off (LinuxCNC keeps it in its tool table). |
 | **M6, automatic with a tool table** | The post's tool change (`T2 M6`): the controller changes the tool. | The tool table: `G43 H2` after the change where the controller needs it. |
 
@@ -147,7 +147,17 @@ Machine coordinates count from the place where the machine found its switches. O
 
 In a machine file it is the line `homed = true`, above the first table. It is off on the built-in machines.
 
-**The touch plate.** With **Re-probe with** set to **A probing cycle to the touch plate**, the re-probe after a pause goes up again (`G53 G0 Z0`, since you may have moved the new tool), over the plate (`G0 X-20 Y-20`), probes down to it (`G91 G38.2 Z-50 F60`, then `G90`), sets the work Z where the tool touches to the plate's thickness (`G10 L20 P0 Z12.7`), and rises to the program's safe Z (`G0 Z25`). Set the plate where it lies when you change tools: the position is in work coordinates, and Z zero becomes the surface the plate lies on. All four values are needed. LinuxCNC and Grbl have the probing cycle; where a post has none (`fluut/gcode`), the re-probe is the stop that asks you to set Z zero, with the warning "touch plate re-probes written as stops", and the window says so under the list. The same happens on a machine that is not [homed](#homed-or-not), and where the post can use `G53` only with a Z travel that the machine does not give.
+### Z zero in more than one work offset
+
+A Z zero that you set for a tool holds in one work offset only. So where you zero the tools yourself, each work offset needs a zero for each tool that cuts there. This is so with **One file per tool**, with **One file with pauses** unless the post applies a stored length, and with **M6, semi-automatic with touch off** where the controller does not keep the touch off in its tool table.
+
+- **One file with pauses** and **M6, semi-automatic with touch off**: when the program goes to a work offset in which the tool in the spindle has no Z zero yet, it stops the spindle and coolant, takes the tool up, changes the work offset, and stops with `M0 (Set Z zero for T2 in G55: 5 mm drill)`. The prompt after a tool change names the work offset too. It asks again when another tool was zeroed in that offset in between.
+- **One file per tool**: each file says at its top what to set, for example `(Before you start: set Z zero for T2 in G54 and G55)`. The program does not stop for it. You also get the warning "Z zero needed in more than one work offset", which names the tool and the offsets.
+- A post with no `tool_probe` block cannot ask, so posting stops with an error that names the tool and the work offset.
+
+Where the controller applies a stored length (`G43 H`, or `M6` itself), the zero holds for every tool, and nothing changes. A project with one work offset has none of these stops and comments.
+
+**The touch plate.** With **Re-probe with** set to **A probing cycle to the touch plate**, the re-probe after a pause goes up again (`G53 G0 Z0`, since you may have moved the new tool), over the plate (`G0 X-20 Y-20`), probes down to it (`G91 G38.2 Z-50 F60`, then `G90`), sets the work Z where the tool touches to the plate's thickness (`G10 L20 P0 Z12.7`), and rises to the program's safe Z (`G0 Z25`). Set the plate where it lies when you change tools: the position is in work coordinates, and Z zero becomes the surface the plate lies on. All four values are needed. LinuxCNC and Grbl have the probing cycle; where a post has none (`fluut/gcode`), the re-probe is the stop that asks you to set Z zero, with the warning "touch plate re-probes written as stops", and the window says so under the list. The same happens on a machine that is not [homed](#homed-or-not), where the post can use `G53` only with a Z travel that the machine does not give, and in every work offset but the first of the program: the plate has one place on the table, and its X and Y are counted from the first work offset.
 
 **Park at program end.** With **Park at program end** on, each program for a homed machine ends with the safe retract and the park of a pause (`G53 G0 Z0`, `G91 G30 X0 Y0`, `G90` on the built-in posts) before the end code, so the spindle is out of the way to unload the part. With one file per tool, every file ends so. A post without `G53` or a park gives the same warnings as a pause.
 
@@ -361,6 +371,8 @@ The built-in posts never change under you: a project names a post by major versi
 **Version 1.8** of `fluut/gcode` gives its options the names, units and choice names that the Machines window shows ([Post options](#post-options)). The G-code does not change.
 
 **Version 1.9** of `fluut/gcode`, **1.8** of `fluut/grbl` and **1.5** of `fluut/linuxcnc` give each drilling cycle a block of its own ([Drilling cycles and tapping](#drilling-cycles-and-tapping)). `cycles.enabled`, `cycles.supported` and the block `cycle_start` are gone: the blocks `cycle_drill`, `cycle_spot`, `cycle_peck`, `cycle_chip_break`, `cycle_tap`, `cycle_ream` and `cycle_bore` say which cycles the controller has. `fluut/linuxcnc` taps. A bore now writes its dwell (`G86 … P0.5`), which was left out before, and a drilling cycle with a dwell that its code cannot write is written as moves.
+
+**Version 1.12** of `fluut/gcode` names the work offset in the stop that asks for Z zero.
 
 **Version 1.11** of `fluut/gcode` writes `G43 H` after each tool change with "M6, automatic with a tool table", and after each pause with no Z re-probe, as RS-274/NGC needs. **A program made with an earlier version and one of these settings applies no tool length: post the project again.** It writes no length code with a touch off: your controller or your touch off must set the length.
 
@@ -913,7 +925,7 @@ position = [0, 0]     # with g53: machine X and Y
 lines = ["M0 (Change to T[T]: [TOOLNAME])"]
 
 [blocks.tool_probe]   # the Z re-probe as a stop
-lines = ["M0 (Set Z zero for T[T]: [TOOLNAME])"]
+lines = ["M0 (Set Z zero for T[T] in [WORK_OFFSET]: [TOOLNAME])"]
 
 [probe]
 g38_2 = true          # the controller has G38.2 and can set the work Z from it

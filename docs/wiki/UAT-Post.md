@@ -331,7 +331,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   1. Run `fluut post holes.fluut --post fluut/grbl -o out.gcode` and find the tool change.
   2. Add `reprobe_z = false` under `style` and run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
   3. Change `reprobe_z = false` to `reprobe_z = true` and post with `fluut/linuxcnc` again.
-- **Expected:** Step 1: one file. It starts its first tool with `(Tool T1: 12 mm flat)` and no stop. At the change: `M5`, `G53 G0 Z0`, `G91 G30 X0 Y0`, `G90`, `M0 (Change to T2: 5 mm drill)`, `M0 (Set Z zero for T2: 5 mm drill)`, then the spindle starts. Step 2: no `Set Z zero` line; `G43 H2` follows the `M0 (Change to T2 …)` line. Step 3: the `Set Z zero` stop is back and there is no `G43` line.
+- **Expected:** Step 1: one file. It starts its first tool with `(Tool T1: 12 mm flat)` and no stop. At the change: `M5`, `G53 G0 Z0`, `G91 G30 X0 Y0`, `G90`, `M0 (Change to T2: 5 mm drill)`, `M0 (Set Z zero for T2 in G54: 5 mm drill)`, then the spindle starts. Step 2: no `Set Z zero` line; `G43 H2` follows the `M0 (Change to T2 …)` line. Step 3: the `Set Z zero` stop is back and there is no `G43` line.
 - [ ] Pass
 
 ### UAT-PST-27 M6 choices, and a choice the post cannot write
@@ -383,7 +383,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Post with `fluut/grbl -o out.gcode`.
   3. Post with `fluut/gcode -o out.nc`.
   4. Remove the `[touch_plate]` table and post with `fluut/linuxcnc`.
-- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G53 G0 Z0`, `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same six lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
+- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G53 G0 Z0`, `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same six lines. Step 3: the stop `M0 (Set Z zero for T2 in G54: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
 - [ ] Pass
 
 ### UAT-PST-30 Park at program end
@@ -1463,4 +1463,15 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   1. Add a manual NC item **Pass through** with the text `G53 G0 Z0`, calculate, and post in the window and with `fluut post`.
   2. Turn on **Homed before each program** for the machine and post again.
 - **Expected:** Step 1: no program is written. The error names the line and says that `G53` moves in machine coordinates and the machine is not homed. Step 2: the program is written, with the warning "home the machine before you run this program" and `(Moves in machine coordinates: home the machine before you run this)` under the first comments.
+- [ ] Pass
+
+### UAT-PST-114 Z zero in each work offset
+
+- **Preconditions:** A copy of `holes` in a work folder, with a machine whose tool change is **One file with pauses** with a re-probe, and the post `fluut/grbl`. Add a second Setup with the work offset `G55`, and in it one more toolpath with the 5 mm drill. The first Setup keeps `G54` and both tools.
+- **Steps:**
+  1. Calculate all and post.
+  2. Look at the lines from the end of the first Setup to the first move of the second.
+  3. Set the tool change to **One file per tool** and post again. Open the second file and read its first lines and the post warnings.
+  4. Set both Setups to `G54` and post again.
+- **Expected:** Step 1: the stop after the tool change is `M0 (Set Z zero for T2 in G54: 5 mm drill)`. Step 2: the spindle stops (`M5`) and the tool goes up before the line `G55`. After it comes `M0 (Set Z zero for T2 in G55: 5 mm drill)`, then the spindle starts, and the tool goes up, across and down. Step 3: the second file has the comment `(Before you start: set Z zero for T2 in G54 and G55)`, maybe over two lines, and the warning "Z zero needed in more than one work offset" names T2 and both offsets. Step 4: no such comment, warning or second stop.
 - [ ] Pass
