@@ -32,6 +32,9 @@ use std::f64::consts::PI;
 const PLACES: usize = 3;
 /// Distances that differ by less are the same, mm.
 const SAME: f64 = 1e-6;
+/// How far the two ends of a move can turn it when the program rounds them to
+/// 0.0001 inch, the coarsest that posts write: this over its length, radians.
+const ROUND: f64 = 0.0036;
 /// Moves in one box of [`Moves`].
 const BLOCK: usize = 32;
 
@@ -144,7 +147,21 @@ impl Beside<'_> {
             }
             hi = border(at(j), at(j - 1), |t| cuts(after, t));
         }
-        if lo >= hi {
+        // Rounding turns a short move, and a corner that is straight becomes
+        // an inside one. That takes more of the move at each such end.
+        let off = ROUND / s.length();
+        let inside = |a: Vec2, b: Vec2| libm::atan2(a.perp_dot(b), a.dot(b)) * self.r.signum();
+        let ends = [
+            before.map(|b| inside(seg_tangent(b, 1.0), seg_tangent(s, 0.0))),
+            after.map(|a| inside(seg_tangent(s, 1.0), seg_tangent(a, 0.0))),
+        ];
+        let turned = ends.iter().flatten().filter(|t| **t > -off).count();
+        let beside = match s.arc() {
+            Some(g) if (g.sweep > 0.0) == (self.r > 0.0) => 1.0 - self.r.abs() / g.radius,
+            _ => 1.0,
+        };
+        let rest = (hi - lo) * beside * s.length();
+        if lo >= hi || rest <= 0.5 * turned as f64 * off * r {
             return Err(s.point_at(0.5 * (lo + hi)));
         }
         Ok([lo, hi])

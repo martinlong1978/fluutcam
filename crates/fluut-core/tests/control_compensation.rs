@@ -320,7 +320,10 @@ fn run(blocks: &[Block], cancel: Cancel) -> Result<Vec<[f64; 3]>, String> {
             }
             let back = |t: f64| dot(way[k].tangent(t), part[k].seg.tangent(t)) <= 0.0;
             if way[k].length() > 1e-9 && way[k].arc.is_none() && k > 0 && back(0.5) {
-                return Err("a move shorter than its corners need".into());
+                return Err(format!(
+                    "a move shorter than its corners need: {:?}",
+                    part[k].seg
+                ));
             }
             go(&way[k], part[k].z);
             if let Some(c) = corner {
@@ -885,6 +888,26 @@ fn arcs_in_short_lines_leave_room_for_the_tool() {
     assert!(!p.contains("G2") || !p.contains(" I"), "arcs");
     let f = faults_on(&p, &curve, false);
     assert!(f.is_empty(), "{f:?}");
+}
+
+/// A corner that is all but straight has an arc of 0.01 mm. The program
+/// rounds its ends, and then it points another way.
+#[test]
+fn a_tiny_move_that_rounding_turns_is_refused() {
+    let curve = outline(&[
+        ([0.0, 0.0], 0.0),
+        ([40.0, 0.0], 0.0),
+        ([40.05, 15.0], 1.5),
+        ([40.0, 30.0], 0.0),
+        ([0.0, 30.0], 0.0),
+    ]);
+    for side in ["inside", "outside"] {
+        let passes = format!("side = \"{side}\"\nstart_point = [15, 0, 0]\n");
+        let mut s = session_on(&format!("tiny-{side}"), &curve, &passes, &both(LEADS));
+        let d = refused(&mut s).expect("a control can stop there");
+        assert_eq!(d.code, FIT, "{d:?}");
+        assert!(d.message.contains("(70.0"), "{}", d.message);
+    }
 }
 
 /// Random outlines: the control runs the program with the tool beside the

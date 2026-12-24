@@ -433,7 +433,9 @@ and `direction` is not used; open chains are then cut in selection direction.
   - an inside arc is not wider than the tool radius + 0.01 mm;
   - nothing of a move is left between what its two neighbours take, for a tool that is as much
     wider, since the program rounds its numbers (also on the leads: an arc that is posted as short
-    lines has less room inside it than the arc);
+    lines has less room inside it than the arc). Rounding also turns a very short move, by up to
+    0.0036 mm over its length; what that can take of the move must be left too, so moves shorter
+    than about 0.1 mm (6 mm tool) are refused unless they go round an outside corner;
   - the tool, on what is left or in a roll, is nearer to any other move of the pass than its radius,
     by more than half the machining tolerance (a neck).
 
