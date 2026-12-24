@@ -525,8 +525,8 @@ impl Session {
                         // At most its radius.
                         Err(_) => {
                             let r = tool.radius();
-                            b.min = b.min - Vec3::new(r, r, 0.0);
-                            b.max = b.max + Vec3::new(r, r, 0.0);
+                            b.min += Vec3::new(-r, -r, 0.0);
+                            b.max += Vec3::new(r, r, 0.0);
                         }
                     }
                 }

@@ -981,7 +981,14 @@ fn random_outlines_are_safe_or_refused() {
                     }
                 }
             }
-            Err(e) => fit += usize::from(e.iter().any(|c| c == FIT)),
+            Err(e) => {
+                // The way of the tool is made for every path that fits.
+                assert!(
+                    e.iter().all(|c| c != "cam.internal.path"),
+                    "{case}: {pts:?}"
+                );
+                fit += usize::from(e.iter().any(|c| c == FIT));
+            }
         }
     }
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
