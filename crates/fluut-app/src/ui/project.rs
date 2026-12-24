@@ -152,14 +152,16 @@ pub fn units_prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
     }
 }
 
-fn is_dirty(jobs: &Jobs) -> bool {
-    jobs.snapshot.as_ref().is_some_and(|s| s.dirty)
-}
-
 /// Does `next`, asking first when that would throw away unsaved changes.
+/// Work can run by now: the dialog that asked for the file does not stop the
+/// user from starting some.
 pub fn request(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: Next) {
-    if is_dirty(jobs) {
+    // The status bar has shown it: only what is refused from now on is news.
+    jobs.refused = None;
+    if jobs.unsaved() {
         state.pending = Some(Guard::new(next));
+    } else if jobs.is_busy() {
+        state.pending = Some(Guard::leaving(next));
     } else {
         run(ctx, jobs, state, next);
     }
@@ -174,16 +176,19 @@ fn run(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: Next) {
             state.closing = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        Next::Stay => {}
     }
 }
 
 /// A close request of the window (its button, Alt+F4, a quit from the OS)
 /// with unsaved changes is cancelled and asked about instead.
-pub fn intercept_close(ctx: &egui::Context, jobs: &Jobs, state: &mut UiState) {
+pub fn intercept_close(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
     if !ctx.input(|i| i.viewport().close_requested()) {
         return;
     }
-    if state.closing || !is_dirty(jobs) {
+    // A Save as that waits is not in its file yet.
+    let saves = (state.pending.as_ref()).is_some_and(|g| g.next == Next::Stay);
+    if state.closing || !(jobs.unsaved() || saves) {
         // The window closes: what the journal holds is saved, or the user
         // chose to leave it, so the next start has nothing to recover. A
         // read-only window has no journal: the one there is the owner's.
@@ -194,6 +199,7 @@ pub fn intercept_close(ctx: &egui::Context, jobs: &Jobs, state: &mut UiState) {
     }
     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
     if state.pending.is_none() {
+        jobs.refused = None;
         state.pending = Some(Guard::new(Next::Close));
     }
 }
@@ -336,6 +342,14 @@ pub fn has_own_file(jobs: &Jobs) -> bool {
         .is_some_and(|s| !s.read_only && s.path.is_file())
 }
 
+/// Whether a question about leaving or opening a project shows, or the wait
+/// after its answer.
+pub fn is_asked(jobs: &Jobs, state: &UiState) -> bool {
+    (state.pending.as_ref()).is_some_and(|g| g.is_asking() || g.is_held())
+        || jobs.recovery.is_some()
+        || jobs.locked.is_some()
+}
+
 /// How the last job ended, for the guard.
 fn saved(jobs: &Jobs) -> Saved {
     match &jobs.last {
@@ -350,12 +364,12 @@ fn stops_work(jobs: &Jobs) -> Option<JobKind> {
     jobs.running
         .as_ref()
         .map(|r| r.kind)
-        .filter(|k| matches!(k, JobKind::Calculate | JobKind::Simulate | JobKind::Post))
+        .filter(|k| k.stops_on_close())
 }
 
 /// The question: Save, Don't save or Cancel. Keys: S, D, C and Esc; Enter
 /// presses the focused button, which is Save at first.
-fn ask_window(ctx: &egui::Context, jobs: &Jobs, next: &Next) -> Option<Choice> {
+fn ask_window(ctx: &egui::Context, jobs: &Jobs, guard: &Guard) -> Option<Choice> {
     let name = jobs
         .snapshot
         .as_ref()
@@ -364,15 +378,17 @@ fn ask_window(ctx: &egui::Context, jobs: &Jobs, next: &Next) -> Option<Choice> {
     egui::Modal::new(egui::Id::new("UnsavedChangesModal")).show(ctx, |ui| {
         ui.heading(tr("unsaved-title"));
         ui.label(tr_args("unsaved-text", &[("name", &name)]));
-        if matches!(next, Next::Close)
-            && let Some(kind) = stops_work(jobs)
-        {
-            let id = if kind == JobKind::Simulate {
-                "unsaved-running-simulation"
-            } else {
-                "unsaved-running"
+        let warn = ui.visuals().warn_fg_color;
+        if let Some(why) = guard.refused() {
+            ui.colored_label(warn, tr_args("unsaved-refused", &[("reason", why)]));
+        }
+        if let Some(kind) = stops_work(jobs) {
+            let id = match (&guard.next, kind) {
+                (Next::Close, JobKind::Simulate) => "unsaved-running-simulation",
+                (Next::Close, _) => "unsaved-running",
+                _ => "unsaved-running-replace",
             };
-            ui.colored_label(ui.visuals().warn_fg_color, tr(id));
+            ui.colored_label(warn, tr(id));
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -404,8 +420,41 @@ fn ask_window(ctx: &egui::Context, jobs: &Jobs, next: &Next) -> Option<Choice> {
     answer
 }
 
+/// What the user sees while the work that runs is in the way of the answer.
+/// Returns whether they gave it up; Esc does too.
+fn wait_window(ctx: &egui::Context, jobs: &Jobs, guard: &Guard) -> bool {
+    let stay = guard.next == Next::Stay;
+    let text = match guard.save_path() {
+        Some(p) if stay => {
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            tr_args("unsaved-wait-save-as", &[("name", &name)])
+        }
+        _ if guard.is_leaving() => tr("unsaved-wait-leave"),
+        _ => tr("unsaved-wait-save"),
+    };
+    let mut cancel = false;
+    egui::Modal::new(egui::Id::new("UnsavedWaitModal")).show(ctx, |ui| {
+        ui.heading(tr("unsaved-wait-title"));
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(text);
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            // The other answers have stopped the work already.
+            if stay && ui.button(tr("unsaved-wait-stop")).clicked() {
+                jobs.cancel();
+            }
+            cancel = ui.button(tr("unsaved-cancel")).clicked();
+        });
+        ui.weak(tr("unsaved-wait-keys"));
+    });
+    cancel || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+}
+
 /// The unsaved-changes question, and what follows the answer: the save, a
-/// Save as dialog for a project without a file, and then the action.
+/// Save as dialog for a project without a file, and then the action. Work
+/// that runs is stopped first, and the user can still turn back meanwhile.
 pub fn unsaved_prompt(
     ctx: &egui::Context,
     jobs: &mut Jobs,
@@ -415,19 +464,38 @@ pub fn unsaved_prompt(
     let Some(mut guard) = state.pending.take() else {
         return;
     };
+    if !guard.is_leaving()
+        && let Some(why) = jobs.refused.take()
+    {
+        guard.edit_refused(why);
+    }
     let mut step = Step::Wait;
     if guard.is_asking()
-        && let Some(c) = ask_window(ctx, jobs, &guard.next)
+        && let Some(c) = ask_window(ctx, jobs, &guard)
     {
         step = guard.choose(c, has_own_file(jobs));
     }
     if step == Step::Wait {
         step = guard.poll(Seen {
             busy: jobs.is_busy(),
+            waiting: jobs.has_waiting_edits(),
+            unsaved: jobs.unsaved(),
             finished: jobs.finished,
             last: saved(jobs),
             dialog_open: dialogs.is_open(),
         });
+    }
+    if step == Step::Wait && guard.is_held() {
+        if guard.stops_work() && stops_work(jobs).is_some() {
+            jobs.cancel();
+        }
+        if wait_window(ctx, jobs, &guard) {
+            step = Step::Stop;
+        }
+    }
+    // The question had the reason; the status bar has it now.
+    if let (Step::Stop | Step::Run(Next::Stay), Some(why)) = (&step, guard.refused()) {
+        jobs.refused = Some(why.to_owned());
     }
     match step {
         Step::Wait => {}
@@ -460,6 +528,7 @@ pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Pick
                 g.path_picked(p.path);
             }
         }
+        (K::SaveAs, None) if jobs.is_busy() => state.pending = Some(Guard::save_as(p.path)),
         (K::SaveAs, None) => jobs.save_as(p.path),
         (K::Import, None) if super::linked::is_linked_file(&p.path) => jobs.read_link(p.path),
         (K::Import, None) => jobs.import_model(p.path),

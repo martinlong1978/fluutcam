@@ -436,7 +436,7 @@ impl FluutApp {
         );
         self.keep_pick(ui.ctx());
         self.keep_display(ui.ctx());
-        project::intercept_close(ui.ctx(), &self.jobs, &mut self.ui);
+        project::intercept_close(ui.ctx(), &mut self.jobs, &mut self.ui);
         if let Some(p) = self.dialogs.poll() {
             use crate::dialogs::DialogKind as K;
             match p.kind {
@@ -674,7 +674,7 @@ impl FluutApp {
                     if s.read_only {
                         name = tr_args("title-read-only", &[("name", &name)]);
                     }
-                    if s.dirty {
+                    if self.jobs.unsaved() {
                         name.push_str(" *");
                     }
                     name

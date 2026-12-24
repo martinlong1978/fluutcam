@@ -15,7 +15,7 @@ const USER_POCKET: &str = "format = \"fluut.template/1\"\nid = \"user/deep-pocke
 version = \"1.0\"\nname = \"Deep pocket\"\nkind = \"toolpath\"\n\
 [toolpath]\ntype = \"pocket_2d\"\n[toolpath.passes]\nstep_down = 2\n";
 
-fn select(h: &mut Harness<'static, State>, s: Selection) {
+pub(super) fn select(h: &mut Harness<'static, State>, s: Selection) {
     app(h).ui.selection = s;
     h.run_steps(3);
 }

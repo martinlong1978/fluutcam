@@ -248,7 +248,7 @@ Tests of starting, opening, saving and undoing. Part of the [user acceptance tes
 - **Preconditions:** A project with unsaved changes and several toolpaths that take some seconds to calculate.
 - **Steps:**
   1. Click **Calculate all** and, while it runs, close the window.
-- **Expected:** The window "Unsaved changes" also says that a calculation or post is running and that closing the window stops it. For a simulation it says the simulation. **Cancel** lets the work go on.
+- **Expected:** The window "Unsaved changes" also says that a calculation or post is running and that closing the window stops it. For a simulation it says the simulation. **Cancel** lets the work go on. More about changes made while the work runs: UAT-PRJ-50 to 53.
 - [ ] Pass
 
 ### UAT-PRJ-27 Recover after a crash
@@ -507,4 +507,47 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
   3. Delete "Pocket A" again, add a new Pocket toolpath, **Save**, close and open the project.
   4. Close it, open `block2.fluut-cache/index.toml` in a text editor, delete half of it, save, and open the project.
 - **Expected:** Step 1: "Pocket A" is out of date with its old passes faded. Step 2: the new toolpath is not calculated and nothing is drawn for it; "Pocket A" comes back out of date with its old passes. Step 3: the new toolpath is **Not calculated**, with nothing drawn for it. Step 4: the project opens without an error; the toolpaths that still fit are done, and the others are **Not calculated**.
+- [ ] Pass
+
+### UAT-PRJ-50 Closing during a calculation keeps the changes made meanwhile
+
+- **Preconditions:** A copy of the `rough3d` reference project in the work folder, opened. In "Optimised load rough" set the optimal load to 0.3 mm and the step down to 2 mm, then **Save**. Its calculation takes 10 seconds or more; use a smaller optimal load on a fast computer.
+- **Steps:**
+  1. Click **Calculate all**. While it runs, change **Stock to leave** of "Rest rough" to 0.4. Look at the title bar, then close the window.
+  2. Click **Cancel**.
+  3. While the calculation still runs, close the window again and click **Save**.
+  4. Start FluutCAM and open the project.
+  5. Click **Calculate all**, change **Stock to leave** of "Rest rough" to 0.6 while it runs, close the window and click **Don't save**. Open the project again.
+- **Expected:** Step 1: the title bar shows `*` as soon as the value is changed. The window "Unsaved changes" appears and says that closing stops the calculation. Step 2: the calculation goes on. Step 3: FluutCAM closes within a few seconds, not at the end of the calculation. If it needs a moment, a window "One moment" with **Cancel** shows. Step 4: **Stock to leave** is 0.4. Step 5: FluutCAM closes at once, and **Stock to leave** is still 0.4.
+- [ ] Pass
+
+### UAT-PRJ-51 Open and New project during a calculation
+
+- **Preconditions:** The project of UAT-PRJ-50, opened, and a copy of the `block` reference project.
+- **Steps:**
+  1. Click **Open**. Leave the file dialog open, go back to the FluutCAM window and click **Calculate all**. While it runs, change **Stock to leave** of "Rest rough" to 0.5. Now choose `block.fluut` in the dialog.
+  2. Click **Save**.
+  3. Open the first project again. Do step 1 with **New project** in place of **Open**, a new value of 0.7, and **Don't save**.
+  4. Open the first project again. Do step 1 once more, but change nothing.
+- **Expected:** Step 1: the window "Unsaved changes" appears and says that **Save** and **Don't save** stop the work. Step 2: the calculation stops and `block` opens. Step 3: when the first project opens, **Stock to leave** is 0.5. After **Don't save** the calculation stops and the new, empty project opens; the first project's file still has 0.5. Step 4: there is no question; the calculation stops and `block` opens. If your system does not let you use the window behind a file dialog, skip this case and say so.
+- [ ] Pass
+
+### UAT-PRJ-52 Save as during a calculation
+
+- **Preconditions:** As in UAT-PRJ-51.
+- **Steps:**
+  1. Click **Save as**. Leave the file dialog open, click **Calculate all** in the FluutCAM window, and rename "Rest rough" to "Rest A". Choose the new name `copy.fluut` in the dialog.
+  2. Click **Stop the work now**.
+  3. Do step 1 again with the names "Rest B" and `copy2.fluut`, and click **Cancel** in place of step 2.
+- **Expected:** Step 1: the window "One moment" says that `copy.fluut` is saved as soon as the work has ended, and the calculation goes on. Step 2: the calculation stops, `copy.fluut` is written and is the open project, and its toolpath is called "Rest A". Step 3: the calculation goes on, and there is no `copy2.fluut`. If your system does not let you use the window behind a file dialog, skip this case and say so.
+- [ ] Pass
+
+### UAT-PRJ-53 A crash during a calculation loses no change
+
+- **Preconditions:** The project of UAT-PRJ-50, opened, with nothing unsaved.
+- **Steps:**
+  1. Click **Calculate all**. While it runs, rename "Rest rough" to "Kept" and change its **Stock to leave** to 0.8.
+  2. Before the calculation ends, stop FluutCAM without closing it, as in step 2 of UAT-PRJ-27.
+  3. Start FluutCAM, open the project and click **Recover**.
+- **Expected:** Step 3: the question says that two changes were kept. After **Recover** the toolpath is called "Kept" and its **Stock to leave** is 0.8. The title bar shows `*`, and **Undo** steps back through both changes.
 - [ ] Pass

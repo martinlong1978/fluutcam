@@ -16,7 +16,7 @@ A toolpath or Setup made from a template is an ordinary one. Changing or deletin
 3. Type a name for the template and choose where to keep it:
    - **The project** keeps the file in the `templates` folder beside the project file, so it travels with the project.
    - **The user folder** keeps it for every project on this computer ([the user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects)). This choice is greyed out when there is no user folder.
-4. Click **Save template**. The window says which file it wrote. Click **Close**.
+4. Click **Save template**. The window says which file it wrote. Click **Close**. The button is greyed out while a calculation or other work runs. The template holds every change you made before you clicked.
 
 The file is named after the template (`templates/<name>.template.toml`). If a template with that name exists, a number is added: FluutCAM never overwrites one. Saving is not a change to the project, so it is not an undo step.
 

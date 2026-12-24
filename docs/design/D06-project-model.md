@@ -478,7 +478,12 @@ records: [u32 length][postcard(Edit)][u32 crc32]   appended after every apply
 ```
 
 - Records are `Edit`, `Undo` or `Redo` (as built), so recovery restores the undo state too.
-- `fsync` at most once per second (batched).
+- An edit made while a job runs waits in the window's queue (#154). It is written at once as
+  `Waiting(n, Edit)`, and `Settled(n)` follows when the worker has made or refused it (a made edit
+  also has its own `Edit` record). Recovery replays the done records and then makes the edits that
+  were still waiting as new ones, leaving out what cannot be made. A save keeps the waiting edits
+  in the journal it starts over.
+- `fsync` at most once per second (batched); a waiting edit is synced when it is written.
 - On open: if a journal exists whose header hash equals the current project file hash, offer
   recovery; replay records up to the first bad CRC. After a successful save the journal is
   truncated and its header updated.

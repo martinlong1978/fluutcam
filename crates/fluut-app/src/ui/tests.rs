@@ -42,6 +42,7 @@ mod tool_import;
 mod tool_libs;
 mod unsaved;
 mod view_cube;
+mod waiting;
 
 /// The app is built on the first frame, from the harness's context.
 type State = Option<FluutApp>;
