@@ -558,7 +558,10 @@ a missing flute length (`cam.tool.flute_length_missing`), on the first toolpath 
 matters, and once in the simulation of a Setup. The holder does not matter where one 100 mm across,
 from the overall length up (with none: from the flute length up), stays above the stock, the model
 and the fixtures it could get to; with neither length it always matters. The flute length does not
-matter where nothing below the top of the stock and the model is cut.
+matter where nothing below the top of the stock and the model is cut. A tool with a flute length and
+no shank diameter counts with a shank as wide as the cutter, and is named
+(`cam.tool.shank_diameter_missing`, #199) where a shank of 12.7 mm from the flute length up could
+get to the stock, the model or a fixture, unless the cutter is that wide itself.
 
 **Linking moves** (rapids and links, §4.1 step 6) are checked against model and stock with the
 full tool assembly. A link that would collide is raised to the retract or clearance height.

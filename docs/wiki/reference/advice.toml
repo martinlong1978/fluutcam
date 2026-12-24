@@ -284,6 +284,10 @@ match = "setup.travel.missing"
 text = "The machine definition has no travel for the axes in the message, so the program is not compared with it there and the machine can run into its end stop. Enter the travel in the Machines window: the lowest and the highest machine position of each axis. A built-in machine must be copied first."
 
 [[advice]]
+match = "setup.travel.limits_missing"
+text = "The definition of the machine says that the rotary axis is not continuous, but not how far it turns, so no angle of the program is compared with its limits. Enter the lowest and the highest angle in the Machines window. If the axis turns without end, mark it as continuous there. A built-in machine must be copied first."
+
+[[advice]]
 match = "setup.travel.zero"
 text = "The program takes much of a travel, and FluutCAM does not know where your work zero is. Before you run it, set the work zero, jog the tool tip to it and read the machine position: it must lie between the two numbers in the message. For Z do this with each tool."
 
@@ -570,6 +574,10 @@ text = "The tool has no holder, so nothing checks whether the holder, the collet
 [[advice]]
 match = "cam.tool.flute_length_missing"
 text = "The tool has no flute length, so nothing checks whether the cutter above its flutes, or a shank wider than the cutter, rubs in the cut, or whether a depth or a step-down is more than the flutes. Enter the flute length in the Tools window. There is no message when nothing below the top of the stock is cut."
+
+[[advice]]
+match = "cam.tool.shank_diameter_missing"
+text = "The tool has no shank diameter and goes so deep that the shank gets below the top of the stock or the model, or could get to a fixture. FluutCAM takes the shank to be no wider than the cutter. Many small cutters have a wider one, for example 3 mm on a shank of 6 mm, and that rubs on a wall or breaks the tool. Measure the shank and enter it in the Tools window, also when it is as wide as the cutter. There is no message for a cutter of 12.7 mm or more."
 
 [[advice]]
 match = "cam.tool.number_missing"

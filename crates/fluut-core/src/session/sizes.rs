@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Tools that lack a size which a check needs (#179): with no holder
-//! nothing looks where the holder goes, and with no flute length nothing
-//! looks at the cutter above its flutes. "Calculated" with no warning would
-//! look like a pass, so each such tool is named, once for each size.
+//! Tools that lack a size which a check needs (#179, #199): with no holder
+//! nothing looks where the holder goes, with no flute length nothing looks
+//! at the cutter above its flutes, and with no shank diameter the shank
+//! counts as thick as the cutter. "Calculated" with no warning would look
+//! like a pass, so each such tool is named, once for each size.
 //!
 //! The warning is left out only where the size cannot matter:
 //!
@@ -11,6 +12,9 @@
 //!   length up, stays above the stock, the model and the fixtures. With no
 //!   overall length the flutes are what surely sticks out.
 //! - **The flutes:** nothing below the top of the stock and the model is cut.
+//! - **The shank:** it stays above the stock, the model and the fixtures, or
+//!   the cutter is as thick as [`SHANK`]. With no flute length that warning
+//!   says it all.
 
 use super::{JobReport, Session};
 use crate::fixture::FixtureShape;
@@ -24,12 +28,15 @@ use fluut_path::{Segment, TOUCH, ToolpathResult};
 /// The diameter of a holder wider than any that a router or a small mill
 /// takes, mm.
 const WIDE: f64 = 100.0;
+/// The thickest shank of common router bits, 1/2 inch, mm.
+const SHANK: f64 = 12.7;
 
 /// The tools of a program already named, by size.
 #[derive(Default)]
 pub(super) struct Named<'a> {
     holder: Vec<&'a Tool>,
     flutes: Vec<&'a Tool>,
+    shank: Vec<&'a Tool>,
 }
 
 impl<'a> Named<'a> {
@@ -54,6 +61,14 @@ impl<'a> Named<'a> {
             self.flutes.push(tool);
             out.push(flutes_warning(tool));
         }
+        if new(&self.shank)
+            && lacks_shank(tool)
+            && let Some(up) = tool.parts().flute_length
+            && gets_to(tool, result, frame, up, SHANK)
+        {
+            self.shank.push(tool);
+            out.push(shank_warning(tool));
+        }
         out
     }
 }
@@ -70,6 +85,15 @@ fn lacks_flutes(tool: &Tool) -> bool {
     tool.parts().flute_length.is_none()
 }
 
+/// Whether the shank of `tool` may be wider than its cutter, and the tool
+/// does not say.
+fn lacks_shank(tool: &Tool) -> bool {
+    let known = tool
+        .shank_diameter
+        .is_some_and(|d| d.is_finite() && d > 0.0);
+    !known && tool.diameter < SHANK - 1e-6
+}
+
 /// The lowest Z the tip goes to.
 fn lowest(result: &ToolpathResult) -> Option<f64> {
     let b = result.stats().bounds;
@@ -84,25 +108,37 @@ fn lowest(result: &ToolpathResult) -> Option<f64> {
 /// Whether a holder of [`WIDE`] at the end of the known length could get to
 /// the stock, the model or a fixture.
 fn holder_matters(tool: &Tool, result: &ToolpathResult, frame: &SetupFrame) -> bool {
-    let Some(low) = lowest(result) else {
-        return false;
-    };
     let usable = |l: &f64| l.is_finite() && *l > 0.0;
     let known = tool.overall_length.filter(usable);
-    let Some(length) = known.or(tool.parts().flute_length) else {
-        return true;
+    match known.or(tool.parts().flute_length) {
+        Some(length) => gets_to(tool, result, frame, length, WIDE),
+        None => true,
+    }
+}
+
+/// Whether a part of the tool from `length` above the tip up, `across` wide,
+/// could get to the stock, the model or a fixture.
+fn gets_to(
+    tool: &Tool,
+    result: &ToolpathResult,
+    frame: &SetupFrame,
+    length: f64,
+    across: f64,
+) -> bool {
+    let Some(low) = lowest(result) else {
+        return false;
     };
     let bottom = low + length + TOUCH;
     if bottom < frame.top() {
         return true;
     }
     // The control may move the tool aside by its radius.
-    let reach = 0.5 * WIDE + tool.radius();
+    let reach = 0.5 * across + tool.radius();
     let b = result.stats().bounds;
     let meets = |lo: f64, hi: f64, min: f64, max: f64| lo <= max + reach && hi >= min - reach;
     frame.fixtures.iter().any(|f| {
         let (x0, x1) = f.x_range();
-        let across = match f {
+        let in_y = match f {
             FixtureShape::Box {
                 min,
                 max,
@@ -111,7 +147,7 @@ fn holder_matters(tool: &Tool, result: &ToolpathResult, frame: &SetupFrame) -> b
             } => meets(min[1], max[1], b.min.y(), b.max.y()),
             _ => true,
         };
-        bottom < f.top() && (b.is_empty() || (across && meets(x0, x1, b.min.x(), b.max.x())))
+        bottom < f.top() && (b.is_empty() || (in_y && meets(x0, x1, b.min.x(), b.max.x())))
     })
 }
 
@@ -145,6 +181,19 @@ fn flutes_warning(tool: &Tool) -> Diagnostic {
     )
 }
 
+fn shank_warning(tool: &Tool) -> Diagnostic {
+    Diagnostic::warning(
+        "cam.tool.shank_diameter_missing",
+        format!(
+            "tool `{}` has no shank diameter, and goes so deep that the shank gets near the stock, \
+             the model or a fixture: FluutCAM takes the shank to be no wider than the cutter, so \
+             neither calculation nor simulation checks whether a wider one meets them. Enter the \
+             shank diameter in the tool library",
+            tool.id
+        ),
+    )
+}
+
 impl Session {
     /// The warnings about missing sizes, each on the first report of a
     /// toolpath where the size matters. A toolpath with no result has
@@ -162,7 +211,7 @@ impl Session {
                 let Some(tool) = self.tools.get(t.tool_ref()) else {
                     continue;
                 };
-                if !lacks_holder(tool) && !lacks_flutes(tool) {
+                if !lacks_holder(tool) && !lacks_flutes(tool) && !lacks_shank(tool) {
                     continue;
                 }
                 let Some(rep) = reports.iter_mut().find(|r| r.toolpath == t.id) else {

@@ -1542,3 +1542,13 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   4. Enter the travel of X and Z again, calculate and post.
 - **Expected:** Step 1: one warning, `setup.travel.missing`, which names the machine and the axes X and Z. Step 2: the window lists it. Step 3: the command prints it once and writes the program. Step 4: the warning is gone and the save dialog opens at once.
 - [ ] Pass
+
+### UAT-PST-121 A turning axis with no limits
+
+- **Preconditions:** A copy of `flipside` in a work folder.
+- **Steps:**
+  1. In the Machines window, take the mark **Continuous** off the rotary axis, leave its limits empty and save. Calculate all, and click **Post**.
+  2. Enter the limits -360 and 360, calculate and post.
+  3. Take the limits out, mark the axis as continuous again, calculate and post.
+- **Expected:** Step 1: one warning, `setup.travel.limits_missing`, which names the axis and the machine, in the messages and in the window before the program is saved. Steps 2 and 3: no such warning.
+- [ ] Pass

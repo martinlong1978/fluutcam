@@ -1056,3 +1056,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Do both steps with **3D pocket**.
 - **Expected:** With the 20 mm tool there is one warning, `cam.optimised_load_3d.region.unreachable` or `cam.pocket_3d.region.unreachable`, with a place in the pocket. With the 6 mm tool there is none.
 - [ ] Pass
+
+### UAT-TP-134 A tool with no shank diameter
+
+- **Preconditions:** A copy of `block` in a work folder. In the Tools window, give the 6 mm flat tool a flute length of 10, an overall length of 35 and a holder 28 wide and 40 long, and leave the shank diameter empty.
+- **Steps:**
+  1. Calculate all and simulate.
+  2. Set the shank diameter to 6, calculate and simulate.
+  3. Set the shank diameter to 8, calculate and simulate.
+  4. Set the flute length to 25 and leave the shank diameter empty again. Calculate and simulate.
+- **Expected:** Step 1: "Cut out", which goes 20 mm deep, has the warning `cam.tool.shank_diameter_missing`, and the **Findings** list has it once. Step 2: no such warning. Step 3: no such warning, but `cam.collision.trimmed` names the shank. Step 4: no such warning, because the flutes are longer than the cut is deep.
+- [ ] Pass

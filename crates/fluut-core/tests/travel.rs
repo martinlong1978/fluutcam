@@ -356,6 +356,50 @@ fn an_index_angle_beyond_the_axis_limits_stops_the_post() {
     assert!(m.contains("180") && m.contains("Bottom"), "{m}");
 }
 
+/// A turning axis that is not continuous and has no limits is compared with
+/// nothing (#199).
+#[test]
+fn a_turning_axis_without_limits_is_named_once() {
+    let run = |name: &str, project: &str, from: &str, to: &str| {
+        let d = tmp(name);
+        copy_tree(&project_dir(project), &d);
+        let path = d.join("machines/router-4x.machine.toml");
+        let m = std::fs::read_to_string(&path).unwrap();
+        assert!(m.contains(from));
+        let travel = format!("[travel]\n{FAR}z = [-1000, 1000]\n\n[spindle]");
+        let m = m.replace(from, to).replace("[spindle]", &travel);
+        std::fs::write(&path, m).unwrap();
+        post(&d, &format!("{project}.fluut"), "shop/linuxcnc-4x")
+    };
+    let all = "continuous  = true";
+    let limits = "continuous = false\nlimits_deg = [-100000, 100000]";
+    // Indexed Setups, and a rotary one.
+    for project in ["flipside", "shaft"] {
+        let r = run(
+            &format!("free-{project}"),
+            project,
+            all,
+            "continuous = false",
+        );
+        assert!(r.posted.is_some(), "{:#?}", r.found);
+        let m = r.one("setup.travel.limits_missing", Severity::Warning);
+        assert!(
+            m.starts_with("axis A of machine `Router with rotary axis`"),
+            "{m}"
+        );
+        for (name, to) in [("limits", limits), ("endless", all)] {
+            let r = run(&format!("{name}-{project}"), project, all, to);
+            assert!(r.posted.is_some(), "{:#?}", r.found);
+            assert!(r.travel().is_empty(), "{:#?}", r.travel());
+        }
+    }
+    // A machine with such an axis that nothing turns.
+    let axis = "[[axis.rotary]]\nname = \"A\"\nparallel_to = \"X\"\ncentre = [0, 0, 0]";
+    let r = block("no-turn", &format!("{FAR}z = [-1000, 1000]"), axis);
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+    assert!(r.travel().is_empty(), "{:#?}", r.travel());
+}
+
 #[test]
 fn a_park_position_outside_the_travel_stops_the_post() {
     let r = block(

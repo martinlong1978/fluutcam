@@ -1442,7 +1442,7 @@ impl Session {
                 warned.push(t.tool_ref().to_owned());
                 notes.push(SimNote::from(length_warning(tool, &[], true).on(&t.id)));
             }
-            // Nor is a holder or a flute length that the tool does not have.
+            // Nor is a part whose size the tool does not give.
             let lacking = named.warnings(tool, &r, &fr).into_iter();
             notes.extend(lacking.map(|d| SimNote::from(d.on(&t.id))));
             inputs.push((
@@ -1965,6 +1965,7 @@ impl Session {
                 "cam.tool.flute_length_missing",
                 "cam.tool.holder_missing",
                 "cam.tool.length_missing",
+                "cam.tool.shank_diameter_missing",
                 "setup.fixtures.change",
                 "setup.fixtures.left",
                 "setup.fixtures.overlap",

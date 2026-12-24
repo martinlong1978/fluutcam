@@ -9,8 +9,9 @@ use std::path::Path;
 
 const HOLDER: &str = "cam.tool.holder_missing";
 const FLUTES: &str = "cam.tool.flute_length_missing";
-const COMPLETE: &str =
-    "flute_length = 25\noverall_length = 60\nholder = { diameter = 20, length = 40 }";
+const SHANK: &str = "cam.tool.shank_diameter_missing";
+const COMPLETE: &str = "flute_length = 25\noverall_length = 60\nshank_diameter = 6\n\
+                        holder = { diameter = 20, length = 40 }";
 
 /// The sample `block`, 20 mm high and cut through by its last toolpath, for
 /// the test `test`: the tool with the sizes `sizes` and the project file
@@ -141,17 +142,104 @@ fn a_size_of_zero_is_a_missing_size() {
 #[test]
 fn a_missing_holder_that_could_reach_nothing_has_no_message() {
     for (name, sizes, want) in [
-        ("long", "flute_length = 10\noverall_length = 20.3", &[][..]),
-        ("short", "flute_length = 10\noverall_length = 20.1", &["t3"]),
+        (
+            "long",
+            "flute_length = 10\noverall_length = 20.3\nshank_diameter = 6",
+            &[][..],
+        ),
+        (
+            "short",
+            "flute_length = 10\noverall_length = 20.1\nshank_diameter = 6",
+            &["t3"],
+        ),
         // With no overall length the flutes are what surely sticks out.
-        ("flutes-long", "flute_length = 20.3", &[]),
-        ("flutes-short", "flute_length = 20.1", &["t3"]),
+        (
+            "flutes-long",
+            "flute_length = 20.3\nshank_diameter = 6",
+            &[],
+        ),
+        (
+            "flutes-short",
+            "flute_length = 20.1\nshank_diameter = 6",
+            &["t3"],
+        ),
     ] {
         let mut s = block(&format!("reach-{name}"), sizes, as_it_is);
         let want: Vec<_> = want.iter().flat_map(|t| on(t, &[HOLDER])).collect();
         assert_eq!(calculated(&mut s), want, "{name}");
         assert_eq!(simulated(&mut s), want, "{name}");
     }
+}
+
+/// The rest of a tool with a flute length and no shank diameter: above the
+/// flutes the shank may be wider than the cutter (#199).
+#[test]
+fn a_missing_shank_diameter_is_named_where_the_shank_goes_below_the_top() {
+    let rest = "overall_length = 60\nholder = { diameter = 20, length = 40 }";
+    for (name, flutes, want) in [
+        // The deepest cut is 20.2 mm: the first is no deeper than the flutes.
+        ("long", "flute_length = 20.3", &[][..]),
+        ("short", "flute_length = 20.1", &["t3"]),
+        ("shorter", "flute_length = 2", &["t1"]),
+        ("zero", "flute_length = 2\nshank_diameter = 0", &["t1"]),
+        ("known", "flute_length = 2\nshank_diameter = 6", &[]),
+    ] {
+        let mut s = block(
+            &format!("shank-{name}"),
+            &format!("{flutes}\n{rest}"),
+            as_it_is,
+        );
+        let want: Vec<_> = want.iter().flat_map(|t| on(t, &[SHANK])).collect();
+        assert_eq!(calculated(&mut s), want, "{name}");
+        assert_eq!(simulated(&mut s), want, "{name}");
+        assert_eq!(sizes(&s.whole_program_warnings()), want, "{name}");
+    }
+    assert!(Session::is_whole_program_code(SHANK));
+}
+
+/// A cutter as thick as the thickest common shank has no wider one.
+#[test]
+fn the_shank_of_a_thick_cutter_is_not_asked_for() {
+    let rest = "flute_length = 2\noverall_length = 60\nholder = { diameter = 20, length = 40 }";
+    for (d, want) in [(12.0, true), (12.7, false)] {
+        let mut s = block(&format!("shank-of-{d}"), rest, |t| {
+            // The cut-out alone, which any tool fits.
+            let at = t.find("  [[setup.toolpath]]").unwrap();
+            let last = t.rfind("  [[setup.toolpath]]").unwrap();
+            format!("{}{}", &t[..at], &t[last..])
+        });
+        let lib = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("sizes-shank-of-{d}/tools/shop.toml"));
+        let text = std::fs::read_to_string(&lib).unwrap();
+        let text = text.replace("diameter      = 6.0", &format!("diameter = {d:?}"));
+        std::fs::write(&lib, text).unwrap();
+        drop(s);
+        s = Session::open(&lib.with_file_name("../block.fluut"), &[]).unwrap();
+        let want = if want { on("t3", &[SHANK]) } else { Vec::new() };
+        assert_eq!(calculated(&mut s), want, "{d}");
+    }
+}
+
+/// A clamp higher than the stock counts for the shank too, near the tool.
+#[test]
+fn a_clamp_that_a_wide_shank_could_reach_counts() {
+    let clamp = |x: f64| {
+        move |t: String| {
+            let f = format!(
+                "material = \"MDF\"\nfixtures = [{{ kind = \"clamp\", min = [{x}, 0, -20], \
+                 max = [{}, 20, 30] }}]\n",
+                x + 5.0
+            );
+            t.replacen("material = \"MDF\"\n", &f, 1)
+        }
+    };
+    let tool = "flute_length = 25\noverall_length = 200";
+    let shank = |mut s: Session| {
+        let all = calculated(&mut s);
+        all.into_iter().any(|(_, code)| code == SHANK)
+    };
+    assert!(shank(block("shank-near", tool, clamp(-10.0))));
+    assert!(!shank(block("shank-far", tool, clamp(-60.0))));
 }
 
 /// A clamp higher than the stock counts where a wide holder could get to it.
@@ -170,7 +258,7 @@ fn a_fixture_in_reach_of_a_wide_holder_counts() {
             )
         }
     };
-    let long = "flute_length = 25\noverall_length = 60";
+    let long = "flute_length = 25\noverall_length = 60\nshank_diameter = 6";
     let mut near = block("clamp-near", long, clamp(-30.0));
     assert_eq!(calculated(&mut near), on("t1", &[HOLDER]));
     let mut far = block("clamp-far", long, clamp(-100.0));
@@ -204,6 +292,7 @@ fn the_starter_tools_lack_only_a_holder() {
     for t in lib.unwrap().0.tools {
         assert!(t.parts().flute_length.is_some(), "{}", t.id);
         assert!(t.gauge_length().is_some(), "{}", t.id);
+        assert!(t.shank_diameter.is_some(), "{}", t.id);
         assert!(t.holder.is_none(), "{}", t.id);
     }
 }

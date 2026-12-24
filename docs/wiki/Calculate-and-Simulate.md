@@ -68,7 +68,7 @@ The toolpath then has a warning, `cam.collision.trimmed`, one per part, with wha
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
 
-The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check. A warning names each such tool once, after **Calculate** and in the findings of **Simulate**, unless the size cannot matter ([Tools](Tools#what-a-tool-says)). **Simulate** checks the holder and shank against the stock as it is cut.
+The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check, and without a `shank_diameter` the shank counts as wide as the cutter. A warning names each such tool once, after **Calculate** and in the findings of **Simulate**, unless the size cannot matter ([Tools](Tools#what-a-tool-says)). **Simulate** checks the holder and shank against the stock as it is cut.
 
 A touch is not a collision. Calculation and **Simulate** use the same tolerance, 0.001 mm: the holder, the shank or the cutter above its flutes may be level with the stock, or reach into it by no more than that. So where a trimmed cut ends with the holder level with the stock top, Simulate reports nothing. Anything deeper is reported.
 
@@ -119,7 +119,7 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 
 The simulation's other errors and warnings are in the list too, for example faces of the part that were not checked. Each names its Setup, and its toolpath when it belongs to one. One that has no place in the viewport cannot be clicked. The number in the status bar ("Simulated: 3 findings") counts everything in the list, every place of a grouped row included.
 
-A tool with no holder or no flute length is in the list once as a warning, because the simulation did not check that part of it.
+A tool with no holder, no flute length or no shank diameter is in the list once as a warning, because the simulation did not check that part of it.
 
 "No findings" means none of these happened. It does not mean the program is safe: the simulation does not know your machine's limits, and it knows only the fixtures you gave the Setup. Add your vise and clamps in the **Fixtures** group of the Setup (see [Fixtures](Setups-Stock-and-Zero#fixtures)). Simulate then checks the cutter, the shank and the holder against them, over the whole length of every move, arcs, helices and drilling included ("The tool meets the clamp at ..."). The place named is where they first meet.
 

@@ -55,6 +55,7 @@ FluutCAM does not know where your work zero is in the machine. So it can only re
 - **The zero is not known** (`setup.travel.zero`): the Setups of one work offset use more than half of the Z travel, or more than 90 % of the X or Y travel. The message gives two numbers. Set your work zero, jog the tool tip to it (for X and Y, the spindle) and read the machine position: it must lie between them. For Z, do this with each tool. Where the Setups together need more than the whole travel, the program runs only if you set the zero again between them.
 - **How far the tool sticks out** (`setup.travel.stickout`): about the rotary axis, a height that the machine reaches only with a tool that sticks out enough, or not too far. Part of a tool sits in the collet, so FluutCAM does not take its overall length as the answer. Measure it.
 - **An axis has no travel** (`setup.travel.missing`): nothing is checked for it. Enter the travel in [the Machines window](#the-machines-window).
+- **The turning axis has no limits** (`setup.travel.limits_missing`): it is not marked as continuous, and the definition does not say how far it turns, so no angle is checked. You get this only when a rotary or an indexed Setup uses the axis. Enter its limits, or mark it as continuous.
 
 A smaller program says nothing. It can still hit an end stop if you set the work zero near the end of the travel.
 

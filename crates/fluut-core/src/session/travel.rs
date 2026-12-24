@@ -20,8 +20,8 @@
 //! past the travel, and, with the zero not known, moves of one work offset
 //! that take most of the travel: more than [`MOST_Z`] of it in Z, where a
 //! zero is rarely far from an end, and more than [`MOST_XY`] in X and Y. And
-//! an axis for which the machine has no travel, since nothing is checked
-//! there (#179).
+//! an axis for which the machine has no travel (#179), or a turning axis that
+//! is not continuous and has no limits (#199), since nothing is checked there.
 
 use super::Session;
 use fluut_cam::control::Back;
@@ -145,6 +145,25 @@ impl Session {
                         "machine `{name}` has no travel for {axes}: FluutCAM does not check \
                          whether the program goes beyond the end of the axis there, so the machine \
                          can run into its end stop. Enter the travel in the machine definition"
+                    ),
+                ),
+            ));
+        }
+        // Nor does an axis that is said to have an end, but not where (#199).
+        if let (Some(a), Some(s)) = (m.turning_axis(), setups.iter().find(|s| s.axis.is_some()))
+            && !a.continuous
+            && a.limits_deg.len() != 2
+        {
+            out.push((
+                s.first.clone(),
+                Diagnostic::warning(
+                    "setup.travel.limits_missing",
+                    format!(
+                        "axis {} of machine `{name}` is not continuous and has no limits: FluutCAM \
+                         does not check whether the program turns it past its end stop. Enter the \
+                         limits of the axis in the machine definition, or make it continuous if it \
+                         turns without end",
+                        a.name
                     ),
                 ),
             ));

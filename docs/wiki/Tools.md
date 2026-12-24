@@ -44,12 +44,13 @@ Other settings, all in millimetres: `diameter`, `corner_radius`, `flute_length`,
 | The holder | Whether the holder, the collet or its nut meets a wall, the top of the stock or a fixture | `cam.tool.holder_missing` |
 | The overall length of a tool with a holder | The same, since the holder starts there | `cam.tool.length_missing` |
 | The flute length | Whether the cutter above its flutes, or a shank wider than the cutter, rubs in the cut, and whether a depth or a step-down is more than the flutes | `cam.tool.flute_length_missing` |
+| The shank diameter of a tool with a flute length | Whether a shank wider than the cutter meets a wall, the stock or a fixture. FluutCAM takes it to be as wide as the cutter | `cam.tool.shank_diameter_missing` |
 
-There is no warning where the size cannot matter. The holder is not asked for when a holder 100 mm across, at the overall length above the tip, would stay above the stock, the model and the fixtures (with no overall length, at the flute length). The flute length is not asked for when nothing below the top of the stock is cut.
+There is no warning where the size cannot matter. The holder is not asked for when a holder 100 mm across, at the overall length above the tip, would stay above the stock, the model and the fixtures (with no overall length, at the flute length). The flute length is not asked for when nothing below the top of the stock is cut. The shank diameter is not asked for while the flutes reach above the stock, the model and any fixture near the tool, nor for a cutter of 12.7 mm (1/2 inch) or more.
 
 **What to enter as the holder.** Measure what is on your spindle: the widest diameter of the collet nut or the holder, and its length from its lower face up. **Overall length** is the distance from the tip to that lower face with the tool clamped as you use it, not the length in the tool maker's catalogue: a part of that is inside the collet.
 
-The starter tools have a flute length and an overall length, but no holder, because FluutCAM does not know yours and a wrong one would give false safety. Copy the library ([The Tools window](#the-tools-window)), enter your holder and check the overall length of each tool.
+The starter tools have a flute length, an overall length and a shank diameter, but no holder, because FluutCAM does not know yours and a wrong one would give false safety. Copy the library ([The Tools window](#the-tools-window)), enter your holder and check the overall length of each tool.
 
 **Cutting data** is a `[[tool.preset]]` table per material:
 
@@ -82,6 +83,7 @@ shape         = "flat"
 diameter      = 6.0
 flute_length  = 25
 overall_length = 35
+shank_diameter = 6
 holder        = { diameter = 28, length = 40 }
 
   [[tool.preset]]
