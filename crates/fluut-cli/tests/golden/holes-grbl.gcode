@@ -1,9 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Holes)
 (Post: fluut/grbl)
-(Layers: fluut/gcode@1.11, fluut/grbl@1.9)
+(Layers: fluut/gcode@1.12, fluut/grbl@1.9)
 (Post hash:)
-(sha256:568a3cd8a2a3d3efcd4a4b90f05ee3ce6999cdfacdc1a577f250109f7448ef85)
+(sha256:3c507b626efe9115492750f4ba5af59450c16bf78271e6a0564aebae89154661)
 (Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G90 G94
@@ -36,7 +36,7 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T2: 5 mm drill)
-M0 (Set Z zero for T2: 5 mm drill)
+M0 (Set Z zero for T2 in G54: 5 mm drill)
 S3000 M3
 (Drill 5 mm)
 G53 G0 Z0
