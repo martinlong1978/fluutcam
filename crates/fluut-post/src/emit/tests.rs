@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 /// The canned cycles in the controller's words (#86).
 mod cycles;
+/// The first move of a tool that may be anywhere (#170, #172).
+mod first_moves;
 /// The rotary axis: its sense and its clamp (#69).
 mod rotary;
 

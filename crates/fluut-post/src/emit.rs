@@ -1899,7 +1899,6 @@ impl<'a> Emitter<'a> {
             if std::mem::take(&mut self.index_due) {
                 self.turn_index();
             }
-            self.place = Standing::Unknown;
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
                     self.marker(kind);
@@ -2029,6 +2028,15 @@ impl<'a> Emitter<'a> {
                     Some(Segment::Cycle { at, cycle, .. }) => Some((*at, *cycle)),
                     _ => None,
                 };
+                // After a stop inside the toolpath: back to where it goes on.
+                if self.place == Standing::Unknown
+                    && self.comp.is_none()
+                    && let Some(start) = seg.start()
+                {
+                    self.restart_spindle();
+                    let first = tp.result.segments().find_map(Segment::start);
+                    self.go_to_start(setup, &start.clone(), first.map(|f| f.xyz.z()));
+                }
                 self.segment(tp, seg).map_err(err)?;
             }
             if pass.comp.is_some() {
@@ -2842,6 +2850,10 @@ impl<'a> Emitter<'a> {
         self.pass_through = false;
         self.event.clear();
         self.cx.remove("marker.kind");
+        // The operator may move the tool at a stop, and so may a typed code.
+        if matches!(name, "stop" | "optional_stop" | "pass_through") {
+            self.place = Standing::Unknown;
+        }
         // Where the stop stops the spindle too, the program starts it again
         // before the next move, which may be a cut (#38).
         let spindle = &self.cp.post.spindle;

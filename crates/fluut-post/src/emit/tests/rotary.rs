@@ -888,7 +888,9 @@ fn per_minute_feed_is_back_after_the_rotary_cuts() {
     }
     assert_eq!(seen, 10, "{g}");
     assert!(g.contains("G94\nG1 X5 F1000\nG93\n"), "{g}");
-    assert!(g.contains("G94\nG1 X7 F100\nG93\n"), "{g}");
+    // A typed code may move the tool: up, back over the cut and down (#170).
+    let back = "G94\nG1 X7 F100\nG0 Z42.5\nG0 X6 Y0 A450\nG0 Z10\nG93\n";
+    assert!(g.contains(back), "{g}");
     // A rapid needs no feed, and stays between two cuts in inverse time.
     assert!(g.contains("\nG0 A180\nG1 X1 A270 F"), "{g}");
 }

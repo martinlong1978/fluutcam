@@ -611,8 +611,8 @@ fn a_g98_cycle_after_a_block_starts_from_the_r_plane() {
     let l = all_lines(&[DRILL, nc, &returns_to("initial")], one_pass(segs));
     let i = l.iter().position(|x| x == "M0").unwrap();
     assert_eq!(
-        l[i + 1..i + 4],
-        ["G0 X0 Y0 Z2", "G98 G81 Z-5 R2 F300", "X10"],
+        l[i + 1..i + 6],
+        ["G0 Z10", "G0 X0 Y0", "G0 Z2", "G98 G81 Z-5 R2 F300", "X10"],
         "{l:?}"
     );
 }

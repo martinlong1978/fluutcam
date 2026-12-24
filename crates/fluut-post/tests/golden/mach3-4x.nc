@@ -102,7 +102,10 @@ G0 Z25
 (Note: Check clamps)
 M1
 S20000 M3
-G0 X0 Y20 Z5
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2
@@ -110,7 +113,7 @@ G0 X20 Y20 Z25
 M0
 (Setup: Side)
 G55
-G0 Z30
+G53 G0 Z0
 G0 A90
 S20000 M3
 (Toolpath: Side pocket)
