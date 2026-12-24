@@ -8,6 +8,8 @@
 //!   cones (a taper's corner radius is left out). Flute length, a shank
 //!   wider than the cutter and the holder become the probes of D11 §5; the
 //!   holder starts at the tool's overall length.
+//! - **Toolpaths:** with `control` compensation the tool is where the control
+//!   moves it, not on the path (#197).
 //! - **Part:** the exact top of the Setup's bodies by a drop query (D07) of
 //!   a 1 µm flat cutter; the distance to the part, for the rest colours, by
 //!   a ball-nosed drop query of the tolerance as radius.
@@ -18,6 +20,7 @@ mod faces;
 
 use faces::ModelFaces;
 use fluut_cam::blind::BlindFaces;
+use fluut_cam::control::{Back, Moved};
 use fluut_cam::cutter::solve::SolveStats;
 use fluut_cam::cutter::{BuildOptions, Cutter, DropOptions, QueryGeometry, Seeding, drop};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
@@ -27,6 +30,7 @@ use fluut_model::machine::Machine;
 use fluut_model::project::Toolpath;
 use fluut_model::resolve::{Compensation, resolve};
 use fluut_model::tools::{Tool as ModelTool, ToolShape};
+use fluut_path::{PathError, ToolpathResult};
 use fluut_sim::faces::PartFaces;
 use fluut_sim::{
     Assembly, Check, Clearance, Feeds, Kinematics, Part, Simulation, Tool, TurnedPart,
@@ -359,26 +363,29 @@ pub fn blind(faces: &BlindFaces) -> Vec<SimNote> {
 }
 
 /// The tool radius, if the control moves the tool to the side of the path of
-/// `t` (`control` compensation). The simulation leaves it on the path.
+/// `t` (`control` compensation).
 pub fn control_radius(t: &Toolpath, tool: &ModelTool) -> Option<f64> {
     let p = resolve(&t.params, tool, None);
     let c = p.contour()?.compensation == Compensation::Control;
     c.then(|| tool.radius())
 }
 
-/// Says on toolpath `id` what the simulation does not show, since the
-/// control moves the tool aside by `r` (#181).
-pub fn control_note(id: &str, r: f64) -> SimNote {
-    let d = Diagnostic::warning(
-        "sim.control",
-        format!(
-            "with `control` compensation the machine moves the tool to the side of the path, by \
-             {r} mm. The simulation leaves it on the path, so a gouge along the path is \
-             expected, and the simulation does not show whether the tool cuts into the part. \
-             The stock that it shows after this toolpath is not the real one either"
-        ),
-    );
-    SimNote::from(d.on(id))
+/// The way of the tool where the control moves it to the side of `result`,
+/// the path of `t` (#197); `None` where the tool stays on the path.
+///
+/// # Errors
+/// There is no such way. The calculation refuses such a path.
+pub fn moved(
+    t: &Toolpath,
+    tool: &ModelTool,
+    result: &ToolpathResult,
+    back: Back,
+) -> Result<Option<Moved>, PathError> {
+    let Some(r) = control_radius(t, tool) else {
+        return Ok(None);
+    };
+    let tol = resolve(&t.params, tool, None).passes.machining_tolerance;
+    fluut_cam::control::moved(result, r, tol.max(1e-4), back).map(Some)
 }
 
 /// Places a grouped diagnostic lists (#32).
@@ -388,9 +395,8 @@ pub const GROUP_PLACES: usize = 3;
 /// of one check on one toolpath, when there are more than
 /// [`GROUP_PLACES`] of them, are one diagnostic with their count and the
 /// first places (a flute length check can fail on every segment). In the
-/// order of each group's first finding. `control` has the toolpaths whose
-/// tool the control moves aside, with the tool radius.
-pub fn diagnostics(sim: &Simulation, control: &[(String, f64)]) -> Vec<Diagnostic> {
+/// order of each group's first finding.
+pub fn diagnostics(sim: &Simulation) -> Vec<Diagnostic> {
     let mut groups: Vec<Vec<&fluut_sim::Finding>> = Vec::new();
     for f in &sim.findings {
         match groups
@@ -405,22 +411,16 @@ pub fn diagnostics(sim: &Simulation, control: &[(String, f64)]) -> Vec<Diagnosti
         .iter()
         .flat_map(|g| {
             if g.len() > GROUP_PLACES {
-                vec![group_diagnostic(sim, control, g)]
+                vec![group_diagnostic(sim, g)]
             } else {
-                g.iter()
-                    .map(|f| group_diagnostic(sim, control, &[f]))
-                    .collect()
+                g.iter().map(|f| group_diagnostic(sim, &[f])).collect()
             }
         })
         .collect()
 }
 
 /// One diagnostic for findings `fs` of one check on one toolpath.
-fn group_diagnostic(
-    sim: &Simulation,
-    control: &[(String, f64)],
-    fs: &[&fluut_sim::Finding],
-) -> Diagnostic {
+fn group_diagnostic(sim: &Simulation, fs: &[&fluut_sim::Finding]) -> Diagnostic {
     let f = fs[0];
     let places: Vec<String> = fs
         .iter()
@@ -444,7 +444,7 @@ fn group_diagnostic(
     let code = format!("sim.{}", f.check.id());
     let depth = fs.iter().map(|f| f.depth).fold(0.0, f64::max);
     let by = if fs.len() > 1 { "by up to" } else { "by" };
-    msg = match f.check {
+    let msg = match f.check {
         Check::Gouge => format!("gouges the part {by} {depth:.3} mm: {msg}"),
         Check::RapidInStock => format!("rapid move through stock: {msg}"),
         Check::Holder => format!("holder touches the stock: {msg}"),
@@ -452,14 +452,6 @@ fn group_diagnostic(
         Check::FluteLength => format!("cuts above the flute length: {msg}"),
     };
     let id = sim.toolpaths.get(f.toolpath).map(|c| &c.id);
-    if f.check == Check::Gouge
-        && let Some((_, r)) = control.iter().find(|c| Some(&c.0) == id)
-    {
-        msg += &format!(
-            ". This is expected along a path with `control` compensation: the machine moves the \
-             tool {r} mm to the side, and the simulation does not"
-        );
-    }
     let d = if f.check.is_error() {
         Diagnostic::error(&code, msg)
     } else {

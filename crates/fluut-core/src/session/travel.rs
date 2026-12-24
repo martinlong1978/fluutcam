@@ -22,6 +22,8 @@
 //! zero is rarely far from an end, and more than [`MOST_XY`] in X and Y.
 
 use super::Session;
+use fluut_cam::control::Back;
+use fluut_geom::Vec3;
 use fluut_model::Diagnostic;
 use fluut_model::machine::{Machine, ToolChangeStyle, TouchPlate};
 use fluut_model::params::ToolpathTypeId;
@@ -513,12 +515,26 @@ impl Session {
                 let Some(result) = self.result(&t.id) else {
                     continue;
                 };
+                // Where the control moves the tool aside, it goes farther
+                // than the path (#197).
+                let mut b = result.stats().bounds;
+                if let Some(tool) = self.tools.get(t.tool_ref()) {
+                    match crate::sim::moved(t, tool, &result, Back::Low) {
+                        Ok(None) => {}
+                        Ok(Some(way)) => b = way.result.stats().bounds,
+                        // At most its radius.
+                        Err(_) => {
+                            let r = tool.radius();
+                            b.min = b.min - Vec3::new(r, r, 0.0);
+                            b.max = b.max + Vec3::new(r, r, 0.0);
+                        }
+                    }
+                }
                 let at = format!(
                     "toolpath `{}`",
                     if t.name.is_empty() { &t.id } else { &t.name }
                 );
                 let mut points = Vec::new();
-                let b = result.stats().bounds;
                 if !b.is_empty() {
                     points.extend([b.min, b.max].map(|p| [p.x(), p.y(), p.z()]));
                 }

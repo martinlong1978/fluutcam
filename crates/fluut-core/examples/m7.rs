@@ -208,6 +208,7 @@ fn standins(errors: &[f64]) {
                 .enumerate()
                 .map(|(i, (r, tool))| Program {
                     id: format!("t{i}"),
+                    way: None,
                     result: r,
                     tool: Assembly::bare(*tool),
                     feeds: Feeds::all(2000.0),

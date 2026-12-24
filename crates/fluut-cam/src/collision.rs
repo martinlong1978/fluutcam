@@ -21,6 +21,9 @@
 //!   model (a 2-D toolpath cutting a feature the model does not have) the
 //!   model says nothing about the material round the tool; such places are
 //!   not checked.
+//! - **Compensation in the control.** With `control` the tool is checked where
+//!   the control moves it ([`control::moved`], #197); the program keeps the
+//!   path.
 //! - **Rotary Setups.** Positions are in the machine frame at their A, so
 //!   the bodies turned by A ([`turn_x`]) are queried the same way. Turned
 //!   queries are built when needed on a grid of A; the parts are widened and
@@ -48,6 +51,7 @@
 //!   or flute length (flute, shank) that would clear every place.
 
 use crate::blind::{BlindFaces, QueryError};
+use crate::control;
 use crate::cutter::Cutter;
 use crate::geometry::{BodyGeom, SetupGeometry};
 use crate::monitor::{Cancelled, Monitor, Steps};
@@ -170,8 +174,9 @@ pub struct Check<'a> {
     tool: &'a Tool,
     /// How far above the material the tool crosses a gap, mm.
     safety: f64,
-    /// The control offsets the path (`control` compensation).
-    control: bool,
+    /// The tool radius and the tolerance, if the control offsets the path
+    /// (`control` compensation).
+    control: Option<[f64; 2]>,
 }
 
 impl<'a> Check<'a> {
@@ -196,7 +201,11 @@ impl<'a> Check<'a> {
             safety: params.linking.safety_distance.max(0.0),
             control: params
                 .contour()
-                .is_some_and(|c| c.compensation == Compensation::Control),
+                .filter(|c| c.compensation == Compensation::Control)
+                .map(|_| {
+                    let tol = params.passes.machining_tolerance.max(1e-4);
+                    [input.tool.radius(), tol]
+                }),
         })
     }
 
@@ -263,14 +272,22 @@ impl<'a> Check<'a> {
         }
         // The stock the bridges over the gaps start from.
         let bridge_map = map.clone();
-        let passes = g.result.passes();
+        // Where the control moves the tool aside, the parts are there too
+        // (#197). The passes are the same, one for one.
+        let moved = self
+            .control
+            .map(|[r, tol]| control::moved(&g.result, r, tol, control::Back::Low))
+            .transpose()
+            .map_err(CamError::Path)?;
+        let passes = moved.as_ref().map_or(&g.result, |m| &m.result).passes();
         // The model, in parallel over the passes.
         let mut checked: Vec<PassOut> = if world.model.is_some() {
             passes
                 .par_iter()
-                .map(|p| {
+                .zip(g.result.passes())
+                .map(|(p, own)| {
                     let out = world.pass(p, steps);
-                    steps.add(p.segments.len() as u64);
+                    steps.add(own.segments.len() as u64);
                     out
                 })
                 .collect()
@@ -280,9 +297,10 @@ impl<'a> Check<'a> {
         // The stock, in order, each piece against what the pieces before
         // it left.
         if let (Some(mut map), Some(start)) = (map, &self.stock) {
-            for (p, out) in passes.iter().zip(checked.iter_mut()) {
+            let own = g.result.passes();
+            for ((p, own), out) in passes.iter().zip(own).zip(checked.iter_mut()) {
                 self.stock_pass(p, out, &parts, start, &mut map, steps);
-                steps.add(p.segments.len() as u64);
+                steps.add(own.segments.len() as u64);
             }
         }
         if checked.iter().all(|c| !c.changed) {
@@ -295,7 +313,7 @@ impl<'a> Check<'a> {
         // The control cannot move the tool aside in the middle of a pass:
         // after a gap it would go down on the edge (#156).
         let cut_up = |(p, c): (&Pass, &PassOut)| p.comp.is_some() && c.changed;
-        if self.control && passes.iter().zip(&checked).any(cut_up) {
+        if self.control.is_some() && passes.iter().zip(&checked).any(cut_up) {
             let (zones, kept): (Vec<_>, Vec<_>) =
                 checked.into_iter().map(|c| (c.zones, c.kept)).unzip();
             let mut g = g;
@@ -327,10 +345,18 @@ impl<'a> Check<'a> {
         let mut b = Builder::new(top, floor, Some(bridges));
         let mut zones = Vec::new();
         let mut kept = Vec::new();
-        for (p, c) in passes.iter().zip(checked) {
+        for (p, c) in g.result.passes().iter().zip(checked) {
             steps.check();
             zones.extend(c.zones);
             kept.extend(c.kept);
+            if self.control.is_some() && !c.changed {
+                // The program has the path, not the way of the tool.
+                for s in &p.segments {
+                    b.push(s.clone(), p.kind, p.comp);
+                }
+                b.flush();
+                continue;
+            }
             for item in c.items {
                 match item {
                     Item::Seg(s) => b.push(s, p.kind, p.comp),
