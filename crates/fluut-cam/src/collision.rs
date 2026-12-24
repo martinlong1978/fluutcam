@@ -74,6 +74,7 @@ use fluut_path::{
 };
 use radii::Radii;
 use rayon::prelude::*;
+use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -123,6 +124,9 @@ const PIN: f64 = 1e-3;
 const INSIDE: f64 = 0.05;
 /// The most a rotary grid step moves the model at its largest radius, mm.
 const ROTARY_SHIFT: f64 = 0.05;
+/// How deep a contact may be that is only between two checked places of a
+/// move, mm: see [`World::fine`].
+const UNSEEN: f64 = 0.02;
 /// The shortest piece the bound search makes, mm.
 const MIN_STEP: f64 = 0.05;
 /// Whether the parts meeting the stock are trimmed like the parts meeting
@@ -601,6 +605,30 @@ impl<'g> Frame<'g> {
         }
         e
     }
+
+    /// No part, `more` wider and lower than it is, meets the model on the
+    /// straight move from `a` to `b`.
+    ///
+    /// Every point under a part on the way is within `√(r² + (d/2)²)` of
+    /// one of the ends, `d` apart: along the move it is between the ends,
+    /// and so at most `d/2` from the nearer one, or it is beyond an end,
+    /// which is then nearer to it than the place on the way was. So drops
+    /// of parts that wide at the ends, both as low as the lower end, see
+    /// all of the way.
+    fn covered(&self, parts: &[Part], a: &AxisPos, b: &AxisPos, more: f64) -> bool {
+        let (pa, pb) = (xy(a), xy(b));
+        let d = (pb - pa).length();
+        let low = a.xyz.z().min(b.xyz.z());
+        parts.iter().all(|p| {
+            let r = p.radius + more;
+            let Some(c) = Cutter::flat(2.0 * (r * r + 0.25 * d * d).sqrt()) else {
+                return false;
+            };
+            let floor = low + p.bottom - more + EPS;
+            let clear = |q: Point2| self.q.top_with(&c, q.x(), q.y(), floor).is_none();
+            clear(pa) && (d == 0.0 || clear(pb))
+        })
+    }
 }
 
 /// The model in W (3-axis and indexed Setups), or turned with A (rotary).
@@ -629,7 +657,11 @@ impl Rotary<'_> {
     fn frame(&self, parts: &[Part], a_deg: f64) -> Option<&Frame<'static>> {
         let n = self.slots.len();
         let a = a_deg.to_radians().rem_euclid(TAU);
-        let i = ((a / self.step).round() as usize) % n;
+        self.slot(parts, ((a / self.step).round() as usize) % n)
+    }
+
+    /// The frame of slot `i`.
+    fn slot(&self, parts: &[Part], i: usize) -> Option<&Frame<'static>> {
         self.slots[i]
             .get_or_init(|| {
                 let turn = i as f64 * self.step;
@@ -648,6 +680,43 @@ impl Rotary<'_> {
     /// the bridges (#97, #105).
     fn radii(&self) -> &Radii {
         self.radii.get_or_init(|| Radii::new(&self.query))
+    }
+
+    /// No part can meet the model on the short move from `a` to `b`, by the
+    /// drops of wider and lower parts in one turned frame.
+    ///
+    /// The frame is at an angle that is at most `off` from every A of the
+    /// move. A point of the model that a part can meet is no farther from
+    /// the axis than the model is near those X ([`Radii::reach_near`]), so
+    /// between the frame and any place of the move it goes at most that far
+    /// times `off`. The frame is on a grid as coarse as the turn allows, so
+    /// that moves near each other share it.
+    fn covered(&self, parts: &[Part], a: &AxisPos, b: &AxisPos) -> bool {
+        let widest = parts.iter().map(|p| p.radius).fold(0.0, f64::max);
+        let (xa, xb) = (a.xyz.x(), b.xyz.x());
+        let reach = self
+            .radii()
+            .reach_near(xa.min(xb) - widest, xa.max(xb) + widest);
+        if !reach.is_finite() {
+            return false;
+        }
+        let (aa, ab) = (a.a.unwrap_or(0.0), b.a.unwrap_or(0.0));
+        let half = 0.5 * (ab - aa).abs().to_radians();
+        let mid = (0.5 * (aa + ab)).to_radians().rem_euclid(TAU);
+        let mut every = 1.0;
+        while 2.0 * every * self.step <= half {
+            every *= 2.0;
+        }
+        let i = (mid / (self.step * every)).round() * every;
+        // Past the last slot is the first one, a whole turn on.
+        let (i, at) = if i as usize >= self.slots.len() {
+            (0, TAU)
+        } else {
+            (i as usize, i * self.step)
+        };
+        let off = half + (mid - at).abs();
+        self.slot(parts, i)
+            .is_some_and(|f| f.covered(parts, a, b, reach * off + EPS))
     }
 }
 
@@ -764,6 +833,16 @@ impl Stock<'_> {
                 })
         };
         v.unwrap_or(f64::NEG_INFINITY)
+    }
+
+    /// As [`Stock::bound`]; in a rotary Setup only at the angles that the
+    /// move turns through, and only what is not beside the part.
+    fn bound_near(&self, a: &AxisPos, b: &AxisPos, r: f64) -> f64 {
+        if (self.rotary || self.map.kind == MapKind::Cylindrical) && short_turn(a, b) {
+            let top = self.map.top_in_band(a, b, r);
+            return top.unwrap_or(f64::NEG_INFINITY);
+        }
+        self.bound(a, b, r)
     }
 }
 
@@ -1218,13 +1297,76 @@ impl World<'_> {
         }
     }
 
+    /// No part can meet the model or the stock on the short move from `a`
+    /// to `b`: tighter than [`World::clear`], and slower.
+    fn covered(&self, a: &AxisPos, b: &AxisPos) -> bool {
+        let model = match &self.model {
+            None => true,
+            Some(Model::Flat(f)) => f.covered(&self.parts, a, b, 0.0),
+            Some(Model::Rotary(r)) => r.covered(&self.parts, a, b),
+        };
+        let low = a.xyz.z().min(b.xyz.z());
+        model
+            && self.stock.as_ref().is_none_or(|s| {
+                self.parts
+                    .iter()
+                    .all(|p| s.bound_near(a, b, p.radius) <= low + p.bottom + EPS)
+            })
+    }
+
+    /// The move from `a` to `b` is so short that checks at its ends see
+    /// every contact on it that is deeper than [`UNSEEN`].
+    ///
+    /// - **The turn.** The turned frames that the ends are checked in are at
+    ///   most one grid step apart, and each holds for half a step to both
+    ///   sides ([`Rotary::shift`]), so they hold for every A between. The
+    ///   stock has no frames: it goes at most [`ROTARY_SHIFT`] at its
+    ///   largest radius near the part.
+    /// - **The way across.** A part of radius `r` at both ends, `d` apart,
+    ///   leaves at most `√(r² + (d/2)²) − r` of its way free beside them.
+    /// - **The way down.** What only the higher end is over is missed by at
+    ///   most the way down. Straight down the lower end sees everything.
+    fn fine(&self, a: &AxisPos, b: &AxisPos) -> bool {
+        let d = (xy(b) - xy(a)).length();
+        let down = (b.xyz.z() - a.xyz.z()).abs();
+        let slim = self
+            .parts
+            .iter()
+            .map(|p| p.radius)
+            .fold(f64::INFINITY, f64::min);
+        if d > 0.0 && ((slim * slim + 0.25 * d * d).sqrt() - slim > UNSEEN || down.min(d) > UNSEEN)
+        {
+            return false;
+        }
+        let turn = self.turn(a, b);
+        if turn == 0.0 {
+            return true;
+        }
+        let model = match &self.model {
+            Some(Model::Rotary(r)) => turn <= r.step,
+            _ => true,
+        };
+        model
+            && self.stock.as_ref().is_none_or(|s| {
+                let near = |p: &Part| s.map.radius_near(a.xyz.x(), b.xyz.x(), p.radius);
+                let far = self.parts.iter().filter_map(near).fold(0.0, f64::max);
+                turn * far <= ROTARY_SHIFT
+            })
+    }
+
+    /// How far A turns from `a` to `b` in a rotary Setup, radians.
+    fn turn(&self, a: &AxisPos, b: &AxisPos) -> f64 {
+        match (self.rotary, a.a, b.a) {
+            (true, Some(x), Some(y)) => (y - x).to_radians().abs(),
+            _ => 0.0,
+        }
+    }
+
     /// Spans `(t0, t1, bad, what)` of the straight move from `a` to `b`,
     /// covering 0 to 1 in order. A bad span starts and ends at clear
     /// positions (or at the ends of the move).
     fn spans(&self, a: &AxisPos, b: &AxisPos, steps: &Progress) -> Vec<Span> {
         let len = self.length(a, b);
-        let mut leaves = Vec::new();
-        self.leaves(a, b, 0.0, 1.0, len, &mut leaves, 0);
         let mut out: Vec<Span> = Vec::new();
         let mut push = |t0: f64, t1: f64, bad: bool, e: Eval| {
             if t1 <= t0 {
@@ -1244,23 +1386,22 @@ impl World<'_> {
                 what: e,
             });
         };
-        if len == 0.0 {
+        // With the tip on the axis a turn has no length, but the part turns.
+        if len == 0.0 && self.turn(a, b) == 0.0 {
             let e = self.eval(a);
             push(0.0, 1.0, e.is_bad(), e);
             return out;
         }
-        let mut memo: Option<(f64, Eval)> = None;
+        // The places checked so far, by the bits of `t`.
+        let mut memo: BTreeMap<u64, Eval> = BTreeMap::new();
         let mut at = |t: f64| -> Eval {
-            if let Some((mt, e)) = memo
-                && mt == t
-            {
-                return e;
-            }
-            steps.check();
-            let e = self.eval(&lerp(a, b, t));
-            memo = Some((t, e));
-            e
+            *memo.entry(t.to_bits()).or_insert_with(|| {
+                steps.check();
+                self.eval(&lerp(a, b, t))
+            })
         };
+        let mut leaves = Vec::new();
+        self.leaves(a, b, (0.0, 1.0), len, &mut at, &mut leaves, 0);
         let mut t = 0.0;
         for (l0, l1) in leaves {
             if l0 > t {
@@ -1296,29 +1437,47 @@ impl World<'_> {
         out
     }
 
-    /// The pieces of `[t0, t1]` that the bound does not clear, no longer
-    /// than [`World::step`], in order.
+    /// The pieces of `[t0, t1]` that are not known to be clear all the way,
+    /// in order. Each is either no longer than [`World::step`] with a
+    /// contact (`at`) at both ends, or so short that nothing is missed
+    /// between its ends ([`World::fine`]).
+    ///
+    /// A piece is clear when the bound says so ([`World::clear`]) or, once
+    /// it is short, when wider parts do ([`World::covered`]), which have all
+    /// the way that the piece moves and turns as clearance. Any other piece
+    /// is halved (#201). So the pieces are short only where the clearance
+    /// is small.
     #[allow(clippy::too_many_arguments)]
     fn leaves(
         &self,
         a: &AxisPos,
         b: &AxisPos,
-        t0: f64,
-        t1: f64,
+        (t0, t1): (f64, f64),
         len: f64,
+        at: &mut dyn FnMut(f64) -> Eval,
         out: &mut Vec<(f64, f64)>,
         depth: u32,
     ) {
-        if self.clear(&lerp(a, b, t0), &lerp(a, b, t1)) {
+        let (p, q) = (lerp(a, b, t0), lerp(a, b, t1));
+        if self.clear(&p, &q) {
             return;
         }
         if (t1 - t0) * len <= self.step || depth >= 40 {
-            out.push((t0, t1));
-            return;
+            if depth >= 40 || self.fine(&p, &q) {
+                out.push((t0, t1));
+                return;
+            }
+            if self.covered(&p, &q) {
+                return;
+            }
+            if at(t0).is_bad() && at(t1).is_bad() {
+                out.push((t0, t1));
+                return;
+            }
         }
         let m = 0.5 * (t0 + t1);
-        self.leaves(a, b, t0, m, len, out, depth + 1);
-        self.leaves(a, b, m, t1, len, out, depth + 1);
+        self.leaves(a, b, (t0, m), len, at, out, depth + 1);
+        self.leaves(a, b, (m, t1), len, at, out, depth + 1);
     }
 
     /// The change between `lo` and `hi`: from clear to bad (`from_bad`
@@ -1435,7 +1594,7 @@ impl World<'_> {
                                 let z = zone.get_or_insert_with(|| Zone::at(lerp(a, b, s.t0)));
                                 z.what.merge(&s.what);
                                 z.length += (s.t1 - s.t0) * len;
-                            } else if (s.t1 - s.t0) * len > 1e-6 {
+                            } else if (s.t1 - s.t0) * len > 1e-6 || len == 0.0 {
                                 close(&mut zone, &mut out.zones);
                                 if let Some(sub) = sub(piece, s.t0, s.t1) {
                                     out.items.push(Item::Seg(sub));

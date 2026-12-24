@@ -56,6 +56,8 @@ Only the cutting part of a tool may touch the model or the stock. While it calcu
 - a **shank** wider than the cutter, from the flute length up;
 - the **cutter above its flute length**.
 
+The check covers the whole way of a move, not only its ends: it looks closer where the clearance is small, also while A turns the part under the holder.
+
 A **Drill** toolpath is checked at the bottom of each hole. A hole that the holder or a wide shank does not allow is left out whole, with the warning `cam.collision.trimmed`; it is never drilled less deep. A hole that is only deeper than the flutes is drilled, with the warning `cam.drill.depth.flute`.
 
 Each is checked against the model and against the stock: the stock block, cylinder or carried-on stock of the Setup, less what every earlier toolpath of the Setup cut (roughing, 2-D, finishing and rotary toolpaths alike) and what the toolpath's own earlier passes cut. Where the stock is above the model, a holder that clears the model can still meet the stock; once an earlier toolpath, or the toolpath's own upper levels, have cut that stock away, the holder can go down past it.

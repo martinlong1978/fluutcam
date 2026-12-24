@@ -478,6 +478,17 @@ impl Radii {
         }
     }
 
+    /// The model is nowhere farther from the axis than this between X `lo`
+    /// and `hi`.
+    pub(super) fn reach_near(&self, lo: f64, hi: f64) -> f64 {
+        if self.unknown {
+            return f64::INFINITY;
+        }
+        let bins = self.bin(lo) * SECTORS..(self.bin(hi) + 1) * SECTORS;
+        let far = self.bin_r[bins.clone()].iter().zip(&self.bin_slack[bins]);
+        far.map(|(r, slack)| r + slack).fold(0.0, f64::max)
+    }
+
     /// The lowest tip height at which none of `parts` (radius, bottom above
     /// the tip) meets the model on the move from `a` to `b`, in the machine
     /// frame (−∞ when no part comes near the model). Never below the true

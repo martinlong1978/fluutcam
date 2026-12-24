@@ -319,7 +319,7 @@ fn band(s: &Sweep, r: f64, h0: f64, h1: f64) -> Option<Sweep> {
 
 /// The probes of a chord's tool (D11 §5 "holder/shank contact", "flute
 /// length").
-fn probes(a: &Assembly, s: &Sweep, out: &mut Vec<(u8, Sweep)>) {
+pub(crate) fn probes(a: &Assembly, s: &Sweep, out: &mut Vec<(u8, Sweep)>) {
     let top = s.p0.length;
     let below_holder = a.holder.map_or(top, |(_, b, _)| b.min(top));
     if let Some(f) = a.flute_length {
@@ -397,6 +397,7 @@ impl Simulation {
             let start = t;
             let first = chords.len();
             let mut chorder = Chorder::new(p.tool.tool, reach, settings.rotary, res);
+            chorder.whole = p.tool;
             // Chords of arcs lie inside them; keep that well inside the
             // gouge tolerance.
             chorder.tol = chorder.tol.min(settings.tol / 4.0);

@@ -58,6 +58,42 @@ impl Sweep {
         }
     }
 
+    /// The sweep of a flat part that turns, in pieces that are never lower
+    /// or wider than the true sweep by more than `tol` (#204), and together
+    /// hold all of it.
+    ///
+    /// The hull of two flat bottoms that are turned by `δ` to each other
+    /// reaches from edge to edge below both. Half way it is `L·δ/2` too low,
+    /// `L` being the radius; the same goes for the side of the part and half
+    /// its length. Points between the ends go round in arcs, which stand out
+    /// of the hull by up to `R·δ²/8` at `R` from the axis, so the part is
+    /// that much larger in every piece.
+    pub(crate) fn pieces(&self, tol: f64) -> Vec<Sweep> {
+        let (a, b) = (self.p0.axis, self.p1.axis);
+        let turn = libm::atan2(a.z * b.y - a.y * b.z, a.y * b.y + a.z * b.z);
+        let most = self.tool.radius.max(0.5 * self.p0.length);
+        let n = (turn.abs() * most / (2.0 * tol)).ceil().clamp(1.0, 4096.0) as usize;
+        let far = self.min.abs().max(self.max.abs());
+        let step = turn / n as f64;
+        let more = (far.y * far.y + far.z * far.z).sqrt() * step * step / 8.0;
+        let tool = Tool::flat(self.tool.radius + more);
+        let (m0, m1) = (self.p0.machine_tip(), self.p1.machine_tip());
+        let from = libm::atan2(a.y, a.z);
+        let at = |i: usize| {
+            let f = i as f64 / n as f64;
+            let (s, c) = libm::sincos(from + turn * f);
+            let axis = DVec3::new(0.0, s, c);
+            let m = m0.lerp(m1, f);
+            let tip = DVec3::new(m.x, m.y * c + m.z * s, m.z * c - m.y * s);
+            Pose {
+                tip: tip - axis * more,
+                axis,
+                length: self.p0.length + 2.0 * more,
+            }
+        };
+        (0..n).map(|i| Sweep::new(tool, at(i), at(i + 1))).collect()
+    }
+
     pub fn support(&self, n: DVec3) -> DVec3 {
         let a = self.p0.support(&self.tool, n);
         let b = self.p1.support(&self.tool, n);

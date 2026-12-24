@@ -226,21 +226,33 @@ fn cut_family<C: Chord>(
                     parts.clear();
                     pr(c, &mut parts);
                     for (kind, p) in &parts {
+                        // The hull of a wide part that turns reaches below
+                        // the part: a contact with it is looked at closer.
+                        let mut pieces: Option<Vec<Sweep>> = None;
                         let Some((i0, i1, j0, j1, ta, tb)) = window(p.min, p.max, row0, rows)
                         else {
                             continue;
                         };
-                        for j in j0..=j1 {
+                        'rays: for j in j0..=j1 {
                             for i in i0..=i1 {
                                 let spans = &rays[(j - row0) * nu + i];
                                 if overlap(spans, ta, tb).is_none() {
                                     continue;
                                 }
                                 let o = ray_origin(i, j);
-                                if let Some((t0, t1)) = p.ray(o, e)
-                                    && let Some(t) = overlap(spans, t0 as f32, t1 as f32)
-                                {
+                                let met = |s: &Sweep| {
+                                    let (t0, t1) = s.ray(o, e)?;
+                                    overlap(spans, t0 as f32, t1 as f32)
+                                };
+                                let mut at = met(p);
+                                if at.is_some() && !p.fixed_axis {
+                                    let of = pieces.get_or_insert_with(|| p.pieces(0.5 * res));
+                                    at = of.iter().find_map(met);
+                                }
+                                if let Some(t) = at {
                                     hit(chord, *kind, j * nu + i, o + e * f64::from(t));
+                                    // The first ray of the tile is kept.
+                                    break 'rays;
                                 }
                             }
                         }
