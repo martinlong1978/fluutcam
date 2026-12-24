@@ -1032,9 +1032,9 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Preconditions:** A new project with a block as stock that is at least 10 mm high, and one Setup.
 - **Steps:**
   1. Add a **2D contour** toolpath 5 mm deep with the starter tool `flat-6`. Calculate and simulate.
-  2. Add a clamp beside the contour whose top is 70 mm above the stock. Calculate and simulate.
-  3. Take the clamp out again. Set the depth of the contour to 65 mm in a block that is 70 mm high. Calculate.
-- **Expected:** Step 1: no message about a holder, because the tool sticks out 60 mm. Steps 2 and 3: the warning `cam.tool.holder_missing`, which asks for the diameter and the length of the holder.
+  2. Add a clamp beside the contour whose top is 40 mm above the stock. Calculate and simulate.
+  3. Take the clamp out again. Set the depth of the contour to 30 mm, more than the flutes are long, in a block that is 40 mm high. Calculate.
+- **Expected:** Step 1: no message about a holder, because the flutes, which surely stick out, reach above the stock. Steps 2 and 3: the warning `cam.tool.holder_missing`, which asks for the diameter and the length of the holder, and to check that the overall length, 60 mm, is how far the tool sticks out of it.
 - [ ] Pass
 
 ### UAT-TP-132 The point of a drill below the stock
