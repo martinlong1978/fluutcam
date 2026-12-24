@@ -430,7 +430,6 @@ fn along_x_keeps_off_the_edge_of_a_wider_length() {
 
 /// The move from ring to ring goes over a sharp collar between them.
 #[test]
-#[ignore = "#186"]
 fn the_way_to_the_next_ring_keeps_off_a_sharp_collar() {
     let mut all = Vec::new();
     for at in [3.0, 4.0, 5.0, 6.0, 7.0] {

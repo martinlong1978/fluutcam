@@ -568,6 +568,11 @@ The proved chords are then thinned: a point is left out when the path stays with
 tolerance of it. Together: no deeper than the tolerance. A proved chord is also halved when the
 drop at its middle is more than 0.75 of the tolerance off it, so that it does not leave too much.
 
+**The way to the next ring** (`ring_link = "step"`) goes along X at one angle and one radius. That
+radius holds for the whole way (#186): the way is covered by pieces, and the drop of a tool that is
+wider by half a piece, at its middle, is a radius at which the core is free anywhere on the piece.
+Pieces are halved while that is more than half the tolerance above the highest drop found.
+
 **`rotary_rough`** turns at one radius from grid angle to grid angle. Each step of the grid has the
 radius from which it is proved to be free, by the same arguments; a sweep ends where the layer is
 below that. It is worked out only as far as it matters for the layers.

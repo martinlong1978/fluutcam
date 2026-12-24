@@ -43,6 +43,8 @@ use std::f64::consts::TAU;
 const SAFE: f64 = 0.75;
 const OFF: f64 = 0.75;
 const THIN: f64 = 0.25;
+/// How far the way to the next ring may be above the drop, by the tolerance.
+const LINK_OVER: f64 = 0.5;
 /// How often a grid step of A ([`crate::radial::FINE`]) and a step along X
 /// are halved.
 const TURN_LEVELS: u32 = 6;
@@ -528,13 +530,8 @@ fn around_a(cx: &Cx) -> Out {
                 // Stay down: up if the next ring starts higher, along X at
                 // this A, then down (D15b §6.3).
                 let k = samples[0].0;
-                let steps = ((x - c.x).abs() / (0.5 * r_tool)).ceil().max(1.0) as usize;
-                let lift = (0..=steps)
-                    .map(|j| {
-                        let at = c.x + (x - c.x) * j as f64 / steps as f64;
-                        between.on(q.query(k).drop(at, 0.0), at, c.a).r
-                    })
-                    .fold(c.r.max(pts[0].r), f64::max);
+                let way = between.along(q.query(k), c.x, x, LINK_OVER * cx.tol);
+                let lift = way.max(c.r).max(pts[0].r);
                 out.link_down(RPos { r: lift, ..c });
                 out.link_down(RPos { x, r: lift, a: c.a });
                 out.link_down(pts[0]);
