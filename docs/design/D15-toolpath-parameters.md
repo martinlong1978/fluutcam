@@ -448,8 +448,17 @@ and `direction` is not used; open chains are then cut in selection direction.
 - **The stock after `control`** (#193, `control::surely_cut`). The in-process stock for later
   toolpaths loses only what the tool cuts for sure: the cuts moved aside by the tool radius of the
   project, without the ends that inside corners take, and at their higher end where they slope.
-  Leads, plunges and rolls round corners count as uncut. The simulation still has the tool on the
-  path (`sim.control`).
+  Leads, plunges and rolls round corners count as uncut.
+- **The way of the tool with `control`** (#197, `control::moved`). The checks against fixtures, of
+  the holder, shank and flutes and of the machine's travel, and the simulation, have the tool where
+  the control moves it: aside on the first move of the lead-in, beside each move after it, cut
+  short at inside corners and rolled round outside ones. Heights stay those of the program, and
+  the program keeps the path. After the lead-out controls differ (G40 above). The checks take the
+  tool back to the programmed point at the depth of the lead-out, which covers both kinds. The
+  simulation takes it straight up, and back with the next move in X or Y, which leaves the most
+  stock for the checks of later toolpaths. Not known: the radius entered at the machine, and
+  controls that go round an outside corner in straight lines, up to 0.42 radii farther out at a
+  square one.
 - **Tabs.** `count` places tabs evenly by arc length on each closed chain (and on each open
   chain, from its ends inward). `distance` places one tab every `distance` along each chain.
   `points` stores model-frame points; each snaps to the nearest point of the projected chains.
