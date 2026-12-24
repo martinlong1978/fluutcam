@@ -639,6 +639,7 @@ is its initial plane.
 - **Depth.** `bottom` is the end of the cylinder. With `to_cone_tip` and a cone bottom face,
   it is the cone tip. With `depth_to = "full_diameter"` the depth is extended by
   (D/2) / tan(point angle / 2), so the full diameter reaches `bottom` (D09 §3.1).
+  `param.heights.below_stock` counts the depth with this point (#183).
 - **Cycles.** `peck` retracts to the R plane after each `peck_depth`; `chip_break` retracts by
   `chip_break_retract` only. `dwell_s` waits at the bottom. `tap` feeds at
   `spindle_rpm × pitch`, with the speed the post writes; `feed.cut` is not used for it (the feed is set at post time, class P
@@ -811,7 +812,8 @@ use a ramp where clear(z) cannot be reached from outside the stock (D09 §4.1).
 | `param.passes.stepover.max` | E | `stepover` > tool diameter |
 | `param.passes.stepover.flat_width` | W | `stepover` > D − 2·corner radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
-| `cam.pocket_3d.region.unreachable` | W | part of a level is narrower than the tool, or lies under an overhang, and is left uncut |
+| `cam.pocket_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
+| `cam.optimised_load_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
 | `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
 | `cam.linking.ramp_fallback` | W | the ramp does not fit and a fallback was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |

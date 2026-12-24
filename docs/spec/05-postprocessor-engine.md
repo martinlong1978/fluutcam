@@ -704,7 +704,7 @@ at the top of each file lists the offsets that need a zero for its tool.
 **Before the program is written (#174).** Posting is not stopped by a missing or bad simulation. The
 window says which Setups that move the tool are not simulated, are out of date, or have errors in
 their simulation (`Session::simulation_checks`), and lists the warnings of `machine_risks`: the
-tool may meet a fixture or go below the stock, a face was left out, or the travel may end. The user
+tool may meet a fixture or go below the stock, a face was left out, or the travel may end or is not known. The user
 goes there, posts anyway or cancels. `fluut post` prints the warnings and a note that it does not
 simulate. The warnings that need the results of all toolpaths come after the last one is calculated.
 

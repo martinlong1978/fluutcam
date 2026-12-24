@@ -132,6 +132,7 @@ impl ToolpathType for Drill {
         let mut raised = Raised::default();
         let mut mismatch = false;
         let mut deep = false;
+        let mut lowest = f64::INFINITY;
         let mut prev: Option<(Point2, f64)> = None;
         // Steps: the holes.
         let steps = input.steps(order.len() as u64);
@@ -148,6 +149,7 @@ impl ToolpathType for Drill {
                 _ => h.bottom,
             };
             let depth_z = bottom - extra;
+            lowest = lowest.min(depth_z);
             if dr.cycle != DrillCycle::Spot && (hole.diameter - d).abs() > 0.05 * d {
                 mismatch = true;
             }
@@ -239,6 +241,23 @@ impl ToolpathType for Drill {
                 "cam.drill.depth.flute",
                 "a hole is deeper than the flute length",
             ));
+        }
+        // The validation sees the bottom height only: the point, and a cone
+        // tip that the drill goes to, are lower (#183).
+        let under = input.env.stock_bottom - lowest;
+        if under > 1e-9 && (extra > 0.0 || dr.to_cone_tip) {
+            diags.retain(|d| d.code != "param.heights.below_stock");
+            diags.push(
+                Diagnostic::warning(
+                    "param.heights.below_stock",
+                    format!(
+                        "the point of the drill goes to Z {lowest:.3}, {under:.3} mm below the \
+                         stock bottom {}: it drills into what lies under the stock",
+                        input.env.stock_bottom
+                    ),
+                )
+                .at("heights.bottom"),
+            );
         }
         let result = ToolpathResult::new(out.passes).map_err(CamError::Path)?;
         Ok(Generated {

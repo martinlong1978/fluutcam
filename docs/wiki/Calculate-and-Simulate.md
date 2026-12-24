@@ -56,6 +56,8 @@ Only the cutting part of a tool may touch the model or the stock. While it calcu
 - a **shank** wider than the cutter, from the flute length up;
 - the **cutter above its flute length**.
 
+A **Drill** toolpath is checked at the bottom of each hole. A hole that the holder or a wide shank does not allow is left out whole, with the warning `cam.collision.trimmed`; it is never drilled less deep. A hole that is only deeper than the flutes is drilled, with the warning `cam.drill.depth.flute`.
+
 Each is checked against the model and against the stock: the stock block, cylinder or carried-on stock of the Setup, less what every earlier toolpath of the Setup cut (roughing, 2-D, finishing and rotary toolpaths alike) and what the toolpath's own earlier passes cut. Where the stock is above the model, a holder that clears the model can still meet the stock; once an earlier toolpath, or the toolpath's own upper levels, have cut that stock away, the holder can go down past it.
 
 Where one of these would touch the model or the stock, the cutting moves there are left out. To get past the gap the tool lifts only as high as it needs: the lowest height from which the whole tool (the cutter, the part above its flutes, the shank and the holder) clears the model and the stock all the way across, plus the toolpath's **Safety distance**. It moves straight across at that height, comes down at the rapid rate to the safety distance above the material where the path is clear again (or only as far as the toolpath's own entries come down, where they stop closer to the material), and plunges back in. The stock counted is the stock as it is at that moment, after the toolpath's own earlier passes. Where no lower height clears, the tool goes up to the toolpath's clearance height, as before. In a rotary Setup the same happens at a radius, and A turns on the way across: the tool goes out only as far as the model and the stock reach under it near the gap, at the angles A turns through. A feature that stays on the far side of the part does not lift it, nor does one that leans out beside the tool and that the cutter, the shank and the holder all pass by. (A move that turns A by half a turn or more goes out as far as the stock reaches at any angle.) A link that would touch them is replaced in the same way.
@@ -68,7 +70,7 @@ The toolpath then has a warning, `cam.collision.trimmed`, one per part, with wha
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
 
-The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check (see [Tools](Tools)). **Simulate** checks the holder and shank against the stock as it is cut.
+The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check, and without a `shank_diameter` the shank counts as wide as the cutter. A warning names each such tool once, after **Calculate** and in the findings of **Simulate**, unless the size cannot matter ([Tools](Tools#what-a-tool-says)). **Simulate** checks the holder and shank against the stock as it is cut.
 
 A touch is not a collision. Calculation and **Simulate** use the same tolerance, 0.001 mm: the holder, the shank or the cutter above its flutes may be level with the stock, or reach into it by no more than that. So where a trimmed cut ends with the holder level with the stock top, Simulate reports nothing. Anything deeper is reported.
 
@@ -118,6 +120,8 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 | The tool meets a fixture of an earlier Setup | The earlier Setup is in the same program, and there is no stop to take the fixture off |
 
 The simulation's other errors and warnings are in the list too, for example faces of the part that were not checked. Each names its Setup, and its toolpath when it belongs to one. One that has no place in the viewport cannot be clicked. The number in the status bar ("Simulated: 3 findings") counts everything in the list, every place of a grouped row included.
+
+A tool with no holder, no flute length or no shank diameter is in the list once as a warning, because the simulation did not check that part of it.
 
 "No findings" means none of these happened. It does not mean the program is safe: the simulation does not know your machine's limits, and it knows only the fixtures you gave the Setup. Add your vise and clamps in the **Fixtures** group of the Setup (see [Fixtures](Setups-Stock-and-Zero#fixtures)). Simulate then checks the cutter, the shank and the holder against them, over the whole length of every move, arcs, helices and drilling included ("The tool meets the clamp at ..."). The place named is where they first meet.
 

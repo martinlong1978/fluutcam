@@ -32,6 +32,10 @@ match = "param.geometry.selection.missing"
 text = "A face or curve the toolpath refers to is not in the model any more, usually after a re-import. Select it again."
 
 [[advice]]
+match = "param.heights.below_stock"
+text = "The toolpath goes below the bottom of the stock, into the spoilboard, the vise or the bed: by its bottom height, or by the point of a drill whose **Depth to** is `full_diameter`, which goes deeper by the length of the point. A little is right for a cut through the stock over a spoilboard. Otherwise raise the bottom height."
+
+[[advice]]
 match = "param.heights.*"
 text = "Check the heights tab. They must descend in this order: clearance, retract, feed, top, then bottom. A bottom below the stock cuts into whatever holds it."
 
@@ -156,6 +160,14 @@ match = "cam.steep_and_shallow.pocket_missed"
 text = "The tool fits into a pocket at the place the message gives (X, Y and Z in the Setup's frame), but with so little room that no path could be made. The pocket is left uncut there. Use a slightly smaller tool for it."
 
 [[advice]]
+match = "cam.pocket_3d.region.unreachable"
+text = "Part of the area is narrower than the tool, or lies under an overhang, so it stays uncut. A smaller tool that finishes there later meets this material at its full depth and can break. Rough those parts with a smaller tool first, in a second toolpath that uses rest machining, or reach what lies under an overhang from another Setup. The message gives the first place (X, Y and Z in the Setup's frame)."
+
+[[advice]]
+match = "cam.optimised_load_3d.region.unreachable"
+text = "Part of the area is narrower than the tool, or lies under an overhang, so it stays uncut. A smaller tool that finishes there later meets this material at its full depth and can break. Rough those parts with a smaller tool first, in a second toolpath that uses rest machining, or reach what lies under an overhang from another Setup. The message gives the first place (X, Y and Z in the Setup's frame)."
+
+[[advice]]
 match = "cam.*.region.unreachable"
 text = "Part of the area is narrower than the tool, so it stays uncut. Use a smaller tool for those parts, with a second toolpath that uses rest machining."
 
@@ -229,7 +241,7 @@ text = "FluutCAM could not work out a safe V-carving path for the shape, so it m
 
 [[advice]]
 match = "cam.collision.trimmed"
-text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model or the stock, so those cutting moves were left out and the tool goes round them above the part, and material is left there. The stock is what the earlier toolpaths and this toolpath's own earlier passes left. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, cut the stock there first with another toolpath, or machine that area from another Setup."
+text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model or the stock, so those cutting moves were left out and the tool goes round them above the part, and material is left there. The stock is what the earlier toolpaths and this toolpath's own earlier passes left. A drilled hole is left out whole, not made less deep. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, cut the stock there first with another toolpath, or machine that area from another Setup."
 
 [[advice]]
 match = "cam.region.*"
@@ -266,6 +278,14 @@ text = "A place of the program is outside the travel of the machine: about the r
 [[advice]]
 match = "setup.travel.angle"
 text = "The index angle of the Setup is beyond the limits of the rotary axis. Change the angle, or correct `limits_deg` in the machine definition."
+
+[[advice]]
+match = "setup.travel.missing"
+text = "The machine definition has no travel for the axes in the message, so the program is not compared with it there and the machine can run into its end stop. Enter the travel in the Machines window: the lowest and the highest machine position of each axis. A built-in machine must be copied first."
+
+[[advice]]
+match = "setup.travel.limits_missing"
+text = "The definition of the machine says that the rotary axis is not continuous, but not how far it turns, so no angle of the program is compared with its limits. Enter the lowest and the highest angle in the Machines window. If the axis turns without end, mark it as continuous there. A built-in machine must be copied first."
 
 [[advice]]
 match = "setup.travel.zero"
@@ -558,6 +578,18 @@ text = "The fixtures reach up to the toolpath's clearance height or above it. Th
 [[advice]]
 match = "cam.tool.length_missing"
 text = "The tool has no overall length, so FluutCAM cannot place its holder or know how high the spindle sits when the part turns: it checks the tool tip only. Enter the overall length (from the tip to where the holder starts) in the tool library."
+
+[[advice]]
+match = "cam.tool.holder_missing"
+text = "The tool has no holder, so nothing checks whether the holder, the collet or its nut runs into a wall, the top of the stock or a clamp. Measure the widest part above the tool and its length, and enter them as the holder in the Tools window, with the overall length: how far the tool sticks out of the holder. A starter tool must be copied to a library of your own first. There is no message where the cut is so shallow that a holder of up to 100 mm across could not reach anything."
+
+[[advice]]
+match = "cam.tool.flute_length_missing"
+text = "The tool has no flute length, so nothing checks whether the cutter above its flutes, or a shank wider than the cutter, rubs in the cut, or whether a depth or a step-down is more than the flutes. Enter the flute length in the Tools window. There is no message when nothing below the top of the stock is cut."
+
+[[advice]]
+match = "cam.tool.shank_diameter_missing"
+text = "The tool has no shank diameter and goes so deep that the shank gets below the top of the stock or the model, or could get to a fixture. FluutCAM takes the shank to be no wider than the cutter. Many small cutters have a wider one, for example 3 mm on a shank of 6 mm, and that rubs on a wall or breaks the tool. Measure the shank and enter it in the Tools window, also when it is as wide as the cutter. There is no message for a cutter of 12.7 mm or more."
 
 [[advice]]
 match = "cam.tool.number_missing"

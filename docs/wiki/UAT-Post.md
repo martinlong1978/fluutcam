@@ -1531,3 +1531,24 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. If you have a LinuxCNC simulator, load the program of step 1 with a tool of 6 mm in the tool table, and look at the path at the end of each lead-out from the side.
 - **Expected:** In steps 1 and 2 the line before each `G40` is a `G0` with Z alone, to a height above the stock. The line after it is a `G0` with X and Y at the same height. The first move after each `G41` or `G42` is a `G1` with X and Y. In step 3 the tool goes straight up from the end of the lead-out, and sideways only above the stock.
 - [ ] Pass
+
+### UAT-PST-120 A machine with no travel for an axis
+
+- **Preconditions:** A copy of `block` in a work folder, with a machine of its own: in the Machines window, copy the generic 3-axis router to the project and choose the copy for the project.
+- **Steps:**
+  1. Clear the X travel and the Z travel of the machine and save. Click **Calculate all** and look at the messages of the first toolpath.
+  2. Simulate the Setup and click **Post**. Read the window, then press **Esc**.
+  3. Run `fluut post` on the project.
+  4. Enter the travel of X and Z again, calculate and post.
+- **Expected:** Step 1: one warning, `setup.travel.missing`, which names the machine and the axes X and Z. Step 2: the window lists it. Step 3: the command prints it once and writes the program. Step 4: the warning is gone and the save dialog opens at once.
+- [ ] Pass
+
+### UAT-PST-121 A turning axis with no limits
+
+- **Preconditions:** A copy of `flipside` in a work folder.
+- **Steps:**
+  1. In the Machines window, take the mark **Continuous** off the rotary axis, leave its limits empty and save. Calculate all, and click **Post**.
+  2. Enter the limits -360 and 360, calculate and post.
+  3. Take the limits out, mark the axis as continuous again, calculate and post.
+- **Expected:** Step 1: one warning, `setup.travel.limits_missing`, which names the axis and the machine, in the messages and in the window before the program is saved. Steps 2 and 3: no such warning.
+- [ ] Pass

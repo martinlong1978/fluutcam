@@ -1016,3 +1016,63 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Set the compensation to `computer`. Calculate and simulate.
 - **Expected:** In step 1 the tool runs beside the rectangle, the rectangle keeps its size of 40 × 30 mm, and there is no message `sim.control`. In step 2 each step takes the tool one move or one pass on, also round the corners. In step 3 the stock is the same, but for the ends of the leads.
 - [ ] Pass
+
+### UAT-TP-130 A tool with no holder or no flute length
+
+- **Preconditions:** A copy of `block` in a work folder. In `tools/shop.toml`, take the lines `flute_length`, `overall_length` and `holder` out of the 6 mm flat tool, as far as they are there.
+- **Steps:**
+  1. Open the project and click **Calculate all**. Look at the messages of the three toolpaths.
+  2. Simulate the Setup and look at the **Findings**.
+  3. Open the Tools window. Give the tool a flute length of 25, an overall length of 35, and a holder 28 wide and 40 long. Save, calculate and simulate.
+- **Expected:** Step 1: the first toolpath has the warnings `cam.tool.holder_missing` and `cam.tool.flute_length_missing`. Both name the tool, what is not checked and what to enter. The other two toolpaths have neither. Step 2: the list has the same two warnings, once each. Step 3: no message says that a size is missing.
+- [ ] Pass
+
+### UAT-TP-131 Shallow work with a tool that has no holder
+
+- **Preconditions:** A new project with a block as stock that is at least 10 mm high, and one Setup.
+- **Steps:**
+  1. Add a **2D contour** toolpath 5 mm deep with the starter tool `flat-6`. Calculate and simulate.
+  2. Add a clamp beside the contour whose top is 70 mm above the stock. Calculate and simulate.
+  3. Take the clamp out again. Set the depth of the contour to 65 mm in a block that is 70 mm high. Calculate.
+- **Expected:** Step 1: no message about a holder, because the tool sticks out 60 mm. Steps 2 and 3: the warning `cam.tool.holder_missing`, which asks for the diameter and the length of the holder.
+- [ ] Pass
+
+### UAT-TP-132 The point of a drill below the stock
+
+- **Preconditions:** A copy of `holes` in a work folder. The stock has no margin, so the holes that go through end at its bottom.
+- **Steps:**
+  1. Calculate all and look at the messages of **Drill 5 mm**, whose **Depth to** is `full_diameter`.
+  2. Set **Depth to** to `tip` and calculate.
+  3. Set it back to `full_diameter`, raise the **Bottom** height by 2 mm and calculate.
+- **Expected:** Step 1: the warning `param.heights.below_stock` says that the point of the drill goes 1.502 mm below the bottom of the stock. Steps 2 and 3: no such warning.
+- [ ] Pass
+
+### UAT-TP-133 Material that 3D roughing leaves
+
+- **Preconditions:** A copy of `block` in a work folder.
+- **Steps:**
+  1. Add a **3D optimised load** toolpath on the whole part with a flat tool of 20 mm, which does not fit between the island and the walls of the pocket. Calculate.
+  2. Choose the 6 mm flat tool and calculate.
+  3. Do both steps with **3D pocket**.
+- **Expected:** With the 20 mm tool there is one warning, `cam.optimised_load_3d.region.unreachable` or `cam.pocket_3d.region.unreachable`, with a place in the pocket. With the 6 mm tool there is none.
+- [ ] Pass
+
+### UAT-TP-134 A tool with no shank diameter
+
+- **Preconditions:** A copy of `block` in a work folder. In the Tools window, give the 6 mm flat tool a flute length of 10, an overall length of 35 and a holder 28 wide and 40 long, and leave the shank diameter empty.
+- **Steps:**
+  1. Calculate all and simulate.
+  2. Set the shank diameter to 6, calculate and simulate.
+  3. Set the shank diameter to 8, calculate and simulate.
+  4. Set the flute length to 25 and leave the shank diameter empty again. Calculate and simulate.
+- **Expected:** Step 1: "Cut out", which goes 20 mm deep, has the warning `cam.tool.shank_diameter_missing`, and the **Findings** list has it once. Step 2: no such warning. Step 3: no such warning, but `cam.collision.trimmed` names the shank. Step 4: no such warning, because the flutes are longer than the cut is deep.
+- [ ] Pass
+
+### UAT-TP-135 A drill too short for its holder
+
+- **Preconditions:** A copy of `holes` in a work folder. In the Tools window, give the 5 mm drill a holder 30 wide and 40 long and an overall length of 10.
+- **Steps:**
+  1. Calculate "Drill 5 mm", simulate and post.
+  2. Set the overall length to 40, calculate, simulate and post.
+- **Expected:** Step 1: the warning `cam.collision.trimmed` names the holder, the number of holes that were left out and the stick-out that they need. The program has no drilling cycle for those holes, and none that is less deep. The simulation has no contact of the holder. Step 2: no such warning, and every hole is drilled to its full depth.
+- [ ] Pass

@@ -362,18 +362,20 @@ fn a_lip_of_a_mesh_is_not_cut() {
 fn material_under_a_lip_is_left() {
     // Nothing is cut nearer to the stem than the lip lets the tool.
     let part = mushroom();
-    let r = run(&part.geometry, "pocket_3d", "f6", 0.0, "", stock());
-    let near = distances(&r)
-        .iter()
-        .filter(|p| p.0 < 11.0)
-        .map(|p| p.1)
-        .fold(f64::INFINITY, f64::min);
-    assert!((near - 17.0).abs() < TOL, "{near}");
-    assert!(
-        codes(&r).contains(&"cam.pocket_3d.region.unreachable".to_string()),
-        "{:?}",
-        codes(&r)
-    );
+    for kind in ["pocket_3d", "optimised_load_3d"] {
+        let r = run(&part.geometry, kind, "f6", 0.0, "", stock());
+        let near = distances(&r)
+            .iter()
+            .filter(|p| p.0 < 11.0)
+            .map(|p| p.1)
+            .fold(f64::INFINITY, f64::min);
+        assert!((near - 17.0).abs() < TOL, "{kind}: {near}");
+        assert!(
+            codes(&r).contains(&format!("cam.{kind}.region.unreachable")),
+            "{kind}: {:?}",
+            codes(&r)
+        );
+    }
 }
 
 /// The other types that go by levels ask the tool's drop on the whole part,
