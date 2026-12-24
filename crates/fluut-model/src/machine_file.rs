@@ -16,11 +16,11 @@
 
 use crate::defs::Def;
 use crate::machine::{
-    ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis, ToolChangeStyle, TouchPlate,
-    ZProbe,
+    CENTRE_KEYS, ChangerKind, Direction, MACHINE_FORMAT, MachineFields, RotaryAxis,
+    ToolChangeStyle, TouchPlate, ZProbe,
 };
 use std::collections::BTreeMap;
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 #[cfg(test)]
 mod tests;
@@ -538,7 +538,15 @@ fn put(root: &mut Table, path: &[&str], new: Option<Value>, inherited: bool) {
 }
 
 fn put_rotary(root: &mut Table, spec: &MachineSpec, parent: Option<&MachineSpec>) {
-    let inherited = parent.is_some_and(|p| p.rotary == spec.rotary);
+    // With a travel of its own the machine does not take a position from the
+    // machine it extends (`Machine::resolve`), so one that is to stay is
+    // written (#215).
+    let stays = |p: &MachineSpec| {
+        (0..3).any(|k| {
+            p.travel[k] != spec.travel[k] && spec.rotary.iter().any(|a| a.centre[k].is_some())
+        })
+    };
+    let inherited = parent.is_some_and(|p| p.rotary == spec.rotary && !stays(p));
     if inherited && lookup(root, &["axis", "rotary"]).is_none() {
         return;
     }
@@ -589,7 +597,7 @@ fn put_rotary(root: &mut Table, spec: &MachineSpec, parent: Option<&MachineSpec>
 fn write_axis(t: &mut Table, a: &RotaryAxis) {
     set(t, "name", Value::from(a.name.as_str()));
     set(t, "parallel_to", Value::from(a.parallel_to.as_str()));
-    set(t, "centre", numbers(&a.centre));
+    write_centre(t, &a.centre);
     set(t, "continuous", Value::from(a.continuous));
     if a.direction != Direction::RightHand || t.contains_key("direction") {
         let d = match a.direction {
@@ -619,6 +627,34 @@ fn write_axis(t: &mut Table, a: &RotaryAxis) {
         None => {
             t.remove("max_rpm");
         }
+    }
+}
+
+/// Writes the coordinates of `centre` that are known, in the form the file
+/// has: a list needs all three.
+fn write_centre(t: &mut Table, centre: &[Option<f64>; 3]) {
+    if centre.iter().all(Option::is_none) {
+        t.remove("centre");
+        return;
+    }
+    let is_table = |t: &Table| t.get("centre").is_some_and(Item::is_table_like);
+    if let ([Some(x), Some(y), Some(z)], false) = (centre, is_table(t)) {
+        set(t, "centre", numbers(&[*x, *y, *z]));
+        return;
+    }
+    if !is_table(t) {
+        set(t, "centre", Value::InlineTable(InlineTable::new()));
+    }
+    if let Some(c) = t.get_mut("centre").and_then(Item::as_table_like_mut) {
+        for (k, v) in CENTRE_KEYS.iter().zip(centre) {
+            match v {
+                Some(v) => set(c, k, number(*v)),
+                None => {
+                    c.remove(k);
+                }
+            }
+        }
+        c.fmt();
     }
 }
 

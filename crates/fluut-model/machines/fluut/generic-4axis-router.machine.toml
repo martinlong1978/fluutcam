@@ -24,8 +24,10 @@ max_rapid = 15000
 [[axis.rotary]]
 name        = "A"
 parallel_to = "X"
-centre      = [0, 500, -100]
 continuous  = true
+# Where the axis stands is not known: it is different on every machine. Measure
+# yours and give it, and FluutCAM checks the travel about the axis (#215):
+#   centre = { y = 500, z = -100 }
 # The fastest the axis turns, rev/min. A cut near the axis is given a longer
 # time to keep within it (#118); set it to your own axis.
 max_rpm     = 20
