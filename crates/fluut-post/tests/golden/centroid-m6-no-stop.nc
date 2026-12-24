@@ -1,9 +1,9 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/own
-;Layers: fluut/gcode@1.11, fluut/centroid@1.0, test/own@1.0
+;Layers: fluut/gcode@1.12, fluut/centroid@1.0, test/own@1.0
 ;Post hash:
-;sha256:5b5004f7cc1d3caed842e2c97c892994a73ab95a9013143216942fe00e815c0c
+;sha256:d2975a9942f516796db9c5a7da62196beaab73e6789ee50020728244d3baf3b1
 G21
 G17 G40 G49 G80 G90 G94
 :Arc centres from the start: Parameter 2 bit 0 must be off
@@ -15,7 +15,8 @@ G43 H1
 S18000 M3
 M8
 ;Toolpath: Profile
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -56,7 +57,8 @@ G43 H2
 S2500 M3
 M8
 ;Toolpath: Holes
-G0 X50 Y0 Z25
+G0 Z25
+G0 X50 Y0
 G0 Z2
 G99 G81 X50 Y0 Z-6 R2 F150
 X60
@@ -86,11 +88,14 @@ G43 H1
 S20000 M3
 M7
 ;Toolpath: Finish
-G0 X0 Y0 Z25
+G0 Z25
+G0 X0 Y0
 :Note: Check clamps
 M1
 S20000 M3
-G0 X0 Y20 Z5
+G0 Z25
+G0 X0 Y0
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2

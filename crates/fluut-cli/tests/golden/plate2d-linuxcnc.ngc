@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Plate)
 (Post: fluut/linuxcnc)
-(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7)
-(Post hash: sha256:00f65ace38958d7201074c3c191a094bda496d686e9f89eb80fb72e241ce4f75)
+(Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7)
+(Post hash: sha256:9b73ddea8410250ef693ad5ff12118304167a554a13c38027dd295100b716222)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
@@ -13,7 +13,8 @@ T1 M6
 G43 H1
 S12000 M3
 (Face top)
-G0 X0 Y-12 Z10
+G0 Z10
+G0 X0 Y-12
 G0 Z2
 G1 Z-0.4 F800
 G1 X110 F3000
@@ -78,7 +79,8 @@ T2 M6
 G43 H2
 S18000 M3
 (Optimised load pocket)
-G0 X62.164 Y48.958 Z10
+G0 Z10
+G0 X62.164 Y48.958
 G0 Z1
 G1 Z-1 F600
 G17 G3 X62.164 Y48.958 Z-1.889 I-3 J0 F2000
@@ -2188,7 +2190,8 @@ T3 M6
 G43 H3
 S18000 M3
 (Score around the pocket)
-G0 X26 Y17 Z10
+G0 Z10
+G0 X26 Y17
 G0 Z2
 G1 Z-1.8 F500
 G1 X64 F1500

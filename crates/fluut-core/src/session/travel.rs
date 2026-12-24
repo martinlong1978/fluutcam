@@ -402,7 +402,16 @@ impl Session {
             .filter(|_| pauses && changer.z_probe == fluut_model::machine::ZProbe::TouchPlate);
         // `[ZH]`: the highest safe Z of the program (spec 05 §5.6), where a
         // post without `G53` retracts to and a probing cycle comes back to.
-        let home = (plate.is_some() || (post.no_g53 && parks)).then(|| {
+        let over_top = approaches.contains(&Some(Approach::Top));
+        // The retract before the program asks for Z zero in another work
+        // offset (#180).
+        let asks = matches!(
+            changer.style,
+            ToolChangeStyle::Pause | ToolChangeStyle::M6TouchOff
+        ) && used
+            .windows(2)
+            .any(|w| w[0].1.1.work_offset != w[1].1.1.work_offset);
+        let home = (plate.is_some() || (post.no_g53 && (parks || over_top || asks))).then(|| {
             used.iter()
                 .flat_map(|(si, (s, _))| {
                     let safe = s.toolpaths.iter().filter(cutting).filter_map(|t| {
@@ -466,29 +475,36 @@ impl Session {
                 z: BTreeMap::new(),
                 first: first.id.clone(),
             };
-            // The rise before A turns and the way from the Setup before
-            // start with the tool of that Setup still in the spindle.
-            if let Some(prev) = before {
-                let now = first.tool_ref();
-                if let Some(h) = turns
-                    .get(*si)
-                    .copied()
-                    .flatten()
-                    .filter(|_| r.kind.is_rotary())
-                {
-                    let z = p.z.entry(tool_name(prev)).or_default();
-                    z.length = length(prev);
+            let now = first.tool_ref();
+            // The rise before A turns starts with the tool of the Setup
+            // before still in the spindle, or with the program's first tool.
+            // A rotary Setup rises again after a tool change (#170).
+            if let Some(h) = turns
+                .get(*si)
+                .copied()
+                .flatten()
+                .filter(|_| r.kind.is_rotary())
+            {
+                let mut risen = vec![before.unwrap_or(now)];
+                if r.kind == fluut_model::project::SetupKind::Rotary {
+                    risen.push(now);
+                }
+                for t in risen {
+                    let z = p.z.entry(tool_name(t)).or_default();
+                    z.length = length(t);
                     z.all.add(h, "the retract before A turns");
                 }
-                if let Some(Approach::Over(h)) = approaches.get(*si).copied().flatten() {
-                    for t in [prev, now] {
-                        let z = p.z.entry(tool_name(t)).or_default();
-                        z.length = length(t);
-                        z.all
-                            .add(h, "the way over the fixtures from the Setup before");
-                        z.moves
-                            .add(h, "the way over the fixtures from the Setup before");
-                    }
+            }
+            // So does the way from the Setup before.
+            let approach = approaches.get(*si).copied().flatten();
+            if let (Some(prev), Some(Approach::Over(h))) = (before, approach) {
+                for t in [prev, now] {
+                    let z = p.z.entry(tool_name(t)).or_default();
+                    z.length = length(t);
+                    z.all
+                        .add(h, "the way over the fixtures from the Setup before");
+                    z.moves
+                        .add(h, "the way over the fixtures from the Setup before");
                 }
             }
             for t in s.toolpaths.iter().filter(cutting) {

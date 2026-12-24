@@ -500,6 +500,7 @@ change do not count. What turns with A must miss what stands on the table (D11 Â
 | `setup.fixtures.turn` | error or warning | the stock, the part or a fixture that turns meets one that stands on the table, on the turn to the index angle or on a turn in a rotary Setup. A warning in a calculation; an error in a simulation when it happens in any case, and in a post when it happens in that program |
 | `setup.fixtures.overlap` | warning | a fixture on the table is more than 0.1 mm inside the Setup's own stock at the index angle |
 | `setup.fixtures.change` | warning | the clamps and vises of two Setups that follow each other differ, with no stop between them |
+| `setup.part.turned` | warning, error in a post | two Setups that follow each other in a program hold the part in different ways (the directions at A = 0, mirroring, the axis line, or the table against a rotary axis), with no stop between their moves (#168) |
 | `setup.fixtures.left` | warning | a toolpath meets a fixture of an earlier Setup, with no stop since then |
 
 **Simulation.** `Session::simulate` checks the tool against the fixtures, reporting `sim.fixture` (an

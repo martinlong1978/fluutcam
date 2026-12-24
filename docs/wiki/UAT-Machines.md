@@ -138,7 +138,8 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   3. Type -20 and -20 in **Touch plate at**, 12.7 in **Plate thickness**, 60 in **Probe feed** and 50 in **Max probe depth**. Tick **Park at program end**, click **Save** and open `machines/router-4x.machine.toml` in a text editor.
   4. Choose `fluut/gcode@1` in **Default post**.
   5. Clear **Re-probe Z after each change**.
-- **Expected:** Step 1: two choices, **A stop: you set Z zero** (shown) and **A probing cycle to the touch plate**. Step 2: the rows **Touch plate at** (X and Y), **Plate thickness**, **Probe feed** and **Max probe depth** appear; the save fails and each empty row says "Needed for the touch plate." Step 3: the file has `z_probe = "touch_plate"` under `[tool_changer]`, a `[touch_plate]` table with `position = [-20, -20]`, `thickness = 12.7`, `probe_feed = 60` and `max_depth = 50`, and `[park]` with `at_end = true`; its comments are kept. Step 4: an amber note says `fluut/gcode@1` has no probing cycle, so the re-probe will be a stop with a warning. Step 5: **Re-probe with** and the plate's rows go; **Park at program end** stays.
+  6. Choose `fluut/linuxcnc@1` in **Default post** again, and tick **Homed before each program** in the group Travel.
+- **Expected:** While the machine is not homed, amber notes under the list say that the touch plate becomes a stop and that a program does not park. Step 1: two choices, **A stop: you set Z zero** (shown) and **A probing cycle to the touch plate**. Step 2: the rows **Touch plate at** (X and Y), **Plate thickness**, **Probe feed** and **Max probe depth** appear; the save fails and each empty row says "Needed for the touch plate." Step 3: the file has `z_probe = "touch_plate"` under `[tool_changer]`, a `[touch_plate]` table with `position = [-20, -20]`, `thickness = 12.7`, `probe_feed = 60` and `max_depth = 50`, and `[park]` with `at_end = true`; its comments are kept. Step 4: an amber note says `fluut/gcode@1` has no probing cycle, so the re-probe will be a stop with a warning. Step 5: **Re-probe with** and the plate's rows go; **Park at program end** stays. Step 6: the two notes are gone.
 - [ ] Pass
 
 ### UAT-MCH-13 The project's machine on the title bar
@@ -335,4 +336,16 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   5. Turn off **Turns without limit**, give **Limits** of -100000 and 100000, and look for the row again.
   6. Select "Router with rotary axis" (built in).
 - **Expected:** Step 1: a check box, off, with the help saying that off takes the nearest angle (never more than half a turn) and on turns back as an axis with limits does. Step 2: the angle is within half a turn of the end of the spiral and is the same angle on the part as the next toolpath's start (for a spiral ending at `A31320` and a toolpath starting at 270 degrees: `A31230` or `A31590`, not `A270`). Step 3: the first `A` word after the spiral is the toolpath's own start (`A270`), and the axis turns the many turns back. Step 4: with the tick, the estimate is longer by the time of the turn back at the axis's highest speed; without it, nothing is added. Step 5: the row is gone: an axis with limits always turns back. The file has `unwind = true` only if you ticked it. Step 6: the row is there, off, and cannot be edited.
+- [ ] Pass
+
+### UAT-MCH-27 A machine that is homed, or not
+
+- **Preconditions:** UAT-MCH-02 done, with a copy of "Router with rotary axis" selected. A project on that machine with two tools and a toolpath of each.
+- **Steps:**
+  1. Look at **Homed before each program** under **Travel**, and click the (i) beside it.
+  2. Choose **One file with pauses** and tick **Park at program end**. Read the notes under the tool changer. Save, post the project, and look for `G53`, `G28` and `G30`.
+  3. Tick **Homed before each program**, save, and open the machine file in a text editor. Post again and read the first lines, the tool change and the end.
+  4. Choose **Automatic (ATC)** in **Kind**.
+  5. Undo until the box is empty again.
+- **Expected:** Step 1: the box is empty, and the help says when to turn it on. Step 2: an amber note says that the program does not park. The program has none of the three codes, and the list has the warnings "safe retracts in work coordinates" and "parks left out", which name the setting. Step 3: the file has `homed = true` above the first table, with its comments kept. The program has a comment that says to home the machine first, and the list has the warning "home the machine before you run this program". The tool goes up with `G53 G0 Z0` at the start, before and after the pause, and at the end. Step 4: the box is ticked and grey. Step 5: each change is one step.
 - [ ] Pass

@@ -1,11 +1,13 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/planetcnc)
-(Layers: fluut/gcode@1.11, fluut/planetcnc@1.0)
+(Layers: fluut/gcode@1.12, fluut/planetcnc@1.0)
 (Post hash:)
-(sha256:43ab8fd73d68d3500b85885b544f12432af65f74eb73e8a722f7c6ddafd2b1ea)
+(sha256:3c434425619b579fee7b034eaf9a4c682177dcb38819721fc548df786f80f88a)
 (Tool 2 of 3: T2 5 mm drill)
 (Follows T1: 6 mm flat)
+(File 2 of 3)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 (Setup: Top)
@@ -13,7 +15,9 @@ G54
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 F150
 G99 G81 Z-6 R2

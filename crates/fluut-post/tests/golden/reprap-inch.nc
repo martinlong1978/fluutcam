@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/reprap-inch
-;Layers: fluut/gcode@1.11, fluut/reprap@1.0, fluut/mixin/inch@1.0, test/reprap-inch@1.0
-;Post hash: sha256:4c3b1950b8d50cfdb247d0218d24b97e8e685fb43e014a6c6c1bdb8b34a9a85d
+;Layers: fluut/gcode@1.12, fluut/reprap@1.1, fluut/mixin/inch@1.0, test/reprap-inch@1.0
+;Post hash: sha256:2ad21701b3b42f02a3e03853c0c326e01be67dc49c66049a9c5afaea6bb92ba5
 G20
 M453
 G17 G90 G94
@@ -14,7 +14,8 @@ M400
 M291 P"Check that T1 is in the spindle: 6 mm flat" R"Tool change" S3
 M3 P0 S18000
 ;Toolpath: Profile
-G0 X0 Y0 Z0.9843
+G0 Z0.9843
+G0 X0 Y0
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -46,7 +47,8 @@ M400
 M291 P"Check that T2 is in the spindle: 5 mm drill" R"Tool change" S3
 M3 P0 S2500
 ;Toolpath: Holes
-G0 X1.9685 Y0 Z0.9843
+G0 Z0.9843
+G0 X1.9685 Y0
 G0 Z0.0787
 G1 Z-0.2362 F5.91
 G0 Z0.0787
@@ -97,12 +99,15 @@ M400
 M291 P"Check that T1 is in the spindle: 6 mm flat" R"Tool change" S3
 M3 P0 S20000
 ;Toolpath: Finish
-G0 X0 Y0 Z0.9843
+G0 Z0.9843
+G0 X0 Y0
 ;Note: Check clamps
 M400
 M291 P"Press OK to go on" R"Stop" S3
 M3 P0 S20000
-G0 X0 Y0.7874 Z0.1969
+G0 Z0.9843
+G0 X0 Y0
+G0 Y0.7874 Z0.1969
 G1 Z-0.0197 F15.75
 G1 X0.7874 F59.06
 G4 P2000

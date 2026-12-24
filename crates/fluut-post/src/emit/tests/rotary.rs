@@ -217,13 +217,15 @@ fn the_axis_stays_free_for_a_whole_toolpath_that_cuts_while_it_turns() {
         assert_eq!(v.len(), 1, "{s}: {l:?}");
         v[0]
     };
-    // Let go before the first move, held after the last.
+    // Let go before the first move, held after the last. The rise to a safe
+    // height before it turns nothing (#170).
     let moves: Vec<usize> = (0..l.len())
         .filter(|&i| {
             l[i].starts_with('G') && word(l[i], 'Z').is_some() || word(l[i], 'A').is_some()
         })
         .collect();
-    assert!(at("M11") < moves[0], "{l:?}");
+    assert_eq!(l[moves[0]], "G0 Z42.5");
+    assert!(at("M11") < moves[1], "{l:?}");
     assert!(at("M10") > *moves.last().unwrap(), "{l:?}");
 }
 
@@ -329,11 +331,13 @@ fn tools_change_with_the_axis_clamped() {
         [park]\nmethod = 'g53'\nposition = [0, 0]";
     let mut p = j(Style::Pause);
     p.machine.park_at_end = true;
+    p.machine.homed = true;
     p.machine.z_top = Some(0.0);
     let out = run(&p, &[pause]);
     check(&out);
-    let g53 = ["G53 G0 Z0", "G53 G0 X0 Y0"];
-    let want = [["M11", "M10"], g53, ["M11", "M10"], g53].concat();
+    // Up first with each tool too (#170).
+    let tool = ["G53 G0 Z0", "M11", "M10", "G53 G0 Z0", "G53 G0 X0 Y0"];
+    let want = [tool, tool].concat();
     assert_eq!(codes(&out.files[0]), want);
 }
 
@@ -884,7 +888,9 @@ fn per_minute_feed_is_back_after_the_rotary_cuts() {
     }
     assert_eq!(seen, 10, "{g}");
     assert!(g.contains("G94\nG1 X5 F1000\nG93\n"), "{g}");
-    assert!(g.contains("G94\nG1 X7 F100\nG93\n"), "{g}");
+    // A typed code may move the tool: up, back over the cut and down (#170).
+    let back = "G94\nG1 X7 F100\nG0 Z42.5\nG0 X6 Y0 A450\nG0 Z10\nG93\n";
+    assert!(g.contains(back), "{g}");
     // A rapid needs no feed, and stays between two cuts in inverse time.
     assert!(g.contains("\nG0 A180\nG1 X1 A270 F"), "{g}");
 }

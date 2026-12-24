@@ -273,6 +273,12 @@ pub struct MachineFields {
     pub name: String,
     /// Post reference, e.g. `user/my-router@3`.
     pub post: Option<String>,
+    /// The operator homes the machine before a program runs, so machine
+    /// coordinates are right (#172). Not given, they are not: a retract in
+    /// machine coordinates goes down on a machine that was switched on with
+    /// the spindle low. Read it through [`MachineFields::is_homed`].
+    #[serde(default)]
+    pub homed: bool,
     #[serde(default)]
     pub travel: Travel,
     #[serde(default)]
@@ -302,6 +308,13 @@ pub struct OptionOverride {
 }
 
 impl MachineFields {
+    /// Whether a program may move in machine coordinates (`G53`, `G28`,
+    /// `G30`). An automatic tool changer finds its pockets in them, so a
+    /// machine with one is homed whatever the file says.
+    pub fn is_homed(&self) -> bool {
+        self.homed || self.tool_changer.kind == ChangerKind::Atc
+    }
+
     /// The post options the machine changes, in the order they are applied
     /// (a later one wins). A path may be one quoted key, dotted keys or
     /// tables: posting reads them all.

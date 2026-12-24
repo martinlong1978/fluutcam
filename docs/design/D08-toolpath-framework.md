@@ -466,6 +466,8 @@ its own Setup only, and the straight way between two Setups could pass through a
 - *Else* the program does not change, nor in a program with no fixtures.
 - *No stop is added.* A stop is for the user to place: it may not be needed, and one that nobody
   expects holds up a program that was meant to run on. `setup.fixtures.change` says when one is missing.
+  Where the part must be held another way the program cannot be right without one, so the post is
+  refused (`setup.part.turned`, #168). An optional stop or another work offset does not count.
 - *Test.* Programs of random clamps are read back from their text, and the tool is placed every
   0.05 mm from the last move of the one Setup to the first cut of the next.
 

@@ -40,13 +40,34 @@ fn compiled(base: &str, body: &str) -> (CompiledPost, PostJob) {
     (cp, job)
 }
 
+/// The kinds of the warnings but `MachineCoordinates`, which a program has
+/// when, and only when, it moves in machine coordinates (#172).
+fn warned(out: &PostOutput) -> Vec<WarningKind> {
+    let codes = ["G53", "G28", "G30"];
+    let moves = |l: &str| {
+        let l = l.split([';', '(']).next().unwrap_or_default();
+        l.split_whitespace().any(|w| codes.contains(&w))
+    };
+    let told = |f: &String| f.contains("home the machine before you run this");
+    for f in &out.files {
+        assert_eq!(f.lines().any(moves), told(f), "{f}");
+    }
+    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    let homed = kinds.contains(&WarningKind::MachineCoordinates);
+    assert_eq!(homed, out.files.iter().any(told), "{kinds:?}");
+    kinds
+        .into_iter()
+        .filter(|k| *k != WarningKind::MachineCoordinates)
+        .collect()
+}
+
 /// The reference program of `base` with `body`, changed by `edit`. Every
 /// line passes the post's dialect check, and the warnings are `want`.
 fn run(base: &str, body: &str, edit: impl Fn(&mut PostJob), want: &[WarningKind]) -> PostOutput {
     let (cp, mut job) = compiled(base, body);
     edit(&mut job);
     let out = post(&job, &cp).unwrap_or_else(|e| panic!("{base}: {e}"));
-    let kinds: Vec<WarningKind> = out.warnings.iter().map(|w| w.kind).collect();
+    let kinds = warned(&out);
     assert_eq!(kinds, want, "{base}: {:?}", out.warnings);
     let check = Checker::new(&cp.post);
     for l in out.files.iter().flat_map(|f| f.lines()) {
@@ -173,7 +194,8 @@ fn pathpilot_changes_tools_in_place_when_asked() {
     let off = "[options.clear_before_tool_change]\nvalue = false";
     let out = run("fluut/pathpilot", off, |_| {}, &[]);
     let t = &out.files[0];
-    assert!(!t.contains("G30") && !t.contains("G53"), "{t}");
+    // Up only after the change, on the way to the toolpath (#170).
+    assert!(!t.contains("G30") && !t.contains("G53 G0 Z0\nT"), "{t}");
     assert!(t.contains("\nT1 M6\nG43 H1\n"), "{t}");
 }
 
@@ -345,7 +367,11 @@ fn planetcnc_names_are_never_commands() {
         j.setups[0].name = "clear".into();
         let tp = &mut j.setups[0].toolpaths[0];
         tp.name = "print,this".into();
-        tp.tool.name = "msg,that".into();
+        let number = tp.tool.number;
+        let all = j.setups.iter_mut().flat_map(|s| &mut s.toolpaths);
+        for tp in all.filter(|tp| tp.tool.number == number) {
+            tp.tool.name = "msg,that".into();
+        }
     };
     for style in Style::ALL {
         let out = run(
@@ -362,6 +388,9 @@ fn planetcnc_names_are_never_commands() {
             "Project: ",
             "Post: ",
             "Layers: ",
+            "File ",
+            "Before you start: ",
+            "Moves in machine coordinates: home ",
             "Post hash:",
             "sha256:",
             "Setup: ",
@@ -392,7 +421,12 @@ fn every_file_sets_its_modes() {
         "fluut/pathpilot",
         "fluut/planetcnc",
     ] {
-        let out = run(base, "", styled(Style::OneFilePerTool), &[]);
+        // Its rotary Setups have work offsets of their own (#180).
+        let want: &[WarningKind] = match base {
+            "fluut/linuxcnc-4x" => &[WarningKind::ZeroInEachOffset],
+            _ => &[],
+        };
+        let out = run(base, "", styled(Style::OneFilePerTool), want);
         for f in &out.files {
             assert!(
                 f.contains("\nG17 G40 G49 G80 G90 G91.1 G94 G97\n"),

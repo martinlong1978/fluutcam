@@ -12,7 +12,7 @@ use fluut_post::post::{
     ArcPlane as P, BlendTolerance as T, CentreMode, CommentStyle as C, CoolantKind as K,
     LengthMethod, OptionalStopMethod as M, ParkMethod,
 };
-use fluut_post::{Post, PostJob, PostOutput, WarningKind as W, post, resolve_post};
+use fluut_post::{Post, PostJob, PostOutput, ToolInfo, WarningKind as W, post, resolve_post};
 
 const MASSO: [&str; 2] = ["fluut/masso", "fluut/masso-4x"];
 const CENTROID: [&str; 2] = ["fluut/centroid", "fluut/centroid-4x"];
@@ -309,8 +309,12 @@ fn a_masso_tool_number_of_another_head_is_refused() {
     let s = builtin_store();
     for number in [0, 101, 111] {
         let (cp, job) = reference(&s, "fluut/masso", |j| {
+            let tool = j.setups[0].toolpaths[0].tool.clone();
             for tp in &mut j.setups[0].toolpaths {
-                tp.tool.number = number;
+                tp.tool = ToolInfo {
+                    number,
+                    ..tool.clone()
+                };
             }
         });
         let e = post(&job, &cp).unwrap_err().to_string();
@@ -559,7 +563,7 @@ fn a_name_is_never_a_command() {
                 j.setups[0].name = "MSG setup".into();
                 let tp = &mut j.setups[0].toolpaths[0];
                 tp.name = "x\nM3 S9000".into();
-                tp.tool.name = "MSG tool ) M3".into();
+                super::rename_tool(j, "MSG tool ) M3");
                 j.machine.tool_change = style;
             });
             for l in t.lines() {

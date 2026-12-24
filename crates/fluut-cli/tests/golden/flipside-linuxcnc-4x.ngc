@@ -1,20 +1,22 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Flip side)
 (Post: shop/linuxcnc-4x)
-(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/mixin/rotary-a@1.2, shop/linuxcnc-4x@1.0)
-(Post hash: sha256:c7e11e4a60a41747377a2b83701f0607476ba05b72cb011fefdee08670ea641b)
+(Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7, fluut/mixin/rotary-a@1.2, shop/linuxcnc-4x@1.0)
+(Post hash: sha256:0ea98fdce41b06d5e3315907952b40c30cfc043c69a501e5fd42af706bcf6b55)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
 (Top)
 G54
-G0 A0
 (6 mm flat)
 T1 M6
 G43 H1
 S18000 M3
 (Top pocket)
-G0 X26.4 Y-0.6 Z19
+G0 Z41.321
+G0 A0
+G0 X26.4 Y-0.6
+G0 Z19
 G0 Z11
 G1 Z9 F600
 G17 G3 X26.4 Y-0.6 Z8.125 I0 J3 F2000
@@ -199,7 +201,8 @@ G54
 G0 Z41.321
 G0 A180
 (Bottom pocket)
-G0 X24.8 Y0.2 Z18
+G0 X24.8 Y0.2
+G0 Z18
 G0 Z10
 G1 Z8 F600
 G3 X24.8 Y0.2 Z7.2 I3 J0 F2000

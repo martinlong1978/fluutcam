@@ -1,8 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/mach3-4x)
-(Layers: fluut/gcode@1.11, fluut/mach3@1.0, fluut/mixin/rotary-a@1.2, fluut/mach3-4x@1.0)
-(Post hash: sha256:d075ca779125790dc30959ac6d53d0bb399bd2255237b0595852a70a021cd97b)
+(Layers: fluut/gcode@1.12, fluut/mach3@1.0, fluut/mixin/rotary-a@1.2, fluut/mach3-4x@1.0)
+(Post hash: sha256:75b48b543a3130f051297330bdced11be53494a5f67ccd75f03f8b3feb4d1eb2)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94
 G91.1
@@ -18,7 +19,9 @@ G43 H1
 S18000 M3
 M8
 (Toolpath: Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -60,7 +63,9 @@ G43 H2
 S2500 M3
 M8
 (Toolpath: Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60
@@ -91,11 +96,16 @@ G43 H1
 S20000 M3
 M7
 (Toolpath: Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Note: Check clamps)
 M1
 S20000 M3
-G0 X0 Y20 Z5
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2
@@ -103,11 +113,12 @@ G0 X20 Y20 Z25
 M0
 (Setup: Side)
 G55
-G0 Z30
+G53 G0 Z0
 G0 A90
 S20000 M3
 (Toolpath: Side pocket)
-G0 X0 Y0 Z25
+G0 X0 Y0
+G0 Z25
 G0 X5 Y5 Z2
 G1 Z-1 F400
 G1 X15 F1500
@@ -118,7 +129,8 @@ G56
 G0 Z30
 M9
 (Toolpath: Wrap)
-G0 X0 Y0 Z30 A0
+G0 X0 Y0 A0
+G0 Z30
 G0 Z15
 G1 Z10 F300
 G93

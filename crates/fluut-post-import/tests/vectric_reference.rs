@@ -22,7 +22,7 @@ use fluut_model::{DefRef, MemStore};
 use fluut_post::builtin::builtin_store;
 use fluut_post::post::CycleName;
 use fluut_post::reference::{SuiteOptions, reference_job};
-use fluut_post::{CompiledPost, Post, Provenance, post, resolve_post};
+use fluut_post::{CompiledPost, Post, PostJob, Provenance, post, resolve_post};
 use fluut_post_import::vectric::{self, Converted, Options};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -56,9 +56,17 @@ fn post_converted(c: &Converted, id: &str) -> (String, SuiteOptions) {
     s.insert_toml(&c.post).unwrap();
     let (cp, prov) = compiled(&s, id);
     let opts = SuiteOptions::for_post(&cp);
-    let out = post(&reference_job(opts, prov), &cp).unwrap();
+    let out = post(&not_homed(opts, prov), &cp).unwrap();
     assert_eq!(out.files.len(), 1);
     (out.files[0].clone(), opts)
+}
+
+/// The suite on a machine that is not homed (#172): the first move of each
+/// tool goes up in work coordinates, so both posts write its points.
+fn not_homed(opts: SuiteOptions, prov: Provenance) -> PostJob {
+    let mut job = reference_job(opts, prov);
+    job.machine.homed = false;
+    job
 }
 
 /// The suite posted with a built-in post that takes the same segments as
@@ -87,10 +95,7 @@ fn post_builtin(base: &str, c: &Converted, opts: SuiteOptions) -> String {
         tool_change: SuiteOptions::for_post(&cp).tool_change,
         ..opts
     };
-    post(&reference_job(opts, prov), &cp)
-        .unwrap()
-        .files
-        .concat()
+    post(&not_homed(opts, prov), &cp).unwrap().files.concat()
 }
 
 /// Golden files are stored with LF line ends (git normalizes text files);
@@ -316,13 +321,15 @@ fn comma_inch_moves_like_fluut_gcode() {
     let first: Vec<&str> = text
         .lines()
         .filter(|l| l.starts_with('N'))
-        .take(6)
+        .take(7)
         .collect();
     assert_eq!(first[0], "N0001;6 mm flat");
     assert_eq!(first[2], "N0003T01 M6");
-    // The first rapid moves in XY, then down.
-    assert_eq!(first[4], "N0005G0 X+0,0000 Y+0,0000");
+    // The first rapid goes up in Z, then in XY (#170). The first line is the
+    // post's own block for XY, with nothing to write yet.
+    assert_eq!(first[4], "N0005G0");
     assert!(first[5].starts_with("N0006G0 Z+"), "{first:?}");
+    assert_eq!(first[6], "N0007G0 X+0,0000 Y+0,0000");
     assert!(text.contains("G2 X") && text.contains(" R0,"));
     let code: String = text.lines().filter(|l| !l.starts_with(';')).collect();
     assert!(!code.contains('.'), "a decimal point in a comma post");

@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Shaft)
 (Post: shop/linuxcnc-4x)
-(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/mixin/rotary-a@1.2, shop/linuxcnc-4x@1.0)
-(Post hash: sha256:c7e11e4a60a41747377a2b83701f0607476ba05b72cb011fefdee08670ea641b)
+(Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7, fluut/mixin/rotary-a@1.2, shop/linuxcnc-4x@1.0)
+(Post hash: sha256:0ea98fdce41b06d5e3315907952b40c30cfc043c69a501e5fd42af706bcf6b55)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
 G64 P0.01
@@ -13,7 +13,8 @@ T1 M6
 G43 H1
 S18000 M3
 (Rotary rough)
-G0 X1 Y0 Z25 A0
+G0 Z25
+G0 X1 Y0 A0
 G0 Z19
 G1 Z15.3 F600
 G93
@@ -749,7 +750,8 @@ T2 M6
 G43 H2
 S18000 M3
 (Square finish)
-G0 X34 Y0 Z25 A4680
+G0 Z25
+G0 X34 Y0 A4680
 G0 Z17
 G1 Z12 F500
 G1 X34.006 F1500

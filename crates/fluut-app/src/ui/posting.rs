@@ -3,14 +3,16 @@
 //! Where Post writes (#69). The program is made first, so the window knows
 //! how many files it is: one file opens the system's Save dialog, several
 //! its folder dialog. The files are named as `fluut post` names them, and
-//! before any of them is replaced the window lists them all and asks.
+//! before any of them is replaced the window lists them all and asks. It also
+//! asks about the files that an earlier, longer program left in the folder
+//! (#182).
 
 use super::UiState;
 use crate::dialogs::{DialogKind, Dialogs, Picked};
 use crate::jobs::{Jobs, PostRequest, Program};
 use crate::text::{tr, tr_args};
 use eframe::egui;
-use fluut_core::post_files;
+use fluut_core::{leftover_files, post_files};
 use std::path::{Path, PathBuf};
 
 /// A program waiting for its place.
@@ -26,10 +28,18 @@ enum Step {
     Ask,
     /// The dialog is open.
     Choosing,
-    /// Files would be replaced: ask.
-    Confirm(Vec<PathBuf>),
+    /// Files would be replaced, or an earlier program left some: ask.
+    Confirm(Places),
     /// Write once the worker is free.
-    Write(Vec<PathBuf>),
+    Write(Places),
+}
+
+/// The files of a program, and those of an earlier one that come after them:
+/// to ask about, and then those to delete.
+#[derive(Clone, PartialEq, Debug)]
+struct Places {
+    files: Vec<PathBuf>,
+    old: Vec<PathBuf>,
 }
 
 /// Post: makes the program with the project's post; [`prompt`] then asks
@@ -97,10 +107,15 @@ pub fn picked(jobs: &mut Jobs, state: &mut UiState, p: Picked, confirmed: bool) 
             (post_files(&first, count), confirmed && typed)
         }
     };
-    w.step = if !confirmed && files.iter().any(|f| f.exists()) {
-        Step::Confirm(files)
+    let old = files
+        .first()
+        .map_or_else(Vec::new, |f| leftover_files(f, count));
+    let ask = !old.is_empty() || (!confirmed && files.iter().any(|f| f.exists()));
+    let places = Places { files, old };
+    w.step = if ask {
+        Step::Confirm(places)
     } else {
-        Step::Write(files)
+        Step::Write(places)
     };
 }
 
@@ -121,9 +136,15 @@ pub fn prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs
     let Some(mut w) = state.posting.take() else {
         return;
     };
-    if let Step::Confirm(files) = &w.step {
-        match ask_replace(ctx, files) {
-            Some(Answer::Replace) => w.step = Step::Write(files.clone()),
+    if let Step::Confirm(places) = &w.step {
+        match ask_replace(ctx, places) {
+            Some(Answer::Write { delete }) => {
+                let mut places = places.clone();
+                if !delete {
+                    places.old.clear();
+                }
+                w.step = Step::Write(places);
+            }
             Some(Answer::Elsewhere) => w.step = Step::Ask,
             Some(Answer::Cancel) => {
                 jobs.post_cancelled();
@@ -147,8 +168,9 @@ pub fn prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs
             jobs.post_cancelled();
             return;
         }
-        Step::Write(files) if !jobs.is_busy() => {
-            jobs.write_program(w.program, files.clone());
+        Step::Write(p) if !jobs.is_busy() => {
+            let Places { files, old } = p.clone();
+            jobs.write_program(w.program, files, old);
             return;
         }
         _ => {}
@@ -158,14 +180,17 @@ pub fn prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs
 
 #[derive(Copy, Clone)]
 enum Answer {
-    Replace,
+    /// `delete`: the files of the earlier program go.
+    Write {
+        delete: bool,
+    },
     Elsewhere,
     Cancel,
 }
 
-/// Which files will be written, and which of them are there already. Esc
-/// cancels; no key replaces.
-fn ask_replace(ctx: &egui::Context, files: &[PathBuf]) -> Option<Answer> {
+/// Which files will be written, which of them are there already, and which
+/// are left from an earlier program. Esc cancels; no key replaces or deletes.
+fn ask_replace(ctx: &egui::Context, Places { files, old }: &Places) -> Option<Answer> {
     let mut answer = None;
     let folder = files
         .first()
@@ -173,7 +198,12 @@ fn ask_replace(ctx: &egui::Context, files: &[PathBuf]) -> Option<Answer> {
         .map_or_else(String::new, |d: &Path| d.display().to_string());
     egui::Modal::new(egui::Id::new("ReplaceProgramModal")).show(ctx, |ui| {
         ui.set_max_width(460.0);
-        ui.heading(tr("post-replace-title"));
+        let replaces = files.iter().any(|f| f.exists());
+        ui.heading(tr(if replaces {
+            "post-replace-title"
+        } else {
+            "post-leftover-title"
+        }));
         ui.label(tr_args("post-replace-text", &[("folder", &folder)]));
         egui::ScrollArea::vertical()
             .max_height(240.0)
@@ -186,11 +216,30 @@ fn ask_replace(ctx: &egui::Context, files: &[PathBuf]) -> Option<Answer> {
                         ui.label(tr_args("post-replace-new", &[("name", &name)]));
                     }
                 }
+                if !old.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(tr("post-leftover-text"));
+                    for name in files_label(old) {
+                        let text = tr_args("post-leftover-file", &[("name", &name)]);
+                        ui.colored_label(ui.visuals().warn_fg_color, text);
+                    }
+                }
             });
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button(tr("post-replace-yes")).clicked() {
-                answer = Some(Answer::Replace);
+        ui.horizontal_wrapped(|ui| {
+            if old.is_empty() {
+                if ui.button(tr("post-replace-yes")).clicked() {
+                    answer = Some(Answer::Write { delete: false });
+                }
+            } else {
+                for (key, delete) in [
+                    ("post-leftover-remove", true),
+                    ("post-leftover-keep", false),
+                ] {
+                    if ui.button(tr(key)).clicked() {
+                        answer = Some(Answer::Write { delete });
+                    }
+                }
             }
             if ui.button(tr("post-replace-elsewhere")).clicked() {
                 answer = Some(Answer::Elsewhere);

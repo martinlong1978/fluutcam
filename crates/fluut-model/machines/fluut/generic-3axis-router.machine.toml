@@ -4,6 +4,9 @@ id      = "fluut/generic-3axis-router"
 version = "1.0"
 name    = "Generic 3-axis router"
 post    = "fluut/gcode@1"
+# Set this to true on your own machine if you home it before each program: a
+# program then goes to the top of the Z travel in machine coordinates (#172).
+homed   = false
 
 [travel]
 x = [0, 1000]

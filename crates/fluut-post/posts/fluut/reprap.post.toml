@@ -5,7 +5,7 @@
 # and the dialect below refuses them.
 format  = "fluut.post/1"
 id      = "fluut/reprap"
-version = "1.0"
+version = "1.1"
 name    = "RepRapFirmware 3 (Duet)"
 extends = "fluut/gcode@1"
 
@@ -150,7 +150,7 @@ lines = [
 # of the work offset in use where the tool stands.
 [blocks.tool_probe]
 lines = [
-  { id = "prompt", line = 'M291 P"Jog T[T] down to Z zero, then press OK: [TOOLNAME]" R"Set Z zero" S3 X1 Y1 Z1' },
+  { id = "prompt", line = 'M291 P"Jog T[T] down to Z zero of [WORK_OFFSET], then press OK: [TOOLNAME]" R"Set Z zero" S3 X1 Y1 Z1' },
   { id = "wait", line = "M400" },
   { id = "set_z", line = "G10 L20 Z0" },
   { id = "retract", line = "G0 Z[ZH]" },

@@ -376,7 +376,10 @@ impl Capability {
             Capability::SpindleControl => &[WarningKind::SpindleCodesDropped],
             Capability::Coolant => &[WarningKind::CoolantDropped],
             Capability::FeedLimit => &[WarningKind::FeedsClamped],
-            Capability::MachineMoves => &[WarningKind::RetractsInWorkCoordinates],
+            Capability::MachineMoves => &[
+                WarningKind::MachineCoordinates,
+                WarningKind::RetractsInWorkCoordinates,
+            ],
             Capability::Park => &[WarningKind::ParksDropped],
             Capability::Probe => &[WarningKind::ProbesAsPrompts],
             Capability::LineLength => {
@@ -436,14 +439,20 @@ pub enum WarningKind {
     CoolantDropped,
     /// A feed above the controller's highest was written at it (#83).
     FeedsClamped,
+    /// The program moves in machine coordinates, so the machine must be
+    /// homed (#172).
+    MachineCoordinates,
     /// The retract before a pause went to the safe Z in work coordinates:
-    /// the post has no G53.
+    /// the post has no G53, or the machine is not homed.
     RetractsInWorkCoordinates,
     /// A pause did not park: the post has no park position.
     ParksDropped,
     /// The machine's touch plate re-probe was written as a stop: the post
     /// has no probing cycle.
     ProbesAsPrompts,
+    /// A file of one tool goes to more than one work offset, and each needs
+    /// a Z zero for that tool (#180).
+    ZeroInEachOffset,
     /// A comment longer than a line was shortened (#84).
     CommentsShortened,
     /// A comment that could not be shortened enough was left out (#84).
@@ -466,7 +475,7 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 25] = [
+    pub const ALL: [WarningKind; 27] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
@@ -482,9 +491,11 @@ impl WarningKind {
         WarningKind::SpindleCodesDropped,
         WarningKind::CoolantDropped,
         WarningKind::FeedsClamped,
+        WarningKind::MachineCoordinates,
         WarningKind::RetractsInWorkCoordinates,
         WarningKind::ParksDropped,
         WarningKind::ProbesAsPrompts,
+        WarningKind::ZeroInEachOffset,
         WarningKind::CommentsShortened,
         WarningKind::CommentsDropped,
         WarningKind::CommentTextReshaped,
@@ -513,9 +524,11 @@ impl WarningKind {
             WarningKind::SpindleCodesDropped => "spindle_codes_dropped",
             WarningKind::CoolantDropped => "coolant_dropped",
             WarningKind::FeedsClamped => "feeds_clamped",
+            WarningKind::MachineCoordinates => "machine_coordinates",
             WarningKind::RetractsInWorkCoordinates => "retracts_in_work_coordinates",
             WarningKind::ParksDropped => "parks_dropped",
             WarningKind::ProbesAsPrompts => "probes_as_prompts",
+            WarningKind::ZeroInEachOffset => "zero_in_each_offset",
             WarningKind::CommentsShortened => "comments_shortened",
             WarningKind::CommentsDropped => "comments_dropped",
             WarningKind::CommentTextReshaped => "comment_text_reshaped",

@@ -1,8 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/fluidnc-4x)
-(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/rotary-a@1.2, fluut/fluidnc-4x@1.0)
-(Post hash: sha256:514c2af93cfdc5e062ad3405bc4c684dcd9a6f813e66dc8075311aa0d125cd06)
+(Layers: fluut/gcode@1.12, fluut/grbl@1.9, fluut/fluidnc@1.0, fluut/mixin/rotary-a@1.2, fluut/fluidnc-4x@1.0)
+(Post hash: sha256:01296213a2fe28fb138dd73213f70dd14ae3545aee0bebe2ea43052705fb53ee)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G90 G94
 (Top)
@@ -13,7 +14,9 @@ M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -45,7 +48,9 @@ M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G1 Z-6 F150
 G0 Z2
@@ -95,31 +100,46 @@ T1 M6
 M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Check clamps)
 M0
-G0 X0 Y20 Z5
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2
 G0 X20 Y20 Z25
 M0
+M5
+G53 G0 Z0
 (Side)
 G55
-G0 Z30
 G0 A90
+M0 (Set Z zero for T1 in G55: 6 mm flat)
+S20000 M3
 (Side pocket)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 X5 Y5 Z2
 G1 Z-1 F400
 G1 X15 F1500
 G1 Y10
 G0 Z25
+M5
+G53 G0 Z0
 (Wrap)
 G56
-G0 Z30
+M0 (Set Z zero for T1 in G56: 6 mm flat)
+S20000 M3
 (Wrap)
-G0 X0 Y0 Z30 A0
+G53 G0 Z0
+G0 X0 Y0 A0
+G0 Z30
 G0 Z15
 G1 Z10 F300
 G93

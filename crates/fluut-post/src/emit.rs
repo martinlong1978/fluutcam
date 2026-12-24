@@ -19,7 +19,7 @@
 
 use crate::arcs::{self, Plane, corrected_centre, principal_plane, radius_error, split};
 use crate::capability::{Capability, Fallbacks, PostWarning, Reason, WarningKind};
-use crate::dialect::Checker;
+use crate::dialect::{Checker, Fault, codes_in};
 use crate::expr::{Context, Value};
 use crate::format::{format_number, round_dec};
 use crate::job::{Approach, Coolant, PostJob, RotaryLetter, SetupJob, SetupKind, ToolpathJob};
@@ -95,6 +95,60 @@ pub enum EmitError {
     /// accept (issue #87, `dialect.rs`): every such line, by reason.
     #[error("{0}")]
     Dialect(Box<DialectError>),
+    /// Two different tools of the program have the same number (issue
+    /// #167). A tool change is written where the number changes, so the one
+    /// would cut with the other in the spindle.
+    #[error("{0}")]
+    ToolNumber(Box<SharedNumber>),
+}
+
+/// Two tools of a program with one number, each with the first toolpath
+/// that uses it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SharedNumber {
+    pub number: u32,
+    /// (tool, Setup, toolpath) by name.
+    pub tools: [(String, String, String); 2],
+}
+
+impl std::fmt::Display for SharedNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [a, b] = &self.tools;
+        write!(
+            f,
+            "cannot post: two tools have the number T{}: \"{}\" ({}) and \"{}\" ({}). The \
+             program would go from the one to the other without a tool change; give one of them \
+             another number in its tool library",
+            self.number,
+            a.0,
+            place(Some(&a.1), Some(&a.2)),
+            b.0,
+            place(Some(&b.1), Some(&b.2)),
+        )
+    }
+}
+
+/// The first two different tools of `job` with one number (#167).
+fn shared_number(job: &PostJob) -> Option<SharedNumber> {
+    let mut seen: BTreeMap<u32, (&SetupJob, &ToolpathJob)> = BTreeMap::new();
+    for s in &job.setups {
+        for t in s.toolpaths.iter().filter(|t| moves(t)) {
+            let (s0, t0) = *seen.entry(t.tool.number).or_insert((s, t));
+            if t0.tool != t.tool {
+                return Some(SharedNumber {
+                    number: t.tool.number,
+                    tools: [(s0, t0), (s, t)]
+                        .map(|(s, t)| (t.tool.name.clone(), s.name.clone(), t.name.clone())),
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Whether `t` moves the tool: one of markers only has no tool of its own.
+fn moves(t: &ToolpathJob) -> bool {
+    t.result.segments().any(|g| g.start().is_some())
 }
 
 /// The most lines listed for one reason; the rest are counted.
@@ -273,6 +327,9 @@ enum Val {
 
 /// Posts `job` with `post`.
 pub fn post(job: &PostJob, post: &CompiledPost) -> Result<PostOutput, EmitError> {
+    if let Some(s) = shared_number(job) {
+        return Err(EmitError::ToolNumber(Box::new(s)));
+    }
     let mut e = Emitter::new(job, post);
     // A refusal stops the emitter, so the lines after it are not checked:
     // it comes first. Otherwise every line the controller does not accept
@@ -294,6 +351,76 @@ enum Clamp {
     Unknown,
     On,
     Off,
+}
+
+/// What the program knows of the place of the tool (#170).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Standing {
+    /// Nothing: at the start of a file, and after a tool change or a stop,
+    /// where the operator or the changer moves it.
+    Unknown,
+    /// It is above everything, at X and Y that may be anywhere.
+    Up,
+    /// Where the last move took it.
+    Known,
+}
+
+/// What a safe retract is for.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Retract {
+    /// The pause for a tool change.
+    Pause,
+    /// The way to a Setup with another work offset.
+    Setup,
+    /// The end of the program.
+    End,
+}
+
+impl Retract {
+    /// Why it goes to a height in work coordinates (a catalogue id): the
+    /// post has no `G53`, or the machine is not homed.
+    fn reason(self, homed: bool) -> &'static str {
+        match (self, homed) {
+            (Retract::Pause, true) => "post-reason-retract-pause",
+            (Retract::Setup, true) => "post-reason-retract-setup",
+            (Retract::End, true) => "post-reason-retract-end",
+            (Retract::Pause, false) => "post-reason-retract-pause-not-homed",
+            (Retract::Setup, false) => "post-reason-retract-setup-not-homed",
+            (Retract::End, false) => "post-reason-retract-end-not-homed",
+        }
+    }
+
+    /// Why the machine does not park after it.
+    fn no_park(self, homed: bool) -> &'static str {
+        match (self, homed) {
+            (Retract::End, true) => "post-reason-park-end",
+            (_, true) => "post-reason-park-pause",
+            (Retract::End, false) => "post-reason-park-end-not-homed",
+            (_, false) => "post-reason-park-pause-not-homed",
+        }
+    }
+}
+
+/// The first code of `text` that moves in machine coordinates or to a
+/// position stored in them, outside its comments (#172).
+fn machine_move(text: &str) -> Option<String> {
+    // Most lines have none of these digits.
+    if !["28", "30", "53"].iter().any(|d| text.contains(d)) {
+        return None;
+    }
+    let code = text.split(';').next().unwrap_or_default();
+    codes_in(code)
+        .into_iter()
+        .find(|c| matches!(c.as_str(), "G53" | "G28" | "G30"))
+}
+
+/// A finished file, before the comments that go to its top.
+struct FileLines {
+    lines: Vec<String>,
+    /// Where those comments go.
+    top: usize,
+    /// It moves in machine coordinates.
+    homed: bool,
 }
 
 struct Emitter<'a> {
@@ -377,7 +504,11 @@ struct Emitter<'a> {
     pending_links: Vec<AxisPos>,
     comp: Option<CompSide>,
     /// Finished files, when output is split.
-    files: Vec<String>,
+    files: Vec<FileLines>,
+    /// In the current file: where the comments of its top go, and whether
+    /// it moves in machine coordinates (#172).
+    top: usize,
+    homed: bool,
     /// Bytes in the current file.
     bytes: u64,
     /// How tools are changed (#80): the machine's style.
@@ -400,10 +531,19 @@ struct Emitter<'a> {
     in_setup: Option<usize>,
     /// The way to the Setup's first toolpath, until it is there.
     approach: Option<Approach>,
-    /// The tool still is where the rise for the [`Approach`] left it: no
-    /// tool change, stop or new file since then, where the operator or the
-    /// changer may have moved it.
-    risen: bool,
+    place: Standing,
+    /// The tool whose length the Z zero of each work offset is for, where
+    /// the operator sets it ([`Emitter::zeroes_tools`], #180).
+    zeroed: BTreeMap<&'a str, u32>,
+    /// The tool in the spindle has no Z zero in the work offset in use, so
+    /// no height in work coordinates is right. It was taken up before.
+    no_height: bool,
+    /// Where the toolpaths of the tool in the spindle go on: Setup and
+    /// toolpath.
+    run_from: (usize, usize),
+    /// The turn to the Setup's index angle waits until the tool is up, which
+    /// it cannot be before the first tool change ([`Emitter::setup_rotary`]).
+    index_due: bool,
     /// A manual NC item's text passed through as code is being written: it
     /// is not reshaped for a comment, nor given the post's replacements.
     pass_through: bool,
@@ -453,6 +593,8 @@ impl<'a> Emitter<'a> {
             pending_links: Vec::new(),
             comp: None,
             files: Vec::new(),
+            top: 0,
+            homed: false,
             bytes: 0,
             style: job.machine.tool_change,
             tool_name: String::new(),
@@ -464,7 +606,11 @@ impl<'a> Emitter<'a> {
             rejected: DialectError { groups: Vec::new() },
             in_setup: None,
             approach: None,
-            risen: false,
+            place: Standing::Unknown,
+            zeroed: BTreeMap::new(),
+            no_height: false,
+            run_from: (0, 0),
+            index_due: false,
             pass_through: false,
         };
         e.init_program_values();
@@ -527,6 +673,7 @@ impl<'a> Emitter<'a> {
             "machine.has_rotary".into(),
             Value::Bool(j.machine.has_rotary),
         );
+        cx.insert("machine.homed".into(), Value::Bool(j.machine.homed));
         cx.insert(
             "machine.tool_change".into(),
             Value::Str(self.style.as_str().into()),
@@ -574,11 +721,12 @@ impl<'a> Emitter<'a> {
             s.toolpaths
                 .iter()
                 .enumerate()
-                .find(|(_, t)| t.result.segments().any(|g| g.start().is_some()))
+                .find(|(_, t)| moves(t))
                 .map(|(ti, t)| (si, s, ti, t))
         });
         if let Some((si, s, ti, tp)) = first {
             // A work offset the post cannot write is refused at the Setup.
+            self.run_from = (si, ti);
             let _ = self.setup_values(si, s);
             self.toolpath_values(ti, tp);
         }
@@ -595,14 +743,31 @@ impl<'a> Emitter<'a> {
             // The tool rises before the work offset changes: the height may
             // be one of the Setup before.
             self.approach = setup.approach;
-            self.risen = self.moved;
-            let at_top = setup.approach == Some(Approach::Top)
-                && self.moved
-                && self.safe_retract("post-reason-retract-setup");
+            // Before the tool goes on in an offset where it has no Z zero
+            // too (#180): no height is known there.
+            let no_zero = self.no_zero_in(setup);
+            if no_zero {
+                self.stop_spindle_and_coolant();
+            }
+            let retracts = self.moved && (setup.approach == Some(Approach::Top) || no_zero);
+            let at_top = retracts && self.safe_retract(Retract::Setup);
+            self.no_height = no_zero;
             self.block("setup_start");
-            self.setup_rotary(setup, at_top);
+            if no_zero && !at_top && setup.kind == SetupKind::Indexed {
+                // The turn waits for the height that the new zero gives.
+                self.index_due = self.cp.post.turns(self.job.machine.rotary.letter);
+                self.update_state_cx();
+            } else {
+                self.setup_rotary(setup, at_top || no_zero);
+            }
+            if retracts {
+                self.place = Standing::Up;
+            }
             for (ti, tp) in setup.toolpaths.iter().enumerate() {
                 self.toolpath(si, ti, tp)?;
+            }
+            if std::mem::take(&mut self.index_due) {
+                self.turn_index();
             }
             self.block("setup_end");
             self.in_setup = None;
@@ -723,6 +888,7 @@ impl<'a> Emitter<'a> {
         if self.style == ToolChangeStyle::OneFilePerTool {
             self.tool_file_comments();
         }
+        self.top = self.lines.len();
     }
 
     /// With one file per tool, each file starts with its tool and the tool
@@ -744,11 +910,85 @@ impl<'a> Emitter<'a> {
                 None => "First tool".to_owned(),
             }
         };
-        for text in [first, second] {
+        let zeros = self.zeros_of_run();
+        for text in [Some(first), Some(second), zeros].into_iter().flatten() {
             for line in self.comment_lines(&text, false) {
                 self.push_line(line, false, false);
             }
         }
+    }
+
+    /// One file per tool, in a program with several work offsets: where the
+    /// tool of this file needs its Z zero (#180). Nothing in the file asks
+    /// for it.
+    fn zeros_of_run(&mut self) -> Option<String> {
+        let job = self.job;
+        let (si, ti) = self.run_from;
+        let first = &job.setups.first()?.work_offset;
+        if job.setups.iter().all(|s| s.work_offset == *first) {
+            return None;
+        }
+        let tool = job.setups[si].toolpaths[ti].tool.number;
+        let mut offsets: Vec<&str> = Vec::new();
+        let rest = job.setups[si..].iter().enumerate().flat_map(|(k, s)| {
+            let from = if k == 0 { ti } else { 0 };
+            s.toolpaths[from..].iter().map(move |t| (s, t))
+        });
+        for (s, t) in rest.filter(|(_, t)| moves(t)) {
+            if t.tool.number != tool {
+                break;
+            }
+            if !offsets.contains(&s.work_offset.as_str()) {
+                offsets.push(&s.work_offset);
+            }
+        }
+        let list = offsets.join(" and ");
+        if offsets.len() > 1 {
+            self.fallbacks.record(
+                WarningKind::ZeroInEachOffset,
+                Some((si, ti)),
+                Reason::Message {
+                    id: "post-reason-zero-in-each-offset",
+                    args: vec![("tool", tool.to_string()), ("offsets", list.clone())],
+                },
+            );
+        }
+        Some(format!(
+            "Before you start: set Z zero for T{tool} in {list}"
+        ))
+    }
+
+    /// The operator sets Z zero for each tool, in the work offset in use at
+    /// that moment, and the program can ask for it: a pause that applies no
+    /// stored length, and `M6` with a touch off that the controller does not
+    /// keep in its tool table.
+    fn zeroes_tools(&self) -> bool {
+        matches!(
+            self.style,
+            ToolChangeStyle::Pause | ToolChangeStyle::M6TouchOff
+        ) && self.length_at_change() == LengthAtChange::Operator
+    }
+
+    /// The tool in the spindle has no Z zero in the work offset of `s`: the
+    /// program has to ask for it, or this tool does not cut there. With one
+    /// file per tool the operator set the zeros of the file's tool before
+    /// the start, in the offsets that the file names.
+    fn no_zero_in(&self, s: &SetupJob) -> bool {
+        let known = self.zeroed.get(s.work_offset.as_str()) == self.tool.as_ref();
+        if known || self.tool.is_none() {
+            return false;
+        }
+        if self.style == ToolChangeStyle::OneFilePerTool {
+            let first = s.toolpaths.iter().find(|t| moves(t));
+            return first.map(|t| t.tool.number) != self.tool;
+        }
+        self.zeroes_tools()
+    }
+
+    /// The Z zero of `tool` in the work offset of `s` is set.
+    fn zero_is_set(&mut self, s: &'a SetupJob, tool: u32) {
+        self.zeroed.insert(&s.work_offset, tool);
+        self.no_height = false;
     }
 
     /// `text` as the engine's own comment lines (#84): in the post's first
@@ -826,19 +1066,51 @@ impl<'a> Emitter<'a> {
 
     fn finish(mut self) -> PostOutput {
         self.close_file();
+        let mut files = Vec::new();
+        let all = std::mem::take(&mut self.files);
+        let count = all.len();
+        for (k, mut f) in all.into_iter().enumerate() {
+            let top = self.top_comments(&f, k + 1, count);
+            for e in self.line_map.iter_mut().filter(|e| e.file == k) {
+                e.line += top.len();
+            }
+            f.lines.splice(f.top..f.top, top);
+            let mut text = f.lines.join(self.eol);
+            if !text.is_empty() {
+                text.push_str(self.eol);
+            }
+            files.push(text);
+        }
         PostOutput {
             warnings: self.fallbacks.group(self.job, &self.cp.warnings),
-            files: self.files,
+            files,
             line_map: self.line_map,
         }
     }
 
+    /// The comments at the top of file `n` of `count` that are known only
+    /// once the program is written: which file it is (#182), and that its
+    /// moves need a homed machine (#172).
+    fn top_comments(&mut self, f: &FileLines, n: usize, count: usize) -> Vec<String> {
+        let which = (count > 1).then(|| format!("File {n} of {count}"));
+        let homed = f.homed.then(|| {
+            "Moves in machine coordinates: home the machine before you run this".to_owned()
+        });
+        [which, homed]
+            .into_iter()
+            .flatten()
+            .flat_map(|t| self.comment_lines(&t, false))
+            .collect()
+    }
+
     fn close_file(&mut self) {
-        let mut text = std::mem::take(&mut self.lines).join(self.eol);
-        if !text.is_empty() {
-            text.push_str(self.eol);
-        }
-        self.files.push(text);
+        let lines = std::mem::take(&mut self.lines);
+        self.files.push(FileLines {
+            lines,
+            top: self.top,
+            homed: std::mem::take(&mut self.homed),
+        });
+        self.top = 0;
         self.bytes = 0;
         self.reset_modal();
     }
@@ -857,6 +1129,7 @@ impl<'a> Emitter<'a> {
         self.motion_code = None;
         self.prev_event = None;
         self.last_pos = None;
+        self.place = Standing::Unknown;
         self.dec_override.clear();
         self.update_state_cx();
     }
@@ -913,23 +1186,10 @@ impl<'a> Emitter<'a> {
         if self.coolant != Coolant::Off {
             self.block("coolant_on");
         }
-        // Nothing here knows where the operator left the tool: go to the
-        // start of the pass over the stock, then down to it, before the
-        // pass's first move, whatever that is.
+        // Up, over the start of the pass and down to it, before the pass's
+        // first move, whatever that is.
         if let Some(start) = start {
-            let to_start = Segment::Line {
-                a: start,
-                b: start,
-                m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
-            };
-            self.clamp_for(&to_start);
-            let high = clearance.filter(|&c| c > start.xyz.z() + SAME);
-            if let Some(c) = high {
-                let mut over = start;
-                over.xyz = Point3::new(start.xyz.x(), start.xyz.y(), c);
-                self.motion("rapid", &over, None, Vec::new());
-            }
-            self.motion("rapid", &start, None, Vec::new());
+            self.go_to_start(setup, &start, clearance);
         }
     }
 
@@ -1003,6 +1263,10 @@ impl<'a> Emitter<'a> {
         self.close_file();
         self.prev_tool = Some((tool, std::mem::take(&mut self.tool_name)));
         self.tool_no += 1;
+        // The operator zeroes the next tool before this file starts, and the
+        // turn of the Setup is made again.
+        self.no_height = false;
+        self.index_due = false;
         self.file_start();
         self.header();
         // A program of its own: its Setup's work offset and index again.
@@ -1014,28 +1278,47 @@ impl<'a> Emitter<'a> {
     /// that names the tool, and the Z re-probe. The spindle and coolant are
     /// off already.
     fn pause_for_tool(&mut self) {
-        self.retract_and_park("post-reason-retract-pause", "post-reason-park-pause");
+        self.retract_and_park(Retract::Pause);
         self.block("tool_pause");
         if self.reprobe() {
             self.reprobe_z();
         }
     }
 
-    /// The re-probe after a pause: a probing cycle to the machine's touch
-    /// plate where the post has one, else the stop that asks for Z zero.
+    /// The re-probe after a pause, or in a work offset where the tool has no
+    /// Z zero yet (#180): a probing cycle to the machine's touch plate where
+    /// the post has one, else the stop that asks for Z zero. The plate's X
+    /// and Y are a place in the program's first work offset; in another one
+    /// the same numbers are another place.
     fn reprobe_z(&mut self) {
         let Some(plate) = self.job.machine.touch_plate else {
             self.block("tool_probe");
             return;
         };
-        if !self.cp.post.probe.g38_2 {
-            self.fall_back(
-                WarningKind::ProbesAsPrompts,
-                Reason::msg("post-reason-probe-as-prompt"),
-            );
+        // The operator changed the tool since the retract: it must go up
+        // again before it goes across to the plate (#170). No height in work
+        // coordinates is known until the plate has set it, so without the
+        // top of the machine the operator sets Z zero.
+        let no_cycle = if !self.cp.post.probe.g38_2 {
+            Some("post-reason-probe-as-prompt")
+        } else if !self.job.machine.homed {
+            Some("post-reason-probe-not-homed")
+        } else if !self.reaches_top() {
+            Some("post-reason-probe-no-top")
+        } else if self
+            .in_setup
+            .is_some_and(|si| self.job.setups[si].work_offset != self.job.setups[0].work_offset)
+        {
+            Some("post-reason-probe-other-offset")
+        } else {
+            None
+        };
+        if let Some(why) = no_cycle {
+            self.fall_back(WarningKind::ProbesAsPrompts, Reason::msg(why));
             self.block("tool_probe");
             return;
         }
+        self.safe_retract(Retract::Pause);
         let u = self.unit;
         for (k, v) in [
             ("PROBE_X", plate.position[0] * u),
@@ -1054,7 +1337,7 @@ impl<'a> Emitter<'a> {
     /// and the park of a pause. The spindle and coolant are off already.
     fn park_at_end(&mut self) {
         if self.job.machine.park_at_end {
-            self.retract_and_park("post-reason-retract-end", "post-reason-park-end");
+            self.retract_and_park(Retract::End);
         }
     }
 
@@ -1067,38 +1350,60 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// The safe retract: G53 Z to the top of the machine's travel. Whether
-    /// the tool is there; a post without G53 goes to the highest safe Z in
-    /// work coordinates, with a warning whose reason is `no_g53`.
-    fn safe_retract(&mut self, no_g53: &'static str) -> bool {
+    /// The program can take the tool to the top of the machine's Z travel:
+    /// the machine is homed (#172), and the post has `G53` and the height.
+    fn reaches_top(&self) -> bool {
         let moves = &self.cp.post.machine_moves;
-        let top = self.job.machine.z_top;
-        if moves.g53 && (top.is_some() || !moves.needs_z_top) {
-            let z = top.unwrap_or(0.0) * self.unit;
+        let m = &self.job.machine;
+        m.homed && moves.g53 && (m.z_top.is_some() || !moves.needs_z_top)
+    }
+
+    /// The safe retract: G53 Z to the top of the machine's travel. Whether
+    /// the tool is there; else, on a machine that is not homed and with a
+    /// post without G53, it goes to the highest safe Z in work coordinates,
+    /// with a warning for the move `why`.
+    fn safe_retract(&mut self, why: Retract) -> bool {
+        if self.reaches_top() {
+            let z = self.job.machine.z_top.unwrap_or(0.0) * self.unit;
             let line = format!("{} {}", self.g53(), self.word_text("Z", z));
             self.engine_line(line);
             return true;
         }
+        if self.no_height {
+            return false;
+        }
         // In work coordinates, to the highest safe Z of the program.
-        let zh = match self.base.get("ZH") {
-            Some(Val::Num(z)) => *z,
-            _ => 0.0,
-        };
+        let zh = self.highest_safe_z() * self.unit;
         self.event.clear();
         self.event.insert("Z", Val::Num(zh));
         self.last_word.remove("Z");
         self.render("rapid", true);
         self.event.clear();
         self.after_block();
-        self.fall_back(WarningKind::RetractsInWorkCoordinates, Reason::msg(no_g53));
+        self.fall_back(
+            WarningKind::RetractsInWorkCoordinates,
+            Reason::msg(why.reason(self.job.machine.homed)),
+        );
         false
     }
 
-    /// The safe retract (G53 Z to the top of the machine's travel) and the
-    /// park by the post's park method, with a warning where the post has
-    /// neither. `no_g53` and `no_park` are the reasons' catalogue ids.
-    fn retract_and_park(&mut self, no_g53: &'static str, no_park: &'static str) {
-        self.safe_retract(no_g53);
+    /// The safe retract and the park by the post's park method, with a
+    /// warning where there is neither. A park is a move in machine
+    /// coordinates, so a machine that is not homed stays where it is.
+    fn retract_and_park(&mut self, why: Retract) {
+        self.safe_retract(why);
+        if !self.job.machine.homed {
+            self.fall_back(WarningKind::ParksDropped, Reason::msg(why.no_park(false)));
+            return;
+        }
+        if self.no_height && self.place == Standing::Unknown && !self.reaches_top() {
+            // A stop came after the last retract, and none is possible now.
+            self.fall_back(
+                WarningKind::ParksDropped,
+                Reason::msg("post-reason-park-no-height"),
+            );
+            return;
+        }
         let cp = self.cp;
         let g53 = self.g53();
         let park = &cp.post.park;
@@ -1116,7 +1421,7 @@ impl<'a> Emitter<'a> {
                 vec![format!("{g53} {x} {y}")]
             }
             (ParkMethod::None, _) => {
-                self.fall_back(WarningKind::ParksDropped, Reason::msg(no_park));
+                self.fall_back(WarningKind::ParksDropped, Reason::msg(why.no_park(true)));
                 Vec::new()
             }
         };
@@ -1300,65 +1605,150 @@ impl<'a> Emitter<'a> {
         if let Some(z) = z {
             self.event.insert("Z", Val::Num(z * self.unit));
         }
-        self.render("rapid", true);
+        self.cx
+            .insert("state.moved".into(), Value::Bool(self.moved));
+        // The post's own form of a first rapid counts here too: it may
+        // switch the tool length on.
+        let first = self.prev_event.as_deref() != Some("rapid") && self.has("first_rapid");
+        self.render(if first { "first_rapid" } else { "rapid" }, true);
         self.prev_event = Some("rapid".to_owned());
         self.event.clear();
     }
 
+    /// Takes the tool up from wherever it is, along Z alone (#170): to the
+    /// top of the machine's travel, or, where the program cannot go there,
+    /// to `z` in work coordinates.
+    fn rise(&mut self, z: f64) {
+        if self.reaches_top() {
+            self.safe_retract(Retract::Setup);
+        } else {
+            self.last_word.remove("Z");
+            self.rapid_to(None, Some(z));
+        }
+        self.place = Standing::Up;
+    }
+
+    /// The way to `start`, where a toolpath or a pass of it begins. From an
+    /// unknown place: up along Z alone, across, and down along Z alone; the
+    /// tool may stand on the stock beside a clamp (#170). The height is that
+    /// of the start, which is above the stock and every fixture of the
+    /// Setup, or `over` or the [`Approach`] where they are higher.
+    fn go_to_start(&mut self, setup: &SetupJob, start: &AxisPos, over: Option<f64>) {
+        let approach = self.approach.take();
+        if self.place == Standing::Unknown {
+            let mut z = over.map_or(start.xyz.z(), |o| o.max(start.xyz.z()));
+            match approach {
+                Some(Approach::Over(h)) => z = z.max(h),
+                // Nothing is known of the heights in the offset before.
+                Some(Approach::Top) => z = z.max(self.highest_safe_z()),
+                None => {}
+            }
+            if self.index_due || setup.kind == SetupKind::Rotary {
+                z = setup.turn_z.map_or(z, |t| z.max(t));
+            }
+            self.rise(z);
+        }
+        if std::mem::take(&mut self.index_due) {
+            self.turn_index();
+        }
+        let to_start = Segment::Line {
+            a: *start,
+            b: *start,
+            m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
+        };
+        self.clamp_for(&to_start);
+        if self.place == Standing::Up {
+            self.rapid_to(Some(start), None);
+        }
+        self.motion("rapid", start, None, Vec::new());
+        self.place = Standing::Known;
+    }
+
+    /// The highest safe Z of the program (`[ZH]`), mm.
+    fn highest_safe_z(&self) -> f64 {
+        match self.base.get("ZH") {
+            Some(Val::Num(z)) => *z / self.unit,
+            _ => 0.0,
+        }
+    }
+
     /// Rotary state at a Setup start (spec 05 §5.6), and again at the start
     /// of each later file of the Setup. The axis turns here (an
-    /// index) or on the first move (a rotary Setup): once the tool has
-    /// moved, it first rises to the Setup's turn height, clear of
-    /// everything that turns, and over the fixtures on its way from the
-    /// Setup before ([`Approach`]). `at_top`: it is above everything
-    /// already.
+    /// index) or on the first move (a rotary Setup). The tool first rises to
+    /// the Setup's turn height, clear of everything that turns, and over the
+    /// fixtures on its way from the Setup before ([`Approach`]). `at_top`:
+    /// it is above everything already.
+    ///
+    /// At the start of a program that loads its first tool with `M6`, no
+    /// work Z is right yet. Where the machine cannot go to its top either,
+    /// the turn waits for the tool ([`Emitter::go_to_start`]).
     fn setup_rotary(&mut self, s: &SetupJob, at_top: bool) {
+        let letter = self.job.machine.rotary.letter;
+        let indexes = s.kind == SetupKind::Indexed && self.cp.post.turns(letter);
         let turn = s.turn_z.filter(|_| s.kind != SetupKind::ThreeAxis);
         let over = match self.approach {
             Some(Approach::Over(z)) => Some(z),
             _ => None,
         };
-        if let Some(z) = turn.into_iter().chain(over).reduce(f64::max)
-            && self.moved
-            && !at_top
-        {
-            self.rapid_to(None, Some(z));
+        let mut z = turn.into_iter().chain(over).reduce(f64::max);
+        if at_top {
+            z = None;
+        } else if self.place == Standing::Unknown && indexes {
+            // The tool may stand on the part that turns.
+            let start = s.toolpaths.iter().filter(|t| moves(t));
+            let start = start.map(|t| t.safe_z).fold(0.0, f64::max);
+            z = Some(z.map_or(start, |z| z.max(start)));
+        } else if !self.moved {
+            z = None;
         }
-        let letter = self.job.machine.rotary.letter;
-        match s.kind {
-            SetupKind::Indexed if self.cp.post.turns(letter) => {
-                self.unclamp_axis();
-                if self.has("rotary_index") {
-                    self.event.clear();
-                    if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
-                        let w = self.nearest_a(v + self.wind);
-                        self.a_at = Some(w);
-                        self.event.insert(letter.index(), Val::Num(w));
-                    }
-                    self.block("rotary_index");
-                    self.event.clear();
-                } else {
-                    // No index block: turn with a rapid of the rotary axis
-                    // alone, so the Setup is never cut at the old angle.
-                    self.event.clear();
-                    if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
-                        let w = self.nearest_a(v + self.wind);
-                        self.a_at = Some(w);
-                        self.event.insert(letter.as_str(), Val::Num(w));
-                    }
-                    self.render("rapid", true);
-                    self.prev_event = Some("rapid".to_owned());
-                    self.event.clear();
-                }
-                self.clamp_axis();
+        if let Some(z) = z {
+            if self.place != Standing::Unknown {
+                self.rapid_to(None, Some(z));
+                self.place = Standing::Up;
+            } else if self.tool.is_some() || !self.style.is_m6() || self.reaches_top() {
+                self.rise(z);
+            } else {
+                self.index_due = indexes;
+                self.update_state_cx();
+                return;
             }
-            // The Setup needs no turn, and the post has no axis to turn
-            // ([`Emitter::needs_axis`]).
-            SetupKind::Indexed => {}
-            // A rotary Setup's toolpaths turn the axis, each with its clamp
-            // codes ([`Emitter::clamp_for`]).
-            SetupKind::Rotary | SetupKind::ThreeAxis => {}
         }
+        if indexes {
+            self.turn_index();
+        }
+        // An indexed Setup that needs no turn may have a post with no axis
+        // to turn ([`Emitter::needs_axis`]). A rotary Setup's toolpaths turn
+        // the axis, each with its clamp codes ([`Emitter::clamp_for`]).
+        self.update_state_cx();
+    }
+
+    /// Turns the rotary axis to the Setup's index angle, between its clamp
+    /// codes.
+    fn turn_index(&mut self) {
+        let letter = self.job.machine.rotary.letter;
+        self.unclamp_axis();
+        self.event.clear();
+        // Without an index block, a rapid of the rotary axis alone turns it,
+        // so that the Setup is never cut at the old angle.
+        let block = self.has("rotary_index");
+        if let Some(Val::Num(v)) = self.base.get(letter.index()).cloned() {
+            let w = self.nearest_a(v + self.wind);
+            self.a_at = Some(w);
+            let word = if block {
+                letter.index()
+            } else {
+                letter.as_str()
+            };
+            self.event.insert(word, Val::Num(w));
+        }
+        if block {
+            self.block("rotary_index");
+        } else {
+            self.render("rapid", true);
+            self.prev_event = Some("rapid".to_owned());
+        }
+        self.event.clear();
+        self.clamp_axis();
         self.update_state_cx();
     }
 
@@ -1632,8 +2022,11 @@ impl<'a> Emitter<'a> {
         let setup = &job.setups[si];
         // A toolpath of markers only (`manual_nc`) emits its blocks and
         // nothing else: no tool change, spindle or toolpath blocks.
-        if tp.result.segments().all(|s| s.start().is_none()) {
-            self.risen = false;
+        if !moves(tp) {
+            // What the operator does at a stop may need the part turned.
+            if std::mem::take(&mut self.index_due) {
+                self.turn_index();
+            }
             for seg in tp.result.segments() {
                 if let Segment::Marker { kind } = seg {
                     self.marker(kind);
@@ -1649,6 +2042,7 @@ impl<'a> Emitter<'a> {
             capability: r.capability,
             what: r.what.into_owned(),
         };
+        self.run_from = (si, ti);
         if self.tool != Some(tp.tool.number) {
             if let Some(what) = self.unwritable_style() {
                 return Err(EmitError::Refused {
@@ -1659,7 +2053,6 @@ impl<'a> Emitter<'a> {
                 });
             }
             let length = self.length_at_change();
-            self.risen = false;
             self.stop_spindle_and_coolant();
             match (self.style, self.tool) {
                 (ToolChangeStyle::OneFilePerTool, None) => {}
@@ -1673,9 +2066,13 @@ impl<'a> Emitter<'a> {
                         self.engine_line(line);
                     }
                 }
-                (ToolChangeStyle::Pause, Some(_)) => self.pause_for_tool(),
+                (ToolChangeStyle::Pause, Some(_)) => {
+                    self.pause_for_tool();
+                    self.place = Standing::Unknown;
+                }
                 (ToolChangeStyle::M6TouchOff | ToolChangeStyle::M6ToolTable, _) => {
                     self.block("tool_change");
+                    self.place = Standing::Unknown;
                 }
             }
             if length == LengthAtChange::Offset {
@@ -1683,7 +2080,24 @@ impl<'a> Emitter<'a> {
             }
             self.tool = Some(tp.tool.number);
             self.tool_name = tp.tool.name.clone();
+        } else if self.no_zero_in(setup) {
+            // Its Z zero is that of another work offset (#180).
+            if !self.has("tool_probe") {
+                return Err(err(refuse(
+                    Capability::ToolLength,
+                    format!(
+                        "T{} has its Z zero in another work offset, and the post has no \
+                         `tool_probe` block to ask for it in {}; use one work offset for both \
+                         Setups, or make a program for each",
+                        tp.tool.number, setup.work_offset
+                    ),
+                )));
+            }
+            self.stop_spindle_and_coolant();
+            self.reprobe_z();
+            self.place = Standing::Unknown;
         }
+        self.zero_is_set(setup, tp.tool.number);
         let (rpm, clamped) = self.rpm_in_range(tp.spindle_rpm);
         if let Some(why) = clamped {
             self.fall_back(WarningKind::SpindleSpeedsClamped, why);
@@ -1713,32 +2127,7 @@ impl<'a> Emitter<'a> {
         // left the tool.
         self.cuts_turning = tp.result.segments().any(turns_while_cutting);
         if let Some(start) = tp.result.segments().find_map(Segment::start).copied() {
-            let to_start = Segment::Line {
-                a: start,
-                b: start,
-                m: MotionInfo::new(Motion::Rapid, FeedRef::Rapid, 0.0),
-            };
-            self.clamp_for(&to_start);
-            // From the Setup before: up, where the tool may not be up any
-            // more, across above the fixtures of both, and only then down.
-            match self.approach.take() {
-                Some(Approach::Over(z)) => {
-                    if !self.risen {
-                        self.rapid_to(None, Some(z));
-                    }
-                    if z > start.xyz.z() + SAME {
-                        self.motion("rapid", &at_z(&start, z), None, Vec::new());
-                    }
-                }
-                Some(Approach::Top) => {
-                    if !self.risen {
-                        self.safe_retract("post-reason-retract-setup");
-                    }
-                    self.rapid_to(Some(&start), None);
-                }
-                None => {}
-            }
-            self.motion("rapid", &start, None, Vec::new());
+            self.go_to_start(setup, &start, None);
         }
         for (pi, pass) in tp.result.passes().iter().enumerate() {
             let max = self.cp.post.output.max_file_size;
@@ -1785,6 +2174,15 @@ impl<'a> Emitter<'a> {
                     Some(Segment::Cycle { at, cycle, .. }) => Some((*at, *cycle)),
                     _ => None,
                 };
+                // After a stop inside the toolpath: back to where it goes on.
+                if self.place == Standing::Unknown
+                    && self.comp.is_none()
+                    && let Some(start) = seg.start()
+                {
+                    self.restart_spindle();
+                    let first = tp.result.segments().find_map(Segment::start);
+                    self.go_to_start(setup, &start.clone(), first.map(|f| f.xyz.z()));
+                }
                 self.segment(tp, seg).map_err(err)?;
             }
             if pass.comp.is_some() {
@@ -2598,6 +2996,10 @@ impl<'a> Emitter<'a> {
         self.pass_through = false;
         self.event.clear();
         self.cx.remove("marker.kind");
+        // The operator may move the tool at a stop, and so may a typed code.
+        if matches!(name, "stop" | "optional_stop" | "pass_through") {
+            self.place = Standing::Unknown;
+        }
         // Where the stop stops the spindle too, the program starts it again
         // before the next move, which may be a cut (#38).
         let spindle = &self.cp.post.spindle;
@@ -3307,7 +3709,26 @@ impl<'a> Emitter<'a> {
             });
         }
         self.bytes += (text.len() + self.eol.len()) as u64;
-        if let Err(f) = self.checker.line(&text) {
+        let mut fault = self.checker.line(&text).err();
+        if let Some(code) = machine_move(&text) {
+            if self.job.machine.homed {
+                self.homed = true;
+                self.fall_back(
+                    WarningKind::MachineCoordinates,
+                    Reason::msg("post-reason-machine-coordinates"),
+                );
+            } else if fault.is_none() {
+                fault = Some(Fault {
+                    why: format!(
+                        "{code} moves in machine coordinates, and the machine is not homed: \
+                         turn on Homed in the Machines window if you home it before each \
+                         program, or take the code out"
+                    ),
+                    code,
+                });
+            }
+        }
+        if let Some(f) = fault {
             let setup = self.in_setup.and_then(|s| self.job.setups.get(s));
             let toolpath = self
                 .in_toolpath
@@ -3394,7 +3815,7 @@ fn tool_runs(job: &PostJob) -> usize {
     let mut runs = 0;
     let mut tool = None;
     for t in job.setups.iter().flat_map(|s| &s.toolpaths) {
-        if t.result.segments().any(|g| g.start().is_some()) && tool != Some(t.tool.number) {
+        if moves(t) && tool != Some(t.tool.number) {
             runs += 1;
             tool = Some(t.tool.number);
         }

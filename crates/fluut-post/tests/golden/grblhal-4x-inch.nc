@@ -1,8 +1,9 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/grblhal-4x-inch)
-(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/rotary-a@1.2, fluut/grblhal-4x@1.0, fluut/mixin/inch@1.0, test/grblhal-4x-inch@1.0)
-(Post hash: sha256:32aa2423bf4a72d971e24ce55ca5b61d96bd87c32b9254aee75dd3f5e35124f7)
+(Layers: fluut/gcode@1.12, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/rotary-a@1.2, fluut/grblhal-4x@1.0, fluut/mixin/inch@1.0, test/grblhal-4x-inch@1.0)
+(Post hash: sha256:3f7a846badc74be7f74c0b27a82d2f696bb67fd98e33a7fa99c48ca4b11a64a8)
+(Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G90 G94
 (Rotary A: it must be a rotary axis in $376 of grblHAL)
@@ -14,7 +15,9 @@ M0 (Check T1 is in and measured, else reset)
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -46,7 +49,9 @@ M0 (Check T2 is in and measured, else reset)
 S2500 M3
 M8
 (Holes)
-G0 X1.9685 Y0 Z0.9843
+G53 G0 Z0
+G0 X1.9685 Y0
+G0 Z0.9843
 G0 Z0.0787
 G99 G81 Z-0.2362 R0.0787 F5.91
 X2.3622
@@ -75,31 +80,46 @@ T1 M6
 M0 (Check T1 is in and measured, else reset)
 S20000 M3
 (Finish)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 (Check clamps)
 M1
-G0 X0 Y0.7874 Z0.1969
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
+G0 Y0.7874 Z0.1969
 G1 Z-0.0197 F15.75
 G1 X0.7874 F59.06
 G4 P2
 G0 X0.7874 Y0.7874 Z0.9843
 M0
+M5
+G53 G0 Z0
 (Side)
 G55
-G0 Z1.1811
 G0 A90
+M0 (Set Z zero for T1 in G55: 6 mm flat)
+S20000 M3
 (Side pocket)
-G0 X0 Y0 Z0.9843
+G53 G0 Z0
+G0 X0 Y0
+G0 Z0.9843
 G0 X0.1969 Y0.1969 Z0.0787
 G1 Z-0.0394 F15.75
 G1 X0.5906 F59.06
 G1 Y0.3937
 G0 Z0.9843
+M5
+G53 G0 Z0
 (Wrap)
 G56
-G0 Z1.1811
+M0 (Set Z zero for T1 in G56: 6 mm flat)
+S20000 M3
 (Wrap)
-G0 X0 Y0 Z1.1811 A0
+G53 G0 Z0
+G0 X0 Y0 A0
+G0 Z1.1811
 G0 Z0.5906
 G1 Z0.3937 F11.81
 G93

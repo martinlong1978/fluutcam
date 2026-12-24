@@ -1,10 +1,10 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/centroid-4x-inch
-;Layers: fluut/gcode@1.11, fluut/centroid@1.0, fluut/mixin/rotary-a@1.2,
+;Layers: fluut/gcode@1.12, fluut/centroid@1.0, fluut/mixin/rotary-a@1.2,
 ;fluut/centroid-4x@1.0, fluut/mixin/inch@1.0, test/centroid-4x-inch@1.0
 ;Post hash:
-;sha256:ab4ab0ae356bc196a045fb60a88002ae0e0c251335315912741caca122a9e0ea
+;sha256:57dae38834c5864a75a76b6fb6c20b38653fd6a4ab0284ca150355b1e0191dcf
 G20
 G17 G40 G49 G80 G90 G94
 :Arc centres from the start: Parameter 2 bit 0 must be off
@@ -19,7 +19,8 @@ G43 H1
 S18000 M3
 M8
 ;Toolpath: Profile
-G0 X0 Y0 Z0.9843
+G0 Z0.9843
+G0 X0 Y0
 G0 Z0.1969
 G1 Z-0.0394 F11.81
 G1 X0.3937 F47.24
@@ -62,7 +63,8 @@ G43 H2
 S2500 M3
 M8
 ;Toolpath: Holes
-G0 X1.9685 Y0 Z0.9843
+G0 Z0.9843
+G0 X1.9685 Y0
 G0 Z0.0787
 G99 G81 X1.9685 Y0 Z-0.2362 R0.0787 F5.91
 X2.3622
@@ -94,11 +96,14 @@ G43 H1
 S20000 M3
 M7
 ;Toolpath: Finish
-G0 X0 Y0 Z0.9843
+G0 Z0.9843
+G0 X0 Y0
 :Note: Check clamps
 M1
 S20000 M3
-G0 X0 Y0.7874 Z0.1969
+G0 Z0.9843
+G0 X0 Y0
+G0 Y0.7874 Z0.1969
 G1 Z-0.0197 F15.75
 G1 X0.7874 F59.06
 G4 P2
@@ -110,7 +115,8 @@ G0 Z1.1811
 G0 A90
 S20000 M3
 ;Toolpath: Side pocket
-G0 X0 Y0 Z0.9843
+G0 X0 Y0
+G0 Z0.9843
 G0 X0.1969 Y0.1969 Z0.0787
 G1 Z-0.0394 F15.75
 G1 X0.5906 F59.06
@@ -121,7 +127,8 @@ G56
 G0 Z1.1811
 M9
 ;Toolpath: Wrap
-G0 X0 Y0 Z1.1811 A0
+G0 X0 Y0 A0
+G0 Z1.1811
 G0 Z0.5906
 G1 Z0.3937 F11.81
 G93

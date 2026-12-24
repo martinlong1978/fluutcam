@@ -178,7 +178,7 @@ pub(super) struct Table {
     nearest: bool,
 }
 
-fn is_stop(t: &Toolpath) -> bool {
+pub(super) fn is_stop(t: &Toolpath) -> bool {
     t.kind() == ToolpathTypeId::ManualNc
         && matches!(t.params.get("passes.kind"), Some(PValue::Enum(k)) if k == "stop")
 }

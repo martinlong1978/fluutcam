@@ -187,6 +187,8 @@ pub enum Field {
     ZProbe,
     /// The touch plate: X, Y, thickness, probe feed, maximum depth.
     Plate(usize),
+    /// The machine is homed before each program (#172).
+    Homed,
     /// Retract and park at the end of each program.
     ParkAtEnd,
     Axis(usize, AxisField),
@@ -208,6 +210,7 @@ impl Field {
                 | Field::Style
                 | Field::Reprobe
                 | Field::ZProbe
+                | Field::Homed
                 | Field::ParkAtEnd
                 | Field::Axes
                 | Field::Axis(
@@ -241,6 +244,7 @@ impl Field {
             Field::Plate(2) => "machines-field-plate-thickness",
             Field::Plate(3) => "machines-field-probe-feed",
             Field::Plate(_) => "machines-field-probe-depth",
+            Field::Homed => "machines-field-homed",
             Field::ParkAtEnd => "machines-field-park-at-end",
             Field::Axes => "machines-field-axes",
             Field::Option(_) => "machines-group-options",
@@ -278,6 +282,7 @@ impl Field {
             Field::Plate(2) => "machines-help-plate-thickness",
             Field::Plate(3) => "machines-help-probe-feed",
             Field::Plate(_) => "machines-help-probe-depth",
+            Field::Homed => "machines-help-homed",
             Field::ParkAtEnd => "machines-help-park-at-end",
             Field::Axes => "machines-help-axes",
             Field::Option(_) => "machines-help-options",
@@ -335,6 +340,9 @@ pub struct MachineForm {
     /// The touch plate as typed: X, Y, thickness, probe feed, maximum
     /// depth.
     pub plate: [String; 5],
+    /// The machine is homed before each program. A tool changer needs it
+    /// ([`MachineForm::is_homed`]).
+    pub homed: bool,
     pub park_at_end: bool,
     pub axes: Vec<AxisForm>,
     /// The values given to post options, by name; one that is not here has
@@ -541,6 +549,7 @@ impl MachineForm {
                 ];
                 std::array::from_fn(|i| shown(v[i], PLATE_KINDS[i], unit))
             },
+            homed: spec.homed,
             park_at_end: spec.park_at_end,
             axes: spec.rotary.iter().map(|a| AxisForm::of(a, unit)).collect(),
             options: spec
@@ -549,6 +558,12 @@ impl MachineForm {
                 .map(|(n, v)| (n.clone(), OptionEntry::Stored(v.clone())))
                 .collect(),
         }
+    }
+
+    /// Programs may move in machine coordinates: as
+    /// `MachineFields::is_homed`, for the form.
+    pub fn is_homed(&self) -> bool {
+        self.homed || self.changer == ChangerKind::Atc
     }
 
     /// The machine's default post, if the library has it.
@@ -710,6 +725,7 @@ impl MachineForm {
             reprobe_z: self.reprobe_z,
             z_probe: self.z_probe,
             touch_plate,
+            homed: self.homed,
             park_at_end: self.park_at_end,
             rotary,
             options: BTreeMap::new(),

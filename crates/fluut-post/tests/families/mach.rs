@@ -515,7 +515,7 @@ fn a_name_is_never_a_message() {
                 j.setups[0].name = "MSG,setup".into();
                 let tp = &mut j.setups[0].toolpaths[0];
                 tp.name = "MSG,toolpath".into();
-                tp.tool.name = "MSG,tool".into();
+                super::rename_tool(j, "MSG,tool");
                 j.machine.tool_change = style;
             });
             for l in out.files.iter().flat_map(|f| f.lines()) {

@@ -4,8 +4,9 @@ O1001
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/tape)
-(Layers: fluut/gcode@1.11, test/tape@1.0)
-(Post hash: sha256:9dff877ed05d586e13e4a8765096e013cf4ccc455458ac459f48608867678e0b)
+(Layers: fluut/gcode@1.12, test/tape@1.0)
+(Post hash: sha256:5b14f3bda54ae072f6161e0d93931a4c3b9ede73416166a7abb3f0db45baf7a7)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94
 (Top)
@@ -16,7 +17,9 @@ G43 H1
 S18000 M3
 M8
 (Profile)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 G0 Z5
 G1 Z-1 F300
 G1 X10 F1200
@@ -57,7 +60,9 @@ G43 H2
 S2500 M3
 M8
 (Holes)
-G0 X50 Y0 Z25
+G53 G0 Z0
+G0 X50 Y0
+G0 Z25
 G0 Z2
 G99 G81 Z-6 R2 F150
 X60
@@ -87,10 +92,15 @@ G43 H1
 S20000 M3
 M7
 (Finish)
-G0 X0 Y0 Z25
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
 (Check clamps)
 M1
-G0 X0 Y20 Z5
+G53 G0 Z0
+G0 X0 Y0
+G0 Z25
+G0 Y20 Z5
 G1 Z-0.5 F400
 G1 X20 F1500
 G4 P2
