@@ -174,7 +174,13 @@ fn four_axes() {
 #[test]
 fn angles_beyond_360_degrees() {
     let s = own("fluut/centroid-4x", "[dialect]\nmax_angle = 0");
-    let out = golden_job("centroid-4x-any-angle", &s, "test/own", |_| {}, &[]);
+    let out = golden_job(
+        "centroid-4x-any-angle",
+        &s,
+        "test/own",
+        |_| {},
+        &[W::RetractsInWorkCoordinates],
+    );
     assert!(out.files[0].contains(" A540 "), "{}", out.files[0]);
     let t = text(&builtin_store(), "fluut/masso-4x", |_| {});
     assert!(t.contains(" A540 "), "{t}");

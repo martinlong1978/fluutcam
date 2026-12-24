@@ -142,6 +142,13 @@ const MARLIN: &str = "fluut/marlin";
 
 /// What RepRapFirmware cannot do in the reference program: no coolant codes,
 /// and M1 ends the job.
+/// The 4-axis program has three work offsets, and the machine of the
+/// reference program gives no Z travel (#195).
+const REPRAP_4X_WARNS: [W; 3] = [
+    W::CoolantDropped,
+    W::OptionalStopsAsStops,
+    W::RetractsInWorkCoordinates,
+];
 const REPRAP_WARNS: [W; 2] = [W::CoolantDropped, W::OptionalStopsAsStops];
 
 /// The reference machine changes tools with a T command, and the program
@@ -275,7 +282,7 @@ fn reprap_arcs_have_one_radius_as_written() {
 /// after them, and no angle beyond 360 degrees.
 #[test]
 fn reprap_4x() {
-    let out = run(REPRAP_4X, "", |_| {}, &REPRAP_WARNS);
+    let out = run(REPRAP_4X, "", |_| {}, &REPRAP_4X_WARNS);
     compare("reprap-4x", &out);
     let t = &out.files[0];
     assert!(t.contains("\nG93\n") && t.contains("\nG94\n"), "{t}");
@@ -386,6 +393,8 @@ fn the_spindle_starts_again_after_a_stop() {
     ] {
         let warns: &[W] = if base == MARLIN {
             &MARLIN_WARNS
+        } else if base == REPRAP_4X {
+            &REPRAP_4X_WARNS
         } else {
             &REPRAP_WARNS
         };

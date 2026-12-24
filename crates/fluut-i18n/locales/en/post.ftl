@@ -139,9 +139,9 @@ post-reason-retract-setup-not-homed = the machine is not set as homed (Machines 
 post-reason-retract-end-not-homed = the machine is not set as homed (Machines window), so the retract at the end of the program goes to the highest safe Z in work coordinates
 post-reason-park-pause-not-homed = the machine is not set as homed (Machines window), so the tool stops for the change where it is
 post-reason-park-end-not-homed = the machine is not set as homed (Machines window), so the machine does not park at the end of the program
-post-reason-retract-pause = the post has no G53 (machine_moves.g53), so the retract before the tool change goes to the highest safe Z in work coordinates
-post-reason-retract-setup = the post has no G53 (machine_moves.g53), so the retract before a Setup with another work offset goes to the highest safe Z in work coordinates
-post-reason-retract-end = the post has no G53 (machine_moves.g53), so the retract at the end of the program goes to the highest safe Z in work coordinates
+post-reason-retract-pause = the post has no G53, or the machine does not give its Z travel, so the retract before the tool change goes to the highest safe Z in work coordinates
+post-reason-retract-setup = the post has no G53, or the machine does not give its Z travel, so the retract before a Setup with another work offset goes to the highest safe Z in work coordinates
+post-reason-retract-end = the post has no G53, or the machine does not give its Z travel, so the retract at the end of the program goes to the highest safe Z in work coordinates
 post-reason-park-pause = the post has no park position (park.method = "none"), so the tool stops for the change where it is
 post-reason-park-end = the post has no park position (park.method = "none"), so the machine does not park at the end of the program
 post-reason-line-length = the line is longer than the { $max } characters the controller reads (output.max_line_length)

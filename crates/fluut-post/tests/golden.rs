@@ -132,14 +132,19 @@ fn golden_job(
 fn fallbacks(id: &str) -> Vec<WarningKind> {
     let mist = WarningKind::CoolantDropped;
     let stops = WarningKind::OptionalStopsAsStops;
+    // The reference machine gives no Z travel, and the 4-axis program has
+    // three work offsets (#195).
+    let no_top = WarningKind::RetractsInWorkCoordinates;
     match id {
-        "fluut/grbl" | "fluut/fluidnc" | "fluut/fluidnc-4x" | "fluut/reprap"
-        | "fluut/reprap-4x" => {
+        "fluut/grbl" | "fluut/fluidnc" | "fluut/fluidnc-4x" | "fluut/reprap" => {
             vec![mist, stops]
         }
+        "fluut/reprap-4x" => vec![mist, stops, no_top],
+        "fluut/masso-4x" => vec![WarningKind::ArcsAsLines, no_top],
+        "fluut/centroid-4x" => vec![no_top],
         "fluut/grblhal" | "fluut/grblhal-4x" => vec![mist],
         "fluut/uccnc" | "fluut/uccnc-4x" => vec![stops],
-        "fluut/masso" | "fluut/masso-4x" => vec![WarningKind::ArcsAsLines],
+        "fluut/masso" => vec![WarningKind::ArcsAsLines],
         _ => Vec::new(),
     }
 }

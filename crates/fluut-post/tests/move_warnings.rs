@@ -165,6 +165,9 @@ fn the_reference_suite_is_written_as_it_is() {
                         | WarningKind::HelixesAsLines
                         | WarningKind::CoolantDropped
                         | WarningKind::OptionalStopsAsStops
+                        // Between work offsets, for the posts that need the
+                        // machine's Z travel (#195): it gives none.
+                        | WarningKind::RetractsInWorkCoordinates
                         // The reference machine is homed (#172).
                         | WarningKind::MachineCoordinates
                 )),
