@@ -7,9 +7,11 @@
 use super::contour_2d::{offset_chain, selection_z};
 use super::depths::heights_at;
 use crate::blind::{BlindFaces, QueryError};
-use crate::chain::chain_pieces;
+use crate::chain::{Piece, chain_pieces};
+use crate::copies::{Use, distinct};
 use crate::cutter::profile::Cutter;
 use crate::drive::{curve_pieces, wall_edges};
+use crate::geometry::SetupGeometry;
 use crate::gouge::{self, Own};
 use crate::leads::Model;
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, link_over};
@@ -19,7 +21,7 @@ use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::resolve::{Side, resolve};
+use fluut_model::resolve::{GeometryGroup, Side, resolve};
 use fluut_path::ToolpathResult;
 
 #[derive(Debug)]
@@ -27,6 +29,23 @@ pub struct Chamfer2d;
 
 /// Spacing of the tip-gouge probes along a pass, mm.
 const PROBE_STEP: f64 = 1.0;
+
+/// The picked curves and the edges of the picked faces, as they are before they are joined.
+pub(crate) fn drive_pieces(
+    g: &SetupGeometry,
+    geo: &GeometryGroup,
+    tol: f64,
+) -> Result<Vec<Piece>, Diagnostic> {
+    let mut pieces = curve_pieces(g, &geo.drive_curves, tol / 4.0, "geometry.drive_curves")?;
+    pieces.extend(wall_edges(
+        g,
+        &geo.drive_faces,
+        &geo.excluded_faces,
+        tol / 4.0,
+        true,
+    )?);
+    Ok(pieces)
+}
 
 impl ToolpathType for Chamfer2d {
     fn id(&self) -> ToolpathTypeId {
@@ -43,24 +62,9 @@ impl ToolpathType for Chamfer2d {
         let r0 = resolve(&tp.params, input.tool, input.material);
         let tol = r0.passes.machining_tolerance.max(1e-4);
         let g = input.geometry;
-        let mut pieces = curve_pieces(
-            g,
-            &r0.geometry.drive_curves,
-            tol / 4.0,
-            "geometry.drive_curves",
-        )
-        .map_err(|d| fail(vec![d]))?;
-        pieces.extend(
-            wall_edges(
-                g,
-                &r0.geometry.drive_faces,
-                &r0.geometry.excluded_faces,
-                tol / 4.0,
-                true,
-            )
-            .map_err(|d| fail(vec![d]))?,
-        );
+        let pieces = drive_pieces(g, &r0.geometry, tol).map_err(|d| fail(vec![d]))?;
         let chains = chain_pieces(pieces, g.tol_model().max(1e-5));
+        let chains = distinct(chains, 0.5 * tol, Use::Follow).chains;
         let prep = prepare(input, selection_z(&chains)).map_err(|e| match e {
             CamError::Invalid(d) => fail(d),
             e => e,

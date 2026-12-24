@@ -6,6 +6,7 @@
 //! depth, and none is cut to the depth of another.
 
 use crate::chain::Chain;
+use crate::copies::{Use, distinct};
 use crate::drive::{areas, nest};
 use crate::layout::levels;
 use crate::region::Region2;
@@ -89,7 +90,7 @@ impl Pocket {
 
 /// The pockets of closed `chains` and `floors`, each cut to its own bottom
 /// height. Loops of chains inside others are islands; an area between loops
-/// has the height of its outer loop.
+/// has the height of its outer loop. A loop that is there twice counts once.
 ///
 /// Floors that meet are one pocket: the step between them is not a wall for
 /// the higher one. With one depth for all there is one pocket of everything.
@@ -101,9 +102,10 @@ pub(crate) fn pockets(
     floors: Vec<(Region2, Interval)>,
     tol: f64,
 ) -> Result<Vec<Pocket>, Diagnostic> {
+    let chains = distinct(chains.to_vec(), 0.5 * tol, Use::Nest).chains;
     let drawn = nest(chains.iter().map(|c| c.ccw_loop()).collect());
     // `nest` keeps the order of the loops, and `areas` that of the outer ones.
-    let outer = (drawn.loops.iter().zip(chains))
+    let outer = (drawn.loops.iter().zip(&chains))
         .filter(|(l, _)| l.is_ccw())
         .map(|(_, c)| c.z);
     let mut parts: Vec<(f64, Region2)> = Vec::new();

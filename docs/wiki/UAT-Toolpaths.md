@@ -1085,3 +1085,23 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. In `tools/shop.toml` change `overall_length` to 45, save, open the project again and click **Calculate all**.
 - **Expected:** Step 1: "Small diameter" has the warning `cam.collision.trimmed`, which names the holder and more than 50 places. Each ring round the small end is cut only where a flat of the square is up, and has a gap where a corner of the square passes under the holder. The simulation finds no contact of the holder on this toolpath. Step 2: no such warning, and every ring is whole.
 - [ ] Pass
+
+### UAT-TP-150 An outline that is in the drawing twice
+
+- **Preconditions:** A drawing `twice.dxf` with a rectangle of 100 by 60 mm and a circle of 20 mm diameter in its middle, all on one layer. Copy the rectangle and paste it in the same place, so that it is there twice. A second drawing `once.dxf` without the copy. A new project for each, with a stock 10 mm thick and a 6 mm flat tool.
+- **Steps:**
+  1. In the project with `once.dxf`, pick the whole layer for a **2D pocket** 3 mm deep, and calculate.
+  2. Do the same with `twice.dxf`, and simulate.
+  3. In the same project add a **2D optimised load** with the same pick and depth, and calculate.
+  4. Add a **Trace** with the same pick, and calculate.
+- **Expected:** Step 1: a pocket round the circle, with no message about curves. Step 2: the same pocket; the circle stands at its full height in the simulation. The warning `cam.geometry.chains_double` says that 1 copy is left out, and gives a corner of the rectangle. Step 3: the circle stands, with the same warning. Step 4: the rectangle is cut once at each level, with the same warning.
+- [ ] Pass
+
+### UAT-TP-151 Two outlines that are almost the same
+
+- **Preconditions:** As UAT-TP-150, but in `twice.dxf` the second rectangle is 99.9 by 59.9 mm about the same middle.
+- **Steps:**
+  1. Pick the whole layer for a **2D pocket** 3 mm deep, and calculate.
+  2. In the drawing move the smaller rectangle by 0.1 mm to the right, import the drawing again, and calculate.
+- **Expected:** Step 1: the warning `cam.geometry.chains_near` with a corner of the rectangle. Step 2: the error `cam.geometry.chains_cross` and no toolpath.
+- [ ] Pass

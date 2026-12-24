@@ -3,6 +3,7 @@
 //! Drive chains: selected curves projected along the tool axis onto the XY
 //! plane of W and joined end to end (D15 §2.3.1).
 
+use crate::copies::same_way;
 use crate::path2::{Path2, seg_reversed};
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use crate::strategy::places;
@@ -122,7 +123,21 @@ fn reversed(segs: &[Seg2]) -> Vec<Seg2> {
 /// chain grows at its end, then at its start, by the piece with the nearest
 /// end. Joints are snapped so the
 /// chain is continuous bitwise; a chain whose ends meet is closed.
+///
+/// A drawing may have a piece twice. A chain does not go back along a copy of
+/// the piece it ends with, so that an outline of which every line is there
+/// twice gives the outline twice and not many lines forth and back.
 pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
+    chain(pieces, tol, true)
+}
+
+/// [`chain_pieces`] for the edges of a body, which has none twice: two in
+/// the same place are the two sides of something thin.
+pub(crate) fn chain_loops(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
+    chain(pieces, tol, false)
+}
+
+fn chain(pieces: Vec<Piece>, tol: f64, copies: bool) -> Vec<Chain> {
     let mut pieces: Vec<Option<Piece>> = pieces
         .into_iter()
         .filter(|p| !p.segs.is_empty())
@@ -135,6 +150,8 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
         };
         let mut segs = first.segs;
         let mut z = first.z;
+        // The pieces at the start and at the end of the chain.
+        let mut outer = [segs.clone(), segs.clone()];
         loop {
             let end = segs[segs.len() - 1].b;
             let start = segs[0].a;
@@ -147,7 +164,14 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
             } else {
                 f64::INFINITY
             };
-            let Some((k, reverse, at_end)) = nearest(&pieces, end, start, tol, close) else {
+            let Some((k, reverse, at_end)) =
+                nearest(&pieces, end, start, tol, close, &|k, at_end| {
+                    copies
+                        && pieces[k]
+                            .as_ref()
+                            .is_some_and(|p| same_way(&outer[usize::from(at_end)], &p.segs, tol))
+                })
+            else {
                 break;
             };
             let Some(p) = pieces[k].take() else {
@@ -158,6 +182,7 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
                 hi: z.hi.max(p.z.hi),
             };
             let mut s = if reverse { reversed(&p.segs) } else { p.segs };
+            outer[usize::from(at_end)].clone_from(&s);
             if at_end {
                 s[0].a = end;
                 segs.extend(s);
@@ -187,13 +212,15 @@ pub fn chain_pieces(pieces: Vec<Piece>, tol: f64) -> Vec<Chain> {
 /// whether it goes on at the chain's end. A piece goes on at the end from
 /// its start, at the start up to its end. Ends closer than [`SAME`] count
 /// as equally near, so that the first found wins as it did before nearest
-/// ends were sought.
+/// ends were sought. Pieces that are a `copy` of the one they would go on
+/// from are passed over.
 fn nearest(
     pieces: &[Option<Piece>],
     end: Point2,
     start: Point2,
     tol: f64,
     close: f64,
+    copy: &dyn Fn(usize, bool) -> bool,
 ) -> Option<(usize, bool, bool)> {
     let mut best: Option<(usize, bool, bool, f64)> = None;
     for (k, slot) in pieces.iter().enumerate() {
@@ -205,7 +232,11 @@ fn nearest(
             (pe.distance(start), false, false),
             (ps.distance(start), true, false),
         ] {
-            if d <= tol && d < close - SAME && best.is_none_or(|(.., bd)| d < bd - SAME) {
+            if d <= tol
+                && d < close - SAME
+                && best.is_none_or(|(.., bd)| d < bd - SAME)
+                && !copy(k, at_end)
+            {
                 best = Some((k, reverse, at_end, d));
             }
         }
@@ -231,6 +262,15 @@ impl Chain {
     pub fn ccw_loop(&self) -> Loop2 {
         let l = self.path.to_loop();
         if l.is_ccw() { l } else { l.reversed() }
+    }
+
+    /// Whether the chain is closed but not wider than `tol` on average, and
+    /// not just small.
+    fn is_flat(&self, tol: f64) -> bool {
+        let length = self.path.length();
+        self.path.closed
+            && length > 20.0 * tol
+            && 2.0 * self.path.to_loop().area().abs() <= tol * length
     }
 
     /// Whether two non-adjacent segments meet.
@@ -274,7 +314,24 @@ impl Chain {
 /// it is not clear which side of them is the shape. Loops that are apart, one
 /// inside the other, or touch are fine, and so are those that cross by less
 /// than `tol`: curves are followed within it.
+///
+/// So is a closed chain that only goes forth and back along itself, as lines
+/// that are there twice can: it has no inside.
 pub fn crossing(chains: &[Chain], tol: f64) -> Option<Diagnostic> {
+    let flat: Vec<Point3> = (chains.iter())
+        .filter(|c| c.is_flat(tol))
+        .map(Chain::stop)
+        .collect();
+    if !flat.is_empty() {
+        return Some(Diagnostic::error(
+            "cam.geometry.chain_self_intersects",
+            format!(
+                "a chain intersects itself: it only goes forth and back, so it has no inside, \
+                 about {}. Curves that are there twice can do this",
+                places(&flat)
+            ),
+        ));
+    }
     let loops: Vec<(&Chain, Region2)> = (chains.iter())
         .filter(|c| c.path.closed)
         .map(|c| {

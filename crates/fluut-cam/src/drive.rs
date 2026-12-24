@@ -4,7 +4,7 @@
 //! §4): curve selections, vertical wall faces and planar floor faces.
 
 use crate::blind::BlindFaces;
-use crate::chain::{Chain, Piece, chain_pieces, project_curve};
+use crate::chain::{Chain, Piece, chain_loops, project_curve};
 use crate::geometry::{
     BodyGeom, EdgeRef, SetupBody, SetupGeometry, edge_points, face_id, face_z_range,
 };
@@ -456,7 +456,7 @@ pub fn flat_region(
 fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, Point3> {
     let mut stops = None;
     for d in [join, join.max(tol)] {
-        let (closed, open): (Vec<Chain>, Vec<Chain>) = chain_pieces(pieces.clone(), d)
+        let (closed, open): (Vec<Chain>, Vec<Chain>) = chain_loops(pieces.clone(), d)
             .into_iter()
             .partition(|c| c.path.closed);
         match open.iter().find(|c| c.path.length() > d) {
