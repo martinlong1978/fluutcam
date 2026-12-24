@@ -1,10 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/grbl-inch)
-(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/mixin/inch@1.0,)
+(Layers: fluut/gcode@1.12, fluut/grbl@1.9, fluut/mixin/inch@1.0,)
 (test/grbl-inch@1.0)
 (Post hash:)
-(sha256:25e44441926a101b9ff81690bb743a6d629e336157549cbe1fd0899a5bf79377)
+(sha256:4acbeaa3d04adab0451c1e0b3bd655ffdc4b3b65359084b980287a8461fb647d)
 (Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G90 G94
@@ -46,7 +46,7 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T2: 5 mm drill)
-M0 (Set Z zero for T2: 5 mm drill)
+M0 (Set Z zero for T2 in G54: 5 mm drill)
 S2500 M3
 M8
 (Holes)
@@ -101,7 +101,7 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T1: 6 mm flat)
-M0 (Set Z zero for T1: 6 mm flat)
+M0 (Set Z zero for T1 in G54: 6 mm flat)
 S20000 M3
 (Finish)
 G53 G0 Z0

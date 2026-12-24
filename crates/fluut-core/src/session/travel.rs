@@ -403,7 +403,15 @@ impl Session {
         // `[ZH]`: the highest safe Z of the program (spec 05 §5.6), where a
         // post without `G53` retracts to and a probing cycle comes back to.
         let over_top = approaches.contains(&Some(Approach::Top));
-        let home = (plate.is_some() || (post.no_g53 && (parks || over_top))).then(|| {
+        // The retract before the program asks for Z zero in another work
+        // offset (#180).
+        let asks = matches!(
+            changer.style,
+            ToolChangeStyle::Pause | ToolChangeStyle::M6TouchOff
+        ) && used
+            .windows(2)
+            .any(|w| w[0].1.1.work_offset != w[1].1.1.work_offset);
+        let home = (plate.is_some() || (post.no_g53 && (parks || over_top || asks))).then(|| {
             used.iter()
                 .flat_map(|(si, (s, _))| {
                     let safe = s.toolpaths.iter().filter(cutting).filter_map(|t| {

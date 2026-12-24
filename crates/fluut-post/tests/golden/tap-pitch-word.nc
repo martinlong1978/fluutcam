@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/tap-pitch)
-(Layers: fluut/gcode@1.11, test/tap-pitch@1.0)
-(Post hash: sha256:1656b5f8554eb83f3ec9380c4a8477c28e8b7793267f231139746b24913759ce)
+(Layers: fluut/gcode@1.12, test/tap-pitch@1.0)
+(Post hash: sha256:a9ccc0a571f6c99321ee17b058d4afdef47ab3e5dab014f796410f59deb6c6f2)
 (Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94

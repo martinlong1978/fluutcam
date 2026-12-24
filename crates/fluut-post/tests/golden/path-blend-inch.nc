@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/blend-inch)
-(Layers: fluut/gcode@1.11, test/blend-inch@1.0)
-(Post hash: sha256:f3fd1c2e073661f2cb50a1fe2509745ffe6ade8e82bfa540870bf1d9ece69d9e)
+(Layers: fluut/gcode@1.12, test/blend-inch@1.0)
+(Post hash: sha256:3a2d433139c22fc4331e0512da156ad271f60b4865a4c86a73636282b09c5ca9)
 (Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94

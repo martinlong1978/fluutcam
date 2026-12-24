@@ -1,8 +1,8 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: fluut/reprap
-;Layers: fluut/gcode@1.11, fluut/reprap@1.0
-;Post hash: sha256:281cba0dbbf38f69f63d34dd254005a229283d25e11aee02e1029f9e4423fd08
+;Layers: fluut/gcode@1.12, fluut/reprap@1.1
+;Post hash: sha256:11d7c6e8bdd44636624d9e3bd0aea01a2a734b84c4fd386d100e38a7e036f286
 G21
 M453
 G17 G90 G94
@@ -41,7 +41,7 @@ M5
 G0 Z25
 M400
 M291 P"Change to T2: 5 mm drill" R"Tool change" S3
-M291 P"Jog T2 down to Z zero, then press OK: 5 mm drill" R"Set Z zero" S3 X1 Y1 Z1
+M291 P"Jog T2 down to Z zero of G54, then press OK: 5 mm drill" R"Set Z zero" S3 X1 Y1 Z1
 M400
 G10 L20 Z0
 G0 Z25
@@ -96,7 +96,7 @@ M5
 G0 Z25
 M400
 M291 P"Change to T1: 6 mm flat" R"Tool change" S3
-M291 P"Jog T1 down to Z zero, then press OK: 6 mm flat" R"Set Z zero" S3 X1 Y1 Z1
+M291 P"Jog T1 down to Z zero of G54, then press OK: 6 mm flat" R"Set Z zero" S3 X1 Y1 Z1
 M400
 G10 L20 Z0
 G0 Z25

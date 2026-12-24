@@ -1,10 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/masso-inch)
-(Layers: fluut/gcode@1.11, fluut/masso@1.0, fluut/mixin/inch@1.0,)
+(Layers: fluut/gcode@1.12, fluut/masso@1.0, fluut/mixin/inch@1.0,)
 (test/masso-inch@1.0)
 (Post hash:)
-(sha256:a642fb02a48cc5f8280060bfabc8642a590ac5b8524af73301a12a7bbff4c646)
+(sha256:779c7f9c9705dfc6ac065673059f244ee1e206f8187022baf68582ac8b98b29d)
 G20
 G17
 G40

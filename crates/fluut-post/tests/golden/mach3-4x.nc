@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/mach3-4x)
-(Layers: fluut/gcode@1.11, fluut/mach3@1.0, fluut/mixin/rotary-a@1.2, fluut/mach3-4x@1.0)
-(Post hash: sha256:d075ca779125790dc30959ac6d53d0bb399bd2255237b0595852a70a021cd97b)
+(Layers: fluut/gcode@1.12, fluut/mach3@1.0, fluut/mixin/rotary-a@1.2, fluut/mach3-4x@1.0)
+(Post hash: sha256:75b48b543a3130f051297330bdced11be53494a5f67ccd75f03f8b3feb4d1eb2)
 (Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94

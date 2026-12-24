@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/no-stop)
-(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/fluidnc@1.0, test/no-stop@1.0)
-(Post hash: sha256:4a78deda6ebd4d0e7e639a5d7efd85ba751b12e47c66383652fe324422b95775)
+(Layers: fluut/gcode@1.12, fluut/grbl@1.9, fluut/fluidnc@1.0, test/no-stop@1.0)
+(Post hash: sha256:97cc537ec483b5aa5ddb3d2606ad348c1a37b9e404fc7d2926ab7a0c45ef0f49)
 (Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G90 G94

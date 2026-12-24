@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/exact-stop)
-(Layers: fluut/gcode@1.11, test/exact-stop@1.0)
-(Post hash: sha256:b669632acef1d38df9475e5a2832d40693e08d4a5afadc52d276d2630cb90966)
+(Layers: fluut/gcode@1.12, test/exact-stop@1.0)
+(Post hash: sha256:8473635c10168626c7106d2d3a14e6f00af9a697f42e8333dde710989298e8f3)
 (Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G94

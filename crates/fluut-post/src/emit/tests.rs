@@ -1830,7 +1830,7 @@ fn a_pause_stops_the_spindle_retracts_parks_and_asks_for_the_tool() {
             "G91 G30 X0 Y0",
             "G90",
             "M0 (Change to T2: flat 2)",
-            "M0 (Set Z zero for T2: flat 2)",
+            "M0 (Set Z zero for T2 in G54: flat 2)",
             "S12000 M3",
         ]
     );
@@ -1865,7 +1865,7 @@ fn a_pause_without_a_re_probe_applies_the_stored_length() {
     let out = post(&j, &builtin("fluut/linuxcnc", "")).unwrap();
     let l = lines(&out);
     assert!(!l.iter().any(|x| x.starts_with("G43")), "{l:#?}");
-    assert!(l.contains(&"M0 (Set Z zero for T2: flat 2)"));
+    assert!(l.contains(&"M0 (Set Z zero for T2 in G54: flat 2)"));
 }
 
 #[test]
@@ -1877,7 +1877,7 @@ fn a_pause_always_re_probes_without_a_length_offset() {
     let none = "[tool_length]\nmethod = 'none'\n\
                 [tool_change]\nstyles = ['one_file_per_tool', 'pause']";
     let out = post(&j, &builtin("fluut/gcode", none)).unwrap();
-    assert!(lines(&out).contains(&"M0 (Set Z zero for T2: flat 2)"));
+    assert!(lines(&out).contains(&"M0 (Set Z zero for T2 in G54: flat 2)"));
 }
 
 #[test]
@@ -2062,7 +2062,10 @@ fn without_a_probing_cycle_the_touch_plate_re_probe_is_a_stop_with_a_warning() {
     j.machine.touch_plate = Some(plate());
     let out = post(&j, &builtin("fluut/gcode", "")).unwrap();
     let l = lines(&out);
-    assert!(l.contains(&"M0 (Set Z zero for T2: flat 2)"), "{l:#?}");
+    assert!(
+        l.contains(&"M0 (Set Z zero for T2 in G54: flat 2)"),
+        "{l:#?}"
+    );
     assert!(!l.iter().any(|x| x.contains("G38.2")), "{l:#?}");
     let w = other_warnings(&out);
     assert_eq!(w.len(), 1, "{w:?}");

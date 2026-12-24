@@ -1,10 +1,10 @@
 ;FluutCAM 0.2.0-beta.2
 ;Project: Reference suite
 ;Post: test/own
-;Layers: fluut/gcode@1.11, fluut/centroid@1.0, fluut/mixin/rotary-a@1.2,
+;Layers: fluut/gcode@1.12, fluut/centroid@1.0, fluut/mixin/rotary-a@1.2,
 ;fluut/centroid-4x@1.0, test/own@1.0
 ;Post hash:
-;sha256:6467b7fcfa3b938d46f23f3f12e8208ae27a18ac2655b965dfb620e5afe8c6aa
+;sha256:e62811e42e10d4408cbf011811109f93304600f911a6e4ee77c8a76432ae03ee
 G21
 G17 G40 G49 G80 G90 G94
 :Arc centres from the start: Parameter 2 bit 0 must be off

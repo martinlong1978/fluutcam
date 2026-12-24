@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/grblhal-inch)
-(Layers: fluut/gcode@1.11, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/inch@1.0, test/grblhal-inch@1.0)
-(Post hash: sha256:92b03b0510d7a86f5e782a0b867351b75df952db3529fe4dbc36377d844bae76)
+(Layers: fluut/gcode@1.12, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/inch@1.0, test/grblhal-inch@1.0)
+(Post hash: sha256:1050627a3ba843b81480a15358393d014ea9616f745ee8539b0d4af7f9e2e56b)
 (Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G90 G94

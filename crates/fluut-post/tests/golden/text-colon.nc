@@ -1,8 +1,8 @@
 :FluutCAM 0.2.0-beta.2
 :Project: Reference suite
 :Post: test/colon
-:Layers: fluut/gcode@1.11, test/colon@1.0
-:Post hash: sha256:f25b6fd712a38e884bad88c2ca7344d021b71f06c49240366f0f54fefe148ac5
+:Layers: fluut/gcode@1.12, test/colon@1.0
+:Post hash: sha256:d0f127e45497e9ba4ca8da4b89640455ac941b7588c5a6092f701fc46bc7ede3
 :Moves in machine coordinates: home the machine before you run this
 N10 G21
 N20 G17 G40 G49 G80 G90 G94

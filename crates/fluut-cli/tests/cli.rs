@@ -2120,7 +2120,7 @@ fn a_pause_parks_stops_and_asks_for_a_re_probe() {
     assert_eq!(l[i + 2], "G90");
     assert!(l[i + 3].starts_with("M0 (Change to T2: "), "{}", l[i + 3]);
     assert!(
-        l[i + 4].starts_with("M0 (Set Z zero for T2: "),
+        l[i + 4].starts_with("M0 (Set Z zero for T2 in G54: "),
         "{}",
         l[i + 4]
     );

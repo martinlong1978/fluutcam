@@ -419,7 +419,12 @@ fn every_file_sets_its_modes() {
         "fluut/pathpilot",
         "fluut/planetcnc",
     ] {
-        let out = run(base, "", styled(Style::OneFilePerTool), &[]);
+        // Its rotary Setups have work offsets of their own (#180).
+        let want: &[WarningKind] = match base {
+            "fluut/linuxcnc-4x" => &[WarningKind::ZeroInEachOffset],
+            _ => &[],
+        };
+        let out = run(base, "", styled(Style::OneFilePerTool), want);
         for f in &out.files {
             assert!(
                 f.contains("\nG17 G40 G49 G80 G90 G91.1 G94 G97\n"),

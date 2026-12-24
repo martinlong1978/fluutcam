@@ -202,7 +202,7 @@ fn reprap_pause() {
         lines_from(t, "M291 P\"Change", 5),
         [
             "M291 P\"Change to T2: 5 mm drill\" R\"Tool change\" S3",
-            "M291 P\"Jog T2 down to Z zero, then press OK: 5 mm drill\" R\"Set Z zero\" S3 X1 Y1 Z1",
+            "M291 P\"Jog T2 down to Z zero of G54, then press OK: 5 mm drill\" R\"Set Z zero\" S3 X1 Y1 Z1",
             "M400",
             "G10 L20 Z0",
             "G0 Z25",

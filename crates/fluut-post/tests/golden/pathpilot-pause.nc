@@ -1,8 +1,8 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: fluut/pathpilot)
-(Layers: fluut/gcode@1.11, fluut/linuxcnc@1.7, fluut/pathpilot@1.1)
-(Post hash: sha256:7f2c92cc6cc69c62428049eb1ae59e00ba8ef8254e808d6e378e2a952b102804)
+(Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7, fluut/pathpilot@1.1)
+(Post hash: sha256:9978729ba2493ec902bdc46da1127ddac03514aeec91ae1dcea43d247a2674a8)
 (Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G40 G49 G80 G90 G91.1 G94 G97
@@ -53,7 +53,7 @@ M5
 G53 G0 Z0
 G53 G0 X0 Y0
 M0 (Change to T2: 5 mm drill)
-M0 (Set Z zero for T2: 5 mm drill)
+M0 (Set Z zero for T2 in G54: 5 mm drill)
 S2500 M3
 M8
 (Holes)
@@ -86,7 +86,7 @@ M5
 G53 G0 Z0
 G53 G0 X0 Y0
 M0 (Change to T1: 6 mm flat)
-M0 (Set Z zero for T1: 6 mm flat)
+M0 (Set Z zero for T1 in G54: 6 mm flat)
 S20000 M3
 M7
 (Finish)

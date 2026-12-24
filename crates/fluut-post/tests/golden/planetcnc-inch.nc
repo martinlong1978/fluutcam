@@ -1,10 +1,10 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/planetcnc-inch)
-(Layers: fluut/gcode@1.11, fluut/planetcnc@1.0, fluut/mixin/inch@1.0,)
+(Layers: fluut/gcode@1.12, fluut/planetcnc@1.0, fluut/mixin/inch@1.0,)
 (test/planetcnc-inch@1.0)
 (Post hash:)
-(sha256:c5310e5a8b0994225401a3f00ac6dfcd5e594f769ac1ac5c81960a488e1ec0b9)
+(sha256:128692e375e127509cd9a13f17c04c219002986a383382f526f9d3de8916b567)
 (Moves in machine coordinates: home the machine before you run this)
 G20
 G17 G40 G49 G80 G90 G91.1 G94 G97

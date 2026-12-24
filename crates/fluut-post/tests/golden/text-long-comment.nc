@@ -1,12 +1,12 @@
 (FluutCAM 0.2.0-beta.2)
 (Project: Reference suite)
 (Post: test/line-32)
-(Layers: fluut/gcode@1.11,)
+(Layers: fluut/gcode@1.12,)
 (test/line-32@1.0)
 (Post hash:)
-(sha256:c7d09d027db0a5e41421b74)
-(8f0d24968845589c5c230cb7fd3566)
-(6be1095a230)
+(sha256:2ed03617c5065bfd227cb8a)
+(1528567996682cc6c489b1984d2a38)
+(c70f299d0c5)
 (Moves in machine coordinates:)
 (home the machine before you)
 (run this)
@@ -59,7 +59,7 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T2: 5 mm drill)
-M0 (Set Z zero for T2: 5 mm dri)
+M0 (Set Z zero for T2 in G54: 5)
 S2500 M3
 M8
 (Holes)
@@ -93,7 +93,7 @@ G53 G0 Z0
 G91 G30 X0 Y0
 G90
 M0 (Change to T1: 6 mm flat)
-M0 (Set Z zero for T1: 6 mm fla)
+M0 (Set Z zero for T1 in G54: 6)
 S20000 M3
 M7
 (Finish)
