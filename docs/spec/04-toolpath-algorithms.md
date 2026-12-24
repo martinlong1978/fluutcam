@@ -552,6 +552,12 @@ cutting part may touch the model; every other part is check geometry.
 4. Trimmed zones are reported: a warning on the toolpath, viewport markers, and the minimum tool
    stick-out that would avoid the collision.
 
+**Between two positions (#201).** A piece of a move counts as clear only where the parts, made wider
+and lower by all that a point of the tool or the model can move on that piece (the way across and
+down, and the turn of A times the largest radius that the model has near the tool), are clear.
+Otherwise it is halved, until a contact between its ends can be no deeper than 0.02 mm, or 0.05 mm
+with the stock in a rotary Setup. This holds for cuts, links and rapids, and for every part.
+
 A drilling cycle is checked at its depth. Where the holder or a wide shank meets something there,
 the whole hole is left out; it is never drilled to a lesser depth (#200). The cutter above its
 flutes does not count in a cycle: `cam.drill.depth.flute` names that.

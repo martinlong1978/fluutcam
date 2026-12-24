@@ -409,7 +409,14 @@ the Setup's bodies. Where the model is more than 0.05 mm above
 the tip straight above it (a 2-D toolpath cutting a feature the model does not have) the model is
 not the material, and that place is not checked. Instead of D08's samples the moves are halved
 while a bound (`SurfaceQuery::bound_within`, the highest primitive box within the radius) does not
-clear them, down to half the smallest part radius; changes are bisected to 1 µm. In a rotary
+clear them; changes are bisected to 1 µm. From half the smallest part radius down, a piece that the
+bound does not clear is also tried with wider and lower parts at its ends (`World::covered`, #201).
+They are wider by all that a point of the model or the tool can move on the piece: `√(r² + (d/2)²)`
+for the way `d` across, plus the turn times the largest radius of the model near the parts. If they
+are clear, so is every place between. If not, the piece is halved, unless both ends collide, until
+its ends see every contact deeper than 0.02 mm (`World::fine`): in a rotary Setup that is one step
+of the grid below. So the pieces are short only where the clearance is small. Links and rapid moves
+are searched in the same way. In a rotary
 Setup the bodies are turned by A on a lazily built grid of A whose step moves the model by at most
 0.05 mm at its largest radius; the parts are widened and lowered by that much. A move's bound
 before the drops is the first bound of the bridges (`collision/radii.rs`, #97): the model's true
@@ -423,7 +430,7 @@ and of a `from_previous` parent, planar or, in a rotary Setup, cylindrical), els
 top map (D08 §7). A part meets the stock where the stock top within its radius is above its
 bottom: `TopMap::top_near` and `top_along` with the layers' `layers_top_near` and
 `layers_top_along` in a planar Setup, `TopMap::machine_top` (the radii turned by the position's
-A) and `radius_near` in a rotary one; no pin filter applies. Since #47 the stock trims like the
+A), `radius_near` and, for short pieces, `top_in_band` in a rotary one; no pin filter applies. Since #47 the stock trims like the
 model (`TRIM_STOCK`): after the model check, the stock is checked in order, a piece of at most
 20 mm of cutting at a time, against a working copy of the map into which the kept moves of the
 earlier pieces have been carved (D08 §4.4).
