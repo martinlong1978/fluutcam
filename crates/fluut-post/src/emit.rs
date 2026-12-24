@@ -742,7 +742,16 @@ impl<'a> Emitter<'a> {
             self.needs_axis(setup)?;
             // The tool rises before the work offset changes: the height may
             // be one of the Setup before.
-            self.approach = setup.approach;
+            // Between two offsets it goes up, across and down always (#195):
+            // how far apart their zeros are is not known, nor what is between.
+            let from = si.checked_sub(1).map(|p| &self.job.setups[p]);
+            let other_offset =
+                self.moved && from.is_some_and(|f| f.work_offset != setup.work_offset);
+            self.approach = if other_offset {
+                Some(Approach::Top)
+            } else {
+                setup.approach
+            };
             // Before the tool goes on in an offset where it has no Z zero
             // too (#180): no height is known there.
             let no_zero = self.no_zero_in(setup);
@@ -753,7 +762,13 @@ impl<'a> Emitter<'a> {
             // offset again (#194).
             let no_height =
                 no_zero || (setup.new_zero && self.moved && self.place != Standing::Unknown);
-            let retracts = self.moved && (setup.approach == Some(Approach::Top) || no_height);
+            // In a Setup of stops only the tool has stayed up, and Z in its
+            // offset is not known: up may be down there.
+            let still_up = self.place == Standing::Up
+                && !self.reaches_top()
+                && from.is_some_and(|f| !f.toolpaths.iter().any(moves));
+            let retracts =
+                self.moved && !still_up && (self.approach == Some(Approach::Top) || no_height);
             let at_top = retracts && self.safe_retract(Retract::Setup);
             self.no_height = no_zero;
             self.block("setup_start");
@@ -1695,6 +1710,8 @@ impl<'a> Emitter<'a> {
         let turn = s.turn_z.filter(|_| s.kind != SetupKind::ThreeAxis);
         let over = match self.approach {
             Some(Approach::Over(z)) => Some(z),
+            // Never down before the turn.
+            Some(Approach::Top) if turn.is_some() => Some(self.highest_safe_z()),
             _ => None,
         };
         let mut z = turn.into_iter().chain(over).reduce(f64::max);
