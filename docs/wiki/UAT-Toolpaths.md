@@ -946,3 +946,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   6. In a copy of the `block` project, set the compensation of "Cut out" to `control`, its tabs to **off**, its ramp to **plunge** and its leads to **arc** with a radius and a length of 4 mm. Calculate all toolpaths and simulate the Setup.
 - **Expected:** Step 1 gives the error `cam.contour_2d.compensation.fit` and no path; the message gives a place in the neck. Step 3 gives the same error with places at the corners. Steps 2 and 4 give a path, with the warning `cam.contour_2d.compensation.radius`, which names the radius 3 mm. Step 5 gives a path that stays out of the neck, without either message. In step 6 the simulation has the warning `sim.control` on "Cut out", which says that a gouge along the path is expected.
 - [ ] Pass
+
+### UAT-TP-110 A small tool after a contour with compensation in the control
+
+- **Preconditions:** A drawing with a rectangle of 40 × 30 mm. A project with it, a block as stock that is 30 mm larger on all sides, and one Setup with the post `fluut/linuxcnc`. A 1 mm flat tool with a flute length of 8 mm, a shank of 3 mm and an overall length of 40 mm.
+- **Steps:**
+  1. Add a **2D contour** toolpath round the outside of the rectangle with the 6 mm flat tool, 6 mm deep, with the compensation `control` and both leads **arc** with a radius and a length of 3.01 mm.
+  2. Add a **Trace** toolpath after it with the 1 mm tool and pick the same rectangle. Set **Side offset** to -1.2 mm, the top height to `stock_top` with the offset -5 and the bottom height to `stock_top` with the offset -6. Calculate both and look at the rapid moves from the side.
+  3. Set the **Side offset** to 3 mm. Calculate.
+- **Expected:** In step 2 the rapid move down to the start of the Trace stops above the stock top, since the rectangle still stands there. In step 3 it goes below the stock top, into the slot that the contour cut.
+- [ ] Pass
