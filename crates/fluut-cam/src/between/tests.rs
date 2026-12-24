@@ -84,10 +84,10 @@ fn a_thinned_curve_is_within_the_limit() {
         let p = thin(&k, off);
         assert!(p.len() < k.len());
         for w in p.windows(2) {
-            for i in w[0].a as usize..=w[1].a as usize {
-                let t = (i as f64 - w[0].a) / (w[1].a - w[0].a);
+            for k in &k[w[0].a as usize..=w[1].a as usize] {
+                let t = (k.at.a - w[0].a) / (w[1].a - w[0].a);
                 let r = w[0].r + t * (w[1].r - w[0].r);
-                assert!((r - rs[i]).abs() <= off + 1e-12, "{f} {i}");
+                assert!((r - k.at.r).abs() <= off + 1e-12, "{f} {}", k.at.a);
             }
         }
     }
