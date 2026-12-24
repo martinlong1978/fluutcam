@@ -44,6 +44,8 @@ fn tools() -> Vec<Tool> {
          [[tool]]\nid = \"f6-long\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 30\n{holder}{preset}\
          [[tool]]\nid = \"f6-9\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 9\n{holder}{preset}\
          [[tool]]\nid = \"f6-20\"\nshape = \"flat\"\ndiameter = 6\noverall_length = 20\n{holder}{preset}\
+         [[tool]]\nid = \"wide-holder\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 5.5\n\
+         holder = {{ diameter = 56, length = 40 }}\n{preset}\
          [[tool]]\nid = \"over-model\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 35\n{holder}{preset}\
          [[tool]]\nid = \"over-stock\"\nshape = \"ball\"\ndiameter = 6\noverall_length = 40\n{holder}{preset}"
     );
@@ -274,8 +276,15 @@ fn along_x(g: SetupGeometry) -> SetupGeometry {
 /// `rotary_along_x` on the shaft in a Setup with cylinder stock of
 /// `stock` radius (none at 0).
 fn rotary(tool_id: &str, stock: f64) -> Generated {
+    rotary_of(
+        tp("rotary_along_x", tool_id, "[passes]\nstepover_deg = 5\n"),
+        tool_id,
+        stock,
+    )
+}
+
+fn rotary_of(t: Toolpath, tool_id: &str, stock: f64) -> Generated {
     let g = shaft();
-    let t = tp("rotary_along_x", tool_id, "[passes]\nstepover_deg = 5\n");
     let tl = tool(tool_id);
     let input = StrategyInput {
         setup_kind: SetupKind::Rotary,
@@ -349,6 +358,40 @@ fn rotary_holder_over_the_square_is_trimmed() {
     let segs: Vec<&Segment> = r.result.segments().collect();
     let top = plain.result.stats().bounds.max.z();
     assert_eq!(segs.last().unwrap().end().unwrap().xyz.z(), top);
+}
+
+/// #201: the square's flats are up at 0°, 90°, 180° and 270°, where the
+/// holder is 3.5 mm over them. Its corners come 0.64 mm higher than the
+/// holder's underside between those angles, all round every ring.
+#[test]
+fn a_ring_is_checked_at_the_corners_of_the_square_beside_it() {
+    let ring = |id: &str| {
+        let groups = "[geometry]\nx_start = { ref = \"model_left\", offset = 59 }\n\
+                      [passes]\nstepover_x = 4\n";
+        rotary_of(tp("rotary_around_a", id, groups), id, 0.0)
+    };
+    let (r, plain) = (ring("wide-holder"), ring("plain"));
+    let w = trimmed(&r);
+    assert_eq!(w.len(), 1, "{:?}", r.diagnostics);
+    assert!(
+        w[0].starts_with("the holder would touch the model"),
+        "{}",
+        w[0]
+    );
+    // A corner is over the underside (radius 13.5) up to 17.3° from the top,
+    // so about 35° of every 90° are left out.
+    let left = cut_length(&r) / cut_length(&plain);
+    assert!((0.5..0.7).contains(&left), "{left}");
+    for s in cuts(&r) {
+        let (a, b) = (s.start().unwrap(), s.end().unwrap());
+        for i in 0..=20 {
+            let t = f64::from(i) / 20.0;
+            let turn = a.a.unwrap() + (b.a.unwrap() - a.a.unwrap()) * t;
+            let off = ((turn.rem_euclid(90.0) - 45.0).abs()).to_radians();
+            let high = 200f64.sqrt() * libm::cos(off);
+            assert!(high <= a.xyz.z().min(b.xyz.z()) + 5.5 + 0.02, "{turn}");
+        }
+    }
 }
 
 // ── Progress and cancel ────────────────────────────────────────────────

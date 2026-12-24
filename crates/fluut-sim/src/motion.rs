@@ -6,6 +6,7 @@
 //! `p_W = R_x(A)·p_S` (spec 03 §3.9.3), so a tool at machine position
 //! `xyz, A` has its tip at `R_x(−A)·xyz` and its axis along `R_x(−A)·Z`.
 
+use crate::run::{Assembly, probes};
 use crate::stock::Stock;
 use crate::sweep::Sweep;
 use crate::tool::{Pose, Tool};
@@ -17,6 +18,9 @@ use glam::DVec3;
 #[derive(Copy, Clone, Debug)]
 pub struct Chorder {
     pub tool: Tool,
+    /// The whole tool, whose shank and holder can meet the stock where the
+    /// cutter is beside it (#203).
+    pub whole: Assembly,
     pub stock: Stock,
     /// Rotary Setup: A angles turn the part.
     pub rotary: bool,
@@ -43,6 +47,7 @@ impl Chorder {
         };
         Chorder {
             tool,
+            whole: Assembly::bare(tool),
             stock,
             rotary,
             tol: res / 4.0,
@@ -51,8 +56,8 @@ impl Chorder {
         }
     }
 
-    /// All chords of `segments`, in order. Chords that cannot touch the stock
-    /// are dropped.
+    /// All chords of `segments`, in order. Chords on which neither the cutter
+    /// nor the shank nor the holder can touch the stock are dropped.
     pub fn chords(&self, segments: &[Segment]) -> Vec<Sweep> {
         let mut out = Vec::new();
         for s in segments {
@@ -134,7 +139,13 @@ impl Chorder {
 
     fn touches_stock(&self, s: &Sweep) -> bool {
         let b = self.stock.bbox();
-        s.min.cmple(b.max.0).all() && s.max.cmpge(b.min.0).all()
+        let near = |s: &Sweep| s.min.cmple(b.max.0).all() && s.max.cmpge(b.min.0).all();
+        if near(s) {
+            return true;
+        }
+        let mut parts = Vec::new();
+        probes(&self.whole, s, &mut parts);
+        parts.iter().any(|(_, p)| near(p))
     }
 }
 
