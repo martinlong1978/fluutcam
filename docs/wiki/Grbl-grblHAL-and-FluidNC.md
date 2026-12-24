@@ -33,7 +33,9 @@ A toolpath that bores stops the spindle in a controller's `G86`; written as move
 
 Path control (`G61`, `G64`) is left out of all of them: set the corner behaviour in the controller.
 
-**A tool's length.** None of these posts writes a tool length offset. With a file per tool or a pause, you set Z zero for each tool (a pause asks for it, or probes your [touch plate](Machines-and-Posts#the-machines-window) with `G38.2`). A pause moves to the top of the Z travel (`G53 G0 Z0`) and to the position stored with `G30.1` (`G91 G30 X0 Y0`): store that position in the controller first.
+**A tool's length.** None of these posts writes a tool length offset. With a file per tool or a pause, you set Z zero for each tool (a pause asks for it, or probes your [touch plate](Machines-and-Posts#the-machines-window) with `G38.2`). On a machine that is homed, a pause moves to the top of the Z travel (`G53 G0 Z0`) and to the position stored with `G30.1` (`G91 G30 X0 Y0`): store that position in the controller first.
+
+**Homing.** Many small Grbl routers have no limit switches and are never homed. Grbl then counts machine coordinates from where the spindle stood when you switched it on or reset it, so `G53 G0 Z0` can go down into the work. Leave **Homed before each program** off in the [Machines window](Machines-and-Posts#homed-or-not) for such a machine: the programs then have no `G53`, `G28` or `G30`, and the tool goes up above the work in work coordinates. A touch plate is then a stop that asks you to set Z zero. Turn the setting on only if homing is set up (`$22=1`) and you run `$H` each time you switch the machine on.
 
 ## Tool change with M6 (grblHAL and FluidNC)
 

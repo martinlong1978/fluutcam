@@ -957,13 +957,13 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 ### UAT-SET-96 From one 3-axis Setup to the next over a clamp
 
-- **Preconditions:** A copy of `holes`, closed in FluutCAM. In its project file, take the toolpath `t2` ("Drill 5 mm") out of the Setup and put it in a second Setup after it: `[[setup]]`, `id = "s2"`, `name = "Second"`, `based_on = "s1"`, then the toolpath. Add `fixtures = [{ kind = "clamp", min = [35, 10, -5], max = [45, 18, 30] }]` under the `kind` line of the first Setup, and `fixtures = []` under `based_on` in the second.
+- **Preconditions:** A copy of `holes`, closed in FluutCAM. In its project file, take the toolpath `t2` ("Drill 5 mm") out of the Setup and put it in a second Setup after it: `[[setup]]`, `id = "s2"`, `name = "Second"`, `based_on = "s1"`, then the toolpath. Add `fixtures = [{ kind = "clamp", min = [35, 10, -5], max = [45, 18, 30] }]` under the `kind` line of the first Setup, and `fixtures = []` under `based_on` in the second. In the machine file, write `homed = true` above the first table.
 - **Steps:**
   1. Open it, calculate all, and read the warnings of "Drill 5 mm".
   2. Post both Setups, and read the program from the end of "Bore 22 mm" to the first hole of "Drill 5 mm".
   3. Set `work_offset = "G55"` in the second Setup, and do step 2 again.
   4. Take the clamp out, and do step 2 again.
-- **Expected:** Step 1: a warning that the fixtures change and the program does not stop, "only in Setup `s1`: clamp" (`setup.fixtures.change`). Step 2: the tool is at Z 31 or more before the tool change. After it the first `G0` goes to that same height, the next one to X15 Y15 at that height, and then one straight down. Step 3: `G53 G0 Z0` comes before `G55` and again after the tool change; then `G0 X15 Y15` without a Z, then a `G0 Z`. Step 4: one `G0 X15 Y15 Z10` and no `G53`.
+- **Expected:** Step 1: a warning that the fixtures change and the program does not stop, "only in Setup `s1`: clamp" (`setup.fixtures.change`). Step 2: the tool is at Z 31 or more before the tool change. After it come `G53 G0 Z0`, `G0 X15 Y15` without a Z, and then one straight down. Step 3: `G53 G0 Z0` comes before `G55` and again after the tool change; then `G0 X15 Y15` without a Z, then a `G0 Z`. Step 4: `G53 G0 Z0` only after the tool change, then `G0 X15 Y15` and `G0 Z10`.
 - [ ] Pass
 
 ### UAT-SET-100 A program deeper than the Z travel is not posted

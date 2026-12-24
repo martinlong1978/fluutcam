@@ -326,7 +326,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-26 One file with pauses
 
-- **Preconditions:** The work folder of UAT-PST-25, with `style = "pause"` in the machine file.
+- **Preconditions:** The work folder of UAT-PST-25, with `style = "pause"` and `homed = true` above the first table of the machine file.
 - **Steps:**
   1. Run `fluut post holes.fluut --post fluut/grbl -o out.gcode` and find the tool change.
   2. Add `reprobe_z = false` under `style` and run `fluut post holes.fluut --post fluut/linuxcnc -o out.ngc`.
@@ -347,7 +347,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-28 Park and machine moves in a post
 
-- **Preconditions:** The work folder of UAT-PST-25 with `style = "pause"`. Make a folder `posts` with `mine.post.toml`:
+- **Preconditions:** The work folder of UAT-PST-25 with `style = "pause"` and `homed = true` above the first table of the machine file. Make a folder `posts` with `mine.post.toml`:
 
   ```toml
   format  = "fluut.post/1"
@@ -369,7 +369,7 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
 
 ### UAT-PST-29 A touch plate re-probe
 
-- **Preconditions:** The work folder of UAT-PST-25. In the machine file, set the `[tool_changer]` table to `style = "pause"` and `z_probe = "touch_plate"`, and add:
+- **Preconditions:** The work folder of UAT-PST-25. In the machine file, write `homed = true` above the first table, set the `[tool_changer]` table to `style = "pause"` and `z_probe = "touch_plate"`, and add:
 
   ```toml
   [touch_plate]
@@ -383,12 +383,12 @@ Tests of writing G-code from the window. Part of the [user acceptance tests](UAT
   2. Post with `fluut/grbl -o out.gcode`.
   3. Post with `fluut/gcode -o out.nc`.
   4. Remove the `[touch_plate]` table and post with `fluut/linuxcnc`.
-- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same five lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
+- **Expected:** Step 1: after `M0 (Change to T2: 5 mm drill)`: `G53 G0 Z0`, `G0 X-20 Y-20`, `G91 G38.2 Z-50 F60`, `G90`, `G10 L20 P0 Z12.7` and `G0 Z10`, then the spindle starts; no `Set Z zero` stop and no `G43` line. Step 2: the same six lines. Step 3: the stop `M0 (Set Z zero for T2: 5 mm drill)` instead of the cycle, and the warning `touch plate re-probes written as stops: 1 re-probe in 1 toolpath`. Step 4: the command fails and writes nothing: the error `project.machine.unknown` says the project's machine `shop/router@1` cannot be loaded, since `z_probe = "touch_plate"` needs a `[touch_plate]` table.
 - [ ] Pass
 
 ### UAT-PST-30 Park at program end
 
-- **Preconditions:** The work folder of UAT-PST-25, with `style = "m6_tool_table"` in the machine file, and the `posts` folder of UAT-PST-28.
+- **Preconditions:** The work folder of UAT-PST-25, with `style = "m6_tool_table"` and `homed = true` above the first table of the machine file, and the `posts` folder of UAT-PST-28.
 - **Steps:**
   1. Post with `fluut/linuxcnc` and look at the end of the program.
   2. Add a `[park]` table with `at_end = true` to the machine file and post again.
@@ -1200,7 +1200,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 
 ### UAT-PST-85 A program for Tormach PathPilot
 
-- **Preconditions:** A copy of `holes` in a work folder.
+- **Preconditions:** A copy of `holes` in a work folder, with `homed = true` above the first table of the machine file.
 - **Steps:**
   1. Run `fluut post holes.fluut --post fluut/pathpilot -o out.nc` and open `out.nc`.
   2. In the window, open the project and the Machines window at `shop/router`. Choose `fluut/pathpilot@1` in **Default post** and look at **Post options**.
@@ -1442,4 +1442,25 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. Click **Post**. Then run `fluut post` on the project.
   4. Give the drill the number 2 again and post.
 - **Expected:** Step 2: both toolpaths have the warning `cam.tool.number_shared` at once, which names both tools, the number and a toolpath of each. Step 3: no program is written, and the same text is the error, in the window and on the command line. Step 4: the warnings are gone and the program is written, with a tool change (or a new file) before the drilling.
+- [ ] Pass
+
+### UAT-PST-112 The first move goes up, then across
+
+- **Preconditions:** A copy of `holes` in a work folder. In its machine file, set `style = "one_file_per_tool"` under `[tool_changer]`.
+- **Steps:**
+  1. Post with `fluut/linuxcnc` and read the first three `G0` lines of both files.
+  2. Write `homed = true` above the first table of the machine file and post again.
+  3. Set `style = "m6_tool_table"`, then `"pause"`, and post each. Read the lines after each tool change.
+  4. Add a **Manual NC** toolpath of the kind **Stop** between two toolpaths of the same tool, calculate and post. Read the lines after the stop.
+  5. On a machine or in its simulator, with no tool in the spindle and a clamp on the table: put the spindle low, beside the clamp, and start the program of step 1 in the air (Z zero set 50 mm too high).
+- **Expected:** Step 1: `G0 Z…` alone, then `G0 X… Y…` without a Z, in both files. No `G0` line at the start has X and Z together. Step 2: `G53 G0 Z0`, `G0 X… Y…`, `G0 Z…`. Steps 3 and 4: the same three lines after each change and after the stop. Step 5: the spindle goes straight up before it goes across.
+- [ ] Pass
+
+### UAT-PST-113 Codes that need a homed machine
+
+- **Preconditions:** A copy of `holes` in a work folder, whose machine file has no `homed` line.
+- **Steps:**
+  1. Add a manual NC item **Pass through** with the text `G53 G0 Z0`, calculate, and post in the window and with `fluut post`.
+  2. Turn on **Homed before each program** for the machine and post again.
+- **Expected:** Step 1: no program is written. The error names the line and says that `G53` moves in machine coordinates and the machine is not homed. Step 2: the program is written, with the warning "home the machine before you run this program" and `(Moves in machine coordinates: home the machine before you run this)` under the first comments.
 - [ ] Pass

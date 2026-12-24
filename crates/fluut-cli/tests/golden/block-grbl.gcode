@@ -4,6 +4,7 @@
 (Layers: fluut/gcode@1.11, fluut/grbl@1.9)
 (Post hash:)
 (sha256:568a3cd8a2a3d3efcd4a4b90f05ee3ce6999cdfacdc1a577f250109f7448ef85)
+(Moves in machine coordinates: home the machine before you run this)
 G21
 G17 G90 G94
 (Top)
@@ -12,7 +13,9 @@ G54
 S18000 M3
 M8
 (Pocket)
-G0 X61.091 Y26.6 Z10
+G53 G0 Z0
+G0 X61.091 Y26.6
+G0 Z10
 G0 Z2
 G1 Z0 F600
 G17 G3 X61.091 Y26.6 Z-0.79 I0 J2.5 F2000

@@ -19,7 +19,7 @@ The posts for Masso G3 and Centroid CNC12: what each one writes, and what you mu
 | **What `M6` does** | the tool changer settings: manual or automatic, and **Auto Tool Zero** | **Parameter 6**: 0 asks you to insert the tool, 1 runs an automatic tool changer. A macro `mfunc6.mac` replaces both |
 | **Tool lengths** | the tool table (**F4**), or Auto Tool Zero | the tool offset library, each length under the number of its tool |
 | **Rotary axis** | **Angular Axis** on, and travel limits that hold every angle of the program | the axis set as rotary: **Parameter 94, bit 0** for the fourth axis |
-| **Homing** | needed where the program parks (`G53`) | the same |
+| **Homing** | needed for a program with `G53`; with [Homed before each program](Machines-and-Posts#homed-or-not) off, there is none | the same |
 
 The program names the arc centres and the rotary settings in comments at its top.
 

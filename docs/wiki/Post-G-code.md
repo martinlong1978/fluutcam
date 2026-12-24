@@ -121,7 +121,7 @@ A program with several Setups does not stop between them, unless a Setup ends or
 The tool goes on to the next Setup like this:
 
 - **Fixtures in the way.** When a fixture of the two Setups is as high as the straight way, or higher, the tool first rises straight up, higher than all the fixtures of both by the **Safety distance**. Then it changes the tool or turns the part if the Setup needs it, goes across at that height, and only then comes straight down. After a tool change or a stop it goes straight to that height first, since you may have moved it. This is the same from a 3-axis Setup to a 3-axis Setup and with a rotary axis.
-- **Another work offset.** The heights of one work offset say nothing in another. If one of the two Setups has fixtures, the tool goes to the top of the machine's Z travel (`G53 G0 Z0`, or the top that the machine definition gives) before the new offset, goes across there, and comes down. A post with no `G53` goes to the highest safe Z of the program instead, and you get a warning.
+- **Another work offset.** The heights of one work offset say nothing in another. If one of the two Setups has fixtures, the tool goes to the top of the machine's Z travel (`G53 G0 Z0`, or the top that the machine definition gives) before the new offset, goes across there, and comes down. A post with no `G53`, and a machine that is not [homed](Machines-and-Posts#homed-or-not), go to the highest safe Z of the program instead, and you get a warning.
 - **Low fixtures or none.** The program goes straight to the next start point.
 
 **To change fixtures by hand** between two Setups, add a Manual NC toolpath of the kind **Stop** at the end of the first or at the start of the second. Without a stop you get the warning `setup.fixtures.change` when the clamps or vises are not the same, because the program leaves no time for it. The tool then goes over the fixtures of both. At a stop at the start of the second Setup the tool is already up, and the part has turned if the Setup turns it.
@@ -130,24 +130,37 @@ The tool goes on to the next Setup like this:
 
 **The post stops** when the part would turn into a fixture that stands on the table (`setup.fixtures.turn`). The message says which stop to add. Or make a program for each Setup.
 
-The way to the first Setup of a program starts wherever the tool is. Move the tool above the fixtures before you start.
+## The first move after a start, a tool change or a stop
+
+Nobody knows where the tool is when a program starts, after a tool change, and after a stop. It may stand on the stock, right beside a clamp. So the tool always goes up first, along Z alone, then across to the start of the toolpath, and then straight down:
+
+```
+G53 G0 Z0          G0 Z25
+G0 X0 Y0           G0 X0 Y0
+G0 Z25
+```
+
+- **On a machine that is [homed](Machines-and-Posts#homed-or-not)** (left) it goes to the top of the Z travel. A post with no `G53` is written as on the right.
+- **On a machine that is not homed** (right) it goes to the height at which the toolpath starts, or higher if the way over the fixtures or a turn of the part needs it. That height is above the stock and above every fixture of the Setup. If the tool stands higher already, it comes straight down to that height first. So do not start a program, or go on after a stop, with the tool above something that FluutCAM does not know, such as a tool tray.
+
+A rotary axis turns the part only when the tool is up. The height is right only when the Z zero is right: set it for the tool in the spindle before you start.
 
 ## Tool changes and the post you choose
 
 How a program changes tools is a setting of your machine: **Tool change** in the [Machines window](Machines-and-Posts#the-machines-window). A machine that does not set it makes one file per tool.
 
 - **One file per tool** writes a file for each tool. Each file starts with comments that name its tool and the tool before it, then the header, the Setup's work offset and the toolpaths of that tool, and ends with `M30`. Fit the tool and zero Z before you run each file.
-- **One file with pauses** writes one file that stops at each change: the spindle stops, the tool rises (`G53 G0 Z0`), the machine parks (`G91 G30 X0 Y0`, then `G90`), and `M0 (Change to T2: 5 mm drill)` waits for you. Then `M0 (Set Z zero for T2: 5 mm drill)` waits while you set Z zero for the new tool, unless you turned the re-probe off. With a touch plate, the program probes it instead: `G38.2` down to the plate, `G10 L20 P0` with the plate's thickness, then up. The first tool gets only a comment, `(Tool T1: 6 mm flat)`: fit it and zero Z before you start.
+- **One file with pauses** writes one file that stops at each change: the spindle stops, the tool rises (`G53 G0 Z0`), the machine parks (`G91 G30 X0 Y0`, then `G90`; both only on a [homed](Machines-and-Posts#homed-or-not) machine), and `M0 (Change to T2: 5 mm drill)` waits for you. Then `M0 (Set Z zero for T2: 5 mm drill)` waits while you set Z zero for the new tool, unless you turned the re-probe off. With a touch plate, the program of a homed machine probes it instead: `G38.2` down to the plate, `G10 L20 P0` with the plate's thickness, then up. The first tool gets only a comment, `(Tool T1: 6 mm flat)`: fit it and zero Z before you start.
 - **M6, semi-automatic with touch off** and **M6, automatic with a tool table** write the post's tool change (`T2 M6`). The second applies the tool table's length (`G43 H2`); the first writes `G43 H2` only where the controller keeps your touch off in its tool table (LinuxCNC).
 
 The program changes tools where the tool **number** changes. If two different tools of the program have the same number, posting stops and names both of them ([Tools](Tools#what-a-tool-says)).
 
-A post that cannot write your machine's choice stops the post with a message that names the style and the choices the post offers: Grbl, for example, has no `M6`. With **Park at program end** on, each program ends with the safe retract and the park.
+A post that cannot write your machine's choice stops the post with a message that names the style and the choices the post offers: Grbl, for example, has no `M6`. With **Park at program end** on, each program ends with the safe retract and, on a homed machine, the park.
 
 Every Setup has a machine, so the program changes tools as that machine says. The built-in machines change tools with `M6` and the tool table:
 
 - **LinuxCNC** writes `T1 M6` and a tool length offset (`G43 H1`) at each tool change, so the length in LinuxCNC's tool table is used. Set each tool's length there.
-- **Grbl** has no `M6`, so it needs a machine whose tool change is **One file per tool** or **One file with pauses** ([Machines and posts](Machines-and-Posts#tool-change-styles)). With pauses it stops at each change: it parks, stops with `M0 (Change to T2: 5 mm drill)`, then asks you to set Z zero. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. Grbl switches flood coolant only (`M8`): a toolpath with mist gets no coolant, with the warning "coolant left out". Grbl ignores `M1`, so an optional stop is written as `M0`, with the warning "optional stops written as stops". A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.
+- **Grbl** has no `M6`, so it needs a machine whose tool change is **One file per tool** or **One file with pauses** ([Machines and posts](Machines-and-Posts#tool-change-styles)). With pauses it stops at each change: it goes up, parks if the machine is homed, stops with `M0 (Change to T2: 5 mm drill)`, then asks you to set Z zero. Grbl does not have canned drilling cycles, so drilling is written out as separate moves, and FluutCAM warns about it. Grbl switches flood coolant only (`M8`): a toolpath with mist gets no coolant, with the warning "coolant left out". Grbl ignores `M1`, so an optional stop is written as `M0`, with the warning "optional stops written as stops". A toolpath that needs cutter compensation in the controller cannot be posted for Grbl.
 - **Generic G-code** (`fluut/gcode`) is the plain RS-274 core the other two are built on. It writes `T1 M6` but no tool length offset: touch off each tool before you run it.
 
 Grbl, and controllers with no tool length offset at all, cannot take a stored length for each tool: choose one file per tool, or a pause with a Z re-probe ([Machines and posts](Machines-and-Posts#tool-length)).

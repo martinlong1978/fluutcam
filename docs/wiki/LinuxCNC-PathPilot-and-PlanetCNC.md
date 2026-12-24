@@ -38,7 +38,7 @@ Before the first program:
 
 What the post writes:
 
-- **Go to G30 before a tool change** (option, on): `G53 G0 Z0` and `G30` before each `M6`, as Tormach recommends. Turn it off to change tools where the last toolpath ended.
+- **Go to G30 before a tool change** (option, on): `G53 G0 Z0` and `G30` before each `M6`, as Tormach recommends. Turn it off to change tools where the last toolpath ended. Both lines are written only for a machine that is set as [homed](Machines-and-Posts#homed-or-not).
 - **Parking.** PathPilot does not accept `G28` and `G30` in `G91`, the way FluutCAM parks on other controllers. A pause, and the end of the program where the machine asks for it, go to the machine's X0 Y0 instead (`G53 G0 X0 Y0`). To park elsewhere, set `"park.position" = [x, y]` in the machine's `[post_overrides]`, in millimetres of machine coordinates.
 - **Path control**: `G64` with its tolerance in inches, which PathPilot expects in a program in millimetres too: 0.01 mm is `P0.000394`.
 - **Tapping** (option): `G84`, or `G33.1`. Without a dwell in the toolpath, `G84` has no `P`, and PathPilot works out how long the spindle needs to reverse. After each tap the program says `M3`.

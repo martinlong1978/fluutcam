@@ -36,7 +36,7 @@ Many codes that stop, cool or park on another controller do something else on th
 Before the first program, look at the board's `config.g`:
 
 1. **The spindle** must be defined (`M950 R0 …`). The post starts spindle number 0; change **Spindle number** under **Post options** for another.
-2. **Machine Z zero.** On many of these machines it is the table, so FluutCAM moves in machine coordinates (`G53`) only when the machine gives its Z travel. Set **Z travel** in the Machines window. Without it, the tool rises to the highest safe Z of the program before a pause, with the warning "safe retracts in work coordinates".
+2. **Machine Z zero.** On many of these machines it is the table, so FluutCAM moves in machine coordinates (`G53`) only when the machine gives its Z travel and is [homed](Machines-and-Posts#homed-or-not). Set both in the Machines window. Without them, the tool rises to the highest safe Z of the program before a pause, with the warning "safe retracts in work coordinates".
 3. **Work offsets**: `G54` to `G59.3`. Set the zero of the one the Setup uses.
 4. **A screen**: the program stops with a message on Duet Web Control or on a PanelDue. Keep one of them open while a program runs.
 
