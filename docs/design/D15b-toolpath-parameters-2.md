@@ -764,7 +764,7 @@ stock by the width of the tool, §2.2) are entered from outside.
 | `param.optimised_load_3d.min_cutting_radius.large` | W | `min_cutting_radius` > tool radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.optimised_load_3d.incomplete` | W | material above tolerance is left standing, because no way was found to cut it at `optimal_load` (CH-16); gives the number of places, and the size and the place of the largest (#202) |
-| `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
+| `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
 | `cam.linking.ramp_fallback` | W | the helix does not fit and a plunge was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
@@ -822,7 +822,7 @@ use a ramp where clear(z) cannot be reached from outside the stock (D09 §4.1).
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.pocket_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
 | `cam.optimised_load_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
-| `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; that level is left uncut |
+| `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
 | `cam.linking.ramp_fallback` | W | the ramp does not fit and a fallback was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 

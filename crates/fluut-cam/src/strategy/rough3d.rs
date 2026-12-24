@@ -66,6 +66,10 @@ struct Level {
     z: f64,
     from: f64,
     fine: bool,
+    /// The height whose section, with all that the part has above it, the
+    /// level keeps clear of: its own, or a lower one where its own does not
+    /// close (#208).
+    clear_of: f64,
 }
 
 pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
@@ -141,7 +145,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         Method::OptimisedLoad { params, .. } => params.climb,
         Method::Pocket { pk, .. } => pk.direction == CutDirection::Climb,
     };
-    let lv = layout(input, p, h.top, h.bottom, step, flats, &method, tol);
+    let mut lv = layout(input, p, h.top, h.bottom, step, flats, &method, tol);
     // Starting stock (D15b §1.10).
     let mut stock = match (p.geometry.rest_previous, input.in_process) {
         (true, Some(s)) => s.clone(),
@@ -176,14 +180,33 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let floor = heights.last().map_or(f64::INFINITY, |&z| at(z));
     let mut above = Above::new(g, floor, OUTLINE * tol)
         .map_err(|m| fail(vec![Diagnostic::error(&format!("cam.{ty}.section"), m)]))?;
-    // Levels whose section does not close are left uncut (#43).
-    let mut open: Vec<f64> = Vec::new();
+    // Levels whose section does not close are not cut (#43); others take
+    // their place (#208).
+    let mut sections: Vec<(f64, Option<Section>)> = Vec::new();
     for &z in &heights {
         steps.tick();
-        let Some(mut s) = section_near(&sectioner, at(z), tol) else {
-            open.push(z);
-            continue;
-        };
+        sections.push((z, section_near(&sectioner, at(z), tol)));
+    }
+    let (closed, told) = close_levels(&lv, h.top, step, |z| {
+        let k = sections.iter().position(|s| s.0 == z).unwrap_or_else(|| {
+            steps.check();
+            sections.push((z, section_near(&sectioner, at(z), tol)));
+            sections.len() - 1
+        });
+        sections[k].1.is_some()
+    });
+    lv = closed;
+    if let Some(told) = told {
+        diags.push(Diagnostic::warning(
+            &format!("cam.{ty}.section.open"),
+            format!("the section of the part does not close at Z {told}"),
+        ));
+    }
+    sections.retain(|s| lv.iter().any(|l| l.clear_of == s.0));
+    sections.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (z, s) in sections {
+        steps.check();
+        let Some(mut s) = s else { continue };
         acc_sec = if acc_sec.is_empty() {
             s.region.clone()
         } else {
@@ -202,16 +225,6 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
             tol,
         );
         forbidden.push((z, f));
-    }
-    if !open.is_empty() {
-        let list: Vec<String> = open.iter().map(|z| format!("{z:.3}")).collect();
-        diags.push(Diagnostic::warning(
-            &format!("cam.{ty}.section.open"),
-            format!(
-                "the section of the part does not close at Z {}; that level is left uncut",
-                list.join(", ")
-            ),
-        ));
     }
     let forbidden_at = |z: f64| -> &Region2 {
         &forbidden
@@ -239,10 +252,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let mut cut_to: [Option<f64>; 2] = [None; 2];
     for l in &lv {
         steps.tick();
-        if open.contains(&l.z) {
-            continue;
-        }
-        let mut centres = region.subtract(forbidden_at(l.z));
+        let mut centres = region.subtract(forbidden_at(l.clear_of));
         steps.check();
         let reach = centres.offset(r);
         let mut mat = rest_material(&stock.above(rest_level(l.z, rest_tol)), &reach, rest_tol);
@@ -253,7 +263,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                 mat = mat.offset(0.5 * f).intersect(&reach);
             }
         }
-        if !l.fine && unreachable.is_none() {
+        if !l.fine && l.clear_of == l.z && unreachable.is_none() {
             // Material that should go but the tool cannot reach.
             // With axial stock to leave, the plane of the last levels can be
             // under the part, so the part at the level itself counts too.
@@ -500,6 +510,7 @@ fn layout(
             z,
             from,
             fine: false,
+            clear_of: z,
         });
         if let (Some(f), true) = (fine, i > 0) {
             let upper = main[i - 1];
@@ -509,12 +520,114 @@ fn layout(
                         z: zf,
                         from: upper,
                         fine: true,
+                        clear_of: zf,
                     });
                 }
             }
         }
     }
     out
+}
+
+/// How far from a level whose section does not close another one is looked
+/// for, as parts of the way to the next level.
+const BESIDE: [f64; 5] = [0.03125, 0.0625, 0.125, 0.25, 0.5];
+
+/// The levels `lv` with others in the place of those where the section of the
+/// part does not close, and what to say about them: at which heights it does
+/// not, and what is cut and left there. Leaving such a level out
+/// would make the next one cut through two steps at once (#208).
+///
+/// The nearest height above it and the nearest below it that close are cut
+/// instead. Where more than a step is still between two levels, others are
+/// put there that keep clear of all that the lower one keeps clear of: the
+/// part has nothing above that one outside it. Below the last level that
+/// closes nothing is cut.
+fn close_levels(
+    lv: &[Level],
+    top: f64,
+    step: Option<f64>,
+    mut closes: impl FnMut(f64) -> bool,
+) -> (Vec<Level>, Option<String>) {
+    let mut open: Vec<f64> = lv.iter().map(|l| l.z).filter(|&z| !closes(z)).collect();
+    if open.is_empty() {
+        return (lv.to_vec(), None);
+    }
+    open.sort_by(|a, b| b.total_cmp(a));
+    let main: Vec<f64> = lv.iter().filter(|l| !l.fine).map(|l| l.z).collect();
+    let (mut cut, mut beside) = (Vec::new(), Vec::new());
+    for (i, &z) in main.iter().enumerate() {
+        if closes(z) {
+            cut.push(z);
+            continue;
+        }
+        let upper = if i == 0 { top } else { main[i - 1] };
+        for next in std::iter::once(upper).chain(main.get(i + 1).copied()) {
+            let near = BESIDE.iter().map(|k| z + k * (next - z));
+            beside.extend(near.into_iter().find(|&q| closes(q)));
+        }
+    }
+    let falling = |v: &mut Vec<f64>| {
+        v.sort_by(|a, b| b.total_cmp(a));
+        v.dedup_by(|a, b| (*a - *b).abs() <= 1e-9);
+    };
+    falling(&mut beside);
+    cut.extend(&beside);
+    falling(&mut cut);
+    let mut out = Vec::new();
+    // Heights between which the levels are those of the lower one.
+    let mut filled = Vec::new();
+    let mut above = top;
+    for &z in &cut {
+        let n = step.map_or(1.0, |s| ((above - z) / s - 1e-6).ceil().max(1.0)) as usize;
+        let mut from = above;
+        for k in 1..=n {
+            let q = if k == n {
+                z
+            } else {
+                above + (z - above) * k as f64 / n as f64
+            };
+            out.push(Level {
+                z: q,
+                from,
+                fine: false,
+                clear_of: z,
+            });
+            from = q;
+        }
+        if n > 1 {
+            filled.push((above, z));
+        } else {
+            // The fine ones between the two, after the lower one.
+            let fine = lv
+                .iter()
+                .filter(|l| l.fine && l.z > z + 1e-9 && l.z < above - 1e-9 && closes(l.z));
+            out.extend(fine.map(|l| Level { from: above, ..*l }));
+        }
+        above = z;
+    }
+    let list = |v: &[f64]| {
+        let v: Vec<String> = v.iter().map(|z| format!("{z:.3}")).collect();
+        v.join(", ")
+    };
+    let mut told = list(&open);
+    if !beside.is_empty() {
+        told += &format!("; levels at Z {} are cut in their place", list(&beside));
+    }
+    if lv.iter().any(|l| l.fine && open.contains(&l.z)) {
+        told += "; a fine level there is left out";
+    }
+    for (a, z) in filled {
+        told += &format!(
+            "; between Z {a:.3} and Z {z:.3} only what the level at Z {z:.3} cuts too is cut, and \
+             the rest is left there"
+        );
+    }
+    let last = main.last().copied().unwrap_or(above);
+    if above > last + 1e-9 {
+        told += &format!("; nothing is cut below Z {above:.3}");
+    }
+    (out, Some(told))
 }
 
 /// The section grown into the region the tool centre must avoid. Drive

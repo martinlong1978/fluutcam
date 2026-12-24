@@ -101,6 +101,15 @@ slot of the full width. Now the geometry decides (D15b §2.2). The rules that ke
 - What is wider than the load after the search is left: the final contour and the sliver moves
   keep off it, and so do the levels below, which would otherwise go through two steps at once.
 
+**Levels that do not close (2026-12-24, #208).** `rough3d` left out a level whose section does
+not close (#43), and the next level then cut through two steps at once, or more. `close_levels`
+now puts others in its place: the nearest height above it and the nearest below it that close,
+looked for up to half way to the next level. Where more than a step is still between two levels,
+it adds levels that keep clear of all that the lower one keeps clear of. That region holds
+everything the part has above the lower level, so it is safe at each height over it. Below the
+last level that closes nothing is cut. A fine level that does not close is left out: the main
+levels do not depend on it.
+
 **Outside corners of the part (2026-12-23, #155).** The points of a pass lie in the tool-centre
 region, but the straight moves between them do not have to: round an outside corner of a wall the
 region's edge is an arc of the tool's radius, and a step of R/4 across it is R/128 deep (0.02 mm
