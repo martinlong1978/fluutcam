@@ -922,3 +922,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   6. Open the project as it was before you changed it, and calculate and simulate it.
 - **Expected:** Steps 1, 3 and 5 give the warning `model.geometry.faces_skipped`, which names the body `b-494`. Every toolpath of steps 1 to 3 and 5 stops with the error `cam.geometry.body_incomplete`, which names the body, the face `f-494.lost-492` and a place at a corner of the face. Step 4 gives the error `sim.part.body_incomplete` with the same names, and a click on it goes to the place. In step 6 there is none of these messages.
 - [ ] Pass
+
+### UAT-TP-106 The leads of Trace keep off the curve beside the tool
+
+- **Preconditions:** A drawing with one rectangle, 10 × 30 mm. A project with it, a block as stock that is larger than the rectangle on all sides, and one Setup.
+- **Steps:**
+  1. Add a **Trace** toolpath with the 6 mm flat tool and pick the rectangle. Set the depth to 6 mm, **Side offset** to -3 mm, and both leads to **linear** with a length of 6 mm. Calculate it and look at it from above.
+  2. Set both leads to **arc** with a radius of 6 mm. Calculate.
+  3. Set **Side offset** to 3 mm. Calculate.
+  4. Set both leads to **none** and **Side offset** to -3 mm. Calculate.
+- **Expected:** In steps 1 and 2 the leads stay inside the rectangle, at least 3 mm from every side, and the toolpath has the warning `cam.linking.lead.changed` or `cam.linking.lead.dropped`. In step 3 the leads are outside the rectangle, as you set them, with no warning. In step 4 there is no lead and no warning.
+- [ ] Pass

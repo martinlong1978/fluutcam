@@ -1101,10 +1101,7 @@ fn trace_on_signs() {
                     let d = tool.diameter;
                     let off = (0.5 * d + r.of(&[0.0, 0.0, 0.5])) * r.of(&[1.0, -1.0]);
                     let deep = r.at(0.3, 9.0);
-                    // Without leads: they cross the curve (#187).
                     let l = linking(r, d, &["plunge", "profile"]);
-                    let l: Vec<&str> = l.lines().filter(|l| !l.starts_with("lead")).collect();
-                    let l = l.join("\n");
                     let groups = format!(
                         "{}[heights]\nbottom = {{ ref = \"stock_top\", offset = {:.3} }}\n\
                          [passes]\nside_offset = {off:.6}\nstep_down = {:.3}\n\
