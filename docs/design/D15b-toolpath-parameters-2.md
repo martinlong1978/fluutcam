@@ -1200,8 +1200,15 @@ Keys as in the [S 02 §2.1] example.
   R + `stock_to_leave` (CH-19); the rest of the band [`x_start`, `x_end`] × full A that still
   holds stock is cleared with full A sweeps at X positions `stepover_x` apart, laid out by
   `pass_layout` (§9, decision 8).
-- **Direction.** `zigzag` alternates the A sense between sweeps; `climb` and `conventional`
+- **Direction.** With `zigzag` each sweep starts at the end that is nearest to where the tool is, so
+  the A sense changes from sweep to sweep where that is the shortest; `climb` and `conventional`
   keep one sense (the uncut side on the right of travel for climb, spindle M3).
+- **Order.** Layer by layer from the outside in. Within a layer the sweeps are in the order that
+  makes the way between them short (D09 §5.1): one side of the part along X, then the other. With
+  `climb` and `conventional` a sweep never comes before one beside it at a lower X.
+- **Winding.** With one sense, A goes on turning over the toolpath on an axis that is `continuous`
+  and has no `unwind`, as in `rotary_around_a`. In every other case A stays within one turn to
+  either side of 0, or within `limits_deg`.
 - **Starting stock** as §1.10: the stock cylinder, the carried stock, or with `rest_from` the
   stock after earlier toolpaths.
 

@@ -1123,6 +1123,16 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. In the drawing, move the small rectangle up by 5 mm. Import it again and calculate.
 - **Expected:** Step 1: the error `cam.geometry.chains_touch`, with a place on the lower side and what to do, and no toolpath. Step 2: a toolpath that goes round the island.
 
+### UAT-TP-154 Rotary rough cuts one side after the other
+
+- **Preconditions:** A copy of the `shaft` project, open and calculated. It has a round length, a square length and a small diameter.
+- **Steps:**
+  1. Select "Rotary rough" and look at its toolpath over the square length, from both sides.
+  2. Simulate, and play the part of "Rotary rough" over the square length slowly.
+  3. Set **Direction** to **climb**, calculate and play it again. Then do the same with **conventional**.
+- **Expected:** Step 2: the tool cuts one side of the square from end to end, going back and forth, and then turns to the next side. It does not turn to the other side of the part and back between two cuts of one side. Step 3: every cut turns the part the same way, and beside a cut the material that is left is at the higher X. The simulation has no gouge and no rapid through stock in any of the three.
+- [ ] Pass
+
 ### UAT-TP-140 Optimised load in a closed pocket
 
 - **Preconditions:** A copy of `block` in a work folder. Its pocket is closed on all sides and has an island.

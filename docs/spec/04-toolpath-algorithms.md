@@ -266,6 +266,10 @@ The θ step for non-coaxial faces comes from tolerance at the current radius: Δ
 r·(1 − cos(Δθ/2)) ≤ tol/2, then refinement: between two samples the tool must be shown to stay
 within the tolerance of the part at every angle, not only at the samples (D09 §5.5).
 
+Within a layer of the roughing, the order and the direction of the cuts keep the way between them
+short: the cuts of one side of the part come one after the other along X before the tool turns to
+the other side, and A turns the shorter way round where the limits of the axis allow it (D09 §5.1).
+
 ### 4.7.5 Rotary feed
 
 The feed of a rotary move is the speed of the tool tip on the part, so the move takes the length of

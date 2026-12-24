@@ -33,9 +33,12 @@ use fluut_model::resolve::{
     RetractPolicy, RingLink, XEnv, resolve,
 };
 use fluut_path::ToolpathResult;
+use order::{Cut, Made, Rules, order};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
+
+mod order;
 
 /// The shares of the tolerance: how deep a chord may get into the part, how
 /// far it may be off the drop at its middle, and how far the path may be off
@@ -754,12 +757,24 @@ fn rough(cx: &Cx) -> Out {
     let w = (r_tool - cx.tol).max(0.0);
     let ramp = cx.p.linking.ramp;
     let mut out = cx.out();
-    let mut flip = false;
+    // Zigzag never needs more than a turn to either side. With one sense A
+    // winds up, where the axis lets it (as `rotary_around_a` does).
+    let sense = match t.direction {
+        ParallelDirection::Climb => Some(1.0),
+        ParallelDirection::Conventional => Some(-1.0),
+        ParallelDirection::Zigzag => None,
+    };
+    let axis = cx.info.machine_axis;
+    let allowed = |lo: f64, hi: f64| match axis {
+        Some(a) if !a.continuous && a.limits_deg.is_some() => cx.check_limits(lo, hi).is_ok(),
+        _ => lo >= -360.0 && hi <= 360.0,
+    };
     let mut prev_r = top;
     let mut a_lo = 0.0f64;
     let mut a_hi = 0.0f64;
     for &r in &radii {
         let material = stock.above(r);
+        let mut cuts = Vec::new();
         let mut swept = Vec::new();
         for (xi, &x) in xs.iter().enumerate() {
             steps.check();
@@ -769,53 +784,54 @@ fn rough(cx: &Cx) -> Out {
                 .collect();
             let join: Vec<bool> = turns.iter().map(|t| t[xi] <= r + 1e-9).collect();
             for (k0, len) in runs(&cut, &join) {
-                let dir = match t.direction {
-                    ParallelDirection::Climb => 1.0,
-                    ParallelDirection::Conventional => -1.0,
-                    ParallelDirection::Zigzag => {
-                        flip = !flip;
-                        if flip { 1.0 } else { -1.0 }
-                    }
-                };
-                let a_first = k0 as f64 * step;
+                let from = k0 as f64 * step;
                 let span = if len == n { 360.0 } else { len as f64 * step };
                 if span <= 0.0 {
                     continue;
                 }
-                let (a_s, a_e) = if dir > 0.0 {
-                    (a_first, a_first + span)
-                } else {
-                    (a_first + span, a_first)
-                };
-                let start = RPos::new(x, r, a_s);
-                // A helical ramp descends from the layer above while A turns
-                // (D15b §6.1), when the sweep is long enough for it.
-                let mut cut_from = start;
-                let descent = prev_r - r;
-                if ramp.kind == RampKind::Helix && descent > 1e-9 {
-                    let tan = libm::tan(ramp.angle_deg.to_radians().clamp(1e-3, 1.5));
-                    let turn = (descent / tan / r.max(1e-6)).to_degrees();
-                    if turn < span {
-                        out.approach(RPos { r: prev_r, ..start });
-                        cut_from = RPos::new(x, r, a_s + dir * turn);
-                        out.ramp(cut_from);
-                    } else {
-                        cx.warn(
-                            "cam.linking.ramp_fallback",
-                            "the helix does not fit in a sweep; the tool plunges there",
-                        );
-                        out.approach(start);
-                    }
-                } else {
-                    out.approach(start);
-                }
-                out.cut(&[cut_from, RPos::new(x, r, a_e)]);
-                a_lo = a_lo.min(a_s.min(a_e));
-                a_hi = a_hi.max(a_s.max(a_e));
-                for (lo, hi) in wrap(a_s.to_radians(), a_e.to_radians()) {
+                for (lo, hi) in wrap(from.to_radians(), (from + span).to_radians()) {
                     swept.push(Region2::rect(x - w, lo, x + w, hi));
                 }
+                cuts.push(Cut { xi, from, span });
             }
+        }
+        let rules = Rules {
+            xs: &xs,
+            radius: r,
+            width: 2.0 * r_tool,
+            sense,
+            winds: sense.is_some() && axis.is_some_and(|a| a.continuous && !a.unwind),
+            allowed: &allowed,
+        };
+        let at = out.cur().map_or((cx.x0, 0.0), |c| (c.x, c.a));
+        for Made { cut, a0, a1 } in order(&cuts, &rules, at) {
+            steps.check();
+            let x = xs[cuts[cut].xi];
+            let start = RPos::new(x, r, a0);
+            // A helical ramp descends from the layer above while A turns
+            // (D15b §6.1), when the sweep is long enough for it.
+            let mut cut_from = start;
+            let descent = prev_r - r;
+            if ramp.kind == RampKind::Helix && descent > 1e-9 {
+                let tan = libm::tan(ramp.angle_deg.to_radians().clamp(1e-3, 1.5));
+                let turn = (descent / tan / r.max(1e-6)).to_degrees();
+                if turn < cuts[cut].span {
+                    out.approach(RPos { r: prev_r, ..start });
+                    cut_from = RPos::new(x, r, a0 + (a1 - a0).signum() * turn);
+                    out.ramp(cut_from);
+                } else {
+                    cx.warn(
+                        "cam.linking.ramp_fallback",
+                        "the helix does not fit in a sweep; the tool plunges there",
+                    );
+                    out.approach(start);
+                }
+            } else {
+                out.approach(start);
+            }
+            out.cut(&[cut_from, RPos::new(x, r, a1)]);
+            a_lo = a_lo.min(a0.min(a1));
+            a_hi = a_hi.max(a0.max(a1));
         }
         stock.remove_swept(r, &union_all(swept));
         prev_r = r;

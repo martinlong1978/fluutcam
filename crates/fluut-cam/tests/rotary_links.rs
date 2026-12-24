@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The moves between the cuts of `rotary_rough` (#217): the order and the
+//! direction of the cuts, how deep the tool rapids down, and how high it
+//! lifts. The cuts themselves must not change, and no move between them may
+//! touch the part or the stock left at that time, at any angle on its way.
+
+mod support;
+
+use fluut_cam::stock::LayeredStock;
+use fluut_cam::{Generated, RotaryAxisInfo, RotaryInfo, StrategyInput, calculate};
+use fluut_geom::Affine;
+use fluut_model::project::SetupKind;
+use fluut_model::resolve::HeightEnv;
+use fluut_model::tools::{Tool, ToolLibrary};
+use fluut_path::{FeedRef, Motion, PassKind, Segment};
+use rayon::prelude::*;
+use std::f64::consts::TAU;
+use support::audit::{Around, Shape};
+use support::cam::{codes, tp};
+use support::parts::{Known, lying, shaft_of, turned_body};
+use support::turned::To;
+
+const FLAT_6: &str = "shape = \"flat\"\ndiameter = 6\nflute_length = 40";
+
+fn made(text: &str) -> Tool {
+    let lib = format!(
+        "format = \"fluut.tools/1\"\nid = \"lib\"\n[[tool]]\nid = \"t\"\n{text}\n\
+         [[tool.preset]]\nmaterial = \"MDF\"\nrpm = 10000\nfeed = 1000\nplunge = 300\n\
+         stepover = 2.4\nstep_down = 2\n"
+    );
+    ToolLibrary::parse(&lib).unwrap().0.tools.remove(0)
+}
+
+fn square(half: f64) -> [[f64; 2]; 4] {
+    [[-half, -half], [half, -half], [half, half], [-half, half]]
+}
+
+/// A circle of radius `r` cut off at ±`flat`, as a polygon.
+fn flats(r: f64, flat: f64) -> Vec<[f64; 2]> {
+    let end = libm::acos(flat / r);
+    let arc = |from: f64, to: f64| {
+        (0..=24).map(move |i| {
+            let (s, c) = libm::sincos(from + (to - from) * f64::from(i) / 24.0);
+            [r * c, r * s]
+        })
+    };
+    arc(end, TAU / 2.0 - end)
+        .chain(arc(TAU / 2.0 + end, TAU - end))
+        .collect()
+}
+
+/// Ø24 to X 18, then Ø16 to X 40.
+fn round_part(dense: f64) -> Known {
+    let steps = [
+        To::Line(12.0, 0.0),
+        To::Line(12.0, 18.0),
+        To::Line(8.0, 18.0),
+        To::Line(8.0, 40.0),
+        To::Line(0.0, 40.0),
+    ];
+    lying(&turned_body([0.0; 2], 0.0, &steps, dense))
+}
+
+fn part(name: &str, dense: f64) -> Known {
+    match name {
+        "round" => round_part(dense),
+        // A thin round neck, and a length of Ø24 with two flats.
+        "flats" => shaft_of(&[(&square(5.0), 6.0), (&flats(12.0, 6.0), 24.0)], dense),
+        "square" => shaft_of(&[(&square(8.0), 30.0)], dense),
+        // An arm that stands off to one side of a square bar.
+        "arm" => {
+            let arm = [[-4.0, -3.0], [18.0, -3.0], [18.0, 3.0], [-4.0, 3.0]];
+            shaft_of(
+                &[(&square(5.0), 12.0), (&arm, 6.0), (&square(5.0), 12.0)],
+                dense,
+            )
+        }
+        _ => unreachable!(),
+    }
+}
+
+const FREE: RotaryAxisInfo = RotaryAxisInfo {
+    continuous: true,
+    unwind: false,
+    reversed: false,
+    limits_deg: None,
+};
+
+/// A part in its stock, 2 mm larger all round.
+struct Job<'a> {
+    k: &'a Known,
+    kind: &'a str,
+    tool: Tool,
+    groups: String,
+    axis: RotaryAxisInfo,
+    stock: Option<&'a LayeredStock>,
+}
+
+impl<'a> Job<'a> {
+    fn new(k: &'a Known, groups: &str) -> Job<'a> {
+        Job {
+            k,
+            kind: "rotary_rough",
+            tool: made(FLAT_6),
+            groups: format!("[passes]\nmachining_tolerance = 0.02\n{groups}"),
+            axis: FREE,
+            stock: None,
+        }
+    }
+
+    fn far(&self) -> f64 {
+        (self.k.points.iter())
+            .map(|p| libm::hypot(p[1], p[2]))
+            .fold(0.0, f64::max)
+    }
+
+    fn stock_r(&self) -> f64 {
+        self.far() + 2.0
+    }
+
+    fn stock_x(&self) -> (f64, f64) {
+        let (lo, hi) = self.k.bounds();
+        (lo[0] - 4.0, hi[0] + 4.0)
+    }
+
+    fn try_run(&self) -> Result<Generated, Vec<String>> {
+        let (lo, hi) = self.k.bounds();
+        let r = self.stock_r();
+        let input = StrategyInput {
+            toolpath: &tp(self.kind, "t", &self.groups),
+            geometry: &self.k.geometry,
+            tool: &self.tool,
+            material: Some("MDF"),
+            setup_kind: SetupKind::Rotary,
+            env: HeightEnv {
+                setup_clearance: r + 8.0,
+                stock_top: r,
+                stock_bottom: 0.0,
+                model_top: self.far(),
+                model_bottom: 4.0,
+                selection: None,
+            },
+            stock: None,
+            to_work: Affine::identity(),
+            machine: None,
+            post: None,
+            in_process: self.stock,
+            rotary: Some(RotaryInfo {
+                stock_radius: r,
+                stock_x: self.stock_x(),
+                model_x: (lo[0], hi[0]),
+                machine_axis: Some(self.axis),
+            }),
+            monitor: None,
+        };
+        calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
+    }
+
+    fn run(&self) -> Generated {
+        self.try_run().unwrap_or_else(|e| panic!("{e:?}"))
+    }
+}
+
+/// A cut: X, radius, first angle in [0, 360) and length in degrees, each in
+/// millionths, whichever way it is cut. A whole turn starts at 0.
+type Cut = [i64; 4];
+
+fn cut_of(s: &Segment) -> Cut {
+    let (a, b) = (s.start().unwrap(), s.end().unwrap());
+    let (p, q) = (a.a.unwrap(), b.a.unwrap());
+    assert_eq!((a.xyz.x(), a.xyz.z()), (b.xyz.x(), b.xyz.z()));
+    let round = |v: f64| (v * 1e6).round() as i64;
+    let span = round((q - p).abs());
+    let first = round(p.min(q)).rem_euclid(360_000_000);
+    let first = if span == 360_000_000 { 0 } else { first };
+    [round(a.xyz.x()), round(a.xyz.z()), first, span]
+}
+
+fn is(s: &Segment, m: Motion) -> bool {
+    s.motion().is_some_and(|i| i.motion == m)
+}
+
+/// The cuts in the order they are made.
+fn cuts(r: &Generated) -> Vec<Cut> {
+    (r.result.segments().filter(|s| is(s, Motion::Cut)))
+        .map(cut_of)
+        .collect()
+}
+
+/// The number of `cuts`, their length in degrees, and a number that changes
+/// with any of them.
+fn digest(cuts: &[Cut]) -> (usize, i64, u64) {
+    let mut c = cuts.to_vec();
+    c.sort_unstable();
+    let hash = c.iter().flatten().fold(0xcbf2_9ce4_8422_2325_u64, |h, v| {
+        (h ^ *v as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    (
+        c.len(),
+        c.iter().map(|c| c[3]).sum::<i64>() / 1_000_000,
+        hash,
+    )
+}
+
+/// The moves between the cuts of a toolpath.
+#[derive(Copy, Clone, Debug, Default)]
+struct Links {
+    /// How many there are.
+    n: usize,
+    /// Length of the rapids, mm.
+    rapid: f64,
+    /// Length at the plunge feed, mm.
+    plunge: f64,
+    /// How far A turns, in turns.
+    turns: f64,
+}
+
+fn links(r: &Generated) -> Links {
+    let mut out = Links::default();
+    for p in r
+        .result
+        .passes()
+        .iter()
+        .filter(|p| p.kind == PassKind::Link)
+    {
+        out.n += 1;
+        for s in &p.segments {
+            let (Some(a), Some(b)) = (s.start(), s.end()) else {
+                continue;
+            };
+            out.turns += (b.a.unwrap() - a.a.unwrap()).abs() / 360.0;
+            match s.motion().unwrap().feed {
+                FeedRef::Rapid => out.rapid += s.length(),
+                _ => out.plunge += s.length(),
+            }
+        }
+    }
+    out
+}
+
+/// What the brute force finds along the whole toolpath, by itself: the tool
+/// and its holder are put at places at most 0.15 mm apart on every move, X
+/// and A together, and compared with the points of the part, and in rapids
+/// with the points of the stock `step` mm apart that no move before took
+/// away. The deepest of each kind.
+fn faults(job: &Job, r: &Generated, step: f64) -> Vec<String> {
+    let cutter = Shape::of(&job.tool);
+    // The parts that do not cut, as wide flat tools: may never meet anything.
+    let above: Vec<(Shape, f64)> = fluut_cam::collision::parts(&job.tool)
+        .iter()
+        .filter(|p| p.radius > job.tool.radius())
+        .map(|p| {
+            let d = 2.0 * p.radius;
+            let t = made(&format!("shape = \"flat\"\ndiameter = {d}"));
+            (Shape::of(&t), p.bottom)
+        })
+        .collect();
+    let part = Around::new(&job.k.points);
+    let mut stock = Around::stock(job.stock_x(), job.stock_r(), step);
+    let mut worst: std::collections::BTreeMap<String, (f64, String)> = Default::default();
+    let mut met = |what: String, hit: Option<(f64, [f64; 3])>, at: [f64; 4]| {
+        let Some((deep, on)) = hit else { return };
+        let w = worst.entry(what).or_default();
+        if deep > w.0 {
+            *w = (deep, format!("{deep:.4} deep at {at:.3?}, on {on:.3?}"));
+        }
+    };
+    let allowed = 0.022;
+    for seg in r.result.segments() {
+        let (Some(a), Some(b), Some(m)) = (seg.start(), seg.end(), seg.motion()) else {
+            continue;
+        };
+        let (a0, a1) = (a.a.unwrap(), b.a.unwrap());
+        let far = a.xyz.z().max(b.xyz.z());
+        let way = a
+            .xyz
+            .distance(b.xyz)
+            .max((a1 - a0).abs().to_radians() * far);
+        let rapid = m.feed == FeedRef::Rapid;
+        let n = (way / if rapid { 0.15 } else { 0.4 }).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            let t = i as f64 / n as f64;
+            let (p, turn) = (a.xyz.lerp(b.xyz, t), a0 + (a1 - a0) * t);
+            let (tip, at) = ([p.x(), p.y(), p.z()], [p.x(), turn, p.z(), 0.0]);
+            let what = format!("{:?}", m.motion);
+            let hit = part.deepest(&cutter, tip, turn, allowed);
+            met(format!("part, {what}"), hit, at);
+            for (shape, bottom) in &above {
+                let up = [tip[0], tip[1], tip[2] + bottom];
+                let hit = part.deepest(shape, up, turn, allowed);
+                met(format!("holder on the part, {what}"), hit, at);
+                let hit = stock.deepest(shape, up, turn, allowed);
+                met(format!("holder on the stock, {what}"), hit, at);
+            }
+            if rapid {
+                // The points are far apart: any touch counts.
+                met(
+                    format!("stock, {what}"),
+                    stock.deepest(&cutter, tip, turn, 0.0),
+                    at,
+                );
+            } else {
+                stock.take(&cutter, tip, turn);
+            }
+        }
+    }
+    worst
+        .into_iter()
+        .map(|(k, v)| format!("{k}: {}", v.1))
+        .collect()
+}
+
+const DIRECTIONS: [&str; 3] = ["zigzag", "climb", "conventional"];
+
+/// The toolpaths of the version before #217: the cuts ([`digest`]), the
+/// length of the rapids in mm, and the turns of A between the cuts.
+struct Before {
+    part: &'static str,
+    cuts: (usize, i64, u64),
+    /// By [`DIRECTIONS`].
+    rapid: [f64; 3],
+    turns: [f64; 3],
+}
+
+const BEFORE: [Before; 4] = [
+    Before {
+        part: "round",
+        cuts: (36, 12960, 2_557_675_305_979_342_445),
+        rapid: [521.3, 4588.0, 4588.0],
+        turns: [0.0, 35.0, 35.0],
+    },
+    Before {
+        part: "flats",
+        cuts: (74, 9394, 9_910_922_855_574_579_739),
+        rapid: [4313.2, 6161.0, 6203.0],
+        turns: [27.68, 43.68, 43.87],
+    },
+    Before {
+        part: "square",
+        cuts: (70, 7129, 3_499_618_263_938_526_531),
+        rapid: [3166.6, 4367.1, 5007.8],
+        turns: [20.27, 31.05, 36.56],
+    },
+    Before {
+        part: "arm",
+        cuts: (148, 34358, 6_170_658_859_419_803_645),
+        rapid: [5891.4, 19741.8, 20118.7],
+        turns: [18.51, 107.93, 110.27],
+    },
+];
+
+/// The cuts are the same ones, the layers still go from the outside in, and
+/// the way between the cuts is shorter.
+#[test]
+fn the_same_cuts_with_shorter_ways_between_them() {
+    for b in &BEFORE {
+        let k = part(b.part, 2.0);
+        for (i, dir) in DIRECTIONS.iter().enumerate() {
+            let name = format!("{}, {dir}", b.part);
+            let r = Job::new(&k, &format!("direction = \"{dir}\"\n")).run();
+            assert_eq!(codes(&r), Vec::<String>::new(), "{name}");
+            let c = cuts(&r);
+            assert_eq!(digest(&c), b.cuts, "{name}");
+            assert!(c.windows(2).all(|w| w[1][1] <= w[0][1]), "{name}");
+            let l = links(&r);
+            eprintln!("{name}: {l:?}, before {} mm, {}", b.rapid[i], b.turns[i]);
+            let (rapid, turns) = MOST[i];
+            // Nothing gets worse where the old way was short already.
+            let short = b.turns[i] == 0.0;
+            let rapid = if short { 1.0 } else { rapid };
+            assert!(l.rapid <= rapid * b.rapid[i], "{name}: {l:?}");
+            assert!(l.turns <= turns * b.turns[i], "{name}: {l:?}");
+            // Every cut goes the way it was asked for.
+            let sense = [0.0, 1.0, -1.0][i];
+            for s in r.result.segments().filter(|s| is(s, Motion::Cut)) {
+                let turn = s.end().unwrap().a.unwrap() - s.start().unwrap().a.unwrap();
+                assert!(turn * sense >= 0.0, "{name}: {s:?}");
+            }
+        }
+    }
+}
+
+/// The most of the rapids and of the turns of [`BEFORE`] that may be left,
+/// by [`DIRECTIONS`].
+const MOST: [(f64, f64); 3] = [(0.6, 0.2), (0.4, 0.25), (0.4, 0.25)];
+
+/// A axes with limits, and one that must go back after a toolpath: A stays
+/// within them, and the cuts are the same.
+#[test]
+fn a_stays_within_what_the_axis_can_do() {
+    let limited = |lo: f64, hi: f64| RotaryAxisInfo {
+        continuous: false,
+        limits_deg: Some((lo, hi)),
+        ..FREE
+    };
+    let cable = RotaryAxisInfo {
+        unwind: true,
+        ..FREE
+    };
+    for b in &BEFORE {
+        let k = part(b.part, 2.0);
+        for dir in DIRECTIONS {
+            for (axis, lo, hi) in [
+                (limited(-360.0, 360.0), -360.0, 360.0),
+                (limited(0.0, 720.0), 0.0, 720.0),
+                (cable, -360.0, 360.0),
+            ] {
+                let mut job = Job::new(&k, &format!("direction = \"{dir}\"\n"));
+                job.axis = axis;
+                let r = job.run();
+                assert_eq!(digest(&cuts(&r)), b.cuts, "{}, {dir}, {axis:?}", b.part);
+                let out = (r.result.segments().filter_map(|s| s.end()?.a))
+                    .filter(|a| *a < lo || *a > hi)
+                    .count();
+                assert_eq!(out, 0, "{}, {dir}, {axis:?}", b.part);
+            }
+        }
+        // A whole turn does not fit.
+        let mut job = Job::new(&k, "");
+        job.axis = limited(-100.0, 100.0);
+        assert_eq!(job.try_run().unwrap_err(), ["param.rotary.limits"]);
+    }
+}
+
+/// The brute force on all parts: nothing is met, anywhere on the way.
+#[test]
+fn no_move_between_the_cuts_meets_the_part_or_the_stock() {
+    let mut of = Vec::new();
+    for b in &BEFORE {
+        of.extend([(b.part, "zigzag", ""), (b.part, "climb", "")]);
+    }
+    of.push((
+        "flats",
+        "zigzag",
+        "[linking]\nramp = { kind = \"helix\", angle_deg = 10 }\n",
+    ));
+    of.push(("arm", "conventional", "[linking]\nretract = \"full\"\n"));
+    let bad: Vec<String> = of
+        .par_iter()
+        .flat_map_iter(|(name, dir, more)| {
+            let t = std::time::Instant::now();
+            let k = part(name, 0.5);
+            let job = Job::new(&k, &format!("direction = \"{dir}\"\n{more}"));
+            let bad = faults(&job, &job.run(), 1.1);
+            eprintln!("{name}, {dir}, {more}: {:?}", t.elapsed());
+            bad.into_iter()
+                .map(move |b| format!("{name}, {dir}, {more}: {b}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

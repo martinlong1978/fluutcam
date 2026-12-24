@@ -523,7 +523,27 @@ per radius r:
         — offset in unrolled space is exact only for small R/r; see CH-19
     clear M with passes along X (θ steps) or around A (x steps), stepover s converted to Δθ = s/r
 stock: cylindrical LayeredStock updated per radius
+order the sweeps of the layer, then cut them
 ```
+
+**Order of a layer** (`rotary/order.rs`, #217). The sweeps of a layer are a fixed set: each at one X,
+over a range of A. Only their order, the end they start from (with `zigzag`), and the whole turns
+added to A are chosen. The way between two sweeps is `hypot(ΔX, r·ΔA)`. The shortest of these is
+taken:
+
+- always the nearest sweep that is left. This cuts one side of the part along X before the other;
+- X after X from the first, at each X the nearest sweep;
+- with `zigzag`, X after X from the last.
+
+The last two are shorter where the nearest one leaves some sweeps behind. With one sense, a sweep
+waits for those at a lower X that are closer than the tool's diameter and share an angle with it:
+the uncut material must stay on the same side of the tool, or climb cutting would turn into
+conventional cutting.
+
+The whole turns: with one sense, on an axis that is `continuous` and has no `unwind`, the nearest
+ones, without a limit. Else the nearest ones that keep the sweep within `limits_deg`, or within
+±360° on an axis without limits. Where none fits, the sweep stays as it is and `param.rotary.limits`
+says so.
 
 ### 5.2 `rotary_along_x`
 

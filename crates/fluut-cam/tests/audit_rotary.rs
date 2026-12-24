@@ -97,6 +97,7 @@ impl Job<'_> {
                 model_x: self.x,
                 machine_axis: Some(RotaryAxisInfo {
                     continuous: true,
+                    unwind: false,
                     reversed: false,
                     limits_deg: None,
                 }),

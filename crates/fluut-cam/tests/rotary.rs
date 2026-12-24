@@ -56,6 +56,7 @@ fn env() -> HeightEnv {
 
 const CONTINUOUS: Option<RotaryAxisInfo> = Some(RotaryAxisInfo {
     continuous: true,
+    unwind: false,
     reversed: false,
     limits_deg: None,
 });
@@ -400,6 +401,7 @@ fn calculation_codes() {
     // Climb on a limited axis needs unwinding; zigzag does not.
     let limited = Some(RotaryAxisInfo {
         continuous: false,
+        unwind: false,
         reversed: false,
         limits_deg: Some((-360.0, 360.0)),
     });
@@ -413,6 +415,7 @@ fn calculation_codes() {
     // A full turn does not fit in ±90°.
     let narrow = Some(RotaryAxisInfo {
         continuous: false,
+        unwind: false,
         reversed: false,
         limits_deg: Some((-90.0, 90.0)),
     });
@@ -422,6 +425,7 @@ fn calculation_codes() {
     let one_turn = |reversed, limits| {
         let axis = Some(RotaryAxisInfo {
             continuous: false,
+            unwind: false,
             reversed,
             limits_deg: Some(limits),
         });

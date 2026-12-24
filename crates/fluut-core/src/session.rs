@@ -2793,6 +2793,7 @@ fn rotary_axis(m: &Machine) -> Option<RotaryAxisInfo> {
     let a = m.turning_axis()?;
     Some(RotaryAxisInfo {
         continuous: a.continuous,
+        unwind: a.unwind,
         reversed: a.direction == Direction::LeftHand,
         limits_deg: match a.limits_deg.as_slice() {
             [lo, hi] => Some((*lo, *hi)),
