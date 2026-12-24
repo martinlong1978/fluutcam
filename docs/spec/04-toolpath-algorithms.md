@@ -560,8 +560,8 @@ flutes does not count in a cycle: `cam.drill.depth.flute` names that.
 simulation, so each tool is named once for a missing holder (`cam.tool.holder_missing`) and once for
 a missing flute length (`cam.tool.flute_length_missing`), on the first toolpath where the size
 matters, and once in the simulation of a Setup. The holder does not matter where one 100 mm across,
-from the overall length up (with none: from the flute length up), stays above the stock, the model
-and the fixtures it could get to; with neither length it always matters. The flute length does not
+from the flute length up, stays above the stock, the model and the fixtures it could get to. The
+overall length does not count, because it is often the length in a catalogue. The flute length does not
 matter where nothing below the top of the stock and the model is cut. A tool with a flute length and
 no shank diameter counts with a shank as wide as the cutter, and is named
 (`cam.tool.shank_diameter_missing`, #199) where a shank of 12.7 mm from the flute length up could

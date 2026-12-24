@@ -8,9 +8,10 @@
 //!
 //! The warning is left out only where the size cannot matter:
 //!
-//! - **The holder:** one of any shape up to [`WIDE`] across, from the overall
-//!   length up, stays above the stock, the model and the fixtures. With no
-//!   overall length the flutes are what surely sticks out.
+//! - **The holder:** one of any shape up to [`WIDE`] across, right above the
+//!   flutes, stays above the stock, the model and the fixtures. The overall
+//!   length does not count: with no holder nobody has said that the holder
+//!   starts there, and in many libraries it is the length in a catalogue.
 //! - **The flutes:** nothing below the top of the stock and the model is cut.
 //! - **The shank:** it stays above the stock, the model and the fixtures, or
 //!   the cutter is as thick as [`SHANK`]. With no flute length that warning
@@ -100,15 +101,11 @@ fn lowest(result: &ToolpathResult) -> Option<f64> {
     (!b.is_empty()).then(|| b.min.z())
 }
 
-/// Whether a holder of [`WIDE`] at the end of the known length could get to
-/// the stock, the model or a fixture.
+/// Whether a holder of [`WIDE`] right above the flutes, which surely stick
+/// out, could get to the stock, the model or a fixture.
 fn holder_matters(tool: &Tool, result: &ToolpathResult, frame: &SetupFrame) -> bool {
-    let usable = |l: &f64| l.is_finite() && *l > 0.0;
-    let known = tool.overall_length.filter(usable);
-    match known.or(tool.parts().flute_length) {
-        Some(length) => gets_to(tool, result, frame, length, WIDE),
-        None => true,
-    }
+    let flutes = tool.parts().flute_length.unwrap_or(0.0);
+    gets_to(tool, result, frame, flutes, WIDE)
 }
 
 /// Whether a part of the tool from `length` above the tip up, `across` wide,
@@ -147,10 +144,14 @@ fn gets_to(
 }
 
 fn holder_warning(tool: &Tool) -> Diagnostic {
-    let length = if tool.gauge_length().is_some() {
-        ""
-    } else {
-        ", and the overall length of the tool, from the tip to where the holder starts,"
+    let known = |l: &f64| l.is_finite() && *l > 0.0;
+    let length = match tool.overall_length.filter(known) {
+        Some(l) => format!(
+            ", and check that the overall length of the tool, {l} mm, is how far it sticks out of \
+             the holder,"
+        ),
+        None => ", and the overall length of the tool, from the tip to where the holder starts,"
+            .to_owned(),
     };
     Diagnostic::warning(
         "cam.tool.holder_missing",

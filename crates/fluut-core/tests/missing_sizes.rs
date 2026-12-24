@@ -137,22 +137,18 @@ fn a_size_of_zero_is_a_missing_size() {
 }
 
 /// The deepest cut is 20.2 mm below the top of the stock, and nothing is
-/// higher than that. A holder that starts higher than 20.2 mm above the tip
-/// meets nothing, however wide it is.
+/// higher than that. Flutes longer than that stick out of any holder, so it
+/// meets nothing, however wide it is. An overall length does not count: with
+/// no holder nobody has said that the holder starts there, and it may well be
+/// the length in a catalogue.
 #[test]
 fn a_missing_holder_that_could_reach_nothing_has_no_message() {
     for (name, sizes, want) in [
         (
-            "long",
-            "flute_length = 10\noverall_length = 20.3\nshank_diameter = 6",
-            &[][..],
+            "catalogue",
+            "flute_length = 20.1\noverall_length = 60\nshank_diameter = 6",
+            &["t3"][..],
         ),
-        (
-            "short",
-            "flute_length = 10\noverall_length = 20.1\nshank_diameter = 6",
-            &["t3"],
-        ),
-        // With no overall length the flutes are what surely sticks out.
         (
             "flutes-long",
             "flute_length = 20.3\nshank_diameter = 6",
@@ -281,7 +277,7 @@ fn flutes_do_not_matter_above_the_stock() {
     let mut s = block("face-at", "overall_length = 60", face("0"));
     assert_eq!(calculated(&mut s), []);
     let mut s = block("face-below", "overall_length = 60", face("-0.5"));
-    assert_eq!(calculated(&mut s), on("t1", &[FLUTES]));
+    assert_eq!(calculated(&mut s), on("t1", &[HOLDER, FLUTES]));
 }
 
 /// The two tools of the starter library that most projects begin with name
