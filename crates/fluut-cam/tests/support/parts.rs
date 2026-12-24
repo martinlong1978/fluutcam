@@ -524,7 +524,12 @@ pub fn random_turned(rng: &mut Rng, c: [f64; 2], z0: f64, r: f64, h: f64, dense:
         _ => {
             let n = 1 + rng.pick(4);
             for k in 1..=n {
-                let z = z0 + h * k as f64 / n as f64;
+                // Exactly `top` at the end: the last face is level.
+                let z = if k == n {
+                    top
+                } else {
+                    z0 + h * k as f64 / n as f64
+                };
                 let slope = rng.chance(0.4);
                 let q = rng.at(0.25, 1.0) * r;
                 if slope && (q - at[0]).abs() > 0.05 {
