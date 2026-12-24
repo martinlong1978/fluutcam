@@ -25,6 +25,12 @@
 # configuration), so the executables inside it and the MSI itself are signed.
 # The Linux AppImage is built from the tarball with a pinned appimagetool, and
 # the Flatpak bundle from the same tarball with flatpak-builder (unsigned).
+#
+# macOS has jobs of its own, and a release does not depend on them: GitHub can
+# be short of macOS runners. The draft is made when the Windows and Linux
+# packages are there, and its notes say when there is no macOS package. Set the
+# repository variable SKIP_MACOS to "true" to skip the macOS jobs at once
+# (Settings, Secrets and variables, Actions, Variables).
 
 name: Release
 
@@ -106,8 +112,6 @@ jobs:
         include:
           - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
           - { name: linux-x86_64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, ext: "" }
-          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin, ext: "" }
-          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin, ext: "" }
     runs-on: ${{ matrix.os }}
     env:
       SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
@@ -195,6 +199,43 @@ jobs:
           path: bin/
           if-no-files-found: error
 
+  # The macOS builds, apart from `build`: a matrix fails as a whole when one
+  # leg gets no runner. The steps are those of `build`.
+  build-macos:
+    needs: check
+    if: ${{ vars.SKIP_MACOS != 'true' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: macos-aarch64, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, target: x86_64-apple-darwin }
+    runs-on: macos-latest
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
+      CONST_RANDOM_SEED: fluutcam-release
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: rustup target add ${{ matrix.target }}
+      - name: Release flags (path remapping, control-flow guard)
+        shell: bash
+        run: echo "RUSTFLAGS=$(cargo xtask rustflags)" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p fluut-cli -p fluut-app
+      - name: Collect binaries
+        shell: bash
+        run: |
+          mkdir bin
+          for b in fluut fluutcam; do
+            cp "target/${{ matrix.target }}/release/$b" bin/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.name }}
+          path: bin/
+          if-no-files-found: error
+
   # Archives that need no platform tools: the Windows zip and the Linux
   # tarball are written by `cargo xtask package`, with the same bytes for the
   # same input.
@@ -221,7 +262,8 @@ jobs:
           if-no-files-found: error
 
   package-macos:
-    needs: [check, build]
+    needs: [check, build-macos]
+    if: ${{ vars.SKIP_MACOS != 'true' }}
     runs-on: macos-latest
     env:
       SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
@@ -428,6 +470,15 @@ jobs:
 
   release:
     needs: [check, package-portable, package-macos, package-msi, package-appimage, package-flatpak]
+    # Goes on whatever became of package-macos (skipped, failed, no runner).
+    # Every other package must have succeeded: name each one here.
+    if: >-
+      ${{ always()
+      && needs.check.result == 'success'
+      && needs.package-portable.result == 'success'
+      && needs.package-msi.result == 'success'
+      && needs.package-appimage.result == 'success'
+      && needs.package-flatpak.result == 'success' }}
     # 24.04: Ubuntu 22.04 has no minisign package. This job builds nothing
     # that users run, so it need not match the Linux build's older glibc.
     runs-on: ubuntu-24.04
@@ -548,6 +599,9 @@ jobs:
           fi
           # The release notes first, then the text below.
           { cat "docs/releases/$VERSION.md"; echo; } > "$RUNNER_TEMP/notes.md"
+          if ! compgen -G 'dist/*-macos-*' >/dev/null; then
+            printf 'This release has no macOS package.\n\n' >> "$RUNNER_TEMP/notes.md"
+          fi
           cat >> "$RUNNER_TEMP/notes.md" <<NOTES
           ## Code signing policy
 
