@@ -1081,7 +1081,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 
 - **Preconditions:** A copy of the `shaft` project. In its `tools/shop.toml`, under `ball-6`, replace the line `flute_length  = 25` with `overall_length = 5.5` and `holder = { diameter = 56, length = 40 }` on a line of its own, and save. In `shaft.fluut`, in the toolpath "Small diameter", change the type to `rotary_around_a` and the line `advance = 1` to `stepover_x = 4`, and save. Then open `shaft.fluut`.
 - **Steps:**
-  1. Click **Calculate all** and look at "Small diameter" in the viewport.
+  1. Click **Calculate all**, look at "Small diameter" in the viewport, and simulate.
   2. In `tools/shop.toml` change `overall_length` to 45, save, open the project again and click **Calculate all**.
-- **Expected:** Step 1: "Small diameter" has the warning `cam.collision.trimmed`, which names the holder and more than 50 places. Each ring round the small end is cut only where a flat of the square is up, and has a gap where a corner of the square passes under the holder. Step 2: no such warning, and every ring is whole.
+- **Expected:** Step 1: "Small diameter" has the warning `cam.collision.trimmed`, which names the holder and more than 50 places. Each ring round the small end is cut only where a flat of the square is up, and has a gap where a corner of the square passes under the holder. The simulation finds no contact of the holder on this toolpath. Step 2: no such warning, and every ring is whole.
 - [ ] Pass
