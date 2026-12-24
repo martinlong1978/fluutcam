@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.2)
+(FluutCAM 0.2.0-beta.3)
 (Project: Reference suite)
 (Post: test/linuxcnc-rotary-c)
 (Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7, fluut/mixin/rotary-c@1.1, test/linuxcnc-rotary-c@1.0)

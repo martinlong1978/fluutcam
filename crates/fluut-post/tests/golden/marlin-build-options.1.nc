@@ -1,4 +1,4 @@
-;FluutCAM 0.2.0-beta.2
+;FluutCAM 0.2.0-beta.3
 ;Project: Reference suite
 ;Post: test/p
 ;Layers: fluut/gcode@1.12, fluut/marlin@1.0, test/p@1.0

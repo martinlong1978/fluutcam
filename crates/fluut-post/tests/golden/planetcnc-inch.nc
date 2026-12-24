@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.2)
+(FluutCAM 0.2.0-beta.3)
 (Project: Reference suite)
 (Post: test/planetcnc-inch)
 (Layers: fluut/gcode@1.12, fluut/planetcnc@1.0, fluut/mixin/inch@1.0,)

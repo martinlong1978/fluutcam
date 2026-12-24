@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.2)
+(FluutCAM 0.2.0-beta.3)
 (Project: Reference suite)
 (Post: test/tap-pitch)
 (Layers: fluut/gcode@1.12, test/tap-pitch@1.0)
