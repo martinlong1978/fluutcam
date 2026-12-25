@@ -97,7 +97,8 @@ Defaults without a parent: `three_axis`, orientation +Z/+X (rotary: axis +X), ze
 `stock_top_corner` `front_left` (rotary: `x = "stock_left"`), block stock with no margin and a
 plane clearance for `three_axis`; rotary and indexed roots need a stock
 (`setup.stock.missing`), and a Sheet needs its size (`setup.sheet.size`). A Sheet has its zero at
-`front_left`, on the `top`. The key `region` was removed (#136): a file with it is refused. A toolpath's `tool` may be absent (no tool chosen yet); validation
+`front_left`, on the `top`. The key `region` was removed (#136): a file with it is refused.
+A toolpath's `tool` may be absent (no tool chosen yet); validation
 reports `param.tool.missing`.
 
 ## 2. Setup inheritance
