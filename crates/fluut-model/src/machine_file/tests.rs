@@ -55,7 +55,7 @@ fn axis_a() -> RotaryAxis {
     RotaryAxis {
         name: "A".into(),
         parallel_to: "X".into(),
-        centre: [0.0, 600.0, -75.0],
+        centre: [0.0, 600.0, -75.0].map(Some),
         continuous: true,
         direction: Direction::RightHand,
         clamp: None,
@@ -200,7 +200,7 @@ centre      = [0, 600, -75]   # measured with a dial gauge
 continuous  = true
 "#;
     let mut s = spec_of(text, "user/m@1");
-    s.rotary[0].centre = [0.0, 601.0, -75.0];
+    s.rotary[0].centre[1] = Some(601.0);
     let out = write(text, &s, None).unwrap();
     assert!(
         out.contains("centre      = [0, 601, -75]   # measured with a dial gauge"),
@@ -577,4 +577,142 @@ fn an_odd_option_value_is_not_touched() {
         assert!(s.options.contains_key("x"));
         assert_eq!(write(&t, &s, None).unwrap(), t);
     }
+}
+
+// ---- The position of a rotary axis (#215) ----
+
+/// A machine `user/m` with a Z travel and an axis with `centre` (a line, or
+/// nothing).
+fn with_centre(centre: &str) -> String {
+    format!(
+        "format = \"fluut.machine/1\"\nid = \"user/m\"\nversion = \"1.0\"\nname = \"M\"\n\n\
+         [travel]\nx = [0, 900]\ny = [0, 1000]\nz = [-150, 0]\n\n\
+         [[axis.rotary]]\nname = \"A\"\nparallel_to = \"X\"\n{centre}\ncontinuous = true\n"
+    )
+}
+
+fn centre_of(texts: &[&str], r: &str) -> [Option<f64>; 3] {
+    machine(texts, r).fields.axis.rotary[0].centre
+}
+
+#[test]
+fn no_built_in_machine_says_where_its_axis_stands() {
+    let mut axes = 0;
+    for (id, _) in BUILTIN_MACHINES {
+        for a in &machine(&[], id).fields.axis.rotary {
+            axes += 1;
+            assert_eq!(a.centre, [None; 3], "{id}");
+        }
+    }
+    assert!(axes > 0);
+}
+
+#[test]
+fn a_position_is_read_as_a_list_or_by_coordinate() {
+    for (line, want) in [
+        ("", [None; 3]),
+        ("centre = {}", [None; 3]),
+        (
+            "centre = [0, 600, -75]",
+            [Some(0.0), Some(600.0), Some(-75.0)],
+        ),
+        ("centre = { z = -75 }", [None, None, Some(-75.0)]),
+        ("centre = { y = 600.5 }", [None, Some(600.5), None]),
+    ] {
+        assert_eq!(centre_of(&[&with_centre(line)], "user/m"), want, "{line}");
+    }
+    for (line, why) in [
+        ("centre = [600, -75]", "3"),
+        ("centre = { w = 1 }", "w"),
+        ("centre = \"middle\"", "a table with x, y or z"),
+    ] {
+        let text = with_centre(line);
+        let e = Machine::resolve(&store(&[&text]), &DefRef::parse("user/m").unwrap()).unwrap_err();
+        assert!(e.to_string().contains(why), "{line}: {e}");
+    }
+}
+
+#[test]
+fn a_position_is_written_as_far_as_it_is_known() {
+    let write_as = |from: &str, to: [Option<f64>; 3]| {
+        let text = with_centre(from);
+        let mut s = spec_of(&text, "user/m");
+        s.rotary[0].centre = to;
+        let out = write(&text, &s, None).unwrap();
+        assert_eq!(centre_of(&[&out], "user/m"), to, "{out}");
+        let line = out.lines().find(|l| l.starts_with("centre"));
+        line.unwrap_or_default().to_owned()
+    };
+    let (y, z) = (Some(600.0), Some(-75.0));
+    assert_eq!(write_as("", [None; 3]), "");
+    assert_eq!(write_as("", [None, y, z]), "centre = { y = 600, z = -75 }");
+    assert_eq!(write_as("", [Some(0.0), y, z]), "centre = [0, 600, -75]");
+    // A list that loses a coordinate; the comment stays.
+    assert_eq!(
+        write_as("centre = [0, 600, -75]  # by hand", [None, None, z]),
+        "centre = { z = -75 }  # by hand"
+    );
+    // A table stays one.
+    let table = "centre = { z = -75 }  # by hand";
+    assert_eq!(write_as(table, [None, None, z]), table);
+    assert_eq!(
+        write_as(table, [Some(0.0), y, z]),
+        "centre = { z = -75, x = 0, y = 600 }  # by hand"
+    );
+    // Cleared: the key goes.
+    assert_eq!(write_as(table, [None; 3]), "");
+    assert_eq!(write_as("centre = [0, 600, -75]", [None; 3]), "");
+}
+
+/// A machine that extends a measured one keeps the position only as long as
+/// its travel is the measured machine's too.
+#[test]
+fn a_travel_of_its_own_ends_a_position_from_the_machine_it_extends() {
+    let measured = with_centre("centre = [0, 600, -75]");
+    let child = |own: &str| {
+        let head = new_extending("user/child", "Child", "user/m@1");
+        format!("{head}\n{own}\n")
+    };
+    let all = [0.0, 600.0, -75.0].map(Some);
+    let of = |own: &str| centre_of(&[&measured, &child(own)], "user/child");
+    assert_eq!(of(""), all);
+    assert_eq!(of("[feed]\nmax_cut = 3000"), all);
+    assert_eq!(of("[travel]\nz = [-100, 0]"), [all[0], all[1], None]);
+    assert_eq!(of("[travel]\ny = [0, 700]"), [all[0], None, all[2]]);
+    // Its own axis is its own word.
+    let own = "[travel]\nz = [-100, 0]\n\n[[axis.rotary]]\nname = \"A\"\nparallel_to = \"X\"\n\
+               centre = { z = -60 }";
+    assert_eq!(of(own), [None, None, Some(-60.0)]);
+    // And the same one step further on.
+    let grandchild = new_extending("user/last", "Last", "user/child@1");
+    let texts = [
+        measured.as_str(),
+        &child("[travel]\nz = [-100, 0]"),
+        &grandchild,
+    ];
+    assert_eq!(centre_of(&texts, "user/last"), [all[0], all[1], None]);
+}
+
+/// What the form shows is what the machine has after it is saved: a position
+/// that stays beside a new travel is written, and a cleared one is gone
+/// although the parent has it.
+#[test]
+fn a_saved_position_does_not_depend_on_the_parent() {
+    let measured = with_centre("centre = [0, 600, -75]");
+    let parent = spec_of(&measured, "user/m");
+    let text = new_extending("user/child", "Child", "user/m@1");
+    let saved = |change: &dyn Fn(&mut MachineSpec)| {
+        let m = machine(&[&measured, &text], "user/child");
+        let mut s = MachineSpec::from_fields(&m.id, &m.fields);
+        change(&mut s);
+        let out = write(&text, &s, Some(&parent)).unwrap();
+        let m = machine(&[&measured, &out], "user/child");
+        assert_eq!(MachineSpec::from_fields(&m.id, &m.fields), s, "{out}");
+        out
+    };
+    assert!(!saved(&|s| s.max_cut = Some(3000.0)).contains("axis"));
+    let kept = saved(&|s| s.travel[2] = Some([-100.0, 0.0]));
+    assert!(kept.contains("centre = [0, 600, -75]"), "{kept}");
+    let cleared = saved(&|s| s.rotary[0].centre = [None; 3]);
+    assert!(cleared.contains("[[axis.rotary]]") && !cleared.contains("centre"));
 }

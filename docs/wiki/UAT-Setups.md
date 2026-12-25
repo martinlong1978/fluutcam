@@ -1027,3 +1027,23 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   5. Delete the stop, set the zero of the second Setup back to the front left corner, and post.
 - **Expected:** Step 2: the toolpath has the warning `setup.zero.shared_offset`, which names both Setups and `G54` and says what to do. **Post** and `fluut post` write no program and give the same text as an error. Step 3: the warning is gone and the program is written. Step 4: the program is written. Before the `M0` it switches the spindle off and has the comment `Set the work zero of G54 for` with the name of the second Setup. Step 5: the program is written with no stop, no such comment and no warning.
 - [ ] Pass
+
+### UAT-SET-106 No message says where the rotary axis stands when nobody entered it
+
+- **Preconditions:** A copy of `flipside`, open in FluutCAM, with `overall_length = 60` for the tool in `tools/shop.toml`.
+- **Steps:**
+  1. In the Machines window make a copy of "Generic router with rotary axis" and choose it in **Project machine**. Calculate all and post. Note the lowest and the highest `Z` of the program.
+  2. Set **Z travel** of the copy so that it is about one and a half times the distance between those two, with 0 as its top. Save, calculate all, read the messages and post.
+  3. Set the min of **Z travel** to `-20`, save and post.
+- **Expected:** Step 1: the program is made, and no message says where the axis stands. Step 2: a warning `setup.travel.zero` gives two numbers for the machine Z at the work zero, and says that the zero is on the rotary axis and that you can enter its position under **Centre**. No message says that the axis "stands at" a place, and the program is made. Step 3: the post stops with `setup.travel.span`, which does not say where the axis stands either.
+- [ ] Pass
+
+### UAT-SET-107 A measured position is checked, and the message says where it comes from
+
+- **Preconditions:** UAT-SET-106 done.
+- **Steps:**
+  1. Set **Z travel** of the copy to `-300` and `0`, and **Z** of **Centre** to `-100`. Save and post.
+  2. Set **Z** of **Centre** to `-200`, save and post. Keep the program.
+  3. Empty **Z** of **Centre**, save and post. Compare the program with the one of step 2.
+- **Expected:** Step 1: the post stops with `setup.clearance.index_travel`: A turns with the spindle too high. The message says that the rotary axis stands at machine Z -100.000, that this comes from the field Centre of your machine, and that the spindle would reach the top of its travel. Step 2: the program is made. Step 3: the program is made and is the same in every line but the date and the time.
+- [ ] Pass

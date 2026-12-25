@@ -2530,19 +2530,21 @@ impl Session {
                 .filter(|_| turns);
             prev = Some(own);
             heights.push(h);
-            // W's zero lies on the axis: Z in W is machine Z − the axis's.
+            // W's zero lies on the axis: Z in W is machine Z − the axis's,
+            // where the machine gives it (#215).
             let Some(h) = h else { continue };
             let Ok(m) = self.project_machine() else {
                 continue;
             };
-            if let (Some([_, top]), Some(axis)) = (m.fields.travel.z, m.turning_axis()) {
+            let axis = m.turning_axis().and_then(|a| a.centre[2]);
+            if let (Some([_, top]), Some(axis)) = (m.fields.travel.z, axis) {
                 let tool = self.spindle_tool(si);
                 if let (Some(t), Some(tref)) = (tool, self.spindle_tool_ref(si))
                     && t.gauge_length().is_none()
                 {
                     unmeasured.push((r.id.clone(), tref.to_owned()));
                 }
-                if let Some(d) = travel_error(&r.id, h, tool, top - axis.centre[2]) {
+                if let Some(d) = travel_error(&r.id, h, tool, top, axis, travel::machine_name(&m)) {
                     errors.push((r.id.clone(), d));
                 }
             }
@@ -3067,8 +3069,9 @@ const POST_RULES: &[&str] = &[
 ];
 
 /// The error `setup.clearance.index_travel` when A turns at Setup `setup`
-/// with the tool tip at Z `tip` in W and the machine's Z travel ends at Z
-/// `top` in W. Travel limits are machine coordinates of the spindle gauge
+/// with the tool tip at Z `tip` in W, the Z travel of machine `machine` ends
+/// at machine Z `top` and its rotary axis stands at machine Z `axis`, where W
+/// has its zero. Travel limits are machine coordinates of the spindle gauge
 /// line (spec 02 §2.3), so the gauge line, at the tip + the gauge length of
 /// `tool`, is compared; with no known length, the tip.
 fn travel_error(
@@ -3076,7 +3079,11 @@ fn travel_error(
     tip: f64,
     tool: Option<&fluut_model::tools::Tool>,
     top: f64,
+    axis: f64,
+    machine: &str,
 ) -> Option<Diagnostic> {
+    let given = travel::given_by(machine);
+    let top = top - axis;
     let gauge = tool.and_then(|t| t.gauge_length().map(|l| (t, l)));
     let line = tip + gauge.map_or(0.0, |(_, l)| l);
     if line <= top {
@@ -3099,7 +3106,9 @@ fn travel_error(
             "setup.clearance.index_travel",
             format!(
                 "Setup `{setup}`: A turns with the tool tip at Z {tip:.3}, clear of the stock \
-                 and the part, and {what}; the machine's Z travel ends at Z {top:.3}"
+                 and the part, and {what}; the machine's Z travel ends at Z {top:.3} from the \
+                 rotary axis, which stands at machine Z {axis:.3} ({given}), so the spindle would \
+                 reach the top of its travel"
             ),
         )
         .at("clearance"),
@@ -3160,7 +3169,7 @@ diameter = 6.0
 holder = { diameter = 20, length = 40 }",
         );
         // The tip at 41.321 clears a travel top of 80; the gauge line does not.
-        let d = travel_error("s2", 41.321, Some(&t), 80.0).unwrap();
+        let d = travel_error("s2", 41.321, Some(&t), 80.0, 0.0, "M").unwrap();
         assert_eq!(d.code, "setup.clearance.index_travel");
         assert!(d.message.contains("tool tip at Z 41.321"), "{}", d.message);
         assert!(
@@ -3170,17 +3179,17 @@ holder = { diameter = 20, length = 40 }",
         );
         assert!(d.message.contains("gauge length 100.000"), "{}", d.message);
         assert!(d.message.contains("ends at Z 80.000"), "{}", d.message);
-        assert!(travel_error("s2", 41.321, Some(&t), 141.321).is_none());
-        assert!(travel_error("s2", 41.321, Some(&t), 150.0).is_none());
+        assert!(travel_error("s2", 41.321, Some(&t), 141.321, 0.0, "M").is_none());
+        assert!(travel_error("s2", 41.321, Some(&t), 150.0, 0.0, "M").is_none());
     }
 
     #[test]
     fn without_a_length_the_tip_is_checked() {
         let t = tool("");
-        assert!(travel_error("s2", 41.0, Some(&t), 50.0).is_none());
-        let d = travel_error("s2", 41.0, Some(&t), 30.0).unwrap();
+        assert!(travel_error("s2", 41.0, Some(&t), 50.0, 0.0, "M").is_none());
+        let d = travel_error("s2", 41.0, Some(&t), 30.0, 0.0, "M").unwrap();
         assert!(d.message.contains("no overall length"), "{}", d.message);
-        let d = travel_error("s2", 41.0, None, 30.0).unwrap();
+        let d = travel_error("s2", 41.0, None, 30.0, 0.0, "M").unwrap();
         assert!(d.message.contains("no tool known"), "{}", d.message);
     }
 }

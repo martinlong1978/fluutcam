@@ -80,7 +80,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   4. Click **Save** and open the file in a text editor.
   5. Empty **Unclamp code** and click **Save**.
   6. Click **Remove axis** and **Save**.
-- **Expected:** Step 1: "Axis A" appears with centre 0, 0, 0, parallel to X, turning without limit. Step 2: the **Limits** row appears with "Needed." beside it. Step 4: the file has one `[[axis.rotary]]` table with `name = "A"`, `parallel_to = "Y"`, `centre = [0, 0, 0]`, `continuous = false`, `direction = "left_hand"`, `clamp = "M10"`, `unclamp = "M11"` and `limits_deg = [-90, 90]`. Step 5: "Needed: the clamp and unclamp codes go together." beside **Unclamp code**, and nothing is saved. Step 6: the table is gone from the file.
+- **Expected:** Step 1: "Axis A" appears, parallel to X, turning without limit, with "not known" in both fields of **Centre**. Step 2: the **Limits** row appears with "Needed." beside it. Step 4: the file has one `[[axis.rotary]]` table with `name = "A"`, `parallel_to = "Y"`, no `centre`, `continuous = false`, `direction = "left_hand"`, `clamp = "M10"`, `unclamp = "M11"` and `limits_deg = [-90, 90]`. Step 5: "Needed: the clamp and unclamp codes go together." beside **Unclamp code**, and nothing is saved. Step 6: the table is gone from the file.
 - [ ] Pass
 
 ### UAT-MCH-08 Undo in the window
@@ -359,4 +359,37 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   3. In the window change the machine's name and click **Save**. Look at the file.
   4. Click **Load the new values**. Change the name again and click **Save**.
 - **Expected:** Step 3 says "Not saved: this machine, or the one it extends, has changed in its file", and the file is as you left it in step 2. After step 4 the form has the feed of step 2, and the file has that feed and the new name.
+- [ ] Pass
+
+### UAT-MCH-29 The position of the rotary axis is given and cleared
+
+- **Preconditions:** A project open and the Machines window open.
+- **Steps:**
+  1. Select "Generic router with rotary axis" and look at **Centre** under **Rotary axes**. Click the (i) beside it.
+  2. Click **Make a copy to edit**. Type `-85` in the **Z** field of **Centre**, leave **Y** empty and click **Save**. Open the file in a text editor.
+  3. Empty the **Z** field, click **Save** and look at the file.
+  4. Choose **Parallel to Y** in **Turns about**, look at **Centre**, and choose **Parallel to X** again.
+- **Expected:** Step 1: a field for Y and one for Z, both with "not known" in grey. The help says how to measure Y and Z, that only the checks against the travel use them, and that no number in a program depends on them. Step 2: no error; the axis table in the file has `centre = { z = -85 }`. Step 3: the field shows "not known", and the file has no `centre`. Step 4: the fields are X and Z, then Y and Z again.
+- [ ] Pass
+
+### UAT-MCH-30 A new travel asks to check the position
+
+- **Preconditions:** UAT-MCH-29 done, with the copy selected and saved with **Z** of **Centre** at `-85`.
+- **Steps:**
+  1. Type `-100` in the min box of **Z travel** and look below the rotary axis.
+  2. Type `-60` in the **Z** field of **Centre**.
+  3. Click **Undo change**, then empty the **Z** field.
+  4. Undo until the form has no changes. Click **New machine from…** and choose this copy. In the new machine, change **Z travel**.
+- **Expected:** Step 1: an amber note says that you changed the travel (Z) and asks to check that the axis still stands where **Centre** says. Steps 2 and 3: the note goes away with the new value, comes back with the undo, and goes away with the empty field. Step 4: the new machine has `-85` in **Z**, and the note appears as in step 1.
+- [ ] Pass
+
+### UAT-MCH-31 A machine that extends another does not take a position with another travel
+
+- **Preconditions:** UAT-MCH-29 done, with the copy saved with **Y** of **Centre** at `500` and **Z** at `-85`. FluutCAM closed. In the `machines` folder of the project make a file `child.machine.toml` with `format = "fluut.machine/1"`, `id = "user/child"`, `version = "1.0"`, `name = "Child"` and `extends = "user/generic-4axis-router-copy@1"`.
+- **Steps:**
+  1. Open the project and select "Child" in the Machines window. Look at **Centre**.
+  2. Close FluutCAM, add `[travel]` with `z = [-100, 0]` to the file, and look again.
+  3. Type `-60` in the **Z** field, click **Save**, select another machine and come back.
+  4. Empty both fields of **Centre**, click **Save**, select another machine and come back.
+- **Expected:** Step 1: 500 and -85. Step 2: 500 and "not known". Step 3: 500 and -60. Step 4: both "not known", although the machine it extends gives them.
 - [ ] Pass
