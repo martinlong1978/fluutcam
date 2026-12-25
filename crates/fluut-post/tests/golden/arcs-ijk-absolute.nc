@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.3)
+(FluutCAM 0.2.0-beta.4)
 (Project: Reference suite)
 (Post: test/arcs-absolute)
 (Layers: fluut/gcode@1.12, test/arcs-absolute@1.0)

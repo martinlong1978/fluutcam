@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.3)
+(FluutCAM 0.2.0-beta.4)
 (Project: Reference suite)
 (Post: fluut/pathpilot-4x)
 (Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7, fluut/pathpilot@1.1, fluut/mixin/rotary-a@1.2, fluut/pathpilot-4x@1.0)

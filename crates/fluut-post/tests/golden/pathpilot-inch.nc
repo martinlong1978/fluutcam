@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.3)
+(FluutCAM 0.2.0-beta.4)
 (Project: Reference suite)
 (Post: test/pathpilot-inch)
 (Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7, fluut/pathpilot@1.1, fluut/mixin/inch@1.0, test/pathpilot-inch@1.0)

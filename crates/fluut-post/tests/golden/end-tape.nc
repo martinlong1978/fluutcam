@@ -1,7 +1,7 @@
 %
 O1001
 (PROGRAM 1001)
-(FluutCAM 0.2.0-beta.3)
+(FluutCAM 0.2.0-beta.4)
 (Project: Reference suite)
 (Post: test/tape)
 (Layers: fluut/gcode@1.12, test/tape@1.0)
