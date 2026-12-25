@@ -13,7 +13,7 @@ collision trimming, linking and feeds are shared.
 pub trait ToolpathType: Send + Sync {
     fn id(&self) -> ToolpathTypeId;
     fn role(&self) -> Role;                                  // Rough | Finish | Hole | Utility
-    fn allowed_setups(&self) -> &'static [SetupKind];
+    fn allowed_setups(&self) -> &'static [SetupKind];        // from ToolpathTypeId, in one place
     fn fields(&self) -> &'static [FieldMeta];                // D06 §3.3
     fn validate(&self, p: &ResolvedParams, cx: &ValidateCx) -> Vec<Diagnostic>;
     fn generate(&self, input: &StrategyInput, cx: &JobContext) -> Result<ToolpathResult, CamError>;

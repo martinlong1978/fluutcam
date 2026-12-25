@@ -249,3 +249,23 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   2. Run `fluut calc block.fluut` in the first folder.
 - **Expected:** Step 1: "Pocket" says `calculated` in both folders, and the two programs are the same. Step 2: every toolpath says `up to date`.
 - [ ] Pass
+
+### UAT-CLI-30 A program for a sheet
+
+- **Preconditions:** The folder `sheet` of the reference projects, copied to a work folder.
+- **Steps:**
+  1. Run `fluut post sheet.fluut --post fluut/linuxcnc -o top.ngc`.
+  2. Run `fluut post sheet-table.fluut --post fluut/linuxcnc -o table.ngc`.
+  3. Compare the two programs in a text editor.
+- **Expected:** Steps 1 and 2: exit status 0, and one warning `cam.sheet.cuts_table`: "Cut out" cuts 0.200 mm into the table. Step 3: the head of `top.ngc` says "Z0 is the TOP of the sheet, not the table", that of `table.ngc` "Z0 is the TABLE under the sheet, not the top of the sheet". X and Y are the same in every line. Every Z in `table.ngc` is 6 mm higher.
+- [ ] Pass
+
+### UAT-CLI-31 A cut deeper than the sheet allows
+
+- **Preconditions:** As UAT-CLI-30.
+- **Steps:**
+  1. In `sheet.fluut`, delete the line `cut_through = 0.2`. Run `fluut post sheet.fluut -o deep.ngc`.
+  2. Undo that. Delete the line `max_depth = 1.5` of the toolpath "Sign". Run the command again.
+  3. Undo that. Add the line `region = { floor_z = -20 }` below `cut_through`. Run the command again.
+- **Expected:** No step writes `deep.ngc`, and each ends with exit status 1. Step 1: `cam.sheet.below_limit` for "Cut out", "the tool goes 0.200 mm below the sheet. This Sheet allows 0 mm". Step 2: `param.sheet.depth`, which names `passes.max_depth`. Step 3: the file does not open; the message says that `region` was removed and what to do instead.
+- [ ] Pass

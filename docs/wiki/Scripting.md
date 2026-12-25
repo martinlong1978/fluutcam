@@ -104,9 +104,35 @@ A setting reads and writes the same value the project file holds, in the same un
 
 ### Setup
 
-Its keys are properties: `id` (read only), `name`, `based_on`, `kind`, `material`, `work_offset`, `geometry`, `orientation`, `index_angle`, `stock`, `zero`, `region`, `clearance`. Reading gives the value the Setup really uses (its own, the parent's, or the default). Writing makes the value the Setup's own. Writing `()` goes back to inheriting.
+Its keys are properties: `id` (read only), `name`, `based_on`, `kind`, `material`, `work_offset`, `geometry`, `orientation`, `index_angle`, `stock`, `sheet`, `zero`, `cut_through`, `clearance`, `fixtures`. Reading gives the value the Setup really uses (its own, the parent's, or the default). Writing makes the value the Setup's own. Writing `()` goes back to inheriting.
 
 Also: `is_inherited(key)`, `origin(key)` (`"local"`, `"default"` or the Setup it comes from), `reset(key)`, `toolpaths`, `toolpath(name)`, `add_toolpath(type, map)`, `apply_template(ref)`, `calculate()`, `remove()`.
+
+#### Make a sheet
+
+A [Sheet](Setups-Stock-and-Zero#a-sheet) is a Setup for flat material. The window cannot make one yet; a script can. This one takes a project with a drawing and a tool library, adds a Sheet, cuts the outline out and writes the program:
+
+```
+let p = fluut.project;
+let s = p.add_setup(#{
+    name: "Panel", kind: "sheet", material: "Plywood",
+    sheet: #{ width: 600, length: 400, thickness: 12 },
+    zero: #{ method: "sheet", at: "front_left", z: "top" },
+});
+s.add_toolpath("contour_2d", #{
+    name: "Cut out", tool: "shop#flat-6",
+    geometry: #{ drive_curves: [#{ body: "b-1" }] },
+});
+s.add_toolpath("pocket_2d", #{
+    name: "Pocket", tool: "shop#flat-6",
+    geometry: #{ drive_curves: [#{ body: "b-2" }] },
+    heights: #{ bottom: #{ ref: "stock_top", offset: -5 } },
+});
+p.post("all", "panel.ngc");
+p.save();
+```
+
+A contour cuts through the sheet if you give no bottom height. Every other type needs its depth.
 
 ### Toolpath
 

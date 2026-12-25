@@ -438,7 +438,7 @@ Release column: **v1** = first release; **later** = catalogued, not scheduled.
 ### 4.13.2 2D types
 
 Drive geometry: WireBody curves, B-rep edges, or planar faces (pocket floors, walls). 2D types
-run in `three_axis` and `indexed` Setups.
+run in `three_axis`, `indexed` and `sheet` Setups.
 
 | Type id | Role | Description | Fusion | Release |
 |---|---|---|---|---|
@@ -460,6 +460,7 @@ run in `three_axis` and `indexed` Setups.
 |---|---|---|---|---|
 | `drill` | hole | Drill, spot, peck, chip-break, tap, ream, bore cycles. Holes picked from cylindrical faces; axis and depth exact from the B-rep (DC-01) | Drilling | v1 |
 
+Hole types run in the same Setups as 2D types. On a `sheet` the holes are circles of a drawing.
 Drilling needs canned-cycle output (05 §5.4.1).
 
 ### 4.13.4 3D types

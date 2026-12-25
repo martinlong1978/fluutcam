@@ -39,7 +39,7 @@ Lengths follow the project unit. Each change is one undo step.
 
 ## Kinds
 
-`kind` is `three_axis`, `rotary` or `indexed`. [Add a Setup](Add-a-Setup) explains when to use each.
+`kind` is `three_axis`, `rotary`, `indexed` or `sheet`. [Add a Setup](Add-a-Setup) explains when to use the first three. `sheet` is for flat material without a model: see [A sheet](#a-sheet).
 
 ## Machine and material
 
@@ -179,7 +179,7 @@ In the window, type the angle in **Index angle**, or drag the **dial** on the mo
 
 ## Based on another Setup
 
-`based_on = "s1"` names an earlier Setup. Keys the new Setup leaves out come from the parent, and follow later changes to the parent. The parent must come first in the file. Toolpaths are never inherited. When a Setup has `stock = { kind = "from_previous" }`, it keeps the parent's bodies, scale, rotary axis and work zero, and may change only its kind, index angle, region and clearance. Anything else is an error, because the carried-over stock would no longer line up with the part.
+`based_on = "s1"` names an earlier Setup. Keys the new Setup leaves out come from the parent, and follow later changes to the parent. The parent must come first in the file. Toolpaths are never inherited. When a Setup has `stock = { kind = "from_previous" }`, it keeps the parent's bodies, scale, rotary axis and work zero, and may change only its kind, index angle and clearance. Anything else is an error, because the carried-over stock would no longer line up with the part.
 
 The reference project `flipside` is a worked example: two indexed Setups, 0 and 180 degrees, the second based on the first.
 
@@ -198,9 +198,62 @@ A 2-D or 3-D rest roughing does not cut material thinner than twice the toleranc
 
 When the parent changes (its index angle, its stock, or a toolpath that cuts), the new Setup's toolpaths that use the stock are out of date, and **Calculate** calculates the parent's toolpaths first.
 
-## Region
+## A sheet
 
-The project file can hold `region = { floor_z = -20 }`, a floor for the whole Setup. **Toolpaths do not keep to it yet.** A Setup with a region stops with the error `setup.region.not_kept`. Take it out, set the **Bottom** height of each toolpath, and add what must not be cut as a fixture. The window does not write a region.
+A **Sheet** is a Setup for flat material: a panel, a sign, parts cut out of plywood. It needs no 3D model. You give the size of the sheet, and the toolpaths follow the curves of a drawing (DXF or SVG).
+
+**The window cannot make a Sheet yet.** Write it in the project file, or make it with a [script](Scripting#make-a-sheet). The window opens such a project, calculates, simulates and posts it. The inspector shows only the name, the kind, the material, the work offset and the clearance of the Sheet. The size, the work zero, the allowed depth and the fixtures are in the file only.
+
+```toml
+[[setup]]
+id          = "s1"
+name        = "Front"
+kind        = "sheet"
+material    = "Plywood"
+sheet       = { width = 600, length = 400, thickness = 12 }
+zero        = { method = "sheet", at = "front_left", z = "top" }
+cut_through = 0.3
+clearance   = { kind = "plane", offset = 10 }
+```
+
+| Key | Meaning |
+|---|---|
+| `sheet` | The size: `width` in X, `length` in Y, `thickness` in Z. All three must be above 0 |
+| `zero` | The work zero. `at` is `front_left`, `front_right`, `back_left`, `back_right` or `centre`. `z` is `top` (the top of the sheet) or `table` (the table under it). Without `zero` it is the front left corner, on the top |
+| `cut_through` | How far a tool may go below the sheet, into the table. Without it: 0, so nothing cuts the table |
+
+A project with a Sheet is written as `fluut.project/1.5`. `geometry`, `orientation`, `index_angle` and `stock` are for Setups with a model: a file that has one of them in a Sheet does not open, and the message names the key.
+
+**Where the drawing lies.** The origin of the drawing is on the front left corner of the sheet, and Z 0 of the drawing on the top. X goes to the right, Y to the back. All drawings of the project are on every Sheet. You cannot place a drawing somewhere else yet: draw it where it has to be. Bodies of a STEP or STL file are not on a Sheet.
+
+**A new work zero moves nothing.** The drawing and the clamps are measured from the front left corner of the sheet, on its top, and not from the work zero. Another `zero` changes only the numbers in the program. So the corners of a clamp in a Sheet are measured from there too.
+
+**Check Z zero before you cut.** If the program has its zero on the table and you touch off on the top, the tool goes too high by the thickness of the sheet. The other way round, it cuts that deep into the table. So the head of the program says it in words:
+
+```
+(Front: sheet 600 x 400 x 12 mm)
+(G54 X0 Y0 is the front left corner of the sheet)
+(G54 Z0 is the TOP of the sheet, not the table)
+```
+
+**How deep a tool may go.** After the calculation FluutCAM looks for the lowest point of the whole path: cuts, the point of a drill, V-carving, leads, ramps and helixes. If it is more than `cut_through` below the sheet, that is the error `cam.sheet.below_limit`. The toolpath is not calculated, and no program can be written. Exactly the allowed depth is fine. The same check runs again when you post. It does not depend on where Z zero is. If a toolpath goes into the table as far as you allowed, there is the warning `cam.sheet.cuts_table`. The text of a **Manual NC** toolpath is not checked: what it does is up to you.
+
+**You type every depth.** A drawing does not say how deep to cut. So a new toolpath on a Sheet has no depth, and it does not calculate until it has one (`param.sheet.depth` names the field):
+
+| Type | Its depth |
+|---|---|
+| 2D contour | **Bottom** height. A new one cuts through the sheet (`stock_bottom`) |
+| 2D pocket, 2D optimised load, Face, Bore, Drill, Trace | **Bottom** height. For a Trace that follows the curve: **Curve depth** |
+| Engrave | **Max depth** |
+| 2D chamfer | **Chamfer width** |
+
+For heights use `stock_top`, the top of the sheet, and `stock_bottom`, its underside. Both follow a new thickness. `model_top`, `model_bottom` and `work_zero` are refused (`param.heights.reference.sheet`).
+
+**Types.** All 2-D types, the hole types and Manual NC run on a Sheet. The 3-D types need a model and the rotary types a rotary axis: they are refused with the reason.
+
+**Simulation.** There is no model to compare with, so the simulation cannot tell you that a cut is too deep in the drawing. It says so (`sim.part.none`). The holder, the fixtures and the stock are checked as in a 3-axis Setup.
+
+**Based on another.** A Sheet can be based on another Sheet, and starts with a full sheet of the same size. A Sheet and a Setup of another kind cannot be based on each other.
 
 ## Next
 

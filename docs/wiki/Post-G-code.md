@@ -117,6 +117,7 @@ G0 X61.091 Y26.6 Z10
 ```
 
 - The comment lines name the project, the post, and the post's layers. The hash identifies the post's exact text, so the same project and post always give the same program, on every computer.
+- For a [Sheet](Setups-Stock-and-Zero#a-sheet) comment lines follow that say how big it is and where X, Y and Z zero are, in words, for example `(G54 Z0 is the TOP of the sheet, not the table)`. Read them before you touch off.
 - `G21` is millimetres. The built-in posts always write millimetres, even for a project that shows inches. For `G20`, see [Programs in inches](Machines-and-Posts#programs-in-inches). The next lines set the plane, cancel compensations and use absolute moves.
 - The Setup's name is a comment, then its work offset (`G54`).
 - Then the tool: its name, a tool change, its length offset, the spindle speed and direction, and coolant if the toolpath asks for it.

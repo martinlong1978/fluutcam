@@ -62,6 +62,8 @@ Calculates, then simulates every Setup and checks it. After the `calc` lines it 
 s1 "Top": simulated at 0.2 mm in 1.13 s; 3 toolpaths, time 3:29; rest 58.9 mm³ on the part (up to 8.000 mm), 618.5 mm³ off it
 ```
 
+Without a model there is nothing to compare with, as for a [Sheet](Setups-Stock-and-Zero#a-sheet), and the line ends after the time.
+
 It prints the findings (gouges, holder collisions and so on) and exits with 1 if one is an error. `--error <mm>` sets the accuracy: the simulation's grid is twice this (`--error 0.1` gives 0.2 mm). A smaller number is more exact and slower. Rotary Setups are simulated too; their places are given on the part as it lies at A = 0.
 
 ## `fluut post`
