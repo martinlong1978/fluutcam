@@ -18,6 +18,7 @@ mod findings;
 mod fixtures;
 mod guide;
 mod help;
+mod leave_simulate;
 mod library_posts;
 mod library_tools;
 mod linked;

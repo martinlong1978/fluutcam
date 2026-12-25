@@ -276,6 +276,7 @@ pub(super) fn vm_for(jobs: &Jobs, state: &UiState, selection: &Selection) -> Rib
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            show_stock: state.show_stock,
             keys: &state.keys,
         },
     )
@@ -496,6 +497,21 @@ pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
     if c == Command::Timeline {
         state.timeline.strip.open = !state.timeline.strip.open;
     }
+    if c == Command::ShowStock {
+        toggle_stock(state);
+    }
+}
+
+/// Switches **Show stock**. The stock shows on the Simulate stage only
+/// (#214), so from another one the command opens that stage with the stock
+/// on, and never switches it off unseen.
+pub(super) fn toggle_stock(state: &mut UiState) {
+    if state.stage == Stage::Simulate {
+        state.show_stock = !state.show_stock;
+    } else {
+        state.show_stock = true;
+        state.stage = Stage::Simulate;
+    }
 }
 
 /// Runs a command of the model's display (#61), if it is enabled: showing
@@ -621,6 +637,8 @@ pub(super) fn run(
                 && let Some(id) = super::viewport::shown_setup(&s, &vm.selection)
             {
                 jobs.simulate(&id);
+                // Where the result shows (#214).
+                state.stage = Stage::Simulate;
             }
         }
         Command::PlayPause | Command::StepBack | Command::StepForward => {
@@ -632,6 +650,7 @@ pub(super) fn run(
                 return;
             };
             let unit: Step = state.step;
+            state.stage = Stage::Simulate;
             match c {
                 Command::PlayPause => state.playback.toggle(v.duration),
                 _ => state.playback.step(&v, unit, c == Command::StepForward),
@@ -658,6 +677,7 @@ pub(super) fn run(
         Command::RollClockwise
         | Command::RollAnticlockwise
         | Command::MachineAxes
+        | Command::ShowStock
         | Command::Timeline => {
             run_view(c, vm, state);
         }
@@ -796,6 +816,7 @@ fn vm_at(jobs: &Jobs, state: &UiState, stage: Stage) -> RibbonVm {
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            show_stock: state.show_stock,
             keys: &state.keys,
         },
     )
@@ -811,6 +832,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            show_stock: state.show_stock,
             keys: &state.keys,
         },
     );

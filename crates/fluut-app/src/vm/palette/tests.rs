@@ -19,6 +19,7 @@ fn palette(j: &Jobs, selection: &Selection, query: &str) -> PaletteVm {
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
             strip: Strip::default(),
+            show_stock: true,
             keys: &Keymap::default(),
         },
         query,
@@ -46,6 +47,7 @@ fn ribbon(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
             strip: Strip::default(),
+            show_stock: true,
             keys: &Keymap::default(),
         },
     )
@@ -400,6 +402,7 @@ fn a_row_shows_the_users_key() {
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
             strip: Strip::default(),
+            show_stock: true,
             keys: &keys,
         },
         "stock",

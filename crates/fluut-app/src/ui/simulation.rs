@@ -5,11 +5,13 @@
 //! and the verification findings. Clicking a finding centres the view on
 //! it.
 
+use super::ribbon::toggle_stock;
 use super::{UiState, ViewportState, viewport::shown_setup};
 use crate::brand::{self, Palette, c};
 use crate::jobs::Jobs;
 use crate::text::tr;
 use crate::vm::playback::{PlaybackVm, StockColour};
+use crate::vm::ribbon::Stage;
 use eframe::egui;
 use fluut_core::fluut_sim::Step;
 
@@ -30,18 +32,25 @@ pub fn show(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState, view: &mut View
             .clicked()
         {
             state.playback.step(v, state.step, false);
+            state.stage = Stage::Simulate;
         }
         if ui.button(&vm.play_label).clicked() {
             state.playback.toggle(vm.duration);
+            state.stage = Stage::Simulate;
         }
         if ui
             .add_enabled(vm.can_forward, egui::Button::new(tr("sim-forward")))
             .clicked()
         {
             state.playback.step(v, state.step, true);
+            state.stage = Stage::Simulate;
         }
         ui.label(&vm.time);
-        ui.checkbox(&mut state.show_stock, tr("sim-show-stock"));
+        // The ribbon's command: ticked while the stock is shown.
+        let mut on = state.stage == Stage::Simulate && state.show_stock;
+        if ui.checkbox(&mut on, tr("sim-show-stock")).changed() {
+            toggle_stock(state);
+        }
         ui.label(egui::RichText::new(&vm.summary).color(c(p.weak_text)));
     });
     ui.horizontal(|ui| {
@@ -85,6 +94,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState, view: &mut View
         .changed()
     {
         state.playback.seek(t, vm.duration);
+        state.stage = Stage::Simulate;
     }
     // Clips: one button per toolpath, as wide as its share of the time.
     ui.horizontal(|ui| {
@@ -96,6 +106,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState, view: &mut View
                 .min_size(egui::vec2(width, 18.0));
             if ui.add(b).on_hover_text(&clip.name).clicked() {
                 state.playback.seek(clip.start, vm.duration);
+                state.stage = Stage::Simulate;
             }
         }
     });
@@ -116,6 +127,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState, view: &mut View
             };
             if ui.selectable_label(state.focus == Some(at), text).clicked() {
                 state.focus = Some(at);
+                state.stage = Stage::Simulate;
                 view.camera.target = glam::Vec3::from(at);
             }
         }

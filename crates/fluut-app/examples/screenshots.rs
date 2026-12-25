@@ -199,6 +199,7 @@ const SHOTS: &[Shot] = &[
         run: |r| {
             r.app().jobs.simulate("s1");
             r.settle();
+            r.click("SIMULATE");
             r.app().show_tab(Tab::Simulation);
             r.h.run_steps(3);
         },
@@ -830,6 +831,8 @@ enabled = false
             r.settle();
             r.app().jobs.simulate("s1");
             r.settle();
+            // The stock shows on this stage only.
+            r.click("SIMULATE");
             for _ in 0..4000 {
                 r.h.step();
                 if r.app().jobs.frame.is_some() && !r.app().jobs.is_busy() {
@@ -850,6 +853,7 @@ enabled = false
         crop: Some((330, 70, 620, 200)),
         run: |r| {
             r.app().ui.timeline.strip.open = true;
+            r.click("POST");
             r.app().ui.post_warnings.close();
             r.app().ui.display = Default::default();
             r.app().ui.selection = Selection::Toolpath("t2".into());

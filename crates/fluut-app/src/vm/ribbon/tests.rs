@@ -18,6 +18,7 @@ fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             path_frame: crate::scene::PathFrame::Part,
             display: &Display::default(),
             strip: Strip::default(),
+            show_stock: true,
             keys: &Keymap::default(),
         },
     )
@@ -105,6 +106,7 @@ fn ids_are_pinned_and_unique() {
         (Command::RollClockwise, "view.roll_cw"),
         (Command::RollAnticlockwise, "view.roll_ccw"),
         (Command::MachineAxes, "view.machine_axes"),
+        (Command::ShowStock, "view.show_stock"),
         (Command::Rename, "selection.rename"),
         (Command::MoveUp, "selection.move_up"),
         (Command::MoveDown, "selection.move_down"),
@@ -219,6 +221,7 @@ fn stages_hold_their_commands() {
             "simulation.step_back",
             "simulation.step_forward",
             "view.machine_axes",
+            "view.show_stock",
             "view.timeline",
             "edit.undo",
             "edit.redo",
@@ -614,6 +617,7 @@ fn vm_framed(j: &Jobs, stage: Stage, selection: &Selection, frame: PathFrame) ->
             path_frame: frame,
             display: &Display::default(),
             strip: Strip::default(),
+            show_stock: true,
             keys: &Keymap::default(),
         },
     )
@@ -697,6 +701,7 @@ fn the_timeline_is_a_toggle_of_the_simulate_stage() {
                 path_frame: PathFrame::Part,
                 display: &Display::default(),
                 strip,
+                show_stock: true,
                 keys: &Keymap::default(),
             },
         )
@@ -958,6 +963,7 @@ fn vm_shown(j: &Jobs, selection: &Selection, display: &Display) -> RibbonVm {
             path_frame: PathFrame::Part,
             display,
             strip: Strip::default(),
+            show_stock: true,
             keys: &Keymap::default(),
         },
     )
