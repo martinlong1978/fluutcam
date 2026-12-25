@@ -18,7 +18,7 @@ use crate::vm::tool_libs::ToolLibRow;
 use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::{ConstVal, DefaultRule, HeightSpec};
-use fluut_model::project::{DisplayUnit, Toolpath};
+use fluut_model::project::{DisplayUnit, SetupKind, Toolpath};
 use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
@@ -174,6 +174,9 @@ impl BodyVm {
             .iter()
             .filter(|st| {
                 fluut_model::setup::resolve_setup(&s.project, &st.id).is_ok_and(|r| {
+                    if r.kind == SetupKind::Sheet {
+                        return fluut_core::sheet::is_drawing(source);
+                    }
                     r.geometry
                         .bodies
                         .as_ref()
@@ -281,9 +284,17 @@ struct Cx<'a> {
     tool: Option<&'a Tool>,
     material: Option<&'a str>,
     unit: DisplayUnit,
+    /// It is on a Sheet.
+    on_sheet: bool,
 }
 
 impl Cx<'_> {
+    /// Whether field `path` of a toolpath on a Sheet has to be given: a depth
+    /// has no default there (D19 decision 12).
+    fn must_be_given(&self, path: &str) -> bool {
+        self.on_sheet && fluut_model::sheet::missing_depth(&self.tp.params) == Some(path)
+    }
+
     fn meta(&self, path: &str) -> Option<&'static FieldMeta> {
         Params::meta(self.tp.kind(), path)
     }
@@ -336,7 +347,7 @@ impl Cx<'_> {
         tr_args("inspector-default", &[("value", &value)])
     }
 
-    fn widget(&self, m: &FieldMeta, local: Option<&PValue>) -> Widget {
+    fn widget(&self, path: &str, m: &FieldMeta, local: Option<&PValue>) -> Widget {
         match m.kind {
             FieldKind::Length
             | FieldKind::Feed
@@ -350,6 +361,7 @@ impl Cx<'_> {
             FieldKind::Height | FieldKind::XPos => {
                 let h = match local {
                     Some(PValue::Height(h)) => Some(h.clone()),
+                    _ if self.must_be_given(path) => None,
                     _ => match const_value(m) {
                         Some(PValue::Height(h)) => Some(h),
                         _ => None,
@@ -361,6 +373,10 @@ impl Cx<'_> {
                     refs: m
                         .height_refs()
                         .iter()
+                        .filter(|r| {
+                            !self.on_sheet
+                                || !fluut_model::sheet::HEIGHT_REFS_NOT_ON_A_SHEET.contains(r)
+                        })
                         .map(|r| ((*r).to_owned(), tr(&format!("height-ref-{r}"))))
                         .collect(),
                     reference,
@@ -387,7 +403,9 @@ impl Cx<'_> {
 
     fn field(&self, path: String, m: &FieldMeta, diags: &[Diagnostic]) -> FieldVm {
         let local = self.tp.params.get(&path);
-        let value = match local.cloned().or_else(|| const_value(m)) {
+        let missing = self.must_be_given(&path);
+        let default = || const_value(m).filter(|_| !missing);
+        let value = match local.cloned().or_else(default) {
             Some(v) => match &v {
                 PValue::Point(p) => points_text(std::slice::from_ref(p), self.unit),
                 PValue::Points(ps) => points_text(ps, self.unit),
@@ -401,7 +419,7 @@ impl Cx<'_> {
             },
         };
         let kind = self.tp.kind();
-        let widget = self.widget(m, local);
+        let widget = self.widget(&path, m, local);
         let unit = match &widget {
             Widget::Number { unit } | Widget::Height { unit, .. } | Widget::Points { unit } => {
                 *unit
@@ -414,7 +432,11 @@ impl Cx<'_> {
             widget,
             value,
             set: local.is_some(),
-            default_text: self.default_text(m),
+            default_text: if missing {
+                tr("inspector-default-none")
+            } else {
+                self.default_text(m)
+            },
             visible: visible(kind, &path, |p| self.effective(p)),
             diagnostics: diags
                 .iter()
@@ -439,14 +461,15 @@ impl InspectorVm {
             Selection::Toolpath(id) => match s.project.toolpath(id) {
                 Some((setup, tp)) => {
                     // The Setup's material may be inherited (#113).
-                    let material = fluut_model::setup::resolve_setup(&s.project, &setup.id)
-                        .ok()
-                        .and_then(|r| r.material);
+                    let resolved = fluut_model::setup::resolve_setup(&s.project, &setup.id).ok();
+                    let on_sheet = (resolved.as_ref()).is_some_and(|r| r.kind == SetupKind::Sheet);
+                    let material = resolved.and_then(|r| r.material);
                     let cx = Cx {
                         tp,
                         tool: s.tools.get(&tp.tool),
                         material: material.as_deref(),
                         unit,
+                        on_sheet,
                     };
                     InspectorVm::Toolpath(toolpath_vm(
                         &cx,

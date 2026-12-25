@@ -54,7 +54,7 @@ unit = "mm"                                    # REQUIRED for stl, dxf (no unit 
 [[setup]]
 id          = "s1"
 name        = "Turn profile"
-kind        = "rotary"                         # three_axis | rotary | indexed   (03 §3.9.2)
+kind        = "rotary"                         # three_axis | rotary | indexed | sheet   (03 §3.9.2)
 material    = "MDF"                            # selects tool cutting-data presets (2.4)
 work_offset = "G54"
 geometry    = { bodies = ["b-7f3a…"], scale = [1, 1, 1], mirror = [false, false, false] }
@@ -166,8 +166,32 @@ zero point (03 §3.9.3):
 orientation = { tool_axis = { face = "f-3" }, x_axis = "+X" }
 stock       = { kind = "block", margin = [2, 2, 1] }
 zero        = { method = "stock_top_corner", corner = "front_left" }
-region      = { floor_z = -20 }
 ```
+
+A Setup for flat material, a **Sheet**, has no model. Its kind is `sheet` (03 §3.9.2):
+
+```toml
+[[setup]]
+id          = "s1"
+name        = "Front"
+kind        = "sheet"
+material    = "Plywood"
+sheet       = { width = 600, length = 400, thickness = 12 }     # X, Y, Z; each above 0
+zero        = { method = "sheet", at = "front_left", z = "top" }
+cut_through = 0.3                              # allowed depth into the table; absent = 0
+clearance   = { kind = "plane", offset = 10 }
+```
+
+- `at` is one of the four corners or `centre`; `z` is `top` or `table`. Both have defaults:
+  `front_left` and `top`.
+- `sheet`, `cut_through` and the zero method `sheet` are for this kind only. `geometry`,
+  `orientation`, `index_angle` and `stock` are refused in it. The error names the key.
+- `based_on` works between Sheets only.
+- Clamps are given from the front left corner of the sheet, on its top, and not from the work zero.
+- A project with a Sheet is written as `fluut.project/1.5`; others keep the version they had.
+
+**Removed: `region`.** No toolpath ever kept to it. A file that has it is refused, and the message
+says what to do instead (#136).
 
 Inheritance in the file: a key present in a Setup is a local value; an absent key is inherited
 from `based_on`. The writer MUST NOT copy inherited values into the child. Otherwise later parent

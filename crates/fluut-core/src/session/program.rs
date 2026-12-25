@@ -27,8 +27,7 @@ use crate::frame::{Mount, SetupFrame};
 use crate::sim::{SimResult, SimSettings};
 use fluut_geom::Point3;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::project::StockSpec;
-use fluut_model::project::{Setup, Toolpath};
+use fluut_model::project::{Setup, SetupKind, StockSpec, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
 use fluut_model::{Diagnostic, Severity};
@@ -353,7 +352,8 @@ impl Session {
             && from.geometry == to.geometry
             && from.orientation == to.orientation
             && stock(from) == stock(to)
-            && from.zero == to.zero;
+            && from.zero == to.zero
+            && from.sheet == to.sheet;
         if from.id == to.id || as_before {
             return None;
         }
@@ -366,8 +366,12 @@ impl Session {
     }
 
     /// The work zero in the model as the Setup turns and scales it. On a
-    /// rotary axis only its X counts: Y and Z are the axis.
+    /// rotary axis only its X counts: Y and Z are the axis. Of a Sheet it is
+    /// from its front left corner on the table.
     fn zero_at(&self, r: &ResolvedSetup) -> Option<[f64; 3]> {
+        if r.kind == SetupKind::Sheet {
+            return crate::sheet::zero_on_table(r);
+        }
         let f = SetupFrame::new(r, self.setup_bodies(r).ok()?).ok()?;
         if r.kind.is_rotary() {
             return Some([f.zero_x?, 0.0, 0.0]);

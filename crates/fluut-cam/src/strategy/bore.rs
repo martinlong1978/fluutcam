@@ -146,7 +146,7 @@ impl ToolpathType for Bore {
         }
         let order = shortest_order(
             &cyls.iter().map(|c| c.centre).collect::<Vec<_>>(),
-            Point2::new(0.0, 0.0),
+            input.holes_from(),
         );
         // What leads must keep off: the edges of the bosses, and the part.
         let rims: Vec<Path2> = cyls

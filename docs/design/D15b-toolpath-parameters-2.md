@@ -47,9 +47,12 @@ A Duration field accepts an expression (arithmetic only). Kind: `Duration { min,
 
 | Types | Allowed Setup kinds |
 |---|---|
-| 2-D, holes, 3-D (§2–§5) | `three_axis`, `indexed` |
+| 2-D, holes (§2, §3) | `three_axis`, `indexed`, `sheet` |
+| 3-D | `three_axis`, `indexed` |
 | rotary (§6) | `rotary` |
-| `manual_nc` | `three_axis`, `indexed`, `rotary` |
+| `manual_nc` | all |
+
+On a `sheet` the reason has its own code, `param.type.sheet` (D19 §4.1).
 
 ### 1.3 Heights in rotary Setups
 

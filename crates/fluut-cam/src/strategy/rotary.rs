@@ -28,7 +28,6 @@ use crate::toolpath::{
 use fluut_geom::{Point2, Surface, Vec2};
 use fluut_model::Diagnostic;
 use fluut_model::params::{Sel, ToolpathTypeId};
-use fluut_model::project::SetupKind;
 use fluut_model::resolve::{
     CutDirection, ParallelDirection, PassLayout, RampKind, ResolvedHeights, ResolvedParams,
     RingLink, XEnv, resolve,
@@ -73,10 +72,6 @@ macro_rules! rotary_type {
 
             fn role(&self) -> Role {
                 $role
-            }
-
-            fn allowed_setups(&self) -> &'static [SetupKind] {
-                &[SetupKind::Rotary]
             }
 
             fn generate(&self, input: &StrategyInput) -> Result<Generated, CamError> {

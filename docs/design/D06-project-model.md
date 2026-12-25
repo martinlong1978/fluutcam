@@ -35,7 +35,7 @@ pub struct Setup {
 }
 
 pub struct SetupFields {
-    pub kind: Inh<SetupKind>,               // three_axis | rotary | indexed
+    pub kind: Inh<SetupKind>,               // three_axis | rotary | indexed | sheet
     pub machine: Inh<DefRef>,
     pub work_offset: Inh<WorkOffset>,
     pub geometry: Inh<SetupGeometry>,       // bodies, scale, mirror
@@ -80,7 +80,7 @@ versions (§5.1).
 
 Every key is optional; an absent key is inherited (§2). Canonical order: `id`, `name`,
 `based_on`, `kind`, `machine`, `material`, `work_offset`, `geometry`, `orientation`,
-`index_angle`, `stock`, `zero`, `region`, `clearance`.
+`index_angle`, `stock`, `sheet`, `zero`, `cut_through`, `clearance`, `fixtures`.
 
 | Key | Forms added |
 |---|---|
@@ -88,14 +88,17 @@ Every key is optional; an absent key is inherited (§2). Canonical order: `id`, 
 | `orientation` | each axis is `"+X"`…, `{ face = id }` (plane normal, cylinder or cone axis) or `{ edge = id }` (line); X is projected normal to the tool axis. Rotary: `{ rotary_axis = pick, a_zero_toward = pick }` |
 | `index_angle` | `{ mode = "absolute" \| "relative", value = degrees }` |
 | `stock` | `{ kind = "block", size = [x, y, z] }` (centred in XY on the model, on the model bottom); `{ kind = "cylinder", radius, length }`; `{ kind = "body", body = id }`; `{ kind = "from_previous" }` |
-| `zero` | rotary and indexed: `{ x = "stock_left" \| "stock_right" \| number }` |
-| `region` | `{ floor_z = z }` (read and inherited; not yet kept by the strategies, so a Setup with one is the error `setup.region.not_kept`, #210) |
+| `zero` | rotary and indexed: `{ x = "stock_left" \| "stock_right" \| number }`; sheet: `{ method = "sheet", at, z }` |
+| `sheet` | `{ width, length, thickness }`, in a Setup of the kind `sheet` only (#136) |
+| `cut_through` | the allowed depth below a sheet, mm; 0 when absent (#136) |
 | `clearance` | `{ kind = "plane" }` (offset 10), `{ kind = "cylinder", radius }` |
 
 Defaults without a parent: `three_axis`, orientation +Z/+X (rotary: axis +X), zero
 `stock_top_corner` `front_left` (rotary: `x = "stock_left"`), block stock with no margin and a
 plane clearance for `three_axis`; rotary and indexed roots need a stock
-(`setup.stock.missing`). A toolpath's `tool` may be absent (no tool chosen yet); validation
+(`setup.stock.missing`), and a Sheet needs its size (`setup.sheet.size`). A Sheet has its zero at
+`front_left`, on the `top`. The key `region` was removed (#136): a file with it is refused.
+A toolpath's `tool` may be absent (no tool chosen yet); validation
 reports `param.tool.missing`.
 
 ## 2. Setup inheritance
@@ -408,6 +411,10 @@ the command line and scripts [S 02 §2.1]; `Edit::SetPost` chooses one, and `Edi
 another machine clears it in the same undo entry.
 
 The fingerprints of picks (#178) are a minor change, `fluut.project/1.4`, written when there are any.
+
+The Setup kind `sheet` (#136, D19 §3.2) is a minor change, `fluut.project/1.5`, written when a Setup
+has that kind or one of its keys. `Edit` refuses a change that would leave a file the reader does not
+open, such as a `stock` in a Sheet.
 
 ### 7.2.1 Tool library references (2026-11-11)
 

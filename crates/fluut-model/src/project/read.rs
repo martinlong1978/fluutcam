@@ -37,7 +37,7 @@ fn err<T>(msg: impl Into<String>) -> R<T> {
 }
 
 /// Setup keys in canonical (file) order.
-pub(crate) const SETUP_KEYS: [&str; 14] = [
+pub(crate) const SETUP_KEYS: [&str; 15] = [
     "id",
     "name",
     "based_on",
@@ -48,11 +48,22 @@ pub(crate) const SETUP_KEYS: [&str; 14] = [
     "orientation",
     "index_angle",
     "stock",
+    "sheet",
     "zero",
-    "region",
+    "cut_through",
     "clearance",
     "fixtures",
 ];
+
+/// A key that `s`, itself of the kind Sheet, may not have.
+pub(crate) fn wrong_in_sheet(s: &Setup) -> Option<&'static str> {
+    s.key_of_a_model()
+        .filter(|_| s.kind == Some(SetupKind::Sheet))
+}
+
+/// What to do with the `region` of an older file (#210, #136).
+const REGION_GONE: &str = "is not a Setup field any more: no toolpath kept to it. Remove the line. \
+     To limit how deep the tool may go, use a Setup of the kind `sheet` with `cut_through`";
 
 /// How to fix a project without a machine (#95).
 const NO_MACHINE_FIX: &str = "add a line such as `machine = \"fluut/generic-3axis-router@1\"` \
@@ -442,12 +453,18 @@ impl<'a> Cx<'a> {
     }
 
     pub(crate) fn setup(&mut self, t: &Table) -> R<Setup> {
+        if t.contains_key("region") {
+            return err(format!("`{}` {REGION_GONE}", self.key("region")));
+        }
         let mut known = SETUP_KEYS.to_vec();
         known.push("toolpath");
         self.unknown(t, &known);
         let mut s = Setup::new(&self.req_str(t, "id")?, "");
         for k in &SETUP_KEYS[1..] {
             self.setup_key(&mut s, k, t.get(*k))?;
+        }
+        if let Some(k) = wrong_in_sheet(&s) {
+            return err(format!("`{}` cannot be used in a Sheet", self.key(k)));
         }
         s.toolpaths = self
             .tables(t, "toolpath")?
@@ -473,7 +490,8 @@ impl<'a> Cx<'a> {
                 "index_angle" => s.index_angle = None,
                 "stock" => s.stock = None,
                 "zero" => s.zero = None,
-                "region" => s.region = None,
+                "sheet" => s.sheet = None,
+                "cut_through" => s.cut_through = None,
                 "clearance" => s.clearance = None,
                 "fixtures" => s.fixtures = None,
                 _ => return err(format!("`{}` is not a Setup field", self.key(k))),
@@ -494,19 +512,38 @@ impl<'a> Cx<'a> {
             "index_angle" => s.index_angle = Some(self.index_angle(self.table_of(k, v)?)?),
             "stock" => s.stock = Some(self.stock(self.table_of(k, v)?)?),
             "zero" => s.zero = Some(self.zero(self.table_of(k, v)?)?),
-            "region" => {
-                let r = self.table_of(k, v)?;
-                let mut cx = self.at("region");
-                cx.unknown(r, &["floor_z"]);
-                s.region = Some(Region {
-                    floor_z: cx.req_num(r, "floor_z")?,
-                });
+            "sheet" => s.sheet = Some(self.sheet(self.table_of(k, v)?)?),
+            "cut_through" => {
+                let n = self.num(v, k)?;
+                if n.v < 0.0 {
+                    return err(format!("`{}` must be 0 or more", self.key(k)));
+                }
+                s.cut_through = Some(n);
             }
+            "region" => return err(format!("`{}` {REGION_GONE}", self.key(k))),
             "clearance" => s.clearance = Some(self.clearance(self.table_of(k, v)?)?),
             "fixtures" => s.fixtures = Some(self.fixtures(v)?),
             _ => return err(format!("`{}` is not a Setup field", self.key(k))),
         }
         Ok(())
+    }
+
+    fn sheet(&mut self, t: &Table) -> R<SheetSize> {
+        let mut cx = self.at("sheet");
+        cx.unknown(t, &["width", "length", "thickness"]);
+        let size = |k: &str| -> R<Num> {
+            let n = cx.req_num(t, k)?;
+            if n.v > 0.0 {
+                Ok(n)
+            } else {
+                err(format!("`{}` must be above 0", cx.key(k)))
+            }
+        };
+        Ok(SheetSize {
+            width: size("width")?,
+            length: size("length")?,
+            thickness: size("thickness")?,
+        })
     }
 
     fn geometry_sel(&mut self, g: &Table) -> R<GeometrySel> {
@@ -673,6 +710,21 @@ impl<'a> Cx<'a> {
             };
             return Ok(ZeroSpec::OnAxis { x });
         }
+        if z.get("method").and_then(Value::as_str) == Some("sheet") {
+            cx.unknown(z, &["method", "at", "z"]);
+            let at = cx.opt_str(z, "at")?;
+            let on = cx.opt_str(z, "z")?;
+            return Ok(ZeroSpec::Sheet {
+                at: match at {
+                    None => SheetAt::Corner(Corner::FrontLeft),
+                    Some(a) => cx.pick("at", &a, &SheetAt::ALL, SheetAt::as_str)?,
+                },
+                z: match on {
+                    None => SheetZ::Top,
+                    Some(o) => cx.pick("z", &o, &SheetZ::ALL, SheetZ::as_str)?,
+                },
+            });
+        }
         cx.unknown(z, &["method", "corner", "at"]);
         let corner = |cx: &Cx| -> R<Corner> {
             match cx.opt_str(z, "corner")? {
@@ -688,7 +740,7 @@ impl<'a> Cx<'a> {
             m => {
                 return err(format!(
                     "`{}`: `{m}` is not stock_top_corner, stock_bottom_corner, \
-                     stock_top_centre or point",
+                     stock_top_centre, point or sheet",
                     cx.key("method")
                 ));
             }

@@ -164,17 +164,32 @@ impl Path2 {
 
     /// Arc length of the point nearest `p`, and its distance.
     pub fn closest(&self, p: Point2) -> (f64, f64) {
-        let mut best = (0.0, f64::INFINITY);
+        self.nearest(p, 0.0)
+    }
+
+    /// [`Path2::closest`], but of points that are equally near apart from the
+    /// rounding it is the first. On a Sheet a loop must not start elsewhere
+    /// because the work zero is another (#136). Elsewhere the last digit
+    /// decides, as it always did, so that programs stay as they are.
+    pub(crate) fn closest_first(&self, p: Point2) -> (f64, f64) {
+        self.nearest(p, 1e-9)
+    }
+
+    /// The first point that no later one is nearer than by more than `same`.
+    fn nearest(&self, p: Point2, same: f64) -> (f64, f64) {
+        let (mut at, mut near) = (0.0, f64::INFINITY);
+        let mut least = f64::INFINITY;
         let mut acc = 0.0;
         for s in &self.segs {
             let t = seg_closest(s, p);
             let d = s.point_at(t).distance(p);
-            if d < best.1 {
-                best = (acc + t * s.length(), d);
+            if d < near - same {
+                (at, near) = (acc + t * s.length(), d);
             }
+            least = least.min(d);
             acc += s.length();
         }
-        best
+        (at, least)
     }
 
     /// Point and unit tangent at arc length `at`.
@@ -312,6 +327,18 @@ mod tests {
         assert!((s - 0.75 * 5.0 * tau).abs() < 1e-9 && (d - 2.0).abs() < 1e-12);
         let (_, t) = c.at(0.0);
         assert!(t.distance_to(Vec2::new(0.0, 1.0)) < 1e-12);
+    }
+
+    /// The middle of a square is as near to each side. Which one counts must
+    /// not hang on the last digit.
+    #[test]
+    fn of_equally_near_places_the_first_counts() {
+        for by in [-4e-13, 0.0, 4e-13] {
+            let p = Point2::new(5.0 + by, 5.0 - by);
+            let (s, d) = square().closest_first(p);
+            assert!((s - 5.0).abs() < 1e-9, "{by}: {s}");
+            assert!((d - 5.0).abs() < 1e-9);
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ setup-name = Setup
 setup-kind-three_axis = 3-axis
 setup-kind-rotary = Rotary
 setup-kind-indexed = Indexed
+setup-kind-sheet = Sheet
 
 # Dialogs
 dialog-open-title = Open project

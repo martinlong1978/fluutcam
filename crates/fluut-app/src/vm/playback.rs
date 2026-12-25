@@ -297,7 +297,6 @@ impl PlaybackVm {
             })
             .collect();
         let findings = finding_rows(v);
-        let (rest, max) = v.rest.unwrap_or_default();
         let colour = if colour == StockColour::Rest && !v.has_part() {
             StockColour::Plain
         } else {
@@ -309,14 +308,17 @@ impl PlaybackVm {
             duration: d,
             clips,
             findings,
-            summary: tr_args(
-                "sim-summary",
-                &[
-                    ("res", &fmt_num(v.res)),
-                    ("rest", &fmt_num(rest.round())),
-                    ("max", &fmt_num(max)),
-                ],
-            ),
+            summary: match v.rest {
+                Some((rest, max)) => tr_args(
+                    "sim-summary",
+                    &[
+                        ("res", &fmt_num(v.res)),
+                        ("rest", &fmt_num(rest.round())),
+                        ("max", &fmt_num(max)),
+                    ],
+                ),
+                None => tr_args("sim-summary-no-part", &[("res", &fmt_num(v.res))]),
+            },
             can_back: p.t > 0.0,
             can_forward: p.t < d,
             has_part: v.has_part(),

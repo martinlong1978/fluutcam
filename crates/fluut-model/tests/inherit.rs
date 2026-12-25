@@ -5,7 +5,7 @@
 
 use fluut_model::params::Num;
 use fluut_model::project::{
-    AngleMode, AxisDir, AxisPick, Corner, IndexAngle, Orientation, Project, Region, Setup,
+    AngleMode, AxisDir, AxisPick, ClearanceSpec, Corner, IndexAngle, Orientation, Project, Setup,
     SetupKind, StockSpec, ZeroSpec, read,
 };
 use fluut_model::setup::{FieldOrigin, resolve_all, resolve_setup};
@@ -20,7 +20,7 @@ struct Spec {
     work_offset: Option<u8>,
     zero: Option<u8>,
     margin: Option<u8>,
-    floor: Option<u8>,
+    clearance: Option<u8>,
 }
 
 fn spec(i: usize) -> impl Strategy<Value = Spec> {
@@ -31,13 +31,13 @@ fn spec(i: usize) -> impl Strategy<Value = Spec> {
     };
     let f = || prop::option::of(0u8..3);
     (parent, f(), f(), f(), f(), f()).prop_map(
-        |(parent, material, work_offset, zero, margin, floor)| Spec {
+        |(parent, material, work_offset, zero, margin, clearance)| Spec {
             parent,
             material,
             work_offset,
             zero,
             margin,
-            floor,
+            clearance,
         },
     )
 }
@@ -62,6 +62,12 @@ fn stock(v: u8) -> StockSpec {
     }
 }
 
+fn clearance(v: u8) -> ClearanceSpec {
+    ClearanceSpec::Plane {
+        offset: Some(Num::int(v as i64)),
+    }
+}
+
 fn build(specs: &[Spec]) -> Project {
     let mut p = Project::new("chain", "fluut/generic-3axis-router@1");
     for (i, s) in specs.iter().enumerate() {
@@ -71,9 +77,7 @@ fn build(specs: &[Spec]) -> Project {
         x.work_offset = s.work_offset.map(|v| format!("G5{}", 4 + v));
         x.zero = s.zero.map(zero);
         x.stock = s.margin.map(stock);
-        x.region = s.floor.map(|v| Region {
-            floor_z: Num::int(-(v as i64)),
-        });
+        x.clearance = s.clearance.map(clearance);
         p.setups.push(Arc::new(x));
     }
     p
@@ -121,14 +125,12 @@ proptest! {
             let (st, o) = walk(&specs, i, |s| s.margin.map(stock));
             prop_assert_eq!(&r.stock, &Some(st.unwrap_or_default()));
             prop_assert_eq!(r.origin("stock"), &o);
-            let (rg, o) = walk(&specs, i, |s| s.floor);
-            prop_assert_eq!(r.region.as_ref().map(|x| x.floor_z.v), rg.map(|v| -(v as f64)));
-            prop_assert_eq!(r.origin("region"), &o);
+            let (c, o) = walk(&specs, i, |s| s.clearance.map(clearance));
+            let plane = ClearanceSpec::Plane { offset: None };
+            prop_assert_eq!(&r.clearance, &Some(c.unwrap_or(plane)));
+            prop_assert_eq!(r.origin("clearance"), &o);
             prop_assert_eq!(r.kind, SetupKind::ThreeAxis);
-            // A floor, also an inherited one, is refused: nothing keeps to it (#210).
-            let codes: Vec<&str> = r.diagnostics.iter().map(|d| d.code.as_str()).collect();
-            let want: &[&str] = if rg.is_some() { &["setup.region.not_kept"] } else { &[] };
-            prop_assert_eq!(codes, want);
+            prop_assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
         }
     }
 
@@ -208,7 +210,7 @@ fn spec_example_resolves() {
     assert_eq!(s3.origin("kind"), &FieldOrigin::Inherited("s2".into()));
     assert_eq!(s3.origin("material"), &FieldOrigin::Inherited("s1".into()));
     assert_eq!(s3.origin("stock"), &FieldOrigin::Local);
-    assert_eq!(s3.origin("region"), &FieldOrigin::Default);
+    assert_eq!(s3.origin("fixtures"), &FieldOrigin::Default);
     assert_eq!(s3.index_angle, 90.0);
     assert_eq!(s3.material.as_deref(), Some("MDF"));
     assert_eq!(
@@ -276,17 +278,13 @@ fn chain_errors() {
 #[test]
 fn from_previous_rules() {
     let p = read(SPEC).unwrap().project;
-    // Kind, index angle, region and clearance may change; a region is only
-    // refused for itself (#210).
+    // Kind, index angle and clearance may change.
     let mut q = p.clone();
     let s3 = q.setup_mut("s3").unwrap();
-    s3.region = Some(Region {
-        floor_z: Num::int(5),
-    });
-    s3.clearance = Some(fluut_model::project::ClearanceSpec::Cylinder {
+    s3.clearance = Some(ClearanceSpec::Cylinder {
         radius: Num::int(40),
     });
-    assert_eq!(codes(&q, "s3"), ["setup.region.not_kept"]);
+    assert_eq!(codes(&q, "s3"), Vec::<String>::new());
     // Geometry, rotary axis and zero may not.
     for change in [
         |s: &mut Setup| {

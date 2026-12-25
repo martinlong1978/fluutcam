@@ -186,11 +186,20 @@ pub(crate) fn setup_value(s: &Setup, k: &str) -> Option<String> {
                     AxisX::At(n) => n.to_toml(),
                 }
             ),
+            ZeroSpec::Sheet { at, z } => format!(
+                "{{ method = \"sheet\", at = {}, z = {} }}",
+                quote(at.as_str()),
+                quote(z.as_str())
+            ),
         }),
-        "region" => s
-            .region
-            .as_ref()
-            .map(|r| format!("{{ floor_z = {} }}", r.floor_z.to_toml())),
+        "sheet" => s.sheet.as_ref().map(|z| {
+            inline(&[
+                ("width", Some(z.width.to_toml())),
+                ("length", Some(z.length.to_toml())),
+                ("thickness", Some(z.thickness.to_toml())),
+            ])
+        }),
+        "cut_through" => s.cut_through.map(Num::to_toml),
         "clearance" => s.clearance.as_ref().map(|c| match c {
             ClearanceSpec::Plane { offset } => inline(&[
                 ("kind", Some(quote("plane"))),
@@ -265,13 +274,25 @@ fn uses_minor_2(p: &Project) -> bool {
             .any(|t| t.params.has_pick_names())
 }
 
+/// A Sheet, or a key that only a Sheet has (D19 §3.1, minor 5).
+fn uses_minor_5(p: &Project) -> bool {
+    p.setups.iter().any(|s| {
+        s.kind == Some(SetupKind::Sheet)
+            || s.sheet.is_some()
+            || s.cut_through.is_some()
+            || matches!(s.zero, Some(ZeroSpec::Sheet { .. }))
+    })
+}
+
 /// The project file text.
 pub fn write(p: &Project) -> String {
     let mut out = String::new();
     let mut b = Block::new();
     // A minor only when a key of that minor is used, so other files stay
     // as an older build wrote them (D06 §7.2.1).
-    let version = if !p.prints.is_empty() {
+    let version = if uses_minor_5(p) {
+        format!("{PROJECT_MAJOR}.5")
+    } else if !p.prints.is_empty() {
         format!("{PROJECT_MAJOR}.4")
     } else if p.post.is_some() {
         format!("{PROJECT_MAJOR}.3")

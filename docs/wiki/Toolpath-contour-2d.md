@@ -2,7 +2,7 @@
 
 # 2D contour
 
-Type id `contour_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `contour_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 Cuts along a curve, or around the walls of a part, at one or more depths. It can add finishing passes and holding tabs, so it is the usual way to cut out a part. A finishing type.
 

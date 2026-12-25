@@ -16,7 +16,7 @@ use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over, tool_norma
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::{Region2, RegionOp, Seg2, guard};
-use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
+use crate::toolpath::{CamError, Generated, Near, Role, StrategyInput, ToolpathType, prepare, tag};
 use cavalier_contours::polyline::{PlineCreation, PlineSource, PlineSourceMut, Polyline};
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
@@ -198,6 +198,7 @@ impl ToolpathType for Contour2d {
         let tab_slope = libm::tan(c.tabs.ramp_angle_deg.to_radians());
         let offset_by = (c.compensation == Compensation::Control).then_some(r);
         let mut cuts = Vec::new();
+        let near = input.near();
         let mut prev_end: Option<Point2> = None;
         let mut overlap = false;
         let mut emit = |ci: usize, li: usize, fin: &[usize], cuts: &mut Vec<Cut>| {
@@ -214,7 +215,7 @@ impl ToolpathType for Contour2d {
                     if path.closed
                         && let Some(q) = start_point.or(prev_end)
                     {
-                        path = path.rotated(path.closest(q).0, 1e-9);
+                        path = path.rotated(near(&path, q).0, 1e-9);
                     }
                     let mut profile = Vec::new();
                     let mut left = Vec::new();
@@ -222,6 +223,7 @@ impl ToolpathType for Contour2d {
                         let (pp, pr, ov) = tab_profile(
                             &path,
                             tabs,
+                            near,
                             z,
                             tab_top,
                             0.5 * (c.tabs.width + d),
@@ -232,7 +234,7 @@ impl ToolpathType for Contour2d {
                         overlap |= ov;
                         // A tab fills the slot that the pass cuts.
                         left.extend(tabs.iter().map(|&t| {
-                            let (q, dir) = path.at(path.closest(t).0);
+                            let (q, dir) = path.at(near(&path, t).0);
                             let aside = tool_normal(dir, *turn) * offset_by.unwrap_or(0.0);
                             Tab {
                                 at: q + aside,
@@ -496,7 +498,7 @@ fn tab_points(
             .iter()
             .filter_map(|&q| {
                 let q = input.point_xy(q);
-                let (s, dist) = path.closest(q);
+                let (s, dist) = input.near()(path, q);
                 if dist > d {
                     diags.push(Diagnostic::warning(
                         "cam.contour_2d.tabs.moved",
@@ -516,6 +518,7 @@ fn tab_points(
 fn tab_profile(
     path: &Path2,
     tabs: &[Point2],
+    near: Near,
     z: f64,
     top: f64,
     half: f64,
@@ -527,7 +530,7 @@ fn tab_profile(
         let mut v: Vec<[f64; 4]> = tabs
             .iter()
             .map(|&t| {
-                let s = p.closest(t).0;
+                let s = near(p, t).0;
                 [s - half - ramp, s - half, s + half, s + half + ramp]
             })
             .collect();

@@ -2,7 +2,7 @@
 
 # Manual NC
 
-Type id `manual_nc` · category: Utility · runs in Setups of kind: three_axis, indexed
+Type id `manual_nc` · category: Utility · runs in Setups of kind: three_axis, rotary, indexed, sheet
 
 Inserts one line or block into the program at its place in the Setup: a stop, an optional stop, a comment, a dwell, or text of your own. It cuts nothing.
 

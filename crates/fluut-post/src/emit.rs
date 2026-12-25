@@ -929,10 +929,22 @@ impl<'a> Emitter<'a> {
         }
         self.block("program_start");
         self.provenance();
+        self.zeros_in_words();
         if self.style == ToolChangeStyle::OneFilePerTool {
             self.tool_file_comments();
         }
         self.top = self.lines.len();
+    }
+
+    /// Where the Setups say that their work zeros are, in every file: the
+    /// operator sets them before the program starts.
+    fn zeros_in_words(&mut self) {
+        let job = self.job;
+        for text in job.setups.iter().flat_map(|s| &s.zero_words) {
+            for line in self.comment_lines(text, false) {
+                self.push_line(line, false, false);
+            }
+        }
     }
 
     /// With one file per tool, each file starts with its tool and the tool

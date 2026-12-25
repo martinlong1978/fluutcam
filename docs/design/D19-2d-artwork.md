@@ -1,6 +1,6 @@
 # D19: 2D artwork: sheets, drawings, text and inlays
 
-Status: design for #134 to #151. Of it, only `fluut-art` for text is built, without the window (first half of #140). Section 10 has the decisions of the maintainer.
+Status: design for #134 to #151. Built so far, both without the window: the engine part of the Sheet (#136; section 3.10 says where it differs) and `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
 
 Spec: 02 §2.1, §2.6; 03 §3.1, §3.5, §3.9, §3.10; 04 §4.8, §4.12, §4.13; 08 §8.2–8.10; 09 §9.4. These sections must be changed with the issue that builds the part (section 9.4).
 
@@ -93,7 +93,7 @@ fixtures    = []                     # as a three_axis Setup
 - `SetupFrame::new` in `frame.rs` stops with `setup.geometry.empty` when there is no body, and takes the size of the stock from the model. A Sheet needs its own way: the box is the sheet.
 - Heights: `stock_top` is the top of the sheet, `stock_bottom` its underside. `model_top`, `model_bottom` are not offered. Heights are references, so a new thickness moves them.
 - New thickness: all toolpaths of the Setup go out of date. A depth typed from the top stays. If it is now deeper than allowed, the error of 11 appears before calculation.
-- `region.floor_z` is not kept by any toolpath, so a Setup with it is the error `setup.region.not_kept` (#210). `cut_through` takes its place on a Sheet. #136 removes `region`, or makes it work for the other kinds.
+- `region.floor_z` was not kept by any toolpath. #136 removed it: a file with it is refused. `cut_through` takes its place on a Sheet.
 - `based_on` works between Sheets. A Sheet cannot be based on another kind, nor another kind on it.
 - Toolpath types that need a model are shown grey with a reason, as `why_not` does now.
 
@@ -287,6 +287,18 @@ plug   = { setup = "s2", anchor = "centre", at = [0, 0], turn = 0 }
 ```
 
 The browser shows the inlay as a row in both Setups, with its half ("pocket", "plug") and a link to the other. The toolpaths of each half are made from the inlay (4.2) and take their turn in the order of the Setup. The user moves the row like a toolpath. `plug` may be the same Sheet as the pocket.
+
+### 3.10 As built: the Sheet without the window (#136)
+
+- **Where.** `fluut-model` `sheet.rs` (depth fields, height references, a new toolpath) and `params/meta.rs` (`allowed_setups`, `not_in`: the one place that decides the types). `fluut-core` `sheet.rs` (frame, depth limit, zero in words).
+- **Depth limit.** `sheet::check` takes the lowest Z of the tip over all moves of the finished path. It runs last in the calculation, and again in `post_setups` on the very paths that the post gets. There is no second check of the typed depth before the calculation, as section 3.2 has it: a stock to leave on the floor could make it wrong. A new thickness makes every toolpath out of date, so the error comes with the next calculation, and always before a program.
+- **Notes.** Messages have no level "note", so `cam.sheet.cuts_table` and `sim.part.none` are warnings.
+- **`work_zero` as a height** is refused too, because of decision 9.
+- **Clamps** are measured from the origin of the sheet, for the same reason.
+- **Loops start at the same place for every zero.** On a Sheet `StrategyInput::near` takes the first of places that are equally near. In the other kinds the last digit still decides, so their programs stay as they are.
+- **Drawings before #137.** Every DXF and SVG source of the project lies on every Sheet, origin on origin, Z 0 on the top (`sheet::is_drawing`). #137 replaces this one rule.
+- **Left to #137:** `cam.sheet.beyond_edge`, and all placing.
+- **Two Sheets in one program** with one work offset compare their zeros on the table, so a thicker sheet with its zero on the top needs a stop or another offset (`setup.zero.shared_offset`).
 
 ## 4. Toolpaths
 

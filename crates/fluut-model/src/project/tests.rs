@@ -244,7 +244,7 @@ fn format_versions() {
     // The writer writes the current format, whatever was read.
     assert!(write(&l.project).starts_with("format  = \"fluut.project/1\"\n"));
     let l = read(&format!(
-        "format = \"fluut.project/1.5\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
+        "format = \"fluut.project/1.6\"\nmachine = \"fluut/generic-3axis-router@1\"\n{body}"
     ))
     .unwrap();
     assert!(l.warnings[0].contains("newer"), "{:?}", l.warnings);
@@ -301,8 +301,8 @@ fn load_errors_and_warnings() {
             "expected [x, y, z] of true or false",
         ),
         (
-            "[[setup]]\nid = \"s\"\nregion = { floor_z = \"low\" }",
-            "`setup[0].region.floor_z`: expected a number",
+            "[[setup]]\nid = \"s\"\ncut_through = \"low\"",
+            "`setup[0].cut_through`: expected a number",
         ),
         (
             "[[setup]]\nid = \"s\"\nclearance = { kind = \"cylinder\" }",
@@ -584,7 +584,6 @@ geometry    = { bodies = ["b-1", "b-2"], scale = [1, 1, 0.5], mirror = [true, fa
 orientation = { tool_axis = { face = "f-3" }, x_axis = { edge = "e-1.4" } }
 stock       = { kind = "block", size = [100, 80, 25.5] }
 zero        = { method = "stock_top_centre" }
-region      = { floor_z = -20 }
 clearance   = { kind = "plane" }
 
 [[setup]]

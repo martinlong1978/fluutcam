@@ -12,13 +12,24 @@ use fluut_model::edit::{Edit, setup_field_text};
 use fluut_model::project::{Setup, SetupKind};
 use fluut_model::setup::{FieldOrigin, INHERITED_FIELDS, resolve_all, resolve_setup};
 
-/// The kinds a Setup based on one of kind `parent` can have: the
-/// orientation and the work zero carry over only between kinds of the same
-/// class (3-axis, or rotary and indexed).
+/// The kinds of Setup that the window can make. It cannot make a Sheet yet
+/// (#136).
+pub const MADE_HERE: [SetupKind; 3] = [SetupKind::ThreeAxis, SetupKind::Rotary, SetupKind::Indexed];
+
+/// Whether what a Setup holds carries over between the two kinds: the
+/// classes are 3-axis, rotary with indexed, and Sheet.
+fn same_class(a: SetupKind, b: SetupKind) -> bool {
+    let sheet = |k| k == SetupKind::Sheet;
+    a.is_rotary() == b.is_rotary() && sheet(a) == sheet(b)
+}
+
+/// The kinds a Setup based on one of kind `parent` can have, of those the
+/// window can make: the orientation and the work zero carry over only
+/// between kinds of the same class.
 pub fn child_kinds(parent: SetupKind) -> Vec<SetupKind> {
-    SetupKind::ALL
+    MADE_HERE
         .into_iter()
-        .filter(|k| k.is_rotary() == parent.is_rotary())
+        .filter(|k| same_class(*k, parent))
         .collect()
 }
 
@@ -36,10 +47,7 @@ pub fn parents(s: &Snapshot, setup: &str) -> Vec<(String, String)> {
     s.project.setups[..at]
         .iter()
         .zip(&all)
-        .filter(|(_, r)| {
-            r.as_ref()
-                .is_ok_and(|r| r.kind.is_rotary() == me.kind.is_rotary())
-        })
+        .filter(|(_, r)| r.as_ref().is_ok_and(|r| same_class(r.kind, me.kind)))
         .map(|(p, _)| (p.id.clone(), data(&p.name)))
         .collect()
 }

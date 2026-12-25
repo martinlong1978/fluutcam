@@ -14,7 +14,7 @@ use crate::session::Snapshot;
 use fluut_model::FieldKind;
 use fluut_model::edit::setup_field_text;
 use fluut_model::params::Num;
-use fluut_model::project::{AxisX, Corner, Setup, StockSpec, ZeroSpec};
+use fluut_model::project::{AxisX, Corner, Setup, SetupKind, StockSpec, ZeroSpec};
 use fluut_model::setup::resolve_setup;
 
 /// What a handle changes.
@@ -66,6 +66,11 @@ pub struct Handle {
 /// Smallest step of a drag, mm.
 const MARGIN_STEP: f64 = 0.1;
 
+/// Nothing of a Sheet can be dragged yet (#136).
+fn is_sheet(s: &Snapshot, setup: &str) -> bool {
+    resolve_setup(&s.project, setup).is_ok_and(|r| r.kind == SetupKind::Sheet)
+}
+
 /// The handles of a Setup: the work zero at the origin of W, and for stock
 /// one at the middle of each face its margin or size grows (+X, +Y and the
 /// top), or for a cylinder its radius and its right end.
@@ -73,6 +78,9 @@ pub fn handles(s: &Snapshot, setup: &str) -> Vec<Handle> {
     let Some(b) = s.scenes.get(setup).and_then(|c| c.stock) else {
         return Vec::new();
     };
+    if is_sheet(s, setup) {
+        return Vec::new();
+    }
     let mut out = vec![Handle {
         kind: HandleKind::Zero,
         at: [0.0; 3],
@@ -165,6 +173,9 @@ pub fn zero_targets(s: &Snapshot, setup: &str) -> Vec<(String, [f32; 3])> {
     let Ok(r) = resolve_setup(&s.project, setup) else {
         return Vec::new();
     };
+    if r.kind == SetupKind::Sheet {
+        return Vec::new();
+    }
     let rotary = r.kind.is_rotary();
     let with_model_points = |mut out: Vec<(String, [f32; 3])>| {
         for p in &scene.snap {

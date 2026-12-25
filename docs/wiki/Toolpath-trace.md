@@ -2,7 +2,7 @@
 
 # Trace
 
-Type id `trace` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `trace` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 Moves the tool centre along curves, at the depth of the curve itself or at a depth you set. Use it for grooves and lines. A finishing type.
 

@@ -13,14 +13,15 @@ Project
 │       └─ Body[]        model coordinates, see §3.2                        
 └─ Setup[]               ordered = machining order                          
    ├─ basedOn            optional earlier Setup; unset fields inherited (§3.9.4)
-   ├─ kind               three_axis | rotary | indexed                       (§3.9.2)
+   ├─ kind               three_axis | rotary | indexed | sheet               (§3.9.2)
    ├─ geometry           bodies machined + scaling/mirror                    (§3.9.3)
    ├─ orientation        model axes → machine axes                           (§3.9.3)
    ├─ indexAngle         rotary position for kind = indexed                  (§3.9.5)
    ├─ stock              block | cylinder | body | from_previous             (§3.9.6)
+   ├─ sheet, cutThrough  size of a sheet; allowed depth below it              (§3.9.9)
    ├─ zero               work-coordinate origin on model or stock            (§3.9.3)
    ├─ workOffset         G54 … (controller work offset)
-   ├─ region, clearance  machining box / clearance plane or cylinder
+   ├─ clearance          clearance plane or cylinder
    ├─ fixtures           chuck, tailstock, clamps and vises               (§3.9.8)
    └─ Toolpath[]         ordered                                            
       ├─ type            fixed at creation, e.g. optimised_load_3d, parallel     
@@ -317,8 +318,8 @@ share:
 - how model axes align with machine axes;
 - the stock;
 - the work zero;
-- the setup kind: plain 3-axis, rotary (rotary axis moves while cutting), or indexed (rotary
-  axis locked at an angle).
+- the setup kind: plain 3-axis, rotary (rotary axis moves while cutting), indexed (rotary
+  axis locked at an angle), or sheet (flat material, no model).
 
 Toolpaths hold only what differs per cut: tool, toolpath type, parameters, face selection.
 
@@ -329,13 +330,14 @@ Toolpaths hold only what differs per cut: tool, toolpath type, parameters, face 
 | `three_axis` | not used (or absent) | 3-axis strategies (04 §4.3–4.6, §4.8) | X Y Z |
 | `rotary` | moves (simultaneous 4-axis) | rotary strategies (04 §4.7) | X Y Z A (Y usually constant) |
 | `indexed` | locked at `indexAngle` | 3-axis strategies, in the rotated frame | retract to the turn clearance (§3.9.5), A once at setup start, then X Y Z |
+| `sheet` | not used (or absent) | 2D, hole and utility types (§3.9.9) | X Y Z |
 
 `rotary` and `indexed` need a project machine with a rotary axis (02 §2.3). An edit that adds
 such a Setup, or changes a kind to one, on a project whose machine has none is refused; so is a
 change of the project machine to one without a rotary axis while such Setups exist (#95). A 5-axis machine's second
 rotary axis (B) follows the same pattern as `indexed` with two angles (3+2 machining). Full
 5-axis setup kinds **[DECIDED — OQ-16]**: v1 has `three_axis`, `rotary` and `indexed` (one rotary
-axis, A). Indexed with two angles (A + B, 3+2) follows in the next release. Simultaneous 5-axis
+axis, A), and `sheet`, which is 3-axis. Indexed with two angles (A + B, 3+2) follows in the next release. Simultaneous 5-axis
 is future work.
 
 ### 3.9.3 Frames and transforms
@@ -371,6 +373,7 @@ R_index  rotation by θ about the rotary axis line (through the W origin);
 |---|---|
 | `three_axis` | stock box point (corner, centre, top centre, …), model point (vertex, arc centre), or explicit coordinates |
 | `rotary`, `indexed` | Y and Z MUST lie on the rotary axis line. X is free (stock end, model point, explicit) |
+| `sheet` | a corner or the centre of the sheet; Z on its top or on the table (§3.9.9) |
 
 Putting Y and Z on the rotary axis means every rotary and indexed Setup on the same fixture can
 share one work offset. Indexing never moves the zero.
@@ -393,7 +396,7 @@ A Setup MAY name an earlier Setup as `basedOn`. Then:
    one, or naming a machine the library cannot load, is an error when it is opened (#95).
 
 Validation rule: when `stock = from_previous`, the Setup MUST keep the parent's geometry,
-scaling, rotary axis line and work zero. Only `kind`, `indexAngle`, region and clearance may
+scaling, rotary axis line and work zero. Only `kind`, `indexAngle` and clearance may
 change. Otherwise the carried-over stock would not line up with the part. This is
 a validation error, not a warning.
 
@@ -484,7 +487,7 @@ Setup's work frame W, sizes in mm. The list is inherited as a whole (§3.9.4); a
 |---|---|---|---|
 | `chuck` | `rotary`, `indexed` | `diameter`, `length` | a cylinder about the axis against the stock's start face (its lowest X), reaching `length` outward |
 | `tailstock` | `rotary`, `indexed` | `diameter`, `length`, optional `tip_diameter` | a cylinder, or a cone, about the axis against the stock's end face (its highest X); `diameter` is the width at the far end, `tip_diameter` (default `diameter`) the width at the stock |
-| `clamp` | all | `min`, `max`, optional `turns` | a box between two corners in W |
+| `clamp` | all | `min`, `max`, optional `turns` | a box between two corners in W; in a `sheet` from the origin of the sheet (§3.9.9) |
 | `vise` | all | `opens` (`"X"` or `"Y"`), `width`, `height`, `thickness`, `depth`, optional `opening`, optional `turns` | two boxes, the jaws, on both sides of the middle of the stock |
 
 **Vise.** The jaws move along `opens`. Each is `width` long across that direction, `thickness` thick
@@ -532,6 +535,29 @@ error on the toolpath) where the cutter, a wider shank (from the flute length up
 vertical cylinder from the overall length up) meets one. The check covers every move over its whole
 length, arcs, helices, turns of A and drilling cycles too, and misses no hit; it takes a box as its
 bounding box and the tool as a cylinder, so it errs towards a hit (D11 §5).
+
+### 3.9.9 Sheets
+
+A Setup of the kind `sheet` is for flat material without a model (D19 §3.2, #136). The box of the
+stock is the sheet.
+
+- **Two places.** The origin of the sheet is its front left corner, on the top. Drawings and clamps
+  are placed from it. The work zero is where the machine counts from. A new work zero MUST NOT move
+  anything on the sheet; it changes only the numbers of the program. The height reference `work_zero`
+  is therefore refused.
+- **Heights.** `stock_top` and `stock_bottom` are the top and the underside of the sheet. A new
+  thickness moves every height that refers to them. `model_top` and `model_bottom` are refused.
+- **Depth limit.** The lowest point of the tool on a finished toolpath MUST NOT be deeper than
+  `cut_through` below the sheet. Deeper is the error `cam.sheet.below_limit`: no result is kept, and
+  nothing is posted. It is checked on the calculated path (all its moves, drill cycles included) after
+  the calculation, and again for each path of a program right before the post writes it. A depth equal
+  to the limit is allowed; 10⁻⁶ mm is the slack for rounding, as for the travel of the machine. The
+  place of the work zero does not enter into it. Manual NC has no path and is not checked.
+- **No default depth.** A new toolpath has no depth, except `contour_2d`, which cuts to
+  `stock_bottom`. Without a depth, a toolpath has the error `param.sheet.depth` on the missing field.
+- **Program.** The head of every file says in words where X, Y and Z zero are, for each Sheet.
+- **Drawings.** Until they can be placed (#137), every DXF and SVG source of the project lies on every
+  Sheet, with its origin on the origin of the sheet.
 
 ## 3.10 Toolpath types and parameters
 
@@ -590,7 +616,7 @@ pub enum ToolpathKind {
 Each `*Params` struct holds only that type's pass parameters. A parameter that does not apply
 cannot be set, stored or shown. Each type also declares:
 
-- which Setup kinds allow it (03 §3.9.2; e.g. rotary types only in `rotary` Setups);
+- which Setup kinds allow it (03 §3.9.2; e.g. rotary types only in `rotary` Setups, 3D types not in a `sheet`);
 - which common fields it uses (e.g. Drill has no stepover; Face has no check faces);
 - validation rules (ranges, cross-field rules) with user-facing messages;
 - the editor layout (field order, labels, help text), generated from the struct metadata.

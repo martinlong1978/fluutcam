@@ -50,6 +50,8 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 |---|---|
 | "select drive curves or drive faces" | A 2-D toolpath needs curves or faces. On the Geometry tab click **Pick** and click them on the model (see [Add a toolpath](Add-a-Toolpath)), or use a 3-D toolpath |
 | "... runs in rotary Setups only" or "... runs in three_axis and indexed Setups only" | The toolpath type does not suit the Setup's kind. Add it to a Setup of the right kind |
+| "... needs a 3D model. It does not run on a Sheet" | A [Sheet](Setups-Stock-and-Zero#a-sheet) has no model. Use a 2-D type, or a 3-axis Setup |
+| "the tool goes ... mm below the sheet" | The toolpath would cut deeper into the table than the Sheet allows. Look at its bottom height, or at the point of the drill. If you want it, set `cut_through` of the Sheet |
 | "... has no value and the tool has no preset for the Setup's material" | The tool has no cutting data for the Setup's material. Type the value, or add a preset to the tool ([Tools](Tools)) |
 | "the toolpath has no tool" | Name a tool in the project file |
 | "heights must satisfy clearance ≥ retract ≥ feed ≥ top > bottom ..." | Fix the order of the heights on the Heights tab |

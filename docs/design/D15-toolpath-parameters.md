@@ -144,7 +144,10 @@ Keys directly in `[[setup.toolpath]]`, outside the groups.
 
 | Code | Sev | Rule |
 |---|---|---|
-| `param.type.setup_kind` | E | type allowed in the Setup's kind [S 03 §3.10.3]; all three types here: `three_axis`, `indexed` |
+| `param.type.setup_kind` | E | type allowed in the Setup's kind [S 03 §3.10.3]; all three types here: `three_axis`, `indexed`, `sheet` |
+| `param.type.sheet` | E | the type needs a model or a rotary axis, and the Setup is a `sheet` (#136) |
+| `param.sheet.depth` | E | the depth field is set, on a `sheet` (D19 §3.2, #136) |
+| `param.heights.reference.sheet` | E | no `model_top`, `model_bottom` or `work_zero` on a `sheet` (#136) |
 | `param.tool.missing` | E | `tool` resolves in the definition library |
 | `param.tool.diameter` | E | tool diameter > 0 (D09 §7) |
 

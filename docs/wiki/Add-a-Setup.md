@@ -12,6 +12,8 @@ This page shows how to add the three kinds of Setup. [Setups, stock and work zer
 | **Rotary** (`rotary`) | Cutting while a rotary axis turns the part, for example a shaft or a relief wrapped round a cylinder | A machine with a rotary axis (A) |
 | **Indexed** (`indexed`) | Cutting one side at a time: the rotary axis turns the part to an angle, locks, and the cut is 3-axis | A machine with a rotary axis (A) |
 
+A fourth kind, **Sheet** (`sheet`), is for flat material without a 3D model. The window cannot make it yet: use the project file or a script ([A sheet](Setups-Stock-and-Zero#a-sheet)).
+
 ## Add one
 
 1. Import a model first. A project with no model cannot have a rotary or indexed Setup, because their stock is sized from the model. (A 3-axis Setup can be added without a model.)

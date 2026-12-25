@@ -2,7 +2,7 @@
 
 # 2D pocket
 
-Type id `pocket_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `pocket_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick, and cuts a part of the model that hangs over the floor or stands in the way: a warning then gives the depth and the place. A roughing type.
 

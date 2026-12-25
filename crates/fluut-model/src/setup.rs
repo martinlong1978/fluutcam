@@ -10,8 +10,8 @@
 use crate::diag::Diagnostic;
 use crate::params::Num;
 use crate::project::{
-    AngleMode, AxisDir, AxisPick, AxisX, ClearanceSpec, Fixture, GeometrySel, Orientation, Project,
-    Region, Setup, SetupKind, StockSpec, ZeroSpec,
+    AngleMode, AxisDir, AxisPick, AxisX, ClearanceSpec, Corner, Fixture, GeometrySel, Orientation,
+    Project, Setup, SetupKind, SheetAt, SheetSize, SheetZ, StockSpec, ZeroSpec,
 };
 use std::collections::BTreeMap;
 
@@ -26,7 +26,7 @@ pub enum FieldOrigin {
 }
 
 /// The inheritable fields, in file order.
-pub const INHERITED_FIELDS: [&str; 11] = [
+pub const INHERITED_FIELDS: [&str; 12] = [
     "kind",
     "material",
     "work_offset",
@@ -34,8 +34,9 @@ pub const INHERITED_FIELDS: [&str; 11] = [
     "orientation",
     "index_angle",
     "stock",
+    "sheet",
     "zero",
-    "region",
+    "cut_through",
     "clearance",
     "fixtures",
 ];
@@ -56,13 +57,18 @@ pub struct ResolvedSetup {
     pub orientation: Orientation,
     /// Resolved rotary position in degrees; 0 unless indexed.
     pub index_angle: f64,
-    /// `None` only for a rotary or indexed root without stock.
+    /// `None` for a rotary or indexed root without stock, and for a Sheet,
+    /// which has `sheet` instead.
     pub stock: Option<StockSpec>,
     /// For `stock = from_previous`: the nearest ancestor's own stock. Until
     /// in-process stock exists (D08 §7) frames use its outline.
     pub carried_stock: Option<StockSpec>,
     pub zero: ZeroSpec,
-    pub region: Option<Region>,
+    /// The size of the sheet: only a Sheet has one, and `None` is an error
+    /// there.
+    pub sheet: Option<SheetSize>,
+    /// How far a tool may go below the sheet, mm; 0 unless given.
+    pub cut_through: Num,
     /// `None` only for a rotary or indexed root without a clearance.
     pub clearance: Option<ClearanceSpec>,
     /// What holds the part (empty when nothing is given).
@@ -84,18 +90,22 @@ impl ResolvedSetup {
         s.kind = Some(self.kind);
         s.material = self.material.clone();
         s.work_offset = Some(self.work_offset.clone());
-        s.geometry = Some(self.geometry.clone());
-        s.orientation = Some(self.orientation.clone());
-        s.index_angle = Some(crate::project::IndexAngle {
-            mode: AngleMode::Absolute,
-            value: Num::float(self.index_angle),
-        });
-        s.stock = match (&self.stock, &self.carried_stock) {
-            (Some(StockSpec::FromPrevious), Some(c)) => Some(c.clone()),
-            (st, _) => st.clone(),
-        };
+        if self.kind == SetupKind::Sheet {
+            s.sheet = self.sheet;
+            s.cut_through = Some(self.cut_through);
+        } else {
+            s.geometry = Some(self.geometry.clone());
+            s.orientation = Some(self.orientation.clone());
+            s.index_angle = Some(crate::project::IndexAngle {
+                mode: AngleMode::Absolute,
+                value: Num::float(self.index_angle),
+            });
+            s.stock = match (&self.stock, &self.carried_stock) {
+                (Some(StockSpec::FromPrevious), Some(c)) => Some(c.clone()),
+                (st, _) => st.clone(),
+            };
+        }
         s.zero = Some(self.zero.clone());
-        s.region = self.region.clone();
         s.clearance = self.clearance.clone();
         s.fixtures = (!self.fixtures.is_empty()).then(|| self.fixtures.clone());
         s
@@ -105,8 +115,9 @@ impl ResolvedSetup {
 /// The orientation a Setup of `kind` has when none is given.
 pub fn default_orientation(kind: SetupKind) -> Orientation {
     match kind {
-        SetupKind::ThreeAxis => Orientation::default(),
-        _ => Orientation::Rotary {
+        // Of a Sheet nobody asks: it lies as it is drawn.
+        SetupKind::ThreeAxis | SetupKind::Sheet => Orientation::default(),
+        SetupKind::Rotary | SetupKind::Indexed => Orientation::Rotary {
             rotary_axis: AxisPick::Axis(AxisDir::PosX),
             a_zero_toward: None,
         },
@@ -117,8 +128,12 @@ pub fn default_orientation(kind: SetupKind) -> Orientation {
 pub fn default_zero(kind: SetupKind) -> ZeroSpec {
     match kind {
         SetupKind::ThreeAxis => ZeroSpec::default(),
-        _ => ZeroSpec::OnAxis {
+        SetupKind::Rotary | SetupKind::Indexed => ZeroSpec::OnAxis {
             x: AxisX::StockLeft,
+        },
+        SetupKind::Sheet => ZeroSpec::Sheet {
+            at: SheetAt::Corner(Corner::FrontLeft),
+            z: SheetZ::Top,
         },
     }
 }
@@ -248,11 +263,15 @@ fn merge(s: &Setup, parent: Option<&ResolvedSetup>, project_machine: &str) -> Re
     let zero = pk
         .take("zero", &s.zero, |p| Some(p.zero.clone()))
         .unwrap_or_else(|| default_zero(kind));
-    let region = pk.take("region", &s.region, |p| p.region.clone());
+    let sheet = pk.take("sheet", &s.sheet, |p| p.sheet);
+    let cut_through = pk
+        .take("cut_through", &s.cut_through, |p| Some(p.cut_through))
+        .unwrap_or(Num::int(0));
     let clearance = pk
         .take("clearance", &s.clearance, |p| p.clearance.clone())
         .or_else(|| {
-            (kind == SetupKind::ThreeAxis).then_some(ClearanceSpec::Plane { offset: None })
+            matches!(kind, SetupKind::ThreeAxis | SetupKind::Sheet)
+                .then_some(ClearanceSpec::Plane { offset: None })
         });
 
     let fixtures = pk
@@ -304,14 +323,118 @@ fn merge(s: &Setup, parent: Option<&ResolvedSetup>, project_machine: &str) -> Re
         stock,
         carried_stock,
         zero,
-        region,
+        sheet,
+        cut_through,
         clearance,
         fixtures,
         origins: pk.origins,
         diagnostics: Vec::new(),
     };
-    r.diagnostics = check(&r, parent);
+    r.diagnostics = kind_of_parent(&r, parent)
+        .into_iter()
+        .chain(check_sheet(&r, s))
+        .chain(if kind == SetupKind::Sheet {
+            Vec::new()
+        } else {
+            check(&r, parent)
+        })
+        .collect();
     r
+}
+
+/// A Sheet and a Setup of another kind have nothing to give to each other:
+/// what the one is cut from is no value of the other.
+fn kind_of_parent(r: &ResolvedSetup, parent: Option<&ResolvedSetup>) -> Option<Diagnostic> {
+    let p = parent?;
+    ((r.kind == SetupKind::Sheet) != (p.kind == SetupKind::Sheet)).then(|| {
+        Diagnostic::error(
+            "setup.based_on.sheet",
+            format!(
+                "Setup `{}` ({}) is based on `{}` ({}): a Sheet can only be based on a Sheet, \
+                 and only a Sheet on it",
+                r.id, r.kind, p.id, p.kind
+            ),
+        )
+        .at("based_on")
+    })
+}
+
+/// The rules of a Sheet (D19 §3.2), and what only a Sheet may have. `s` is
+/// the Setup as it is stored.
+fn check_sheet(r: &ResolvedSetup, s: &Setup) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    let mut e = |code: &str, field: &str, msg: String| {
+        out.push(Diagnostic::error(code, format!("Setup `{}`: {msg}", r.id)).at(field));
+    };
+    if r.kind != SetupKind::Sheet {
+        for (key, set) in [
+            ("sheet", s.sheet.is_some()),
+            ("cut_through", s.cut_through.is_some()),
+        ] {
+            if set {
+                e(
+                    "setup.sheet.only",
+                    key,
+                    format!("only a Sheet has `{key}`, and this is a {} Setup", r.kind),
+                );
+            }
+        }
+        return out;
+    }
+    if let Some(k) = s.key_of_a_model() {
+        e(
+            "setup.sheet.key",
+            k,
+            format!("`{k}` cannot be used in a Sheet"),
+        );
+    }
+    let sizes = r.sheet.map(|z| [z.width.v, z.length.v, z.thickness.v]);
+    if sizes.is_none_or(|z| z.iter().any(|v| !(v.is_finite() && *v > 0.0))) {
+        e(
+            "setup.sheet.size",
+            "sheet",
+            "the sheet needs a width, a length and a thickness above 0".into(),
+        );
+    }
+    let through = r.cut_through.v;
+    if !(through.is_finite() && through >= 0.0) {
+        e(
+            "setup.sheet.cut_through",
+            "cut_through",
+            "`cut_through` must be 0 or more".into(),
+        );
+    }
+    if !matches!(r.zero, ZeroSpec::Sheet { .. }) {
+        e(
+            "setup.zero.kind",
+            "zero",
+            "the zero of a Sheet needs `method = \"sheet\"`, with `at` and `z`".into(),
+        );
+    }
+    if !matches!(r.clearance, Some(ClearanceSpec::Plane { .. })) {
+        e(
+            "setup.sheet.clearance",
+            "clearance",
+            "a Sheet needs a clearance plane".into(),
+        );
+    }
+    if r.fixtures.iter().any(|f| Fixture::needs_axis(f.kind())) {
+        out.push(no_axis(r));
+    }
+    out
+}
+
+/// The warning for fixtures that need a rotary axis, where there is none.
+fn no_axis(r: &ResolvedSetup) -> Diagnostic {
+    Diagnostic::warning(
+        "setup.fixtures.ignored",
+        format!(
+            "Setup `{}`: a {} Setup has no rotary axis, so its chuck and tailstock fixtures are \
+             ignored",
+            r.id, r.kind
+        ),
+    )
+    .at("fixtures")
 }
 
 /// The rules of spec 03 §3.9.2–§3.9.4 that need the resolved values.
@@ -336,21 +459,6 @@ fn check(r: &ResolvedSetup, parent: Option<&ResolvedSetup>) -> Vec<Diagnostic> {
             .at("orientation"),
         );
     }
-    // No toolpath looks at the floor yet: a Setup that seems to protect what
-    // is below it must not calculate (#210).
-    if let Some(region) = &r.region {
-        out.push(
-            Diagnostic::error(
-                "setup.region.not_kept",
-                format!(
-                    "Setup `{}`: toolpaths do not keep to the floor of the region (Z {}) yet, and \
-                     would cut below it",
-                    r.id, region.floor_z.v
-                ),
-            )
-            .at("region"),
-        );
-    }
     if r.kind.is_rotary() && !matches!(r.zero, ZeroSpec::OnAxis { .. }) {
         out.push(
             Diagnostic::error(
@@ -363,26 +471,20 @@ fn check(r: &ResolvedSetup, parent: Option<&ResolvedSetup>) -> Vec<Diagnostic> {
             .at("zero"),
         );
     }
-    if !r.kind.is_rotary() && matches!(r.zero, ZeroSpec::OnAxis { .. }) {
+    if !r.kind.is_rotary() && matches!(r.zero, ZeroSpec::OnAxis { .. } | ZeroSpec::Sheet { .. }) {
         out.push(
             Diagnostic::error(
                 "setup.zero.kind",
-                format!("Setup `{}`: a three_axis zero needs a `method`", r.id),
+                format!(
+                    "Setup `{}`: a three_axis zero needs a `method` for its stock",
+                    r.id
+                ),
             )
             .at("zero"),
         );
     }
     if !r.kind.is_rotary() && r.fixtures.iter().any(|f| Fixture::needs_axis(f.kind())) {
-        out.push(
-            Diagnostic::warning(
-                "setup.fixtures.ignored",
-                format!(
-                    "Setup `{}`: a three_axis Setup has no rotary axis, so its chuck and tailstock fixtures are ignored",
-                    r.id
-                ),
-            )
-            .at("fixtures"),
-        );
+        out.push(no_axis(r));
     }
     if r.stock.is_none() {
         out.push(

@@ -111,14 +111,10 @@ impl Category {
     }
 
     /// Whether Setups of `kind` may hold the types of this gallery
-    /// (03 §3.9.2, 04 §4.13): rotary types in `rotary` Setups only, the
-    /// other milling types never there, utility types everywhere.
+    /// (03 §3.9.2, 04 §4.13). The model decides it for each type; the types
+    /// of one gallery go together.
     pub fn allowed_in(self, kind: SetupKind) -> bool {
-        match self {
-            Category::Rotary => kind == SetupKind::Rotary,
-            Category::Utility => true,
-            Category::TwoD | Category::Holes | Category::ThreeD => kind != SetupKind::Rotary,
-        }
+        (self.types().iter()).any(|t| t.allowed_setups().contains(&kind))
     }
 
     fn label(self) -> String {
@@ -291,9 +287,9 @@ impl Command {
             Command::Undo,
             Command::Redo,
         ];
-        v.extend(SetupKind::ALL.map(Command::NewSetup));
+        v.extend(based_on::MADE_HERE.map(Command::NewSetup));
         v.push(Command::NewSetupBasedOn);
-        v.extend(SetupKind::ALL.map(Command::NewBasedOn));
+        v.extend(based_on::MADE_HERE.map(Command::NewBasedOn));
         v.extend([
             Command::BaseOn,
             Command::Detach,
@@ -431,10 +427,12 @@ impl Command {
             Command::NewSetup(SetupKind::ThreeAxis) => "setup.new_3axis",
             Command::NewSetup(SetupKind::Rotary) => "setup.new_rotary",
             Command::NewSetup(SetupKind::Indexed) => "setup.new_indexed",
+            Command::NewSetup(SetupKind::Sheet) => "setup.new_sheet",
             Command::NewSetupBasedOn => "setup.new_based_on",
             Command::NewBasedOn(SetupKind::ThreeAxis) => "setup.new_based_on:three_axis",
             Command::NewBasedOn(SetupKind::Rotary) => "setup.new_based_on:rotary",
             Command::NewBasedOn(SetupKind::Indexed) => "setup.new_based_on:indexed",
+            Command::NewBasedOn(SetupKind::Sheet) => "setup.new_based_on:sheet",
             Command::BaseOn => "setup.base_on",
             Command::Detach => "setup.detach",
             Command::Stock => "setup.stock",
@@ -532,10 +530,12 @@ impl Command {
             Command::NewSetup(SetupKind::ThreeAxis) => "ribbon-new-setup-3axis",
             Command::NewSetup(SetupKind::Rotary) => "ribbon-new-setup-rotary",
             Command::NewSetup(SetupKind::Indexed) => "ribbon-new-setup-indexed",
+            Command::NewSetup(SetupKind::Sheet) => "setup-kind-sheet",
             Command::NewSetupBasedOn => "ribbon-new-setup-based-on",
             Command::NewBasedOn(SetupKind::ThreeAxis) => "ribbon-new-based-on-3axis",
             Command::NewBasedOn(SetupKind::Rotary) => "ribbon-new-based-on-rotary",
             Command::NewBasedOn(SetupKind::Indexed) => "ribbon-new-based-on-indexed",
+            Command::NewBasedOn(SetupKind::Sheet) => "setup-kind-sheet",
             Command::BaseOn => "ribbon-base-on",
             Command::Detach => "ribbon-detach",
             Command::Stock => "ribbon-stock",
@@ -597,11 +597,12 @@ impl Command {
             Command::Reimport => "reimport",
             Command::Undo => "undo",
             Command::Redo => "redo",
-            Command::NewSetup(SetupKind::ThreeAxis) => "new-setup-3axis",
+            // A Sheet has no command yet (#136).
+            Command::NewSetup(SetupKind::ThreeAxis | SetupKind::Sheet) => "new-setup-3axis",
             Command::NewSetup(SetupKind::Rotary) => "new-setup-rotary",
             Command::NewSetup(SetupKind::Indexed) => "new-setup-indexed",
             Command::NewSetupBasedOn => "new-setup-based-on",
-            Command::NewBasedOn(SetupKind::ThreeAxis) => "new-setup-3axis",
+            Command::NewBasedOn(SetupKind::ThreeAxis | SetupKind::Sheet) => "new-setup-3axis",
             Command::NewBasedOn(SetupKind::Rotary) => "new-setup-rotary",
             Command::NewBasedOn(SetupKind::Indexed) => "new-setup-indexed",
             Command::BaseOn => "base-on",
@@ -1434,7 +1435,7 @@ impl RibbonVm {
             Command::NewSetupBasedOn => {
                 let kinds = self
                     .setup_kind
-                    .map_or_else(|| SetupKind::ALL.to_vec(), based_on::child_kinds);
+                    .map_or_else(|| based_on::MADE_HERE.to_vec(), based_on::child_kinds);
                 let item = |k| {
                     let c = Command::NewBasedOn(k);
                     MenuItemVm {
@@ -1737,19 +1738,26 @@ impl RibbonVm {
             Command::Undo => ready && self.can_undo,
             Command::Redo => ready && self.can_redo,
             Command::NewSetup(_) => ready,
-            Command::NewSetupBasedOn => ready && self.setup_kind.is_some(),
+            Command::NewSetupBasedOn => {
+                ready && (self.setup_kind).is_some_and(|k| !based_on::child_kinds(k).is_empty())
+            }
             Command::NewBasedOn(k) => {
                 ready
                     && self
                         .setup_kind
-                        .is_some_and(|p| p.is_rotary() == k.is_rotary())
+                        .is_some_and(|p| based_on::child_kinds(p).contains(&k))
             }
             // Its menu shows the parent too, ticked.
             Command::BaseOn => ready && !self.parents.is_empty(),
             Command::Detach => ready && self.based_on.is_some(),
-            Command::Stock | Command::WorkZero => ready && self.setup.is_some(),
+            // Their groups are not in the inspector of a Sheet yet.
+            Command::Stock | Command::WorkZero => {
+                ready && self.setup.is_some() && self.setup_kind != Some(SetupKind::Sheet)
+            }
             // Edits, not jobs: a row can be changed while one runs.
-            Command::AddFixtureMenu => self.open && self.setup.is_some(),
+            Command::AddFixtureMenu => {
+                self.open && self.setup.is_some() && self.setup_kind != Some(SetupKind::Sheet)
+            }
             Command::AddFixture(k) => self.open && self.setup.is_some() && self.takes(k),
             Command::Rename => self.open && self.place.is_some(),
             Command::MoveUp => self.open && self.can_move_up,

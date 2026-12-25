@@ -5,6 +5,7 @@
 use crate::blind::BlindFaces;
 use crate::geometry::SetupGeometry;
 use crate::monitor::{Cancelled, Monitor};
+use crate::path2::Path2;
 use crate::region::RegionFailure;
 use crate::stock::{LayeredStock, StockFrame};
 use crate::strategy::{
@@ -58,6 +59,9 @@ pub struct StrategyInput<'a> {
     pub monitor: Option<&'a dyn Monitor>,
 }
 
+/// The place on a path nearest to a point ([`StrategyInput::near`]).
+pub(crate) type Near = fn(&Path2, Point2) -> (f64, f64);
+
 /// What rotary types need of a `rotary` Setup (spec 03 §3.9). Heights in
 /// `StrategyInput::env` are radii there (D15b §1.3).
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -103,6 +107,33 @@ impl StrategyInput<'_> {
     /// A shared count of `total` steps, for parallel work.
     pub fn steps(&self, total: u64) -> crate::monitor::Steps<'_> {
         crate::monitor::Steps::new(self.monitor, 0, total)
+    }
+
+    /// Whether the toolpath is on a Sheet, which has its own limit for the
+    /// depth: `cam.sheet.below_limit`, on the finished path (D19 decision 11).
+    pub(crate) fn on_sheet(&self) -> bool {
+        self.setup_kind == SetupKind::Sheet
+    }
+
+    /// Where the way over the holes starts when their order is free: the
+    /// work zero. On a Sheet it is a corner of the sheet, since a new work
+    /// zero may change nothing there but the numbers (D19 decision 9).
+    pub(crate) fn holes_from(&self) -> Point2 {
+        match self.stock {
+            Some(b) if self.on_sheet() => Point2::new(b.min.x(), b.min.y()),
+            _ => Point2::new(0.0, 0.0),
+        }
+    }
+
+    /// How a 2D type finds the place on a path that is nearest to a point,
+    /// as a length along the path with the distance: the same place on a
+    /// Sheet for every work zero.
+    pub(crate) fn near(&self) -> Near {
+        if self.on_sheet() {
+            Path2::closest_first
+        } else {
+            Path2::closest
+        }
     }
 
     /// A model-frame point in W, projected to XY.
@@ -167,8 +198,10 @@ impl From<Diagnostic> for CamError {
 pub trait ToolpathType: Send + Sync + fmt::Debug {
     fn id(&self) -> ToolpathTypeId;
     fn role(&self) -> Role;
+    /// The rule is in the project model, for the window and the validation
+    /// too ([`ToolpathTypeId::allowed_setups`]).
     fn allowed_setups(&self) -> &'static [SetupKind] {
-        &[SetupKind::ThreeAxis, SetupKind::Indexed]
+        self.id().allowed_setups()
     }
     fn fields(&self) -> &'static [FieldMeta] {
         self.id().fields()

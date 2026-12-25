@@ -25,7 +25,7 @@ impl Session {
             own.is_none_or(|b| b.contains(id)) || stock == Some(id)
         };
         (self.store.sources())
-            .filter(|(_, s)| s.open_mesh)
+            .filter(|(id, s)| s.open_mesh && self.source_is_for(r, id))
             .flat_map(|(_, s)| s.bodies.iter().map(|b| b.id.clone()))
             .filter(used)
             .collect()

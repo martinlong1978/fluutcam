@@ -29,7 +29,7 @@ pub(crate) const IDENT_KEYS: [&str; 8] = [
 ];
 
 /// The Setup keys a script may set, in file order.
-const SETUP_KEYS: [&str; 13] = [
+const SETUP_KEYS: [&str; 14] = [
     "name",
     "based_on",
     "kind",
@@ -39,8 +39,9 @@ const SETUP_KEYS: [&str; 13] = [
     "orientation",
     "index_angle",
     "stock",
+    "sheet",
     "zero",
-    "region",
+    "cut_through",
     "clearance",
     "fixtures",
 ];
@@ -194,6 +195,10 @@ impl SetupH {
                     }
                     k => return fail(format!("`{k}` is not a toolpath key")),
                 }
+            }
+            // As in the window: a new contour on a Sheet cuts the part out.
+            if let Ok(r) = resolve_setup(&g.session()?.project, &setup) {
+                fluut_model::sheet::new_toolpath(&mut t, r.kind);
             }
             g.apply(Edit::add_toolpath(&setup, None, &t))?;
             Ok(id)

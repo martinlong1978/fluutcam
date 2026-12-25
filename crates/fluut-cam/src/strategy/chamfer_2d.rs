@@ -135,6 +135,7 @@ impl ToolpathType for Chamfer2d {
             return Err(fail(diags));
         }
         let mut cuts = Vec::new();
+        let near = input.near();
         let mut prev_end = None;
         // Steps: the paths, the linking, then the check of the cuts.
         let steps = input.steps(paths.len() as u64 + 1 + gouge::STEPS);
@@ -144,7 +145,7 @@ impl ToolpathType for Chamfer2d {
             if path.closed
                 && let Some(q) = prev_end
             {
-                path = path.rotated(path.closest(q).0, 1e-9);
+                path = path.rotated(near(&path, q).0, 1e-9);
             }
             prev_end = Some(path.end());
             // As far from every edge as the pass, a lead cuts none of them

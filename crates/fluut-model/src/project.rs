@@ -18,7 +18,7 @@ mod tests;
 pub use read::{LoadError, Loaded, read};
 pub use write::write;
 
-pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids};
+pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids, wrong_in_sheet};
 pub(crate) use write::{
     setup as write_setup, setup_value, source as write_source, toolpath as write_toolpath,
 };
@@ -33,11 +33,12 @@ use std::sync::Arc;
 /// `fluut.project/1`, `fluut.project/1.1` when the project lists tool
 /// libraries (D06 §7.2.1), or `fluut.project/1.2` when it has a linked
 /// model or named picks (spec 02 §2.1), or `fluut.project/1.4` when it has
-/// fingerprints of picks (#178); the reader accepts minors up to
+/// fingerprints of picks (#178), or `fluut.project/1.5` when it has a Sheet
+/// (#136); the reader accepts minors up to
 /// [`PROJECT_MINOR`] and runs the migrations of older minors.
 pub const PROJECT_FORMAT: &str = "fluut.project";
 pub const PROJECT_MAJOR: u32 = 1;
-pub const PROJECT_MINOR: u32 = 4;
+pub const PROJECT_MINOR: u32 = 5;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Project {
@@ -247,22 +248,30 @@ pub enum SetupKind {
     ThreeAxis,
     Rotary,
     Indexed,
+    /// A flat sheet that is cut from drawings, without a 3D model (D19 §3.2).
+    Sheet,
 }
 
 impl SetupKind {
-    pub const ALL: [SetupKind; 3] = [SetupKind::ThreeAxis, SetupKind::Rotary, SetupKind::Indexed];
+    pub const ALL: [SetupKind; 4] = [
+        SetupKind::ThreeAxis,
+        SetupKind::Rotary,
+        SetupKind::Indexed,
+        SetupKind::Sheet,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             SetupKind::ThreeAxis => "three_axis",
             SetupKind::Rotary => "rotary",
             SetupKind::Indexed => "indexed",
+            SetupKind::Sheet => "sheet",
         }
     }
 
     /// Rotary and indexed Setups turn about the rotary axis.
     pub fn is_rotary(self) -> bool {
-        self != SetupKind::ThreeAxis
+        matches!(self, SetupKind::Rotary | SetupKind::Indexed)
     }
 }
 
@@ -432,6 +441,70 @@ impl Corner {
     }
 }
 
+/// The size of a Sheet along X, Y and Z of the sheet, mm (D19 §3.2).
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct SheetSize {
+    pub width: Num,
+    pub length: Num,
+    pub thickness: Num,
+}
+
+/// Where on a Sheet X and Y of the work zero are.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum SheetAt {
+    Corner(Corner),
+    Centre,
+}
+
+impl SheetAt {
+    pub const ALL: [SheetAt; 5] = [
+        SheetAt::Corner(Corner::FrontLeft),
+        SheetAt::Corner(Corner::FrontRight),
+        SheetAt::Corner(Corner::BackLeft),
+        SheetAt::Corner(Corner::BackRight),
+        SheetAt::Centre,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SheetAt::Corner(c) => c.as_str(),
+            SheetAt::Centre => "centre",
+        }
+    }
+
+    /// The place as parts of the width and the length, from the front left
+    /// corner.
+    pub fn part(self) -> (f64, f64) {
+        match self {
+            SheetAt::Corner(Corner::FrontLeft) => (0.0, 0.0),
+            SheetAt::Corner(Corner::FrontRight) => (1.0, 0.0),
+            SheetAt::Corner(Corner::BackLeft) => (0.0, 1.0),
+            SheetAt::Corner(Corner::BackRight) => (1.0, 1.0),
+            SheetAt::Centre => (0.5, 0.5),
+        }
+    }
+}
+
+/// Where on a Sheet Z of the work zero is.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum SheetZ {
+    /// The top of the sheet.
+    Top,
+    /// The table: the underside of the sheet.
+    Table,
+}
+
+impl SheetZ {
+    pub const ALL: [SheetZ; 2] = [SheetZ::Top, SheetZ::Table];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SheetZ::Top => "top",
+            SheetZ::Table => "table",
+        }
+    }
+}
+
 /// X of the work zero on the rotary axis.
 #[derive(Clone, PartialEq, Debug)]
 pub enum AxisX {
@@ -452,6 +525,11 @@ pub enum ZeroSpec {
     /// Rotary and indexed Setups: Y and Z on the rotary axis, X free.
     OnAxis {
         x: AxisX,
+    },
+    /// A Sheet: a corner or the centre, on its top or on the table.
+    Sheet {
+        at: SheetAt,
+        z: SheetZ,
     },
 }
 
@@ -639,14 +717,6 @@ pub struct IndexAngle {
     pub value: Num,
 }
 
-/// Machining region (spec 02 §2.1): toolpaths shall not cut below `floor_z`
-/// (in W). They do not keep to it yet, so a Setup with one is an error
-/// (`setup.region.not_kept`, #210).
-#[derive(Clone, PartialEq, Debug)]
-pub struct Region {
-    pub floor_z: Num,
-}
-
 /// A Setup as stored: `None` fields are inherited from `based_on` or take
 /// their defaults (spec 03 §3.9.4).
 #[derive(Clone, PartialEq, Debug)]
@@ -662,7 +732,11 @@ pub struct Setup {
     pub index_angle: Option<IndexAngle>,
     pub stock: Option<StockSpec>,
     pub zero: Option<ZeroSpec>,
-    pub region: Option<Region>,
+    /// The size of a Sheet; no other kind has one.
+    pub sheet: Option<SheetSize>,
+    /// How far the lowest point of a tool may go below a Sheet, mm
+    /// (`None`: not at all, or as the parent). Deeper is an error.
+    pub cut_through: Option<Num>,
     pub clearance: Option<ClearanceSpec>,
     /// What holds the part; inherited as a whole list.
     pub fixtures: Option<Vec<Fixture>>,
@@ -683,7 +757,8 @@ impl Setup {
             index_angle: None,
             stock: None,
             zero: None,
-            region: None,
+            sheet: None,
+            cut_through: None,
             clearance: None,
             fixtures: None,
             toolpaths: Vec::new(),
@@ -692,6 +767,19 @@ impl Setup {
 
     pub fn toolpath(&self, id: &str) -> Option<&Toolpath> {
         self.toolpaths.iter().find(|t| t.id == id)
+    }
+
+    /// The first key set here that says how a model lies or what it is cut
+    /// from. A Sheet has no model, so it has none of these (D19 §3.2).
+    pub fn key_of_a_model(&self) -> Option<&'static str> {
+        [
+            ("geometry", self.geometry.is_some()),
+            ("orientation", self.orientation.is_some()),
+            ("index_angle", self.index_angle.is_some()),
+            ("stock", self.stock.is_some()),
+        ]
+        .into_iter()
+        .find_map(|(k, set)| set.then_some(k))
     }
 }
 

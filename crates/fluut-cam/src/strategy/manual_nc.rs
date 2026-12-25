@@ -22,10 +22,6 @@ impl ToolpathType for ManualNc {
         Role::Utility
     }
 
-    fn allowed_setups(&self) -> &'static [SetupKind] {
-        &[SetupKind::ThreeAxis, SetupKind::Rotary, SetupKind::Indexed]
-    }
-
     fn generate(&self, input: &StrategyInput) -> Result<Generated, CamError> {
         manual_nc(input.toolpath, input.setup_kind)
     }

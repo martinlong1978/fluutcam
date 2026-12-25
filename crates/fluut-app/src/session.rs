@@ -1541,6 +1541,9 @@ impl State {
     }
 
     fn setup_bodies(&self, s: &ResolvedSetup) -> Vec<SetupBody> {
+        if s.kind == SetupKind::Sheet {
+            return self.session.setup_bodies(s).unwrap_or_default();
+        }
         let all = self.session.store.bodies();
         match &s.geometry.bodies {
             None => all.cloned().collect(),

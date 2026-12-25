@@ -2,7 +2,7 @@
 
 # 2D optimised load
 
-Type id `optimised_load_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `optimised_load_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 Clears closed shapes level by level with a path that keeps the tool's sideways load steady: no full-width cuts and smooth turns. This lets you cut deeper and faster. A closed pocket is entered with the ramp you set, one that is open by the width of the tool from outside. Material that the tool cannot cut at this load, as in a channel hardly wider than the tool, is left and reported. A roughing type.
 

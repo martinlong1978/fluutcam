@@ -21,7 +21,7 @@ use fluut_model::project::{
     AxisX, BodyEntry, ClearanceSpec, DisplayUnit, GeometrySource, Link, Project, Setup, SetupKind,
     SourceKind, StockSpec, Toolpath, ZeroSpec,
 };
-use fluut_model::setup::resolve_setup;
+use fluut_model::setup::{default_zero, resolve_setup};
 use fluut_model::{Diagnostic, PValue, Sel, Severity};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -552,6 +552,16 @@ impl Session {
         match based_on {
             Some(parent) => {
                 let p = resolve_setup(&self.project, parent)?;
+                if (p.kind == SetupKind::Sheet) != (kind == SetupKind::Sheet) {
+                    return Err(Diagnostic::error(
+                        "setup.add.kind",
+                        format!(
+                            "a {kind} Setup cannot be based on the {} Setup `{parent}`: a Sheet \
+                             can only be based on a Sheet, and only a Sheet on it",
+                            p.kind
+                        ),
+                    ));
+                }
                 if p.kind.is_rotary() != kind.is_rotary() {
                     return Err(Diagnostic::error(
                         "setup.add.kind",
@@ -566,7 +576,10 @@ impl Session {
                 if p.kind != kind {
                     s.kind = Some(kind);
                 }
-                s.stock = Some(StockSpec::FromPrevious);
+                // A Sheet starts with a full sheet of the size of its parent.
+                if kind != SetupKind::Sheet {
+                    s.stock = Some(StockSpec::FromPrevious);
+                }
             }
             None => {
                 s.kind = Some(kind);
@@ -589,6 +602,9 @@ impl Session {
                         ));
                     }
                     self.rotary_defaults(&mut s)?;
+                } else if kind == SetupKind::Sheet {
+                    // No size: a guess would be cut. The Setup asks for it.
+                    s.zero = Some(default_zero(kind));
                 } else {
                     s.stock = Some(StockSpec::Block {
                         margin: Some(DEFAULT_STOCK_MARGIN.map(Num::int)),
@@ -639,7 +655,8 @@ impl Session {
 
     /// Adds a toolpath of `kind` named `name` at the end of `setup`, with
     /// the default tool ([`default_tool`]) and every parameter at its D15
-    /// default, one undo step. Returns the new toolpath's id.
+    /// default, one undo step. On a Sheet a contour cuts through the sheet
+    /// ([`fluut_model::sheet::new_toolpath`]). Returns the new toolpath's id.
     pub fn add_toolpath(
         &mut self,
         setup: &str,
@@ -664,6 +681,7 @@ impl Session {
                 format!("Setup `{setup}` is not in the project"),
             ));
         }
+        let setup_kind = resolve_setup(&self.project, setup).map(|r| r.kind);
         let id = next_id(&self.taken_ids(), "t");
         let tool = default_tool(kind);
         let tool = if self.tools.get(tool).is_some() {
@@ -676,6 +694,9 @@ impl Session {
             t.params
                 .set(path, Some(PValue::Selection(vec![sel])))
                 .map_err(|e| Diagnostic::error("toolpath.add", e))?;
+        }
+        if let Ok(kind) = setup_kind {
+            fluut_model::sheet::new_toolpath(&mut t, kind);
         }
         self.apply(Edit::add_toolpath(setup, None, &t))
             .map_err(|e| Diagnostic::error("toolpath.add", e.to_string()))?;

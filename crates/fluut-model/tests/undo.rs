@@ -119,7 +119,7 @@ const SETUP_VALUES: [(&str, &[Option<&str>]); 9] = [
         ],
     ),
     ("zero", &[Some("{ method = \"stock_top_centre\" }"), None]),
-    ("region", &[Some("{ floor_z = -3.5 }"), None]),
+    ("cut_through", &[Some("0.5"), None]),
     ("based_on", &[Some("\"s1\""), Some("\"s2\""), None]),
     ("kind", &[Some("\"three_axis\""), Some("\"indexed\""), None]),
     (

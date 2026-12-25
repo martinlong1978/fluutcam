@@ -33,7 +33,8 @@ pub struct SetupFrame {
     pub geometry: SetupGeometry,
     /// Stock box in W.
     pub stock: Aabb3,
-    /// Bounds of the Setup's bodies in W.
+    /// Bounds of the Setup's bodies in W; on a Sheet the sheet, as
+    /// `stock`.
     pub model: Aabb3,
     /// Z of the Setup clearance plane in W; in a rotary Setup the radius
     /// of the clearance cylinder.
@@ -245,6 +246,8 @@ fn rotary_rotation(
 pub struct Mount {
     /// The part turns with the rotary axis.
     rotary: bool,
+    /// It is a flat sheet, and not the part of a model.
+    sheet: bool,
     /// Model directions to W axes, at A = 0; negative determinant when the
     /// Setup makes the mirror image.
     rows: DMat3,
@@ -275,6 +278,7 @@ impl Mount {
         });
         Ok(Mount {
             rotary: s.kind.is_rotary(),
+            sheet: s.kind == SetupKind::Sheet,
             rows: rows * mirror,
             axis,
         })
@@ -283,12 +287,14 @@ impl Mount {
     /// Whether the machine can go from this Setup to `next` with the part
     /// left where it is: both on the table the same way up, or both on the
     /// same rotary axis with the same side at A = 0. From the table to the
-    /// rotary axis or back the part must be moved.
+    /// rotary axis or back the part must be moved, and a sheet has to make
+    /// room for a part.
     pub fn stays_for(&self, next: &Mount) -> bool {
         // Picked faces and edges of a model file hold rounding errors.
         const TURN: f64 = 1e-4;
         const AXIS: f64 = 1e-2;
         self.rotary == next.rotary
+            && self.sheet == next.sheet
             && self.rows.abs_diff_eq(next.rows, TURN)
             && self.axis.abs_diff_eq(next.axis, AXIS)
     }
@@ -299,6 +305,9 @@ impl SetupFrame {
     pub fn new(s: &ResolvedSetup, bodies: Vec<SetupBody>) -> Result<SetupFrame, Diagnostic> {
         if let Some(d) = s.diagnostics.iter().find(|d| d.is_error()) {
             return Err(d.clone());
+        }
+        if s.kind == SetupKind::Sheet {
+            return crate::sheet::frame(s, &bodies);
         }
         // A body used as stock is the stock, never machined.
         let (bodies, stock_body) = match &s.stock {
@@ -392,7 +401,7 @@ impl SetupFrame {
                 stock.max.z(),
             ),
             ZeroSpec::Point(p) => align.apply_point(Point3::new(p[0].v, p[1].v, p[2].v)),
-            ZeroSpec::OnAxis { .. } => {
+            ZeroSpec::OnAxis { .. } | ZeroSpec::Sheet { .. } => {
                 return Err(Diagnostic::error(
                     "setup.zero.kind",
                     format!("Setup `{}`: a three_axis zero needs a `method`", s.id),
@@ -424,10 +433,26 @@ impl SetupFrame {
                 )
                 .at("clearance")
             })?;
-        Ok(SetupFrame {
+        let clearance = stock.max.z() + offset;
+        Ok(SetupFrame::flat(
+            to_work, geometry, stock, model, clearance, fixtures, held,
+        ))
+    }
+
+    /// A frame without a rotary axis.
+    pub(crate) fn flat(
+        to_work: Affine,
+        geometry: SetupGeometry,
+        stock: Aabb3,
+        model: Aabb3,
+        clearance: f64,
+        fixtures: Vec<FixtureShape>,
+        held: Held,
+    ) -> SetupFrame {
+        SetupFrame {
             to_work,
             geometry,
-            clearance: stock.max.z() + offset,
+            clearance,
             stock,
             model,
             turn_radius: None,
@@ -439,7 +464,7 @@ impl SetupFrame {
             rotary: None,
             index: None,
             zero_x: None,
-        })
+        }
     }
 
     /// The highest Z of the stock and the model as the Setup is cut: in a
@@ -658,7 +683,7 @@ fn box_radius(b: &Aabb3) -> f64 {
 }
 
 /// The Setup's fixtures in W, for the stock as it is `held`.
-fn fixture_shapes(s: &ResolvedSetup, held: &Held) -> Vec<FixtureShape> {
+pub(crate) fn fixture_shapes(s: &ResolvedSetup, held: &Held) -> Vec<FixtureShape> {
     s.fixtures
         .iter()
         .flat_map(|f| FixtureShape::of(f, held))
@@ -897,9 +922,9 @@ fn indexed_frame(
         .max(box_radius(mb));
     let held = Held {
         at_zero,
-        stock,
         index_deg: s.index_angle,
         axis: true,
+        ..Held::flat(stock)
     };
     let fixtures = fixture_shapes(s, &held);
     let base = turn_radius;

@@ -14,7 +14,7 @@ use crate::picks::{PickKey, PickMove, PickPrint, picks};
 use crate::project::{
     AxisPick, Cx, DisplayUnit, GeometrySource, Orientation, Project, SETUP_KEYS, Setup, StockSpec,
     TOOLPATH_KEYS, Toolpath, check_ids, read, setup_value, write_setup, write_source,
-    write_toolpath,
+    write_toolpath, wrong_in_sheet,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -226,6 +226,11 @@ pub fn apply(p: &Project, edit: &Edit) -> R<(Project, Changed)> {
     check_ids(&q).map_err(|x| EditError(x.0))?;
     if chain_errors(&q) > chain_errors(p) {
         return e("the edit breaks a `based_on` chain: a parent must exist and come earlier");
+    }
+    // Such a file could not be opened again.
+    let wrong = |s: &Arc<Setup>| wrong_in_sheet(s).map(|k| (s.id.clone(), k));
+    if let Some((id, k)) = q.setups.iter().find_map(wrong) {
+        return e(format!("Setup `{id}`: `{k}` cannot be used in a Sheet"));
     }
     Ok((q, changed))
 }

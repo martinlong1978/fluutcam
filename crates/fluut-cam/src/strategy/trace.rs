@@ -148,6 +148,7 @@ impl ToolpathType for Trace {
         };
         let mut below = false;
         let mut cuts = Vec::new();
+        let near = input.near();
         let mut prev_end: Option<Point2> = None;
         let mut emit = |ci: usize, li: usize, cuts: &mut Vec<Cut>| {
             prog.tick();
@@ -159,7 +160,7 @@ impl ToolpathType for Trace {
                     && t.direction == TraceDirection::Any
                 {
                     if path.closed {
-                        path = path.rotated(path.closest(q).0, 1e-9);
+                        path = path.rotated(near(&path, q).0, 1e-9);
                     } else if path.end().distance(q) < path.start().distance(q) {
                         path = path.reversed();
                         turn = turn.other();
@@ -200,7 +201,7 @@ impl ToolpathType for Trace {
                 }
             }
         }
-        if below {
+        if below && !input.on_sheet() {
             diags.push(Diagnostic::warning(
                 "cam.trace.below_stock",
                 "the path goes below the stock bottom",
