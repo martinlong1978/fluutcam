@@ -2,7 +2,7 @@
 
 # Bore
 
-Type id `bore` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `bore` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 Mills a round hole, or the outside of a round boss, with a helical path, so one tool can cut holes of different sizes. A hole must be open from above: if the part is closed or narrower above it, or something stands in the way of the tool, you get an error. A finishing type.
 

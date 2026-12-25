@@ -179,7 +179,11 @@ pub(crate) fn zero_in_words(s: &ResolvedSetup) -> Option<Vec<String>> {
 /// every tool; `None` for a path without a move.
 pub fn lowest(r: &ToolpathResult) -> Option<f64> {
     let mut low: Option<f64> = None;
-    let mut add = |z: f64| low = Some(low.map_or(z, |l| l.min(z)));
+    // A height that is no number counts as below everything.
+    let mut add = |z: f64| {
+        let z = if z.is_nan() { f64::NEG_INFINITY } else { z };
+        low = Some(low.map_or(z, |l| l.min(z)));
+    };
     for seg in r.segments() {
         for p in seg.start().into_iter().chain(seg.end()) {
             add(p.xyz.z());
@@ -254,8 +258,7 @@ pub fn check(s: &ResolvedSetup, r: &ToolpathResult) -> Option<Diagnostic> {
         return Some(size_missing(s));
     };
     let below = under - z;
-    // Not `z < floor - SLACK`: a path with no height must not pass.
-    if !(z >= floor - SLACK) {
+    if z < floor - SLACK {
         return Some(Diagnostic::error(
             "cam.sheet.below_limit",
             format!(

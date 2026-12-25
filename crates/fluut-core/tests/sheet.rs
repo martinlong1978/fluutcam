@@ -8,7 +8,9 @@
 #[allow(dead_code)]
 mod gcode;
 
-use fluut_core::{JobReport, JobState, PostOptions, Session, SetupFrame, SimSettings, Targets, sheet};
+use fluut_core::{
+    JobReport, JobState, PostOptions, Session, SetupFrame, SimSettings, Targets, sheet,
+};
 use fluut_model::params::{Num, PValue, ToolpathTypeId};
 use fluut_model::project::{SetupKind, SheetAt, SheetSize, SheetZ, ZeroSpec};
 use fluut_model::{Diagnostic, Severity};
@@ -85,7 +87,11 @@ fn dxf() -> String {
     for (x, y) in [(20, 15), (70, 15), (70, 45), (20, 45)] {
         write!(s, " 10\n{x}\n 20\n{y}\n").unwrap();
     }
-    for (layer, x, y, r) in [("HOLES", 45, 30, 3), ("HOLES", 90, 50, 3), ("BIG", 30, 30, 8)] {
+    for (layer, x, y, r) in [
+        ("HOLES", 45, 30, 3),
+        ("HOLES", 90, 50, 3),
+        ("BIG", 30, 30, 8),
+    ] {
         write!(
             s,
             "  0\nCIRCLE\n  8\n{layer}\n 10\n{x}\n 20\n{y}\n 30\n0\n 40\n{r}\n"
@@ -207,7 +213,10 @@ fn every_type(v: f64) -> Vec<(ToolpathTypeId, String)> {
                 T::Chamfer2d => (
                     "vee",
                     part,
-                    passes(&format!("tip_offset = 0.5\n    chamfer_width = {:?}", deep - 0.5)),
+                    passes(&format!(
+                        "tip_offset = 0.5\n    chamfer_width = {:?}",
+                        deep - 0.5
+                    )),
                 ),
                 other => panic!("no case for {other}: add one"),
             };
@@ -288,7 +297,10 @@ fn every_type_stops_at_the_limit_with_either_zero() {
                     ["cam.sheet.below_limit"],
                     "{what}"
                 );
-                assert_eq!(r[0].diagnostics.last().unwrap().toolpath.as_deref(), Some("t1"));
+                assert_eq!(
+                    r[0].diagnostics.last().unwrap().toolpath.as_deref(),
+                    Some("t1")
+                );
                 assert!(s.result("t1").is_none(), "{what}: a result was kept");
                 let d = post(&mut s).unwrap_err();
                 assert!(has(&d, "cam.sheet.below_limit"), "{what}: {d:#?}");
@@ -333,7 +345,10 @@ fn a_smaller_limit_refuses_what_was_calculated_before() {
     // The check itself, as it is asked right before the post writes.
     let rs = fluut_model::setup::resolve_setup(&s.project, "s1").unwrap();
     let d = sheet::check(&rs, &kept).unwrap();
-    assert_eq!((d.code.as_str(), d.is_error()), ("cam.sheet.below_limit", true));
+    assert_eq!(
+        (d.code.as_str(), d.is_error()),
+        ("cam.sheet.below_limit", true)
+    );
 }
 
 struct Rng(u64);
@@ -341,7 +356,10 @@ struct Rng(u64);
 impl Rng {
     /// From `lo` to `hi`, in steps of a tenth.
     fn tenths(&mut self, lo: i64, hi: i64) -> f64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let span = ((hi - lo) * 10 + 1) as u64;
         (lo * 10 + ((self.0 >> 33) % span) as i64) as f64 / 10.0
     }
@@ -432,7 +450,13 @@ fn a_new_thickness_moves_the_heights_that_name_it() {
     let low = |s: &Session, t: &str| sheet::lowest(&s.result(t).unwrap()).unwrap();
     assert!((low(&s, "t1") + 3.0).abs() < 1e-9);
     assert!((low(&s, "t2") + 1.5).abs() < 1e-9);
-    s.project.setup_mut("s1").unwrap().sheet.as_mut().unwrap().thickness = Num::float(9.0);
+    s.project
+        .setup_mut("s1")
+        .unwrap()
+        .sheet
+        .as_mut()
+        .unwrap()
+        .thickness = Num::float(9.0);
     assert!(s.is_stale("t1"));
     s.calculate(&Targets::All);
     assert!((low(&s, "t1") + 8.0).abs() < 1e-9);
@@ -457,7 +481,10 @@ fn a_toolpath_without_a_depth_does_not_calculate() {
         let r = s.calculate(&Targets::All);
         assert_eq!(r[0].state, JobState::Failed, "{ty}");
         let e = r[0].diagnostics.iter().find(|d| d.is_error()).unwrap();
-        assert_eq!((e.code.as_str(), e.field.as_deref()), ("param.sheet.depth", Some(field)));
+        assert_eq!(
+            (e.code.as_str(), e.field.as_deref()),
+            ("param.sheet.depth", Some(field))
+        );
         assert!(e.message.contains(field), "{ty}: {}", e.message);
         assert!(has(&post(&mut s).unwrap_err(), "param.sheet.depth"), "{ty}");
     }
@@ -493,13 +520,25 @@ fn new_setup_and_toolpaths() {
             z: SheetZ::Top
         })
     );
-    let bottom_of = |s: &Session, t: &str| s.project.toolpath(t).unwrap().1.params.get("heights.bottom").cloned();
-    s.add_toolpath(&id, ToolpathTypeId::Contour2d, "New").unwrap();
-    s.add_toolpath(&id, ToolpathTypeId::Pocket2d, "New").unwrap();
+    let bottom_of = |s: &Session, t: &str| {
+        s.project
+            .toolpath(t)
+            .unwrap()
+            .1
+            .params
+            .get("heights.bottom")
+            .cloned()
+    };
+    s.add_toolpath(&id, ToolpathTypeId::Contour2d, "New")
+        .unwrap();
+    s.add_toolpath(&id, ToolpathTypeId::Pocket2d, "New")
+        .unwrap();
     let ids: Vec<String> = (s.project.setup(&id).unwrap().toolpaths.iter())
         .map(|t| t.id.clone())
         .collect();
-    assert!(matches!(bottom_of(&s, &ids[0]), Some(PValue::Height(h)) if h.reference == "stock_bottom"));
+    assert!(
+        matches!(bottom_of(&s, &ids[0]), Some(PValue::Height(h)) if h.reference == "stock_bottom")
+    );
     assert_eq!(bottom_of(&s, &ids[1]), None);
 
     // Sheets are based on Sheets only.
@@ -508,15 +547,79 @@ fn new_setup_and_toolpaths() {
     assert_eq!(errors(&c.diagnostics), Vec::<&str>::new());
     assert_eq!(c.sheet.unwrap().thickness.v, 12.0);
     for kind in [SetupKind::ThreeAxis, SetupKind::Rotary, SetupKind::Indexed] {
-        assert_eq!(s.add_setup(kind, Some(&id), "New").unwrap_err().code, "setup.add.kind");
+        assert_eq!(
+            s.add_setup(kind, Some(&id), "New").unwrap_err().code,
+            "setup.add.kind"
+        );
     }
     let three = s.add_setup(SetupKind::ThreeAxis, None, "New").unwrap();
-    let e = s.add_setup(SetupKind::Sheet, Some(&three), "New").unwrap_err();
+    let e = s
+        .add_setup(SetupKind::Sheet, Some(&three), "New")
+        .unwrap_err();
     assert_eq!(e.code, "setup.add.kind");
     // Another kind keeps its defaults.
-    s.add_toolpath(&three, ToolpathTypeId::Contour2d, "New").unwrap();
+    s.add_toolpath(&three, ToolpathTypeId::Contour2d, "New")
+        .unwrap();
     let t = s.project.setup(&three).unwrap().toolpaths[0].id.clone();
     assert_eq!(bottom_of(&s, &t), None);
+}
+
+#[test]
+fn templates_keep_the_sheet_and_its_limit() {
+    use fluut_core::ops::TemplateTarget;
+    use fluut_model::library::{DefKind, LayerKind};
+    use fluut_model::template::{Source, save_text};
+    let mut sheet = Sheet::new(&path(
+        "t1",
+        "contour_2d",
+        "flat",
+        Some("b-1"),
+        &bottom(-0.3),
+    ));
+    (sheet.z, sheet.cut_through) = (SheetZ::Table, 0.3);
+    let mut s = sheet.open("template");
+    let text = save_text(&s.project, Source::Setup("s1"), "user/panel", "Panel").unwrap();
+    s.library
+        .add(DefKind::Template, LayerKind::User, "panel.toml", &text)
+        .unwrap();
+    let id = s
+        .apply_template("user/panel", TemplateTarget::Setup { name: "Second" })
+        .unwrap();
+    let (a, b) = (
+        s.project.setup("s1").unwrap(),
+        s.project.setup(&id).unwrap(),
+    );
+    assert_eq!(b.kind, Some(SetupKind::Sheet));
+    assert_eq!(
+        (&a.sheet, &a.zero, &a.cut_through),
+        (&b.sheet, &b.zero, &b.cut_through)
+    );
+    let depth =
+        |s: &fluut_model::project::Setup| s.toolpaths[0].params.get("heights.bottom").cloned();
+    assert!(depth(a).is_some());
+    assert_eq!(depth(a), depth(b));
+
+    // A toolpath template without a depth gets none on a Sheet.
+    let mut three = open("template-3", "");
+    let id = three
+        .add_setup(SetupKind::ThreeAxis, None, "Three")
+        .unwrap();
+    let t = three
+        .add_toolpath(&id, ToolpathTypeId::Pocket2d, "Pocket")
+        .unwrap();
+    let text = save_text(&three.project, Source::Toolpath(&t), "user/pocket", "P").unwrap();
+    s.library
+        .add(DefKind::Template, LayerKind::User, "pocket.toml", &text)
+        .unwrap();
+    let to = TemplateTarget::Toolpath {
+        setup: "s1",
+        name: "From a template",
+    };
+    let t = s.apply_template("user/pocket", to).unwrap();
+    let r = s.calculate(&Targets::Toolpaths(vec![t.clone()]));
+    let of = r.iter().find(|r| r.toolpath == t).unwrap();
+    assert_eq!(of.state, JobState::Failed);
+    assert!(has(&of.diagnostics, "param.sheet.depth"), "{of:?}");
 }
 
 #[test]
@@ -587,7 +690,10 @@ fn the_head_says_where_zero_is() {
     };
     let top = head(SheetAt::Centre, SheetZ::Top);
     assert!(top.contains("X0 Y0 is the centre of the sheet"), "{top}");
-    assert!(top.contains("Z0 is the TOP of the sheet, not the table"), "{top}");
+    assert!(
+        top.contains("Z0 is the TOP of the sheet, not the table"),
+        "{top}"
+    );
     let table = head(
         SheetAt::Corner(fluut_model::project::Corner::BackRight),
         SheetZ::Table,

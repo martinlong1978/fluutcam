@@ -12,20 +12,20 @@ Every type keeps the tool's holder and shank off the model, and warns where they
 
 | Type | Id | Runs in | Page |
 |---|---|---|---|
-| 2D contour | `contour_2d` | three_axis and indexed Setups | [2D contour](Toolpath-contour-2d) |
-| 2D pocket | `pocket_2d` | three_axis and indexed Setups | [2D pocket](Toolpath-pocket-2d) |
-| Face | `face` | three_axis and indexed Setups | [Face](Toolpath-face) |
-| Trace | `trace` | three_axis and indexed Setups | [Trace](Toolpath-trace) |
-| 2D chamfer | `chamfer_2d` | three_axis and indexed Setups | [2D chamfer](Toolpath-chamfer-2d) |
-| Bore | `bore` | three_axis and indexed Setups | [Bore](Toolpath-bore) |
-| 2D optimised load | `optimised_load_2d` | three_axis and indexed Setups | [2D optimised load](Toolpath-optimised-load-2d) |
-| Engrave | `engrave` | three_axis and indexed Setups | [Engrave](Toolpath-engrave) |
+| 2D contour | `contour_2d` | three_axis, indexed and sheet Setups | [2D contour](Toolpath-contour-2d) |
+| 2D pocket | `pocket_2d` | three_axis, indexed and sheet Setups | [2D pocket](Toolpath-pocket-2d) |
+| Face | `face` | three_axis, indexed and sheet Setups | [Face](Toolpath-face) |
+| Trace | `trace` | three_axis, indexed and sheet Setups | [Trace](Toolpath-trace) |
+| 2D chamfer | `chamfer_2d` | three_axis, indexed and sheet Setups | [2D chamfer](Toolpath-chamfer-2d) |
+| Bore | `bore` | three_axis, indexed and sheet Setups | [Bore](Toolpath-bore) |
+| 2D optimised load | `optimised_load_2d` | three_axis, indexed and sheet Setups | [2D optimised load](Toolpath-optimised-load-2d) |
+| Engrave | `engrave` | three_axis, indexed and sheet Setups | [Engrave](Toolpath-engrave) |
 
 ## Holes
 
 | Type | Id | Runs in | Page |
 |---|---|---|---|
-| Drill | `drill` | three_axis and indexed Setups | [Drill](Toolpath-drill) |
+| Drill | `drill` | three_axis, indexed and sheet Setups | [Drill](Toolpath-drill) |
 
 ## 3-D roughing
 
@@ -58,5 +58,5 @@ Every type keeps the tool's holder and shank off the model, and warns where they
 
 | Type | Id | Runs in | Page |
 |---|---|---|---|
-| Manual NC | `manual_nc` | three_axis and indexed Setups | [Manual NC](Toolpath-manual-nc) |
+| Manual NC | `manual_nc` | three_axis, rotary, indexed and sheet Setups | [Manual NC](Toolpath-manual-nc) |
 

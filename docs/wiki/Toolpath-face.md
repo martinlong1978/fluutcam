@@ -2,7 +2,7 @@
 
 # Face
 
-Type id `face` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `face` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 Machines the top of the stock down to one flat height with zigzag passes. A roughing type.
 

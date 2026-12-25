@@ -369,19 +369,16 @@ impl ToolpathTypeId {
     }
 
     /// Why a Setup of `kind` does not offer the type; `None` when it does.
-    pub fn not_in(self, kind: SetupKind) -> Option<String> {
+    /// On a Sheet the words follow the name of the type, and else "runs in".
+    pub fn not_in(self, kind: SetupKind) -> Option<&'static str> {
         if self.allowed_setups().contains(&kind) {
             return None;
         }
         Some(match (kind, self.is_rotary()) {
-            (SetupKind::Sheet, true) => {
-                format!("{self} turns the part on a rotary axis. It does not run on a Sheet")
-            }
-            (SetupKind::Sheet, false) => {
-                format!("{self} needs a 3D model. It does not run on a Sheet")
-            }
-            (_, true) => format!("{self} runs in rotary Setups only"),
-            (_, false) => format!("{self} runs in three_axis and indexed Setups only"),
+            (SetupKind::Sheet, true) => "turns the part on a rotary axis",
+            (SetupKind::Sheet, false) => "needs a 3D model",
+            (_, true) => "rotary Setups",
+            (_, false) => "three_axis and indexed Setups",
         })
     }
 

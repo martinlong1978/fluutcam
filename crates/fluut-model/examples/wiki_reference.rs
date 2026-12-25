@@ -336,12 +336,9 @@ fn category(t: ToolpathTypeId) -> &'static str {
     }
 }
 
-fn setup_kinds(t: ToolpathTypeId) -> &'static str {
-    if t.is_rotary() {
-        "rotary"
-    } else {
-        "three_axis, indexed"
-    }
+fn setup_kinds(t: ToolpathTypeId) -> String {
+    let kinds: Vec<&str> = t.allowed_setups().iter().map(|k| k.as_str()).collect();
+    kinds.join(", ")
 }
 
 fn page_name(t: ToolpathTypeId) -> String {
@@ -596,10 +593,14 @@ fn index_page(cat: &BTreeMap<String, String>) -> String {
                 .get(&format!("toolpath-type-{}", t.as_str()))
                 .cloned()
                 .unwrap_or_else(|| words(t.as_str()));
+            let kinds = setup_kinds(t);
+            let kinds = match kinds.rsplit_once(", ") {
+                Some((first, last)) => format!("{first} and {last}"),
+                None => kinds,
+            };
             s.push_str(&format!(
-                "| {label} | `{}` | {} Setups | [{label}]({}) |\n",
+                "| {label} | `{}` | {kinds} Setups | [{label}]({}) |\n",
                 t.as_str(),
-                setup_kinds(t).replace(", ", " and "),
                 page_name(t)
             ));
         }

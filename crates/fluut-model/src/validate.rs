@@ -254,13 +254,21 @@ impl V<'_, '_> {
 
     fn item(&mut self) {
         let kind = self.cx.setup_kind;
-        if let Some(why) = self.r.kind.not_in(kind) {
-            let code = if kind == SetupKind::Sheet {
-                "param.type.sheet"
+        let ty = self.r.kind;
+        if let Some(why) = ty.not_in(kind) {
+            if kind == SetupKind::Sheet {
+                self.e(
+                    "param.type.sheet",
+                    "type",
+                    format!("{ty} {why}. It does not run on a Sheet"),
+                );
             } else {
-                "param.type.setup_kind"
-            };
-            self.e(code, "type", why);
+                self.e(
+                    "param.type.setup_kind",
+                    "type",
+                    format!("{ty} runs in {why} only"),
+                );
+            }
         } else if kind == SetupKind::Sheet {
             self.on_a_sheet();
         }

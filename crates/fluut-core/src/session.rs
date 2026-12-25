@@ -1699,15 +1699,9 @@ impl Session {
                 ),
             )));
         }
-        let sim = fluut_sim::Simulation::run_against(
-            stock,
-            start,
-            &programs,
-            &run,
-            against,
-            monitor,
-        )
-        .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
+        let sim =
+            fluut_sim::Simulation::run_against(stock, start, &programs, &run, against, monitor)
+                .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
         let mut diagnostics = crate::sim::diagnostics(&sim);
         // A clean result must not hide a face that was not checked (#128).
         let blind = turned.and_then(crate::sim::TurningPart::blind);

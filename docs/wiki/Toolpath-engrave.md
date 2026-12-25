@@ -2,7 +2,7 @@
 
 # Engrave
 
-Type id `engrave` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `engrave` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 V-carves closed shapes. The V tool runs along the middle of each shape and cuts deeper where the shape is wider. A finishing type.
 

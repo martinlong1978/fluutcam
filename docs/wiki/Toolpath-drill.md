@@ -2,7 +2,7 @@
 
 # Drill
 
-Type id `drill` · category: Holes · runs in Setups of kind: three_axis, indexed
+Type id `drill` · category: Holes · runs in Setups of kind: three_axis, indexed, sheet
 
 Drills holes with the drilling cycles of the machine: drill, spot, dwell, peck, chip-break, tap, ream and bore. Holes come from the round faces of the model, or from circles. A hole must be open from above: one that you pick and that is closed or narrower above gives an error, and with a hole diameter range it is left out with a warning. A circle of a drawing may be drilled into solid material. If the post has no such cycle, FluutCAM writes the moves out instead.
 

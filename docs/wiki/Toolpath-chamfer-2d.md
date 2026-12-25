@@ -2,7 +2,7 @@
 
 # 2D chamfer
 
-Type id `chamfer_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed
+Type id `chamfer_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
 Cuts a chamfer along an edge with a V-shaped tool. A finishing type.
 

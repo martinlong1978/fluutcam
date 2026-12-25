@@ -21,7 +21,7 @@ text = "Type a value for the setting, or choose a material and a tool that has c
 
 [[advice]]
 match = "param.type.setup_kind"
-text = "Rotary types only run in rotary Setups. All other types run in 3-axis and indexed Setups. Add the toolpath to a Setup of the right kind."
+text = "Rotary types only run in rotary Setups. 3-D types run in 3-axis and indexed Setups; 2-D and hole types there and on a Sheet. Add the toolpath to a Setup of the right kind."
 
 [[advice]]
 match = "param.geometry.drive.empty"
@@ -292,8 +292,52 @@ match = "setup.geometry.empty"
 text = "The Setup has no bodies to machine. Import a model first, then add the Setup."
 
 [[advice]]
-match = "setup.region.not_kept"
-text = "Take `region` out of the Setup in the project file. Set the bottom height of each toolpath, and add clamps, vise or table as fixtures."
+match = "setup.sheet.only"
+text = "`sheet`, `cut_through` and the zero method `sheet` belong to a Setup of the kind `sheet`. Take them out, or set `kind = \"sheet\"`."
+
+[[advice]]
+match = "setup.sheet.key"
+text = "A Sheet has no model, so it has no bodies, orientation, index angle or stock. Take the key out of the Setup. The size of the sheet is `sheet = { width = …, length = …, thickness = … }`."
+
+[[advice]]
+match = "setup.sheet.size"
+text = "Measure the sheet and give all three sizes in the project file: `sheet = { width = 600, length = 400, thickness = 12 }`."
+
+[[advice]]
+match = "setup.sheet.cut_through"
+text = "`cut_through` is how far a tool may go below the sheet. Give 0 or more."
+
+[[advice]]
+match = "setup.sheet.clearance"
+text = "A Sheet has a clearance plane: `clearance = { kind = \"plane\", offset = 10 }`. A cylinder is for rotary and indexed Setups."
+
+[[advice]]
+match = "setup.based_on.sheet"
+text = "A Sheet can be based on another Sheet only, and a Setup of another kind not on a Sheet. Take `based_on` out."
+
+[[advice]]
+match = "param.type.sheet"
+text = "The toolpath needs a 3D model or a rotary axis. Put it into another Setup, or choose a 2-D type."
+
+[[advice]]
+match = "param.sheet.depth"
+text = "Type how deep the toolpath cuts, in the field that the message names. On a Sheet FluutCAM never guesses a depth."
+
+[[advice]]
+match = "param.heights.reference.sheet"
+text = "Measure the height from `stock_top`, the top of the sheet, or `stock_bottom`, its underside."
+
+[[advice]]
+match = "cam.sheet.below_limit"
+text = "The toolpath would cut deeper into the table than the Sheet allows. Look at the bottom height first; the point of a drill whose **Depth to** is `full_diameter` goes deeper than that. Only if you do want to cut into the table, set `cut_through` of the Sheet. Nothing is calculated or posted until then."
+
+[[advice]]
+match = "cam.sheet.cuts_table"
+text = "Nothing to do if you have a spoilboard under the sheet and nothing hard where the tool passes. The Sheet allows it with `cut_through`."
+
+[[advice]]
+match = "sim.part.none"
+text = "A drawing does not say how deep to cut, so the simulation cannot find a cut that is too deep. Look at the depths of the toolpaths and at the simulated sheet yourself."
 
 [[advice]]
 match = "setup.add.no_model"
