@@ -13,6 +13,7 @@ use crate::resolve::{
     Compensation, LeadKind, RampKind, ResolvedHeights, ResolvedParams, Side, TabMode,
     control_lead_min, resolve,
 };
+use crate::sheet;
 use crate::tools::{Tool, ToolShape};
 
 /// Machine limits used by the machine rules (spec 02 §2.3).
@@ -252,24 +253,57 @@ impl V<'_, '_> {
     }
 
     fn item(&mut self) {
-        // D15b §1.2: rotary types in rotary Setups, the others in
-        // three_axis and indexed Setups.
-        if self.r.kind.is_rotary() {
-            if self.cx.setup_kind != SetupKind::Rotary {
-                self.e(
-                    "param.type.setup_kind",
-                    "type",
-                    format!("{} runs in rotary Setups only", self.ty()),
-                );
-            }
-        } else if !matches!(
-            self.cx.setup_kind,
-            SetupKind::ThreeAxis | SetupKind::Indexed
-        ) {
+        let kind = self.cx.setup_kind;
+        if let Some(why) = self.r.kind.not_in(kind) {
+            let code = if kind == SetupKind::Sheet {
+                "param.type.sheet"
+            } else {
+                "param.type.setup_kind"
+            };
+            self.e(code, "type", why);
+        } else if kind == SetupKind::Sheet {
+            self.on_a_sheet();
+        }
+    }
+
+    /// A drawing has no depth and no model (D19 §3.2, decision 12).
+    fn on_a_sheet(&mut self) {
+        if let Some(field) = sheet::missing_depth(self.p) {
             self.e(
-                "param.type.setup_kind",
-                "type",
-                format!("{} runs in three_axis and indexed Setups only", self.ty()),
+                "param.sheet.depth",
+                field,
+                format!("give a depth in `{field}`: a drawing has none"),
+            );
+        }
+        let h = &self.r.heights;
+        let all = [
+            ("clearance", &h.clearance),
+            ("retract", &h.retract),
+            ("feed", &h.feed),
+            ("top", &h.top),
+            ("bottom", &h.bottom),
+        ];
+        let wrong: Vec<(String, String)> = all
+            .into_iter()
+            .map(|(k, h)| (format!("heights.{k}"), h.reference.clone()))
+            // A default that the user has to replace is said above.
+            .filter(|(field, r)| {
+                sheet::HEIGHT_REFS_NOT_ON_A_SHEET.contains(&r.as_str()) && self.p.is_set(field)
+            })
+            .collect();
+        for (field, r) in wrong {
+            let why = if r == "work_zero" {
+                "a new work zero must not change what is cut"
+            } else {
+                "a Sheet has no model"
+            };
+            self.e(
+                "param.heights.reference.sheet",
+                &field,
+                format!(
+                    "`{r}` cannot be used on a Sheet: {why}. Use `stock_top` or `stock_bottom`, \
+                     the top and the underside of the sheet"
+                ),
             );
         }
     }
@@ -409,6 +443,12 @@ impl V<'_, '_> {
         let Some(z) = self.cx.heights.copied() else {
             return;
         };
+        let on_sheet = self.cx.setup_kind == SetupKind::Sheet;
+        if on_sheet && sheet::missing_depth(self.p).is_some() {
+            // The bottom is a default that says nothing: a second error on
+            // it would only hide the first.
+            return;
+        }
         // In `trace` curve mode the heights do not set the cut depth.
         let curve_mode = self
             .r
@@ -456,6 +496,8 @@ impl V<'_, '_> {
                 );
             }
         } else if let Some(sb) = self.cx.stock_bottom
+            // A Sheet has its own limit, on the finished path (D19 decision 11).
+            && !on_sheet
             && has_bottom
             && z.bottom < sb
         {

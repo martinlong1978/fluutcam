@@ -1,0 +1,51 @@
+format = "fluut.tools/1"
+id     = "shop"
+name   = "Test shop"
+
+[[tool]]
+id            = "flat-6"
+name          = "6 mm flat"
+number        = 1
+shape         = "flat"
+diameter      = 6.0
+flute_length  = 25
+
+  [[tool.preset]]
+  material  = "Plywood"
+  rpm       = 18000
+  feed      = 2000
+  plunge    = 600
+  stepover  = 2.4
+  step_down = 3.0
+
+[[tool]]
+id             = "v-60"
+name           = "60° V bit"
+number         = 2
+shape          = "v"
+diameter       = 12.0
+half_angle_deg = 30
+tip_diameter   = 0.1
+flute_length   = 10
+
+  [[tool.preset]]
+  material  = "Plywood"
+  rpm       = 18000
+  feed      = 1500
+  plunge    = 500
+  step_down = 2.0
+
+[[tool]]
+id              = "drill-6"
+name            = "6 mm drill"
+number          = 3
+shape           = "drill"
+diameter        = 6.0
+point_angle_deg = 118
+flute_length    = 40
+
+  [[tool.preset]]
+  material = "Plywood"
+  rpm      = 3000
+  feed     = 300
+  plunge   = 300

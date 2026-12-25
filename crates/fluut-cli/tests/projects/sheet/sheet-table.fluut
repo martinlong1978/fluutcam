@@ -1,0 +1,70 @@
+format  = "fluut.project/1.5"
+name    = "Sheet"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
+
+[[geometry]]
+id   = "g1"
+path = "sheet.dxf"
+kind = "dxf"
+unit = "mm"
+
+  [[geometry.body]]
+  id   = "b-1"
+  name = "PART"
+
+  [[geometry.body]]
+  id   = "b-2"
+  name = "SIGN"
+
+  [[geometry.body]]
+  id   = "b-3"
+  name = "HOLES"
+
+[[setup]]
+id          = "s1"
+name        = "Front"
+kind        = "sheet"
+material    = "Plywood"
+sheet       = { width = 120, length = 80, thickness = 6 }
+zero        = { method = "sheet", at = "centre", z = "table" }
+cut_through = 0.2
+
+  [[setup.toolpath]]
+  id   = "t1"
+  name = "Sign"
+  type = "engrave"
+  tool = "shop#v-60"
+
+    [setup.toolpath.geometry]
+    drive_curves = [{ body = "b-2" }]
+
+    [setup.toolpath.passes]
+    max_depth = 1.5
+
+  [[setup.toolpath]]
+  id   = "t2"
+  name = "Holes"
+  type = "drill"
+  tool = "shop#drill-6"
+
+    [setup.toolpath.geometry]
+    drive_curves = [{ body = "b-3" }]
+
+    [setup.toolpath.heights]
+    bottom = { ref = "stock_top", offset = -4 }
+
+  [[setup.toolpath]]
+  id   = "t3"
+  name = "Cut out"
+  type = "contour_2d"
+  tool = "shop#flat-6"
+
+    [setup.toolpath.geometry]
+    drive_curves = [{ body = "b-1" }]
+
+    [setup.toolpath.heights]
+    bottom = { ref = "stock_bottom", offset = -0.2 }
+
+    [setup.toolpath.passes]
+    tabs = { mode = "count", count = 4, width = 6, height = 2 }

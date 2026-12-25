@@ -200,7 +200,7 @@ impl ToolpathType for Trace {
                 }
             }
         }
-        if below {
+        if below && !input.on_sheet() {
             diags.push(Diagnostic::warning(
                 "cam.trace.below_stock",
                 "the path goes below the stock bottom",

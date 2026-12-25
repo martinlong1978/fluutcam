@@ -690,6 +690,7 @@ impl Session {
             own.is_none_or(|b| b.contains(id)) || stock == Some(id)
         };
         let ids: Vec<String> = (self.store.sources())
+            .filter(|(id, _)| self.source_is_for(r, id))
             .flat_map(|(_, s)| s.no_unit.iter().filter(|id| used(id)).cloned())
             .collect();
         let unproven = self.setup_unproven_picks(&r.id);
@@ -1642,7 +1643,15 @@ impl Session {
         // A rotary part is checked along the radius at every angle (D11 §5).
         let (part, turning);
         let mut turned = None;
-        let against = if rotary {
+        let against = if rs.kind == SetupKind::Sheet {
+            // An empty list of findings would look like "all is well".
+            notes.push(SimNote::from(Diagnostic::warning(
+                "sim.part.none",
+                "there is no model to compare with. Cuts that are too deep in the drawing are not \
+                 found",
+            )));
+            None
+        } else if rotary {
             turning = crate::sim::TurningPart::new(&fr.geometry).ok_or_else(|| {
                 err(
                     "sim.part.turn",
@@ -1650,12 +1659,12 @@ impl Session {
                 )
             })?;
             turned = Some(&turning);
-            fluut_sim::Against::Around(&turning)
+            Some(fluut_sim::Against::Around(&turning))
         } else {
             let blind;
             (part, blind) = DropPart::new(&fr.geometry);
             notes.extend(blind.iter().flat_map(crate::sim::blind));
-            fluut_sim::Against::Top(&part)
+            Some(fluut_sim::Against::Top(&part))
         };
         let open = self.open_meshes(&rs);
         if !open.is_empty() {
@@ -1673,7 +1682,7 @@ impl Session {
             start,
             &programs,
             &run,
-            Some(against),
+            against,
             monitor,
         )
         .map_err(|_| err("sim.cancelled", "the simulation was cancelled".into()))?;
@@ -1733,8 +1742,8 @@ impl Session {
                     })
                     .map(|t| (r, t))
             })?;
-        // A three_axis Setup's frame does not lie on the axis.
-        if r.as_ref().ok()?.kind == SetupKind::ThreeAxis {
+        // The frame of a three_axis Setup or a Sheet does not lie on the axis.
+        if !r.as_ref().ok()?.kind.is_rotary() {
             return None;
         }
         let end = *self
@@ -1819,7 +1828,20 @@ impl Session {
         })
     }
 
-    fn setup_bodies(&self, s: &ResolvedSetup) -> Result<Vec<SetupBody>, Diagnostic> {
+    /// Whether source `id` can be in Setup `s` by its kind: only drawings lie
+    /// on a Sheet.
+    pub(crate) fn source_is_for(&self, s: &ResolvedSetup, id: &str) -> bool {
+        s.kind != SetupKind::Sheet
+            || (self.project.geometry.iter()).any(|g| g.id == id && crate::sheet::is_drawing(g))
+    }
+
+    /// The bodies Setup `s` works with, in the model frame: those it names,
+    /// or all. A Sheet has the curves of every drawing of the project.
+    pub fn setup_bodies(&self, s: &ResolvedSetup) -> Result<Vec<SetupBody>, Diagnostic> {
+        if s.kind == SetupKind::Sheet {
+            let drawings = (self.store.sources()).filter(|(id, _)| self.source_is_for(s, id));
+            return Ok(drawings.flat_map(|(_, d)| d.bodies.clone()).collect());
+        }
         // A stock body comes along, for the frame to take out again.
         let stock = match &s.stock {
             Some(StockSpec::Body { body }) => Some(body),
@@ -2040,7 +2062,11 @@ impl Session {
                     }),
                     monitor: Some(monitor),
                 };
-                match fluut_cam::calculate(&input).and_then(|g| over_fixtures(g, &input, fr)) {
+                let g = fluut_cam::calculate(&input)
+                    .and_then(|g| over_fixtures(g, &input, fr))
+                    // Last, on the path as it will be kept.
+                    .and_then(|g| within_sheet(g, t, rs));
+                match g {
                     Ok(g) => {
                         self.calculated += 1;
                         if feeds_stock && let Some(st) = stock.as_mut() {
@@ -2440,8 +2466,24 @@ impl Session {
         let again = self.zeros_set_again(&chosen);
         let ids = project.setups.iter().zip(resolve_all(&project));
         let ids = ids.filter(|(s, r)| r.is_ok() && chosen(&s.id));
-        for (s, (from, _)) in job.setups.iter_mut().zip(ids) {
+        let mut too_deep = Vec::new();
+        for (s, (from, r)) in job.setups.iter_mut().zip(ids) {
             s.new_zero = again.contains(&from.id);
+            let Ok(r) = r else { continue };
+            // The very paths that the post writes, whatever way they came
+            // here: nothing goes deeper than a Sheet allows.
+            for t in &s.toolpaths {
+                let found = crate::sheet::check(&r, &t.result).filter(Diagnostic::is_error);
+                let Some(d) = found else { continue };
+                let is = |id: &str| self.result(id).is_some_and(|x| Arc::ptr_eq(&x, &t.result));
+                too_deep.push(match from.toolpaths.iter().find(|t| is(&t.id)) {
+                    Some(t) => d.on(&t.id),
+                    None => d,
+                });
+            }
+        }
+        if !too_deep.is_empty() {
+            return Err(too_deep);
         }
         // The post's own warnings are in `cp` and come out first, once.
         let out = fluut_post::post(&job, &cp).map_err(|e| match e {
@@ -2499,7 +2541,7 @@ impl Session {
             let turns = match r.kind {
                 SetupKind::Indexed => true,
                 SetupKind::Rotary => prev.is_some(),
-                SetupKind::ThreeAxis => false,
+                SetupKind::ThreeAxis | SetupKind::Sheet => false,
             };
             let h = own
                 .into_iter()
@@ -2659,7 +2701,8 @@ impl Session {
             setups.push(SetupJob {
                 name: s.name.clone(),
                 kind: match rs.kind {
-                    SetupKind::ThreeAxis => fluut_post::SetupKind::ThreeAxis,
+                    // The machine sees no difference.
+                    SetupKind::ThreeAxis | SetupKind::Sheet => fluut_post::SetupKind::ThreeAxis,
                     SetupKind::Rotary => fluut_post::SetupKind::Rotary,
                     SetupKind::Indexed => fluut_post::SetupKind::Indexed,
                 },
@@ -2668,6 +2711,7 @@ impl Session {
                 turn_z: turns.get(si).copied().flatten(),
                 approach: approaches.get(si).copied().flatten(),
                 new_zero: false,
+                zero_words: crate::sheet::zero_in_words(rs).unwrap_or_default(),
                 toolpaths,
             });
         }
@@ -2936,6 +2980,22 @@ fn met(
         hit.segment = w.of[hit.segment];
     }
     Some(hit)
+}
+
+/// `g`, with a note when it cuts into the table; an error when it goes
+/// deeper than its Sheet allows ([`crate::sheet::check`]).
+fn within_sheet(
+    mut g: fluut_cam::Generated,
+    t: &fluut_model::project::Toolpath,
+    s: &ResolvedSetup,
+) -> Result<fluut_cam::Generated, fluut_cam::CamError> {
+    let found = crate::sheet::check(s, &g.result).map(|d| d.on(&t.id));
+    let too_deep = found.as_ref().is_some_and(Diagnostic::is_error);
+    g.diagnostics.extend(found);
+    if too_deep {
+        return Err(fluut_cam::CamError::Invalid(g.diagnostics));
+    }
+    Ok(g)
 }
 
 /// The moves of `g` between cuts over the fixtures of its Setup, with a

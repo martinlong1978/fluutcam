@@ -102,6 +102,22 @@ impl StrategyInput<'_> {
         crate::monitor::Steps::new(self.monitor, 0, total)
     }
 
+    /// Whether the toolpath is on a Sheet, which has its own limit for the
+    /// depth: `cam.sheet.below_limit`, on the finished path (D19 decision 11).
+    pub(crate) fn on_sheet(&self) -> bool {
+        self.setup_kind == SetupKind::Sheet
+    }
+
+    /// Where the way over the holes starts when their order is free: the
+    /// work zero. On a Sheet it is a corner of the sheet, since a new work
+    /// zero may change nothing there but the numbers (D19 decision 9).
+    pub(crate) fn holes_from(&self) -> Point2 {
+        match self.stock {
+            Some(b) if self.on_sheet() => Point2::new(b.min.x(), b.min.y()),
+            _ => Point2::new(0.0, 0.0),
+        }
+    }
+
     /// A model-frame point in W, projected to XY.
     pub fn point_xy(&self, p: [f64; 3]) -> Point2 {
         let w = self.to_work.apply_point(Point3::new(p[0], p[1], p[2]));
@@ -164,8 +180,10 @@ impl From<Diagnostic> for CamError {
 pub trait ToolpathType: Send + Sync + fmt::Debug {
     fn id(&self) -> ToolpathTypeId;
     fn role(&self) -> Role;
+    /// The rule is in the project model, for the window and the validation
+    /// too ([`ToolpathTypeId::allowed_setups`]).
     fn allowed_setups(&self) -> &'static [SetupKind] {
-        &[SetupKind::ThreeAxis, SetupKind::Indexed]
+        self.id().allowed_setups()
     }
     fn fields(&self) -> &'static [FieldMeta] {
         self.id().fields()

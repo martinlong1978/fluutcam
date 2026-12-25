@@ -651,16 +651,12 @@ pub fn fixture_lines(fixtures: &[Fixture], held: &Held) -> Lines {
             }
         }
         // The boxes as they are, not the boxes that bound them once turned.
-        let (stock, deg) = held.by(f);
-        for (min, max) in f.boxes((arr64(stock.min), arr64(stock.max))) {
+        let (boxes, deg) = held.boxes(f);
+        for (min, max) in boxes {
             box_lines(&mut out, min, max, deg);
         }
     }
     out
-}
-
-fn arr64(p: Point3) -> [f64; 3] {
-    [p.x(), p.y(), p.z()]
 }
 
 /// A cylinder or cone about X between `x.0` and `x.1`, of radius `r.0` at
@@ -1496,6 +1492,7 @@ mod tests {
             },
             index_deg: deg,
             axis: true,
+            clamps_from: [0.0; 3],
         };
         let l = fixture_lines(&list, &held(0.0));
         let per_revolved = FIXTURE_SEGMENTS * 2 + FIXTURE_RIBS;

@@ -216,6 +216,10 @@ pub struct SetupJob {
     /// place, or for the part held another way: the operator sets it again
     /// at the last stop before this Setup's first cut (#194).
     pub new_zero: bool,
+    /// Where the work zero is, in words: comments at the head of every file
+    /// of the program, each a line (D19 decision 10). Empty: the program
+    /// says nothing of it.
+    pub zero_words: Vec<String>,
     pub toolpaths: Vec<ToolpathJob>,
 }
 
@@ -230,6 +234,7 @@ impl Default for SetupJob {
             turn_z: None,
             approach: None,
             new_zero: false,
+            zero_words: Vec::new(),
             toolpaths: Vec::new(),
         }
     }

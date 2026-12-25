@@ -379,6 +379,8 @@ pub(super) fn zero_key(z: &ZeroSpec) -> String {
             x: AxisX::StockRight,
         } => "stock_right".to_owned(),
         ZeroSpec::OnAxis { x: AxisX::At(_) } => "at".to_owned(),
+        // No row offers it yet.
+        ZeroSpec::Sheet { at, z } => format!("sheet.{}.{}", at.as_str(), z.as_str()),
     }
 }
 
@@ -510,6 +512,11 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup, post: &str) -> GroupVm {
         pick: None,
         help: None,
     };
+    let kinds = if r.kind == SetupKind::Sheet {
+        vec![SetupKind::Sheet]
+    } else {
+        based_on::MADE_HERE.to_vec()
+    };
     let mut rows = vec![
         based_on_row(s, r),
         plain("name", "setup-name-label", RowWidget::Text, data(&r.name)),
@@ -517,7 +524,8 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup, post: &str) -> GroupVm {
             "kind",
             "setup-kind",
             RowWidget::Choice(
-                SetupKind::ALL
+                // The window changes no Setup to a Sheet, or back, yet.
+                kinds
                     .into_iter()
                     .map(|k| {
                         (
@@ -585,6 +593,12 @@ fn based_on_row(s: &Snapshot, r: &ResolvedSetup) -> RowVm {
 /// The groups of a Setup's rows, without where their values come from.
 fn plain_groups(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Vec<GroupVm> {
     let unit = s.project.units;
+    if r.kind == SetupKind::Sheet {
+        // The rows of a sheet, its work zero and its fixtures come with
+        // their editor (#136). Those of the other kinds would show values
+        // that a Sheet does not have.
+        return vec![general_group(s, r, post), clearance_group(r, unit)];
+    }
     vec![
         general_group(s, r, post),
         bodies_group(s, r),
@@ -986,7 +1000,7 @@ fn work_offset_note(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Option<DiagV
 /// rotary axis and the Setup turns it (#88): posting with it is refused.
 fn post_axis_note(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Option<DiagVm> {
     let turns = match r.kind {
-        SetupKind::ThreeAxis => false,
+        SetupKind::ThreeAxis | SetupKind::Sheet => false,
         SetupKind::Rotary => true,
         SetupKind::Indexed => r.index_angle.rem_euclid(360.0) != 0.0,
     };
@@ -1605,6 +1619,9 @@ fn kind_edit(snap: &Snapshot, r: &ResolvedSetup, text: &str) -> Result<Edit, Str
         .into_iter()
         .find(|k| k.as_str() == text)
         .ok_or(NO_FIELD)?;
+    if kind != r.kind && (kind == SetupKind::Sheet || r.kind == SetupKind::Sheet) {
+        return Err(NO_FIELD.to_owned());
+    }
     if kind.is_rotary()
         && let Some(m) = snap.machines.iter().find(|c| c.reference == r.machine)
         && !m.rotary

@@ -21,6 +21,7 @@ pub mod prints;
 pub mod reimport;
 pub mod session;
 pub mod settings;
+pub mod sheet;
 pub mod sim;
 pub mod store;
 mod times;

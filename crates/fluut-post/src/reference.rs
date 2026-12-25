@@ -390,6 +390,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
         turn_z: None,
         approach: None,
         new_zero: false,
+        zero_words: Vec::new(),
         toolpaths: vec![
             toolpath(
                 "Profile",
@@ -429,6 +430,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
             turn_z: Some(30.0),
             approach: None,
             new_zero: false,
+            zero_words: Vec::new(),
             toolpaths: vec![toolpath(
                 "Side pocket",
                 "pocket_2d",
@@ -447,6 +449,7 @@ pub fn reference_job(opts: SuiteOptions, provenance: Provenance) -> PostJob {
             turn_z: Some(30.0),
             approach: None,
             new_zero: false,
+            zero_words: Vec::new(),
             toolpaths: vec![toolpath(
                 "Wrap",
                 "rotary_around_a",

@@ -7,7 +7,7 @@ use crate::ALGORITHM_VERSION;
 use crate::store::ModelStore;
 use fluut_model::hash::{setup_text, sha256_hex, toolpath_p_text, toolpath_r_text};
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::project::{Project, StockSpec, Toolpath};
+use fluut_model::project::{Project, SetupKind, StockSpec, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::{Tool, ToolStore};
 use std::collections::BTreeMap;
@@ -53,6 +53,7 @@ fn setup_sources<'a>(s: &ResolvedSetup, p: &'a Project, store: &ModelStore) -> V
     p.geometry
         .iter()
         .filter(|g| match &s.geometry.bodies {
+            _ if s.kind == SetupKind::Sheet => crate::sheet::is_drawing(g),
             None => true,
             Some(ids) => store
                 .source(&g.id)

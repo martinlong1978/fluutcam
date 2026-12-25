@@ -660,7 +660,7 @@ impl Table {
                 self.left_over(place, s, at, &mut out);
             }
             match s.kind {
-                SetupKind::ThreeAxis => {}
+                SetupKind::ThreeAxis | SetupKind::Sheet => {}
                 SetupKind::Indexed => {
                     if wanted {
                         self.index_turn(place, s, at, start, &mut out);
@@ -964,7 +964,7 @@ impl Table {
             return;
         }
         let deg = match s.kind {
-            SetupKind::ThreeAxis => at.unwrap_or(0.0),
+            SetupKind::ThreeAxis | SetupKind::Sheet => at.unwrap_or(0.0),
             SetupKind::Indexed => s.index,
             SetupKind::Rotary => 0.0,
         };
@@ -1095,7 +1095,7 @@ impl Table {
         let deg = match s.kind {
             SetupKind::Rotary => None,
             SetupKind::Indexed => Some(s.index),
-            SetupKind::ThreeAxis => (0..place)
+            SetupKind::ThreeAxis | SetupKind::Sheet => (0..place)
                 .rev()
                 .filter_map(|p| self.stage(p))
                 .find(|l| l.kind.is_rotary())

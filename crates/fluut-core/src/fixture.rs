@@ -49,6 +49,10 @@ pub struct Held {
     pub index_deg: f64,
     /// Whether X is a rotary axis: a `three_axis` Setup has none.
     pub axis: bool,
+    /// Where in W the numbers of a clamp are counted from: the work zero, but
+    /// on a Sheet the front left corner of the sheet, on its top. There a new
+    /// work zero must not move a clamp (D19 decision 9).
+    pub clamps_from: [f64; 3],
 }
 
 impl Held {
@@ -59,7 +63,27 @@ impl Held {
             stock,
             index_deg: 0.0,
             axis: false,
+            clamps_from: [0.0; 3],
         }
+    }
+
+    /// The boxes of a clamp or a vise in W, each with its lowest and highest
+    /// corner, before the index turn, and the angle of that turn.
+    #[allow(clippy::type_complexity)]
+    pub fn boxes(&self, f: &Fixture) -> (Vec<([f64; 3], [f64; 3])>, f64) {
+        let (stock, deg) = self.by(f);
+        let corner = |p: Point3| [p.x(), p.y(), p.z()];
+        let mut out = f.boxes((corner(stock.min), corner(stock.max)));
+        // A vise goes by the stock.
+        if matches!(f, Fixture::Clamp { .. }) {
+            for (min, max) in &mut out {
+                for (i, by) in self.clamps_from.iter().enumerate() {
+                    min[i] += by;
+                    max[i] += by;
+                }
+            }
+        }
+        (out, deg)
     }
 
     /// Whether `f` turns with A.
@@ -107,9 +131,8 @@ impl FixtureShape {
             }
             Fixture::Clamp { .. } | Fixture::Vise { .. } => {
                 let turns = held.turns(f);
-                let (stock, deg) = held.by(f);
-                let corner = |p: Point3| [p.x(), p.y(), p.z()];
-                f.boxes((corner(stock.min), corner(stock.max)))
+                let (boxes, deg) = held.boxes(f);
+                boxes
                     .into_iter()
                     .map(|(min, max)| {
                         let y = min[1].abs().max(max[1].abs());

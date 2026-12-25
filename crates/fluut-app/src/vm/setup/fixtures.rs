@@ -48,8 +48,12 @@ impl FixtureKind {
         }
     }
 
-    /// Whether a Setup of kind `setup` can have it.
+    /// Whether the window can add it to a Setup of kind `setup`. A Sheet has
+    /// no editor for fixtures yet.
     pub fn fits(self, setup: SetupKind) -> bool {
+        if setup == SetupKind::Sheet {
+            return false;
+        }
         setup.is_rotary() || !Fixture::needs_axis(self.as_str())
     }
 }

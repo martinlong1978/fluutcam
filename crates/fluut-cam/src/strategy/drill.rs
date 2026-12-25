@@ -108,7 +108,7 @@ impl ToolpathType for Drill {
             HoleOrder::Selection => (0..holes.len()).collect(),
             HoleOrder::Shortest => shortest_order(
                 &holes.iter().map(|h| h.centre).collect::<Vec<_>>(),
-                Point2::new(0.0, 0.0),
+                input.holes_from(),
             ),
         };
         let kind = match dr.cycle {
@@ -245,7 +245,7 @@ impl ToolpathType for Drill {
         // The validation sees the bottom height only: the point, and a cone
         // tip that the drill goes to, are lower (#183).
         let under = input.env.stock_bottom - lowest;
-        if under > 1e-9 && (extra > 0.0 || dr.to_cone_tip) {
+        if !input.on_sheet() && under > 1e-9 && (extra > 0.0 || dr.to_cone_tip) {
             diags.retain(|d| d.code != "param.heights.below_stock");
             diags.push(
                 Diagnostic::warning(

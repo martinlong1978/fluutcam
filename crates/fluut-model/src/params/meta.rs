@@ -2,6 +2,7 @@
 
 //! Field metadata (D06 §3.3, D15 §1, §6).
 
+use crate::project::SetupKind;
 use std::fmt;
 
 /// The five parameter groups of spec 03 §3.10.2, in file order.
@@ -335,6 +336,53 @@ impl ToolpathTypeId {
                 | ToolpathTypeId::RotaryAroundA
                 | ToolpathTypeId::RotarySpiral
         )
+    }
+
+    /// The Setup kinds that offer the type (spec 03 §3.9.2, 04 §4.13, D19
+    /// §4.1): rotary types in `rotary` Setups only, `manual_nc` everywhere,
+    /// and in a Sheet the types that need no model. This is the one place
+    /// that decides it; [`ToolpathTypeId::not_in`] gives the reason.
+    pub fn allowed_setups(self) -> &'static [SetupKind] {
+        use SetupKind as S;
+        use ToolpathTypeId as T;
+        match self {
+            T::ManualNc => &S::ALL,
+            T::RotaryRough | T::RotaryAlongX | T::RotaryAroundA | T::RotarySpiral => &[S::Rotary],
+            T::Contour2d
+            | T::Pocket2d
+            | T::Face
+            | T::Trace
+            | T::Chamfer2d
+            | T::Bore
+            | T::Drill
+            | T::OptimisedLoad2d
+            | T::Engrave => &[S::ThreeAxis, S::Indexed, S::Sheet],
+            T::Parallel
+            | T::Contour
+            | T::Horizontal
+            | T::Spiral
+            | T::Scallop
+            | T::SteepAndShallow
+            | T::OptimisedLoad3d
+            | T::Pocket3d => &[S::ThreeAxis, S::Indexed],
+        }
+    }
+
+    /// Why a Setup of `kind` does not offer the type; `None` when it does.
+    pub fn not_in(self, kind: SetupKind) -> Option<String> {
+        if self.allowed_setups().contains(&kind) {
+            return None;
+        }
+        Some(match (kind, self.is_rotary()) {
+            (SetupKind::Sheet, true) => {
+                format!("{self} turns the part on a rotary axis. It does not run on a Sheet")
+            }
+            (SetupKind::Sheet, false) => {
+                format!("{self} needs a 3D model. It does not run on a Sheet")
+            }
+            (_, true) => format!("{self} runs in rotary Setups only"),
+            (_, false) => format!("{self} runs in three_axis and indexed Setups only"),
+        })
     }
 
     /// The fields of one group.

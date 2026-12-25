@@ -16,6 +16,7 @@
 //! - `project`: the project document, read and written (D06 §1, §7.2).
 //! - `template`, `expr`: toolpath and Setup templates (D06 §4.4).
 //! - `setup`: Setup inheritance (`based_on`, D06 §2).
+//! - `sheet`: toolpaths on a Sheet (D19).
 //! - `tools`: tool libraries (spec 02 §2.4).
 //! - `resolve`, `validate`, `hash`: defaults, validation codes and the
 //!   result-hash inputs (D15).
@@ -37,6 +38,7 @@ pub mod post_file;
 pub mod project;
 pub mod resolve;
 pub mod setup;
+pub mod sheet;
 pub mod template;
 pub mod tool_file;
 pub mod tools;
