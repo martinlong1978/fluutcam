@@ -165,6 +165,7 @@ pub fn show(
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            show_stock: state.show_stock,
             keys: &state.keys,
         },
     );

@@ -491,10 +491,10 @@ pub struct Scrub {
 
 impl Scrub {
     /// Puts the playhead at `to`. A simulated Setup's simulation goes
-    /// there. On the Simulate stage the selection then stays, or moves to
-    /// the Setup scrubbed into; on the other stages, and where nothing is
-    /// simulated, the toolpath under the playhead is selected, which
-    /// highlights it. It starts no job.
+    /// there and the Simulate stage opens, so that it is seen (#214); the
+    /// selection then stays, or moves to the Setup scrubbed into. Where
+    /// nothing is simulated, the stage stays and the toolpath under the
+    /// playhead is selected, which highlights it. It starts no job.
     pub fn to(&mut self, p: &Program, s: &Snapshot, to: Spot) {
         let clip = &p.clips[to.clip];
         let setup = &p.groups[clip.group].setup;
@@ -506,12 +506,13 @@ impl Scrub {
                 self.playback.sent = None;
             }
             self.playback.seek(to.t, v.duration);
+            self.stage = Stage::Simulate;
         }
         self.at = Some(At {
             toolpath: clip.toolpath.clone(),
             t: to.t,
         });
-        if sim.is_none() || self.stage != Stage::Simulate {
+        if sim.is_none() {
             self.selection = Selection::Toolpath(clip.toolpath.clone());
         } else if current_setup(s, &self.selection).as_ref() != Some(setup) {
             self.selection = Selection::Setup(setup.clone());

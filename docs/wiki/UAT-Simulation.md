@@ -397,3 +397,45 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   2. Set **Colour** to **Rest material** and look at the large diameter from all sides.
 - **Expected:** Step 1: no gouge. Step 2: the large diameter has no gouge colour. A true gouge is still found: UAT-SIM-23.
 - [ ] Pass
+
+### UAT-SIM-43 Leaving Simulate shows the model again
+
+- **Preconditions:** UAT-SIM-01 done.
+- **Steps:**
+  1. Drag the slider of the Simulation tab to about the middle.
+  2. Click the **Toolpaths** stage, then **Setup** and **Model**.
+  3. Go back to **Simulate**.
+- **Expected:** Step 2: each stage shows the model with the toolpaths: no simulated stock, no tool marker, no simulation colours. Step 3: the stock and the marker are back at the same place of the playback, at once, with no progress bar.
+- [ ] Pass
+
+### UAT-SIM-44 What opens Simulate
+
+- **Preconditions:** UAT-SIM-01 done.
+- **Steps:**
+  1. Open the **Toolpaths** stage. In the Simulation tab click **Back**.
+  2. Open **Toolpaths** again and click **Play**. Then click **Toolpaths** while it runs, wait, and go back to **Simulate**.
+  3. Open **Toolpaths** and drag along the line of the timeline.
+  4. Open **Toolpaths**, right-click a toolpath in the Browser and click **Simulate**.
+- **Expected:** Steps 1, 3 and 4 open the Simulate stage and show the result. Step 2: Play opens it too; the playback has not moved on while you were on Toolpaths, and it is paused.
+- [ ] Pass
+
+### UAT-SIM-45 A click on a finding opens Simulate
+
+- **Preconditions:** A simulated Setup with a finding that has a place (UAT-SIM-31).
+- **Steps:**
+  1. Open the **Toolpaths** stage and click the finding in the Simulation tab.
+- **Expected:** The Simulate stage opens, the view centres on the place and a red ring marks it. Back on **Toolpaths** there is no ring.
+- [ ] Pass
+
+### UAT-SIM-46 Show stock in the ribbon, the menu and the palette
+
+- **Preconditions:** UAT-SIM-01 done.
+- **Steps:**
+  1. On the **Simulate** stage click **Show stock** in the ribbon's **Show** group, then tick it on the viewport's context menu.
+  2. Press Ctrl+K, type "show stock" and press Enter.
+  3. On the **Library** stage open **Keyboard shortcuts**, give **Show stock** a free key, and press it on the **Simulate** stage.
+  4. Open the **Toolpaths** stage and click **Show stock** on the viewport's context menu.
+  5. Open `block` again without simulating and look at **Show stock** on the Simulate stage.
+- **Expected:** Steps 1 to 3 switch the stock off and on, and the ribbon button, the menu and the check box of the Simulation tab always agree. Step 4: the Simulate stage opens with the stock shown. Step 5: the button is greyed out, and its tooltip says to simulate the Setup first.
+- [ ] Pass
+
