@@ -520,6 +520,97 @@ fn grblhal() {
     all_pass(&cases);
 }
 
+/// The golden programs of the `sheet` project of `fluut-cli`: a sheet of
+/// 6 mm with Z zero on its top, and with Z zero on the table.
+const SHEET_TOP: &str = include_str!("../../fluut-cli/tests/golden/sheet-linuxcnc.ngc");
+const SHEET_TABLE: &str = include_str!("../../fluut-cli/tests/golden/sheet-table-linuxcnc.ngc");
+/// Its thickness, and how far it may be cut below, mm.
+const SHEET: (f64, f64) = (6.0, 0.2);
+
+/// The places that the tool goes to, one list of points for each move, without
+/// the place where the move starts. Whether it cuts is told with it.
+fn places(events: &[Event]) -> Vec<(bool, Vec<trace::Pos>)> {
+    let moves = events.iter().filter_map(|e| match e {
+        Event::Move { path, feed, .. } => Some((feed.is_some(), path[1..].to_vec())),
+        _ => None,
+    });
+    moves.collect()
+}
+
+/// Do the two programs of one sheet do the same on it? `top` counts from the
+/// top of the sheet, `table` from the table, and neither goes lower than
+/// allowed.
+fn same_on_the_sheet(top: &[Event], table: &[Event]) -> Result<(), String> {
+    let (a, b) = (places(top), places(table));
+    if a.len() != b.len() || a.len() < 20 {
+        return Err(format!("{} moves and {}", a.len(), b.len()));
+    }
+    let (thick, below) = SHEET;
+    for (k, ((cut, p), (cut2, q))) in a.iter().zip(&b).enumerate() {
+        if cut != cut2 || p.len() != q.len() {
+            return Err(format!("move {k} is not the same kind of move"));
+        }
+        for (p, q) in p.iter().zip(q) {
+            let q = [q[0], q[1], q[2] - thick, q[3]];
+            if p.iter().zip(&q).any(|(u, v)| (u - v).abs() > 2e-3) {
+                return Err(format!(
+                    "move {k}: {p:?} from the top, {q:?} from the table"
+                ));
+            }
+            if p[2] < -thick - below - 2e-3 {
+                return Err(format!("move {k} goes down to {}", p[2]));
+            }
+        }
+    }
+    let low = a.iter().flat_map(|m| &m.1).map(|p| p[2]);
+    let low = low.fold(f64::INFINITY, f64::min);
+    if (low + thick + below).abs() > 2e-3 {
+        return Err(format!("the cut-out ends at {low}"));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs rs274; run by the CI job interpreters"]
+fn a_sheet_from_its_top_and_from_the_table_in_rs274() {
+    let read = |p: &str| run(Interpreter::Rs274, p).unwrap();
+    let (top, table) = (read(SHEET_TOP), read(SHEET_TABLE));
+    same_on_the_sheet(&top, &table).unwrap();
+    // A mix-up of the two is seen.
+    assert!(same_on_the_sheet(&top, &top).is_err());
+    assert!(same_on_the_sheet(&table, &top).is_err());
+}
+
+/// The check of the two sheets itself, on ways written by hand.
+#[test]
+fn a_sheet_with_the_wrong_zero_is_refused() {
+    let way = |up: f64, low: f64| {
+        let mut s = String::from("@ M r 0 0 9 0 0 1 1000 0 0 1 0\n");
+        for k in 0..30 {
+            s.push_str(&format!(
+                "@ M f {k} 0 {:.3} 0 600 1 1000 0 0 1 0\n",
+                up - f64::from(k) / 29.0 * low
+            ));
+        }
+        trace::parse_harness(&(s + "@ E 0 0 0\n")).unwrap()
+    };
+    let top = way(0.0, 6.2);
+    let first = |e: &[Event]| places(e)[0].1.clone();
+    assert_eq!(first(&top), first(&top));
+    let shifted = |up: f64, low: f64| {
+        let mut t = way(up, low);
+        if let Event::Move { path, .. } = &mut t[0] {
+            path.iter_mut().for_each(|p| p[2] = 9.0 + up);
+        }
+        t
+    };
+    same_on_the_sheet(&top, &shifted(6.0, 6.2)).unwrap();
+    assert!(same_on_the_sheet(&top, &shifted(0.0, 6.2)).is_err());
+    assert!(same_on_the_sheet(&top, &shifted(6.0, 6.3)).is_err());
+    // Both too deep.
+    assert!(same_on_the_sheet(&way(0.0, 6.3), &shifted(6.0, 6.3)).is_err());
+}
+
 /// The full circle of the reference suite, on the way at Z-2.
 const CIRCLE: &str = "G2 X25 Y14.825 I5 J0";
 
