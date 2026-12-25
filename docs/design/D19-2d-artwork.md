@@ -1,6 +1,6 @@
 # D19: 2D artwork: sheets, drawings, text and inlays
 
-Status: design for #134 to #151. The engine part of the Sheet (#136) is built, without the window; section 3.10 says where it differs. Section 10 has the decisions of the maintainer.
+Status: design for #134 to #151. Built so far, both without the window: the engine part of the Sheet (#136; section 3.10 says where it differs) and `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
 
 Spec: 02 §2.1, §2.6; 03 §3.1, §3.5, §3.9, §3.10; 04 §4.8, §4.12, §4.13; 08 §8.2–8.10; 09 §9.4. These sections must be changed with the issue that builds the part (section 9.4).
 
@@ -202,6 +202,21 @@ kerning = true
 - Outlines that overlap are united, so an accent on a letter does not stop a toolpath.
 - `hash` is the hash of the font file. If the computer has another version of the font, the kept outlines stay. The inspector offers **Use the new version**.
 - Single-line fonts give open curves. They are marked in the list of fonts, and `pocket_2d` and `engrave` say that they need closed curves.
+
+#### Decided in #140
+
+Where the text above was not precise, `fluut-art` does this.
+
+- **Capital height.** `sCapHeight` of the font, when it is between 0.2 and 1.5 of the em. Else the top of H, I, E, T or X. Else 0.7 of the em.
+- **Spacing.** `line_spacing` is a factor of the line height of the font (ascender, descender and line gap). `letter_spacing` is in mm. Letters that are spaced apart are not joined by ligatures.
+- **Alignment** is about x = 0: a line starts there, is centred there or ends there. The first baseline is at y = 0. A tab counts as four spaces. Spaces at the end of a line do not count.
+- **Fit.** `fit = { width, height, by }` with `by = "size"` (default) or `"spacing"`. By size, the text gets the largest size at which its outlines are inside the box, larger or smaller than `size`. By spacing, all lines get the same added spacing, so that the widest is as wide as the box; a height over the box is a warning.
+- **Along a curve.** The middle of each letter is on the curve and the letter is turned, not bent; an accent stays with its letter. `start` is measured from the start of the curve for left aligned text, from its middle for centred and from its end for right aligned text; on a closed curve always from its start. `outside` is outside a closed curve, and on the left of an open one; `inside` of an open curve runs against its direction. Past an end of an open curve the letters go on along the tangent (`art.text.along.past_end`). In a tight bend letters run into each other; they are united (`art.text.along.crowded`).
+- **Kept form.** `glyph` (number, characters, width, path, each once) and `letters` (`[glyph, line, x, y]`), in capital heights, and `size` after fitting. A project opens a text, scales it as a whole and puts it on another curve from this alone. Paths also have `Q x1 y1 x y` (TrueType curves are quadratic) and `Z`.
+- **Missing sign.** A box stands in its place, with `art.font.glyph`. It is never left out without a word.
+- **Contours** are cut where they cross themselves. The booleans of `region.rs` are used only where contours meet; elsewhere the lines and arcs of a letter are kept as fitted.
+- **Single-line fonts** are files `*.linefont` (the format is in `linefont.rs`). All their curves are open, also an O.
+- A variable font is read at its default instance. A run of text in one direction is shaped as one script, the first that it has.
 
 ### 3.6 How a toolpath refers to artwork
 

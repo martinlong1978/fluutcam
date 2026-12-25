@@ -1,7 +1,7 @@
 # Fuzz targets
 
-`cargo-fuzz` targets for the STEP, DXF, SVG and STL readers and 2-D regions
-(design D04 §10, D05, spec 06 §6.3). This package is not a member of the FluutCAM workspace,
+`cargo-fuzz` targets for the STEP, DXF, SVG and STL readers, 2-D regions
+and fonts (design D04 §10, D05, D19 §8, spec 06 §6.3). This package is not a member of the FluutCAM workspace,
 like `spikes/`; it needs a nightly toolchain and `cargo install cargo-fuzz`.
 
 | Target | Input |
@@ -14,6 +14,7 @@ like `spikes/`; it needs a nightly toolchain and `cargo install cargo-fuzz`.
 | `stl` | any bytes into `fluut_io_mesh::read_stl`, welding and adjacency included |
 | `script` | any text as a script (`fluut_script::run`) on the `block` project, small limits, no file access |
 | `region` | a region built from rectangles, circles and triangles on a 1/4 mm grid with micrometre jitter by up to eight offsets and booleans (`fluut_cam::region`, the `try_` methods) |
+| `font` | any bytes as a font file (`fluut_art`: TrueType, OpenType, collections and single-line fonts): the faces, the layout of a short text and its curves |
 
 Run from this directory, seeded with the small files in `seeds/`. The STEP
 seeds are the unit-test fixtures (a cube, a cylinder with and without
@@ -71,3 +72,11 @@ cargo +nightly fuzz run -O -a region corpus/region -- -max_total_time=600 -timeo
 
 On Windows, put the folder of `clang_rt.asan_dynamic-x86_64.dll` (in the MSVC
 `bin/Hostx64/x64` folder) on `PATH`.
+
+The `font` target is best seeded with small real fonts; without them it
+reaches little beyond the table directory:
+
+```bash
+mkdir -p corpus/font && cp ../crates/fluut-app/assets/fonts/*.ttf ../crates/fluut-art/fonts/*.linefont corpus/font/
+cargo +nightly fuzz run -O font corpus/font -- -max_total_time=600 -timeout=20 -rss_limit_mb=4096 -max_len=1000000
+```

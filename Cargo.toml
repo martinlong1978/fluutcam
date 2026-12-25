@@ -28,6 +28,7 @@ fluut-post = { path = "crates/fluut-post", version = "0.2.0-beta.4" }
 fluut-post-import = { path = "crates/fluut-post-import", version = "0.2.0-beta.4" }
 fluut-sim = { path = "crates/fluut-sim", version = "0.2.0-beta.4" }
 fluut-cam = { path = "crates/fluut-cam", version = "0.2.0-beta.4" }
+fluut-art = { path = "crates/fluut-art", version = "0.2.0-beta.4" }
 fluut-core = { path = "crates/fluut-core", version = "0.2.0-beta.4" }
 fluut-script = { path = "crates/fluut-script", version = "0.2.0-beta.4" }
 cavalier_contours = "0.9"
@@ -49,6 +50,11 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 crc32fast = "1"
 flate2 = "1"
 proptest = "1"
+# Text as artwork (D19 §8): the versions that egui already brings, so that
+# there is one copy of each.
+skrifa = "0.44"
+harfrust = "0.12"
+unicode-bidi = "0.3"
 approx = "0.5"
 criterion = "0.8"
 # Scripting (D12): no default features, so no clock (`no_time`) and no

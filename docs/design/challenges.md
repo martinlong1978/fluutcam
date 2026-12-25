@@ -37,6 +37,7 @@ Problems found during detailed design. Each has a status:
 | CH-27 | Vectric `.vtdb` table layout is not public | D16 §7.3 | deferred |
 | CH-28 | Fusion preset names versus FluutCAM materials | D16 §3.3 | deferred |
 | CH-29 | Which toolpaths a change of artwork makes out of date | D19 §3.7 | deferred |
+| CH-30 | Font files that stop or stall the font reader | D19 §8 | panics handled; long runs open |
 
 ## End-of-pass review (2026-10-31)
 
@@ -690,3 +691,21 @@ preset name as the material. A later Library UI may map names to canonical mater
 change makes every toolpath of the Setup out of date. That is safe, but for a sheet with many letters
 it is too much. D19 puts only the resolved curves that a toolpath picks into its hash. The finer rule
 can miss an input, so a table of every input against each toolpath is tested before the rule changes.
+
+### CH-30 Font files that stop or stall the font reader
+
+**Raised in D19 §8. Status: panics handled; long runs open.** A font is input from strangers, and
+`fluut-art` reads it with `skrifa` and `harfrust`. Found so far:
+
+- A composite glyph of composites can name more points than there is memory for. The points are
+  counted before the glyph is loaded.
+- `read-fonts` 0.41 indexes past the end of a `glyf` glyph that has no points but has data after
+  its contours (found by the fuzz target `font` within seconds). Such a glyph is not loaded. All
+  calls into the readers are also guarded, so that another panic is an error value
+  (`art.font.broken`). The fuzz target still stops on a guarded panic, so each one is seen.
+- Open: the subroutines of CFF outlines have a limit on nesting (10) but none on the number of
+  operators, so a crafted font can keep the reader busy for a very long time. A limit would have
+  to be in `read-fonts`.
+- Open: the search for crossing contours compares segments whose boxes overlap, so a crafted letter
+  of 100,000 segments on top of each other takes a long time.
+
