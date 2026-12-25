@@ -308,6 +308,12 @@ pub(crate) fn gouges_and_rest(
     Some((findings, rest, heights))
 }
 
+/// The chord to name for a gouge: `owner`, or the last one if none was found.
+/// The name can be wrong then, but a measured gouge is never left out (#211).
+fn maker<C>(chords: &[C], owner: u32) -> Option<&C> {
+    chords.get(owner as usize).or(chords.last())
+}
+
 /// The first chord that cut each gouged Z ray below the part (or, failing
 /// that, down to its final top), as findings.
 fn attribute(sim: &Simulation, gouges: &[Gouge], limit: f64) -> Vec<Finding> {
@@ -372,7 +378,7 @@ fn attribute(sim: &Simulation, gouges: &[Gouge], limit: f64) -> Vec<Finding> {
         .zip(owner.iter().zip(&fallback))
         .filter_map(|(x, (&a, &b))| {
             let ci = if a != u32::MAX { a } else { b };
-            let c = sim.chords.get(ci as usize)?;
+            let c = maker(&sim.chords, ci)?;
             Some(Finding {
                 check: Check::Gouge,
                 toolpath: c.toolpath as usize,

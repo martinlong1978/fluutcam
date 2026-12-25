@@ -721,10 +721,23 @@ impl TopMap {
         let mut dirty: Option<Dirty> = None;
         // Runs along X at one A, runs round A at one X, and positions
         // sampled along the other moves. A cell is lowered by one real
-        // position of a run: the one nearest its middle.
+        // position of a run: the one nearest its middle. Straight up or down,
+        // the lowest position clears all that the others do.
         let mut positions: Vec<Run> = Vec::new();
         for_rotary_pieces(segs, |a, b, e| {
             let same = |u: f64, v: f64| (u - v).abs() <= 1e-9;
+            let down = a.2.min(b.2);
+            if (a.0, a.1, a.3) == (b.0, b.1, b.3) && down > 0.0 {
+                let at = a.3.to_radians();
+                positions.push(Run {
+                    x: (a.0, a.0),
+                    y: a.1,
+                    z: down,
+                    a: (at, at),
+                    e,
+                });
+                return;
+            }
             if same(a.1, b.1) && same(a.2, b.2) && (same(a.3, b.3) || same(a.0, b.0)) {
                 let (aa, ab) = (a.3.to_radians(), b.3.to_radians());
                 positions.push(Run {
@@ -847,15 +860,14 @@ impl TopMap {
                         }
                         let (s0, s1) = (libm::sin(p0), libm::sin(p1));
                         let c = libm::cos(amax);
+                        // Nothing in this row gets lower than this.
+                        let least = up(zt / c);
                         let row = &mut rows[jr * nx..(jr + 1) * nx];
                         for (i, cell) in row.iter_mut().enumerate().take(i1).skip(i0) {
-                            if !cell.is_finite() {
+                            if !cell.is_finite() || *cell <= least {
                                 continue;
                             }
                             let rho = f64::from(*cell);
-                            if rho <= zt {
-                                continue;
-                            }
                             let cx0 = x0 + i as f64 * dx;
                             let xt = (cx0 + 0.5 * dx).clamp(p.x.0, p.x.1);
                             let dxm = (cx0 - xt).abs().max((cx0 + dx - xt).abs());

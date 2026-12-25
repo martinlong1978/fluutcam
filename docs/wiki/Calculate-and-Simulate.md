@@ -88,6 +88,10 @@ Select a Setup, or a toolpath in it, and click **Simulate**. FluutCAM simulates 
 
 Then open the **Simulation** tab beside **Messages**.
 
+The simulation is shown while the **Simulate** stage of the ribbon is open: the simulated stock, the tool, the colours of the stock and the mark of a finding. On every other stage the viewport shows the model with the toolpaths, so you can go on working on them. Go back to **Simulate** to see the simulation again, at the place where you left the playback; nothing is calculated again. A playback that was running waits there.
+
+**Simulate** opens that stage from wherever you start it. So do **Play**, the steps, dragging along the slider or the timeline, and a click on a finding.
+
 ![The Simulation tab](images/simulated.png)
 
 | Control | What it does |
@@ -96,10 +100,10 @@ Then open the **Simulation** tab beside **Messages**.
 | Slider | Drag to any moment of the program; the coloured bar under it shows which toolpath runs when |
 | **Back**, **Forward** | Step one move, one pass or one toolpath, as chosen by **Step by** |
 | **Step by**: Move, Pass, Toolpath | How far Back and Forward go |
-| **Show stock** | Show the simulated stock instead of the model's faces |
+| **Show stock** | Show the simulated stock instead of the model's faces. It is also in the ribbon's **Show** group (Simulate stage), on the viewport's context menu and in the command palette, and you can give it a key ([Keyboard shortcuts](Keyboard-Shortcuts)). From another stage it opens **Simulate** with the stock shown |
 | **Colour**: Plain, Rest material, By toolpath | How the stock is coloured |
 
-The [timeline](Interface-Tour#timeline) along the bottom of the window has the same playhead. With the Simulate stage open, drag along its line to go to any moment of any Setup you have simulated; dragging into another simulated Setup shows that one. A Setup that is not simulated yet is not simulated by dragging: click **Simulate** first.
+The [timeline](Interface-Tour#timeline) along the bottom of the window has the same playhead. Drag along its line to go to any moment of any Setup you have simulated; the Simulate stage opens, and dragging into another simulated Setup shows that one. A Setup that is not simulated yet is not simulated by dragging: click **Simulate** first.
 
 The line of text says the resolution of the simulation ("Rays 0.2 mm") and the **rest**: how much material is left on the part above its surface, in mm³, and the largest amount in mm.
 

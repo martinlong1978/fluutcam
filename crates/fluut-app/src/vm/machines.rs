@@ -308,6 +308,7 @@ pub struct AxisForm {
     pub name: String,
     /// `X` or `Y`.
     pub parallel_to: String,
+    /// Where the axis stands, X, Y and Z; empty where it is not known.
     pub centre: [String; 3],
     pub continuous: bool,
     /// Turn the axis back after a toolpath that wound it up (#120).
@@ -415,11 +416,10 @@ fn pair_text(v: Option<[f64; 2]>, kind: FieldKind, unit: DisplayUnit) -> [String
 
 impl AxisForm {
     fn of(a: &RotaryAxis, unit: DisplayUnit) -> AxisForm {
-        let len = |v: f64| num_text(v, FieldKind::Length, unit);
         AxisForm {
             name: a.name.clone(),
             parallel_to: a.parallel_to.to_ascii_uppercase(),
-            centre: a.centre.map(len),
+            centre: a.centre.map(|v| shown(v, FieldKind::Length, unit)),
             continuous: a.continuous,
             unwind: a.unwind,
             limits: match a.limits_deg.as_slice() {
@@ -433,12 +433,12 @@ impl AxisForm {
         }
     }
 
-    /// A new axis named `name`, along X through the origin.
+    /// A new axis named `name`, along X; where it stands is not known.
     fn new(name: &str) -> AxisForm {
         AxisForm {
             name: name.to_owned(),
             parallel_to: "X".to_owned(),
-            centre: ["0".to_owned(), "0".to_owned(), "0".to_owned()],
+            centre: Default::default(),
             continuous: true,
             unwind: false,
             limits: [String::new(), String::new()],
@@ -446,6 +446,15 @@ impl AxisForm {
             clamp: String::new(),
             unclamp: String::new(),
             max_rpm: String::new(),
+        }
+    }
+
+    /// The coordinates that say where the axis stands: those across it. The
+    /// one along it says nothing, as the axis is a line.
+    pub fn across(&self) -> [usize; 2] {
+        match self.parallel_to.as_str() {
+            "Y" => [0, 2],
+            _ => [1, 2],
         }
     }
 }
@@ -805,12 +814,9 @@ impl MachineForm {
                 continue;
             }
             for k in 0..3 {
-                keep(
-                    &now.centre[k],
-                    &then.centre[k],
-                    &mut new.centre[k],
-                    Some(old.centre[k]),
-                );
+                if let Some(n) = new.centre[k].as_mut() {
+                    keep(&now.centre[k], &then.centre[k], n, old.centre[k]);
+                }
             }
             if let Some(n) = new.max_rpm.as_mut() {
                 keep(&now.max_rpm, &then.max_rpm, n, old.max_rpm);
@@ -887,10 +893,6 @@ impl MachineForm {
             }
             let centre: [Option<f64>; 3] = std::array::from_fn(|k| {
                 let field = f(AxisField::Centre(k));
-                if a.centre[k].trim().is_empty() {
-                    errs.insert(field, tr("machines-error-required"));
-                    return None;
-                }
                 read(&a.centre[k], FieldKind::Length, unit, field, errs)
             });
             let limits = if a.continuous {
@@ -939,20 +941,18 @@ impl MachineForm {
             if max_rpm.is_some_and(|v| v <= 0.0) {
                 errs.insert(f(AxisField::MaxRpm), tr("machines-error-positive"));
             }
-            if let [Some(x), Some(y), Some(z)] = centre {
-                out.push(RotaryAxis {
-                    name,
-                    parallel_to: a.parallel_to.clone(),
-                    centre: [x, y, z],
-                    continuous: a.continuous,
-                    direction: a.direction,
-                    clamp,
-                    unclamp,
-                    limits_deg: limits,
-                    max_rpm,
-                    unwind: a.unwind,
-                });
-            }
+            out.push(RotaryAxis {
+                name,
+                parallel_to: a.parallel_to.clone(),
+                centre,
+                continuous: a.continuous,
+                direction: a.direction,
+                clamp,
+                unclamp,
+                limits_deg: limits,
+                max_rpm,
+                unwind: a.unwind,
+            });
         }
         out
     }
@@ -1177,6 +1177,24 @@ impl MachineEditor {
             self.undo.push(std::mem::replace(&mut self.form, next));
             self.typing = None;
         }
+    }
+
+    /// The travels, as X, Y and Z, that were changed since the file was read
+    /// while rotary axis `i` still stands where it did: its position may be
+    /// that of another machine, or be measured in another way (#215).
+    pub fn position_to_check(&self, i: usize) -> Vec<&'static str> {
+        let (Some(now), Some(then)) = (self.form.axes.get(i), self.saved.axes.get(i)) else {
+            return Vec::new();
+        };
+        now.across()
+            .into_iter()
+            .filter(|&k| {
+                self.form.travel[k] != self.saved.travel[k]
+                    && !now.centre[k].trim().is_empty()
+                    && now.centre[k] == then.centre[k]
+            })
+            .map(|k| ["X", "Y", "Z"][k])
+            .collect()
     }
 
     /// The form differs from the file.

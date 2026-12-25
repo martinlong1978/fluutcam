@@ -499,6 +499,7 @@ fn scrub(cx: &Cx<'_>, to: Spot, state: &mut UiState) {
         at: state.timeline.at.take(),
     };
     s.to(cx.program, cx.snap, to);
+    state.stage = s.stage;
     state.selection = s.selection;
     state.playback = s.playback;
     state.timeline.at = s.at;

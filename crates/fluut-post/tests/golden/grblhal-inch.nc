@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.3)
+(FluutCAM 0.2.0-beta.4)
 (Project: Reference suite)
 (Post: test/grblhal-inch)
 (Layers: fluut/gcode@1.12, fluut/grbl@1.9, fluut/grblhal@1.0, fluut/mixin/inch@1.0, test/grblhal-inch@1.0)

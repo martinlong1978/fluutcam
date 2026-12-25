@@ -13,13 +13,13 @@ use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::Jobs;
 use crate::scene::{PathFrame, SetupScene};
-use crate::session::Snapshot;
+use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
 use crate::vm::pick::{PickMode, SetupPick, highlight};
 use crate::vm::playback::StockColour;
-use crate::vm::ribbon::{RibbonCx, RibbonVm, Target};
+use crate::vm::ribbon::{RibbonCx, RibbonVm, Stage, Target};
 use crate::vm::{Selection, bodies, section};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
@@ -64,6 +64,19 @@ pub struct ViewportState {
     /// What the section outline was last made for: the scene, the clip
     /// and the hidden faces.
     outlined: Option<(usize, [u32; 4], Vec<bool>)>,
+    /// What of the simulation the last frame showed.
+    pub(crate) sim: SimShown,
+}
+
+/// What of the simulation the viewport shows (#214).
+#[derive(Copy, Clone, Default, PartialEq, Debug)]
+pub(crate) struct SimShown {
+    /// The simulated stock, in place of the model's faces.
+    pub stock: bool,
+    /// The tool marker at the playhead.
+    pub tool: Option<[f32; 3]>,
+    /// The ring round the finding looked at.
+    pub finding: Option<[f32; 3]>,
 }
 
 /// The highlight changes only with the document or these.
@@ -102,6 +115,7 @@ impl ViewportState {
             triad: Default::default(),
             cube: Default::default(),
             outlined: None,
+            sim: SimShown::default(),
         }
     }
 }
@@ -362,6 +376,7 @@ fn show_cube(
                 path_frame: state.path_frame,
                 display: &state.display,
                 strip: state.timeline.strip,
+                show_stock: state.show_stock,
                 keys: &state.keys,
             },
         );
@@ -387,10 +402,66 @@ fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut D
             path_frame: state.path_frame,
             display: &state.display,
             strip: state.timeline.strip,
+            show_stock: state.show_stock,
             keys: &state.keys,
         },
     );
     super::ribbon::context_menu(ui, &vm, target, true, (jobs, state, dialogs));
+}
+
+/// The Setup the viewport shows.
+fn viewed_setup(snap: &Snapshot, state: &UiState) -> Option<String> {
+    // With no Setup yet, the model alone is shown.
+    let setup = shown_setup(snap, &state.selection).or_else(|| {
+        snap.scenes
+            .contains_key(crate::session::MODEL_SCENE)
+            .then(|| crate::session::MODEL_SCENE.to_owned())
+    })?;
+    // Picking whole bodies shows every body of the model.
+    let bodies =
+        state.pick.as_ref().is_some_and(PickMode::picks_bodies) && snap.all_bodies.is_some();
+    Some(if bodies {
+        crate::session::MODEL_SCENE.to_owned()
+    } else {
+        setup
+    })
+}
+
+/// The simulated stock of `setup`, while the simulation is current.
+fn sim_frame(jobs: &Jobs, snap: &Snapshot, setup: &str) -> Option<Arc<SimFrame>> {
+    jobs.frame
+        .clone()
+        .filter(|f| f.setup == setup && snap.sims.contains_key(setup))
+}
+
+/// The stock drawn in place of the model's faces.
+fn shown_stock<'a>(frame: Option<&'a SimFrame>, state: &UiState) -> Option<&'a [Arc<StockMesh>]> {
+    frame
+        .and_then(|f| f.blocks.as_deref())
+        .filter(|_| state.stage == Stage::Simulate && state.show_stock && state.pick.is_none())
+}
+
+/// What the viewport shows of the simulation: something on the Simulate
+/// stage only (#214), every other stage shows the model and the toolpaths.
+fn sim_shown(jobs: &Jobs, state: &UiState, snap: &Snapshot) -> SimShown {
+    if state.stage != Stage::Simulate {
+        return SimShown::default();
+    }
+    let frame = viewed_setup(snap, state).and_then(|id| sim_frame(jobs, snap, &id));
+    let stock = shown_stock(frame.as_deref(), state).is_some();
+    // The tool at the playhead, on the toolpaths as drawn (#45), and the
+    // finding looked at.
+    let tool = frame
+        .filter(|_| stock)
+        .and_then(|f| match state.path_frame {
+            PathFrame::Part => f.tool,
+            PathFrame::Machine => f.tool_machine,
+        });
+    SimShown {
+        stock,
+        tool,
+        finding: state.focus,
+    }
 }
 
 pub fn show(
@@ -405,6 +476,10 @@ pub fn show(
     let label = tr("viewport-label");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &label));
     resp.context_menu(|ui| menu(ui, jobs, state, dialogs));
+    vs.sim = jobs
+        .snapshot
+        .as_ref()
+        .map_or_else(SimShown::default, |snap| sim_shown(jobs, state, snap));
     let p = Palette::get(state.dark);
     let painter = ui.painter_at(rect);
     let (Some(rs), Some(snap)) = (render, jobs.snapshot.clone()) else {
@@ -425,30 +500,11 @@ pub fn show(
         }
         return;
     };
-    // With no Setup yet, the model alone is shown.
-    let Some(setup) = shown_setup(&snap, &state.selection).or_else(|| {
-        snap.scenes
-            .contains_key(crate::session::MODEL_SCENE)
-            .then(|| crate::session::MODEL_SCENE.to_owned())
-    }) else {
+    let Some(setup) = viewed_setup(&snap, state) else {
         return;
     };
-    // Picking whole bodies shows every body of the model.
-    let setup =
-        if state.pick.as_ref().is_some_and(PickMode::picks_bodies) && snap.all_bodies.is_some() {
-            crate::session::MODEL_SCENE.to_owned()
-        } else {
-            setup
-        };
-    // The simulated stock of this Setup, while the simulation is current.
-    let sim_frame = jobs
-        .frame
-        .clone()
-        .filter(|f| f.setup == setup && snap.sims.contains_key(&setup));
-    let stock = sim_frame
-        .as_ref()
-        .and_then(|f| f.blocks.as_deref())
-        .filter(|_| state.show_stock && state.pick.is_none());
+    let frame = sim_frame(jobs, &snap, &setup);
+    let stock = shown_stock(frame.as_deref(), state);
     upload(vs, rs, &snap, (&setup, state.path_frame), stock);
     // Camera input.
     let size = rect.size();
@@ -762,16 +818,7 @@ pub fn show(
     };
     triad.draw(&painter, p);
     vs.triad = triad;
-    // The tool at the playhead, on the toolpaths as drawn (#45), and the
-    // finding looked at.
-    let tool = sim_frame
-        .as_ref()
-        .and_then(|f| match state.path_frame {
-            PathFrame::Part => f.tool,
-            PathFrame::Machine => f.tool_machine,
-        })
-        .filter(|_| stock.is_some());
-    if let Some(q) = tool.and_then(|p| px(glam::Vec3::from(p))) {
+    if let Some(q) = vs.sim.tool.and_then(|p| px(glam::Vec3::from(p))) {
         painter.circle(
             q,
             5.0,
@@ -779,7 +826,7 @@ pub fn show(
             Stroke::new(1.5, c(brand::INK)),
         );
     }
-    if let Some(q) = state.focus.and_then(|p| px(glam::Vec3::from(p))) {
+    if let Some(q) = vs.sim.finding.and_then(|p| px(glam::Vec3::from(p))) {
         painter.circle_stroke(q, 9.0, Stroke::new(2.5, c(brand::RED)));
     }
     // Measure's points and its dimension line (#61).

@@ -450,7 +450,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Click **Calculate all** and read the messages of each toolpath.
   2. Select "Small diameter" and look at it in the viewport, wrapped round the part.
   3. Click **Cancel** while it calculates once more (change its **Advance** to force a new calculation).
-- **Expected:** "Rotary rough", "Square finish" and "Small diameter" have the warning `cam.collision.trimmed`; "Small diameter"'s says "the holder would touch the model and the stock in 90 places: 657.2 mm of cutting moves were left out and linked round above the part, the first at X 60.059, A 21.4° at radius 8.000; a stick-out (overall length) of at least 7.3 mm would clear it". (7.3 mm, not 9.0 mm: the stock is what "Rotary rough" and "Square finish" left, not the uncut Ø34 cylinder.) "Large diameter" has no such warning. On "Small diameter" the spiral is broken where the square's corners, and the stock the trimmed "Rotary rough" left beside them, come up under the holder, and between the pieces the tool goes out only as far as the holder needs to clear the square and the stock round it (below the clearance radius), turning A on the way. In step 3 the status bar says "Cancelled" within about a second.
+- **Expected:** "Rotary rough", "Square finish" and "Small diameter" have the warning `cam.collision.trimmed`; "Small diameter"'s says "the holder would touch the model and the stock in 90 places: 657.2 mm of cutting moves were left out and linked round above the part, the first at X 60.060, A 21.5° at radius 8.000; a stick-out (overall length) of at least 7.3 mm would clear it". (7.3 mm, not 9.0 mm: the stock is what "Rotary rough" and "Square finish" left, not the uncut Ø34 cylinder.) "Large diameter" has no such warning. On "Small diameter" the spiral is broken where the square's corners, and the stock the trimmed "Rotary rough" left beside them, come up under the holder, and between the pieces the tool goes out only as far as the holder needs to clear the square and the stock round it (below the clearance radius), turning A on the way. In step 3 the status bar says "Cancelled" within about a second.
 - [ ] Pass
 
 ### UAT-TP-46 A holder that clears the model is trimmed at the stock
@@ -460,7 +460,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. In the `dome` work folder's `tools/shop.toml` change both `overall_length = 30` to `overall_length = 18`, save, open `dome.fluut` again and click **Calculate all**. (18 mm clears the dome itself.)
   2. Select "Waterline" and open the **Messages** tab.
   3. In the `shaft` work folder's `tools/shop.toml` change both `overall_length = 5` to `overall_length = 9`, save, open `shaft.fluut` again and click **Calculate all**.
-- **Expected:** In step 2, "Waterline" has the warning "the holder would touch the stock in 46 places: 1590.4 mm of cutting moves were left out and linked round above the part, the first at (39.926, 20.884, -19.000); a stick-out (overall length) of at least 29.0 mm would clear it": the stock is 1 mm above the dome, and outside the rings the waterline cuts it is still there when the holder comes down. The message names only the stock, not the model. `fluut calc dome.fluut` gives Waterline 680.2 mm, Flats 503.0 mm, Spiral dome 590.5 mm, Scallop dome 365.3 mm and Steep and shallow 1501.3 mm. "Flats" and "Steep and shallow" have a warning that names only the stock too; "Spiral dome" and "Scallop dome" have none. In step 3 no toolpath of `shaft` has the warning `cam.collision.trimmed` (9 mm reaches from the Ø16 part to the Ø34 stock cylinder), and `fluut calc shaft.fluut` gives the same cut lengths as the original project (Rotary rough 5041.2 mm, Square finish 1261.1 mm, Large diameter 1357.5 mm, Small diameter 1031.5 mm).
+- **Expected:** In step 2, "Waterline" has the warning "the holder would touch the stock in 46 places: 1590.4 mm of cutting moves were left out and linked round above the part, the first at (39.926, 20.884, -19.000); a stick-out (overall length) of at least 29.0 mm would clear it": the stock is 1 mm above the dome, and outside the rings the waterline cuts it is still there when the holder comes down. The message names only the stock, not the model. `fluut calc dome.fluut` gives Waterline 680.2 mm, Flats 503.0 mm, Spiral dome 590.5 mm, Scallop dome 365.3 mm and Steep and shallow 1501.3 mm. "Flats" and "Steep and shallow" have a warning that names only the stock too; "Spiral dome" and "Scallop dome" have none. In step 3 no toolpath of `shaft` has the warning `cam.collision.trimmed` (9 mm reaches from the Ø16 part to the Ø34 stock cylinder), and `fluut calc shaft.fluut` gives the same cut lengths as the original project (Rotary rough 4275.5 mm, Square finish 994.4 mm, Large diameter 1356.8 mm, Small diameter 1031.5 mm).
 - [ ] Pass
 
 ### UAT-TP-47 A second finishing toolpath sees the first
@@ -480,7 +480,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Turn off "Rotary rough", save, and run `fluut calc shaft.fluut` in the work folder.
   2. Turn "Rotary rough" on again, save, and run `fluut calc shaft.fluut` again.
   3. Click **Calculate all** in the window and select "Square finish".
-- **Expected:** In step 1 "Square finish" has the warning "the holder would touch the stock in 40 places: 391.6 mm of cutting moves were left out and linked round above the part, the first at X 34.006, A 0.0° at radius 10.999; ..." and a cut length of 809.8 mm, and "Small diameter" is left out entirely ("... in 1 place: 1005.5 mm of cutting moves were left out ..., a stick-out (overall length) of at least 9.0 mm would clear it"; cut 0.0 mm): the holder meets the uncut Ø34 cylinder. In step 2 "Square finish" has no warning and cuts 1261.1 mm, as in the original project, and "Small diameter" cuts 1072.8 mm with the warning "the holder would touch the stock in 8 places: 34.3 mm of cutting moves were left out ...": the rough has taken the cylinder away and only the stock left near the square's corners still meets the holder. In step 3 the window shows the same messages as step 2.
+- **Expected:** In step 1 "Square finish" has the warning "the holder would touch the stock in 40 places: 391.6 mm of cutting moves were left out and linked round above the part, the first at X 34.006, A 0.0° at radius 10.999; ..." and a cut length of 753.8 mm, and "Small diameter" is left out entirely ("... in 1 place: 1005.5 mm of cutting moves were left out ..., a stick-out (overall length) of at least 9.0 mm would clear it"; cut 0.0 mm): the holder meets the uncut Ø34 cylinder. In step 2 "Square finish" has no warning and cuts 994.4 mm, as in the original project, and "Small diameter" cuts 1074.8 mm with the warning "the holder would touch the stock in 9 places: 34.9 mm of cutting moves were left out ...": the rough has taken the cylinder away and only the stock left near the square's corners still meets the holder. In step 3 the window shows the same messages as step 2.
 - [ ] Pass
 
 ### UAT-TP-49 An indexed Setup after a rotary one starts from its finishing
@@ -509,7 +509,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Add `enabled = false` under the `id` of "Square finish", "Large diameter" and "Small diameter" (`t2`, `t3`, `t4`), save, and run `fluut calc shaft.fluut`.
   2. Remove those three lines, save, and run `fluut calc shaft.fluut` again.
   3. Open the project in the window, click **Calculate all**, and simulate the "Flats" Setup.
-- **Expected:** In step 1 "Top" cuts 1205.2 mm with 13.2 mm of rapids, and warns "the tool above its flute length would touch the stock in 4 places: 7.5 mm of cutting moves were left out ...". In step 2 it cuts 1206.4 mm with 12.0 mm of rapids, and the warning says 6.2 mm, the first at (60.218, -12.000, -15.000): it starts from the stock the rotary finishing left, not from what the rough left. No move is kept with a "may touch" note. In step 3 the simulation of "Flats" shows no cut into the part.
+- **Expected:** In step 1 "Top" cuts 1205.1 mm with 13.2 mm of rapids, and warns "the tool above its flute length would touch the stock in 4 places: 7.5 mm of cutting moves were left out ...". In step 2 it cuts 1206.4 mm with 12.0 mm of rapids, and the warning says 6.2 mm, the first at (60.218, -12.000, -15.000): it starts from the stock the rotary finishing left, not from what the rough left. No move is kept with a "may touch" note. In step 3 the simulation of "Flats" shows no cut into the part.
 - [ ] Pass
 
 ### UAT-TP-50 A dense trimmed toolpath crosses its gaps low
@@ -541,7 +541,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Run `fluut calc shaft.fluut` in the work folder.
   2. Open the project in the window, click **Calculate all**, select "Square finish" and look at it wrapped round the part.
   3. Simulate the Setup.
-- **Expected:** In step 1 "Rotary rough" cuts 4802.4 mm with 3089.8 mm of rapids, "Square finish" 1215.8 mm with 506.7 mm and "Small diameter" 382.3 mm with 33.2 mm. (When the gaps counted the box round each face at every angle they were 4803.8 and 3092.8 mm, 1287.6 and 578.4 mm, and 382.7 and 34.3 mm; the warnings are the same as in UAT-TP-45.) In step 2 the links over the gaps keep close to the part: over a round part 1 mm (the safety distance) above it, not out at the corner of the box round it, and over the square no higher than its corners come as A turns on the way across. In step 3 there is no gouge and no rapid in the stock.
+- **Expected:** In step 1 "Rotary rough" cuts 4087.7 mm with 701.9 mm of rapids, "Square finish" 949.1 mm with 303.0 mm and "Small diameter" 377.3 mm with 38.2 mm. The warnings are the same as in UAT-TP-45. In step 2 the links over the gaps keep close to the part: over a round part 1 mm (the safety distance) above it, not out at the corner of the box round it, and over the square no higher than its corners come as A turns on the way across. In step 3 there is no gouge and no rapid in the stock.
 - [ ] Pass
 
 ### UAT-TP-52 Open the command palette and run a command
@@ -1122,6 +1122,46 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Add a **2D pocket** with the whole layer and calculate.
   2. In the drawing, move the small rectangle up by 5 mm. Import it again and calculate.
 - **Expected:** Step 1: the error `cam.geometry.chains_touch`, with a place on the lower side and what to do, and no toolpath. Step 2: a toolpath that goes round the island.
+
+### UAT-TP-154 Rotary rough cuts one side after the other
+
+- **Preconditions:** A copy of the `shaft` project, open and calculated. It has a round length, a square length and a small diameter.
+- **Steps:**
+  1. Select "Rotary rough" and look at its toolpath over the square length, from both sides.
+  2. Simulate, and play the part of "Rotary rough" over the square length slowly.
+  3. Set **Direction** to **climb**, calculate and play it again. Then do the same with **conventional**.
+- **Expected:** Step 2: the tool cuts one side of the square from end to end, going back and forth, and then turns to the next side. It does not turn to the other side of the part and back between two cuts of one side. Step 3: every cut turns the part the same way, and beside a cut the material that is left is at the higher X. The simulation has no gouge and no rapid through stock in any of the three.
+- [ ] Pass
+
+### UAT-TP-155 Rotary toolpaths lift only as high as they need
+
+- **Preconditions:** A copy of the `shaft` project in a work folder.
+- **Steps:**
+  1. Run `fluut calc shaft.fluut`.
+  2. Open the project, calculate, select "Rotary rough" and look at its rapid moves over the round length, over the square length and over the small diameter. Simulate the Setup "Turn".
+  3. In "Rotary rough" and "Square finish" set **Linking**, **Retract** to **full**, and calculate and simulate again.
+  4. Set **Retract** to **stay_down** in both, and calculate and simulate again.
+- **Expected:** Step 1: "Rotary rough" has 575.5 mm of rapids and "Square finish" 113.7 mm. (When the tool went to the retract radius after each cut they were 2934.8 mm and 317.4 mm.) Step 2: between two cuts beside each other on a round length the tool lifts 1 mm over what is left, not to the retract radius. When it turns to another side of the square it goes over the corner that comes by. Each plunge starts 1 mm above the material that is left. Step 3: between the cuts the tool goes to the clearance radius; the plunges are as short as in step 2. In every step the simulation has no gouge and no rapid through stock.
+- [ ] Pass
+
+### UAT-TP-156 Low moves beside a chuck and under a holder
+
+- **Preconditions:** A copy of the `shaft` project. In its `tools/shop.toml`, under both tools, add `overall_length = 9` and `holder = { diameter = 30, length = 40 }`. In `shaft.fluut`, under the `clearance` line of the Setup `s1`, add `fixtures = [{ kind = "chuck", diameter = 60, length = 20 }]`, and change the clearance radius to 40.
+- **Steps:**
+  1. In "Rotary rough" set **X start** to `model_left` + 16. Turn off "Large diameter". Calculate and simulate.
+  2. Look at the moves between the cuts nearest to the chuck and at those at the other end.
+- **Expected:** The toolpaths have no warning `cam.collision.trimmed`. The moves between the cuts far from the chuck are low, as in UAT-TP-155. Where the holder would pass over the chuck the tool goes above the chuck. The simulation has no finding of the chuck, the holder or a rapid.
+- [ ] Pass
+
+### UAT-TP-157 A rough that turns one way on a post with a limit
+
+- **Preconditions:** A copy of the `shaft` project in a work folder, with every toolpath but "Rotary rough" turned off.
+- **Steps:**
+  1. Run `fluut post shaft.fluut --post fluut/pathpilot-4x -o out.nc`.
+  2. In "Rotary rough" set `direction = "climb"` and run it again.
+  3. In the machine file, add `unwind = true` under `continuous = true`, and run it again.
+- **Expected:** Step 1: exit status 0, and no A is beyond 360 degrees either way. Step 2: exit status 1, with `A turns beyond 360 degrees, the most the controller is known to read (dialect.max_angle)`: A winds up with every cut. Step 3: exit status 0; A goes back between cuts.
+- [ ] Pass
 
 ### UAT-TP-140 Optimised load in a closed pocket
 

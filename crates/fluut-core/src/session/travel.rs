@@ -8,7 +8,10 @@
 //! coordinates, and the tip hangs below the gauge line by what the tool
 //! sticks out: more than nothing, and at most its overall length and holder.
 //! Where the work zero stands in the machine is not known, except for Y and
-//! Z of a rotary or indexed Setup, whose zero lies on the rotary axis.
+//! Z of a rotary or indexed Setup, whose zero lies on the rotary axis: each
+//! of them is known where the machine gives it in the `centre` of the axis
+//! (#215). Where it does not, they are checked as in any other Setup, and
+//! nothing here takes a value for them.
 //!
 //! **What is an error.** Only what no place of the work zero can put right:
 //! heights of one tool in one Setup, which has one zero, that are further
@@ -92,8 +95,9 @@ struct ToolZ {
 struct SetupPlaces {
     name: String,
     offset: String,
-    /// Machine Y and Z of the work zero: the rotary axis.
-    axis: Option<[f64; 2]>,
+    /// The zero lies on the rotary axis: machine Y and Z of it, each where
+    /// the machine gives it. `None` for a Setup that does not turn.
+    axis: Option<[Option<f64>; 2]>,
     x: Span,
     y: Span,
     z: BTreeMap<String, ToolZ>,
@@ -105,6 +109,21 @@ struct SetupPlaces {
 pub(super) type Found = (String, Diagnostic);
 
 const LETTERS: [&str; 3] = ["X", "Y", "Z"];
+
+/// Where the position of a rotary axis comes from, for a message about it:
+/// it is the machine's, and not in the program (#215).
+pub(super) fn given_by(machine: &str) -> String {
+    format!("the field Centre in the definition of machine `{machine}`")
+}
+
+/// The name of `m` in messages.
+pub(super) fn machine_name(m: &Machine) -> &str {
+    if m.fields.name.is_empty() {
+        &m.id
+    } else {
+        &m.fields.name
+    }
+}
 
 impl Session {
     /// The places of a program of the Setups in `chosen` against the travel
@@ -120,11 +139,7 @@ impl Session {
     ) -> Vec<Found> {
         let t = &m.fields.travel;
         let travel = [t.x, t.y, t.z];
-        let name = if m.fields.name.is_empty() {
-            &m.id
-        } else {
-            &m.fields.name
-        };
+        let name = machine_name(m);
         let mut out = Vec::new();
         let (setups, parks) = self.places(m, chosen, turns, approaches, post, &mut out);
         // An axis with no travel is compared with nothing (#179).
@@ -224,10 +239,14 @@ impl Session {
                 }
             }
         }
-        // About the rotary axis the place of the zero is known in Y and Z.
+        // About the rotary axis the place of the zero is known, in Y and in
+        // Z, where the machine gives it.
+        let given = given_by(name);
         for s in &setups {
             let Some([cy, cz]) = s.axis else { continue };
-            if let (Some([min, max]), Some((lo, lo_at, hi, hi_at))) = (travel[1], &s.y.0) {
+            if let (Some(cy), Some([min, max]), Some((lo, lo_at, hi, hi_at))) =
+                (cy, travel[1], &s.y.0)
+            {
                 for (y, at) in [(lo, lo_at), (hi, hi_at)] {
                     let to = cy + y;
                     if to < min - SLACK || to > max + SLACK {
@@ -238,10 +257,10 @@ impl Session {
                                 "setup.travel.outside",
                                 format!(
                                     "Setup `{}` goes to Y {y:.3} ({at}) from the rotary axis, which \
-                                     stands at machine Y {cy:.3}: that is machine Y {to:.3}, and the Y \
-                                     travel of machine `{name}` is {min:.3} to {max:.3}. Check the \
-                                     `centre` of the axis in the machine definition, or cut a narrower \
-                                     area",
+                                     stands at machine Y {cy:.3} ({given}): that is machine Y {to:.3}, \
+                                     and the Y travel is {min:.3} to {max:.3}, so the spindle would \
+                                     reach the end of its travel. Correct the field Centre if the axis \
+                                     does not stand there, or cut a narrower area",
                                     s.name
                                 ),
                             ),
@@ -250,7 +269,7 @@ impl Session {
                     }
                 }
             }
-            let Some([min, max]) = travel[2] else {
+            let (Some(cz), Some([min, max])) = (cz, travel[2]) else {
                 continue;
             };
             for (tool, z) in &s.z {
@@ -258,8 +277,8 @@ impl Session {
                     continue;
                 };
                 let head = format!(
-                    "Setup `{}`: the rotary axis stands at machine Z {cz:.3}, and the Z travel of \
-                     machine `{name}` is {min:.3} to {max:.3}. Tool `{tool}`",
+                    "Setup `{}`: the rotary axis stands at machine Z {cz:.3} ({given}), and the Z \
+                     travel is {min:.3} to {max:.3}. Tool `{tool}`",
                     s.name
                 );
                 let mut error = |m: String| {
@@ -271,8 +290,9 @@ impl Session {
                 if cz + hi > max + SLACK {
                     error(format!(
                         "{head} goes to Z {hi:.3} above the axis ({hi_at}), machine Z {:.3} at the \
-                         tip alone. Lower the heights (clearance height, safety distance, stock \
-                         size), or check the `centre` of the axis in the machine definition",
+                         tip alone, so the spindle would reach the top of its travel. Lower the \
+                         heights (clearance height, safety distance, stock size), or correct the \
+                         field Centre if the axis does not stand there",
                         cz + hi
                     ));
                     continue;
@@ -284,8 +304,9 @@ impl Session {
                 {
                     error(format!(
                         "{head} goes to Z {lo:.3} from the axis ({lo_at}), machine Z {:.3} for the \
-                         spindle even with its whole length of {l:.3} mm. Cut less deep, use a \
-                         longer tool, or check the `centre` of the axis in the machine definition",
+                         spindle even with its whole length of {l:.3} mm, so the spindle would \
+                         reach the bottom of its travel. Cut less deep, use a longer tool, or \
+                         correct the field Centre if the axis does not stand there",
                         cz + lo + l
                     ));
                     continue;
@@ -294,7 +315,7 @@ impl Session {
                 if cz + lo < min - SLACK {
                     needs.push(format!(
                         "at Z {lo:.3} ({lo_at}) it must stick out at least {:.3} mm below the \
-                         spindle",
+                         spindle, or the spindle reaches the bottom of its travel",
                         min - cz - lo
                     ));
                 }
@@ -303,7 +324,7 @@ impl Session {
                 {
                     needs.push(format!(
                         "at Z {hi:.3} ({hi_at}) it may stick out at most {:.3} mm (its whole length \
-                         is {l:.3} mm)",
+                         is {l:.3} mm), or the spindle reaches the top of its travel",
                         max - cz - hi
                     ));
                 }
@@ -329,11 +350,18 @@ impl Session {
             if failed[i] {
                 continue;
             }
-            let mut offsets: BTreeMap<&str, (Span, Vec<&str>, &str)> = BTreeMap::new();
-            for s in setups.iter().filter(|s| i == 0 || s.axis.is_none()) {
-                let e = offsets
-                    .entry(&s.offset)
-                    .or_insert((Span::default(), Vec::new(), &s.first));
+            // Whether it is in Y and Z of a Setup is up to its rotary axis; the
+            // last value says that one of the Setups has its zero there.
+            let mut offsets: BTreeMap<&str, (Span, Vec<&str>, &str, bool)> = BTreeMap::new();
+            let known = |s: &SetupPlaces| i > 0 && s.axis.is_some_and(|a| a[i - 1].is_some());
+            for s in setups.iter().filter(|s| !known(s)) {
+                let e = offsets.entry(&s.offset).or_insert((
+                    Span::default(),
+                    Vec::new(),
+                    &s.first,
+                    false,
+                ));
+                e.3 |= i > 0 && s.axis.is_some();
                 match i {
                     0 => e.0.join(&s.x),
                     1 => e.0.join(&s.y),
@@ -342,7 +370,7 @@ impl Session {
                 e.1.push(&s.name);
             }
             let share = if i == 2 { MOST_Z } else { MOST_XY };
-            for (offset, (span, names, first)) in offsets {
+            for (offset, (span, names, first, on_axis)) in offsets {
                 let Some((lo, _, hi, _)) = span.0 else {
                     continue;
                 };
@@ -351,7 +379,7 @@ impl Session {
                 }
                 let l = LETTERS[i];
                 let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-                let check = if hi - lo > max - min + SLACK {
+                let mut check = if hi - lo > max - min + SLACK {
                     "that is more than the travel, so it runs only if the work zero is set again \
                      between these Setups"
                         .to_owned()
@@ -365,6 +393,13 @@ impl Session {
                         if i == 2 { ", for each tool" } else { "" },
                     )
                 };
+                if on_axis {
+                    check.push_str(
+                    ". In a rotary or indexed Setup the work zero is on the rotary axis: measure \
+                     where the axis stands and enter it in the machine definition (field Centre), \
+                     and FluutCAM compares it with the travel itself",
+                    );
+                }
                 out.push((
                     first.to_owned(),
                     Diagnostic::warning(

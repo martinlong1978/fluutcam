@@ -46,6 +46,11 @@
   <url type="vcs-browser">https://github.com/martinlong1978/fluutcam</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0-beta.4" date="2026-12-25" type="development">
+      <description>
+        <p>Beta for testing, with a safety fix for programs with a rotary axis: calculate and post every rotary project again. Rotary roughing takes shorter ways between the cuts.</p>
+      </description>
+    </release>
     <release version="0.2.0-beta.3" date="2026-12-24" type="development">
       <description>
         <p>Beta for testing, with many safety fixes: calculate and post every project again.</p>

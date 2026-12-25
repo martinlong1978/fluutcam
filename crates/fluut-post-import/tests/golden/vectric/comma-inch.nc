@@ -1,4 +1,4 @@
-;FluutCAM 0.2.0-beta.3
+;FluutCAM 0.2.0-beta.4
 ;Project: Reference suite
 ;Post: test/comma-inch
 ;Layers: test/comma-inch@1.0

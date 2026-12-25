@@ -194,8 +194,9 @@ the in-process layers sampled 0.04 mm apart. Rotary: the move turns A, so the mo
 primitive-box radius and the stock map's largest radius near the move's X range count. After the
 move across the tool rapids down to `safety_distance` above the highest model and stock within its
 radius at the re-entry point (but not above the type's highest plunge start, and never below that
-material), then plunges. The model's share is worked out in parallel before
-the builder runs; the stock's in order.
+material), then plunges. The rotary types have no such highest start since #217: they rapid down to
+`safety_distance` above what is left at each place, so the bridges do too, also at the first entry.
+The model's share is worked out in parallel before the builder runs; the stock's in order.
 
 *Rotary bridges over round faces (2026-12-10, #97).* The rotary model's share no longer takes the
 largest primitive-box radius at every A (a round face's box reaches √2 times its radius). The
@@ -417,7 +418,7 @@ retract is in the post, not in the results: the toolpaths and their cache keys d
 the next Setup. The machine's Z travel limits the spindle gauge line, not the tip (spec 02
 §2.3, 2026-11-03): when the turn height + the gauge length of the tool in the spindle
 (overall length + holder length) is above the travel the post fails
-(`setup.clearance.index_travel`). The axis is the first one parallel to X, as for the toolpaths, the
+(`setup.clearance.index_travel`); with no `centre.z` in the machine this is not checked (#215). The axis is the first one parallel to X, as for the toolpaths, the
 simulation and the post, wherever the machine file lists it (`Machine::turning_axis`, #164). Fixtures that turn with A (spec 03 §3.9.8: chuck, tailstock, clamps, vises) count in the turn radius
 over the X range the tools of the Setup reach: the stock's range widened by the largest cutter
 radius (`SetupFrame::turn_radius_reaching`). The session passes that reach; the frame's own
@@ -474,8 +475,15 @@ its own Setup only, and the straight way between two Setups could pass through a
 **Against the travel of the machine (2026-12-23, #163).** Code: `fluut-core`, `session::travel`,
 after the approaches are known. `travel` limits the gauge line (spec 02 §2.3); the gauge line is
 above the tip by what the tool sticks out, more than 0 and at most `overall_length` + holder; the
-place of the work zero is not known, but for Y and Z of a rotary or indexed Setup, which is the
-axis's `centre`.
+place of the work zero is not known, but for Y and Z of a rotary or indexed Setup, each where the
+machine gives it in the axis's `centre`.
+- *The position of the axis (#215).* Y and Z are known or unknown one by one: each is measured by
+  itself and serves one check, so a user with a measured Z need not invent a Y. X, along the axis,
+  serves none. Unknown: `setup.travel.span` and `setup.travel.zero` as for any Setup, and no other
+  message. Known: `setup.travel.outside`, `setup.travel.stickout` and
+  `setup.clearance.index_travel`, each naming the field and the machine that gave the number.
+  `Machine::resolve` drops a position that comes from another layer than a later `travel`. The
+  position goes into no result, cache key or program.
 - *Errors, only what nothing can put right.* `setup.travel.span`: in one Setup, the Z of one tool
   (results with their arcs and cycles, the turn height, the approach, `[ZH]` where the post writes
   it) or the X or Y of all tools further apart than the travel. `setup.travel.outside`: about the
@@ -590,6 +598,9 @@ the region and the case without stock are unchanged. The formula is shared with 
 **Optimised-load links (2026-11-01).** The straight entry move of an optimised-load pass, its sliver moves
 and the safe regions its stay-down links use are kept inside the tool-centre region; the shrunk
 cleared region alone can reach across an island.
+
+**Rotary links over what is left (#217).** The rotary types take their lifts and their rapids down
+from the bounds of the collision bridges (§4), with the cutter at its full width: D09 §5.6.
 
 ### 8.3 Leads and ramps
 

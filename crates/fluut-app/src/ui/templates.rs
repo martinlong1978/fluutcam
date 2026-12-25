@@ -9,11 +9,11 @@
 
 use super::UiState;
 use crate::brand::{self, c};
-use crate::jobs::{Edit, Jobs};
+use crate::jobs::{JobKind, Jobs};
 use crate::text::{tr, tr_args};
 use crate::vm::Selection;
 use crate::vm::machines::Destination;
-use crate::vm::templates::{From, Kind, TemplateRow, destinations, rows, save};
+use crate::vm::templates::{From, Kind, TemplateRow, destinations, rows};
 use eframe::egui::{self, RichText};
 use fluut_model::library::LayerKind;
 use std::path::Path;
@@ -210,6 +210,8 @@ fn show_list(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
 
 fn show_save(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
     let Some(form) = state.templates.save.clone() else {
+        // Closed before the answer came; the status bar has it.
+        jobs.template = None;
         return;
     };
     let Some(snap) = jobs.snapshot.clone() else {
@@ -223,6 +225,32 @@ fn show_save(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         .unwrap_or_default();
     let user = jobs.user_dir.is_some();
     let mut form = form;
+    // The worker writes it, so that it holds the edits that waited (#154).
+    match jobs.template.take() {
+        Some(Ok(m)) => {
+            let shown = match form.to {
+                Destination::Project => m
+                    .file
+                    .strip_prefix(&dir)
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|_| m.file.display().to_string()),
+                Destination::User => m.file.display().to_string(),
+            };
+            state.templates.note = None;
+            form.done = Some(tr_args(
+                "templates-saved",
+                &[("name", form.name.trim()), ("id", &m.id), ("file", &shown)],
+            ));
+            state.templates.saved = Some(m.file);
+        }
+        Some(Err(why)) => {
+            state.templates.note =
+                Some((true, tr_args("templates-save-failed", &[("reason", &why)])));
+        }
+        None => {}
+    }
+    // The answer is about what the form had when Save was clicked.
+    let saving = (jobs.running.as_ref()).is_some_and(|r| r.kind == JobKind::SaveTemplate);
     let mut keep_open = true;
     let (mut do_save, mut cancel) = (false, false);
     egui::Window::new(tr("templates-save-title"))
@@ -249,6 +277,9 @@ fn show_save(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 &[("name", &what)],
             ));
             ui.add_space(6.0);
+            if saving {
+                ui.disable();
+            }
             ui.horizontal(|ui| {
                 let named = ui.label(tr("templates-name")).id;
                 ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(260.0))
@@ -292,39 +323,7 @@ fn show_save(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         });
     state.templates.save = Some(form.clone());
     if do_save {
-        let rows = rows(&snap.templates);
-        match save(
-            &snap.project,
-            &form.from,
-            &form.name,
-            form.to,
-            &dir,
-            jobs.user_dir.as_deref(),
-            &rows,
-        ) {
-            Ok(m) => {
-                jobs.edit(Edit::ReloadDefinitions);
-                let shown = match form.to {
-                    Destination::Project => m
-                        .file
-                        .strip_prefix(&dir)
-                        .map(|p| p.to_string_lossy().replace('\\', "/"))
-                        .unwrap_or_else(|_| m.file.display().to_string()),
-                    Destination::User => m.file.display().to_string(),
-                };
-                state.templates.note = None;
-                form.done = Some(tr_args(
-                    "templates-saved",
-                    &[("name", form.name.trim()), ("id", &m.id), ("file", &shown)],
-                ));
-                state.templates.save = Some(form.clone());
-                state.templates.saved = Some(m.file);
-            }
-            Err(why) => {
-                state.templates.note =
-                    Some((true, tr_args("templates-save-failed", &[("reason", &why)])));
-            }
-        }
+        jobs.save_template(form.from, &form.name, form.to);
     }
     if cancel || !keep_open {
         state.templates.save = None;

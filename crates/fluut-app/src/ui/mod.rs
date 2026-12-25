@@ -436,7 +436,7 @@ impl FluutApp {
         );
         self.keep_pick(ui.ctx());
         self.keep_display(ui.ctx());
-        project::intercept_close(ui.ctx(), &self.jobs, &mut self.ui);
+        project::intercept_close(ui.ctx(), &mut self.jobs, &mut self.ui);
         if let Some(p) = self.dialogs.poll() {
             use crate::dialogs::DialogKind as K;
             match p.kind {
@@ -474,7 +474,11 @@ impl FluutApp {
                         .as_ref()
                         .and_then(|s| s.project.setups.first().map(|st| st.id.clone()));
                     match first {
-                        Some(id) => self.jobs.simulate(&id),
+                        Some(id) => {
+                            self.jobs.simulate(&id);
+                            // The stock shows on this stage only.
+                            self.ui.stage = Stage::Simulate;
+                        }
                         None => self.bench_ready = true,
                     }
                 }
@@ -642,6 +646,9 @@ impl FluutApp {
             return;
         };
         let pb = &mut self.ui.playback;
+        // Off the Simulate stage nothing shows it: a playback waits where
+        // it was left (#214).
+        pb.playing &= self.ui.stage == Stage::Simulate;
         if pb.setup.as_deref() != Some(&setup) || pb.duration != v.duration {
             pb.reset(&setup, v.duration);
             self.ui.focus = None;
@@ -674,7 +681,7 @@ impl FluutApp {
                     if s.read_only {
                         name = tr_args("title-read-only", &[("name", &name)]);
                     }
-                    if s.dirty {
+                    if self.jobs.unsaved() {
                         name.push_str(" *");
                     }
                     name

@@ -155,3 +155,63 @@ fn syncs_are_batched() {
     assert!(!j.sync_if_due(999).unwrap());
     assert!(j.sync_if_due(1000).unwrap());
 }
+
+// Edits that wait for a calculation to end (#154).
+
+fn named(n: &str) -> Edit {
+    Edit::SetName(n.into())
+}
+
+#[test]
+fn a_waiting_edit_is_offered_until_it_is_settled() {
+    let path = dir("journal-waiting").join("p.fluut");
+    let hash = file_hash(b"p");
+    let mut j = Journal::create(&path, &hash).unwrap();
+    let w = j.waiting();
+    w.add(1, &named("One")).unwrap();
+    w.add(2, &named("Two")).unwrap();
+    let left = |n: u64, e: &str| Record::Waiting(n, named(e));
+    let read = || recover(&path, &hash).unwrap().unwrap_or_default();
+    assert_eq!(read(), [left(1, "One"), left(2, "Two")]);
+    // Made: its own record counts, before what still waits.
+    j.append(&Record::Edit(named("One"))).unwrap();
+    j.settle(1).unwrap();
+    assert_eq!(read(), [Record::Edit(named("One")), left(2, "Two")]);
+    // Refused: nothing is left of it.
+    j.settle(2).unwrap();
+    assert_eq!(read(), [Record::Edit(named("One"))]);
+    // Written down too late, because the edit was made at once.
+    j.settle(3).unwrap();
+    w.add(3, &named("Three")).unwrap();
+    assert_eq!(read(), [Record::Edit(named("One"))]);
+}
+
+#[test]
+fn a_save_keeps_the_edits_that_still_wait() {
+    let d = dir("journal-waiting-save");
+    let (path, to) = (d.join("a"), d.join("b"));
+    let (h1, h2, h3) = (file_hash(b"1"), file_hash(b"2"), file_hash(b"3"));
+    let mut j = Journal::create(&path, &h1).unwrap();
+    let w = j.waiting();
+    j.append(&Record::Undo).unwrap();
+    w.add(7, &named("Later")).unwrap();
+    let later = [Record::Waiting(7, named("Later"))];
+    j.reset(&h2).unwrap();
+    assert_eq!(recover(&path, &h2).unwrap().unwrap(), later);
+    j.move_to(&to, &h3).unwrap();
+    assert!(!path.exists());
+    assert_eq!(recover(&to, &h3).unwrap().unwrap(), later);
+    j.settle(7).unwrap();
+    assert_eq!(recover(&to, &h3).unwrap(), None);
+}
+
+#[test]
+fn an_ended_journal_takes_no_more_edits() {
+    let path = dir("journal-waiting-ended").join("p.fluut");
+    let j = Journal::create(&path, &[0; 32]).unwrap();
+    let w = j.waiting();
+    drop(j);
+    std::fs::remove_file(&path).unwrap();
+    w.add(1, &named("Late")).unwrap();
+    assert!(!path.exists());
+}

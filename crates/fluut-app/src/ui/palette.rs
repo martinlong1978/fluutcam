@@ -102,6 +102,7 @@ pub fn frame(
         path_frame: state.path_frame,
         display: &state.display,
         strip: state.timeline.strip,
+        show_stock: state.show_stock,
         keys: &state.keys,
     };
     let vm = PaletteVm::new(jobs, cx, &open.state.query);

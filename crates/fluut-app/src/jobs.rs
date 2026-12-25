@@ -8,14 +8,19 @@
 //! flag the worker checks between steps and the engine checks inside them.
 
 use crate::text::{tr, tr_args};
+use crate::vm::machines::{Destination, Made};
+use crate::vm::templates::From as TemplateFrom;
 use fluut_model::project::{DisplayUnit, SetupKind};
 use fluut_model::{Diagnostic, PValue, Sel, ToolpathTypeId};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 
 pub use crate::session::{Frame, Snapshot};
+
+mod keep;
 
 /// Job number, unique per [`Jobs`].
 pub type JobId = u64;
@@ -139,6 +144,13 @@ pub enum Edit {
         owner: String,
         seen: Vec<fluut_core::UnprovenPicks>,
     },
+}
+
+impl Edit {
+    /// Whether it changes the project; the others only read files again.
+    fn changes_project(&self) -> bool {
+        !matches!(self, Edit::ReloadToolLibraries | Edit::ReloadDefinitions)
+    }
 }
 
 /// What a `.craftx` file says about its design, and whether the open
@@ -298,6 +310,14 @@ pub enum Request {
         setup: Option<String>,
         name: String,
     },
+    /// Writes the Setup or toolpath as a template named `name`, as the
+    /// project is when its turn comes (#154).
+    SaveTemplate {
+        cx: JobCx,
+        from: TemplateFrom,
+        name: String,
+        to: Destination,
+    },
     Undo(JobCx),
     Redo(JobCx),
     /// Goes to a step of the undo history, named (#112, #131).
@@ -315,7 +335,8 @@ pub enum Request {
         setup: String,
         t: f64,
     },
-    Edit(Edit),
+    /// An edit and its number, answered by [`Event::Edited`].
+    Edit(u64, Edit),
     /// Answered by [`Event::Synced`] once everything sent before it is done.
     #[cfg(test)]
     Sync(u64),
@@ -337,11 +358,42 @@ pub enum JobKind {
     AddToolpath,
     Duplicate,
     ApplyTemplate,
+    SaveTemplate,
     Undo,
     Redo,
     Calculate,
     Post,
     Simulate,
+}
+
+impl JobKind {
+    /// Whether the job changes the project that is open.
+    fn changes_project(self) -> bool {
+        match self {
+            JobKind::Import
+            | JobKind::Reimport
+            | JobKind::Update
+            | JobKind::AddSetup
+            | JobKind::AddToolpath
+            | JobKind::Duplicate
+            | JobKind::ApplyTemplate
+            | JobKind::Undo
+            | JobKind::Redo => true,
+            JobKind::Open
+            | JobKind::New
+            | JobKind::Save
+            | JobKind::ReadLink
+            | JobKind::SaveTemplate
+            | JobKind::Calculate
+            | JobKind::Post
+            | JobKind::Simulate => false,
+        }
+    }
+
+    /// Work that is given up when the project is closed.
+    pub fn stops_on_close(self) -> bool {
+        matches!(self, JobKind::Calculate | JobKind::Simulate | JobKind::Post)
+    }
 }
 
 /// How a job ended.
@@ -398,6 +450,13 @@ pub enum Outcome {
         id: String,
         name: String,
     },
+    /// The template `name` is written.
+    TemplateSaved {
+        name: String,
+        made: Made,
+    },
+    /// Why the template was not written.
+    TemplateRefused(String),
     Undone {
         label: String,
     },
@@ -445,6 +504,9 @@ pub enum Event {
     },
     /// The document or its results changed.
     Snapshot(Arc<Snapshot>),
+    /// The edit with this number was made or refused; the snapshot that
+    /// shows it was sent before.
+    Edited(u64),
     /// A stock mesh for scrubbing.
     Frame(Arc<Frame>),
     Finished {
@@ -498,8 +560,21 @@ pub struct Jobs {
     /// A project to open that another FluutCAM has open, until the user
     /// answers.
     pub locked: Option<LockOffer>,
+    /// What came of the last **Save as template**, until the UI takes it.
+    pub template: Option<Result<Made, String>>,
+    /// Why an edit was not made, until the next edit or job. Several edits
+    /// can wait behind a job, and the snapshot has the answer to the last
+    /// one only.
+    pub refused: Option<String>,
     /// Jobs finished so far.
     pub finished: u64,
+    /// The number of the last edit.
+    edits: u64,
+    /// The edits sent that the worker has not come to yet, by number, and
+    /// whether each changes the project.
+    waiting: VecDeque<(u64, bool)>,
+    /// Writes the waiting edits to the journal.
+    keeper: Option<keep::Keeper>,
     /// The last [`Jobs::sync`] answered.
     #[cfg(test)]
     pub(crate) synced: u64,
@@ -582,7 +657,12 @@ impl Jobs {
             stale_program: false,
             recovery: None,
             locked: None,
+            template: None,
+            refused: None,
             finished: 0,
+            edits: 0,
+            waiting: VecDeque::new(),
+            keeper: journal.then(keep::Keeper::start).flatten(),
             #[cfg(test)]
             synced: 0,
         }
@@ -590,6 +670,21 @@ impl Jobs {
 
     pub fn is_busy(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// Whether edits wait for the worker.
+    pub fn has_waiting_edits(&self) -> bool {
+        self.waiting.iter().any(|(_, changes)| *changes)
+    }
+
+    /// Whether the project has changes that its file does not have, as the
+    /// user sees it: with the edits that wait behind a job, and with the
+    /// change that a running job makes. The snapshot alone does not know
+    /// them (#154), so every question about unsaved changes asks here.
+    pub fn unsaved(&self) -> bool {
+        self.snapshot.as_ref().is_some_and(|s| s.dirty)
+            || self.has_waiting_edits()
+            || (self.running.as_ref()).is_some_and(|r| r.kind.changes_project())
     }
 
     fn cx(&mut self) -> JobCx {
@@ -604,6 +699,7 @@ impl Jobs {
 
     fn start_job(&mut self, kind: JobKind, subject: String, req: impl FnOnce(JobCx) -> Request) {
         let cx = self.cx();
+        self.refused = None;
         self.running = Some(Running {
             cx: cx.clone(),
             kind,
@@ -857,6 +953,20 @@ impl Jobs {
         });
     }
 
+    /// Writes `from` as a template named `name` in the folder `to`. The
+    /// worker does it, after every edit made so far (#154). Ignored while a
+    /// job runs or with no project.
+    pub fn save_template(&mut self, from: TemplateFrom, name: &str, to: Destination) {
+        if self.is_busy() || self.snapshot.is_none() {
+            return;
+        }
+        self.template = None;
+        let name = name.trim().to_owned();
+        self.start_job(JobKind::SaveTemplate, name.clone(), |cx| {
+            Request::SaveTemplate { cx, from, name, to }
+        });
+    }
+
     /// Undoes the last edit. Ignored while a job runs or when there is
     /// nothing to undo.
     pub fn undo(&mut self) {
@@ -969,13 +1079,30 @@ impl Jobs {
         });
     }
 
+    /// Sends an edit. While a job runs it waits for its turn, and counts as
+    /// an unsaved change ([`Jobs::unsaved`]). It is refused while another
+    /// project opens: it was made for the one that is being left.
     pub fn edit(&mut self, e: Edit) {
+        let changes = e.changes_project();
+        if changes {
+            self.refused = None;
+            let replaced = |r: &Running| matches!(r.kind, JobKind::Open | JobKind::New);
+            if self.running.as_ref().is_some_and(replaced) {
+                self.refused = Some(tr("change-other-project"));
+                return;
+            }
+        }
         // Counted, so that a test sees what was sent after its `sync`.
         #[cfg(test)]
         {
             self.next += 1;
         }
-        let _ = self.tx.send(Request::Edit(e));
+        self.edits += 1;
+        self.waiting.push_back((self.edits, changes));
+        if changes && let (Some(k), Some(s)) = (&self.keeper, &self.snapshot) {
+            k.keep(s, self.edits, &e);
+        }
+        let _ = self.tx.send(Request::Edit(self.edits, e));
     }
 
     /// Asks the worker to say when it has done everything sent so far, for
@@ -1058,6 +1185,14 @@ impl Jobs {
                 }
             }
             Event::Snapshot(s) => self.snapshot = Some(s),
+            Event::Edited(n) => {
+                self.waiting.retain(|(w, _)| *w > n);
+                // Later snapshots repeat the error; this one has it first.
+                let made = self.snapshot.as_ref().filter(|s| s.edits == n);
+                if let Some(e) = made.and_then(|s| s.edit_error.as_ref()) {
+                    self.refused = Some(e.clone());
+                }
+            }
             Event::Frame(f) => {
                 self.scrubbing = self.scrubbing.saturating_sub(f.requests);
                 self.frame = Some(f);
@@ -1073,6 +1208,10 @@ impl Jobs {
                     Outcome::Updated { reports } | Outcome::Reimported { reports } => {
                         self.updated = Some(reports.clone());
                     }
+                    Outcome::TemplateSaved { made, .. } => {
+                        self.template = Some(Ok(made.clone()));
+                    }
+                    Outcome::TemplateRefused(why) => self.template = Some(Err(why.clone())),
                     Outcome::LinkRead(l) => self.link_read = Some(l.clone()),
                     Outcome::Programmed(p) => self.program = Some((**p).clone()),
                     Outcome::Stale => self.stale_program = true,

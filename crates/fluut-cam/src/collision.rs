@@ -189,21 +189,24 @@ pub struct Check<'a> {
 
 impl<'a> Check<'a> {
     pub fn new(input: &StrategyInput<'a>) -> Option<Check<'a>> {
-        let parts = parts(input.tool);
         let breps = input
             .geometry
             .bodies
             .iter()
             .any(|b| matches!(b.geom, BodyGeom::Brep(_)));
+        let check = Check::of(input);
+        (!check.parts.is_empty() && (breps || check.stock.is_some())).then_some(check)
+    }
+
+    fn of(input: &StrategyInput<'a>) -> Check<'a> {
         let rotary = input.setup_kind == SetupKind::Rotary;
-        let stock = StockStart::of(input, rotary);
         let params =
             fluut_model::resolve::resolve(&input.toolpath.params, input.tool, input.material);
-        (!parts.is_empty() && (breps || stock.is_some())).then_some(Check {
+        Check {
             geometry: input.geometry,
-            parts,
+            parts: parts(input.tool),
             rotary,
-            stock,
+            stock: StockStart::of(input, rotary),
             profile: Profile::of(input.tool),
             tool: input.tool,
             safety: params.linking.safety_distance.max(0.0),
@@ -214,7 +217,7 @@ impl<'a> Check<'a> {
                     let tol = params.passes.machining_tolerance.max(1e-4);
                     [input.tool.radius(), tol]
                 }),
-        })
+        }
     }
 
     /// Trims `g` where the tool's parts would meet the model, reporting
@@ -306,8 +309,17 @@ impl<'a> Check<'a> {
         // it left.
         if let (Some(mut map), Some(start)) = (map, &self.stock) {
             let own = g.result.passes();
+            // A rotary type went as low between its cuts as the cuts before
+            // let it (#217). Once one of them is left out, the cutter may
+            // meet what it would have cut.
+            let mut short = false;
             for ((p, own), out) in passes.iter().zip(own).zip(checked.iter_mut()) {
+                if self.rotary && short && self.meets_left(p, &map) {
+                    out.items = vec![Item::Gap];
+                    out.changed = true;
+                }
                 self.stock_pass(p, out, &parts, start, &mut map, steps);
+                short |= out.changed;
                 steps.add(own.segments.len() as u64);
             }
         }
@@ -348,8 +360,12 @@ impl<'a> Check<'a> {
             &parts,
             world.model.as_ref(),
             bridge_map.map(|m| (m, self.stock.as_ref().and_then(StockStart::layers))),
+            FLUTE_GAP,
         );
         bridges.plan(&gaps(&checked), steps);
+        // A rotary type rapids down to just above what is left at each place
+        // (#217): the highest of these says nothing about another place.
+        let floor = if self.rotary { f64::INFINITY } else { floor };
         let mut b = Builder::new(top, floor, Some(bridges));
         let mut zones = Vec::new();
         let mut kept = Vec::new();
@@ -385,6 +401,29 @@ impl<'a> Check<'a> {
 }
 
 impl Check<'_> {
+    /// Whether the cutter meets the stock left in `map` on the pass `p`
+    /// between two cuts of a rotary toolpath. The way straight up out of a
+    /// cut and the plunge do not count.
+    fn meets_left(&self, p: &Pass, map: &TopMap) -> bool {
+        let rn = self.tool.radius() - FLUTE_GAP;
+        let across = |s: &Segment| {
+            let (Some(a), Some(b), Some(m)) = (s.start(), s.end(), s.motion()) else {
+                return false;
+            };
+            let up = a.xyz.x() == b.xyz.x() && a.a == b.a && b.xyz.z() >= a.xyz.z();
+            if up || !matches!(m.motion, Motion::Rapid | Motion::Retract | Motion::Link) {
+                return false;
+            }
+            let top = if short_turn(a, b) {
+                map.top_in_band(a, b, rn)
+            } else {
+                map.radius_near(a.xyz.x(), b.xyz.x(), rn)
+            };
+            top.is_some_and(|t| t > a.xyz.z().min(b.xyz.z()) + EPS)
+        };
+        matches!(p.kind, PassKind::Link | PassKind::Retract) && p.segments.iter().any(across)
+    }
+
     /// Checks what the model check of pass `p` kept (`out`) against the
     /// stock in `map`, a piece at a time, carving each piece's kept cutting
     /// moves into `map` after it.
@@ -902,6 +941,7 @@ impl<'w> Bridges<'w> {
         parts: &[Part],
         model: Option<&'w Model<'w>>,
         stock: Option<(TopMap, Option<&'w LayeredStock>)>,
+        slim: f64,
     ) -> Bridges<'w> {
         let tool = check.tool;
         let s2 = BRIDGE_STEP * BRIDGE_STEP;
@@ -913,9 +953,9 @@ impl<'w> Bridges<'w> {
                 cutters.push((c, 0.0));
             }
         }
-        // The cutter, a little narrower with the same tip, so a wall the
+        // The cutter, `slim` narrower with the same tip, so a wall the
         // cut only touches does not lift the bridge.
-        let rn = (tool.radius() - FLUTE_GAP).max(PIN);
+        let rn = (tool.radius() - slim).max(PIN);
         let corner = match tool.shape {
             ToolShape::Ball | ToolShape::Bull => tool.corner_radius().clamp(0.0, rn),
             ToolShape::Flat | ToolShape::V | ToolShape::Taper | ToolShape::Drill => 0.0,
@@ -998,11 +1038,17 @@ impl<'w> Bridges<'w> {
         };
         self.used += 1;
         let across = across.max(self.stock_need(a, b));
-        let at = at.max(self.stock_at(b));
         (
             (across + self.safety).max(a.xyz.z()).max(b.xyz.z()),
-            floor.min(at + self.safety).max(at).max(b.xyz.z()),
+            self.landing(b, at, floor),
         )
+    }
+
+    /// How low the tool may rapid down to `b` from straight above it, where
+    /// the model comes up to `model`: see [`Bridges::next`].
+    fn landing(&self, b: &AxisPos, model: f64, floor: f64) -> f64 {
+        let at = model.max(self.stock_at(b));
+        floor.min(at + self.safety).max(at).max(b.xyz.z())
     }
 
     /// The highest model within the cutter's radius of `to`'s axis.
@@ -1144,6 +1190,86 @@ impl<'w> Bridges<'w> {
             stack.push((t0, tm));
         }
         out.max(best)
+    }
+}
+
+/// What the moves between the cuts of a rotary type have to go over (#217):
+/// the model, and the stock that the toolpath starts from.
+pub(crate) struct Ground<'a> {
+    check: Check<'a>,
+    model: Option<Model<'a>>,
+    map: TopMap,
+}
+
+impl<'a> Ground<'a> {
+    /// `None` when the stock is not known, or the parts of the tool have no
+    /// height query: then no move can be shown to be free.
+    pub fn new(input: &StrategyInput<'a>) -> Option<Ground<'a>> {
+        let check = Check::of(input);
+        let map = check.stock.as_ref()?.map()?;
+        if !check.rotary || map.kind != MapKind::Cylindrical {
+            return None;
+        }
+        // The type itself stops at a face that cannot be seen.
+        let model = Model::new(check.geometry, &check.parts, true).ok()?;
+        Some(Ground { check, model, map })
+    }
+
+    /// The heights over it, with nothing cut yet.
+    pub fn over(&self) -> Option<Over<'_>> {
+        let b = Bridges::new(
+            &self.check,
+            &self.check.parts,
+            self.model.as_ref(),
+            Some((self.map.clone(), None)),
+            0.0,
+        );
+        b.usable().then_some(Over(b))
+    }
+}
+
+/// How low the tool may be between two cuts of a rotary type: the bounds of
+/// [`Bridges`], with the cutter at its full width, over the stock that the
+/// cuts so far have left.
+pub(crate) struct Over<'w>(Bridges<'w>);
+
+impl std::fmt::Debug for Over<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Over").finish_non_exhaustive()
+    }
+}
+
+impl Over<'_> {
+    /// Takes the cutting moves of `passes` out of the stock.
+    pub fn carve(&mut self, passes: &[Pass]) {
+        self.0.carve(passes);
+    }
+
+    /// The lowest radius of the tip at which no part of the tool, the cutter
+    /// among them, meets the model or the stock on the move from `a` to `b`,
+    /// at any A between (−∞ when nothing is near). A tip at this radius may
+    /// touch. The stock counts at every X and A of the move together, so
+    /// the axes need not go evenly; when A turns by a half turn or more it
+    /// counts at every angle, as does the model, since some controllers go
+    /// the other way round ([`short_turn`]).
+    pub fn need(&self, a: &AxisPos, b: &AxisPos) -> f64 {
+        let stock = self.0.stock_need(a, b);
+        // The model at its farthest from the axis there, at any A, is quick
+        // to see, and mostly lower than what is left round it.
+        let far = match self.0.model {
+            None => return stock,
+            Some(Model::Flat(_)) => f64::INFINITY,
+            Some(Model::Rotary(r)) => {
+                let (lo, hi) = (a.xyz.x().min(b.xyz.x()), a.xyz.x().max(b.xyz.x()));
+                (self.0.parts.iter())
+                    .map(|p| r.radii().reach_near(lo - p.radius, hi + p.radius) - p.bottom)
+                    .fold(f64::NEG_INFINITY, f64::max)
+            }
+        };
+        if far <= stock {
+            return stock;
+        }
+        stock.max(self.0.model_need(a, b))
     }
 }
 
@@ -1773,7 +1899,8 @@ struct Builder<'w> {
     cur: Option<AxisPos>,
     detached: bool,
     top: f64,
-    /// The tool rapids down to here before it plunges (at most `top`).
+    /// The tool rapids down to here before it plunges, or to above the
+    /// material at the place if that is lower, and never from above `top`.
     floor: f64,
     tol: f32,
     /// The bridge heights; `None` crosses every gap at the top.
@@ -1792,7 +1919,7 @@ impl<'w> Builder<'w> {
             cur: None,
             detached: false,
             top,
-            floor: floor.min(top),
+            floor,
             tol: 0.01,
             bridges,
             carved: 0,
@@ -1864,7 +1991,14 @@ impl<'w> Builder<'w> {
                 let (h, entry) = br.next(&c, &to, self.floor);
                 (h.min(self.top), entry)
             }
-            _ => (self.top, self.floor),
+            // A rotary type has no floor of its own. Where the stock is not
+            // known the tool plunges all the way.
+            (None, Some(br))
+                if br.usable() && br.stock.is_some() && self.floor == f64::INFINITY =>
+            {
+                (self.top, br.landing(&to, br.model_at(&to), self.floor))
+            }
+            _ => (self.top, self.floor.min(self.top)),
         };
         self.kind = PassKind::Link;
         self.comp = None;

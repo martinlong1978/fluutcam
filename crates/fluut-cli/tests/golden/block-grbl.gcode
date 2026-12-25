@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.3)
+(FluutCAM 0.2.0-beta.4)
 (Project: Block)
 (Post: fluut/grbl)
 (Layers: fluut/gcode@1.12, fluut/grbl@1.9)

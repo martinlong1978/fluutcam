@@ -5,7 +5,7 @@
 
 use crate::solid::{Body, Fix};
 use crate::support::parts::Rng;
-use crate::support::step::{Profile, Writer};
+use crate::support::step::{Kind, Profile, Writer};
 use fluut_core::{PostOptions, Session, SimSettings, Targets};
 use fluut_model::library::DefKind;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1084,7 +1084,7 @@ fn shaft(rng: &mut Rng, case: u64, free: bool) -> Job {
         let _ = write!(
             groups,
             "[passes]\n{p}[linking]\nretract = \"{}\"\nsafety_distance = {}\n",
-            rng.of(&["full", "minimum"]),
+            rng.of(&["full", "minimum", "minimum", "stay_down"]),
             rng.of(&["1", "0.2", "3"])
         );
         let what = format!("{kind} {t:?} {}", groups.replace('\n', "; "));
@@ -1235,5 +1235,115 @@ pub fn crank(
                 aside: false,
             },
         ],
+    }
+}
+
+/// The parts of #217 as [`links`] takes them: round, with two flats, square,
+/// and with an arm to one side. Each length is within the one before it.
+pub fn lengths(name: &str) -> Vec<(Profile, f64, f64)> {
+    let square = |h: f64| Profile::rect(-h, -h, h, h);
+    match name {
+        "round" => vec![
+            (Profile::circle(0.0, 0.0, 12.0), 12.0, 18.0),
+            (Profile::circle(0.0, 0.0, 8.0), 8.0, 20.0),
+        ],
+        // Ø24 cut off at ±6: the corners at 10.392 are on the circle.
+        "flats" => {
+            let y = (144.0_f64 - 36.0).sqrt();
+            let arc = Kind::Arc {
+                centre: [0.0, 0.0],
+                ccw: true,
+            };
+            let flat = Profile {
+                pts: vec![[6.0, -y], [6.0, y], [-6.0, y], [-6.0, -y]],
+                kinds: vec![Kind::Line, arc, Kind::Line, arc],
+            };
+            vec![(flat, 12.0, 24.0), (square(4.0), 4.0, 8.0)]
+        }
+        "square" => vec![(square(8.0), 8.0, 30.0)],
+        "arm" => vec![
+            (Profile::rect(-4.0, -4.0, 18.0, 4.0), 18.0, 8.0),
+            (square(3.9), 3.9, 14.0),
+        ],
+        _ => unreachable!(),
+    }
+}
+
+/// A rough of a part made of `lengths` in a cylinder 2 mm larger, with a
+/// 6 mm tool that stands out of its holder by `length`, and with a chuck at
+/// the start of the stock that is `chuck` mm in diameter.
+pub fn links(
+    lengths: &[(Profile, f64, f64)],
+    groups: &str,
+    length: f64,
+    chuck: Option<f64>,
+    case: u64,
+) -> Job {
+    let mut w = Writer::new([0.0; 3]);
+    let (mut points, mut z, mut far) = (Vec::new(), 0.0, 0.0f64);
+    let mut last: Option<&Profile> = None;
+    for (p, size, len) in lengths {
+        far = (p.pts.iter())
+            .map(|q| libm::hypot(q[0], q[1]))
+            .fold(far, f64::max);
+        // The arcs are left out of the points: the flats are the test.
+        on_shaft(p, *size, z, *len, &mut points);
+        w.walls(p, z, z + len, true);
+        match last {
+            None => w.cap(p, &[], z, false),
+            Some(q) => w.cap(q, std::slice::from_ref(p), z, true),
+        }
+        last = Some(p);
+        z += len;
+    }
+    w.cap(last.unwrap(), &[], z, true);
+    let r = round3(far + 2.0);
+    let (mut fixtures, mut text) = (Vec::new(), String::new());
+    if let Some(d) = chuck {
+        text = format!("{{ kind = \"chuck\", diameter = {d}, length = 20 }}");
+        fixtures.push(Fix {
+            kind: "chuck",
+            body: Body::Round {
+                x: (-20.0, 0.0),
+                r: (0.5 * d, 0.5 * d),
+            },
+        });
+    }
+    let high = r.max(chuck.unwrap_or(0.0) * 0.5) + 8.0;
+    Job {
+        points,
+        case,
+        stock: ([0.0, -r, -r], [z, r, r]),
+        shift: [0.0; 3],
+        part: None,
+        step: w.finish("links"),
+        four: true,
+        tools: vec![Tl {
+            shape: "flat",
+            d: 6.0,
+            corner: 0.0,
+            flute: length,
+            shank: 6.0,
+            length,
+            holder: (24.0, 30.0),
+        }],
+        setups: vec![SetupOf {
+            head: format!(
+                "kind = \"rotary\"\norientation = {{ rotary_axis = \"+Z\", a_zero_toward = \"+X\" }}\n\
+                 stock = {{ kind = \"cylinder\", radius = {r}, length = {z} }}\n\
+                 zero = {{ x = \"stock_left\" }}\n\
+                 clearance = {{ kind = \"cylinder\", radius = {high} }}\n"
+            ),
+            fixtures,
+            fixtures_text: text,
+        }],
+        paths: vec![PathOf {
+            setup: 0,
+            tool: 0,
+            kind: "rotary_rough",
+            groups: groups.into(),
+            what: "rotary_rough".into(),
+            aside: false,
+        }],
     }
 }

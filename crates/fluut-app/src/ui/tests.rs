@@ -18,6 +18,7 @@ mod findings;
 mod fixtures;
 mod guide;
 mod help;
+mod leave_simulate;
 mod library_posts;
 mod library_tools;
 mod linked;
@@ -42,6 +43,7 @@ mod tool_import;
 mod tool_libs;
 mod unsaved;
 mod view_cube;
+mod waiting;
 
 /// The app is built on the first frame, from the harness's context.
 type State = Option<FluutApp>;

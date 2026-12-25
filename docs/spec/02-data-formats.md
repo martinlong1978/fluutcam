@@ -260,7 +260,7 @@ max_rapid = 15000
 [[axis.rotary]]
 name        = "A"                              # A | B | C: its letter in the program (05 §5.6)
 parallel_to = "X"                              # X | Y; rotary and indexed Setups need X
-centre      = [0, 600, -75]
+centre      = { y = 600, z = -75 }             # optional: where the axis stands, as far as known (#215)
 continuous  = true
 direction   = "right_hand"                     # or left_hand: how +A turns the part (03 §3.9.3)
 clamp       = "M10"                            # optional, with unclamp; emitted once the axis has turned (05 §5.6)
@@ -310,6 +310,17 @@ point where a tool of zero length would have its tip, as the soft limits of most
 length compensation moves the tip below the gauge line by the tool's gauge length (§2.4); it does
 not change the limits. Posting compares the program with them (D08 §7, #163): it refuses what no
 place of the work zero can hold, and warns where it depends on that place or on the tool.
+
+`centre` is a point on the axis line. Each coordinate is given by itself, as a table with some of
+`x`, `y` and `z`, or as a list of all three, and one that is not given is **not known** (#215).
+Nothing MAY take a value for it: the checks that need it are not made, and the others stay (03
+§3.9.5, D08 §7). `y` and `z` are measured one by one and serve one check each, so one can be known
+without the other; the coordinate along the axis serves none. No built-in machine gives a position.
+Only those checks read it, and no move and no number of a program depends on it. A machine that
+extends another and has its own `travel` for a direction does not inherit the position in that
+direction, which was measured against the travel of the other machine; it gives its own
+`[[axis.rotary]]` instead. In the Machines window an empty field is "not known", also where the
+machine that is extended has a value.
 
 ## 2.4 Tool library
 

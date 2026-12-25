@@ -179,6 +179,9 @@ pub enum Command {
     /// Draw rotary toolpaths in machine space instead of wrapped round the
     /// part, or back (#44). A view option: it changes no project.
     MachineAxes,
+    /// Show the simulated stock in place of the model's faces, or not
+    /// (#214). A view option of the Simulate stage.
+    ShowStock,
     /// Rename the selected Setup or toolpath (#27).
     Rename,
     MoveUp,
@@ -315,6 +318,7 @@ impl Command {
             Command::RollClockwise,
             Command::RollAnticlockwise,
             Command::MachineAxes,
+            Command::ShowStock,
             Command::Rename,
             Command::MoveUp,
             Command::MoveDown,
@@ -345,7 +349,11 @@ impl Command {
     pub fn is_toggle(self) -> bool {
         matches!(
             self,
-            Command::MachineAxes | Command::Measure | Command::SectionView | Command::Timeline
+            Command::MachineAxes
+                | Command::ShowStock
+                | Command::Measure
+                | Command::SectionView
+                | Command::Timeline
         )
     }
 
@@ -478,6 +486,7 @@ impl Command {
             Command::RollClockwise => "view.roll_cw",
             Command::RollAnticlockwise => "view.roll_ccw",
             Command::MachineAxes => "view.machine_axes",
+            Command::ShowStock => "view.show_stock",
             Command::Rename => "selection.rename",
             Command::MoveUp => "selection.move_up",
             Command::MoveDown => "selection.move_down",
@@ -550,6 +559,7 @@ impl Command {
             Command::RollClockwise => "ribbon-roll-cw",
             Command::RollAnticlockwise => "ribbon-roll-ccw",
             Command::MachineAxes => "ribbon-machine-axes",
+            Command::ShowStock => "ribbon-show-stock",
             Command::Rename => "ribbon-rename",
             Command::MoveUp => "ribbon-move-up",
             Command::MoveDown => "ribbon-move-down",
@@ -642,6 +652,7 @@ impl Command {
             Command::RollClockwise => "roll-cw",
             Command::RollAnticlockwise => "roll-ccw",
             Command::MachineAxes => "machine-axes",
+            Command::ShowStock => "show-stock",
             Command::Rename => "rename",
             Command::MoveUp => "move-up",
             Command::MoveDown => "move-down",
@@ -719,6 +730,7 @@ impl Command {
                 | Command::StepBack
                 | Command::StepForward
                 | Command::MachineAxes
+                | Command::ShowStock
                 | Command::Timeline
                 | Command::ToggleBody
                 | Command::IsolateBody
@@ -849,6 +861,8 @@ pub struct RibbonCx<'a> {
     pub display: &'a Display,
     /// Whether the program timeline shows.
     pub strip: Strip,
+    /// Whether **Show stock** is on.
+    pub show_stock: bool,
     /// The keys of the commands (#112).
     pub keys: &'a Keymap,
 }
@@ -894,6 +908,10 @@ pub struct RibbonVm {
     can_forward: bool,
     /// Rotary toolpaths are drawn in machine space.
     machine_axes: bool,
+    /// **Show stock** is on.
+    show_stock: bool,
+    /// The current Setup has a simulation, so there is stock to show.
+    simulated: bool,
     /// The body the selection stands for: a body, or a face's body.
     pub body: Option<String>,
     /// That body is hidden.
@@ -1020,6 +1038,8 @@ impl RibbonVm {
             can_back: false,
             can_forward: false,
             machine_axes: cx.path_frame == PathFrame::Machine,
+            show_stock: cx.show_stock,
+            simulated: false,
             body: None,
             body_hidden: false,
             any_hidden: false,
@@ -1065,6 +1085,7 @@ impl RibbonVm {
                 vm.based_on.clone_from(&st.based_on);
                 vm.parents = based_on::parents(s, &st.id);
             }
+            vm.simulated = setup.as_deref().is_some_and(|id| s.sims.contains_key(id));
             // Only this stage shows them; the findings text is not free.
             if cx.stage == Stage::Simulate
                 && let Some(v) = setup.as_deref().and_then(|id| s.sims.get(id))
@@ -1163,7 +1184,7 @@ impl RibbonVm {
                 // The timeline scrubs the simulation; the toolpaths' two
                 // drawings only where there are two.
                 let mut show = self.show_group().map_or_else(Vec::new, |(_, c)| c);
-                show.push(C::Timeline);
+                show.extend([C::ShowStock, C::Timeline]);
                 g.push((GroupId::Show, show));
                 g
             }
@@ -1218,6 +1239,8 @@ impl RibbonVm {
     fn checked(&self, c: Command) -> bool {
         match c {
             Command::MachineAxes => self.machine_axes,
+            // Whether the stock is shown: on this stage only (#214).
+            Command::ShowStock => self.stage == Stage::Simulate && self.show_stock,
             Command::Measure => self.measuring,
             Command::SectionView => self.sectioning,
             Command::Timeline => self.strip.full(),
@@ -1275,6 +1298,9 @@ impl RibbonVm {
         if c == Command::MachineAxes {
             tooltip = tr("ribbon-machine-axes-tooltip");
         }
+        if c == Command::ShowStock {
+            tooltip = tr("ribbon-show-stock-tooltip");
+        }
         if c == Command::Timeline {
             tooltip = tr("ribbon-timeline-tooltip");
         }
@@ -1319,6 +1345,7 @@ impl RibbonVm {
             Command::PlayPause | Command::StepBack | Command::StepForward if !self.can_play => {
                 Some("why-no-simulation")
             }
+            Command::ShowStock => Some("why-no-simulation"),
             Command::Rename
             | Command::Duplicate
             | Command::MoveUp
@@ -1377,6 +1404,7 @@ impl RibbonVm {
                 | Command::RollClockwise
                 | Command::RollAnticlockwise
                 | Command::MachineAxes
+                | Command::ShowStock
                 | Command::LibraryMachines
                 | Command::LibraryTools
                 | Command::LibraryPosts
@@ -1632,6 +1660,7 @@ impl RibbonVm {
                 C::RollClockwise,
                 C::RollAnticlockwise,
                 C::MachineAxes,
+                C::ShowStock,
                 C::Measure,
                 C::SectionView,
             ];
@@ -1757,6 +1786,8 @@ impl RibbonVm {
             // Only rotary toolpaths have two drawings; a job does not
             // stop the view either.
             Command::MachineAxes => self.open && self.setup_kind == Some(SetupKind::Rotary),
+            // Nor does it stop looking at the stock of the last simulation.
+            Command::ShowStock => self.open && self.simulated,
             // Looking needs no free worker; saving sends an edit.
             Command::LibraryMachines | Command::LibraryTools | Command::LibraryPosts => self.open,
             // View states: a job does not stop them.
