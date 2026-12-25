@@ -499,7 +499,11 @@ impl<'w> RotOut<'w> {
     /// Moves to the start of a cut at `p` from wherever the tool is: up,
     /// across, down in rapid and then a plunge (D09 §5.6).
     ///
-    /// - **Up** to the retract radius, or with `full` to the clearance.
+    /// - **Up** to the retract radius, or with `full` to the clearance. With
+    ///   `minimum` and `stay_down` only to the safety distance over what the
+    ///   way across is shown to need ([`Over::need`]), if that is lower. With
+    ///   `stay_down` the tool does not lift at all where the way is free at
+    ///   the radius it is at.
     /// - **Down** in rapid to the safety distance over what is left at `p`,
     ///   and never past the feed radius.
     pub fn approach(&mut self, p: RPos) {
@@ -513,15 +517,32 @@ impl<'w> RotOut<'w> {
         let need = |a: &AxisPos| self.over.as_ref().map(|o| o.need(a, &to));
         let left = need(&to);
         if let Some(c) = self.cur {
-            let low = c.xyz.z().max(p.r);
+            let (from, across) = (c.xyz.z(), need(&c));
+            let low = from.max(p.r);
             let high = match l.lift {
                 RetractPolicy::Full => l.clearance,
                 RetractPolicy::Minimum | RetractPolicy::StayDown => l.retract,
             }
             .max(low);
             let here = RPos::of(&c);
-            self.to(RPos { r: high, ..here }, Mv::Retract);
-            self.to(RPos { r: high, ..p }, Mv::Rapid);
+            let straight = c.xyz.x() == p.x && c.a == to.a;
+            match (l.lift, across) {
+                (RetractPolicy::Minimum | RetractPolicy::StayDown, Some(_)) if straight => {}
+                (RetractPolicy::StayDown, Some(n)) if n <= low + f64::from(self.tol) => {
+                    let r = low.max(n);
+                    self.to(RPos { r, ..here }, Mv::Link);
+                    self.to(RPos { r, ..p }, Mv::Link);
+                }
+                (RetractPolicy::Minimum | RetractPolicy::StayDown, Some(n)) => {
+                    let r = (n.max(low) + l.safety).min(high);
+                    self.to(RPos { r, ..here }, Mv::Retract);
+                    self.to(RPos { r, ..p }, Mv::Rapid);
+                }
+                _ => {
+                    self.to(RPos { r: high, ..here }, Mv::Retract);
+                    self.to(RPos { r: high, ..p }, Mv::Rapid);
+                }
+            }
         } else {
             self.to(
                 RPos {

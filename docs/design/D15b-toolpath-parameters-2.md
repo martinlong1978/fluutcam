@@ -1160,6 +1160,12 @@ faces of the Setup's bodies), `check_faces`, `excluded_faces`, `x_start`, `x_end
 `heights.bottom = { ref = "model_bottom" }`, `lead_in.kind = "none"` †. CL radii below `bottom`
 are raised to `bottom`.
 
+**Moves between cuts.** `minimum` lifts `safety_distance` above what the whole way is shown to need,
+at most to `heights.retract`; `stay_down` stays at the radius of the cut where the way is shown to be
+free there, else as `minimum`; `full` lifts to `heights.clearance`. In all three the rapid down ends
+`safety_distance` above what is left at the next cut, or at `heights.feed` where that is lower (D09
+§5.6, #217). `rotary_spiral` has one approach and no such moves.
+
 **Feed** in rotary moves is resolved by the post's `feed.rotary_method` from the CL radius on
 each RotarySegment [S 04 §4.7.5]; the feeds in `tool_params` are surface feeds.
 

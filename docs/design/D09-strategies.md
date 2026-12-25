@@ -656,8 +656,11 @@ cutter has its full width, not 0.02 mm less.
 
 Then, with `s` = `safety_distance`:
 
-the rapid down goes to `need(b, b) + s`. The way across stays at the retract radius, or with `full`
-at the clearance radius.
+| | across | rapid down to |
+|---|---|---|
+| `full` | the clearance radius | `need(b, b) + s` |
+| `minimum` | `need(a, b) + s`, at most the retract radius | the same |
+| `stay_down` | the radius of the cut, at the transition feed, where `need(a, b)` is not above it; else as `minimum` | the same |
 
 Never below either end, and the rapid down stops at the feed radius where that is lower. When the
 stock is not known, or a part of the tool has no bound, the tool goes to the retract radius and

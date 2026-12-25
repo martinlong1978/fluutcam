@@ -7,13 +7,13 @@
 
 mod support;
 
-use fluut_cam::stock::LayeredStock;
+use fluut_cam::stock::{LayeredStock, Profile};
 use fluut_cam::{Generated, RotaryAxisInfo, RotaryInfo, StrategyInput, calculate};
-use fluut_geom::Affine;
+use fluut_geom::{Affine, Point3};
 use fluut_model::project::SetupKind;
 use fluut_model::resolve::HeightEnv;
 use fluut_model::tools::{Tool, ToolLibrary};
-use fluut_path::{FeedRef, Motion, Pass, PassKind, Segment, ToolpathResult};
+use fluut_path::{AxisPos, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment, ToolpathResult};
 use rayon::prelude::*;
 use std::f64::consts::TAU;
 use support::audit::{Around, Shape};
@@ -399,8 +399,7 @@ fn the_same_cuts_with_shorter_ways_between_them() {
             let (rapid, turns) = MOST[i];
             // Nothing gets worse where the old way was short already.
             let short = b.turns[i] == 0.0;
-            // The rapid down is longer, by what the plunge is shorter.
-            let rapid = if short { 1.1 } else { rapid };
+            let rapid = if short { 1.0 } else { rapid };
             assert!(l.rapid <= rapid * b.rapid[i], "{name}: {l:?}");
             assert!(l.turns <= turns * b.turns[i], "{name}: {l:?}");
             // Every cut goes the way it was asked for.
@@ -415,7 +414,7 @@ fn the_same_cuts_with_shorter_ways_between_them() {
 
 /// The most of the rapids and of the turns of [`BEFORE`] that may be left,
 /// by [`DIRECTIONS`].
-const MOST: [(f64, f64); 3] = [(0.75, 0.2), (0.4, 0.25), (0.4, 0.25)];
+const MOST: [(f64, f64); 3] = [(0.5, 0.2), (0.35, 0.25), (0.35, 0.25)];
 
 /// A axes with limits, and one that must go back after a toolpath: A stays
 /// within them, and the cuts are the same.
@@ -522,13 +521,31 @@ fn a_close_holder_stays_clear_on_the_way() {
             job.tool = holder(length);
             let r = job.run();
             let cut = codes(&r).contains(&"cam.collision.trimmed".to_owned());
-            eprintln!("{name}, {length}: trimmed {cut}, {:?}", links(&r));
+            let low = low_links(&r, job.stock_r() + 5.0);
+            eprintln!(
+                "{name}, {length}: trimmed {cut}, {low} low links, {:?}",
+                links(&r)
+            );
+            assert!(low > 0, "{name}, {length}");
             let bad = faults(&job, &r, 1.1);
             bad.into_iter()
                 .map(move |b| format!("{name}, {length}, {dir}: {b}"))
         })
         .collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// How many moves between cuts go across below the radius `r`.
+fn low_links(res: &Generated, r: f64) -> usize {
+    let across = |s: &Segment| {
+        let (Some(a), Some(b)) = (s.start(), s.end()) else {
+            return false;
+        };
+        (a.xyz.x() != b.xyz.x() || a.a != b.a) && a.xyz.z().max(b.xyz.z()) < r - 1e-6
+    };
+    (res.result.passes().iter())
+        .filter(|p| p.kind == PassKind::Link && p.segments.iter().any(across))
+        .count()
 }
 
 /// The tool rapids down to the safety distance above what is left, not to
@@ -559,6 +576,87 @@ fn the_plunge_starts_just_above_what_is_left() {
             assert!(least >= safety - 1e-9, "{policy} {safety}: {least}");
         }
     }
+}
+
+/// `full` goes to the clearance radius between the cuts, as before.
+#[test]
+fn full_lifts_to_the_clearance_radius() {
+    let k = part("square", 2.0);
+    let job = Job::new(&k, "[linking]\nretract = \"full\"\n");
+    let r = job.run();
+    assert_eq!(low_links(&r, job.stock_r() + 8.0), 0);
+    // `minimum` never goes above the retract radius, 5 mm over the stock.
+    let r = Job::new(&k, "").run();
+    let top = (r
+        .result
+        .passes()
+        .iter()
+        .filter(|p| p.kind == PassKind::Link))
+    .skip(1)
+    .flat_map(|p| &p.segments)
+    .map(|s| s.end().unwrap().xyz.z())
+    .fold(0.0, f64::max);
+    assert!(top <= job.stock_r() + 5.0 + 1e-9, "{top}");
+    assert!(low_links(&r, job.stock_r() + 5.0) > 30);
+}
+
+/// A ring round the axis at radius `r` and `x`.
+fn ring(r: f64, x: f64) -> ToolpathResult {
+    let m = MotionInfo::new(Motion::Cut, FeedRef::Cut, 0.01);
+    let at = |a: f64| AxisPos {
+        xyz: Point3::new(x, 0.0, r),
+        a: Some(a),
+        b: None,
+    };
+    let turn = Segment::Rotary {
+        a: at(0.0),
+        b: at(360.0),
+        radius: r,
+        m,
+    };
+    ToolpathResult::new(vec![Pass::new(PassKind::Cut, vec![turn])]).unwrap()
+}
+
+/// `stay_down` stays at the layer over what an earlier toolpath cleared, and
+/// lifts over what it did not.
+#[test]
+fn stay_down_stays_at_the_layer_where_the_way_is_clear() {
+    let k = part("round", 0.5);
+    // Two grooves down to the part, from X 21.3 to 40, with a rib between.
+    let xs = [24.3, 25.5, 26.7, 34.0, 35.5, 37.0, 38.5, 40.0, 41.0];
+    let before = xs.map(|x| ring(8.0, x));
+    let tool = made(FLAT_6);
+    let mut layers = LayeredStock::cylindrical(14.0, -4.0, 44.0);
+    for b in &before {
+        layers.carve(b, &Profile::of(&tool));
+    }
+    let run = |policy: &str| {
+        let mut job = Job::new(
+            &k,
+            &format!(
+                "[geometry]\nrest_from = \"previous\"\nx_start = {{ ref = \"model_left\", offset = 24 }}\n\
+                 [heights]\nbottom = {{ ref = \"model_bottom\", offset = 4 }}\n\
+                 [linking]\nretract = \"{policy}\"\n"
+            ),
+        );
+        job.stock = Some((&layers, &before));
+        let r = job.run();
+        let bad = faults(&job, &r, 0.8);
+        assert!(bad.is_empty(), "{policy}: {}", bad.join("\n"));
+        r
+    };
+    let stays = |r: &Generated| {
+        (r.result.passes().iter())
+            .filter(|p| p.kind == PassKind::Link)
+            .filter(|p| p.segments.iter().any(|s| is(s, Motion::Link)))
+            .count()
+    };
+    let (down, least) = (run("stay_down"), run("minimum"));
+    eprintln!("{:?} {:?} {:?}", stays(&down), links(&down), links(&least));
+    assert_eq!(digest(&cuts(&down)), digest(&cuts(&least)));
+    assert_eq!(stays(&least), 0);
+    assert!(stays(&down) > 0);
+    assert!(links(&down).rapid < links(&least).rapid);
 }
 
 /// The finishing types take the same moves between their cuts: along X with a

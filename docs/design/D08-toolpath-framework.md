@@ -592,7 +592,7 @@ the region and the case without stock are unchanged. The formula is shared with 
 and the safe regions its stay-down links use are kept inside the tool-centre region; the shrunk
 cleared region alone can reach across an island.
 
-**Rotary links over what is left (#217).** The rotary types take their rapids down
+**Rotary links over what is left (#217).** The rotary types take their lifts and their rapids down
 from the bounds of the collision bridges (§4), with the cutter at its full width: D09 §5.6.
 
 ### 8.3 Leads and ramps

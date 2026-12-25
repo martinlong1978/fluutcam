@@ -522,3 +522,60 @@ fn a_holder_does_not_run_into_an_arm_between_two_places() {
     }
     assert!(worst.is_empty(), "{worst:?}");
 }
+
+/// The rough of the parts of #217, as posted and as Simulate sees it: with a
+/// tool that is long enough, with a holder that is close to the stock, and
+/// beside a chuck that is higher than the stock. Nothing is met between the
+/// cuts, though the tool does not lift to the retract radius for each.
+#[test]
+fn a_rough_goes_low_between_its_cuts_and_meets_nothing() {
+    let all = [
+        ("round", "zigzag", 40.0, None),
+        ("flats", "climb", 11.0, Some(40.0)),
+        ("square", "zigzag", 7.0, Some(50.0)),
+        ("arm", "climb", 40.0, None),
+        ("flats", "zigzag", 40.0, None),
+        ("square", "conventional", 40.0, Some(29.0)),
+        ("arm", "zigzag", 17.0, Some(60.0)),
+    ];
+    // The last ones with `AUDIT_CASES` only.
+    let all = &all[..if var("AUDIT_CASES").is_some() { 7 } else { 4 }];
+    let bad: Vec<String> = (all.par_iter().enumerate())
+        .flat_map_iter(|(i, &(name, dir, length, chuck))| {
+            // The cuts themselves keep off the chuck.
+            let from = match chuck {
+                None => 0.0,
+                Some(_) if length > 20.0 => 3.5,
+                Some(_) => 12.5,
+            };
+            let groups = format!(
+                "\n[geometry]\nx_start = {{ ref = \"model_left\", offset = {from} }}\n\
+                 [heights]\nbottom = {{ ref = \"model_bottom\", offset = 4 }}\n\
+                 [passes]\ndirection = \"{dir}\"\nradial_step_down = 2\nstepover_x = 2.4\n"
+            );
+            let job = || project::links(&project::lengths(name), &groups, length, chuck, i as u64);
+            let what = format!("{name} {dir} {length} {chuck:?}");
+            let (mut bad, _) = faults(job(), "links", |j, m, t, f| {
+                against_fixtures(j, m, t, f);
+                against_turned_work(j, m, t, f);
+                let low = m.iter().filter(|m| {
+                    m.kind == Kind::Rapid
+                        && (m.a[0] != m.b[0] || m.a[3] != m.b[3])
+                        && m.a[2].max(m.b[2]) < j.stock.1[2] + 5.0 - 1e-6
+                });
+                let low = low.count();
+                eprintln!("{what}: {low} low rapids");
+                assert!(low > 0, "{what}");
+            });
+            let found = job().findings("links-sim");
+            eprintln!("{what}: {found:?}");
+            bad.extend(
+                (found.into_iter())
+                    .filter(|t| !t.starts_with("sim.flute"))
+                    .map(|t| (0.0, t)),
+            );
+            bad.into_iter().map(move |b| format!("{what}: {}", b.1))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
