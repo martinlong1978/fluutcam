@@ -97,6 +97,7 @@ impl Job<'_> {
                 model_x: self.x,
                 machine_axis: Some(RotaryAxisInfo {
                     continuous: true,
+                    unwind: false,
                     reversed: false,
                     limits_deg: None,
                 }),
@@ -162,8 +163,11 @@ fn settings(rng: &mut Rng, kind: &str, d: f64, corner: f64) -> (String, f64, f64
     };
     let text = format!(
         "[passes]\nmachining_tolerance = {tol}\nstock_to_leave = {leave}\n{own}\
-         [linking]\nretract = \"{}\"\n{ramp}",
-        rng.of(&["full", "minimum"])
+         [linking]\nretract = \"{}\"\nsafety_distance = {}\n{ramp}",
+        rng.of(&["full", "minimum", "minimum", "stay_down"]),
+        // Not 0: the stock here is taken away at places some way apart,
+        // which leaves up to 0.1 mm more than there is.
+        rng.of(&["0.2", "0.5", "1"])
     );
     (text, leave, tol)
 }
@@ -250,12 +254,12 @@ fn rotary_rough_on_bars() {
 
 #[test]
 fn rotary_along_x_on_bars() {
-    run_all("rotary_along_x", 2, None);
+    run_all("rotary_along_x", 2, Some(0.9));
 }
 
 #[test]
 fn rotary_around_a_on_bars() {
-    run_all("rotary_around_a", 2, None);
+    run_all("rotary_around_a", 2, Some(0.9));
 }
 
 #[test]

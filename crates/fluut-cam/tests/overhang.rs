@@ -448,6 +448,7 @@ fn rotary_roughing_keeps_clear_of_a_radial_lip() {
             model_x: (-14.0, 14.0),
             machine_axis: Some(fluut_cam::RotaryAxisInfo {
                 continuous: true,
+                unwind: false,
                 reversed: false,
                 limits_deg: None,
             }),

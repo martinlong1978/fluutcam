@@ -11,6 +11,7 @@
 
 use crate::between::{Between, Fixed, Place, Reach, Way, lay, thin};
 use crate::blind::QueryError;
+use crate::collision::Ground;
 use crate::cutter::Cutter;
 use crate::drive::faces;
 use crate::geometry::BodyGeom;
@@ -30,12 +31,15 @@ use fluut_model::params::{Sel, ToolpathTypeId};
 use fluut_model::project::SetupKind;
 use fluut_model::resolve::{
     CutDirection, ParallelDirection, PassLayout, RampKind, ResolvedHeights, ResolvedParams,
-    RetractPolicy, RingLink, XEnv, resolve,
+    RingLink, XEnv, resolve,
 };
-use fluut_path::ToolpathResult;
+use fluut_path::{Pass, ToolpathResult};
+use order::{Cut, Made, Rules, order};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
+
+mod order;
 
 /// The shares of the tolerance: how deep a chord may get into the part, how
 /// far it may be off the drop at its middle, and how far the path may be off
@@ -77,7 +81,8 @@ macro_rules! rotary_type {
 
             fn generate(&self, input: &StrategyInput) -> Result<Generated, CamError> {
                 let cx = Cx::new(input)?;
-                let r = $f(&cx);
+                let ground = Ground::new(input);
+                let r = $f(&cx, ground.as_ref()).map(RotOut::finish);
                 cx.done(r)
             }
         }
@@ -103,7 +108,7 @@ struct Cx<'a> {
     diags: std::cell::RefCell<Vec<Diagnostic>>,
 }
 
-type Out = Result<RotOut, Vec<Diagnostic>>;
+type Out<'w> = Result<RotOut<'w>, Vec<Diagnostic>>;
 
 impl<'a> Cx<'a> {
     fn new(input: &'a StrategyInput<'a>) -> Result<Cx<'a>, CamError> {
@@ -281,16 +286,19 @@ impl<'a> Cx<'a> {
             .map_err(|m| vec![Diagnostic::error("cam.rotary.geometry", m)])
     }
 
-    fn out(&self) -> RotOut {
+    /// The passes, with moves between the cuts that go low over `ground`.
+    fn out<'w>(&self, ground: Option<&'w Ground>) -> RotOut<'w> {
         RotOut::new(
             self.tol,
             RLinks {
                 clearance: self.h.clearance,
                 retract: self.h.retract,
                 feed: self.h.feed,
-                full: self.p.linking.retract == RetractPolicy::Full,
+                lift: self.p.linking.retract,
+                safety: self.p.linking.safety_distance.max(0.0),
             },
         )
+        .low_over(ground.and_then(Ground::over))
     }
 
     /// What shows that the tool is free between two places (#185).
@@ -400,7 +408,7 @@ impl<'a> Cx<'a> {
         2.0 * (h * (2.0 * r - h)).max(0.0).sqrt()
     }
 
-    fn done(self, out: Out) -> Result<Generated, CamError> {
+    fn done(self, out: Result<Vec<Pass>, Vec<Diagnostic>>) -> Result<Generated, CamError> {
         let tp = self.input.toolpath;
         let mut diags = self.diags.into_inner();
         let out = match out {
@@ -410,7 +418,7 @@ impl<'a> Cx<'a> {
                 return Err(CamError::Invalid(tag(diags, tp)));
             }
         };
-        let result = ToolpathResult::new(out.finish()).map_err(CamError::Path)?;
+        let result = ToolpathResult::new(out).map_err(CamError::Path)?;
         Ok(Generated {
             result,
             diagnostics: tag(diags, tp),
@@ -439,7 +447,7 @@ fn ring_angles(n: usize, k0: usize, dir: f64, a0: f64) -> Vec<(usize, f64)> {
         .collect()
 }
 
-fn around_a(cx: &Cx) -> Out {
+fn around_a<'w>(cx: &Cx, ground: Option<&'w Ground>) -> Out<'w> {
     let t = cx.p.rotary_around_a().cloned().expect("rotary_around_a");
     let s = match (t.stepover_x, t.scallop_height) {
         (_, Some(h)) => cx.scallop_step(h),
@@ -520,7 +528,7 @@ fn around_a(cx: &Cx) -> Out {
         .collect();
     let refined = cx.refine_spans(&q, &spans, &steps);
     let mut refined = &refined[..];
-    let mut out = cx.out();
+    let mut out = cx.out(ground);
     let (mut a_lo, mut a_hi) = (0.0f64, 0.0f64);
     for (i, ((samples, ring), &x)) in rings.iter().zip(&xs).enumerate() {
         let (part, rest) = refined.split_at(ring.len() - 1);
@@ -551,7 +559,7 @@ fn around_a(cx: &Cx) -> Out {
     Ok(out)
 }
 
-fn along_x(cx: &Cx) -> Out {
+fn along_x<'w>(cx: &Cx, ground: Option<&'w Ground>) -> Out<'w> {
     let t = cx.p.rotary_along_x().cloned().expect("rotary_along_x");
     let r_max = cx.h.top.max(1e-6);
     let preset = cx
@@ -582,7 +590,7 @@ fn along_x(cx: &Cx) -> Out {
     let steps = cx.input.steps(3 * angles.len() as u64);
     let turned = cx.turned(angles.iter().map(|a| a.to_radians()).collect(), &steps)?;
     let q = cx.radial(&turned, &steps)?;
-    let mut out = cx.out();
+    let mut out = cx.out(ground);
     let dx = (0.5 * cx.input.tool.radius()).max(10.0 * cx.tol);
     let between = cx.between(&q, X_LEVELS);
     for (i, &a) in angles.iter().enumerate() {
@@ -625,7 +633,7 @@ fn sample_line(cx: &Cx, by: &Between, q: &Radial, k: usize, a: f64, dx: f64) -> 
     cx.path(places[0], &ways, false)
 }
 
-fn spiral(cx: &Cx) -> Out {
+fn spiral<'w>(cx: &Cx, _: Option<&'w Ground>) -> Out<'w> {
     let t = cx.p.rotary_spiral().cloned().expect("rotary_spiral");
     let adv = match (t.advance, t.scallop_height) {
         (_, Some(h)) => cx.scallop_step(h),
@@ -672,13 +680,13 @@ fn spiral(cx: &Cx) -> Out {
     }
     let spans: Vec<(Place, Place)> = pts.windows(2).map(|w| (w[0], w[1])).collect();
     let pts = cx.path(pts[0], &cx.refine_spans(&q, &spans, &steps), true);
-    let mut out = cx.out();
+    let mut out = cx.out(None);
     out.approach(pts[0]);
     out.cut(&pts);
     Ok(out)
 }
 
-fn rough(cx: &Cx) -> Out {
+fn rough<'w>(cx: &Cx, ground: Option<&'w Ground>) -> Out<'w> {
     let t = cx.p.rotary_rough().cloned().expect("rotary_rough");
     let (Some(step), Some(sx)) = (t.radial_step_down, t.stepover_x) else {
         return Err(Vec::new());
@@ -753,13 +761,25 @@ fn rough(cx: &Cx) -> Out {
     let r_tool = cx.input.tool.radius();
     let w = (r_tool - cx.tol).max(0.0);
     let ramp = cx.p.linking.ramp;
-    let mut out = cx.out();
-    let mut flip = false;
+    let mut out = cx.out(ground);
+    // Zigzag never needs more than a turn to either side. With one sense A
+    // winds up, where the axis lets it (as `rotary_around_a` does).
+    let sense = match t.direction {
+        ParallelDirection::Climb => Some(1.0),
+        ParallelDirection::Conventional => Some(-1.0),
+        ParallelDirection::Zigzag => None,
+    };
+    let axis = cx.info.machine_axis;
+    let allowed = |lo: f64, hi: f64| match axis {
+        Some(a) if !a.continuous && a.limits_deg.is_some() => cx.check_limits(lo, hi).is_ok(),
+        _ => lo >= -360.0 && hi <= 360.0,
+    };
     let mut prev_r = top;
     let mut a_lo = 0.0f64;
     let mut a_hi = 0.0f64;
     for &r in &radii {
         let material = stock.above(r);
+        let mut cuts = Vec::new();
         let mut swept = Vec::new();
         for (xi, &x) in xs.iter().enumerate() {
             steps.check();
@@ -769,53 +789,54 @@ fn rough(cx: &Cx) -> Out {
                 .collect();
             let join: Vec<bool> = turns.iter().map(|t| t[xi] <= r + 1e-9).collect();
             for (k0, len) in runs(&cut, &join) {
-                let dir = match t.direction {
-                    ParallelDirection::Climb => 1.0,
-                    ParallelDirection::Conventional => -1.0,
-                    ParallelDirection::Zigzag => {
-                        flip = !flip;
-                        if flip { 1.0 } else { -1.0 }
-                    }
-                };
-                let a_first = k0 as f64 * step;
+                let from = k0 as f64 * step;
                 let span = if len == n { 360.0 } else { len as f64 * step };
                 if span <= 0.0 {
                     continue;
                 }
-                let (a_s, a_e) = if dir > 0.0 {
-                    (a_first, a_first + span)
-                } else {
-                    (a_first + span, a_first)
-                };
-                let start = RPos::new(x, r, a_s);
-                // A helical ramp descends from the layer above while A turns
-                // (D15b §6.1), when the sweep is long enough for it.
-                let mut cut_from = start;
-                let descent = prev_r - r;
-                if ramp.kind == RampKind::Helix && descent > 1e-9 {
-                    let tan = libm::tan(ramp.angle_deg.to_radians().clamp(1e-3, 1.5));
-                    let turn = (descent / tan / r.max(1e-6)).to_degrees();
-                    if turn < span {
-                        out.approach(RPos { r: prev_r, ..start });
-                        cut_from = RPos::new(x, r, a_s + dir * turn);
-                        out.ramp(cut_from);
-                    } else {
-                        cx.warn(
-                            "cam.linking.ramp_fallback",
-                            "the helix does not fit in a sweep; the tool plunges there",
-                        );
-                        out.approach(start);
-                    }
-                } else {
-                    out.approach(start);
-                }
-                out.cut(&[cut_from, RPos::new(x, r, a_e)]);
-                a_lo = a_lo.min(a_s.min(a_e));
-                a_hi = a_hi.max(a_s.max(a_e));
-                for (lo, hi) in wrap(a_s.to_radians(), a_e.to_radians()) {
+                for (lo, hi) in wrap(from.to_radians(), (from + span).to_radians()) {
                     swept.push(Region2::rect(x - w, lo, x + w, hi));
                 }
+                cuts.push(Cut { xi, from, span });
             }
+        }
+        let rules = Rules {
+            xs: &xs,
+            radius: r,
+            width: 2.0 * r_tool,
+            sense,
+            winds: sense.is_some() && axis.is_some_and(|a| a.continuous && !a.unwind),
+            allowed: &allowed,
+        };
+        let at = out.cur().map_or((cx.x0, 0.0), |c| (c.x, c.a));
+        for Made { cut, a0, a1 } in order(&cuts, &rules, at) {
+            steps.check();
+            let x = xs[cuts[cut].xi];
+            let start = RPos::new(x, r, a0);
+            // A helical ramp descends from the layer above while A turns
+            // (D15b §6.1), when the sweep is long enough for it.
+            let mut cut_from = start;
+            let descent = prev_r - r;
+            if ramp.kind == RampKind::Helix && descent > 1e-9 {
+                let tan = libm::tan(ramp.angle_deg.to_radians().clamp(1e-3, 1.5));
+                let turn = (descent / tan / r.max(1e-6)).to_degrees();
+                if turn < cuts[cut].span {
+                    out.approach(RPos { r: prev_r, ..start });
+                    cut_from = RPos::new(x, r, a0 + (a1 - a0).signum() * turn);
+                    out.ramp(cut_from);
+                } else {
+                    cx.warn(
+                        "cam.linking.ramp_fallback",
+                        "the helix does not fit in a sweep; the tool plunges there",
+                    );
+                    out.approach(start);
+                }
+            } else {
+                out.approach(start);
+            }
+            out.cut(&[cut_from, RPos::new(x, r, a1)]);
+            a_lo = a_lo.min(a0.min(a1));
+            a_hi = a_hi.max(a0.max(a1));
         }
         stock.remove_swept(r, &union_all(swept));
         prev_r = r;

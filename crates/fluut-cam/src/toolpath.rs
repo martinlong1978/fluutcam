@@ -77,6 +77,9 @@ pub struct RotaryInfo {
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub struct RotaryAxisInfo {
     pub continuous: bool,
+    /// The axis goes back after a toolpath that wound it up, though it turns
+    /// without limit (#120): its cable or hose must not stay wound.
+    pub unwind: bool,
     /// A positive A turns the part left-handed, so the program's A values
     /// have the other sign than the toolpath's (#69).
     pub reversed: bool,

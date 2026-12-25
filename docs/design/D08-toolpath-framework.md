@@ -194,8 +194,9 @@ the in-process layers sampled 0.04 mm apart. Rotary: the move turns A, so the mo
 primitive-box radius and the stock map's largest radius near the move's X range count. After the
 move across the tool rapids down to `safety_distance` above the highest model and stock within its
 radius at the re-entry point (but not above the type's highest plunge start, and never below that
-material), then plunges. The model's share is worked out in parallel before
-the builder runs; the stock's in order.
+material), then plunges. The rotary types have no such highest start since #217: they rapid down to
+`safety_distance` above what is left at each place, so the bridges do too, also at the first entry.
+The model's share is worked out in parallel before the builder runs; the stock's in order.
 
 *Rotary bridges over round faces (2026-12-10, #97).* The rotary model's share no longer takes the
 largest primitive-box radius at every A (a round face's box reaches √2 times its radius). The
@@ -597,6 +598,9 @@ the region and the case without stock are unchanged. The formula is shared with 
 **Optimised-load links (2026-11-01).** The straight entry move of an optimised-load pass, its sliver moves
 and the safe regions its stay-down links use are kept inside the tool-centre region; the shrunk
 cleared region alone can reach across an island.
+
+**Rotary links over what is left (#217).** The rotary types take their lifts and their rapids down
+from the bounds of the collision bridges (§4), with the cutter at its full width: D09 §5.6.
 
 ### 8.3 Leads and ramps
 

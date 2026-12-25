@@ -40,8 +40,8 @@ help-heights-top = The top of the material this toolpath cuts. The first cut sta
 help-heights-bottom = The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them.
 
 # Linking group
-help-linking-retract = How the tool moves between passes: `full` always lifts to the retract height, `minimum` lifts only as far as needed, `stay_down` keeps the tool in the material when the straight move is clear.
-help-linking-safety_distance = How far above the highest point on the way the tool lifts when it retracts the minimum amount.
+help-linking-retract = How the tool moves between passes: `full` always lifts to the retract height (in rotary toolpaths to the clearance height), `minimum` lifts only as far as needed, `stay_down` keeps the tool in the material when the straight move is clear.
+help-linking-safety_distance = How far above the highest point on the way the tool lifts when it retracts the minimum amount. In rotary toolpaths it is also how far above the material that is left the rapid down ends and the plunge starts.
 help-linking-transitions = Whether the short moves between passes go straight or are smoothed.
 help-linking-lead_in-kind = How the tool eases into the cut: not at all, along a quarter circle, or along a straight line.
 help-linking-lead_in-radius = Radius of an arc lead-in. Left empty, half the tool diameter.
