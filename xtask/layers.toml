@@ -14,6 +14,7 @@ fluut-model = 4
 fluut-cam = 5
 fluut-sim = 5
 fluut-post = 5
+fluut-art = 6
 fluut-post-import = 6
 fluut-core = 7
 fluut-script = 8
