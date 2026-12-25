@@ -1572,3 +1572,13 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. Move it back to the start, write `homed = true` above the first table of the machine file, open the project again and post.
 - **Expected:** Step 1: the warning "raise the tool well above the part before you start this program". In the program the turn of A comes before the first `M6`. Steps 2 and 3: no such warning.
 - [ ] Pass
+
+### UAT-PST-127 A plunge after a turn the short way does not turn A
+
+- **Preconditions:** A copy of `shaft` in a work folder. Its machine has a `continuous` rotary axis.
+- **Steps:**
+  1. In "Rotary rough" set **Direction** to `climb` and **Retract** (height) to `stock_top` with the offset 2, so that it is the same as the feed height.
+  2. Calculate all, post, and open the program in a text editor.
+  3. In "Rotary rough" look at the lines `G1` with a `Z` that come right after a `G0` with an `A`.
+- **Expected:** Each of these lines has the same `A` as the line before it, or no `A`. No `G1` of the program turns A by 180 degrees or more.
+- [ ] Pass
