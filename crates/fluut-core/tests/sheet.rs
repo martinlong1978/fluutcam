@@ -349,6 +349,19 @@ fn a_smaller_limit_refuses_what_was_calculated_before() {
         (d.code.as_str(), d.is_error()),
         ("cam.sheet.below_limit", true)
     );
+    // A limit that is no number allows nothing.
+    let refused = |rs: &fluut_model::setup::ResolvedSetup| {
+        sheet::check(rs, &kept).is_some_and(|d| d.is_error())
+    };
+    for no in [f64::NAN, f64::INFINITY, -1.0] {
+        let mut bad = rs.clone();
+        bad.cut_through = Num::float(no);
+        assert!(refused(&bad), "cut_through {no}");
+        bad.cut_through = Num::float(0.3);
+        assert!(!refused(&bad));
+        bad.sheet.as_mut().unwrap().thickness = Num::float(no);
+        assert!(refused(&bad), "thickness {no}");
+    }
 }
 
 struct Rng(u64);

@@ -57,7 +57,11 @@ fn size_missing(s: &ResolvedSetup) -> Diagnostic {
 /// Sheet with an error.
 fn placed(s: &ResolvedSetup) -> Option<(SheetSize, SheetAt, SheetZ)> {
     match (s.kind, s.sheet, &s.zero) {
-        (SetupKind::Sheet, Some(size), ZeroSpec::Sheet { at, z }) => Some((size, *at, *z)),
+        (SetupKind::Sheet, Some(size), ZeroSpec::Sheet { at, z }) => {
+            let sizes = [size.width.v, size.length.v, size.thickness.v];
+            let good = sizes.iter().all(|v| v.is_finite() && *v > 0.0);
+            good.then_some((size, *at, *z))
+        }
         _ => None,
     }
 }
@@ -76,9 +80,11 @@ pub(crate) fn zero_on_table(s: &ResolvedSetup) -> Option<[f64; 3]> {
 }
 
 /// The lowest Z in W that a tool may go to on a Sheet, from the Setup alone:
-/// the underside of the sheet less `cut_through`.
+/// the underside of the sheet less `cut_through`. `None` when one of them is
+/// no usable number.
 fn lowest_allowed(s: &ResolvedSetup) -> Option<f64> {
-    Some(underside(s)? - s.cut_through.v)
+    let through = Some(s.cut_through.v).filter(|v| v.is_finite() && *v >= 0.0)?;
+    Some(underside(s)? - through)
 }
 
 /// The Z in W of the underside of the sheet, which lies on the table.
