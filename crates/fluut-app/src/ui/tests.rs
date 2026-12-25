@@ -36,6 +36,7 @@ mod reach;
 mod recovery;
 mod ribbon_layout;
 mod setup_edit;
+mod sheet;
 mod shortcuts;
 mod templates;
 mod timeline;

@@ -206,6 +206,7 @@ sim-legend-gouge = Gouge
 sim-legend-off = No part below
 sim-legend-uncut = Not cut
 sim-summary = Rays { $res } mm · rest on the part { $rest } mm³, up to { $max } mm
+sim-summary-no-part = Rays { $res } mm · no model to compare with
 sim-findings = Findings
 sim-no-findings = No findings.
 sim-finding-gouge = Gouge { $depth } mm: { $name }, segment { $segment }

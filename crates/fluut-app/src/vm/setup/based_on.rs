@@ -14,11 +14,7 @@ use fluut_model::setup::{FieldOrigin, INHERITED_FIELDS, resolve_all, resolve_set
 
 /// The kinds of Setup that the window can make. It cannot make a Sheet yet
 /// (#136).
-pub const MADE_HERE: [SetupKind; 3] = [
-    SetupKind::ThreeAxis,
-    SetupKind::Rotary,
-    SetupKind::Indexed,
-];
+pub const MADE_HERE: [SetupKind; 3] = [SetupKind::ThreeAxis, SetupKind::Rotary, SetupKind::Indexed];
 
 /// Whether what a Setup holds carries over between the two kinds: the
 /// classes are 3-axis, rotary with indexed, and Sheet.
@@ -51,10 +47,7 @@ pub fn parents(s: &Snapshot, setup: &str) -> Vec<(String, String)> {
     s.project.setups[..at]
         .iter()
         .zip(&all)
-        .filter(|(_, r)| {
-            r.as_ref()
-                .is_ok_and(|r| same_class(r.kind, me.kind))
-        })
+        .filter(|(_, r)| r.as_ref().is_ok_and(|r| same_class(r.kind, me.kind)))
         .map(|(p, _)| (p.id.clone(), data(&p.name)))
         .collect()
 }

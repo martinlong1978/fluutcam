@@ -462,8 +462,7 @@ impl InspectorVm {
                 Some((setup, tp)) => {
                     // The Setup's material may be inherited (#113).
                     let resolved = fluut_model::setup::resolve_setup(&s.project, &setup.id).ok();
-                    let on_sheet =
-                        (resolved.as_ref()).is_some_and(|r| r.kind == SetupKind::Sheet);
+                    let on_sheet = (resolved.as_ref()).is_some_and(|r| r.kind == SetupKind::Sheet);
                     let material = resolved.and_then(|r| r.material);
                     let cx = Cx {
                         tp,

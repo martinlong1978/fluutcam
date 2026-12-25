@@ -540,16 +540,19 @@ fn sim(a: &Args) -> ExitCode {
         match s.simulate(&id, &settings, &fluut_core::fluut_sim::Quiet) {
             Ok(r) => {
                 let sim = &r.sim;
-                let rest = sim.rest.unwrap_or_default();
+                // Without a part there is nothing to compare with.
+                let rest = sim.rest.map_or_else(String::new, |r| {
+                    format!(
+                        "; rest {:.1} mm³ on the part (up to {:.3} mm), {:.1} mm³ off it",
+                        r.on_part, r.max, r.off_part
+                    )
+                });
                 outln!(
-                    "{id} \"{name}\": simulated at {} mm in {:.2} s; {} toolpaths, time {}; rest {:.1} mm³ on the part (up to {:.3} mm), {:.1} mm³ off it",
+                    "{id} \"{name}\": simulated at {} mm in {:.2} s; {} toolpaths, time {}{rest}",
                     sim.res,
                     t.elapsed().as_secs_f64(),
                     sim.toolpaths.len(),
                     clock(sim.duration()),
-                    rest.on_part,
-                    rest.max,
-                    rest.off_part,
                 );
                 failed |= print_named(&s, &r.diagnostics);
             }
