@@ -275,7 +275,7 @@ fn rotary_axes_are_checked() {
         f.axes[1].continuous = false;
     });
     e.edit(Field::Axis(1, AxisField::Centre(2)), |f| {
-        f.axes[1].centre[2] = String::new();
+        f.axes[1].centre[2] = "low".into();
     });
     e.edit(Field::Axis(1, AxisField::Clamp), |f| {
         f.axes[1].clamp = "M10\nM0".into()
@@ -1144,4 +1144,110 @@ fn a_machine_whose_parent_changed_is_not_saved() {
     e.edit(Field::Name, |f| f.name = "Late".into());
     assert!(e.save(&old, crate::posts::choices(), &[]).is_err());
     assert_eq!(saved_text(&dir, "child.machine.toml"), child);
+}
+
+// ---- The position of a rotary axis (#215) ----
+
+const Z: Field = Field::Axis(0, AxisField::Centre(2));
+
+fn shop_file(dir: &Path) -> PathBuf {
+    dir.join("machines/router-4x.machine.toml")
+}
+
+/// A new axis, like a built-in machine, does not say where it stands: the
+/// fields are empty, and that is no error.
+#[test]
+fn a_position_that_is_not_known_is_an_empty_field() {
+    let dir = folder("centre-none", &[("router-4x.machine.toml", SHOP)]);
+    let e = editor_for(&dir, "fluut/generic-4axis-router", &project());
+    assert_eq!(e.form.axes[0].centre, [""; 3]);
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
+    assert_eq!(e.form.axes[0].centre, ["0"; 3]);
+    e.add_axis();
+    assert_eq!(e.form.axes[1].centre, [""; 3]);
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    let text = std::fs::read_to_string(shop_file(&dir)).unwrap();
+    assert_eq!(text.matches("centre").count(), 1, "{text}");
+}
+
+/// The fields are those that say something: not the one along the axis.
+#[test]
+fn the_position_has_a_field_for_each_direction_across_the_axis() {
+    let dir = folder("centre-across", &[("router-4x.machine.toml", SHOP)]);
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
+    assert_eq!(e.form.axes[0].across(), [1, 2]);
+    e.edit(Field::Axis(0, AxisField::ParallelTo), |f| {
+        f.axes[0].parallel_to = "Y".into();
+    });
+    assert_eq!(e.form.axes[0].across(), [0, 2]);
+}
+
+/// One value is measured, saved, and cleared again.
+#[test]
+fn a_position_is_given_and_cleared_again() {
+    let dir = folder("centre-clear", &[]);
+    let d = defs(&dir);
+    let all = rows(&d, &project());
+    let made = new_from(row(&all, "fluut/generic-4axis-router"), &all, &dir).unwrap();
+    let id = "user/generic-4axis-router-copy";
+    let saved = |text: &str| {
+        let mut e = editor_for(&dir, id, &project());
+        e.edit(Z, |f| f.axes[0].centre[2] = text.into());
+        e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+        let shown = editor_for(&dir, id, &project()).form.axes[0].centre.clone();
+        (shown, std::fs::read_to_string(&made.file).unwrap())
+    };
+    let (shown, text) = saved("-85.5");
+    assert_eq!(shown, ["", "", "-85.5"]);
+    assert!(text.contains("centre = { z = -85.5 }"), "{text}");
+    let (shown, text) = saved(" ");
+    assert_eq!(shown, [""; 3]);
+    assert!(!text.contains("centre"), "{text}");
+}
+
+/// An empty field does not take the value of the machine that it extends.
+#[test]
+fn a_cleared_position_does_not_come_back_from_the_parent() {
+    let child = "format = \"fluut.machine/1\"\nid = \"shop/child\"\nversion = \"1.0\"\n\
+                 name = \"Child\"\nextends = \"shop/router-4x@1\"\n";
+    let dir = folder(
+        "centre-parent",
+        &[
+            ("router-4x.machine.toml", SHOP),
+            ("child.machine.toml", child),
+        ],
+    );
+    let mut e = editor_for(&dir, "shop/child", &project());
+    assert_eq!(e.form.axes[0].centre, ["0"; 3]);
+    e.edit(Z, |f| f.axes[0].centre[2] = String::new());
+    e.save(&defs(&dir), crate::posts::choices(), &[]).unwrap();
+    let e = editor_for(&dir, "shop/child", &project());
+    assert_eq!(e.form.axes[0].centre, ["0", "0", ""]);
+}
+
+/// A new travel beside an old position is pointed out until the position is
+/// changed or cleared: it can be that of the machine the file was copied
+/// from.
+#[test]
+fn a_new_travel_asks_to_check_the_position() {
+    let dir = folder("centre-check", &[("router-4x.machine.toml", SHOP)]);
+    let mut e = editor_for(&dir, "shop/router-4x", &project());
+    assert!(e.position_to_check(0).is_empty());
+    let travel = |e: &mut MachineEditor, a: usize| {
+        e.edit(Field::Travel(a, 0), |f| {
+            f.travel[a] = ["-100".into(), "0".into()];
+        });
+    };
+    travel(&mut e, 0);
+    assert!(e.position_to_check(0).is_empty(), "X is along the axis");
+    travel(&mut e, 1);
+    travel(&mut e, 2);
+    assert_eq!(e.position_to_check(0), ["Y", "Z"]);
+    e.edit(Z, |f| f.axes[0].centre[2] = "-80".into());
+    assert_eq!(e.position_to_check(0), ["Y"]);
+    e.edit(Field::Axis(0, AxisField::Centre(1)), |f| {
+        f.axes[0].centre[1] = String::new();
+    });
+    assert!(e.position_to_check(0).is_empty());
+    assert!(e.position_to_check(7).is_empty());
 }

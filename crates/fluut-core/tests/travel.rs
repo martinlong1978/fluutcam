@@ -524,3 +524,263 @@ fn an_axis_that_does_not_turn_the_part_does_not_stop_the_turn() {
     let r = flipside_two_axes("turn-refused", 100.0, 150.0);
     assert!(r.posted.is_some(), "{:#?}", r.found);
 }
+
+// ---- The position of the rotary axis is known only when given (#215) ----
+
+/// The codes that say where the rotary axis stands.
+const ABOUT_THE_AXIS: [&str; 3] = [
+    "setup.travel.outside",
+    "setup.travel.stickout",
+    "setup.clearance.index_travel",
+];
+
+/// Setups about the A axis on machine `machine` (the text of its file, whose
+/// id is `shop/m`), with a tool 60 mm long. `project` is `flipside`, which
+/// has indexed Setups, or `shaft`, which has a rotary one.
+fn turned_on(name: &str, project: &str, machine: &str) -> Run {
+    let d = tmp(name);
+    copy_tree(&project_dir(project), &d);
+    std::fs::write(d.join("machines/m.machine.toml"), machine).unwrap();
+    let file = format!("{project}.fluut");
+    let p = std::fs::read_to_string(d.join(&file)).unwrap();
+    assert!(p.contains("shop/router-4x@1"));
+    let p = p.replace("shop/router-4x@1", "shop/m@1");
+    std::fs::write(d.join(&file), p).unwrap();
+    let t = std::fs::read_to_string(d.join("tools/shop.toml"))
+        .unwrap()
+        .replace(
+            "flute_length  = 25",
+            "flute_length  = 25\noverall_length = 60",
+        );
+    std::fs::write(d.join("tools/shop.toml"), t).unwrap();
+    post(&d, &file, "shop/linuxcnc-4x")
+}
+
+/// A machine that extends the built-in router with a rotary axis and gives
+/// `own` TOML.
+fn a_copy(own: &str) -> String {
+    format!(
+        "format = \"fluut.machine/1\"\nid = \"shop/m\"\nversion = \"1.0\"\nname = \"My router\"\n\
+         extends = \"fluut/generic-4axis-router@1\"\n\n{own}\n"
+    )
+}
+
+/// The rotary axis of a machine file, with `centre` (a line, or nothing).
+fn axis_a(centre: &str) -> String {
+    format!(
+        "[[axis.rotary]]\nname = \"A\"\nparallel_to = \"X\"\ncontinuous = true\nmax_rpm = 20\n\
+         {centre}\n"
+    )
+}
+
+fn says_nothing_about_the_axis(r: &Run) {
+    for d in &r.found {
+        assert!(!ABOUT_THE_AXIS.contains(&d.code.as_str()), "{d:#?}");
+        assert!(!d.message.contains("stands at"), "{d:#?}");
+    }
+}
+
+#[test]
+fn a_built_in_machine_says_nothing_about_where_its_axis_stands() {
+    for project in ["flipside", "shaft"] {
+        let r = turned_on(&format!("axis-builtin-{project}"), project, &a_copy(""));
+        assert!(r.posted.is_some(), "{:#?}", r.found);
+        says_nothing_about_the_axis(&r);
+    }
+}
+
+/// The report of the issue: a copy that changes its travel only.
+#[test]
+fn a_copy_with_its_own_travel_is_told_where_the_zero_has_to_be() {
+    let free = turned_on("axis-copy-free", "flipside", &a_copy(""));
+    let (lo, hi) = z_words(free.posted.as_ref().unwrap());
+    let z = (hi - lo) * 1.5;
+    let own = a_copy(&format!("[travel]\ny = [0, 30]\nz = [{}, 0]", -z));
+    let r = turned_on("axis-copy", "flipside", &own);
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+    says_nothing_about_the_axis(&r);
+    let t = r.travel();
+    assert!(
+        t.iter()
+            .all(|d| d.code == "setup.travel.zero" && d.severity == Severity::Warning),
+        "{t:#?}"
+    );
+    let m = &t
+        .iter()
+        .find(|d| d.message.contains("): Z goes from"))
+        .unwrap_or_else(|| panic!("{t:#?}"))
+        .message;
+    for part in [
+        format!("machine Z must read from {:.3} to {:.3}", -z - lo, 0.0 - hi),
+        "`My router`".to_owned(),
+        "the work zero is on the rotary axis".to_owned(),
+        "Centre".to_owned(),
+    ] {
+        assert!(m.contains(&part), "no `{part}` in: {m}");
+    }
+}
+
+/// Y has the same rule as Z, and the span is checked with no position.
+#[test]
+fn without_a_position_y_is_checked_as_in_other_setups() {
+    let y = |to: f64| a_copy(&format!("[travel]\ny = [0, {to}]"));
+    let r = turned_on("axis-y-narrow", "flipside", &y(1.0));
+    assert!(r.posted.is_none());
+    let t = r.travel();
+    assert!(!t.is_empty());
+    let d = t[0];
+    assert_eq!(
+        (d.code.as_str(), d.severity),
+        ("setup.travel.span", Severity::Error)
+    );
+    // `... , 46.000 mm, and the Y travel ...`: both Setups are as wide.
+    let end = d.message.find(" mm, and").unwrap();
+    let width: f64 = d.message[..end]
+        .rsplit(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let r = turned_on("axis-y-most", "flipside", &y(width * 1.05));
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+    says_nothing_about_the_axis(&r);
+    let m = r.one("setup.travel.zero", Severity::Warning);
+    assert!(m.contains("): Y goes from"), "{m}");
+    let r = turned_on("axis-y-wide", "flipside", &y(width * 2.0));
+    assert!(r.travel().is_empty(), "{:#?}", r.travel());
+}
+
+#[test]
+fn without_a_position_the_z_span_still_stops_the_post() {
+    let r = turned_on("axis-z-span", "flipside", &a_copy("[travel]\nz = [-20, 0]"));
+    assert!(r.posted.is_none());
+    says_nothing_about_the_axis(&r);
+    assert!(
+        r.travel()
+            .iter()
+            .any(|d| d.code == "setup.travel.span" && d.severity == Severity::Error),
+        "{:#?}",
+        r.found
+    );
+}
+
+/// One of Y and Z can be measured without the other, and each is used only
+/// where it is known. The message says where the number comes from and why it
+/// matters.
+#[test]
+fn a_measured_position_is_checked_and_names_its_field() {
+    let far = "[travel]\nx = [-1000, 1000]\ny = [0, 400]\nz = [-200, 100]\n\n";
+    // Z alone: the tool may stick out 100 less the height.
+    let only_z = a_copy(&format!("{far}{}", axis_a("centre = { z = 20 }")));
+    let r = turned_on("axis-only-z", "shaft", &only_z);
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+    let t = r.travel();
+    // One for each of the two tools.
+    assert_eq!(t.len(), 2, "{t:#?}");
+    for d in t {
+        assert_eq!(
+            (d.code.as_str(), d.severity),
+            ("setup.travel.stickout", Severity::Warning)
+        );
+        for part in [
+            "the rotary axis stands at machine Z 20.000",
+            "field Centre",
+            "machine `My router`",
+            "it may stick out at most",
+            "the spindle reaches the top of its travel",
+        ] {
+            assert!(d.message.contains(part), "no `{part}` in: {}", d.message);
+        }
+    }
+    // Y alone.
+    let only_y = a_copy(&format!("{far}{}", axis_a("centre = { y = 500 }")));
+    let r = turned_on("axis-only-y", "flipside", &only_y);
+    assert!(r.posted.is_none(), "{:#?}", r.found);
+    let t = r.travel();
+    for d in &t {
+        assert_eq!(
+            (d.code.as_str(), d.severity),
+            ("setup.travel.outside", Severity::Error)
+        );
+        for part in [
+            "stands at machine Y 500.000",
+            "field Centre",
+            "machine `My router`",
+            "the spindle would reach the end of its travel",
+        ] {
+            assert!(d.message.contains(part), "no `{part}` in: {}", d.message);
+        }
+    }
+    assert!(!t.is_empty());
+    // The list of X, Y and Z of older files says the same.
+    let list = a_copy(&format!("{far}{}", axis_a("centre = [0, 500, -50]")));
+    let r = turned_on("axis-list", "flipside", &list);
+    assert!(
+        r.travel()
+            .iter()
+            .any(|d| d.message.contains("stands at machine Y 500.000")),
+        "{:#?}",
+        r.found
+    );
+}
+
+/// The check before A turns to the next Setup: an error with a position that
+/// leaves too little room, and no word without one. The turn height is
+/// 41.321 and the tool 60 long.
+#[test]
+fn the_turn_between_setups_is_checked_only_with_a_position() {
+    let on = |centre: &str| {
+        a_copy(&format!(
+            "[travel]\nx = [-1000, 1000]\ny = [-1000, 1000]\nz = [-300, 0]\n\n{}",
+            axis_a(centre)
+        ))
+    };
+    let turn = "setup.clearance.index_travel";
+    let r = turned_on("turn-known", "flipside", &on("centre = { z = -100 }"));
+    assert!(r.posted.is_none());
+    let d = r
+        .found
+        .iter()
+        .find(|d| d.code == turn)
+        .unwrap_or_else(|| panic!("{:#?}", r.found));
+    assert_eq!(d.severity, Severity::Error);
+    for part in [
+        "ends at Z 100.000",
+        "stands at machine Z -100.000",
+        "field Centre",
+        "machine `My router`",
+        "the spindle would reach the top of its travel",
+    ] {
+        assert!(d.message.contains(part), "no `{part}` in: {}", d.message);
+    }
+    let r = turned_on("turn-room", "flipside", &on("centre = { z = -200 }"));
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+    // Unknown, or known in Y only.
+    for (name, centre) in [("turn-unknown", ""), ("turn-y", "centre = { y = 0 }")] {
+        let r = turned_on(name, "flipside", &on(centre));
+        assert!(r.posted.is_some(), "{:#?}", r.found);
+        says_nothing_about_the_axis(&r);
+    }
+}
+
+/// The position is for the checks: no word of a program depends on it.
+#[test]
+fn the_position_of_the_axis_changes_no_word_of_a_program() {
+    for project in ["flipside", "shaft"] {
+        let program = |name: &str, centre: &str| {
+            let travel = "[travel]\nx = [-5000, 5000]\ny = [-5000, 5000]\nz = [-5000, 5000]\n\n";
+            let m = a_copy(&format!("homed = true\n{travel}{}", axis_a(centre)));
+            let r = turned_on(&format!("same-{project}-{name}"), project, &m);
+            r.posted.unwrap_or_else(|| panic!("{:#?}", r.found))
+        };
+        let unknown = program("unknown", "");
+        assert!(unknown.contains('A'));
+        for (name, centre) in [
+            ("zero", "centre = [0, 0, 0]"),
+            ("list", "centre = [12.5, 500, -100]"),
+            ("z", "centre = { z = -321.5 }"),
+        ] {
+            assert_eq!(program(name, centre), unknown, "{project} {name}");
+        }
+    }
+}

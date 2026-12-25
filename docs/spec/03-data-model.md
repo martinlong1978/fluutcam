@@ -422,7 +422,8 @@ the Setup's and the previous Setup's (05 §5.6, D08 §7). The user sets no radiu
 `travel.z` limits the spindle gauge line (02 §2.3), so with the tool in the spindle (the tool
 of the last toolpath before the Setup) the gauge line is at the turn clearance + the tool's
 gauge length; above `travel.z[1] − centre.z` of the rotary axis it is an error,
-`setup.clearance.index_travel`, which gives the tip's Z and the gauge line's. A tool with no
+`setup.clearance.index_travel`, which gives the tip's Z and the gauge line's. Where the machine
+does not give `centre.z` (02 §2.3), nothing is said about the travel here. A tool with no
 `overall_length` has a gauge length of 0, and the user gets the warning `cam.tool.length_missing`
 (once per tool and calculation; also for a holder, which starts at the overall length). In a
 `rotary` Setup A turns on rapids at the clearance cylinder, so a clearance cylinder not larger than

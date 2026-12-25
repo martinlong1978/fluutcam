@@ -231,6 +231,12 @@ fn a_rotary_axis_is_added_with_its_fields() {
     h.get_by_label("Add rotary axis").click();
     h.run_steps(3);
     h.get_by_label("Axis B");
+    // Y and Z of each axis; X is along it (#215).
+    assert_eq!(
+        h.query_all_by_role_and_label(Role::TextInput, "Centre")
+            .count(),
+        4
+    );
     // An axis that turns without limit may ask to be turned back (#120).
     let unwind = |h: &Harness<'static, State>| {
         h.query_all_by_role_and_label(Role::CheckBox, "Unwind after a toolpath")
@@ -270,6 +276,7 @@ fn a_rotary_axis_is_added_with_its_fields() {
     h.get_by_label("Saved machines/router-4x.machine.toml.");
     let text = std::fs::read_to_string(dir.join("machines/router-4x.machine.toml")).unwrap();
     assert_eq!(text.matches("[[axis.rotary]]").count(), 2, "{text}");
+    assert_eq!(text.matches("centre").count(), 1, "{text}");
     assert!(text.contains("limits_deg = [-90, 90]"), "{text}");
     assert!(
         text.starts_with("# A router with a continuous A axis"),
@@ -687,4 +694,29 @@ fn a_machine_that_changed_in_its_file_is_loaded_again_and_not_overwritten() {
     });
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("max_cut = 3000"), "{text}");
+}
+
+/// The note beside a position that was not looked at again after the travel
+/// changed (#215): shown in the window, and gone when the position is
+/// cleared.
+#[test]
+fn a_new_travel_shows_a_note_at_the_position_of_the_axis() {
+    use crate::vm::machines::{AxisField, Field};
+    let (mut h, _) = opened("axis-note");
+    open_window(&mut h);
+    h.get_by_label("Router with rotary axis").click();
+    h.run_steps(3);
+    let notes = |h: &Harness<'static, State>| {
+        h.query_all_by_label_contains("Check that the axis still stands")
+            .count()
+    };
+    assert_eq!(notes(&h), 0);
+    let mut edit = |f: Field, text: &str| {
+        let e = app(&mut h).ui.machines.editor.as_mut().unwrap();
+        e.edit(f, |form| *form.text_mut(f).unwrap() = text.to_owned());
+        h.run_steps(3);
+        notes(&h)
+    };
+    assert_eq!(edit(Field::Travel(2, 0), "-100"), 1);
+    assert_eq!(edit(Field::Axis(0, AxisField::Centre(2)), ""), 0);
 }
