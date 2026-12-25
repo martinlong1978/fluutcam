@@ -408,3 +408,102 @@ fn a_spiral_is_refused_until_the_limit_is_lifted() {
         }
     }
 }
+
+/// Cuts from one angle to another, each with a rapid turn to its start at
+/// clearance and then the plunge at once, with no rapid down between.
+fn turn_and_plunge(cuts: &[(f64, f64)]) -> Arc<ToolpathResult> {
+    let (clear, low) = (40.0, 12.0);
+    let at = |z: f64, a: f64| AxisPos {
+        xyz: Point3::new(10.0, 0.0, z),
+        a: Some(a),
+        b: None,
+    };
+    let m = |motion, feed| MotionInfo::new(motion, feed, 0.01);
+    let rapid = m(Motion::Rapid, FeedRef::Rapid);
+    let mut segs = Vec::new();
+    let mut stands: Option<f64> = None;
+    for &(a0, a1) in cuts {
+        if let Some(a) = stands {
+            segs.push(Segment::Rotary {
+                a: at(clear, a),
+                b: at(clear, a0),
+                radius: clear,
+                m: rapid,
+            });
+        }
+        segs.extend([
+            Segment::Line {
+                a: at(clear, a0),
+                b: at(low, a0),
+                m: m(Motion::Plunge, FeedRef::Plunge),
+            },
+            Segment::Rotary {
+                a: at(low, a0),
+                b: at(low, a1),
+                radius: low,
+                m: m(Motion::Cut, FeedRef::Cut),
+            },
+            Segment::Line {
+                a: at(low, a1),
+                b: at(clear, a1),
+                m: rapid,
+            },
+        ]);
+        stands = Some(a1);
+    }
+    Arc::new(ToolpathResult::new(vec![Pass::new(PassKind::Cut, segs)]).unwrap())
+}
+
+/// The whole turns a rapid leaves out stay left out for the plunge right
+/// after it (#218). It turned the axis back by them at the plunge feed.
+#[test]
+fn a_plunge_after_a_turn_the_short_way_does_not_turn_the_axis() {
+    let cuts = [
+        (0.0, 350.0),
+        (10.0, 100.0),
+        (330.0, 200.0),
+        (6700.0, 6900.0),
+        (30.0, 60.0),
+        (300.0, -30.0),
+    ];
+    for reversed in [false, true] {
+        let out = run(
+            "",
+            |j| {
+                continuous(j);
+                j.machine.rotary.reversed = reversed;
+                j.setups[0].toolpaths.truncate(1);
+                j.setups[0].toolpaths[0].result = turn_and_plunge(&cuts);
+            },
+            false,
+        );
+        let all = words(&out);
+        // The angle at the end of each line, and the turn of each feed move.
+        let mut turned = 0.0;
+        for p in all.windows(2) {
+            let d = p[1].a - p[0].a;
+            assert!(
+                d.abs() <= 180.0,
+                "{reversed}: `{}` after `{}`",
+                p[1].text,
+                p[0].text
+            );
+            if !p[1].rapid {
+                turned += d.abs();
+                assert!(
+                    !p[1].text.contains('Z') || d.abs() < 1e-6,
+                    "{reversed}: `{}` after `{}`",
+                    p[1].text,
+                    p[0].text
+                );
+            }
+        }
+        let meant: f64 = cuts.iter().map(|(a, b)| (b - a).abs()).sum();
+        assert!(
+            (turned - meant).abs() < 0.01,
+            "{reversed}: the feed moves turn {turned}, not {meant}"
+        );
+        let sign = if reversed { -1.0 } else { 1.0 };
+        assert!(same_on_part(all.last().unwrap().a, sign * -30.0));
+    }
+}

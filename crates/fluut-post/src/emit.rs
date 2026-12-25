@@ -2462,6 +2462,9 @@ impl<'a> Emitter<'a> {
             ));
         }
         let feed = cutting_feed(tp, m);
+        // Where the toolpath has the axis after this move: the moves after it
+        // count from there, and not from the shorter turn.
+        let meant = b.a;
         let (a, b) = match feed {
             None => self.shorter_turn(a, b),
             Some(_) => (*a, *b),
@@ -2472,9 +2475,10 @@ impl<'a> Emitter<'a> {
             for p in &ends {
                 self.motion("rapid", p, None, Vec::new());
             }
-            // The turn the axis took stays for the moves after it.
+            // The turn the axis took stays for the moves after it. A plunge
+            // that follows at once would turn it back while it cuts (#218).
             if let (true, Some(at), Some(to)) =
-                (self.job.machine.rotary.takes_nearest(), self.a_at, b.a)
+                (self.job.machine.rotary.takes_nearest(), self.a_at, meant)
             {
                 self.wind = 360.0 * ((at - self.a_word(to)) / 360.0).round();
             }
