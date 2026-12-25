@@ -41,6 +41,8 @@ pub struct Glyph {
     pub contours: Vec<Vec<Pt>>,
     /// Composite: glyph number, dx, dy.
     pub parts: Vec<(u16, i16, i16)>,
+    /// The `glyf` data as it stands, for what cannot be built otherwise.
+    pub raw: Vec<u8>,
 }
 
 pub fn glyph(ch: char, advance: u16, contours: Vec<Vec<Pt>>) -> Glyph {
@@ -49,6 +51,7 @@ pub fn glyph(ch: char, advance: u16, contours: Vec<Vec<Pt>>) -> Glyph {
         advance,
         contours,
         parts: Vec::new(),
+        raw: Vec::new(),
     }
 }
 
@@ -196,7 +199,9 @@ impl Spec {
         let mut loca = Vec::new();
         for g in &self.glyphs {
             u32s(&mut loca, &[glyf.len() as u32]);
-            if !g.parts.is_empty() {
+            if !g.raw.is_empty() {
+                glyf.extend(&g.raw);
+            } else if !g.parts.is_empty() {
                 u16s(&mut glyf, &[0xFFFF, 0, 0, 1000, 1000]);
                 for (i, &(part, dx, dy)) in g.parts.iter().enumerate() {
                     let more = if i + 1 < g.parts.len() { 0x20 } else { 0 };

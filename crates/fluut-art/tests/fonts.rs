@@ -127,6 +127,7 @@ fn composite_glyphs_that_multiply() {
             advance: 500,
             contours: Vec::new(),
             parts: (0..8).map(|i| (level - 1, i * 20, 0)).collect(),
+            raw: Vec::new(),
         });
     }
     let f = s.font();
@@ -158,4 +159,20 @@ fn outlines_of_an_opentype_font_with_cubics() {
     assert_eq!((outer, holes), (1, 0));
     // 300 units are 30 mm.
     assert!((area - std::f64::consts::PI * 900.0).abs() < 3.0, "{area}");
+}
+
+/// Found by the fuzz target: a glyph without points but with data after the
+/// (empty) list of contours makes the reader index past its end.
+#[test]
+fn a_glyph_without_points_but_with_data() {
+    let mut hollow = glyph('a', 500, Vec::new());
+    // No contours, a box, no instructions, and three bytes more.
+    hollow.raw = vec![0, 0, 0, 0, 0, 0, 0, 100, 0, 100, 0, 0, 1, 2, 3, 0];
+    let mut whole = glyph('b', 500, Vec::new());
+    whole.parts = vec![(1, 0, 0)];
+    let f = Spec::new(vec![hollow, whole]).font();
+    let laid = layout(&f, &set("a", 10.0)).unwrap();
+    assert_eq!(laid.messages[0].code(), "art.font.glyph");
+    let e = layout(&f, &set("b", 10.0)).unwrap_err();
+    assert!(!e.to_string().contains("the reader stopped"), "{e}");
 }

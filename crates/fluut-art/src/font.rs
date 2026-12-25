@@ -335,10 +335,19 @@ fn count_points(
         return Ok(n);
     }
     let (Ok(loca), Ok(glyf)) = (font.loca(None), font.glyf()) else {
-        return Ok(0);
+        // Not a `glyf` font: the outline is there for skrifa to read.
+        return Ok(1);
     };
     let n = match loca.get_glyf(GlyphId::new(glyph), &glyf).map_err(broken)? {
         None => 0,
+        // `read-fonts` 0.41 indexes past the end when such a glyph has data
+        // after its contours (found by the fuzz target), so it is not loaded.
+        Some(Glyph::Simple(s)) if s.num_points() == 0 => {
+            if depth > 0 {
+                return Err(broken("a part of a letter has no points"));
+            }
+            0
+        }
         Some(Glyph::Simple(s)) => s.num_points(),
         Some(Glyph::Composite(c)) => {
             if depth >= 16 {
@@ -407,7 +416,9 @@ impl OutlinePen for Pen {
 
 /// The outline of a glyph in font units.
 pub(crate) fn draw(font: &FontRef<'_>, glyph: u32) -> Result<Vec<Contour>, FontError> {
-    count_points(font, glyph, 0, &mut Default::default())?;
+    if count_points(font, glyph, 0, &mut Default::default())? == 0 {
+        return Ok(Vec::new());
+    }
     let Some(outline) = font.outline_glyphs().get(GlyphId::new(glyph)) else {
         return Ok(Vec::new());
     };

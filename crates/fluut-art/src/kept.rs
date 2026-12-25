@@ -50,7 +50,7 @@ pub struct KeptText {
     /// Height of a capital letter (mm), after fitting.
     pub size: f64,
     pub align: Align,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "glyph", default, skip_serializing_if = "Vec::is_empty")]
     pub glyphs: Vec<KeptGlyph>,
     /// Line by line, each in reading order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

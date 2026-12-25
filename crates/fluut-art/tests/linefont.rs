@@ -162,3 +162,18 @@ fn accents_wider_than_their_letter_stay_clear_of_the_neighbours() {
     let x = |t: &str| ink(&curves(&f, &set(t, 10.0))).2;
     assert_eq!(x("ée"), x("ee"));
 }
+
+#[test]
+fn what_cannot_be_seen_draws_no_box() {
+    let f = Font::builtin_line();
+    let plain = curves(&f, &set("ab", 10.0));
+    let zero_width = layout(&f, &set("a\u{200B}\u{FEFF}b", 10.0)).unwrap();
+    assert!(zero_width.messages.is_empty());
+    assert_eq!(zero_width.kept.curves(&FINE).unwrap().curves, plain);
+    // A wide space that the font lacks is room, not a box.
+    let spaced = layout(&f, &set("a\u{2003}b", 10.0)).unwrap();
+    assert!(spaced.messages.is_empty());
+    let c = spaced.kept.curves(&FINE).unwrap().curves;
+    assert_eq!(c.len(), plain.len());
+    assert!(ink(&c).2 > ink(&plain).2 + 3.0);
+}

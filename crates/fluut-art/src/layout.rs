@@ -457,6 +457,14 @@ fn place(font: &Font, s: &Settings) -> Result<Laid, ArtError> {
             }
             let chars = characters(g.cluster);
             let mut advance = g.advance;
+            // A space or a sign without a picture that the font lacks: no
+            // box, and only a space takes room.
+            if shaper.is_missing(g.glyph) && !chars.chars().any(visible) {
+                if chars.chars().any(char::is_whitespace) {
+                    pen += advance;
+                }
+                continue;
+            }
             let unknown = shaper.is_missing(g.glyph) && chars.chars().any(visible);
             let empty = !inked.contains(&g.cluster) && chars.chars().any(visible);
             if unknown || empty {
