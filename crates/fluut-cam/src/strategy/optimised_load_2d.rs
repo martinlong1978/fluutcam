@@ -273,6 +273,7 @@ impl ToolpathType for OptimisedLoad2d {
         diags.extend(standing.told("optimised_load_2d"));
         let turn = if climb { Turn::Left } else { Turn::Right };
         let mut cuts = Vec::new();
+        let near = input.near();
         let mut prev_end: Option<Point2> = None;
         let mut emit = |[ki, li, ai]: [usize; 3], cuts: &mut Vec<Cut>| {
             let Level { z, from, .. } = lays[ki][li];
@@ -298,7 +299,7 @@ impl ToolpathType for OptimisedLoad2d {
                 if path.closed
                     && let Some(q) = prev_end.or(cuts.last().map(|c| c.path.end()))
                 {
-                    path = path.rotated(path.closest(q).0, 1e-9);
+                    path = path.rotated(near(&path, q).0, 1e-9);
                 }
                 prev_end = Some(path.end());
                 cuts.push(Cut {

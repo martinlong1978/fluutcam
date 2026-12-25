@@ -280,7 +280,7 @@ The browser shows the inlay as a row in both Setups, with its half ("pocket", "p
 - **Notes.** Messages have no level "note", so `cam.sheet.cuts_table` and `sim.part.none` are warnings.
 - **`work_zero` as a height** is refused too, because of decision 9.
 - **Clamps** are measured from the origin of the sheet, for the same reason.
-- **Loops start at the same place for every zero.** `Path2::closest` takes the first of places that are equally near. Before, the last digit decided, and with it the work zero.
+- **Loops start at the same place for every zero.** On a Sheet `StrategyInput::near` takes the first of places that are equally near. In the other kinds the last digit still decides, so their programs stay as they are.
 - **Drawings before #137.** Every DXF and SVG source of the project lies on every Sheet, origin on origin, Z 0 on the top (`sheet::is_drawing`). #137 replaces this one rule.
 - **Left to #137:** `cam.sheet.beyond_edge`, and all placing.
 - **Two Sheets in one program** with one work offset compare their zeros on the table, so a thicker sheet with its zero on the top needs a stop or another offset (`setup.zero.shared_offset`).

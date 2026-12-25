@@ -213,6 +213,7 @@ impl ToolpathType for Pocket2d {
             plans.push(own);
         }
         let mut cuts = Vec::new();
+        let near = input.near();
         let mut prev_end: Option<Point2> = None;
         let mut emit = |[ki, li, ai]: [usize; 3], cuts: &mut Vec<Cut>| {
             let Level { z, from, .. } = lays[ki][li];
@@ -222,7 +223,7 @@ impl ToolpathType for Pocket2d {
                 if path.closed
                     && let Some(q) = prev_end
                 {
-                    path = path.rotated(path.closest(q).0, 1e-9);
+                    path = path.rotated(near(&path, q).0, 1e-9);
                 }
                 prev_end = Some(path.end());
                 cuts.push(Cut {

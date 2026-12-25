@@ -5,6 +5,7 @@
 use crate::blind::BlindFaces;
 use crate::geometry::SetupGeometry;
 use crate::monitor::{Cancelled, Monitor};
+use crate::path2::Path2;
 use crate::region::RegionFailure;
 use crate::stock::{LayeredStock, StockFrame};
 use crate::strategy::{
@@ -57,6 +58,9 @@ pub struct StrategyInput<'a> {
     /// (`None`: it runs to the end, quietly).
     pub monitor: Option<&'a dyn Monitor>,
 }
+
+/// The place on a path nearest to a point ([`StrategyInput::near`]).
+pub(crate) type Near = fn(&Path2, Point2) -> (f64, f64);
 
 /// What rotary types need of a `rotary` Setup (spec 03 §3.9). Heights in
 /// `StrategyInput::env` are radii there (D15b §1.3).
@@ -118,6 +122,17 @@ impl StrategyInput<'_> {
         match self.stock {
             Some(b) if self.on_sheet() => Point2::new(b.min.x(), b.min.y()),
             _ => Point2::new(0.0, 0.0),
+        }
+    }
+
+    /// How a 2D type finds the place on a path that is nearest to a point,
+    /// as a length along the path with the distance: the same place on a
+    /// Sheet for every work zero.
+    pub(crate) fn near(&self) -> Near {
+        if self.on_sheet() {
+            Path2::closest_first
+        } else {
+            Path2::closest
         }
     }
 

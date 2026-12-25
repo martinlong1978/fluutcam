@@ -20,7 +20,7 @@ use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::medial::{Edge, MedialAxis, medial_axis_monitored, overcut};
 use crate::region::{Region2, Seg2};
-use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
+use crate::toolpath::{CamError, Generated, Near, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
@@ -205,7 +205,7 @@ impl ToolpathType for Engrave {
             // Levels stop at the deepest point of the path: deeper levels
             // would repeat the last one.
             let zs = levels(*top, top - deepest, s.step_down, None);
-            plans.push((*top, order(items), zs));
+            plans.push((*top, order(items, input.near()), zs));
         }
         if left_flat {
             diags.push(Diagnostic::warning(
@@ -676,7 +676,7 @@ impl Item {
 
 /// Items in a nearest-next order: open paths may be reversed, rings start
 /// at their point nearest the last end.
-fn order(items: Vec<Item>) -> Vec<Item> {
+fn order(items: Vec<Item>, near: Near) -> Vec<Item> {
     let mut left: Vec<Option<Item>> = items.into_iter().map(Some).collect();
     let mut out = Vec::new();
     let mut here: Option<Point2> = None;
@@ -693,7 +693,7 @@ fn order(items: Vec<Item>) -> Vec<Item> {
                     (h.distance(path.end()), true),
                 ],
                 (Item::Ring(path), Some(h)) => {
-                    vec![(path.at(path.closest(h).0).0.distance(h), false)]
+                    vec![(path.at(near(path, h).0).0.distance(h), false)]
                 }
             };
             for (d, rev) in cands {
@@ -712,7 +712,7 @@ fn order(items: Vec<Item>) -> Vec<Item> {
             it = it.reversed();
         }
         if let (Item::Ring(path), Some(h)) = (&it, here) {
-            it = Item::Ring(path.rotated(path.closest(h).0, 1e-9));
+            it = Item::Ring(path.rotated(near(path, h).0, 1e-9));
         }
         here = Some(match &it {
             Item::Open { path, .. } => path.end(),
