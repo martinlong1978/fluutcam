@@ -74,8 +74,8 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 
 | Setting | File key | Value | Default | What it does |
 |---|---|---|---|---|
-| Retract | `linking.retract` | `full`, `minimum`, `stay_down` | `minimum` | How the tool moves between passes: `full` always lifts to the retract height, `minimum` lifts only as far as needed, `stay_down` keeps the tool in the material when the straight move is clear. |
-| Safety distance | `linking.safety_distance` | mm | 1 | How far above the highest point on the way the tool lifts when it retracts the minimum amount. Allowed: ≥ 0. Depends on: `retract` = `minimum`. |
+| Retract | `linking.retract` | `full`, `minimum`, `stay_down` | `minimum` | How the tool moves between passes: `full` always lifts to the retract height (in rotary toolpaths to the clearance height), `minimum` lifts only as far as needed, `stay_down` keeps the tool in the material when the straight move is clear. |
+| Safety distance | `linking.safety_distance` | mm | 1 | How far above the highest point on the way the tool lifts when it retracts the minimum amount. In rotary toolpaths it is also how far above the material that is left the rapid down ends and the plunge starts. Allowed: ≥ 0. Depends on: `retract` = `minimum`. |
 | Transitions | `linking.transitions` | `direct`, `smooth` | `direct` | Whether the short moves between passes go straight or are smoothed. Depends on: `retract` ≠ `full`. |
 | Lead in | `linking.lead_in` | group of settings (below) |  |  |
 | Kind | `linking.lead_in.kind` | `none`, `arc`, `linear` | `none` | How the tool eases into the cut: not at all, along a quarter circle, or along a straight line. |

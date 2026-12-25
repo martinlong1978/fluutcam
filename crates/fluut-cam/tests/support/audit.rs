@@ -19,7 +19,7 @@
 use fluut_cam::Generated;
 use fluut_geom::Point3;
 use fluut_model::tools::{Tool, ToolShape};
-use fluut_path::{FeedRef, Motion, Segment};
+use fluut_path::{FeedRef, Motion, Pass, PassKind, Segment};
 
 /// The cutting part of a tool, without a top.
 #[derive(Clone, Copy, Debug)]
@@ -630,12 +630,17 @@ pub fn follow_turned(
     mut stock: Option<&mut Around>,
 ) -> Report {
     let mut out = Report::default();
-    for seg in res.result.segments() {
+    let of_pass: fn(&Pass) -> Vec<(PassKind, &Segment)> =
+        |p| (p.segments.iter()).map(|s| (p.kind, s)).collect();
+    for (kind, seg) in res.result.passes().iter().flat_map(of_pass) {
         let Some(info) = seg.motion() else { continue };
         let ends = [seg.start().unwrap(), seg.end().unwrap()];
         let [(p, a), (q, b)] = ends.map(|e| (e.xyz, e.a.unwrap_or(0.0)));
         let turn = (b - a).abs().to_radians() * p.z().max(q.z());
-        let away = matches!(info.motion, Motion::Rapid | Motion::Retract);
+        // A way between cuts at the feed goes over what is left, and the
+        // stock may have been no larger than the part.
+        let away = matches!(info.motion, Motion::Rapid | Motion::Retract)
+            || (kind == PassKind::Link && info.motion == Motion::Link);
         let way = p.distance(q).max(turn);
         // Small tools need small steps to see a sharp edge at its deepest.
         let n = (way / (0.05 * s.r).clamp(0.02, STEP)).ceil().max(1.0) as usize;

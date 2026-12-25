@@ -13,7 +13,7 @@ use fluut_geom::Affine;
 use fluut_model::project::SetupKind;
 use fluut_model::resolve::HeightEnv;
 use fluut_model::tools::{Tool, ToolLibrary};
-use fluut_path::{FeedRef, Motion, PassKind, Segment};
+use fluut_path::{FeedRef, Motion, Pass, PassKind, Segment, ToolpathResult};
 use rayon::prelude::*;
 use std::f64::consts::TAU;
 use support::audit::{Around, Shape};
@@ -76,6 +76,13 @@ fn part(name: &str, dense: f64) -> Known {
                 dense,
             )
         }
+        // A bar that is off the axis to one side, beside an arm that stands
+        // off to the other.
+        "crank" => {
+            let bar = [[-20.0, -7.0], [4.0, -7.0], [4.0, 7.0], [-20.0, 7.0]];
+            let arm = [[-9.0, -7.0], [24.0, -7.0], [24.0, 7.0], [-9.0, 7.0]];
+            shaft_of(&[(&bar, 14.0), (&arm, 5.0)], dense)
+        }
         _ => unreachable!(),
     }
 }
@@ -94,7 +101,8 @@ struct Job<'a> {
     tool: Tool,
     groups: String,
     axis: RotaryAxisInfo,
-    stock: Option<&'a LayeredStock>,
+    /// What earlier toolpaths left, and those toolpaths.
+    stock: Option<(&'a LayeredStock, &'a [ToolpathResult])>,
 }
 
 impl<'a> Job<'a> {
@@ -145,7 +153,7 @@ impl<'a> Job<'a> {
             to_work: Affine::identity(),
             machine: None,
             post: None,
-            in_process: self.stock,
+            in_process: self.stock.map(|s| s.0),
             rotary: Some(RotaryInfo {
                 stock_radius: r,
                 stock_x: self.stock_x(),
@@ -240,10 +248,10 @@ fn links(r: &Generated) -> Links {
 }
 
 /// What the brute force finds along the whole toolpath, by itself: the tool
-/// and its holder are put at places at most 0.15 mm apart on every move, X
-/// and A together, and compared with the points of the part, and in rapids
-/// with the points of the stock `step` mm apart that no move before took
-/// away. The deepest of each kind.
+/// and its holder are put at places at most 0.15 mm apart on every move
+/// between cuts, X and A together, and compared with the points of the part,
+/// and with the points of the stock, `step` mm apart, that no move before
+/// took away. The deepest of each kind.
 fn faults(job: &Job, r: &Generated, step: f64) -> Vec<String> {
     let cutter = Shape::of(&job.tool);
     // The parts that do not cut, as wide flat tools: may never meet anything.
@@ -258,6 +266,21 @@ fn faults(job: &Job, r: &Generated, step: f64) -> Vec<String> {
         .collect();
     let part = Around::new(&job.k.points);
     let mut stock = Around::stock(job.stock_x(), job.stock_r(), step);
+    for seg in job
+        .stock
+        .iter()
+        .flat_map(|s| s.1)
+        .flat_map(|t| t.segments())
+    {
+        let (a, b) = (seg.start().unwrap(), seg.end().unwrap());
+        let (a0, a1) = (a.a.unwrap(), b.a.unwrap());
+        let n = (a1 - a0).abs().ceil() as usize;
+        for i in 0..=n {
+            let t = i as f64 / n as f64;
+            let p = a.xyz.lerp(b.xyz, t);
+            stock.take(&cutter, [p.x(), p.y(), p.z()], a0 + (a1 - a0) * t);
+        }
+    }
     let mut worst: std::collections::BTreeMap<String, (f64, String)> = Default::default();
     let mut met = |what: String, hit: Option<(f64, [f64; 3])>, at: [f64; 4]| {
         let Some((deep, on)) = hit else { return };
@@ -267,7 +290,9 @@ fn faults(job: &Job, r: &Generated, step: f64) -> Vec<String> {
         }
     };
     let allowed = 0.022;
-    for seg in r.result.segments() {
+    let of_pass: fn(&Pass) -> Vec<(PassKind, &Segment)> =
+        |p| (p.segments.iter()).map(|s| (p.kind, s)).collect();
+    for (kind, seg) in r.result.passes().iter().flat_map(of_pass) {
         let (Some(a), Some(b), Some(m)) = (seg.start(), seg.end(), seg.motion()) else {
             continue;
         };
@@ -277,8 +302,10 @@ fn faults(job: &Job, r: &Generated, step: f64) -> Vec<String> {
             .xyz
             .distance(b.xyz)
             .max((a1 - a0).abs().to_radians() * far);
-        let rapid = m.feed == FeedRef::Rapid;
-        let n = (way / if rapid { 0.15 } else { 0.4 }).ceil().max(1.0) as usize;
+        // A step to the next ring at the feed is part of the cutting.
+        let link = kind == PassKind::Link && m.motion == Motion::Link;
+        let rapid = m.feed == FeedRef::Rapid || link;
+        let n = (way / if rapid { 0.15 } else { CUT_STEP }).ceil().max(1.0) as usize;
         for i in 0..=n {
             let t = i as f64 / n as f64;
             let (p, turn) = (a.xyz.lerp(b.xyz, t), a0 + (a1 - a0) * t);
@@ -294,10 +321,11 @@ fn faults(job: &Job, r: &Generated, step: f64) -> Vec<String> {
                 met(format!("holder on the stock, {what}"), hit, at);
             }
             if rapid {
-                // The points are far apart: any touch counts.
+                // The points are far apart: any touch counts, but for what
+                // the steps of the cuts leave at their sides.
                 met(
                     format!("stock, {what}"),
-                    stock.deepest(&cutter, tip, turn, 0.0),
+                    stock.deepest(&cutter, tip, turn, CUT_STEP * CUT_STEP / (8.0 * cutter.r)),
                     at,
                 );
             } else {
@@ -310,6 +338,9 @@ fn faults(job: &Job, r: &Generated, step: f64) -> Vec<String> {
         .map(|(k, v)| format!("{k}: {}", v.1))
         .collect()
 }
+
+/// How far apart [`faults`] looks along a cut, mm.
+const CUT_STEP: f64 = 0.4;
 
 const DIRECTIONS: [&str; 3] = ["zigzag", "climb", "conventional"];
 
@@ -368,7 +399,8 @@ fn the_same_cuts_with_shorter_ways_between_them() {
             let (rapid, turns) = MOST[i];
             // Nothing gets worse where the old way was short already.
             let short = b.turns[i] == 0.0;
-            let rapid = if short { 1.0 } else { rapid };
+            // The rapid down is longer, by what the plunge is shorter.
+            let rapid = if short { 1.1 } else { rapid };
             assert!(l.rapid <= rapid * b.rapid[i], "{name}: {l:?}");
             assert!(l.turns <= turns * b.turns[i], "{name}: {l:?}");
             // Every cut goes the way it was asked for.
@@ -383,7 +415,7 @@ fn the_same_cuts_with_shorter_ways_between_them() {
 
 /// The most of the rapids and of the turns of [`BEFORE`] that may be left,
 /// by [`DIRECTIONS`].
-const MOST: [(f64, f64); 3] = [(0.6, 0.2), (0.4, 0.25), (0.4, 0.25)];
+const MOST: [(f64, f64); 3] = [(0.75, 0.2), (0.4, 0.25), (0.4, 0.25)];
 
 /// A axes with limits, and one that must go back after a toolpath: A stays
 /// within them, and the cuts are the same.
@@ -436,6 +468,13 @@ fn no_move_between_the_cuts_meets_the_part_or_the_stock() {
         "[linking]\nramp = { kind = \"helix\", angle_deg = 10 }\n",
     ));
     of.push(("arm", "conventional", "[linking]\nretract = \"full\"\n"));
+    for (name, dir) in [("flats", "climb"), ("arm", "zigzag")] {
+        of.push((
+            name,
+            dir,
+            "[linking]\nretract = \"stay_down\"\nsafety_distance = 0.1\n",
+        ));
+    }
     let bad: Vec<String> = of
         .par_iter()
         .flat_map_iter(|(name, dir, more)| {
@@ -446,6 +485,150 @@ fn no_move_between_the_cuts_meets_the_part_or_the_stock() {
             eprintln!("{name}, {dir}, {more}: {:?}", t.elapsed());
             bad.into_iter()
                 .map(move |b| format!("{name}, {dir}, {more}: {b}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The same for a holder that is close: just above the stock at the lowest
+/// layer, and lower than that, where the cuts beside what is higher are left out.
+/// Moves go lower than the retract radius there too.
+#[test]
+fn a_close_holder_stays_clear_on_the_way() {
+    let holder = |length: f64| {
+        made(&format!(
+            "shape = \"flat\"\ndiameter = 6\nflute_length = {length}\n\
+             overall_length = {length}\nholder = {{ diameter = 24, length = 30 }}"
+        ))
+    };
+    let all = [
+        ("flats", 10.5, "zigzag"),
+        ("flats", 7.0, "climb"),
+        ("square", 5.5, "climb"),
+        ("square", 4.0, "zigzag"),
+        ("arm", 17.0, "zigzag"),
+        // Beside the arm the holder is 0.25 mm too low at the lowest layer:
+        // the cuts stop where the arm comes by, and leave 2 mm there. The
+        // moves back over it are high enough for the holder.
+        ("arm", 13.0, "climb"),
+        ("arm", 13.0, "conventional"),
+        ("arm", 12.6, "zigzag"),
+    ];
+    let bad: Vec<String> = all
+        .par_iter()
+        .flat_map_iter(|&(name, length, dir)| {
+            let k = part(name, 0.5);
+            let mut job = Job::new(&k, &format!("direction = \"{dir}\"\n"));
+            job.tool = holder(length);
+            let r = job.run();
+            let cut = codes(&r).contains(&"cam.collision.trimmed".to_owned());
+            eprintln!("{name}, {length}: trimmed {cut}, {:?}", links(&r));
+            let bad = faults(&job, &r, 1.1);
+            bad.into_iter()
+                .map(move |b| format!("{name}, {length}, {dir}: {b}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The tool rapids down to the safety distance above what is left, not to
+/// the same radius everywhere: on the round part, where each layer is 2 mm
+/// below the last, no plunge is longer than a layer and the safety distance,
+/// but for those beside a wall that the tool touches: the shoulder at X 18,
+/// and the stock beyond both ends.
+#[test]
+fn the_plunge_starts_just_above_what_is_left() {
+    let k = part("round", 2.0);
+    for policy in ["full", "minimum", "stay_down"] {
+        for safety in [0.5, 2.0] {
+            let more = format!("[linking]\nretract = \"{policy}\"\nsafety_distance = {safety}\n");
+            let job = Job::new(&k, &more);
+            let r = job.run();
+            let plunges: Vec<f64> = (r.result.segments())
+                .filter(|s| is(s, Motion::Plunge))
+                .filter(|s| {
+                    let x = s.end().unwrap().xyz.x();
+                    (0.1..14.9).contains(&x) || (21.2..39.9).contains(&x)
+                })
+                .map(|s| s.start().unwrap().xyz.z() - s.end().unwrap().xyz.z())
+                .collect();
+            assert!(!plunges.is_empty());
+            let most = plunges.iter().copied().fold(0.0, f64::max);
+            let least = plunges.iter().copied().fold(f64::INFINITY, f64::min);
+            assert!(most <= 2.0 + safety + 0.05, "{policy} {safety}: {most}");
+            assert!(least >= safety - 1e-9, "{policy} {safety}: {least}");
+        }
+    }
+}
+
+/// The finishing types take the same moves between their cuts: along X with a
+/// lift at every line, round A with one way down. The spiral has no way
+/// between cuts.
+#[test]
+fn finishing_moves_are_clear_too() {
+    let mut of = Vec::new();
+    for name in ["flats", "square", "arm"] {
+        for policy in ["minimum", "stay_down"] {
+            of.push((name, "rotary_along_x", "stepover_deg = 15", "climb", policy));
+        }
+        of.push((
+            name,
+            "rotary_around_a",
+            "stepover_x = 3",
+            "zigzag",
+            "minimum",
+        ));
+    }
+    let bad: Vec<String> = of
+        .par_iter()
+        .flat_map_iter(|&(name, kind, step, dir, policy)| {
+            let k = part(name, 0.5);
+            let mut job = Job::new(
+                &k,
+                &format!("{step}\ndirection = \"{dir}\"\n[linking]\nretract = \"{policy}\"\n"),
+            );
+            job.kind = kind;
+            let r = job.run();
+            let bad = faults(&job, &r, 1.1);
+            eprintln!("{name}, {kind}, {policy}: {:?}", links(&r));
+            bad.into_iter()
+                .map(move |b| format!("{name}, {kind}, {policy}: {b}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Where the holder does not get past the arm, cuts are left out, and the
+/// moves over them were planned as if they had been made: they have to go
+/// over what is left there. Here that is up to 4 mm, and the holder alone
+/// would let the tool pass 0.5 mm over the layer that was not cut.
+#[test]
+fn a_move_goes_over_the_cuts_that_were_left_out() {
+    let k = part("crank", 0.5);
+    // The holder is a little too low at a layer in one of these.
+    let all = [
+        (12.0, "climb"),
+        (12.3, "climb"),
+        (12.6, "climb"),
+        (12.3, "zigzag"),
+    ];
+    let bad: Vec<String> = all
+        .par_iter()
+        .flat_map_iter(|&(length, dir)| {
+            let groups = format!(
+                "radial_step_down = 4\nstepover_x = 1.5\ndirection = \"{dir}\"\n\
+                 [linking]\nsafety_distance = 0.5\n"
+            );
+            let mut job = Job::new(&k, &groups);
+            job.tool = made(&format!(
+                "shape = \"flat\"\ndiameter = 3\nflute_length = {length}\n\
+                 overall_length = {length}\nholder = {{ diameter = 16, length = 30 }}"
+            ));
+            let r = job.run();
+            assert!(codes(&r).contains(&"cam.collision.trimmed".to_owned()));
+            let bad = faults(&job, &r, 0.7);
+            bad.into_iter()
+                .map(move |b| format!("{length}, {dir}: {b}"))
         })
         .collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));

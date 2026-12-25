@@ -635,6 +635,44 @@ edges holding the part. That little material is left is not proved: a groove nar
 between two places can stay unseen where both places have the same radius and nothing is higher
 around them, or beside the middle of a chord. Both leave material and cut nothing.
 
+### 5.6 Between two cuts (`RotOut::approach`, #217)
+
+`rotary_rough`, `rotary_along_x` and the first approach of `rotary_around_a` move from one cut to
+the next in the same way: up, across (X and A together), down in rapid, and a plunge. The spiral has
+no way between cuts and keeps its approach.
+
+`need(a, b)` is the lowest radius of the tip at which no part of the tool meets anything on the move
+from `a` to `b`. It comes from the bounds of the collision bridges (D08 §4), with one change: the
+cutter has its full width, not 0.02 mm less.
+
+- *The part:* `Radii::need_in_band`, a bound over the whole move and not over samples of it.
+- *The stock:* `TopMap::top_in_band`, over the whole ranges of X and of A of the move, so it holds
+  whatever way the axes take from one end to the other. The map starts as the stock of the Setup,
+  or the in-process stock where the type has it, and each cut that was made is carved out of it
+  before the next move. A cell gets lower only where one place of the tool clears all of it. So the
+  map is never lower than the stock, and what the layer has not cut yet is in it.
+- A move that turns A by a half turn or more counts everything at every angle, since some controls
+  go the other way round.
+
+Then, with `s` = `safety_distance`:
+
+the rapid down goes to `need(b, b) + s`. The way across stays at the retract radius, or with `full`
+at the clearance radius.
+
+Never below either end, and the rapid down stops at the feed radius where that is lower. When the
+stock is not known, or a part of the tool has no bound, the tool goes to the retract radius and
+plunges from the feed radius, as it did before.
+
+The other checks still run on the result. The collision check follows the links as it follows the
+cuts: where the holder or the shank would meet something, the link is left out whole and replaced by
+a bridge. Once a cut is left out, the check also looks at the cutter on the links after it, against
+the stock that the cuts kept so far have left, since `need` took the cut for made; a link that meets
+it is left out in the same way. The fixtures are not in `need`: the pass over the fixtures (D08 §7) lifts every sideways
+move that is not a cut over the fixtures it passes, whatever its radius.
+
+Beside a wall that the tool touches, `need` is the top of the wall. The plunge there is longer than
+it has to be; that is left so.
+
 ## 6. Utility
 
 ### 6.1 `manual_nc`

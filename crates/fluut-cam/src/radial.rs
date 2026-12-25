@@ -11,12 +11,14 @@
 
 use crate::between::{Look, Reach};
 use crate::blind::QueryError;
+use crate::collision::Over;
 use crate::cutter::Cutter;
 use crate::geometry::SetupGeometry;
 use crate::monitor::Steps;
 use crate::moves::Mv;
 use crate::surface::{FaceSets, SurfaceQuery};
 use fluut_geom::{Affine, Point3, Surface, Vec3};
+use fluut_model::resolve::RetractPolicy;
 use fluut_path::{AxisPos, Pass, PassKind, Segment};
 use glam::DMat3;
 use rayon::prelude::*;
@@ -387,6 +389,14 @@ impl RPos {
         RPos { x, r, a }
     }
 
+    fn of(p: &AxisPos) -> RPos {
+        RPos {
+            x: p.xyz.x(),
+            r: p.xyz.z(),
+            a: p.a.unwrap_or(0.0),
+        }
+    }
+
     fn axis(self) -> AxisPos {
         AxisPos {
             xyz: Point3::new(self.x, 0.0, self.r),
@@ -396,33 +406,39 @@ impl RPos {
     }
 }
 
-/// Radii the toolpath moves at between cuts (D15b §1.3: heights are radii).
+/// How the toolpath moves between cuts (D15b §1.3: heights are radii).
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub struct RLinks {
     pub clearance: f64,
     pub retract: f64,
     pub feed: f64,
-    /// Lift to the clearance between cuts (`retract = "full"`).
-    pub full: bool,
+    /// How high the tool lifts between cuts; `full`: to the clearance.
+    pub lift: RetractPolicy,
+    /// The distance that rapids keep over the part and the stock.
+    pub safety: f64,
 }
 
 /// Builds rotary passes: cuts at fixed A as lines, A changes as rotary
 /// segments with their CL radius (spec 04 §4.7.5).
 #[derive(Debug)]
-pub struct RotOut {
+pub struct RotOut<'w> {
     tol: f32,
     links: RLinks,
     passes: Vec<Pass>,
     segs: Vec<Segment>,
     kind: PassKind,
     cur: Option<AxisPos>,
+    /// What the moves between the cuts go over, less the first `carved`
+    /// passes; `None`: they go at the retract radius.
+    over: Option<Over<'w>>,
+    carved: usize,
 }
 
 /// Radii within this are the same (the coaxial fast path, spec 04 §4.7.3).
 const SAME_R: f64 = 1e-7;
 
-impl RotOut {
-    pub fn new(tol: f64, links: RLinks) -> RotOut {
+impl<'w> RotOut<'w> {
+    pub fn new(tol: f64, links: RLinks) -> RotOut<'w> {
         RotOut {
             tol: tol as f32,
             links,
@@ -430,15 +446,20 @@ impl RotOut {
             segs: Vec::new(),
             kind: PassKind::Link,
             cur: None,
+            over: None,
+            carved: 0,
         }
     }
 
+    /// Lets the moves between the cuts go as low as `over` shows them to be
+    /// free (D09 §5.6).
+    pub(crate) fn low_over(mut self, over: Option<Over<'w>>) -> RotOut<'w> {
+        self.over = over;
+        self
+    }
+
     pub fn cur(&self) -> Option<RPos> {
-        self.cur.map(|p| RPos {
-            x: p.xyz.x(),
-            r: p.xyz.z(),
-            a: p.a.unwrap_or(0.0),
-        })
+        self.cur.as_ref().map(RPos::of)
     }
 
     fn pass(&mut self, kind: PassKind) {
@@ -475,47 +496,46 @@ impl RotOut {
         self.cur = Some(b);
     }
 
-    /// Moves to the start of a cut at `p` from wherever the tool is:
-    /// up to the retract radius (or the clearance), across, down to the
-    /// feed radius, then a plunge.
+    /// Moves to the start of a cut at `p` from wherever the tool is: up,
+    /// across, down in rapid and then a plunge (D09 §5.6).
+    ///
+    /// - **Up** to the retract radius, or with `full` to the clearance.
+    /// - **Down** in rapid to the safety distance over what is left at `p`,
+    ///   and never past the feed radius.
     pub fn approach(&mut self, p: RPos) {
         self.pass(PassKind::Link);
         let l = self.links;
-        match self.cur() {
-            None => {
-                self.to(
-                    RPos {
-                        r: l.clearance,
-                        ..p
-                    },
-                    Mv::Rapid,
-                );
-            }
-            Some(c) => {
-                let up = if l.full {
-                    l.clearance
-                } else {
-                    l.retract.max(c.r)
-                };
-                if up > c.r {
-                    self.to(RPos { r: up, ..c }, Mv::Retract);
-                }
-                let across = if l.full {
-                    l.clearance
-                } else {
-                    l.retract.max(p.r)
-                };
-                self.to(
-                    RPos {
-                        x: p.x,
-                        r: across.max(up),
-                        a: p.a,
-                    },
-                    Mv::Rapid,
-                );
-            }
+        let to = p.axis();
+        if let Some(o) = &mut self.over {
+            o.carve(&self.passes[self.carved..]);
+            self.carved = self.passes.len();
         }
-        let feed = l.feed.max(p.r);
+        let need = |a: &AxisPos| self.over.as_ref().map(|o| o.need(a, &to));
+        let left = need(&to);
+        if let Some(c) = self.cur {
+            let low = c.xyz.z().max(p.r);
+            let high = match l.lift {
+                RetractPolicy::Full => l.clearance,
+                RetractPolicy::Minimum | RetractPolicy::StayDown => l.retract,
+            }
+            .max(low);
+            let here = RPos::of(&c);
+            self.to(RPos { r: high, ..here }, Mv::Retract);
+            self.to(RPos { r: high, ..p }, Mv::Rapid);
+        } else {
+            self.to(
+                RPos {
+                    r: l.clearance,
+                    ..p
+                },
+                Mv::Rapid,
+            );
+        }
+        let feed = match left {
+            Some(n) => l.feed.min(n.max(p.r) + l.safety),
+            None => l.feed,
+        }
+        .max(p.r);
         if self.cur().is_some_and(|c| c.r > feed) {
             self.to(RPos { r: feed, ..p }, Mv::Rapid);
         }
