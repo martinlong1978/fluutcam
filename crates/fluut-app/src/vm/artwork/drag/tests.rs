@@ -129,7 +129,7 @@ fn some_drag(rng: &mut Rng, f: &Frame) -> Drag {
 /// millimetre, for any place and any drag.
 #[test]
 fn the_view_shows_during_a_drag_what_the_engine_cuts_after_it() {
-    let mut j = with_curves("drag-exact");
+    let mut j = with_curves("art-drag-exact");
     let mut rng = Rng(138);
     let mut worst: f64 = 0.0;
     let all = ["a1", "a2", "a3", "a4"];
