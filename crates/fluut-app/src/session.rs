@@ -18,6 +18,7 @@ use crate::jobs::{
     CalcTargets, Edit, Event, HistoryStep, JobCx, LockChoice, LockOffer, Outcome, PostRequest,
     Program, Recovery, RecoveryOffer, Request,
 };
+use crate::plane::Plane;
 use crate::posts::LibraryPosts;
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use crate::text::tr;
@@ -1665,6 +1666,7 @@ impl State {
                 .to_owned();
             if self.scenes.get(&s.id).is_none_or(|(h, _)| *h != hash) {
                 let fixtures = rs.as_ref().map(|r| r.fixtures.clone()).unwrap_or_default();
+                let on_sheet = rs.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet);
                 let frame = rs.and_then(|rs| SetupFrame::new(&rs, self.setup_bodies(&rs)));
                 let scene = match frame {
                     Ok(fr) => {
@@ -1673,6 +1675,9 @@ impl State {
                         scene.snap = snap_points_of(&fr);
                         scene.model_axes = Some(model_axes_of(&fr));
                         scene.add_fixtures(&fixtures, &fr.held);
+                        if on_sheet {
+                            scene.plane = Plane::new(&scene);
+                        }
                         scene
                     }
                     Err(d) => {

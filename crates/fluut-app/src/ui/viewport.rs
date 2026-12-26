@@ -8,6 +8,7 @@
 //! frame, with that Setup's toolpaths.
 
 use super::UiState;
+use super::flat::Flat;
 use super::triad::{MODEL_FRAME, Triad, arm_length};
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
@@ -683,6 +684,10 @@ pub fn show(
     }
     // What is under the pointer, while picking; only when it moved.
     let pointer = resp.hover_pos();
+    let flat = vs.camera.flat.then_some(Flat {
+        camera: vs.camera,
+        rect,
+    });
     let mut triad = triad(
         &vs.camera,
         rect,
@@ -901,6 +906,12 @@ pub fn show(
             None => Some(Target::Background),
         };
     }
+    let plane = scene.map(|s| &s.plane);
+    let sheet = plane.and_then(|p| p.sheet);
+    if let Some(f) = &flat {
+        let steps = state.view2d.grid.then(|| f.steps(snap.project.units));
+        f.under(&painter, p, sheet, steps);
+    }
     if let Some(id) = vs.texture {
         painter.image(
             id,
@@ -908,6 +919,10 @@ pub fn show(
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             egui::Color32::WHITE,
         );
+    }
+    if let Some(f) = &flat {
+        let shapes = plane.map_or_else(Vec::new, super::flat::shapes);
+        f.over(&painter, p, sheet, &shapes);
     }
     // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {
@@ -943,6 +958,16 @@ pub fn show(
         vs.handle_marks.clear();
         vs.handle_drag = None;
     }
+    // The rulers are over all of the picture; the words and the controls keep
+    // clear of them.
+    let full = rect;
+    let rect = match &flat {
+        Some(f) => {
+            f.rulers(&painter, p, sheet, snap.project.units, pointer);
+            f.inner()
+        }
+        None => full,
+    };
     // In pick mode: what is being picked, and how to leave.
     if let Some(mode) = &state.pick {
         let (field, banner_id) = match &mode.setup {
@@ -1002,17 +1027,25 @@ pub fn show(
             c(brand::CUTTER_ORANGE),
         );
     }
-    painter.text(
-        rect.left_bottom() + Vec2::new(10.0, -10.0),
-        egui::Align2::LEFT_BOTTOM,
-        tr(match (on_sheet, vs.camera.flat) {
-            (true, true) => "viewport-help-flat",
-            (true, false) => "viewport-help-sheet",
-            (false, _) => "viewport-help",
-        }),
+    let help = tr(match (on_sheet, vs.camera.flat) {
+        (true, true) => "viewport-help-flat",
+        (true, false) => "viewport-help-sheet",
+        (false, _) => "viewport-help",
+    });
+    // It wraps clear of the switches at the right.
+    let room = if on_sheet {
+        super::flat::SWITCH_ROOM
+    } else {
+        0.0
+    };
+    let help = painter.layout(
+        help,
         egui::FontId::proportional(12.0),
         c(p.weak_text),
+        (rect.width() - 20.0 - room).max(120.0),
     );
+    let at = rect.left_bottom() + Vec2::new(10.0, -10.0 - help.size().y);
+    painter.galley(at, help, c(p.weak_text));
     let home = home(scene.map(|s| &**s), vs.camera.flat, size);
     show_cube(ui, jobs, state, vs, rect, home);
     if on_sheet {

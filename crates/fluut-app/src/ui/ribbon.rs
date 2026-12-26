@@ -507,6 +507,9 @@ pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
     if c == Command::FlatView {
         state.view2d.choose(!state.view2d.flat);
     }
+    if c == Command::Grid {
+        state.view2d.grid = !state.view2d.grid;
+    }
 }
 
 /// Switches **Show stock**. The stock shows on the Simulate stage only
@@ -692,7 +695,8 @@ pub(super) fn run(
         | Command::MachineAxes
         | Command::ShowStock
         | Command::Timeline
-        | Command::FlatView => {
+        | Command::FlatView
+        | Command::Grid => {
             run_view(c, vm, state);
         }
         Command::PlaceArtwork => project::ask(jobs, dialogs, DialogKind::PlaceArtwork),

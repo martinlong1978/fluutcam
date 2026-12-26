@@ -276,6 +276,10 @@ pub struct Renderer {
     mesh_pipeline: wgpu::RenderPipeline,
     mesh_pick: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
+    /// Lines over all that is drawn, whatever their depth: the toolpaths of
+    /// the flat view.
+    over_pipeline: wgpu::RenderPipeline,
+    over_pick: wgpu::RenderPipeline,
     line_pick: wgpu::RenderPipeline,
     bg_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
@@ -468,9 +472,27 @@ impl Renderer {
             "fluut lines pick",
             "vs_line",
             "fs_line_pick",
-            Some(line_vb),
+            Some(line_vb.clone()),
             LineList,
             (true, LessEqual),
+            true,
+        );
+        let over_pipeline = pipeline(
+            "fluut lines over",
+            "vs_line",
+            "fs_line",
+            Some(line_vb.clone()),
+            LineList,
+            (false, Always),
+            false,
+        );
+        let over_pick = pipeline(
+            "fluut lines over pick",
+            "vs_line",
+            "fs_line_pick",
+            Some(line_vb.clone()),
+            LineList,
+            (false, Always),
             true,
         );
         let bg_pipeline = pipeline(
@@ -488,6 +510,8 @@ impl Renderer {
             mesh_pipeline,
             mesh_pick,
             line_pipeline,
+            over_pipeline,
+            over_pick,
             line_pick,
             bg_pipeline,
             uniforms,
@@ -859,7 +883,7 @@ impl Renderer {
         queue.write_buffer(&self.draws, 0, &bytes);
     }
 
-    fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, pick: Option<PickMask>) {
+    fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, pick: Option<PickMask>, flat: bool) {
         let mask = pick.unwrap_or(PickMask {
             faces: true,
             edges: true,
@@ -900,6 +924,15 @@ impl Renderer {
                 Some(rs) => rs.iter().for_each(|r| pass.draw(r[0]..r[1], 0..1)),
                 None => pass.draw(0..e.count, 0..1),
             }
+        }
+        // From above, a toolpath in a groove is under the artwork that it cuts.
+        // Simulated stock hides what is in it.
+        if flat && self.stock.is_none() {
+            pass.set_pipeline(if picking {
+                &self.over_pick
+            } else {
+                &self.over_pipeline
+            });
         }
         for (i, tp) in self.toolpaths.iter().enumerate() {
             if let Some(l) = tp.as_ref().filter(|_| mask.toolpaths) {
@@ -991,7 +1024,7 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: Some(&t.resolve_view),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Discard,
                     },
                 })],
@@ -1009,9 +1042,12 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.globals, &[]);
             pass.set_bind_group(1, &self.draw_group, &[0]);
-            pass.set_pipeline(&self.bg_pipeline);
-            pass.draw(0..3, 0..1);
-            self.draw_scene(&mut pass, None);
+            // The flat view stays clear: the sheet is drawn under it.
+            if !f.camera.flat {
+                pass.set_pipeline(&self.bg_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+            self.draw_scene(&mut pass, None, f.camera.flat);
         }
         queue.submit([encoder.finish()]);
     }
@@ -1137,7 +1173,7 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_scissor_rect(x0, y0, w, h);
-            self.draw_scene(&mut pass, Some(mask));
+            self.draw_scene(&mut pass, Some(mask), f.camera.flat);
         }
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {

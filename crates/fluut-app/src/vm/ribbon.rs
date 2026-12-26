@@ -248,6 +248,8 @@ pub enum Command {
     SelectArtwork,
     /// Show the Sheet flat from above, or in 3D (#138).
     FlatView,
+    /// Show the grid of the 2D view (#138).
+    Grid,
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -381,6 +383,7 @@ impl Command {
                 | Command::SectionView
                 | Command::Timeline
                 | Command::FlatView
+                | Command::Grid
         )
     }
 
@@ -432,6 +435,7 @@ impl Command {
             Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView => {
                 &[T::Setup, T::Background]
             }
+            Command::Grid => &[T::Background],
             Command::RemoveToolLibrary | Command::AddToolLibrary | Command::LibraryTools => {
                 &[T::ToolLibrary]
             }
@@ -554,6 +558,7 @@ impl Command {
             Command::MirrorArtwork => "artwork.mirror",
             Command::SelectArtwork => "artwork.select_all",
             Command::FlatView => "view.flat",
+            Command::Grid => "view.grid",
         }
     }
 
@@ -634,6 +639,7 @@ impl Command {
             Command::MirrorArtwork => "ribbon-mirror-artwork",
             Command::SelectArtwork => "ribbon-select-artwork",
             Command::FlatView => "ribbon-flat-view",
+            Command::Grid => "ribbon-grid",
             Command::AddToolpath(_) | Command::AddFixture(_) => unreachable!("returned above"),
         })
     }
@@ -734,6 +740,7 @@ impl Command {
             Command::MirrorArtwork => "mirror",
             Command::SelectArtwork => "select-all",
             Command::FlatView => "view-2d",
+            Command::Grid => "grid",
         }
     }
 
@@ -752,6 +759,7 @@ impl Command {
             Command::MirrorArtwork => vec![Chord::plain("M")],
             Command::SelectArtwork => vec![Chord::ctrl("A")],
             Command::FlatView => vec![Chord::plain("D")],
+            Command::Grid => vec![Chord::plain("G")],
             _ => Vec::new(),
         }
     }
@@ -1375,6 +1383,7 @@ impl RibbonVm {
             Command::SectionView => self.sectioning,
             Command::Timeline => self.strip.full(),
             Command::FlatView => self.is_flat(),
+            Command::Grid => self.is_flat() && self.view2d.grid,
             _ => false,
         }
     }
@@ -1828,6 +1837,7 @@ impl RibbonVm {
         if viewport {
             let mut view = vec![
                 C::FlatView,
+                C::Grid,
                 C::RollClockwise,
                 C::RollAnticlockwise,
                 C::MachineAxes,
@@ -1856,15 +1866,17 @@ impl RibbonVm {
     /// Whether a menu or the inspector lists `c` for the current Setup:
     /// **Machine axes** only for a rotary Setup, whose toolpaths have two
     /// drawings (#44), and **Place artwork** and
-    /// **Select all artwork** and **2D view** only for a Sheet; every other
-    /// command always, greyed out when it cannot run.
+    /// **Select all artwork** and what changes the 2D view only for a Sheet;
+    /// every other command always, greyed out when it cannot run.
     ///
     /// A toolpath type only for the Setups that can hold it, as the
     /// galleries show them.
     pub fn offered(&self, c: Command) -> bool {
         match c {
             Command::MachineAxes => self.setup_kind == Some(SetupKind::Rotary),
-            Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView => self.on_sheet(),
+            Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView | Command::Grid => {
+                self.on_sheet()
+            }
             Command::AddFixture(k) => self.takes(k),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
                 Category::ALL
@@ -1975,7 +1987,8 @@ impl RibbonVm {
             | Command::TurnArtwork
             | Command::MirrorArtwork
             | Command::SelectArtwork
-            | Command::FlatView => self.draw_enabled(c),
+            | Command::FlatView
+            | Command::Grid => self.draw_enabled(c),
         }
     }
 

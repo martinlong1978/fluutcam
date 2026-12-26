@@ -256,7 +256,7 @@ fn a_toolpath_type_a_setup_cannot_hold_is_not_listed() {
         // The Draw tab shows these for every Setup.
         let drawn = matches!(
             c,
-            Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView
+            Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView | Command::Grid
         );
         if !r.offered(c) && !drawn {
             assert!(!listed, "{} for {kind:?}", c.id());

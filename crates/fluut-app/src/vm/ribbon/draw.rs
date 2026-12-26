@@ -7,13 +7,14 @@ use super::{Command, GroupId, RibbonVm, Selection};
 use fluut_model::project::SetupKind;
 
 /// The commands that this stage brings, each once.
-pub(super) const COMMANDS: [Command; 6] = [
+pub(super) const COMMANDS: [Command; 7] = [
     Command::PlaceArtwork,
     Command::CentreArtwork,
     Command::TurnArtwork,
     Command::MirrorArtwork,
     Command::SelectArtwork,
     Command::FlatView,
+    Command::Grid,
 ];
 
 /// The groups of the stage.
@@ -26,7 +27,7 @@ pub(super) fn groups() -> Vec<(GroupId, Vec<Command>)> {
             vec![C::CentreArtwork, C::TurnArtwork, C::MirrorArtwork],
         ),
         (GroupId::Select, vec![C::SelectArtwork]),
-        (GroupId::View, vec![C::FlatView]),
+        (GroupId::View, vec![C::FlatView, C::Grid]),
         (
             GroupId::Selected,
             vec![C::Rename, C::ToggleBody, C::MoveUp, C::MoveDown, C::Delete],
@@ -53,6 +54,7 @@ impl RibbonVm {
             && match c {
                 Command::PlaceArtwork => self.on_sheet() && !self.busy,
                 Command::FlatView => self.on_sheet(),
+                Command::Grid => self.is_flat(),
                 Command::SelectArtwork => self.on_sheet() && !self.shown_artwork.is_empty(),
                 _ => !self.artwork.is_empty(),
             }
@@ -62,9 +64,15 @@ impl RibbonVm {
     /// that is selected; `None` when that is not the reason.
     pub(super) fn why_not_artwork(&self, c: Command) -> Option<&'static str> {
         use Command as C;
-        if matches!(c, C::SelectArtwork | C::PlaceArtwork | C::FlatView) {
+        if matches!(
+            c,
+            C::SelectArtwork | C::PlaceArtwork | C::FlatView | C::Grid
+        ) {
             if !self.on_sheet() {
                 return Some("why-not-a-sheet");
+            }
+            if c == C::Grid {
+                return Some("why-not-flat");
             }
             return (c == C::SelectArtwork).then_some("why-sheet-shows-none");
         }

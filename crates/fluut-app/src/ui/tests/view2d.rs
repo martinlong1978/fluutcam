@@ -188,3 +188,26 @@ fn the_letter_does_nothing_while_something_waits() {
     assert!(camera(&mut h).flat);
     assert!(app(&mut h).ui.pick.is_some());
 }
+
+/// The grid and its key belong to the 2D view.
+#[test]
+fn the_grid_is_a_switch_of_the_flat_view() {
+    let mut h = sheet_with("flat-grid", &[]);
+    h.run_steps(3);
+    assert!(app(&mut h).ui.view2d.grid);
+    h.key_press(egui::Key::G);
+    h.run_steps(3);
+    assert!(!app(&mut h).ui.view2d.grid);
+    h.get_by_role_and_label(Role::CheckBox, "Grid").click();
+    h.run_steps(3);
+    assert!(app(&mut h).ui.view2d.grid);
+    h.key_press(egui::Key::D);
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Grid").is_none());
+    h.key_press(egui::Key::G);
+    h.run_steps(3);
+    assert!(
+        app(&mut h).ui.view2d.grid,
+        "nothing to see, nothing to change"
+    );
+}

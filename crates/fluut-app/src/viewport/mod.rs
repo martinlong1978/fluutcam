@@ -466,4 +466,63 @@ mod tests {
         let flipped = slate(Some([0.0, 0.0, -1.0, -z]));
         assert!(flipped < 300, "{flipped} cap pixels with the top kept");
     }
+
+    /// The flat view stays clear round what it draws, and shows a toolpath
+    /// over the artwork that is above it. Skips without an adapter.
+    #[test]
+    fn the_flat_view_is_clear_and_has_the_toolpaths_on_top() {
+        use crate::scene::{Bounds, Lines, Mesh};
+        let Some((device, queue)) = render::headless() else {
+            eprintln!("no wgpu adapter: the_flat_view_is_clear skipped");
+            return;
+        };
+        let line = |z: f32| vec![[10.0, 24.83, z], [90.0, 24.83, z]];
+        let mut wire = Lines::default();
+        wire.edge(&line(0.0), 1);
+        let path = Lines {
+            points: line(-6.0),
+            tag: vec![1; 2],
+            ..Lines::default()
+        };
+        let sheet = Bounds {
+            min: [0.0, 0.0, -18.0],
+            max: [100.0, 50.0, 0.0],
+        };
+        let (w, h) = (300, 150);
+        let size = glam::Vec2::new(300.0, 150.0);
+        let mut f = FrameState {
+            camera: Camera::fit_flat(Some(&sheet), size, 0.0),
+            dark: true,
+            face: None,
+            toolpath: None,
+            stock_colour: Default::default(),
+            section: None,
+        };
+        let mut r = Renderer::new(&device);
+        r.set_scene(&device, &Mesh::default(), &wire, None);
+        r.set_toolpaths(&device, &[Some(&path)]);
+        r.ensure_size(&device, w, h);
+        let mask = PickMask::SHEET;
+        let hit = |r: &mut Renderer, f: &FrameState| {
+            r.pick_masked(&device, &queue, f, w / 2, h / 2, mask)
+        };
+        r.render(&device, &queue, &f);
+        let all = r.read_pixels(&device, &queue).unwrap();
+        assert_eq!(all[0], [0; 4]);
+        assert!(all.iter().any(|p| p[3] > 250));
+        // Orange, and no amber of the artwork (green 0xB1) on the line.
+        let row = |y: u32| (0..w).map(move |x| (y * w + x) as usize);
+        let greens = (h / 2 - 2..h / 2 + 2)
+            .flat_map(row)
+            .map(|i| all[i][1])
+            .max();
+        assert!(greens.is_some_and(|g| g < 0x80), "{greens:?}");
+        assert_eq!(hit(&mut r, &f), Pick::Toolpath(0));
+        // While the user draws, the artwork under it is what counts.
+        let draw = r.pick_masked(&device, &queue, &f, w / 2, h / 2, PickMask::DRAW);
+        assert_eq!(draw, Pick::Edge(0));
+        // In 3D from the same side the artwork is in front.
+        f.camera = f.camera.from_above();
+        assert_eq!(hit(&mut r, &f), Pick::Edge(0));
+    }
 }

@@ -11,6 +11,7 @@
 //! inside them, keeping the triangles inside the loops. The mesh therefore
 //! meets each edge's polyline exactly; the exact edges are drawn on top.
 
+use crate::plane::Plane;
 use fluut_cam::drive::is_horizontal_plane;
 use fluut_cam::geometry::{BodyGeom, SetupGeometry, edge_id, face_id};
 use fluut_core::fixture::{FixtureShape, Held};
@@ -60,7 +61,7 @@ impl Lines {
     }
 
     /// A pickable edge: the next pick index.
-    fn edge(&mut self, pts: &[[f32; 3]], tag: u32) {
+    pub(crate) fn edge(&mut self, pts: &[[f32; 3]], tag: u32) {
         let start = self.points.len() as u32;
         self.polyline(pts, tag);
         let index = self.ranges.len() as u32;
@@ -186,6 +187,9 @@ pub struct SetupScene {
     /// The points Measure snaps to: the vertices and circle centres of the
     /// exact bodies, and the ends of wire curves.
     pub points: Vec<MeasurePoint>,
+    /// The artwork of a Sheet in its plane, for the 2D view; empty for the
+    /// other Setups.
+    pub plane: Plane,
 }
 
 /// The exact shape of a face, for Measure (#61), in the scene's frame, mm.

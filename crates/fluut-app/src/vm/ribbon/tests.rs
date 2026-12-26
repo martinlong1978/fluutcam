@@ -142,6 +142,7 @@ fn ids_are_pinned_and_unique() {
         (Command::MirrorArtwork, "artwork.mirror"),
         (Command::SelectArtwork, "artwork.select_all"),
         (Command::FlatView, "view.flat"),
+        (Command::Grid, "view.grid"),
     ];
     assert_eq!(
         all.len(),
@@ -239,6 +240,7 @@ fn stages_hold_their_commands() {
             "artwork.mirror",
             "artwork.select_all",
             "view.flat",
+            "view.grid",
             "selection.rename",
             "model.toggle_body",
             "selection.move_up",
@@ -457,7 +459,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
         .flat_map(Command::default_chords)
         .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(all.len(), 13);
+    assert_eq!(all.len(), 14);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);
@@ -811,9 +813,10 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 Command::AddFixture(k) => k.fits(kind),
                 // Only a rotary Setup's toolpaths have two drawings.
                 Command::MachineAxes => kind == SetupKind::Rotary,
-                Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView => {
-                    kind == SetupKind::Sheet
-                }
+                Command::PlaceArtwork
+                | Command::SelectArtwork
+                | Command::FlatView
+                | Command::Grid => kind == SetupKind::Sheet,
                 _ => true,
             };
             assert_eq!(
@@ -1446,8 +1449,9 @@ fn a_job_does_not_stop_the_commands_for_artwork() {
     j.calculate(CalcTargets::All);
     let r = vm_with(&j, Stage::Draw, &artwork(&["a1"]));
     for c in super::draw::COMMANDS {
-        // An import is a job itself.
-        assert_eq!(r.enabled(c), c != Command::PlaceArtwork, "{}", c.id());
+        // An import is a job itself, and the grid needs the 2D view.
+        let not = matches!(c, Command::PlaceArtwork | Command::Grid);
+        assert_eq!(r.enabled(c), !not, "{}", c.id());
     }
     let why = r.why_not(Command::PlaceArtwork).unwrap();
     assert_eq!(why, crate::text::tr("why-busy"));
