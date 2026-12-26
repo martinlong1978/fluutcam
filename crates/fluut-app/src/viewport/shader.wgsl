@@ -34,6 +34,9 @@ struct Draw {
     id: vec4<u32>,
     // rgb: tint of a highlight redraw; a: how much of it
     tint: vec4<f32>,
+    // lines: where the X and the Y of the scene go, and from where
+    turn: vec4<f32>,
+    shift: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -152,11 +155,15 @@ fn line_cut(in: LineOut) -> bool {
 
 @vertex
 fn vs_line(
-    @location(0) pos: vec3<f32>,
+    @location(0) at: vec3<f32>,
     @location(1) tag: u32,
     @location(2) pick: u32,
 ) -> LineOut {
     var out: LineOut;
+    // Artwork that is being dragged: its lines stay as they are, and the draw
+    // says where they are now.
+    let flat_pos = d.turn.xy * at.x + d.turn.zw * at.y + d.shift.xy;
+    let pos = vec3<f32>(flat_pos, at.z);
     out.clip = u.view_proj * vec4<f32>(pos, 1.0);
     // Pull lines toward the eye along their own ray, so edges on faces stay
     // visible but edges behind them do not: by the display chord, or two

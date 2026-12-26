@@ -211,3 +211,53 @@ fn the_grid_is_a_switch_of_the_flat_view() {
         "nothing to see, nothing to change"
     );
 }
+
+/// The place `p` of the frame of the sheet's scene, on the screen.
+pub(super) fn at(h: &mut Harness<'static, State>, p: [f32; 2]) -> Pos2 {
+    let rect = viewport(h);
+    let size = glam::Vec2::new(rect.width(), rect.height());
+    let q = camera(h).project(glam::Vec3::new(p[0], p[1], 0.0), size);
+    let q = q.unwrap();
+    rect.min + vec2(q.x, q.y)
+}
+
+/// Drags the left button from the one place to the other.
+fn sweep(h: &mut Harness<'static, State>, modifiers: Modifiers, from: [f32; 2], to: [f32; 2]) {
+    let (a, b) = (at(h, from), at(h, to));
+    drag(h, PointerButton::Primary, modifiers, a, b - a);
+}
+
+#[test]
+fn a_box_selects_artwork() {
+    let mut h = sheet_with("flat-box", &[]);
+    h.run_steps(3);
+    let none = Modifiers::NONE;
+    // To the right: only the sign is fully inside.
+    sweep(&mut h, none, [-30.0, 22.0], [30.0, -22.0]);
+    assert_eq!(app(&mut h).ui.selection, super::artwork::whole(&["a2"]));
+    // To the left: the part touches it. With Shift it comes to the sign.
+    let shift = Modifiers::SHIFT;
+    sweep(&mut h, shift, [-45.0, -20.0], [-58.0, 25.0]);
+    let two = super::artwork::whole(&["a1", "a2"]);
+    assert_eq!(app(&mut h).ui.selection, two);
+    // Esc gives a box up, and nothing else.
+    let (a, b) = (at(&mut h, [-30.0, 22.0]), at(&mut h, [30.0, -22.0]));
+    h.hover_at(a);
+    h.step();
+    button_at(&mut h, a, PointerButton::Primary, true, none);
+    h.event(Event::PointerMoved(b));
+    h.step();
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    button_at(&mut h, b, PointerButton::Primary, false, none);
+    h.run_steps(2);
+    assert_eq!(app(&mut h).ui.selection, two);
+    // In 3D the same drag turns the view.
+    h.key_press(egui::Key::D);
+    h.run_steps(3);
+    let c = camera(&mut h);
+    let from = viewport(&h).center();
+    drag(&mut h, PointerButton::Primary, none, from, vec2(60.0, 20.0));
+    assert_ne!(camera(&mut h).yaw, c.yaw);
+    assert_eq!(app(&mut h).ui.selection, two);
+}

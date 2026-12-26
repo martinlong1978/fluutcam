@@ -8,11 +8,13 @@
 //! frame, with that Setup's toolpaths.
 
 use super::UiState;
+use super::arrange::{self, Arrange, Shown};
 use super::flat::Flat;
 use super::triad::{MODEL_FRAME, Triad, arm_length};
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::Jobs;
+use crate::plane::Map2;
 use crate::scene::{PathFrame, SetupScene};
 use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{field_label, tr, tr_args};
@@ -63,6 +65,8 @@ pub struct ViewportState {
     pub(super) handle_drag: Option<super::handles::HandleDrag>,
     /// Where each handle was drawn last frame, in screen points.
     pub(crate) handle_marks: Vec<(crate::vm::handles::HandleKind, Pos2)>,
+    /// What the left button does to artwork in the 2D view.
+    pub(super) arrange: Arrange,
     /// The axis triad as last drawn.
     pub(crate) triad: Triad,
     /// The view cube in the corner.
@@ -118,6 +122,7 @@ impl ViewportState {
             hover_at: None,
             handle_drag: None,
             handle_marks: Vec::new(),
+            arrange: Arrange::default(),
             triad: Default::default(),
             cube: Default::default(),
             outlined: None,
@@ -421,6 +426,28 @@ fn move_camera(
     }
 }
 
+/// The left button in the 2D view of a Sheet, where it is for the artwork,
+/// unless a tool waits for a click.
+fn arrange_artwork<'a>(
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    state: &mut UiState,
+    vs: &mut ViewportState,
+    (scene, setup): (Option<&'a Arc<SetupScene>>, &'a str),
+    flat: Option<&'a Flat>,
+) -> Option<Shown<'a>> {
+    let maps = vec![Map2::default(); scene.map_or(0, |s| s.plane.pieces.len())];
+    let picking = state.display.section.as_ref().is_some_and(|s| s.picking);
+    let waits = state.pick.is_some() || state.display.measure.is_some() || picking;
+    let shown = flat.zip(scene).filter(|_| !waits);
+    let shown = shown.map(|(flat, scene)| Shown { flat, scene, setup });
+    match &shown {
+        Some(on) => arrange::run(ui, resp, state, &mut vs.arrange, on, &maps),
+        None => vs.arrange = Arrange::default(),
+    }
+    shown
+}
+
 /// What a right click on edge `i` of the scene selects (#72).
 fn edge_selection(s: &SetupScene, now: &Selection, setup: &str, i: u32) -> Option<Selection> {
     s.edge_ids.get(i as usize).map(|e| match split(e) {
@@ -582,8 +609,16 @@ pub fn show(
             let setup = viewed_setup(&snap, state).unwrap_or_default();
             let on_sheet = keep_view(vs, state, &snap, &setup, rect.size());
             move_camera(ui, &resp, vs, state, on_sheet);
-            let scene = scene_of(&snap, &setup).map(|s| &**s);
-            let home = home(scene, vs.camera.flat, rect.size());
+            let scene = scene_of(&snap, &setup);
+            let flat = vs.camera.flat.then_some(Flat {
+                camera: vs.camera,
+                rect,
+            });
+            let on = arrange_artwork(ui, &resp, state, vs, (scene, &setup), flat.as_ref());
+            if let Some(on) = &on {
+                arrange::draw(&painter, &vs.arrange, on);
+            }
+            let home = home(scene.map(|s| &**s), vs.camera.flat, rect.size());
             show_cube(ui, jobs, state, vs, rect, home);
             if on_sheet {
                 super::flat::switch(ui, jobs, state, rect);
@@ -614,6 +649,11 @@ pub fn show(
         _ => None,
     };
     let scene = scene_of(&snap, &setup);
+    let flat = vs.camera.flat.then_some(Flat {
+        camera: vs.camera,
+        rect,
+    });
+    let shown = arrange_artwork(ui, &resp, state, vs, (scene, &setup), flat.as_ref());
     let face = match &state.selection {
         Selection::Face { face, .. } => scene
             .and_then(|s| s.faces.iter().position(|f| f == face))
@@ -684,10 +724,6 @@ pub fn show(
     }
     // What is under the pointer, while picking; only when it moved.
     let pointer = resp.hover_pos();
-    let flat = vs.camera.flat.then_some(Flat {
-        camera: vs.camera,
-        rect,
-    });
     let mut triad = triad(
         &vs.camera,
         rect,
@@ -923,6 +959,9 @@ pub fn show(
     if let Some(f) = &flat {
         let shapes = plane.map_or_else(Vec::new, super::flat::shapes);
         f.over(&painter, p, sheet, &shapes);
+    }
+    if let Some(on) = &shown {
+        arrange::draw(&painter, &vs.arrange, on);
     }
     // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {

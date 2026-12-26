@@ -8,6 +8,7 @@
 //! the progress shows.
 
 mod about;
+mod arrange;
 mod artwork;
 mod browser;
 mod crash;
@@ -454,6 +455,7 @@ impl FluutApp {
         self.ui.guide.observe(self.jobs.last.as_ref());
         // Keys being recorded are for nothing else.
         shortcuts::capture(ui.ctx(), &mut self.ui);
+        arrange::keys(ui.ctx(), &mut self.view.arrange);
         let modal = self.modal_open();
         palette::frame(
             ui.ctx(),

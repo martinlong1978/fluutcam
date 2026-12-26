@@ -6,8 +6,12 @@
 //! All places are in the frame of the scene, in mm: the work zero is its
 //! origin, X goes to the right and Y to the back.
 
-use crate::scene::SetupScene;
+mod cells;
+
+use crate::scene::{EdgeGeom, SetupScene};
+pub use cells::{Cells, Seg};
 use fluut_core::artwork::split;
+use fluut_geom::{Affine, Point3};
 use std::ops::Range;
 
 /// A point in the plane, mm.
@@ -15,6 +19,74 @@ pub type P2 = [f64; 2];
 
 /// Least X and Y, greatest X and Y.
 pub type Box2 = [f64; 4];
+
+/// A map of the plane: what the dragging of artwork does to it before the
+/// project has it. The point `p` goes to `x * p[0] + y * p[1] + o`.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct Map2 {
+    pub x: P2,
+    pub y: P2,
+    pub o: P2,
+}
+
+impl Default for Map2 {
+    /// Everything stays where it is.
+    fn default() -> Map2 {
+        Map2 {
+            x: [1.0, 0.0],
+            y: [0.0, 1.0],
+            o: [0.0; 2],
+        }
+    }
+}
+
+impl From<&Affine> for Map2 {
+    fn from(a: &Affine) -> Map2 {
+        let at = |x, y| {
+            let p = a.apply_point(Point3::new(x, y, 0.0));
+            [p.x(), p.y()]
+        };
+        let m = a.matrix();
+        Map2 {
+            x: [m.x_axis.x, m.x_axis.y],
+            y: [m.y_axis.x, m.y_axis.y],
+            o: at(0.0, 0.0),
+        }
+    }
+}
+
+impl Map2 {
+    pub fn apply(&self, p: P2) -> P2 {
+        [0, 1].map(|i| self.x[i] * p[0] + self.y[i] * p[1] + self.o[i])
+    }
+
+    /// This one first, then `next`.
+    pub fn then(&self, next: &Map2) -> Map2 {
+        let turned = |v: P2| [0, 1].map(|i| next.x[i] * v[0] + next.y[i] * v[1]);
+        Map2 {
+            x: turned(self.x),
+            y: turned(self.y),
+            o: next.apply(self.o),
+        }
+    }
+
+    /// The same map for places that count from `o` in the frame of this one.
+    pub fn from_origin(&self, o: P2) -> Map2 {
+        let was = self.apply(o);
+        Map2 {
+            o: [was[0] - o[0], was[1] - o[1]],
+            ..*self
+        }
+    }
+}
+
+/// A place of a curve that a drag catches at.
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Spot {
+    End,
+    Middle,
+    Centre,
+}
 
 /// One artwork as the scene draws it.
 #[derive(Clone, PartialEq, Debug)]
@@ -40,12 +112,21 @@ pub struct Plane {
     pub pieces: Vec<Piece>,
     /// The sheet itself.
     pub sheet: Option<Box2>,
+    /// The lines of all artwork.
+    pub cells: Cells,
+    /// The ends, middles and centres of the curves, with the curve of each.
+    pub spots: Vec<(P2, Spot, u32)>,
+    /// The box round each curve, by the pick index of the scene.
+    pub boxes: Vec<Box2>,
 }
 
 impl Plane {
     pub fn new(scene: &SetupScene) -> Plane {
         let mut pieces: Vec<Piece> = Vec::new();
         let mut points: Vec<P2> = Vec::new();
+        let mut segs = Vec::new();
+        let mut spots = Vec::new();
+        let mut boxes = vec![box_of(&[]); scene.edge_ids.len()];
         let close = |pieces: &mut Vec<Piece>, points: &mut Vec<P2>| {
             if let Some(p) = pieces.last_mut() {
                 p.hull = hull(std::mem::take(points));
@@ -67,7 +148,14 @@ impl Plane {
             if let Some(p) = pieces.last_mut() {
                 p.edges.end = i + 1;
             }
-            points.extend(lines_of(scene, i).flatten());
+            let from = segs.len();
+            segs.extend(lines_of(scene, i).map(|[a, b]| Seg { a, b, curve: i }));
+            let own: Vec<P2> = segs[from..].iter().flat_map(|s| [s.a, s.b]).collect();
+            boxes[i as usize] = box_of(&own);
+            points.extend(own);
+            if let Some(g) = scene.edge_geom.get(i as usize) {
+                spots.extend(spots_of(g, &segs[from..]).map(|(p, k)| (p, k, i)));
+            }
         }
         close(&mut pieces, &mut points);
         Plane {
@@ -75,12 +163,68 @@ impl Plane {
             sheet: scene
                 .stock
                 .map(|b| [b.min[0], b.min[1], b.max[0], b.max[1]].map(f64::from)),
+            cells: Cells::new(segs),
+            spots,
+            boxes,
         }
     }
 
     pub fn piece(&self, artwork: &str) -> Option<&Piece> {
         self.pieces.iter().find(|p| p.artwork == artwork)
     }
+
+    /// Which of [`Plane::pieces`] has the curve `i`.
+    pub fn piece_at(&self, i: u32) -> Option<usize> {
+        let k = self.pieces.partition_point(|p| p.edges.end <= i);
+        (self.pieces.get(k))
+            .is_some_and(|p| p.edges.contains(&i))
+            .then_some(k)
+    }
+}
+
+/// The places of a curve that a drag catches at; `lines` draw it.
+fn spots_of(g: &EdgeGeom, lines: &[Seg]) -> impl Iterator<Item = (P2, Spot)> + use<> {
+    let flat = |p: &[f64; 3]| [p[0], p[1]];
+    let half = |a: P2, b: P2| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let (a, b, middle, centre) = match g {
+        EdgeGeom::Line { a, b } => {
+            let (a, b) = (flat(a), flat(b));
+            (a, b, Some(half(a, b)), None)
+        }
+        EdgeGeom::Circle {
+            centre,
+            radius,
+            a,
+            b,
+            ..
+        } => {
+            // The lines have one length, so the middle one says where the
+            // middle of the arc is, seen from its centre.
+            let o = flat(centre);
+            let on = |s: &Seg| half(s.a, s.b);
+            let p = match lines.len() {
+                0 => None,
+                n if n % 2 == 1 => Some(on(&lines[n / 2])),
+                n => Some(lines[n / 2].a),
+            };
+            let middle = p.map(|p| {
+                let d = [p[0] - o[0], p[1] - o[1]];
+                let k = radius / (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-12);
+                [o[0] + k * d[0], o[1] + k * d[1]]
+            });
+            (flat(a), flat(b), middle, Some(o))
+        }
+        EdgeGeom::Curve { a, b, .. } => (flat(a), flat(b), None, None),
+    };
+    // A closed circle has no ends that anyone sees.
+    let round = centre.is_some() && {
+        let d = [a[0] - b[0], a[1] - b[1]];
+        d[0].abs() + d[1].abs() < 1e-6
+    };
+    let ends = [(a, Spot::End), (b, Spot::End)];
+    let middle = middle.map(|p| (p, Spot::Middle));
+    (ends.into_iter().chain(middle).filter(move |_| !round))
+        .chain(centre.map(|p| (p, Spot::Centre)))
 }
 
 /// The lines that curve `i` of `scene` is drawn with.

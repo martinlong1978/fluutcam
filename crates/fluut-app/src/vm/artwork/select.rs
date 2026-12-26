@@ -7,6 +7,8 @@
 //! under the pointer, by the id that the scene of the Sheet gives it, and how
 //! the user clicked. So every view of a Sheet selects by the same rules.
 
+use crate::plane::{Box2, Map2, Seg, box_of, lines_of};
+use crate::scene::SetupScene;
 use crate::session::Snapshot;
 use crate::vm::Selection;
 use fluut_core::artwork::split;
@@ -251,4 +253,92 @@ pub fn added(now: &Selection, sheet: Option<&str>, artwork: &str) -> Selection {
         return ArtworkSel::several(sheet, left).into();
     }
     ArtworkSel::whole(sheet, artwork).into()
+}
+
+/// A box that the user drew in the 2D view.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct Swept {
+    /// In the frame of the scene.
+    pub area: Box2,
+    /// Takes what it touches, and not only what is fully inside.
+    pub touches: bool,
+    /// Adds to what is selected.
+    pub add: bool,
+}
+
+/// What is selected after a box in a view of the Sheet `sheet`: the artwork
+/// in it, or the curves in it while the user is inside an artwork. `maps` are
+/// where each artwork of the plane is now.
+pub fn swept(
+    now: &Selection,
+    sheet: &str,
+    (scene, maps): (&SetupScene, &[Map2]),
+    by: &Swept,
+) -> Selection {
+    let plane = &scene.plane;
+    let on = Some(sheet);
+    let own = match now {
+        Selection::Artwork(a) if a.sheet.as_deref() == on => Some(&a.what),
+        _ => None,
+    };
+    let still = |m: &Map2| *m == Map2::default();
+    // Whether curve `i`, mapped by `m`, is taken.
+    let takes = |i: u32, m: &Map2| {
+        let lines = || lines_of(scene, i).map(|l| l.map(|p| m.apply(p)));
+        let b = match plane.boxes.get(i as usize) {
+            Some(b) if still(m) => *b,
+            _ => box_of(&lines().flatten().collect::<Vec<_>>()),
+        };
+        let a = by.area;
+        let inside = b[0] >= a[0] && b[1] >= a[1] && b[2] <= a[2] && b[3] <= a[3];
+        let apart = b[0] > a[2] || b[1] > a[3] || b[2] < a[0] || b[3] < a[1];
+        // Without lines it is nowhere.
+        let any = b[0] <= b[2];
+        any && (inside
+            || (by.touches
+                && !apart
+                && lines().any(|[a, b]| Seg { a, b, curve: i }.touches(by.area))))
+    };
+    let of = |k: usize| maps.get(k).copied().unwrap_or_default();
+    if let Some(What::Curves { artwork, curves }) = own {
+        let mut left = if by.add {
+            curves.clone()
+        } else {
+            BTreeSet::new()
+        };
+        let all = plane.pieces.iter().enumerate();
+        for (k, p) in all.filter(|(_, p)| p.artwork == *artwork) {
+            let hit = p.edges.clone().filter(|i| takes(*i, &of(k)));
+            let ids = hit.filter_map(|i| split(scene.edge_ids.get(i as usize)?));
+            left.extend(ids.map(|(_, c)| c.to_owned()));
+        }
+        return if left.is_empty() {
+            ArtworkSel::whole(on, artwork).into()
+        } else {
+            ArtworkSel::curves(on, artwork, left).into()
+        };
+    }
+    let mut left = match own {
+        Some(What::Whole(had)) if by.add => had.clone(),
+        _ => BTreeSet::new(),
+    };
+    for (k, p) in plane.pieces.iter().enumerate() {
+        let m = of(k);
+        let mut edges = p.edges.clone();
+        let hit = if by.touches {
+            edges.any(|i| takes(i, &m))
+        } else {
+            // A curve that is not drawn says nothing.
+            let drawn = |i: &u32| lines_of(scene, *i).next().is_some();
+            !p.hull.is_empty() && edges.filter(drawn).all(|i| takes(i, &m))
+        };
+        if hit {
+            left.insert(p.artwork.clone());
+        }
+    }
+    if left.is_empty() {
+        Selection::Setup(sheet.to_owned())
+    } else {
+        ArtworkSel::several(on, left).into()
+    }
 }
