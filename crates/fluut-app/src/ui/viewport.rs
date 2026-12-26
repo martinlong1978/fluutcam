@@ -427,25 +427,55 @@ fn move_camera(
 }
 
 /// The left button in the 2D view of a Sheet, where it is for the artwork,
-/// unless a tool waits for a click.
+/// unless a tool waits for a click. Gives also where each artwork of the scene
+/// is now: a drag moves it before the project does.
 fn arrange_artwork<'a>(
     ui: &egui::Ui,
     resp: &egui::Response,
-    state: &mut UiState,
+    (jobs, state): (&mut Jobs, &mut UiState),
     vs: &mut ViewportState,
-    (scene, setup): (Option<&'a Arc<SetupScene>>, &'a str),
+    (snap, scene, setup): (&'a Snapshot, Option<&'a Arc<SetupScene>>, &'a str),
     flat: Option<&'a Flat>,
-) -> Option<Shown<'a>> {
-    let maps = vec![Map2::default(); scene.map_or(0, |s| s.plane.pieces.len())];
+) -> (Option<Shown<'a>>, Vec<Map2>) {
+    let Some(scene) = scene else {
+        vs.arrange.give_up();
+        return (None, Vec::new());
+    };
     let picking = state.display.section.as_ref().is_some_and(|s| s.picking);
     let waits = state.pick.is_some() || state.display.measure.is_some() || picking;
-    let shown = flat.zip(scene).filter(|_| !waits);
-    let shown = shown.map(|(flat, scene)| Shown { flat, scene, setup });
+    let shown = flat.filter(|_| !waits).map(|flat| Shown {
+        flat,
+        scene,
+        setup,
+        snap,
+    });
     match &shown {
-        Some(on) => arrange::run(ui, resp, state, &mut vs.arrange, on, &maps),
-        None => vs.arrange = Arrange::default(),
+        Some(on) => {
+            let maps = vs.arrange.maps(snap, setup, scene);
+            arrange::run(ui, resp, (jobs, state), &mut vs.arrange, on, &maps);
+        }
+        None => vs.arrange.give_up(),
     }
-    shown
+    (shown, vs.arrange.maps(snap, setup, scene))
+}
+
+/// What a click on a Sheet hits. In the 2D view the curves are found without
+/// the graphics card, unless toolpaths count too.
+fn sheet_hit(
+    (r, rs, frame): (&mut Renderer, &egui_wgpu::RenderState, &FrameState),
+    on: Option<&Shown<'_>>,
+    maps: &[Map2],
+    (rect, pos, ppp): (Rect, Pos2, f32),
+    mask: PickMask,
+) -> Pick {
+    if let Some(on) = on.filter(|_| !mask.toolpaths) {
+        let reach = arrange::LINE_REACH * on.flat.mm_per_pt();
+        let hit = arrange::hit(on.scene, maps, on.flat.mm(pos), reach);
+        return hit.map_or(Pick::None, Pick::Edge);
+    }
+    let local = (pos - rect.min) * ppp;
+    let (x, y) = (local.x as u32, local.y as u32);
+    r.pick_masked(&rs.device, &rs.queue, frame, x, y, mask)
 }
 
 /// What a right click on edge `i` of the scene selects (#72).
@@ -614,9 +644,16 @@ pub fn show(
                 camera: vs.camera,
                 rect,
             });
-            let on = arrange_artwork(ui, &resp, state, vs, (scene, &setup), flat.as_ref());
+            let (on, _) = arrange_artwork(
+                ui,
+                &resp,
+                (jobs, state),
+                vs,
+                (&snap, scene, &setup),
+                flat.as_ref(),
+            );
             if let Some(on) = &on {
-                arrange::draw(&painter, &vs.arrange, on);
+                arrange::draw(ui, state.dark, &mut vs.arrange, on, &state.selection);
             }
             let home = home(scene.map(|s| &**s), vs.camera.flat, rect.size());
             show_cube(ui, jobs, state, vs, rect, home);
@@ -653,7 +690,14 @@ pub fn show(
         camera: vs.camera,
         rect,
     });
-    let shown = arrange_artwork(ui, &resp, state, vs, (scene, &setup), flat.as_ref());
+    let (shown, maps) = arrange_artwork(
+        ui,
+        &resp,
+        (jobs, state),
+        vs,
+        (&snap, scene, &setup),
+        flat.as_ref(),
+    );
     let face = match &state.selection {
         Selection::Face { face, .. } => scene
             .and_then(|s| s.faces.iter().position(|f| f == face))
@@ -689,6 +733,10 @@ pub fn show(
         _ => Vec::new(),
     };
     if r.set_hidden(hidden_faces.clone(), hidden_edges) {
+        vs.drawn = None;
+    }
+    let moved = scene.map_or_else(Vec::new, |s| arrange::moved(s, &maps));
+    if r.set_moved(moved) {
         vs.drawn = None;
     }
     // The outline of a section's cut, made again when it moves.
@@ -868,8 +916,8 @@ pub fn show(
                 m.add(p);
             }
         } else {
-            let (x, y) = (local.x as u32, local.y as u32);
-            let picked = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, view_mask);
+            let at = (rect, pos, ppp);
+            let picked = sheet_hit((r, rs, &frame), shown.as_ref(), &maps, at, view_mask);
             let shift = ui.input(|i| i.modifiers.shift);
             state.selection = match picked {
                 Pick::Face(i) => scene.and_then(|s| s.faces.get(i as usize)).map_or(
@@ -902,6 +950,11 @@ pub fn show(
                         ),
                     }
                 }
+                // A click on a handle is not one beside the artwork.
+                Pick::None if vs.arrange.on_handle(pos) => {
+                    on_artwork = true;
+                    state.selection.clone()
+                }
                 Pick::None => clicked(&state.selection, &setup, None, Click::of(double, shift)),
             };
         }
@@ -917,9 +970,8 @@ pub fn show(
         && state.pick.is_none()
         && let Some(pos) = resp.interact_pointer_pos()
     {
-        let local = (pos - rect.min) * ppp;
-        let (x, y) = (local.x as u32, local.y as u32);
-        let picked = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, view_mask);
+        let at = (rect, pos, ppp);
+        let picked = sheet_hit((r, rs, &frame), shown.as_ref(), &maps, at, view_mask);
         let hit = match picked {
             Pick::Face(i) => scene
                 .and_then(|s| s.faces.get(i as usize))
@@ -957,11 +1009,11 @@ pub fn show(
         );
     }
     if let Some(f) = &flat {
-        let shapes = plane.map_or_else(Vec::new, super::flat::shapes);
+        let shapes = plane.map_or_else(Vec::new, |p| super::flat::shapes(p, &maps));
         f.over(&painter, p, sheet, &shapes);
     }
     if let Some(on) = &shown {
-        arrange::draw(&painter, &vs.arrange, on);
+        arrange::draw(ui, state.dark, &mut vs.arrange, on, &state.selection);
     }
     // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {

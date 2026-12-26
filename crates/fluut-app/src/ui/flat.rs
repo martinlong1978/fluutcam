@@ -11,7 +11,7 @@ use super::UiState;
 use super::ribbon::{run_view, vm_for};
 use crate::brand::{self, Palette, c};
 use crate::jobs::Jobs;
-use crate::plane::{Box2, P2, Plane, hatch};
+use crate::plane::{Box2, Map2, P2, Plane, hatch};
 use crate::text::tr;
 use crate::viewport::Camera;
 use crate::vm::ribbon::Command;
@@ -206,9 +206,12 @@ fn ruler_text(v: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// The shapes of the artwork that `plane` holds, for [`Flat::over`].
-pub(super) fn shapes(plane: &Plane) -> Vec<Vec<P2>> {
-    plane.pieces.iter().map(|p| p.hull.clone()).collect()
+/// The shapes of the artwork that `plane` holds, each where `maps` puts it, for
+/// [`Flat::over`].
+pub(super) fn shapes(plane: &Plane, maps: &[Map2]) -> Vec<Vec<P2>> {
+    (plane.pieces.iter().zip(maps))
+        .map(|(p, m)| p.hull.iter().map(|q| m.apply(*q)).collect())
+        .collect()
 }
 
 /// The sign of the work zero on a sheet: a circle with two dark quarters.

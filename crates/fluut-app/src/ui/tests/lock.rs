@@ -33,7 +33,7 @@ pub(super) fn block(name: &str) -> PathBuf {
 }
 
 /// The reference project `id`, copied into the fresh folder `name`.
-pub(super) fn copy_of(id: &str, name: &str) -> PathBuf {
+pub(crate) fn copy_of(id: &str, name: &str) -> PathBuf {
     let d = temp(name);
     let from = project(id).parent().unwrap().to_owned();
     for e in walk(&from) {
