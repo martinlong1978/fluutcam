@@ -1181,3 +1181,142 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   6. Select the toolpath **Cut out**, open its **Geometry** tab and click **Pick**. Move the pointer over the sign. Click it, then double-click a line of it. Press **Esc** two times.
 - **Expected:** Step 1: the whole sign lights up, then the outline too; the Browser and the inspector show the same. Step 2: the double click selects one line, and the name in the viewport says "Sign, one curve". The view does not move. Step 3: the other line is selected, then both. Step 4: the whole sign is selected, then the Sheet. Step 5: the view shows the whole sheet. Step 6: the whole sign lights up under the pointer. The list in the inspector says "Sign, whole artwork", and after the double click "Sign, one curve" with an id. The first **Esc** stays in pick mode, and the second one ends it.
 - [ ] Pass
+
+### UAT-SET-120 A Sheet opens flat, and the window keeps the choice
+
+- **Preconditions:** Copies of the reference projects `sheet` and `block`.
+- **Steps:**
+  1. Start FluutCAM and open the project `sheet`. Click **Front** in the Browser.
+  2. Press **D**. Press it again. Click **3D** and then **2D** at the bottom right of the viewport.
+  3. Click **3D**. Open the reference project `block`, then `sheet` again.
+  4. With **Front** selected look for **2D view** in the **Setup** and **Draw** stages, in the menu of the viewport (right-click beside the sheet), in the inspector and in the command palette (**Ctrl+K**).
+  5. Select a 3-axis Setup of `block` and press **D**.
+- **Expected:** Step 1: the sheet shows straight from above, X to the right and Y up, and all of it is in view. Step 2: the view changes each time, and the button of the ribbon looks pressed in 2D. Step 3: `block` shows in 3D as always, and the Sheet shows in 3D, as you chose. Step 4: it is in each place, with the key D. Step 5: nothing changes.
+- [ ] Pass
+
+### UAT-SET-121 Pan, zoom and turn in the 2D view
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Put the pointer on a corner of the outline and turn the wheel.
+  2. Drag with the right button, then with the middle button.
+  3. Double-click beside the sheet.
+  4. Drag the view cube. Press **D**.
+  5. Hold **Shift** and drag with the middle button.
+- **Expected:** Step 1: the corner stays under the pointer. Step 2: the sheet follows the pointer and does not turn. Step 3: the whole sheet is in view. Step 4: the view turns and is in 3D; **D** brings the flat view back. Step 5: the view turns and is in 3D.
+- [ ] Pass
+
+### UAT-SET-122 The sheet, the rulers, the grid and the work zero
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Look at the sheet, the rulers and the sign of the work zero.
+  2. Move the pointer over the sheet and look at the rulers.
+  3. Zoom in and out.
+  4. Press **G**, and press it again.
+  5. Click the unit **mm** on the title bar to change it to **inch**.
+  6. Select **Front** and choose **Table** for Z under **Work zero**.
+  7. Click **Calculate all**. Then switch to the light theme.
+- **Expected:** Step 1: the rulers have 0 at the front left corner of the sheet and 120 at its right edge. The sign of the zero has the words **Z0 top**. Step 2: a mark in each ruler follows the pointer. Step 3: the step of the grid and of the rulers changes to round numbers; the numbers never run into each other. Step 4: the grid goes and comes back. Step 5: the rulers count in inches. Step 6: the words are **Z0 table**, and nothing else moves. Step 7: the toolpaths are over the artwork, and all of it can be read in both themes.
+- [ ] Pass
+
+### UAT-SET-123 Artwork past the edge has a hatch
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Drag the sign over the right edge of the sheet, and let go.
+  2. Look at the part outside, and at the Messages tab.
+  3. Undo.
+- **Expected:** Step 1: the part outside gets a hatch already during the drag. Step 2: only the part outside has the hatch, and `art.place.outside` names the edge. Step 3: the hatch is gone.
+- [ ] Pass
+
+### UAT-SET-124 Select with a box
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Press on an empty place at the left of the sign and below it. Drag to the right and up until the sign is inside. Let go.
+  2. Press at the right of the sign and drag to the left, until the box cuts through the sign.
+  3. Hold **Shift** and draw a box round one of the holes and half of the other, from the right to the left.
+  4. Double-click a line of the sign, then draw a box round its lower side, to the right.
+- **Expected:** Step 1: the box has a full line and says "Fully inside". The sign is selected, and the outline round it is not. Step 2: the box has a dashed line and says "All that it touches". The sign is selected. Step 3: the holes are selected with it. Step 4: only the curve of the sign that is inside the box is selected.
+- [ ] Pass
+
+### UAT-SET-125 Move artwork with the mouse
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Press on a line of the sign, which is not selected, and drag it. Look at the inspector before you let go, and after.
+  2. Hold **Shift** and drag it again.
+  3. Press inside the frame, but not on a line, and drag.
+  4. Click **Undo** until the sign is back, and count the clicks.
+  5. Click **Calculate all**, then drag the sign.
+- **Expected:** Step 1: the sign is selected and goes with the pointer. Two fields at the pointer show **X by** and **Y by**. The numbers in the inspector change when you let go, to the same place. Step 2: it moves along X or along Y only. Step 3: it moves too. Step 4: one click for each drag. Step 5: the old toolpath stays where it was, faded, and the toolpath of the sign is out of date.
+- [ ] Pass
+
+### UAT-SET-126 Type exact numbers during a drag
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Drag the sign, and with the button held type `12.5`, press **Tab** and type `-3`. Let go.
+  2. Drag it again, type `10/4` and press **Enter**.
+  3. Drag it, type `4x` and let go.
+  4. Drag it, and press **Esc** before you let go.
+  5. During a drag press **D**, **G**, **S** and **M**.
+- **Expected:** Step 1: the sign lies exactly 12.5 further in X and 3 lower in Y, and the inspector shows that. Step 2: it moves 2.5 in X. Step 3: the field turns red, nothing changes, and a message says that `4x` is not a number. Step 4: the sign is where it was, and there is nothing to undo from this drag. Step 5: the letters go to the field; no command runs.
+- [ ] Pass
+
+### UAT-SET-127 Turn and size with the handles
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Select the sign. Drag the round handle, first without and then with **Shift**.
+  2. Drag the handle in the middle of the right side to the right.
+  3. Drag a corner. Then drag it with **Shift**.
+  4. Turn the sign to 30°, and drag a side and a corner again.
+  5. Drag a corner, type `60`, press **Tab** and type `20`. Let go.
+  6. Click one handle without moving.
+- **Expected:** Step 1: the sign turns about its middle; with **Shift** it stops at 0, 15, 30 degrees and so on. Step 2: only the width changes, and the left side stays. Step 3: the opposite corner stays; with **Shift** the proportions stay. Step 4: the frame lies at 30° too, and the sizes follow its own sides. Step 5: the inspector shows **Width** 60 and **Height** 20. Step 6: the sign stays selected and nothing changes.
+- [ ] Pass
+
+### UAT-SET-128 Several artworks go as one
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Select the sign and the holes with **Shift**. Drag them.
+  2. Turn them with the round handle and **Shift** by 90°.
+  3. Drag a corner.
+  4. Undo three times.
+  5. Turn the sign alone to 30°, select both again and look at the handles.
+- **Expected:** Step 1: one frame is round both, and they keep their places to each other. Step 2: they turn as one about the middle of the frame. Step 3: both get larger together. Step 4: each drag is one step, for both artworks. Step 5: the frame has handles at the corners and the round one, and none at the sides.
+- [ ] Pass
+
+### UAT-SET-129 Snap
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Drag the sign until its left side is near the left edge of the sheet.
+  2. With the button held, hold **Alt**. Release **Alt**, then let go of the button.
+  3. Take hold of a line of the sign a little below its top corner, and drag that corner to the centre of a hole, then to a corner of the outline.
+  4. Drag the sign until its middle is level with the middle of the holes.
+  5. Zoom in, and drag it slowly over the grid. Press **G** to hide the grid, and do it again.
+  6. Press **S** and drag again. Look at **Snap** in the ribbon and beside the 2D and 3D switch.
+- **Expected:** Step 1: the side jumps to the edge. A sign and the words "Edge of the sheet" show it. Step 2: with **Alt** the sign goes where the pointer is, and after it to the edge again. **X** in the inspector fits the edge exactly. Step 3: "Centre" and "End" show, each with a sign of its own shape. Step 4: "In line" shows, with a dashed line. Step 5: it goes from line to line with the word "Grid"; without the grid it does not. Step 6: nothing catches, and **Snap** is off in both places.
+- [ ] Pass
+
+### UAT-SET-130 Drag while toolpaths are calculated
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Click **Calculate all** and drag the sign at once. Drag it a second time.
+  2. Wait until the calculation ends.
+- **Expected:** Step 1: the sign stays where you put it, and the second drag starts from there. Step 2: the sign does not jump. The inspector shows the sum of both drags, and there are two steps to undo. (With a small project the calculation can end before you drag. Then use a larger drawing.)
+- [ ] Pass
+
+### UAT-SET-131 A large drawing stays quick
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Place a drawing with some thousands of curves on the sheet.
+  2. Move the pointer over it, click it and drag it.
+- **Expected:** Step 2: the drawing follows the pointer without a delay that you can see, and a click selects at once.
+- [ ] Pass

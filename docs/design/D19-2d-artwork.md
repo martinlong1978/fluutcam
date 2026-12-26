@@ -306,7 +306,7 @@ In the window:
 - **New Setup** is a menu with the four kinds in the menus of the Model and of the background. No context menu had the other kinds before.
 - **Kind.** A Sheet keeps its kind, and no other Setup becomes one: a pick, a stock and an orientation mean nothing on the other side.
 - **Rows.** `vm/setup/sheet.rs` has the size, the depth into the table and the zero. A new clamp is placed from the origin of the sheet.
-- **No handles.** From above, a zero on the top and one on the table are the same point, so a drag could not say which. They come with the 2D view (#138), which has to keep the choice of Z apart.
+- **No handles.** From above, a zero on the top and one on the table are the same point, so a drag could not say which. The 2D view (#138) has none for the sheet either; see 5.1.
 - **Not built:** `sheet.width`, `sheet.length` and `sheet.thickness` as names in a typed number (decision 20).
 
 ### 3.11 As built: artwork and its place (#137)
@@ -333,7 +333,7 @@ In the window:
 - **A click and toolpaths.** On a Sheet the lines of the artwork can be picked. Of a toolpath and an artwork the nearer one is taken, and the toolpath where they lie on each other. On the Draw stage only artwork is taken.
 - **Double click** beside the artwork still shows everything. On artwork the view stays.
 - **Edits are made late.** A command sends what the user did, and the worker makes the edit from the project as it is then (#131). So **Turn 90°** twice during a calculation turns twice.
-- **Mirror** changes left and right as they are seen on the sheet. The file mirrors before it turns, so the turn changes its sign too. **Turn 90°** and **Mirror** work about the anchor of each artwork by itself; to turn several as a group comes with #138.
+- **Mirror** changes left and right as they are seen on the sheet. The file mirrors before it turns, so the turn changes its sign too. **Turn 90°** and **Mirror** work about the anchor of each artwork by itself; several turn as one with the handle of the 2D view (5.1).
 - **Centre on sheet** gives a single artwork the anchor `centre` and `at = [0, 0]`. Several move together: the box round all of them goes to the middle, and each keeps its anchor. Hidden artwork that is selected counts. Artwork without a curve, or whose file is not loaded, stays where it is.
 - **Place artwork** reads the file as a job that changes nothing. A window has the units with the size of each, and a picture to scale. **Import model** goes the same way when the project has a Sheet. The size is worked out from one reading of the file.
 - **Delete** of several artworks is one undo step, and names the toolpaths first. They stay, with the error `art.unknown` at once.
@@ -412,7 +412,7 @@ Where the text above was not precise, `contour_2d` does this.
 - **Tabs.** Automatic tabs keep the tool radius plus half the width, measured along the drawn curve, from a joint that turns more than 10 degrees and from an arc of more than 15 degrees with a radius below that distance. They keep a whole tab (width, tool diameter and both slopes) apart; a curve with less room gets fewer (`cam.contour_2d.tabs.dropped`), and one with bends all round keeps them where they are (`cam.contour_2d.tabs.corner`). `distance` gives a short curve one tab. A placed tab (`tabs.points`) goes to the one curve nearest to it. The height of a tab is the material left in it, in every kind of Setup: it is measured from the higher of the bottom of the cut and the underside of the stock. So a cut into the table does not make a tab thinner. It may not be more than the depth of the cut in the stock (`param.contour_2d.tabs.height`). On the inside of a hole the flat of a tab reaches past the rounded corner of the tool path.
 - **Ramp.** A `profile` ramp on a closed curve goes over the tabs; before, such a level plunged.
 - **Start points.** `start_points`, each taken by the closed curve nearest to it.
-- **Not built.** Dragging tabs and start points in the view (needs the 2D view, #138). Both are typed as points in the inspector.
+- **Not built.** Dragging tabs and start points in the 2D view (#138 did not build it either). Both are typed as points in the inspector.
 
 ### 4.5 `engrave`
 
@@ -509,6 +509,23 @@ It is a mode of the one viewport (spec 08 §8.1), not a second window. A flat vi
 - **Snap:** grid, ends, middles, centres, crossings, the edges and centre of the sheet, and lines in step with other artwork. A sign and a word show what was found. Alt held turns it off, as in the index dial.
 - **Speed:** the lines of an artwork are one buffer that stays on the graphics card; a drag changes only its matrix. The nearest curve is found with a grid of cells. Goal: a drawing of 5,000 curves moves at 60 frames a second, and a pick takes less than 10 ms. #138 measures both.
 - **Colour is never the only sign** (spec 08 §8.9): "outside the sheet" has a hatch as well.
+
+#### As built (#138)
+
+- **Where.** `viewport/camera.rs` (the flat projection), `vm/view2d.rs` (the choice of the user, the steps of grid and rulers), `plane.rs` with `plane/cells.rs` (the lines of the artwork of one Sheet, their cells, places to catch at), `vm/artwork/drag.rs` and `snap.rs` (a drag; what it catches at), `ui/flat.rs` (sheet, grid, rulers, hatch, switches), `ui/arrange.rs` (the left button). `drag.rs` and `snap.rs` know no camera and no widgets.
+- **The choice** of 2D or 3D is one for the window. It is not in the project, nor in the settings. A drag of the view cube, a click on one of its other sides, or Shift and the middle button turn the view, which goes to 3D. The left button is for the artwork in 2D, so it does not orbit.
+- **Rulers and grid** count from the front left corner of the sheet, as artwork and clamps do (3.10), not from the work zero.
+- **The hatch** past the edge covers the part of the convex outline of the artwork that is outside the sheet.
+- **What is drawn.** The picture of the renderer has a clear background in 2D. The sheet and the grid are under it. Toolpaths are drawn over the artwork, and a pick outside the Draw stage takes the toolpath where the two lie on each other.
+- **A drag is one map** of the sheet: a move by a vector, a turn about a place, or two factors along the axes of the frame about the place that stays. The view draws the lines that it has through this map (a matrix for each artwork in the shader). At the end the worker makes the new `at`, `turn` and `scale` from the same map, with the order of `fluut-core/src/artwork.rs` and its exact box. `the_view_shows_during_a_drag_what_the_engine_cuts_after_it` compares the lines with the curves of `on_sheet` for random places and drags: less than 0.001 mm apart.
+- **Round numbers.** The pointer gives steps of a power of ten in the unit of the project, no larger than one point of the screen. `at` is rounded to 0.0001 mm after a turn or a size, because it follows from the new box.
+- **Until the worker is there.** A drag that ended stays in the view as a map until the snapshot has its edit. So a drag during a calculation does not jump back, and the next one starts from there (#131).
+- **Typed numbers** are "by how much" for a move and a turn, and the new width or height for a size. A text that is no number changes nothing when the drag ends, and a message says so. No key reaches a command while a drag runs.
+- **One artwork** is sized along its own axes, also when it is turned. **Several** are sized along the axes of the sheet; when one of them is not at a quarter turn, only with one factor for both, because the model has no skew.
+- **Snap.** The place where the user holds the artwork catches at ends, middles, centres, crossings, and at the grid. The sides and the middle of the frame catch at the edges and the centre of the sheet and go in line with other artwork, X and Y apart. The nearest wins, and the grid is last. A turn does not catch.
+- **Hidden** artwork is not in the frame and does not move with it.
+- **Speed**, measured with `examples/flat_bench.rs`: on a desktop graphics card, in a release build, with one artwork of 5,000 curves (11,938 lines). A step of a drag in the real window takes 1.6 ms (95 % under 2.7 ms, the longest 2.9 ms) until the picture is ready, the same as a pan; 60 frames a second need 16.7 ms. A pick takes less than 0.01 ms, and 0.2 ms for artwork whose drag waits for the worker; a pick that toolpaths count for is made by the graphics card, in 0.3 ms (the first one 7 ms). A drag of small artwork over the 5,000 curves with snap takes 0.2 ms a step. Once for each scene the cells take 3 ms, and once for each selection the frame takes 6 to 10 ms.
+- **Not built:** handles for the size and the zero of the sheet; dragging tabs and start points of a toolpath, and showing its sides; handles for curves inside an artwork (#141).
 
 ### 5.2 Browser and inspector
 
@@ -773,4 +790,4 @@ Asked and answered on 2026-12-24.
 ## 12. Challenges
 
 - **CH-29: hash by toolpath for artwork** (3.7). The Setup hash is a simple rule that cannot miss anything. The new rule is finer and can. Status: done in #137 (3.11). The table test came first.
-- Not verified, to be checked by the issue: the exact treatment of round tips in `engrave` (#146); the time and memory of a large `curves` artwork in the project file and the undo list (#141); the frame rate with 5,000 curves (#138); font folders in the Flatpak sandbox and the crates that `fontdb` needs (#140); whether the stock left in corners is exact enough for the message `cam.pocket_2d.left` (#144); font licences (question 4).
+- Not verified, to be checked by the issue: the exact treatment of round tips in `engrave` (#146); the time and memory of a large `curves` artwork in the project file and the undo list (#141); font folders in the Flatpak sandbox and the crates that `fontdb` needs (#140); whether the stock left in corners is exact enough for the message `cam.pocket_2d.left` (#144); font licences (question 4).

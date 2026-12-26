@@ -12,6 +12,7 @@
 - [Inspect the model](Inspect-the-Model)
 - [Add a Setup](Add-a-Setup)
 - [Place artwork on a Sheet](Place-Artwork)
+- [The 2D view of a Sheet](2D-View)
 - [Add a toolpath](Add-a-Toolpath)
 - [Templates](Templates)
 - [Calculate and simulate](Calculate-and-Simulate)
