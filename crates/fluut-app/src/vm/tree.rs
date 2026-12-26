@@ -8,6 +8,7 @@ use super::tool_libs::{self, ToolLibRow};
 use crate::jobs::{JobKind, Running};
 use crate::session::{Snapshot, ToolpathStatus};
 use crate::text::{data, tr, tr_args};
+use crate::vm::setup::sheet;
 use fluut_model::PValue;
 use fluut_model::edit::{Edit, apply};
 use std::path::Path;
@@ -75,6 +76,8 @@ pub struct SetupRow {
     pub label: String,
     /// Setup kind.
     pub detail: String,
+    /// Where a Sheet has its Z zero, `Z0 top` (D19 decision 10).
+    pub zero: Option<String>,
     pub selected: bool,
     pub toolpaths: Vec<ToolpathRow>,
 }
@@ -130,6 +133,7 @@ impl TreeVm {
                     rs.as_ref()
                         .map_or_else(|_| st.kind.map_or("", |k| k.as_str()), |r| r.kind.as_str()),
                 ),
+                zero: rs.as_ref().ok().and_then(sheet::zero_mark),
                 selected: *sel == Selection::Setup(st.id.clone()),
                 toolpaths: st
                     .toolpaths

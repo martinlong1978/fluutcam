@@ -441,33 +441,103 @@ impl Corner {
     }
 }
 
-/// The size of a Sheet along X, Y and Z of the sheet, mm (D19 §3.2).
-#[derive(Copy, Clone, PartialEq, Debug)]
+/// The size of a Sheet along X, Y and Z of the sheet, mm (D19 §3.2). One
+/// that is not given yet is `None`: such a Sheet is not finished, and nothing
+/// is calculated on it ([`SheetSize::mm`]).
+#[derive(Copy, Clone, PartialEq, Debug, Default)]
 pub struct SheetSize {
-    pub width: Num,
-    pub length: Num,
-    pub thickness: Num,
+    pub width: Option<Num>,
+    pub length: Option<Num>,
+    pub thickness: Option<Num>,
 }
 
-/// Where on a Sheet X and Y of the work zero are.
+impl SheetSize {
+    pub const KEYS: [&'static str; 3] = ["width", "length", "thickness"];
+
+    pub fn new(width: Num, length: Num, thickness: Num) -> SheetSize {
+        SheetSize {
+            width: Some(width),
+            length: Some(length),
+            thickness: Some(thickness),
+        }
+    }
+
+    /// The sizes in the order of [`SheetSize::KEYS`].
+    pub fn sizes(&self) -> [Option<Num>; 3] {
+        [self.width, self.length, self.thickness]
+    }
+
+    /// The size with this name.
+    pub fn size_mut(&mut self, key: &str) -> Option<&mut Option<Num>> {
+        match key {
+            "width" => Some(&mut self.width),
+            "length" => Some(&mut self.length),
+            "thickness" => Some(&mut self.thickness),
+            _ => None,
+        }
+    }
+
+    /// Width, length and thickness, mm, when all three are given and are
+    /// lengths that a sheet can have.
+    pub fn mm(&self) -> Option<[f64; 3]> {
+        let [w, l, t] = self.sizes().map(|n| usable(n).map(|n| n.v));
+        Some([w?, l?, t?])
+    }
+
+    /// The names of the sizes that are not given, or no length of a sheet.
+    pub fn missing(&self) -> Vec<&'static str> {
+        SheetSize::KEYS
+            .into_iter()
+            .zip(self.sizes())
+            .filter(|(_, n)| usable(*n).is_none())
+            .map(|(k, _)| k)
+            .collect()
+    }
+}
+
+/// `n` when it is a length above 0.
+fn usable(n: Option<Num>) -> Option<Num> {
+    n.filter(|n| n.v.is_finite() && n.v > 0.0)
+}
+
+/// A place on a Sheet, for X and Y of its work zero: a corner, the middle of
+/// an edge, or the centre.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum SheetAt {
     Corner(Corner),
+    /// The middle of the front edge.
+    Front,
+    /// The middle of the back edge.
+    Back,
+    /// The middle of the left edge.
+    Left,
+    /// The middle of the right edge.
+    Right,
     Centre,
 }
 
 impl SheetAt {
-    pub const ALL: [SheetAt; 5] = [
-        SheetAt::Corner(Corner::FrontLeft),
-        SheetAt::Corner(Corner::FrontRight),
+    /// As a person who stands in front of the sheet sees them: the back row
+    /// first, each from left to right.
+    pub const ALL: [SheetAt; 9] = [
         SheetAt::Corner(Corner::BackLeft),
+        SheetAt::Back,
         SheetAt::Corner(Corner::BackRight),
+        SheetAt::Left,
         SheetAt::Centre,
+        SheetAt::Right,
+        SheetAt::Corner(Corner::FrontLeft),
+        SheetAt::Front,
+        SheetAt::Corner(Corner::FrontRight),
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             SheetAt::Corner(c) => c.as_str(),
+            SheetAt::Front => "front",
+            SheetAt::Back => "back",
+            SheetAt::Left => "left",
+            SheetAt::Right => "right",
             SheetAt::Centre => "centre",
         }
     }
@@ -480,6 +550,10 @@ impl SheetAt {
             SheetAt::Corner(Corner::FrontRight) => (1.0, 0.0),
             SheetAt::Corner(Corner::BackLeft) => (0.0, 1.0),
             SheetAt::Corner(Corner::BackRight) => (1.0, 1.0),
+            SheetAt::Front => (0.5, 0.0),
+            SheetAt::Back => (0.5, 1.0),
+            SheetAt::Left => (0.0, 0.5),
+            SheetAt::Right => (1.0, 0.5),
             SheetAt::Centre => (0.5, 0.5),
         }
     }

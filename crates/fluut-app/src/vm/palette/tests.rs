@@ -409,3 +409,11 @@ fn a_row_shows_the_users_key() {
     );
     assert_eq!(find(&p, "Stock").keys, Some(Chord::ctrl("R").text()));
 }
+
+#[test]
+fn a_sheet_is_found_by_its_name() {
+    let j = opened("block");
+    let p = palette(&j, &Selection::None, "new sheet");
+    assert_eq!(labels(&p)[0], "New Sheet");
+    assert!(p.entries[0].enabled);
+}

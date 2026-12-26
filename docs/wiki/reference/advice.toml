@@ -301,7 +301,7 @@ text = "A Sheet has no model, so it has no bodies, orientation, index angle or s
 
 [[advice]]
 match = "setup.sheet.size"
-text = "Measure the sheet and give all three sizes in the project file: `sheet = { width = 600, length = 400, thickness = 12 }`."
+text = "The sheet has no size, or not all of it. Measure it, select the Setup and type the width, the length and the thickness that the message names. In a project file: `sheet = { width = 600, length = 400, thickness = 12 }`."
 
 [[advice]]
 match = "setup.sheet.cut_through"

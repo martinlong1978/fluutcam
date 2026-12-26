@@ -2,22 +2,23 @@
 
 A **Setup** is one way of holding the part on the machine. It says which bodies are machined, how the part is oriented, what the stock is, where the work zero is, and which material to use. The machine is the project's. The toolpaths belong to a Setup. A part cut in one clamping needs one Setup; a part you flip, or turn on a rotary axis, needs one for each way it is held.
 
-This page shows how to add the three kinds of Setup. [Setups, stock and work zero](Setups-Stock-and-Zero) explains the details.
+This page shows how to add the kinds of Setup. [Setups, stock and work zero](Setups-Stock-and-Zero) explains the details.
 
-## The three kinds
+## The kinds
 
 | Kind | Use it for | Machine needs |
 |---|---|---|
 | **3-axis** (`three_axis`) | Ordinary milling: the tool moves in X, Y and Z, and the part does not turn | A normal 3-axis machine |
 | **Rotary** (`rotary`) | Cutting while a rotary axis turns the part, for example a shaft or a relief wrapped round a cylinder | A machine with a rotary axis (A) |
 | **Indexed** (`indexed`) | Cutting one side at a time: the rotary axis turns the part to an angle, locks, and the cut is 3-axis | A machine with a rotary axis (A) |
+| **Sheet** (`sheet`) | Flat material without a 3D model: a panel, a sign, parts cut out of plywood. The toolpaths follow a drawing | A normal 3-axis machine |
 
-A fourth kind, **Sheet** (`sheet`), is for flat material without a 3D model. The window cannot make it yet: use the project file or a script ([A sheet](Setups-Stock-and-Zero#a-sheet)).
+A Sheet differs from the other three in many ways. [A sheet](Setups-Stock-and-Zero#a-sheet) explains it, and [Add a Sheet](#add-a-sheet) shows how to make one.
 
 ## Add one
 
-1. Import a model first. A project with no model cannot have a rotary or indexed Setup, because their stock is sized from the model. (A 3-axis Setup can be added without a model.)
-2. Open the **Setup** stage of the ribbon and click **New 3-axis Setup**, **New Rotary Setup** or **New Indexed Setup**.
+1. Import a model first. A project with no model cannot have a rotary or indexed Setup, because their stock is sized from the model. (A 3-axis Setup and a Sheet can be added without a model.)
+2. Open the **Setup** stage of the ribbon and click **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** or **New Sheet**. The same four are under **New Setup** when you right-click the background of the viewport or **Model** in the Browser.
 
 ![The Setup stage of the ribbon](images/ribbon-setup.png)
 
@@ -27,7 +28,7 @@ The new Setup is named "Setup 1", "Setup 2" and so on, added at the end of the l
 
 ## What each kind starts with
 
-All three start with the material **MDF**, because the built-in starter tools have cutting data for MDF. The work offset is G54.
+All start with the material **MDF**, because the built-in starter tools have cutting data for MDF. The work offset is G54.
 
 **3-axis.** The machine is the project's ([Machines and posts](Machines-and-Posts#the-projects-machine)). The stock is a block: the model plus 2 mm on each side in X and Y, and 1 mm on top. The work zero is the top front-left corner of the stock.
 
@@ -37,12 +38,32 @@ All three start with the material **MDF**, because the built-in starter tools ha
 
 FluutCAM assumes your part lies along the X axis through the model origin. If it does not, set the rotary axis in the **Orientation** group of the inspector (see below).
 
+**Sheet.** It has no size, and it is an error until you give one: see the next section. The work zero is the front left corner, on the top of the sheet. Nothing may cut into the table.
+
+## Add a Sheet
+
+1. Click **New Sheet**. The inspector shows the group **Sheet**, and the viewport says what is missing.
+2. Measure your sheet. Type its **Width (X)**, **Length (Y)** and **Thickness (Z)**. FluutCAM does not guess them. The error `setup.sheet.size` names the ones that are left, and goes away with the last.
+
+   ![A new Sheet without a size](images/sheet-new.png)
+
+3. Under **Work zero** click the place on the small picture where you will set X and Y to zero. It shows the sheet from above, with the front at the bottom: four corners, the middle of each edge, and the centre.
+4. Choose what you touch off on for Z: **Top of the sheet** or **Table**.
+5. If a tool has to cut a little into a spoilboard under the sheet, type how far in **Allowed into the table**. It is 0 at first, so nothing may go below the sheet.
+6. Add the clamps with **Add fixture** ([Fixtures](#fixtures)).
+
+![A Sheet in the window](images/sheet.png)
+
+The choice of Z shows in three places: in the inspector, beside the zero mark in the viewport (**Z0 top** or **Z0 table**), and on the row of the Sheet in the Browser. Read it before you cut. The head of the program says it too.
+
+A Sheet stays a Sheet: its **Kind** cannot be changed, and no other Setup can become one. There are no handles for a Sheet in the viewport yet. Type its numbers in the inspector.
+
 ## Based on another Setup
 
 A Setup can be **based on** an earlier one. It inherits that Setup's material, orientation, bodies and work zero, and it starts from the material the earlier Setup left behind. Use it to flip or turn a part and carry on, and to machine the second side from the stock the first side left. If you have to turn the part by hand, put a **Manual NC** stop between the two Setups: without it, a program of both is not written ([From one Setup to the next](Post-G-code#from-one-setup-to-the-next)).
 
 1. Select the Setup to build on, in the Browser.
-2. In the **Setup** stage click **New Setup based on selected**, and choose the kind from its menu. A rotary or indexed Setup offers **Rotary Setup** and **Indexed Setup**; a 3-axis Setup offers **3-axis Setup**.
+2. In the **Setup** stage click **New Setup based on selected**, and choose the kind from its menu. A rotary or indexed Setup offers **Rotary Setup** and **Indexed Setup**; a 3-axis Setup offers **3-axis Setup**; a Sheet offers **Sheet**.
 
 The same menu is on the Setup's context menu in the Browser (right-click the Setup, **New Setup based on selected**) and in the row of buttons under the Setup's name at the top of its inspector.
 
@@ -54,7 +75,7 @@ The index angle of an indexed Setup (for example 0 and then 180 degrees for two 
 
 ### Change what a Setup is based on
 
-The **Based on** row, at the top of the Setup's inspector, names the Setup it is based on. Its list has **None** and every earlier Setup it can be based on: those of the same class of kind (3-axis, or rotary and indexed). A Setup can only be based on one that comes before it.
+The **Based on** row, at the top of the Setup's inspector, names the Setup it is based on. Its list has **None** and every earlier Setup it can be based on: those of the same class of kind (3-axis, rotary and indexed, or Sheet). A Setup can only be based on one that comes before it.
 
 - **Choose a Setup** to base this one on it. Each value that equals that Setup's is then inherited from it, and the others stay this Setup's own, so nothing the Setup shows changes. Use it when you made a separate rotary or indexed Setup and want it to share the frame of an earlier one.
 - **Choose None** to detach the Setup. FluutCAM copies the values it inherits into it, so nothing it shows changes, and it no longer follows the earlier Setup. Stock that was the material the earlier Setup left becomes that Setup's stock.

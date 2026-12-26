@@ -530,13 +530,12 @@ impl<'a> Cx<'a> {
 
     fn sheet(&mut self, t: &Table) -> R<SheetSize> {
         let mut cx = self.at("sheet");
-        cx.unknown(t, &["width", "length", "thickness"]);
-        let size = |k: &str| -> R<Num> {
-            let n = cx.req_num(t, k)?;
-            if n.v > 0.0 {
-                Ok(n)
-            } else {
-                err(format!("`{}` must be above 0", cx.key(k)))
+        cx.unknown(t, &SheetSize::KEYS);
+        // One that is left out is still to come; the Setup says so.
+        let size = |k: &str| -> R<Option<Num>> {
+            match cx.opt_num(t, k)? {
+                Some(n) if n.v <= 0.0 => err(format!("`{}` must be above 0", cx.key(k))),
+                n => Ok(n),
             }
         };
         Ok(SheetSize {

@@ -110,7 +110,7 @@ Also: `is_inherited(key)`, `origin(key)` (`"local"`, `"default"` or the Setup it
 
 #### Make a sheet
 
-A [Sheet](Setups-Stock-and-Zero#a-sheet) is a Setup for flat material. The window cannot make one yet; a script can. This one takes a project with a drawing and a tool library, adds a Sheet, cuts the outline out and writes the program:
+A [Sheet](Setups-Stock-and-Zero#a-sheet) is a Setup for flat material. This one takes a project with a drawing and a tool library, adds a Sheet, cuts the outline out and writes the program:
 
 ```
 let p = fluut.project;

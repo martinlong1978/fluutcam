@@ -1,6 +1,6 @@
 # D19: 2D artwork: sheets, drawings, text and inlays
 
-Status: design for #134 to #151. Built so far, both without the window: the engine part of the Sheet (#136; section 3.10 says where it differs) and `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
+Status: design for #134 to #151. Built so far: the Sheet (#136; section 3.10 says where it differs) and, without the window, `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
 
 Spec: 02 §2.1, §2.6; 03 §3.1, §3.5, §3.9, §3.10; 04 §4.8, §4.12, §4.13; 08 §8.2–8.10; 09 §9.4. These sections must be changed with the issue that builds the part (section 9.4).
 
@@ -288,7 +288,7 @@ plug   = { setup = "s2", anchor = "centre", at = [0, 0], turn = 0 }
 
 The browser shows the inlay as a row in both Setups, with its half ("pocket", "plug") and a link to the other. The toolpaths of each half are made from the inlay (4.2) and take their turn in the order of the Setup. The user moves the row like a toolpath. `plug` may be the same Sheet as the pocket.
 
-### 3.10 As built: the Sheet without the window (#136)
+### 3.10 As built: the Sheet (#136)
 
 - **Where.** `fluut-model` `sheet.rs` (depth fields, height references, a new toolpath) and `params/meta.rs` (`allowed_setups`, `not_in`: the one place that decides the types). `fluut-core` `sheet.rs` (frame, depth limit, zero in words).
 - **Depth limit.** `sheet::check` takes the lowest Z of the tip over all moves of the finished path. It runs last in the calculation, and again in `post_setups` on the very paths that the post gets. There is no second check of the typed depth before the calculation, as section 3.2 has it: a stock to leave on the floor could make it wrong. A new thickness makes every toolpath out of date, so the error comes with the next calculation, and always before a program.
@@ -299,6 +299,16 @@ The browser shows the inlay as a row in both Setups, with its half ("pocket", "p
 - **Drawings before #137.** Every DXF and SVG source of the project lies on every Sheet, origin on origin, Z 0 on the top (`sheet::is_drawing`). #137 replaces this one rule.
 - **Left to #137:** `cam.sheet.beyond_edge`, and all placing.
 - **Two Sheets in one program** with one work offset compare their zeros on the table, so a thicker sheet with its zero on the top needs a stop or another offset (`setup.zero.shared_offset`).
+
+In the window:
+
+- **An unfinished size is kept.** Each of the three sizes is optional in the file, so that they can be typed one after the other, each as one undo step. `setup.sheet.size` names those that are missing.
+- **Nine places for the zero.** Besides the corners and `centre`, `at` takes `front`, `back`, `left` and `right`, the middles of the edges.
+- **New Setup** is a menu with the four kinds in the menus of the Model and of the background. No context menu had the other kinds before.
+- **Kind.** A Sheet keeps its kind, and no other Setup becomes one: a pick, a stock and an orientation mean nothing on the other side.
+- **Rows.** `vm/setup/sheet.rs` has the size, the depth into the table and the zero. A new clamp is placed from the origin of the sheet.
+- **No handles.** From above, a zero on the top and one on the table are the same point, so a drag could not say which. They come with the 2D view (#138), which has to keep the choice of Z apart.
+- **Not built:** `sheet.width`, `sheet.length` and `sheet.thickness` as names in a typed number (decision 20).
 
 ## 4. Toolpaths
 
@@ -561,7 +571,7 @@ New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artw
 
 | Code | | Text |
 |---|---|---|
-| `setup.sheet.size` | E | The sheet needs a width, a length and a thickness above 0. |
+| `setup.sheet.size` | E | The size of the sheet is not complete. Names what is missing. |
 | `setup.sheet.key` | E | `{key}` cannot be used in a Sheet. |
 | `param.type.sheet` | E | {type} needs a 3D model. It does not run on a Sheet. |
 | `param.sheet.depth` | E | Give a depth. A drawing has none. |

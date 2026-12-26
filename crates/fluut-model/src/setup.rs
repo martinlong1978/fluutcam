@@ -388,12 +388,13 @@ fn check_sheet(r: &ResolvedSetup, s: &Setup) -> Vec<Diagnostic> {
             format!("`{k}` cannot be used in a Sheet"),
         );
     }
-    let sizes = r.sheet.map(|z| [z.width.v, z.length.v, z.thickness.v]);
-    if sizes.is_none_or(|z| z.iter().any(|v| !(v.is_finite() && *v > 0.0))) {
+    let missing = r.sheet.unwrap_or_default().missing();
+    if !missing.is_empty() {
+        let missing = missing.join(", ");
         e(
             "setup.sheet.size",
             "sheet",
-            "the sheet needs a width, a length and a thickness above 0".into(),
+            format!("the size of the sheet is not complete. Give its {missing}, above 0"),
         );
     }
     let through = r.cut_through.v;

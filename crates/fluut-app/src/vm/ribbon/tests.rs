@@ -70,6 +70,8 @@ fn ids_are_pinned_and_unique() {
         (Command::NewSetup(SetupKind::ThreeAxis), "setup.new_3axis"),
         (Command::NewSetup(SetupKind::Rotary), "setup.new_rotary"),
         (Command::NewSetup(SetupKind::Indexed), "setup.new_indexed"),
+        (Command::NewSetup(SetupKind::Sheet), "setup.new_sheet"),
+        (Command::NewSetupMenu, "setup.new_menu"),
         (Command::NewSetupBasedOn, "setup.new_based_on"),
         (
             Command::NewBasedOn(SetupKind::ThreeAxis),
@@ -82,6 +84,10 @@ fn ids_are_pinned_and_unique() {
         (
             Command::NewBasedOn(SetupKind::Indexed),
             "setup.new_based_on:indexed",
+        ),
+        (
+            Command::NewBasedOn(SetupKind::Sheet),
+            "setup.new_based_on:sheet",
         ),
         (Command::BaseOn, "setup.base_on"),
         (Command::Detach, "setup.detach"),
@@ -191,6 +197,7 @@ fn stages_hold_their_commands() {
         ids(&vm(&j, Stage::Setup)),
         [
             "setup.new_3axis",
+            "setup.new_sheet",
             "setup.new_rotary",
             "setup.new_indexed",
             "setup.new_based_on",
@@ -293,11 +300,12 @@ fn every_command_is_on_a_stage() {
         })
         .collect();
     for c in Command::all() {
-        // A grouping of the gallery types for context menus: the types are on
-        // the stage.
+        // Groupings of the gallery types and of the kinds of Setup for
+        // context menus: the types and the kinds are on the stage.
         // The roll glyphs by the view cube are view navigation, like the cube
         // itself: not ribbon commands.
-        if c == Command::AddToolpathMenu || c.roll_turn().is_some() {
+        if [Command::AddToolpathMenu, Command::NewSetupMenu].contains(&c) || c.roll_turn().is_some()
+        {
             continue;
         }
         assert!(shown.contains(c.id()), "{}", c.id());
@@ -570,7 +578,7 @@ fn new_setup_based_on_offers_the_kinds_the_parent_allows() {
     let none = Jobs::start(|| {});
     let r = vm(&none, Stage::Setup);
     let m = menu_commands(&r, Command::NewSetupBasedOn);
-    assert_eq!(m.len(), 3);
+    assert_eq!(m.len(), 4);
     assert!(m.iter().all(|(_, on)| !on));
 }
 
@@ -786,8 +794,11 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
             .flat_map(|s| vm_with(&j, s, selection).all_commands())
             .map(Command::id)
             .collect();
-        // View navigation is exempt, and the menu of galleries stands for them.
-        let exempt = |c: &Command| c.roll_turn().is_some() || *c == Command::AddToolpathMenu;
+        // View navigation is exempt, and the menus of galleries and of the
+        // kinds of Setup stand for them.
+        let exempt = |c: &Command| {
+            c.roll_turn().is_some() || [Command::AddToolpathMenu, Command::NewSetupMenu].contains(c)
+        };
         for c in on_menu.iter().filter(|c| !exempt(c)) {
             assert!(
                 in_ribbon.contains(c.id()),
@@ -1283,4 +1294,21 @@ fn add_fixture_offers_the_kinds_the_setup_can_have() {
     let none = Jobs::start(|| {});
     let item = vm(&none, Stage::Setup).item(Command::AddFixtureMenu);
     assert!(!item.enabled && item.tooltip.contains("Open a project"));
+}
+
+/// Every kind of Setup is made from the menu of the view and of the Model
+/// row too, with the commands of the ribbon (#27, #136).
+#[test]
+fn new_setup_is_in_the_menus_with_every_kind() {
+    let j = opened("block");
+    let r = vm(&j, Stage::Setup);
+    let kinds = SetupKind::ALL.map(|k| (Command::NewSetup(k), true));
+    assert_eq!(menu_commands(&r, Command::NewSetupMenu), kinds);
+    for t in [Target::Model, Target::Background] {
+        for viewport in [true, false] {
+            let menu = r.context_menu(t, viewport).concat();
+            let there = menu.iter().any(|c| c.command == Command::NewSetupMenu);
+            assert!(there, "{t:?}");
+        }
+    }
 }

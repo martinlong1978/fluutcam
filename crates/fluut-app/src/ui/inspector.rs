@@ -335,6 +335,22 @@ fn setup_row(
                         help::mark(ui, &path, text);
                     }
                 }
+                RowWidget::Places(options) => {
+                    commit = places(ui, &path, options, &r.value, p);
+                }
+                RowWidget::Buttons(options) => {
+                    ui.vertical(|ui| {
+                        // The empty circle of the other choice shows too.
+                        let ring = egui::Stroke::new(1.0, c(p.weak_text));
+                        ui.visuals_mut().widgets.inactive.bg_stroke = ring;
+                        for (v, l) in options {
+                            let on = *v == r.value;
+                            if ui.radio(on, l).clicked() && !on {
+                                commit = Some(v.clone());
+                            }
+                        }
+                    });
+                }
                 RowWidget::Choice(options) => {
                     let shown = options
                         .iter()
@@ -411,6 +427,59 @@ fn setup_row(
         entry_message(ui, state, &path);
     });
     ui.end_row();
+}
+
+/// The size of the picture of a sheet, and of the target of a place on it.
+const SHEET_PICTURE: egui::Vec2 = egui::vec2(120.0, 80.0);
+const PLACE: egui::Vec2 = egui::vec2(28.0, 22.0);
+
+/// A sheet seen from above with nine places on it, the front at the bottom,
+/// and the name of the chosen one under it. Each place is a radio button:
+/// it has its name for a screen reader and takes the keyboard.
+fn places(
+    ui: &mut egui::Ui,
+    path: &str,
+    options: &[(String, String)],
+    value: &str,
+    p: &Palette,
+) -> Option<String> {
+    let mut chosen = None;
+    ui.vertical(|ui| {
+        let (rect, _) = ui.allocate_exact_size(SHEET_PICTURE, egui::Sense::hover());
+        let sheet = rect.shrink2(PLACE / 2.0);
+        let line = egui::Stroke::new(1.5, c(p.weak_text));
+        ui.painter()
+            .rect_stroke(sheet, 0.0, line, egui::StrokeKind::Middle);
+        for (i, (v, name)) in options.iter().enumerate() {
+            let part = |n: usize| n as f32 / 2.0;
+            let at = sheet.lerp_inside(egui::vec2(part(i % 3), part(i / 3)));
+            let target = egui::Rect::from_center_size(at, PLACE);
+            let id = ui.id().with((path, i));
+            let on = v == value;
+            let r = ui.interact(target, id, egui::Sense::click());
+            let kind = egui::WidgetType::RadioButton;
+            r.widget_info(|| egui::WidgetInfo::selected(kind, true, on, name));
+            let colour = if on {
+                c(brand::CUTTER_ORANGE)
+            } else {
+                c(p.base)
+            };
+            let ring = if r.hovered() || r.has_focus() {
+                egui::Stroke::new(2.0, c(brand::CUTTER_ORANGE))
+            } else {
+                line
+            };
+            let size = if on { 6.0 } else { 4.0 };
+            ui.painter().circle(at, size, colour, ring);
+            if r.on_hover_text(name).clicked() && !on {
+                chosen = Some(v.clone());
+            }
+        }
+        if let Some((_, name)) = options.iter().find(|(v, _)| v == value) {
+            ui.label(name);
+        }
+    });
+    chosen
 }
 
 /// Pick or Done beside a Setup row: starts or ends the pick on the model.

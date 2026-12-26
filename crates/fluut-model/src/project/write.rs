@@ -194,9 +194,9 @@ pub(crate) fn setup_value(s: &Setup, k: &str) -> Option<String> {
         }),
         "sheet" => s.sheet.as_ref().map(|z| {
             inline(&[
-                ("width", Some(z.width.to_toml())),
-                ("length", Some(z.length.to_toml())),
-                ("thickness", Some(z.thickness.to_toml())),
+                ("width", z.width.map(Num::to_toml)),
+                ("length", z.length.map(Num::to_toml)),
+                ("thickness", z.thickness.map(Num::to_toml)),
             ])
         }),
         "cut_through" => s.cut_through.map(Num::to_toml),

@@ -182,7 +182,10 @@ cut_through = 0.3                              # allowed depth into the table; a
 clearance   = { kind = "plane", offset = 10 }
 ```
 
-- `at` is one of the four corners or `centre`; `z` is `top` or `table`. Both have defaults:
+- A size may be missing while the user has not typed it yet. Such a file opens, and the Setup has the
+  error `setup.sheet.size`, which names what is missing. A size of 0 or less is refused.
+- `at` is one of the four corners, the middle of an edge (`front`, `back`, `left`, `right`) or
+  `centre`; `z` is `top` or `table`. Both have defaults:
   `front_left` and `top`.
 - `sheet`, `cut_through` and the zero method `sheet` are for this kind only. `geometry`,
   `orientation`, `index_angle` and `stock` are refused in it. The error names the key.
