@@ -370,6 +370,7 @@ fn check_sheet(r: &ResolvedSetup, s: &Setup) -> Vec<Diagnostic> {
         for (key, set) in [
             ("sheet", s.sheet.is_some()),
             ("cut_through", s.cut_through.is_some()),
+            ("artwork", !s.artwork.is_empty()),
         ] {
             if set {
                 e(

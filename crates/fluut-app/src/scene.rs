@@ -571,7 +571,9 @@ impl SetupScene {
                     let base = s.edge_ids.len() as u32;
                     let mut ends = Vec::with_capacity(w.curves.len());
                     let mut snap = Vec::new();
-                    for (i, c) in w.curves.iter().enumerate() {
+                    // What the drawing hides is not drawn and not clicked.
+                    let shown = w.curves.iter().enumerate();
+                    for (i, c) in shown.filter(|(i, _)| !w.is_hidden(*i)) {
                         let exact: Vec<Point3> = c
                             .curve
                             .tessellate(c.range, CHORD)
@@ -586,7 +588,7 @@ impl SetupScene {
                         if let Curve3::Circle { frame, .. } = &c.curve {
                             snap.push(frame.origin);
                         }
-                        s.edge_ids.push(edge_id(&body.id, i as u32));
+                        s.edge_ids.push(edge_id(&body.id, w.number(i)));
                         s.edge_dirs.push(line_dir(&c.curve));
                         s.edges.edge(&pts, 1);
                         ends.push(pts.first().copied().zip(pts.last().copied()));

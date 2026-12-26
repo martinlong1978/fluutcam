@@ -446,7 +446,7 @@ fn session_on(name: &str, curve: &[Seg], passes: &str, linking: &str) -> Session
          zero = {{ method = \"stock_top_corner\", corner = \"front_left\" }}\n\
          [[setup.toolpath]]\nid = \"t1\"\nname = \"Edge\"\ntype = \"contour_2d\"\n\
          tool = \"shop#flat-6\"\n\
-         [setup.toolpath.geometry]\ndrive_curves = [{{ body = \"b-1\" }}]\n\
+         [setup.toolpath.geometry]\ndrive_curves = [{{ body = \"b-g1.1\" }}]\n\
          [setup.toolpath.heights]\nbottom = {{ ref = \"stock_top\", offset = -6 }}\n\
          [setup.toolpath.passes]\ncompensation = \"control\"\n{passes}\n\
          [setup.toolpath.linking]\n{linking}\n"
@@ -1117,7 +1117,7 @@ fn a_later_toolpath_knows_that_the_part_beside_the_path_still_stands() {
         let next = format!(
             "[[setup.toolpath]]\nid = \"t2\"\nname = \"Groove\"\ntype = \"trace\"\n\
                     tool = \"shop#flat-1\"\n[setup.toolpath.geometry]\n\
-                    drive_curves = [{{ body = \"b-1\" }}]\n[setup.toolpath.heights]\n\
+                    drive_curves = [{{ body = \"b-g1.1\" }}]\n[setup.toolpath.heights]\n\
                     top = {{ ref = \"stock_top\", offset = -5 }}\n\
                     bottom = {{ ref = \"stock_top\", offset = -6 }}\n\
                     [setup.toolpath.passes]\nside_offset = {offset}\n"

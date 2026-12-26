@@ -564,7 +564,7 @@ fn ignored_and_unsupported_entities() {
     );
     let r = read(&text);
     assert!(r.wires.is_empty());
-    assert_eq!(r.report.ignored.get("TEXT"), Some(&1));
+    assert_eq!(r.report.texts, ["hello", "x"]);
     assert_eq!(r.report.ignored.get("paper space"), Some(&1));
     assert_eq!(r.report.unsupported.get("3DSOLID"), Some(&1));
     assert_eq!(r.report.unsupported.get("FROBNICATOR"), Some(&1));

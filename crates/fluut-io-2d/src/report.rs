@@ -130,6 +130,15 @@ pub struct ImportReport {
     /// Entities or elements with geometry that cannot be read (solids, meshes,
     /// unknown kinds), by name.
     pub unsupported: BTreeMap<String, u32>,
+    /// The texts that a person sees in the drawing and that are not outlines,
+    /// in file order (at most [`MAX_TEXTS`]).
+    pub texts: Vec<String>,
+    /// How many there are.
+    pub text_count: u32,
+    /// Curves that the drawing does not show.
+    pub hidden: u32,
+    /// Shapes that are only a line with a width.
+    pub stroked: u32,
     /// Curves dropped because they were degenerate or malformed.
     pub dropped: u32,
     /// Layers with curves of which none could be read: they give no body
@@ -147,6 +156,9 @@ pub struct ImportReport {
     pub more_warnings: u32,
 }
 
+/// Most texts kept in a report.
+pub const MAX_TEXTS: usize = 100;
+
 /// Most warnings kept in a report.
 pub const MAX_WARNINGS: usize = 100;
 
@@ -161,6 +173,24 @@ impl ImportReport {
 
     pub fn ignore(&mut self, what: &str) {
         *self.ignored.entry(what.to_owned()).or_default() += 1;
+    }
+
+    /// Notes a text of the drawing.
+    pub fn text(&mut self, text: &str) {
+        self.text_count += 1;
+        if self.texts.len() < MAX_TEXTS {
+            // In one line, and not a whole page.
+            let mut words = text.split_whitespace();
+            let mut out = words.next().unwrap_or("").to_owned();
+            for w in words {
+                if out.len() > 80 {
+                    break;
+                }
+                out.push(' ');
+                out.push_str(w);
+            }
+            self.texts.push(out.chars().take(80).collect());
+        }
     }
 
     pub fn unsupported(&mut self, what: &str) {

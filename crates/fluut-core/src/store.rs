@@ -12,6 +12,7 @@ use fluut_model::hash::sha256_hex;
 use fluut_model::project::{GeometrySource, SourceKind};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The bodies of one geometry source and the hash of its file.
 #[derive(Debug, Clone, Default)]
@@ -69,6 +70,11 @@ pub fn craftx_body_id(source_id: &str, n: u32, k: usize) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct ModelStore {
     sources: BTreeMap<String, LoadedSource>,
+    /// A number for the contents of each source that no other contents have,
+    /// also not in another store.
+    numbers: BTreeMap<String, u64>,
+    /// Artwork as it lies on the Sheets, made from the drawings here.
+    pub(crate) placed: crate::artwork::Memo,
 }
 
 impl ModelStore {
@@ -78,7 +84,15 @@ impl ModelStore {
 
     /// Adds a source built in memory (tests, scripts).
     pub fn insert(&mut self, id: &str, src: LoadedSource) {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        self.numbers.insert(id.to_owned(), n);
         self.sources.insert(id.to_owned(), src);
+    }
+
+    /// See [`ModelStore::numbers`].
+    pub(crate) fn number(&self, id: &str) -> Option<u64> {
+        self.numbers.get(id).copied()
     }
 
     pub fn source(&self, id: &str) -> Option<&LoadedSource> {
@@ -88,6 +102,7 @@ impl ModelStore {
     /// Forgets source `id`.
     pub fn remove(&mut self, id: &str) {
         self.sources.remove(id);
+        self.numbers.remove(id);
     }
 
     /// Every source, by id.
@@ -177,8 +192,8 @@ impl ModelStore {
                 ));
             }
         }
-        self.sources.insert(
-            g.id.clone(),
+        self.insert(
+            &g.id,
             LoadedSource {
                 hash,
                 bodies,
@@ -433,7 +448,8 @@ fn unit_missing(g: &GeometrySource, suggested: Option<Unit>) -> Diagnostic {
 }
 
 /// DXF and SVG: one wire body per DXF layer, or one for the SVG file, with
-/// ids `b-1`, `b-2`, … in file order.
+/// ids `b-g1.1`, `b-g1.2`, … in file order. The id of the source is in them,
+/// because a project can have several drawings (D19 §3.6).
 fn load_2d(
     g: &GeometrySource,
     bytes: &[u8],
@@ -495,9 +511,57 @@ fn load_2d(
             format!("geometry `{}`: {n}", g.id),
         ));
     }
+    if let Some(first) = rep.texts.first() {
+        let texts = match rep.text_count {
+            1 => "a text that is not outlines".to_owned(),
+            n => format!("{n} texts that are not outlines"),
+        };
+        let more = match rep.texts.len() {
+            0 | 1 => String::new(),
+            _ => {
+                let named = rep.texts.iter().skip(1).take(4);
+                let named: Vec<String> = named.map(|t| format!(", \"{t}\"")).collect();
+                named.concat()
+            }
+        };
+        let rest = if rep.text_count > 5 { ", …" } else { "" };
+        out.push(Diagnostic::warning(
+            "art.text.ignored",
+            format!(
+                "geometry `{}`: the drawing has {texts}: \"{first}\"{more}{rest}. Text is not cut: \
+                 change it to outlines in the drawing program",
+                g.id
+            ),
+        ));
+    }
+    if rep.hidden > 0 {
+        out.push(Diagnostic::warning(
+            "art.hidden.imported",
+            format!(
+                "geometry `{}`: the drawing hides {}. They stay hidden, and a pick of the whole \
+                 drawing leaves them out",
+                g.id,
+                curves(rep.hidden)
+            ),
+        ));
+    }
+    if rep.stroked > 0 {
+        out.push(Diagnostic::warning(
+            "art.stroke.only",
+            format!(
+                "geometry `{}`: {} of the drawing only a line with a width. The middle of the line \
+                 is used",
+                g.id,
+                match rep.stroked {
+                    1 => "1 shape is".to_owned(),
+                    n => format!("{n} shapes are"),
+                }
+            ),
+        ));
+    }
     let bodies: Vec<SetupBody> = (r.wires.into_iter().enumerate())
         .map(|(i, w)| SetupBody {
-            id: format!("b-{}", i + 1),
+            id: format!("b-{}.{}", g.id, i + 1),
             geom: BodyGeom::Wire(w),
         })
         .collect();
@@ -528,6 +592,13 @@ fn load_2d(
         ));
     }
     Some(bodies)
+}
+
+fn curves(n: u32) -> String {
+    match n {
+        1 => "1 curve".to_owned(),
+        n => format!("{n} curves"),
+    }
 }
 
 /// STL: one body per connected shell, every triangle a planar face (D05 §2.5),

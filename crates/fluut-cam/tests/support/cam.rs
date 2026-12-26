@@ -362,6 +362,8 @@ pub fn wire(pts: &[[f64; 3]]) -> SetupGeometry {
             id: "b-w".into(),
             geom: BodyGeom::Wire(fluut_topo::WireBody {
                 lost: Vec::new(),
+                looks: Vec::new(),
+                numbers: Vec::new(),
                 name: "w".into(),
                 tol_model: 1e-6,
                 curves,
@@ -385,6 +387,8 @@ pub fn wire_circle(x: f64, y: f64, z: f64, r: f64) -> SetupGeometry {
             id: "b-w".into(),
             geom: BodyGeom::Wire(fluut_topo::WireBody {
                 lost: Vec::new(),
+                looks: Vec::new(),
+                numbers: Vec::new(),
                 name: "w".into(),
                 tol_model: 1e-6,
                 curves: vec![fluut_topo::WireCurve {

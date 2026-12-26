@@ -7,6 +7,10 @@
 //! curves) `e-<stem>.<i>`, where `i` is the index in the body. A face of a
 //! mesh body is a region of its triangles (D03 §1.2), and `i` its persistent
 //! number.
+//!
+//! On a Sheet a drawing can lie more than once, as different artworks (D19
+//! §3.3). There every id has the artwork in front: `a1/b-g1.1` is body
+//! `b-g1.1` where artwork `a1` lies, and `a1/e-g1.1.17` a curve of it.
 
 use crate::cutter::geom::curve_box;
 use crate::cutter::trim::Trim;
@@ -41,34 +45,43 @@ pub struct SetupGeometry {
     pub bodies: Vec<SetupBody>,
 }
 
-fn stem(body_id: &str) -> &str {
-    body_id.strip_prefix("b-").unwrap_or(body_id)
+/// The artwork that `id` names, with its slash, and the id in the drawing:
+/// `("a1/", "e-g1.1.17")`. Nothing and `id` itself outside a Sheet.
+fn split_artwork(id: &str) -> (&str, &str) {
+    id.split_at(id.find('/').map_or(0, |i| i + 1))
+}
+
+/// Id of face or edge `i` of body `body_id`.
+fn part_id(body_id: &str, kind: char, i: impl std::fmt::Display) -> String {
+    let (on, id) = split_artwork(body_id);
+    format!("{on}{kind}-{}.{i}", id.strip_prefix("b-").unwrap_or(id))
 }
 
 /// Id of face `i` of body `body_id`: the number a pick has
 /// ([`BrepBody::pick_id`]), which is the face's index unless the body is a
 /// mesh.
 pub fn face_id(body_id: &str, i: u32) -> String {
-    format!("f-{}.{i}", stem(body_id))
+    part_id(body_id, 'f', i)
 }
 
 /// Id of edge (or wire curve) `i` of body `body_id`.
 pub fn edge_id(body_id: &str, i: u32) -> String {
-    format!("e-{}.{i}", stem(body_id))
+    part_id(body_id, 'e', i)
 }
 
 /// Id of a face that the importer could not read (#189): it has no index in
 /// its body, so its number in the file stands in. A user can put it under the
 /// excluded faces, and nowhere else. `None` for a lost part that is no face.
 pub fn lost_face_id(body_id: &str, l: &Lost) -> Option<String> {
-    (l.kind == LostKind::Face).then(|| format!("f-{}.lost-{}", stem(body_id), l.number))
+    (l.kind == LostKind::Face).then(|| part_id(body_id, 'f', format_args!("lost-{}", l.number)))
 }
 
 /// `(body id, index)` of a face or edge id with the given prefix.
 fn split_id(id: &str, prefix: &str) -> Option<(String, u32)> {
+    let (on, id) = split_artwork(id);
     let rest = id.strip_prefix(prefix)?;
     let (s, i) = rest.rsplit_once('.')?;
-    Some((format!("b-{s}"), i.parse().ok()?))
+    Some((format!("{on}b-{s}"), i.parse().ok()?))
 }
 
 impl SetupGeometry {
@@ -109,6 +122,12 @@ impl SetupGeometry {
         self.bodies.iter().find(|b| b.id == id)
     }
 
+    /// The bodies of artwork `id`, as it lies on a Sheet.
+    pub fn artwork(&self, id: &str) -> impl Iterator<Item = &SetupBody> {
+        let of = move |b: &&SetupBody| b.id.split_once('/').is_some_and(|(a, _)| a == id);
+        self.bodies.iter().filter(of)
+    }
+
     /// The body of face `id` and the faces of it the id stands for: one,
     /// or the triangles of a region of a mesh.
     pub fn face(&self, id: &str) -> Option<(&BrepBody, PickFace<'_>)> {
@@ -135,7 +154,7 @@ impl SetupGeometry {
         let (b, i) = split_id(id, "e-")?;
         match &self.body(&b)?.geom {
             BodyGeom::Brep(x) if (i as usize) < x.edges.len() => Some(EdgeRef::Brep(x, i)),
-            BodyGeom::Wire(w) => w.curves.get(i as usize).map(EdgeRef::Wire),
+            BodyGeom::Wire(w) => w.curve(i).map(EdgeRef::Wire),
             _ => None,
         }
     }

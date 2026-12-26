@@ -53,7 +53,7 @@ fn setup_sources<'a>(s: &ResolvedSetup, p: &'a Project, store: &ModelStore) -> V
     p.geometry
         .iter()
         .filter(|g| match &s.geometry.bodies {
-            _ if s.kind == SetupKind::Sheet => crate::sheet::is_drawing(g),
+            _ if s.kind == SetupKind::Sheet => crate::artwork::is_drawing(g),
             None => true,
             Some(ids) => store
                 .source(&g.id)
@@ -99,6 +99,9 @@ impl Graph {
             };
             let material = r.as_ref().ok().and_then(|r| r.material.clone());
             let mut text = format!("{ALGORITHM_VERSION}\n{body}machine.def = {machine}\n");
+            if r.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet) {
+                text.push_str(&format!("artwork = {:?} {:?}\n", p.artwork, s.artwork));
+            }
             let mut deps = Vec::new();
             for id in srcs {
                 let d = NodeId::Geometry(id.to_owned());

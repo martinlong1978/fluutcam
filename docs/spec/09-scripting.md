@@ -45,10 +45,11 @@ File keys and scripting properties are one-to-one.
 | Object | Main members |
 |---|---|
 | `fluut` | `version`, `project` (current, in app), `open(path)`, `new_project(units)`, `log(msg)`, `args` (headless) |
-| `Project` | `model`, `setups`, `add_setup(map)`, `save`, `save_as(path)`, `calculate_all`, `post(setup_or_all, path)` |
+| `Project` | `model`, `setups`, `add_setup(map)`, `artwork`, `artwork(name)`, `add_artwork(map)`, `import_artwork(path, unit?)`, `save`, `save_as(path)`, `calculate_all`, `post(setup_or_all, path)` |
 | `Model` | `import(path, unit?)`, `reimport(source)` (with each named pick's outcome for a linked model, 03 §3.5), `bodies`, `body(name)` |
 | `Body`, `Face` | `name`, `faces`, `kind` (`"plane"`, `"cylinder"`, …), `params` (radius, axis, normal…), `bounds` — read-only geometry queries (03 §3.2) |
-| `Setup` | all Setup keys as properties (`kind`, `index_angle`, `stock`, `zero`, …); `based_on`; `toolpaths`; `add_toolpath(type, map)`; `apply_template(name)`; `is_inherited(key)` / `reset(key)` (03 §3.9.4) |
+| `Setup` | all Setup keys as properties (`kind`, `index_angle`, `stock`, `zero`, …); `based_on`; `toolpaths`; `add_toolpath(type, map)`; `apply_template(name)`; on a Sheet `artwork` (the places, read-only), `place(artwork, map?)` and `unplace(artwork)`; `is_inherited(key)` / `reset(key)` (03 §3.9.4) |
+| `Artwork` | `id`, `name`, `kind`, `source`, `layers`; `curves()`: a map for each curve with `id`, `pick`, `layer`, `group`, `name`, `color`, `hidden`, `fill`, `stroke`, `kind`, `radius` and `bounds`; `remove()` |
 | `Toolpath` | `type` (read-only), parameter groups as maps (`passes`, `heights`, `linking`, …); `calculate`; `state` (not calculated / done / stale / error); `result_summary` (time estimate, length, min/max Z) |
 | `Library` | `tools(lib)`, `tool(id)`, `machines`, `posts`, `templates` |
 | `Ui` (app only) | `message(text)`, `ask_number(label, default, unit)`, `ask_choice(label, options)`, `pick_faces(prompt)`, `pick_file(filter)` |

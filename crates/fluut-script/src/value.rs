@@ -2,7 +2,7 @@
 
 //! File values ⇄ script values, one to one (D12b §1).
 
-use crate::api::{BodyH, FaceH};
+use crate::api::{ArtworkH, BodyH, FaceH};
 use fluut_model::params::{FieldKind, FieldMeta, Params, ToolpathTypeId};
 use rhai::{Array, Dynamic, FLOAT, INT, ImmutableString, Map};
 use toml::Value;
@@ -48,6 +48,8 @@ fn type_name(d: &Dynamic) -> &str {
         "Face"
     } else if d.is::<BodyH>() {
         "Body"
+    } else if d.is::<ArtworkH>() {
+        "Artwork"
     } else {
         d.type_name()
     }
@@ -87,6 +89,9 @@ pub fn to_toml(d: &Dynamic, units: bool) -> Result<Option<Value>, String> {
     }
     if let Some(b) = d.clone().try_cast::<BodyH>() {
         return some(Value::String(b.id));
+    }
+    if let Some(a) = d.clone().try_cast::<ArtworkH>() {
+        return some(Value::String(a.id));
     }
     if d.is_array() {
         let a = d.clone().into_array().map_err(|t| t.to_string())?;
@@ -167,7 +172,8 @@ fn mm_unit() -> fluut_model::project::DisplayUnit {
     fluut_model::project::DisplayUnit::Mm
 }
 
-/// One selected entity: `"f-1.2"`, a Face or Body, or `#{ face: "f-1.2" }`.
+/// One selected entity: `"f-1.2"`, a Face, Body or Artwork, or the table of
+/// the project file, `#{ face: "f-1.2" }`.
 fn selection_item(x: &Dynamic) -> Result<Value, String> {
     let one = |k: &str, id: String| {
         let mut t = toml::Table::new();
@@ -179,6 +185,9 @@ fn selection_item(x: &Dynamic) -> Result<Value, String> {
     }
     if let Some(b) = x.clone().try_cast::<BodyH>() {
         return one("body", b.id);
+    }
+    if let Some(a) = x.clone().try_cast::<ArtworkH>() {
+        return one("artwork", a.id);
     }
     if let Some(s) = x.clone().try_cast::<ImmutableString>() {
         let key = if s.starts_with("f-") {

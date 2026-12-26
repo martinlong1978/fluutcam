@@ -154,7 +154,7 @@ fn assert_blocked(s: &mut Session, names: &[&str]) {
     assert!(sim.is_err());
 }
 
-const BIG: &str = "[{ edge = \"e-1.5\" }]";
+const BIG: &str = "[{ edge = \"e-g1.1.5\" }]";
 
 /// A drawing with a contour on its large circle, closed.
 fn drawing_project(name: &str) -> (PathBuf, String, [f64; 4]) {
@@ -172,7 +172,7 @@ fn a_curve_in_front_moves_the_picks_of_a_drawing() {
     let front = [circle("Part", 5.0, 5.0, 2.0)];
     std::fs::write(d.join("a.dxf"), drawing(&front, &[])).unwrap();
     let mut s = open(&d);
-    assert_eq!(ids(&s, &t), ["e-1.6"]);
+    assert_eq!(ids(&s, &t), ["e-g1.1.6"]);
     let m = told(&s, MOVED);
     assert_eq!(m.len(), 1, "{:?}", s.warnings);
     assert!(m[0].message.contains("Cut"), "{}", m[0].message);
@@ -182,13 +182,13 @@ fn a_curve_in_front_moves_the_picks_of_a_drawing() {
     post(&mut s).unwrap();
     // The move is an edit: undone, the pick is not proven.
     s.undo().unwrap();
-    assert_eq!(ids(&s, &t), ["e-1.5"]);
+    assert_eq!(ids(&s, &t), ["e-g1.1.5"]);
     assert_blocked(&mut s, &["Cut"]);
     s.redo().unwrap();
     // Re-import takes the file as it is now.
     let r = s.reimport("g1").unwrap();
     assert!(r.unmatched.is_empty(), "{:?}", r.unmatched);
-    assert_eq!(ids(&s, &t), ["e-1.6"]);
+    assert_eq!(ids(&s, &t), ["e-g1.1.6"]);
     close(s);
     let mut s = open(&d);
     assert_eq!(s.warnings, []);
@@ -205,7 +205,7 @@ fn reimport_after_opening_does_not_find_what_it_cannot_prove() {
     };
     std::fs::write(d.join("a.dxf"), new(62.0)).unwrap();
     let mut s = open(&d);
-    assert_eq!(ids(&s, &t), ["e-1.5"]);
+    assert_eq!(ids(&s, &t), ["e-g1.1.5"]);
     assert_blocked(&mut s, &["Cut", &t]);
     let w = told(&s, CHANGED);
     assert!(w[0].message.contains("Cut"), "{}", w[0].message);
@@ -230,7 +230,7 @@ fn reimport_after_opening_does_not_find_what_it_cannot_prove() {
     s.apply(Edit::set_toolpath_field(
         &t,
         CURVES,
-        Some("[{ edge = \"e-1.6\" }]"),
+        Some("[{ edge = \"e-g1.1.6\" }]"),
     ))
     .unwrap();
     assert_eq!(errors(&mut s), []);
@@ -256,7 +256,7 @@ fn a_project_without_fingerprints_is_not_trusted_with_a_changed_file() {
     assert_blocked(&mut s, &["Cut"]);
     let r = s.reimport("g1").unwrap();
     assert_eq!(r.unmatched.len(), 1, "{r:?}");
-    assert_eq!(ids(&s, &t), ["e-1.5"]);
+    assert_eq!(ids(&s, &t), ["e-g1.1.5"]);
     assert_blocked(&mut s, &["Cut"]);
     close(s);
     assert_blocked(&mut open(&d), &["Cut"]);
@@ -269,21 +269,21 @@ fn a_layer_in_front_moves_the_picks_of_a_whole_layer() {
         &mut s,
         ToolpathTypeId::Contour2d,
         CURVES,
-        "[{ body = \"b-1\" }]",
+        "[{ body = \"b-g1.1\" }]",
     );
     s.apply(Edit::set_setup_field(
         "s1",
         "geometry",
-        Some("{ bodies = [\"b-1\"] }"),
+        Some("{ bodies = [\"b-g1.1\"] }"),
     ))
     .unwrap();
     close(s);
     let front = [circle("Notes", 5.0, 5.0, 2.0)];
     std::fs::write(d.join("a.dxf"), drawing(&front, &[])).unwrap();
     let mut s = open(&d);
-    assert_eq!(ids(&s, &t), ["b-2"]);
+    assert_eq!(ids(&s, &t), ["b-g1.2"]);
     let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
-    assert_eq!(g.bodies.unwrap(), ["b-2"]);
+    assert_eq!(g.bodies.unwrap(), ["b-g1.2"]);
     assert_eq!(told(&s, MOVED).len(), 2, "{:?}", s.warnings);
     assert_eq!(errors(&mut s), []);
 }
@@ -293,7 +293,7 @@ fn a_reversed_curve_is_not_the_same_pick() {
     let (a, b) = ([10.0, 10.0], [50.0, 10.0]);
     let text = |a, b| dxf(&[line("Part", a, b), circle("Part", 60.0, 60.0, 9.0)]);
     let (mut s, d) = project("reversed", "a.dxf", text(a, b).as_bytes());
-    let pick = "[{ edge = \"e-1.0\" }]";
+    let pick = "[{ edge = \"e-g1.1.0\" }]";
     add(&mut s, ToolpathTypeId::Contour2d, CURVES, pick);
     assert_eq!(errors(&mut s), []);
     close(s);
@@ -472,7 +472,7 @@ fn the_user_confirms_the_picks_as_they_are() {
     let wider = drawing(&[], &[]).replace("40\n15\n", "40\n16\n");
     std::fs::write(d.join("a.dxf"), wider).unwrap();
     let mut s = open(&d);
-    assert_blocked(&mut s, &["e-1.5", &t]);
+    assert_blocked(&mut s, &["e-g1.1.5", &t]);
     // A copy of a pick is not a new pick.
     let copy = s.duplicate_toolpath(&t, "Copy").unwrap();
     let blocked = |s: &Session, id: &str| !s.unproven_picks(id).is_empty();

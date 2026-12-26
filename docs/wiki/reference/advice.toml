@@ -718,3 +718,39 @@ text = "Lines of the program hold a code, word or form the post's controller doe
 [[advice]]
 match = "cam.cancelled"
 text = "You clicked Cancel while the toolpath was calculated. It has no path; calculate it again to finish it."
+
+[[advice]]
+match = "cam.sheet.beyond_edge"
+text = "The toolpath follows artwork that goes over the edge of the sheet, or so near to it that the tool is wider. Look for a clamp or a stop there. If the artwork should not go over the edge, change its place."
+
+[[advice]]
+match = "art.place.outside"
+text = "Move the artwork, make it smaller, or type a larger sheet. If it goes over the edge on purpose, there is nothing to do: FluutCAM cuts all of it."
+
+[[advice]]
+match = "art.unknown"
+text = "The toolpath picks something that is not on its Sheet: artwork that was removed or taken off the Sheet, or a body, face or edge of a model. Pick artwork that is on the Sheet, or put the artwork back."
+
+[[advice]]
+match = "art.empty"
+text = "The artwork shows no curve. Perhaps all of its curves are hidden in the drawing, or the layers that it names have none. Pick other artwork, or change its layers."
+
+[[advice]]
+match = "art.scale.arcs"
+text = "Nothing to do if this is what you want. A circle with different factors in X and Y is an ellipse, so **Drill** and **Bore** do not take it as a hole. Give both factors the same value to keep circles."
+
+[[advice]]
+match = "art.layer.missing"
+text = "The new version of the drawing perhaps has another name for the layer. Change `layers` of the artwork, or the drawing."
+
+[[advice]]
+match = "art.text.ignored"
+text = "Text in a drawing has no outlines. Change it to outlines or paths in the drawing program, save, and import the file again."
+
+[[advice]]
+match = "art.hidden.imported"
+text = "Nothing to do, if the drawing hides these curves on purpose. To cut them, show them in the drawing program and import the file again."
+
+[[advice]]
+match = "art.stroke.only"
+text = "The tool follows the middle of the line. To cut around the line, change it to a shape in the drawing program (often called \"stroke to path\" or \"outline stroke\")."

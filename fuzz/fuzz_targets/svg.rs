@@ -19,5 +19,14 @@ fuzz_target!(|data: &[u8]| {
         },
         ..Options::default()
     };
-    let _ = read_svg(data, &opts);
+    if let Ok(r) = read_svg(data, &opts) {
+        // Every curve has its look, and the report counts them.
+        let mut hidden = 0;
+        for w in &r.wires {
+            assert_eq!(w.looks.len(), w.curves.len());
+            hidden += w.looks.iter().filter(|l| l.hidden).count();
+        }
+        assert_eq!(hidden, r.report.hidden as usize);
+        assert!(r.report.texts.len() <= r.report.text_count as usize);
+    }
 });

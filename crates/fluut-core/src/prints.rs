@@ -8,14 +8,18 @@
 //! the same size, to within what a file rounds. It says nothing of the way an
 //! entity changed: a face that grew is another face here, and the user looks
 //! at it.
+//!
+//! The ids here are those in a source. A curve of artwork, `a1/e-g1.1.17`, is
+//! looked at in its drawing, as `e-g1.1.17`: where the artwork lies does not
+//! change what was picked (D19 §3.6).
 
 use crate::names::{self, Outcome};
 use crate::reimport::{curve_points, face_bounds};
 use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id};
 use fluut_geom::{Curve3, Interval, Point3, Surface, Vec3};
 use fluut_model::picks::PickPrint;
-use fluut_topo::BrepBody;
 use fluut_topo::region::{PickFace, border_edges};
+use fluut_topo::{BrepBody, WireCurve};
 use std::collections::BTreeMap;
 
 /// How far places and lengths may differ, mm: files round their numbers to
@@ -91,6 +95,23 @@ fn along(points: &[Point3]) -> ([Point3; 3], f64) {
     ([at(0.25), at(0.5), at(0.75)], total)
 }
 
+/// What sort of curve `c` is, in the words of a fingerprint, and the radius of
+/// a circle or an arc of one.
+pub(crate) fn curve_kind(c: &WireCurve) -> (&'static str, Option<f64>) {
+    match &c.curve {
+        Curve3::Line { .. } => ("line", None),
+        Curve3::Circle { radius, .. } if is_whole(c.range) => ("circle", Some(*radius)),
+        Curve3::Circle { radius, .. } => ("arc", Some(*radius)),
+        Curve3::Ellipse { .. } => ("ellipse", None),
+        _ => ("curve", None),
+    }
+}
+
+/// Whether the part `r` of a circle is all of it.
+fn is_whole(r: Interval) -> bool {
+    (r.hi - r.lo).abs() >= std::f64::consts::TAU - 1e-9
+}
+
 /// The fingerprint of a curve from its start to its end: turned round, it is
 /// another one, because an open contour has a left and a right side.
 fn curve_print(c: Option<&Curve3>, r: Interval, ends: (Point3, Point3)) -> PickPrint {
@@ -100,7 +121,7 @@ fn curve_print(c: Option<&Curve3>, r: Interval, ends: (Point3, Point3)) -> PickP
             return print("line", None, &[], &at);
         }
         Some(Curve3::Circle { frame, radius }) => {
-            if (r.hi - r.lo).abs() >= std::f64::consts::TAU - 1e-9 {
+            if is_whole(r) {
                 // All of it, wherever it starts and whichever way it goes.
                 let z = d3(frame.z.get());
                 let flip = z.iter().find(|x| x.abs() > 1e-6).is_some_and(|x| *x < 0.0);
@@ -301,7 +322,7 @@ fn print_in(body: &SetupBody, id: &str) -> Option<PickPrint> {
     let (face, _, i) = names::split_pick(id)?;
     match &body.geom {
         BodyGeom::Wire(w) => {
-            let c = w.curves.get(i as usize).filter(|_| !face)?;
+            let c = w.curve(i).filter(|_| !face)?;
             let ends = (c.curve.eval(c.range.lo), c.curve.eval(c.range.hi));
             Some(curve_print(Some(&c.curve), c.range, ends))
         }
@@ -409,7 +430,7 @@ impl<'a> Finder<'a> {
                 let mut ids = vec![b.id.clone()];
                 match &b.geom {
                     BodyGeom::Wire(w) => {
-                        ids.extend((0..w.curves.len() as u32).map(|i| edge_id(&b.id, i)));
+                        ids.extend((0..w.curves.len()).map(|i| edge_id(&b.id, w.number(i))));
                     }
                     BodyGeom::Brep(x) => {
                         ids.extend(x.pick_faces().map(|f| face_id(&b.id, f.id)));

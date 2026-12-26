@@ -1042,12 +1042,23 @@ impl Worker {
         }
     }
 
-    /// Imports a model file.
+    /// Imports a model file. In a project with a Sheet a drawing comes in as
+    /// artwork, in the middle of the first one.
     fn import(&mut self, path: &Path, unit: Option<&str>) -> Outcome {
         let Some(st) = self.state.as_mut() else {
             return Outcome::Failed(vec![no_project()]);
         };
-        match st.session.import_model_unit(path, unit) {
+        let s = &mut st.session;
+        let all = s.project.setups.iter().map(|x| x.id.clone());
+        let sheet = all.collect::<Vec<_>>().into_iter().find(|x| s.is_sheet(x));
+        let drawing = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("dxf") || e.eq_ignore_ascii_case("svg"));
+        let done = match sheet.filter(|_| drawing) {
+            Some(sheet) => s.import_artwork(path, unit, Some(&sheet)).map(|r| r.file),
+            None => s.import_model_unit(path, unit),
+        };
+        match done {
             Ok(r) => {
                 for d in r.diagnostics {
                     push_unique(&mut st.session.warnings, d);
@@ -1526,7 +1537,11 @@ impl State {
             .session
             .store
             .sources()
-            .map(|(id, s)| format!("{id}:{};", s.hash))
+            .map(|(id, s)| {
+                // The same file in another unit is another model.
+                let unit = self.session.project.source(id).map(|g| &g.unit);
+                format!("{id}:{}:{unit:?};", s.hash)
+            })
             .collect();
         if key.is_empty() {
             return None;
@@ -1542,7 +1557,15 @@ impl State {
 
     fn setup_bodies(&self, s: &ResolvedSetup) -> Vec<SetupBody> {
         if s.kind == SetupKind::Sheet {
-            return self.session.setup_bodies(s).unwrap_or_default();
+            let mut on = self.session.setup_bodies(s).unwrap_or_default();
+            // Hidden artwork still cuts, but it is not drawn.
+            let placed = self.session.project.setup(&s.id);
+            on.retain(|b| {
+                let id = fluut_core::artwork::split(&b.id).map(|(a, _)| a);
+                let place = id.and_then(|a| placed.and_then(|p| p.placed(a)));
+                !place.is_some_and(|p| p.hidden)
+            });
+            return on;
         }
         let all = self.session.store.bodies();
         match &s.geometry.bodies {

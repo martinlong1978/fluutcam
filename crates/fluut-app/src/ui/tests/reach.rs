@@ -247,7 +247,7 @@ fn unproven_picks_are_confirmed_where_the_toolpath_is() {
     s.apply(fluut_model::edit::Edit::set_toolpath_field(
         &t,
         "geometry.drive_curves",
-        Some("[{ edge = \"e-1.0\" }]"),
+        Some("[{ edge = \"e-g1.1.0\" }]"),
     ))
     .unwrap();
     s.save().unwrap();

@@ -56,11 +56,11 @@ const DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n\
 fn dxf_layers_become_wire_bodies() {
     let d = dir("dxf");
     let (s, diags) = load(&d, "a.dxf", DXF, SourceKind::Dxf, Some("in"));
-    assert_eq!(codes(&diags), ["model.geometry.import"], "{diags:?}");
-    assert!(diags[0].message.contains("1 TEXT"));
+    assert_eq!(codes(&diags), ["art.text.ignored"], "{diags:?}");
+    assert!(diags[0].message.contains("\"hello\""));
     let src = s.source("g1").unwrap();
     let ids: Vec<&str> = src.bodies.iter().map(|b| b.id.as_str()).collect();
-    assert_eq!(ids, ["b-1", "b-2"]);
+    assert_eq!(ids, ["b-g1.1", "b-g1.2"]);
     let BodyGeom::Wire(w) = &src.bodies[0].geom else {
         panic!()
     };

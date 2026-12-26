@@ -3,6 +3,7 @@
 //! The session (D01 §5): one project, its definitions and geometry, the
 //! result cache, and calculation and post jobs.
 
+use crate::artwork::Lying;
 use crate::cache::{DiskCache, Index};
 use crate::fixture::clear::Clear;
 use crate::frame::SetupFrame;
@@ -13,9 +14,9 @@ use crate::prints::{Finder, print_of, turned_round};
 use crate::reimport::{MatchedBy, Matching, ReimportReport, Unmatched, match_bodies, references};
 use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
-use crate::unproven::CHANGED;
+use crate::unproven::{CHANGED, put_back};
 use fluut_cam::control::{Back, Moved};
-use fluut_cam::geometry::SetupBody;
+use fluut_cam::geometry::{SetupBody, SetupGeometry};
 use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
 use fluut_cam::{RotaryAxisInfo, RotaryInfo, StrategyInput};
 use fluut_model::document::{Document, Outcome};
@@ -717,6 +718,7 @@ impl Session {
             .collect();
         let unproven = self.setup_unproven_picks(&r.id);
         let mut out: Vec<Diagnostic> = unproven.iter().map(|u| u.diagnostic(None)).collect();
+        out.extend(crate::artwork::notes(&self.project, &self.store, r));
         if ids.is_empty() {
             return out;
         }
@@ -1127,8 +1129,14 @@ impl Session {
             if self.source_of(&k) != Some(id) {
                 continue;
             }
+            // A curve of artwork is matched in the drawing. Its new id gets
+            // the artwork back at the end.
+            let (on, own) = match crate::artwork::split(&k.id) {
+                Some((a, c)) => (Some(a.to_owned()), c.to_owned()),
+                None => (None, k.id.clone()),
+            };
             let was = (known && !self.is_doubtful(&k))
-                .then(|| print_of(&old, &k.id))
+                .then(|| print_of(&old, &own))
                 .flatten();
             let turned = |n: &str| {
                 let edge = n.starts_with("e-") || k.field == "orientation";
@@ -1138,14 +1146,14 @@ impl Session {
             };
             let stored = self.project.prints.get(&k);
             let found = if same_file && !self.is_doubtful(&k) {
-                Some(k.id.clone())
+                Some(own.clone())
             } else if was.is_some()
-                && let Some(n) = matching.new_id(&k.id)
+                && let Some(n) = matching.new_id(&own)
             {
                 Some(n.to_owned()).filter(|n| !turned(n))
             } else {
                 let by = was.as_ref().or(stored);
-                by.and_then(|p| finder.find(&k.id, p))
+                by.and_then(|p| finder.find(&own, p))
             };
             let print = match &found {
                 Some(n) => print_in_new(n),
@@ -1157,12 +1165,12 @@ impl Session {
             };
             if let Some(n) = &found {
                 let by = (n.clone(), MatchedBy::Print);
-                matching.ids.entry(k.id.clone()).or_insert(by);
+                matching.ids.entry(own).or_insert(by);
             }
             if let Some(p) = print {
                 prints.insert(k.clone(), p);
             }
-            to.insert(k, found);
+            to.insert(k, found.map(|n| put_back(on.as_deref(), n)));
         }
         let known_old: &[SetupBody] = if known { &old } else { &[] };
         let (picks, pick_edits, by_name) = self.named_picks(known_old, &new.bodies, &matching, &to);
@@ -1844,19 +1852,28 @@ impl Session {
         })
     }
 
-    /// Whether source `id` can be in Setup `s` by its kind: only drawings lie
-    /// on a Sheet.
+    /// Whether source `id` can be in Setup `s`: a Sheet has only the drawings
+    /// of the artwork on it.
     pub(crate) fn source_is_for(&self, s: &ResolvedSetup, id: &str) -> bool {
-        s.kind != SetupKind::Sheet
-            || (self.project.geometry.iter()).any(|g| g.id == id && crate::sheet::is_drawing(g))
+        s.kind != SetupKind::Sheet || {
+            let on = self.project.setup(&s.id).into_iter();
+            let mut on = on.flat_map(|s| &s.artwork);
+            on.any(|x| (self.project.artwork(&x.artwork)).is_some_and(|a| a.source() == id))
+        }
+    }
+
+    /// The artwork on the Sheet `s`, where it lies.
+    pub fn artwork_on(&self, s: &ResolvedSetup) -> Vec<Arc<Lying>> {
+        crate::artwork::on_sheet(&self.project, &self.store, s)
     }
 
     /// The bodies Setup `s` works with, in the model frame: those it names,
-    /// or all. A Sheet has the curves of every drawing of the project.
+    /// or all. A Sheet has the curves of its artwork, in the coordinates of
+    /// the sheet.
     pub fn setup_bodies(&self, s: &ResolvedSetup) -> Result<Vec<SetupBody>, Diagnostic> {
         if s.kind == SetupKind::Sheet {
-            let drawings = (self.store.sources()).filter(|(id, _)| self.source_is_for(s, id));
-            return Ok(drawings.flat_map(|(_, d)| d.bodies.clone()).collect());
+            let on = self.artwork_on(s);
+            return Ok(on.iter().flat_map(|a| a.bodies.iter().cloned()).collect());
         }
         // A stock body comes along, for the frame to take out again.
         let stock = match &s.stock {
@@ -2055,6 +2072,30 @@ impl Session {
                         continue;
                     }
                 };
+                // Artwork that is not there, or picks of another kind of
+                // Setup: said here by name.
+                let wrong = crate::artwork::wrong_picks(&project, &self.store, rs, t);
+                if !wrong.is_empty() {
+                    reports.push(report(JobState::Failed, wrong, None));
+                    continue;
+                }
+                // On a Sheet the calculation gets the curves that the
+                // toolpath picks and nothing else: those that the hash of the
+                // result has.
+                let on_sheet = match rs.kind {
+                    SetupKind::Sheet => {
+                        let taken = crate::artwork::picked(&self.artwork_on(rs), t);
+                        match SetupGeometry::transformed(&taken.geometry.bodies, &fr.to_work) {
+                            Ok(g) => Some(g),
+                            Err(e) => {
+                                let d = Diagnostic::error("setup.geometry.transform", e);
+                                reports.push(report(JobState::Failed, vec![d.on(&t.id)], None));
+                                continue;
+                            }
+                        }
+                    }
+                    _ => None,
+                };
                 let in_process = if crate::graph::uses_stock(t, Some(tool)) {
                     stock.as_ref()
                 } else {
@@ -2062,7 +2103,7 @@ impl Session {
                 };
                 let input = StrategyInput {
                     toolpath: t,
-                    geometry: &fr.geometry,
+                    geometry: on_sheet.as_ref().unwrap_or(&fr.geometry),
                     tool,
                     material: rs.material.as_deref(),
                     setup_kind: rs.kind,
@@ -2081,7 +2122,7 @@ impl Session {
                 let g = fluut_cam::calculate(&input)
                     .and_then(|g| over_fixtures(g, &input, fr))
                     // Last, on the path as it will be kept.
-                    .and_then(|g| within_sheet(g, t, rs));
+                    .and_then(|g| within_sheet(g, t, tool, rs));
                 match g {
                     Ok(g) => {
                         self.calculated += 1;
@@ -3001,11 +3042,12 @@ fn met(
     Some(hit)
 }
 
-/// `g`, with a note when it cuts into the table; an error when it goes
-/// deeper than its Sheet allows ([`crate::sheet::check`]).
+/// `g`, with a note when it cuts into the table or past an edge; an error when
+/// it goes deeper than its Sheet allows ([`crate::sheet::check`]).
 fn within_sheet(
     mut g: fluut_cam::Generated,
     t: &fluut_model::project::Toolpath,
+    tool: &fluut_model::tools::Tool,
     s: &ResolvedSetup,
 ) -> Result<fluut_cam::Generated, fluut_cam::CamError> {
     let found = crate::sheet::check(s, &g.result).map(|d| d.on(&t.id));
@@ -3013,6 +3055,14 @@ fn within_sheet(
     g.diagnostics.extend(found);
     if too_deep {
         return Err(fluut_cam::CamError::Invalid(g.diagnostics));
+    }
+    // A face goes past every edge: that is how it leaves no rim.
+    if s.kind == SetupKind::Sheet && t.kind() != fluut_model::params::ToolpathTypeId::Face {
+        let way =
+            crate::sim::moved(t, tool, &g.result, Back::Low).map_err(fluut_cam::CamError::Path)?;
+        let path = way.as_ref().map_or(&g.result, |w| &w.result);
+        let past = crate::sheet::past_edges(s, path, &Profile::of(tool));
+        g.diagnostics.extend(past.into_iter().map(|d| d.on(&t.id)));
     }
     Ok(g)
 }

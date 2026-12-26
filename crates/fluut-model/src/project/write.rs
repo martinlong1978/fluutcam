@@ -12,24 +12,24 @@ use std::fmt::Write;
 use toml::Value;
 
 /// Lines of one table: `(key, value)` written with aligned `=`.
-struct Block(Vec<(String, String)>);
+pub(super) struct Block(Vec<(String, String)>);
 
 impl Block {
-    fn new() -> Block {
+    pub(super) fn new() -> Block {
         Block(Vec::new())
     }
 
-    fn put(&mut self, k: &str, v: String) {
+    pub(super) fn put(&mut self, k: &str, v: String) {
         self.0.push((k.to_owned(), v));
     }
 
-    fn opt(&mut self, k: &str, v: Option<String>) {
+    pub(super) fn opt(&mut self, k: &str, v: Option<String>) {
         if let Some(v) = v {
             self.put(k, v);
         }
     }
 
-    fn write(&self, out: &mut String, indent: &str) {
+    pub(super) fn write(&self, out: &mut String, indent: &str) {
         let w = self.0.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
         for (k, v) in &self.0 {
             let _ = writeln!(out, "{indent}{k:<w$} = {v}");
@@ -274,14 +274,16 @@ fn uses_minor_2(p: &Project) -> bool {
             .any(|t| t.params.has_pick_names())
 }
 
-/// A Sheet, or a key that only a Sheet has (D19 §3.1, minor 5).
+/// Artwork, a Sheet, or a key that only a Sheet has (D19 §3.1, minor 5).
 fn uses_minor_5(p: &Project) -> bool {
-    p.setups.iter().any(|s| {
+    let sheet = p.setups.iter().any(|s| {
         s.kind == Some(SetupKind::Sheet)
+            || !s.artwork.is_empty()
             || s.sheet.is_some()
             || s.cut_through.is_some()
             || matches!(s.zero, Some(ZeroSpec::Sheet { .. }))
-    })
+    });
+    sheet || !p.artwork.is_empty()
 }
 
 /// The project file text.
@@ -317,6 +319,9 @@ pub fn write(p: &Project) -> String {
     b.write(&mut out, "");
     for g in &p.geometry {
         source(&mut out, g);
+    }
+    for a in &p.artwork {
+        write_artwork(&mut out, a);
     }
     for s in &p.setups {
         setup(&mut out, s);
@@ -378,6 +383,9 @@ pub(crate) fn setup(out: &mut String, s: &Setup) {
         b.opt(k, setup_value(s, k));
     }
     b.write(out, "");
+    for x in &s.artwork {
+        write_placed(out, x);
+    }
     for t in &s.toolpaths {
         toolpath(out, t);
     }

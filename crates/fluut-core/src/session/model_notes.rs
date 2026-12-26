@@ -7,7 +7,7 @@
 use super::{JobReport, Session};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::project::{StockSpec, Toolpath};
+use fluut_model::project::{ArtworkKind, SourceKind, StockSpec, Toolpath};
 use fluut_model::resolve::resolve;
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::{Diagnostic, Sel};
@@ -32,22 +32,38 @@ impl Session {
     }
 
     /// The layers with curves that could not be read, of the drawings of
-    /// which `t` picks single curves. A pick of a whole layer stops by itself
-    /// where one is missing.
+    /// which `t` picks single curves. A pick of a whole layer or artwork stops
+    /// by itself where one is missing.
     fn unread_layers(&self, t: &Toolpath) -> Vec<String> {
         let Some(tool) = self.tools.get(t.tool_ref()) else {
             return Vec::new();
         };
         let geo = resolve(&t.params, tool, None).geometry;
         let limit = geo.boundary.iter().flat_map(|b| &b.curves);
-        let edges: Vec<&str> = (geo.drive_curves.iter().chain(limit))
+        let picks: Vec<&Sel> = geo.drive_curves.iter().chain(limit).collect();
+        let edges: Vec<&str> = (picks.iter())
             .filter_map(|s| match s {
                 Sel::Edge(id) => Some(id.as_str()),
                 _ => None,
             })
             .collect();
+        // Of artwork, those layers that it shows.
+        let art = |source: &str, layer: &str| {
+            let mut single = (picks.iter())
+                .filter_map(|s| s.in_artwork())
+                .filter_map(|(a, curve)| curve.and(self.project.artwork(a)));
+            single.any(|a| {
+                let ArtworkKind::File { source: s, layers } = &a.kind;
+                let named = |l: &Vec<String>| l.iter().any(|x| x == layer);
+                // Nobody knows on which layer of an SVG file a lost curve was.
+                let svg = (self.project.source(source)).is_some_and(|g| g.kind == SourceKind::Svg);
+                s == source && (svg || layers.as_ref().is_none_or(named))
+            })
+        };
         let mut out = Vec::new();
-        for (_, s) in self.store.sources() {
+        for (id, s) in self.store.sources() {
+            let shown = s.unread_layers.iter().filter(|l| art(id, l));
+            out.extend(shown.cloned());
             if s.unread_layers.is_empty() {
                 continue;
             }

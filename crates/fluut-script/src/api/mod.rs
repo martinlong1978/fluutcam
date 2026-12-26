@@ -8,6 +8,7 @@
 //! `new_project`) fails. Handles to Setups and toolpaths hold ids and read
 //! the current document on every access (D12 §3.1).
 
+mod artwork;
 mod library;
 mod model;
 mod project;
@@ -26,6 +27,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+pub use artwork::ArtworkH;
 pub use model::{BodyH, FaceH};
 pub(crate) use project::ProjectH;
 
@@ -510,6 +512,7 @@ pub fn register(e: &mut Engine, rt: &Rt) {
     setup::register(e);
     toolpath::register(e);
     model::register(e);
+    artwork::register(e);
     library::register(e);
 }
 

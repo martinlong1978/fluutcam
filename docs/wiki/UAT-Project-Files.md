@@ -551,3 +551,22 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
   3. Start FluutCAM, open the project and click **Recover**.
 - **Expected:** Step 3: the question says that two changes were kept. After **Recover** the toolpath is called "Kept" and its **Stock to leave** is 0.8. The title bar shows `*`, and **Undo** steps back through both changes.
 - [ ] Pass
+
+### UAT-PRJ-54 Artwork in the project file
+
+- **Preconditions:** A copy of the reference project `sheet`, closed.
+- **Steps:**
+  1. Open `sheet.fluut` in a text editor. Find the `[[setup.artwork]]` table of `a2` (the sign), and change `at` to `[10, 5]`. Save, and open the project in FluutCAM.
+  2. Close it. Add `turn = 90` under that `at`. Open the project.
+  3. Close it. Change `turn` to `trun`. Open the project.
+- **Expected:** Step 1: the sign is 10 mm to the right and 5 mm to the back of where it was, and the outline and the holes are in their places. Step 2: the sign is turned to the left by 90 degrees, about its own middle. Step 3: the project does not open, and the message names `trun`.
+- [ ] Pass
+
+### UAT-PRJ-55 Only what follows the artwork goes out of date
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, calculated and saved with its results. Its toolpaths follow the artwork in this order: the sign, the holes, the outline.
+- **Steps:**
+  1. Close it. In a text editor, change `at` of `a1` (the outline) to `[1, 0]`. Open the project and look at the state of the three toolpaths.
+  2. Close it without saving. Set `at` of `a1` back to `[0, 0]`, and add `locked = true` under it. Open the project.
+- **Expected:** Step 1: the outline is out of date. The toolpaths before it are not. Step 2: no toolpath is out of date.
+- [ ] Pass
