@@ -19,6 +19,7 @@ use crate::scene::{PathFrame, SetupScene};
 use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
+use crate::vm::artwork::drag::Grip;
 use crate::vm::artwork::select::{Click, clicked, menu_on};
 use crate::vm::artwork::{name_of, selected_text};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
@@ -54,7 +55,7 @@ pub struct ViewportState {
     uploaded: Option<Uploaded>,
     /// Toolpath ids in pick order.
     toolpaths: Vec<String>,
-    /// Setup the camera was last fitted to.
+    /// What the camera was last fitted to.
     fitted: Option<String>,
     drawn: Option<FrameState>,
     /// What the tints were last worked out for.
@@ -109,6 +110,13 @@ impl std::fmt::Debug for ViewportState {
 }
 
 impl ViewportState {
+    /// Where the handle `g` of the selected artwork is on the screen, in the
+    /// 2D view.
+    pub fn artwork_handle(&self, g: Grip) -> Option<Pos2> {
+        let marks = &self.arrange.marks;
+        marks.iter().find(|m| m.0 == g).map(|m| m.1)
+    }
+
     pub fn new(render: Option<&egui_wgpu::RenderState>) -> ViewportState {
         ViewportState {
             camera: Camera::fit(None),
@@ -382,11 +390,18 @@ fn keep_view(
     let on_sheet = kind == Ok(SetupKind::Sheet);
     let flat = state.view2d.shows(on_sheet);
     vs.camera.flat = flat;
-    if let Some(scene) = scene_of(s, setup)
-        && vs.fitted.as_deref() != Some(setup)
-    {
-        vs.camera = home(Some(scene), flat, size);
-        vs.fitted = Some(setup.to_owned());
+    if let Some(scene) = scene_of(s, setup) {
+        // A Sheet is shown again when it gets its size, and in another project.
+        let shown = if on_sheet {
+            let sized = scene.plane.sheet.is_some();
+            format!("{}: {setup}, {sized}", s.path.display())
+        } else {
+            setup.to_owned()
+        };
+        if vs.fitted.as_ref() != Some(&shown) {
+            vs.camera = home(Some(scene), flat, size);
+            vs.fitted = Some(shown);
+        }
     }
     on_sheet
 }
@@ -470,7 +485,7 @@ fn sheet_hit(
 ) -> Pick {
     if let Some(on) = on.filter(|_| !mask.toolpaths) {
         let reach = arrange::LINE_REACH * on.flat.mm_per_pt();
-        let hit = arrange::hit(on.scene, maps, on.flat.mm(pos), reach);
+        let hit = crate::plane::hit(on.scene, maps, on.flat.mm(pos), reach);
         return hit.map_or(Pick::None, Pick::Edge);
     }
     let local = (pos - rect.min) * ppp;
@@ -1012,9 +1027,6 @@ pub fn show(
         let shapes = plane.map_or_else(Vec::new, |p| super::flat::shapes(p, &maps));
         f.over(&painter, p, sheet, &shapes);
     }
-    if let Some(on) = &shown {
-        arrange::draw(ui, state.dark, &mut vs.arrange, on, &state.selection);
-    }
     // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {
         vs.camera
@@ -1026,6 +1038,10 @@ pub fn show(
     }
     triad.draw(&painter, p);
     vs.triad = triad;
+    // Over the triad: a handle can lie under one of its names.
+    if let Some(on) = &shown {
+        arrange::draw(ui, state.dark, &mut vs.arrange, on, &state.selection);
+    }
     if let Some(q) = vs.sim.tool.and_then(|p| px(glam::Vec3::from(p))) {
         painter.circle(
             q,

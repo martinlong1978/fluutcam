@@ -234,6 +234,30 @@ pub fn lines_of(scene: &SetupScene, i: u32) -> impl Iterator<Item = [P2; 2]> + '
     (scene.edges.points[r].as_chunks::<2>().0.iter()).map(move |s| [at(&s[0]), at(&s[1])])
 }
 
+/// The curve that the user sees at `p`, by its pick index. `maps` say where each
+/// artwork of the plane is now, and `reach` how far from `p` a line may be.
+pub fn hit(scene: &SetupScene, maps: &[Map2], p: P2, reach: f64) -> Option<u32> {
+    let plane = &scene.plane;
+    let still = |k: usize| maps.get(k).is_none_or(|m| *m == Map2::default());
+    let all_still = (0..plane.pieces.len()).all(still);
+    let gone = |i: u32| !all_still && !plane.piece_at(i).is_some_and(still);
+    let mut best = plane.cells.nearest(p, reach, gone);
+    if !all_still {
+        for (k, piece) in plane.pieces.iter().enumerate().filter(|x| !still(x.0)) {
+            for i in piece.edges.clone() {
+                for l in lines_of(scene, i) {
+                    let [a, b] = l.map(|q| maps[k].apply(q));
+                    let far = Seg { a, b, curve: i }.far2(p).sqrt();
+                    if far <= reach && best.is_none_or(|b| far <= b.1) {
+                        best = Some((i, far));
+                    }
+                }
+            }
+        }
+    }
+    best.map(|b| b.0)
+}
+
 /// The box round `points`; one of nothing holds no point.
 pub fn box_of(points: &[P2]) -> Box2 {
     let none = [

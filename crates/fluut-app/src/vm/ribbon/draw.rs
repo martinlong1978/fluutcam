@@ -57,6 +57,7 @@ impl RibbonVm {
                 Command::FlatView => self.on_sheet(),
                 Command::Grid | Command::Snap => self.is_flat(),
                 Command::SelectArtwork => self.on_sheet() && !self.shown_artwork.is_empty(),
+                Command::CentreArtwork if self.not_centred.is_some() => false,
                 _ => !self.artwork.is_empty(),
             }
     }
@@ -90,6 +91,9 @@ impl RibbonVm {
         }
         if on_all && a.sheet.is_none() {
             return Some("why-artwork-nowhere");
+        }
+        if c == C::CentreArtwork && self.not_centred.is_some() {
+            return self.not_centred;
         }
         (c == C::CalculateSelected && self.selected_toolpaths.is_empty())
             .then_some("why-artwork-not-cut")

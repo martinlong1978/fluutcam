@@ -1013,6 +1013,8 @@ why-not-a-sheet = Select a Sheet first.
 why-sheet-shows-none = This Sheet shows no artwork.
 why-inside-artwork = Single curves are selected. Press Esc to select the whole artwork first.
 why-several-artworks = Select one artwork only.
+why-sheet-no-size = Type the width, length and thickness of the Sheet first.
+why-artwork-no-size = None of the selected artwork has curves to centre.
 why-artwork-nowhere = This artwork is on no Sheet.
 why-artwork-not-cut = No toolpath of this Sheet uses this artwork.
 

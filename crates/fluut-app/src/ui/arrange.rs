@@ -12,7 +12,7 @@ use super::UiState;
 use super::flat::Flat;
 use crate::brand::{self, Palette, c};
 use crate::jobs::Jobs;
-use crate::plane::{Box2, Map2, P2, Piece, Seg, lines_of};
+use crate::plane::{Box2, Map2, P2, Piece, hit};
 use crate::scene::SetupScene;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
@@ -36,6 +36,9 @@ pub(super) const LINE_REACH: f64 = 6.0;
 const HANDLE_REACH: f32 = 9.0;
 /// How near a drag must be to a place to catch at it, points.
 const CATCH_REACH: f64 = 9.0;
+/// How near to a place of the artwork the user takes hold of it there, points.
+/// It is more than the reach of a handle, which can lie on the place.
+const HOLD_REACH: f64 = 20.0;
 /// From the frame to the handle that turns, points.
 const TURN_OUT: f32 = 26.0;
 /// Half of the least size that a frame has on the screen, points: its handles
@@ -61,13 +64,15 @@ type FrameKey = (u64, Selection, usize);
 #[derive(Clone, PartialEq, Debug, Default)]
 pub(crate) struct Arrange {
     running: Option<Running>,
+    /// Where the pointer was last. It can leave the window during a drag.
+    pointer: Option<Pos2>,
     /// Enter was pressed: the drag ends before the button is let go.
     enter: bool,
     /// Drags whose edit the worker has not made yet.
     landed: Vec<Landed>,
     framed: Option<(FrameKey, Option<Frame>)>,
     /// Where the handles are on the screen.
-    pub(crate) marks: Vec<(Grip, Pos2)>,
+    pub(super) marks: Vec<(Grip, Pos2)>,
 }
 
 /// What the view shows.
@@ -218,29 +223,6 @@ pub(super) fn keys(ctx: &egui::Context, a: &mut Arrange) {
     }
 }
 
-/// The curve at `p`, where the user sees it, by its pick index.
-pub(super) fn hit(scene: &SetupScene, maps: &[Map2], p: P2, reach: f64) -> Option<u32> {
-    let plane = &scene.plane;
-    let still = |k: usize| maps.get(k).is_none_or(|m| *m == Map2::default());
-    let all_still = (0..plane.pieces.len()).all(still);
-    let gone = |i: u32| !all_still && !plane.piece_at(i).is_some_and(still);
-    let mut best = plane.cells.nearest(p, reach, gone);
-    if !all_still {
-        for (k, piece) in plane.pieces.iter().enumerate().filter(|x| !still(x.0)) {
-            for i in piece.edges.clone() {
-                for l in lines_of(scene, i) {
-                    let [a, b] = l.map(|q| maps[k].apply(q));
-                    let far = Seg { a, b, curve: i }.far2(p).sqrt();
-                    if far <= reach && best.is_none_or(|b| far <= b.1) {
-                        best = Some((i, far));
-                    }
-                }
-            }
-        }
-    }
-    best.map(|b| b.0)
-}
-
 /// Where the handles of `f` are on the screen.
 fn handles(f: &Frame, flat: &Flat) -> Vec<(Grip, Pos2)> {
     let o = flat.px(f.centre);
@@ -335,6 +317,11 @@ fn hold(scene: &SetupScene, maps: &[Map2], f: &Frame, p: P2, reach: f64) -> P2 {
 /// What a press at `q` takes hold of, and what is selected then.
 fn begin(a: &mut Arrange, state: &mut UiState, on: &Shown<'_>, maps: &[Map2], q: Pos2, add: bool) {
     let p = on.flat.mm(q);
+    // The simulation shows what was calculated: nothing moves under it.
+    if state.stage == Stage::Simulate {
+        a.running = Some(Running::Box { from: p, to: p });
+        return;
+    }
     let frame = a.frame(on, &state.selection);
     if let (Some(g), Some(f)) = (a.grip_at(q), &frame) {
         let d = Dragging::new(g, f.clone(), p, p);
@@ -365,7 +352,7 @@ fn begin(a: &mut Arrange, state: &mut UiState, on: &Shown<'_>, maps: &[Map2], q:
     };
     a.running = Some(match frame {
         Some(f) => {
-            let hold = hold(on.scene, maps, &f, p, CATCH_REACH * on.flat.mm_per_pt());
+            let hold = hold(on.scene, maps, &f, p, HOLD_REACH * on.flat.mm_per_pt());
             let d = Dragging::new(Grip::Move, f, p, hold);
             Running::Artwork(d.into())
         }
@@ -396,6 +383,7 @@ pub(super) fn run(
         begin(a, state, on, maps, q, m.shift);
     }
     let at = now.map(|q| on.flat.mm(q));
+    a.pointer = now.or(a.pointer);
     let units = on.snap.project.units;
     // Alt lets a drag go where the pointer is.
     let catches = state.view2d.snap && !m.alt;
@@ -505,7 +493,7 @@ pub(super) fn draw(ui: &egui::Ui, dark: bool, a: &mut Arrange, on: &Shown<'_>, n
             for f in &d.found {
                 draw_found(&painter, p, on, f);
             }
-            if let Some(q) = ui.input(|i| i.pointer.latest_pos()) {
+            if let Some(q) = a.pointer {
                 numbers(ui, p, &d, on, q);
             }
         }

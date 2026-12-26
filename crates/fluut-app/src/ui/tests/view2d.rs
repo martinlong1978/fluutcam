@@ -261,3 +261,25 @@ fn a_box_selects_artwork() {
     assert_ne!(camera(&mut h).yaw, c.yaw);
     assert_eq!(app(&mut h).ui.selection, two);
 }
+
+/// A Sheet that opens after another project shows whole, although its id is the
+/// same.
+#[test]
+fn a_sheet_shows_whole_after_another_project() {
+    let mut h = harness();
+    h.step();
+    open(&mut h, project("block"));
+    h.run_steps(3);
+    open(&mut h, project("sheet"));
+    h.run_steps(3);
+    // The middle of the sheet of 120 × 80, whose zero is there.
+    let whole = |h: &mut Harness<'static, State>| {
+        let (a, b) = (at(h, [-60.0, 40.0]), at(h, [60.0, -40.0]));
+        let rect = viewport(h);
+        let middle = a + (b - a) / 2.0;
+        assert!(middle.distance(rect.center()) < 1.0, "{a} {b} {rect}");
+        assert!(rect.contains(a) && rect.contains(b), "{a} {b} {rect}");
+        assert!((b.x - a.x) > 0.5 * rect.width().min(rect.height()));
+    };
+    whole(&mut h);
+}

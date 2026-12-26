@@ -307,6 +307,14 @@ fn the_handles_are_there_only_when_they_work() {
     h.run_steps(3);
     assert_eq!(snapshot(&mut h).revision, r);
     app(&mut h).ui.display.measure = None;
+    app(&mut h).ui.stage = crate::vm::ribbon::Stage::Simulate;
+    assert!(!some(&mut h), "over a simulation");
+    // On a line of the sign.
+    let from = at(&mut h, [5.0, -15.0]);
+    drag(&mut h, PointerButton::Primary, NONE, from, vec2(50.0, 0.0));
+    h.run_steps(3);
+    assert_eq!(snapshot(&mut h).revision, r);
+    app(&mut h).ui.stage = crate::vm::ribbon::Stage::Draw;
     app(&mut h).ui.selection = Selection::Setup("s1".into());
     assert!(!some(&mut h));
 }

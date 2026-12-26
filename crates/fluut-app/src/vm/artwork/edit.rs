@@ -175,6 +175,20 @@ fn centred(s: &Snapshot, sheet: &str, on: &[&Placed]) -> BTreeMap<String, [Num; 
         .collect()
 }
 
+/// Why several artworks cannot go to the middle of `sheet` together. A single
+/// one always can: its anchor goes there, whatever the sizes are.
+pub(crate) fn why_not_centre(s: &Snapshot, sheet: &str, ids: &[String]) -> Option<&'static str> {
+    if ids.len() < 2 {
+        return None;
+    }
+    if size_of(s, sheet).is_none() {
+        return Some("why-sheet-no-size");
+    }
+    let mut lying = s.lying.get(sheet).into_iter().flatten();
+    let sized = lying.any(|l| l.bounds.is_some() && ids.contains(&l.artwork));
+    (!sized).then_some("why-artwork-no-size")
+}
+
 /// The edit that does `act` to the artwork `ids` on the Sheet `sheet`, one
 /// undo step. Artwork that is not there any more is left out.
 ///

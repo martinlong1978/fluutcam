@@ -20,6 +20,7 @@ use crate::posts::untested_note;
 use crate::scene::PathFrame;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
+use crate::vm::artwork::edit::why_not_centre;
 use fluut_core::artwork::users;
 use fluut_model::ToolpathTypeId;
 use fluut_model::project::SetupKind;
@@ -994,6 +995,8 @@ pub struct RibbonVm {
     /// The selected artwork on the Sheet, all of each: what the commands for
     /// artwork act on. Empty while curves are selected.
     pub artwork: Vec<String>,
+    /// Why **Centre on sheet** would do nothing to it.
+    not_centred: Option<&'static str>,
     /// None of [`RibbonVm::artwork`] shows.
     artwork_hidden: bool,
     /// The artwork that the current Sheet shows.
@@ -1150,6 +1153,7 @@ impl RibbonVm {
             artwork: Vec::new(),
             artwork_hidden: false,
             shown_artwork: Vec::new(),
+            not_centred: None,
             has_links: false,
             unproven: Vec::new(),
             busy: jobs.is_busy(),
@@ -1210,6 +1214,7 @@ impl RibbonVm {
                 let on: Vec<_> = on.collect();
                 vm.artwork_hidden = on.iter().all(|x| x.hidden);
                 vm.artwork = on.iter().map(|x| x.artwork.clone()).collect();
+                vm.not_centred = why_not_centre(s, &st.id, &vm.artwork);
             }
             if let Selection::Toolpath(id) = cx.selection {
                 vm.toolpath_on = s.project.toolpath(id).map(|(_, t)| t.is_enabled());

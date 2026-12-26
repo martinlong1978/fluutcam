@@ -1444,6 +1444,35 @@ fn commands_on_artwork_say_why_they_cannot_run() {
     }
 }
 
+/// Several artworks go to the middle by the box round them, so there must be
+/// one, and a sheet with a size.
+#[test]
+fn centre_is_grey_when_it_would_do_nothing() {
+    let mut j = opened("sheet");
+    let whole = j.snapshot.clone().unwrap();
+    let why = |j: &Jobs, ids: &[&str]| {
+        let r = vm_with(j, Stage::Draw, &artwork(ids));
+        let why = r.why_not(Command::CentreArtwork);
+        assert_eq!(r.enabled(Command::CentreArtwork), why.is_none());
+        assert!(r.enabled(Command::TurnArtwork));
+        why
+    };
+    assert_eq!(why(&j, &["a1", "a2"]), None);
+
+    let mut s = (*whole).clone();
+    s.lying.clear();
+    j.snapshot = Some(s.into());
+    let text = "None of the selected artwork has curves to centre.";
+    assert_eq!(why(&j, &["a1", "a2"]).as_deref(), Some(text));
+    assert_eq!(why(&j, &["a1"]), None, "its anchor goes to the middle");
+
+    let mut s = (*whole).clone();
+    std::sync::Arc::make_mut(&mut s.project.setups[0]).sheet = None;
+    j.snapshot = Some(s.into());
+    let text = "Type the width, length and thickness of the Sheet first.";
+    assert_eq!(why(&j, &["a1", "a2"]).as_deref(), Some(text));
+}
+
 /// While a job runs, artwork can be moved: the worker makes the edits after
 /// it.
 #[test]
