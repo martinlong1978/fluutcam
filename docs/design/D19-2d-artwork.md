@@ -355,6 +355,21 @@ wall_pass = "last"                   # first | last | none
 - A part that is cut free without tabs or a skin gives the warning `cam.contour_2d.part_loose`.
 - **Start point:** one for each curve, where `start_point` now holds one point for the toolpath.
 
+#### As built (#145)
+
+Where the text above was not precise, `contour_2d` does this.
+
+- **Sides.** A closed curve held by an even number of closed curves is an outline (cut outside), by an odd number a hole (cut inside). `auto` with an open curve is `param.contour_2d.side.closure`; curves that cross, are nearly the same, or an island that touches its outline stop the toolpath with the messages of a pocket. A new contour on a Sheet gets `side = "auto"`; left empty it is as before.
+- **Order.** Holds for every side. A curve is cut after all the curves inside it, their last and spring passes too. `by_level` cuts level by level only within the curves that are equally deep in this sense: first all that hold none, then those that hold these, and so on. `by_area` goes curve by curve, what a part holds just before the part. Without curves in curves the order is as before.
+- **Keeping out of parts.** With `auto`, every move of the finished path below the top of the stock is measured against the curves. A tool that would be in a part (inside an odd number of closed curves, or nearer to a curve than its radius) is the error `cam.contour_2d.part_cut`. This is what happens to two parts closer together than the tool is wide. With a side set by hand the parts are not known, and nothing is measured.
+- **Last pass.** `last_pass_allowance` and `last_pass_direction`. The other passes, finishing passes too, stay the allowance off the wall; the last pass is one pass at the full depth, ramping from the top if a ramp is set. A spring pass repeats it. There is a last pass when the allowance is above 0, the direction differs, or it cuts the skin.
+- **Skin.** `skin` is measured up from the underside of the stock, not from the bottom height: all passes stop there and it stays. With `skin_cut_off = true` the last pass alone goes on to the bottom height and takes it away. Skin with tabs is `param.contour_2d.tabs.skin` in both cases.
+- **A part that comes free.** `part_loose` is given when a closed curve is cut to the underside of the stock with no tab on it. A hole that the tool clears whole leaves nothing and does not count. On a Sheet, a finishing, spring or last pass that would follow the pass that frees a part is the error `cam.contour_2d.last_pass_loose`: a loose part is never cut again.
+- **Tabs.** Automatic tabs keep the tool radius plus half the width, measured along the drawn curve, from a joint that turns more than 10 degrees and from an arc of more than 15 degrees with a radius below that distance. They keep a whole tab (width, tool diameter and both slopes) apart; a curve with less room gets fewer (`cam.contour_2d.tabs.dropped`), and one with bends all round keeps them where they are (`cam.contour_2d.tabs.corner`). `distance` gives a short curve one tab. A placed tab (`tabs.points`) goes to the one curve nearest to it. The height of a tab is from the bottom of the cut, as before: where the cut goes into the table, the wood left is that much thinner, and a tab no higher than the depth in the table leaves nothing (`part_loose` says so). On the inside of a hole the flat of a tab reaches past the rounded corner of the tool path.
+- **Ramp.** A `profile` ramp on a closed curve goes over the tabs; before, such a level plunged.
+- **Start points.** `start_points`, each taken by the closed curve nearest to it.
+- **Not built.** Dragging tabs and start points in the view (needs the 2D view, #138). Both are typed as points in the inspector.
+
 ### 4.5 `engrave`
 
 Depth of the tip at a point with clearance ρ, half angle α and tip radius Rt is (ρ − Rt)/tan α, at most `max_depth` (D09 §2.6, D15b §2.4). New:
