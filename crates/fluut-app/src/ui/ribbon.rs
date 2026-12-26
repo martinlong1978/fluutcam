@@ -277,6 +277,7 @@ pub(super) fn vm_for(jobs: &Jobs, state: &UiState, selection: &Selection) -> Rib
             selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            view2d: state.view2d,
             display: &state.display,
             strip: state.timeline.strip,
             show_stock: state.show_stock,
@@ -503,6 +504,15 @@ pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
     if c == Command::ShowStock {
         toggle_stock(state);
     }
+    if c == Command::FlatView {
+        state.view2d.choose(!state.view2d.flat);
+    }
+    if c == Command::Grid {
+        state.view2d.grid = !state.view2d.grid;
+    }
+    if c == Command::Snap {
+        state.view2d.snap = !state.view2d.snap;
+    }
 }
 
 /// Switches **Show stock**. The stock shows on the Simulate stage only
@@ -687,7 +697,10 @@ pub(super) fn run(
         | Command::RollAnticlockwise
         | Command::MachineAxes
         | Command::ShowStock
-        | Command::Timeline => {
+        | Command::Timeline
+        | Command::FlatView
+        | Command::Grid
+        | Command::Snap => {
             run_view(c, vm, state);
         }
         Command::PlaceArtwork => project::ask(jobs, dialogs, DialogKind::PlaceArtwork),
@@ -852,6 +865,7 @@ fn vm_at(jobs: &Jobs, state: &UiState, stage: Stage) -> RibbonVm {
             selection: &state.selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            view2d: state.view2d,
             display: &state.display,
             strip: state.timeline.strip,
             show_stock: state.show_stock,
@@ -868,6 +882,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             selection: &state.selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            view2d: state.view2d,
             display: &state.display,
             strip: state.timeline.strip,
             show_stock: state.show_stock,

@@ -3,9 +3,11 @@
 //! Artwork in the window (D19 §5.2): its rows in the Browser, its inspector,
 //! and the edits of its place on a Sheet.
 
+pub mod drag;
 pub mod edit;
 pub mod place;
 pub mod select;
+pub mod snap;
 
 use super::inspector::{display, num_text};
 use super::setup::{GroupVm, OriginVm, RowVm, RowWidget, sheet};

@@ -32,6 +32,7 @@ If the project has more than one Sheet, choose the Sheet in the window.
 | **Shift** and click | Adds an artwork to the selection, or takes it out again. Inside an artwork it does this with curves |
 | **Esc** | One level up: from the curves to the whole artwork, and from there to the Sheet |
 | Click beside everything | The Sheet is selected |
+| In the [2D view](2D-View): drag from an empty place | A box selects: to the right what is fully inside, to the left all that it touches |
 
 The name at the top left of the viewport says what is selected: "Sign, whole artwork", or "Sign, one curve" with the id of the curve.
 
@@ -41,7 +42,9 @@ On the **Draw** stage a click never takes a toolpath, so a toolpath that lies on
 
 ## Put it in its place
 
-Select the artwork. The inspector has the group **Place**:
+In the [2D view](2D-View) you drag artwork to its place, turn it and size it with the handles on its frame, and type exact numbers during the drag.
+
+Or type the place. Select the artwork. The inspector has the group **Place**:
 
 - **Anchor**: a small picture with nine places. The place that you choose is the same on the sheet and on the artwork. With X and Y at 0 and the front left corner chosen, the artwork lies in the front left corner of the sheet. X and Y keep their numbers when you choose another anchor, so the artwork moves there.
 - **X** and **Y**: how far the anchor of the artwork is from the anchor of the sheet.
@@ -57,9 +60,7 @@ These commands are in the **Draw** stage, in the menu of the artwork (right-clic
 - **Turn 90°**, counter-clockwise
 - **Mirror** (**M**): left and right as you see them on the sheet, also when the artwork is turned
 
-They work on all artwork that is selected, in one undo step. **Centre on sheet** moves several artworks together: the middle of all of them goes to the middle of the sheet, and they keep their places to each other. **Turn 90°** and **Mirror** act on each artwork by itself, where it lies. Turning several as one group is not possible yet.
-
-You cannot drag artwork in the viewport yet: see [Known limits](Known-Limits).
+They work on all artwork that is selected, in one undo step. **Centre on sheet** moves several artworks together: the middle of all of them goes to the middle of the sheet, and they keep their places to each other. For that the Sheet must have its size, and one of them at least must have curves; if not, the command is grey and says why. **Turn 90°** and **Mirror** act on each artwork by itself, where it lies. To turn several as one, use the round handle in the [2D view](2D-View#move-turn-and-size).
 
 ## Order, hide, rename, delete
 
@@ -86,6 +87,7 @@ The list in the inspector says in words what the toolpath takes: "Sign, whole ar
 
 ## Next
 
+- [The 2D view of a Sheet](2D-View): drag, turn and size artwork, select with a box, snap
 - [Artwork on a Sheet](Setups-Stock-and-Zero#artwork-on-a-sheet): the same in the project file, and what goes out of date when artwork moves.
 - [Add a toolpath](Add-a-Toolpath)
 - [Import a drawing](Import-a-Model#import-a-drawing): what comes in from a file and what does not.

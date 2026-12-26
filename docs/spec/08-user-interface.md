@@ -63,7 +63,7 @@ adapts the panels for that stage, as DaVinci Resolve's pages do. The viewport st
 |---|---|---|
 | **Model** | Import (STEP, STL, DXF/SVG, bitmap); Re-import; Body visibility; Measure; Section view | Browser (Model) |
 | **Setup** | New Setup (3-axis / Rotary / Indexed / Sheet), also in the menus of the Model and of the background; New Setup based on selected (choice of kind); Base on; Detach from parent; Stock; Work zero; Machine | Inspector (Setup) |
-| **Draw** | For the artwork on a Sheet ([D19](../design/D19-2d-artwork.md) §5.3): Place artwork; Re-import; Centre on sheet; Turn 90°; Mirror; Select all artwork | Browser (Artwork), Inspector (Artwork) |
+| **Draw** | For the artwork on a Sheet ([D19](../design/D19-2d-artwork.md) §5.3): Place artwork; Re-import; Centre on sheet; Turn 90°; Mirror; Select all artwork; View (2D view, Grid, Snap) | Browser (Artwork), Inspector (Artwork) |
 | **Toolpaths** | Galleries per category: 2D, Holes, 3D, Rotary, Multi-axis, Utility (04 §4.13); Templates; Calculate selected / all | Browser, Inspector (Toolpath) |
 | **Simulate** | Play / step / speed; Stock display; Gouge and rest checks; Compare to model | Timeline, viewport |
 | **Post** | Post selected / all; Machine and post choice; Preview G-code; Save to file or folder; direct send to controllers after v1 (OQ-19) | G-code panel beside the viewport |
@@ -90,6 +90,7 @@ Direct-manipulation controls in the viewport, shown only when relevant to the se
 | Boundary | Drag curve vertices or offset handle |
 | Contour tabs | Drag tab markers along the contour; add with click (04 §4.13.7) |
 | Leads and ramps | Handle at the entry point; drag to move the entry |
+| Artwork on a Sheet | In the 2D view ([D19](../design/D19-2d-artwork.md) §5.1), flat from above: drag to move; handles to turn and size; a typed number sets a drag exactly; snaps to ends, middles, centres, crossings, the sheet, other artwork and the grid (Alt free). A box selects |
 | Pass preview | While editing stepover, angle or direction, a ghost of the pass pattern updates live |
 
 A floating context toolbar appears beside the selection with its 3–5 most common actions
@@ -154,6 +155,8 @@ Reordering by dragging clips follows later; in v1, reorder in the browser.
 - `Ctrl+K` (macOS `⌘K`) opens a searchable command palette, as in GitKraken: every command,
   every toolpath type ("add parallel"), every object by name ("go to Setup 2").
 - Every command is reachable by keyboard. Shortcuts are listed in the palette and editable.
+- A shortcut without Ctrl (`D` 2D view, `G` grid, `S` snap, `M` mirror) does nothing while a field
+  has the focus, a pick waits or a drag runs.
 - Unlimited undo/redo covering all project edits, with a history list. This resolves
   H3 (undo depth unknown) as a requirement.
 

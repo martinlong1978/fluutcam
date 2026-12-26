@@ -4,6 +4,7 @@
 
 struct Uniforms {
     view_proj: mat4x4<f32>,
+    // The eye (w = 1), or in the flat view the direction to it (w = 0).
     eye: vec4<f32>,
     base: vec4<f32>,       // face colour, linear
     accent: vec4<f32>,     // selection colour, linear
@@ -33,6 +34,9 @@ struct Draw {
     id: vec4<u32>,
     // rgb: tint of a highlight redraw; a: how much of it
     tint: vec4<f32>,
+    // lines: where the X and the Y of the scene go, and from where
+    turn: vec4<f32>,
+    shift: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -53,6 +57,11 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     let lo = c * 12.92;
     let hi = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055;
     return select(hi, lo, c <= vec3<f32>(0.0031308));
+}
+
+// The direction from a point to the eye.
+fn to_eye(world: vec3<f32>) -> vec3<f32> {
+    return normalize(u.eye.xyz - world * u.eye.w);
 }
 
 struct MeshOut {
@@ -84,7 +93,7 @@ fn cut(world: vec3<f32>) -> bool {
 
 @fragment
 fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
-    let v = normalize(u.eye.xyz - in.world);
+    let v = to_eye(in.world);
     // The true facing of the triangle, toward the eye, before any branch.
     var g = cross(dpdx(in.world), dpdy(in.world));
     g = select(g, -g, dot(g, v) < 0.0);
@@ -146,17 +155,21 @@ fn line_cut(in: LineOut) -> bool {
 
 @vertex
 fn vs_line(
-    @location(0) pos: vec3<f32>,
+    @location(0) at: vec3<f32>,
     @location(1) tag: u32,
     @location(2) pick: u32,
 ) -> LineOut {
     var out: LineOut;
+    // Artwork that is being dragged: its lines stay as they are, and the draw
+    // says where they are now.
+    let flat_pos = d.turn.xy * at.x + d.turn.zw * at.y + d.shift.xy;
+    let pos = vec3<f32>(flat_pos, at.z);
     out.clip = u.view_proj * vec4<f32>(pos, 1.0);
     // Pull lines toward the eye along their own ray, so edges on faces stay
     // visible but edges behind them do not: by the display chord, or two
     // pixels at that depth (viewport/bias.rs, line_pull).
     let pull = max(u.bias.x, u.bias.y * out.clip.w);
-    let near = u.view_proj * vec4<f32>(pos + normalize(u.eye.xyz - pos) * pull, 1.0);
+    let near = u.view_proj * vec4<f32>(pos + to_eye(pos) * pull, 1.0);
     out.clip.z = near.z / near.w * out.clip.w;
     let lit = u.palette[min(tag, 7u)].rgb * d.style.x;
     out.colour = mix(lit, d.tint.rgb, d.tint.a);

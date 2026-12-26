@@ -17,6 +17,7 @@ fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             selection,
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
+            view2d: Default::default(),
             display: &Display::default(),
             strip: Strip::default(),
             show_stock: true,
@@ -140,6 +141,9 @@ fn ids_are_pinned_and_unique() {
         (Command::TurnArtwork, "artwork.turn_90"),
         (Command::MirrorArtwork, "artwork.mirror"),
         (Command::SelectArtwork, "artwork.select_all"),
+        (Command::FlatView, "view.flat"),
+        (Command::Grid, "view.grid"),
+        (Command::Snap, "view.snap"),
     ];
     assert_eq!(
         all.len(),
@@ -236,6 +240,9 @@ fn stages_hold_their_commands() {
             "artwork.turn_90",
             "artwork.mirror",
             "artwork.select_all",
+            "view.flat",
+            "view.grid",
+            "view.snap",
             "selection.rename",
             "model.toggle_body",
             "selection.move_up",
@@ -454,7 +461,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
         .flat_map(Command::default_chords)
         .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(all.len(), 12);
+    assert_eq!(all.len(), 15);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);
@@ -650,6 +657,7 @@ fn vm_framed(j: &Jobs, stage: Stage, selection: &Selection, frame: PathFrame) ->
             selection,
             playback: &Playback::default(),
             path_frame: frame,
+            view2d: Default::default(),
             display: &Display::default(),
             strip: Strip::default(),
             show_stock: true,
@@ -734,6 +742,7 @@ fn the_timeline_is_a_toggle_of_the_simulate_stage() {
                 selection: &Selection::None,
                 playback: &Playback::default(),
                 path_frame: PathFrame::Part,
+                view2d: Default::default(),
                 display: &Display::default(),
                 strip,
                 show_stock: true,
@@ -806,7 +815,11 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 Command::AddFixture(k) => k.fits(kind),
                 // Only a rotary Setup's toolpaths have two drawings.
                 Command::MachineAxes => kind == SetupKind::Rotary,
-                Command::PlaceArtwork | Command::SelectArtwork => kind == SetupKind::Sheet,
+                Command::PlaceArtwork
+                | Command::SelectArtwork
+                | Command::FlatView
+                | Command::Grid
+                | Command::Snap => kind == SetupKind::Sheet,
                 _ => true,
             };
             assert_eq!(
@@ -1000,6 +1013,7 @@ fn vm_shown(j: &Jobs, selection: &Selection, display: &Display) -> RibbonVm {
             selection,
             playback: &Playback::default(),
             path_frame: PathFrame::Part,
+            view2d: Default::default(),
             display,
             strip: Strip::default(),
             show_stock: true,
@@ -1430,6 +1444,35 @@ fn commands_on_artwork_say_why_they_cannot_run() {
     }
 }
 
+/// Several artworks go to the middle by the box round them, so there must be
+/// one, and a sheet with a size.
+#[test]
+fn centre_is_grey_when_it_would_do_nothing() {
+    let mut j = opened("sheet");
+    let whole = j.snapshot.clone().unwrap();
+    let why = |j: &Jobs, ids: &[&str]| {
+        let r = vm_with(j, Stage::Draw, &artwork(ids));
+        let why = r.why_not(Command::CentreArtwork);
+        assert_eq!(r.enabled(Command::CentreArtwork), why.is_none());
+        assert!(r.enabled(Command::TurnArtwork));
+        why
+    };
+    assert_eq!(why(&j, &["a1", "a2"]), None);
+
+    let mut s = (*whole).clone();
+    s.lying.clear();
+    j.snapshot = Some(s.into());
+    let text = "None of the selected artwork has curves to centre.";
+    assert_eq!(why(&j, &["a1", "a2"]).as_deref(), Some(text));
+    assert_eq!(why(&j, &["a1"]), None, "its anchor goes to the middle");
+
+    let mut s = (*whole).clone();
+    std::sync::Arc::make_mut(&mut s.project.setups[0]).sheet = None;
+    j.snapshot = Some(s.into());
+    let text = "Type the width, length and thickness of the Sheet first.";
+    assert_eq!(why(&j, &["a1", "a2"]).as_deref(), Some(text));
+}
+
 /// While a job runs, artwork can be moved: the worker makes the edits after
 /// it.
 #[test]
@@ -1438,8 +1481,9 @@ fn a_job_does_not_stop_the_commands_for_artwork() {
     j.calculate(CalcTargets::All);
     let r = vm_with(&j, Stage::Draw, &artwork(&["a1"]));
     for c in super::draw::COMMANDS {
-        // An import is a job itself.
-        assert_eq!(r.enabled(c), c != Command::PlaceArtwork, "{}", c.id());
+        // An import is a job itself, and the grid needs the 2D view.
+        let not = matches!(c, Command::PlaceArtwork | Command::Grid | Command::Snap);
+        assert_eq!(r.enabled(c), !not, "{}", c.id());
     }
     let why = r.why_not(Command::PlaceArtwork).unwrap();
     assert_eq!(why, crate::text::tr("why-busy"));

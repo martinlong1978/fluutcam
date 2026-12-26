@@ -17,10 +17,12 @@
 use super::bias;
 use super::camera::Camera;
 use crate::brand::{self, Rgb};
+use crate::plane::Map2;
 use crate::scene::{Bounds, Lines, Mesh};
 use crate::vm::playback::StockColour;
 use bytemuck::{Pod, Zeroable};
 use fluut_core::fluut_sim::StockMesh;
+use std::ops::Range;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
@@ -153,6 +155,31 @@ struct Draw {
     style: [f32; 4],
     id: [u32; 4],
     tint: [f32; 4],
+    turn: [f32; 4],
+    shift: [f32; 4],
+}
+
+impl Default for Draw {
+    fn default() -> Draw {
+        Draw {
+            style: [1.0, 0.0, 0.0, 0.0],
+            id: [0; 4],
+            tint: [0.0; 4],
+            turn: [1.0, 0.0, 0.0, 1.0],
+            shift: [0.0; 4],
+        }
+    }
+}
+
+impl Draw {
+    /// The same, with its lines mapped by `m`.
+    fn mapped(self, m: &Map2) -> Draw {
+        Draw {
+            turn: [m.x[0], m.x[1], m.y[0], m.y[1]].map(|v| v as f32),
+            shift: [m.o[0] as f32, m.o[1] as f32, 0.0, 0.0],
+            ..self
+        }
+    }
 }
 
 /// Highlight records after the toolpaths': one for faces and three for
@@ -161,6 +188,9 @@ struct Draw {
 const TINT_RECORDS: u64 = 9;
 /// The record of the section outline, after the toolpaths'.
 const SECTION_RECORD: u64 = 8;
+/// Records of each part of the lines that is being dragged, after all others:
+/// its lines, and the two highlights of three.
+const MOVED_RECORDS: u64 = 7;
 /// How much of the tint a highlight takes.
 const FACE_TINT: f32 = 0.65;
 
@@ -241,6 +271,9 @@ struct GpuLines {
     count: u32,
 }
 
+/// Vertices to draw, and the part of [`Renderer::set_moved`] that they are in.
+type Run = (Option<usize>, [u32; 2]);
+
 #[derive(Debug)]
 struct GpuMesh {
     buffer: wgpu::Buffer,
@@ -276,6 +309,10 @@ pub struct Renderer {
     mesh_pipeline: wgpu::RenderPipeline,
     mesh_pick: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
+    /// Lines over all that is drawn, whatever their depth: the toolpaths of
+    /// the flat view.
+    over_pipeline: wgpu::RenderPipeline,
+    over_pick: wgpu::RenderPipeline,
     line_pick: wgpu::RenderPipeline,
     bg_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
@@ -290,6 +327,10 @@ pub struct Renderer {
     stock: Option<Vec<StockBlock>>,
     edges: Option<GpuLines>,
     toolpaths: Vec<Option<GpuLines>>,
+    /// Parts of the edges, and where they are drawn now.
+    moved: Vec<(Range<u32>, Map2)>,
+    /// The highlighted edges: selected, then under the pointer.
+    tint_draws: [Vec<Run>; 2],
     /// Which of them are out of date: faded towards the background.
     stale: Vec<bool>,
     /// Vertex ranges of faces and edges, by pick index.
@@ -300,7 +341,7 @@ pub struct Renderer {
     hidden_edges: Vec<bool>,
     /// The vertex ranges drawn while some are hidden; `None` draws all.
     mesh_draws: Option<Vec<[u32; 2]>>,
-    edge_draws: Option<Vec<[u32; 2]>>,
+    edge_draws: Vec<Run>,
     /// The outline of a section's cut.
     section_lines: Option<GpuLines>,
     tints: Tints,
@@ -468,9 +509,27 @@ impl Renderer {
             "fluut lines pick",
             "vs_line",
             "fs_line_pick",
-            Some(line_vb),
+            Some(line_vb.clone()),
             LineList,
             (true, LessEqual),
+            true,
+        );
+        let over_pipeline = pipeline(
+            "fluut lines over",
+            "vs_line",
+            "fs_line",
+            Some(line_vb.clone()),
+            LineList,
+            (false, Always),
+            false,
+        );
+        let over_pick = pipeline(
+            "fluut lines over pick",
+            "vs_line",
+            "fs_line_pick",
+            Some(line_vb.clone()),
+            LineList,
+            (false, Always),
             true,
         );
         let bg_pipeline = pipeline(
@@ -488,6 +547,8 @@ impl Renderer {
             mesh_pipeline,
             mesh_pick,
             line_pipeline,
+            over_pipeline,
+            over_pick,
             line_pick,
             bg_pipeline,
             uniforms,
@@ -507,7 +568,9 @@ impl Renderer {
             hidden_faces: Vec::new(),
             hidden_edges: Vec::new(),
             mesh_draws: None,
-            edge_draws: None,
+            edge_draws: Vec::new(),
+            moved: Vec::new(),
+            tint_draws: Default::default(),
             section_lines: None,
             tints: Tints::default(),
             chord: bias::MIN_CHORD,
@@ -518,7 +581,26 @@ impl Renderer {
     pub fn set_tints(&mut self, t: Tints) -> bool {
         let changed = self.tints != t;
         self.tints = t;
+        if changed {
+            self.update_tint_draws();
+        }
         changed
+    }
+
+    /// Draws parts of the lines, by the pick index of their edges, where a map
+    /// puts them: the lines on the graphics card stay as they are. The parts
+    /// are in order and have no edge in common. Returns whether it changed.
+    pub fn set_moved(&mut self, moved: Vec<(Range<u32>, Map2)>) -> bool {
+        if self.moved == moved {
+            return false;
+        }
+        let parts = |m: &[(Range<u32>, Map2)]| m.iter().map(|x| x.0.clone()).collect::<Vec<_>>();
+        let same = parts(&self.moved) == parts(&moved);
+        self.moved = moved;
+        if !same {
+            self.update_draws();
+        }
+        true
     }
 
     /// Hides faces and edges by pick index (#61): they are neither drawn nor
@@ -533,18 +615,46 @@ impl Renderer {
         true
     }
 
-    /// The vertex ranges to draw for the hidden faces and edges. Lines after
+    /// The vertex ranges to draw, without hidden faces and edges. Lines after
     /// the last edge (the stock box, fixtures) are always drawn.
     fn update_draws(&mut self) {
         self.mesh_draws = shown_ranges(&self.face_ranges, &self.hidden_faces);
-        self.edge_draws = shown_ranges(&self.edge_ranges, &self.hidden_edges).map(|mut v| {
-            let end = self.edge_ranges.iter().map(|r| r[1]).max().unwrap_or(0);
-            let count = self.edges.as_ref().map_or(0, |e| e.count);
-            if count > end {
-                v.push([end, count]);
+        let all = 0..self.edge_ranges.len() as u32;
+        self.edge_draws = self.runs(all);
+        let end = self.edge_ranges.iter().map(|r| r[1]).max().unwrap_or(0);
+        let count = self.edges.as_ref().map_or(0, |e| e.count);
+        if count > end {
+            self.edge_draws.push((None, [end, count]));
+        }
+        self.update_tint_draws();
+    }
+
+    fn update_tint_draws(&mut self) {
+        self.tint_draws = [&self.tints.edges, &self.tints.hover_edges]
+            .map(|edges| self.runs(edges.iter().copied()));
+    }
+
+    /// The vertex ranges of `edges` that are not hidden, with neighbours
+    /// merged, each with the part of [`Renderer::set_moved`] that it is in.
+    fn runs(&self, edges: impl Iterator<Item = u32>) -> Vec<Run> {
+        let mut out: Vec<Run> = Vec::new();
+        for i in edges {
+            let hidden = self.hidden_edges.get(i as usize).copied();
+            let Some(r) = self.edge_ranges.get(i as usize) else {
+                continue;
+            };
+            if hidden.unwrap_or(false) || r[0] == r[1] {
+                continue;
             }
-            v
-        });
+            let k = self.moved.partition_point(|(part, _)| part.end <= i);
+            let part = (self.moved.get(k)).is_some_and(|(p, _)| p.contains(&i));
+            let part = part.then_some(k);
+            match out.last_mut() {
+                Some((p, last)) if *p == part && last[1] == r[0] => last[1] = r[1],
+                _ => out.push((part, *r)),
+            }
+        }
+        out
     }
 
     /// Uploads the outline of a section's cut (pairs of points); empty
@@ -747,7 +857,11 @@ impl Renderer {
                 .camera
                 .view_proj(t.width as f32 / t.height as f32)
                 .to_cols_array_2d(),
-            eye: f.camera.eye().extend(1.0).into(),
+            eye: if f.camera.flat {
+                glam::Vec4::new(0.0, 0.0, 1.0, 0.0).into()
+            } else {
+                f.camera.eye().extend(1.0).into()
+            },
             base: lin4(brand::STOCK_GREY, 1.0),
             accent: lin4(brand::CUTTER_ORANGE, 1.0),
             bg_top,
@@ -760,7 +874,7 @@ impl Renderer {
                     1.0,
                 )
             }),
-            bias: bias::pull_params(self.chord, f.camera.fov_y, t.height as f32),
+            bias: bias::pull_of(self.chord, &f.camera, t.height as f32),
             section: f.section.unwrap_or([0.0; 4]),
             cap: lin4(brand::SLATE, 1.0),
             selection: [
@@ -776,7 +890,8 @@ impl Renderer {
     /// Writes one [`Draw`] per line set: edges first, then toolpaths, then
     /// the highlight records.
     fn write_draws(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, f: &FrameState) {
-        let n = 1 + self.toolpaths.len() as u64 + TINT_RECORDS;
+        let moved = MOVED_RECORDS * self.moved.len() as u64;
+        let n = 1 + self.toolpaths.len() as u64 + TINT_RECORDS + moved;
         if n > self.draw_capacity {
             self.draw_capacity = n.next_power_of_two();
             (self.draws, self.draw_group) =
@@ -787,14 +902,7 @@ impl Renderer {
             let at = (i * DRAW_STRIDE) as usize;
             bytes[at..at + std::mem::size_of::<Draw>()].copy_from_slice(bytemuck::bytes_of(&d));
         };
-        put(
-            0,
-            Draw {
-                style: [1.0, 0.0, 0.0, 0.0],
-                id: [0; 4],
-                tint: [0.0; 4],
-            },
-        );
+        put(0, Draw::default());
         for i in 0..self.toolpaths.len() as u32 {
             let lit = f.toolpath.is_none_or(|s| s == i);
             // Out of date: mixed with the background, in both themes.
@@ -810,6 +918,7 @@ impl Renderer {
                     style: [if lit { 1.0 } else { 0.35 }, 0.0, 0.0, 0.0],
                     id: [Pick::Toolpath(i).encode(), 0, 0, 0],
                     tint: [r, g, b, fade],
+                    ..Draw::default()
                 },
             );
         }
@@ -823,11 +932,14 @@ impl Renderer {
         put(
             base + SECTION_RECORD,
             Draw {
-                style: [1.0, 0.0, 0.0, 0.0],
-                id: [0; 4],
                 tint: [amber[0], amber[1], amber[2], 1.0],
+                ..Draw::default()
             },
         );
+        for (i, (_, m)) in self.moved.iter().enumerate() {
+            let first = base + TINT_RECORDS + MOVED_RECORDS * i as u64;
+            put(first, Draw::default().mapped(m));
+        }
         let colours = [lin4(brand::CUTTER_ORANGE, 1.0), lin4(brand::BLUE, 1.0)];
         for (k, c) in colours.into_iter().enumerate() {
             let at = base + 4 * k as u64;
@@ -835,27 +947,28 @@ impl Renderer {
             put(
                 at,
                 Draw {
-                    style: [1.0, 0.0, 0.0, 0.0],
-                    id: [0; 4],
                     tint,
+                    ..Draw::default()
                 },
             );
             let solid = [c[0], c[1], c[2], 1.0];
             for (j, (x, y)) in [(0.0, 0.0), (px, 0.0), (0.0, py)].into_iter().enumerate() {
-                put(
-                    at + 1 + j as u64,
-                    Draw {
-                        style: [1.0, 0.0, x, y],
-                        id: [0; 4],
-                        tint: solid,
-                    },
-                );
+                let line = Draw {
+                    style: [1.0, 0.0, x, y],
+                    tint: solid,
+                    ..Draw::default()
+                };
+                put(at + 1 + j as u64, line);
+                for (i, (_, m)) in self.moved.iter().enumerate() {
+                    let first = base + TINT_RECORDS + MOVED_RECORDS * i as u64;
+                    put(first + 1 + (3 * k + j) as u64, line.mapped(m));
+                }
             }
         }
         queue.write_buffer(&self.draws, 0, &bytes);
     }
 
-    fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, pick: Option<PickMask>) {
+    fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, pick: Option<PickMask>, flat: bool) {
         let mask = pick.unwrap_or(PickMask {
             faces: true,
             edges: true,
@@ -892,10 +1005,21 @@ impl Renderer {
         });
         if let Some(e) = self.edges.as_ref().filter(|_| mask.edges) {
             pass.set_vertex_buffer(0, e.buffer.slice(..));
-            match &self.edge_draws {
-                Some(rs) => rs.iter().for_each(|r| pass.draw(r[0]..r[1], 0..1)),
-                None => pass.draw(0..e.count, 0..1),
+            let first = 1 + self.toolpaths.len() as u64 + TINT_RECORDS;
+            for (part, r) in &self.edge_draws {
+                let at = part.map_or(0, |i| first + MOVED_RECORDS * i as u64);
+                pass.set_bind_group(1, &self.draw_group, &[(at * DRAW_STRIDE) as u32]);
+                pass.draw(r[0]..r[1], 0..1);
             }
+        }
+        // From above, a toolpath in a groove is under the artwork that it cuts.
+        // Simulated stock hides what is in it.
+        if flat && self.stock.is_none() {
+            pass.set_pipeline(if picking {
+                &self.over_pick
+            } else {
+                &self.over_pipeline
+            });
         }
         for (i, tp) in self.toolpaths.iter().enumerate() {
             if let Some(l) = tp.as_ref().filter(|_| mask.toolpaths) {
@@ -947,22 +1071,13 @@ impl Renderer {
         if let Some(e) = self.edges.as_ref() {
             pass.set_pipeline(&self.line_pipeline);
             pass.set_vertex_buffer(0, e.buffer.slice(..));
-            let hover = self.tints.hover_edges.as_slice();
-            let groups = [(1, self.tints.edges.as_slice()), (5, hover)];
-            for (at, edges) in groups {
+            for (k, runs) in self.tint_draws.iter().enumerate() {
                 for j in 0..3 {
-                    pass.set_bind_group(1, &self.draw_group, &[record(at + j)]);
-                    for r in edges
-                        .iter()
-                        .filter(|i| {
-                            !self
-                                .hidden_edges
-                                .get(**i as usize)
-                                .copied()
-                                .unwrap_or(false)
-                        })
-                        .filter_map(|i| self.edge_ranges.get(*i as usize))
-                    {
+                    for (part, r) in runs {
+                        let at = part.map_or((4 * k + 1 + j) as u64, |i| {
+                            TINT_RECORDS + MOVED_RECORDS * i as u64 + (3 * k + 1 + j) as u64
+                        });
+                        pass.set_bind_group(1, &self.draw_group, &[record(at)]);
                         pass.draw(r[0]..r[1], 0..1);
                     }
                 }
@@ -987,7 +1102,7 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: Some(&t.resolve_view),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Discard,
                     },
                 })],
@@ -1005,9 +1120,12 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.globals, &[]);
             pass.set_bind_group(1, &self.draw_group, &[0]);
-            pass.set_pipeline(&self.bg_pipeline);
-            pass.draw(0..3, 0..1);
-            self.draw_scene(&mut pass, None);
+            // The flat view stays clear: the sheet is drawn under it.
+            if !f.camera.flat {
+                pass.set_pipeline(&self.bg_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+            self.draw_scene(&mut pass, None, f.camera.flat);
         }
         queue.submit([encoder.finish()]);
     }
@@ -1133,7 +1251,7 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_scissor_rect(x0, y0, w, h);
-            self.draw_scene(&mut pass, Some(mask));
+            self.draw_scene(&mut pass, Some(mask), f.camera.flat);
         }
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {

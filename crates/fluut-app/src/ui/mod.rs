@@ -8,9 +8,11 @@
 //! the progress shows.
 
 mod about;
+mod arrange;
 mod artwork;
 mod browser;
 mod crash;
+mod flat;
 mod guide;
 mod handles;
 mod help;
@@ -160,6 +162,8 @@ pub struct UiState {
     /// How rotary toolpaths are drawn: wrapped round the part, or as the
     /// machine moves (#44).
     pub path_frame: crate::scene::PathFrame,
+    /// The 2D view of a Sheet (D19 §5.1).
+    pub view2d: crate::vm::view2d::View2d,
     /// What the last right click in the viewport hit: `Some(Background)`
     /// when nothing, so the menu is the background's; `None` otherwise (#27).
     pub viewport_menu: Option<crate::vm::ribbon::Target>,
@@ -236,6 +240,7 @@ impl Default for UiState {
             new_for_link: None,
             view_roll: 0.0,
             path_frame: crate::scene::PathFrame::Part,
+            view2d: Default::default(),
             viewport_menu: None,
             crash: Default::default(),
             open_external: crate::desktop::open,
@@ -450,6 +455,7 @@ impl FluutApp {
         self.ui.guide.observe(self.jobs.last.as_ref());
         // Keys being recorded are for nothing else.
         shortcuts::capture(ui.ctx(), &mut self.ui);
+        arrange::keys(ui.ctx(), &mut self.view.arrange);
         let modal = self.modal_open();
         palette::frame(
             ui.ctx(),

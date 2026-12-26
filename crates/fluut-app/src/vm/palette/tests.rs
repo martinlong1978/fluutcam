@@ -17,6 +17,7 @@ fn palette(j: &Jobs, selection: &Selection, query: &str) -> PaletteVm {
             selection,
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
+            view2d: Default::default(),
             display: &Display::default(),
             strip: Strip::default(),
             show_stock: true,
@@ -45,6 +46,7 @@ fn ribbon(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             selection,
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
+            view2d: Default::default(),
             display: &Display::default(),
             strip: Strip::default(),
             show_stock: true,
@@ -252,7 +254,14 @@ fn a_toolpath_type_a_setup_cannot_hold_is_not_listed() {
             .iter()
             .any(|e| e.action == Action::Run(MenuAction::Run(c)));
         // The Draw tab shows these for every Setup.
-        let drawn = matches!(c, Command::PlaceArtwork | Command::SelectArtwork);
+        let drawn = matches!(
+            c,
+            Command::PlaceArtwork
+                | Command::SelectArtwork
+                | Command::FlatView
+                | Command::Grid
+                | Command::Snap
+        );
         if !r.offered(c) && !drawn {
             assert!(!listed, "{} for {kind:?}", c.id());
         }
@@ -402,6 +411,7 @@ fn a_row_shows_the_users_key() {
             selection: &Selection::None,
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
+            view2d: Default::default(),
             display: &Display::default(),
             strip: Strip::default(),
             show_stock: true,

@@ -13,12 +13,14 @@ use super::setup::{FixtureKind, based_on};
 use super::shortcuts::{Chord, Keymap};
 use super::timeline::Strip;
 use super::tree;
+use super::view2d::View2d;
 use super::{Display, Selection, bodies};
 use crate::jobs::Jobs;
 use crate::posts::untested_note;
 use crate::scene::PathFrame;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
+use crate::vm::artwork::edit::why_not_centre;
 use fluut_core::artwork::users;
 use fluut_model::ToolpathTypeId;
 use fluut_model::project::SetupKind;
@@ -245,6 +247,12 @@ pub enum Command {
     MirrorArtwork,
     /// Select all artwork that the current Sheet shows.
     SelectArtwork,
+    /// Show the Sheet flat from above, or in 3D (#138).
+    FlatView,
+    /// Show the grid of the 2D view (#138).
+    Grid,
+    /// Let drags catch at places, at the sheet and at the grid (#138).
+    Snap,
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -377,6 +385,9 @@ impl Command {
                 | Command::Measure
                 | Command::SectionView
                 | Command::Timeline
+                | Command::FlatView
+                | Command::Grid
+                | Command::Snap
         )
     }
 
@@ -425,7 +436,10 @@ impl Command {
             Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
             Command::SaveAsTemplate => &[T::Setup, T::Toolpath],
             Command::CentreArtwork | Command::TurnArtwork | Command::MirrorArtwork => &[T::Artwork],
-            Command::PlaceArtwork | Command::SelectArtwork => &[T::Setup, T::Background],
+            Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView => {
+                &[T::Setup, T::Background]
+            }
+            Command::Grid | Command::Snap => &[T::Background],
             Command::RemoveToolLibrary | Command::AddToolLibrary | Command::LibraryTools => {
                 &[T::ToolLibrary]
             }
@@ -547,6 +561,9 @@ impl Command {
             Command::TurnArtwork => "artwork.turn_90",
             Command::MirrorArtwork => "artwork.mirror",
             Command::SelectArtwork => "artwork.select_all",
+            Command::FlatView => "view.flat",
+            Command::Grid => "view.grid",
+            Command::Snap => "view.snap",
         }
     }
 
@@ -626,6 +643,9 @@ impl Command {
             Command::TurnArtwork => "ribbon-turn-artwork",
             Command::MirrorArtwork => "ribbon-mirror-artwork",
             Command::SelectArtwork => "ribbon-select-artwork",
+            Command::FlatView => "ribbon-flat-view",
+            Command::Grid => "ribbon-grid",
+            Command::Snap => "ribbon-snap",
             Command::AddToolpath(_) | Command::AddFixture(_) => unreachable!("returned above"),
         })
     }
@@ -725,6 +745,9 @@ impl Command {
             Command::TurnArtwork => "turn-90",
             Command::MirrorArtwork => "mirror",
             Command::SelectArtwork => "select-all",
+            Command::FlatView => "view-2d",
+            Command::Grid => "grid",
+            Command::Snap => "snap",
         }
     }
 
@@ -742,6 +765,9 @@ impl Command {
             Command::Delete => vec![Chord::plain("Delete")],
             Command::MirrorArtwork => vec![Chord::plain("M")],
             Command::SelectArtwork => vec![Chord::ctrl("A")],
+            Command::FlatView => vec![Chord::plain("D")],
+            Command::Grid => vec![Chord::plain("G")],
+            Command::Snap => vec![Chord::plain("S")],
             _ => Vec::new(),
         }
     }
@@ -787,6 +813,8 @@ impl Command {
                 | Command::MachineAxes
                 | Command::ShowStock
                 | Command::Timeline
+                | Command::Grid
+                | Command::Snap
                 | Command::ToggleBody
                 | Command::IsolateBody
                 | Command::ShowAllBodies
@@ -829,6 +857,8 @@ pub enum GroupId {
     /// Where artwork lies on its Sheet.
     Arrange,
     Select,
+    /// How a Sheet is looked at (#138).
+    View,
 }
 
 impl GroupId {
@@ -858,6 +888,7 @@ impl GroupId {
             GroupId::Place => "ribbon-group-place",
             GroupId::Arrange => "ribbon-group-arrange",
             GroupId::Select => "ribbon-group-select",
+            GroupId::View => "ribbon-group-view",
             GroupId::Gallery(_) => unreachable!("returned above"),
         })
     }
@@ -920,6 +951,8 @@ pub struct RibbonCx<'a> {
     pub playback: &'a Playback,
     /// How rotary toolpaths are drawn now.
     pub path_frame: PathFrame,
+    /// The 2D view of a Sheet.
+    pub view2d: View2d,
     /// Hidden bodies, Measure and Section view.
     pub display: &'a Display,
     /// Whether the program timeline shows.
@@ -962,6 +995,8 @@ pub struct RibbonVm {
     /// The selected artwork on the Sheet, all of each: what the commands for
     /// artwork act on. Empty while curves are selected.
     pub artwork: Vec<String>,
+    /// Why **Centre on sheet** would do nothing to it.
+    not_centred: Option<&'static str>,
     /// None of [`RibbonVm::artwork`] shows.
     artwork_hidden: bool,
     /// The artwork that the current Sheet shows.
@@ -980,6 +1015,8 @@ pub struct RibbonVm {
     can_forward: bool,
     /// Rotary toolpaths are drawn in machine space.
     machine_axes: bool,
+    /// The 2D view of a Sheet.
+    view2d: View2d,
     /// **Show stock** is on.
     show_stock: bool,
     /// The current Setup has a simulation, so there is stock to show.
@@ -1116,6 +1153,7 @@ impl RibbonVm {
             artwork: Vec::new(),
             artwork_hidden: false,
             shown_artwork: Vec::new(),
+            not_centred: None,
             has_links: false,
             unproven: Vec::new(),
             busy: jobs.is_busy(),
@@ -1127,6 +1165,7 @@ impl RibbonVm {
             can_back: false,
             can_forward: false,
             machine_axes: cx.path_frame == PathFrame::Machine,
+            view2d: cx.view2d,
             show_stock: cx.show_stock,
             simulated: false,
             body: None,
@@ -1175,6 +1214,7 @@ impl RibbonVm {
                 let on: Vec<_> = on.collect();
                 vm.artwork_hidden = on.iter().all(|x| x.hidden);
                 vm.artwork = on.iter().map(|x| x.artwork.clone()).collect();
+                vm.not_centred = why_not_centre(s, &st.id, &vm.artwork);
             }
             if let Selection::Toolpath(id) = cx.selection {
                 vm.toolpath_on = s.project.toolpath(id).map(|(_, t)| t.is_enabled());
@@ -1250,10 +1290,7 @@ impl RibbonVm {
                     ],
                 ),
                 (GroupId::BasedOn, vec![C::BaseOn, C::Detach]),
-                (
-                    GroupId::Workpiece,
-                    vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
-                ),
+                (GroupId::Workpiece, self.workpiece_group()),
                 (
                     GroupId::Templates,
                     vec![C::NewFromTemplate, C::SaveAsTemplate],
@@ -1326,6 +1363,15 @@ impl RibbonVm {
             .then(|| (GroupId::Show, vec![Command::MachineAxes]))
     }
 
+    /// What lies on the machine; for a Sheet also how it is looked at.
+    fn workpiece_group(&self) -> Vec<Command> {
+        let mut g = vec![Command::Stock, Command::WorkZero, Command::AddFixtureMenu];
+        if self.on_sheet() {
+            g.push(Command::FlatView);
+        }
+        g
+    }
+
     /// The command as every place that offers it shows it: the ribbon, a
     /// context menu (#27).
     pub fn item(&self, c: Command) -> CommandVm {
@@ -1350,6 +1396,9 @@ impl RibbonVm {
             Command::Measure => self.measuring,
             Command::SectionView => self.sectioning,
             Command::Timeline => self.strip.full(),
+            Command::FlatView => self.is_flat(),
+            Command::Grid => self.is_flat() && self.view2d.grid,
+            Command::Snap => self.is_flat() && self.view2d.snap,
             _ => false,
         }
     }
@@ -1433,6 +1482,16 @@ impl RibbonVm {
         if c == Command::Timeline {
             tooltip = tr("ribbon-timeline-tooltip");
         }
+        let more = match c {
+            Command::FlatView => Some("ribbon-flat-view-tooltip"),
+            Command::Grid => Some("ribbon-grid-tooltip"),
+            Command::Snap => Some("ribbon-snap-tooltip"),
+            _ => None,
+        };
+        if let Some(id) = more {
+            tooltip.push('\n');
+            tooltip.push_str(&tr(id));
+        }
         if c == Command::ChoosePost && self.open {
             let used = self.posts.iter().find(|p| p.used);
             tooltip.push('\n');
@@ -1502,6 +1561,7 @@ impl RibbonVm {
             Command::BaseOn if self.parents.is_empty() => Some("why-no-parents"),
             Command::AddFixture(k) if !no_setup && !self.takes(k) => Some("why-no-rotary-axis"),
             Command::MachineAxes => Some("why-not-rotary"),
+            Command::RollClockwise | Command::RollAnticlockwise => Some("why-flat"),
             Command::Timeline => Some("timeline-low"),
             Command::Post if !self.has_post() => Some("why-no-post"),
             Command::ToggleBody | Command::IsolateBody if self.body.is_none() => {
@@ -1665,6 +1725,7 @@ impl RibbonVm {
                 C::ConfirmPicks,
                 C::PlaceArtwork,
                 C::SelectArtwork,
+                C::FlatView,
                 C::Delete,
             ],
             Target::Toolpath => &[
@@ -1749,7 +1810,7 @@ impl RibbonVm {
                 ],
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
                 vec![C::NewFromTemplate, C::SaveAsTemplate],
-                vec![C::PlaceArtwork, C::SelectArtwork],
+                vec![C::PlaceArtwork, C::SelectArtwork, C::FlatView],
                 vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
                 vec![C::ConfirmPicks],
                 vec![C::Delete],
@@ -1795,7 +1856,10 @@ impl RibbonVm {
             ],
         };
         if viewport {
-            let view = vec![
+            let mut view = vec![
+                C::FlatView,
+                C::Grid,
+                C::Snap,
                 C::RollClockwise,
                 C::RollAnticlockwise,
                 C::MachineAxes,
@@ -1805,6 +1869,8 @@ impl RibbonVm {
             ];
             // A toolpath's menu has the toggle already.
             groups.retain(|g| !(g.len() == 1 && g[0] == C::MachineAxes));
+            // A Sheet's menu has the 2D view already.
+            view.retain(|c| *c != C::FlatView || target != Target::Setup);
             groups.push(view);
         }
         groups
@@ -1822,15 +1888,19 @@ impl RibbonVm {
     /// Whether a menu or the inspector lists `c` for the current Setup:
     /// **Machine axes** only for a rotary Setup, whose toolpaths have two
     /// drawings (#44), and **Place artwork** and
-    /// **Select all artwork** only for a Sheet; every other command always, greyed out when it
-    /// cannot run.
+    /// **Select all artwork** and what changes the 2D view only for a Sheet;
+    /// every other command always, greyed out when it cannot run.
     ///
     /// A toolpath type only for the Setups that can hold it, as the
     /// galleries show them.
     pub fn offered(&self, c: Command) -> bool {
         match c {
             Command::MachineAxes => self.setup_kind == Some(SetupKind::Rotary),
-            Command::PlaceArtwork | Command::SelectArtwork => self.on_sheet(),
+            Command::PlaceArtwork
+            | Command::SelectArtwork
+            | Command::FlatView
+            | Command::Grid
+            | Command::Snap => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
                 Category::ALL
@@ -1918,7 +1988,8 @@ impl RibbonVm {
             Command::StepForward => self.can_forward,
             Command::Cancel => self.busy,
             // The camera is not the project's: a job does not stop it.
-            Command::RollClockwise | Command::RollAnticlockwise => self.open,
+            // The flat view does not turn.
+            Command::RollClockwise | Command::RollAnticlockwise => self.open && !self.is_flat(),
             // Only rotary toolpaths have two drawings; a job does not
             // stop the view either.
             Command::MachineAxes => self.open && self.setup_kind == Some(SetupKind::Rotary),
@@ -1939,7 +2010,10 @@ impl RibbonVm {
             | Command::CentreArtwork
             | Command::TurnArtwork
             | Command::MirrorArtwork
-            | Command::SelectArtwork => self.draw_enabled(c),
+            | Command::SelectArtwork
+            | Command::FlatView
+            | Command::Grid
+            | Command::Snap => self.draw_enabled(c),
         }
     }
 

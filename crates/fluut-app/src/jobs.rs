@@ -705,6 +705,12 @@ impl Jobs {
         self.running.is_some()
     }
 
+    /// The number of the last edit sent; [`Snapshot::edits`] reaches it when it
+    /// is made.
+    pub fn last_edit(&self) -> u64 {
+        self.edits
+    }
+
     /// Whether edits wait for the worker.
     pub fn has_waiting_edits(&self) -> bool {
         self.waiting.iter().any(|(_, changes)| *changes)

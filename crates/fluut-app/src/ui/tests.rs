@@ -11,6 +11,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use fluut_model::project::DisplayUnit;
 use std::time::Duration;
 
+mod arrange;
 mod artwork;
 mod based_on;
 mod crash;
@@ -23,7 +24,7 @@ mod leave_simulate;
 mod library_posts;
 mod library_tools;
 mod linked;
-mod lock;
+pub(crate) mod lock;
 mod machine_axes;
 mod machines;
 mod mesh_picks;
@@ -44,6 +45,7 @@ mod timeline;
 mod tool_import;
 mod tool_libs;
 mod unsaved;
+mod view2d;
 mod view_cube;
 mod waiting;
 

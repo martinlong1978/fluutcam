@@ -351,7 +351,7 @@ fn step_controls_and_incremental_frames() {
 use crate::jobs::Created;
 use fluut_model::project::{DisplayUnit, SetupKind};
 
-fn temp(name: &str) -> PathBuf {
+pub(crate) fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("fluut-app-ops-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();

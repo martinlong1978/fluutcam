@@ -10,6 +10,8 @@
 //! lies on, and still far less than the model is thick.
 //! `vs_line` in `shader.wgsl` repeats [`line_pull`]; keep them in step.
 
+use super::Camera;
+
 /// Pixels of depth the pull always covers.
 pub const PULL_PIXELS: f32 = 2.0;
 
@@ -33,6 +35,17 @@ pub fn chord_of(diagonal: f32) -> f32 {
 pub fn pull_params(chord: f32, fov_y: f32, height_px: f32) -> [f32; 4] {
     let per_px = 2.0 * (fov_y * 0.5).tan() / height_px.max(1.0);
     [chord, PULL_PIXELS * per_px, 0.0, 0.0]
+}
+
+/// [`pull_params`] for what `c` sees. Every depth of the flat view has the
+/// clip W 1, so the pixels have their size there at once.
+#[must_use]
+pub fn pull_of(chord: f32, c: &Camera, height_px: f32) -> [f32; 4] {
+    if c.flat {
+        [chord, PULL_PIXELS * c.mm_per_px(height_px), 0.0, 0.0]
+    } else {
+        pull_params(chord, c.fov_y, height_px)
+    }
 }
 
 /// The distance, mm, to pull a line toward the eye at view depth `depth`.
@@ -70,6 +83,7 @@ mod tests {
             pitch: 0.0,
             distance,
             fov_y: 35f32.to_radians(),
+            flat: false,
             roll: 0.0,
         };
         let chord = chord_of(100.0 * 3f32.sqrt());

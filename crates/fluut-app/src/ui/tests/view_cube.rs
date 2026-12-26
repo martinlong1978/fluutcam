@@ -72,7 +72,7 @@ fn clicking_the_cube_turns_the_view_and_does_not_pick() {
     h.get_by_role_and_label(Role::Button, "Home view").click();
     h.run_steps(4);
     let c = camera(&mut h);
-    let home = Camera::fit(None);
+    let home = start;
     assert!(same_angle(c.yaw, home.yaw), "{c:?}");
     assert_eq!(Camera { yaw: home.yaw, ..c }, home);
 }

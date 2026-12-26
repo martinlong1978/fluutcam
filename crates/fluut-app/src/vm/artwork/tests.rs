@@ -629,3 +629,60 @@ fn the_view_says_what_is_selected() {
     let one = inside("a2", &["e-g1.2.0"]);
     assert_eq!(text(one), "Sign, one curve (e-g1.2.0)");
 }
+
+/// A box to the right takes what is fully inside, one to the left what it
+/// touches; Shift adds.
+#[test]
+fn a_box_takes_artwork_or_curves() {
+    use crate::plane::Map2;
+    use crate::vm::artwork::select::{Swept, swept};
+    let j = sheet();
+    let s = now(&j);
+    let scene = &s.scenes["s1"];
+    let still = vec![Map2::default(); 3];
+    let none = Selection::Setup("s1".into());
+    let go = |now: &Selection, area, touches, add| {
+        let by = Swept { area, touches, add };
+        swept(now, "s1", (scene, &still), &by)
+    };
+    // The scene counts from the work zero, in the middle of the sheet. The
+    // sign is 40 × 30 in the middle, the part 100 × 60 round it.
+    let round_sign = [-25.0, -20.0, 25.0, 20.0];
+    assert_eq!(go(&none, round_sign, false, false), whole(&["a2"]));
+    let all = [-55.0, -35.0, 55.0, 35.0];
+    assert_eq!(go(&none, all, false, false), whole(&["a1", "a2", "a3"]));
+    // Over the left side of the part only.
+    let side = [-55.0, -20.0, -45.0, 20.0];
+    assert_eq!(go(&none, side, false, false), none);
+    assert_eq!(go(&none, side, true, false), whole(&["a1"]));
+    // Inside the sign, where no line is.
+    let empty = [-2.0, -2.0, 2.0, 0.0];
+    assert_eq!(go(&whole(&["a1"]), empty, true, false), none);
+    assert_eq!(go(&whole(&["a1"]), empty, true, true), whole(&["a1"]));
+    let two = go(&whole(&["a1"]), round_sign, false, true);
+    assert_eq!(two, whole(&["a1", "a2"]));
+    // It adds, it never takes away.
+    assert_eq!(go(&two, round_sign, false, true), two);
+    // Inside an artwork it takes curves.
+    let was = inside("a2", &["e-g1.2.0"]);
+    let bottom = [-25.0, -16.0, 25.0, -14.0];
+    let one = go(&was, bottom, false, false);
+    let Selection::Artwork(a) = &one else {
+        panic!("{one:?}");
+    };
+    assert!(a.is_inside() && a.picks().len() == 1, "{one:?}");
+    let Selection::Artwork(a) = go(&was, bottom, true, false) else {
+        panic!();
+    };
+    assert_eq!(a.picks().len(), 3, "the other two end there");
+    assert_eq!(go(&was, empty, true, false), whole(&["a2"]));
+    // Artwork that a drag moved is where the user sees it.
+    let mut maps = still.clone();
+    maps[1].o = [100.0, 0.0];
+    let by = Swept {
+        area: [75.0, -20.0, 125.0, 20.0],
+        touches: false,
+        add: false,
+    };
+    assert_eq!(swept(&none, "s1", (scene, &maps), &by), whole(&["a2"]));
+}

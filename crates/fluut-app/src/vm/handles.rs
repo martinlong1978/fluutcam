@@ -66,7 +66,8 @@ pub struct Handle {
 /// Smallest step of a drag, mm.
 const MARGIN_STEP: f64 = 0.1;
 
-/// Nothing of a Sheet can be dragged yet (#136).
+/// The size and the zero of a Sheet have no handles: from above, a zero on the
+/// top and one on the table are the same point (D19 §3.10).
 fn is_sheet(s: &Snapshot, setup: &str) -> bool {
     resolve_setup(&s.project, setup).is_ok_and(|r| r.kind == SetupKind::Sheet)
 }

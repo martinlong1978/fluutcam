@@ -21,7 +21,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 
 - **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model**, **Place artwork**, **Re-import**, **Update linked model** and **Confirm picks** (after a [changed model file](Import-a-Model#when-a-model-file-has-changed)). Open, Save as and Import open your system's file dialog. The **Body visibility** group has **Hide body** (or **Show body**), **Isolate** and **Show all**; the **Inspect** group has **Measure** and **Section view**. See [Inspect the model](Inspect-the-Model).
 - **Setup**: **New 3-axis Setup**, **New Sheet**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. **Add fixture** adds a clamp or a vise, and to a rotary or indexed Setup also a chuck or a tailstock. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
-- **Draw**: for the artwork on a [Sheet](Setups-Stock-and-Zero#a-sheet). **Place artwork** brings in a drawing. **Centre on sheet**, **Turn 90°** and **Mirror** change the place of the selected artwork, and **Select all artwork** selects it. See [Place artwork on a Sheet](Place-Artwork).
+- **Draw**: for the artwork on a [Sheet](Setups-Stock-and-Zero#a-sheet). **Place artwork** brings in a drawing. **Centre on sheet**, **Turn 90°** and **Mirror** change the place of the selected artwork, and **Select all artwork** selects it. The **View** group has **2D view**, which shows the Sheet flat from above or in 3D, and the **Grid** and **Snap** of [that view](2D-View). See [Place artwork on a Sheet](Place-Artwork).
 - **Templates** (on the Setup and Toolpaths stages): **New from template** opens the list of templates, and **Save as template** saves the selected Setup or toolpath as one. See [Templates](Templates).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**. For a rotary Setup the **Show** group has **Machine axes**, which draws its toolpaths as the machine moves instead of wrapped round the part ([Calculate and simulate](Calculate-and-Simulate#rotary-toolpaths)); the button looks pressed while it is on.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward). The **Show** group has **Show stock**, which shows the simulated stock or the model's own faces ([Calculate and simulate](Calculate-and-Simulate#simulate)), **Timeline**, which opens the [timeline](#timeline) or folds it to one line, and for a rotary Setup **Machine axes**.
@@ -36,7 +36,7 @@ The **Edit** group (**Undo**, **Redo**, **History**) and **Job** stay at the rig
 | Panel | What it shows |
 |---|---|
 | **Browser** (left) | A tree of the project: each Setup with its toolpaths, then the **Model** with its bodies (each with an eye that shows or hides it), then the **Tool libraries** the project refers to (with **Remove** and **Add library…**). Click a Setup or a toolpath to select it. You can rename, reorder, disable, duplicate and delete rows (below). |
-| **Viewport** (middle) | The 3-D view of the selected Setup: the model, the stock outline, the work zero and the calculated toolpaths. |
+| **Viewport** (middle) | The 3-D view of the selected Setup: the model, the stock outline, the work zero and the calculated toolpaths. A Sheet can also show [flat from above](2D-View). |
 | **Inspector** (right) | The details of the selection, and where you change toolpath settings. |
 | **Messages** (below the viewport) | Warnings and errors from calculating, per toolpath. |
 | **Simulation** (a tab beside Messages) | Playback of the cut. |
@@ -101,6 +101,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
 | On a Sheet: click, double-click, **Shift** and click | Select an artwork, one curve of it, or more ([Select it](Place-Artwork#select-it)) |
+| On a Sheet in the [2D view](2D-View): drag | Move artwork, or select with a box. A drag with **Shift** and the middle button turns the view, and goes to 3D |
 | Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Post processor**, **Stock**, **Work zero**, **Add fixture**, **Show all**, the two roll commands, **Show stock**, **Measure** and **Section view**. A face's menu also has **Hide body**, **Isolate** and **Show all** for its body |
 | View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view; roll the view (see below) |
 
@@ -126,7 +127,7 @@ The face, edge or corner under the pointer is orange, and its name shows in a to
 
 A click on the cube does not pick or select anything in the model, also in pick mode.
 
-**Roll.** Two curved arrows are always under the cube: one turns anticlockwise, the other clockwise. Each turns the view by 90 degrees about the line of sight, with the same short movement as a click on the cube. The model stays where it is on the screen and only turns round. The viewport's context menu (right-click without dragging) has **Roll clockwise** and **Roll anticlockwise**, which do the same. The view cube, its roll arrows and the Home button are view controls, so they are not in the ribbon. Two quick clicks add up to a half turn.
+**Roll.** Two curved arrows are always under the cube: one turns anticlockwise, the other clockwise. Each turns the view by 90 degrees about the line of sight, with the same short movement as a click on the cube. The model stays where it is on the screen and only turns round. The viewport's context menu (right-click without dragging) has **Roll clockwise** and **Roll anticlockwise**, which do the same. The view cube, its roll arrows and the Home button are view controls, so they are not in the ribbon. The [2D view](2D-View) of a Sheet does not roll. Two quick clicks add up to a half turn.
 
 The roll stays while you orbit, pan and zoom: after a roll, a drag to the right still moves the near side of the model to the right on the screen. The cube, the work zero arrows and picking all follow the roll. A click on a face, an edge or a corner of the cube **keeps the roll**: the view looks at that face squarely, with the roll you had. **Home view**, and a double-click in the viewport, clear the roll.
 
@@ -140,7 +141,7 @@ The roll stays while you orbit, pan and zoom: after a roll, a drag to the right 
 
 ![Picking a direction on the arrows](images/pick-direction.png)
 
-**Handles.** When a Setup is selected, the viewport draws drag handles on it: a ring for the work zero, orange squares for the margins or size of block stock and the radius and length of cylinder stock, and for an indexed Setup a ring round the rotary axis with a pointer for the index angle. Drag one and let go to change the Setup in one undo step. Handles hide in pick mode. See [Add a Setup](Add-a-Setup).
+**Handles.** When a Setup is selected, the viewport draws drag handles on it: a ring for the work zero, orange squares for the margins or size of block stock and the radius and length of cylinder stock, and for an indexed Setup a ring round the rotary axis with a pointer for the index angle. Drag one and let go to change the Setup in one undo step. Handles hide in pick mode. See [Add a Setup](Add-a-Setup). Artwork on a Sheet has handles in the [2D view](2D-View#move-turn-and-size).
 
 If the computer has no usable graphics device, the viewport says so and stays off. Everything else still works.
 

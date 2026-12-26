@@ -14,9 +14,13 @@ On macOS, use **Cmd** where this page says **Ctrl**. These are the keys FluutCAM
 | **Ctrl+Z** | Undo |
 | **Ctrl+Y** or **Ctrl+Shift+Z** | Redo |
 | **Ctrl+A** | Select all artwork (on a Sheet). In a text field it selects the text |
-| **M** | Mirror the selected artwork. It does nothing while you type, rename or pick |
+| **M** | Mirror the selected artwork |
+| **D** | 2D view: a Sheet flat from above, or in 3D |
+| **G** | Grid of the 2D view |
+| **S** | Snap in the 2D view |
 
 - The shortcuts that open a file dialog do nothing while a dialog is already open.
+- **M**, **D**, **G** and **S** do nothing while you type, rename, pick or drag artwork.
 - Save, Save as and Import need an open project.
 - While you type in a text box, the keys the box needs are left to it: **Ctrl+Z** and **Ctrl+Y** undo and redo the typing, not the project. The same holds for any key without **Ctrl**, and for **Ctrl+A** and the arrow, **Home**, **End**, **Backspace** and **Del** chords.
 - While the Machines window or the Tools window is open, **Ctrl+Z** and **Ctrl+Y** undo and redo the changes in its form, not the project ([Machines and posts](Machines-and-Posts), [Tools](Tools#the-tools-window)).
@@ -60,6 +64,16 @@ Your changes are kept in the settings file (see [Settings and updates](Settings-
 | Click | Pick the face or toolpath under the pointer. In pick mode: add or remove the face or curve |
 | Double-click | Zoom to fit. On artwork: go inside it and take one curve |
 | **Shift** and click | On a Sheet: add artwork to the selection, or take it out |
+
+On a Sheet in the [2D view](2D-View) the left button is for the artwork:
+
+| Mouse or key | Result |
+|---|---|
+| Drag artwork, or a handle on its frame | Move, turn or size it. **Shift** keeps the direction or the proportions, or turns in steps of 15° |
+| Drag from an empty place | Select with a box. **Shift** adds |
+| **Shift** and drag with the middle button | Turn the view: it goes to 3D |
+| Numbers during a drag | Set it exactly. **Tab** goes to the next number, **Enter** ends the drag, **Esc** gives it up |
+| **Alt** during a drag | No snap |
 
 The view cube in the top-right corner of the viewport turns the view to the standard directions with a click. See [Interface tour](Interface-Tour). The roll arrows under the cube and the standard views have no keyboard shortcuts yet.
 

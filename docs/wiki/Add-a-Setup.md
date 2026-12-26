@@ -57,7 +57,7 @@ FluutCAM assumes your part lies along the X axis through the model origin. If it
 
 The choice of Z shows in three places: in the inspector, beside the zero mark in the viewport (**Z0 top** or **Z0 table**), and on the row of the Sheet in the Browser. Read it before you cut. The head of the program says it too.
 
-A Sheet stays a Sheet: its **Kind** cannot be changed, and no other Setup can become one. There are no handles for a Sheet in the viewport yet. Type its numbers in the inspector.
+A Sheet stays a Sheet: its **Kind** cannot be changed, and no other Setup can become one. The first Sheet opens in the [2D view](2D-View), flat from above; **D** switches to 3D and back. The sheet itself and its zero have no handles in the viewport yet. Type its numbers in the inspector.
 
 ## Based on another Setup
 

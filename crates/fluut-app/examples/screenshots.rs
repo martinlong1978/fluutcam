@@ -41,6 +41,7 @@ use fluut_app::jobs::{CalcTargets, Edit};
 use fluut_app::scene::FaceGeom;
 use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
+use fluut_app::vm::artwork::drag::Grip;
 use fluut_app::vm::artwork::select::ArtworkSel;
 use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
@@ -1010,8 +1011,8 @@ enabled = false
         },
     },
     Shot {
-        name: "sheet",
-        shows: "A Sheet: its size, the depth into the table and the picture of nine places for the work zero in the inspector, and the drawing on the sheet with Z0 top at the zero mark",
+        name: "artwork",
+        shows: "Artwork on a Sheet in the 2D view, with its handles: the Draw stage, its row in the Browser, and its settings, its place and the toolpaths that use it in the inspector",
         crop: None,
         run: |r| {
             r.open_sample("sheet");
@@ -1019,9 +1020,42 @@ enabled = false
                 r.click("Don't save");
                 r.settle();
             }
+            r.click("DRAW");
+            r.app().ui.selection = ArtworkSel::whole(Some("s1"), "a2").into();
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "artwork-drag",
+        shows: "Artwork is dragged in the 2D view: the numbers at the pointer, and the sign and the word of the edge of the sheet that it caught at",
+        crop: None,
+        run: |r| {
+            r.app().ui.selection = ArtworkSel::whole(Some("s1"), "a2").into();
+            r.h.run_steps(4);
+            // From inside the frame of the sign to the left edge.
+            let from = r.handle(Grip::Size([-1, 0])) + egui::vec2(40.0, 25.0);
+            let to = from - egui::vec2(138.0, 40.0);
+            r.press(from, true);
+            for k in 1..=4 {
+                let q = from + (to - from) * (k as f32 / 4.0);
+                r.h.event(egui::Event::PointerMoved(q));
+                r.h.step();
+            }
+            r.h.run_steps(2);
+        },
+    },
+    Shot {
+        name: "sheet",
+        shows: "A Sheet: its size, the depth into the table and the picture of nine places for the work zero in the inspector, and the drawing on the sheet with Z0 top at the zero mark",
+        crop: None,
+        run: |r| {
+            // Esc has ended the drag of the picture before.
+            r.press(egui::pos2(0.0, 0.0), false);
             r.click("SETUP");
             r.app().ui.selection = Selection::Setup("s1".into());
             r.app().ui.inspector_focus = Some("setup-sheet");
+            r.app().ui.view2d.choose(false);
+            r.h.run_steps(2);
             r.app().view.camera.yaw = -0.9;
             r.app().view.camera.pitch = 0.8;
             r.h.run_steps(4);
@@ -1030,20 +1064,12 @@ enabled = false
         },
     },
     Shot {
-        name: "artwork",
-        shows: "Artwork on a Sheet: the Draw stage, its row in the Browser, and its settings, its place and the toolpaths that use it in the inspector",
-        crop: None,
-        run: |r| {
-            r.click("DRAW");
-            r.app().ui.selection = ArtworkSel::whole(Some("s1"), "a2").into();
-            r.h.run_steps(4);
-        },
-    },
-    Shot {
         name: "place-artwork",
         shows: "Place artwork: the drawing in the middle of the sheet, to scale, and the size that each unit gives, before the project changes",
         crop: None,
         run: |r| {
+            r.click("DRAW");
+            r.app().ui.view2d.choose(true);
             std::fs::write("badge.dxf", badge()).expect("write the drawing");
             r.ask(DialogKind::PlaceArtwork, "badge.dxf");
             r.app().ui.selection = Selection::None;
@@ -1117,6 +1143,23 @@ impl Rig {
     }
 
     /// Steps the window until no job runs and no dialog waits; the worker has its own thread.
+    /// Where a handle of the selected artwork is.
+    fn handle(&mut self, g: Grip) -> egui::Pos2 {
+        self.app().view.artwork_handle(g).expect("the handle")
+    }
+
+    /// Presses the left button, or lets it go.
+    fn press(&mut self, pos: egui::Pos2, pressed: bool) {
+        self.h.event(egui::Event::PointerMoved(pos));
+        self.h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        self.h.step();
+    }
+
     fn settle(&mut self) {
         for _ in 0..4000 {
             self.h.step();

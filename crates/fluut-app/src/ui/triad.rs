@@ -61,6 +61,9 @@ pub struct Triad {
     /// What the zero lies on, beside the origin: `Z0 top` on a Sheet. From
     /// above, a zero on the table looks the same as one on the top.
     pub mark: Option<String>,
+    /// Seen straight from above, in the 2D view: Z points at the user, so it
+    /// has no arm, and the origin has the sign of a work zero.
+    pub flat: bool,
 }
 
 /// The model axes in W when W is the model frame.
@@ -147,6 +150,7 @@ impl Triad {
         let arms = match model {
             None => AXES
                 .iter()
+                .take(if camera.flat { 2 } else { 3 })
                 .filter_map(|(axis, colour, name)| arm(*axis, *colour, (*name).to_owned(), None))
                 .collect(),
             Some(m) => AXES
@@ -168,6 +172,7 @@ impl Triad {
             arms,
             hover: None,
             mark: None,
+            flat: camera.flat && model.is_none(),
         }
     }
 
@@ -220,7 +225,11 @@ impl Triad {
                 painter.line_segment([a.from, a.to], stroke);
             }
         }
-        painter.circle(o, 4.0, c(brand::PAPER), Stroke::new(1.5, c(brand::INK)));
+        if self.flat {
+            super::flat::zero_sign(painter, o);
+        } else {
+            painter.circle(o, 4.0, c(brand::PAPER), Stroke::new(1.5, c(brand::INK)));
+        }
         let hovered = |a: &&Arm| a.pick.is_some() && a.pick == self.hover;
         for a in self.arms.iter().filter(|a| !hovered(a)) {
             let colour = text_colour(a.colour, p);

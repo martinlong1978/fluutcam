@@ -269,8 +269,9 @@ pub(crate) fn layers_gone<'a>(a: &'a Artwork, store: &ModelStore) -> Vec<&'a str
     layers.filter(|l| !known.contains(l)).collect()
 }
 
-/// The turn by `degrees`. Quarter turns are exact.
-fn turned(degrees: f64) -> Affine {
+/// The turn by `degrees`, counter-clockwise about the origin. Quarter turns are
+/// exact.
+pub fn turned(degrees: f64) -> Affine {
     let d = degrees.rem_euclid(360.0);
     let (s, c) = if d == 0.0 {
         (0.0, 1.0)
@@ -361,6 +362,33 @@ fn lay(a: &Artwork, p: &Placed, bodies: Vec<SetupBody>, sheet: [f64; 2]) -> Lyin
     }
     out.whole = sha256_hex(text.as_bytes());
     out
+}
+
+/// The box round the curves of `l` that its place counts, each mapped by `m`,
+/// which is of the coordinates of the sheet. `None` without a curve.
+pub fn box_after(l: &Lying, m: &Affine) -> Option<Box2> {
+    let wires = || {
+        (l.bodies.iter()).filter_map(|b| match &b.geom {
+            BodyGeom::Wire(w) => Some(w),
+            BodyGeom::Brep(_) => None,
+        })
+    };
+    let shown = wires().any(|w| w.shown().next().is_some());
+    let mut round = Vec::new();
+    for w in wires() {
+        let counted = |i: &usize| !(shown && w.is_hidden(*i));
+        let all = (0..w.curves.len()).filter(counted);
+        round.extend(all.filter_map(|i| conic::transform(&w.curves[i], m).ok()));
+    }
+    bounds(&round)
+}
+
+/// The `at` of artwork whose box is `b` on a sheet of `sheet`: the opposite of
+/// what [`on_sheet`] does with it.
+pub fn at_of(anchor: SheetAt, b: Box2, sheet: [f64; 2]) -> [f64; 2] {
+    let is = point_of(anchor, b);
+    let from = point_of(anchor, [0.0, 0.0, sheet[0], sheet[1]]);
+    [is[0] - from[0], is[1] - from[1]]
 }
 
 /// `w` mapped by `m`. A curve that is none any more, like one made so small

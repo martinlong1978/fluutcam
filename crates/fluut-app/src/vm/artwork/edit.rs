@@ -3,11 +3,13 @@
 //! The edits of artwork on a Sheet. Each keeps a part of what is there, so
 //! the worker makes them from the project as it is by then (#131).
 
+use super::drag::{Drag, dragged};
 use crate::change::Change;
 use crate::jobs::Edit;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
 use crate::vm::entry::{EntryUnit, evaluate};
+use fluut_geom::Affine;
 use fluut_model::FieldKind;
 use fluut_model::edit::{ArtworkEdit, Edit as ModelEdit, placed_field_text};
 use fluut_model::params::Num;
@@ -34,6 +36,9 @@ pub enum Act {
     /// Left and right exchanged, as it is seen on the sheet.
     Mirror,
     Hide(bool),
+    /// Moved, turned or sized with the pointer. Its places count from the
+    /// front left corner of the sheet.
+    Drag(Drag),
 }
 
 /// Width and height of artwork `x` before it is turned, mm; `None` when it has
@@ -44,7 +49,7 @@ pub fn size(s: &Snapshot, x: &Placed) -> Option<[f64; 2]> {
 }
 
 /// A whole number is written as one.
-fn num(v: f64) -> Num {
+pub(super) fn num(v: f64) -> Num {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         Num::int(v as i64)
     } else {
@@ -53,7 +58,7 @@ fn num(v: f64) -> Num {
 }
 
 /// `x` turned to `degrees`, in 0 to 360.
-fn turn_to(x: &mut Placed, degrees: f64) {
+pub(super) fn turn_to(x: &mut Placed, degrees: f64) {
     x.turn = num(degrees.rem_euclid(360.0));
 }
 
@@ -123,12 +128,17 @@ fn set(
     Ok(())
 }
 
+/// Width and length of the sheet `id`, mm.
+fn size_of(s: &Snapshot, id: &str) -> Option<[f64; 2]> {
+    let size = resolve_setup(&s.project, id).ok()?.sheet?.mm()?;
+    Some([size[0], size[1]])
+}
+
 /// The places `at` that bring the box round all of `on` to the middle of the
 /// sheet, for each that has a curve and whose file is loaded. The others stay
 /// where they are.
 fn centred(s: &Snapshot, sheet: &str, on: &[&Placed]) -> BTreeMap<String, [Num; 2]> {
-    let size = resolve_setup(&s.project, sheet).ok();
-    let Some([w, l, _]) = size.and_then(|r| r.sheet).and_then(|z| z.mm()) else {
+    let Some([w, l]) = size_of(s, sheet) else {
         return BTreeMap::new();
     };
     let lying = s.lying.get(sheet).into_iter().flatten();
@@ -165,6 +175,20 @@ fn centred(s: &Snapshot, sheet: &str, on: &[&Placed]) -> BTreeMap<String, [Num; 
         .collect()
 }
 
+/// Why several artworks cannot go to the middle of `sheet` together. A single
+/// one always can: its anchor goes there, whatever the sizes are.
+pub(crate) fn why_not_centre(s: &Snapshot, sheet: &str, ids: &[String]) -> Option<&'static str> {
+    if ids.len() < 2 {
+        return None;
+    }
+    if size_of(s, sheet).is_none() {
+        return Some("why-sheet-no-size");
+    }
+    let mut lying = s.lying.get(sheet).into_iter().flatten();
+    let sized = lying.any(|l| l.bounds.is_some() && ids.contains(&l.artwork));
+    (!sized).then_some("why-artwork-no-size")
+}
+
 /// The edit that does `act` to the artwork `ids` on the Sheet `sheet`, one
 /// undo step. Artwork that is not there any more is left out.
 ///
@@ -185,6 +209,7 @@ pub fn act_edit(
     if on.is_empty() {
         return Err(tr("change-artwork-gone"));
     }
+    let sheet_size = size_of(s, sheet);
     let together = match act {
         Act::Centre if on.len() > 1 => Some(centred(s, sheet, &on)),
         _ => None,
@@ -214,6 +239,14 @@ pub fn act_edit(
             }
             Act::Mirror => mirror(&mut x),
             Act::Hide(on) => x.hidden = *on,
+            Act::Drag(d) => {
+                let all = s.lying.get(sheet).into_iter().flatten();
+                let mut own = all.filter(|l| l.artwork == x.artwork);
+                // Without a sheet or its file it has no place to go from.
+                if let (Some(l), Some(size)) = (own.next(), sheet_size) {
+                    x = dragged(&x, (l, &Affine::identity()), d, size)?;
+                }
+            }
         }
         let keys = ["anchor", "at", "turn", "scale", "mirror", "hidden"];
         for key in keys {
@@ -235,6 +268,9 @@ pub fn act_edit(
         Act::Mirror => "Mirror artwork",
         Act::Hide(true) => "Hide artwork",
         Act::Hide(false) => "Show artwork",
+        Act::Drag(Drag::Move { .. }) => "Move artwork",
+        Act::Drag(Drag::Turn { .. }) => "Turn artwork",
+        Act::Drag(Drag::Size { .. }) => "Size artwork",
     };
     Ok(match (edits.len(), act) {
         (0, _) => None,

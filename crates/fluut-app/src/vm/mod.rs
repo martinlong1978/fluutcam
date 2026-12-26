@@ -33,6 +33,7 @@ pub mod tool_import;
 pub mod tool_libs;
 pub mod tree;
 pub mod unsaved;
+pub mod view2d;
 pub mod visible;
 
 /// What is selected in the browser or the viewport.
