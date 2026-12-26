@@ -2,7 +2,7 @@
 
 use super::edit::{Act, act, entry};
 use super::place::{Fit, Placing, picture};
-use super::select::{Click, added, clicked};
+use super::select::{Click, added, clicked, menu_on};
 use super::*;
 use crate::jobs::{Edit, Jobs};
 use crate::session::tests::opened;
@@ -512,4 +512,30 @@ fn the_picture_has_one_scale_for_the_sheet_and_the_drawing() {
     // A larger drawing still fits the picture.
     let (sheet, art, _) = picture(Some([200.0, 100.0]), [400.0, 100.0], 100.0, 80.0);
     assert_eq!((sheet[2], art[2]), (50.0, 100.0));
+}
+
+#[test]
+fn a_menu_is_for_the_selection_when_it_opens_over_it() {
+    let two = whole(&["a1", "a2"]);
+    assert_eq!(menu_on(&two, "s1", "a2/e-g1.2.0"), two);
+    let curve = inside("a1", &["e-g1.1.3"]);
+    assert_eq!(menu_on(&curve, "s1", "a1/e-g1.1.0"), curve);
+    assert_eq!(menu_on(&two, "s1", "a3/e-g1.3.0"), whole(&["a3"]));
+    assert_eq!(
+        menu_on(&Selection::None, "s1", "a3/e-g1.3.0"),
+        whole(&["a3"])
+    );
+}
+
+#[test]
+fn the_view_says_what_is_selected() {
+    let s = now(&sheet());
+    let text = |sel: Selection| match sel {
+        Selection::Artwork(a) => selected_text(&s.project, &a),
+        _ => String::new(),
+    };
+    assert_eq!(text(whole(&["a2"])), "Sign, whole artwork");
+    assert_eq!(text(whole(&["a1", "a2"])), "2 artworks");
+    let one = inside("a2", &["e-g1.2.0"]);
+    assert_eq!(text(one), "Sign, one curve (e-g1.2.0)");
 }

@@ -721,14 +721,14 @@ impl Session {
         self.add_toolpath_with(setup, kind, name, None)
     }
 
-    /// [`Session::add_toolpath`] with one entity picked already: `pick` is
+    /// [`Session::add_toolpath`] with something picked already: `pick` is
     /// a selection field of the type and what goes into it (#72).
     pub fn add_toolpath_with(
         &mut self,
         setup: &str,
         kind: ToolpathTypeId,
         name: &str,
-        pick: Option<(&str, Sel)>,
+        pick: Option<(&str, Vec<Sel>)>,
     ) -> Result<String, Diagnostic> {
         if self.project.setup(setup).is_none() {
             return Err(Diagnostic::error(
@@ -747,7 +747,7 @@ impl Session {
         let mut t = Toolpath::new(&id, name, kind, tool);
         if let Some((path, sel)) = pick {
             t.params
-                .set(path, Some(PValue::Selection(vec![sel])))
+                .set(path, Some(PValue::Selection(sel)))
                 .map_err(|e| Diagnostic::error("toolpath.add", e))?;
         }
         if let Ok(kind) = setup_kind {

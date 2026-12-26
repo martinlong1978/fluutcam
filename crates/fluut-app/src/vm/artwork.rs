@@ -398,6 +398,16 @@ impl ArtworksVm {
     }
 }
 
+/// The selection `sel` in words, for the view.
+pub fn selected_text(p: &Project, sel: &ArtworkSel) -> String {
+    let Some(name) = sel.one().map(|a| name_of(p, a)) else {
+        let n = sel.artworks().len().to_string();
+        return tr_args("artwork-several", &[("count", &n)]);
+    };
+    let whole = || tr_args("artwork-pick-whole", &[("name", &name)]);
+    inside_text(sel, &name).unwrap_or_else(whole)
+}
+
 /// What a toolpath picks, in words: all of an artwork, or one curve of it.
 pub fn pick_text(p: &Project, sel: &Sel) -> String {
     match sel.in_artwork() {

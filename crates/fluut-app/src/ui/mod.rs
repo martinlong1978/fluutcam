@@ -458,6 +458,7 @@ impl FluutApp {
             &mut self.dialogs,
             modal,
         );
+        let esc_is_free = self.esc_is_free(ui.ctx());
         self.keep_pick(ui.ctx());
         self.keep_display(ui.ctx());
         project::intercept_close(ui.ctx(), &mut self.jobs, &mut self.ui);
@@ -601,6 +602,7 @@ impl FluutApp {
         updates::settings(ui.ctx(), &mut self.ui, &mut self.updates);
         updates::prompt(ui.ctx(), &mut self.updates);
         crash::show(ui.ctx(), &mut self.ui);
+        self.leave_artwork(ui.ctx(), esc_is_free);
     }
 
     /// A modal dialog or a question of the window shows: the palette does
@@ -630,8 +632,38 @@ impl FluutApp {
             Some((setup, _)) => self.ui.selection != Selection::Setup(setup.clone()),
             None => self.ui.selection != Selection::Toolpath(p.toolpath.clone()),
         };
-        if esc || p.done || elsewhere {
+        let done = p.done;
+        let esc = esc && !self.ui.pick.as_mut().is_some_and(PickMode::up);
+        if esc || done || elsewhere {
             self.ui.pick = None;
+        }
+    }
+
+    /// Whether nothing else waits for Esc: a text field, a list, a help
+    /// text, a tool on the model or a window that asks something.
+    fn esc_is_free(&self, ctx: &egui::Context) -> bool {
+        let display = &self.ui.display;
+        !(ctx.egui_wants_keyboard_input()
+            || egui::Popup::is_any_open(ctx)
+            || help::open(ctx).is_some()
+            || self.modal_open()
+            || self.ui.palette.is_some()
+            || self.ui.renaming.is_some()
+            || self.ui.pick.is_some()
+            || display.measure.is_some()
+            || display.section.as_ref().is_some_and(|s| s.picking))
+    }
+
+    /// Esc goes one level up from selected artwork: from its curves to all of
+    /// it, and from there to the Sheet (D19 §5.1). `free` is
+    /// [`FluutApp::esc_is_free`] of the start of the frame, and this runs at
+    /// its end: a window that closes with Esc has taken the key by then.
+    fn leave_artwork(&mut self, ctx: &egui::Context, free: bool) {
+        if let Selection::Artwork(a) = &self.ui.selection
+            && free
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.ui.selection = a.up();
         }
     }
 

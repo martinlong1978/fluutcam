@@ -16,6 +16,8 @@ use crate::scene::{PathFrame, SetupScene};
 use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
+use crate::vm::artwork::select::{Click, clicked, menu_on};
+use crate::vm::artwork::{name_of, selected_text};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
 use crate::vm::pick::{PickMode, SetupPick, edge_sel, highlight};
 use crate::vm::playback::StockColour;
@@ -24,7 +26,9 @@ use crate::vm::setup::sheet;
 use crate::vm::{Selection, bodies, section};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
+use fluut_core::artwork::split;
 use fluut_core::fluut_sim::StockMesh;
+use fluut_model::project::SetupKind;
 use fluut_model::{Params, Sel};
 use std::sync::Arc;
 
@@ -348,11 +352,14 @@ fn upload(
     vs.drawn = None;
 }
 
-/// The selection a click on edge `i` of the scene makes (#72).
-fn edge_selection(s: &SetupScene, setup: &str, i: u32) -> Option<Selection> {
-    s.edge_ids.get(i as usize).map(|e| Selection::Edge {
-        setup: setup.to_owned(),
-        edge: e.clone(),
+/// What a right click on edge `i` of the scene selects (#72).
+fn edge_selection(s: &SetupScene, now: &Selection, setup: &str, i: u32) -> Option<Selection> {
+    s.edge_ids.get(i as usize).map(|e| match split(e) {
+        Some(_) => menu_on(now, setup, e),
+        None => Selection::Edge {
+            setup: setup.to_owned(),
+            edge: e.clone(),
+        },
     })
 }
 
@@ -526,9 +533,6 @@ pub fn show(
             vs.camera.zoom(scroll / 50.0);
         }
     }
-    if resp.double_clicked() {
-        vs.camera = Camera::fit(scene_of(&snap, &setup).and_then(|s| s.bounds.as_ref()));
-    }
     let measuring = state.pick.is_none() && state.display.measure.is_some();
     let section_picking =
         state.pick.is_none() && state.display.section.as_ref().is_some_and(|s| s.picking);
@@ -630,7 +634,10 @@ pub fn show(
                 let local = (pos - rect.min) * ppp;
                 let (x, y) = (local.x as u32, local.y as u32);
                 let hit = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, pick_mask(mode));
-                entity(scene.map(|s| &**s), hit).filter(|e| mode.accepts(&snap, e))
+                let under = entity(scene.map(|s| &**s), hit);
+                under
+                    .filter(|e| mode.accepts(&snap, e))
+                    .map(|e| mode.taken(&e))
             });
         }
     } else if (measuring || section_picking)
@@ -681,10 +688,10 @@ pub fn show(
                 }
             }
             h.hover_face = None;
-            h.hover_edge = None;
+            h.hover_edges.clear();
             match m.hover {
                 Some(MeasurePick::Face(i)) => h.hover_face = Some(i),
-                Some(MeasurePick::Edge(i)) => h.hover_edge = Some(i),
+                Some(MeasurePick::Edge(i)) => h.hover_edges = vec![i],
                 _ => {}
             }
         }
@@ -695,7 +702,7 @@ pub fn show(
             faces: h.faces,
             edges: h.edges,
             hover_face: h.hover_face,
-            hover_edge: h.hover_edge,
+            hover_edges: h.hover_edges,
         }) {
             vs.drawn = None;
         }
@@ -705,7 +712,19 @@ pub fn show(
         r.render(&rs.device, &rs.queue, &frame);
         vs.drawn = Some(frame);
     }
-    // Picking on a click (not a drag).
+    let resolved = fluut_model::setup::resolve_setup(&snap.project, &setup).ok();
+    let on_sheet = resolved
+        .as_ref()
+        .is_some_and(|r| r.kind == SetupKind::Sheet);
+    let view_mask = match (on_sheet, state.stage) {
+        (true, Stage::Draw) => PickMask::DRAW,
+        (true, _) => PickMask::SHEET,
+        (false, _) => PickMask::VIEW,
+    };
+    // Picking on a click (not a drag). A double click on artwork goes inside
+    // it (D19 §5.1); anywhere else it shows everything.
+    let double = resp.double_clicked();
+    let mut on_artwork = false;
     if resp.clicked()
         && let Some(pos) = resp.interact_pointer_pos()
     {
@@ -721,8 +740,13 @@ pub fn show(
         } else if let Some(mode) = state.pick.as_mut() {
             let (x, y) = (local.x as u32, local.y as u32);
             let hit = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, pick_mask(mode));
-            if let Some(e) = entity(scene.map(|s| &**s), hit).and_then(|s| mode.hit(&snap, &s)) {
-                jobs.edit(e);
+            if let Some(under) = entity(scene.map(|s| &**s), hit) {
+                on_artwork = under.in_artwork().is_some();
+                if let Some(e) = mode.click(&snap, &under, double) {
+                    jobs.edit(e);
+                }
+                // What a click takes here may be another thing now.
+                vs.hover_at = None;
             }
         } else if section_picking {
             let hit = face_hit(r, rs, &frame, local);
@@ -739,13 +763,9 @@ pub fn show(
                 m.add(p);
             }
         } else {
-            let picked = r.pick(
-                &rs.device,
-                &rs.queue,
-                &frame,
-                local.x as u32,
-                local.y as u32,
-            );
+            let (x, y) = (local.x as u32, local.y as u32);
+            let picked = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, view_mask);
+            let shift = ui.input(|i| i.modifiers.shift);
             state.selection = match picked {
                 Pick::Face(i) => scene.and_then(|s| s.faces.get(i as usize)).map_or(
                     Selection::Setup(setup.clone()),
@@ -760,12 +780,30 @@ pub fn show(
                     .map_or(Selection::Setup(setup.clone()), |t| {
                         Selection::Toolpath(t.clone())
                     }),
-                Pick::Edge(i) => scene
-                    .and_then(|s| edge_selection(s, &setup, i))
-                    .unwrap_or_else(|| Selection::Setup(setup.clone())),
-                Pick::None => Selection::Setup(setup.clone()),
+                Pick::Edge(i) => {
+                    let edge = scene.and_then(|s| s.edge_ids.get(i as usize));
+                    let curve = edge.filter(|e| split(e).is_some());
+                    on_artwork = curve.is_some();
+                    match edge {
+                        Some(e) if !on_artwork => Selection::Edge {
+                            setup: setup.clone(),
+                            edge: e.clone(),
+                        },
+                        _ => clicked(
+                            &state.selection,
+                            &setup,
+                            curve.map(String::as_str),
+                            Click::of(double, shift),
+                        ),
+                    }
+                }
+                Pick::None => clicked(&state.selection, &setup, None, Click::of(double, shift)),
             };
         }
+    }
+    if double && !on_artwork {
+        vs.camera = Camera::fit(scene.and_then(|s| s.bounds.as_ref()));
+        ui.ctx().request_repaint();
     }
     // A right click without a drag picks what is under the pointer, so the
     // menu is that object's; where nothing is, it is the background's
@@ -775,13 +813,8 @@ pub fn show(
         && let Some(pos) = resp.interact_pointer_pos()
     {
         let local = (pos - rect.min) * ppp;
-        let picked = r.pick(
-            &rs.device,
-            &rs.queue,
-            &frame,
-            local.x as u32,
-            local.y as u32,
-        );
+        let (x, y) = (local.x as u32, local.y as u32);
+        let picked = r.pick_masked(&rs.device, &rs.queue, &frame, x, y, view_mask);
         let hit = match picked {
             Pick::Face(i) => scene
                 .and_then(|s| s.faces.get(i as usize))
@@ -793,7 +826,7 @@ pub fn show(
                 .toolpaths
                 .get(i as usize)
                 .map(|t| Selection::Toolpath(t.clone())),
-            Pick::Edge(i) => scene.and_then(|s| edge_selection(s, &setup, i)),
+            Pick::Edge(i) => scene.and_then(|s| edge_selection(s, &state.selection, &setup, i)),
             Pick::None => None,
         };
         state.viewport_menu = match hit {
@@ -812,7 +845,6 @@ pub fn show(
             egui::Color32::WHITE,
         );
     }
-    let resolved = fluut_model::setup::resolve_setup(&snap.project, &setup).ok();
     // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {
         vs.camera
@@ -863,10 +895,16 @@ pub fn show(
                     .toolpath(&mode.toolpath)
                     .and_then(|(_, t)| Params::meta(t.kind(), &mode.path))
                     .map_or_else(String::new, field_label),
-                "pick-banner",
+                match &mode.inside {
+                    Some(_) => "pick-banner-inside",
+                    None if on_sheet && mode.filter.wants_edges() => "pick-banner-artwork",
+                    None => "pick-banner",
+                },
             ),
         };
-        let text = tr_args(banner_id, &[("field", &field)]);
+        let inside = mode.inside.as_deref();
+        let name = inside.map_or_else(String::new, |a| name_of(&snap.project, a));
+        let text = tr_args(banner_id, &[("field", &field), ("name", &name)]);
         banner(&painter, rect, text, mode.refused.as_deref());
     } else if section_picking {
         let why = state
@@ -888,6 +926,7 @@ pub fn show(
             .project
             .toolpath(t)
             .map(|(_, tp)| tr_args("viewport-picked-toolpath", &[("name", &tp.name)])),
+        Selection::Artwork(a) => Some(selected_text(&snap.project, a)),
         _ => None,
     };
     if let Some(t) = picked {
@@ -902,7 +941,11 @@ pub fn show(
     painter.text(
         rect.left_bottom() + Vec2::new(10.0, -10.0),
         egui::Align2::LEFT_BOTTOM,
-        tr("viewport-help"),
+        tr(if on_sheet {
+            "viewport-help-sheet"
+        } else {
+            "viewport-help"
+        }),
         egui::FontId::proportional(12.0),
         c(p.weak_text),
     );

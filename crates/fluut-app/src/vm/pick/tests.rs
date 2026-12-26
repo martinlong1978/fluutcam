@@ -4,6 +4,7 @@ use super::*;
 use crate::jobs::Jobs;
 use crate::scene::{FaceGeom, FaceKind};
 use crate::session::tests::opened;
+use crate::vm::artwork::select::ArtworkSel;
 use ToolpathTypeId as T;
 use std::sync::Arc;
 
@@ -338,4 +339,98 @@ fn a_pick_seeds_the_field_that_takes_it() {
     assert_eq!(field(T::ManualNc, &plane), None);
     assert_eq!(field(T::Parallel, &edge), None);
     assert_eq!(field(T::Pocket2d, &Selection::None), None);
+}
+
+/// The sample Sheet, and the pick of its first toolpath of curves, emptied.
+fn on_sheet() -> (Jobs, PickMode) {
+    let mut j = opened("sheet");
+    let path = "geometry.drive_curves";
+    j.edit(clear_edit("t3", path));
+    let s = j.wait_snapshot().unwrap();
+    let (_, t) = s.project.toolpath("t3").unwrap();
+    let m = PickMode::new(t.kind(), "t3", path);
+    (j, m)
+}
+
+/// Clicks on `curve` as a view does, and gives what the field holds then.
+fn click(j: &mut Jobs, m: &mut PickMode, curve: &str, double: bool) -> Vec<String> {
+    let s = j.snapshot.clone().unwrap();
+    let mut s = s;
+    if let Some(e) = m.click(&s, &edge_sel(curve), double) {
+        s = run(j, e);
+    }
+    let all = selected(&s, "t3", "geometry.drive_curves").into_iter();
+    all.map(|x| x.id().to_owned()).collect()
+}
+
+/// The rule of the selection holds for a pick of a toolpath too (D19 §5.1).
+#[test]
+fn a_pick_takes_all_of_an_artwork_and_a_double_click_goes_inside() {
+    let (mut j, mut m) = on_sheet();
+    let s = j.snapshot.clone().unwrap();
+    let curves: Vec<_> = (s.scenes["s1"].edge_ids.iter())
+        .filter(|e| e.starts_with("a2/"))
+        .cloned()
+        .collect();
+    let (one, two) = (curves[0].as_str(), curves[1].as_str());
+    // Under the pointer is what a click takes.
+    assert_eq!(m.taken(&edge_sel(one)), Sel::artwork("a2", None));
+    assert!(m.accepts(&s, &Sel::artwork("a2", None)));
+    assert!(!m.accepts(&s, &Sel::artwork("a9", None)));
+
+    assert_eq!(click(&mut j, &mut m, one, false), ["a2"]);
+    assert!(click(&mut j, &mut m, two, false).is_empty(), "taken out");
+
+    // A double click is a click and a second one.
+    assert_eq!(click(&mut j, &mut m, one, false), ["a2"]);
+    assert_eq!(click(&mut j, &mut m, one, true), [one]);
+    assert_eq!(m.inside.as_deref(), Some("a2"));
+    assert_eq!(m.offer.len(), curves.len() - 1, "the rest of the loop");
+    assert_eq!(m.taken(&edge_sel(two)), edge_sel(two));
+    assert_eq!(click(&mut j, &mut m, two, false), [one, two]);
+    // Inside already: the second click does not take back the first.
+    assert_eq!(click(&mut j, &mut m, two, true), [one, two]);
+
+    // Out again. All of it takes the place of its curves, and a double click
+    // brings back those that it replaced.
+    assert!(m.up() && !m.up());
+    assert_eq!(click(&mut j, &mut m, two, false), ["a2"]);
+    assert_eq!(click(&mut j, &mut m, two, true), [one, two]);
+
+    // Another artwork is a level up as well, beside the curves.
+    let other = |e: &&String| e.starts_with("a1/");
+    let part = s.scenes["s1"].edge_ids.iter().find(other).unwrap();
+    assert_eq!(click(&mut j, &mut m, part, false), [one, two, "a1"]);
+    assert_eq!(m.inside, None);
+}
+
+#[test]
+fn a_curve_takes_the_place_of_its_whole_artwork() {
+    let (mut j, mut m) = on_sheet();
+    let s = run(
+        &mut j,
+        change::select("t3", &m.path, vec![Sel::artwork("a2", None)], Vec::new()),
+    );
+    let ids = &s.scenes["s1"].edge_ids;
+    let curve = ids.iter().find(|e| e.starts_with("a2/")).unwrap();
+    m.inside = Some("a2".into());
+    assert_eq!(click(&mut j, &mut m, curve, false), [curve.as_str()]);
+}
+
+#[test]
+fn a_new_toolpath_takes_the_artwork_that_is_selected() {
+    let j = opened("sheet");
+    let s = j.snapshot.clone().unwrap();
+    let two = ["a1".to_owned(), "a3".to_owned()].into();
+    let sel = ArtworkSel::several(Some("s1"), two).into();
+    let (path, picks) = seed(&s, T::Contour2d, &sel).unwrap();
+    assert_eq!(path, "geometry.drive_curves");
+    let whole = |a| Sel::artwork(a, None);
+    assert_eq!(picks, [whole("a1"), whole("a3")]);
+    let h = highlight(&s, &s.scenes["s1"], &sel, None);
+    let of = |i: &u32| !s.scenes["s1"].edge_ids[*i as usize].starts_with("a2/");
+    assert!(!h.edges.is_empty() && h.edges.iter().all(of));
+    // On no Sheet there is nothing to cut it on.
+    let loose = ArtworkSel::whole(None, "a1").into();
+    assert_eq!(seed(&s, T::Contour2d, &loose), None);
 }

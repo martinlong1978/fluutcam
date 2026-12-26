@@ -70,6 +70,19 @@ impl PickMask {
         edges: false,
         toolpaths: true,
     };
+    /// A click in the view of a Sheet: its artwork too.
+    pub const SHEET: PickMask = PickMask {
+        faces: true,
+        edges: true,
+        toolpaths: true,
+    };
+    /// The same while the user draws: a toolpath that lies on the artwork is
+    /// not in the way.
+    pub const DRAW: PickMask = PickMask {
+        faces: true,
+        edges: true,
+        toolpaths: false,
+    };
 }
 
 /// Entities tinted over the scene, by pick index.
@@ -78,7 +91,7 @@ pub struct Tints {
     pub faces: Vec<u32>,
     pub edges: Vec<u32>,
     pub hover_face: Option<u32>,
-    pub hover_edge: Option<u32>,
+    pub hover_edges: Vec<u32>,
 }
 
 /// Marks stock vertices, whose face field holds their tag
@@ -934,8 +947,8 @@ impl Renderer {
         if let Some(e) = self.edges.as_ref() {
             pass.set_pipeline(&self.line_pipeline);
             pass.set_vertex_buffer(0, e.buffer.slice(..));
-            let hover_edge = self.tints.hover_edge;
-            let groups = [(1, self.tints.edges.as_slice()), (5, hover_edge.as_slice())];
+            let hover = self.tints.hover_edges.as_slice();
+            let groups = [(1, self.tints.edges.as_slice()), (5, hover)];
             for (at, edges) in groups {
                 for j in 0..3 {
                     pass.set_bind_group(1, &self.draw_group, &[record(at + j)]);
@@ -1064,6 +1077,8 @@ impl Renderer {
 
     /// As [`Self::pick`], for what `mask` allows. An edge anywhere in the
     /// square beats a face, since faces fill the square around their edges.
+    /// Of an edge and a toolpath the nearer one is taken; on one place it is
+    /// the toolpath, which is drawn on top.
     pub fn pick_masked(
         &mut self,
         device: &wgpu::Device,
@@ -1152,6 +1167,7 @@ impl Renderer {
         };
         let mut best = (u32::MAX, 0u32);
         let mut edge = (u32::MAX, 0u32);
+        let mut path = (u32::MAX, 0u32);
         for j in 0..h {
             for i in 0..w {
                 let at = (j * row + i * 4) as usize;
@@ -1160,6 +1176,9 @@ impl Renderer {
                 let dist = dx * dx + dy * dy;
                 if matches!(Pick::decode(id), Pick::Edge(_)) && dist < edge.0 {
                     edge = (dist, id);
+                }
+                if matches!(Pick::decode(id), Pick::Toolpath(_)) && dist < path.0 {
+                    path = (dist, id);
                 }
                 // Toolpath lines win over faces at the same distance: they
                 // are drawn on top.
@@ -1172,7 +1191,13 @@ impl Renderer {
                 }
             }
         }
-        Pick::decode(if edge.1 != 0 { edge.1 } else { best.1 })
+        Pick::decode(if edge.1 == 0 {
+            best.1
+        } else if path.0 <= edge.0 {
+            path.1
+        } else {
+            edge.1
+        })
     }
 }
 

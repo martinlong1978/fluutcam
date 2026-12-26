@@ -221,6 +221,22 @@ pub fn clicked(now: &Selection, sheet: &str, hit: Option<&str>, how: Click) -> S
     }
 }
 
+/// What a menu that opens over the curve `hit` is for: what is selected, when
+/// the curve belongs to it, else the artwork of the curve.
+pub fn menu_on(now: &Selection, sheet: &str, hit: &str) -> Selection {
+    let Some((artwork, _)) = split(hit) else {
+        return now.clone();
+    };
+    match now {
+        Selection::Artwork(a)
+            if a.sheet.as_deref() == Some(sheet) && a.artworks().contains(&artwork) =>
+        {
+            now.clone()
+        }
+        _ => ArtworkSel::whole(Some(sheet), artwork).into(),
+    }
+}
+
 /// What is selected after a click with Shift on all of `artwork`: in a view,
 /// or on its row in the Browser.
 pub fn added(now: &Selection, sheet: Option<&str>, artwork: &str) -> Selection {

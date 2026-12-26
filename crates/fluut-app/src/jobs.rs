@@ -305,7 +305,7 @@ pub enum Request {
         setup: String,
         kind: ToolpathTypeId,
         name: String,
-        pick: Option<(&'static str, Sel)>,
+        pick: Option<(&'static str, Vec<Sel>)>,
     },
     /// Copies a toolpath, under the name, just after itself.
     Duplicate {
@@ -919,7 +919,7 @@ impl Jobs {
         &mut self,
         setup: &str,
         kind: ToolpathTypeId,
-        pick: Option<(&'static str, Sel)>,
+        pick: Option<(&'static str, Vec<Sel>)>,
     ) {
         if self.is_busy() {
             return;

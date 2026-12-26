@@ -5,7 +5,9 @@
 use super::editing::{click_menu, enter, newer_from};
 use super::*;
 use crate::vm::artwork::select::ArtworkSel;
+use crate::vm::pick::PickMode;
 use egui::accesskit::Role;
+use fluut_model::ToolpathTypeId;
 use fluut_model::project::Placed;
 
 /// The sample Sheet, a copy, with the artwork `ids` selected.
@@ -318,4 +320,121 @@ fn import_model_asks_for_the_size_of_a_drawing_too() {
     settle(&mut h);
     assert!(app(&mut h).ui.placing.is_none());
     assert_eq!(snapshot(&mut h).revision, r);
+}
+
+/// Where the middle of the first line of curve `id` is on the screen.
+fn on_screen(h: &mut Harness<'static, State>, id: &str) -> egui::Pos2 {
+    let rect = h.get_by_label("3-D viewport").rect();
+    let scene = snapshot(h).scenes["s1"].clone();
+    let i = scene.edge_ids.iter().position(|e| e == id).unwrap();
+    let at = scene.edges.ranges[i][0] as usize;
+    let [a, b] = [0, 1].map(|k| glam::Vec3::from(scene.edges.points[at + k]));
+    let size = glam::Vec2::new(rect.width(), rect.height());
+    let q = app(h).view.camera.project((a + b) / 2.0, size).unwrap();
+    rect.min + egui::vec2(q.x, q.y)
+}
+
+/// One click, short enough for a second one to make a double click.
+fn click_at(h: &mut Harness<'static, State>, pos: egui::Pos2, shift: bool) {
+    let modifiers = egui::Modifiers {
+        shift,
+        ..Default::default()
+    };
+    h.hover_at(pos);
+    for pressed in [true, false] {
+        h.event_modifiers(
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            },
+            modifiers,
+        );
+        h.step();
+    }
+}
+
+/// Steps until another click is no part of a double click.
+fn pause(h: &mut Harness<'static, State>) {
+    h.run_steps(30);
+}
+
+/// The rules of D19 §5.1 with a real pointer in the 3D view.
+#[test]
+fn clicks_in_the_view_select_artwork_and_curves() {
+    let Some(mut h) = super::editing::gpu_harness_with(1.0 / 60.0) else {
+        eprintln!("no wgpu adapter: clicks_in_the_view skipped");
+        return;
+    };
+    h.step();
+    open(&mut h, super::lock::copy_of("sheet", "art-view"));
+    stage(&mut h, "DRAW");
+    pause(&mut h);
+    let scene = snapshot(&mut h).scenes["s1"].clone();
+    let first = |a: &str| {
+        let mut all = scene.edge_ids.iter();
+        all.find(|e| e.starts_with(a)).unwrap().clone()
+    };
+    let (part, sign) = (first("a1/"), first("a2/"));
+    let camera = app(&mut h).view.camera;
+    let at = on_screen(&mut h, &sign);
+    click_at(&mut h, at, false);
+    assert_eq!(app(&mut h).ui.selection, whole(&["a2"]));
+    // The second click of a double click goes inside; the view stays.
+    click_at(&mut h, at, false);
+    let curve = sign.split_once('/').unwrap().1.to_owned();
+    let inside: Selection = ArtworkSel::curves(Some("s1"), "a2", [curve].into()).into();
+    assert_eq!(app(&mut h).ui.selection, inside);
+    assert_eq!(app(&mut h).view.camera, camera);
+    pause(&mut h);
+    for up in [whole(&["a2"]), Selection::Setup("s1".into())] {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        assert_eq!(app(&mut h).ui.selection, up);
+    }
+    click_at(&mut h, at, false);
+    pause(&mut h);
+    let other = on_screen(&mut h, &part);
+    click_at(&mut h, other, true);
+    pause(&mut h);
+    assert_eq!(app(&mut h).ui.selection, whole(&["a1", "a2"]));
+
+    // The same when a toolpath waits for a pick.
+    let path = "geometry.drive_curves";
+    app(&mut h).ui.selection = Selection::Toolpath("t3".into());
+    change(&mut h, "an empty pick", |h| {
+        let e = crate::vm::pick::clear_edit("t3", path);
+        app(h).jobs.edit(e);
+    });
+    app(&mut h).ui.pick = Some(PickMode::new(ToolpathTypeId::Contour2d, "t3", path));
+    pause(&mut h);
+    let picks = |h: &mut Harness<'static, State>| {
+        let all = crate::vm::pick::selected(&snapshot(h), "t3", path);
+        all.iter().map(|x| x.id().to_owned()).collect::<Vec<_>>()
+    };
+    let at = on_screen(&mut h, &sign);
+    h.hover_at(at);
+    h.run_steps(3);
+    let hover = app(&mut h).ui.pick.as_ref().unwrap().hover.clone();
+    assert_eq!(hover, Some(fluut_model::Sel::artwork("a2", None)));
+    click_at(&mut h, at, false);
+    settle(&mut h);
+    assert_eq!(picks(&mut h), ["a2"]);
+    h.get_by_label("Geometry").click();
+    h.run_steps(3);
+    h.get_by_label("Sign, whole artwork");
+    pause(&mut h);
+    click_at(&mut h, at, false);
+    click_at(&mut h, at, false);
+    settle(&mut h);
+    assert_eq!(picks(&mut h), [sign]);
+    // Esc leaves the artwork first, and the pick after that.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(app(&mut h).ui.pick.as_ref().unwrap().inside, None);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(app(&mut h).ui.pick.is_none());
+    assert_eq!(app(&mut h).ui.selection, Selection::Toolpath("t3".into()));
 }

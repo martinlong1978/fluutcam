@@ -9,7 +9,8 @@ use crate::change;
 use crate::dialogs::Dialogs;
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
-use crate::text::{data, tr, tr_args};
+use crate::text::{tr, tr_args};
+use crate::vm::artwork::pick_text;
 use crate::vm::inspector::{
     BodyVm, DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, number_edit,
     points_edit, tool_edit, value_edit,
@@ -888,7 +889,7 @@ fn selection(
         });
         for s in items.iter().take(MAX_ITEMS) {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(data(s.id())).small());
+                ui.label(egui::RichText::new(pick_text(&snap.project, s)).small());
                 let b = egui::Button::new(egui::RichText::new(tr("pick-remove")).small());
                 if ui.add(b.frame(false)).clicked() {
                     jobs.edit(remove_edit(tp, &f.path, s));

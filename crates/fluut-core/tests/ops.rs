@@ -808,7 +808,7 @@ fn a_toolpath_made_from_a_pick_holds_it() {
             "s1",
             ToolpathTypeId::Pocket2d,
             "Pocket 1",
-            Some(("geometry.drive_faces", face.clone())),
+            Some(("geometry.drive_faces", vec![face.clone()])),
         )
         .unwrap();
     let held = |s: &Session| {
