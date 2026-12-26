@@ -1,6 +1,6 @@
 # D19: 2D artwork: sheets, drawings, text and inlays
 
-Status: design for #134 to #151. Built so far: the Sheet (#136; section 3.10 says where it differs) and, without the window, `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
+Status: design for #134 to #151. Built so far: the Sheet (#136; section 3.10 says where it differs), placed drawings (#137; section 3.11) and, without the window, `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
 
 Spec: 02 §2.1, §2.6; 03 §3.1, §3.5, §3.9, §3.10; 04 §4.8, §4.12, §4.13; 08 §8.2–8.10; 09 §9.4. These sections must be changed with the issue that builds the part (section 9.4).
 
@@ -325,6 +325,22 @@ In the window:
 - **Notes.** Messages have no level "note", so `art.scale.arcs`, `art.text.ignored`, `art.hidden.imported`, `art.stroke.only` and `art.layer.missing` are warnings.
 - **Removing** artwork takes its file out of the project too, unless other artwork shows it or there is a Setup that cuts the drawings of the project themselves. A new artwork never gets the id of a removed one that a toolpath still picks.
 - **Templates** hold no artwork.
+
+In the window:
+
+- **Where.** `vm/artwork.rs` with `select.rs` (what is selected, 5.1), `edit.rs` (the edits of a place) and `place.rs` (the size before an import); `vm/ribbon/draw.rs` (the Draw stage); `ui/artwork.rs` and `ui/place.rs`. The size, the colour and the parts of an artwork come from `artwork/summary.rs` of `fluut-core`, made once for each version of a file.
+- **Selection.** `Selection::Artwork` holds whole artworks of one Sheet, or curves of one artwork. `select.rs` knows no camera: a view gives the id of the curve under the pointer and how the user clicked. So the 2D view (#138) uses the same rules. `PickMode::click` has the same levels for the pick of a toolpath. A double click there makes two undo steps: its first click is a click.
+- **A click and toolpaths.** On a Sheet the lines of the artwork can be picked. Of a toolpath and an artwork the nearer one is taken, and the toolpath where they lie on each other. On the Draw stage only artwork is taken.
+- **Double click** beside the artwork still shows everything. On artwork the view stays.
+- **Edits are made late.** A command sends what the user did, and the worker makes the edit from the project as it is then (#131). So **Turn 90°** twice during a calculation turns twice.
+- **Mirror** changes left and right as they are seen on the sheet. The file mirrors before it turns, so the turn changes its sign too. The three commands of a place work about the anchor of each artwork.
+- **Place artwork** reads the file as a job that changes nothing. A window has the units with the size of each, and a picture to scale. **Import model** goes the same way when the project has a Sheet. The size is worked out from one reading of the file.
+- **Delete** of several artworks is one undo step, and names the toolpaths first. They stay, with the error `art.unknown` at once.
+- **Commands inside an artwork** (curves selected) that act on the whole are grey, and say to press Esc.
+- **Calculate selected** on an artwork takes the toolpaths of its Sheet that cut it.
+- **Import again** has the name **Re-import** of today, and reads all files of the project, as before.
+- **Not built yet:** artwork of some layers only, and artwork on a second Sheet, cannot be made in the window. The inspector of several artworks has the commands and no shared fields.
+
 - **Tests:** `fluut-core/tests/artwork_out_of_date.rs` is the table of section 11. It also compares what stays current with what a session calculates that has nothing from before, after each change of the table and after random ones.
 
 ## 4. Toolpaths

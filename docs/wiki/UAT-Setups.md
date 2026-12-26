@@ -1122,3 +1122,61 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Click **Calculate all**. Look at the messages of **Cut out**, and at its path.
 - **Expected:** Step 1: `art.place.outside` says that the outline hangs over the right edge, and by how much. Step 2: `cam.sheet.beyond_edge` says how far the tool cuts past the right edge, which is more by the width of the tool. The path follows the whole outline, also outside the sheet.
 - [ ] Pass
+
+### UAT-SET-115 The place of artwork in the inspector
+
+- **Preconditions:** A copy of the reference project `sheet`, opened.
+- **Steps:**
+  1. Click **Sign** under **Artwork** in the Browser.
+  2. Under **Place** type 10 for **X**, `2+3` for **Y** and 90 for **Turn**.
+  3. With **Keep proportions** on, type 50 for **Width**. Turn it off and type 20 for **Height**.
+  4. Choose the back right corner in the picture of nine places.
+  5. Click **Undo** until the sign is back where it was, and count the clicks.
+- **Expected:** Step 1: the inspector shows **Settings** with the file, its unit and the size as drawn, then **Place**, then **Used by** with the toolpaths. Step 2: the sign moves and turns to the left at once; **Y** is 5. Step 3: the height follows the first width; the second change leaves the width as it is. Step 4: the back right corner of the sign lies 10 mm to the right and 5 mm to the back of the corner of the sheet. Step 5: one click for each change.
+- [ ] Pass
+
+### UAT-SET-116 Centre, turn and mirror
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Select **Sign**. Click **Turn 90°**, then press **M**.
+  2. Press **Ctrl+A**, then click **Mirror**.
+  3. Right-click **Sign** in the Browser, and then the sign in the viewport, and look at both menus.
+  4. Click in the field **X** of the inspector. Press **M**, then **Ctrl+A**.
+  5. Select the Setup **Front** and hover **Mirror**.
+- **Expected:** Step 1: the sign turns a quarter to the left, and then its left and right change places as you see them on the sheet. Step 2: all artwork is selected, and all of it is mirrored; one **Undo** takes that back. Step 3: both menus have **Centre on sheet**, **Turn 90°** and **Mirror** with the same keys as the ribbon, and the inspector has them as buttons. Step 4: nothing is mirrored and the selection stays: the keys go to the field. Step 5: the button is greyed out, and its tooltip says to select artwork first.
+- [ ] Pass
+
+### UAT-SET-117 Hidden artwork is still cut
+
+- **Preconditions:** A copy of the reference project `sheet`, opened.
+- **Steps:**
+  1. Click the eye in front of **Holes** under **Artwork**.
+  2. Click **Calculate all**.
+  3. Click the eye again.
+- **Expected:** Step 1: the holes go out of the viewport, the eye has a line through it, and the row says "still cut". Step 2: the toolpath **Holes** is calculated as before. Step 3: the holes are back.
+- [ ] Pass
+
+### UAT-SET-118 Artwork that a toolpath uses is deleted
+
+- **Preconditions:** A copy of the reference project `sheet`, opened and calculated.
+- **Steps:**
+  1. Select **Sign** under **Artwork** and press **Del**.
+  2. Click **Keep**.
+  3. Press **Del** again and click **Delete**.
+  4. Click **Undo**.
+- **Expected:** Step 1: a window names the toolpath **Sign** on **Front**. Nothing has changed yet. Step 2: the artwork is still there. Step 3: the artwork is gone, and the toolpath **Sign** is still there with an error. Step 4: one Undo brings the artwork back, and the toolpath has no error.
+- [ ] Pass
+
+### UAT-SET-119 Selecting artwork and curves in the viewport
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Click a line of the sign. Hold **Shift** and click the outline.
+  2. Click a line of the sign without **Shift**. Then double-click it.
+  3. Click another line of the sign. Hold **Shift** and click the first line.
+  4. Press **Esc** two times.
+  5. Double-click beside all artwork.
+  6. Select the toolpath **Cut out**, open its **Geometry** tab and click **Pick**. Move the pointer over the sign. Click it, then double-click a line of it. Press **Esc** two times.
+- **Expected:** Step 1: the whole sign lights up, then the outline too; the Browser and the inspector show the same. Step 2: the double click selects one line, and the name in the viewport says "Sign, one curve". The view does not move. Step 3: the other line is selected, then both. Step 4: the whole sign is selected, then the Sheet. Step 5: the view shows the whole sheet. Step 6: the whole sign lights up under the pointer. The list in the inspector says "Sign, whole artwork", and after the double click "Sign, one curve" with an id. The first **Esc** stays in pick mode, and the second one ends it.
+- [ ] Pass

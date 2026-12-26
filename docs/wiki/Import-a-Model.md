@@ -32,7 +32,7 @@ The import is one undo step (the status bar says "Undid Add geometry" when you u
 
 A drawing (DXF or SVG) gives curves. What happens with them depends on your Setups:
 
-- **On a [Sheet](Setups-Stock-and-Zero#a-sheet)** a drawing is **artwork**. If the project has a Sheet when you import the drawing, FluutCAM puts it in the middle of the first Sheet. The import, the artwork and its place are one undo step. See [Artwork on a Sheet](Setups-Stock-and-Zero#artwork-on-a-sheet) for its place.
+- **On a [Sheet](Setups-Stock-and-Zero#a-sheet)** a drawing is **artwork**. If the project has a Sheet when you import the drawing, a window first shows its size on the sheet, so that you can choose the unit. Then FluutCAM puts it in the middle of the current Sheet. The import, the artwork and its place are one undo step. See [Place artwork on a Sheet](Place-Artwork).
 - **In the other Setups** the curves lie where the file has them, as a flat model.
 
 A project can have several drawings, and the same drawing twice.

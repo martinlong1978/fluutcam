@@ -93,6 +93,8 @@ Faces and curves are picked on the model, in **pick mode**.
 
 ![Pick mode](images/pick-mode.png)
 
+**On a Sheet** a click takes a whole artwork, and a double click goes inside it to take single curves. See [Place artwork on a Sheet](Place-Artwork#use-it-for-a-toolpath).
+
 What a field accepts:
 
 | Field | You can pick |
@@ -117,6 +119,7 @@ Each click is one undo step. Picks keep working after you [re-import](Import-a-M
 | A round wall | Drill, Bore | the faces to machine |
 | Any face | 3-D and rotary types | the faces to machine |
 | An edge | any type with drive curves | the drive curves |
+| Artwork on a Sheet, or curves of it | any type with drive curves | the drive curves |
 
 Anything else is added without the pick. A 3-D toolpath, which machines every face when none is chosen, machines only the face it was added from.
 

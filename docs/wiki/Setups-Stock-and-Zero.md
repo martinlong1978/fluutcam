@@ -257,7 +257,7 @@ For heights use `stock_top`, the top of the sheet, and `stock_bottom`, its under
 
 ### Artwork on a Sheet
 
-**Artwork** is a drawing that you imported, or some layers of it. One artwork can lie on several Sheets, each time in another place. In the project file:
+**Artwork** is a drawing that you imported, or some layers of it. One artwork can lie on several Sheets, each time in another place. [Place artwork on a Sheet](Place-Artwork) shows how to do it in the window. In the project file:
 
 ```toml
 [[artwork]]

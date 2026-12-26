@@ -13,6 +13,8 @@ On macOS, use **Cmd** where this page says **Ctrl**. These are the keys FluutCAM
 | **Ctrl+I** | Import model |
 | **Ctrl+Z** | Undo |
 | **Ctrl+Y** or **Ctrl+Shift+Z** | Redo |
+| **Ctrl+A** | Select all artwork (on a Sheet). In a text field it selects the text |
+| **M** | Mirror the selected artwork. It does nothing while you type, rename or pick |
 
 - The shortcuts that open a file dialog do nothing while a dialog is already open.
 - Save, Save as and Import need an open project.
@@ -56,7 +58,8 @@ Your changes are kept in the settings file (see [Settings and updates](Settings-
 | Right or middle drag | Pan |
 | Wheel | Zoom |
 | Click | Pick the face or toolpath under the pointer. In pick mode: add or remove the face or curve |
-| Double-click | Zoom to fit |
+| Double-click | Zoom to fit. On artwork: go inside it and take one curve |
+| **Shift** and click | On a Sheet: add artwork to the selection, or take it out |
 
 The view cube in the top-right corner of the viewport turns the view to the standard directions with a click. See [Interface tour](Interface-Tour). The roll arrows under the cube and the standard views have no keyboard shortcuts yet.
 
@@ -66,7 +69,7 @@ The view cube in the top-right corner of the viewport turns the view to the stan
 |---|---|
 | **F2** | Rename the selected Setup or toolpath (the ribbon's **Rename**) |
 | **Del** | Delete the selected Setup or toolpath (the ribbon's **Delete**; undo brings it back) |
-| **Esc** | In pick mode: leave it. While renaming: cancel the rename. While Section view waits for a face: stop waiting. Otherwise, while Measure is on: end Measure |
+| **Esc** | In pick mode: leave it (inside an artwork: back to whole artwork first). With artwork selected: one level up, from curves to the artwork and from there to the Sheet. While renaming: cancel the rename. While Section view waits for a face: stop waiting. Otherwise, while Measure is on: end Measure |
 
 F2 and Del do nothing while you type in a box, while you rename, or in pick mode. Click a row of the Browser first, so the selection is the one you mean.
 
