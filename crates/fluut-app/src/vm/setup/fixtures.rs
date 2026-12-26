@@ -48,12 +48,8 @@ impl FixtureKind {
         }
     }
 
-    /// Whether the window can add it to a Setup of kind `setup`. A Sheet has
-    /// no editor for fixtures yet.
+    /// Whether a Setup of kind `setup` can have it.
     pub fn fits(self, setup: SetupKind) -> bool {
-        if setup == SetupKind::Sheet {
-            return false;
-        }
         setup.is_rotary() || !Fixture::needs_axis(self.as_str())
     }
 }
@@ -274,9 +270,16 @@ fn new_fixture(snap: &Snapshot, r: &ResolvedSetup, kind: &str) -> Option<Fixture
         return None;
     }
     let b = snap.scenes.get(&r.id).and_then(|c| c.stock);
-    let (lo, hi) = b.map_or(([0.0; 3], [50.0, 50.0, 10.0]), |b| {
-        (b.min.map(f64::from), b.max.map(f64::from))
-    });
+    let (lo, hi) = if r.kind == SetupKind::Sheet {
+        // Its clamps are measured from the front left corner of the sheet,
+        // on the top, wherever the work zero is (D19 §3.10).
+        let [w, l, t] = (r.sheet.and_then(|s| s.mm())).unwrap_or([50.0, 50.0, 10.0]);
+        ([0.0, 0.0, -t], [w, l, 0.0])
+    } else {
+        b.map_or(([0.0; 3], [50.0, 50.0, 10.0]), |b| {
+            (b.min.map(f64::from), b.max.map(f64::from))
+        })
+    };
     if kind == FixtureKind::Vise {
         return Some(new_vise(lo, hi, !r.kind.is_rotary()));
     }

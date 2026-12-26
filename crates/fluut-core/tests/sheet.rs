@@ -359,8 +359,10 @@ fn a_smaller_limit_refuses_what_was_calculated_before() {
         assert!(refused(&bad), "cut_through {no}");
         bad.cut_through = Num::float(0.3);
         assert!(!refused(&bad));
-        bad.sheet.as_mut().unwrap().thickness = Num::float(no);
+        bad.sheet.as_mut().unwrap().thickness = Some(Num::float(no));
         assert!(refused(&bad), "thickness {no}");
+        bad.sheet.as_mut().unwrap().thickness = None;
+        assert!(refused(&bad), "no thickness");
     }
 }
 
@@ -469,7 +471,7 @@ fn a_new_thickness_moves_the_heights_that_name_it() {
         .sheet
         .as_mut()
         .unwrap()
-        .thickness = Num::float(9.0);
+        .thickness = Some(Num::float(9.0));
     assert!(s.is_stale("t1"));
     s.calculate(&Targets::All);
     assert!((low(&s, "t1") + 8.0).abs() < 1e-9);
@@ -521,11 +523,7 @@ fn new_setup_and_toolpaths() {
     assert_eq!(errors(&r.diagnostics), ["setup.sheet.size"]);
     assert!(SetupFrame::new(&r, Vec::new()).is_err());
     let n = Num::float;
-    s.project.setup_mut(&id).unwrap().sheet = Some(SheetSize {
-        width: n(200.0),
-        length: n(100.0),
-        thickness: n(12.0),
-    });
+    s.project.setup_mut(&id).unwrap().sheet = Some(SheetSize::new(n(200.0), n(100.0), n(12.0)));
     assert_eq!(
         s.project.setup(&id).unwrap().zero,
         Some(ZeroSpec::Sheet {
@@ -558,7 +556,7 @@ fn new_setup_and_toolpaths() {
     let child = s.add_setup(SetupKind::Sheet, Some(&id), "New").unwrap();
     let c = fluut_model::setup::resolve_setup(&s.project, &child).unwrap();
     assert_eq!(errors(&c.diagnostics), Vec::<&str>::new());
-    assert_eq!(c.sheet.unwrap().thickness.v, 12.0);
+    assert_eq!(c.sheet.unwrap().mm(), Some([200.0, 100.0, 12.0]));
     for kind in [SetupKind::ThreeAxis, SetupKind::Rotary, SetupKind::Indexed] {
         assert_eq!(
             s.add_setup(kind, Some(&id), "New").unwrap_err().code,

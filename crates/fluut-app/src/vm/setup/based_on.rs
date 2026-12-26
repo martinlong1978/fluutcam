@@ -12,10 +12,6 @@ use fluut_model::edit::{Edit, setup_field_text};
 use fluut_model::project::{Setup, SetupKind};
 use fluut_model::setup::{FieldOrigin, INHERITED_FIELDS, resolve_all, resolve_setup};
 
-/// The kinds of Setup that the window can make. It cannot make a Sheet yet
-/// (#136).
-pub const MADE_HERE: [SetupKind; 3] = [SetupKind::ThreeAxis, SetupKind::Rotary, SetupKind::Indexed];
-
 /// Whether what a Setup holds carries over between the two kinds: the
 /// classes are 3-axis, rotary with indexed, and Sheet.
 fn same_class(a: SetupKind, b: SetupKind) -> bool {
@@ -23,11 +19,10 @@ fn same_class(a: SetupKind, b: SetupKind) -> bool {
     a.is_rotary() == b.is_rotary() && sheet(a) == sheet(b)
 }
 
-/// The kinds a Setup based on one of kind `parent` can have, of those the
-/// window can make: the orientation and the work zero carry over only
-/// between kinds of the same class.
+/// The kinds a Setup based on one of kind `parent` can have: the orientation
+/// and the work zero carry over only between kinds of the same class.
 pub fn child_kinds(parent: SetupKind) -> Vec<SetupKind> {
-    MADE_HERE
+    SetupKind::ALL
         .into_iter()
         .filter(|k| same_class(*k, parent))
         .collect()

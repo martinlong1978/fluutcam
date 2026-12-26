@@ -1047,3 +1047,69 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   3. Empty **Z** of **Centre**, save and post. Compare the program with the one of step 2.
 - **Expected:** Step 1: the post stops with `setup.clearance.index_travel`: A turns with the spindle too high. The message says that the rotary axis stands at machine Z -100.000, that this comes from the field Centre of your machine, and that the spindle would reach the top of its travel. Step 2: the program is made. Step 3: the program is made and is the same in every line but the date and the time.
 - [ ] Pass
+
+### UAT-SET-108 A new Sheet asks for its size
+
+- **Preconditions:** A new project in millimetres, with no model.
+- **Steps:**
+  1. Open the **Setup** stage and click **New Sheet**.
+  2. In the inspector type `600` in **Width (X)**, then `12` in **Thickness (Z)**.
+  3. Type `0` in **Length (Y)**.
+  4. Type `400` in **Length (Y)**.
+  5. Click **Undo** once, then **Redo**.
+- **Expected:** Step 1: a Setup of the kind Sheet is added and selected. The group **Sheet** is marked, its three sizes are empty and **Allowed into the table** is 0. The error `setup.sheet.size` and the text in the viewport name width, length and thickness. Step 2: after each number the message names only what is still missing. Step 3: "Must be above 0." under the field, and nothing changes. Step 4: the error and the text are gone, and the viewport shows a sheet of 600 x 400 x 12 mm. Step 5: only the length goes and comes back.
+- [ ] Pass
+
+### UAT-SET-109 New Sheet is where the other kinds are
+
+- **Preconditions:** `block` open.
+- **Steps:**
+  1. Right-click **Model** in the Browser and open **New Setup**.
+  2. Right-click the background of the viewport and open **New Setup**. Choose **New Sheet**.
+  3. Press Ctrl+K (Cmd+K on macOS), type `new sheet` and press Enter.
+  4. Select a Sheet and open **New Setup based on selected**. Then select **Top** and open it again.
+- **Expected:** Steps 1 and 2: the menu has **New 3-axis Setup**, **New Rotary Setup**, **New Indexed Setup** and **New Sheet**. Steps 2 and 3: each adds one Sheet, which is one undo step. Step 4: a Sheet offers only **Sheet**, a 3-axis Setup only **3-axis Setup**.
+- [ ] Pass
+
+### UAT-SET-110 The nine places of the work zero, on the top or on the table
+
+- **Preconditions:** A copy of `sheet`, open in the window, with the Setup **Front** selected.
+- **Steps:**
+  1. Click **Work zero** in the ribbon. Click each of the nine places on the small picture, and look at the zero mark in the viewport.
+  2. Choose **Front left corner**. Switch **Z zero** between **Top of the sheet** and **Table**. Look at the zero mark and at the row **Front** in the Browser.
+  3. With **Table** chosen, click **Calculate all**, post, and read the head of the program.
+  4. Choose **Top of the sheet**, calculate and post again.
+- **Expected:** Step 1: the name of the place is under the picture, and the axes in the viewport move there. Step 2: the mark and the Browser row say **Z0 top** or **Z0 table**, and the axes move by the thickness of the sheet. The drawing stays on the sheet. Step 3: the head says that Z0 is the table. Step 4: it says that Z0 is the TOP of the sheet, and each Z of the program is 6 mm lower than in step 3.
+- [ ] Pass
+
+### UAT-SET-111 The allowed depth into the table
+
+- **Preconditions:** A copy of `sheet`, open in the window. The toolpath **Cut out** goes 0.2 mm below the sheet.
+- **Steps:**
+  1. Select the Setup **Front**, set **Allowed into the table** to `0`, and click **Calculate all**. Try to post.
+  2. Set it to `0.2`, calculate and post.
+  3. Type `-1`.
+- **Expected:** Step 1: **Cut out** has the error `cam.sheet.below_limit`, and no program is written. Step 2: it has the warning `cam.sheet.cuts_table`, and the program is written. Step 3: "Must not be negative." under the field, and nothing changes.
+- [ ] Pass
+
+### UAT-SET-112 Clamps on a Sheet
+
+- **Preconditions:** A copy of `sheet`, open in the window, with the Setup **Front** selected.
+- **Steps:**
+  1. Click **Add fixture** in the ribbon.
+  2. Choose **Clamp**. Note its six numbers and where it is on the sheet in the viewport.
+  3. Change the place of the work zero, and its Z.
+  4. Remove the clamp and add one again.
+- **Expected:** Step 1: only a clamp and a vise are offered. Step 2: the clamp stands at the back edge of the sheet, from the table up to its top. Step 3: the clamp stays where it is on the sheet, and its numbers do not change. Step 4: the new clamp has the numbers of step 2.
+- [ ] Pass
+
+### UAT-SET-113 A Sheet based on a Sheet
+
+- **Preconditions:** A copy of `sheet`, open in the window.
+- **Steps:**
+  1. Select **Front**, click **New Setup based on selected**, **Sheet**.
+  2. Change the width of the new Sheet to `100`.
+  3. Click **Use Front's value** under the width.
+  4. Look at the list **Kind** of both.
+- **Expected:** Step 1: the new Sheet shows the size, the zero and the allowed depth of **Front**, muted, with "from Front". Step 2: only the new Sheet changes. Step 3: it has the size of **Front** again. Step 4: the list has only **Sheet**.
+- [ ] Pass

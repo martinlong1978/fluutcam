@@ -35,6 +35,12 @@ pub enum RowWidget {
     },
     /// A check box; the value is `true` or `false`.
     Check,
+    /// Nine places on a sheet, `(value, label)`, drawn as a small picture of
+    /// it: three rows from the back to the front, each from left to right.
+    Places(Vec<(String, String)>),
+    /// A few choices that all show, `(value, label)`: for one that must not
+    /// be overlooked.
+    Buttons(Vec<(String, String)>),
     /// A button captioned with the value; a click is the entry `true`.
     Action,
     ReadOnly,
@@ -115,6 +121,8 @@ fn field_of(key: &str) -> Option<&'static str> {
         ["index_angle"] => "index_angle",
         ["orientation", ..] => "orientation",
         ["stock", ..] => "stock",
+        ["sheet", ..] => "sheet",
+        ["cut_through"] => "cut_through",
         ["zero", ..] => "zero",
         ["clearance", ..] => "clearance",
         ["fixtures"] | ["fixtures", _, _] | ["fixtures", _, _, _] if !key.ends_with(".remove") => {
@@ -379,7 +387,7 @@ pub(super) fn zero_key(z: &ZeroSpec) -> String {
             x: AxisX::StockRight,
         } => "stock_right".to_owned(),
         ZeroSpec::OnAxis { x: AxisX::At(_) } => "at".to_owned(),
-        // No row offers it yet.
+        // Its rows are those of `sheet::zero_group`.
         ZeroSpec::Sheet { at, z } => format!("sheet.{}.{}", at.as_str(), z.as_str()),
     }
 }
@@ -512,11 +520,10 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup, post: &str) -> GroupVm {
         pick: None,
         help: None,
     };
-    let kinds = if r.kind == SetupKind::Sheet {
-        vec![SetupKind::Sheet]
-    } else {
-        based_on::MADE_HERE.to_vec()
-    };
+    // A Sheet keeps its kind, and no other Setup becomes one: the two have
+    // nothing in common, not even what a toolpath can pick.
+    let sheet = r.kind == SetupKind::Sheet;
+    let kinds = (SetupKind::ALL.into_iter()).filter(|k| (*k == SetupKind::Sheet) == sheet);
     let mut rows = vec![
         based_on_row(s, r),
         plain("name", "setup-name-label", RowWidget::Text, data(&r.name)),
@@ -524,9 +531,7 @@ fn general_group(s: &Snapshot, r: &ResolvedSetup, post: &str) -> GroupVm {
             "kind",
             "setup-kind",
             RowWidget::Choice(
-                // The window changes no Setup to a Sheet, or back, yet.
                 kinds
-                    .into_iter()
                     .map(|k| {
                         (
                             k.as_str().to_owned(),
@@ -594,10 +599,14 @@ fn based_on_row(s: &Snapshot, r: &ResolvedSetup) -> RowVm {
 fn plain_groups(s: &Snapshot, r: &ResolvedSetup, post: &str) -> Vec<GroupVm> {
     let unit = s.project.units;
     if r.kind == SetupKind::Sheet {
-        // The rows of a sheet, its work zero and its fixtures come with
-        // their editor (#136). Those of the other kinds would show values
-        // that a Sheet does not have.
-        return vec![general_group(s, r, post), clearance_group(r, unit)];
+        // No bodies, orientation or stock: a Sheet has no model.
+        return vec![
+            general_group(s, r, post),
+            sheet::group(r, unit),
+            sheet::zero_group(r),
+            clearance_group(r, unit),
+            fixtures::group(r, unit),
+        ];
     }
     vec![
         general_group(s, r, post),
@@ -627,7 +636,10 @@ impl SetupVm {
                             RowWidget::Number { unit } => unit,
                             _ => None,
                         };
-                        row.help = row_help(&row.key, r.kind.is_rotary())
+                        let kind = r.kind;
+                        row.help = sheet_help(&row.key)
+                            .filter(|_| kind == SetupKind::Sheet)
+                            .or_else(|| row_help(&row.key, kind.is_rotary()))
                             .and_then(|id| help_text(id, unit));
                     }
                 }
@@ -660,6 +672,25 @@ impl SetupVm {
                 .collect(),
         }
     }
+}
+
+/// The help id of a row that a Sheet has alone, or that means something
+/// else on it: clamps are measured from the sheet and not from the zero.
+fn sheet_help(key: &str) -> Option<&'static str> {
+    let parts: Vec<&str> = key.split('.').collect();
+    Some(match parts.as_slice() {
+        ["kind"] => "help-setup-kind-sheet",
+        ["sheet", "width"] => "help-setup-sheet-width",
+        ["sheet", "length"] => "help-setup-sheet-length",
+        ["sheet", "thickness"] => "help-setup-sheet-thickness",
+        ["cut_through"] => "help-setup-cut_through",
+        ["zero", "place"] => "help-setup-sheet-zero-place",
+        ["zero", "z"] => "help-setup-sheet-zero-z",
+        ["clearance", "offset"] => "help-setup-sheet-clearance",
+        ["fixtures", _, "min", _] => "help-setup-sheet-fixture-min",
+        ["fixtures", _, "max", _] => "help-setup-sheet-fixture-max",
+        _ => return None,
+    })
 }
 
 /// The help id of Setup row `key` (#24); the rotary orientation rows
@@ -1508,6 +1539,9 @@ pub fn setup_edit(snap: &Snapshot, setup: &str, key: &str, text: &str) -> Result
             };
         }
         "fixtures" => return fixtures::edit(snap, &r, key, text, &length),
+        "sheet" | "cut_through" | "zero" if r.kind == SetupKind::Sheet => {
+            return sheet::edit(&r, key, text, &length);
+        }
         "scale" | "mirror" => return scale_mirror_edit(&r, key, text, &|| eval(FieldKind::Count)),
         "orientation" => {
             let role = match key {
@@ -1695,6 +1729,7 @@ pub fn reset_edit(setup: &str, field: &str) -> Edit {
 
 pub mod based_on;
 mod fixtures;
+pub mod sheet;
 pub use fixtures::FixtureKind;
 
 #[cfg(test)]

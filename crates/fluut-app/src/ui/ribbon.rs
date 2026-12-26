@@ -14,13 +14,14 @@ use crate::vm::Selection;
 use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
+use crate::vm::setup::sheet;
 use crate::vm::{bodies, section, tree};
 use eframe::egui::containers::menu;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, FontId, Layout, RichText, Sense, Stroke, Vec2,
 };
 use fluut_core::fluut_sim::Step;
-use fluut_model::project::DisplayUnit;
+use fluut_model::project::{DisplayUnit, SetupKind};
 
 /// Height of a small button; three of them stack beside a large one.
 const ROW: f32 = 24.0;
@@ -587,7 +588,13 @@ pub(super) fn run(
         Command::Reimport => jobs.reimport(),
         Command::Undo => jobs.undo(),
         Command::Redo => jobs.redo(),
-        Command::NewSetup(kind) => jobs.add_setup(kind, None),
+        Command::NewSetup(kind) => {
+            jobs.add_setup(kind, None);
+            // It has no size until one is typed there.
+            if kind == SetupKind::Sheet {
+                state.inspector_focus = Some(sheet::GROUP);
+            }
+        }
         Command::NewSetupBasedOn => {
             if let (Some(id), Some(kind)) = (&vm.setup, vm.setup_kind) {
                 jobs.add_setup(kind, Some(id));
@@ -600,10 +607,10 @@ pub(super) fn run(
         Command::Stock | Command::WorkZero => {
             if let Some(id) = &vm.setup {
                 state.selection = Selection::Setup(id.clone());
-                state.inspector_focus = Some(if c == Command::Stock {
-                    "setup-stock"
-                } else {
-                    "setup-zero"
+                state.inspector_focus = Some(match (c, vm.setup_kind) {
+                    (Command::WorkZero, _) => "setup-zero",
+                    (_, Some(SetupKind::Sheet)) => sheet::GROUP,
+                    _ => "setup-stock",
                 });
             }
         }
@@ -735,7 +742,7 @@ pub(super) fn run(
             }
         }
         // Only the menu of its entries, which run the types.
-        Command::AddToolpathMenu | Command::AddFixtureMenu => {}
+        Command::NewSetupMenu | Command::AddToolpathMenu | Command::AddFixtureMenu => {}
         _ => {}
     }
 }

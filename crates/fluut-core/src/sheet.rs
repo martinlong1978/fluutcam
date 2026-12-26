@@ -22,10 +22,8 @@ use crate::frame::{SetupFrame, fixture_shapes};
 use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
 use fluut_geom::{Aabb3, Affine, Point3, Vec3};
 use fluut_model::Diagnostic;
-use fluut_model::params::Num;
 use fluut_model::project::{
-    ClearanceSpec, Corner, GeometrySource, SetupKind, SheetAt, SheetSize, SheetZ, SourceKind,
-    ZeroSpec,
+    ClearanceSpec, Corner, GeometrySource, SetupKind, SheetAt, SheetZ, SourceKind, ZeroSpec,
 };
 use fluut_model::setup::ResolvedSetup;
 use fluut_path::{Segment, ToolpathResult};
@@ -46,22 +44,19 @@ fn size_missing(s: &ResolvedSetup) -> Diagnostic {
     Diagnostic::error(
         "setup.sheet.size",
         format!(
-            "Setup `{}`: the sheet needs a width, a length and a thickness above 0",
-            s.id
+            "Setup `{}`: the size of the sheet is not complete. Give its {}, above 0",
+            s.id,
+            s.sheet.unwrap_or_default().missing().join(", ")
         ),
     )
     .at("sheet")
 }
 
-/// The size and the work zero of a Sheet; `None` for another kind, and for a
-/// Sheet with an error.
-fn placed(s: &ResolvedSetup) -> Option<(SheetSize, SheetAt, SheetZ)> {
+/// The size (width, length, thickness, mm) and the work zero of a Sheet;
+/// `None` for another kind, and for a Sheet with an error.
+fn placed(s: &ResolvedSetup) -> Option<([f64; 3], SheetAt, SheetZ)> {
     match (s.kind, s.sheet, &s.zero) {
-        (SetupKind::Sheet, Some(size), ZeroSpec::Sheet { at, z }) => {
-            let sizes = [size.width.v, size.length.v, size.thickness.v];
-            let good = sizes.iter().all(|v| v.is_finite() && *v > 0.0);
-            good.then_some((size, *at, *z))
-        }
+        (SetupKind::Sheet, Some(size), ZeroSpec::Sheet { at, z }) => Some((size.mm()?, *at, *z)),
         _ => None,
     }
 }
@@ -70,13 +65,13 @@ fn placed(s: &ResolvedSetup) -> Option<(SheetSize, SheetAt, SheetZ)> {
 /// from the table. Two Sheets on one table compare by it, also when they are
 /// not of one thickness.
 pub(crate) fn zero_on_table(s: &ResolvedSetup) -> Option<[f64; 3]> {
-    let (size, at, z) = placed(s)?;
+    let ([width, length, thickness], at, z) = placed(s)?;
     let (fx, fy) = at.part();
     let up = match z {
-        SheetZ::Top => size.thickness.v,
+        SheetZ::Top => thickness,
         SheetZ::Table => 0.0,
     };
-    Some([fx * size.width.v, fy * size.length.v, up])
+    Some([fx * width, fy * length, up])
 }
 
 /// The lowest Z in W that a tool may go to on a Sheet, from the Setup alone:
@@ -89,9 +84,9 @@ fn lowest_allowed(s: &ResolvedSetup) -> Option<f64> {
 
 /// The Z in W of the underside of the sheet, which lies on the table.
 fn underside(s: &ResolvedSetup) -> Option<f64> {
-    let (size, _, z) = placed(s)?;
+    let ([_, _, thickness], _, z) = placed(s)?;
     Some(match z {
-        SheetZ::Top => -size.thickness.v,
+        SheetZ::Top => -thickness,
         SheetZ::Table => 0.0,
     })
 }
@@ -99,8 +94,7 @@ fn underside(s: &ResolvedSetup) -> Option<f64> {
 /// The frame of a Sheet: the box of the stock is the sheet. `bodies` are the
 /// curves of the drawings on it; there may be none.
 pub(crate) fn frame(s: &ResolvedSetup, bodies: &[SetupBody]) -> Result<SetupFrame, Diagnostic> {
-    let (size, at, z) = placed(s).ok_or_else(|| size_missing(s))?;
-    let (w, l, t) = (size.width.v, size.length.v, size.thickness.v);
+    let ([w, l, t], at, z) = placed(s).ok_or_else(|| size_missing(s))?;
     let (fx, fy) = at.part();
     // The work zero from the origin of the sheet.
     let zero = Vec3::new(
@@ -155,27 +149,25 @@ pub(crate) fn frame(s: &ResolvedSetup, bodies: &[SetupBody]) -> Result<SetupFram
 /// (D19 decision 10). With the wrong one of top and table, the program cuts
 /// the table, or the air, by the thickness of the sheet.
 pub(crate) fn zero_in_words(s: &ResolvedSetup) -> Option<Vec<String>> {
-    let (size, at, z) = placed(s)?;
+    let ([w, l, t], at, z) = placed(s)?;
     let name = if s.name.is_empty() { &s.id } else { &s.name };
     let corner = match at {
         SheetAt::Corner(Corner::FrontLeft) => "the front left corner",
         SheetAt::Corner(Corner::FrontRight) => "the front right corner",
         SheetAt::Corner(Corner::BackLeft) => "the back left corner",
         SheetAt::Corner(Corner::BackRight) => "the back right corner",
+        SheetAt::Front => "the middle of the front edge",
+        SheetAt::Back => "the middle of the back edge",
+        SheetAt::Left => "the middle of the left edge",
+        SheetAt::Right => "the middle of the right edge",
         SheetAt::Centre => "the centre",
     };
-    let n = |n: Num| format!("{}", n.v);
     let up = match z {
         SheetZ::Top => "Z0 is the TOP of the sheet, not the table",
         SheetZ::Table => "Z0 is the TABLE under the sheet, not the top of the sheet",
     };
     Some(vec![
-        format!(
-            "{name}: sheet {} x {} x {} mm",
-            n(size.width),
-            n(size.length),
-            n(size.thickness)
-        ),
+        format!("{name}: sheet {w} x {l} x {t} mm"),
         format!("{} X0 Y0 is {corner} of the sheet", s.work_offset),
         format!("{} {up}", s.work_offset),
     ])

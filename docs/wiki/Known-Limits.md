@@ -24,7 +24,7 @@ The window is a first version. The ribbon drives everything the window can do. T
 - **Choosing one model file to re-import.** **Re-import** reads every model file of the project. A [linked model](Linked-Models) is updated on its own with **Update** in the Model panel.
 - **A running window does not take a linked file over.** `fluutcam file.craftx` always opens a new window, even when FluutCAM is already open.
 - **Names of several files.** A program of several files goes to a folder you choose, named after the project and numbered (`name.nc`, `name.2.nc`). You cannot type other names, and files left from an earlier, longer program are not removed.
-- **Making a Sheet.** The window opens a project with a [Sheet](Setups-Stock-and-Zero#a-sheet), a Setup for flat material, but it cannot make one or change its size, its work zero, the allowed depth into the table and its fixtures. Use the project file or a script.
+- **Handles for a Sheet.** Its size and its work zero cannot be dragged in the viewport. Type them in the inspector ([Add a Sheet](Add-a-Setup#add-a-sheet)).
 - **Picking the unit when importing** a DXF, SVG or STL file. FluutCAM assumes the project's unit and warns.
 - **Running scripts.** Scripts run from the command line ([Scripting](Scripting)).
 - **Keeping the window's layout, theme and other choices.** The window starts with the default layout and the dark theme.

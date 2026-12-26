@@ -202,7 +202,7 @@ When the parent changes (its index angle, its stock, or a toolpath that cuts), t
 
 A **Sheet** is a Setup for flat material: a panel, a sign, parts cut out of plywood. It needs no 3D model. You give the size of the sheet, and the toolpaths follow the curves of a drawing (DXF or SVG).
 
-**The window cannot make a Sheet yet.** Write it in the project file, or make it with a [script](Scripting#make-a-sheet). The window opens such a project, calculates, simulates and posts it. The inspector shows only the name, the kind, the material, the work offset and the clearance of the Sheet. The size, the work zero, the allowed depth and the fixtures are in the file only.
+[Add a Sheet](Add-a-Setup#add-a-sheet) shows how to make one in the window. You can also make it with a [script](Scripting#make-a-sheet), or write it in the project file:
 
 ```toml
 [[setup]]
@@ -218,8 +218,8 @@ clearance   = { kind = "plane", offset = 10 }
 
 | Key | Meaning |
 |---|---|
-| `sheet` | The size: `width` in X, `length` in Y, `thickness` in Z. All three must be above 0 |
-| `zero` | The work zero. `at` is `front_left`, `front_right`, `back_left`, `back_right` or `centre`. `z` is `top` (the top of the sheet) or `table` (the table under it). Without `zero` it is the front left corner, on the top |
+| `sheet` | The size: `width` in X, `length` in Y, `thickness` in Z, each above 0. A Sheet that lacks one opens, but it is an error and nothing is calculated on it |
+| `zero` | The work zero. `at` is a corner (`front_left`, `front_right`, `back_left`, `back_right`), the middle of an edge (`front`, `back`, `left`, `right`) or `centre`. `z` is `top` (the top of the sheet) or `table` (the table under it). Without `zero` it is the front left corner, on the top |
 | `cut_through` | How far a tool may go below the sheet, into the table. Without it: 0, so nothing cuts the table |
 
 A project with a Sheet is written as `fluut.project/1.5`. `geometry`, `orientation`, `index_angle` and `stock` are for Setups with a model: a file that has one of them in a Sheet does not open, and the message names the key.

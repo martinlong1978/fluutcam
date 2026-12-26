@@ -373,7 +373,7 @@ R_index  rotation by θ about the rotary axis line (through the W origin);
 |---|---|
 | `three_axis` | stock box point (corner, centre, top centre, …), model point (vertex, arc centre), or explicit coordinates |
 | `rotary`, `indexed` | Y and Z MUST lie on the rotary axis line. X is free (stock end, model point, explicit) |
-| `sheet` | a corner or the centre of the sheet; Z on its top or on the table (§3.9.9) |
+| `sheet` | a corner, the middle of an edge or the centre of the sheet; Z on its top or on the table (§3.9.9) |
 
 Putting Y and Z on the rotary axis means every rotary and indexed Setup on the same fixture can
 share one work offset. Indexing never moves the zero.
@@ -541,6 +541,9 @@ bounding box and the tool as a cylinder, so it errs towards a hit (D11 §5).
 A Setup of the kind `sheet` is for flat material without a model (D19 §3.2, #136). The box of the
 stock is the sheet.
 
+- **Size.** A new Sheet has no size, and none is guessed. Until its width, length and thickness are
+  given it is unfinished: the error `setup.sheet.size` names what is missing, and nothing is
+  calculated on it.
 - **Two places.** The origin of the sheet is its front left corner, on the top. Drawings and clamps
   are placed from it. The work zero is where the machine counts from. A new work zero MUST NOT move
   anything on the sheet; it changes only the numbers of the program. The height reference `work_zero`
@@ -555,7 +558,9 @@ stock is the sheet.
   place of the work zero does not enter into it. Manual NC has no path and is not checked.
 - **No default depth.** A new toolpath has no depth, except `contour_2d`, which cuts to
   `stock_bottom`. Without a depth, a toolpath has the error `param.sheet.depth` on the missing field.
-- **Program.** The head of every file says in words where X, Y and Z zero are, for each Sheet.
+- **Program.** The head of every file says in words where X, Y and Z zero are, for each Sheet. The
+  window MUST show whether Z zero is on the top or on the table: in the inspector, beside the zero
+  mark in the view and on the row of the Sheet in the browser.
 - **Drawings.** Until they can be placed (#137), every DXF and SVG source of the project lies on every
   Sheet, with its origin on the origin of the sheet.
 
