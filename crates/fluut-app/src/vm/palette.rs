@@ -170,7 +170,11 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
         // The Draw tab shows these for every Setup, with the reason.
         let drawn = matches!(
             c,
-            Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView | Command::Grid
+            Command::PlaceArtwork
+                | Command::SelectArtwork
+                | Command::FlatView
+                | Command::Grid
+                | Command::Snap
         );
         if !vm.offered(c) && !drawn {
             continue;

@@ -12,7 +12,7 @@ use super::UiState;
 use super::flat::Flat;
 use crate::brand::{self, Palette, c};
 use crate::jobs::Jobs;
-use crate::plane::{Box2, Map2, P2, Seg, lines_of};
+use crate::plane::{Box2, Map2, P2, Piece, Seg, lines_of};
 use crate::scene::SetupScene;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
@@ -20,6 +20,7 @@ use crate::vm::Selection;
 use crate::vm::artwork::drag::{Dragging, Frame, Grip, Landed, Pull, grips, landed_on};
 use crate::vm::artwork::edit::{Act, act};
 use crate::vm::artwork::select::{Click, Swept, What, added, clicked, swept};
+use crate::vm::artwork::snap::{Catcher, Found, Kind};
 use crate::vm::inspector::{display, num_text};
 use crate::vm::ribbon::Stage;
 use eframe::egui::{
@@ -33,6 +34,8 @@ use fluut_model::project::DisplayUnit;
 /// How near the pointer must be to a line, and to a handle, points.
 pub(super) const LINE_REACH: f64 = 6.0;
 const HANDLE_REACH: f32 = 9.0;
+/// How near a drag must be to a place to catch at it, points.
+const CATCH_REACH: f64 = 9.0;
 /// From the frame to the handle that turns, points.
 const TURN_OUT: f32 = 26.0;
 /// Half of the least size that a frame has on the screen, points: its handles
@@ -297,6 +300,38 @@ fn round_step(mm_per_pt: f64, units: DisplayUnit) -> f64 {
     step * units.mm()
 }
 
+/// Where each artwork that is not dragged is now; `None` while no drag runs.
+fn still(a: &Arrange, scene: &SetupScene, maps: &[Map2]) -> Option<Vec<Option<Map2>>> {
+    let Some(Running::Artwork(d)) = &a.running else {
+        return None;
+    };
+    let all = scene.plane.pieces.iter().zip(maps);
+    let one = |(p, m): (&Piece, &Map2)| (!d.frame.ids.contains(&p.artwork)).then_some(*m);
+    Some(all.map(one).collect())
+}
+
+/// The place of the dragged artwork that catches at others: an end, middle or
+/// centre of it that the user took hold of near `p`, else the nearest corner
+/// of the frame.
+fn hold(scene: &SetupScene, maps: &[Map2], f: &Frame, p: P2, reach: f64) -> P2 {
+    let plane = &scene.plane;
+    let far = |q: P2| {
+        let d = [q[0] - p[0], q[1] - p[1]];
+        d[0] * d[0] + d[1] * d[1]
+    };
+    let least = |all: &mut dyn Iterator<Item = P2>| all.min_by(|a, b| far(*a).total_cmp(&far(*b)));
+    let own = |i: u32| {
+        let k = plane.piece_at(i)?;
+        let ours = f.ids.contains(&plane.pieces[k].artwork);
+        ours.then(|| maps.get(k).copied().unwrap_or_default())
+    };
+    let mut spots = (plane.spots.iter()).filter_map(|(q, _, i)| Some(own(*i)?.apply(*q)));
+    let spot = least(&mut spots).filter(|q| far(*q) <= reach * reach);
+    let [x0, y0, x1, y1] = f.outline;
+    let mut corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].into_iter();
+    spot.or_else(|| least(&mut corners)).unwrap_or(p)
+}
+
 /// What a press at `q` takes hold of, and what is selected then.
 fn begin(a: &mut Arrange, state: &mut UiState, on: &Shown<'_>, maps: &[Map2], q: Pos2, add: bool) {
     let p = on.flat.mm(q);
@@ -330,7 +365,8 @@ fn begin(a: &mut Arrange, state: &mut UiState, on: &Shown<'_>, maps: &[Map2], q:
     };
     a.running = Some(match frame {
         Some(f) => {
-            let d = Dragging::new(Grip::Move, f, p, p);
+            let hold = hold(on.scene, maps, &f, p, CATCH_REACH * on.flat.mm_per_pt());
+            let d = Dragging::new(Grip::Move, f, p, hold);
             Running::Artwork(d.into())
         }
         None => Running::Box { from: p, to: p },
@@ -361,6 +397,12 @@ pub(super) fn run(
     }
     let at = now.map(|q| on.flat.mm(q));
     let units = on.snap.project.units;
+    // Alt lets a drag go where the pointer is.
+    let catches = state.view2d.snap && !m.alt;
+    let still = still(a, on.scene, maps).filter(|_| catches);
+    let grid = state.view2d.grid.then(|| on.flat.steps(units).minor);
+    let reach = CATCH_REACH * on.flat.mm_per_pt();
+    let catcher = (still.as_ref()).and_then(|x| Catcher::new(&on.scene.plane, x, grid, reach));
     match (&mut a.running, at) {
         (Some(Running::Box { to, .. }), Some(p)) => *to = p,
         (Some(Running::Artwork(d)), Some(p)) => {
@@ -369,7 +411,7 @@ pub(super) fn run(
                 shift: m.shift,
                 step: round_step(on.flat.mm_per_pt(), units),
                 units,
-                catch: None,
+                catch: catcher.as_ref(),
             });
             ui.ctx().set_cursor_icon(cursor(d.grip, d.frame.turn));
         }
@@ -460,6 +502,9 @@ pub(super) fn draw(ui: &egui::Ui, dark: bool, a: &mut Arrange, on: &Shown<'_>, n
                 .map(|h| on.flat.px(m.apply(d.frame.at(h))));
             let stroke = Stroke::new(1.0, c(brand::CUTTER_ORANGE));
             painter.add(Shape::closed_line(corners.to_vec(), stroke));
+            for f in &d.found {
+                draw_found(&painter, p, on, f);
+            }
             if let Some(q) = ui.input(|i| i.pointer.latest_pos()) {
                 numbers(ui, p, &d, on, q);
             }
@@ -478,6 +523,62 @@ pub(super) fn draw(ui: &egui::Ui, dark: bool, a: &mut Arrange, on: &Shown<'_>, n
             }
         }
     }
+}
+
+/// The sign and the word for what a drag has caught at.
+fn draw_found(painter: &egui::Painter, p: &Palette, on: &Shown<'_>, f: &Found) {
+    let o = on.flat.px(f.at);
+    let green = c(brand::GREEN);
+    let line = Stroke::new(2.0, green);
+    if let Some(l) = f.line {
+        let ends = l.map(|q| on.flat.px(q));
+        painter.extend(Shape::dashed_line(&ends, Stroke::new(1.5, green), 5.0, 4.0));
+    }
+    let r = 5.5;
+    let at = |x: f32, y: f32| o + Vec2::new(x * r, y * r);
+    let closed = |q: Vec<Pos2>| {
+        painter.add(Shape::closed_line(q, line));
+    };
+    let cross = |a: f32| {
+        painter.line_segment([at(-1.0, -a), at(1.0, a)], line);
+        painter.line_segment([at(-a, 1.0), at(a, -1.0)], line);
+    };
+    // Each has a shape of its own.
+    match f.kind {
+        Kind::End => closed(vec![
+            at(-1.0, -1.0),
+            at(1.0, -1.0),
+            at(1.0, 1.0),
+            at(-1.0, 1.0),
+        ]),
+        Kind::Middle => closed(vec![at(-1.1, 0.8), at(1.1, 0.8), at(0.0, -1.1)]),
+        Kind::Centre => {
+            painter.circle_stroke(o, r, line);
+        }
+        Kind::Crossing => cross(1.0),
+        Kind::Grid => cross(0.0),
+        Kind::SheetEdge => {
+            closed(vec![
+                at(-1.0, 0.0),
+                at(0.0, -1.0),
+                at(1.0, 0.0),
+                at(0.0, 1.0),
+            ]);
+        }
+        Kind::SheetCentre => {
+            painter.circle_stroke(o, r, line);
+            cross(0.0);
+        }
+        Kind::InLine => {
+            painter.circle_filled(o, 3.0, green);
+        }
+    }
+    let font = FontId::proportional(12.0);
+    let word = painter.layout_no_wrap(tr(f.kind.label()), font, green);
+    let to = o + Vec2::new(10.0, -10.0 - word.size().y);
+    let back = Rect::from_min_size(to, word.size()).expand2(Vec2::new(4.0, 2.0));
+    painter.rect_filled(back, 3.0, c(p.base).gamma_multiply(0.85));
+    painter.galley(to, word, green);
 }
 
 fn draw_box(painter: &egui::Painter, on: &Shown<'_>, from: P2, to: P2) {

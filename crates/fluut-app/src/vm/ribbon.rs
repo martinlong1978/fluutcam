@@ -250,6 +250,8 @@ pub enum Command {
     FlatView,
     /// Show the grid of the 2D view (#138).
     Grid,
+    /// Let drags catch at places, at the sheet and at the grid (#138).
+    Snap,
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -384,6 +386,7 @@ impl Command {
                 | Command::Timeline
                 | Command::FlatView
                 | Command::Grid
+                | Command::Snap
         )
     }
 
@@ -435,7 +438,7 @@ impl Command {
             Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView => {
                 &[T::Setup, T::Background]
             }
-            Command::Grid => &[T::Background],
+            Command::Grid | Command::Snap => &[T::Background],
             Command::RemoveToolLibrary | Command::AddToolLibrary | Command::LibraryTools => {
                 &[T::ToolLibrary]
             }
@@ -559,6 +562,7 @@ impl Command {
             Command::SelectArtwork => "artwork.select_all",
             Command::FlatView => "view.flat",
             Command::Grid => "view.grid",
+            Command::Snap => "view.snap",
         }
     }
 
@@ -640,6 +644,7 @@ impl Command {
             Command::SelectArtwork => "ribbon-select-artwork",
             Command::FlatView => "ribbon-flat-view",
             Command::Grid => "ribbon-grid",
+            Command::Snap => "ribbon-snap",
             Command::AddToolpath(_) | Command::AddFixture(_) => unreachable!("returned above"),
         })
     }
@@ -741,6 +746,7 @@ impl Command {
             Command::SelectArtwork => "select-all",
             Command::FlatView => "view-2d",
             Command::Grid => "grid",
+            Command::Snap => "snap",
         }
     }
 
@@ -760,6 +766,7 @@ impl Command {
             Command::SelectArtwork => vec![Chord::ctrl("A")],
             Command::FlatView => vec![Chord::plain("D")],
             Command::Grid => vec![Chord::plain("G")],
+            Command::Snap => vec![Chord::plain("S")],
             _ => Vec::new(),
         }
     }
@@ -805,6 +812,8 @@ impl Command {
                 | Command::MachineAxes
                 | Command::ShowStock
                 | Command::Timeline
+                | Command::Grid
+                | Command::Snap
                 | Command::ToggleBody
                 | Command::IsolateBody
                 | Command::ShowAllBodies
@@ -1384,6 +1393,7 @@ impl RibbonVm {
             Command::Timeline => self.strip.full(),
             Command::FlatView => self.is_flat(),
             Command::Grid => self.is_flat() && self.view2d.grid,
+            Command::Snap => self.is_flat() && self.view2d.snap,
             _ => false,
         }
     }
@@ -1467,9 +1477,15 @@ impl RibbonVm {
         if c == Command::Timeline {
             tooltip = tr("ribbon-timeline-tooltip");
         }
-        if c == Command::FlatView {
+        let more = match c {
+            Command::FlatView => Some("ribbon-flat-view-tooltip"),
+            Command::Grid => Some("ribbon-grid-tooltip"),
+            Command::Snap => Some("ribbon-snap-tooltip"),
+            _ => None,
+        };
+        if let Some(id) = more {
             tooltip.push('\n');
-            tooltip.push_str(&tr("ribbon-flat-view-tooltip"));
+            tooltip.push_str(&tr(id));
         }
         if c == Command::ChoosePost && self.open {
             let used = self.posts.iter().find(|p| p.used);
@@ -1838,6 +1854,7 @@ impl RibbonVm {
             let mut view = vec![
                 C::FlatView,
                 C::Grid,
+                C::Snap,
                 C::RollClockwise,
                 C::RollAnticlockwise,
                 C::MachineAxes,
@@ -1874,9 +1891,11 @@ impl RibbonVm {
     pub fn offered(&self, c: Command) -> bool {
         match c {
             Command::MachineAxes => self.setup_kind == Some(SetupKind::Rotary),
-            Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView | Command::Grid => {
-                self.on_sheet()
-            }
+            Command::PlaceArtwork
+            | Command::SelectArtwork
+            | Command::FlatView
+            | Command::Grid
+            | Command::Snap => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
                 Category::ALL
@@ -1988,7 +2007,8 @@ impl RibbonVm {
             | Command::MirrorArtwork
             | Command::SelectArtwork
             | Command::FlatView
-            | Command::Grid => self.draw_enabled(c),
+            | Command::Grid
+            | Command::Snap => self.draw_enabled(c),
         }
     }
 

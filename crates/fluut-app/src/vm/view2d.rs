@@ -12,6 +12,8 @@ pub struct View2d {
     pub flat: bool,
     /// The grid shows in the 2D view.
     pub grid: bool,
+    /// A drag catches at places of the artwork, at the sheet and at the grid.
+    pub snap: bool,
     /// The window has shown a Sheet.
     met: bool,
 }
@@ -21,6 +23,7 @@ impl Default for View2d {
         View2d {
             flat: false,
             grid: true,
+            snap: true,
             met: false,
         }
     }

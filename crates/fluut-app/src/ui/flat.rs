@@ -24,7 +24,7 @@ pub(super) const ROOM: f32 = 48.0;
 /// From the corner of the viewport to the switches, points.
 const MARGIN: f32 = 10.0;
 /// What the texts at the bottom leave free for the switches, points.
-pub(super) const SWITCH_ROOM: f32 = 190.0;
+pub(super) const SWITCH_ROOM: f32 = 250.0;
 /// The rulers: the height of the one at the top, and the width of the one at
 /// the left, points.
 const RULERS: Vec2 = Vec2::new(38.0, 20.0);
@@ -272,4 +272,4 @@ pub(super) fn switch(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState, rect: 
 }
 
 /// What the 2D view can show or not.
-const SWITCHES: [Command; 1] = [Command::Grid];
+const SWITCHES: [Command; 2] = [Command::Grid, Command::Snap];

@@ -11,6 +11,14 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 
 const NONE: Modifiers = Modifiers::NONE;
 
+/// The sample Sheet with `ids` selected, where a drag catches at nothing.
+fn loose(name: &str, ids: &[&str]) -> Harness<'static, State> {
+    let mut h = sheet_with(name, ids);
+    app(&mut h).ui.view2d.snap = false;
+    h.run_steps(3);
+    h
+}
+
 /// Presses the left button at `from` and moves the pointer to `to`, without
 /// letting go.
 fn pull(h: &mut Harness<'static, State>, m: Modifiers, from: Pos2, to: Pos2) {
@@ -63,7 +71,7 @@ fn near(a: f64, b: f64, tol: f64) -> bool {
 
 #[test]
 fn artwork_is_moved_with_the_pointer() {
-    let mut h = sheet_with("drag-move", &[]);
+    let mut h = loose("drag-move", &[]);
     h.run_steps(3);
     let r = snapshot(&mut h).revision;
     // On the lower side of the sign, which is not selected.
@@ -99,7 +107,7 @@ fn artwork_is_moved_with_the_pointer() {
 
 #[test]
 fn a_typed_number_sets_a_drag_exactly() {
-    let mut h = sheet_with("drag-typed", &["a2"]);
+    let mut h = loose("drag-typed", &["a2"]);
     h.run_steps(3);
     let (from, to) = (at(&mut h, [0.0, -5.0]), at(&mut h, [8.0, 3.0]));
     // In the frame of what is selected, away from any line.
@@ -128,7 +136,7 @@ fn a_typed_number_sets_a_drag_exactly() {
 
 #[test]
 fn esc_gives_a_drag_up() {
-    let mut h = sheet_with("drag-esc", &["a2"]);
+    let mut h = loose("drag-esc", &["a2"]);
     h.run_steps(3);
     let r = snapshot(&mut h).revision;
     let (from, to) = (at(&mut h, [0.0, -5.0]), at(&mut h, [20.0, 3.0]));
@@ -154,7 +162,7 @@ fn esc_gives_a_drag_up() {
 
 #[test]
 fn a_handle_turns_and_shift_gives_steps() {
-    let mut h = sheet_with("drag-turn", &["a2"]);
+    let mut h = loose("drag-turn", &["a2"]);
     let from = handle(&mut h, Grip::Turn);
     let centre = at(&mut h, [0.0, 0.0]);
     // From above it to the left: a quarter turn, less a little.
@@ -179,7 +187,7 @@ fn a_handle_turns_and_shift_gives_steps() {
 
 #[test]
 fn corners_and_sides_size_the_artwork() {
-    let mut h = sheet_with("drag-size", &["a2"]);
+    let mut h = loose("drag-size", &["a2"]);
     // The sign is 40 × 30. Its right side goes out by 10.
     let from = handle(&mut h, Grip::Size([1, 0]));
     let mm = |h: &mut Harness<'static, State>, x: f32| at(h, [x, 0.0]).x - at(h, [0.0, 0.0]).x;
@@ -216,7 +224,7 @@ fn corners_and_sides_size_the_artwork() {
 
 #[test]
 fn several_artworks_go_as_one() {
-    let mut h = sheet_with("drag-several", &["a2", "a3"]);
+    let mut h = loose("drag-several", &["a2", "a3"]);
     let (from, to) = (at(&mut h, [0.0, -5.0]), at(&mut h, [0.0, -12.0]));
     pull(&mut h, NONE, from, to);
     h.event(Event::Text("0".into()));
@@ -241,7 +249,7 @@ fn several_artworks_go_as_one() {
 /// starts from there, and the worker makes both when it comes to them (#131).
 #[test]
 fn a_drag_goes_on_while_a_job_runs() {
-    let mut h = sheet_with("drag-job", &["a2"]);
+    let mut h = loose("drag-job", &["a2"]);
     h.run_steps(3);
     let hold = app(&mut h).jobs.hold();
     let r = snapshot(&mut h).revision;
@@ -279,7 +287,7 @@ fn a_drag_goes_on_while_a_job_runs() {
 /// Handles are for whole artwork in the 2D view, with no tool that waits.
 #[test]
 fn the_handles_are_there_only_when_they_work() {
-    let mut h = sheet_with("drag-none", &["a2"]);
+    let mut h = loose("drag-none", &["a2"]);
     h.run_steps(3);
     let some = |h: &mut Harness<'static, State>| {
         h.run_steps(2);
@@ -301,4 +309,41 @@ fn the_handles_are_there_only_when_they_work() {
     app(&mut h).ui.display.measure = None;
     app(&mut h).ui.selection = Selection::Setup("s1".into());
     assert!(!some(&mut h));
+}
+
+/// A drag catches at the edge of the sheet, says so, and lets go with Alt.
+#[test]
+fn a_drag_catches_and_alt_lets_go() {
+    let mut h = sheet_with("drag-snap", &["a2"]);
+    app(&mut h).ui.view2d.grid = false;
+    h.run_steps(3);
+    // The sign is 40 wide in the middle of 120: 40 to the left it is at the
+    // edge. The pointer stops a little before.
+    let from = at(&mut h, [0.0, -5.0]);
+    let to = at(&mut h, [-39.0, -5.0]);
+    pull(&mut h, NONE, from, to);
+    assert_eq!(middle(&mut h, "a2")[0], -40.0);
+    h.get_by_label("X by");
+    // Alt while the drag runs.
+    h.event(Event::ModifiersChanged(Modifiers::ALT));
+    h.step();
+    let m = middle(&mut h, "a2");
+    assert!(near(m[0], -39.0, 0.3) && m[0] != -40.0, "{m:?}");
+    h.event(Event::ModifiersChanged(NONE));
+    h.step();
+    assert_eq!(middle(&mut h, "a2")[0], -40.0);
+    drop_it(&mut h, NONE, to);
+    assert_eq!(placed(&mut h, "a2").at[0].v, -40.0);
+
+    // The command switches it off.
+    h.key_press(Key::S);
+    h.run_steps(2);
+    assert!(!app(&mut h).ui.view2d.snap);
+    let from = at(&mut h, [-40.0, -5.0]);
+    let to = at(&mut h, [-1.0, -5.0]);
+    pull(&mut h, NONE, from, to);
+    let m = middle(&mut h, "a2");
+    assert!(near(m[0], -1.0, 0.3) && m[0] != 0.0, "{m:?}");
+    h.key_press(Key::Escape);
+    let_go(&mut h, NONE, to);
 }

@@ -143,6 +143,7 @@ fn ids_are_pinned_and_unique() {
         (Command::SelectArtwork, "artwork.select_all"),
         (Command::FlatView, "view.flat"),
         (Command::Grid, "view.grid"),
+        (Command::Snap, "view.snap"),
     ];
     assert_eq!(
         all.len(),
@@ -241,6 +242,7 @@ fn stages_hold_their_commands() {
             "artwork.select_all",
             "view.flat",
             "view.grid",
+            "view.snap",
             "selection.rename",
             "model.toggle_body",
             "selection.move_up",
@@ -459,7 +461,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
         .flat_map(Command::default_chords)
         .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(all.len(), 14);
+    assert_eq!(all.len(), 15);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);
@@ -816,7 +818,8 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 Command::PlaceArtwork
                 | Command::SelectArtwork
                 | Command::FlatView
-                | Command::Grid => kind == SetupKind::Sheet,
+                | Command::Grid
+                | Command::Snap => kind == SetupKind::Sheet,
                 _ => true,
             };
             assert_eq!(
@@ -1450,7 +1453,7 @@ fn a_job_does_not_stop_the_commands_for_artwork() {
     let r = vm_with(&j, Stage::Draw, &artwork(&["a1"]));
     for c in super::draw::COMMANDS {
         // An import is a job itself, and the grid needs the 2D view.
-        let not = matches!(c, Command::PlaceArtwork | Command::Grid);
+        let not = matches!(c, Command::PlaceArtwork | Command::Grid | Command::Snap);
         assert_eq!(r.enabled(c), !not, "{}", c.id());
     }
     let why = r.why_not(Command::PlaceArtwork).unwrap();
