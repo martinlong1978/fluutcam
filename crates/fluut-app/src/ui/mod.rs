@@ -8,6 +8,7 @@
 //! the progress shows.
 
 mod about;
+mod artwork;
 mod browser;
 mod crash;
 mod guide;
@@ -22,6 +23,7 @@ mod linked;
 mod machines;
 mod model_tools;
 mod palette;
+mod place;
 mod post_import;
 mod post_warnings;
 mod posting;
@@ -45,6 +47,8 @@ use crate::jobs::{CalcTargets, Created, Edit, JobKind, Jobs, Outcome};
 use crate::text::{diagnostic, tr, tr_args};
 use crate::updates::Updates;
 use crate::vm::Selection;
+use crate::vm::artwork::place::Placing;
+use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::guide::GuideState;
 use crate::vm::inspector::tool_edit;
 use crate::vm::pick::PickMode;
@@ -163,6 +167,12 @@ pub struct UiState {
     pub crash: crate::vm::crash::CrashDialog,
     /// Opens a folder or an address on the desktop; tests replace it.
     pub open_external: fn(&std::ffi::OsStr) -> std::io::Result<()>,
+    /// Width and height of artwork keep their proportions while one is typed.
+    pub keep_size: bool,
+    /// Artwork that toolpaths use, to be deleted when the user says so.
+    pub delete_artwork: Option<artwork::Deleting>,
+    /// A drawing that was read, until the user says how it comes in.
+    pub placing: Option<Placing>,
     /// Hidden bodies, Measure and Section view: how the viewport shows the
     /// model, never saved in the project (#61).
     pub display: crate::vm::Display,
@@ -229,6 +239,9 @@ impl Default for UiState {
             viewport_menu: None,
             crash: Default::default(),
             open_external: crate::desktop::open,
+            keep_size: true,
+            delete_artwork: None,
+            placing: None,
             display: Default::default(),
             timeline: Default::default(),
             palette: None,
@@ -390,6 +403,14 @@ impl FluutApp {
             | Selection::Edge { setup: id, .. } => s.project.setup(id).is_some(),
             Selection::Toolpath(id) => s.project.toolpath(id).is_some(),
             Selection::Body(id) => crate::vm::bodies::all(&s).contains(id),
+            Selection::Artwork(a) => {
+                let kept = a.kept(&s);
+                let valid = kept != Selection::None;
+                if valid {
+                    self.ui.selection = kept;
+                }
+                valid
+            }
         };
         // Bodies no longer in the model are not hidden any more.
         let all = crate::vm::bodies::all(&s);
@@ -421,6 +442,9 @@ impl FluutApp {
                 }
                 self.ui.selection = Selection::Toolpath(id);
             }
+            Some(Created::Artwork { id, sheet }) => {
+                self.ui.selection = ArtworkSel::whole(Some(&sheet), &id).into();
+            }
             None => {}
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
@@ -434,6 +458,7 @@ impl FluutApp {
             &mut self.dialogs,
             modal,
         );
+        let esc_is_free = self.esc_is_free(ui.ctx());
         self.keep_pick(ui.ctx());
         self.keep_display(ui.ctx());
         project::intercept_close(ui.ctx(), &mut self.jobs, &mut self.ui);
@@ -547,6 +572,8 @@ impl FluutApp {
                     .show_inside(ui, &mut tabs);
             });
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
+        place::prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
+        artwork::delete_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         project::recovery_prompt(ui.ctx(), &mut self.jobs, &self.ui);
         project::lock_prompt(ui.ctx(), &mut self.jobs, &self.ui);
@@ -575,6 +602,7 @@ impl FluutApp {
         updates::settings(ui.ctx(), &mut self.ui, &mut self.updates);
         updates::prompt(ui.ctx(), &mut self.updates);
         crash::show(ui.ctx(), &mut self.ui);
+        self.leave_artwork(ui.ctx(), esc_is_free);
     }
 
     /// A modal dialog or a question of the window shows: the palette does
@@ -585,6 +613,8 @@ impl FluutApp {
             || ui.crash.shown().is_some()
             || ui.new_project.is_some()
             || ui.link_offer.is_some()
+            || ui.delete_artwork.is_some()
+            || ui.placing.is_some()
             || self.jobs.recovery.is_some()
             || self.jobs.locked.is_some()
             || self.updates.needs_prompt()
@@ -602,8 +632,38 @@ impl FluutApp {
             Some((setup, _)) => self.ui.selection != Selection::Setup(setup.clone()),
             None => self.ui.selection != Selection::Toolpath(p.toolpath.clone()),
         };
-        if esc || p.done || elsewhere {
+        let done = p.done;
+        let esc = esc && !self.ui.pick.as_mut().is_some_and(PickMode::up);
+        if esc || done || elsewhere {
             self.ui.pick = None;
+        }
+    }
+
+    /// Whether nothing else waits for Esc: a text field, a list, a help
+    /// text, a tool on the model or a window that asks something.
+    fn esc_is_free(&self, ctx: &egui::Context) -> bool {
+        let display = &self.ui.display;
+        !(ctx.egui_wants_keyboard_input()
+            || egui::Popup::is_any_open(ctx)
+            || help::open(ctx).is_some()
+            || self.modal_open()
+            || self.ui.palette.is_some()
+            || self.ui.renaming.is_some()
+            || self.ui.pick.is_some()
+            || display.measure.is_some()
+            || display.section.as_ref().is_some_and(|s| s.picking))
+    }
+
+    /// Esc goes one level up from selected artwork: from its curves to all of
+    /// it, and from there to the Sheet (D19 §5.1). `free` is
+    /// [`FluutApp::esc_is_free`] of the start of the frame, and this runs at
+    /// its end: a window that closes with Esc has taken the key by then.
+    fn leave_artwork(&mut self, ctx: &egui::Context, free: bool) {
+        if let Selection::Artwork(a) = &self.ui.selection
+            && free
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.ui.selection = a.up();
         }
     }
 

@@ -5,6 +5,7 @@
 
 use fluut_cam::geometry::BodyGeom;
 use fluut_core::artwork::import::look;
+use fluut_core::artwork::summary;
 use fluut_core::{JobState, Session, Targets};
 use fluut_geom::Point3;
 use fluut_model::edit::{ArtworkEdit, Edit};
@@ -253,13 +254,24 @@ fn the_size_is_known_before_the_import() {
     assert!((size(&mm)[0] - 60.0).abs() < 1e-9 && (size(&mm)[1] - 40.0).abs() < 1e-9);
     let inch = look(&f, Some("in")).unwrap();
     assert!((size(&inch)[0] - 1524.0).abs() < 1e-6, "{inch:?}");
+    // One look is enough for all units.
+    assert_eq!(mm.units(), ["mm", "cm", "m", "in", "ft"]);
+    let from_mm = mm.size_in("in").unwrap();
+    assert!((from_mm[0] - size(&inch)[0]).abs() < 1e-6);
+    assert!((inch.size_in("mm").unwrap()[1] - 40.0).abs() < 1e-9);
+    // The lines of the small picture fill its size.
+    let all = || mm.lines.iter().flatten();
+    assert_eq!(mm.lines.len(), 6);
+    assert!(all().all(|p| p[0] > -1e-9 && p[0] < 60.0 + 1e-9 && p[1] > -1e-9));
+    assert!(all().any(|p| p[0] > 60.0 - 1e-9) && all().any(|p| p[1] > 40.0 - 1e-9));
 
     let f = d.join("sign.svg");
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10">
         <rect x="1" y="1" width="8" height="4"/><rect display="none" width="20" height="10"/></svg>"#;
     std::fs::write(&f, svg).unwrap();
     let l = look(&f, None).unwrap();
-    assert!(!l.needs_unit);
+    assert!(!l.needs_unit && l.units().is_empty());
+    assert_eq!(l.size_in("in"), l.size);
     assert_eq!((l.shown > 0, l.hidden > 0), (true, true));
     // What is hidden does not count.
     assert!((size(&l)[0] - 8.0).abs() < 1e-9 && (size(&l)[1] - 4.0).abs() < 1e-9);
@@ -610,7 +622,7 @@ fn a_pick_that_finds_nothing_stops_the_toolpath() {
     assert_eq!(codes(&failed(&mut s)), ["art.unknown"]);
     s.undo().unwrap();
     // Out of the project, with its file.
-    s.remove_artwork("a1").unwrap();
+    s.remove_artwork(&["a1"]).unwrap();
     assert!(s.project.geometry.is_empty());
     assert_eq!(codes(&failed(&mut s)), ["art.unknown"]);
     // New artwork does not take its place.
@@ -712,18 +724,76 @@ fn removing_artwork_leaves_what_others_use() {
     );
     assert_eq!(s.artwork_users("a1"), [("s1".to_owned(), t)]);
     assert_eq!(s.artwork_users("a2"), []);
-    s.remove_artwork("a1").unwrap();
+    s.remove_artwork(&["a1"]).unwrap();
     assert_eq!(s.project.geometry.len(), 1);
-    s.remove_artwork("a2").unwrap();
+    s.remove_artwork(&["a2"]).unwrap();
     assert!(s.project.geometry.is_empty());
-    assert!(s.remove_artwork("a2").is_err());
+    assert!(s.remove_artwork(&["a2"]).is_err());
     s.undo().unwrap();
     s.undo().unwrap();
     assert_eq!(lies(&s, "a1")[2], 130.0);
     // A Setup of another kind cuts the drawings of the project themselves.
     s.add_setup(SetupKind::ThreeAxis, None, "Top").unwrap();
-    s.remove_artwork("a1").unwrap();
-    s.remove_artwork("a2").unwrap();
+    s.remove_artwork(&["a1"]).unwrap();
+    s.remove_artwork(&["a2"]).unwrap();
     assert_eq!(s.project.geometry.len(), 1);
     drop(d);
+}
+
+#[test]
+fn several_artworks_go_in_one_step() {
+    let (mut s, _) = with("remove-two", "a.dxf", &dxf(&frame()));
+    let other = "[[artwork]]\nid = \"a2\"\nkind = \"file\"\nsource = \"g1\"\n";
+    s.apply(Edit::Artwork(ArtworkEdit::Add {
+        at: None,
+        text: other.into(),
+    }))
+    .unwrap();
+    assert!(s.remove_artwork(&["a1", "a9"]).is_err());
+    assert_eq!(s.project.artwork.len(), 2);
+    s.remove_artwork(&["a1", "a2"]).unwrap();
+    assert!(s.project.artwork.is_empty() && s.project.geometry.is_empty());
+    s.undo().unwrap();
+    assert_eq!((s.project.artwork.len(), s.project.geometry.len()), (2, 1));
+    assert_eq!(lies(&s, "a1")[2], 130.0);
+}
+
+#[test]
+fn the_summary_has_the_size_and_the_parts() {
+    let (mut s, _) = with("summary", "a.dxf", &dxf(&frame()));
+    let sum = |s: &Session| summary(&s.project, &s.store, "a1").unwrap();
+    let a = sum(&s);
+    assert_eq!((a.size, a.shown, a.hidden), (Some([60.0, 40.0]), 6, 0));
+    let parts: Vec<_> = (a.parts.iter())
+        .map(|p| (p.name.as_deref().unwrap(), p.curves.len()))
+        .collect();
+    assert_eq!(parts, [("Frame", 4), ("Holes", 2)]);
+    assert_eq!(a.parts[1].curves[0], "e-g1.2.0");
+    // Its place is not in it, and one layer is no list.
+    place(&mut s, "a1", "scale", "[2, 3]");
+    assert_eq!(sum(&s), a);
+    set(&mut s, "a1", "layers", "[\"Holes\"]");
+    let a = sum(&s);
+    assert_eq!((a.size, a.parts.len()), (Some([43.0, 16.0]), 0));
+    assert!(summary(&s.project, &s.store, "a9").is_none());
+}
+
+#[test]
+fn the_summary_has_the_groups_and_colours_of_an_svg() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+        <g id="text" stroke="#ff0000" fill="none"><g id="in"><rect width="10" height="10"/></g>
+          <circle cx="5" cy="5" r="2"/></g>
+        <g id="rim" stroke="#0000ff" fill="none"><rect width="40" height="20"/>
+          <rect width="90" height="90" display="none"/></g></svg>"##;
+    let (s, _) = with("summary-svg", "a.svg", svg);
+    let a = summary(&s.project, &s.store, "a1").unwrap();
+    let size = a.size.unwrap();
+    assert!((size[0] - 40.0).abs() < 1e-9 && (size[1] - 20.0).abs() < 1e-9);
+    // The four sides of the hidden rectangle are no part of it.
+    assert_eq!((a.shown, a.hidden), (9, 4));
+    assert_eq!(a.colour, None);
+    let parts: Vec<_> = (a.parts.iter())
+        .map(|p| (p.name.as_deref().unwrap(), p.colour.as_deref().unwrap()))
+        .collect();
+    assert_eq!(parts, [("text", "#ff0000"), ("rim", "#0000ff")]);
 }

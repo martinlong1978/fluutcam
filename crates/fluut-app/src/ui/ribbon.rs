@@ -11,6 +11,8 @@ use crate::jobs::{CalcTargets, Edit, Jobs};
 use crate::scene::PathFrame;
 use crate::text::tr;
 use crate::vm::Selection;
+use crate::vm::artwork::edit::{self, Act};
+use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
@@ -688,6 +690,17 @@ pub(super) fn run(
         | Command::Timeline => {
             run_view(c, vm, state);
         }
+        Command::PlaceArtwork => project::ask(jobs, dialogs, DialogKind::PlaceArtwork),
+        Command::CentreArtwork => artwork_act(Act::Centre, vm, jobs, state),
+        Command::TurnArtwork => artwork_act(Act::Turn, vm, jobs, state),
+        Command::MirrorArtwork => artwork_act(Act::Mirror, vm, jobs, state),
+        Command::SelectArtwork => {
+            let all = vm.shown_artwork.iter().cloned().collect();
+            state.selection = ArtworkSel::several(vm.setup.as_deref(), all).into();
+        }
+        Command::ToggleBody if !vm.artwork.is_empty() => {
+            artwork_act(Act::Hide(vm.hides_artwork()), vm, jobs, state);
+        }
         Command::ToggleBody
         | Command::IsolateBody
         | Command::ShowAllBodies
@@ -697,6 +710,9 @@ pub(super) fn run(
             if let Some(s) = jobs.snapshot.clone() {
                 browser::start_rename(&s, state, &vm.selection);
             }
+        }
+        Command::Delete if matches!(vm.selection, Selection::Artwork(_)) => {
+            super::artwork::delete(jobs, state, &vm.selection);
         }
         Command::Delete => {
             if let Some(e) = tree::delete_edit(&vm.selection) {
@@ -747,6 +763,19 @@ pub(super) fn run(
     }
 }
 
+/// Does `act` to the selected artwork.
+fn artwork_act(act: Act, vm: &RibbonVm, jobs: &mut Jobs, state: &mut UiState) {
+    let Some((s, sheet)) = jobs.snapshot.clone().zip(vm.setup.as_deref()) else {
+        return;
+    };
+    let ids: Vec<&str> = vm.artwork.iter().map(String::as_str).collect();
+    match edit::act(&s, sheet, &ids, act) {
+        Ok(Some(e)) => jobs.edit(e),
+        Ok(None) => {}
+        Err(why) => state.entry_error = Some((String::new(), why)),
+    }
+}
+
 /// The keys of every command (#112), even of disabled ones, so the keys
 /// stay ours. A chord with more modifiers goes first: without them, a chord
 /// also matches the key pressed with Shift or Alt.
@@ -770,9 +799,11 @@ fn shortcuts(
             continue;
         };
         // A text field keeps the keys it needs; a key without Ctrl also
-        // waits while a name is typed or a pick is on.
+        // waits while a name is typed or a pick is on. A new selection would
+        // end the pick.
+        let waits = !chord.command || cmd == Command::SelectArtwork;
         if (typing && chord.needed_by_text())
-            || (!chord.command && (state.renaming.is_some() || state.pick.is_some()))
+            || (waits && (state.renaming.is_some() || state.pick.is_some()))
         {
             continue;
         }

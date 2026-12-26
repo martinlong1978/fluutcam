@@ -570,3 +570,23 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
   2. Close it without saving. Set `at` of `a1` back to `[0, 0]`, and add `locked = true` under it. Open the project.
 - **Expected:** Step 1: the outline is out of date. The toolpaths before it are not. Step 2: no toolpath is out of date.
 - [ ] Pass
+
+### UAT-PRJ-56 The lists of a Sheet in the Browser
+
+- **Preconditions:** A copy of the reference project `sheet`, opened.
+- **Steps:**
+  1. Look at the Setup **Front** in the Browser.
+  2. Drag **Holes** in the list **Artwork** onto **Part**. Then right-click it and choose **Move down**.
+  3. Press **F2** on **Sign** and type `Badge`.
+  4. Save, close and open the project.
+- **Expected:** Step 1: there are two lists, **Artwork** and **Toolpaths**. Step 2: **Holes** goes to the first place, then to the second. No toolpath goes out of date. Step 3: the artwork has the new name, also under **Used by** and in the list of picks of the toolpath. The toolpath **Sign** keeps its name. Step 4: the order and the name are as you left them.
+- [ ] Pass
+
+### UAT-PRJ-57 Artwork changed during a calculation
+
+- **Preconditions:** A project with a Sheet whose calculation takes at least 10 seconds.
+- **Steps:**
+  1. Click **Calculate all**. While it runs, select artwork, type another **X**, and click **Turn 90°**.
+  2. Wait until the calculation ends. Look at the artwork and at the toolpaths that use it.
+- **Expected:** The changes are made when the calculation ends, and none is lost. The toolpaths that use the artwork are out of date.
+- [ ] Pass

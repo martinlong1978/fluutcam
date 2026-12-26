@@ -4,6 +4,7 @@ use super::*;
 use crate::jobs::CalcTargets;
 use crate::scene::PathFrame;
 use crate::session::tests::opened;
+use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::shortcuts::Keymap;
 use crate::vm::timeline::Strip;
 use std::collections::BTreeSet;
@@ -134,6 +135,11 @@ fn ids_are_pinned_and_unique() {
         (Command::History, "edit.history"),
         (Command::Shortcuts, "view.shortcuts"),
         (Command::RemoveToolLibrary, "library.remove_tool_library"),
+        (Command::PlaceArtwork, "artwork.place"),
+        (Command::CentreArtwork, "artwork.centre"),
+        (Command::TurnArtwork, "artwork.turn_90"),
+        (Command::MirrorArtwork, "artwork.mirror"),
+        (Command::SelectArtwork, "artwork.select_all"),
     ];
     assert_eq!(
         all.len(),
@@ -179,6 +185,7 @@ fn stages_hold_their_commands() {
             "project.save",
             "project.save_as",
             "model.import",
+            "artwork.place",
             "model.reimport",
             "selection.confirm_picks",
             "model.update_linked",
@@ -211,6 +218,26 @@ fn stages_hold_their_commands() {
             "selection.rename",
             "selection.duplicate",
             "toolpath.toggle_enabled",
+            "selection.move_up",
+            "selection.move_down",
+            "selection.delete",
+            "edit.undo",
+            "edit.redo",
+            "edit.history",
+            "job.cancel"
+        ]
+    );
+    assert_eq!(
+        ids(&vm(&j, Stage::Draw)),
+        [
+            "artwork.place",
+            "model.reimport",
+            "artwork.centre",
+            "artwork.turn_90",
+            "artwork.mirror",
+            "artwork.select_all",
+            "selection.rename",
+            "model.toggle_body",
             "selection.move_up",
             "selection.move_down",
             "selection.delete",
@@ -427,7 +454,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
         .flat_map(Command::default_chords)
         .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(all.len(), 10);
+    assert_eq!(all.len(), 12);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);
@@ -779,6 +806,7 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 Command::AddFixture(k) => k.fits(kind),
                 // Only a rotary Setup's toolpaths have two drawings.
                 Command::MachineAxes => kind == SetupKind::Rotary,
+                Command::PlaceArtwork | Command::SelectArtwork => kind == SetupKind::Sheet,
                 _ => true,
             };
             assert_eq!(
@@ -1311,4 +1339,109 @@ fn new_setup_is_in_the_menus_with_every_kind() {
             assert!(there, "{t:?}");
         }
     }
+}
+
+fn artwork(ids: &[&str]) -> Selection {
+    let ids = ids.iter().map(|x| (*x).to_owned()).collect();
+    ArtworkSel::several(Some("s1"), ids).into()
+}
+
+/// What acts on artwork is on its menu and in the ribbon, and the inspector
+/// has a part of the menu (#137).
+#[test]
+fn every_command_for_artwork_is_on_its_menu() {
+    let j = opened("sheet");
+    let r = vm_with(&j, Stage::Model, &artwork(&["a1"]));
+    let on_menu = r.context_commands(Target::Artwork, false);
+    for c in Command::all() {
+        let fits = match c {
+            Command::AddToolpath(t) => t.allowed_setups().contains(&SetupKind::Sheet),
+            _ => true,
+        };
+        assert_eq!(
+            on_menu.contains(&c),
+            c.targets().contains(&Target::Artwork) && fits,
+            "{}",
+            c.id()
+        );
+    }
+    for c in RibbonVm::inspector_commands(Target::Artwork) {
+        assert!(on_menu.contains(c), "{}", c.id());
+    }
+}
+
+#[test]
+fn commands_on_artwork_say_why_they_cannot_run() {
+    let j = opened("sheet");
+    let r = vm_with(&j, Stage::Model, &artwork(&["a2"]));
+    for c in [
+        Command::Rename,
+        Command::ToggleBody,
+        Command::MoveUp,
+        Command::MoveDown,
+        Command::Delete,
+        Command::Reimport,
+        Command::CalculateSelected,
+        Command::CentreArtwork,
+        Command::TurnArtwork,
+        Command::MirrorArtwork,
+        Command::SelectArtwork,
+    ] {
+        assert!(r.enabled(c), "{}", c.id());
+        assert_eq!(r.why_not(c), None);
+    }
+    // The toolpaths that cut it.
+    assert_eq!(r.selected_toolpaths, ["t1"]);
+    assert_eq!(r.label(Command::ToggleBody), "Hide");
+    assert!(!r.enabled(Command::Duplicate) && !r.enabled(Command::SaveAsTemplate));
+
+    let two = vm_with(&j, Stage::Model, &artwork(&["a1", "a2"]));
+    assert!(two.enabled(Command::ToggleBody) && two.enabled(Command::Delete));
+    assert_eq!(two.selected_toolpaths, ["t1", "t3"]);
+    for c in [Command::Rename, Command::MoveUp] {
+        assert_eq!(two.why_not(c).unwrap(), "Select one artwork only.");
+    }
+
+    let curves = ["e-g1.2.0".to_owned()].into();
+    let inside = ArtworkSel::curves(Some("s1"), "a2", curves).into();
+    let r = vm_with(&j, Stage::Model, &inside);
+    for c in [
+        Command::Rename,
+        Command::ToggleBody,
+        Command::Delete,
+        Command::MirrorArtwork,
+    ] {
+        assert!(!r.enabled(c), "{}", c.id());
+        assert!(r.why_not(c).unwrap().contains("Press Esc"), "{}", c.id());
+    }
+    let nowhere = ArtworkSel::whole(None, "a2").into();
+    let r = vm_with(&j, Stage::Model, &nowhere);
+    assert!(r.why_not(Command::ToggleBody).unwrap().contains("no Sheet"));
+    assert!(r.enabled(Command::Rename));
+    // Without artwork, and on another kind of Setup.
+    let r = vm_with(&j, Stage::Draw, &Selection::Setup("s1".into()));
+    let why = |r: &RibbonVm, c| r.why_not(c).unwrap();
+    assert_eq!(why(&r, Command::TurnArtwork), "Select artwork first.");
+    assert!(r.enabled(Command::SelectArtwork));
+    let j = opened("block");
+    let r = vm_with(&j, Stage::Draw, &Selection::None);
+    for c in [Command::SelectArtwork, Command::PlaceArtwork] {
+        assert_eq!(why(&r, c), "Select a Sheet first.");
+    }
+}
+
+/// While a job runs, artwork can be moved: the worker makes the edits after
+/// it.
+#[test]
+fn a_job_does_not_stop_the_commands_for_artwork() {
+    let mut j = opened("sheet");
+    j.calculate(CalcTargets::All);
+    let r = vm_with(&j, Stage::Draw, &artwork(&["a1"]));
+    for c in super::draw::COMMANDS {
+        // An import is a job itself.
+        assert_eq!(r.enabled(c), c != Command::PlaceArtwork, "{}", c.id());
+    }
+    let why = r.why_not(Command::PlaceArtwork).unwrap();
+    assert_eq!(why, crate::text::tr("why-busy"));
+    j.wait();
 }

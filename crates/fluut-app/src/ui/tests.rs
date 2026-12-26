@@ -11,6 +11,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use fluut_model::project::DisplayUnit;
 use std::time::Duration;
 
+mod artwork;
 mod based_on;
 mod crash;
 mod editing;

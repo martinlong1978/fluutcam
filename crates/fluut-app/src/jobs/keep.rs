@@ -98,6 +98,10 @@ fn make(now: &mut Snapshot, e: &Edit) -> Option<ModelEdit> {
             let text = value.as_ref().map(fluut_model::PValue::to_toml);
             ModelEdit::set_toolpath_field(&toolpath, &path, text.as_deref())
         }
+        Edit::RemoveArtwork(ids) => {
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            fluut_core::artwork::import::remove_edit(&now.project, &ids).ok()?
+        }
         // Not known here: the worker finds the picks to confirm in the
         // model. After a crash the user is asked to confirm them again.
         Edit::ConfirmPicks { .. } => return None,

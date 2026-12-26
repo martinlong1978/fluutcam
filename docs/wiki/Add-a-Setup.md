@@ -51,6 +51,7 @@ FluutCAM assumes your part lies along the X axis through the model origin. If it
 4. Choose what you touch off on for Z: **Top of the sheet** or **Table**.
 5. If a tool has to cut a little into a spoilboard under the sheet, type how far in **Allowed into the table**. It is 0 at first, so nothing may go below the sheet.
 6. Add the clamps with **Add fixture** ([Fixtures](#fixtures)).
+7. Bring in the drawing with **Place artwork** ([Place artwork on a Sheet](Place-Artwork)).
 
 ![A Sheet in the window](images/sheet.png)
 

@@ -122,6 +122,12 @@ pub struct PickMode {
     /// Why the last click was refused (an A = 0 along the rotary axis, for
     /// example); the pick stays open.
     pub refused: Option<String>,
+    /// The artwork that the pick is inside of: a click takes one curve of it,
+    /// and not the whole artwork (D19 §5.1).
+    pub inside: Option<String>,
+    /// The single curves of an artwork that the last click replaced by all of
+    /// it: a double click brings them back.
+    replaced: Option<(String, Vec<Sel>)>,
 }
 
 impl PickMode {
@@ -135,6 +141,8 @@ impl PickMode {
             setup: None,
             done: false,
             refused: None,
+            inside: None,
+            replaced: None,
         }
     }
 
@@ -149,6 +157,8 @@ impl PickMode {
             setup: Some((setup.to_owned(), role)),
             done: false,
             refused: None,
+            inside: None,
+            replaced: None,
         }
     }
 
@@ -219,6 +229,10 @@ impl PickMode {
                 .iter()
                 .position(|f| f == id)
                 .is_some_and(|i| self.filter.takes_face(scene.face_kinds[i])),
+            Sel::Artwork(id) if !id.contains('/') => {
+                let of = format!("{id}/");
+                self.filter.wants_edges() && scene.edge_ids.iter().any(|e| e.starts_with(&of))
+            }
             Sel::Edge(id) | Sel::Artwork(id) => {
                 self.filter.wants_edges() && scene.edge_ids.contains(id)
             }
@@ -229,6 +243,72 @@ impl PickMode {
     /// Whether a click on the model chooses whole bodies.
     pub fn picks_bodies(&self) -> bool {
         self.filter == PickFilter::Bodies
+    }
+
+    /// What a click takes when `under` is under the pointer: all of an
+    /// artwork, or one curve of the artwork that the pick is inside of.
+    pub fn taken(&self, under: &Sel) -> Sel {
+        match under.in_artwork() {
+            Some((a, Some(_))) if self.inside.as_deref() != Some(a) => Sel::artwork(a, None),
+            _ => under.clone(),
+        }
+    }
+
+    /// A click in a view on `under`, as the scene names it; `double` for the
+    /// second click of a double click. On artwork the levels are those of the
+    /// selection ([`crate::vm::artwork::select`]): a click takes all of it, a
+    /// double click goes inside and takes one curve.
+    pub fn click(&mut self, s: &Snapshot, under: &Sel, double: bool) -> Option<Edit> {
+        let artwork = match under.in_artwork() {
+            Some((a, Some(_))) if self.setup.is_none() => a.to_owned(),
+            _ => return self.hit(s, under),
+        };
+        if !self.accepts(s, under) {
+            return None;
+        }
+        if self.inside.as_ref() == Some(&artwork) {
+            // The first click of a double click took the curve already.
+            return (!double).then(|| self.hit(s, under)).flatten();
+        }
+        let whole = Sel::artwork(&artwork, None);
+        if double {
+            let had = self.replaced.take().filter(|(a, _)| *a == artwork);
+            let mut add = had.map_or_else(Vec::new, |(_, curves)| curves);
+            if !add.contains(under) {
+                add.push(under.clone());
+            }
+            self.inside = Some(artwork);
+            self.offer = self.rest_of_loop(s, under, &add);
+            return Some(change::select(&self.toolpath, &self.path, add, vec![whole]));
+        }
+        self.inside = None;
+        self.offer.clear();
+        let mut items = selected(s, &self.toolpath, &self.path);
+        let had = items.contains(&whole);
+        items.retain(|x| matches!(x.in_artwork(), Some((a, Some(_))) if a == artwork));
+        self.replaced = Some((artwork, items.clone()));
+        let (add, remove) = if had {
+            (Vec::new(), vec![whole])
+        } else {
+            (vec![whole], items)
+        };
+        Some(change::select(&self.toolpath, &self.path, add, remove))
+    }
+
+    /// One level up: whether the pick was inside an artwork, which it leaves.
+    pub fn up(&mut self) -> bool {
+        self.offer.clear();
+        self.replaced = None;
+        self.inside.take().is_some()
+    }
+
+    /// The closed loop through `sel`, without what `items` has of it.
+    fn rest_of_loop(&self, s: &Snapshot, sel: &Sel, items: &[Sel]) -> Vec<Sel> {
+        let (Sel::Edge(id) | Sel::Artwork(id), Some(scene)) = (sel, self.scene(s)) else {
+            return Vec::new();
+        };
+        let all = loop_of(scene, id).into_iter();
+        all.filter(|e| !items.contains(e)).collect()
     }
 
     /// A click on `sel`: the edit that toggles it, if the field takes it.
@@ -248,15 +328,19 @@ impl PickMode {
         if added {
             items.push(sel.clone());
         }
-        self.offer = match (sel, added, self.scene(s)) {
-            (Sel::Edge(id) | Sel::Artwork(id), true, Some(scene)) => loop_of(scene, id)
-                .into_iter()
-                .filter(|e| !items.contains(e))
-                .collect(),
-            _ => Vec::new(),
+        self.offer = if added {
+            self.rest_of_loop(s, sel, &items)
+        } else {
+            Vec::new()
         };
         let (add, remove) = if added {
-            (vec![sel.clone()], Vec::new())
+            // One curve and all of its artwork together say nothing more.
+            let whole = match sel.in_artwork() {
+                Some((a, Some(_))) => Some(Sel::artwork(a, None)),
+                _ => None,
+            };
+            let whole = whole.filter(|w| items.contains(w));
+            (vec![sel.clone()], whole.into_iter().collect())
         } else {
             (Vec::new(), vec![sel.clone()])
         };
@@ -351,11 +435,15 @@ pub fn clear_edit(toolpath: &str, path: &str) -> Edit {
     value_edit(toolpath, path, None)
 }
 
-/// The field of a new toolpath of `kind` that takes the picked face or
-/// edge, and what goes into it (#72), by what the type machines: floors,
+/// The field of a new toolpath of `kind` that takes the picked face, edge or
+/// artwork, and what goes into it (#72), by what the type machines: floors,
 /// walls, holes, curves, or any face. `None` when the pick would be no use
 /// to the type.
-pub fn seed(s: &Snapshot, kind: ToolpathTypeId, sel: &Selection) -> Option<(&'static str, Sel)> {
+pub fn seed(
+    s: &Snapshot,
+    kind: ToolpathTypeId,
+    sel: &Selection,
+) -> Option<(&'static str, Vec<Sel>)> {
     const FACES: &str = "geometry.drive_faces";
     const CURVES: &str = "geometry.drive_curves";
     use ToolpathTypeId as T;
@@ -364,8 +452,9 @@ pub fn seed(s: &Snapshot, kind: ToolpathTypeId, sel: &Selection) -> Option<(&'st
         Selection::Edge { setup, edge } => {
             let scene = s.scenes.get(setup)?;
             let known = scene.edge_ids.contains(edge);
-            (known && has(CURVES)).then(|| (CURVES, edge_sel(edge)))
+            (known && has(CURVES)).then(|| (CURVES, vec![edge_sel(edge)]))
         }
+        Selection::Artwork(a) if a.sheet.is_some() => has(CURVES).then(|| (CURVES, a.picks())),
         Selection::Face { setup, face } => {
             let scene = s.scenes.get(setup)?;
             let i = scene.faces.iter().position(|f| f == face)?;
@@ -385,7 +474,7 @@ pub fn seed(s: &Snapshot, kind: ToolpathTypeId, sel: &Selection) -> Option<(&'st
                 T::Trace | T::Engrave => floor.then_some(CURVES),
                 _ => Some(FACES),
             }?;
-            has(path).then(|| (path, Sel::Face(face.clone())))
+            has(path).then(|| (path, vec![Sel::Face(face.clone())]))
         }
         _ => None,
     }
@@ -397,7 +486,7 @@ pub struct Highlight {
     pub faces: Vec<u32>,
     pub edges: Vec<u32>,
     pub hover_face: Option<u32>,
-    pub hover_edge: Option<u32>,
+    pub hover_edges: Vec<u32>,
 }
 
 fn indices(scene: &SetupScene, sel: &Sel, h: &mut Highlight) {
@@ -455,12 +544,16 @@ pub fn highlight(
             indices(scene, x, &mut hover);
         }
         h.hover_face = hover.faces.first().copied();
-        h.hover_edge = hover.edges.first().copied();
+        h.hover_edges = hover.edges;
     } else if let Selection::Body(id) = sel {
         // A body selected in the Browser lights up (#61).
         indices(scene, &Sel::Body(id.clone()), &mut h);
     } else if let Selection::Edge { edge, .. } = sel {
         indices(scene, &edge_sel(edge), &mut h);
+    } else if let Selection::Artwork(a) = sel {
+        for x in a.picks() {
+            indices(scene, &x, &mut h);
+        }
     } else if let Selection::Toolpath(id) = sel
         && let Some((_, t)) = s.project.toolpath(id)
     {

@@ -4,6 +4,7 @@
 //! [`Snapshot`](crate::session::Snapshot), the running job and the UI state.
 //! They know nothing of `egui`, so they are tested without a window.
 
+pub mod artwork;
 pub mod bodies;
 pub mod crash;
 pub mod entry;
@@ -53,6 +54,8 @@ pub enum Selection {
         setup: String,
         edge: String,
     },
+    /// Artwork, on a Sheet or on none (D19 §5.1). It holds artwork only.
+    Artwork(artwork::select::ArtworkSel),
     /// The model as a whole, from the Browser.
     Model,
     /// A tool library the project refers to, by its place in the list.

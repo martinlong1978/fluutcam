@@ -417,7 +417,7 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
 
 - **Preconditions:** A new project in millimetres with a Sheet of 600 × 400 × 12 mm. A DXF drawing that is smaller than the sheet and is far from the origin of its file.
 - **Steps:**
-  1. Import the drawing.
+  1. Import the drawing. In the window with its size, click **Place**.
   2. Click **Undo**, then **Redo**.
   3. Change the width of the Sheet to 800.
 - **Expected:** Step 1: the drawing lies in the middle of the sheet. Step 2: one Undo takes the drawing away whole, and Redo brings it back. Step 3: the drawing is in the middle of the wider sheet.
@@ -427,8 +427,8 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
 
 - **Preconditions:** An SVG drawing with a rectangle, and a circle in it that is hidden (in the drawing program: hide the object, or give it no fill and no line). A new project with a Sheet.
 - **Steps:**
-  1. Import the drawing and look at the Messages tab.
-  2. Add a **Trace** with a bottom 1 mm below `stock_top`. In the project file, let it pick the artwork: `drive_curves = [{ artwork = "a1" }]`. Open the project and calculate.
+  1. Import the drawing, click **Place**, and look at the Messages tab.
+  2. With the artwork selected, add a **Trace** with a bottom 1 mm below `stock_top`, and calculate.
 - **Expected:** Step 1: `art.hidden.imported` says that the drawing hides one curve or more. Step 2: the tool goes round the rectangle and not round the circle.
 - [ ] Pass
 
@@ -448,4 +448,54 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   1. In CAD, add a circle that is inside the drawing and comes first in the file. Save over the file in the project folder. Click **Re-import**, then **Calculate all**.
   2. In CAD, delete the curve that the contour picks. Save, click **Re-import** and **Calculate all**.
 - **Expected:** Step 1: the drawing has the new circle, and nothing else of it moved. The contour follows the same curve as before. Step 2: the report names the lost pick, and the contour has the error `model.pick.unproven`. It is not calculated on another curve.
+- [ ] Pass
+
+### UAT-IMP-47 The size of a drawing before it is placed
+
+- **Preconditions:** A new project in millimetres with a Sheet of 600 × 400 × 12 mm. A DXF drawing of 100 × 50 units.
+- **Steps:**
+  1. Open the **Draw** stage, click **Place artwork** and choose the drawing.
+  2. Choose **cm**, then **in**, then **mm**, and look at the picture and at the size each time.
+  3. Click **Place**.
+  4. Click **Undo**.
+- **Expected:** Step 1: a system file dialog opens, and then a window with the drawing on the sheet, to scale, the size of the sheet and the size of the artwork. Step 2: the size is 1000 × 500 mm, 2540 × 1270 mm and 100 × 50 mm. For the first two the window says that the drawing is larger than the sheet. Step 3: the artwork lies in the middle of the sheet, 100 × 50 mm, and is selected. Step 4: one Undo takes it away whole.
+- [ ] Pass
+
+### UAT-IMP-48 Cancel leaves the project as it is
+
+- **Preconditions:** The project of UAT-IMP-47, saved, with no `*` in the title bar.
+- **Steps:**
+  1. Click **Place artwork** and close the file dialog without a file.
+  2. Click **Place artwork**, choose the drawing and click **Cancel**.
+  3. Do step 2 again, and press **Esc** in place of **Cancel**.
+  4. Look at the title bar, at **History** and at the folder of the project.
+- **Expected:** No artwork is added, the title bar has no `*`, **History** has no new step, and the folder has no new file.
+- [ ] Pass
+
+### UAT-IMP-49 The unit that a file names
+
+- **Preconditions:** The project of UAT-IMP-47. A DXF drawing that a CAD program saved in inches, and an SVG drawing with a width and a height in mm.
+- **Steps:**
+  1. Click **Place artwork** and choose the DXF file.
+  2. Cancel. Click **Place artwork** and choose the SVG file.
+- **Expected:** Step 1: **in** is chosen and says "named in the file". The other units can be chosen. Step 2: there is no list of units. The window says that the file gives its own size, and the size is right.
+- [ ] Pass
+
+### UAT-IMP-50 Import model with a drawing
+
+- **Preconditions:** A project with a 3-axis Setup and no Sheet, and a project with two Sheets of different sizes. A DXF drawing.
+- **Steps:**
+  1. In the first project, click **Import model** and choose the drawing.
+  2. In the second project, select the second Sheet. Click **Import model** and choose the drawing.
+  3. Choose the other Sheet in the window, then go back to the second one. Press **Enter**.
+- **Expected:** Step 1: the drawing comes in as a flat model with no window for its size. Step 2: the window for the size opens, with the second Sheet. Step 3: the size of the sheet and the picture follow the choice. The artwork is on the second Sheet only.
+- [ ] Pass
+
+### UAT-IMP-51 A drawing that cannot be placed
+
+- **Preconditions:** The project of UAT-IMP-47. A text file with the name `broken.dxf`.
+- **Steps:**
+  1. Click **Place artwork** and choose `broken.dxf`.
+  2. Start **Calculate all** in a large project with a Sheet. While it runs, hover **Place artwork**.
+- **Expected:** Step 1: the status bar turns red and says why the file cannot be read. The project does not change. Step 2: the button is greyed out, and its tooltip says that a job runs.
 - [ ] Pass

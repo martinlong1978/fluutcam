@@ -15,12 +15,13 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Getting started**: opens or closes the [Getting started card](Getting-Started), a checklist for a first job. It shows at the first start.
 - **About FluutCAM**: the version and licence.
 
-**Ribbon.** The tabs under the title bar choose a stage of the work, from left to right: Model, Setup, Toolpaths, Simulate, Post and Library. Each stage shows groups of commands. Hover a button to see its name and its shortcut. A button that does not apply now is greyed out; for example Save is greyed out until a project is open.
+**Ribbon.** The tabs under the title bar choose a stage of the work, from left to right: Model, Setup, Draw, Toolpaths, Simulate, Post and Library. Each stage shows groups of commands. Hover a button to see its name and its shortcut. A button that does not apply now is greyed out; for example Save is greyed out until a project is open.
 
 ![The Model stage of the ribbon with no project open](images/ribbon-model.png)
 
-- **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model**, **Re-import**, **Update linked model** and **Confirm picks** (after a [changed model file](Import-a-Model#when-a-model-file-has-changed)). Open, Save as and Import open your system's file dialog. The **Body visibility** group has **Hide body** (or **Show body**), **Isolate** and **Show all**; the **Inspect** group has **Measure** and **Section view**. See [Inspect the model](Inspect-the-Model).
+- **Model**: **New project**, **Open**, **Save**, **Save as**, **Import model**, **Place artwork**, **Re-import**, **Update linked model** and **Confirm picks** (after a [changed model file](Import-a-Model#when-a-model-file-has-changed)). Open, Save as and Import open your system's file dialog. The **Body visibility** group has **Hide body** (or **Show body**), **Isolate** and **Show all**; the **Inspect** group has **Measure** and **Section view**. See [Inspect the model](Inspect-the-Model).
 - **Setup**: **New 3-axis Setup**, **New Sheet**, **New Rotary Setup**, **New Indexed Setup** and **New Setup based on selected**, whose menu offers the kinds the selected Setup allows. The **Based on** group has **Base on…**, a menu of the earlier Setups the selected Setup can be based on, and **Detach from parent**. Then **Stock** and **Work zero**: they select the Setup and mark the matching row of the inspector, where you edit it. **Add fixture** adds a clamp or a vise, and to a rotary or indexed Setup also a chuck or a tailstock. The **Selected** group (**Rename**, **Duplicate**, **Disable** or **Enable**, **Move up**, **Move down**, **Delete**) acts on the selected Setup or toolpath; it is also on the Toolpaths stage. See [Add a Setup](Add-a-Setup).
+- **Draw**: for the artwork on a [Sheet](Setups-Stock-and-Zero#a-sheet). **Place artwork** brings in a drawing. **Centre on sheet**, **Turn 90°** and **Mirror** change the place of the selected artwork, and **Select all artwork** selects it. See [Place artwork on a Sheet](Place-Artwork).
 - **Templates** (on the Setup and Toolpaths stages): **New from template** opens the list of templates, and **Save as template** saves the selected Setup or toolpath as one. See [Templates](Templates).
 - **Toolpaths**: galleries of toolpath types (2D, Holes, 3D, Rotary, Utility) that suit the selected Setup's kind, then **Calculate selected** and **Calculate all**. For a rotary Setup the **Show** group has **Machine axes**, which draws its toolpaths as the machine moves instead of wrapped round the part ([Calculate and simulate](Calculate-and-Simulate#rotary-toolpaths)); the button looks pressed while it is on.
 - **Simulate**: **Simulate** and the playback buttons (play or pause, step back, step forward). The **Show** group has **Show stock**, which shows the simulated stock or the model's own faces ([Calculate and simulate](Calculate-and-Simulate#simulate)), **Timeline**, which opens the [timeline](#timeline) or folds it to one line, and for a rotary Setup **Machine axes**.
@@ -60,6 +61,8 @@ The Browser lists each Setup, with its kind (for example `three_axis`) beside it
 
 Hover over a toolpath to see its type, tool and status.
 
+**Artwork.** A Sheet has two lists: **Artwork** and **Toolpaths**. A row of artwork has an eye, a square in the colour of the drawing, its name, and the word "mirrored" when it is. Layers or groups of the file are under it. A line through the eye with "still cut" means that the artwork is hidden and a toolpath cuts it. Artwork that is on no Sheet is under **Model**. Hold **Shift** to select more than one. See [Place artwork on a Sheet](Place-Artwork).
+
 **Rename.** Select a row and press **F2**, or double-click the row, or choose **Rename** from its context menu. Type the new name and press Enter. Esc cancels. Leaving the box also saves the name. An empty name is refused.
 
 **Delete.** Select a row and press **Del**, or choose **Delete** from the context menu. Deleting a Setup deletes its toolpaths. If the model refuses, the status bar says why. Undo brings it back.
@@ -81,6 +84,7 @@ Hover over a toolpath to see its type, tool and status.
 | The Model | **Import model**, **Re-import**, **Update linked model**; **New Setup** (the four kinds); **Show all** |
 | A face or an edge picked in the viewport | **Add toolpath** (by gallery), **Calculate selected**, **Simulate**; **Stock**, **Work zero**, **Add fixture**; **New from template**; **Hide body**, **Isolate**, **Show all** |
 | A tool library | **Remove tool library**; **Add tool library…**, **Tools** |
+| Artwork | **Add toolpath** (by gallery), **Calculate selected** (the toolpaths of the Sheet that cut it), **Simulate**; **Centre on sheet**, **Turn 90°**, **Mirror**; **Hide** or **Show**, **Rename**, **Move up**, **Move down**; **Re-import**; **Delete** |
 | A body | **Hide body** (or **Show body**), **Isolate**, **Show all**; **Import model**, **Re-import**, **Update linked model** |
 
 See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath, a picked face or edge, a body, the model or a tool library has the main ones as buttons under its title, **Move up** and **Move down** among them for a Setup or toolpath, and **Detach from parent** for a Setup; a Setup's include **Edit machine…**, and its last rows show how its machine changes tools (**Tool change**); the Machines window sets that, the touch plate and **Park at program end**. **Confirm picks** is in the inspector only while there are picks to confirm. Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
@@ -96,6 +100,7 @@ The **Model** lists the bodies of the imported files. A project with no Setup sh
 | Mouse wheel | Zoom |
 | Click | Pick the face or the toolpath under the pointer, and select it. In pick mode, add or remove the face or curve under the pointer |
 | Double-click | Zoom to fit |
+| On a Sheet: click, double-click, **Shift** and click | Select an artwork, one curve of it, or more ([Select it](Place-Artwork#select-it)) |
 | Right-click | Pick the face or toolpath under the pointer and open its menu; on empty space, the menu of the viewport: **Add toolpath**, **Calculate all**, **Simulate**, **Post**, **Post processor**, **Stock**, **Work zero**, **Add fixture**, **Show all**, the two roll commands, **Show stock**, **Measure** and **Section view**. A face's menu also has **Hide body**, **Isolate** and **Show all** for its body |
 | View cube (top-right corner) | Turn the view to look from a face, an edge or a corner; Home view; roll the view (see below) |
 

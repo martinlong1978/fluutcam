@@ -21,7 +21,7 @@ FluutCAM avoids modal parameter dialogs and linear wizards.
 ┌───────────────────────────────────────────────────────────────────────────────────┐
 │ ● FluutCAM   Shaft.fluut            [ ⌘K  Search commands… ]       mm   ⚙   ▣    │ title bar
 ├───────────────────────────────────────────────────────────────────────────────────┤
-│  MODEL   SETUP   TOOLPATHS   SIMULATE   POST   LIBRARY                            │ ribbon tabs
+│  MODEL   SETUP   DRAW   TOOLPATHS   SIMULATE   POST   LIBRARY                     │ ribbon tabs
 │ ┌────────────┬──────────────────────────────┬───────────────┬──────────────────┐  │ = workflow
 │ │ ⬚ Import   │ ◧ 2D  ▾  ◩ 3D ▾  ◎ Rotary ▾  │ ⊙ Drill       │ ▶ Calculate all  │  │   stages
 │ │   STEP/STL │ (gallery of toolpath types)  │               │                  │  │ ribbon
@@ -63,6 +63,7 @@ adapts the panels for that stage, as DaVinci Resolve's pages do. The viewport st
 |---|---|---|
 | **Model** | Import (STEP, STL, DXF/SVG, bitmap); Re-import; Body visibility; Measure; Section view | Browser (Model) |
 | **Setup** | New Setup (3-axis / Rotary / Indexed / Sheet), also in the menus of the Model and of the background; New Setup based on selected (choice of kind); Base on; Detach from parent; Stock; Work zero; Machine | Inspector (Setup) |
+| **Draw** | For the artwork on a Sheet ([D19](../design/D19-2d-artwork.md) §5.3): Place artwork; Re-import; Centre on sheet; Turn 90°; Mirror; Select all artwork | Browser (Artwork), Inspector (Artwork) |
 | **Toolpaths** | Galleries per category: 2D, Holes, 3D, Rotary, Multi-axis, Utility (04 §4.13); Templates; Calculate selected / all | Browser, Inspector (Toolpath) |
 | **Simulate** | Play / step / speed; Stock display; Gouge and rest checks; Compare to model | Timeline, viewport |
 | **Post** | Post selected / all; Machine and post choice; Preview G-code; Save to file or folder; direct send to controllers after v1 (OQ-19) | G-code panel beside the viewport |

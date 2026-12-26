@@ -20,7 +20,7 @@ pub use artwork::{Artwork, ArtworkKind, Placed};
 pub use read::{LoadError, Loaded, read};
 pub use write::write;
 
-pub(crate) use artwork::{ARTWORK_KEYS, PLACED_KEYS, write_artwork, write_placed};
+pub(crate) use artwork::{ARTWORK_KEYS, PLACED_KEYS, placed_value, write_artwork, write_placed};
 pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids, wrong_in_sheet};
 pub(crate) use write::{
     setup as write_setup, setup_value, source as write_source, toolpath as write_toolpath,

@@ -486,7 +486,7 @@ fn an_imported_drawing_lies_on_the_sheet() {
     j.open(super::lock::copy_of("sheet", "drawing-on"));
     j.wait();
     let before = j.snapshot.clone().unwrap().project.clone();
-    j.import_model(dir.join("label.svg"));
+    j.place_artwork(dir.join("label.svg"), None, "s1");
     j.wait();
     let s = j.snapshot.clone().unwrap();
     let a = s.project.artwork.last().unwrap();

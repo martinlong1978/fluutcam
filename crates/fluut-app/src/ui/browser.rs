@@ -2,7 +2,7 @@
 
 //! The browser (S 08 §8.2): Setups and toolpaths with status icons.
 
-use super::{UiState, ribbon, status_colour, tool_libs};
+use super::{UiState, artwork, ribbon, status_colour, tool_libs};
 use crate::brand::{self, Palette, c};
 use crate::change;
 use crate::dialogs::Dialogs;
@@ -12,7 +12,7 @@ use crate::text::{tr, tr_args};
 use crate::vm::Selection;
 use crate::vm::ribbon::{Command, Target};
 use crate::vm::tool_libs::ToolLibRow;
-use crate::vm::tree::{BodyRow, RowStatus, TreeVm, name_of, rename_edit};
+use crate::vm::tree::{BodyRow, RowStatus, ToolpathRow, TreeVm, name_of, rename_edit};
 use eframe::egui::{self, Pos2, Sense, Shape, Stroke, Vec2};
 
 fn colour(st: RowStatus) -> egui::Color32 {
@@ -90,7 +90,7 @@ fn rename_field(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState) {
 /// The name of a Setup or toolpath row: click selects, double click
 /// renames, drag moves, right click selects it and opens its menu. The
 /// menu offers the ribbon's own commands for the row (#27).
-fn name_row(
+pub(super) fn name_row(
     ui: &mut egui::Ui,
     jobs: &mut Jobs,
     state: &mut UiState,
@@ -107,7 +107,8 @@ fn name_row(
         .selectable_label(selected, label)
         .interact(Sense::click_and_drag());
     reveal(state, &r, item);
-    if r.clicked() || r.secondary_clicked() {
+    // The menu of one of several selected rows is for all of them.
+    if r.clicked() || r.secondary_clicked() && !selected {
         state.selection = item.clone();
     }
     if r.double_clicked() {
@@ -127,7 +128,12 @@ fn name_row(
     {
         jobs.edit(e);
     }
-    r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, item));
+    let menu_of = if selected {
+        state.selection.clone()
+    } else {
+        item.clone()
+    };
+    r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, &menu_of));
     Some(r)
 }
 
@@ -157,7 +163,17 @@ fn body_row(
     let item = Selection::Body(b.id.clone());
     let shown = !state.display.hidden.contains(&b.id);
     ui.horizontal(|ui| {
-        if eye(ui, shown, &b.label, p) {
+        let look = Eye {
+            shown,
+            warn: false,
+            label: tr_args("browser-body-shown", &[("body", &b.label)]),
+            hover: tr(if shown {
+                "browser-body-hide"
+            } else {
+                "browser-body-show"
+            }),
+        };
+        if eye(ui, &look, p) {
             let vm = ribbon::vm_for(jobs, state, &item);
             ribbon::run(Command::ToggleBody, &vm, jobs, state, dialogs);
         }
@@ -175,18 +191,30 @@ fn body_row(
     });
 }
 
-/// The eye of a body row: open when the body is shown, struck through when
-/// it is hidden. Screen readers hear a check box. `true` when clicked.
-fn eye(ui: &mut egui::Ui, shown: bool, body: &str, p: &Palette) -> bool {
+/// What the eye of a row says.
+pub(super) struct Eye {
+    pub shown: bool,
+    /// It is hidden, and is cut all the same.
+    pub warn: bool,
+    /// For a screen reader.
+    pub label: String,
+    pub hover: String,
+}
+
+/// The eye of a row: open when its object is shown, struck through when it
+/// is hidden. Screen readers hear a check box. `true` when clicked.
+pub(super) fn eye(ui: &mut egui::Ui, e: &Eye, p: &Palette) -> bool {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
-    let label = tr_args("browser-body-shown", &[("body", body)]);
+    let shown = e.shown;
     r.widget_info(|| {
-        let mut info = egui::WidgetInfo::labeled(egui::WidgetType::Checkbox, true, &label);
+        let mut info = egui::WidgetInfo::labeled(egui::WidgetType::Checkbox, true, &e.label);
         info.selected = Some(shown);
         info
     });
     let colour = if r.hovered() {
         c(brand::CUTTER_ORANGE)
+    } else if e.warn {
+        c(brand::AMBER)
     } else if shown {
         c(p.text)
     } else {
@@ -212,11 +240,7 @@ fn eye(ui: &mut egui::Ui, shown: bool, body: &str, p: &Palette) -> bool {
         painter.line_segment([o + Vec2::new(-6.0, 6.0), o + Vec2::new(6.0, -6.0)], s);
     }
     let clicked = r.clicked();
-    r.on_hover_text(tr(if shown {
-        "browser-body-hide"
-    } else {
-        "browser-body-show"
-    }));
+    r.on_hover_text(&e.hover);
     clicked
 }
 
@@ -291,6 +315,44 @@ pub(super) fn paint_status(p: &egui::Painter, o: Pos2, st: RowStatus) {
     }
 }
 
+/// A list with a heading that folds it.
+fn list(
+    ui: &mut egui::Ui,
+    id: (&str, &str),
+    heading: &str,
+    open: bool,
+    rows: impl FnOnce(&mut egui::Ui),
+) {
+    let id = ui.make_persistent_id(id);
+    let state = egui::collapsing_header::CollapsingState::load_with_default_open;
+    let mut group = state(ui.ctx(), id, true);
+    if open {
+        group.set_open(true);
+    }
+    let head = group.show_header(ui, |ui| ui.label(tr(heading)));
+    head.body(rows);
+}
+
+fn toolpaths(
+    ui: &mut egui::Ui,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    dialogs: &mut Dialogs,
+    snap: &Snapshot,
+    rows: &[ToolpathRow],
+) {
+    for t in rows {
+        ui.horizontal(|ui| {
+            status_icon(ui, t.status, &t.status_text);
+            let item = Selection::Toolpath(t.id.clone());
+            let row = (&item, t.label.as_str(), t.selected);
+            if let Some(r) = name_row(ui, jobs, state, dialogs, snap, row) {
+                r.on_hover_text(&t.detail);
+            }
+        });
+    }
+}
+
 pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
     let vm = TreeVm::new(
         jobs.snapshot.as_deref(),
@@ -313,10 +375,16 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
                 id,
                 true,
             );
-            // A jump to one of its toolpaths opens a closed group.
-            if let Some((Reveal::Row(Selection::Toolpath(t)), _)) = &state.reveal
-                && s.toolpaths.iter().any(|x| x.id == *t)
-            {
+            // A jump to one of its toolpaths or to its artwork opens a closed
+            // group.
+            let to = match &state.reveal {
+                Some((Reveal::Row(Selection::Toolpath(t)), _)) => {
+                    s.toolpaths.iter().any(|x| x.id == *t)
+                }
+                Some((Reveal::Row(Selection::Artwork(a)), _)) => a.sheet.as_deref() == Some(&*s.id),
+                _ => false,
+            };
+            if to {
                 group.set_open(true);
             }
             group
@@ -336,16 +404,20 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
                     }
                 })
                 .body(|ui| {
-                    for t in &s.toolpaths {
-                        ui.horizontal(|ui| {
-                            status_icon(ui, t.status, &t.status_text);
-                            let item = Selection::Toolpath(t.id.clone());
-                            let row = (&item, t.label.as_str(), t.selected);
-                            if let Some(r) = name_row(ui, jobs, state, dialogs, &snap, row) {
-                                r.on_hover_text(&t.detail);
-                            }
-                        });
-                    }
+                    // A Sheet has two lists (D19 §5.2).
+                    let Some(on) = &s.artwork else {
+                        return toolpaths(ui, jobs, state, dialogs, &snap, &s.toolpaths);
+                    };
+                    list(ui, ("artwork_of", &s.id), "browser-artwork", to, |ui| {
+                        if on.is_empty() {
+                            let none = egui::RichText::new(tr("browser-artwork-none"));
+                            ui.label(none.color(c(p.weak_text)));
+                        }
+                        artwork::rows(ui, (jobs, state, dialogs), &snap, Some(&s.id), on, p);
+                    });
+                    list(ui, ("toolpaths_of", &s.id), "browser-toolpaths", to, |ui| {
+                        toolpaths(ui, jobs, state, dialogs, &snap, &s.toolpaths);
+                    });
                 });
         }
         let to_model = matches!(
@@ -374,6 +446,11 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             .body(|ui| {
                 for b in &vm.bodies {
                     body_row(ui, jobs, state, dialogs, b, p);
+                }
+                if !vm.loose.is_empty() {
+                    let none = egui::RichText::new(tr("browser-artwork-loose"));
+                    ui.label(none.color(c(p.weak_text)));
+                    artwork::rows(ui, (jobs, state, dialogs), &snap, None, &vm.loose, p);
                 }
                 super::linked::model_panel(ui, jobs, state, p);
             });

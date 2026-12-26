@@ -153,3 +153,13 @@ help-passes-text = The text for a comment or pass-through. `pass_through` text i
 # One or two plain sentences per toolpath type, shown at the top of its page.
 # Roughing removes the bulk of the material quickly and leaves some behind;
 # finishing cuts to the final size.
+
+# Artwork on a Sheet
+help-artwork-drawn = Width and height of the curves that the file shows, before the size below is applied.
+help-artwork-anchor = The place on the sheet that X and Y are measured from. The same place of the artwork lies there: at the back right corner, its back right corner.
+help-artwork-at = The distance from the anchor. X goes to the right, Y to the back. At 0 the artwork lies at the anchor.
+help-artwork-turn = Counter-clockwise, about the anchor of the artwork.
+help-artwork-size = The size before it is turned. A new size stays when the file is imported again: the artwork is made larger or smaller by a factor.
+help-artwork-keep = On: a new width changes the height by the same factor, and a new height the width.
+help-artwork-mirror = Left and right are exchanged, as you see it on the sheet. For a part that is cut from the back.
+help-artwork-room = Width and height of the place that it takes on the sheet, turned as it lies.

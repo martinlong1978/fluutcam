@@ -11,6 +11,7 @@
 - [Linked models](Linked-Models)
 - [Inspect the model](Inspect-the-Model)
 - [Add a Setup](Add-a-Setup)
+- [Place artwork on a Sheet](Place-Artwork)
 - [Add a toolpath](Add-a-Toolpath)
 - [Templates](Templates)
 - [Calculate and simulate](Calculate-and-Simulate)

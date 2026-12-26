@@ -3,20 +3,21 @@
 //! The inspector (S 08 §8.5): the selected item's fields, from
 //! [`InspectorVm`]. Changes apply at once as edits; there is no dialog.
 
-use super::{UiState, help};
+use super::{UiState, artwork, help};
 use crate::brand::{self, Palette, c};
 use crate::change;
 use crate::dialogs::Dialogs;
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
-use crate::text::{data, tr, tr_args};
+use crate::text::{tr, tr_args};
+use crate::vm::artwork::pick_text;
 use crate::vm::inspector::{
     BodyVm, DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, number_edit,
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
 use crate::vm::ribbon::{Command, RibbonVm, Target};
-use crate::vm::setup::{INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
+use crate::vm::setup::{GroupVm, INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
 
@@ -49,6 +50,8 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
         InspectorVm::Setup(s) => setup(ui, (jobs, state, dialogs), &s, &p),
         InspectorVm::Toolpath(t) => toolpath(ui, (jobs, state, dialogs), &t, &p),
         InspectorVm::Body(b) => body(ui, (jobs, state, dialogs), &b, &p),
+        InspectorVm::Artwork(a) => artwork::inspector(ui, (jobs, state, dialogs), &a, &p),
+        InspectorVm::Artworks(a) => artwork::several(ui, (jobs, state, dialogs), &a, &p),
         InspectorVm::Model(info) => model(ui, (jobs, state, dialogs), &info, &p),
         InspectorVm::ToolLibrary(row) => tool_library(ui, (jobs, state, dialogs), &row, &p),
     }
@@ -129,14 +132,14 @@ fn tool_library(
 /// The widths that line the Setup editor's rows up: the label column of
 /// every group, the combo boxes and the Pick button (#16, #17).
 #[derive(Copy, Clone, Debug)]
-struct Columns {
-    label: f32,
+pub(super) struct Columns {
+    pub(super) label: f32,
     combo: f32,
     pick: f32,
 }
 
 /// Grid spacing of the editor: between the columns, and between rows.
-const GRID_SPACING: [f32; 2] = [12.0, 4.0];
+pub(super) const GRID_SPACING: [f32; 2] = [12.0, 4.0];
 /// The widest a combo box gets; a narrow panel makes them narrower.
 const COMBO_MAX: f32 = 180.0;
 const COMBO_MIN: f32 = 100.0;
@@ -154,15 +157,14 @@ fn text_width(ui: &egui::Ui, text: impl Into<egui::WidgetText>) -> f32 {
 }
 
 impl Columns {
-    fn of(ui: &egui::Ui, s: &SetupVm) -> Columns {
+    pub(super) fn of(ui: &egui::Ui, groups: &[GroupVm], info: &[(String, String)]) -> Columns {
         let width = ui.available_width();
-        let label = s
-            .groups
+        let label = groups
             .iter()
             .flat_map(|g| &g.rows)
             .filter(|r| r.widget != RowWidget::Check)
             .map(|r| r.label.as_str())
-            .chain(s.info.iter().map(|(k, _)| k.as_str()))
+            .chain(info.iter().map(|(k, _)| k.as_str()))
             .map(|t| text_width(ui, t) + help::SIZE + ui.spacing().item_spacing.x)
             .fold(0.0, f32::max)
             .clamp(80.0, (width * 0.45).max(80.0));
@@ -176,7 +178,7 @@ impl Columns {
 
 /// A section heading of the inspector (#16): its text over a line across
 /// the panel. Screen readers hear it as a heading.
-fn section(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
+pub(super) fn section(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
     let galley = egui::WidgetText::from(egui::RichText::new(text).strong().size(14.5)).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
@@ -203,7 +205,10 @@ fn section(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
 
 /// The commands that change the selected object, as a row of buttons under
 /// its title: the ribbon's own, the same as on its context menu (#27).
-fn inspector_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
+pub(super) fn inspector_commands(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+) {
     let (jobs, state, dialogs) = run_with;
     let selection = state.selection.clone();
     let vm = super::ribbon::vm_for(jobs, state, &selection);
@@ -234,7 +239,7 @@ fn setup(
     }
     ui.separator();
     egui::ScrollArea::vertical().show(ui, |ui| {
-        let cols = Columns::of(ui, s);
+        let cols = Columns::of(ui, &s.groups, &s.info);
         for (i, g) in s.groups.iter().enumerate() {
             if i > 0 {
                 ui.add_space(10.0);
@@ -285,9 +290,64 @@ fn setup_row(
     p: &Palette,
     cols: Columns,
 ) {
+    let path = format!("setup/{id}/{}", r.key);
+    match row(ui, state, (&path, Some(id)), r, p, cols) {
+        Some(Reply::Reset(field)) => {
+            state.entries.remove(&path);
+            jobs.edit(Edit::Model(reset_edit(id, field)));
+        }
+        Some(Reply::Text(text)) => {
+            if let Some(snap) = jobs.snapshot.clone() {
+                let e = change::setup_entry(&snap, id, &r.key, &text);
+                commit(ui, jobs, state, &path, e.map(Some));
+            }
+        }
+        None => {}
+    }
+}
+
+/// What the user did in a row.
+pub(super) enum Reply {
+    /// A new value.
+    Text(String),
+    /// Back to what the parent of the Setup has in this field.
+    Reset(&'static str),
+}
+
+/// Sends the edit of a row, or keeps why there is none, for under the row.
+pub(super) fn commit(
+    ui: &egui::Ui,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    path: &str,
+    e: Result<Option<Edit>, String>,
+) {
+    match e {
+        Ok(e) => {
+            state.entry_error = None;
+            if let Some(e) = e {
+                jobs.edit(e);
+            }
+        }
+        Err(msg) => {
+            state.entry_error = Some((path.to_owned(), msg));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// A row of a grid of the inspector: its name and its control. `path` names
+/// it among all rows; a row of a Setup can have a Pick button.
+pub(super) fn row(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    (path, setup): (&str, Option<&str>),
+    r: &RowVm,
+    p: &Palette,
+    cols: Columns,
+) -> Option<Reply> {
     // A check box carries its own label.
     let check = matches!(r.widget, RowWidget::Check);
-    let path = format!("setup/{id}/{}", r.key);
     // The name and its (i); a check box has both beside the box.
     let label = ui
         .horizontal(|ui| {
@@ -302,11 +362,12 @@ fn setup_row(
                 })
                 .inner;
             if let Some(text) = r.help.as_deref().filter(|_| !check) {
-                help::mark(ui, &path, text);
+                help::mark(ui, path, text);
             }
             label
         })
         .inner;
+    let mut reply = None;
     ui.vertical(|ui| {
         let mut commit = None;
         ui.horizontal(|ui| {
@@ -314,12 +375,11 @@ fn setup_row(
                 RowWidget::ReadOnly => {
                     ui.label(&r.value);
                 }
-                RowWidget::Text => commit = entry(ui, state, &path, &r.value, None, label.id, ""),
+                RowWidget::Text => commit = entry(ui, state, path, &r.value, None, label.id, ""),
                 RowWidget::Number { unit } => {
                     let help = tr("inspector-entry-help");
                     let muted = r.origin.inherited.then_some(c(p.weak_text));
-                    commit =
-                        entry_with(ui, state, (&path, &r.value), *unit, label.id, &help, muted);
+                    commit = entry_with(ui, state, (path, &r.value), *unit, label.id, &help, muted);
                 }
                 RowWidget::Action => {
                     if ui.button(&r.value).clicked() {
@@ -332,11 +392,11 @@ fn setup_row(
                         commit = Some(on.to_string());
                     }
                     if let Some(text) = &r.help {
-                        help::mark(ui, &path, text);
+                        help::mark(ui, path, text);
                     }
                 }
                 RowWidget::Places(options) => {
-                    commit = places(ui, &path, options, &r.value, p);
+                    commit = places(ui, path, options, &r.value, p);
                 }
                 RowWidget::Buttons(options) => {
                     ui.vertical(|ui| {
@@ -370,7 +430,7 @@ fn setup_row(
                     let size = egui::vec2(cols.combo, ui.spacing().interact_size.y);
                     let layout = egui::Layout::left_to_right(egui::Align::Center);
                     ui.allocate_ui_with_layout(size, layout, |ui| {
-                        egui::ComboBox::from_id_salt(&path)
+                        egui::ComboBox::from_id_salt(path)
                             .selected_text(text(&r.value, shown))
                             .width(cols.combo)
                             .truncate()
@@ -390,7 +450,7 @@ fn setup_row(
                 }
             }
             // Pick on the same line, right of the control (#17).
-            if let Some(role) = r.pick {
+            if let Some((role, id)) = r.pick.zip(setup) {
                 setup_pick_button(ui, state, id, role, cols.pick);
             }
         });
@@ -407,26 +467,18 @@ fn setup_row(
                     let t = tr_args("setup-use-inherited", &[("setup", from)]);
                     let b = egui::Button::new(egui::RichText::new(t).small()).frame(false);
                     if ui.add(b).clicked() {
-                        state.entries.remove(&path);
-                        jobs.edit(Edit::Model(reset_edit(id, field)));
+                        reply = Some(Reply::Reset(field));
                     }
                 }
             });
         }
-        if let Some(text) = commit
-            && let Some(snap) = jobs.snapshot.clone()
-        {
-            match change::setup_entry(&snap, id, &r.key, &text) {
-                Ok(e) => {
-                    state.entry_error = None;
-                    jobs.edit(e);
-                }
-                Err(msg) => state.entry_error = Some((path.clone(), msg)),
-            }
+        if let Some(text) = commit {
+            reply = Some(Reply::Text(text));
         }
-        entry_message(ui, state, &path);
+        entry_message(ui, state, path);
     });
     ui.end_row();
+    reply
 }
 
 /// The size of the picture of a sheet, and of the target of a place on it.
@@ -837,7 +889,7 @@ fn selection(
         });
         for s in items.iter().take(MAX_ITEMS) {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(data(s.id())).small());
+                ui.label(egui::RichText::new(pick_text(&snap.project, s)).small());
                 let b = egui::Button::new(egui::RichText::new(tr("pick-remove")).small());
                 if ui.add(b.frame(false)).clicked() {
                     jobs.edit(remove_edit(tp, &f.path, s));

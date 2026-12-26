@@ -240,6 +240,12 @@ fn the_loop_on_offer_is_a_button() {
 
 /// A window with a real viewport, or `None` without a `wgpu` adapter.
 pub(crate) fn gpu_harness() -> Option<Harness<'static, State>> {
+    gpu_harness_with(0.25)
+}
+
+/// [`gpu_harness`] with `dt` seconds for a step: two clicks are a double
+/// click only when the steps are short.
+pub(crate) fn gpu_harness_with(dt: f32) -> Option<Harness<'static, State>> {
     crate::viewport::render::headless()?;
     // Primary backends only, as `render::headless` explains.
     let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
@@ -252,6 +258,7 @@ pub(crate) fn gpu_harness() -> Option<Harness<'static, State>> {
     Some(
         Harness::builder()
             .with_size(egui::vec2(1440.0, 900.0))
+            .with_step_dt(dt)
             .build_ui_state(
                 move |ui, app: &mut State| {
                     app.get_or_insert_with(|| {

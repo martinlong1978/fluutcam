@@ -4,7 +4,7 @@
 //! changes" question that a project-replacing answer can raise. The ribbon
 //! asks the dialog (`ui::ribbon`); the frame passes the path here.
 
-use super::UiState;
+use super::{UiState, place};
 use crate::dialogs::{DialogKind, Dialogs, Picked};
 use crate::jobs::{JobKind, Jobs, LockChoice, Outcome, Recovery};
 use crate::text::{tr, tr_args};
@@ -531,7 +531,12 @@ pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Pick
         (K::SaveAs, None) if jobs.is_busy() => state.pending = Some(Guard::save_as(p.path)),
         (K::SaveAs, None) => jobs.save_as(p.path),
         (K::Import, None) if super::linked::is_linked_file(&p.path) => jobs.read_link(p.path),
+        // A drawing for a Sheet: its unit and its size first.
+        (K::Import, None) if place::sheet_for(jobs, &state.selection, &p.path).is_some() => {
+            place::picked(jobs, state, p.path)
+        }
         (K::Import, None) => jobs.import_model(p.path),
+        (K::PlaceArtwork, None) => place::picked(jobs, state, p.path),
         _ => {}
     }
 }

@@ -8,9 +8,11 @@ use super::tool_libs::{self, ToolLibRow};
 use crate::jobs::{JobKind, Running};
 use crate::session::{Snapshot, ToolpathStatus};
 use crate::text::{data, tr, tr_args};
+use crate::vm::artwork::{self, ArtworkRow};
 use crate::vm::setup::sheet;
 use fluut_model::PValue;
-use fluut_model::edit::{Edit, apply};
+use fluut_model::edit::{ArtworkEdit, Edit, apply};
+use fluut_model::project::SetupKind;
 use std::path::Path;
 
 /// Status icon of a toolpath row (S 08 §8.6). Each has its own shape, so
@@ -78,6 +80,9 @@ pub struct SetupRow {
     pub detail: String,
     /// Where a Sheet has its Z zero, `Z0 top` (D19 decision 10).
     pub zero: Option<String>,
+    /// The artwork on a Sheet, in drawing order; `None` for a Setup of
+    /// another kind, which has none.
+    pub artwork: Option<Vec<ArtworkRow>>,
     pub selected: bool,
     pub toolpaths: Vec<ToolpathRow>,
 }
@@ -95,6 +100,8 @@ pub struct TreeVm {
     pub setups: Vec<SetupRow>,
     /// The bodies under "Model".
     pub bodies: Vec<BodyRow>,
+    /// The artwork that is on no Sheet, under "Model" too.
+    pub loose: Vec<ArtworkRow>,
     /// The tool libraries the project refers to (D06 §7.2.1).
     pub tool_libraries: Vec<ToolLibRow>,
     /// Shown instead of the tree when no project is open.
@@ -134,6 +141,8 @@ impl TreeVm {
                         .map_or_else(|_| st.kind.map_or("", |k| k.as_str()), |r| r.kind.as_str()),
                 ),
                 zero: rs.as_ref().ok().and_then(sheet::zero_mark),
+                artwork: (rs.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet))
+                    .then(|| artwork::rows_on(s, &st.id, sel)),
                 selected: *sel == Selection::Setup(st.id.clone()),
                 toolpaths: st
                     .toolpaths
@@ -174,6 +183,7 @@ impl TreeVm {
         TreeVm {
             setups,
             bodies,
+            loose: artwork::rows_nowhere(s, sel),
             tool_libraries: tool_libs::rows(&s.project, &dir, &s.warnings),
             empty: None,
         }
@@ -190,6 +200,11 @@ pub fn rename_edit(item: &Selection, name: &str) -> Option<Edit> {
     match item {
         Selection::Setup(id) => Some(Edit::set_setup_field(id, "name", Some(&text))),
         Selection::Toolpath(id) => Some(Edit::set_toolpath_field(id, "name", Some(&text))),
+        Selection::Artwork(a) => Some(Edit::Artwork(ArtworkEdit::Set {
+            artwork: a.whole_one()?.to_owned(),
+            key: "name".to_owned(),
+            value: Some(text),
+        })),
         _ => None,
     }
 }
@@ -199,11 +214,13 @@ pub fn name_of(s: &Snapshot, item: &Selection) -> Option<String> {
     match item {
         Selection::Setup(id) => s.project.setup(id).map(|x| x.name.clone()),
         Selection::Toolpath(id) => s.project.toolpath(id).map(|(_, t)| t.name.clone()),
+        Selection::Artwork(a) => s.project.artwork(a.whole_one()?).map(|a| a.name.clone()),
         _ => None,
     }
 }
 
-/// The edit that removes a row.
+/// The edit that removes a Setup or a toolpath. Artwork goes with its
+/// drawing: [`crate::jobs::Edit::RemoveArtwork`].
 pub fn delete_edit(item: &Selection) -> Option<Edit> {
     match item {
         Selection::Setup(id) => Some(Edit::RemoveSetup(id.clone())),
@@ -251,7 +268,26 @@ fn move_toolpath(s: &Snapshot, id: &str, setup: &str, to: usize) -> Option<Edit>
     )
 }
 
-/// Where a Setup or toolpath row stands in its list: its index and the
+fn move_artwork(s: &Snapshot, sheet: &str, id: &str, to: usize) -> Option<Edit> {
+    let from = place_on(s, sheet, id)?;
+    (from != to).then_some(())?;
+    allowed(
+        s,
+        Edit::Artwork(ArtworkEdit::MovePlace {
+            setup: sheet.to_owned(),
+            artwork: id.to_owned(),
+            to: to as u32,
+        }),
+    )
+}
+
+/// The place of artwork `id` in the drawing order of `sheet`.
+fn place_on(s: &Snapshot, sheet: &str, id: &str) -> Option<usize> {
+    let on = &s.project.setup(sheet)?.artwork;
+    on.iter().position(|x| x.artwork == id)
+}
+
+/// Where a Setup, toolpath or artwork row stands in its list: its index and the
 /// length of the list.
 pub fn position(s: &Snapshot, item: &Selection) -> Option<(usize, usize)> {
     match item {
@@ -263,6 +299,11 @@ pub fn position(s: &Snapshot, item: &Selection) -> Option<(usize, usize)> {
                 st.toolpaths.len(),
             ))
         }
+        Selection::Artwork(a) => {
+            let sheet = a.sheet.as_deref()?;
+            let i = place_on(s, sheet, a.whole_one()?)?;
+            Some((i, s.project.setup(sheet)?.artwork.len()))
+        }
         _ => None,
     }
 }
@@ -270,6 +311,10 @@ pub fn position(s: &Snapshot, item: &Selection) -> Option<(usize, usize)> {
 /// Whether the model takes the removal of a row: a Setup that another is
 /// based on stays.
 pub fn can_delete(s: &Snapshot, item: &Selection) -> bool {
+    if let Selection::Artwork(a) = item {
+        let mut all = a.artworks().into_iter();
+        return !a.is_inside() && all.all(|id| s.project.artwork(id).is_some());
+    }
     delete_edit(item).is_some_and(|e| apply(&s.project, &e).is_ok())
 }
 
@@ -292,13 +337,18 @@ pub fn step_edit(s: &Snapshot, item: &Selection, up: bool) -> Option<Edit> {
             let i = st.toolpaths.iter().position(|t| t.id == *id)?;
             move_toolpath(s, id, &st.id, shift(i, st.toolpaths.len())?)
         }
+        Selection::Artwork(a) => {
+            let (i, n) = position(s, item)?;
+            move_artwork(s, a.sheet.as_deref()?, a.whole_one()?, shift(i, n)?)
+        }
         _ => None,
     }
 }
 
 /// The edit for dropping row `item` on row `on`: a toolpath takes the place
 /// of the toolpath it lands on, or goes last in the Setup it lands on; a
-/// Setup takes the place of the Setup it lands on.
+/// Setup takes the place of the Setup it lands on, and an artwork that of the
+/// artwork of the same Sheet.
 pub fn drop_edit(s: &Snapshot, item: &Selection, on: &Selection) -> Option<Edit> {
     match (item, on) {
         (Selection::Setup(a), Selection::Setup(b)) => move_setup(s, a, s.project.setup_index(b)?),
@@ -311,6 +361,15 @@ pub fn drop_edit(s: &Snapshot, item: &Selection, on: &Selection) -> Option<Edit>
             let st = s.project.setup(b)?;
             let same = st.toolpaths.iter().any(|t| t.id == *a);
             move_toolpath(s, a, b, st.toolpaths.len() - usize::from(same))
+        }
+        (Selection::Artwork(a), Selection::Artwork(b)) if a.sheet == b.sheet => {
+            let sheet = a.sheet.as_deref()?;
+            move_artwork(
+                s,
+                sheet,
+                a.whole_one()?,
+                place_on(s, sheet, b.whole_one()?)?,
+            )
         }
         _ => None,
     }
