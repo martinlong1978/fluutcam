@@ -198,7 +198,12 @@ impl ToolpathType for Contour2d {
         let start_points: Vec<Point2> = c.start_points.iter().map(|&q| input.point_xy(q)).collect();
         let tab_on = c.tabs.mode != TabMode::Off;
         let tab_slope = libm::tan(c.tabs.ramp_angle_deg.to_radians());
-        let tab_tops: Vec<f64> = bottoms.iter().map(|&z| z + c.tabs.height).collect();
+        // The height of a tab is what is left of the stock: a cut that goes
+        // past the underside leaves nothing there.
+        let tab_tops: Vec<f64> = bottoms
+            .iter()
+            .map(|&z| underside.map_or(z, |u| z.max(u)) + c.tabs.height)
+            .collect();
         let mut tab_points = points_of_tabs(input, &c, &chains, d, &mut diags);
         // Offset paths per chain and finishing index (0 = final offset).
         // Steps: the offsets of each chain, its levels, the linking, then the check of the cuts.

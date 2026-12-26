@@ -861,17 +861,19 @@ impl V<'_, '_> {
             );
         }
         if t.mode != TabMode::Off {
-            if let Some(z) = self.cx.heights
-                && t.height > z.top - z.bottom
+            // A tab is measured from the underside of the stock where the
+            // cut goes past it.
+            let stock_cut = self.cx.heights.map(|z| {
+                let under = self.cx.stock_bottom;
+                z.top - under.map_or(z.bottom, |u| z.bottom.max(u))
+            });
+            if let Some(cut) = stock_cut
+                && t.height > cut
             {
                 self.e(
                     "param.contour_2d.tabs.height",
                     "passes.tabs.height",
-                    format!(
-                        "tab height {} is more than the cut depth {}",
-                        t.height,
-                        z.top - z.bottom
-                    ),
+                    format!("tab height {} is more than the cut depth {cut}", t.height),
                 );
             }
             self.range(

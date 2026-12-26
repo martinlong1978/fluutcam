@@ -255,7 +255,7 @@ fn case(seed: u64) -> Case {
     };
     let finishing = usize::from(held && !cut_off && g.chance(0.25));
     let by_area = g.chance(0.5);
-    let through = if g.chance(0.5) { 0.3 } else { 0.0 };
+    let through = [0.0, 0.3, 1.0][g.n(3)];
     let mut passes = format!("side = \"auto\"\nstep_down = {}\n", [3.0, 4.0, 9.5][g.n(3)]);
     if tabs {
         let mode = if g.chance(0.5) {
@@ -541,6 +541,22 @@ fn faults(c: &Case, r: &Generated) -> Vec<String> {
             .or_default()
             .push([a.p[0], a.p[1]]);
     }
+    // The lowest the tool comes by each square.
+    let mut near: BTreeMap<(i64, i64), Vec<[f64; 3]>> = BTreeMap::new();
+    for a in &pts {
+        near.entry(key(a.p[0], a.p[1])).or_default().push(a.p);
+    }
+    let lowest = |q: &[f64; 2]| {
+        let (i, j) = key(q[0], q[1]);
+        (i - 1..=i + 1)
+            .flat_map(|i| (j - 1..=j + 1).map(move |j| (i, j)))
+            .filter_map(|c| near.get(&c))
+            .flatten()
+            // Only what touches the wall: no more than the radius away.
+            .filter(|a| libm::hypot(a[0] - q[0], a[1] - q[1]) <= radius + TOL)
+            .map(|a| a[2])
+            .fold(f64::INFINITY, f64::min)
+    };
     let reached = |q: &[f64; 2]| {
         let (i, j) = key(q[0], q[1]);
         (i - 1..=i + 1).any(|i| {
@@ -593,6 +609,22 @@ fn faults(c: &Case, r: &Generated) -> Vec<String> {
                 out.push(format!("(c) curve {i} has no tab left"));
             }
             for (s, len) in runs {
+                // What is left in the tab: its height, above the underside.
+                // In a hole, a run that ends in a corner that is left out
+                // above may show only the slope of its tab.
+                let cut_short = hole
+                    && [(s + n - 1) % n, (s + len) % n].iter().any(|&e| {
+                        corners.iter().any(|v| {
+                            libm::hypot(line[e][0] - v[0], line[e][1] - v[1]) <= radius + 0.05
+                        })
+                    });
+                let left = (0..len)
+                    .map(|d| lowest(&line[(s + d) % n]))
+                    .fold(f64::NEG_INFINITY, f64::max)
+                    + T;
+                if !cut_short && (left - TAB_H).abs() > 1e-6 {
+                    out.push(format!("(tabs) curve {i}: a tab of {left} mm"));
+                }
                 // The tab, and the slopes up to it.
                 let long = len as f64 * ds;
                 // The tool stands off the wall, so at the wall the tab is
@@ -820,10 +852,25 @@ fn a_profile_ramp_goes_over_the_tabs() {
 }
 
 #[test]
-fn a_tab_no_higher_than_the_cut_into_the_table_holds_nothing() {
-    let passes = "side = \"auto\"\ntabs = { mode = \"count\", height = 0.3 }\n";
-    for (through, loose) in [(0.0, false), (0.3, true)] {
-        let r = run(vec![PART.curves()], &[0], "f6", through, passes, "");
-        assert_eq!(said(&r, "cam.contour_2d.part_loose"), loose, "{through}");
+fn a_tab_is_as_high_as_typed_above_the_underside() {
+    let passes = "side = \"auto\"\ntabs = { mode = \"count\", height = 1 }\n";
+    // Past the underside, to it, and short of it (the cut stops above).
+    for through in [0.2, 1.0, 0.0, -1.0] {
+        let r = run(vec![PART.curves()], &[0], "f6", through, passes, "").unwrap();
+        let bottom = -T - through;
+        let top = bottom.max(-T) + 1.0;
+        let flat: Vec<f64> = r
+            .result
+            .segments()
+            .filter(|s| s.motion().is_some_and(|i| i.motion == Motion::Cut))
+            .filter_map(|s| Some((s.start()?.xyz.z(), s.end()?.xyz.z())))
+            .filter(|(a, b)| (a - b).abs() < 1e-9 && *a > bottom + 1e-6 && *a <= top + 1e-6)
+            .map(|(a, _)| a)
+            .collect();
+        assert!(
+            !flat.is_empty() && flat.iter().all(|z| (z - top).abs() < 1e-6),
+            "{through}: tabs at {flat:?}, not {top}"
+        );
+        assert!(!codes(&r).iter().any(|k| k == "cam.contour_2d.part_loose"));
     }
 }

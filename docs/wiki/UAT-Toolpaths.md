@@ -1223,9 +1223,10 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 
 - **Preconditions:** The toolpath of UAT-TP-158.
 - **Steps:**
-  1. Set tabs **Mode** to `count`, **Count** 4, **Width** 6, **Height** 2. Calculate and simulate.
+  1. Set tabs **Mode** to `count`, **Count** 4, **Width** 6, **Height** 2. Calculate and simulate, and look at the Z of the path over a tab.
   2. Set **Count** to 20 and calculate.
-- **Expected:** Step 1: each curve has tabs, none at or over a corner of a rectangle seen from outside; the warning `part_loose` is gone. Step 2: the warning `cam.contour_2d.tabs.dropped` says how many fit, and the tabs do not run into each other.
+  3. Set **Count** back to 4. Set the **Bottom** offset to `-0.5` (into the table) and then to `1` (short of the underside), and calculate each time.
+- **Expected:** Step 1: each curve has tabs, none at or over a corner of a rectangle seen from outside; the warning `part_loose` is gone. Step 2: the warning `cam.contour_2d.tabs.dropped` says how many fit, and the tabs do not run into each other. Step 1 and step 3: the path over a tab is 2 mm above the underside of the sheet with the bottom at the underside or in the table, so the tab is 2 mm thick. With the bottom 1 mm short of the underside it is 2 mm above the bottom of the cut.
 - [ ] Pass
 
 ### UAT-TP-162 Placed tabs stay where they are put

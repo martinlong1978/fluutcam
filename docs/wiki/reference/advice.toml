@@ -721,7 +721,7 @@ text = "You clicked Cancel while the toolpath was calculated. It has no path; ca
 
 [[advice]]
 match = "cam.contour_2d.part_loose"
-text = "A part that nothing holds can move into the tool or fly off. Set tabs, or a **Skin left at the bottom**, or hold the parts in another way, for example with tape or a vacuum table. The height of a tab is from the bottom of the cut: where the cut goes into the table, the tab must be higher than that depth."
+text = "A part that nothing holds can move into the tool or fly off. Set tabs, or a **Skin left at the bottom**, or hold the parts in another way, for example with tape or a vacuum table."
 
 [[advice]]
 match = "cam.contour_2d.part_cut"

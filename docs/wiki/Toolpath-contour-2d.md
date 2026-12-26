@@ -76,7 +76,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Distance | `passes.tabs.distance` | mm | 100 | Distance between tabs along the curve. Allowed: > `tabs.width`. Depends on: `tabs.mode` = `distance`. |
 | Points | `passes.tabs.points` | list of points in mm | not set | Positions of the tabs, as `x y z` in the model, separated by `;`. Each tab goes to the curve nearest to it and stays there when a size changes. Allowed: ≥ 1 point. Depends on: `tabs.mode` = `points`. |
 | Width | `passes.tabs.width` | mm | calculated from tool.diameter | Width of each tab. Left empty, the tool diameter. Allowed: > 0. Depends on: `tabs.mode` ≠ `off`. |
-| Height | `passes.tabs.height` | mm | 1 | Height of each tab above the bottom of the cut. Allowed: (0, top − bottom]. Depends on: heights. |
+| Height | `passes.tabs.height` | mm | 1 | How thick the material left in each tab is. It is measured from the bottom of the cut, or from the underside of the stock where the cut goes past it. Allowed: (0, top − bottom]. Depends on: heights. |
 | Ramp angle | `passes.tabs.ramp_angle_deg` | degrees | 45 | The angle the path rises over a tab at. Allowed: (0, 90]. Depends on: `tabs.mode` ≠ `off`. |
 
 ## Linking
