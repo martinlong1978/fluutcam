@@ -333,7 +333,8 @@ In the window:
 - **A click and toolpaths.** On a Sheet the lines of the artwork can be picked. Of a toolpath and an artwork the nearer one is taken, and the toolpath where they lie on each other. On the Draw stage only artwork is taken.
 - **Double click** beside the artwork still shows everything. On artwork the view stays.
 - **Edits are made late.** A command sends what the user did, and the worker makes the edit from the project as it is then (#131). So **Turn 90°** twice during a calculation turns twice.
-- **Mirror** changes left and right as they are seen on the sheet. The file mirrors before it turns, so the turn changes its sign too. The three commands of a place work about the anchor of each artwork.
+- **Mirror** changes left and right as they are seen on the sheet. The file mirrors before it turns, so the turn changes its sign too. **Turn 90°** and **Mirror** work about the anchor of each artwork by itself; to turn several as a group comes with #138.
+- **Centre on sheet** gives a single artwork the anchor `centre` and `at = [0, 0]`. Several move together: the box round all of them goes to the middle, and each keeps its anchor. Hidden artwork that is selected counts. Artwork without a curve, or whose file is not loaded, stays where it is.
 - **Place artwork** reads the file as a job that changes nothing. A window has the units with the size of each, and a picture to scale. **Import model** goes the same way when the project has a Sheet. The size is worked out from one reading of the file.
 - **Delete** of several artworks is one undo step, and names the toolpaths first. They stay, with the error `art.unknown` at once.
 - **Commands inside an artwork** (curves selected) that act on the whole are grey, and say to press Esc.

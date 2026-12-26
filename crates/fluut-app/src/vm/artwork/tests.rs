@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use super::edit::{Act, act, entry};
+use super::edit::{Act, act, act_edit, entry};
 use super::place::{Fit, Placing, picture};
 use super::select::{Click, added, clicked, menu_on};
 use super::*;
@@ -386,7 +386,7 @@ fn centre_turn_and_hide_act_on_all_in_one_step() {
     typed(&mut j, "at.0", "20", true);
     typed(&mut j, "anchor", "left", true);
     let was = now(&j).project.setups.clone();
-    let e = act(&now(&j), "s1", &["a1", "a2"], Act::Centre);
+    let e = act(&now(&j), "s1", &["a1"], Act::Centre);
     let s = send(&mut j, e);
     let p = place_of(&s, "a1");
     assert_eq!((p.anchor, p.at.map(|n| n.v)), (SheetAt::Centre, [0.0; 2]));
@@ -407,6 +407,96 @@ fn centre_turn_and_hide_act_on_all_in_one_step() {
     let e = act(&now(&j), "s1", &["a1", "a2", "a3"], Act::Hide(true));
     let s = send(&mut j, e);
     assert!(s.scenes["s1"].edge_ids.is_empty());
+}
+
+/// The box of `id` as it lies on `s1`.
+fn box_of(s: &Snapshot, id: &str) -> [f64; 4] {
+    let l = s.lying["s1"].iter().find(|l| l.artwork == id).unwrap();
+    l.bounds.unwrap()
+}
+
+/// `a1` and `a2` with other anchors, off the middle, and `a1` turned.
+fn scattered() -> Jobs {
+    let mut j = sheet();
+    for (id, key, text) in [
+        ("a1", "size.0", "40"),
+        ("a1", "anchor", "left"),
+        ("a1", "at.0", "5.3"),
+        ("a1", "turn", "30"),
+        ("a2", "anchor", "back_right"),
+        ("a2", "at.0", "-7"),
+        ("a2", "at.1", "-3.1"),
+    ] {
+        let e = entry(&now(&j), ("s1", id), key, text, true);
+        send(&mut j, e);
+    }
+    j
+}
+
+/// Several go to the middle together: the box round all of them.
+#[test]
+fn centre_moves_several_together() {
+    let mut j = scattered();
+    let s = now(&j);
+    let was = ["a1", "a2"].map(|id| (place_of(&s, id), box_of(&s, id)));
+    let e = act(&s, "s1", &["a1", "a2"], Act::Centre);
+    let s = send(&mut j, e);
+    let is = ["a1", "a2"].map(|id| (place_of(&s, id), box_of(&s, id)));
+
+    let [a, b] = [is[0].1, is[1].1];
+    let middle = [0, 1].map(|i| (a[i].min(b[i]) + a[i + 2].max(b[i + 2])) / 2.0);
+    assert!(near(middle, [60.0, 40.0]), "{middle:?}");
+    // Both by the same way, and nothing else of their places changes.
+    let way = |k: usize| [0, 1].map(|i| is[k].1[i] - was[k].1[i]);
+    assert!(near(way(0), way(1)), "{:?} {:?}", way(0), way(1));
+    assert!(!near(way(0), [0.0; 2]), "they were off the middle");
+    for (new, old) in is.iter().zip(&was) {
+        let at = new.0.at;
+        assert_eq!(
+            new.0,
+            Placed {
+                at,
+                ..old.0.clone()
+            }
+        );
+    }
+
+    // There already: nothing to do, and no undo step.
+    let ids = ["a1", "a2"].map(str::to_owned);
+    assert_eq!(act_edit(&s, "s1", &ids, &Act::Centre), Ok(None));
+    j.undo();
+    j.wait();
+    assert_eq!(place_of(&now(&j), "a1"), was[0].0);
+    assert_eq!(place_of(&now(&j), "a2"), was[1].0, "one step");
+}
+
+/// Artwork without a curve, or whose file is not loaded, has no box. It stays
+/// where it is, and the others go to the middle without it.
+#[test]
+fn centre_leaves_what_has_no_box() {
+    let mut j = scattered();
+    let e = entry(&now(&j), ("s1", "a3"), "at.0", "9", true);
+    let s = send(&mut j, e);
+    let ids = |all: &[&str]| all.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+    let centre = |s: &Snapshot, all: &[&str]| act_edit(s, "s1", &ids(all), &Act::Centre).unwrap();
+    let two = centre(&s, &["a1", "a2"]);
+    assert!(two.is_some());
+
+    let mut empty = (*s).clone();
+    for l in empty.lying.get_mut("s1").unwrap() {
+        if l.artwork == "a3" {
+            Arc::make_mut(l).bounds = None;
+        }
+    }
+    assert_eq!(centre(&empty, &["a1", "a2", "a3"]), two);
+    let mut gone = (*s).clone();
+    gone.lying
+        .get_mut("s1")
+        .unwrap()
+        .retain(|l| l.artwork != "a3");
+    assert_eq!(centre(&gone, &["a1", "a2", "a3"]), two);
+    gone.lying.clear();
+    assert_eq!(centre(&gone, &["a1", "a2", "a3"]), None);
 }
 
 #[test]

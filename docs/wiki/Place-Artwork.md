@@ -53,11 +53,11 @@ Every number is one undo step, takes a sum such as `120/2+5`, and keeps its plac
 
 These commands are in the **Draw** stage, in the menu of the artwork (right-click it in the viewport or the Browser) and at the top of the inspector:
 
-- **Centre on sheet**
+- **Centre on sheet**. A single artwork gets the anchor in the middle, with X and Y at 0. It then stays in the middle when you change the size of the sheet.
 - **Turn 90°**, counter-clockwise
 - **Mirror** (**M**): left and right as you see them on the sheet, also when the artwork is turned
 
-They work on all artwork that is selected, in one undo step.
+They work on all artwork that is selected, in one undo step. **Centre on sheet** moves several artworks together: the middle of all of them goes to the middle of the sheet, and they keep their places to each other. **Turn 90°** and **Mirror** act on each artwork by itself, where it lies. Turning several as one group is not possible yet.
 
 You cannot drag artwork in the viewport yet: see [Known limits](Known-Limits).
 

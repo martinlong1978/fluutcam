@@ -1141,10 +1141,11 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Steps:**
   1. Select **Sign**. Click **Turn 90°**, then press **M**.
   2. Press **Ctrl+A**, then click **Mirror**.
-  3. Right-click **Sign** in the Browser, and then the sign in the viewport, and look at both menus.
-  4. Click in the field **X** of the inspector. Press **M**, then **Ctrl+A**.
-  5. Select the Setup **Front** and hover **Mirror**.
-- **Expected:** Step 1: the sign turns a quarter to the left, and then its left and right change places as you see them on the sheet. Step 2: all artwork is selected, and all of it is mirrored; one **Undo** takes that back. Step 3: both menus have **Centre on sheet**, **Turn 90°** and **Mirror** with the same keys as the ribbon, and the inspector has them as buttons. Step 4: nothing is mirrored and the selection stays: the keys go to the field. Step 5: the button is greyed out, and its tooltip says to select artwork first.
+  3. Undo that. Type 20 for **X** of **Sign**. Select **Sign** and **Holes** with **Shift** and click **Centre on sheet**.
+  4. Right-click **Sign** in the Browser, and then the sign in the viewport, and look at both menus.
+  5. Select **Sign** alone and click in the field **X** of the inspector. Press **M**, then **Ctrl+A**.
+  6. Select the Setup **Front** and hover **Mirror**.
+- **Expected:** Step 1: the sign turns a quarter to the left, and then its left and right change places as you see them on the sheet. Step 2: all artwork is selected, and all of it is mirrored; one **Undo** takes that back. Step 3: the two move together: the middle of both is the middle of the sheet, and the sign lies as far from the holes as before the click. Step 4: both menus have **Centre on sheet**, **Turn 90°** and **Mirror** with the same keys as the ribbon, and the inspector has them as buttons. Step 5: nothing is mirrored and the selection stays: the keys go to the field. Step 6: the button is greyed out, and its tooltip says to select artwork first.
 - [ ] Pass
 
 ### UAT-SET-117 Hidden artwork is still cut

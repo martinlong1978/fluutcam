@@ -56,7 +56,7 @@ pub fn split(id: &str) -> Option<(&str, &str)> {
 }
 
 /// The curves of an artwork where it lies.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Lying {
     /// Its id.
     pub artwork: String,

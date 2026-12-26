@@ -12,6 +12,8 @@ use fluut_model::FieldKind;
 use fluut_model::edit::{ArtworkEdit, Edit as ModelEdit, placed_field_text};
 use fluut_model::params::Num;
 use fluut_model::project::{DisplayUnit, Placed, SheetAt};
+use fluut_model::setup::resolve_setup;
+use std::collections::BTreeMap;
 
 /// What is done to artwork on a Sheet.
 #[derive(Clone, PartialEq, Debug)]
@@ -24,7 +26,8 @@ pub enum Act {
         units: DisplayUnit,
         keep: bool,
     },
-    /// To the middle of the sheet.
+    /// To the middle of the sheet. Several go there together, and keep their
+    /// places to each other.
     Centre,
     /// A quarter turn counter-clockwise, about its anchor.
     Turn,
@@ -120,6 +123,48 @@ fn set(
     Ok(())
 }
 
+/// The places `at` that bring the box round all of `on` to the middle of the
+/// sheet, for each that has a curve and whose file is loaded. The others stay
+/// where they are.
+fn centred(s: &Snapshot, sheet: &str, on: &[&Placed]) -> BTreeMap<String, [Num; 2]> {
+    let size = resolve_setup(&s.project, sheet).ok();
+    let Some([w, l, _]) = size.and_then(|r| r.sheet).and_then(|z| z.mm()) else {
+        return BTreeMap::new();
+    };
+    let lying = s.lying.get(sheet).into_iter().flatten();
+    let boxes: BTreeMap<&str, [f64; 4]> = lying
+        .filter_map(|l| Some((l.artwork.as_str(), l.bounds?)))
+        .collect();
+    let there = |x: &&&Placed| boxes.contains_key(x.artwork.as_str());
+    let all = (on.iter().filter(there))
+        .map(|x| boxes[x.artwork.as_str()])
+        .reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        });
+    let Some(all) = all else {
+        return BTreeMap::new();
+    };
+    // To a nanometre, so that what is in the middle does not move by the last
+    // bits of a sum.
+    let near = |v: f64, parts: f64| (v * parts).round() / parts;
+    let by = [w - all[0] - all[2], l - all[1] - all[3]].map(|v| near(v / 2.0, 1e6));
+    let to = |at: Num, by: f64| {
+        if by == 0.0 {
+            at
+        } else {
+            num(near(at.v + by, 1e9))
+        }
+    };
+    (on.iter().filter(there))
+        .map(|x| (x.artwork.clone(), [to(x.at[0], by[0]), to(x.at[1], by[1])]))
+        .collect()
+}
+
 /// The edit that does `act` to the artwork `ids` on the Sheet `sheet`, one
 /// undo step. Artwork that is not there any more is left out.
 ///
@@ -140,6 +185,10 @@ pub fn act_edit(
     if on.is_empty() {
         return Err(tr("change-artwork-gone"));
     }
+    let together = match act {
+        Act::Centre if on.len() > 1 => Some(centred(s, sheet, &on)),
+        _ => None,
+    };
     let mut edits = Vec::new();
     for was in on {
         let mut x = was.clone();
@@ -150,6 +199,11 @@ pub fn act_edit(
                 units,
                 keep,
             } => set(s, &mut x, (key, text), *units, *keep)?,
+            Act::Centre if let Some(to) = &together => {
+                if let Some(at) = to.get(&x.artwork) {
+                    x.at = *at;
+                }
+            }
             Act::Centre => {
                 x.anchor = SheetAt::Centre;
                 x.at = [Num::int(0); 2];
