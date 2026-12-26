@@ -44,6 +44,7 @@ mod timeline;
 mod tool_import;
 mod tool_libs;
 mod unsaved;
+mod view2d;
 mod view_cube;
 mod waiting;
 

@@ -4,6 +4,7 @@
 
 struct Uniforms {
     view_proj: mat4x4<f32>,
+    // The eye (w = 1), or in the flat view the direction to it (w = 0).
     eye: vec4<f32>,
     base: vec4<f32>,       // face colour, linear
     accent: vec4<f32>,     // selection colour, linear
@@ -55,6 +56,11 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.0031308));
 }
 
+// The direction from a point to the eye.
+fn to_eye(world: vec3<f32>) -> vec3<f32> {
+    return normalize(u.eye.xyz - world * u.eye.w);
+}
+
 struct MeshOut {
     // Invariant: a highlight redraws a face over itself at equal depth.
     @invariant @builtin(position) clip: vec4<f32>,
@@ -84,7 +90,7 @@ fn cut(world: vec3<f32>) -> bool {
 
 @fragment
 fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
-    let v = normalize(u.eye.xyz - in.world);
+    let v = to_eye(in.world);
     // The true facing of the triangle, toward the eye, before any branch.
     var g = cross(dpdx(in.world), dpdy(in.world));
     g = select(g, -g, dot(g, v) < 0.0);
@@ -156,7 +162,7 @@ fn vs_line(
     // visible but edges behind them do not: by the display chord, or two
     // pixels at that depth (viewport/bias.rs, line_pull).
     let pull = max(u.bias.x, u.bias.y * out.clip.w);
-    let near = u.view_proj * vec4<f32>(pos + normalize(u.eye.xyz - pos) * pull, 1.0);
+    let near = u.view_proj * vec4<f32>(pos + to_eye(pos) * pull, 1.0);
     out.clip.z = near.z / near.w * out.clip.w;
     let lit = u.palette[min(tag, 7u)].rgb * d.style.x;
     out.colour = mix(lit, d.tint.rgb, d.tint.a);

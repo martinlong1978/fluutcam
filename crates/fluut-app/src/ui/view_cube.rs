@@ -154,6 +154,9 @@ pub fn show(
         .and_then(|p| cube.hit(v2(p)));
     if resp.dragged() {
         let d = resp.drag_delta();
+        if camera.flat {
+            *camera = camera.from_above();
+        }
         camera.orbit(d.x, d.y);
         st.turn = None;
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -163,7 +166,13 @@ pub fn show(
     if resp.clicked()
         && let Some(r) = resp.interact_pointer_pos().and_then(|p| cube.hit(v2(p)))
     {
-        turn_to(st, camera, view_for(r, camera), now);
+        // From above the 2D view is there already.
+        if camera.flat && r != Region::TOP {
+            *camera = camera.from_above();
+        }
+        if !camera.flat {
+            turn_to(st, camera, view_for(r, camera), now);
+        }
         ui.ctx().request_repaint();
     }
     paint(ui, st, &cube, rect, hover, Palette::get(dark));
@@ -176,6 +185,10 @@ pub fn show(
         }
     }
     home_button(ui, camera, st, sq, dark, home, now);
+    // The 2D view has no roll.
+    if camera.flat {
+        return None;
+    }
     roll_arrows(ui, sq, rect, dark)
 }
 

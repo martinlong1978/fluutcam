@@ -100,6 +100,7 @@ pub fn frame(
         selection: &state.selection,
         playback: &state.playback,
         path_frame: state.path_frame,
+        view2d: state.view2d,
         display: &state.display,
         strip: state.timeline.strip,
         show_stock: state.show_stock,

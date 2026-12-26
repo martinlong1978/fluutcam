@@ -747,7 +747,11 @@ impl Renderer {
                 .camera
                 .view_proj(t.width as f32 / t.height as f32)
                 .to_cols_array_2d(),
-            eye: f.camera.eye().extend(1.0).into(),
+            eye: if f.camera.flat {
+                glam::Vec4::new(0.0, 0.0, 1.0, 0.0).into()
+            } else {
+                f.camera.eye().extend(1.0).into()
+            },
             base: lin4(brand::STOCK_GREY, 1.0),
             accent: lin4(brand::CUTTER_ORANGE, 1.0),
             bg_top,
@@ -760,7 +764,7 @@ impl Renderer {
                     1.0,
                 )
             }),
-            bias: bias::pull_params(self.chord, f.camera.fov_y, t.height as f32),
+            bias: bias::pull_of(self.chord, &f.camera, t.height as f32),
             section: f.section.unwrap_or([0.0; 4]),
             cap: lin4(brand::SLATE, 1.0),
             selection: [

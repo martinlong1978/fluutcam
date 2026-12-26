@@ -11,7 +11,7 @@ use fluut_model::ToolpathTypeId;
 use fluut_model::project::Placed;
 
 /// The sample Sheet, a copy, with the artwork `ids` selected.
-fn sheet_with(name: &str, ids: &[&str]) -> Harness<'static, State> {
+pub(super) fn sheet_with(name: &str, ids: &[&str]) -> Harness<'static, State> {
     let mut h = harness();
     h.step();
     open(&mut h, super::lock::copy_of("sheet", name));
@@ -24,11 +24,11 @@ fn select(h: &mut Harness<'static, State>, ids: &[&str]) {
     h.run_steps(3);
 }
 
-fn whole(ids: &[&str]) -> Selection {
+pub(super) fn whole(ids: &[&str]) -> Selection {
     ArtworkSel::several(Some("s1"), ids.iter().map(|x| (*x).to_owned()).collect()).into()
 }
 
-fn placed(h: &mut Harness<'static, State>, id: &str) -> Placed {
+pub(super) fn placed(h: &mut Harness<'static, State>, id: &str) -> Placed {
     let s = snapshot(h);
     s.project.setup("s1").unwrap().placed(id).unwrap().clone()
 }
@@ -42,7 +42,7 @@ fn row<'a>(h: &'a Harness<'static, State>, label: &'a str) -> egui_kittest::Node
 }
 
 /// Clicks `what` and waits for the edit it makes.
-fn change(
+pub(super) fn change(
     h: &mut Harness<'static, State>,
     what: &str,
     click: impl FnOnce(&mut Harness<'static, State>),
@@ -323,7 +323,7 @@ fn import_model_asks_for_the_size_of_a_drawing_too() {
 }
 
 /// Where the middle of the first line of curve `id` is on the screen.
-fn on_screen(h: &mut Harness<'static, State>, id: &str) -> egui::Pos2 {
+pub(super) fn on_screen(h: &mut Harness<'static, State>, id: &str) -> egui::Pos2 {
     let rect = h.get_by_label("3-D viewport").rect();
     let scene = snapshot(h).scenes["s1"].clone();
     let i = scene.edge_ids.iter().position(|e| e == id).unwrap();
@@ -335,7 +335,7 @@ fn on_screen(h: &mut Harness<'static, State>, id: &str) -> egui::Pos2 {
 }
 
 /// One click, short enough for a second one to make a double click.
-fn click_at(h: &mut Harness<'static, State>, pos: egui::Pos2, shift: bool) {
+pub(super) fn click_at(h: &mut Harness<'static, State>, pos: egui::Pos2, shift: bool) {
     let modifiers = egui::Modifiers {
         shift,
         ..Default::default()
@@ -356,19 +356,29 @@ fn click_at(h: &mut Harness<'static, State>, pos: egui::Pos2, shift: bool) {
 }
 
 /// Steps until another click is no part of a double click.
-fn pause(h: &mut Harness<'static, State>) {
+pub(super) fn pause(h: &mut Harness<'static, State>) {
     h.run_steps(30);
 }
 
-/// The rules of D19 §5.1 with a real pointer in the 3D view.
+/// The rules of D19 §5.1 with a real pointer, in the 2D view and in 3D.
 #[test]
 fn clicks_in_the_view_select_artwork_and_curves() {
+    clicks_select("art-view-2d", true);
+}
+
+#[test]
+fn clicks_in_3d_select_artwork_and_curves() {
+    clicks_select("art-view-3d", false);
+}
+
+fn clicks_select(name: &str, flat: bool) {
     let Some(mut h) = super::editing::gpu_harness_with(1.0 / 60.0) else {
         eprintln!("no wgpu adapter: clicks_in_the_view skipped");
         return;
     };
     h.step();
-    open(&mut h, super::lock::copy_of("sheet", "art-view"));
+    open(&mut h, super::lock::copy_of("sheet", name));
+    app(&mut h).ui.view2d.choose(flat);
     stage(&mut h, "DRAW");
     pause(&mut h);
     let scene = snapshot(&mut h).scenes["s1"].clone();

@@ -17,6 +17,7 @@ fn vm_with(j: &Jobs, stage: Stage, selection: &Selection) -> RibbonVm {
             selection,
             playback: &Playback::default(),
             path_frame: crate::scene::PathFrame::Part,
+            view2d: Default::default(),
             display: &Display::default(),
             strip: Strip::default(),
             show_stock: true,
@@ -140,6 +141,7 @@ fn ids_are_pinned_and_unique() {
         (Command::TurnArtwork, "artwork.turn_90"),
         (Command::MirrorArtwork, "artwork.mirror"),
         (Command::SelectArtwork, "artwork.select_all"),
+        (Command::FlatView, "view.flat"),
     ];
     assert_eq!(
         all.len(),
@@ -236,6 +238,7 @@ fn stages_hold_their_commands() {
             "artwork.turn_90",
             "artwork.mirror",
             "artwork.select_all",
+            "view.flat",
             "selection.rename",
             "model.toggle_body",
             "selection.move_up",
@@ -454,7 +457,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
         .flat_map(Command::default_chords)
         .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(all.len(), 12);
+    assert_eq!(all.len(), 13);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);
@@ -650,6 +653,7 @@ fn vm_framed(j: &Jobs, stage: Stage, selection: &Selection, frame: PathFrame) ->
             selection,
             playback: &Playback::default(),
             path_frame: frame,
+            view2d: Default::default(),
             display: &Display::default(),
             strip: Strip::default(),
             show_stock: true,
@@ -734,6 +738,7 @@ fn the_timeline_is_a_toggle_of_the_simulate_stage() {
                 selection: &Selection::None,
                 playback: &Playback::default(),
                 path_frame: PathFrame::Part,
+                view2d: Default::default(),
                 display: &Display::default(),
                 strip,
                 show_stock: true,
@@ -806,7 +811,9 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 Command::AddFixture(k) => k.fits(kind),
                 // Only a rotary Setup's toolpaths have two drawings.
                 Command::MachineAxes => kind == SetupKind::Rotary,
-                Command::PlaceArtwork | Command::SelectArtwork => kind == SetupKind::Sheet,
+                Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView => {
+                    kind == SetupKind::Sheet
+                }
                 _ => true,
             };
             assert_eq!(
@@ -1000,6 +1007,7 @@ fn vm_shown(j: &Jobs, selection: &Selection, display: &Display) -> RibbonVm {
             selection,
             playback: &Playback::default(),
             path_frame: PathFrame::Part,
+            view2d: Default::default(),
             display,
             strip: Strip::default(),
             show_stock: true,

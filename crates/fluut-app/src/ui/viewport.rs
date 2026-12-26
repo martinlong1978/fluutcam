@@ -343,13 +343,81 @@ fn upload(
             .map(|id| s.stale_paths.contains_key(id))
             .collect(),
     );
-    if vs.fitted.as_deref() != Some(setup) {
-        vs.camera = Camera::fit(scene.bounds.as_ref());
-        vs.fitted = Some(setup.to_owned());
-    }
     vs.toolpaths = ids;
     vs.uploaded = Some(key);
     vs.drawn = None;
+}
+
+/// The view that shows everything of `scene`: in the 2D view the whole sheet
+/// from above.
+fn home(scene: Option<&SetupScene>, flat: bool, size: Vec2) -> Camera {
+    let bounds = scene.and_then(|s| s.bounds.as_ref());
+    if flat {
+        Camera::fit_flat(bounds, v2(size), super::flat::ROOM)
+    } else {
+        Camera::fit(bounds)
+    }
+}
+
+fn v2(v: Vec2) -> glam::Vec2 {
+    glam::Vec2::new(v.x, v.y)
+}
+
+/// Shows `setup` flat or in 3D, as the user chose (D19 §5.1), and all of it
+/// when another Setup was shown before. Returns whether it is a Sheet.
+fn keep_view(
+    vs: &mut ViewportState,
+    state: &mut UiState,
+    s: &Snapshot,
+    setup: &str,
+    size: Vec2,
+) -> bool {
+    let kind = fluut_model::setup::resolve_setup(&s.project, setup).map(|r| r.kind);
+    let on_sheet = kind == Ok(SetupKind::Sheet);
+    let flat = state.view2d.shows(on_sheet);
+    vs.camera.flat = flat;
+    if let Some(scene) = scene_of(s, setup)
+        && vs.fitted.as_deref() != Some(setup)
+    {
+        vs.camera = home(Some(scene), flat, size);
+        vs.fitted = Some(setup.to_owned());
+    }
+    on_sheet
+}
+
+/// The pointer on the camera. A turn leaves the 2D view.
+fn move_camera(
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    vs: &mut ViewportState,
+    state: &mut UiState,
+    on_sheet: bool,
+) {
+    use egui::PointerButton as B;
+    let size = resp.rect.size();
+    let d = resp.drag_delta();
+    // The left button is for the artwork in the 2D view, so a Sheet turns
+    // with Shift and the middle button too.
+    let shift = ui.input(|i| i.modifiers.shift);
+    let turns = on_sheet && shift && resp.dragged_by(B::Middle);
+    if turns || (!vs.camera.flat && resp.dragged_by(B::Primary)) {
+        if vs.camera.flat {
+            vs.camera = vs.camera.from_above();
+            state.view2d.choose(false);
+        }
+        vs.camera.orbit(d.x, d.y);
+    } else if resp.dragged_by(B::Middle) || resp.dragged_by(B::Secondary) {
+        vs.camera.pan(d.x, d.y, size.y);
+    }
+    if let Some(at) = resp.hover_pos() {
+        let steps = ui.input(|i| i.smooth_scroll_delta.y) / 50.0;
+        if steps != 0.0 && vs.camera.flat {
+            let at = v2(at - resp.rect.min);
+            vs.camera.zoom_at(steps, at, v2(size));
+        } else if steps != 0.0 {
+            vs.camera.zoom(steps);
+        }
+    }
 }
 
 /// What a right click on edge `i` of the scene selects (#72).
@@ -374,7 +442,12 @@ fn show_cube(
     home: Camera,
 ) {
     vs.cube.roll_by(std::mem::take(&mut state.view_roll));
+    let flat = vs.camera.flat;
     let asked = super::view_cube::show(ui, &mut vs.camera, &mut vs.cube, rect, state.dark, home);
+    // The cube turned the view out of 2D.
+    if flat && !vs.camera.flat {
+        state.view2d.choose(false);
+    }
     if let Some(c) = asked {
         let vm = RibbonVm::new(
             jobs,
@@ -383,6 +456,7 @@ fn show_cube(
                 selection: &state.selection,
                 playback: &state.playback,
                 path_frame: state.path_frame,
+                view2d: state.view2d,
                 display: &state.display,
                 strip: state.timeline.strip,
                 show_stock: state.show_stock,
@@ -409,6 +483,7 @@ fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut D
             selection: &selection,
             playback: &state.playback,
             path_frame: state.path_frame,
+            view2d: state.view2d,
             display: &state.display,
             strip: state.timeline.strip,
             show_stock: state.show_stock,
@@ -502,9 +577,16 @@ pub fn show(
                 c(p.weak_text),
             );
         }
-        if jobs.snapshot.is_some() {
-            let home = Camera::fit(None);
+        if let Some(snap) = jobs.snapshot.clone() {
+            let setup = viewed_setup(&snap, state).unwrap_or_default();
+            let on_sheet = keep_view(vs, state, &snap, &setup, rect.size());
+            move_camera(ui, &resp, vs, state, on_sheet);
+            let scene = scene_of(&snap, &setup).map(|s| &**s);
+            let home = home(scene, vs.camera.flat, rect.size());
             show_cube(ui, jobs, state, vs, rect, home);
+            if on_sheet {
+                super::flat::switch(ui, jobs, state, rect);
+            }
             super::model_tools::panels(ui, jobs, state, rect);
         }
         return;
@@ -515,24 +597,9 @@ pub fn show(
     let frame = sim_frame(jobs, &snap, &setup);
     let stock = shown_stock(frame.as_deref(), state);
     upload(vs, rs, &snap, (&setup, state.path_frame), stock);
-    // Camera input.
     let size = rect.size();
-    if resp.dragged_by(egui::PointerButton::Primary) {
-        let d = resp.drag_delta();
-        vs.camera.orbit(d.x, d.y);
-    }
-    if resp.dragged_by(egui::PointerButton::Middle)
-        || resp.dragged_by(egui::PointerButton::Secondary)
-    {
-        let d = resp.drag_delta();
-        vs.camera.pan(d.x, d.y, size.y);
-    }
-    if resp.hovered() {
-        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 {
-            vs.camera.zoom(scroll / 50.0);
-        }
-    }
+    let on_sheet = keep_view(vs, state, &snap, &setup, size);
+    move_camera(ui, &resp, vs, state, on_sheet);
     let measuring = state.pick.is_none() && state.display.measure.is_some();
     let section_picking =
         state.pick.is_none() && state.display.section.as_ref().is_some_and(|s| s.picking);
@@ -713,9 +780,6 @@ pub fn show(
         vs.drawn = Some(frame);
     }
     let resolved = fluut_model::setup::resolve_setup(&snap.project, &setup).ok();
-    let on_sheet = resolved
-        .as_ref()
-        .is_some_and(|r| r.kind == SetupKind::Sheet);
     let view_mask = match (on_sheet, state.stage) {
         (true, Stage::Draw) => PickMask::DRAW,
         (true, _) => PickMask::SHEET,
@@ -802,7 +866,7 @@ pub fn show(
         }
     }
     if double && !on_artwork {
-        vs.camera = Camera::fit(scene.and_then(|s| s.bounds.as_ref()));
+        vs.camera = home(scene.map(|s| &**s), vs.camera.flat, size);
         ui.ctx().request_repaint();
     }
     // A right click without a drag picks what is under the pointer, so the
@@ -941,16 +1005,19 @@ pub fn show(
     painter.text(
         rect.left_bottom() + Vec2::new(10.0, -10.0),
         egui::Align2::LEFT_BOTTOM,
-        tr(if on_sheet {
-            "viewport-help-sheet"
-        } else {
-            "viewport-help"
+        tr(match (on_sheet, vs.camera.flat) {
+            (true, true) => "viewport-help-flat",
+            (true, false) => "viewport-help-sheet",
+            (false, _) => "viewport-help",
         }),
         egui::FontId::proportional(12.0),
         c(p.weak_text),
     );
-    let home = Camera::fit(scene.and_then(|s| s.bounds.as_ref()));
+    let home = home(scene.map(|s| &**s), vs.camera.flat, size);
     show_cube(ui, jobs, state, vs, rect, home);
+    if on_sheet {
+        super::flat::switch(ui, jobs, state, rect);
+    }
     super::model_tools::panels(ui, jobs, state, rect);
 }
 

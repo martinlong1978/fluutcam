@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Orbit camera: yaw and pitch about a target, Z up (CAM convention).
+//! Orbit camera: yaw and pitch about a target, Z up (CAM convention). It can
+//! be flat too (D19 §5.1): straight from above, without perspective.
 //! Promoted from the S4 spike (`spikes/s4-common`).
 
 use crate::scene::Bounds;
 use glam::{Mat4, Vec2, Vec3, Vec4Swizzles};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// The turn of one roll command (the view cube's roll arrows), radians.
 pub const ROLL_STEP: f32 = std::f32::consts::FRAC_PI_2;
@@ -39,7 +40,14 @@ pub struct Camera {
     /// orbit, pan and zoom; Home clears it. [`Camera::rolled`] keeps it
     /// within -π..=π.
     pub roll: f32,
+    /// The 2D view: straight down, X to the right and Y up, every depth in
+    /// one size. The angles are kept, for the way back to 3D. What lies at
+    /// the target has the same size in both.
+    pub flat: bool,
 }
+
+/// How far above and below the target the flat view sees, mm.
+const FLAT_DEPTH: f32 = 5000.0;
 
 impl Camera {
     /// A camera that frames the box `min..max` from above at an angle.
@@ -54,7 +62,57 @@ impl Camera {
             distance: radius / (fov_y * 0.5).sin() * 0.85,
             fov_y,
             roll: 0.0,
+            flat: false,
         }
+    }
+
+    /// The flat view that shows all of `b` in a viewport of `size` points,
+    /// with `room` points free on every side.
+    #[must_use]
+    pub fn fit_flat(b: Option<&Bounds>, size: Vec2, room: f32) -> Self {
+        let whole = Self::fit(b);
+        let extent = b.filter(|b| !b.is_empty()).map_or(Vec2::splat(100.0), |b| {
+            Vec2::new(b.max[0] - b.min[0], b.max[1] - b.min[1])
+        });
+        let free = (size - 2.0 * room).max(Vec2::splat(1.0));
+        let per_px = (extent / free).max_element().max(1e-3);
+        let height = per_px * size.y.max(1.0);
+        Self {
+            distance: height * 0.5 / (whole.fov_y * 0.5).tan(),
+            flat: true,
+            ..whole
+        }
+    }
+
+    /// The same view in 3D, straight from above: where a turn out of the flat
+    /// view starts.
+    #[must_use]
+    pub fn from_above(&self) -> Self {
+        Self {
+            yaw: -FRAC_PI_2,
+            pitch: FRAC_PI_2,
+            roll: 0.0,
+            flat: false,
+            ..*self
+        }
+    }
+
+    /// How much one pixel is at the depth of the target, mm, in a viewport
+    /// `height` pixels tall. In the flat view it is so at every depth.
+    #[must_use]
+    pub fn mm_per_px(&self, height: f32) -> f32 {
+        2.0 * self.distance * (self.fov_y * 0.5).tan() / height.max(1.0)
+    }
+
+    /// The place in the plane of the sheet under pixel `pos` of the flat view.
+    #[must_use]
+    pub fn plane(&self, pos: Vec2, size: Vec2) -> [f64; 2] {
+        let per_px = f64::from(self.mm_per_px(size.y));
+        let by = pos - size * 0.5;
+        [
+            f64::from(self.target.x) + f64::from(by.x) * per_px,
+            f64::from(self.target.y) - f64::from(by.y) * per_px,
+        ]
     }
 
     /// A camera that frames `b`, or a 100 mm box at the origin when `b` is
@@ -70,6 +128,9 @@ impl Camera {
     /// Eye position.
     #[must_use]
     pub fn eye(&self) -> Vec3 {
+        if self.flat {
+            return self.target + Vec3::Z * self.distance;
+        }
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
         self.target + self.distance * Vec3::new(cp * cy, cp * sy, sp)
@@ -81,6 +142,9 @@ impl Camera {
     /// turns right and up about back.
     #[must_use]
     pub fn axes(&self) -> [Vec3; 3] {
+        if self.flat {
+            return [Vec3::X, Vec3::Y, Vec3::Z];
+        }
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
         let back = Vec3::new(cp * cy, cp * sy, sp);
@@ -107,6 +171,16 @@ impl Camera {
     }
 
     fn proj(&self, aspect: f32) -> Mat4 {
+        if self.flat {
+            let up = self.mm_per_px(1.0) * 0.5;
+            let right = up * aspect.max(1e-3);
+            // The eye is in no one's way: near is behind it.
+            let near = self.distance - FLAT_DEPTH;
+            let far = self.distance + FLAT_DEPTH;
+            return glam::camera::rh::proj::directx::orthographic(
+                -right, right, -up, up, near, far,
+            );
+        }
         let near = (self.distance * 0.01).max(0.01);
         let far = self.distance * 20.0;
         glam::camera::rh::proj::directx::perspective(self.fov_y, aspect.max(1e-3), near, far)
@@ -142,7 +216,7 @@ impl Camera {
     /// Pan by a drag of `dx`, `dy` pixels in a viewport `height` pixels tall:
     /// the point under the cursor at the target's depth follows the cursor.
     pub fn pan(&mut self, dx: f32, dy: f32, height: f32) {
-        let mm_per_px = 2.0 * self.distance * (self.fov_y * 0.5).tan() / height.max(1.0);
+        let mm_per_px = self.mm_per_px(height);
         let view = self.view();
         let right = view.row(0).xyz();
         let up = view.row(1).xyz();
@@ -154,10 +228,24 @@ impl Camera {
         self.distance = (self.distance * 0.9f32.powf(steps)).clamp(1.0, 1e5);
     }
 
+    /// Zoom of the flat view by `steps` about pixel `pos`: what is under it
+    /// stays there.
+    pub fn zoom_at(&mut self, steps: f32, pos: Vec2, size: Vec2) {
+        let before = self.plane(pos, size);
+        self.zoom(steps);
+        let after = self.plane(pos, size);
+        self.target.x += (before[0] - after[0]) as f32;
+        self.target.y += (before[1] - after[1]) as f32;
+    }
+
     /// Pixel position of a model point in a `size` viewport, origin top left.
     /// `None` when the point is behind the eye.
     #[must_use]
     pub fn project(&self, p: Vec3, size: Vec2) -> Option<Vec2> {
+        if self.flat {
+            let by = (p - self.target).truncate() / self.mm_per_px(size.y);
+            return Some(size * 0.5 + Vec2::new(by.x, -by.y));
+        }
         let clip = self.view_proj(size.x / size.y) * p.extend(1.0);
         if clip.w <= 1e-6 {
             return None;
@@ -173,6 +261,10 @@ impl Camera {
     /// a point on it and the unit direction.
     #[must_use]
     pub fn ray(&self, pos: Vec2, size: Vec2) -> (Vec3, Vec3) {
+        if self.flat {
+            let [x, y] = self.plane(pos, size);
+            return (Vec3::new(x as f32, y as f32, self.eye().z), -Vec3::Z);
+        }
         let inv = self.view_proj(size.x / size.y).inverse();
         let ndc = Vec2::new(pos.x / size.x * 2.0 - 1.0, 1.0 - pos.y / size.y * 2.0);
         let at = |z: f32| {
@@ -420,6 +512,100 @@ mod tests {
         let y = c.project(Vec3::Y, size).unwrap() - o;
         assert!(x.x > 1.0 && x.y.abs() < 1e-2, "{x}");
         assert!(y.y < -1.0 && y.x.abs() < 1e-2, "{y}");
+    }
+
+    const SHEET: Bounds = Bounds {
+        min: [-20.0, 0.0, -18.0],
+        max: [580.0, 400.0, 0.0],
+    };
+    const SIZE: Vec2 = Vec2::new(800.0, 600.0);
+
+    fn flat() -> Camera {
+        Camera::fit_flat(Some(&SHEET), SIZE, 40.0)
+    }
+
+    #[test]
+    fn the_flat_view_has_x_right_and_y_up_and_no_perspective() {
+        let c = flat();
+        let at = |x: f32, y: f32, z: f32| c.project(Vec3::new(x, y, z), SIZE).unwrap();
+        let o = at(0.0, 0.0, 0.0);
+        let (x, y) = (at(10.0, 0.0, 0.0) - o, at(0.0, 10.0, 0.0) - o);
+        assert!(x.x > 1.0 && x.y == 0.0, "{x}");
+        assert!(y.y < -1.0 && y.x == 0.0, "{y}");
+        assert_eq!(x.x, -y.y);
+        // Depth changes neither place nor size.
+        assert_eq!(at(10.0, 5.0, 0.0), at(10.0, 5.0, -300.0));
+        // The matrix for the graphics card says the same.
+        let clip = c.view_proj(SIZE.x / SIZE.y) * glam::Vec4::new(37.0, 210.0, -18.0, 1.0);
+        assert_eq!(clip.w, 1.0);
+        assert!((0.0..=1.0).contains(&clip.z), "{clip}");
+        let px = Vec2::new((clip.x + 1.0) * 0.5 * SIZE.x, (1.0 - clip.y) * 0.5 * SIZE.y);
+        assert!((px - at(37.0, 210.0, -18.0)).length() < 1e-2, "{px}");
+    }
+
+    #[test]
+    fn a_ray_of_the_flat_view_goes_straight_down_through_its_point() {
+        let c = flat();
+        let p = Vec3::new(123.0, 45.0, -6.0);
+        let px = c.project(p, SIZE).unwrap();
+        let (o, d) = c.ray(px, SIZE);
+        assert_eq!(d, -Vec3::Z);
+        assert!((o - p).truncate().length() < 1e-3, "{o}");
+        assert!(o.z > 0.0);
+        let [x, y] = c.plane(px, SIZE);
+        assert!((x - 123.0).abs() < 1e-3 && (y - 45.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_flat_fit_shows_the_whole_sheet_with_room_round_it() {
+        for size in [SIZE, Vec2::new(300.0, 900.0), Vec2::new(1600.0, 300.0)] {
+            let c = Camera::fit_flat(Some(&SHEET), size, 40.0);
+            let a = c.project(Vec3::from(SHEET.min), size).unwrap();
+            let b = c.project(Vec3::from(SHEET.max), size).unwrap();
+            // Y is up: the least Y is at the bottom.
+            let free = [a.x, size.y - a.y, size.x - b.x, b.y];
+            let least = free.into_iter().fold(f32::INFINITY, f32::min);
+            assert!((least - 40.0).abs() < 0.1, "{size}: {free:?}");
+        }
+        let none = Camera::fit_flat(None, SIZE, 40.0);
+        assert_eq!(none.target, Vec3::ZERO);
+    }
+
+    #[test]
+    fn zoom_of_the_flat_view_keeps_what_is_under_the_pointer() {
+        let mut c = flat();
+        let at = Vec2::new(650.0, 120.0);
+        let before = c.plane(at, SIZE);
+        c.zoom_at(3.0, at, SIZE);
+        let after = c.plane(at, SIZE);
+        assert!(c.distance < flat().distance);
+        assert!((before[0] - after[0]).abs() < 1e-3, "{before:?} {after:?}");
+        assert!((before[1] - after[1]).abs() < 1e-3, "{before:?} {after:?}");
+    }
+
+    #[test]
+    fn pan_of_the_flat_view_follows_the_pointer() {
+        let mut c = flat();
+        let before = c.project(Vec3::ZERO, SIZE).unwrap();
+        c.pan(50.0, 20.0, SIZE.y);
+        let after = c.project(Vec3::ZERO, SIZE).unwrap();
+        assert!((after - before - Vec2::new(50.0, 20.0)).length() < 1e-2);
+    }
+
+    /// From 2D to 3D and back is the same place in the same size, and the 3D
+    /// angles come back.
+    #[test]
+    fn the_flat_view_keeps_the_angles_and_the_size_of_the_other() {
+        let c = cam();
+        let f = Camera { flat: true, ..c };
+        assert_eq!(Camera { flat: false, ..f }, c);
+        let target = |c: &Camera| c.project(c.target, SIZE).unwrap();
+        assert!((target(&f) - target(&c)).length() < 1e-2);
+        let above = f.from_above();
+        for p in [Vec3::X * 8.0, Vec3::Y * 8.0] {
+            let (a, b) = (f.project(p, SIZE).unwrap(), above.project(p, SIZE).unwrap());
+            assert!((a - b).length() < 0.05, "{a} {b}");
+        }
     }
 
     #[test]

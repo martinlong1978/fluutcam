@@ -270,6 +270,7 @@ pub fn view_for(region: Region, from: &Camera) -> Camera {
     Camera {
         yaw: unwrap_yaw(yaw, from.yaw),
         pitch,
+        flat: false,
         ..*from
     }
 }
@@ -291,6 +292,7 @@ pub fn tween(from: &Camera, to: &Camera, t: f32) -> Camera {
         distance: lerp(from.distance, to.distance),
         fov_y: lerp(from.fov_y, to.fov_y),
         roll: lerp(from.roll, to.roll),
+        flat: from.flat && to.flat,
     }
 }
 
