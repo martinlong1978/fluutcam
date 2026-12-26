@@ -76,8 +76,8 @@ fn script_posts_the_same_gcode_as_the_project() {
             "t3 not_calculated",
             "t1 calculated []",
             "t2 calculated []",
-            // The two warnings `fluut post` reports for block.fluut.
-            "t3 calculated [\"param.heights.below_stock\", \"cam.linking.ramp_fallback\"]",
+            // The warning `fluut post` reports for block.fluut.
+            "t3 calculated [\"param.heights.below_stock\"]",
             "t1 done true",
             "t2 done true",
             "t3 done true",

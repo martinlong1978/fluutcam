@@ -71,17 +71,21 @@ help-passes-min_slope_deg = Only machine surfaces at least this steep, in degree
 help-passes-max_slope_deg = Only machine surfaces at most this steep, in degrees from flat.
 
 # Passes group: contour and chamfer
-help-passes-side = Which side of the curve the tool cuts on: `inside` or `outside` for closed curves, `left` or `right` for open ones, or `on` to put the tool centre on the curve.
+help-passes-side = Which side of the curve the tool cuts on: `inside` or `outside` for closed curves, `left` or `right` for open ones, or `on` to put the tool centre on the curve. A 2D contour also has `auto`: outside each outline and inside its holes, by how the closed curves lie in each other. A new contour on a Sheet has it. A 2D contour always cuts the curves that lie inside another one before it.
 help-passes-compensation = `computer` puts the tool radius into the path. `control` leaves it to the machine's cutter compensation (G41, G42), so the post must support it, and the lead-in and lead-out need an arc and a straight part that are both longer than the tool radius, and the tool must fit beside the whole edge. The checks and the simulation have the tool beside the edge, for the radius in the project. `wear` does both, so the operator can adjust for wear.
 help-passes-finishing_pass_count = How many light finishing passes to run after the main cut.
 help-passes-finishing_stepover = Distance between finishing passes. Left empty, a tenth of the tool diameter.
 help-passes-finish_every_level = Run the finishing passes at every level, not only at the last one.
 help-passes-spring_pass_count = How many times to repeat the last pass unchanged, to take out the spring of the tool.
-help-passes-start_point = Where closed curves start. Left empty, the point nearest the end of the previous cut.
+help-passes-start_points = Where the closed curves start: one point for each curve that should start at a place of its own, taken by the curve nearest to it. A curve without one starts nearest the end of the cut before it.
+help-passes-last_pass_allowance = What the other passes leave on the wall for a last pass, which then cuts it at full depth. 0 for no allowance.
+help-passes-last_pass_direction = Which way the last pass travels. Left empty, as the other passes.
+help-passes-skin = A thin layer left at the bottom, above the underside of the sheet, so that a part stays held without tabs. 0 for none.
+help-passes-skin_cut_off = The last pass cuts the skin off. Off, the skin stays and you break the parts out by hand.
 help-passes-tabs-mode = Leave small bridges of material (tabs) so a cut-out part does not move: `off`, a `count` of them, one every `distance`, or at chosen `points`.
-help-passes-tabs-count = Number of tabs, spread evenly along the curve.
+help-passes-tabs-count = Number of tabs on each curve, spread evenly and moved off corners and small arcs by the tool radius and half the tab width. A curve with less room gets fewer.
 help-passes-tabs-distance = Distance between tabs along the curve.
-help-passes-tabs-points = Positions of the tabs.
+help-passes-tabs-points = Positions of the tabs, as `x y z` in the model, separated by `;`. Each tab goes to the curve nearest to it and stays there when a size changes.
 help-passes-tabs-width = Width of each tab. Left empty, the tool diameter.
 help-passes-tabs-height = Height of each tab above the bottom of the cut.
 help-passes-tabs-ramp_angle_deg = The angle the path rises over a tab at.

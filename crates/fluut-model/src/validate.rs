@@ -839,7 +839,27 @@ impl V<'_, '_> {
                 "above 0",
             );
         }
+        self.range(
+            "contour_2d",
+            "passes.last_pass_allowance",
+            (0.0..=d).contains(&c.last_pass_allowance),
+            "0 to the tool diameter",
+        );
+        let cut_depth = self.cx.heights.map(|z| z.top - z.bottom);
+        self.range(
+            "contour_2d",
+            "passes.skin",
+            c.skin >= 0.0 && cut_depth.is_none_or(|h| c.skin < h),
+            "0 or more, and less than the cut depth",
+        );
         let t = &c.tabs;
+        if t.mode != TabMode::Off && c.skin > 0.0 {
+            self.e(
+                "param.contour_2d.tabs.skin",
+                "passes.skin",
+                "use tabs or a skin, not both".into(),
+            );
+        }
         if t.mode != TabMode::Off {
             if let Some(z) = self.cx.heights
                 && t.height > z.top - z.bottom

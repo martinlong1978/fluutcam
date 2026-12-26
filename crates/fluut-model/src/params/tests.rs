@@ -27,7 +27,7 @@ fn every_kind_parses() {
         [passes]
         depth_count = 3
         finish_every_level = true
-        start_point = [1, 2.5, -3]
+        start_points = [[1, 2.5, -3]]
         tabs = { mode = "points", points = [[0, 0, 0], [1.5, 2, 3]], ramp_angle_deg = 30 }
         "#,
     )
@@ -84,7 +84,7 @@ fn wrong_kinds_are_load_errors() {
             "[geometry]\ndrive_curves = [{ body = 1 }]",
             "ids are strings",
         ),
-        ("[passes]\nstart_point = [1, 2]", "expected a point"),
+        ("[passes]\nstart_points = [[1, 2]]", "expected a point"),
         ("[passes]\ntabs = 3", "expected an inline table"),
         ("[passes]\nstep_down = nan", "finite"),
         ("passes = 3", "must be a table"),

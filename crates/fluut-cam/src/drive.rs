@@ -476,7 +476,7 @@ fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, 
 /// Whether loop `l` is inside loop `o`, of loops that do not cross. They can
 /// touch, so the point of `l` that decides is one that is off `o` (#209);
 /// `On` when all of `l` runs along `o`.
-fn place(l: &Loop2, o: &Loop2) -> Inside {
+pub(crate) fn place(l: &Loop2, o: &Loop2) -> Inside {
     /// A point this far off the other loop decides at once.
     const CLEAR: f64 = 0.1;
     let o = Region2 {

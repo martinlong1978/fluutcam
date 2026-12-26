@@ -718,3 +718,27 @@ text = "Lines of the program hold a code, word or form the post's controller doe
 [[advice]]
 match = "cam.cancelled"
 text = "You clicked Cancel while the toolpath was calculated. It has no path; calculate it again to finish it."
+
+[[advice]]
+match = "cam.contour_2d.part_loose"
+text = "A part that nothing holds can move into the tool or fly off. Set tabs, or a **Skin left at the bottom**, or hold the parts in another way, for example with tape or a vacuum table. The height of a tab is from the bottom of the cut: where the cut goes into the table, the tab must be higher than that depth."
+
+[[advice]]
+match = "cam.contour_2d.part_cut"
+text = "Two curves are closer together than the tool is wide, or the tool does not fit between them with the stock to leave. Move them apart in the drawing, use a smaller tool, or pick them in separate toolpaths and set each side by hand, then check the simulation."
+
+[[advice]]
+match = "cam.contour_2d.last_pass_loose"
+text = "The first pass through the sheet frees the part, and a finishing, spring or last pass after it would cut a loose part. Set tabs or a skin, or take those passes out."
+
+[[advice]]
+match = "cam.contour_2d.tabs.dropped"
+text = "The curve is too short for so many tabs of this width. Make the tabs narrower, ask for fewer, or place them by hand. A part with no tab left comes free."
+
+[[advice]]
+match = "cam.contour_2d.tabs.corner"
+text = "The whole curve is a corner or a small arc for this tool and tab width, so the tabs stay where they were. Look at them in the simulation, or place them by hand."
+
+[[advice]]
+match = "param.contour_2d.tabs.skin"
+text = "Both hold the part. Set tabs to `off`, or the skin to 0."

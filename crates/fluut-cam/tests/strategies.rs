@@ -423,7 +423,7 @@ fn contour_open_chains_left_and_right() {
         &g,
         &tp(
             "contour_2d",
-            &format!("{base}side = \"right\"\nstart_point = [0, 0, 0]\n"),
+            &format!("{base}side = \"right\"\nstart_points = [[0, 0, 0]]\n"),
         ),
         5.0,
     );

@@ -378,7 +378,7 @@ fn every_setting_of_every_type_has_help() {
 
 #[test]
 fn points_and_text_are_entered_as_text() {
-    let start = "passes.start_point";
+    let start = "passes.start_points";
     let mut j = opened("plate2d");
     j.add_toolpath("s1", fluut_model::ToolpathTypeId::Contour2d);
     j.wait();
@@ -402,7 +402,13 @@ fn points_and_text_are_entered_as_text() {
         points_edit(&s2, &id, start, "").unwrap(),
         value_edit(&id, start, None)
     );
-    assert!(points_edit(&s2, &id, start, "1 2 3; 4 5 6").is_err());
+    // A field of one point takes no second one.
+    j.add_toolpath("s1", fluut_model::ToolpathTypeId::Spiral);
+    j.wait();
+    let s3 = j.snapshot.clone().unwrap();
+    let id = s3.project.setups[0].toolpaths.last().unwrap().id.clone();
+    assert!(points_edit(&s3, &id, "passes.centre", "1 2 3").is_ok());
+    assert!(points_edit(&s3, &id, "passes.centre", "1 2 3; 4 5 6").is_err());
 }
 
 /// The inspector shows the preset of the material a Setup inherits (#113):

@@ -363,7 +363,7 @@ fn contour_2d_beside_another_boss() {
                         "f6",
                         &format!(
                             "[geometry]\ndrive_faces = [{sel}]\n\
-                             [passes]\nstep_down = 20\nstart_point = {from}\n{passes}{}",
+                             [passes]\nstep_down = 20\nstart_points = [{from}]\n{passes}{}",
                             linking(lead, "")
                         ),
                     );
@@ -392,7 +392,11 @@ fn contour_2d_inside_a_small_pocket_with_default_leads() {
     let stock = Stock::new([-10.0, -10.0, 0.0], [20.0, 24.0, 10.0]);
     let curves = format!("{{ face = \"{}\" }}", face_id("b-4", 1));
     let mut cases = Vec::new();
-    for more in ["", "start_point = [5, 0, 0]\n", "start_point = [0, 7, 0]\n"] {
+    for more in [
+        "",
+        "start_points = [[5, 0, 0]]\n",
+        "start_points = [[0, 7, 0]]\n",
+    ] {
         let t = tp(
             "contour_2d",
             "f6",
@@ -436,7 +440,7 @@ fn contour_2d_of_bare_curves_keeps_off_the_curves() {
                 "[geometry]\ndrive_curves = [{{ body = \"b-w\" }}]\n\
                  [heights]\nbottom = {{ ref = \"stock_top\", offset = -5 }}\n\
                  [passes]\nside = \"inside\"\ncompensation = \"{comp}\"\n\
-                 start_point = {start}\n{}",
+                 start_points = [{start}]\n{}",
                 if comp == "control" { &control } else { "" }
             ),
         )
@@ -480,7 +484,7 @@ fn contour_2d_leads_keep_off_the_tabs() {
                 "f6",
                 &format!(
                     "[geometry]\ndrive_faces = [{}]\n\
-                     [passes]\nstep_down = 20\nstart_point = {start}\n\
+                     [passes]\nstep_down = 20\nstart_points = [{start}]\n\
                      tabs = {{ mode = \"points\", points = [[30, 0, 0]], width = 6, height = 3, ramp_angle_deg = 45 }}\n{}",
                     sides(0),
                     linking(lead, "")

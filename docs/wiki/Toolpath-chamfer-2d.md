@@ -54,7 +54,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Output arcs | `passes.output_arcs` | yes or no | yes | Write arcs as arc moves (G2 and G3) where the path has them. Off writes only straight moves. Depends on: post arc support. |
 | Chamfer width | `passes.chamfer_width` | mm | 1 | The width of the chamfer across its face. Allowed: > 0. |
 | Tip offset | `passes.tip_offset` | mm | 0.5 | How far the tip of the V tool stays clear of the corner, so it does not touch the wall. Allowed: ≥ 0. |
-| Side | `passes.side` | `inside`, `outside`, `left`, `right` | calculated from outside (closed chains) or right (open chains) | Which side of the curve the tool cuts on: `inside` or `outside` for closed curves, `left` or `right` for open ones, or `on` to put the tool centre on the curve. Depends on: chain closure. |
+| Side | `passes.side` | `inside`, `outside`, `left`, `right` | calculated from outside (closed chains) or right (open chains) | Which side of the curve the tool cuts on: `inside` or `outside` for closed curves, `left` or `right` for open ones, or `on` to put the tool centre on the curve. A 2D contour also has `auto`: outside each outline and inside its holes, by how the closed curves lie in each other. A new contour on a Sheet has it. A 2D contour always cuts the curves that lie inside another one before it. Depends on: chain closure. |
 | Direction | `passes.direction` | `climb`, `conventional` | `climb` | Which way the tool travels. `climb` has the material on the right of the tool as it moves (with a clockwise spindle), `conventional` the opposite. `zigzag` alternates direction on every pass, and `any`, `selection` and `reversed` follow the curves as selected. |
 
 ## Linking

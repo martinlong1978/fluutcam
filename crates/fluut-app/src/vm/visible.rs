@@ -79,6 +79,11 @@ const RULES: &[(Option<ToolpathTypeId>, &str, Cond)] = {
         ),
         (
             Some(Contour2d),
+            "passes.skin_cut_off",
+            Positive("passes.skin"),
+        ),
+        (
+            Some(Contour2d),
             "passes.tabs.count",
             Is("passes.tabs.mode", "count"),
         ),
