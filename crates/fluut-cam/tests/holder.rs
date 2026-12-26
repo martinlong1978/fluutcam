@@ -1275,6 +1275,8 @@ fn a_holder_meets_a_wall_beside_a_path_that_the_control_offsets() {
             id: "b-w".into(),
             geom: fluut_cam::geometry::BodyGeom::Wire(fluut_topo::WireBody {
                 lost: Vec::new(),
+                looks: Vec::new(),
+                numbers: Vec::new(),
                 name: "w".into(),
                 tol_model: 1e-6,
                 curves: vec![edge],

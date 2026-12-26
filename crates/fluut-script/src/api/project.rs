@@ -2,6 +2,7 @@
 
 //! `Project` (D12b §3).
 
+use super::artwork::ArtworkH;
 use super::model::ModelH;
 use super::setup::SetupH;
 use super::toolpath::{ToolpathH, report_map, run_calc};
@@ -10,9 +11,9 @@ use crate::perm::Access;
 use crate::value::{inline, to_toml};
 use fluut_core::{PostOptions, Targets};
 use fluut_model::DefRef;
-use fluut_model::edit::Edit;
+use fluut_model::edit::{ArtworkEdit, Edit};
 use fluut_model::library::DefKind;
-use fluut_model::project::{GeometrySource, Project};
+use fluut_model::project::{Artwork, GeometrySource, Project};
 use fluut_model::template::Target;
 use rhai::{Array, Dynamic, Engine, Map};
 use std::path::{Component, Path, PathBuf};
@@ -175,6 +176,72 @@ impl ProjectH {
             Ok(id)
         })?;
         Ok(self.setup_h(&id))
+    }
+
+    fn artwork_h(&self, id: &str) -> ArtworkH {
+        ArtworkH::new(self.rt.clone(), self.generation, id)
+    }
+
+    fn artwork(&mut self) -> Res<Array> {
+        let ids: Vec<String> = self.with(|g| {
+            let all = g.session()?.project.artwork.iter();
+            Ok(all.map(|a| a.id.clone()).collect())
+        })?;
+        Ok(ids
+            .iter()
+            .map(|id| Dynamic::from(self.artwork_h(id)))
+            .collect())
+    }
+
+    fn one_artwork(&mut self, key: &str) -> Res<ArtworkH> {
+        let id = self.with(|g| super::artwork::artwork_id(g, &key.into()))?;
+        Ok(self.artwork_h(&id))
+    }
+
+    fn add_artwork(&mut self, map: Map) -> Res<ArtworkH> {
+        let id = self.with(|g| {
+            let id = match map.get("id") {
+                Some(v) => v
+                    .clone()
+                    .into_string()
+                    .or_else(|_| fail("`id` must be a string"))?,
+                None => g.session()?.free_artwork_id(),
+            };
+            let mut text = format!("[[artwork]]\nid = {}\n", inline(&id.clone().into()));
+            if !map.contains_key("kind") {
+                text.push_str("kind = \"file\"\n");
+            }
+            for (k, v) in map.iter().filter(|(k, _)| k.as_str() != "id") {
+                match to_toml(v, false).or_else(|e| fail(format!("`{k}`: {e}")))? {
+                    Some(x) => text.push_str(&format!("{k} = {}\n", inline(&x))),
+                    None => return fail(format!("`{k}` is `()`; leave the key out instead")),
+                }
+            }
+            g.apply(Edit::Artwork(ArtworkEdit::Add { at: None, text }))?;
+            Ok(id)
+        })?;
+        Ok(self.artwork_h(&id))
+    }
+
+    fn import_artwork(&mut self, path: &str, unit: Option<String>) -> Res<ArtworkH> {
+        let ext = Path::new(path).extension();
+        let ext = ext.map(|e| e.to_string_lossy().to_ascii_lowercase());
+        if !matches!(ext.as_deref(), Some("dxf" | "svg")) {
+            return fail(format!("`{path}`: not a DXF or SVG file"));
+        }
+        ModelH::new(self.rt.clone(), self.generation).import(path, unit)?;
+        let id = self.with(|g| {
+            let s = g.session()?;
+            let Some(source) = s.project.geometry.last() else {
+                return fail(format!("`{path}` gave no geometry"));
+            };
+            let name = Path::new(path).file_stem().unwrap_or_default();
+            let id = s.free_artwork_id();
+            let a = Artwork::file(&id, &name.to_string_lossy(), &source.id);
+            g.apply(Edit::Artwork(ArtworkEdit::add(None, &a)))?;
+            Ok(id)
+        })?;
+        Ok(self.artwork_h(&id))
     }
 
     fn apply_template(&mut self, r: &str, map: Map) -> Res<SetupH> {
@@ -388,6 +455,16 @@ pub(super) fn register(e: &mut Engine) {
     e.register_get("toolpaths", ProjectH::toolpaths);
     e.register_fn("toolpath", ProjectH::toolpath);
     e.register_fn("add_setup", ProjectH::add_setup);
+    e.register_get("artwork", ProjectH::artwork);
+    e.register_fn("artwork", ProjectH::one_artwork);
+    e.register_fn("add_artwork", ProjectH::add_artwork);
+    e.register_fn("import_artwork", |h: &mut ProjectH, path: &str| {
+        h.import_artwork(path, None)
+    });
+    e.register_fn(
+        "import_artwork",
+        |h: &mut ProjectH, path: &str, unit: &str| h.import_artwork(path, Some(unit.to_owned())),
+    );
     e.register_fn("apply_template", |h: &mut ProjectH, r: &str| {
         h.apply_template(r, Map::new())
     });

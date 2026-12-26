@@ -4,6 +4,7 @@
 //! the session keeps a fingerprint of each pick ([`crate::prints`]), follows
 //! the picks it can prove, and calculates nothing with the others.
 
+use crate::artwork::split;
 use crate::names;
 use crate::prints::{Finder, body_of, is_same, print_of};
 use crate::session::Session;
@@ -73,9 +74,18 @@ impl UnprovenPicks {
 impl Session {
     /// The fingerprint of `id` in the loaded model, kept for the next time.
     pub(crate) fn print_now(&self, id: &str) -> Option<PickPrint> {
-        let body = body_of(id)?;
-        let mut sources = self.store.sources();
-        let (sid, src) = sources.find(|(_, s)| s.bodies.iter().any(|b| b.id == body))?;
+        let (sid, src, id) = match split(id) {
+            Some((a, curve)) => {
+                let sid = self.project.artwork(a)?.source();
+                (sid, self.store.source(sid)?, curve)
+            }
+            None => {
+                let body = body_of(id)?;
+                let mut sources = self.store.sources();
+                let (sid, src) = sources.find(|(_, s)| s.bodies.iter().any(|b| b.id == body))?;
+                (sid, src, id)
+            }
+        };
         let unit = self.project.source(sid).and_then(|g| g.unit.clone());
         let key = (src.hash.clone(), unit, id.to_owned());
         if let Ok(memo) = self.print_memo.lock()
@@ -97,8 +107,12 @@ impl Session {
     }
 
     /// The source of pick `k`: the one it was made in, or else the one that
-    /// the project says holds it, or the one that holds it now.
+    /// the project says holds it, or the one that holds it now. For a curve
+    /// of artwork, the drawing that the artwork shows.
     pub(crate) fn source_of(&self, k: &PickKey) -> Option<&str> {
+        if let Some((a, _)) = split(&k.id) {
+            return self.project.artwork(a).map(|a| a.source());
+        }
         let made = self.project.prints.get(k).and_then(|p| p.source.as_ref());
         if let Some(g) = made.and_then(|s| self.project.source(s)) {
             return Some(&g.id);
@@ -138,7 +152,9 @@ impl Session {
         {
             return true;
         }
-        let (Some(body), Some(source)) = (body_of(&k.id), self.source_of(k)) else {
+        // All of an artwork follows every change, and so has no body here.
+        let id = split(&k.id).map_or(k.id.as_str(), |x| x.1);
+        let (Some(body), Some(source)) = (body_of(id), self.source_of(k)) else {
             // No source ever had it: the calculation says so.
             return true;
         };
@@ -147,6 +163,8 @@ impl Session {
             return true;
         }
         match self.project.prints.get(k) {
+            // The artwork shows another drawing since.
+            Some(p) if split(&k.id).is_some() && p.source.as_deref() != Some(source) => false,
             Some(p) if p.name.is_some() && !k.id.starts_with("b-") => {
                 is_same(self.store.bodies(), &k.id, p)
             }
@@ -380,7 +398,9 @@ impl Session {
                 continue;
             };
             let f = (finders.entry(source.to_owned())).or_insert_with(|| Finder::new(&src.bodies));
-            if let Some(to) = f.find(&k.id, p).filter(|to| *to != k.id) {
+            let (on, id) = split(&k.id).map_or((None, k.id.as_str()), |(a, id)| (Some(a), id));
+            if let Some(to) = f.find(id, p).filter(|to| to != id) {
+                let to = put_back(on, to);
                 moves.push(PickMove { pick: k, to });
             }
         }
@@ -463,6 +483,14 @@ impl Session {
             d.message = format!("{head} {} changed since it was imported{picks}", g.path);
         }
         self.warnings = warnings;
+    }
+}
+
+/// The id of what is `id` in a drawing, on the artwork `on`.
+pub(crate) fn put_back(on: Option<&str>, id: String) -> String {
+    match on {
+        Some(a) => format!("{a}/{id}"),
+        None => id,
     }
 }
 

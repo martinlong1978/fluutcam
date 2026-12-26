@@ -21,6 +21,15 @@ use fluut_model::project::AxisDir;
 
 /// How far past the tip of an axis its name sits, points.
 const LABEL_GAP: f32 = 11.0;
+/// From the origin to the middle of its mark, in the order of preference.
+const MARK_PLACES: [Vec2; 4] = [
+    Vec2::new(-40.0, 18.0),
+    Vec2::new(40.0, 18.0),
+    Vec2::new(-40.0, -18.0),
+    Vec2::new(40.0, -18.0),
+];
+/// How far an axis and its name must stay from the middle of the mark.
+const MARK_CLEAR: f32 = 38.0;
 /// How near an arm the pointer must be to pick it, points.
 const HIT_RADIUS: f32 = 7.0;
 /// Near the origin every arm is near: no arm is picked there, points.
@@ -49,6 +58,9 @@ pub struct Triad {
     pub arms: Vec<Arm>,
     /// The arm under the pointer, while a direction is picked.
     pub hover: Option<AxisDir>,
+    /// What the zero lies on, beside the origin: `Z0 top` on a Sheet. From
+    /// above, a zero on the table looks the same as one on the top.
+    pub mark: Option<String>,
 }
 
 /// The model axes in W when W is the model frame.
@@ -155,6 +167,7 @@ impl Triad {
             origin: Some(o),
             arms,
             hover: None,
+            mark: None,
         }
     }
 
@@ -180,6 +193,20 @@ impl Triad {
             .map(|(_, d)| d)
     }
 
+    /// The middle of the mark: the first place beside the origin `o` that no
+    /// axis or name covers, else the one with the most room.
+    fn mark_at(&self, o: Pos2) -> Pos2 {
+        let room = |at: &Pos2| {
+            let far = |a: &Arm| to_segment(*at, a.from + (a.label_at - a.from) * 0.3, a.label_at);
+            self.arms.iter().map(far).fold(f32::INFINITY, f32::min)
+        };
+        let places = MARK_PLACES.map(|d| o + d);
+        (places.iter().find(|at| room(at) >= MARK_CLEAR))
+            .or_else(|| (places.iter()).max_by(|a, b| room(a).total_cmp(&room(b))))
+            .copied()
+            .unwrap_or(o)
+    }
+
     pub fn draw(&self, painter: &egui::Painter, p: &Palette) {
         let Some(o) = self.origin else {
             return;
@@ -203,6 +230,17 @@ impl Triad {
                 Align2::CENTER_CENTER,
                 &a.label,
                 colour,
+                p,
+            );
+        }
+        if let Some(mark) = &self.mark {
+            let ink = c(p.text);
+            label(
+                painter,
+                self.mark_at(o),
+                Align2::CENTER_CENTER,
+                mark,
+                ink,
                 p,
             );
         }
@@ -276,6 +314,23 @@ mod tests {
             assert!((past.length() - LABEL_GAP).abs() < 1e-3, "{a:?}");
             assert!(past.normalized().dot(along) > 0.999, "{a:?}");
             assert!(rect().contains(a.label_at));
+        }
+    }
+
+    /// The mark of the zero covers no name of an axis, from any side.
+    #[test]
+    fn the_mark_keeps_clear_of_the_names_from_every_side() {
+        let mut cam = Camera::fit(None);
+        for step in 0..72 {
+            let t = Triad::new(&cam, rect(), 20.0, None);
+            let at = t.mark_at(t.origin.unwrap());
+            // Half of `Z0 table` and of the name of an axis.
+            let mark = Rect::from_center_size(at, Vec2::new(60.0, 20.0));
+            for a in &t.arms {
+                let name = Rect::from_center_size(a.label_at, Vec2::new(12.0, 16.0));
+                assert!(!mark.intersects(name), "step {step}: {} covered", a.label);
+            }
+            cam.orbit(13.0, 0.0);
         }
     }
 

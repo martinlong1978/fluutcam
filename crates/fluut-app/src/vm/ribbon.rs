@@ -139,6 +139,9 @@ pub enum Command {
     Undo,
     Redo,
     NewSetup(SetupKind),
+    /// The menu of the kinds of a new Setup: what a context menu offers
+    /// instead of the ribbon's group (#136).
+    NewSetupMenu,
     /// The menu of the kinds a Setup based on the current one can have
     /// (#26). Run by itself, it makes one of the parent's kind.
     NewSetupBasedOn,
@@ -287,9 +290,9 @@ impl Command {
             Command::Undo,
             Command::Redo,
         ];
-        v.extend(based_on::MADE_HERE.map(Command::NewSetup));
-        v.push(Command::NewSetupBasedOn);
-        v.extend(based_on::MADE_HERE.map(Command::NewBasedOn));
+        v.extend(SetupKind::ALL.map(Command::NewSetup));
+        v.extend([Command::NewSetupMenu, Command::NewSetupBasedOn]);
+        v.extend(SetupKind::ALL.map(Command::NewBasedOn));
         v.extend([
             Command::BaseOn,
             Command::Detach,
@@ -363,6 +366,7 @@ impl Command {
         use Target as T;
         match self {
             Command::ImportModel | Command::Reimport | Command::UpdateLinked => &[T::Model],
+            Command::NewSetup(_) | Command::NewSetupMenu => &[T::Model, T::Background],
             Command::NewSetupBasedOn
             | Command::NewBasedOn(_)
             | Command::BaseOn
@@ -428,6 +432,7 @@ impl Command {
             Command::NewSetup(SetupKind::Rotary) => "setup.new_rotary",
             Command::NewSetup(SetupKind::Indexed) => "setup.new_indexed",
             Command::NewSetup(SetupKind::Sheet) => "setup.new_sheet",
+            Command::NewSetupMenu => "setup.new_menu",
             Command::NewSetupBasedOn => "setup.new_based_on",
             Command::NewBasedOn(SetupKind::ThreeAxis) => "setup.new_based_on:three_axis",
             Command::NewBasedOn(SetupKind::Rotary) => "setup.new_based_on:rotary",
@@ -530,7 +535,8 @@ impl Command {
             Command::NewSetup(SetupKind::ThreeAxis) => "ribbon-new-setup-3axis",
             Command::NewSetup(SetupKind::Rotary) => "ribbon-new-setup-rotary",
             Command::NewSetup(SetupKind::Indexed) => "ribbon-new-setup-indexed",
-            Command::NewSetup(SetupKind::Sheet) => "setup-kind-sheet",
+            Command::NewSetup(SetupKind::Sheet) => "ribbon-new-setup-sheet",
+            Command::NewSetupMenu => "ribbon-group-new-setup",
             Command::NewSetupBasedOn => "ribbon-new-setup-based-on",
             Command::NewBasedOn(SetupKind::ThreeAxis) => "ribbon-new-based-on-3axis",
             Command::NewBasedOn(SetupKind::Rotary) => "ribbon-new-based-on-rotary",
@@ -597,12 +603,13 @@ impl Command {
             Command::Reimport => "reimport",
             Command::Undo => "undo",
             Command::Redo => "redo",
-            // A Sheet has no command yet (#136).
-            Command::NewSetup(SetupKind::ThreeAxis | SetupKind::Sheet) => "new-setup-3axis",
+            Command::NewSetup(SetupKind::ThreeAxis) | Command::NewSetupMenu => "new-setup-3axis",
+            Command::NewSetup(SetupKind::Sheet) => "new-setup-sheet",
             Command::NewSetup(SetupKind::Rotary) => "new-setup-rotary",
             Command::NewSetup(SetupKind::Indexed) => "new-setup-indexed",
             Command::NewSetupBasedOn => "new-setup-based-on",
-            Command::NewBasedOn(SetupKind::ThreeAxis | SetupKind::Sheet) => "new-setup-3axis",
+            Command::NewBasedOn(SetupKind::ThreeAxis) => "new-setup-3axis",
+            Command::NewBasedOn(SetupKind::Sheet) => "new-setup-sheet",
             Command::NewBasedOn(SetupKind::Rotary) => "new-setup-rotary",
             Command::NewBasedOn(SetupKind::Indexed) => "new-setup-indexed",
             Command::BaseOn => "base-on",
@@ -694,13 +701,14 @@ impl Command {
     }
 
     /// A command that is only a menu of other entries and does nothing by
-    /// itself: Add toolpath (its entries are the toolpath types), Add
-    /// fixture (the kinds of fixture), Base on (the Setups) and Post
-    /// processor (the posts). A list of commands offers the entries.
+    /// itself: New Setup (the kinds of Setup), Add toolpath (the toolpath
+    /// types), Add fixture (the kinds of fixture), Base on (the Setups) and
+    /// Post processor (the posts). A list of commands offers the entries.
     pub fn menu_only(self) -> bool {
         matches!(
             self,
-            Command::AddToolpathMenu
+            Command::NewSetupMenu
+                | Command::AddToolpathMenu
                 | Command::AddFixtureMenu
                 | Command::BaseOn
                 | Command::ChoosePost
@@ -718,6 +726,7 @@ impl Command {
                 | Command::Undo
                 | Command::Redo
                 | Command::History
+                | Command::NewSetup(SetupKind::Rotary | SetupKind::Indexed)
                 | Command::NewSetupBasedOn
                 | Command::NewBasedOn(_)
                 | Command::BaseOn
@@ -1138,7 +1147,10 @@ impl RibbonVm {
                 (
                     GroupId::NewSetup,
                     vec![
+                        // The two for every machine are large; those for a
+                        // rotary axis stack beside them.
                         C::NewSetup(SetupKind::ThreeAxis),
+                        C::NewSetup(SetupKind::Sheet),
                         C::NewSetup(SetupKind::Rotary),
                         C::NewSetup(SetupKind::Indexed),
                         C::NewSetupBasedOn,
@@ -1431,38 +1443,30 @@ impl RibbonVm {
     /// the current one can have (every kind, none enabled, when there is no
     /// Setup), or the Setups it can be based on, its parent ticked.
     fn menu(&self, c: Command) -> Option<Vec<MenuItemVm>> {
+        let entry = |c: Command| MenuItemVm {
+            label: c.label(),
+            tooltip: self.tooltip(c),
+            enabled: self.enabled(c),
+            checked: false,
+            badge: None,
+            action: MenuAction::Run(c),
+        };
         match c {
+            Command::NewSetupMenu => Some(
+                (SetupKind::ALL.into_iter())
+                    .map(|k| entry(Command::NewSetup(k)))
+                    .collect(),
+            ),
             Command::NewSetupBasedOn => {
                 let kinds = self
                     .setup_kind
-                    .map_or_else(|| based_on::MADE_HERE.to_vec(), based_on::child_kinds);
-                let item = |k| {
-                    let c = Command::NewBasedOn(k);
-                    MenuItemVm {
-                        label: c.label(),
-                        tooltip: self.tooltip(c),
-                        enabled: self.enabled(c),
-                        checked: false,
-                        badge: None,
-                        action: MenuAction::Run(c),
-                    }
-                };
-                Some(kinds.into_iter().map(item).collect())
+                    .map_or_else(|| SetupKind::ALL.to_vec(), based_on::child_kinds);
+                let kinds = kinds.into_iter().map(Command::NewBasedOn);
+                Some(kinds.map(entry).collect())
             }
             Command::AddFixtureMenu => {
-                let item = |k| {
-                    let c = Command::AddFixture(k);
-                    MenuItemVm {
-                        label: c.label(),
-                        tooltip: self.tooltip(c),
-                        enabled: self.enabled(c),
-                        checked: false,
-                        badge: None,
-                        action: MenuAction::Run(c),
-                    }
-                };
                 let kinds = FixtureKind::ALL.into_iter().filter(|k| self.takes(*k));
-                Some(kinds.map(item).collect())
+                Some(kinds.map(Command::AddFixture).map(entry).collect())
             }
             Command::BaseOn => {
                 let ready = self.open && !self.busy;
@@ -1502,17 +1506,7 @@ impl RibbonVm {
                         let items = g
                             .types()
                             .iter()
-                            .map(|t| {
-                                let c = Command::AddToolpath(*t);
-                                MenuItemVm {
-                                    label: c.label(),
-                                    tooltip: self.tooltip(c),
-                                    enabled: self.enabled(c),
-                                    checked: false,
-                                    badge: None,
-                                    action: MenuAction::Run(c),
-                                }
-                            })
+                            .map(|t| entry(Command::AddToolpath(*t)))
                             .collect();
                         MenuItemVm {
                             label: g.label(),
@@ -1577,6 +1571,7 @@ impl RibbonVm {
                 C::ImportModel,
                 C::Reimport,
                 C::UpdateLinked,
+                C::NewSetupMenu,
                 C::ShowAllBodies,
             ],
             Target::ToolLibrary => &[C::RemoveToolLibrary, C::AddToolLibrary, C::LibraryTools],
@@ -1602,6 +1597,7 @@ impl RibbonVm {
         let mut groups: Vec<Vec<Command>> = match target {
             Target::Model => vec![
                 vec![C::ImportModel, C::Reimport, C::UpdateLinked],
+                vec![C::NewSetupMenu],
                 vec![C::ShowAllBodies],
             ],
             Target::Body => vec![
@@ -1651,7 +1647,7 @@ impl RibbonVm {
                     C::ChoosePost,
                 ],
                 vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
-                vec![C::NewFromTemplate],
+                vec![C::NewSetupMenu, C::NewFromTemplate],
                 vec![C::ShowAllBodies],
             ],
         };
@@ -1737,7 +1733,7 @@ impl RibbonVm {
             Command::Reimport => ready && self.has_geometry,
             Command::Undo => ready && self.can_undo,
             Command::Redo => ready && self.can_redo,
-            Command::NewSetup(_) => ready,
+            Command::NewSetup(_) | Command::NewSetupMenu => ready,
             Command::NewSetupBasedOn => {
                 ready && (self.setup_kind).is_some_and(|k| !based_on::child_kinds(k).is_empty())
             }
@@ -1750,14 +1746,9 @@ impl RibbonVm {
             // Its menu shows the parent too, ticked.
             Command::BaseOn => ready && !self.parents.is_empty(),
             Command::Detach => ready && self.based_on.is_some(),
-            // Their groups are not in the inspector of a Sheet yet.
-            Command::Stock | Command::WorkZero => {
-                ready && self.setup.is_some() && self.setup_kind != Some(SetupKind::Sheet)
-            }
+            Command::Stock | Command::WorkZero => ready && self.setup.is_some(),
             // Edits, not jobs: a row can be changed while one runs.
-            Command::AddFixtureMenu => {
-                self.open && self.setup.is_some() && self.setup_kind != Some(SetupKind::Sheet)
-            }
+            Command::AddFixtureMenu => self.open && self.setup.is_some(),
             Command::AddFixture(k) => self.open && self.setup.is_some() && self.takes(k),
             Command::Rename => self.open && self.place.is_some(),
             Command::MoveUp => self.open && self.can_move_up,

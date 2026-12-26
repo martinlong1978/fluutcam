@@ -8,7 +8,7 @@ use super::{Res, Rt, State, fail};
 use crate::value::{inline, param_toml, to_dynamic, to_toml};
 use fluut_core::Targets;
 use fluut_model::DefRef;
-use fluut_model::edit::Edit;
+use fluut_model::edit::{ArtworkEdit, Edit};
 use fluut_model::params::{Group, ToolpathTypeId};
 use fluut_model::project::{Project, Setup, Toolpath, write};
 use fluut_model::setup::{FieldOrigin, INHERITED_FIELDS, resolve_setup};
@@ -232,6 +232,74 @@ impl SetupH {
         Ok(ToolpathH::new(self.rt.clone(), self.generation, &id))
     }
 
+    /// Where artwork lies on this Sheet, in drawing order.
+    fn artwork(&mut self) -> Res<Dynamic> {
+        self.with(|_, s| {
+            let all = setup_table(s).get("artwork").map(to_dynamic);
+            Ok(all.unwrap_or_else(|| Array::new().into()))
+        })
+    }
+
+    /// Puts artwork on this Sheet; where it is already, changes the keys that
+    /// `map` has.
+    fn place(&mut self, artwork: &Dynamic, map: Map) -> Res<()> {
+        let setup = self.id.clone();
+        self.with(|g, s| {
+            if !g.session()?.is_sheet(&setup) {
+                return fail(format!("Setup `{setup}` is not a Sheet: it has no artwork"));
+            }
+            let id = super::artwork::artwork_id(g, artwork)?;
+            let mut keys = Vec::new();
+            for (k, v) in &map {
+                if k == "artwork" {
+                    return fail("the artwork is the first argument of place");
+                }
+                let v = to_toml(v, k != "anchor").or_else(|e| fail(format!("`{k}`: {e}")))?;
+                keys.push((k.to_string(), v.as_ref().map(inline)));
+            }
+            let edits = if s.placed(&id).is_some() {
+                let set = |(key, value)| {
+                    Edit::Artwork(ArtworkEdit::SetPlace {
+                        setup: setup.clone(),
+                        artwork: id.clone(),
+                        key,
+                        value,
+                    })
+                };
+                keys.into_iter().map(set).collect()
+            } else {
+                let mut text = format!("[[setup.artwork]]\nartwork = {}\n", inline(&id.into()));
+                for (k, d) in [("anchor", "\"centre\""), ("at", "[0, 0]")] {
+                    if !map.contains_key(k) {
+                        text.push_str(&format!("{k} = {d}\n"));
+                    }
+                }
+                for (k, v) in keys {
+                    if let Some(v) = v {
+                        text.push_str(&format!("{k} = {v}\n"));
+                    }
+                }
+                vec![Edit::Artwork(ArtworkEdit::Place {
+                    setup: setup.clone(),
+                    at: None,
+                    text,
+                })]
+            };
+            g.apply(Edit::Group {
+                label: "Place artwork".into(),
+                edits,
+            })
+        })
+    }
+
+    fn unplace(&mut self, artwork: &Dynamic) -> Res<()> {
+        let setup = self.id.clone();
+        self.with(|g, _| {
+            let artwork = super::artwork::artwork_id(g, artwork)?;
+            g.apply(Edit::Artwork(ArtworkEdit::Unplace { setup, artwork }))
+        })
+    }
+
     fn calculate(&mut self) -> Res<Array> {
         let rt = self.rt.clone();
         self.with(|g, s| {
@@ -276,6 +344,14 @@ pub(super) fn register(e: &mut Engine) {
     e.register_fn("apply_template", |h: &mut SetupH, r: &str| {
         h.apply_template(r, Map::new())
     });
+    e.register_get("artwork", SetupH::artwork);
+    e.register_fn("place", |h: &mut SetupH, a: Dynamic| {
+        h.place(&a, Map::new())
+    });
+    e.register_fn("place", |h: &mut SetupH, a: Dynamic, map: Map| {
+        h.place(&a, map)
+    });
+    e.register_fn("unplace", |h: &mut SetupH, a: Dynamic| h.unplace(&a));
     e.register_fn("calculate", SetupH::calculate);
     e.register_fn("remove", SetupH::remove);
     e.register_fn("to_string", |h: &mut SetupH| format!("Setup({})", h.id));

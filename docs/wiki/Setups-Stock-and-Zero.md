@@ -202,7 +202,7 @@ When the parent changes (its index angle, its stock, or a toolpath that cuts), t
 
 A **Sheet** is a Setup for flat material: a panel, a sign, parts cut out of plywood. It needs no 3D model. You give the size of the sheet, and the toolpaths follow the curves of a drawing (DXF or SVG).
 
-**The window cannot make a Sheet yet.** Write it in the project file, or make it with a [script](Scripting#make-a-sheet). The window opens such a project, calculates, simulates and posts it. The inspector shows only the name, the kind, the material, the work offset and the clearance of the Sheet. The size, the work zero, the allowed depth and the fixtures are in the file only.
+[Add a Sheet](Add-a-Setup#add-a-sheet) shows how to make one in the window. You can also make it with a [script](Scripting#make-a-sheet), or write it in the project file:
 
 ```toml
 [[setup]]
@@ -218,15 +218,15 @@ clearance   = { kind = "plane", offset = 10 }
 
 | Key | Meaning |
 |---|---|
-| `sheet` | The size: `width` in X, `length` in Y, `thickness` in Z. All three must be above 0 |
-| `zero` | The work zero. `at` is `front_left`, `front_right`, `back_left`, `back_right` or `centre`. `z` is `top` (the top of the sheet) or `table` (the table under it). Without `zero` it is the front left corner, on the top |
+| `sheet` | The size: `width` in X, `length` in Y, `thickness` in Z, each above 0. A Sheet that lacks one opens, but it is an error and nothing is calculated on it |
+| `zero` | The work zero. `at` is a corner (`front_left`, `front_right`, `back_left`, `back_right`), the middle of an edge (`front`, `back`, `left`, `right`) or `centre`. `z` is `top` (the top of the sheet) or `table` (the table under it). Without `zero` it is the front left corner, on the top |
 | `cut_through` | How far a tool may go below the sheet, into the table. Without it: 0, so nothing cuts the table |
 
 A project with a Sheet is written as `fluut.project/1.5`. `geometry`, `orientation`, `index_angle` and `stock` are for Setups with a model: a file that has one of them in a Sheet does not open, and the message names the key.
 
-**Where the drawing lies.** The origin of the drawing is on the front left corner of the sheet, and Z 0 of the drawing on the top. X goes to the right, Y to the back. All drawings of the project are on every Sheet. You cannot place a drawing somewhere else yet: draw it where it has to be. Bodies of a STEP or STL file are not on a Sheet.
+**What lies on it.** Only the [artwork](#artwork-on-a-sheet) that you place on this Sheet. Bodies of a STEP or STL file are not on a Sheet.
 
-**A new work zero moves nothing.** The drawing and the clamps are measured from the front left corner of the sheet, on its top, and not from the work zero. Another `zero` changes only the numbers in the program. So the corners of a clamp in a Sheet are measured from there too.
+**A new work zero moves nothing.** The artwork and the clamps are measured from the front left corner of the sheet, on its top, and not from the work zero. Another `zero` changes only the numbers in the program. So the corners of a clamp in a Sheet are measured from there too.
 
 **Check Z zero before you cut.** If the program has its zero on the table and you touch off on the top, the tool goes too high by the thickness of the sheet. The other way round, it cuts that deep into the table. So the head of the program says it in words:
 
@@ -253,7 +253,51 @@ For heights use `stock_top`, the top of the sheet, and `stock_bottom`, its under
 
 **Simulation.** There is no model to compare with, so the simulation cannot tell you that a cut is too deep in the drawing. It says so (`sim.part.none`). The holder, the fixtures and the stock are checked as in a 3-axis Setup.
 
-**Based on another.** A Sheet can be based on another Sheet, and starts with a full sheet of the same size. A Sheet and a Setup of another kind cannot be based on each other.
+**Based on another.** A Sheet can be based on another Sheet, and starts with a full sheet of the same size. It starts without artwork. A Sheet and a Setup of another kind cannot be based on each other.
+
+### Artwork on a Sheet
+
+**Artwork** is a drawing that you imported, or some layers of it. One artwork can lie on several Sheets, each time in another place. In the project file:
+
+```toml
+[[artwork]]
+id     = "a1"
+name   = "Border"
+kind   = "file"
+source = "g1"
+layers = ["Frame"]
+
+[[setup]]
+id    = "s1"
+kind  = "sheet"
+sheet = { width = 600, length = 400, thickness = 12 }
+
+  [[setup.artwork]]
+  artwork = "a1"
+  anchor  = "centre"
+  at      = [0, 25]
+  turn    = 90
+```
+
+| Key | Meaning |
+|---|---|
+| `source` | The imported file, a DXF or SVG `[[geometry]]` |
+| `layers` | Only these layers of the file. Leave it out for all of them |
+| `anchor` | Which place of the sheet and of the artwork go together: a corner, the middle of an edge or `centre`, as for the work zero |
+| `at` | How far the anchor of the artwork is from the anchor of the sheet, in X and Y |
+| `turn` | Degrees, counter-clockwise |
+| `scale` | The factors in X and Y. With two different ones, circles become ellipses (`art.scale.arcs`) |
+| `mirror` | Left and right exchanged |
+| `locked` | A mark that it has to stay where it is |
+| `hidden` | Not drawn on this Sheet. Toolpaths still cut it |
+
+First the artwork is scaled, then mirrored, then turned, and then moved to its place. The anchor counts from the box around the curves that the drawing shows, exactly: a drawing with `anchor = "left"` and `at = [0, 0]` touches the left edge of the sheet. When you give the sheet another size, the artwork stays at its anchor.
+
+**Picking it.** A toolpath on a Sheet follows artwork: `{ artwork = "a1" }` is all that the artwork shows, and `{ artwork = "a1", curve = "e-g1.1.17" }` is one curve of it. When the artwork moves, the toolpath goes with it.
+
+**Over the edge.** Artwork may hang over the edge of the sheet. The message `art.place.outside` tells you by how much. A toolpath follows all of it, and `cam.sheet.beyond_edge` tells you how far the tool cuts past the edge: look for a clamp or a stop there. **Face** has no such message, because it goes past the edges on purpose.
+
+**What goes out of date.** When you move, turn, scale, mirror or change artwork, the toolpaths that pick it are out of date, and so are the ones after them on the same Sheet, because each toolpath looks at the stock that those before it left. Toolpaths before them stay as they are. A new name, `locked`, `hidden` and the order of the artwork change nothing. If you take away artwork that a toolpath picks, the toolpath stays and has the error `art.unknown`.
 
 ## Next
 

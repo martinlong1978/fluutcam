@@ -2,7 +2,9 @@
 
 //! The lowest point of each kind of move, by construction.
 
+use super::edge::swept;
 use super::lowest;
+use fluut_cam::stock::Profile;
 use fluut_geom::{Point3, UnitVec3, Vec3};
 use fluut_path::{
     AxisPos, CycleKind, CycleParams, FeedRef, Motion, MotionInfo, Pass, PassKind, Segment,
@@ -100,4 +102,59 @@ fn a_cycle_goes_to_its_depth() {
 #[test]
 fn no_move_has_no_lowest_point() {
     assert_eq!(lowest(&ToolpathResult::new(Vec::new()).unwrap()), None);
+}
+
+/// The box as it is rounded in these tests, in micrometres.
+fn swept_um(s: Segment, tool: &Profile) -> Option<[i64; 4]> {
+    let b = swept(&path(s), tool, 0.0)?;
+    Some(b.map(|v| (v * 1000.0).round() as i64))
+}
+
+#[test]
+fn the_side_of_the_tool_counts_as_far_as_it_is_in_the_sheet() {
+    let line = |z0: f64, z1: f64| Segment::Line {
+        a: at(10.0, 20.0, z0),
+        b: at(50.0, 20.0, z1),
+        m: cut(),
+    };
+    let flat = Profile::flat(3.0);
+    let box_of = |s, t: &Profile| swept_um(s, t);
+    assert_eq!(
+        box_of(line(-1.0, -1.0), &flat),
+        Some([7000, 17000, 53000, 23000])
+    );
+    // On the top of the sheet and above it nothing is cut.
+    assert_eq!(box_of(line(0.0, 0.0), &flat), None);
+    assert_eq!(box_of(line(5.0, 5.0), &flat), None);
+    // A ball of 3 mm that is 1 mm deep is sqrt(5) wide to each side.
+    assert_eq!(
+        box_of(line(-1.0, -1.0), &Profile::ball(3.0)),
+        Some([7764, 17764, 52236, 22236])
+    );
+    // Only the end that is in the sheet counts.
+    let b = box_of(line(4.0, -4.0), &flat).unwrap();
+    assert!((27_000..=30_000).contains(&b[0]), "{b:?}");
+    assert_eq!(b[1..], [17000, 53000, 23000]);
+}
+
+#[test]
+fn an_arc_is_as_wide_as_its_way() {
+    // The upper half: it goes out to Y 5 between its ends.
+    let half = |sweep: f64| Segment::Arc {
+        a: at(5.0, 0.0, -1.0),
+        b: at(-5.0, 0.0, -1.0),
+        centre: Point3::new(0.0, 0.0, -1.0),
+        normal: UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap(),
+        sweep,
+        m: cut(),
+    };
+    let none = Profile::flat(0.0);
+    assert_eq!(
+        swept_um(half(0.5 * TAU), &none).map(|b| (b[1], (b[3] - 5000).abs() <= 1)),
+        Some((0, true))
+    );
+    assert_eq!(
+        swept_um(half(-0.5 * TAU), &none).map(|b| ((b[1] + 5000).abs() <= 1, b[3])),
+        Some((true, 0))
+    );
 }

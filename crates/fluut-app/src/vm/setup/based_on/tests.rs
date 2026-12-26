@@ -35,6 +35,7 @@ fn the_kinds_of_a_child_keep_the_class_of_kind() {
     assert_eq!(child_kinds(K::ThreeAxis), [K::ThreeAxis]);
     assert_eq!(child_kinds(K::Rotary), [K::Rotary, K::Indexed]);
     assert_eq!(child_kinds(K::Indexed), [K::Rotary, K::Indexed]);
+    assert_eq!(child_kinds(K::Sheet), [K::Sheet]);
 }
 
 #[test]
@@ -185,4 +186,35 @@ fn a_parent_of_the_other_class_or_later_is_refused() {
     assert!(base_on_edit(&s, &id, Some("s1")).is_err());
     assert!(base_on_edit(&s, "s1", Some("s2")).is_err());
     assert!(base_on_edit(&s, "s1", Some("s1")).is_err());
+}
+
+/// A Sheet that is based on another keeps what it is: above all the depth
+/// that a tool may go into the table, also when its own is the default 0.
+#[test]
+fn basing_a_sheet_on_another_keeps_its_size_zero_and_depth() {
+    let mut j = opened("sheet");
+    j.add_setup(SetupKind::Sheet, None);
+    j.wait();
+    let mut s = snap(&j);
+    let id = s.project.setups[1].id.clone();
+    for (key, value) in [
+        ("sheet.width", "50"),
+        ("sheet.length", "80"),
+        ("sheet.thickness", "3"),
+        ("zero.z", "table"),
+    ] {
+        s = apply(&mut j, setup_edit(&s, &id, key, value).unwrap());
+    }
+    let what = |s: &Snapshot| {
+        let r = resolved(s, &id);
+        (r.sheet.unwrap().mm(), r.zero.clone(), r.cut_through.v)
+    };
+    let before = what(&s);
+    assert_eq!((before.0, before.2), (Some([50.0, 80.0, 3.0]), 0.0));
+    assert_eq!(resolved(&s, "s1").cut_through.v, 0.2);
+    let s = apply(&mut j, base_on_edit(&s, &id, Some("s1")).unwrap());
+    assert_eq!(what(&s), before);
+    assert_eq!(resolved(&s, &id).based_on.as_deref(), Some("s1"));
+    let s = apply(&mut j, base_on_edit(&s, &id, None).unwrap());
+    assert_eq!(what(&s), before);
 }

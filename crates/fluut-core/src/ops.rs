@@ -8,7 +8,7 @@
 //! asks anything: the caller supplies paths, kinds and names.
 
 use crate::session::{Session, builtin_library};
-use crate::store::ModelStore;
+use crate::store::{LoadedSource, ModelStore};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
 use fluut_model::defs::DefRef;
 use fluut_model::edit::Edit;
@@ -81,7 +81,26 @@ pub struct ImportReport {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-fn fail<T>(code: &str, msg: impl Into<String>) -> Result<T, Vec<Diagnostic>> {
+/// The unit that a DXF file names for itself. It is a suggestion only.
+pub(crate) fn declared_unit(kind: SourceKind, bytes: &[u8]) -> Option<&'static str> {
+    if kind != SourceKind::Dxf {
+        return None;
+    }
+    let read = fluut_io_2d::read_dxf(bytes, &fluut_io_2d::Options::default()).ok()?;
+    read.report.unit.map(|u| u.as_str())
+}
+
+/// A file that was read to be imported.
+#[derive(Debug)]
+pub(crate) struct ReadImport {
+    file: PathBuf,
+    bytes: Vec<u8>,
+    pub(crate) src: GeometrySource,
+    pub(crate) loaded: LoadedSource,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+}
+
+pub(crate) fn fail<T>(code: &str, msg: impl Into<String>) -> Result<T, Vec<Diagnostic>> {
     Err(vec![Diagnostic::error(code, msg)])
 }
 
@@ -103,7 +122,7 @@ fn free_id(p: &Project, prefix: &str) -> String {
 }
 
 /// The first `prefix<n>` that is not taken.
-fn next_id(taken: &BTreeSet<String>, prefix: &str) -> String {
+pub(crate) fn next_id(taken: &BTreeSet<String>, prefix: &str) -> String {
     (1..)
         .map(|n| format!("{prefix}{n}"))
         .find(|id| !taken.contains(id))
@@ -377,6 +396,16 @@ impl Session {
         file: &Path,
         unit: Option<&str>,
     ) -> Result<ImportReport, Vec<Diagnostic>> {
+        let read = self.read_import(file, unit)?;
+        self.add_import(read, |_, add| add)
+    }
+
+    /// Reads `file` as a new source. Nothing changes.
+    pub(crate) fn read_import(
+        &self,
+        file: &Path,
+        unit: Option<&str>,
+    ) -> Result<ReadImport, Vec<Diagnostic>> {
         if self.path.is_none() {
             return fail(
                 "model.import.no_project",
@@ -408,10 +437,13 @@ impl Session {
                         DisplayUnit::Mm => "mm",
                         DisplayUnit::Inch => "in",
                     };
+                    let says = declared_unit(kind, &bytes).map_or_else(String::new, |d| {
+                        format!(" (the file says `{d}`, which many programs write unasked)")
+                    });
                     notes.push(Diagnostic::warning(
                         "model.import.unit_assumed",
                         format!(
-                            "{} carries no reliable unit; assuming {u}, the project unit",
+                            "{} carries no reliable unit{says}; assuming {u}, the project unit",
                             file.display()
                         ),
                     ));
@@ -422,7 +454,7 @@ impl Session {
             _ => unit.map(str::to_owned),
         };
         let id = free_id(&self.project, "g");
-        let mut src = GeometrySource {
+        let src = GeometrySource {
             id: id.clone(),
             // Absolute for the trial load: `dir.join` keeps an absolute path.
             path: file.to_string_lossy().into_owned(),
@@ -478,6 +510,31 @@ impl Session {
                 );
             }
         }
+        notes.extend(diags);
+        Ok(ReadImport {
+            file,
+            bytes,
+            src,
+            loaded,
+            diagnostics: notes,
+        })
+    }
+
+    /// Adds a source that was read. `edit` gets its id and the edit that adds
+    /// it, and gives the edit to make: the one undo step of the import.
+    pub(crate) fn add_import(
+        &mut self,
+        read: ReadImport,
+        edit: impl FnOnce(&str, Edit) -> Edit,
+    ) -> Result<ImportReport, Vec<Diagnostic>> {
+        let ReadImport {
+            file,
+            bytes,
+            mut src,
+            loaded,
+            diagnostics,
+        } = read;
+        let (id, kind) = (src.id.clone(), src.kind);
         // Place the file: referenced inside the project folder, else copied.
         // A linked model is always referenced where it is, so its design's
         // next save is seen (spec 02 §2.6.4).
@@ -520,15 +577,13 @@ impl Session {
             })
             .collect();
         let bodies: Vec<String> = src.bodies.iter().map(|b| b.id.clone()).collect();
-        if let Err(e) = self.apply(Edit::add_geometry(None, &src)) {
+        if let Err(e) = self.apply(edit(&id, Edit::add_geometry(None, &src))) {
             if copied {
                 let _ = std::fs::remove_file(self.dir.join(&rel));
             }
             return fail("model.import.apply", e.to_string());
         }
         self.store.insert(&id, loaded);
-        let mut diagnostics = notes;
-        diagnostics.extend(diags);
         Ok(ImportReport {
             source: id,
             bodies,

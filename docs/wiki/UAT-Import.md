@@ -103,12 +103,13 @@ Tests of importing model files, the copy rules, units, bad files and linked mode
 - **Expected:** FluutCAM warns that it assumed inches. The outline is 25.4 times larger than in UAT-IMP-09, because the same numbers are read as inches.
 - [ ] Pass
 
-### UAT-IMP-11 Two DXF files with the same body ids
+### UAT-IMP-11 Two drawings in one project
 
-- **Preconditions:** A new project; `plate.dxf` already imported.
+- **Preconditions:** A project in millimetres with a DXF file imported (UAT-IMP-09).
 - **Steps:**
-  1. Import `vcarve/vcarve.dxf` as well.
-- **Expected:** The second import is refused: "Failed:" and a message that a body has the id of a body of the first file (`model.import.body_ids`). The first file stays; the project is unchanged by the failed import. (A known limit.)
+  1. Import another DXF file.
+  2. Add a 3-axis Setup and a **2D contour**. Click **Pick**, and pick one curve of each drawing.
+- **Expected:** Step 1: the second import works, and the Browser lists the layers of both. Step 2: the inspector lists two ids, `e-g1.…` and `e-g2.…`, and the two curves are lit up in the viewport.
 - [ ] Pass
 
 ### UAT-IMP-12 Undo an import
@@ -410,4 +411,41 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   1. Import the file of the assembly from the first export into a new project.
   2. Import the single file into another new project.
 - **Expected:** Step 1: the warning `model.geometry.parts_elsewhere` says that 2 parts have no shape in this file, and names `Plate` and `Bolt`. Step 2: both parts are there, with no such warning.
+- [ ] Pass
+
+### UAT-IMP-43 A drawing comes in on a Sheet
+
+- **Preconditions:** A new project in millimetres with a Sheet of 600 × 400 × 12 mm. A DXF drawing that is smaller than the sheet and is far from the origin of its file.
+- **Steps:**
+  1. Import the drawing.
+  2. Click **Undo**, then **Redo**.
+  3. Change the width of the Sheet to 800.
+- **Expected:** Step 1: the drawing lies in the middle of the sheet. Step 2: one Undo takes the drawing away whole, and Redo brings it back. Step 3: the drawing is in the middle of the wider sheet.
+- [ ] Pass
+
+### UAT-IMP-44 What a drawing hides
+
+- **Preconditions:** An SVG drawing with a rectangle, and a circle in it that is hidden (in the drawing program: hide the object, or give it no fill and no line). A new project with a Sheet.
+- **Steps:**
+  1. Import the drawing and look at the Messages tab.
+  2. Add a **Trace** with a bottom 1 mm below `stock_top`. In the project file, let it pick the artwork: `drive_curves = [{ artwork = "a1" }]`. Open the project and calculate.
+- **Expected:** Step 1: `art.hidden.imported` says that the drawing hides one curve or more. Step 2: the tool goes round the rectangle and not round the circle.
+- [ ] Pass
+
+### UAT-IMP-45 Text and wide lines in a drawing
+
+- **Preconditions:** An SVG drawing with the text `Hello` that is still text, a line that is 3 mm wide, and a rectangle.
+- **Steps:**
+  1. Import it and look at the Messages tab.
+  2. In the drawing program, change the text to outlines. Save over the file in the project folder. Click **Re-import**.
+- **Expected:** Step 1: `art.text.ignored` names "Hello", and `art.stroke.only` says that the middle of the wide line is used. There are no letters in the viewport. Step 2: the letters are there, and `art.text.ignored` is gone.
+- [ ] Pass
+
+### UAT-IMP-46 A new version of a drawing on a Sheet
+
+- **Preconditions:** UAT-IMP-43 done, with a **2D contour** that picks one closed curve of the drawing, calculated, and saved.
+- **Steps:**
+  1. In CAD, add a circle that is inside the drawing and comes first in the file. Save over the file in the project folder. Click **Re-import**, then **Calculate all**.
+  2. In CAD, delete the curve that the contour picks. Save, click **Re-import** and **Calculate all**.
+- **Expected:** Step 1: the drawing has the new circle, and nothing else of it moved. The contour follows the same curve as before. Step 2: the report names the lost pick, and the contour has the error `model.pick.unproven`. It is not calculated on another curve.
 - [ ] Pass

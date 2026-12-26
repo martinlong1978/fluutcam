@@ -11,6 +11,7 @@ Project
 ├─ Model                 imported geometry, not part of the machining tree
 │  └─ GeometrySource[]   one per imported file (STEP, STL, DXF/SVG, bitmap)
 │       └─ Body[]        model coordinates, see §3.2                        
+├─ Artwork[]             a drawing, or some layers of one, for Sheets         (§3.9.9)
 └─ Setup[]               ordered = machining order                          
    ├─ basedOn            optional earlier Setup; unset fields inherited (§3.9.4)
    ├─ kind               three_axis | rotary | indexed | sheet               (§3.9.2)
@@ -19,6 +20,7 @@ Project
    ├─ indexAngle         rotary position for kind = indexed                  (§3.9.5)
    ├─ stock              block | cylinder | body | from_previous             (§3.9.6)
    ├─ sheet, cutThrough  size of a sheet; allowed depth below it              (§3.9.9)
+   ├─ artwork[]          artwork on a sheet and its place, in drawing order   (§3.9.9)
    ├─ zero               work-coordinate origin on model or stock            (§3.9.3)
    ├─ workOffset         G54 … (controller work offset)
    ├─ clearance          clearance plane or cylinder
@@ -260,6 +262,8 @@ STEP files change during design iteration. On re-import:
    - The user picks again, or confirms the picks of one toolpath or Setup as they are. That is
      one command and one undo step.
    - A copy of an unproven pick is unproven.
+   - The fingerprint of a curve of artwork is that of the curve in its drawing. A new place on the
+     Sheet MUST NOT change it. A pick of a whole artwork has no fingerprint: it follows the file.
    - Places and lengths fit within 0.005 mm and directions within 0.0001 rad. An open curve that
      runs the other way does not fit: it has its left and right side exchanged. A solid is known
      by its name and bounds, a layer of a drawing by its name, a body of a linked model by its id.
@@ -373,7 +377,7 @@ R_index  rotation by θ about the rotary axis line (through the W origin);
 |---|---|
 | `three_axis` | stock box point (corner, centre, top centre, …), model point (vertex, arc centre), or explicit coordinates |
 | `rotary`, `indexed` | Y and Z MUST lie on the rotary axis line. X is free (stock end, model point, explicit) |
-| `sheet` | a corner or the centre of the sheet; Z on its top or on the table (§3.9.9) |
+| `sheet` | a corner, the middle of an edge or the centre of the sheet; Z on its top or on the table (§3.9.9) |
 
 Putting Y and Z on the rotary axis means every rotary and indexed Setup on the same fixture can
 share one work offset. Indexing never moves the zero.
@@ -541,6 +545,9 @@ bounding box and the tool as a cylinder, so it errs towards a hit (D11 §5).
 A Setup of the kind `sheet` is for flat material without a model (D19 §3.2, #136). The box of the
 stock is the sheet.
 
+- **Size.** A new Sheet has no size, and none is guessed. Until its width, length and thickness are
+  given it is unfinished: the error `setup.sheet.size` names what is missing, and nothing is
+  calculated on it.
 - **Two places.** The origin of the sheet is its front left corner, on the top. Drawings and clamps
   are placed from it. The work zero is where the machine counts from. A new work zero MUST NOT move
   anything on the sheet; it changes only the numbers of the program. The height reference `work_zero`
@@ -555,9 +562,18 @@ stock is the sheet.
   place of the work zero does not enter into it. Manual NC has no path and is not checked.
 - **No default depth.** A new toolpath has no depth, except `contour_2d`, which cuts to
   `stock_bottom`. Without a depth, a toolpath has the error `param.sheet.depth` on the missing field.
-- **Program.** The head of every file says in words where X, Y and Z zero are, for each Sheet.
-- **Drawings.** Until they can be placed (#137), every DXF and SVG source of the project lies on every
-  Sheet, with its origin on the origin of the sheet.
+- **Program.** The head of every file says in words where X, Y and Z zero are, for each Sheet. The
+  window MUST show whether Z zero is on the top or on the table: in the inspector, beside the zero
+  mark in the view and on the row of the Sheet in the browser.
+- **Artwork** (#137). A Sheet shows the artwork that is placed on it, and nothing else of the
+  project's geometry. It is scaled, mirrored in X and turned, in this order, and then moved so that
+  the anchor of its box lies at the same anchor of the sheet plus `at`. The box is the exact one of
+  the curves that the drawing shows. With another size of the sheet the artwork keeps to its anchor.
+- **Over the edge.** Artwork MAY hang over the edge of the sheet (`art.place.outside`). Toolpaths
+  follow all of it and MUST NOT be clipped. A cut past an edge has the warning
+  `cam.sheet.beyond_edge`.
+- **Out of date.** A result depends on the curves that its toolpath picks, where they lie, and not
+  on the other artwork of the Sheet. Lock, hide, a new name and the drawing order change no result.
 
 ## 3.10 Toolpath types and parameters
 

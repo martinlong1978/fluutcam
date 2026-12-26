@@ -175,7 +175,9 @@ impl BodyVm {
             .filter(|st| {
                 fluut_model::setup::resolve_setup(&s.project, &st.id).is_ok_and(|r| {
                     if r.kind == SetupKind::Sheet {
-                        return fluut_core::sheet::is_drawing(source);
+                        let mut on =
+                            (st.artwork.iter()).filter_map(|x| s.project.artwork(&x.artwork));
+                        return on.any(|a| a.source() == source.id);
                     }
                     r.geometry
                         .bodies

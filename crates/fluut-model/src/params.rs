@@ -197,6 +197,7 @@ impl Params {
                     Sel::Body(_) => Sel::Body(id),
                     Sel::Face(_) => Sel::Face(id),
                     Sel::Edge(_) => Sel::Edge(id),
+                    Sel::Artwork(_) => Sel::Artwork(id),
                 };
                 if !new.contains(&s) {
                     new.push(s);

@@ -17,9 +17,10 @@ use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
-use crate::vm::pick::{PickMode, SetupPick, highlight};
+use crate::vm::pick::{PickMode, SetupPick, edge_sel, highlight};
 use crate::vm::playback::StockColour;
 use crate::vm::ribbon::{RibbonCx, RibbonVm, Stage, Target};
+use crate::vm::setup::sheet;
 use crate::vm::{Selection, bodies, section};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
@@ -134,7 +135,7 @@ fn entity(scene: Option<&SetupScene>, p: Pick) -> Option<Sel> {
     let s = scene?;
     match p {
         Pick::Face(i) => s.faces.get(i as usize).cloned().map(Sel::Face),
-        Pick::Edge(i) => s.edge_ids.get(i as usize).cloned().map(Sel::Edge),
+        Pick::Edge(i) => s.edge_ids.get(i as usize).map(|e| edge_sel(e)),
         Pick::Toolpath(_) | Pick::None => None,
     }
 }
@@ -610,7 +611,7 @@ pub fn show(
     }
     // What is under the pointer, while picking; only when it moved.
     let pointer = resp.hover_pos();
-    let triad = triad(
+    let mut triad = triad(
         &vs.camera,
         rect,
         scene.map(|s| &**s),
@@ -810,12 +811,16 @@ pub fn show(
             egui::Color32::WHITE,
         );
     }
+    let resolved = fluut_model::setup::resolve_setup(&snap.project, &setup).ok();
     // Overlay: the work-zero triad at the origin of W, with its labels.
     let px = |v: glam::Vec3| {
         vs.camera
             .project(v, glam::Vec2::new(size.x, size.y))
             .map(|q| rect.min + Vec2::new(q.x, q.y))
     };
+    if triad.arms.iter().all(|a| a.pick.is_none()) {
+        triad.mark = resolved.as_ref().and_then(sheet::zero_mark);
+    }
     triad.draw(&painter, p);
     vs.triad = triad;
     if let Some(q) = vs.sim.tool.and_then(|p| px(glam::Vec3::from(p))) {
@@ -871,6 +876,8 @@ pub fn show(
         banner(&painter, rect, tr("section-banner"), why.as_deref());
     } else if measuring {
         banner(&painter, rect, tr("measure-banner"), None);
+    } else if let Some(text) = resolved.as_ref().and_then(sheet::unfinished) {
+        banner(&painter, rect, text, None);
     }
     // What is selected in the view, and the controls.
     let picked = match &state.selection {

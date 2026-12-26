@@ -7,6 +7,10 @@
 //! is checked by the same reader as a file, and the journal (D06 §7.3)
 //! stores edits without serde on the model types.
 
+mod artwork;
+
+pub use artwork::ArtworkEdit;
+
 use crate::library::check_tool_ref;
 use crate::params::ToolpathTypeId;
 use crate::params::value::quote;
@@ -100,6 +104,7 @@ pub enum Edit {
     /// The post chosen for the project's programs, `id@major` (#69);
     /// `None` for the machine's own.
     SetPost(Option<String>),
+    Artwork(ArtworkEdit),
 }
 
 impl Edit {
@@ -179,14 +184,16 @@ impl Edit {
             Edit::MovePicks(_) => "Match re-imported geometry".into(),
             Edit::SetPrints(_) => "Confirm picks".into(),
             Edit::Group { label, .. } => label.clone(),
+            Edit::Artwork(a) => a.label(),
         }
     }
 
     /// `(target, key)` for edits that coalesce when repeated (D06 §6.2).
-    pub fn coalesce_key(&self) -> Option<(&str, &str)> {
+    pub fn coalesce_key(&self) -> Option<(String, &str)> {
         match self {
-            Edit::SetSetupField { setup, key, .. } => Some((setup, key)),
-            Edit::SetToolpathField { toolpath, key, .. } => Some((toolpath, key)),
+            Edit::SetSetupField { setup, key, .. } => Some((setup.clone(), key)),
+            Edit::SetToolpathField { toolpath, key, .. } => Some((toolpath.clone(), key)),
+            Edit::Artwork(a) => a.coalesce_key(),
             // A pick with its fingerprint is still the edit of one field.
             Edit::Group { edits, .. } => match &edits[..] {
                 [e, Edit::SetPrints(_)] => e.coalesce_key(),
@@ -332,7 +339,7 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
         }
         Edit::AddGeometry { at, text } => {
             let mut f = fragment(text)?;
-            if f.geometry.len() != 1 || !f.setups.is_empty() {
+            if f.geometry.len() != 1 || !f.setups.is_empty() || !f.artwork.is_empty() {
                 return e("expected one [[geometry]] table");
             }
             let g = f.geometry.remove(0);
@@ -363,7 +370,7 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
         }
         Edit::AddSetup { at, text } => {
             let mut f = fragment(text)?;
-            if f.setups.len() != 1 || !f.geometry.is_empty() {
+            if f.setups.len() != 1 || !f.geometry.is_empty() || !f.artwork.is_empty() {
                 return e("expected one [[setup]] table");
             }
             let s = f.setups.remove(0);
@@ -412,7 +419,7 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
                 .next()
                 .ok_or_else(|| EditError("no Setup".into()))?;
             let s = Arc::make_mut(&mut s);
-            if s.toolpaths.len() != 1 {
+            if s.toolpaths.len() != 1 || !s.artwork.is_empty() {
                 return e("expected one [[setup.toolpath]] table");
             }
             let t = s.toolpaths.remove(0);
@@ -501,6 +508,7 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
                 ch.insert(k.owner.clone());
             }
         }
+        Edit::Artwork(a) => artwork::apply(p, a, ch)?,
         Edit::Group { edits, .. } => {
             for x in edits {
                 apply_in(p, x, ch)?;

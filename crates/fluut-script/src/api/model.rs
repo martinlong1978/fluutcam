@@ -107,7 +107,7 @@ impl ModelH {
         }
     }
 
-    fn import(&mut self, path: &str, unit: Option<String>) -> Res<Array> {
+    pub(super) fn import(&mut self, path: &str, unit: Option<String>) -> Res<Array> {
         let mut g = self.rt.at(self.generation)?;
         let kind = source_kind(path)?;
         let file = g.path(path, Access::Read)?;

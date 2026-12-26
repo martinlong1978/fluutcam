@@ -331,6 +331,9 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
                         (&item, &s.label, s.selected),
                     );
                     ui.label(egui::RichText::new(&s.detail).color(c(p.weak_text)).small());
+                    if let Some(zero) = &s.zero {
+                        ui.label(egui::RichText::new(zero).small());
+                    }
                 })
                 .body(|ui| {
                     for t in &s.toolpaths {

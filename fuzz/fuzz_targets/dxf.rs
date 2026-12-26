@@ -13,11 +13,20 @@ fuzz_target!(|data: &[u8]| {
         scale: Some(1.0),
         limits: Limits {
             max_curves: 10_000,
-            max_items: 100_000,
+            max_items: 10_000,
             max_points: 10_000,
             ..Limits::default()
         },
         ..Options::default()
     };
-    let _ = read_dxf(data, &opts);
+    if let Ok(r) = read_dxf(data, &opts) {
+        // Every curve has its look, and the report counts them.
+        let mut hidden = 0;
+        for w in &r.wires {
+            assert_eq!(w.looks.len(), w.curves.len());
+            hidden += w.looks.iter().filter(|l| l.hidden).count();
+        }
+        assert_eq!(hidden, r.report.hidden as usize);
+        assert!(r.report.texts.len() <= r.report.text_count as usize);
+    }
 });

@@ -48,5 +48,7 @@ pub fn wire_body(curves: &[ArtCurve], tol_model: f64) -> WireBody {
         tol_model,
         curves: out,
         lost: Vec::new(),
+        looks: Vec::new(),
+        numbers: Vec::new(),
     }
 }

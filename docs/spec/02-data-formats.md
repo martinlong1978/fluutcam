@@ -146,7 +146,7 @@ like (03 §3.5 item 5):
 [[pick]]
 of    = "t1"                                   # the toolpath or Setup that holds the pick
 field = "geometry.drive_curves"                # a Setup's: geometry, orientation, stock
-id    = "e-1.5"                                # as in the field
+id    = "e-g1.1.5"                             # as in the field; of artwork "a1/e-g1.1.5"
 kind  = "circle"                               # plane, cylinder, line, arc, body, layer, …; unknown
 in    = "g1"                                   # the geometry source
 # name = "…"                                   # of a body, a layer or a named face
@@ -182,13 +182,43 @@ cut_through = 0.3                              # allowed depth into the table; a
 clearance   = { kind = "plane", offset = 10 }
 ```
 
-- `at` is one of the four corners or `centre`; `z` is `top` or `table`. Both have defaults:
+- A size may be missing while the user has not typed it yet. Such a file opens, and the Setup has the
+  error `setup.sheet.size`, which names what is missing. A size of 0 or less is refused.
+- `at` is one of the four corners, the middle of an edge (`front`, `back`, `left`, `right`) or
+  `centre`; `z` is `top` or `table`. Both have defaults:
   `front_left` and `top`.
 - `sheet`, `cut_through` and the zero method `sheet` are for this kind only. `geometry`,
   `orientation`, `index_angle` and `stock` are refused in it. The error names the key.
 - `based_on` works between Sheets only.
 - Clamps are given from the front left corner of the sheet, on its top, and not from the work zero.
 - A project with a Sheet is written as `fluut.project/1.5`; others keep the version they had.
+
+**Artwork** is what lies on a Sheet: a drawing, with a place on each Sheet that shows it (D19 §3.3).
+
+```toml
+[[artwork]]                                    # after [[geometry]]
+id     = "a1"
+name   = "Border"
+kind   = "file"                                # the only kind so far
+source = "g1"                                  # a DXF or SVG [[geometry]]
+layers = ["Frame", "Holes"]                    # absent = all; may not be empty
+
+  [[setup.artwork]]                            # in a [[setup]] of the kind sheet
+  artwork = "a1"
+  anchor  = "centre"                           # the nine places of `zero.at`
+  at      = [0, 25]                            # from the anchor of the sheet to that of the artwork
+  turn    = 90                                 # degrees, counter-clockwise; absent = 0
+  scale   = [1, 1]                             # X and Y, each above 0; absent = [1, 1]
+  mirror  = true                               # left and right exchanged; absent = false
+  locked  = true                               # absent = false
+  hidden  = true                               # not drawn; it still cuts; absent = false
+```
+
+- An unknown key in either table is an error, and so is the same artwork twice on one Sheet.
+- `[[setup.artwork]]` is not inherited. In a Setup of another kind it is refused.
+- Its order is the drawing order. It MUST NOT have an effect on a toolpath.
+- `/` is not allowed in the id of an artwork or a geometry source.
+- A project with artwork is written as `fluut.project/1.5`.
 
 **Removed: `region`.** No toolpath ever kept to it. A file that has it is refused, and the message
 says what to do instead (#136).
@@ -211,6 +241,8 @@ Toolpath keys:
   `{ edge = "e-0.3", name = "F2:top|F4:side:l4" }`. The id says where the entity is in the
   loaded body; the name says which entity was meant, and re-import finds it by name first
   (03 §3.5). The application writes names; a hand-written selection may leave them out.
+- In a Sheet a selection is `{ artwork = "a1" }`, everything that the artwork shows, or
+  `{ artwork = "a1", curve = "e-g1.1.17" }`, one curve of it.
 - `material` on a Setup selects the `[[tool.preset]]` with the same `material` (2.4). A child
   Setup inherits it.
 - Full per-type key lists: [D15](../design/D15-toolpath-parameters.md) for the common
@@ -411,8 +443,8 @@ files the user supplies. It MUST NOT ship third-party post files unless their li
 | STEP | `.step`, `.stp`, `.stpz` (gzip) | SolidBody, SheetBody, WireBody | **primary** 3D input |
 | Craft exchange | `.craftx` | SolidBody, SheetBody | linked model from SolidCraft (§2.6.4) |
 | STL | `.stl` (ASCII + binary) | MeshBody | supported |
-| DXF | `.dxf` | WireBody | 2D/3D curves; arcs kept as circles |
-| SVG | `.svg` | WireBody | 2D curves; replaces EPS (no EPS in v1, decided 2026-10-31) |
+| DXF | `.dxf` | WireBody | 2D/3D curves; arcs kept as circles; a body for each layer (§2.6.5) |
+| SVG | `.svg` | WireBody | 2D curves; replaces EPS (no EPS in v1, decided 2026-10-31) (§2.6.5) |
 | Bitmap | `.png`, `.jpg` | relief height map | supported |
 
 Bitmap relief is inherently a sampled height map (one Z per pixel). It is the only input whose
@@ -494,6 +526,21 @@ face names; FluutCAM holds a read-only copy and picks by name.
   file over yet; each launch is a window of its own.
 
 Design: D04 §12 (reader), D06 §5.1 (re-import by name).
+
+### 2.6.5 Drawings
+
+- **Ids.** A body of the source `g1` is `b-g1.1`, `b-g1.2`, …, and a curve of it `e-g1.1.0`,
+  `e-g1.1.1`, …. So a project MAY have several drawings.
+- **Attributes.** Each curve keeps its layer, its groups or blocks (joined with `/`), the name or id
+  of its shape, its colour (`#rrggbb`), whether it is filled, and the width of its line. They have
+  no meaning to the program (D19 decision 15).
+- **Hidden.** A curve that the drawing does not show is read and marked. A pick of a whole body or
+  artwork MUST leave it out. It can be picked by itself.
+- **Not outlines.** Text is not read as curves. The warning `art.text.ignored` gives the number and
+  the first words. A shape with a line and no fill is read as its centre line, with the warning
+  `art.stroke.only` when the line has a width.
+- **Unit.** An SVG file has its size. For a DXF file the user chooses the unit; what the file
+  declares (`$INSUNITS`) is a suggestion.
 
 ## 2.7 Output format
 

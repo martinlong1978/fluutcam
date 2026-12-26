@@ -1,6 +1,6 @@
 # D19: 2D artwork: sheets, drawings, text and inlays
 
-Status: design for #134 to #151. Built so far, both without the window: the engine part of the Sheet (#136; section 3.10 says where it differs) and `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
+Status: design for #134 to #151. Built so far: the Sheet (#136; section 3.10 says where it differs) and, without the window, `fluut-art` for text (first half of #140; see "Decided in #140"). Section 10 has the decisions of the maintainer.
 
 Spec: 02 §2.1, §2.6; 03 §3.1, §3.5, §3.9, §3.10; 04 §4.8, §4.12, §4.13; 08 §8.2–8.10; 09 §9.4. These sections must be changed with the issue that builds the part (section 9.4).
 
@@ -288,7 +288,7 @@ plug   = { setup = "s2", anchor = "centre", at = [0, 0], turn = 0 }
 
 The browser shows the inlay as a row in both Setups, with its half ("pocket", "plug") and a link to the other. The toolpaths of each half are made from the inlay (4.2) and take their turn in the order of the Setup. The user moves the row like a toolpath. `plug` may be the same Sheet as the pocket.
 
-### 3.10 As built: the Sheet without the window (#136)
+### 3.10 As built: the Sheet (#136)
 
 - **Where.** `fluut-model` `sheet.rs` (depth fields, height references, a new toolpath) and `params/meta.rs` (`allowed_setups`, `not_in`: the one place that decides the types). `fluut-core` `sheet.rs` (frame, depth limit, zero in words).
 - **Depth limit.** `sheet::check` takes the lowest Z of the tip over all moves of the finished path. It runs last in the calculation, and again in `post_setups` on the very paths that the post gets. There is no second check of the typed depth before the calculation, as section 3.2 has it: a stock to leave on the floor could make it wrong. A new thickness makes every toolpath out of date, so the error comes with the next calculation, and always before a program.
@@ -296,9 +296,36 @@ The browser shows the inlay as a row in both Setups, with its half ("pocket", "p
 - **`work_zero` as a height** is refused too, because of decision 9.
 - **Clamps** are measured from the origin of the sheet, for the same reason.
 - **Loops start at the same place for every zero.** On a Sheet `StrategyInput::near` takes the first of places that are equally near. In the other kinds the last digit still decides, so their programs stay as they are.
-- **Drawings before #137.** Every DXF and SVG source of the project lies on every Sheet, origin on origin, Z 0 on the top (`sheet::is_drawing`). #137 replaces this one rule.
-- **Left to #137:** `cam.sheet.beyond_edge`, and all placing.
+- **Drawings.** What lies on a Sheet, and where, is in 3.11.
 - **Two Sheets in one program** with one work offset compare their zeros on the table, so a thicker sheet with its zero on the top needs a stop or another offset (`setup.zero.shared_offset`).
+
+In the window:
+
+- **An unfinished size is kept.** Each of the three sizes is optional in the file, so that they can be typed one after the other, each as one undo step. `setup.sheet.size` names those that are missing.
+- **Nine places for the zero.** Besides the corners and `centre`, `at` takes `front`, `back`, `left` and `right`, the middles of the edges.
+- **New Setup** is a menu with the four kinds in the menus of the Model and of the background. No context menu had the other kinds before.
+- **Kind.** A Sheet keeps its kind, and no other Setup becomes one: a pick, a stock and an orientation mean nothing on the other side.
+- **Rows.** `vm/setup/sheet.rs` has the size, the depth into the table and the zero. A new clamp is placed from the origin of the sheet.
+- **No handles.** From above, a zero on the top and one on the table are the same point, so a drag could not say which. They come with the 2D view (#138), which has to keep the choice of Z apart.
+- **Not built:** `sheet.width`, `sheet.length` and `sheet.thickness` as names in a typed number (decision 20).
+
+### 3.11 As built: artwork and its place (#137)
+
+- **Where.** `fluut-model`: `project/artwork.rs` (the tables), `edit/artwork.rs` (all edits). `fluut-io-2d`: `look.rs` and `svg/style.rs` (layer, group, name, colour, hidden, fill, line). `fluut-core`: `artwork.rs` (place, box, picks), `artwork/import.rs` (import, remove).
+- **Order.** The artwork is scaled, mirrored (X), turned, and then moved, so that the anchor of its box lies at the anchor of the sheet plus `at`. The box is that of the curves that the drawing shows. Quarter turns are exact.
+- **Anchors** are the nine places of the work zero: `front_left`, `front`, `front_right`, `left`, `centre`, `right`, `back_left`, `back`, `back_right`.
+- **Different factors** in X and Y make parts of ellipses of circles and arcs, which is exact; splines stay splines. The message is `art.scale.arcs`.
+- **Ids.** The bodies of a drawing are `b-g1.1`, its curves `e-g1.1.17`, so a project can have several drawings. On a Sheet they are `a1/b-g1.1` and `a1/e-g1.1.17`; in the file a pick is `{ artwork = "a1" }` or `{ artwork = "a1", curve = "e-g1.1.17" }`. STEP, STL and linked models keep their ids.
+- **Fingerprints** are of the curve in its drawing, so a new place does not touch them. A pick of a whole artwork has none and follows every change of the file.
+- **Hidden in the file.** SVG: `display`, `visibility`, an opacity of 0, and a shape without fill and line; also from simple CSS rules (`*`, element, `.class`, `#id`, and lists of these). DXF: a layer that is off or frozen, an invisible entity, and what is in a block on such a layer. A pick of the whole leaves these curves out, on a Sheet and in a 3-axis Setup. A single hidden curve can be picked.
+- **What a toolpath takes.** `artwork::picked` makes two things of the picks at the same time: the curves that the calculation gets, and the text of them for the hash. The calculation gets no other curves, so it cannot use one that the hash does not have. The hash of the Setup no longer has the artwork; the node `Artwork` has it for the pictures of the window. The unit of a source is in its hash now: the same file read in inches is another drawing.
+- **Later toolpaths.** Every 2D type looks at the stock that the toolpaths before it left, to go from cut to cut. So when one goes out of date, those after it on the same Sheet do too. Those before it stay current.
+- **On a Sheet, artwork only.** A pick of a body, a face or an edge is an error there, and so is a pick of artwork in another kind of Setup (`art.unknown`). A pick of artwork that shows nothing is `art.empty`.
+- **Past the edge.** `cam.sheet.beyond_edge` looks at the finished path with the width that the tool has as deep as it is in the sheet. A `face` is not looked at: it goes past every edge on purpose.
+- **Notes.** Messages have no level "note", so `art.scale.arcs`, `art.text.ignored`, `art.hidden.imported`, `art.stroke.only` and `art.layer.missing` are warnings.
+- **Removing** artwork takes its file out of the project too, unless other artwork shows it or there is a Setup that cuts the drawings of the project themselves. A new artwork never gets the id of a removed one that a toolpath still picks.
+- **Templates** hold no artwork.
+- **Tests:** `fluut-core/tests/artwork_out_of_date.rs` is the table of section 11. It also compares what stays current with what a session calculates that has nothing from before, after each change of the table and after random ones.
 
 ## 4. Toolpaths
 
@@ -576,7 +603,7 @@ New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artw
 
 | Code | | Text |
 |---|---|---|
-| `setup.sheet.size` | E | The sheet needs a width, a length and a thickness above 0. |
+| `setup.sheet.size` | E | The size of the sheet is not complete. Names what is missing. |
 | `setup.sheet.key` | E | `{key}` cannot be used in a Sheet. |
 | `param.type.sheet` | E | {type} needs a 3D model. It does not run on a Sheet. |
 | `param.sheet.depth` | E | Give a depth. A drawing has none. |
@@ -728,5 +755,5 @@ Asked and answered on 2026-12-24.
 
 ## 12. Challenges
 
-- **CH-29: hash by toolpath for artwork** (3.7). The Setup hash is a simple rule that cannot miss anything. The new rule is finer and can. Status: deferred to #137, tests first.
+- **CH-29: hash by toolpath for artwork** (3.7). The Setup hash is a simple rule that cannot miss anything. The new rule is finer and can. Status: done in #137 (3.11). The table test came first.
 - Not verified, to be checked by the issue: the exact treatment of round tips in `engrave` (#146); the time and memory of a large `curves` artwork in the project file and the undo list (#141); the frame rate with 5,000 curves (#138); font folders in the Flatpak sandbox and the crates that `fontdb` needs (#140); whether the stock left in corners is exact enough for the message `cam.pocket_2d.left` (#144); font licences (question 4).

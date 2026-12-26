@@ -128,7 +128,7 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "ribbon-setup",
-        shows: "The Setup stage of the ribbon: the three kinds of Setup, based-on, stock and work zero",
+        shows: "The Setup stage of the ribbon: the four kinds of Setup, based-on, stock and work zero",
         crop: Some((0, 0, 1280, 215)),
         run: |r| {
             r.app().ui.guide.open = false;
@@ -1006,6 +1006,36 @@ enabled = false
             r.h.run_steps(4);
             r.app().ui.inspector_focus = None;
             r.h.run_steps(2);
+        },
+    },
+    Shot {
+        name: "sheet",
+        shows: "A Sheet: its size, the depth into the table and the picture of nine places for the work zero in the inspector, and the drawing on the sheet with Z0 top at the zero mark",
+        crop: None,
+        run: |r| {
+            r.open_sample("sheet");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            r.click("SETUP");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.app().ui.inspector_focus = Some("setup-sheet");
+            r.app().view.camera.yaw = -0.9;
+            r.app().view.camera.pitch = 0.8;
+            r.h.run_steps(4);
+            r.app().ui.inspector_focus = None;
+            r.h.run_steps(2);
+        },
+    },
+    Shot {
+        name: "sheet-new",
+        shows: "A new Sheet: the viewport and the message name the sizes that are still to be typed",
+        crop: None,
+        run: |r| {
+            r.click("New Sheet");
+            r.settle();
+            r.h.run_steps(4);
         },
     },
 ];

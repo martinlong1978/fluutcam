@@ -68,8 +68,7 @@ fn a_sheet_reads_and_writes_as_it_is() {
     assert_eq!(codes(&r.diagnostics), Vec::<&str>::new());
     assert_eq!(r.kind, SetupKind::Sheet);
     assert!(!r.kind.is_rotary());
-    let z = r.sheet.unwrap();
-    assert_eq!((z.width.v, z.length.v, z.thickness.v), (600.0, 400.0, 12.0));
+    assert_eq!(r.sheet.unwrap().mm(), Some([600.0, 400.0, 12.0]));
     assert_eq!(r.cut_through.v, 0.3);
     assert_eq!(r.stock, None);
 }
@@ -150,8 +149,8 @@ fn a_file_with_a_mistake_is_refused_with_the_field() {
         ),
         (
             "zero = { method = \"sheet\", at = \"middle\" }",
-            "`setup[0].zero.at`: `middle` is not one of front_left, front_right, back_left, \
-             back_right, centre",
+            "`setup[0].zero.at`: `middle` is not one of back_left, back, back_right, left, \
+             centre, right, front_left, front, front_right",
         ),
         (
             "zero = { method = \"sheet\", z = \"bottom\" }",
@@ -180,10 +179,6 @@ fn a_file_with_a_mistake_is_refused_with_the_field() {
             "{ width = 1, length = 4, thickness = nan }",
             "`setup[0].sheet.thickness`: expected a number",
         ),
-        (
-            "{ width = 1, length = 4 }",
-            "`setup[0].sheet.thickness` is missing",
-        ),
     ] {
         assert_eq!(refused(&size(z)), want);
     }
@@ -205,6 +200,24 @@ fn a_sheet_without_a_size_is_an_error() {
     let p = project("\n[[setup]]\nid = \"s1\"\nkind = \"sheet\"\n");
     let r = resolve_setup(&p, "s1").unwrap();
     assert_eq!(codes(&r.diagnostics), ["setup.sheet.size"]);
+    // The user types one size after the other: what is there is kept, and
+    // the message names what is not.
+    for (size, missing) in [
+        ("{ }", "width, length, thickness"),
+        ("{ width = 600 }", "length, thickness"),
+        ("{ width = 600, thickness = 12 }", "length"),
+    ] {
+        let p = project(&format!(
+            "\n[[setup]]\nid = \"s1\"\nkind = \"sheet\"\nsheet = {size}\n"
+        ));
+        assert_eq!(read(&write(&p)).unwrap().project, p, "{size}");
+        let r = resolve_setup(&p, "s1").unwrap();
+        assert_eq!(r.sheet.unwrap().mm(), None);
+        assert_eq!(codes(&r.diagnostics), ["setup.sheet.size"]);
+        let want = format!("Give its {missing}, above 0");
+        let said = &r.diagnostics[0].message;
+        assert!(said.contains(&want), "{said}");
+    }
 }
 
 #[test]
@@ -467,7 +480,7 @@ fn sizes() -> impl Strategy<Value = (f64, f64, f64, f64, usize, usize)> {
         1e-3..5e3,
         1e-3..200.0,
         0.0..50.0,
-        0usize..5,
+        0usize..9,
         0usize..2,
     )
 }

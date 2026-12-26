@@ -9,15 +9,18 @@
 //! (CH-02). [`read`] and [`write`] round-trip a canonical file byte for
 //! byte.
 
+mod artwork;
 mod read;
 mod write;
 
 #[cfg(test)]
 mod tests;
 
+pub use artwork::{Artwork, ArtworkKind, Placed};
 pub use read::{LoadError, Loaded, read};
 pub use write::write;
 
+pub(crate) use artwork::{ARTWORK_KEYS, PLACED_KEYS, write_artwork, write_placed};
 pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids, wrong_in_sheet};
 pub(crate) use write::{
     setup as write_setup, setup_value, source as write_source, toolpath as write_toolpath,
@@ -34,7 +37,7 @@ use std::sync::Arc;
 /// libraries (D06 §7.2.1), or `fluut.project/1.2` when it has a linked
 /// model or named picks (spec 02 §2.1), or `fluut.project/1.4` when it has
 /// fingerprints of picks (#178), or `fluut.project/1.5` when it has a Sheet
-/// (#136); the reader accepts minors up to
+/// (#136) or artwork (#137); the reader accepts minors up to
 /// [`PROJECT_MINOR`] and runs the migrations of older minors.
 pub const PROJECT_FORMAT: &str = "fluut.project";
 pub const PROJECT_MAJOR: u32 = 1;
@@ -56,6 +59,8 @@ pub struct Project {
     /// or absolute. In load order; empty is not written.
     pub tool_libraries: Vec<String>,
     pub geometry: Vec<GeometrySource>,
+    /// What Sheets place and their toolpaths pick (D19 §3.3).
+    pub artwork: Vec<Artwork>,
     /// In machining order.
     pub setups: Vec<Arc<Setup>>,
     /// What each pick looked like when it was made (#178). A pick without an
@@ -75,6 +80,7 @@ impl Project {
             post: None,
             tool_libraries: Vec::new(),
             geometry: Vec::new(),
+            artwork: Vec::new(),
             setups: Vec::new(),
             prints: Arc::default(),
             views: Vec::new(),
@@ -118,11 +124,16 @@ impl Project {
         self.geometry.iter().find(|g| g.id == id)
     }
 
-    /// Every id in the document: sources, Setups, toolpaths.
+    pub fn artwork(&self, id: &str) -> Option<&Artwork> {
+        self.artwork.iter().find(|a| a.id == id)
+    }
+
+    /// Every id in the document: sources, artwork, Setups, toolpaths.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.geometry
             .iter()
             .map(|g| g.id.as_str())
+            .chain(self.artwork.iter().map(|a| a.id.as_str()))
             .chain(self.setups.iter().map(|s| s.id.as_str()))
             .chain(
                 self.setups
@@ -441,33 +452,103 @@ impl Corner {
     }
 }
 
-/// The size of a Sheet along X, Y and Z of the sheet, mm (D19 §3.2).
-#[derive(Copy, Clone, PartialEq, Debug)]
+/// The size of a Sheet along X, Y and Z of the sheet, mm (D19 §3.2). One
+/// that is not given yet is `None`: such a Sheet is not finished, and nothing
+/// is calculated on it ([`SheetSize::mm`]).
+#[derive(Copy, Clone, PartialEq, Debug, Default)]
 pub struct SheetSize {
-    pub width: Num,
-    pub length: Num,
-    pub thickness: Num,
+    pub width: Option<Num>,
+    pub length: Option<Num>,
+    pub thickness: Option<Num>,
 }
 
-/// Where on a Sheet X and Y of the work zero are.
+impl SheetSize {
+    pub const KEYS: [&'static str; 3] = ["width", "length", "thickness"];
+
+    pub fn new(width: Num, length: Num, thickness: Num) -> SheetSize {
+        SheetSize {
+            width: Some(width),
+            length: Some(length),
+            thickness: Some(thickness),
+        }
+    }
+
+    /// The sizes in the order of [`SheetSize::KEYS`].
+    pub fn sizes(&self) -> [Option<Num>; 3] {
+        [self.width, self.length, self.thickness]
+    }
+
+    /// The size with this name.
+    pub fn size_mut(&mut self, key: &str) -> Option<&mut Option<Num>> {
+        match key {
+            "width" => Some(&mut self.width),
+            "length" => Some(&mut self.length),
+            "thickness" => Some(&mut self.thickness),
+            _ => None,
+        }
+    }
+
+    /// Width, length and thickness, mm, when all three are given and are
+    /// lengths that a sheet can have.
+    pub fn mm(&self) -> Option<[f64; 3]> {
+        let [w, l, t] = self.sizes().map(|n| usable(n).map(|n| n.v));
+        Some([w?, l?, t?])
+    }
+
+    /// The names of the sizes that are not given, or no length of a sheet.
+    pub fn missing(&self) -> Vec<&'static str> {
+        SheetSize::KEYS
+            .into_iter()
+            .zip(self.sizes())
+            .filter(|(_, n)| usable(*n).is_none())
+            .map(|(k, _)| k)
+            .collect()
+    }
+}
+
+/// `n` when it is a length above 0.
+fn usable(n: Option<Num>) -> Option<Num> {
+    n.filter(|n| n.v.is_finite() && n.v > 0.0)
+}
+
+/// A place on a Sheet, for X and Y of its work zero: a corner, the middle of
+/// an edge, or the centre.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum SheetAt {
     Corner(Corner),
+    /// The middle of the front edge.
+    Front,
+    /// The middle of the back edge.
+    Back,
+    /// The middle of the left edge.
+    Left,
+    /// The middle of the right edge.
+    Right,
     Centre,
 }
 
 impl SheetAt {
-    pub const ALL: [SheetAt; 5] = [
-        SheetAt::Corner(Corner::FrontLeft),
-        SheetAt::Corner(Corner::FrontRight),
+    /// As a person who stands in front of the sheet sees them: the back row
+    /// first, each from left to right.
+    pub const ALL: [SheetAt; 9] = [
         SheetAt::Corner(Corner::BackLeft),
+        SheetAt::Back,
         SheetAt::Corner(Corner::BackRight),
+        SheetAt::Left,
         SheetAt::Centre,
+        SheetAt::Right,
+        SheetAt::Corner(Corner::FrontLeft),
+        SheetAt::Front,
+        SheetAt::Corner(Corner::FrontRight),
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             SheetAt::Corner(c) => c.as_str(),
+            SheetAt::Front => "front",
+            SheetAt::Back => "back",
+            SheetAt::Left => "left",
+            SheetAt::Right => "right",
             SheetAt::Centre => "centre",
         }
     }
@@ -480,6 +561,10 @@ impl SheetAt {
             SheetAt::Corner(Corner::FrontRight) => (1.0, 0.0),
             SheetAt::Corner(Corner::BackLeft) => (0.0, 1.0),
             SheetAt::Corner(Corner::BackRight) => (1.0, 1.0),
+            SheetAt::Front => (0.5, 0.0),
+            SheetAt::Back => (0.5, 1.0),
+            SheetAt::Left => (0.0, 0.5),
+            SheetAt::Right => (1.0, 0.5),
             SheetAt::Centre => (0.5, 0.5),
         }
     }
@@ -740,6 +825,9 @@ pub struct Setup {
     pub clearance: Option<ClearanceSpec>,
     /// What holds the part; inherited as a whole list.
     pub fixtures: Option<Vec<Fixture>>,
+    /// What lies on a Sheet, in drawing order; no other kind has any. It is
+    /// the Setup's own, like its toolpaths: never inherited.
+    pub artwork: Vec<Placed>,
     pub toolpaths: Vec<Toolpath>,
 }
 
@@ -761,12 +849,18 @@ impl Setup {
             cut_through: None,
             clearance: None,
             fixtures: None,
+            artwork: Vec::new(),
             toolpaths: Vec::new(),
         }
     }
 
     pub fn toolpath(&self, id: &str) -> Option<&Toolpath> {
         self.toolpaths.iter().find(|t| t.id == id)
+    }
+
+    /// Where artwork `id` lies on this Sheet.
+    pub fn placed(&self, id: &str) -> Option<&Placed> {
+        self.artwork.iter().find(|x| x.artwork == id)
     }
 
     /// The first key set here that says how a model lies or what it is cut
