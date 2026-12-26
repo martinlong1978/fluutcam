@@ -338,10 +338,10 @@ fn run(
             .map(|(i, curves)| SetupBody {
                 id: format!("b-{i}"),
                 geom: BodyGeom::Wire(fluut_topo::WireBody {
-                    lost: Vec::new(),
                     name: format!("c{i}"),
                     tol_model: 1e-6,
                     curves,
+                    ..Default::default()
                 }),
             })
             .collect(),
